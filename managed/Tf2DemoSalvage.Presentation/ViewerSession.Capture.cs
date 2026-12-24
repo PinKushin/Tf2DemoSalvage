@@ -378,7 +378,7 @@ public sealed partial class ViewerSession
             _presenter.MapName,
             (int)Math.Round(_shownTick),
             eye is { } e ? (e.Origin.X, e.Origin.Y, e.Origin.Z, e.Angles.Pitch, e.Angles.Yaw) : null,
-            _window.Viewport,
+            Viewport,
             convars,
             // **The tree is asked once, here, and the answer carried** (owner: "-dirty" when uncommitted).
             ShotSidecar.GitSha(plus < 0 ? null : version![(plus + 1)..], _host.TreeDirty()),

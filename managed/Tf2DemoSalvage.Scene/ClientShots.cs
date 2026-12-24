@@ -49,6 +49,9 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// <summary>`tf_use_fixed_weaponspreads`.</summary>
     public const string FixedSpreadConVar = "tf_use_fixed_weaponspreads";
 
+    /// <summary>`MASK_SHOT` (`bspflags.h:126`): solid, window, moveable, monster, debris and hitbox, no grate.</summary>
+    internal const int MaskShot = 0x1 | 0x2 | 0x4000 | 0x2000000 | 0x4000000 | 0x40000000;
+
     /// <summary>`LIFE_ALIVE`.</summary>
     private const int Alive = 0;
 
@@ -103,16 +106,14 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             TempEntity = place,
         };
 
-        SolidBrushEntities doors = at.Level.BrushModels is { } models
-            ? SolidBrushEntities.From(table, entity => host.Entities?.Get(entity)?.ModelPath, models)
-            : SolidBrushEntities.None;
+        SolidBrushEntities doors = DemoMoments.DoorsOf(host, at.Level.BrushModels);
         bool fixedSpread = DemoMoments.FixedWeaponSpreadFor(host.Frame?.Rules.MatchGroup ?? -1, host.ConVars.GetBool(FixedSpreadConVar));
 
         List<ShotImpact> stopped = [];
         List<ShotTracer> drawn = [];
         _tracerCount = at.Tracing.TraceShot(
             index, shot, (from, to) => at.Level.Trace(from, to, 0f, doors.Standing), fixedSpread, _tracerCount, stopped, drawn,
-            EntitiesFor(host, at, shot));
+            EntitiesFor(at, StandOf(host), shot.Shooter, host.Frame?.Rules.UsesUpgrades is true ? shot.By?.Team : null, bullet: true));
 
         foreach (ShotTracer tracer in drawn)
         {
@@ -135,6 +136,53 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     }
 
     /// <summary>
+    /// `UTIL_TraceLine( …, MASK_SHOT, CTraceFilterIgnoreFriendlyCombatItems( shooter, COLLISION_GROUP_NONE, team ) )` against the frame as the
+    /// host left it. Not a bullet's trace: a grate lets it by and debris stops it.
+    /// </summary>
+    /// <param name="host">The host.</param>
+    /// <returns>
+    /// A shooter, whom the filter passes over, and his team, whose combat items it does, to a line's start and end to its `endpos`; null before
+    /// a map. The frame's doors, solids and poses are read once for every shooter.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="host"/> is null.</exception>
+    public Func<int, int, Func<Vector3, Vector3, Vector3>>? LinesOf(DemoHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        if (world() is not { } at)
+        {
+            return null;
+        }
+
+        IReadOnlyList<SolidBrush> doors = DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing;
+        Stand stand = StandOf(host);
+
+        return (shooter, team) =>
+        {
+            Func<Vector3, Vector3, BspTrace, BulletStop?>? entities = EntitiesFor(at, stand, shooter, team, bullet: false);
+
+            return (from, to) =>
+            {
+                BspTrace hit = at.Level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), (0f, 0f, 0f), MaskShot, doors);
+
+                return entities?.Invoke(from, to, hit)?.End ?? (from + ((to - from) * hit.Fraction));
+            };
+        };
+    }
+
+    /// <summary>What a frame has for a line to meet but the world: its players, posed on demand, and its solid entities.</summary>
+    private sealed record Stand(IReadOnlyList<ScenePlayer> Players, IReadOnlyList<SceneProp> Solids, ShotPoses Poses);
+
+    private Stand StandOf(DemoHost host)
+    {
+        IReadOnlyList<ScenePlayer> players = host.PlayersNow();
+
+        return new Stand(
+            players, BulletSolids.Standing(host),
+            new ShotPoses(players, appearance(), host.CurTime) { Entity = index => BulletSolids.Placed(host, index) });
+    }
+
+    /// <summary>
     /// `FireBullet`'s `UTIL_PlayerBulletTrace` over the world's trace (`tf_player_shared.cpp:10289-10299`), against the players
     /// and the solid entities as the host's frame left them; null with nothing to strike.
     /// </summary>
@@ -143,16 +191,22 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// Mann vs. Machine as anywhere** (B964): "Ignore teammates and their (physical) upgrade items" says the comment, but
     /// `CTraceFilterIgnoreFriendlyCombatItems` passes only what `IsCombatItem()`, and its test of a player is commented out.
     /// </remarks>
-    private Func<Vector3, Vector3, BspTrace, BulletStop?>? EntitiesFor(DemoHost host, ShotWorld at, SceneShot shot)
+    /// <param name="at">What to trace against.</param>
+    /// <param name="stand">The frame's players and solid entities.</param>
+    /// <param name="shooter">Whom the filter passes over.</param>
+    /// <param name="spared">The team whose combat items it passes over; null for none.</param>
+    /// <param name="bullet">
+    /// Whether it is a bullet's, `MASK_SOLID` with a look 40 units past the world for a player poking through it; a plain line's is `MASK_SHOT`,
+    /// which debris stops, and has no such look.
+    /// </param>
+    private static Func<Vector3, Vector3, BspTrace, BulletStop?>? EntitiesFor(ShotWorld at, Stand stand, int shooter, int? spared, bool bullet)
     {
-        IReadOnlyList<ScenePlayer> players = host.PlayersNow();
         List<BulletTarget> targets = [];
-        IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(
-            host, shot.Shooter, host.Frame?.Rules.UsesUpgrades is true ? shot.By?.Team : null);
+        IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(stand.Solids, shooter, spared, debris: !bullet);
 
-        foreach (ScenePlayer player in players)
+        foreach (ScenePlayer player in stand.Players)
         {
-            if (player.EntityIndex != shot.Shooter && (player.LifeState ?? Alive) == Alive)
+            if (player.EntityIndex != shooter && (player.LifeState ?? Alive) == Alive)
             {
                 targets.Add(new BulletTarget(
                     player.EntityIndex, new Vector3(player.X, player.Y, player.Z), ((player.Flags ?? 0) & Ducking) != 0)
@@ -167,7 +221,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             return null;
         }
 
-        ShotPoses poses = new(players, appearance(), host.CurTime) { Entity = index => BulletSolids.Placed(host, index) };
+        ShotPoses poses = stand.Poses;
 
         return (start, end, stopped) =>
         {
@@ -183,7 +237,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
                 targets,
                 (entity, from, delta) => at.Bodies?.Hitboxes(poses, entity, from, delta),
                 (from, to) => at.Level.Sweep((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f),
-                solid is not null || stopped.BrushEntity >= 0);
+                !bullet || solid is not null || stopped.BrushEntity >= 0);
 
             if (struck is not null)
             {

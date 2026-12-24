@@ -229,6 +229,7 @@ public sealed class ClientEntityPackets(
                     : null;
 
                 entity.LightGlow = string.Equals(state.ClassName, ClientLightGlow.ClassName, StringComparison.Ordinal) ? new ClientLightGlow() : null;
+                entity.SniperDot = string.Equals(state.ClassName, ClientSniperDot.ClassName, StringComparison.Ordinal) ? new ClientSniperDot() : null;
 
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
                 // class's own `m_flSpawnTime` with curtime (`tf_weaponbase_rocket.cpp:144`, `tf_projectile_base.cpp:102`).
@@ -341,6 +342,7 @@ public sealed class ClientEntityPackets(
 
         entity.ParticleSystem?.Receive(state);
         entity.LightGlow?.Receive(state);
+        entity.SniperDot?.Receive(state);
 
         (float x, float y, float z) = state.Origin() ?? default;
         entity.NetworkOrigin[0] = x;

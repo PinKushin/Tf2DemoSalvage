@@ -68,10 +68,13 @@ public static class BulletSolids
         collision is { SolidType: Vphysics } box && (box.SolidFlags & CustomRayTest) == 0;
 
     /// <summary>
-    /// The groups a trace of `COLLISION_GROUP_NONE` passes: `DEBRIS`, `IN_VEHICLE`, `VEHICLE_CLIP`, `DOOR_BLOCKER`
+    /// The groups a trace of `COLLISION_GROUP_NONE` passes: `DEBRIS`, unless its mask holds `CONTENTS_DEBRIS`, `IN_VEHICLE`, `VEHICLE_CLIP`, `DOOR_BLOCKER`
     /// (`const.h:398-424`) and `TFCOLLISION_GROUP_RESPAWNROOMS` (`tf_shareddefs.h:1322`).
     /// </summary>
-    private static readonly HashSet<int> Passed = [1, 10, 12, 14, 25];
+    private static readonly HashSet<int> Passed = [Debris, 10, 12, 14, 25];
+
+    /// <summary>`COLLISION_GROUP_DEBRIS`.</summary>
+    private const int Debris = 1;
 
     /// <summary>`IsCombatItem()`: the two classes that answer true (`tf_revive.h:47`, `tf_weapon_medigun.h:262`).</summary>
     private static readonly HashSet<string> CombatItems = new(StringComparer.Ordinal) { "CTFReviveMarker", "CTFMedigunShield" };
@@ -131,12 +134,11 @@ public static class BulletSolids
         Roll = place.Roll,
     };
 
-    /// <summary>Every solid entity of a frame a shooter's bullet can meet.</summary>
+    /// <summary>Every solid entity of a frame, each where it stands in the world.</summary>
     /// <param name="host">The host.</param>
-    /// <param name="shooter">The shooter's entity index.</param>
-    /// <param name="spared">As <see cref="Of(IReadOnlyList{SceneProp}, int, int?)"/>.</param>
-    /// <returns>Them, each with its partition box.</returns>
-    public static IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> Of(DemoHost host, int shooter, int? spared)
+    /// <returns>Them, for <see cref="Of"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="host"/> is null.</exception>
+    public static IReadOnlyList<SceneProp> Standing(DemoHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
 
@@ -152,7 +154,7 @@ public static class BulletSolids
             }
         }
 
-        return Of(placed, shooter, spared);
+        return placed;
     }
 
     /// <summary>Those of a frame's solid entities a shooter's bullet can meet.</summary>
@@ -161,8 +163,13 @@ public static class BulletSolids
     /// <param name="spared">
     /// Under `GameModeUsesUpgrades()` his team, whose combat items `CTraceFilterIgnoreFriendlyCombatItems` passes; else null.
     /// </param>
+    /// <param name="debris">
+    /// Whether the mask holds `CONTENTS_DEBRIS`, as `MASK_SHOT` does and a bullet's `MASK_SOLID` does not: then `COLLISION_GROUP_DEBRIS` is met
+    /// too (`CBaseEntity::ShouldCollide`, `baseentity_shared.cpp:619-626`).
+    /// </param>
     /// <returns>Them, each with its partition box.</returns>
-    public static IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> Of(IReadOnlyList<SceneProp> props, int shooter, int? spared)
+    public static IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> Of(
+        IReadOnlyList<SceneProp> props, int shooter, int? spared, bool debris = false)
     {
         ArgumentNullException.ThrowIfNull(props);
 
@@ -170,7 +177,8 @@ public static class BulletSolids
 
         foreach (SceneProp prop in props)
         {
-            if (prop is not { Kind: SceneModelKind.Studio, Collision: { IsMet: true } box } || Passed.Contains(box.CollisionGroup) || prop.EntityIndex == shooter || prop.OwnedBy == shooter ||
+            if (prop is not { Kind: SceneModelKind.Studio, Collision: { IsMet: true } box } ||
+                (Passed.Contains(box.CollisionGroup) && !(debris && box.CollisionGroup == Debris)) || prop.EntityIndex == shooter || prop.OwnedBy == shooter ||
                 (spared is not null && prop.TeamNumber == spared && prop.ClassName is { } name && CombatItems.Contains(name)))
             {
                 continue;

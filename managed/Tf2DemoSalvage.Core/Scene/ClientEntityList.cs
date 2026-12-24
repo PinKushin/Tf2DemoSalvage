@@ -351,8 +351,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         return player with { X = entity.Origin[0], Y = entity.Origin[1], Z = entity.Origin[2], EyePitch = pitch, EyeYaw = yaw };
     }
 
-    /// <summary>Every entity held.</summary>
-    public IEnumerable<ClientEntity> All => _entities.Values;
+    /// <summary>Every entity held; the collection's own type, so a walk of it allocates nothing.</summary>
+    public Dictionary<int, ClientEntity>.ValueCollection All => _entities.Values;
 
     /// <summary>
     /// Every client animation event this host frame fired, in the order the engine calls `FireEvent` (D283 group G): the

@@ -1,4 +1,7 @@
 using System.Drawing;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Patterns;
 
 namespace Tf2DemoSalvage.Viewer3D.UiTests;
 
@@ -55,6 +58,91 @@ public sealed class PausedFrameUiTests
             PausedSoundUiTests.SetPlaying(viewer, playing: false);
             TransportUiTests.StepTo(1d);
         }
+    }
+
+    /// <summary>A minimized viewer goes on drawing at the size it had, as TF2 does, and comes back to the same picture (B999).</summary>
+    /// <remarks>At 0x0 an item panel's layout grows without end: the viewer died of a stack overflow when it was minimized.</remarks>
+    [Test]
+    public void Minimize_WhilePausedOnAHud_KeepsTheViewersSizeAndPicture()
+    {
+        ViewerSession.RequireTheGame();
+
+        ViewerApplication viewer = ViewerSession.App;
+        IWindowPattern window = viewer.Window.Patterns.Window.Pattern;
+
+        PausedSoundUiTests.SetPlaying(viewer, playing: false);
+        TransportUiTests.StepTo(1d);
+
+        using Bitmap before = new(ViewportPictureUiTests.TakeShot());
+
+        MinimizeForTwoReports(viewer, window);
+        PausedSoundUiTests.AfterTwoReports(viewer);
+
+        using Bitmap after = new(ViewportPictureUiTests.TakeShot());
+
+        viewer.Count("for a 0x0 viewport").ShouldBe(0, "a minimized window keeps its last size");
+        after.Size.ShouldBe(before.Size);
+        FrameStructure.Differing(before, after).ShouldBe(0);
+    }
+
+    /// <summary>The same while the demo plays, as a watcher would do it: the playback goes on and nothing ends (B999).</summary>
+    [Test]
+    public void Minimize_WhilePlaying_PlaysOn()
+    {
+        ViewerSession.RequireTheGame();
+
+        ViewerApplication viewer = ViewerSession.App;
+
+        try
+        {
+            PausedSoundUiTests.SetPlaying(viewer, playing: true);
+
+            // The rate report counts drawn frames and arrives only while they are drawn, so a dead or stuck viewer times out here.
+            string before = viewer.Find(TransportBar.TickLabelId).Name;
+            string minimized = MinimizeForTwoReports(viewer, viewer.Window.Patterns.Window.Pattern);
+            PausedSoundUiTests.AfterTwoReports(viewer);
+
+            minimized.ShouldNotBe(before, "the demo played on while the window was minimized");
+            viewer.Count("for a 0x0 viewport").ShouldBe(0, "a minimized window keeps its last size");
+        }
+        finally
+        {
+            PausedSoundUiTests.SetPlaying(viewer, playing: false);
+            TransportUiTests.StepTo(1d);
+        }
+    }
+
+    /// <summary>Minimizes the window, lets two seconds of frames draw, and puts it back as it was found.</summary>
+    /// <returns>What the tick readout said while it was minimized.</returns>
+    private static string MinimizeForTwoReports(ViewerApplication viewer, IWindowPattern window)
+    {
+        WindowVisualState found = window.WindowVisualState.Value;
+
+        // Found before: a minimized window shows automation no controls, but one already held still answers.
+        AutomationElement readout = viewer.Find(TransportBar.TickLabelId);
+        string tick;
+        WindowVisualState during;
+
+        window.SetWindowVisualState(WindowVisualState.Minimized);
+
+        try
+        {
+            PausedSoundUiTests.AfterTwoReports(viewer);
+            tick = readout.Name;
+            during = window.WindowVisualState.Value;
+        }
+        finally
+        {
+            // Later fixtures share this window. A dead viewer's is left alone: its restore would throw over the real failure.
+            if (!viewer.HasExited)
+            {
+                window.SetWindowVisualState(found);
+            }
+        }
+
+        during.ShouldBe(WindowVisualState.Minimized, "the control: the window was minimized");
+
+        return tick;
     }
 
     /// <summary>Captures, waits two frame-rate reports (two seconds of frames), captures again, and counts the changed pixels.</summary>

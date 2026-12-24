@@ -53,7 +53,7 @@ public sealed record FaceFeed(
                 read = (host, host.DrawnTick);
                 byActor.Clear();
 
-                foreach (ClientEntity entity in host.Entities?.All ?? [])
+                foreach (ClientEntity entity in host.Entities?.All ?? Enumerable.Empty<ClientEntity>())
                 {
                     if (entity.Scene is not { IsPlayingBack: true, Plan: { } plan } scene)
                     {

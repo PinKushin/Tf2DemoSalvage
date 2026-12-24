@@ -125,7 +125,7 @@ public sealed class LightGlowsConformanceTests
         bool inPvs = false;
 
         int At(double seconds) =>
-            glows.Build(entities.All, seconds, new Vector3(-256f, 0f, 0f), Sprite(), _ => inPvs, static _ => 1f).Count;
+            glows.Build(entities, seconds, new Vector3(-256f, 0f, 0f), Sprite(), _ => inPvs, static _ => 1f).Count;
 
         At(10d).ShouldBe(0);
         inPvs = true;
@@ -143,7 +143,7 @@ public sealed class LightGlowsConformanceTests
         LightGlows glows = new();
 
         int At(ClientEntityList entities, double seconds) =>
-            glows.Build(entities.All, seconds, new Vector3(-256f, 0f, 0f), Sprite(), static _ => true, static _ => 1f).Count;
+            glows.Build(entities, seconds, new Vector3(-256f, 0f, 0f), Sprite(), static _ => true, static _ => 1f).Count;
 
         ClientEntityList first = Entities();
 
@@ -154,7 +154,7 @@ public sealed class LightGlowsConformanceTests
     }
 
     private static IReadOnlyList<ParticleBatch> Built(ClientEntityList entities, Vector3 eye, Func<GlowQuery, float> visible, bool hdr = false) =>
-        new LightGlows().Build(entities.All, 10d, eye, Sprite(), static _ => true, visible, hdr);
+        new LightGlows().Build(entities, 10d, eye, Sprite(), static _ => true, visible, hdr);
 
     private static EngineSprite Sprite() => EngineSprite.Init(
         new MapTexture(4, 4, 4, 4, TextureImage.Rgba(new byte[64]), IsTransparent: false), [], SpriteBlend.Additive, SpriteOrientation.ParallelUpright, null,

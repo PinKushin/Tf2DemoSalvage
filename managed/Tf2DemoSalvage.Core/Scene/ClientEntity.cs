@@ -1020,6 +1020,9 @@ public sealed class ClientEntity
     /// <summary>A `C_LightGlow`'s overlay, set on creation; null for every other class (B988).</summary>
     public ClientLightGlow? LightGlow { get; internal set; }
 
+    /// <summary>A `CSniperDot`'s own fields, set on creation; null for every other class (B989).</summary>
+    public ClientSniperDot? SniperDot { get; internal set; }
+
     /// <summary>`C_BaseFlex::m_SceneEvents`: each scene event started on this actor, by scene and event.</summary>
     internal List<(ClientScene Scene, int Event)> SceneEvents { get; } = [];
 

@@ -50702,6 +50702,26 @@ All *read* from the SDK.
   had moved was asked of the sum of their origins, which stands still. *Interpolated:* the
   `SURF_NODRAW` face, from no pass drawing one. *Not looked at.*
 
+## B999 — minimizing the viewer could end it with a stack overflow (2026-12-23) — FIXED (branch `fix/b989-sniper-dot`)
+
+*Observed*: a UI run on 2026-12-23 lost its viewer with `Stack overflow` (0xc00000fd) in `TfItemModelPanel.PerformLayout`, right after the log's only
+`camera set for a 0x0 viewport`; 55 tests failed behind it. A minimized window's view is 0x0, the HUD was laid out at that size, and an item panel that sizes
+itself to its text adds its own height to itself on every layout when its base height is zero (`item_model_panel.cpp:1838-1844`; `OnSizeChanged` lays out at
+once, `:2003-2006`), so it never settles. TF2's panel would do the same and is never asked to: `CEngineVGui::Simulate` (engine.dll `0x180227700`) sizes the
+root panel by the video mode while `IsIconic( window )`, else by the client rectangle (decompiled, the x64 build in `tf2enginex64`). `ViewerSession.Viewport`
+now answers the last size the view had (`Viewport_OfAMinimizedWindow_IsTheLastSizeItHad`, `Minimize_WhilePausedOnAHud_KeepsTheViewersSizeAndPicture`,
+`Minimize_WhilePlaying_PlaysOn`). Two more ways in, both found in review by reading and never reproduced on a real window: one that starts minimized was refused a device and never asked again,
+so it now starts at 640x480; and a view dragged to a few pixels scales a panel's height to zero as well, so the least size drawn and laid out at is 320x240, stretched
+into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
+`ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
+
+## B998 — a sniper's scope is not drawn (2026-12-23) — OPEN
+
+*Observed*: the recorder zoomed, `demo_fov_override 0`: TF2 draws the scope round his view, its charge and the health and ammunition inside it; ours draws the
+plain HUD. `CHudScope` and `CHudScopeCharge` (`tf_hud_scope.cpp`) are named nowhere here, and both also show for a player watched through his eyes. With our
+default `demo_fov_override 90` his rifle was drawn as well at tick 130 of that recording, where `ShouldDrawViewModel` is false while zoomed
+(`clientmode_tf.cpp:584-591`); the cause was not traced.
+
 ## B997 — a delta packet's list of deleted entities was read and never applied (2026-12-23) — FIXED (branch `fix/b988-light-glows`)
 
 After its entities a delta packet lists the slots the server freed, and the client deletes each that holds one (*read from the engine's code*:
@@ -50771,7 +50791,13 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 `func_dustcloud` 2 / 3. No shipped assembly names `CFunc_Dust`, `CSmokeStack`, `CFuncSmokeVolume`, `CSteamJet`, `CPrecipitation` or
 `CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
 
-## B989 — a sniper's dot is not drawn (2026-12-23) — OPEN
+## B989 — a sniper's dot is not drawn (2026-12-23) — FIXED (branch `fix/b989-sniper-dot`)
+
+**Built** as `ClientSniperDot` (the receive) and `SniperDots` (where it lands and its two sprites), traced as a bullet is but by `MASK_SHOT`
+(`ClientShots.LinesOf`): a grate lets it by, debris stops it, and it does not look past the world for a player. *Observed*: a bot's dot on a wall of `koth_product_final` and the recorder's own through his scope, each in TF2 and in
+ours from the recording of it: the same place and size, the bot's within 3 of 255 at its middle. *Measured* on two dots in a Debug build
+(`docs/measurements/2026-12-23-b989-sniper-dots.md`): 0.28 ms a frame, and nothing with none. *Not built*: `CAM_IsThirdPerson()`, a taunt's camera in the recorder's own demo, and the Mann vs. Machine laser. *Not looked at*: blue's, one on
+a player, one in water or a monitor.
 
 `CSniperDot` (`tf_weapon_sniperrifle.cpp:1587-1661`): a team-colored sprite where his aim ends, its inner size by his charge. In 9 of finding
 117's 10 matches, 3rd in its ranking; no shipped assembly names it.

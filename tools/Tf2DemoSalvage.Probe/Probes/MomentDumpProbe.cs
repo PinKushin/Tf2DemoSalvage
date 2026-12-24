@@ -70,7 +70,7 @@ public sealed class MomentDumpProbe : IProbe
         }
 
         // What drives a face: the scenes an entity acts in around this tick, and the sounds on it or spoken by it.
-        foreach (ClientEntity entity in played.At((int)tick).Entities?.All ?? [])
+        foreach (ClientEntity entity in played.At((int)tick).Entities?.All ?? System.Linq.Enumerable.Empty<ClientEntity>())
         {
             if (entity.Scene is { IsPlayingBack: true } scene && scene.Actors.Any(wanted.Contains))
             {

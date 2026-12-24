@@ -41,7 +41,7 @@ public sealed class LightGlows
             : Through(distance, distances.Min, distances.Max);
 
     /// <summary>`CGlowOverlay::DrawOverlays` for every light glow.</summary>
-    /// <param name="entities">The client's entities.</param>
+    /// <param name="entities">The client's entities, or null for none.</param>
     /// <param name="seconds">The client's clock, `gpGlobals->curtime`.</param>
     /// <param name="eye">The view origin.</param>
     /// <param name="sprite">`light_glow02_add_noz`, or null where the game is not installed.</param>
@@ -51,21 +51,20 @@ public sealed class LightGlows
     /// <returns>A batch for each drawn; the list is reused.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public IReadOnlyList<ParticleBatch> Build(
-        IEnumerable<ClientEntity> entities, double seconds, Vector3 eye, EngineSprite? sprite, Func<Vector3, bool> inPvs, Func<GlowQuery, float> visible,
+        ClientEntityList? entities, double seconds, Vector3 eye, EngineSprite? sprite, Func<Vector3, bool> inPvs, Func<GlowQuery, float> visible,
         bool hdr = false)
     {
-        ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(inPvs);
         ArgumentNullException.ThrowIfNull(visible);
 
         _batches.Clear();
 
-        if (sprite is not { } material)
+        if (sprite is not { } material || entities is null)
         {
             return _batches;
         }
 
-        foreach (ClientEntity entity in entities)
+        foreach (ClientEntity entity in entities.All)
         {
             // Dormant or not: the overlay is in `CGlowOverlay`'s own list and `ClientThink` runs on.
             if (entity.LightGlow is not { Origin: (float x, float y, float z) } glow)

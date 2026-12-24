@@ -99,7 +99,7 @@ public sealed class ViewerSessionTests
         /// <summary>Gives the session the stand-in device, as a created one would be.</summary>
         public Rig WithDevice()
         {
-            Session.OpenDevice(() => Device, NoAttach, 1280, 720).ShouldBeTrue();
+            Session.OpenDevice((_, _) => Device, NoAttach).ShouldBeTrue();
 
             return this;
         }
@@ -474,7 +474,7 @@ public sealed class ViewerSessionTests
         // (D253); the route is the question here, not that gate.
         using Rig rig = BuildWithAutoexec($"sv_cheats 1\nbind \"F7\" \"{set}\"\n");
         FakeViewerDevice device = new();
-        rig.Session.OpenDevice(() => rig.Device, (_, specularOff, setFullbright) => rig.Settings.ApplyOver(device, specularOff, setFullbright), 1280, 720)
+        rig.Session.OpenDevice((_, _) => rig.Device, (_, specularOff, setFullbright) => rig.Settings.ApplyOver(device, specularOff, setFullbright))
             .ShouldBeTrue();
         string property = handed.Split(' ')[0] + " ";
         (device.Set.Count(entry => entry.StartsWith(property, StringComparison.Ordinal)), device.Set.Contains(handed))
@@ -500,7 +500,7 @@ public sealed class ViewerSessionTests
         using Rig rig = BuildWithAutoexec("bind \"F7\" \"r_3dsky 0\"\nbind \"F8\" \"r_3dsky 1\"\n");
         FakeViewerDevice device = new();
         bool opened = rig.Session.OpenDevice(
-            () => rig.Device,
+            (_, _) => rig.Device,
             (_, specularOff, setFullbright) =>
             {
                 rig.Settings.ApplyOver(device, specularOff, setFullbright);
@@ -509,9 +509,7 @@ public sealed class ViewerSessionTests
                 {
                     throw new InvalidOperationException("no adapter");
                 }
-            },
-            1280,
-            720);
+            });
 
         if (!failedOpening)
         {
@@ -697,7 +695,8 @@ public sealed class ViewerSessionTests
         using Rig rig = Build();
 
         rig.Session.HasDevice.ShouldBeFalse();
-        rig.Session.OpenDevice(() => rig.Device, NoAttach, 800, 600).ShouldBeTrue();
+        rig.Window.Viewport = (800, 600);
+        rig.Session.OpenDevice((_, _) => rig.Device, NoAttach).ShouldBeTrue();
 
         rig.Session.HasDevice.ShouldBeTrue();
         rig.Window.Status.ShouldBe("Direct3D ready.");
@@ -711,7 +710,7 @@ public sealed class ViewerSessionTests
     {
         using Rig rig = Build();
 
-        rig.Session.OpenDevice(static () => throw new InvalidOperationException("no adapter"), NoAttach, 800, 600).ShouldBeFalse();
+        rig.Session.OpenDevice(static (_, _) => throw new InvalidOperationException("no adapter"), NoAttach).ShouldBeFalse();
 
         rig.Session.HasDevice.ShouldBeFalse();
         rig.Window.Status.ShouldBe("Direct3D unavailable: no adapter");
@@ -729,10 +728,8 @@ public sealed class ViewerSessionTests
         using Rig rig = Build();
 
         rig.Session.OpenDevice(
-            () => rig.Device,
-            static (_, _, _) => throw new InvalidOperationException("hand-over failed"),
-            800,
-            600).ShouldBeFalse();
+            (_, _) => rig.Device,
+            static (_, _, _) => throw new InvalidOperationException("hand-over failed")).ShouldBeFalse();
 
         rig.Session.HasDevice.ShouldBeFalse();
         rig.Window.Status.ShouldBe("Direct3D unavailable: hand-over failed");
@@ -745,7 +742,7 @@ public sealed class ViewerSessionTests
         (await rig.Session.Presenter.LoadDemoAsync(WriteDemo("first")).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         string? before = rig.Window.Status;
 
-        rig.Session.OpenDevice(() => rig.Device, NoAttach, 800, 600).ShouldBeTrue();
+        rig.Session.OpenDevice((_, _) => rig.Device, NoAttach).ShouldBeTrue();
 
         rig.Window.Status.ShouldBe(before);
     }
@@ -766,10 +763,8 @@ public sealed class ViewerSessionTests
         rig.Device.Fullbright.ShouldBe(Fullbright.Off, "the control: a new device starts lit");
 
         rig.Session.OpenDevice(
-            () => rig.Device,
-            (_, specularOff, setFullbright) => rig.Settings.ApplyOver(new FakeViewerDevice(), specularOff, setFullbright),
-            800,
-            600).ShouldBeTrue();
+            (_, _) => rig.Device,
+            (_, specularOff, setFullbright) => rig.Settings.ApplyOver(new FakeViewerDevice(), specularOff, setFullbright)).ShouldBeTrue();
 
         rig.Device.Specular.ShouldBeFalse();
         rig.Device.Fullbright.ShouldBe(Fullbright.NoLighting);
@@ -788,7 +783,7 @@ public sealed class ViewerSessionTests
 
         rig.Device.Wireframe.ShouldBe(0, "the control: a new device starts solid");
 
-        rig.Session.OpenDevice(() => rig.Device, NoAttach, 800, 600).ShouldBeTrue();
+        rig.Session.OpenDevice((_, _) => rig.Device, NoAttach).ShouldBeTrue();
 
         rig.Device.Wireframe.ShouldBe(1);
         rig.Window.Told.ShouldContain("ShowWireframe True", "the menu is ticked, so its first click turns wireframe off");
@@ -1308,7 +1303,7 @@ public sealed class ViewerSessionTests
         using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0 }.Set("mat_wireframe", value));
         rig.Window.WireframeTicked = rig.Session.SetWireframe;
 
-        rig.Session.OpenDevice(() => rig.Device, NoAttach, 800, 600).ShouldBeTrue();
+        rig.Session.OpenDevice((_, _) => rig.Device, NoAttach).ShouldBeTrue();
 
         rig.Device.Wireframe.ShouldBe(wireframe);
     }
@@ -1323,10 +1318,10 @@ public sealed class ViewerSessionTests
     {
         using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0 }.Set("mat_wireframe", "1"));
         rig.Window.WireframeTicked = rig.Session.SetWireframe;
-        rig.Session.OpenDevice(() => rig.Device, NoAttach, 800, 600).ShouldBeTrue();
+        rig.Session.OpenDevice((_, _) => rig.Device, NoAttach).ShouldBeTrue();
         FakeRenderDevice second = new();
 
-        rig.Session.OpenDevice(() => second, NoAttach, 800, 600).ShouldBeTrue();
+        rig.Session.OpenDevice((_, _) => second, NoAttach).ShouldBeTrue();
 
         second.Wireframe.ShouldBe(1);
     }
@@ -1351,6 +1346,66 @@ public sealed class ViewerSessionTests
 
         rig.Device.Sizes.ShouldBe([(640, 480)]);
         rig.Session.Presenter.WorldNeedsProjecting.ShouldBeTrue("a new size is a new projection");
+    }
+
+    /// <summary>`CEngineVGui::Simulate` (engine.dll `0x180227700`) never sizes the HUD by a minimized window; ours keeps its last size (B999).</summary>
+    [Test]
+    public void Viewport_OfAMinimizedWindow_IsTheLastSizeItHad()
+    {
+        using Rig rig = Build().WithDevice();
+
+        rig.Window.Viewport = (640, 480);
+        rig.Session.Viewport.ShouldBe((640, 480));
+
+        rig.Window.Viewport = (0, 0);
+        rig.Session.Viewport.ShouldBe((640, 480));
+
+        rig.Window.Viewport = (800, 600);
+        rig.Session.Viewport.ShouldBe((800, 600));
+
+        rig.Window.Viewport = (900, 0);
+        rig.Session.Viewport.ShouldBe((800, 600));
+        rig.Window.Viewport = (0, 900);
+        rig.Session.Viewport.ShouldBe((800, 600));
+    }
+
+    [Test]
+    public void Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize()
+    {
+        using Rig rig = Build();
+
+        rig.Window.Viewport = (0, 0);
+
+        rig.Session.Viewport.ShouldBe((640, 480));
+
+        (int Width, int Height)? made = null;
+        rig.Session.OpenDevice(
+            (width, height) =>
+            {
+                made = (width, height);
+                return rig.Device;
+            },
+            NoAttach).ShouldBeTrue();
+
+        made.ShouldBe((640, 480), "a device refused at 0x0 is never asked for again");
+    }
+
+    /// <summary>A view a few pixels high scales an item panel's height to zero, as a minimized one does (B999).</summary>
+    [Test]
+    public void ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize()
+    {
+        using Rig rig = Build().WithDevice();
+
+        rig.Window.Viewport = (500, 3);
+        rig.Session.ViewportResized();
+
+        rig.Device.Sizes.ShouldBe([(500, 240)]);
+        rig.Session.Viewport.ShouldBe((500, 240));
+
+        rig.Window.Viewport = (5, 400);
+        rig.Session.ViewportResized();
+        rig.Session.Viewport.ShouldBe((320, 400));
+        rig.Device.Sizes.ShouldBe([(500, 240), (320, 400)]);
     }
 
     // ---- keys and the pointer ----

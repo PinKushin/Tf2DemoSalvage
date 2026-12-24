@@ -116,6 +116,7 @@ public sealed partial class EntityState
                 "m_clrRender", "m_nHorizontalSize", "m_nVerticalSize", "m_nMinDist", "m_nMaxDist", "m_nOuterMaxDist", "m_spawnflags",
                 "m_flGlowProxySize", "HDRColorScale", OriginProperty, AnglesProperty, ParentProperty,
             ],
+            [ClientSniperDot.Table] = ["m_flChargeStartTime"],
             ["DT_Sprite"] = ["m_hAttachedToEntity", "m_nAttachment", "m_flScaleTime", "m_flBrightnessTime"],
             ["DT_RopeKeyframe"] =
             [

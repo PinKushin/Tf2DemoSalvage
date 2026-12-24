@@ -1,0 +1,225 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+
+using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
+using Tf2DemoSalvage.Core.Tests;
+
+namespace Tf2DemoSalvage.Scene.Tests;
+
+/// <summary>`CSniperDot` (`tf_weapon_sniperrifle.cpp:1491-1719`), from the packet to its two quads (B989); the engine is quoted in <see cref="SniperDots"/>.</summary>
+/// <remarks>
+/// A sniper at the origin, his eyes 40 up, looks along +x through an empty map at a man at 300, whose one hitbox starts at 290. The server put the
+/// dot's entity elsewhere, at (50, 60, 70), so nothing drawn there passes for a trace.
+/// </remarks>
+public sealed class SniperDotsConformanceTests
+{
+    private const int Sniper = 1, Man = 2, DotEntity = 50, Rifle = 60, Red = 2, Blue = 3;
+
+    private static readonly BeamView AtHisEyes = new(new Vector3(0f, 0f, 40f), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ);
+
+    /// <summary>Size 6, 4 units short of what stops his line, over it the inner one at half for half a charge.</summary>
+    [TestCase(Red, SniperDots.RedMaterial)]
+    [TestCase(Blue, SniperDots.BlueMaterial)]
+    public void Draw_AnotherPlayers_IsWhereHeAims(int team, string material)
+    {
+        DemoHost host = Host(team, holdsRifle: true);
+        IReadOnlyList<ParticleBatch> drawn = Drawn(host, AtHisEyes, own: null, material);
+
+        drawn.Count.ShouldBe(2);
+        drawn[0].Corners.ShouldAllBe(static corner => Math.Abs(corner.X - 286f) < 0.01f);
+        Across(drawn[0]).ShouldBe((6f, 6f), "the outer");
+        Across(drawn[1]).ShouldBe((3f, 3f), "m_flChargedDamage 75 of 150");
+        (drawn[0].Corners[0].Alpha, drawn[1].Corners[0].Alpha).ShouldBe((128f / 255f, 1f));
+        drawn[0].Corners.Average(static corner => corner.Z).ShouldBe(40f, 0.01f);
+    }
+
+    /// <summary>His own is traced from the view, 384 at most, at size 2; aiming but not zoomed, the Classic's, 4 and growing past 200 units.</summary>
+    [TestCase(0, 0f, 286f, 2f)]
+    [TestCase(1, 0f, 286f, 5.72f)]
+    [TestCase(1, 200f, 286f, 4f)]
+    [TestCase(3, 0f, 286f, 2f)]
+    [TestCase(0, -200f, 180f, 2f)]
+    public void Draw_TheWatchersOwn_IsInHisView(int conditions, float eye, float lands, float across)
+    {
+        BeamView view = AtHisEyes with { Origin = new Vector3(eye, 0f, 40f) };
+        ParticleBatch outer = Drawn(Host(Red, conditions: conditions), view, Sniper)[0];
+
+        outer.Corners[0].X.ShouldBe(lands, 0.01f);
+        Across(outer).Wide.ShouldBe(across, 0.01f);
+    }
+
+    /// <summary>With no sniper rifle in hand the charge is counted from `m_flChargeStartTime`, 3 seconds to full and never under a tenth.</summary>
+    [TestCase(1000f, 0.6f)]
+    [TestCase(-1000f, 6f)]
+    public void Draw_WithNoRifle_ChargesByTheClock(float since, float inner) =>
+        Across(Drawn(Host(Red, chargeStart: since), AtHisEyes, own: null)[1]).Wide.ShouldBe(inner, 0.01f);
+
+    /// <summary>Halfway of 150 at 50 a second, and at 62.5 under `TF_COND_SNIPERCHARGE_RAGE_BUFF`: 0.55 of the outer's 6.</summary>
+    [TestCase(1.5f, false)]
+    [TestCase(1.2f, true)]
+    public void Draw_WithNoRifleHalfwayCharged_IsHalfwayFromATenth(float seconds, bool rage)
+    {
+        DemoHost host = Host(Red, chargeStart: Host(Red).CurTime - seconds);
+
+        host.Entities!.Get(Sniper)!.Conditions = new PlayerConditions(0, rage ? 1 << (PlayerConditions.SniperChargeRageBuff - 32) : 0, 0, 0, 0);
+
+        Across(Drawn(host, AtHisEyes, own: null)[1]).Wide.ShouldBe(3.3f, 0.01f);
+    }
+
+    /// <summary>A sniper the server stopped sending: the dot is where the server put it, at size 6 (`:1575-1579`).</summary>
+    [Test]
+    public void Draw_AnOwnerGoneDormant_IsAtItsOwnPlace()
+    {
+        ParticleBatch outer = Drawn(Host(Red, ownerLeaves: true), AtHisEyes with { Origin = new Vector3(0f, 60f, 70f) }, own: null)[0];
+
+        outer.Corners[0].X.ShouldBe(50f, 0.01f);
+        (outer.Corners.Average(static corner => corner.Y), outer.Corners.Average(static corner => corner.Z)).ShouldBe((60f, 70f));
+        Across(outer).ShouldBe((6f, 6f));
+    }
+
+    /// <summary>`MASK_SHOT` holds `CONTENTS_DEBRIS`, so what a bullet passes stops his line: its hitbox, 10 before it at 200.</summary>
+    [Test]
+    public void Draw_DebrisInTheWay_IsOnIt() =>
+        Drawn(Host(Red, debris: true), AtHisEyes, own: null)[0].Corners[0].X.ShouldBe(186f, 0.01f);
+
+    /// <summary>`MASK_SHOT` holds no `CONTENTS_GRATE`: a grate from 200 on lets the line by to the man at 290, where a solid wall stops it.</summary>
+    [TestCase(0x8, 286f)]
+    [TestCase(0x1, 196f)]
+    public void Draw_AWallInTheWay_IsOnItUnlessItIsAGrate(int contents, float lands) =>
+        Drawn(Host(Red, wall: contents), AtHisEyes, own: null)[0].Corners[0].X.ShouldBe(lands, 0.1f);
+
+    /// <summary>A world of one brush, everything from x 200 on.</summary>
+    private static BspLeafTree Wall(int contents)
+    {
+        byte[] plane = new byte[20], node = new byte[32], leaves = new byte[64], leafBrushes = new byte[2], brushes = new byte[12], brushSides = new byte[8];
+
+        BinaryPrimitives.WriteSingleLittleEndian(plane.AsSpan(0), -1f);
+        BinaryPrimitives.WriteSingleLittleEndian(plane.AsSpan(12), -200f);
+        BinaryPrimitives.WriteInt32LittleEndian(plane.AsSpan(16), 3);
+        BinaryPrimitives.WriteInt32LittleEndian(node.AsSpan(4), -1);
+        BinaryPrimitives.WriteInt32LittleEndian(node.AsSpan(8), -2);
+        BinaryPrimitives.WriteUInt16LittleEndian(leaves.AsSpan(32 + 26), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(brushes.AsSpan(4), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(brushes.AsSpan(8), contents);
+
+        return BspLeafTree.FromCollisionLumps(node, plane, leaves, leafBrushes, brushes, brushSides);
+    }
+
+    /// <summary>`DrawSprite`'s corners (`beamdraw.cpp:162-187`): from behind his eyes, +Y is left, and the texture's top is up.</summary>
+    [Test]
+    public void Draw_ItsCorners_HoldTheTextureUpright()
+    {
+        foreach (DetailSpriteVertex corner in Drawn(Host(Red), AtHisEyes, own: null)[0].Corners)
+        {
+            (corner.U, corner.V).ShouldBe((corner.Y > 0f ? 0f : 1f, corner.Z > 40f ? 0f : 1f));
+        }
+    }
+
+    /// <summary>`GetOwnerEntity()` none, or a player since replaced in his slot, or `EF_NODRAW`: not drawn. It is culled by its entity's box, 4 round the place the server gave.</summary>
+    [Test]
+    public void Draw_NotToBeSeen_IsNot()
+    {
+        Drawn(Host(Red, owner: (1 << 21) - 1), AtHisEyes, own: null).ShouldBeEmpty();
+        Drawn(Host(Red, owner: Sniper | (9 << 11)), AtHisEyes, own: null).ShouldBeEmpty("a serial not his");
+        Drawn(Host(Red, effects: ClientEntity.NoDrawEffect), AtHisEyes, own: null).ShouldBeEmpty();
+
+        SniperDots dots = new();
+        DemoHost host = Host(Red);
+        (Vector3 Min, Vector3 Max)? asked = null;
+
+        dots.Place(host, () => DemoMoments.ShotsOf(host)?.LinesOf(host), own: null);
+        dots.Draw(AtHisEyes, Sprites(SniperDots.RedMaterial), box =>
+        {
+            asked = box;
+
+            return false;
+        }).ShouldBeEmpty();
+        asked.ShouldBe((new Vector3(46f, 56f, 66f), new Vector3(54f, 64f, 74f)));
+    }
+
+    private static (float Wide, float High) Across(ParticleBatch batch) => (
+        MathF.Round(batch.Corners.Max(static corner => corner.Y) - batch.Corners.Min(static corner => corner.Y), 3),
+        MathF.Round(batch.Corners.Max(static corner => corner.Z) - batch.Corners.Min(static corner => corner.Z), 3));
+
+    private static IReadOnlyList<ParticleBatch> Drawn(DemoHost host, BeamView view, int? own, string material = SniperDots.RedMaterial)
+    {
+        SniperDots dots = new();
+
+        dots.Place(host, () => DemoMoments.ShotsOf(host)?.LinesOf(host), own);
+
+        return dots.Draw(view, Sprites(material));
+    }
+
+    /// <summary>The one material as shipped: `UnlitGeneric`, `$additive`, `$vertexalpha`.</summary>
+    private static Dictionary<string, EngineSprite> Sprites(string material) => new(StringComparer.OrdinalIgnoreCase)
+    {
+        [material] = EngineSprite.Init(
+            new MapTexture(4, 4, 4, 4, TextureImage.Rgba(new byte[64]), IsTransparent: false), [], SpriteBlend.Additive, SpriteOrientation.ParallelUpright,
+            null, (1f, 1f, 1f, 1f), ignoresVertexColors: false, shader: "UnlitGeneric", vertexAlpha: true),
+    };
+
+    /// <summary>The sniper's handle: his slot and his serial, which these demos make his slot's number.</summary>
+    private const int Handle = Sniper | (Sniper << 11);
+
+    private static DemoHost Host(
+        int team, int conditions = 0, float chargeStart = 0f, int owner = Handle, int effects = 0, bool holdsRifle = false, bool ownerLeaves = false,
+        bool debris = false, int wall = 0)
+    {
+        MapLevel level = new(null, null, null, new Dictionary<int, string>(), wall == 0 ? null : Wall(wall), null, null, [], [], [], [], null, new VertexNormals([], []));
+        PropModels.ModelFrames body = new(
+            [new PropVertex[] { new(1f, 0f, 0f, 0f, 0f, 3), new(0f, 1f, 0f, 1f, 0f, 3), new(0f, 0f, 1f, 0f, 1f, 3) }],
+            new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
+            [0],
+            [true],
+            Skinned: SyntheticSkinnedModel.WithBones("root"),
+            Hitboxes: [[new StudioHitbox(0, 0, new Vector3(-10f, -10f, 30f), new Vector3(10f, 10f, 50f), 0x40000000)]]);
+        ShotWorld world = new(level, new HitscanTracers(static _ => null), []) { Bodies = new HostBodies(_ => body) };
+        StubAppearance appearance = new();
+
+        DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo(
+                [
+                    Of(Sniper, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, team), ("m_vecViewOffset[2]", PropertyValue.FromFloat(40f)),
+                        ("m_nPlayerCond", PropertyValue.FromInt(conditions))),
+                    Of(Man, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(300f, 0f, 0f, 5 - team)),
+                    Of(41, SyntheticEffects.ResourceClass, [], ("001", PropertyValue.FromInt(1)), ("002", PropertyValue.FromInt(1))),
+                    Of(DotEntity, ClientSniperDot.ClassName, [], ("m_vecOrigin", PropertyValue.FromVector(50f, 60f, 70f)), ("m_iTeamNum", PropertyValue.FromInt(team)),
+                        ("m_hOwnerEntity", PropertyValue.FromInt(owner)), ("m_fEffects", PropertyValue.FromInt(effects)),
+                        ("m_flChargeStartTime", PropertyValue.FromFloat(chargeStart))),
+                    Of(Rifle, SyntheticEffects.RifleClass, []),
+                    .. debris
+                        ? new[]
+                        {
+                            Of(55, SyntheticEffects.SolidClass, [], ("m_nModelIndex", PropertyValue.FromInt(2)), ("m_vecOrigin", PropertyValue.FromVector(200f, 0f, 0f)),
+                                ("m_vecMins", PropertyValue.FromVector(-30f, -30f, 0f)), ("m_vecMaxs", PropertyValue.FromVector(30f, 30f, 60f)),
+                                ("m_nSolidType", PropertyValue.FromInt(2)), ("m_CollisionGroup", PropertyValue.FromInt(1))),
+                        }
+                        : [],
+                ],
+                [], [],
+                ownerLeaves
+                    ? [new SyntheticEffects.Change(20, Sniper, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Leave)]
+                    : []),
+            list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
+
+        if (holdsRifle)
+        {
+            ClientEntity rifle = host.Entities!.Get(Rifle)!;
+
+            rifle.Weapon = rifle.Weapon with { ChargedDamage = 75f };
+            host.Entities.Get(Sniper)!.ActiveWeapon = Rifle;
+        }
+
+        return host;
+    }
+
+    private static SyntheticEffects.Placed Of(
+        int entity, string className, IEnumerable<KeyValuePair<string, PropertyValue>> values, params (string Name, PropertyValue Value)[] more) =>
+        new(entity, className, new Dictionary<string, PropertyValue>(values.Concat(more.Select(static pair => KeyValuePair.Create(pair.Name, pair.Value))), StringComparer.Ordinal));
+}
