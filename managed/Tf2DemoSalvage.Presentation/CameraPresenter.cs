@@ -97,7 +97,17 @@ public sealed class CameraPresenter
     /// asserted the exact opposite of what the code now does. Residue of the ortho removal itself:
     /// the field went, its documentation did not.
     /// </remarks>
-    private CameraMode _cameraMode = CameraMode.Free;
+    private CameraMode _cameraMode
+    {
+        get;
+        set
+        {
+            // Whoever changes it since has chosen, and the opening's own is let go (B1001).
+            _openedIn = null;
+            field = value;
+        }
+    }
+    = CameraMode.Free;
 
     /// <summary>Composes the camera's parts. Nothing is placed until a camera is asked for.</summary>
     /// <param name="view">The window: its status line, its invalidation, its held keys, its headless exit.</param>
@@ -697,7 +707,11 @@ public sealed class CameraPresenter
             // boot"*. Setting the target and leaving the camera overhead answers half of it and
             // shows the map from above, which is what it did.
             // A mode the launch asked for beside the name stands.
-            _cameraMode = _openedIn ?? CameraMode.FirstPerson;
+            if (_openedIn is null)
+            {
+                _cameraMode = CameraMode.FirstPerson;
+            }
+
             return;
         }
 
@@ -727,22 +741,31 @@ public sealed class CameraPresenter
     /// now (<see cref="ViewCameraAt"/>, D270), and one put on at the landing first meets every player there.
     /// </summary>
     /// <param name="mode">The mode, which is entered at the landing: nothing is said here, as nobody can be followed yet.</param>
-    public void OpenIn(CameraMode mode)
+    /// <returns>Whether it was put on: not when it is on already, nor a mode the demo refuses.</returns>
+    public bool OpenIn(CameraMode mode)
     {
-        if (_cameraMode == CameraMode.Free && _spectator.Refuses(mode) is null)
+        if (_cameraMode == mode || _spectator.Refuses(mode) is not null)
         {
-            _openedIn = _cameraMode = mode;
+            return false;
         }
+
+        _cameraMode = mode;
+        _openedIn = mode;
+        return true;
     }
 
     /// <summary>The opening's seek has landed: <see cref="OpenIn"/>'s mode is let go, to be entered at the tick shown.</summary>
-    public void OpeningLanded()
+    /// <returns>Whether it was still on: false once the user, or another demo, has chosen a mode since.</returns>
+    public bool OpeningLanded()
     {
-        if (_openedIn is not null)
+        if (_openedIn is null)
         {
-            _openedIn = null;
-            _cameraMode = CameraMode.Free;
+            return false;
         }
+
+        _cameraMode = CameraMode.Free;
+        _view.CameraChanged();
+        return true;
     }
 
     /// <summary>The demo's systems are open: a demo that refuses the free camera enters its recorder's eyes.</summary>

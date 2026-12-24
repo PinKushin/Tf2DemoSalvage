@@ -227,16 +227,46 @@ public sealed class CameraPresenterTests
         camera.Mode.ShouldBe(CameraMode.Free);
     }
 
-    [Test]
-    public void OpenIn_ThirdPersonWithAPlayerNamed_ChasesThem()
+    /// <summary>The name is looked up on every frame shown, so it may be found on either side of the opening.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OpenIn_ThirdPersonWithAPlayerNamed_ChasesThem(bool foundFirst)
     {
         (CameraPresenter camera, _, SpectatorView spectator) = Camera(SourceTv());
         camera.DemoOpening(spectateWho: "2");
 
-        camera.OpenIn(CameraMode.ThirdPerson);
+        if (foundFirst)
+        {
+            camera.FindSpectated();
+        }
+
+        camera.OpenIn(CameraMode.ThirdPerson).ShouldBeTrue();
         camera.FindSpectated();
 
         (spectator.Spectating, camera.Mode).ShouldBe((Second, CameraMode.ThirdPerson));
+    }
+
+    [Test]
+    public void OpenIn_AModeTheDemoRefuses_LeavesTheRecordersEyes()
+    {
+        (CameraPresenter camera, _, _) = Camera(Pov());
+        camera.DemoOpening(spectateWho: null);
+
+        camera.OpenIn(CameraMode.ThirdPerson).ShouldBeFalse();
+
+        camera.Mode.ShouldBe(CameraMode.FirstPerson);
+    }
+
+    [Test]
+    public void OpeningLanded_AfterTheUserChoseAnotherCamera_LeavesTheirs()
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+        camera.OpenIn(CameraMode.FirstPerson).ShouldBeTrue();
+
+        camera.EnterCamera(CameraMode.ThirdPerson);
+
+        camera.OpeningLanded().ShouldBeFalse();
+        camera.Mode.ShouldBe(CameraMode.ThirdPerson);
     }
 
     [Test]

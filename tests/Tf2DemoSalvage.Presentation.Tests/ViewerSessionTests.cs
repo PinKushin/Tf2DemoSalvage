@@ -3637,8 +3637,10 @@ public sealed class ViewerSessionTests
     /// B1001: `--first-person` is on while the opening's seek plays its window, so what the window lights and poses is what
     /// those eyes see; put on at the landing, every player was met there first and took a neighbour's light.
     /// </summary>
-    [Test]
-    public async Task RenderFrame_WithFirstPersonAsked_TheOpeningsWindowIsSeenThroughThoseEyes()
+    /// <param name="keyPressed">Whether the user takes another camera on the seek's first frame, which then stands.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task RenderFrame_WithFirstPersonAsked_TheOpeningsWindowIsSeenThroughThoseEyes(bool keyPressed)
     {
         using Rig rig = Build(WriteDemo("eyes"), "--tick", "700", "--first-person");
         rig.Session.PlanStartup();
@@ -3652,8 +3654,19 @@ public sealed class ViewerSessionTests
 
             if (rig.Session.Presenter.Skipping)
             {
+                if (keyPressed && eyes.Count == 0)
+                {
+                    rig.Session.Presenter.Camera.EnterCamera(CameraMode.ThirdPerson);
+                }
+
                 eyes.Add(rig.Session.Presenter.Camera.EffectiveMode == CameraMode.FirstPerson);
             }
+        }
+
+        if (keyPressed)
+        {
+            rig.Session.Presenter.Camera.Mode.ShouldBe(CameraMode.ThirdPerson, "the camera chosen during the seek stands");
+            return;
         }
 
         eyes.ShouldNotBeEmpty("the control: the seek took frames");
