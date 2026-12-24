@@ -344,6 +344,38 @@ public sealed class DemoHostCorpseConformanceTests
     }
 
     /// <summary>
+    /// **A corpse that <c>m_bWasDisguised</c> wears the disguise's hats only while the player is still drawn as it**
+    /// (`CreateBoneAttachmentsFromWearables`, `c_tf_player.cpp:10171-10175`): none once the disguise is over,
+    /// none to his own team, and none to one he posed to as its own spy. The server says so of a feigned death alone
+    /// (`tf_player.cpp:15820`), under a teammate's disguise (`:15713`), which the cases here do not hold to. His body is
+    /// `GetBody()`'s, the disguise's by the same test (`c_tf_player.cpp:10681-10692`, B1005).
+    /// </summary>
+    /// <param name="disguised">Whether he still is when the corpse is made, as in a feigned death.</param>
+    /// <param name="disguiseClass">What he posed as, to RED.</param>
+    /// <param name="recorderTeam">The local player's team.</param>
+    /// <param name="hats">The models the corpse wears.</param>
+    /// <param name="carried">The items its body is made from.</param>
+    [TestCase(true, Soldier, SceneTeams.Red, SyntheticPlayer.CorpseSecondHat, "31")]
+    [TestCase(false, Soldier, SceneTeams.Red, "", "200,199,30")]
+    [TestCase(true, Soldier, SceneTeams.Blu, "", "200,199,30")]
+    [TestCase(true, Spy, SceneTeams.Red, "", "200,199,30")]
+    public void RunFrame_ACorpseThatWasDisguised_WearsItsDisguiseOnlyWhileDrawnAsIt(
+        bool disguised, int disguiseClass, int recorderTeam, string hats, string carried)
+    {
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(
+            Spy, string.Empty, disguised: disguised, disguiseClass: disguiseClass, disguiseTeam: SceneTeams.Red, gear: true,
+            recorderTeam: recorderTeam, wasDisguised: true);
+        using DemoHost host = Host(demo);
+
+        Play(host);
+
+        SceneRagdoll corpse = host.Corpses.All.ShouldHaveSingleItem();
+        corpse.WasDisguised.ShouldBeTrue("the control: the corpse says so");
+        string.Join(",", (corpse.Worn ?? []).Select(static item => item.Model)).ShouldBe(hats);
+        string.Join(",", (corpse.Carried ?? []).Select(static item => item.ItemDefinitionIndex)).ShouldBe(carried);
+    }
+
+    /// <summary>
     /// **A player whose lists were never sent** (an era before them) is walked by entity index, every child included: the
     /// hats at 10, 13 and 14 worn in that order, and every item carried. The control is the test above, with the lists.
     /// </summary>

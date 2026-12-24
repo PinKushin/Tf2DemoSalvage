@@ -187,6 +187,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// The game's decals for this draw, as <c>Device3D</c> uploads them, or none (B803). Every draw sets them, null to none,
     /// so no draw inherits the last one's; the world renderer is this target's own, so no other renderer's are touched.
     /// </param>
+    /// <param name="entityDecals">The runs of <paramref name="shotDecals"/>' corners on brush entities, which <see cref="DrawEntityDecals"/> draws.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **The renderer's own shader, not a copy of it.** Everything this project invents rather than
@@ -216,7 +217,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         VolumeFog? heightFog = null,
         bool bicubicLightmap = false,
         bool specular = true,
-        (IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<WorldBatch> Batches)? shotDecals = null)
+        (IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<WorldBatch> Batches)? shotDecals = null,
+        IReadOnlyList<WorldBatch>? entityDecals = null)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(batches);
@@ -246,7 +248,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             _uploaded = assets;
             world.UploadGeometry(_device, vertices, batches);
             world.Overlays = decals ?? [];
-            world.UploadShotDecals(_device, _context, shotDecals?.Vertices ?? [], shotDecals?.Batches ?? [], []);
+            world.UploadShotDecals(_device, _context, shotDecals?.Vertices ?? [], shotDecals?.Batches ?? [], entityDecals ?? []);
             world.SetCamera(
                 _device, _context, matrix, surfaceColours, specular, fullbright,
                 debug, fog: fog);
@@ -360,6 +362,9 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         world.EndShadowTextures(_context);
     }
 
+    /// <summary>The last <see cref="DrawWorld"/>'s decals on brush entities, over what is drawn and with its camera.</summary>
+    public void DrawEntityDecals() => EnsureWorld().DrawEntityDecals(_context);
+
     /// <summary>
     /// The shadow decals on brush entities from the last <see cref="DrawShadowAtlas"/>, over what <see cref="DrawWorld"/> drew
     /// last and with its camera — the viewer's draw after its opaque models and their entity decals.
@@ -433,9 +438,21 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     internal bool DrawSky(MapAssets assets, FreeCamera camera, float linearLightScale = 1f)
     {
         ArgumentNullException.ThrowIfNull(assets);
+
+        return DrawSky(assets.SkyFaces, camera, linearLightScale);
+    }
+
+    /// <summary><see cref="DrawSky(MapAssets, FreeCamera, float)"/> over six faces of the caller's.</summary>
+    /// <param name="faces">The faces, in the sky's order.</param>
+    /// <param name="camera">The view.</param>
+    /// <param name="linearLightScale"><c>LINEAR_LIGHT_SCALE</c>.</param>
+    /// <returns>False when there are not six.</returns>
+    internal bool DrawSky(IReadOnlyList<MapTexture?> faces, FreeCamera camera, float linearLightScale = 1f)
+    {
+        ArgumentNullException.ThrowIfNull(faces);
         ArgumentNullException.ThrowIfNull(camera);
 
-        if (assets.SkyFaces.Count != SkyboxGeometry.Faces)
+        if (faces.Count != SkyboxGeometry.Faces)
         {
             return false;
         }
@@ -443,7 +460,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         using SkyboxRenderer sky = SkyboxRenderer.Create(_device);
         List<ComPtr<ID3D11ShaderResourceView>> held = [];
 
-        sky.UploadFaces(_device, _context, assets.SkyFaces, held);
+        sky.UploadFaces(_device, _context, faces, held);
 
         Viewport viewport = PixelCentre.Scene(0f, 0f, _width, _height);
 

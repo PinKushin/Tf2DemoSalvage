@@ -20,8 +20,8 @@ namespace Tf2DemoSalvage.Render;
 /// 3.2 s for a 512² Night Owl and 33 s at 2048² (probe `paint-kits composite`, 2026-11-16), where a weapon's composite is
 /// asked for as soon as it is drawn.
 ///
-/// *Interpolated, each named where it is decided:* source textures read through hardware sRGB and trilinear filtering
-/// (the reference uses the exact curve and a footprint-chosen mip, findings 111 §6); a source without a file mip chain
+/// *Interpolated, each named where it is decided:* source textures read through hardware sRGB (the reference repeats every
+/// texture and uses the exact curve and a footprint-chosen mip, findings 111 §6); a source without a file mip chain
 /// gets one generated; the result keeps RGBA8 with generated mips where the engine compresses to runtime DXT5 (§3.8).
 /// </remarks>
 public sealed unsafe class CompositorRenderer : IDisposable
@@ -39,7 +39,10 @@ public sealed unsafe class CompositorRenderer : IDisposable
         Texture2D input1 : register(t1);
         Texture2D input2 : register(t2);
         Texture2D input3 : register(t3);
-        SamplerState wrap : register(s0);
+        SamplerState own0 : register(s0); // each input's own flags choose its sampler (B1003)
+        SamplerState own1 : register(s1);
+        SamplerState own2 : register(s2);
+        SamplerState own3 : register(s3);
 
         struct VsOut { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
 
@@ -81,10 +84,10 @@ public sealed unsafe class CompositorRenderer : IDisposable
         float4 PsComposite(VsOut i) : SV_TARGET
         {
             int count = mode.y;
-            float4 c0 = Adjust(input0.Sample(wrap, Uv(i.uv, 0)), levels[0]);
-            float4 c1 = count > 1 ? Adjust(input1.Sample(wrap, Uv(i.uv, 1)), levels[1]) : float4(0, 0, 0, 0);
-            float4 c2 = count > 2 ? Adjust(input2.Sample(wrap, Uv(i.uv, 2)), levels[2]) : float4(0, 0, 0, 0);
-            float4 c3 = count > 3 ? Adjust(input3.Sample(wrap, Uv(i.uv, 3)), levels[3]) : float4(0, 0, 0, 0);
+            float4 c0 = Adjust(input0.Sample(own0, Uv(i.uv, 0)), levels[0]);
+            float4 c1 = count > 1 ? Adjust(input1.Sample(own1, Uv(i.uv, 1)), levels[1]) : float4(0, 0, 0, 0);
+            float4 c2 = count > 2 ? Adjust(input2.Sample(own2, Uv(i.uv, 2)), levels[2]) : float4(0, 0, 0, 0);
+            float4 c3 = count > 3 ? Adjust(input3.Sample(own3, Uv(i.uv, 3)), levels[3]) : float4(0, 0, 0, 0);
 
             if (count < 1)
             {
@@ -145,7 +148,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
     private ComPtr<ID3D11VertexShader> _vertex;
     private ComPtr<ID3D11PixelShader> _pixel;
     private ComPtr<ID3D11Buffer> _constants;
-    private ComPtr<ID3D11SamplerState> _wrap;
+    private readonly TextureSamplers _samplers = new();
     private ComPtr<ID3D11DepthStencilState> _noDepth;
     private ComPtr<ID3D11RasterizerState> _noCull;
 
@@ -159,6 +162,9 @@ public sealed unsafe class CompositorRenderer : IDisposable
     /// <summary>A texture and its two views: read through the sRGB curve, and as stored.</summary>
     private sealed record Views(ComPtr<ID3D11Texture2D> Texture, ComPtr<ID3D11ShaderResourceView> Srgb, ComPtr<ID3D11ShaderResourceView> Linear)
     {
+        /// <summary>Its file's VTF flags; none for a pass's target, which is made without a clamp (findings 111 §4.1).</summary>
+        public uint Flags { get; init; }
+
         public void Release()
         {
             Linear.Dispose();
@@ -203,17 +209,6 @@ public sealed unsafe class CompositorRenderer : IDisposable
         };
         SilkMarshal.ThrowHResult(device.CreateBuffer(in buffer, null, ref _constants));
 
-        // No clamp flag is set on any compositor texture or target (findings 111 §4.1), so every sampler wraps.
-        SamplerDesc sampler = new()
-        {
-            Filter = Filter.MinMagMipLinear,
-            AddressU = TextureAddressMode.Wrap,
-            AddressV = TextureAddressMode.Wrap,
-            AddressW = TextureAddressMode.Wrap,
-            MaxLOD = float.MaxValue,
-        };
-        SilkMarshal.ThrowHResult(device.CreateSamplerState(in sampler, ref _wrap));
-
         DepthStencilDesc depth = default;
         SilkMarshal.ThrowHResult(device.CreateDepthStencilState(in depth, ref _noDepth));
 
@@ -256,7 +251,6 @@ public sealed unsafe class CompositorRenderer : IDisposable
             context.VSSetShader(_vertex, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
             context.PSSetShader(_pixel, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
             context.PSSetConstantBuffers(0, 1, ref _constants);
-            context.PSSetSamplers(0, 1, ref _wrap);
             context.OMSetDepthStencilState(_noDepth, 0);
             context.RSSetState(_noCull);
             context.OMSetBlendState(default(ComPtr<ID3D11BlendState>), blendFactor, 0xFFFFFFFF);
@@ -318,6 +312,10 @@ public sealed unsafe class CompositorRenderer : IDisposable
             }
 
             views[i] = input.Srgb ? bound.Srgb : bound.Linear;
+
+            ComPtr<ID3D11SamplerState> own = _samplers.Of(device, bound.Flags);
+
+            context.PSSetSamplers((uint)i, 1, ref own);
         }
 
         Views target = Target(device, plan.Width, plan.Height, mips: 1, generate: false);
@@ -470,7 +468,9 @@ public sealed unsafe class CompositorRenderer : IDisposable
             return cached;
         }
 
-        Views? views = source(name) is { IsErrorTexture: false, Image.IsEmpty: false } texture ? Upload(device, context, texture) : null;
+        Views? views = source(name) is { IsErrorTexture: false, Image.IsEmpty: false } texture && Upload(device, context, texture) is { } uploaded
+            ? uploaded with { Flags = texture.Flags }
+            : null;
         _sources[name] = views;
         return views;
     }
@@ -634,7 +634,7 @@ public sealed unsafe class CompositorRenderer : IDisposable
         _vertex.Dispose();
         _pixel.Dispose();
         _constants.Dispose();
-        _wrap.Dispose();
+        _samplers.Dispose();
         _noDepth.Dispose();
         _noCull.Dispose();
     }

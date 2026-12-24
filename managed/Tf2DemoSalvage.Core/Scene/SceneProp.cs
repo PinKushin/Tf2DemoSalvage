@@ -637,6 +637,7 @@ public readonly record struct ScenePose
 /// </param>
 /// <param name="ShieldFalloff">What <c>ShieldFalloff</c> writes for a resist's bubble (B991); null for everything else.</param>
 /// <param name="AssociatedItem">The item of the weapon <paramref name="WeaponAssociatedWith"/> names; null with it (B1002).</param>
+/// <param name="GibItem">The item a corpse's copy of a hat was given (`c_tf_player.cpp:10229`), for its tint (B1004); null for everything else.</param>
 public sealed record SceneProp(
     int EntityIndex,
     string ModelPath,
@@ -816,7 +817,11 @@ public sealed record SceneProp(
 
     // **The item of the weapon a wearable draws with** (B1002), which its skin asks first (`tf_item_wearable.cpp:659`): read
     // where the handle resolves, since that weapon may be in no prop list.
-    (int? DefinitionIndex, EconAttributeWire? Econ)? AssociatedItem = null);
+    (int? DefinitionIndex, EconAttributeWire? Econ)? AssociatedItem = null,
+
+    // **The item a corpse's copy of a hat holds** (B1004), which only its tint asks. Apart from `ItemDefinitionIndex`, whose
+    // readers give an item its forced material, extra models and effects: an entity no update reaches has none of them.
+    (int? DefinitionIndex, EconAttributeWire? Econ)? GibItem = null);
 
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>
 /// <param name="ModelPath">What <c>m_nModelIndex</c> named.</param>

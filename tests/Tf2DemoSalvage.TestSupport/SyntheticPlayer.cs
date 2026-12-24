@@ -1257,6 +1257,9 @@ internal static class SyntheticPlayer
     /// </param>
     /// <param name="feignDeath">Whether each corpse is a feign death (<c>m_bFeignDeath</c>), in the schema only when set.</param>
     /// <param name="disguiseTeam">The dead player's <c>m_nDisguiseTeam</c>, in the schema only when set.</param>
+    /// <param name="wasDisguised">
+    /// Whether each corpse says <c>m_bWasDisguised</c>, and the second hat is the disguise's; both in the schema only when set.
+    /// </param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1275,7 +1278,8 @@ internal static class SyntheticPlayer
         (int Tick, bool FirstDisguised, bool SecondDisguised)? updatedTwiceAt = null, bool gearUpdatedAtCreation = false,
         bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
         (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null,
-        bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false, int? disguiseTeam = null)
+        bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false, int? disguiseTeam = null,
+        bool wasDisguised = false)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1357,6 +1361,7 @@ internal static class SyntheticPlayer
                     Table("m_Item", "DT_ScriptCreatedItem"),
                     Table("m_nModelIndexOverrides", "m_nModelIndexOverrides"),
                     UnsignedInt("m_hWeaponAssociatedWith", bits: 21),
+                    .. wasDisguised ? [UnsignedInt("m_bDisguiseWearable", bits: 1)] : Array.Empty<SendProperty>(),
                 ]),
                 // `MAX_VISION_MODES` elements, keyed as the real trace keys them.
                 new SendTable("m_nModelIndexOverrides", NeedsDecoder: true,
@@ -1371,6 +1376,7 @@ internal static class SyntheticPlayer
                     playerHandle ? UnsignedInt("m_hPlayer", bits: 21) : UnsignedInt("m_iPlayerIndex", bits: 7),
                     .. damageCustom is null ? Array.Empty<SendProperty>() : [UnsignedInt("m_iDamageCustom", bits: 8)],
                     .. feignDeath ? [UnsignedInt("m_bFeignDeath", bits: 1)] : Array.Empty<SendProperty>(),
+                    .. wasDisguised ? [UnsignedInt("m_bWasDisguised", bits: 1)] : Array.Empty<SendProperty>(),
                 ]),
                 ArrayTable("m_iTeam"),
                 new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iTeam", "m_iTeam")]),
@@ -1411,6 +1417,11 @@ internal static class SyntheticPlayer
             if (index == SecondHatEntityIndex)
             {
                 values["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red);
+
+                if (wasDisguised)
+                {
+                    values["m_bDisguiseWearable"] = PropertyValue.FromInt(1);
+                }
             }
 
             // The pack's owner, whose condition opens it (`tf_item_wearable.cpp:476-494`).
@@ -1484,6 +1495,11 @@ internal static class SyntheticPlayer
             if (feignDeath)
             {
                 sent["m_bFeignDeath"] = PropertyValue.FromInt(1);
+            }
+
+            if (wasDisguised)
+            {
+                sent["m_bWasDisguised"] = PropertyValue.FromInt(1);
             }
 
             return Entity(decoder, RagdollClassId, RagdollEntityIndex, sent) with { UpdateType = update };

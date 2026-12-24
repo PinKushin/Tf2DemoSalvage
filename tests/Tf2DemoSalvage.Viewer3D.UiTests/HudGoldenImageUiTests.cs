@@ -60,10 +60,11 @@ public sealed class HudGoldenImageUiTests
     /// outline, label and bar match TF2's by eye at 3x, and the cells that differ are where TF2's first-person medigun
     /// hand sits behind the translucent background and ours does not — the viewmodels differ, which a HUD golden cannot
     /// isolate. Before the port there was no meter at all (the control below measures that absence). **Class and
-    /// health: worst 24.8, 20.2, now 13.5**, the model again (B559, unknown cause).
+    /// health: worst 24.8, 20.2, 13.5, and 11.3 on 2026-12-24, so no longer `[Explicit]`**: B1003, the cross and the panel's
+    /// border read from their top level. What is left is the model again (B559, unknown cause), so its headroom is 0.7.
     /// </remarks>
     [TestCase("ubercharge meter", 1078, 630, 1262, 702, Explicit = true, Reason = "red: worst cell 80.3 from the viewmodel behind it, not the meter (finding 78)")]
-    [TestCase("class and health", 0, 585, 200, 705, Explicit = true, Reason = "red: worst cell 13.5 against 12, the class model's brightness, unknown cause (B559)")]
+    [TestCase("class and health", 0, 585, 200, 705)]
     public void Medic_TheElement_MatchesTf2(string element, int x0, int y0, int x1, int y1) =>
         Measure("hud_cp_process_f12_medic.png", MedicTick, element, new Rectangle(x0, y0, x1 - x0, y1 - y0));
 
@@ -73,12 +74,13 @@ public sealed class HudGoldenImageUiTests
     /// comparisons above are red for the reasons they state. A tighter tolerance, because the viewer repeats itself
     /// to the printed digit (D219).
     ///
-    /// **Regenerated 2026-11-04** (B688): `52000ff5`, B636's fix, made the world behind the panels draw at the frame's tone-map
+    /// **Regenerated 2026-12-24** (B1003): the crosses, portraits and borders had been read through smaller mip levels and
+    /// were blurred, as TF2's are not. Before it, **2026-11-04** (B688): `52000ff5`, B636's fix, made the world behind the panels draw at the frame's tone-map
     /// scale, about 0.68 of what these images had recorded, and everything in the boxes that moved is explained by that (the
     /// measurement: B688). Before it, **2026-10-19**, because the images predated B552 and the HUD tone-map fix (ammo worst 57.8).
     /// **The recipe**: the viewer exactly as `Compare` runs it, at 1280x720
-    /// (`TF2VIEW_VIEWPORT_SIZE=1280x720`), `+volume 0 &lt;the lcor demo&gt; --tick N --shot out.png --first-person
-    /// +cl_showfps 0`, with N = `SoldierTick` (1830) for the soldier image and `MedicTick` (4600) for the medic one,
+    /// (`TF2VIEW_VIEWPORT_SIZE=1280x720 TF2VIEW_NO_CONFIGS=1`), `+volume 0 &lt;the lcor demo&gt; --tick N --shot out.png
+    /// --first-person +cl_showfps 0 +cl_hud_playerclass_use_playermodel 1`, with N = `SoldierTick` (1830) for the soldier image and `MedicTick` (4600) for the medic one,
     /// the output copied over `Goldens/Hud/regression_lock_ours_hud_soldier.png` and `…_medic.png`. **Both images were
     /// looked at by eye before being kept**: the ammo "4 20" drawn over its shadow, the soldier and medic portraits
     /// present, the HUD whole (the medic's meter at 0%).

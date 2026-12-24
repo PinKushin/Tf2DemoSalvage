@@ -129,6 +129,39 @@ public sealed class CompositorRenderTests
     private static double Srgb(double linear) =>
         linear <= 0.0031308 ? linear * 12.92 : (1.055 * Math.Pow(linear, 1d / 2.4)) - 0.055;
 
+    /// <summary>Each source is read by its own VTF flags (B1003): a sticker's border shows nothing past its edge.</summary>
+    /// <remarks>
+    /// `CTexture::SetFilteringAndClampingMode`, `materialsystem.dll` `0x18003ef90`. White beside black, moved half a width along: the
+    /// right half of the composite is past the texture's edge, so white again, the black last texel, or the border's clear black. The
+    /// left half is the black texel in all three. The first input is white and repeats, so the second is read by no
+    /// sampler but its own.
+    /// </remarks>
+    [TestCase(0u, 255, 255)]
+    [TestCase(0xCu, 0, 255)]
+    [TestCase(0x2000000Cu, 0, 0)]
+    public void Composite_ASourceReadPastItsEdge_IsWhatItsOwnFlagsSay(uint flags, int colour, int alpha)
+    {
+        using OffscreenTarget target = SdkReference.Skip.Unless(OffscreenTarget.TryCreate(8, 8), "no Direct3D");
+        MapTexture halves = Source(flags, 255, 0);
+        MapTexture white = Source(0u, 255, 255);
+        CompositorPlan plan = TextureCompositor.Create(
+            Recipe(Multiply(Lookup("w", ("translate_u", "0.5 0.5")), Lookup("a", ("translate_u", "0.5 0.5")))), 8, 8, 2, 0x1234ul)
+            .ShouldNotBeNull().Plan().ShouldNotBeNull();
+
+        byte[] drawn = target.Composite(plan, name => name == "a" ? halves : white).ShouldNotBeNull();
+        int right = ((4 * 8) + 6) * 4;
+        int left = ((4 * 8) + 2) * 4;
+
+        (drawn[left], drawn[left + 3]).ShouldBe(((byte)0, (byte)255), "the control: the texture's own black");
+        (drawn[right], drawn[right + 3]).ShouldBe(((byte)colour, (byte)alpha));
+
+        static MapTexture Source(uint flags, byte left, byte right) => new(
+            2, 1, 2, 1, TextureImage.Rgba(new byte[] { left, left, left, 255, right, right, right, 255 }), IsTransparent: false)
+        {
+            Flags = flags | 1u,
+        };
+    }
+
     [Test]
     public void Composite_ATextureThatDoesNotLoad_Fails()
     {

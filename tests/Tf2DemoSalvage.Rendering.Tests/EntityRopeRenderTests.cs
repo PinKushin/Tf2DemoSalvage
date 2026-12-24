@@ -74,9 +74,9 @@ public sealed class EntityRopeRenderTests
     /// <remarks>
     /// **The back pass is darkened by <c>cable/cablenormalmap</c>** (`cable_ps2x.fxc:40-49`, B478): its blue squared, which
     /// is at most one. Eight units from the cable — one past the near plane — the strip is eight pixels down the centre
-    /// column. The control is the same batch without its normal map, drawn by the same renderer. **What was expected and
-    /// not seen**: B478 filed the term as shading the strip "like a cylinder"; at this size the edge-to-middle ratio is the
-    /// same with and without it, so the measured effect is an overall darkening, not a profile.
+    /// column. The control is the same batch without its normal map, drawn by the same renderer. **And darker at its edges than
+    /// its middle**, "like a cylinder", as B478 filed it: not seen while every sprite was read without anisotropy, which took
+    /// the strip's width from a mip as coarse as its length asked for (B1003).
     /// </remarks>
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
@@ -100,9 +100,9 @@ public sealed class EntityRopeRenderTests
             (int bumpedTotal, double bumped) = Column(target, matrix, assets, lit);
             (int flatTotal, double flat) = Column(target, matrix, assets, lit with { Material = lit.Material with { CableBump = null } });
 
-            // Measured 2026-10-06: 1760 against 2056 down the centre column, the edge-to-middle ratio 1 either way.
             bumpedTotal.ShouldBeLessThan(flatTotal * 9 / 10, "b² is at most one, and below it over the map");
-            bumped.ShouldBe(flat, 0.05, "no across-the-width profile is resolved at eight pixels");
+            flat.ShouldBe(1.0, 0.05, "the base alone is as light at its edges");
+            bumped.ShouldBeLessThan(0.85, "the map's normals lean away at the edges");
         }
     }
 

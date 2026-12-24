@@ -111,6 +111,9 @@ internal sealed unsafe partial class WorldRenderer
 
                 _composites[name] = view;
 
+                // Over whatever a freed view left there: a composite repeats and is anisotropic (findings 111 §4.3).
+                NoteSampling(view, 0);
+
                 if (view.Handle is null)
                 {
                     DecodeLog.Lost("render", $"war paint {name} did not composite; its weapon keeps its own texture");

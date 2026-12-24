@@ -435,7 +435,7 @@ public static class RagdollProps
             // **The dead player's face** (B513, `C_TFRagdoll::SetupWeights`).
             FaceOf: corpse.PlayerIndex));
 
-        int worn = Worn(corpse, drawnAs, at, into, items, look.Material, gearVision, skins);
+        int worn = Worn(corpse, drawnAs, at, into, items, look.Material, gearVision, skins, bodygroups);
 
         return 1 + worn + Pieces();
     }
@@ -626,6 +626,7 @@ public static class RagdollProps
     /// </param>
     /// <param name="gearVision">The flags a corpse took its gear with (<see cref="Fill"/>), or null.</param>
     /// <param name="skins">What each item's own `GetSkin()` says (<see cref="Fill"/>), or null.</param>
+    /// <param name="bodygroups">Each item model's part table (<see cref="Fill"/>), or null.</param>
     /// <returns>How many were added.</returns>
     /// <remarks>
     /// **Bone-merged onto the corpse, which is how they were worn in life.** The engine builds a
@@ -663,7 +664,8 @@ public static class RagdollProps
         ItemSchema? items,
         string? material,
         Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision,
-        ItemSkin? skins)
+        ItemSkin? skins,
+        IModelBodygroups? bodygroups)
     {
         if (corpse.Worn is not { Count: > 0 } worn)
         {
@@ -715,11 +717,22 @@ public static class RagdollProps
                 // (`baseentity_shared.cpp:2360-2371`), so a worn item never carries one — the
                 // corpse's bones place it.
                 // `pAttachment->m_nSkin = pItem->GetSkin()` (`c_tf_player.cpp:10239`).
-                new ScenePose { Skin = skins?.Corpse(wearing, corpse.Team ?? 0) ?? (corpse.Team == SceneTeams.Red ? 0 : 1) },
+                new ScenePose
+                {
+                    Skin = skins?.Corpse(wearing, corpse.Team ?? 0) ?? (corpse.Team == SceneTeams.Red ? 0 : 1),
+
+                    // `UsesPerClassBodygroups( GetTeamNumber() )`, then `SetBodygroup( 1, pRagdoll->GetClass() - 1 )`, "Classes start
+                    // at 1, bodygroups at 0" (`:10244-10249`). The player's team is the ragdoll's (`tf_player.cpp:15625`).
+                    Body = wearing.ItemDefinitionIndex is { } definition && items?.UsesPerClassBodygroups(definition, corpse.Team ?? 0) == true
+                        ? bodygroups?.SetBodygroup(model, 1, (corpse.PlayerClass ?? 0) - 1, 0) ?? 0
+                        : 0,
+                },
                 AttachedTo: drawnAs,
                 BoneMerged: true,
                 OwnedBy: drawnAs,
                 ClassName: WearableClassName,
+                TeamNumber: corpse.Team,
+                GibItem: wearing.Item is { } own ? (own.DefinitionIndex, own.Wire) : null,
 
                 // The corpse's own gold or ice, applied again here — `SetMaterialOverride` on each
                 // followed econ entity, quoted above. Null for every ordinary corpse.
