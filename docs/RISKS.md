@@ -50715,6 +50715,18 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1006 — the scheduled mutation runs find no test, and Core's ran out of its time before that (2026-12-24) — FIXED (branch `fix/b1006-mutation-sdk`)
+
+*Observed*: every Linux job of the scheduled Mutation workflow has stopped at test discovery since 2026-11-13, so none has tested a mutant; the Windows job
+passes. The same commit passed on runner image `ubuntu26/20261101.186` and failed on `ubuntu26/20261111.196`, whose readme adds .NET SDK 11.0.100, and nothing
+here pins an SDK. *Inferred*, not proved: Stryker.NET 4.16.0 cannot discover tests through that SDK. *Fix*: Stryker.NET 5.2.0 (`dotnet-tools.json`). Run
+51593876111 on the branch found its tests and tested its mutants, where run 51593880163 on `main`, the same minute, found none.
+
+Before that the Core job was cancelled at its 150 minutes every day, having outgrown them. Its daily run now mutates the last week's changes and Sunday's all of
+it, under 350 minutes, as the corpus job does (`mutation.yml`). The first Sunday says whether it fits.
+
+*Not proved here*: the scheduled path itself, which only a schedule runs; a manual run takes the branch for `--since:main` or everything.
+
 ## B1003 — the world's textures all repeat, whatever their VTF says (2026-12-24) — OPEN
 
 *Read*: `WorldRenderer` samples a base, normal, detail or tint texture through one repeating sampler (`wrapSampler`), and only the HUD's renderer asks

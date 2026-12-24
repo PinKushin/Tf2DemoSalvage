@@ -3,7 +3,7 @@
 # Two schedules in one workflow, because the projects differ in cost by two orders of magnitude
 # after the split in DECISIONS.md D25:
 #
-#   Core.Tests    558 synthetic tests, no corpus   ~4 min    daily
+#   Core.Tests    synthetic tests, no corpus       hours     daily, the week's changes; all of it weekly
 #   Cli.Tests      51 tests, needs one demo        ~1 min    daily
 #   Corpus.Tests   63 tests, walks 305 MB          hours     weekly
 #
@@ -59,12 +59,20 @@ jobs:
     # leaves room for the mutant count to grow by half; when a run nears it, look for a new slow
     # test before raising it again. A job killed at the timeout uploads nothing and the
     # `if-no-files-found: error` below then reports a second, misleading failure.
-    timeout-minutes: 150
+    #
+    # It outgrew 150 as well and was cancelled there every day (B1006), so the daily run mutates the
+    # last week's changes, as the corpus and projects jobs do, and Sunday's mutates everything, under
+    # the ceiling those two have. Its healthy time today is not known; replace this from the first Sunday.
+    # measured healthy: ~96 min (2026-10-11, run 38150295652)
+    timeout-minutes: 350
     steps:
       # No Git LFS here at all. After the D25 split this project is entirely synthetic - it does
       # not read a single demo - so it costs none of the account's 1 GiB/month LFS bandwidth and
       # needs no cache.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # --since needs the week's history.
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68  # v6.0.0
         with:
@@ -74,7 +82,19 @@ jobs:
 
       - name: Stryker (Core)
         working-directory: tests/Tf2DemoSalvage.Core.Tests
-        run: dotnet stryker ${{ inputs.since && '--since:main' || '' }}
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          SINCE: ${{ inputs.since }}
+        run: |
+          # NOT `--since:main` on a schedule: that runs on main and diffs it against itself (see the corpus job).
+          since=""
+          if [ -n "$SCHEDULE" ] && [ "$SCHEDULE" != "$WEEKLY_CRON" ]; then
+            since=$(git rev-list -1 --before='7 days ago' HEAD)
+          elif [ "$SINCE" = "true" ]; then
+            since=origin/main
+          fi
+          echo "mutating ${since:+changes since }${since:-everything}"
+          dotnet stryker ${since:+--since:"$since"}
 
       - name: Upload report
         if: always()
