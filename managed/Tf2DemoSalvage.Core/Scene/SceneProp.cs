@@ -816,7 +816,7 @@ public sealed record SceneProp(
 
     // **The item of the weapon a wearable draws with** (B1002), which its skin asks first (`tf_item_wearable.cpp:659`): read
     // where the handle resolves, since that weapon may be in no prop list.
-    (int? DefinitionIndex, EconAttributeWire Econ)? AssociatedItem = null);
+    (int? DefinitionIndex, EconAttributeWire? Econ)? AssociatedItem = null);
 
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>
 /// <param name="ModelPath">What <c>m_nModelIndex</c> named.</param>
@@ -863,7 +863,7 @@ public readonly record struct ScenePropFacts(
     int MoveType = 0,
     VisionModels? Vision = null,
     SceneCollision? Collision = null,
-    (int? DefinitionIndex, EconAttributeWire Econ)? AssociatedItem = null)
+    (int? DefinitionIndex, EconAttributeWire? Econ)? AssociatedItem = null)
 {
     /// <summary>Which of Valve's model types the path names (<see cref="SceneMath.KindOf"/>).</summary>
     public SceneModelKind Kind => SceneMath.KindOf(ModelPath, ItemDefinitionIndex);

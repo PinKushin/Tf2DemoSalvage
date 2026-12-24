@@ -127,7 +127,8 @@ public sealed class ItemSkin(WeaponModels weapons)
     {
         int team = worn.WearerTeam ?? corpseTeam;
 
-        // Not held, so nothing it sent is known: its wearer's team, which the server gives it.
+        // Not held, so nothing it sent is known: its wearer's team, which the server gives it on equip (`econ_wearable.cpp:198`).
+        // Interpolated: an engine client always holds the wearable it copies.
         if (worn.Item is not { } item)
         {
             return Worn(worn.ItemDefinitionIndex, null, team);

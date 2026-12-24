@@ -2241,7 +2241,9 @@ public sealed class DemoHost : IDisposable
             ModelPath = entity.ModelPath ?? string.Empty,
             AttachedTo = attachedTo,
             WeaponAssociatedWith = weapon is null ? null : received.Associated,
-            AssociatedItem = weapon is null ? null : (weapon.ItemDefinitionIndex(), ItemFields.EconWire(weapon)),
+            AssociatedItem = weapon is null
+                ? null
+                : (weapon.ItemDefinitionIndex(), ItemFields.Kept(entity.Drawn?.Facts.AssociatedItem?.Econ, ItemFields.EconWire(weapon))),
             Collision = entity.Collision,
             Received = received.Facts.ItemDefinitionIndex is null ? null : entity.ItemReceived,
             EffectsReceived = entity.EffectsReceived,

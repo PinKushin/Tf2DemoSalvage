@@ -83,7 +83,7 @@ public sealed class ItemSkinConformanceTests
         ItemSkin skins = Skins();
 
         skins.Of(Weapon(Golden) with { WeaponState = null }, [Player(Blu)]).ShouldBe(Wire, "no weapon and no wearable");
-        skins.Of(Weapon(Golden) with { FirstPerson = true },[Player(Blu)]).ShouldBe(Wire, "asked as a view model");
+        skins.Of(Weapon(Golden) with { FirstPerson = true }, [Player(Blu)]).ShouldBe(Wire, "asked as a view model");
     }
 
     [Test]
@@ -160,7 +160,6 @@ public sealed class ItemSkinConformanceTests
             Worn =
             [
                 new SceneWornItem("models/golden.mdl", Golden, Item: golden) { OwnTeam = Blu },
-                new SceneWornItem("models/plain.mdl", Plain, Item: Record("CTFWearable", Plain)),
                 new SceneWornItem("models/shell.mdl", Plain, Item: Record("CTFWearable", Plain), AssociatedWeapon: golden),
                 new SceneWornItem("models/canteen.mdl", Plain, Item: Record(ItemSkin.PowerupBottleClass, Plain)),
 
@@ -173,6 +172,10 @@ public sealed class ItemSkinConformanceTests
                 // A disguise's gear: its weapon's skin for the disguise's team, its own for its own.
                 new SceneWornItem("models/disguise-shell.mdl", Plain, Item: Record("CTFWearable", Plain), AssociatedWeapon: golden) { WearerTeam = Red, OwnTeam = Blu },
                 new SceneWornItem("models/disguise-hat.mdl", Golden, Item: golden) { WearerTeam = Blu, OwnTeam = Red },
+
+                // A red wearer's: a team never sent is 0, which is not red, and one not held is his.
+                new SceneWornItem("models/unsent.mdl", Plain, Item: Record("CTFWearable", Plain)) { WearerTeam = Red },
+                new SceneWornItem("models/unheld.mdl", Plain) { WearerTeam = Red },
             ],
         };
         List<SceneProp> scene = [];
@@ -181,8 +184,9 @@ public sealed class ItemSkinConformanceTests
 
         scene.ConvertAll(static prop => (prop.ModelPath, prop.Pose.Skin)).ShouldBe(
             [
-                ("models/player/scout.mdl", 1), ("models/golden.mdl", 9), ("models/plain.mdl", 1), ("models/shell.mdl", 9), ("models/canteen.mdl", 0),
+                ("models/player/scout.mdl", 1), ("models/golden.mdl", 9), ("models/shell.mdl", 9), ("models/canteen.mdl", 0),
                 ("models/set.mdl", 1), ("models/disguise-shell.mdl", 8), ("models/disguise-hat.mdl", 8),
+                ("models/unsent.mdl", 1), ("models/unheld.mdl", 0),
             ]);
     }
 

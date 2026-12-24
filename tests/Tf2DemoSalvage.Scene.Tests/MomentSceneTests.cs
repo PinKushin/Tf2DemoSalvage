@@ -2665,8 +2665,7 @@ public sealed class MomentSceneTests
         SceneProp gun = ItemSkinConformanceTests.Weapon(ItemSkinConformanceTests.Golden);
         SceneProp shell = ItemSkinConformanceTests.Wearable(ItemSkinConformanceTests.Plain) with
         {
-            WeaponAssociatedWith = (40, 0),
-            AssociatedItem = (gun.ItemDefinitionIndex, gun.Econ.ShouldNotBeNull()),
+            AssociatedItem = (gun.ItemDefinitionIndex, gun.Econ),
             BoneMerged = true,
             AttachedTo = 3,
         };

@@ -301,6 +301,32 @@ public sealed class DemoHostCorpseConformanceTests
     }
 
     /// <summary>
+    /// A wearable made anew by an update keeps its weapon's attributes as the same object while they say the same: the scene
+    /// remembers an item's skin by that object and forgets none.
+    /// </summary>
+    [Test]
+    public void PropsInto_AWearableUpdated_KeepsItsWeaponsAttributesObject()
+    {
+        using DemoHost host = Host(SyntheticPlayer.DemoOfACorpse(Soldier, string.Empty, gear: true, gearAt: 101));
+        HashSet<object> made = new(ReferenceEqualityComparer.Instance);
+        HashSet<object> attributes = new(ReferenceEqualityComparer.Instance);
+        List<SceneProp> props = [];
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            host.PropsInto(props);
+            foreach (SceneProp hat in props.Where(static prop => prop.ItemDefinitionIndex == 30))
+            {
+                made.Add(hat);
+                attributes.Add(hat.AssociatedItem.ShouldNotBeNull().Econ.ShouldNotBeNull());
+            }
+        }
+
+        made.Count.ShouldBeGreaterThan(1, "the control: the update made the prop anew");
+        attributes.Count.ShouldBe(1);
+    }
+
+    /// <summary>
     /// `CTFWearable::GetSkin` asks for the disguise's team while the wearer is disguised to the viewer's team
     /// (`tf_item_wearable.cpp:633-653`, B1002), and for his own to his own.
     /// </summary>
