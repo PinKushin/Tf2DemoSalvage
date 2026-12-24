@@ -111,6 +111,9 @@ internal sealed unsafe partial class WorldRenderer
 
                 _composites[name] = view;
 
+                // Of no file, so none of a freed view's flags either. *Interpolated:* what the engine creates it with was not read.
+                NoteSampling(view, 0);
+
                 if (view.Handle is null)
                 {
                     DecodeLog.Lost("render", $"war paint {name} did not composite; its weapon keeps its own texture");
