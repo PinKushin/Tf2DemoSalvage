@@ -947,7 +947,7 @@ public sealed class FrameParticles
         _glowEye = mainEye;
 
         IReadOnlyList<ParticleBatch> lightGlow = _lightGlows.Build(
-            frame.Host?.Entities?.All ?? [],
+            frame.Host?.Entities,
             frame.Host?.CurTime ?? 0f,
             mainEye,
             map?.SpriteMaterials?.TryGetValue(LightGlows.Material, out EngineSprite glowSprite) is true ? glowSprite : null,

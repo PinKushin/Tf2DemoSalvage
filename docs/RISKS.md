@@ -50782,8 +50782,8 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 
 **Built** as `ClientSniperDot` (the receive) and `SniperDots` (where it lands and its two sprites), traced by the bullets' own trace (`ClientShots.LinesOf`)
 without a bullet's look past the world. *Observed*: a bot's dot on a wall of `koth_product_final` and the recorder's own through his scope, each in TF2 and in
-ours from the recording of it: the same place and size, the bot's within 3 of 255 at its middle. *Measured* on two dots in a Debug build: 0.28 ms a frame, and
-nothing with none. *Not built*: `CAM_IsThirdPerson()`, a taunt's camera in the recorder's own demo, and the Mann vs. Machine laser. *Not looked at*: blue's, one on
+ours from the recording of it: the same place and size, the bot's within 3 of 255 at its middle. *Measured* on two dots in a Debug build
+(`docs/measurements/2026-12-23-b989-sniper-dots.md`): 0.28 ms a frame, and nothing with none. *Not built*: `CAM_IsThirdPerson()`, a taunt's camera in the recorder's own demo, and the Mann vs. Machine laser. *Not looked at*: blue's, one on
 a player, one in water or a monitor.
 
 `CSniperDot` (`tf_weapon_sniperrifle.cpp:1587-1661`): a team-colored sprite where his aim ends, its inner size by his charge. In 9 of finding
