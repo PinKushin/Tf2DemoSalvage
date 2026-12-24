@@ -50754,6 +50754,10 @@ comes from a file, reflection cubes included, chosen as the texture is bound (`W
 eye and teeth shaders, which never run together, share the last two. The blob shadow's texture takes the shadow register for its own draw. So a `NOMIP` texture is
 no longer read anisotropically, a sprite sheet with mips now is, and a light warp whose file does not clamp repeats.
 
+*Looked at*, `cp_process_f12`: the HUD's crosses, portraits and panel borders are sharp, as TF2's are, where a smaller mip level blurred them; the world differs
+in distant grass and single pixels. Beside TF2's two HUD captures (`HudGoldenImageUiTests`), exploratory, 2026-12-24: the class portrait's box is off by a mean of
+5.45 a pixel where it was 6.29 (soldier) and 10.28 where it was 11.24 (medic), and the medic's case, parked as red, now passes. What is left there is B559's.
+
 *Counted*, exploratory, 2026-12-24, no record kept: of 30,821 cubes in the pakfiles of the 244 stock maps, 765 are `NOMIP`.
 
 *Not carried*: the lightmap, frame copies, water targets, shadow atlas, the eye's glint and this viewer's own grids and debug views keep a shared sampler, being
