@@ -50719,11 +50719,15 @@ into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindow
 
 *Observed*: every Linux job of the scheduled Mutation workflow has stopped at test discovery since 2026-11-13, so none has tested a mutant; the Windows job
 passes. The same commit passed on runner image `ubuntu26/20261101.186` and failed on `ubuntu26/20261111.196`, whose readme adds .NET SDK 11.0.100, and nothing
-here pins an SDK. *Inferred*, not proved: Stryker.NET 4.16.0 cannot discover tests through that SDK. *Fix*: Stryker.NET 5.2.0 (`dotnet-tools.json`). Run
-51593876111 on the branch found its tests and tested its mutants, where run 51593880163 on `main`, the same minute, found none.
+here pins an SDK. *Inferred*, not proved: Stryker.NET 4.16.0 cannot discover tests through that SDK. *Fix*: Stryker.NET 5.2.0 (`dotnet-tools.json`). A manual
+run of the CLI project on the branch (51593876111) found its 75 tests and tested 128 mutants, where the same on `main` (51593880163), the same minute, found
+none. It ended red all the same, at 75.17% under that project's floor of 80: a manual run fetches no demo, so the tests that read one do nothing. What the CLI
+job itself, which fetches them, scores under 5.2.0 is not known.
 
-Before that the Core job was cancelled at its 150 minutes every day, having outgrown them. Its daily run now mutates the last week's changes and Sunday's all of
-it, under 350 minutes, as the corpus job does (`mutation.yml`). The first Sunday says whether it fits.
+Before that, from 2026-11-04 to 2026-11-12, the Core job was cancelled at its 150 minutes every day (run 43233241629), having outgrown them. Its daily run now
+mutates the last week's changes and Sunday's all of it, under 350 minutes, as the corpus job does (`mutation.yml`). A manual run of Core on the branch (51594360732) found its
+tests and 16,718 mutants to test, twice October's 8,357, and was cut off at the manual job's 150 minutes; at October's rate all of them take about 200, which is
+arithmetic. The first Sunday says whether it fits.
 
 *Not proved here*: the scheduled path itself, which only a schedule runs; a manual run takes the branch for `--since:main` or everything.
 

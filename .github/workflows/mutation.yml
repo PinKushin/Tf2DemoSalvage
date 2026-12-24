@@ -9,21 +9,20 @@
 #
 # Those are the owner's machine. Elsewhere is slower and the gap is large: the same Core project
 # measured 33m05s on the Oracle mutation box (3 OCPU ARM64) — roughly 8x, not the 3x a hosted
-# runner usually costs. Do not size a timeout from the 4-minute figure. (The box is gone, D212;
-# the measurement is kept as history. The other test projects run in the `projects` job below.)
+# runner usually costs. (The box is gone, D212; the measurement is kept as history. The other test
+# projects run in the `projects` job below.)
 #
 # An earlier box run of the same project reported 11m16s and a 37.74% score, and it was neither:
 # it printed "All mutants have been tested" having accounted for 1215 of 1954 mutants. A
 # truncated Stryker run still prints a full report with a plausible percentage, so compare the
 # mutant total against a known-good run before believing either number.
 #
-# The corpus job is gated on the weekly cron so the daily run stays under ten minutes. A manual
-# dispatch runs everything.
+# The corpus and projects jobs run on the weekly cron alone. A manual dispatch runs everything.
 name: Mutation
 
 on:
   schedule:
-    # Daily: the two fast projects.
+    # Daily: Core's last week of changes, the CLI and the viewer.
     - cron: '0 6 * * *'
     # Sunday: everything, including the slow corpus project.
     - cron: '0 7 * * 0'
@@ -54,15 +53,14 @@ jobs:
     if: inputs.project == ''
     runs-on: ubuntu-latest
     # Measured on THIS runner, 2026-10-11 (run 38150295652): 8,357 mutants in 1h35m33s with the
-    # MutationHeavy tests filtered out (tests/STRYKER-NOTES.md). The old 90 was sized from the Oracle
-    # box's 33m05s and the job was cancelled at it every day from 2026-09-30, uploading nothing. 150
-    # leaves room for the mutant count to grow by half; when a run nears it, look for a new slow
-    # test before raising it again. A job killed at the timeout uploads nothing and the
-    # `if-no-files-found: error` below then reports a second, misleading failure.
+    # MutationHeavy tests filtered out (tests/STRYKER-NOTES.md). A job killed at the timeout uploads
+    # nothing and the `if-no-files-found: error` below then reports a second, misleading failure.
     #
-    # It outgrew 150 as well and was cancelled there every day (B1006), so the daily run mutates the
+    # Since doubled: 16,718 mutants on 2026-12-24 (run 51594360732, cut off at 150 minutes), so about
+    # 200 minutes at that rate, which is arithmetic and not a run (B1006). So the daily run mutates the
     # last week's changes, as the corpus and projects jobs do, and Sunday's mutates everything, under
-    # the ceiling those two have. Its healthy time today is not known; replace this from the first Sunday.
+    # the ceiling those two have. Replace this from the first Sunday; when a run nears the ceiling,
+    # look for a new slow test before anything else.
     # measured healthy: ~96 min (2026-10-11, run 38150295652)
     timeout-minutes: 350
     steps:
@@ -353,9 +351,10 @@ jobs:
     # degrades to no-op tests here - use their own jobs for those. Viewer3D is Windows-only.
     if: inputs.project != ''
     runs-on: ${{ contains(inputs.project, 'Viewer3D') && 'windows-latest' || 'ubuntu-latest' }}
-    # The ceiling is the largest project's (the viewer job above), since any project may be named.
-    # measured healthy: ~1 min (Logging.Tests estimate, first run pending - not yet measured)
-    timeout-minutes: 150
+    # The ceiling is the largest project's (Core, the first job above), since any project may be named:
+    # whole, it was cut off at 150 here (run 51594360732, B1006).
+    # measured healthy: ~3 min (2026-12-24, run 51593876111, the CLI project)
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
