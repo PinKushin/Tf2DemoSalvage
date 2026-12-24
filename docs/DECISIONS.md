@@ -9667,6 +9667,13 @@ free for a public repository. Paid hosting is not an option and is not to be pro
   `test-box-lock.sh` and `test-prune.sh` are marked retired and kept for reference. Nothing in
   `build/gate.sh` or `test.yml` depends on a box.
 
+**Amended 2026-12-23: `fuzz-box` was not lost, and fuzzing runs in both places.** It was still up, and
+its 16:00 cron had failed every day since 2026-10-29 (no `git-lfs` on the box, so the self-update's reset
+failed). Offered removal as a duplicate of the workflow, the owner chose to keep it: *"i kinda wanted to
+have both, because cant i stress this box longer and more?"* It gives ARM64 coverage and one 9 h
+`netmessage` run a day, past a hosted job's 6 h limit. `mutation-box` is gone, and nothing may depend on
+`fuzz-box`. Budgets and their measurements: `build/run-measurements.sh`, at the budget `case`.
+
 **What is lost, measured 2026-10-08** (`dotnet test` on a hosted ubuntu runner after installing the TF2
 dedicated server with SteamCMD, `.github/actions/tf2-server`; TF2_FOLDER at its `tf` directory). The
 server is 15 GB (`tf` 14 GB), too large for the 10 GB Actions cache, so it is downloaded each run:

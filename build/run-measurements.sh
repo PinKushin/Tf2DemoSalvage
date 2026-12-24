@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# RETIRED: the Oracle measurement boxes were disabled 2026-10-08 and dropped (D212). Kept for reference, not run.
+# Only `fuzz` still runs, daily at 16:00 on fuzz-box, beside `.github/workflows/fuzz.yml` (D212's
+# 2026-12-23 amendment). mutation-box is gone, so every other mode is kept for reference.
 #
 # Run one long measurement workload on the shared measurement box.
 #
@@ -10,7 +11,7 @@
 #   bash build/run-measurements.sh audio             [--no-pull]
 #   bash build/run-measurements.sh fuzz [seconds]    [--no-pull]
 #
-# `fuzz` runs on fuzz-box, the other three on mutation-box. The split is by WORKLOAD, not by
+# `seconds` is netmessage's budget. `fuzz` runs on fuzz-box, the others ran on mutation-box. The split is by WORKLOAD, not by
 # project — that is the whole convention these boxes are organised under.
 #
 # Modelled on PokemonBattleJournal's build/run-measurements.sh, deliberately: the boxes are
@@ -51,7 +52,7 @@ if [ "${2:-}" -eq "${2:-}" ] 2>/dev/null; then
   LONG_TARGET_SECONDS="$2"
   PULL="${3:-}"
 else
-  LONG_TARGET_SECONDS=14400
+  LONG_TARGET_SECONDS=32400
   PULL="${2:-}"
 fi
 REPO="$HOME/tf2demosalvage"
@@ -369,17 +370,15 @@ if [ "$MODE" = fuzz ]; then
   # Budgets are PER TARGET and deliberately unequal, because the two kinds of target reward time
   # differently. docs/FUZZING.md measured bitreader and varint saturating at roughly 15,000
   # executions: `ft:` stops moving and the remaining runtime finds nothing, so those two are a
-  # regression guard rather than a search and get a few minutes. container and snappy each read a
-  # length out of the data and let it drive further reads or an allocation, which is the shape
-  # that keeps paying — both found real bugs on their first deterministic run — so they get hours.
+  # regression guard rather than a search and get a few minutes. container and snappy found real
+  # bugs early and had 4 h each until 2026-12-23; they have saturated too (see the budget case).
   # Overridable only so the mode itself can be smoke-tested on the box in a couple of minutes.
   # A real run leaves it alone; a scheduled run that quietly used the smoke value would be the
   # "reads like a measurement, measures nothing" failure this repo keeps running into.
   SHORT_TARGET_SECONDS="${FUZZ_SHORT_SECONDS:-600}"
 
-  # Between the two: long enough that a wide target keeps finding coverage, short enough that three
-  # substantial targets still fit inside the slot. See the budget case below for the arithmetic.
-  MEDIUM_TARGET_SECONDS="${FUZZ_MEDIUM_SECONDS:-7200}"
+  # container and snappy. See the budget case below for the arithmetic.
+  MEDIUM_TARGET_SECONDS="${FUZZ_MEDIUM_SECONDS:-1800}"
   FUZZ_OUT="$HOME/tf2-fuzz-out"
 
   rm -rf "$FUZZ_OUT"
@@ -445,6 +444,26 @@ if [ "$MODE" = fuzz ]; then
     exit 1
   fi
 
+  # Prove a crash would be recorded before spending the budget: an empty findings directory and a
+  # harness that cannot write one look identical. The control is the same command on a target that
+  # accepts the input; without it, a harness that always wrote a file would pass.
+  selftest_dir=$(mktemp -d)
+  printf 'selftest' > "${selftest_dir}/input"
+  for probe in selftest varint; do
+    TF2FUZZ_TARGET="$probe" TF2FUZZ_CRASH_DIR="${selftest_dir}/${probe}" "$HOME/libfuzzer-dotnet" \
+      --target_path="${FUZZ_OUT}/Tf2DemoSalvage.Fuzz" \
+      -runs=1 "${selftest_dir}/input" 9>&- >> "${OUT}/selftest.log" 2>&1 || true
+  done
+  saved=$(find "$selftest_dir" -path '*/selftest/crash-*.bin' | wc -l)
+  control=$(find "$selftest_dir" -path '*/varint/crash-*.bin' | wc -l)
+  rm -rf "$selftest_dir"
+  if [ "$saved" != 1 ] || [ "$control" != 0 ]; then
+    echo "ERROR: self-test saved ${saved} reproducer(s), expected 1; control saved ${control}, expected 0." >&2
+    echo "       A real crash could not be trusted to be recorded. See ${OUT}/selftest.log" >&2
+    exit 1
+  fi
+  echo "self-test: a deliberate crash saved its input, and the control saved nothing"
+
   FUZZ_STATUS=0
   for target in bitreader varint container snappy netmessage voiceopus voicecelt voicespeex; do
     # **The voice targets get the SHORT budget deliberately, despite being the highest-value ones.**
@@ -459,14 +478,17 @@ if [ "$MODE" = fuzz ]; then
     # corpus units and was still climbing. A target that has not saturated after a minute is not
     # done in ten.
     #
-    # Not the full LONG budget either, and the reason is the SLOT rather than the target: this run
-    # starts at 19:00 and PokemonBattleJournal's fuzz job starts at 07:00, so twelve hours is the
-    # whole window — and the lock REFUSES rather than queues, so overrunning does not delay their
-    # job, it silently skips it. Two long targets plus this one plus the short ones lands near six
-    # hours, leaving real margin.
+    # So it gets the LONG budget, 9 h. Until 2026-12-23 container and snappy had 4 h each and this had
+    # 2 h, and the eight nights 2026-10-22 to 10-29 say that was backwards: snappy added one unit in
+    # all eight together, container the same one or two each night, netmessage 93 to 199 a night.
+    #
+    # The ceiling is the SLOT: this run starts at 16:00 and PokemonBattleJournal's fuzz job starts at
+    # 07:00, and the lock REFUSES rather than queues, so overrunning does not delay their job, it
+    # silently skips it. 9 h + 2 x 30 min + 5 x 10 min is 10 h 50 min of fuzzing, to about
+    # 03:00, and the build before it and the corpus merge after it, untimed, share the 4 h left.
     case "$target" in
-      container|snappy) budget="$LONG_TARGET_SECONDS" ;;
-      netmessage)       budget="$MEDIUM_TARGET_SECONDS" ;;
+      netmessage)       budget="$LONG_TARGET_SECONDS" ;;
+      container|snappy) budget="$MEDIUM_TARGET_SECONDS" ;;
       *)                budget="$SHORT_TARGET_SECONDS" ;;
     esac
 
@@ -493,13 +515,19 @@ if [ "$MODE" = fuzz ]; then
     # -artifact_prefix writes nothing in this setup (see the harness's Preserving()).
     # -artifact_prefix stays set anyway so that if a future toolchain does start writing
     # artifacts, they land beside ours rather than in the working directory.
+    #
+    # The grep drops libspeex's own line for each rejected input: 6 million of them, 435 MB, in the
+    # 600 s voicespeex run of 2026-12-23. `-a` because fuzzer output can hold bytes that make grep
+    # treat it as binary and drop the rest. Status still comes from PIPESTATUS[0], the fuzzer.
     set +e
     TF2FUZZ_TARGET="$target" TF2FUZZ_CRASH_DIR="$findings_dir" "$HOME/libfuzzer-dotnet" \
       --target_path="${FUZZ_OUT}/Tf2DemoSalvage.Fuzz" \
       -max_total_time="$budget" \
       -artifact_prefix="${findings_dir}/" \
       -print_final_stats=1 \
-      "$corpus_dir" 2>&1 9>&- | tee "${OUT}/fuzz-${target}.log"
+      "$corpus_dir" 2>&1 9>&- \
+      | grep -av --line-buffered '^notification: .*The stream is corrupted\.$' \
+      | tee "${OUT}/fuzz-${target}.log"
     status=${PIPESTATUS[0]}
     set -e
 

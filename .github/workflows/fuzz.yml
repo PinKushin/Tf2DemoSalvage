@@ -20,8 +20,8 @@ on:
   schedule:
     # 05:00 UTC daily, before the mutation run so the two never contend for a runner.
     - cron: '0 5 * * *'
-    # Saturday: the long budgets the Oracle fuzz-box used to run (container/snappy 4 h, netmessage
-    # 2 h, per build/run-measurements.sh); D212.
+    # Saturday: the long budgets fuzz-box had until 2026-12-23 (container/snappy 4 h, netmessage 2 h). It
+    # still runs beside this one, with its own (build/run-measurements.sh); D212.
     - cron: '0 8 * * 6'
   workflow_dispatch:
     inputs:
