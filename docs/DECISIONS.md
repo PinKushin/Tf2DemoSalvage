@@ -12691,3 +12691,17 @@ engine's client keeps it (D89, D283), and a timeline workaround is deleted, not 
 **What still holds.** D270: a seek draws what playing there draws. D292: a jump the walk has yet to reach freezes the last
 frame, which is what stands where D271's approximate frame stood. D275: the HUD hears its whole reach.
 
+## D297 — the rewrite's own bugs and the scrub, then a release, then at least one a week; video export is next (2026-12-24)
+
+**The owner, 2026-12-24**, on hearing that most of the day's bugs were old ones and one was new: *"lets focus on any new from the
+rewrite bugs and making sure the scrub works, then we can do a release and start taking care of bugs and releasing at least once a
+week again"*. Then: *"me saying weekly is at least weekly not a hard cap on cadence, but i dont want more than like 1 a day either"*.
+And of exporting video for editors who make frag videos: *"that was already roadmap, but it needs done like as the next thing after
+the rewrite bugs and release"*, *"a video export to raw ... so video editors can use it for frag vids"*.
+
+**In force, in this order:**
+1. What the rewrite (D283) made worse than beta.71, and the scrub. Older gaps, found or filed, wait; B1008 is parked on its branch.
+2. A release. D285's bar stands: nothing worse than the last one. Its other condition is met: the timeline is out of the code.
+3. Video export, raw, for a video editor. The one feature D277 lets past playback's parity.
+4. Bugs, with a release at least every week and at most one a day. D206's release per user-visible merge gives way to that.
+
