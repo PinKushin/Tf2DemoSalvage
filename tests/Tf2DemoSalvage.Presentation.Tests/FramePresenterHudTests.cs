@@ -1201,9 +1201,9 @@ public sealed class FramePresenterHudTests
 
     /// <summary>
     /// **A rewind to before a chat line draws it no more** (D270, above Valve; B876 fix 10): played to 100 ticks after the
-    /// line, it is drawn whole; a seek back to 300 before it lands where the playthrough has printed nothing, so the history's
-    /// one run is drawn at alpha 0. `Clear` never empties the history, so before the fix the line kept its fade on the
-    /// clock it was printed by. The control: drawn before the rewind.
+    /// line, it is drawn whole; a seek back to 300 before it lands where the playthrough has printed nothing, so the history
+    /// is empty (B1012; until then it held the line at alpha 0). `Clear` never empties the history, so before the fix the
+    /// line kept its fade on the clock it was printed by. The control: drawn before the rewind.
     /// </summary>
     [Test]
     public void Seek_BackBeforeAChatLine_DrawsTheLineNoMore()
@@ -1224,7 +1224,65 @@ public sealed class FramePresenterHudTests
         window.Overlay(line - 300);
 
         before.ShouldBe([("\nhi", 255)], "the control: drawn before the rewind");
-        window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns().ShouldBe([("\nhi", 0)]);
+        window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns().ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// **A seek back after one no frame landed draws the playthrough's chat** (D270, above Valve; B1012): a drag of the slider
+    /// or two jumps in one frame seeks past a line and then to before it, with no HUD frame between. The landing draws the
+    /// line said before the target and none from after it, over the older lines the playthrough's history still holds, faded;
+    /// and the HUD's clock lands a reach after the first seek's landing, never on it, so nothing else heard there lives on.
+    /// </summary>
+    /// <param name="dropped">Whether the first seek is dropped before its landing rather than landed unseen.</param>
+    [Test]
+    public void Seek_AfterOneNoFrameLanded_DrawsThePlaythroughsChat([Values] bool dropped)
+    {
+        int target = Timeline.FirstTick + 1700;
+        DemoMoments whole = WithMessagesAt(
+        [
+            .. new[] { (100, "a"), (200, "b"), (1600, "c"), (1800, "future"), (1900, "end") }.Select(static line =>
+            {
+                byte[] body = [0, .. System.Text.Encoding.UTF8.GetBytes(line.Item2), 0, 1];
+
+                return (Timeline.FirstTick + line.Item1, new INetMessage[] { new UserMessage(SceneUserMessage.SayText, "SayText", body.Length * 8, Body: body) });
+            }),
+        ]);
+        Window played = new(whole, hud: SchemeHud()) { PlaysFrames = true };
+
+        for (int tick = whole.FirstTick; tick <= target; tick++)
+        {
+            played.Wall = (tick - whole.FirstTick) * (double)whole.IntervalPerTick;
+            played.Play(tick);
+            played.Overlay(tick);
+        }
+
+        Window sought = new(whole, hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
+        double reach = WindowReach.HudTicks(new WindowSettings(), whole.IntervalPerTick) * (double)whole.IntervalPerTick;
+
+        sought.Overlay(whole.FirstTick);
+
+        bool droppedUnderWay = false;
+
+        sought.Seek(target + 190, showsMoments: true, afterEachShow: () =>
+        {
+            if (dropped && sought.Frames.Skipping && FadedRuns(sought).Contains(("\nfuture", 255)))
+            {
+                droppedUnderWay = true;
+                sought.Frames.DropSkip();
+            }
+        });
+
+        FadedRuns(sought).ShouldContain(("\nfuture", 255), "the control: the first seek heard the line");
+        (droppedUnderWay, sought.Frames.Skipping).ShouldBe((dropped, false), "the control: dropped under way, or landed");
+
+        sought.Seek(target, showsMoments: true);
+        sought.Overlay(target);
+
+        FadedRuns(played).ShouldBe([("\na", 0), ("\nb", 0), ("\nc", 255)], "the control: the playthrough keeps its faded lines");
+        FadedRuns(sought).ShouldBe(FadedRuns(played));
+        ((double)sought.Frames.Hud.ShouldNotBeNull().Viewport.State.RealTime).ShouldBe(2d * reach, 0.01d);
+
+        static List<(string Text, int Alpha)> FadedRuns(Window window) => window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns();
     }
 
     /// <summary>
@@ -1698,13 +1756,14 @@ public sealed class FramePresenterHudTests
     }
 
     /// <summary>
-    /// **A seek dropped before it lands leaves the HUD's clock alone** (B876 review 10, Fable L4): a seek to 800 ticks in is
-    /// dropped while its window is heard (`DropSkip`, what a demo switch does), and the next frame, at the wall clock's 50 s,
-    /// reads 50 s — the clock the window was given until then. Red with `DropRebuild` keeping `_hudLanding`: that frame took
-    /// the dropped landing's clock plus the ticks between, a clock of another moment.
+    /// **A seek dropped before it lands leaves the HUD's clock running from its landing** (B876 review 10, Fable L4; B1012): a
+    /// seek to 800 ticks in is dropped while its window is heard (`DropSkip`, what a demo switch does), and the next frame, 50
+    /// seconds of wall clock on, reads the landing's 12 s and those 50. Red with `DropRebuild` keeping `_hudLanding`: that
+    /// frame took the dropped landing's clock plus the ticks between, a clock of another moment. Until B1012 it read 50, a
+    /// clock at which a line the dropped seek printed, up to 12, had lived 12 seconds less than it should.
     /// </summary>
     [Test]
-    public void Overlay_AfterASeekDroppedInItsWindow_ReadsTheWallClock()
+    public void Overlay_AfterASeekDroppedInItsWindow_RunsOnFromItsLanding()
     {
         Window sought = new(hud: SchemeHud()) { PlaysFrames = true, Wall = 0d };
         bool dropped = false;
@@ -1729,7 +1788,7 @@ public sealed class FramePresenterHudTests
         sought.Overlay(Timeline.FirstTick + 801);
 
         dropped.ShouldBeTrue("the control: the seek was dropped in its window");
-        sought.Frames.Hud.ShouldNotBeNull().Viewport.State.RealTime.ShouldBe(50f);
+        sought.Frames.Hud.ShouldNotBeNull().Viewport.State.RealTime.ShouldBe(62f, 0.01f);
     }
 
     /// <summary>

@@ -50715,6 +50715,20 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1012 — after a scrub back the chat shows a line from after the moment, and a jump draws the chat's lines too high (2026-12-24) — FIXED (branch `fix/release-scrub`)
+
+*Observed*: `cp_process_f12` at tick 40000, reached by a jump to 45000 and one back, shows "[STV Stats] RED had uber for 55 seconds before using it", which the demo
+sends at tick 44945; reached directly it does not. On `z1800.dem` at 20000 (scrubbed back from 24000) the three lines right for it are a row lower than reached directly.
+
+*Causes*, read. The first: a seek's HUD lands its clock a whole reach after the clock it began on (D275), which is what ends the lines it left, but
+the clock moved on only once a frame was drawn at the landing. Two seeks with no HUD frame between, or one dropped for the next as a dragged slider does, landed on one
+clock, and what the first heard was still fresh. The second: `CHudChat` never empties its history (`CBaseHudChat::Clear`, hud_basechat.cpp:1673, only leaves message
+mode), so in a playthrough the faded lines still fill the rows above the newest, and a seek heard only the last 12 seconds' lines.
+
+*Fix*: the clock goes on from a landing no frame read (`_hudClockFloor`), which also ends anything else timed by it; and the host carries the 64 newest messages that
+print to the chat (`HudCarry.ChatMessages`), which a pre-roll's first tick puts back in an emptied history, faded and silent (`TfHudChat.Restore`). Tests:
+`Seek_AfterOneNoFrameLanded_DrawsThePlaythroughsChat`, `Restore_LinesSaidBefore_DrawTheNextLineWhereTheyWouldHave`, `ChatMessages_AHostLandedByASeek_AreTheOnesPlayingThereKept`.
+
 ## B1011 — after full screen and back, a paused viewer's HUD text is drawn in pieces of other letters (2026-12-24) — FIXED (branch `fix/b1010-item-panel`)
 
 *Observed*: in a UI run's own pictures of `z1800.dem` at tick 20000, 984x551, the chat and every label are whole at 12:47:01, garbled at 12:49:38 after the tests

@@ -55,6 +55,24 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     /// </summary>
     public int DuckBanners { get; private set; }
 
+    /// <summary>
+    /// How many chat messages, and how many events, are kept: each prints a row at least, and a page of chat holds about ten.
+    /// ponytail: a layout whose chat shows more rows than this would start its text higher; keep more then.
+    /// </summary>
+    private const int ChatKept = 64;
+
+    private readonly List<SceneUserMessage> _chatMessages = [];
+    private readonly List<SceneGameEvent> _chatEvents = [];
+
+    /// <summary>The last user message heard, by reference: it carries no order of reading but its place in the host's list.</summary>
+    private SceneUserMessage? _heardMessage;
+
+    /// <summary>The newest user messages that print to the chat so far, oldest first (<see cref="TfHudChat.Prints"/>; B1012).</summary>
+    public IReadOnlyList<SceneUserMessage> ChatMessages => _chatMessages;
+
+    /// <summary>The newest events that print to the chat so far, oldest first (<see cref="TfHudChat.ListensFor"/>; B1012).</summary>
+    public IReadOnlyList<SceneGameEvent> ChatEvents => _chatEvents;
+
     /// <summary>Who has been speaking, and since when: a spurt of speech has no bound, and the speaker list is in order of joining.</summary>
     public VoiceSpeakerWalk Voices { get; } = new();
 
@@ -108,12 +126,24 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
 
         IReadOnlyList<SceneGameEvent> events = host.HudHeard.Events;
 
-        // Newest first: what earlier frames heard is still held for the HUD's reach.
-        for (int at = events.Count - 1; at >= 0 && events[at].Read > _heard; at--)
+        // What earlier frames heard is still held for the HUD's reach.
+        int fresh = events.Count;
+
+        while (fresh > 0 && events[fresh - 1].Read > _heard)
+        {
+            fresh--;
+        }
+
+        for (int at = fresh; at < events.Count; at++)
         {
             if (MakesABanner(events[at]))
             {
                 DuckBanners++;
+            }
+
+            if (TfHudChat.ListensFor.Contains(events[at].Name))
+            {
+                Keep(_chatEvents, events[at]);
             }
         }
 
@@ -121,6 +151,8 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         {
             _heard = events[^1].Read;
         }
+
+        HearChat(host.HudHeard.Messages);
 
         Voices.Step(host.HudHeard, host.PlaybackTick, host.IntervalPerTick);
 
@@ -134,6 +166,39 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         }
 
         StepItemWalks(host, state);
+    }
+
+    private void HearChat(IReadOnlyList<SceneUserMessage> messages)
+    {
+        int fresh = messages.Count;
+
+        while (fresh > 0 && !ReferenceEquals(messages[fresh - 1], _heardMessage))
+        {
+            fresh--;
+        }
+
+        for (int at = fresh; at < messages.Count; at++)
+        {
+            if (TfHudChat.Prints(messages[at]))
+            {
+                Keep(_chatMessages, messages[at]);
+            }
+        }
+
+        if (messages.Count > 0)
+        {
+            _heardMessage = messages[^1];
+        }
+    }
+
+    private static void Keep<T>(List<T> kept, T item)
+    {
+        if (kept.Count == ChatKept)
+        {
+            kept.RemoveAt(0);
+        }
+
+        kept.Add(item);
     }
 
     private static HudStep WithTournamentGui(HudState state, Func<string, string?> client) =>

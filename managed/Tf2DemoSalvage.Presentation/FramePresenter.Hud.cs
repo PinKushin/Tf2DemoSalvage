@@ -149,6 +149,12 @@ public sealed partial class FramePresenter
     /// <summary>While a seek's window is heard: the HUD clock its landing reads, and the moment it lands on.</summary>
     private (double Clock, double Tick)? _hudLanding;
 
+    /// <summary>
+    /// The clock of the last landing no frame read — its seek was dropped, or another began first, as a dragged slider does:
+    /// the HUD heard its ticks, so the clock never reads less again (B1012).
+    /// </summary>
+    private double _hudClockFloor;
+
     /// <summary>The tick, clock and tick length of the HUD frame last asked for, which the reset frame's replays read.</summary>
     private (int Tick, double Clock, double Interval) _hudFrame;
 
@@ -169,11 +175,14 @@ public sealed partial class FramePresenter
     /// **The landing is a whole reach after the clock the seek began on** (D275): the pre-roll's first tick is never before
     /// the HUD's clock then, and anything the moment before left — a chat line, a banner, a notice — has aged at least the
     /// reach by the landing, the longest any lives (`WindowSettings.HudSeconds`), so it is gone without a forget of its own;
-    /// a pre-roll cut short by the demo's first tick still ages it the whole reach.
+    /// a pre-roll cut short by the demo's first tick still ages it the whole reach. A seek no frame landed counts too
+    /// (<see cref="_hudClockFloor"/>): two seeks with no frame between once landed on one clock (B1012).
     /// </remarks>
     private float HudClockAt(float wall, int tick, double interval)
     {
         double clock;
+
+        _hudClockShift = Math.Max(_hudClockShift, _hudClockFloor - wall);
 
         (double Lands, int Reach)? running = _rebuild is { } rebuilding ? (rebuilding.Tick, rebuilding.HudReach) : null;
 
@@ -306,6 +315,7 @@ public sealed partial class FramePresenter
         HudEventsHeard = HudEventFeed.ResolveFrame(crossed, _window?.MapName() ?? string.Empty);
         _preRollHud = window;
         _hudReplaying = reset || !window;
+        hud.RestoresChat = true;
 
         try
         {
@@ -315,6 +325,7 @@ public sealed partial class FramePresenter
         {
             _preRollHud = false;
             _hudReplaying = false;
+            hud.RestoresChat = false;
         }
     }
 
@@ -325,9 +336,16 @@ public sealed partial class FramePresenter
     private void BeginHudPreRoll(DemoMoments demo, int first)
     {
         _hudEvents.Forget(first > demo.FirstTick ? first - 1 : int.MinValue / 2);
-        _hudLanding = null;
+        ForgetHudLanding();
         _hudApproximate = false;
         HudPreRolls++;
+    }
+
+    /// <summary>Forgets a landing no frame read; the clock goes on from it all the same (B1012).</summary>
+    private void ForgetHudLanding()
+    {
+        _hudClockFloor = _hudLanding?.Clock ?? _hudClockFloor;
+        _hudLanding = null;
     }
 
     /// <summary>Every HUD pre-roll begun — a seek's or an overlay's — since the presenter was made, for the tests' counts (D276).</summary>

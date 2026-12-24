@@ -116,6 +116,43 @@ public sealed class HudCarryTests
     }
 
     /// <summary>
+    /// **A host landed by a seek carries the chat's newest lines** (B1012; D270, above Valve): seventy said one every ten
+    /// ticks, a centre print among them, so at 1500 the 64 newest that print, the oldest long out of the HUD's reach; the
+    /// same as playing there kept, and none said after.
+    /// </summary>
+    [Test]
+    public void ChatMessages_AHostLandedByASeek_AreTheOnesPlayingThereKept()
+    {
+        byte[] demo = PovDemo(
+        [
+            .. Enumerable.Range(0, 70).Select(static at => Line(200 + (at * 10), SceneUserMessage.SayText, [0, (byte)(at + 1), 0, 1])),
+            Line(1000, SceneUserMessage.TextMsg, [4, .. "centre\0\0\0\0\0"u8]),
+            Line(1600, SceneUserMessage.SayText, [0, (byte)'z', 0, 1]),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1700),
+        ]);
+        using DemoPlayback played = Playback(demo);
+        using DemoPlayback sought = Playback(demo);
+
+        for (int tick = 1; tick <= 1500; tick++)
+        {
+            played.AdvanceTo(tick, jumped: false).ShouldBeTrue();
+        }
+
+        // Somewhere else first, so the landing replaces a host that heard more.
+        sought.AdvanceTo(1690, jumped: true).ShouldBeTrue();
+        Carry(sought).ChatMessages[^1].Tick.ShouldBe(1600, "the control: a host past the later line heard it");
+        sought.AdvanceTo(1500, jumped: true).ShouldBeTrue();
+
+        int[] expected = [.. Enumerable.Range(6, 64).Select(static at => 200 + (at * 10))];
+
+        Carry(played).ChatMessages.Select(static message => message.Tick).ShouldBe(expected);
+        Carry(sought).ChatMessages.Select(static message => message.Tick).ShouldBe(expected);
+
+        static DemoCommand Line(int tick, int type, byte[] body) => SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol, tick, new UserMessage(type, type == SceneUserMessage.TextMsg ? "TextMsg" : "SayText", body.Length * 8, Body: body));
+    }
+
+    /// <summary>
     /// **A host landed by a seek carries who speaks, and since when** (`IsPlayerSpeaking`; D270, above Valve): the player in
     /// slot 2 has talked without a pause since tick 120 and the one in slot 1 since 400, so at 1500 both speak, 3 the first to
     /// join — starts far before anything the host still holds. A watcher with `voice_enable 0`, or whose `cl_voice_filter`

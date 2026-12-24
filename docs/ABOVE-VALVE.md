@@ -24,6 +24,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | A player's first-stated team and class, before the demo states them, once the walk ahead has read them | D217 | `PlayersInto_PlayerEntersBeforeTheirTeamIsStated_ReadsTheFirstStatedTeam` |
 | The HUD rebuilds after going back | D246 | `Seek_BackBeforeAChatLine_DrawsTheLineNoMore` |
 | A seek's HUD hears the HUD's whole reach before its target, a frame a tick | D275 | `ShowMoment_OnceTheHudExists_AsksTheWindowAtEachTickOfTheHudsReach` |
+| A seek's chat holds the older lines playing there left, faded, so the newest stand where they would | D270 | `Seek_AfterOneNoFrameLanded_DrawsThePlaythroughsChat` |
 | A seek holds the decals the playthrough placed: they are the host's, copied with a snapshot | D246, D270 | `Checkpoint_BetweenShots_HoldsThePlaythroughsDecals` |
 | A seek holds each minigun's barrel as playing left it: the angle is the host's, copied with a snapshot | D270 | `Checkpoint_OfATurningMinigun_HoldsItsBarrel` |
 | Particles a seek meets | D221 | `AddHealBeams_ABeamMetBySeek_IsSteppedFromTwoSecondsBackAndKeepsThatUntilASeekBackward` |

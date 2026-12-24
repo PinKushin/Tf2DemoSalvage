@@ -165,6 +165,52 @@ public sealed class TfHudChat : VguiEditablePanel, IHudElement
         }
     }
 
+    /// <summary>Whether a user message prints to the chat: `SayText`, `SayText2`, and a `TextMsg` sent to `HUD_PRINTTALK` (:881).</summary>
+    /// <param name="message">The user message.</param>
+    /// <returns>Whether it does, its filter and an empty text aside.</returns>
+    public static bool Prints(SceneUserMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        return message.Name is null
+            && (message.Type is SceneUserMessage.SayText or SceneUserMessage.SayText2
+                || (message.Type == SceneUserMessage.TextMsg && !message.Body.IsEmpty && message.Body.Span[0] == HudPrintTalk));
+    }
+
+    /// <summary>
+    /// **The history as playing on from earlier left it** (D270, above Valve; B1012): what the watcher saw before the seek
+    /// gone, and the lines said before it in again, faded out and silent. `Clear` (:1673) never empties the history, so a
+    /// playthrough's faded lines still take the rows above the newest.
+    /// </summary>
+    /// <param name="messages">The user messages that printed before, oldest first.</param>
+    /// <param name="events">The events that did.</param>
+    /// <param name="state">The game state.</param>
+    public void Restore(IEnumerable<SceneUserMessage> messages, IEnumerable<SceneGameEvent> events, HudState state)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        ArgumentNullException.ThrowIfNull(events);
+
+        (HudSoundEmitter? sounds, Func<double> clock) = (SoundEmitter, History.Clock);
+        double faded = clock() - HudViewport.ConVarsOf(this).GetFloat("hud_saytext_time") - 1d;
+
+        SoundEmitter = null;
+        History.Clock = () => faded;
+        History.SetText(null);
+
+        foreach (SceneGameEvent fired in events)
+        {
+            HandleGameEvent(fired, state);
+        }
+
+        foreach (SceneUserMessage message in messages)
+        {
+            HandleUserMessage(message, state);
+        }
+
+        (SoundEmitter, History.Clock) = (sounds, clock);
+        History.StayAtEnd();
+    }
+
     /// <summary>`MsgFunc_SayText` (:766): a player's raw text, or a server string printed as the console.</summary>
     private void SayText(ref BodyReader body, HudState state)
     {

@@ -142,6 +142,58 @@ public sealed class TfHudChatConformanceTests
         Painted(chat).ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// **A restored history draws its next line where a history that lived on does** (D270, above Valve; B1012): thirty lines
+    /// one at a time, each laid out, and all faded, against a chat that showed something else and is handed the same thirty
+    /// at once. The line said next is drawn at one height in both, below the first row; nothing else is drawn, nothing sounds.
+    /// </summary>
+    [Test]
+    public void Restore_LinesSaidBefore_DrawTheNextLineWhereTheyWouldHave()
+    {
+        SceneUserMessage[] said = [.. Enumerable.Range(0, 30).Select(static at => SayText2(2, true, "TF_Chat_All", "Blue", $"line {at}"))];
+        SceneUserMessage next = SayText2(2, true, "TF_Chat_All", "Blue", "next");
+        TfHudChat lived = Built();
+
+        foreach (SceneUserMessage message in said)
+        {
+            lived.HandleUserMessage(message, State());
+            lived.History.Think();
+        }
+
+        Clock = 200;
+        lived.HandleUserMessage(next, State());
+
+        List<string> expected = Glyphs(lived);
+        List<string> sounds = [];
+        TfHudChat restored = Built();
+
+        restored.SoundEmitter = sounds.Add;
+        restored.HandleUserMessage(SayText2(2, true, "TF_Chat_All", "Blue", "from the future"), State());
+        sounds.Clear();
+        restored.Restore(said, [], State());
+
+        sounds.ShouldBeEmpty();
+
+        restored.HandleUserMessage(next, State());
+
+        Glyphs(restored).ShouldBe(expected);
+        restored.History.Text.ShouldBe(lived.History.Text);
+        sounds.ShouldBe(["HudChat.Message"], "the control: the line said after it sounds");
+        string.Concat(expected.Select(static glyph => glyph[0])).ShouldBe("Blue :  next", "the control: nothing else is drawn");
+        int.Parse(expected[0].Split(',')[1], System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldBeGreaterThan(100, "the control: a full page puts it at the bottom");
+
+        static List<string> Glyphs(TfHudChat chat)
+        {
+            TextRecorder surface = new();
+
+            chat.History.Think();
+            chat.History.Paint(surface, null!);
+
+            return surface.Glyphs;
+        }
+    }
+
     private static double Clock { get; set; } = 100;
 
     private static HudState State() =>

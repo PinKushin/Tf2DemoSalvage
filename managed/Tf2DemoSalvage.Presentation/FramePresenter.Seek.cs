@@ -767,7 +767,7 @@ public sealed partial class FramePresenter
     {
         // The HUD clock its landing would have read goes with the seek (B876 review 10, Fable L4): kept, the next frame — another demo's,
         // at another tick — would shift the HUD's clock by the distance between the two.
-        _hudLanding = null;
+        ForgetHudLanding();
         _moments.PlaysThrough = false;
         _heldSeek = null;
         HoldHost(false);
