@@ -212,6 +212,15 @@ public readonly record struct SceneRagdoll(
     /// </summary>
     public float FadeTime { get; init; } = DefaultFadeTime;
 
+    /// <summary>
+    /// Every wearable paired with this corpse's `m_bWasDisguised`, which the droppable ones among are thrown from whoever watches
+    /// (`CreatePlayerGibs`, `c_tf_player.cpp:7510-7536`, B1008); <c>Worn</c> is this list, or none where a disguise is not seen through.
+    /// </summary>
+    public IReadOnlyList<SceneWornItem>? Gear { get; init; }
+
+    /// <summary>The player's own `m_nSkin` then, which a thrown hat is given (`:7607`); 0 when unsent.</summary>
+    public int PlayerSkin { get; init; }
+
     /// <summary>The shipped value of <see cref="FadeTimeConVar"/>.</summary>
     public const float DefaultFadeTime = 15f;
 
