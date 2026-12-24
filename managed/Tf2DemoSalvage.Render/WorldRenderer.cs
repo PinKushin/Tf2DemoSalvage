@@ -1163,6 +1163,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         Texture2D refractNormalMap : register(t12);
         Texture2D refractFrameCopy : register(t13);
         Texture2D refractTintMap   : register(t14);
+        SamplerState refractTintSampler : register(s3);
 
         float4 PsRefractModel(VsOut input) : SV_TARGET
         {
@@ -1170,7 +1171,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             vNormal.xyz = vNormal.xyz * 2.0f - 1.0f;
 
             float3 refractTintColor = refractModelFlags.y > 0.5f
-                ? 2.0f * refractModelTint.rgb * refractTintMap.Sample(wrapSampler, input.uv).rgb
+                ? 2.0f * refractModelTint.rgb * refractTintMap.Sample(refractTintSampler, input.uv).rgb
                 : refractModelTint.rgb;
 
             float2 vRefractTexCoordNoWarp = (input.pos.xy - refractModelFrame.zw) / refractModelFrame.xy;
@@ -1237,6 +1238,21 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             output.pos = float4(corner * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);
 
             float4 texCoord = float4(overlayEdges.xy + corner * (overlayEdges.zw - overlayEdges.xy), 0.0f, 1.0f);
+
+            output.uv = float2(dot(texCoord, overlayBump0), dot(texCoord, overlayBump1));
+            return output;
+        }
+
+        // A VGUI quad drawn with a `Refract` material (B998), from VguiRenderer's own vertex.
+        struct VsVguiIn { float2 pos : POSITION; float2 uv : TEXCOORD0; float4 col : COLOR; float2 detailUv : TEXCOORD1; };
+
+        VsOut VsVguiRefract(VsVguiIn input)
+        {
+            VsOut output = (VsOut)0;
+            output.pos = float4(input.pos, 0.0f, 1.0f);
+
+            // `$bumptransform`, which mirrors the scope's quarters (refract_vs20.fxc's vBumpTexCoord).
+            float4 texCoord = float4(input.uv, 0.0f, 1.0f);
 
             output.uv = float2(dot(texCoord, overlayBump0), dot(texCoord, overlayBump1));
             return output;

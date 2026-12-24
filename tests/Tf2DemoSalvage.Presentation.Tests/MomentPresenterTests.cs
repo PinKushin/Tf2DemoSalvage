@@ -600,6 +600,23 @@ public sealed class MomentPresenterTests
     }
 
     /// <summary>
+    /// `ShouldDrawViewModel` is asked of the zoomed recorder (clientmode_tf.cpp:584-599, B998), and the one answer goes to the
+    /// moment, which draws the hands, and to the effects placed on them.
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void Show_ARecorderInHisOwnEyes_DrawsHisHandsOnlyUnzoomed(bool zoomed, bool drawn)
+    {
+        MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance);
+        ScenePlayer recorder = new(1, 0f, 0f, 0f, 2, 125, 2) { Conditions = new PlayerConditions(zoomed ? 1 << PlayerConditions.Zoomed : 0, 0, 0, 0, 0) };
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { Roster = [recorder], Recorder = 1 } };
+
+        presenter.Show(12d, View() with { FirstPerson = true, Followed = 1, DrawViewmodel = true });
+
+        (presenter.DrawsViewmodel, presenter.BuiltFor.ShouldNotBeNull().DrawViewmodel).ShouldBe((drawn, drawn));
+    }
+
+    /// <summary>
     /// A no-draw entity's prop reaches the moment from the source (B903): a holstered weapon is in
     /// no prop list, yet a crit glow on it reads its hitboxes (<c>particlesystemquery.cpp:392-462</c>).
     /// </summary>
@@ -672,6 +689,9 @@ public sealed class MomentPresenterTests
     {
         public int Players { get; init; }
 
+        /// <summary>Players handed over whole, after <see cref="Players"/> empty ones.</summary>
+        public IReadOnlyList<ScenePlayer> Roster { get; init; } = [];
+
         public float Interval { get; init; } = 0.015f;
 
         public int PlayerCalls { get; private set; }
@@ -735,6 +755,11 @@ public sealed class MomentPresenterTests
             for (int player = 0; player < Players; player++)
             {
                 into.Add(default);
+            }
+
+            foreach (ScenePlayer player in Roster)
+            {
+                into.Add(player);
             }
         }
 

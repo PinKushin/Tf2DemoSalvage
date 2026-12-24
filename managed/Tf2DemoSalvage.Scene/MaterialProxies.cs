@@ -49,6 +49,13 @@ public readonly record struct TextureTransform(
 
     /// <summary>Whether this transform leaves coordinates alone.</summary>
     public bool IsIdentity => this == Identity;
+
+    /// <summary>A coordinate through the transform, as the vertex shader dots each row with (s, t, 0, 1).</summary>
+    /// <param name="s">S.</param>
+    /// <param name="t">T.</param>
+    /// <returns>The coordinate to sample.</returns>
+    public (float S, float T) Apply(float s, float t) =>
+        ((s * Row0.X) + (t * Row0.Y) + Row0.W, (s * Row1.X) + (t * Row1.Y) + Row1.W);
 }
 
 /// <summary>

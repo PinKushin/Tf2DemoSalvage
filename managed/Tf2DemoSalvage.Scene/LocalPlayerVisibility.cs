@@ -58,4 +58,20 @@ public static class LocalPlayerVisibility
 
         return null;
     }
+
+    /// <summary>
+    /// `ClientModeTFNormal::ShouldDrawViewModel` (clientmode_tf.cpp:584-599): not with `r_drawviewmodel 0`, and not while the
+    /// local player is zoomed (B998).
+    /// </summary>
+    /// <param name="setting">`r_drawviewmodel`.</param>
+    /// <param name="players">The players, for their conditions.</param>
+    /// <param name="recorder">The local player, or null.</param>
+    /// <param name="followed">Whose eyes are the view.</param>
+    /// <returns>Whether the view model draws.</returns>
+    /// <remarks>
+    /// The engine asks the LOCAL player only, so another player's rifle, watched through his eyes, stays. A zoomed local player
+    /// is alive and looks through his own eyes; ours can look through another's meanwhile (above Valve), whose hands stay too.
+    /// </remarks>
+    public static bool DrawsViewmodel(bool setting, IReadOnlyList<ScenePlayer> players, int? recorder, int? followed) =>
+        setting && (recorder is null || recorder != followed || Hidden(players, recorder) is not { KeepsCosmetics: false });
 }

@@ -237,6 +237,9 @@ public sealed class MomentPresenter
     /// </remarks>
     public float LastInterval { get; private set; }
 
+    /// <summary>`g_pClientMode->ShouldDrawViewModel()` for the moment last shown (<see cref="LocalPlayerVisibility.DrawsViewmodel"/>).</summary>
+    public bool DrawsViewmodel { get; private set; } = true;
+
     /// <summary>What the last <see cref="Show"/> spent sampling, and its build's phases, in stopwatch ticks.</summary>
     public (long Sampled, MomentPhases Built) LastBuild => (_sampled, _built);
 
@@ -402,7 +405,8 @@ public sealed class MomentPresenter
         long playersAt = Stopwatch.GetTimestamp();
 
         source.PropsInto(_props);
-        ClientShells.KeepOnly(_props, view is { FirstPerson: true, DrawViewmodel: true } ? view.Followed : null);
+        DrawsViewmodel = LocalPlayerVisibility.DrawsViewmodel(view.DrawViewmodel, _players, source.Recorder, view.Followed);
+        ClientShells.KeepOnly(_props, view.FirstPerson && DrawsViewmodel ? view.Followed : null);
 
         // **What the read through this frame precached, loaded in this frame** (D283 group D, D286): `SetModel` loads a
         // `RES_PRELOAD` entry inside the message read, before the frame draws. From the whole record, so a seek past the
@@ -434,7 +438,7 @@ public sealed class MomentPresenter
             view.Eye,
             LastInterval,
             view.ViewmodelFieldOfView,
-            view.DrawViewmodel,
+            DrawsViewmodel,
 
             // From the recording, not from the window: the round is something the demo knows
             // and the viewer cannot derive.
