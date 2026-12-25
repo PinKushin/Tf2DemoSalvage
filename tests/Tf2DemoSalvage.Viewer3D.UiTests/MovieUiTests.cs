@@ -17,6 +17,21 @@ public sealed class MovieUiTests
         ViewerSession.RequireTheGame();
         string[] before = Movies();
 
+        try
+        {
+            Record(before);
+        }
+        finally
+        {
+            foreach (string left in Movies().Except(before))
+            {
+                Directory.Delete(left, recursive: true);
+            }
+        }
+    }
+
+    private static void Record(string[] before)
+    {
         Viewer.InvokeMenuItem(MainForm.ViewMenuName, MainForm.MovieItemName);
         string folder = string.Empty;
 
@@ -53,8 +68,6 @@ public sealed class MovieUiTests
         int height = BitConverter.ToUInt16(picture, 14);
         picture.Length.ShouldBe(18 + (width * height * 3));
         picture.Skip(18).Distinct().Count().ShouldBeGreaterThan(50, "a drawn view, not an empty buffer");
-
-        Directory.Delete(folder, recursive: true);
     }
 
     private static string[] Movies() =>
@@ -65,10 +78,18 @@ public sealed class MovieUiTests
     /// <summary>The data chunk's size as the header says it, or 0 while the viewer still holds the file.</summary>
     private static long DataLength(string path)
     {
-        using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using BinaryReader reader = new(file);
-        file.Position = 40;
+        try
+        {
+            using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using BinaryReader reader = new(file);
+            file.Position = 40;
 
-        return reader.ReadUInt32();
+            return reader.ReadUInt32();
+        }
+        catch (IOException)
+        {
+            // The viewer shares the file with nobody until it is whole.
+            return 0;
+        }
     }
 }

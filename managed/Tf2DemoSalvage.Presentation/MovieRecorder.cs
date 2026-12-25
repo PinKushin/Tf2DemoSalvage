@@ -21,7 +21,7 @@ public sealed class MovieRecorder : IDisposable
     private readonly WaveWriter? _wave;
     private long _soundFrames;
 
-    private MovieRecorder(MovieRequest request, float frameRate, string folder, WaveWriter? wave)
+    private MovieRecorder(MovieRequest request, double frameRate, string folder, WaveWriter? wave)
     {
         _request = request;
         _frameRate = frameRate;
@@ -31,9 +31,6 @@ public sealed class MovieRecorder : IDisposable
 
     /// <summary>What is recorded.</summary>
     public MovieFiles Files => _request.Files;
-
-    /// <summary>1 to 100.</summary>
-    public int JpegQuality => _request.JpegQuality;
 
     /// <summary>The demo's time a frame of video is.</summary>
     public double FrameSeconds => 1d / _frameRate;
@@ -52,16 +49,17 @@ public sealed class MovieRecorder : IDisposable
     /// already there. **Above Valve: a first picture already there is refused too.** The engine finds it a frame later, writes over it
     /// and ends the movie (FUN_180211db0), which costs the watcher a picture of the movie they meant to keep.
     /// </remarks>
-    public static MovieRecorder? Start(MovieRequest request, float frameRate, string folder, out string? refusal)
+    public static MovieRecorder? Start(MovieRequest request, double frameRate, string folder, out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frameRate);
 
         string root = Path.GetFullPath(folder);
+        string inside = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
 
         if (!IsValidPath(request.Name) || Path.IsPathRooted(request.Name) ||
-            !Path.GetFullPath(Path.Combine(root, request.Name)).StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            !Path.GetFullPath(Path.Combine(root, request.Name)).StartsWith(inside, StringComparison.OrdinalIgnoreCase))
         {
             refusal = $"StartMovie: invalid path: {request.Name}";
             return null;
@@ -71,8 +69,7 @@ public sealed class MovieRecorder : IDisposable
 
         foreach (string file in (string[])[
             request.Files.HasFlag(MovieFiles.Wav) ? sound : string.Empty,
-            request.Files.HasFlag(MovieFiles.Tga) ? Path.Combine(root, request.Picture(0, "tga")) : string.Empty,
-            request.Files.HasFlag(MovieFiles.Jpeg) ? Path.Combine(root, request.Picture(0, "jpg")) : string.Empty])
+            request.Files.HasFlag(MovieFiles.Tga) ? Path.Combine(root, request.Picture(0)) : string.Empty])
         {
             if (file.Length > 0 && File.Exists(file))
             {
@@ -89,14 +86,12 @@ public sealed class MovieRecorder : IDisposable
     }
 
     /// <summary>The file this frame's picture goes to.</summary>
-    /// <param name="extension">`tga` or `jpg`.</param>
-    /// <returns>Its full path.</returns>
-    public string PicturePath(string extension) => Path.Combine(_folder, _request.Picture(Frames, extension));
+    public string PicturePath => Path.Combine(_folder, _request.Picture(Frames));
 
     /// <summary>How many frames of sound belong to this frame of video, so the two never drift apart.</summary>
     /// <returns>The number, from the movie's start rather than from the last frame, so no fraction is lost.</returns>
     /// <remarks>Due whether or not a file takes it: the mixer has to move on with the movie's frames either way.</remarks>
-    public int SoundDue() => (int)((long)Math.Round((Frames + 1) * SoundRate / _frameRate) - _soundFrames);
+    public int SoundDue() => (int)((long)Math.Round((Frames + 1L) * SoundRate / _frameRate) - _soundFrames);
 
     /// <summary>Writes this frame's sound.</summary>
     /// <param name="mix">Interleaved stereo, -1 to 1; what is past that is held at it, as the engine's paint clips.</param>

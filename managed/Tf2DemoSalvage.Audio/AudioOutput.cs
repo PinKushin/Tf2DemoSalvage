@@ -138,10 +138,10 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
     }
 
     /// <summary>The engine's speech ducker, stepped by <see cref="Update"/> (B719).</summary>
-    private readonly SpeechDucker _ducker = new();
+    private SpeechDucker _ducker = new();
 
     /// <summary>The voice overdrive, stepped by <see cref="VoiceIdle"/> (B549).</summary>
-    private readonly VoiceOverdrive _overdrive = new();
+    private VoiceOverdrive _overdrive = new();
 
     /// <summary>
     /// What a non-voice channel's volume is multiplied by: the smaller of the speech duck's and the overdrive's scales, over

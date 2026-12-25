@@ -95,7 +95,7 @@ public sealed partial class ViewerSession
             // walk (D292) has no work of its own and sleeps as any frame does.
             // **Nor while a movie records**: its frames are for the file, not for whoever is not looking, and 50 ms each made
             // a nine-second clip take thirty-four. The pictures are the same either way.
-            int idle = _presenter.Effects.Skipping || _movie is not null ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
+            int idle = _presenter.Effects.Skipping || MovieTakesFrame ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
 
             if (idle > 0)
             {
@@ -115,7 +115,7 @@ public sealed partial class ViewerSession
                 if (RenderFrame())
                 {
                     _frames.Drew(
-                        _clock.LastFrameSeconds,
+                        _clock.DrawnSeconds,
                         new FrameView(
                             _transport.Playing,
                             _camera.FreeLook && _console.AnyHeld,

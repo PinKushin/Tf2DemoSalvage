@@ -17,7 +17,35 @@ public sealed class MovieRecorderTests
     public void RemoveIt() => Directory.Delete(_folder, recursive: true);
 
     private MovieRecorder? Start(string name, MovieFiles files, out string? refusal, float rate = 30f) =>
-        MovieRecorder.Start(new MovieRequest(name, files, 50), rate, _folder, out refusal);
+        MovieRecorder.Start(new MovieRequest(name, files), rate, _folder, out refusal);
+
+    /// <remarks>44,100 by the frame count passes a 32-bit number at 48,696 frames: 13 and a half minutes at 60.</remarks>
+    [Test]
+    public void SoundDue_PastThirteenMinutes_IsStillAFramesWorth()
+    {
+        using MovieRecorder movie = Start("long", MovieFiles.Tga, out _, 60f).ShouldNotBeNull();
+        float[] frame = new float[735 * 2];
+
+        for (int taken = 0; taken < 49000; taken++)
+        {
+            movie.Sound(frame);
+            movie.FrameTaken();
+        }
+
+        movie.SoundDue().ShouldBe(735);
+    }
+
+    [Test]
+    public void Start_InADrivesRoot_IsNotRefusedForItsPath()
+    {
+        string root = Path.GetPathRoot(_folder)!;
+
+        // Into this test's own folder, by its way from the root, so nothing is left behind.
+        using MovieRecorder? movie = MovieRecorder.Start(
+            new MovieRequest(Path.GetRelativePath(root, _folder) + "/one", MovieFiles.Tga), 30d, root, out string? refusal);
+
+        refusal.ShouldBeNull();
+    }
 
     [Test]
     public void PicturePath_AsFramesAreTaken_CountsFromZero()
@@ -25,9 +53,9 @@ public sealed class MovieRecorderTests
         using MovieRecorder movie = Start("clips/one", MovieFiles.Tga, out string? refusal).ShouldNotBeNull();
 
         refusal.ShouldBeNull();
-        movie.PicturePath("tga").ShouldBe(Path.Combine(_folder, "clips/one0000.tga"));
+        movie.PicturePath.ShouldBe(Path.Combine(_folder, "clips/one0000.tga"));
         movie.FrameTaken();
-        movie.PicturePath("tga").ShouldBe(Path.Combine(_folder, "clips/one0001.tga"));
+        movie.PicturePath.ShouldBe(Path.Combine(_folder, "clips/one0001.tga"));
         Directory.Exists(Path.Combine(_folder, "clips")).ShouldBeTrue("a folder in the name is made");
         movie.Sound(new float[8]);
         Directory.GetFiles(_folder, "*", SearchOption.AllDirectories).ShouldBeEmpty("no sound was asked for");
@@ -87,7 +115,6 @@ public sealed class MovieRecorderTests
 
     [TestCase("one.WAV", MovieFiles.Wav, true)]
     [TestCase("one0000.tga", MovieFiles.Tga, true)]
-    [TestCase("one0000.jpg", MovieFiles.Jpeg, true)]
     [TestCase("one.WAV", MovieFiles.Tga, false)]
     public void Start_OverAMovieAlreadyThere_IsRefusedOnlyWhenItWouldWriteOverIt(string there, MovieFiles files, bool refused)
     {

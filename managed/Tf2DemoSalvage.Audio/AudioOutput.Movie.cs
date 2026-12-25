@@ -33,6 +33,14 @@ public sealed unsafe partial class AudioOutput
         playing?.StopAll();
 
         AudioOutput? movie = TryCreateLoopback(rate, log);
+
+        if (movie is not null && playing is not null)
+        {
+            // One mixer, so a duck under way goes on, and comes back as the movie leaves it.
+            movie._ducker = playing._ducker;
+            movie._overdrive = playing._overdrive;
+        }
+
         (movie ?? playing)?.Take(moving, next);
 
         return movie;

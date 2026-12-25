@@ -2484,11 +2484,16 @@ public sealed class ConfigConsole
             return true;
         }
 
-        // ConCommands, so whatever text runs them acts, a config read at startup included; their words are theirs to read.
+        // ConCommands, so any text that runs them acts, and their words are theirs to read.
         if (IsMovieCommand(command))
         {
-            // Not on the launch line's replay, which is no second launch (B829).
-            if (!_replaying)
+            // Not on the launch line's replay, which is no second launch (B829), nor from a config read at startup, as no
+            // one-shot of one acts (B820): a config from elsewhere would fill a disk unasked (`docs/ABOVE-VALVE.md`).
+            if (_loading && !_stuffing)
+            {
+                Log.LogInformation("{Message}", $"{command} in a config read at startup is not run; put it on a key or the command line");
+            }
+            else if (!_replaying)
             {
                 MovieCommanded?.Invoke(asTyped);
             }

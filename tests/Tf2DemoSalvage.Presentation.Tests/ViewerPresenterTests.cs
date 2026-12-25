@@ -1341,6 +1341,7 @@ public sealed class ViewerPresenterTests
         using (loader)
         {
             loader.LoadDemo(WriteDemo("behind")).Loaded.ShouldBeTrue();
+            loader.BeginMovieSound();
             loader.MovieSound(441).Length.ShouldBe(882);
 
             if (loader.MovieAudio is not { } movie)

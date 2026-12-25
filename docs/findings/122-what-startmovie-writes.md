@@ -58,7 +58,13 @@ message means by *after console is cleared*, and it does not raise the count.
 
 `ViewerSession.Movie.cs` runs both commands and `--movie`. Every clock a frame moves by reads one `FrameTime`, and what is playing
 moves with its place, volume and channel to an OpenAL device that renders into memory, since the engine's one mixer goes on.
-Not written: JPEG.
+Not written: JPEG, and `h264`, which needs QuickTime. `host_framerate` itself is left as it was while a movie runs, where the
+engine sets it and puts it back: the step is the same, and only asking for its value would tell.
+
+**The picture was first read after the swap and is now read before it, as the engine reads it.** On a flip chain of two, buffer 0
+is the other buffer once presented, so a playing demo's pictures would have been late by a frame or more, and its first picture
+older than the movie. A review found it (*reasoned from the swap chain's rules, not measured*). Every `--shot` had been taken the
+same way and none showed it, since a shot is of a paused frame.
 
 ## Not read
 

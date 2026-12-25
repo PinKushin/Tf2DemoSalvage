@@ -197,8 +197,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         _transport = transport;
         _host = host;
         _maps = maps;
-        // The limit is paced by the machine's clock, `host_framerate` or not; the frame's length is not.
-        _clock = new FrameClock(host.Clock(), _time.Over(host.Clock()));
+        _clock = new FrameClock(host.Clock(), host.Clock(), _time);
 
         // **Playback belongs to a presenter (D62).** What used to be three event handlers and a stopwatch in the
         // window — scrub, play/pause, speed, each with a rule about when to restart the watch — is
@@ -398,6 +397,10 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         else if (_failOnShow is { } reason)
         {
             FailHeadless(reason);
+        }
+        else if (_launch.Movie is not null)
+        {
+            FailHeadless("--movie records a demo, and none was named");
         }
     }
 
@@ -715,7 +718,8 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         get
         {
             // `-w` and `-h`: drawn at that size whatever the window's, which shows it stretched (docs/ABOVE-VALVE.md).
-            if (_launch.View is { } asked)
+            // And a movie's size is the one it began at: an editor's sequence is one size throughout.
+            if ((_launch.View ?? _movieView) is { } asked)
             {
                 return asked;
             }

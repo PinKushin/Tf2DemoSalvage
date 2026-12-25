@@ -40,28 +40,33 @@ public sealed partial class ViewerPresenter
     /// <summary>Whether this movie has asked for its output, which is asked for once.</summary>
     private bool _movieAudioAsked;
 
-    /// <summary>The mix of a movie's frame. The first asks for the output it is mixed on, which takes over what is playing.</summary>
-    /// <param name="frames">How many samples a side the frame is due.</param>
-    /// <returns>Interleaved stereo, silent where this machine's OpenAL cannot render into memory.</returns>
-    internal float[] MovieSound(int frames)
+    /// <summary>Opens the output a movie is mixed on, once, which takes over what is playing: before the frame's own sounds start.</summary>
+    internal void BeginMovieSound()
     {
-        if (!_movieAudioAsked)
+        if (_movieAudioAsked)
         {
-            _movieAudioAsked = true;
-            _movieAudio = AudioOutput.OpenMovie(_audio, MovieRecorder.SoundRate, _audioLog);
-
-            if (_movieAudio is null)
-            {
-                _audioLog.LogWarning("{Message}", "this OpenAL cannot render into memory; the movie is silent");
-            }
+            return;
         }
 
-        return _movieAudio?.Render(frames) ?? new float[frames * 2];
+        _movieAudioAsked = true;
+        _sounds.InFrame = true;
+        _movieAudio = AudioOutput.OpenMovie(_audio, MovieRecorder.SoundRate, _audioLog);
+
+        if (_movieAudio is null)
+        {
+            _audioLog.LogWarning("{Message}", "this OpenAL cannot render into memory; the movie is silent");
+        }
     }
+
+    /// <summary>The mix of a movie's frame.</summary>
+    /// <param name="frames">How many samples a side the frame is due.</param>
+    /// <returns>Interleaved stereo, silent where this machine's OpenAL cannot render into memory.</returns>
+    internal float[] MovieSound(int frames) => _movieAudio?.Render(frames) ?? new float[frames * 2];
 
     /// <summary>The movie is over: what plays goes on out of the speakers.</summary>
     internal void EndMovieSound()
     {
+        _sounds.InFrame = false;
         _movieAudio?.EndMovie(_audio);
         _movieAudio = null;
         _movieAudioAsked = false;

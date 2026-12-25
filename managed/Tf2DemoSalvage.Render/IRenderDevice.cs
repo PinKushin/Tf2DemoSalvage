@@ -50,6 +50,9 @@ public interface IRenderDevice
     /// <param name="failed">Told why, on the drawing thread, when the file cannot be written; null leaves it to throw.</param>
     public void CaptureNextFrame(string path, System.Action<string>? failed = null);
 
+    /// <summary>Waits until the picture last asked for is written, or its failure told.</summary>
+    public void FinishCapture();
+
     /// <summary>Throws the uploaded world away.</summary>
     public void ClearWorld();
 

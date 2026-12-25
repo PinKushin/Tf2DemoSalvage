@@ -123,6 +123,16 @@ public sealed class ViewerSessionMovieTests
         rig.Device.Captured.Count.ShouldBe(1);
     }
 
+    /// <summary>Draws until the session closes its window: a run's opening waits on the read ahead, which no count of frames bounds.</summary>
+    private static void RunToTheClose(Rig rig) =>
+        System.Threading.SpinWait.SpinUntil(
+            () =>
+            {
+                rig.Session.RenderFrame();
+                return rig.Window.Count("Close") > 0;
+            },
+            TimeSpan.FromSeconds(60)).ShouldBeTrue($"still at tick {rig.Session.PlaybackPosition}, playing {rig.Transport.Playing}");
+
     private static void Run(Rig rig, int frames)
     {
         for (int frame = 0; frame < frames && rig.Window.Count("Close") == 0; frame++)
@@ -218,9 +228,80 @@ public sealed class ViewerSessionMovieTests
         rig.Device.CaptureFailure = "the disk is full";
         Run(rig, 5);
 
+        // The third picture's failure is told as the fourth is asked for, which is the fourth's frame.
         rig.Pictures.Count.ShouldBe(4);
         rig.Transport.Playing.ShouldBeTrue();
-        Sound("clip.WAV").Data.Length.ShouldBe(4 * 1470 * 4, "what it had is a whole file");
+        rig.Window.Status.ShouldNotBeNull().ShouldStartWith("The movie could not be written: the disk is full");
+        Sound("clip.WAV").Data.Length.ShouldBe(3 * 1470 * 4, "what it had is a whole file");
+    }
+
+    [Test]
+    public async Task RenderFrame_OnAMovieRunWhoseLastPictureFails_ExitsOne()
+    {
+        Rig rig = await Open("--movie", "clip", "10", "12").ConfigureAwait(false);
+        RunToTheFirstPicture(rig);
+        rig.Device.CaptureFailure = "the disk is full";
+
+        Run(rig, 50);
+
+        rig.Exits.ShouldBe([1]);
+        rig.Error.ToString().ShouldContain("the disk is full");
+    }
+
+    [TestCase("20000", "20100", 0, "before tick 20000")]
+    [TestCase("12300", "20000", 1, "before tick 20000")]
+    public async Task RenderFrame_OnAMovieRunPastTheDemosEnd_ExitsOneAndSaysWhere(string from, string to, int movies, string says)
+    {
+        Rig rig = await Open("--movie", "clip", from, to, "+host_framerate", "10").ConfigureAwait(false);
+
+        RunToTheClose(rig);
+
+        rig.Exits.ShouldBe([1]);
+        rig.Error.ToString().ShouldContain(says);
+        (Directory.Exists(Movies) ? Directory.GetFiles(Movies).Length : 0).ShouldBe(movies, "what was recorded is kept");
+    }
+
+    [Test]
+    public async Task CaptureViewport_WhileAMovieRecords_SaysSoAndTakesNothing()
+    {
+        Rig rig = await Open("--autoplay", "+startmovie", "clip").ConfigureAwait(false);
+        RunToTheFirstPicture(rig);
+
+        rig.Session.CaptureViewport(Path.Combine(_folder, "shot.png"));
+        rig.Window.Status.ShouldNotBeNull().ShouldStartWith("No screenshot while a movie records");
+        Run(rig, 2);
+
+        rig.Pictures.ShouldBe(["clip0000.tga", "clip0001.tga", "clip0002.tga"]);
+    }
+
+    [Test]
+    public async Task Viewport_WhenTheWindowChangesDuringAMovie_StaysTheMoviesUntilItEnds()
+    {
+        Rig rig = await Open("--autoplay", "+startmovie", "clip").ConfigureAwait(false);
+        RunToTheFirstPicture(rig);
+
+        rig.Window.Viewport = (900, 500);
+        rig.Session.ViewportResized();
+        rig.Session.Viewport.ShouldBe((1280, 720));
+
+        Press(rig, "F9");
+        rig.Session.Viewport.ShouldBe((900, 500));
+    }
+
+    /// <remarks>A config from elsewhere, read at startup, would record unasked; one on a key, or the command line, is asked for.</remarks>
+    [Test]
+    public void Load_AConfigThatStartsAMovie_DoesNot()
+    {
+        ConfigConsole console = new();
+        List<string> ran = [];
+        console.MovieCommanded = words => ran.Add(string.Join(' ', words));
+
+        console.Load("startmovie unasked\nbind F6 \"startmovie asked\"\n");
+        ran.ShouldBeEmpty();
+
+        console.KeyDown("F6").ShouldBeTrue();
+        console.Stuff("startmovie line");
+        ran.ShouldBe(["startmovie asked", "startmovie line"]);
     }
 
     [Test]
@@ -242,15 +323,15 @@ public sealed class ViewerSessionMovieTests
     {
         Rig rig = await Open("--movie", "clip", "1000", "1100", "+host_framerate", "60").ConfigureAwait(false);
 
-        Run(rig, 2000);
+        RunToTheClose(rig);
 
         rig.Window.Count("Close now").ShouldBe(1);
         rig.Exits.ShouldBeEmpty();
         rig.Session.PlaybackPosition.ShouldNotBeNull().ShouldBeInRange(1100d, 1102d);
 
-        // A frame's wall time is half a second, 33 ticks, so the clip begins within that of its first tick; a picture is
-        // a sixtieth of a second, 1.11 ticks.
-        rig.Pictures.Count.ShouldBeInRange(58, 91);
+        // The lead is stepped as the clip is, so it begins at its first tick and not up to half a second late, which is what
+        // each frame here takes. A picture is a sixtieth of a second, 1.11 ticks: 90 of them are a hundred ticks.
+        rig.Pictures.Count.ShouldBe(90);
         rig.Pictures[0].ShouldBe("clip0000.tga");
         rig.Out.ToString().ShouldContain($"Stopped recording movie: {rig.Pictures.Count} frames");
     }
@@ -262,7 +343,7 @@ public sealed class ViewerSessionMovieTests
         await File.WriteAllTextAsync(Path.Combine(Movies, "clip.WAV"), "kept").ConfigureAwait(false);
         Rig rig = await Open("--movie", "clip", "10", "50").ConfigureAwait(false);
 
-        Run(rig, 2000);
+        RunToTheClose(rig);
 
         rig.Exits.ShouldBe([1]);
         rig.Error.ToString().ShouldContain("already exists");
@@ -323,5 +404,17 @@ public sealed class ViewerSessionMovieTests
 
         read.Movie.ShouldBe(new LaunchMovie("clip", int.Parse(from, System.Globalization.CultureInfo.InvariantCulture), 2000));
         read.ShotTick.ShouldBe(opens);
+    }
+
+    [Test]
+    public void Read_AMovieBesideAShotAMeasurementAndATick_RunsAloneAndSaysSo()
+    {
+        using RecordingLoggers log = new();
+
+        LaunchOptions read = LaunchOptionsReader.Read(
+            ["--movie", "clip", "1000", "2000", "--shot", "a.png", "--measure", "5", "--tick", "50"], new ViewerSettings(), log.CreateLogger("test"));
+
+        (read.ShotPath, read.MeasureSeconds, read.ShotTick).ShouldBe((null, null, 734));
+        log.Count("--movie runs alone").ShouldBe(1);
     }
 }

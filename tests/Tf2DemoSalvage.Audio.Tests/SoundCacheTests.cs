@@ -334,6 +334,25 @@ public sealed class SoundCacheTests
         cache.HeldSample("a.wav").ShouldNotBeNull("the control: a decoded name is held");
     }
 
+    /// <remarks>A movie's rule. A sound already on its way when the movie starts is waited for as before, not read twice.</remarks>
+    [Test]
+    public void Sample_InFrame_IsDecodedAtOnceThoughThereIsSomewhereToLoadIt()
+    {
+        List<string> reads = [];
+        List<Action> jobs = [];
+        SoundCache cache = Cache(reads, offFrame: jobs.Add);
+        cache.Sample("a.wav").ShouldBeNull("the control: off the frame it is not here yet");
+
+        cache.InFrame = true;
+
+        cache.Sample("b.wav").ShouldNotBeNull();
+        jobs.Count.ShouldBe(1);
+        cache.Sample("a.wav").ShouldBeNull();
+        reads.Count.ShouldBe(1, "a.wav is still its job's to read");
+        jobs[0]();
+        cache.Sample("a.wav").ShouldNotBeNull();
+    }
+
     [Test]
     public void Loading_WhileItsLoadIsPending_IsTrueUntilTheLoadIsTakenIn()
     {

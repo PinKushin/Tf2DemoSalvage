@@ -25,11 +25,8 @@ public enum MovieFiles
 /// <summary>`startmovie`'s arguments (`engine.dll` x64 build 1007, FUN_180091460; finding 122).</summary>
 /// <param name="Name">The movie's name, which every file's starts with.</param>
 /// <param name="Files">What is written.</param>
-/// <param name="JpegQuality">1 to 100.</param>
-public sealed record MovieRequest(string Name, MovieFiles Files, int JpegQuality)
+public sealed record MovieRequest(string Name, MovieFiles Files)
 {
-    private const int DefaultJpegQuality = 50;
-
     private const string Usage =
         "startmovie <filename> [types]\n" +
         " (default = TGAs + .wav file)\n" +
@@ -56,18 +53,14 @@ public sealed record MovieRequest(string Name, MovieFiles Files, int JpegQuality
         }
 
         MovieFiles files = words.Count == 1 ? MovieFiles.Tga | MovieFiles.Wav : MovieFiles.None;
-        int quality = DefaultJpegQuality;
-
         bool number = false;
 
         foreach (string word in words.Skip(1))
         {
-            // `jpeg_quality`'s number is the word after it; `atoi` of what is no number is 0, which the range takes to 1.
+            // `jpeg_quality`'s number is the word after it, whatever it is; no JPEG is written here to use it.
             if (number)
             {
                 number = false;
-                _ = int.TryParse(word, NumberStyles.Integer, CultureInfo.InvariantCulture, out int asked);
-                quality = Math.Clamp(asked, 1, 100);
                 continue;
             }
 
@@ -96,7 +89,6 @@ public sealed record MovieRequest(string Name, MovieFiles Files, int JpegQuality
                     break;
                 case "JPEG_QUALITY":
                     number = true;
-                    quality = 1;
                     break;
                 default:
                     break;
@@ -109,14 +101,13 @@ public sealed record MovieRequest(string Name, MovieFiles Files, int JpegQuality
             return null;
         }
 
-        return new MovieRequest(words[0], files, quality);
+        return new MovieRequest(words[0], files);
     }
 
     /// <summary>A frame's picture, `%s%04d` and its extension (FUN_180212010); the first is 0.</summary>
     /// <param name="number">The frame's number.</param>
-    /// <param name="extension">`tga` or `jpg`.</param>
     /// <returns>The file's name.</returns>
-    public string Picture(int number, string extension) => string.Create(CultureInfo.InvariantCulture, $"{Name}{number:0000}.{extension}");
+    public string Picture(int number) => string.Create(CultureInfo.InvariantCulture, $"{Name}{number:0000}.tga");
 
     /// <summary>The sound, `%s.WAV` (FUN_18008f400).</summary>
     public string Sound => Name + ".WAV";
@@ -124,5 +115,6 @@ public sealed record MovieRequest(string Name, MovieFiles Files, int JpegQuality
     /// <summary>Frames a second of video: `host_framerate`'s, and 30 when that is 0.</summary>
     /// <param name="hostFramerate">The cvar's value.</param>
     /// <returns>The rate.</returns>
-    public static float FrameRate(float hostFramerate) => hostFramerate > 0f ? hostFramerate : 30f;
+    /// <remarks>By the frame's length, which is what `host_framerate` sets: 0.5 is a frame each half second, two a second.</remarks>
+    public static double FrameRate(float hostFramerate) => FrameTime.StepOf(hostFramerate) is { } seconds ? 1d / seconds : 30d;
 }

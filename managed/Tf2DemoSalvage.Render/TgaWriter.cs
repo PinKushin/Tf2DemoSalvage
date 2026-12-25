@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 
@@ -30,7 +31,10 @@ public static class TgaWriter
         ArgumentOutOfRangeException.ThrowIfLessThan(stride, width * 4);
         ArgumentOutOfRangeException.ThrowIfLessThan(bgra.Length, ((long)stride * (height - 1)) + (width * 4));
 
-        byte[] picture = new byte[HeaderBytes + (width * height * 3)];
+        // Rented: a movie writes sixty of these a second, 6 MB each at 1080p.
+        int size = HeaderBytes + (width * height * 3);
+        byte[] picture = ArrayPool<byte>.Shared.Rent(size);
+        picture.AsSpan(0, HeaderBytes).Clear();
         picture[2] = 2;
         BinaryPrimitives.WriteUInt16LittleEndian(picture.AsSpan(12), (ushort)width);
         BinaryPrimitives.WriteUInt16LittleEndian(picture.AsSpan(14), (ushort)height);
@@ -51,6 +55,13 @@ public static class TgaWriter
             }
         }
 
-        file.Write(picture);
+        try
+        {
+            file.Write(picture, 0, size);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(picture);
+        }
     }
 }

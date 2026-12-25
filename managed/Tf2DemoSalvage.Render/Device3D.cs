@@ -740,7 +740,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// chain the user is looking at. The cost is that it needs a real window, so the test that uses
     /// it is a UI test and takes the desktop.
     ///
-    /// Taken after Present rather than before, so what lands in the file is exactly what was shown.
+    /// **Taken just before Present, as the engine takes its own** (`CL_TakeSnapshotAndSwap`, finding 122): a flip chain's
+    /// buffer 0 is another buffer once it has presented, an older frame's. Taken after, as this was, a picture of a playing
+    /// demo was a frame or more behind the one it was asked for; of a paused one, which every shot is, the same.
     /// </remarks>
     /// <param name="failed">Told why when the file cannot be written; null leaves it to throw.</param>
     public void CaptureNextFrame(string path, Action<string>? failed = null)
@@ -755,15 +757,22 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _captureFailed = failed;
     }
 
+    /// <summary>Waits until the picture last asked for is written, or its failure told: the frame drawing it is done.</summary>
+    public void FinishCapture() => Lock();
+
     /// <summary>Who hears that <see cref="_captureTo"/> could not be written.</summary>
     private Action<string>? _captureFailed;
 
     private void SaveBackBuffer(string path)
     {
-        try
-        {
-            ReadBackBuffer(
-                (width, height, mapped) =>
+        Action<string>? failed = _captureFailed;
+        _captureFailed = null;
+
+        // Caught inside the read, whose own catch answers for the read-back and tells nobody.
+        ReadBackBuffer(
+            (width, height, mapped) =>
+            {
+                try
                 {
                     if (path.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
                     {
@@ -773,14 +782,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     {
                         WritePngAndLog(path, width, height, mapped);
                     }
-                },
-                path);
-        }
-        catch (Exception failure) when (_captureFailed is not null && (failure is IOException or UnauthorizedAccessException))
-        {
-            _render.LogError(failure, "{File} could not be written", path);
-            _captureFailed(failure.Message);
-        }
+                }
+                catch (Exception failure) when (failed is not null && (failure is IOException or UnauthorizedAccessException))
+                {
+                    _render.LogError(failure, "{File} could not be written", path);
+                    failed(failure.Message);
+                }
+            },
+            path);
     }
 
     /// <summary>A movie's picture, which says nothing: sixty lines a second would bury the log.</summary>
@@ -825,7 +834,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>The tick the next handed frame shows, for <see cref="FrameHashVariable"/>'s lines; set by the game thread before the draw.</summary>
     public double FrameLabel { get; set; }
 
-    private void LogFrameHash(double label, (long Pose, long Particles, long Other, long Cull) inputs)
+    /// <summary>The hash of the frame last presented, taken before its swap.</summary>
+    private long _frameImage;
+
+    private void LogFrameHash(double label, (long Pose, long Particles, long Other, long Cull) inputs) =>
+        _render.LogInformation("{Message}", string.Create(
+            System.Globalization.CultureInfo.InvariantCulture, $"frame hash at {label:0.####}: pose {inputs.Pose:x16} particles {inputs.Particles:x16} rest {inputs.Other:x16} cull {inputs.Cull:x16} image {_frameImage:x16}"));
+
+    private long HashBackBuffer()
     {
         long image = 0;
 
@@ -843,8 +859,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             },
             "frame hash");
 
-        _render.LogInformation("{Message}", string.Create(
-            System.Globalization.CultureInfo.InvariantCulture, $"frame hash at {label:0.####}: pose {inputs.Pose:x16} particles {inputs.Particles:x16} rest {inputs.Other:x16} cull {inputs.Cull:x16} image {image:x16}"));
+        return image;
     }
 
     /// <summary>Copies the back buffer to a staging texture and hands its mapped rows to <paramref name="read"/>.</summary>
@@ -3189,6 +3204,18 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         Passed(profile, RenderPass.Hud);
 
+        // Before the swap, while buffer 0 is still this frame's (`CaptureNextFrame`).
+        if (_captureTo is { } file)
+        {
+            _captureTo = null;
+            SaveBackBuffer(file);
+        }
+
+        if (FrameHash)
+        {
+            _frameImage = HashBackBuffer();
+        }
+
         // **Synced to the display, which is also what paces the render loop.** The loop draws for
         // as long as Windows has nothing else for the thread, so without a sync interval it spins
         // a core producing frames no one can see. Blocking here until the next vertical blank
@@ -3205,12 +3232,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         Passed(profile, RenderPass.Present);
         profile?.EndFrame(_context);
-
-        if (_captureTo is { } file)
-        {
-            _captureTo = null;
-            SaveBackBuffer(file);
-        }
     }
 
     /// <summary>

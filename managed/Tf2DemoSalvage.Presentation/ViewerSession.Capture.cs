@@ -433,6 +433,14 @@ public sealed partial class ViewerSession
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
+        // The device takes one picture a frame, and each of a movie's frames has one already.
+        if (_movie?.Files.HasFlag(MovieFiles.Tga) == true)
+        {
+            _window.Status = "No screenshot while a movie records: every frame is already saved.";
+            _renderLog.LogWarning("{Message}", $"{path} was not captured: a movie is recording");
+            return;
+        }
+
         _device?.CaptureNextFrame(path);
         _window.Redraw();
     }

@@ -140,6 +140,7 @@ public static class LaunchOptionsReader
         // The argument buffer's bytes the line's commands queued so far (B834): see `Add`.
         int queued = 0;
 
+        bool tickAsked = false;
         int? viewWidth = null;
         int? viewHeight = null;
 
@@ -336,11 +337,7 @@ public static class LaunchOptionsReader
                 if (int.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out int from) &&
                     int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out int until) && until > from)
                 {
-                    read = read with
-                    {
-                        Movie = new LaunchMovie(name, from, until),
-                        ShotTick = Math.Max(0, from - ViewerSession.MovieLeadTicks),
-                    };
+                    read = read with { Movie = new LaunchMovie(name, from, until) };
                 }
                 else
                 {
@@ -438,6 +435,7 @@ public static class LaunchOptionsReader
 
                 if (Whole(value) is { } tick)
                 {
+                    tickAsked = true;
                     read = read with { ShotTick = tick };
                     continue;
                 }
@@ -477,6 +475,17 @@ public static class LaunchOptionsReader
             }
 
             paths.Add(argument);
+        }
+
+        // A clip is a run of its own: each of these would end it early or begin it elsewhere.
+        if (read.Movie is { } clip)
+        {
+            if (read.ShotPath is not null || read.MeasureSeconds is not null || tickAsked)
+            {
+                log.LogWarning("{Message}", "--movie runs alone; --shot, --measure and --tick beside it are ignored");
+            }
+
+            read = read with { ShotPath = null, MeasureSeconds = null, ShotTick = Math.Max(0, clip.From - ViewerSession.MovieLeadTicks) };
         }
 
         if (viewWidth is { } wide && viewHeight is { } high)

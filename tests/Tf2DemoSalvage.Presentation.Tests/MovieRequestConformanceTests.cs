@@ -18,15 +18,14 @@ public sealed class MovieRequestConformanceTests
         MovieRequest request = MovieRequest.Parse(Words(line), out string? refusal).ShouldNotBeNull();
 
         refusal.ShouldBeNull();
-        (request.Name, request.Files, request.JpegQuality).ShouldBe(("a", files, 50));
+        (request.Name, request.Files).ShouldBe(("a", files));
     }
 
-    [TestCase("a jpg jpeg_quality 75", 75)]
-    [TestCase("a jpg jpeg_quality 0", 1)]
-    [TestCase("a jpg jpeg_quality 400", 100)]
-    [TestCase("a jpg jpeg_quality", 1)]
-    public void Parse_JpegQuality_IsHeldFromOneToAHundred(string line, int quality) =>
-        MovieRequest.Parse(Words(line), out _).ShouldNotBeNull().JpegQuality.ShouldBe(quality);
+    [TestCase("a tga jpeg_quality 75")]
+    [TestCase("a tga jpeg_quality wav")]
+    [TestCase("a tga jpeg_quality")]
+    public void Parse_JpegQuality_TakesTheWordAfterItWhateverItIs(string line) =>
+        MovieRequest.Parse(Words(line), out _).ShouldNotBeNull().Files.ShouldBe(MovieFiles.Tga);
 
     private static string[] Words(string? line) => (line ?? string.Empty).Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
 
@@ -46,15 +45,16 @@ public sealed class MovieRequestConformanceTests
     [Test]
     public void FileNames_OfAMovie_AreTheEnginesOwn()
     {
-        MovieRequest request = new("clips/one", MovieFiles.Tga | MovieFiles.Wav, 50);
+        MovieRequest request = new("clips/one", MovieFiles.Tga | MovieFiles.Wav);
 
-        (request.Picture(0, "tga"), request.Picture(10000, "jpg"), request.Sound).ShouldBe(("clips/one0000.tga", "clips/one10000.jpg", "clips/one.WAV"));
+        (request.Picture(0), request.Picture(10000), request.Sound).ShouldBe(("clips/one0000.tga", "clips/one10000.tga", "clips/one.WAV"));
     }
 
-    /// <remarks>`host_framerate`, and 30 when that is 0.</remarks>
-    [TestCase(0f, 30f)]
-    [TestCase(60f, 60f)]
-    [TestCase(23.976f, 23.976f)]
-    public void FrameRate_OfHostFramerate_IsThirtyWhenItIsZero(float hostFramerate, float rate) =>
-        MovieRequest.FrameRate(hostFramerate).ShouldBe(rate);
+    /// <remarks>`host_framerate`, and 30 when that is 0. At one and below it is a frame's seconds (finding 118).</remarks>
+    [TestCase(0f, 30d)]
+    [TestCase(60f, 60d)]
+    [TestCase(23.976f, 23.976d)]
+    [TestCase(0.5f, 2d)]
+    public void FrameRate_OfHostFramerate_IsThirtyWhenItIsZero(float hostFramerate, double rate) =>
+        MovieRequest.FrameRate(hostFramerate).ShouldBe(rate, 0.00001);
 }

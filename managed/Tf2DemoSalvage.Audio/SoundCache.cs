@@ -166,7 +166,8 @@ public sealed class SoundCache
         // arrived; it kicks the load and answers "not ready" (engine.dll FUN_18004bc10). This answers null and
         // `Loading` answers true until the load is taken in; `SoundPresenter` and the soundscape then start the sound late,
         // as the engine's waiting channel does (FUN_18003f2c0, finding 90).
-        if (!_precaching && OffFrame is { } offFrame)
+        // One already on its way is waited for as ever, a movie recording or not.
+        if (!_precaching && OffFrame is { } offFrame && (!InFrame || _pending.Contains(key)))
         {
             if (_pending.Add(key))
             {
@@ -218,6 +219,9 @@ public sealed class SoundCache
     /// from another thread (`GameArchives`, `PakFile` and `VpkArchive` read immutable state and open a stream per read).
     /// </remarks>
     public Action<Action>? OffFrame { get; init; }
+
+    /// <summary>Whether a first play is loaded in the frame after all: a movie's sound starts on its picture however long the read takes.</summary>
+    public bool InFrame { get; set; }
 
     private readonly HashSet<string> _pending = new(StringComparer.Ordinal);
     private readonly HashSet<string> _listed = new(StringComparer.Ordinal);
