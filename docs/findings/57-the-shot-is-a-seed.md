@@ -226,6 +226,12 @@ six was missing with every earlier number right.
 into Quake's though its view model's event names the stock one. The probe listed a reload sound as made, and it was: the wrong
 one. Only the shipped wave matched against TF2's own recording showed it.
 
+**Hiding the view model silences nothing.** The first film was made with `r_drawviewmodel 0`, so its reload was taken for another
+sound than the view model's, and its two pictures of lateness for a different place in the reload. A second film with the view model
+shown has the same sounds at the same ticks. Against the next shot in the same film the reload is where ours is: two films start at different
+parts of a picture, so a sound is timed against its neighbors, not against the film's start. And a call the client makes can still do nothing: his
+Scottish Resistance detonates its bombs on the client too, whose explosion and screen shake are both empty there.
+
 Which weapons this covers, how many shots each made beside the server's count, and what is missing: `docs/RISKS.md` B945.
 
 ### `RandomInt`'s mapping, read and measured (B733, 2026-11-20)

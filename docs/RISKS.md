@@ -50823,6 +50823,25 @@ animation events' walk. *Not measured*: when it shows. A full update that sends 
 
 Before B945 set `LevelSystems.Client` no sound followed anything. *Not heard* beside TF2.
 
+## B1030 — the dust an impact throws is too bright (2026-12-25) — OPEN
+
+*Observed and measured*, a bat on itemtest's sandy floor in the shade, TF2's film beside `--movie` (`b945swing.dem`, tick 164): over the 120 by 100
+pixels round the hit TF2's picture goes from (119, 106, 91) to (117, 105, 90), so its dust is the ground's color or not there at all, while
+ours goes from (94, 84, 72) to (134, 126, 115), a white puff. The flecks and the mark agree. Every bullet's impact takes the same path
+(`FX_DebrisFlecks`, `c_impact_effects.cpp:258-480`), unchanged since B415, so it is in the released versions, by the code.
+*Read here*: the puff takes `SurfaceColour.At`'s color, as the flecks do. *Not known*: which half is wrong, the color or how the puff is drawn
+with it. The floor is darker here as well, before the hit. *Next*: log the color at that hit, and work out what TF2's would be.
+
+## B1027 — `--movie` could crash the viewer after its clip was written (2026-12-25) — FIXED
+
+*Observed*: two `AccessViolationException`s in the Windows event log on 2026-12-25, at 06:58 and 07:31, in `GdiVgui.DrawGlyph` under
+`ViewerSession.RenderFrame`, one of them after a 30-picture-a-second clip had been written; Git Bash reports exit 139 instead of 0. In
+0.1.0-beta.73, by the code. *Read here*: at the clip's last tick `StepLaunchMovie` closed the window at once, in the middle of a frame. The
+close disposes the form, its device and its fonts, and the frame went on to draw the HUD: a glyph not yet cached was copied from a deleted
+bitmap. `--measure` closed at once as well, at the end of its frame, and the idle loop goes round again when no message waits; no crash of
+it was seen. *Interpolated:* whether a run crashed depended on whether the deleted bitmap's memory was still mapped. *Fix*: `IViewerWindow.Close` posts, as `--shot` always did, and closing at once is gone from
+the interface, so no caller can ask for it. Ours, not the engine's: TF2 has no `--movie`. The clip itself was whole each time.
+
 ## B1026 — the effects a model lists in its own file never start: sapper sparks, broken building sparks, sentry rockets, candles (2026-12-25) — OPEN
 
 *Read* (published source): a new model's `Particles` key values name effects, each with an attachment type and point, and the client starts
@@ -52007,7 +52026,7 @@ command (`TfWeaponPrediction`'s `Refuse`) commits nothing but the buttons, so it
 comparison would see an error where the engine predicted correctly. It becomes faithful once refused paths are rare
 enough to measure. Split from B862 by the owner (D290); must be fixed before the main merge and any release.
 
-## B945 — a point-of-view demo draws none of the recorder's own shots (2026-12-16) — OPEN
+## B945 — a point-of-view demo draws none of the recorder's own shots (2026-12-16) — FIXED 2026-12-25
 
 **Read** (published source): the server's `TEFireBullets` uses `UsePredictionRules`, so it leaves out the shooter, and
 `WeaponSound` emits through a filter with the same rules (`basecombatweapon_shared.cpp:1902-1959`). His own client draws
@@ -52080,13 +52099,28 @@ the shipped wave (TF2, before, after): the pan's hit 0.85, 0.46, 0.92 to 0.95; t
 0.58, 1.00. What is left is B1020: TF2 sends part of each sound through the room's reverb, more of a loud one, and a second copy
 of each shot comes 160 ms behind at about 0.37. Without it his own shots are now 3.5 dB louder than TF2's direct sound.
 
-*The reload's timing, not settled.* It is 1 to 6 ticks later here than in TF2's film, but **they are not the same sound**. The film was made with
-the view model hidden, and no other sound of a view model's animation is in it (the pistol's reload, the shotgun's cock). TF2's
-reload is heard as the loop begins, where `ReloadSingly` runs; ours is the view model's event, 8% into the loop. The published source
-plays nothing there on the client for a rocket launcher (`ShouldPlayClientReloadSound`), and the pistol's, shotgun's, scattergun's and
-grenade launcher's own reload waves are indeed absent. So TF2 may play two. *Next*: a film with `r_drawviewmodel 1`, or the shipped
-client's `CTFRocketLauncher` in a decompiler. Where TF2's film does have a view model's sound (the grenade launcher's drum at 47 and 67
-of `b945sticky.dem`), ours is as far off as the shots are. The late rocket and trail are B1024.
+*The reload, settled the same day* by four more TF2 films, two of them with the view model shown (`b945own.dem`, `b945sticky3.dem`,
+`b945swing.dem`, each beside `--movie`, by matching the shipped waves). TF2 plays **one** Original reload, the view model's event, as ours
+does: its eight reloads fall at the same ticks to a tenth with the view model hidden and shown, and no second place in a window matches above
+0.09. It comes 17.8 to 21.7 ticks before the next shot in TF2 and 17.7 to 22.2 here, by one picture (2.2 ticks) at most apart. *What was
+believed first and was wrong:* that hiding the view model silences its animation, so that the reload in the hidden film was another sound.
+The sticky launcher's bolt and the shotgun's cock are in both films alike. What was measured as a late reload is this film's offset against
+ours, which its shots have too: 1.9 to 4.6 ticks, one or two pictures. On `b945sticky3.dem` the same offset runs from 2.6 early to 2.3 late.
+
+*The rest of what those films show* (TF2 hidden, TF2 shown, ours, in ticks):
+
+| what | TF2, hidden | TF2, shown | ours |
+|---|---|---|---|
+| detonation, one press, launcher in hand | 112.0, once | 111.1, once | 113.1, once |
+| detonation, one press, the melee weapon out | 355.7, once | 355.7, once | 357.6, once |
+| refusal, a bomb not yet armed | 324.0 and 646.7 | 371.2 and 646.7 | 324.2 and 648.7 |
+| charge, held 13 ticks | lost in the room's hum | the same | the same |
+| melee swing, and the pan on the floor | 502.8, 508.1 | 502.8, 508.2 | 502.0, 508.7 |
+| the bat on the floor (hidden film only) | 162 and 289 | - | 162 and 289 |
+
+Each sounds as often as TF2's. *Not explained*: the first refusal, which one film of the same demo plays 47 ticks after the other, where the
+source has nothing left to refuse; ours agrees with the film that has it at the press. The bat leaves the same small dark mark and flecks at
+the same place in the same picture; its puff of dust is too bright here, for every bullet as well: B1030. The late rocket and trail are B1024.
 
 **A crash found with the probe:** `tf_flamethrower_burstammo` was not declared in `EngineConVars`, so any demo whose recorder airblasts as a
 pyro threw as the command was predicted. Main has it, since B862. It stopped `tf2-2010-build4231-spec-pov-cp_granary`. Review 3 found its twin,
@@ -52110,8 +52144,9 @@ as often as the server counts.
 `m_iPipebombCount`, the server's, is not yet 0, so one press sounds three to five times in a row, each cutting the last off. On
 `rgl-pug-2026-08-10-pov` the client makes 292 and the demo carries 109 more with the launcher held, the ones pressed while it was
 busy (`ItemBusyFrame`, `tf_weapon_pipebomblauncher.cpp:408-423`). *Not explained:* the same prediction rules should leave
-him out of those as well, and the file has them. The repeats are read from the source, not heard: `b945sticky.dem` holds one sticky
-and one detonation, on a listen server, whose answer comes back at once.
+him out of those as well, and the file has them. The repeats are read from the source, not heard: every film TF2 made is of a
+listen server, whose new count is in the next packet, so one press sounds once there, in TF2 and here (above). That shows the sound, its place
+and that one answered press makes one; it does not show what a press does across a real delay.
 
 **What ends a charge.** Neither wave loops (4.0 and 3.46 seconds, no cue and no loop chunk), so one left running by a death or a switch the
 server made ends by itself, in TF2 and here. A skip ahead past its release stops it (`Update_ASkipAheadPastAStopTheClientMade_StopsWhatPlays`):
@@ -52121,13 +52156,13 @@ every sound that does not loop (B550).
 **What a command run again does twice, in TF2 as well.** `m_iConsecutiveShots` is in no prediction table, so the shot counts again until a
 packet corrects it; and a throw run again after its toss tosses again. Both have a test that says so.
 
-**Still open:**
-- the reload's source and timing, above;
-- the SMG, measured on no demo;
-- the Scottish Resistance's client also calls each bomb's `Detonate()`, whose screen shake it runs (`basegrenade_shared.cpp:281-305`); not
-  ported;
-- nobody has looked at the beam, the fizzle, a melee mark (the one filmed swing met a beach ball) or the Scottish Resistance's
-  refusals, or listened to the charge, the jar or the upgraded shot.
+**The Scottish Resistance's `Detonate()`: nothing to port.** Its client calls each bomb's (`:624`), but the client's `Explode` has no body
+(`basegrenade_shared.cpp:112-114`) and its `UTIL_ScreenShake` is `// Nothing for now` (`cdll_util.cpp:337-340`). This entry said it shook the
+screen.
+
+**Shown by no film or demo, and why none of it is left to do.** Each is ported from the source, and no recording at hand holds
+it: the SMG, which takes the path the pistol and the other guns were counted on; and, each with a test, the Machina's beam and the no-scope fizzle; Mann vs.
+Machine's upgraded shot; the jar's second toss sound; the Scottish Resistance's refusals. A charge held long enough to hear was not filmed.
 
 A weapon or state that B947 still refuses fires, sounds and flashes nothing for him; that is B947's to close.
 

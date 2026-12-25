@@ -3507,7 +3507,7 @@ public sealed class ViewerSessionTests
     // ---- the measurement ----
 
     [Test]
-    public async Task RenderFrame_OnAMeasureRun_PrintsTheSecondsTheFramesAndTheirMeanThenClosesAtOnce()
+    public async Task RenderFrame_OnAMeasureRun_PrintsTheSecondsTheFramesAndTheirMeanThenCloses()
     {
         // Every frame takes the fixed clock's half second, so two seconds of playback is four counted frames.
         using Rig rig = Build(WriteDemo("measured"), "--measure", "2", "--autoplay");
@@ -3524,8 +3524,7 @@ public sealed class ViewerSessionTests
         printed.ShouldContain("measured 2 seconds of playback, ");
         printed.ShouldContain("; 4 frames, mean 500.00 ms");
         printed.ShouldContain("  phases, mean ms: sound ");
-        rig.Window.Told.ShouldContain("Close now");
-        rig.Window.Count("Close posted").ShouldBe(0);
+        rig.Window.Count("Close posted").ShouldBe(1);
     }
 
     [Test]
@@ -3575,7 +3574,7 @@ public sealed class ViewerSessionTests
         printed.IndexOf("of playback", StringComparison.Ordinal).ShouldBeLessThan(printed.IndexOf("paused at 300", StringComparison.Ordinal));
         rig.Transport.Playing.ShouldBeFalse();
         rig.Transport.ShownTicks.ShouldContain(300);
-        rig.Window.Count("Close now").ShouldBe(1);
+        rig.Window.Count("Close posted").ShouldBe(1);
     }
 
     /// <summary>
