@@ -1359,7 +1359,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 
 - **Sound (beta.73), open:**
   the echo of the room is missing: TF2 plays nearly every sound through the reverb of the room you are in, so indoors the viewer is a little louder and drier (B1020; 1.3 dB in one spawn room, docs/measurements/2026-12-25-spawn-room-mix.md);
-  a sound that starts too quiet to hear keeps its channel, where TF2 frees it, so in a very busy moment another sound can lose its place (B1021);
+  a sound that starts too quiet to hear keeps its channel, where TF2 frees it, so a long one started during the freeze cam is heard when the freeze cam ends, where TF2 plays nothing (B1021);
   `snd_soundmixer` typed or bound while a demo plays does nothing (B1022).
 - **Jumps and playback (beta.72), open:**
   a first jump into a part of the demo the viewer has not read yet freezes the last frame until it has read it, as TF2's does (D292); on `z1800` that is up to 30 to 34 seconds at the start of a 57,551-tick match, and TF2's own skip is faster (docs/measurements/2026-12-22-d292-jump-ahead.md);
