@@ -95,12 +95,15 @@ public sealed class MovieRecorder : IDisposable
 
     /// <summary>How many frames of sound belong to this frame of video, so the two never drift apart.</summary>
     /// <returns>The number, from the movie's start rather than from the last frame, so no fraction is lost.</returns>
-    public int SoundDue() => _wave is null ? 0 : (int)((long)Math.Round((Frames + 1) * SoundRate / _frameRate) - _soundFrames);
+    /// <remarks>Due whether or not a file takes it: the mixer has to move on with the movie's frames either way.</remarks>
+    public int SoundDue() => (int)((long)Math.Round((Frames + 1) * SoundRate / _frameRate) - _soundFrames);
 
     /// <summary>Writes this frame's sound.</summary>
     /// <param name="mix">Interleaved stereo, -1 to 1; what is past that is held at it, as the engine's paint clips.</param>
     public void Sound(ReadOnlySpan<float> mix)
     {
+        _soundFrames += mix.Length / 2;
+
         if (_wave is null)
         {
             return;
@@ -114,7 +117,6 @@ public sealed class MovieRecorder : IDisposable
         }
 
         _wave.Write(samples);
-        _soundFrames += mix.Length / 2;
     }
 
     /// <summary>This frame is done: the next picture's number is one more.</summary>

@@ -303,6 +303,26 @@ prop's lighting at load, as TF2 does, so that none is built while the demo plays
   you open is not the one the file names (different sha256), the viewer warns and still shoots. A file with a
   bad camera, or one whose demo is a path rather than a file name, is refused with the reason.
 
+## Export a clip for a video editor
+
+The viewer writes what TF2's `startmovie` writes: one uncompressed picture per frame and one sound file, which
+video editors open as an image sequence and an audio track. Files go to the screenshot folder.
+
+- **From the command line:** `tf2demoview <demo> --movie clip 61000 61600 +host_framerate 60 -w 1920 -h 1080`
+  records from tick 61000 to tick 61600 at 60 frames a second and exits. A demo runs at about 66.7 ticks a
+  second. Add `--first-person --spectate <name>` for a player's view.
+- **While you watch:** bind `startmovie` and `endmovie`, for example `bind F6 "startmovie clip"` and
+  `bind F7 endmovie`. `host_framerate` is the frames a second; at 0, its default, a movie has 30.
+- You get `clip0000.tga`, `clip0001.tga` and so on, and `clip.WAV`. In your editor, import the first picture as
+  an image sequence at the same frame rate and lay the sound under it from the same start.
+- **Every frame is drawn, however long it takes**, so a slow computer still makes a smooth clip. The demo looks
+  slower or faster than real time while it records, and the speakers are silent.
+- **It needs disk space.** A 1920 by 1080 picture is 6 MB, so a minute at 60 frames a second is about 22 GB.
+- A name already used is refused rather than written over. `volume` scales the sound in the file, as in TF2.
+
+`jpg` is not written yet. `--movie` begins playing four seconds before its first tick, so a sound already going is in
+the file from its first frame.
+
 ## Where logs and settings live
 
 - **Settings:** `%LOCALAPPDATA%\Tf2DemoSalvage\settings.cfg`, in TF2's own config syntax. Lines the viewer

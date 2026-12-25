@@ -197,14 +197,15 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         _transport = transport;
         _host = host;
         _maps = maps;
-        _clock = new FrameClock(host.Clock(), host.Clock());
+        // The limit is paced by the machine's clock, `host_framerate` or not; the frame's length is not.
+        _clock = new FrameClock(host.Clock(), _time.Over(host.Clock()));
 
         // **Playback belongs to a presenter (D62).** What used to be three event handlers and a stopwatch in the
         // window — scrub, play/pause, speed, each with a rule about when to restart the watch — is
         // `PlaybackPresenter`, which knows nothing about a toolkit.
         // A fixed step a frame when a script asks (TF2VIEW_FIXED_FRAME), so two builds play the same moments.
         _playback = new PlaybackPresenter(
-            transport, (IElapsedTime?)FixedStepTime.Parse(host.Environment("TF2VIEW_FIXED_FRAME")) ?? host.Clock());
+            transport, _time.Over((IElapsedTime?)FixedStepTime.Parse(host.Environment("TF2VIEW_FIXED_FRAME")) ?? host.Clock()));
         _playedCaptures = PlayedCaptures.Parse(host.Environment("TF2VIEW_PLAY_SHOTS"), out string? refused);
 
         if (refused is not null)
@@ -215,7 +216,10 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         // **What a load fills is composed by its owner** (D214), in the order the window's constructor built them.
         _settingsOwner = settings;
         _presenter = new ViewerPresenter(
-            this, loggers, this, () => CameraWindowNow, () => _launch.SpectateWho, _maps, _settingsOwner, _playback, ClientConVar, _shutdown.Token);
+            this, loggers, this, () => CameraWindowNow, () => _launch.SpectateWho, _maps, _settingsOwner, _playback, ClientConVar, _shutdown.Token)
+        {
+            Time = _time,
+        };
         _moments = _presenter.Moments;
         _effects = _presenter.Effects;
         _effects.SkipsAcrossFrames = true;
@@ -229,7 +233,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
                 () => Bindings,
                 ClientConVar,
                 ClientConVarsAt,
-                () => _vguiClock.Elapsed.TotalSeconds,
+                () => _time.Now,
                 () => _console.IsHeld(ViewerAction.ShowScores),
                 () => _clock.LastFrameSeconds),
             gdi);
@@ -273,6 +277,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         // Its one-shots are kept until the window is up (B829): `stuffcmds` runs `+screenshot` like any command, and the
         // window they act on is being built now.
         _console.Triggered += KeepALaunchOneShot;
+        _console.MovieCommanded = OnMovieCommand;
 
         try
         {
@@ -709,6 +714,12 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
     {
         get
         {
+            // `-w` and `-h`: drawn at that size whatever the window's, which shows it stretched (docs/ABOVE-VALVE.md).
+            if (_launch.View is { } asked)
+            {
+                return asked;
+            }
+
             (int width, int height) = _window.Viewport;
 
             ViewSize last = _lastViewport;
@@ -845,6 +856,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         }
 
         _deviceReleased = true;
+        EndMovie();
 
         // Dropped before the device is disposed, so nothing can hand geometry to a dead one.
         _presenter.DetachDevice();
@@ -890,6 +902,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         StopBackgroundWork();
         ReleaseDevice();
         ReleaseServices(static _ => { });
+        _movie?.Dispose();
         _heartbeat?.Dispose();
         _heartbeat = null;
     }

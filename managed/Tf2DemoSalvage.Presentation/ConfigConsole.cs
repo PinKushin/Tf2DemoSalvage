@@ -108,6 +108,18 @@ public sealed class ConfigConsole
     /// </remarks>
     public event EventHandler<ViewerActionEventArgs>? Triggered;
 
+    /// <summary>TF2's command that begins a movie.</summary>
+    public const string StartMovieCommand = "startmovie";
+
+    /// <summary>TF2's command that ends one.</summary>
+    public const string EndMovieCommand = "endmovie";
+
+    /// <summary>Takes <see cref="StartMovieCommand"/> and <see cref="EndMovieCommand"/> with their words, the name first; null runs neither.</summary>
+    public Action<IReadOnlyList<string>>? MovieCommanded { get; set; }
+
+    private static bool IsMovieCommand(string name) =>
+        name.Equals(StartMovieCommand, StringComparison.OrdinalIgnoreCase) || name.Equals(EndMovieCommand, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Raised when a command run by a key sets a client ConVar (D215).</summary>
     public event EventHandler<ConVarSetEventArgs>? ConVarSet;
 
@@ -400,6 +412,7 @@ public sealed class ConfigConsole
             // ConVar or `sv_cheats`, B823 review 9) - which is how the console treats a typed line; a name the game does not
             // declare is no ConVar in the engine either.
             if (Definers.Contains(verb)
+                || IsMovieCommand(verb)
                 || (ConsultsAlias(verb) && _aliases.ContainsKey(verb))
                 || (cvarCommand && tokens.Count >= 2 && TakesSet(tokens[1]))
                 || (tokens.Count >= 2 && TakesSet(verb)))
@@ -1777,7 +1790,7 @@ public sealed class ConfigConsole
 
     /// <summary>The ConCommands this console implements itself, found by name before any alias is (B820).</summary>
     private static readonly HashSet<string> BuiltIns =
-        new([.. Definers, "toggle", "incrementvar", "multvar"], StringComparer.OrdinalIgnoreCase);
+        new([.. Definers, "toggle", "incrementvar", "multvar", StartMovieCommand, EndMovieCommand], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether the dispatcher looks a name up among the aliases: a `+`/`-` button, or a name no command claims.</summary>
     private static bool ConsultsAlias(string name) => name.StartsWith('+') || name.StartsWith('-') || !IsCommand(name);
@@ -2467,6 +2480,19 @@ public sealed class ConfigConsole
         // `alias` is, so a file line, a key and an alias body all reach them (B820).
         if (Define(tokens, depth))
         {
+            acted = true;
+            return true;
+        }
+
+        // ConCommands, so whatever text runs them acts, a config read at startup included; their words are theirs to read.
+        if (IsMovieCommand(command))
+        {
+            // Not on the launch line's replay, which is no second launch (B829).
+            if (!_replaying)
+            {
+                MovieCommanded?.Invoke(asTyped);
+            }
+
             acted = true;
             return true;
         }

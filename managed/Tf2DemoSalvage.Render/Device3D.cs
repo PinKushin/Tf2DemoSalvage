@@ -742,7 +742,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     ///
     /// Taken after Present rather than before, so what lands in the file is exactly what was shown.
     /// </remarks>
-    public void CaptureNextFrame(string path)
+    /// <param name="failed">Told why when the file cannot be written; null leaves it to throw.</param>
+    public void CaptureNextFrame(string path, Action<string>? failed = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -751,10 +752,43 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         Lock();
 
         _captureTo = path;
+        _captureFailed = failed;
     }
 
-    private void SaveBackBuffer(string path) =>
-        ReadBackBuffer((width, height, mapped) => WritePngAndLog(path, width, height, mapped), path);
+    /// <summary>Who hears that <see cref="_captureTo"/> could not be written.</summary>
+    private Action<string>? _captureFailed;
+
+    private void SaveBackBuffer(string path)
+    {
+        try
+        {
+            ReadBackBuffer(
+                (width, height, mapped) =>
+                {
+                    if (path.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
+                    {
+                        WriteTga(path, width, height, mapped);
+                    }
+                    else
+                    {
+                        WritePngAndLog(path, width, height, mapped);
+                    }
+                },
+                path);
+        }
+        catch (Exception failure) when (_captureFailed is not null && (failure is IOException or UnauthorizedAccessException))
+        {
+            _render.LogError(failure, "{File} could not be written", path);
+            _captureFailed(failure.Message);
+        }
+    }
+
+    /// <summary>A movie's picture, which says nothing: sixty lines a second would bury the log.</summary>
+    private static void WriteTga(string path, int width, int height, MappedSubresource mapped)
+    {
+        using FileStream file = new(path, FileMode.Create);
+        TgaWriter.Write(file, width, height, new ReadOnlySpan<byte>(mapped.PData, (int)mapped.RowPitch * height), (int)mapped.RowPitch);
+    }
 
     private void WritePngAndLog(string path, int width, int height, MappedSubresource mapped)
     {

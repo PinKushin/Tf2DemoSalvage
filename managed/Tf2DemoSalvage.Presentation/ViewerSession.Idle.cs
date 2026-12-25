@@ -93,7 +93,9 @@ public sealed partial class ViewerSession
             // **Not between a skip's frames** (B968): `SkipToTick` reads to its tick inside one host frame, so the engine
             // sleeps once for it, and a skip spread over 84 frames here slept 4 s for 1.1 s of work. A jump waiting on the
             // walk (D292) has no work of its own and sleeps as any frame does.
-            int idle = _presenter.Effects.Skipping ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
+            // **Nor while a movie records**: its frames are for the file, not for whoever is not looking, and 50 ms each made
+            // a nine-second clip take thirty-four. The pictures are the same either way.
+            int idle = _presenter.Effects.Skipping || _movie is not null ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
 
             if (idle > 0)
             {

@@ -82,6 +82,9 @@ public sealed record EngineConVar(
 /// </remarks>
 public static class EngineConVars
 {
+    /// <summary>The fixed length of a frame, or frames a second above one; "0" is real time.</summary>
+    public const string HostFramerateName = "host_framerate";
+
     /// <summary>
     /// The movement and spectator speeds, all replicated, all cheat-protected.
     /// </summary>
@@ -171,6 +174,9 @@ public static class EngineConVars
         new("volume", "1.0", Replicated: false, Cheat: false, Min: 0f, Max: 1f),
         new("snd_musicvolume", "1.0", Replicated: false, Cheat: false, Min: 0f, Max: 1f),
         new("snd_mute_losefocus", "1", Replicated: false, Cheat: false),
+
+        // engine.dll FUN_18000d820: "0", no flags. Above zero every frame is that long, or its inverse above one.
+        new(HostFramerateName, "0", Replicated: false, Cheat: false),
 
         // engine.dll FUN_180001f20: "-1", archive (0x80). Read at sound init (FUN_18002c300): 0 and below open the device
         // as headphones (SpeakerPan.IsHeadphones, B724).

@@ -29,7 +29,8 @@ public sealed class MovieRecorderTests
         movie.FrameTaken();
         movie.PicturePath("tga").ShouldBe(Path.Combine(_folder, "clips/one0001.tga"));
         Directory.Exists(Path.Combine(_folder, "clips")).ShouldBeTrue("a folder in the name is made");
-        movie.SoundDue().ShouldBe(0, "no sound was asked for");
+        movie.Sound(new float[8]);
+        Directory.GetFiles(_folder, "*", SearchOption.AllDirectories).ShouldBeEmpty("no sound was asked for");
     }
 
     /// <remarks>44,100 by 23.976 is no whole number: each frame's share differs by one, and the sum never drifts.</remarks>

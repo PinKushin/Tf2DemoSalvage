@@ -48,7 +48,18 @@ message means by *after console is cleared*, and it does not raise the count.
 - The mixer's extra updates between frames stop (`FUN_18002b350`), so sound is mixed by the frame's time alone.
 - The WAV's header is written at the start with its sizes 0 (`FUN_180055e20`) and filled in at the end, so a crash leaves a file
   `movie_fixwave` exists to repair.
+- **`volume` scales what is written** (`FUN_18001f1a0`): the paint buffer times the master volume (`FUN_18002bf20`), cut to a whole
+  number and held at 16 bits' limits. The published engine family's master volume is 0 while the game has no focus and
+  `snd_mute_losefocus` is 1 (*interpolated*: not read in this function), so a TF2 movie recorded behind another window would be
+  silent. This viewer's is not (`docs/ABOVE-VALVE.md`).
+- `host_framerate` is declared "0" with no flags (`FUN_18000d820`); how it sets a frame's length is finding 118's.
+
+## Here
+
+`ViewerSession.Movie.cs` runs both commands and `--movie`. Every clock a frame moves by reads one `FrameTime`, and what is playing
+moves with its place, volume and channel to an OpenAL device that renders into memory, since the engine's one mixer goes on.
+Not written: JPEG.
 
 ## Not read
 
-`FUN_18001f1a0`, the mixer's write into the WAV, and `FUN_180047fa0`'s caller, which treats a recording like a paused tool.
+`FUN_180047fa0`'s caller, which treats a recording like a paused tool.

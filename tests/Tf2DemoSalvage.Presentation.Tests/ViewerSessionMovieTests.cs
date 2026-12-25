@@ -1,0 +1,309 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+
+using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Tests.Bsp;
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene;
+
+namespace Tf2DemoSalvage.Presentation.Tests;
+
+/// <summary>`startmovie`, `endmovie` and `--movie` through the session's own frames (D300 step 1, finding 122).</summary>
+/// <remarks>The device is a stand-in, so what is asserted of a picture is its file's name; its bytes are `TgaWriterTests`'.</remarks>
+[NonParallelizable]
+public sealed class ViewerSessionMovieTests
+{
+    private const string Map = "ctf_written_by_a_test";
+
+    /// <summary>What a real frame took, far from any movie's step.</summary>
+    private const double WallSeconds = 0.5;
+
+    private string _folder = string.Empty;
+
+    private readonly List<IDisposable> _open = [];
+
+    private RecordingLoggers? _log;
+
+    [SetUp]
+    public void CreateFolder()
+    {
+        _folder = Path.Combine(Path.GetTempPath(), "tf2salvage-tests", Path.GetRandomFileName());
+        Directory.CreateDirectory(Path.Combine(_folder, "maps"));
+        File.WriteAllBytes(Path.Combine(_folder, "maps", Map + ".bsp"), SyntheticBsp.Build(new Dictionary<int, byte[]>()));
+    }
+
+    [TearDown]
+    public void RemoveFolder()
+    {
+        // What the session said, beside a failure.
+        TestContext.Out.WriteLine(string.Join('\n', _log?.Lines ?? []));
+        _open.ForEach(static open => open.Dispose());
+        _open.Clear();
+
+        try
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+        catch (IOException held)
+        {
+            // A disposable temp folder: a file still held open is reported and left, and fails no test.
+            TestContext.Out.WriteLine($"left {_folder} behind: {held.Message}");
+        }
+    }
+
+    private string Movies => Path.Combine(_folder, "movies");
+
+    private sealed record Rig(
+        ViewerSession Session, FakeViewerWindow Window, FakePlaybackView Transport, FakeRenderDevice Device, StringWriter Out, StringWriter Error, List<int> Exits)
+    {
+        public IReadOnlyList<string> Pictures => [.. Device.Captured.Select(static path => Path.GetFileName(path))];
+    }
+
+    /// <summary>A session with a one-player demo of 12,345 ticks open.</summary>
+    private async Task<Rig> Open(params string[] options)
+    {
+        string demo = Path.Combine(_folder, "one.dem");
+        await File.WriteAllBytesAsync(demo, Core.Tests.SyntheticPlayer.DemoPlayedTo(Map, 12345)).ConfigureAwait(false);
+
+        FakeViewerWindow window = new();
+        FakePlaybackView transport = new();
+        RecordingLoggers log = new();
+        StringWriter output = new();
+        StringWriter error = new();
+        List<int> exits = [];
+#pragma warning disable CA2000 // The session disposes the provider; the teardown disposes the session.
+        MapProvider maps = new(
+            Path.Combine(_folder, "no-steam-library.vdf"),
+            Path.Combine(_folder, "maps"),
+            static () => throw new InvalidOperationException("no test here downloads a map"),
+            gameFolder: static () => null);
+        ViewerSession session = new(
+            window,
+            transport,
+            log,
+            [demo, "+cl_screenshot_folder", Movies, "+bind", "F6 \"startmovie clip\"", "+bind", "F7 \"startmovie other\"", "+bind", "F8 \"startmovie clip jpg\"", "+bind", "F9 endmovie", .. options],
+            new FpsPanelTests.SolidGdi(),
+            new ViewerHost(output, error, exits.Add, static _ => null, static () => new FixedTime(WallSeconds)),
+            maps,
+            new SettingsPresenter(log, new ViewerSettings { FrameRateLimit = 0 }, Path.Combine(_folder, "settings.cfg")));
+#pragma warning restore CA2000
+        _open.Add(session);
+        _open.Add(log);
+        _log = log;
+
+        FakeRenderDevice device = new();
+        session.OpenDevice((_, _) => device, static (_, _, _) => { }).ShouldBeTrue();
+        session.PlanStartup();
+        session.WindowShown();
+        (await session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+        return new Rig(session, window, transport, device, output, error, exits);
+    }
+
+    /// <summary>Presses one of the keys <see cref="Open"/> binds to a movie's command.</summary>
+    private static void Press(Rig rig, string key)
+    {
+        rig.Session.KeyPressed(new KeyPress(
+            key, false, FocusedWidget.None, binding => string.Equals(binding, key, StringComparison.OrdinalIgnoreCase), false, key, false)).ShouldBeTrue();
+        rig.Session.KeyUp(key);
+    }
+
+    /// <summary>Draws the opening's frames, which are no part of a movie, and the first that is.</summary>
+    private static void RunToTheFirstPicture(Rig rig)
+    {
+        for (int frame = 0; frame < 10 && rig.Device.Captured.Count == 0; frame++)
+        {
+            rig.Session.RenderFrame();
+        }
+
+        rig.Device.Captured.Count.ShouldBe(1);
+    }
+
+    private static void Run(Rig rig, int frames)
+    {
+        for (int frame = 0; frame < frames && rig.Window.Count("Close") == 0; frame++)
+        {
+            rig.Session.RenderFrame();
+        }
+    }
+
+    private RiffWave Sound(string name) => RiffWave.Read(File.ReadAllBytes(Path.Combine(Movies, name))).ShouldNotBeNull();
+
+    [Test]
+    public async Task RenderFrame_WithStartMovieOnTheLine_TakesANumberedPictureAFrameAndStepsByTheRate()
+    {
+        Rig rig = await Open("--autoplay", "+host_framerate", "50", "+startmovie", "clip").ConfigureAwait(false);
+        RunToTheFirstPicture(rig);
+        double first = rig.Session.PlaybackPosition.ShouldNotBeNull();
+
+        Run(rig, 10);
+
+        rig.Pictures.ShouldBe([.. Enumerable.Range(0, 11).Select(static number => $"clip{number:0000}.tga")]);
+        (rig.Session.PlaybackPosition.ShouldNotBeNull() - first).ShouldBe(
+            10d / 50d / PlaybackClock.DefaultIntervalPerTick, 0.01, "a fiftieth of a second a picture, not the half second each took");
+    }
+
+    [Test]
+    public async Task EndMovie_AfterThirtyFrames_LeavesASecondOfSoundAndNoMorePictures()
+    {
+        Rig rig = await Open("--autoplay", "+startmovie", "clip").ConfigureAwait(false);
+        RunToTheFirstPicture(rig);
+        Run(rig, 29);
+        Press(rig, "F9");
+        Run(rig, 5);
+
+        rig.Pictures.Count.ShouldBe(30, "the default rate is 30");
+        RiffWave wave = Sound("clip.WAV");
+        (wave.SampleRate, wave.Channels, wave.BitsPerSample, wave.Data.Length).ShouldBe((44100, 2, 16, 44100 * 4));
+        rig.Window.Status.ShouldBe("Stopped recording movie: 30 frames, 1 seconds");
+    }
+
+    [Test]
+    public async Task Command_StartTwiceAndEndTwice_SaysWhatTf2Says()
+    {
+        Rig rig = await Open().ConfigureAwait(false);
+
+        Press(rig, "F9");
+        rig.Window.Status.ShouldBe("No movie started.");
+
+        Press(rig, "F6");
+        rig.Window.Status.ShouldNotBeNull().ShouldStartWith("Started recording movie, frames will record after console is cleared...");
+        Press(rig, "F7");
+        rig.Window.Status.ShouldBe("Already recording movie!");
+
+        Press(rig, "F9");
+        rig.Window.Status.ShouldNotBeNull().ShouldStartWith("Stopped recording movie");
+    }
+
+    [Test]
+    public async Task Command_StartMovieAsJpeg_IsRefusedAndTakesNothing()
+    {
+        Rig rig = await Open("--autoplay").ConfigureAwait(false);
+
+        Press(rig, "F8");
+        Run(rig, 3);
+
+        rig.Window.Status.ShouldBe("jpg is not written by this viewer; use tga");
+        rig.Device.Captured.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task RenderFrame_WhenAPictureCannotBeWritten_EndsTheMovieAndPlaysOn()
+    {
+        Rig rig = await Open("--autoplay", "+startmovie", "clip").ConfigureAwait(false);
+        RunToTheFirstPicture(rig);
+        Run(rig, 2);
+        rig.Device.CaptureFailure = "the disk is full";
+        Run(rig, 5);
+
+        rig.Pictures.Count.ShouldBe(4);
+        rig.Transport.Playing.ShouldBeTrue();
+        Sound("clip.WAV").Data.Length.ShouldBe(4 * 1470 * 4, "what it had is a whole file");
+    }
+
+    [Test]
+    public async Task RenderFrame_WithHostFramerateAndNoMovie_StepsByItWhilePlaying()
+    {
+        Rig rig = await Open("--autoplay", "+host_framerate", "0.03").ConfigureAwait(false);
+
+        // Past the opening, which starts playback again from its tick.
+        Run(rig, 10);
+        double first = rig.Session.PlaybackPosition.ShouldNotBeNull();
+
+        Run(rig, 5);
+
+        (rig.Session.PlaybackPosition.ShouldNotBeNull() - first).ShouldBe(5d * 0.03 / PlaybackClock.DefaultIntervalPerTick, 0.01);
+    }
+
+    [Test]
+    public async Task RenderFrame_OnAMovieRun_RecordsFromTheFirstTickToTheLastAndCloses()
+    {
+        Rig rig = await Open("--movie", "clip", "1000", "1100", "+host_framerate", "60").ConfigureAwait(false);
+
+        Run(rig, 2000);
+
+        rig.Window.Count("Close now").ShouldBe(1);
+        rig.Exits.ShouldBeEmpty();
+        rig.Session.PlaybackPosition.ShouldNotBeNull().ShouldBeInRange(1100d, 1102d);
+
+        // A frame's wall time is half a second, 33 ticks, so the clip begins within that of its first tick; a picture is
+        // a sixtieth of a second, 1.11 ticks.
+        rig.Pictures.Count.ShouldBeInRange(58, 91);
+        rig.Pictures[0].ShouldBe("clip0000.tga");
+        rig.Out.ToString().ShouldContain($"Stopped recording movie: {rig.Pictures.Count} frames");
+    }
+
+    [Test]
+    public async Task RenderFrame_OnAMovieRunWhoseFileIsThere_ExitsOneAndSaysWhy()
+    {
+        Directory.CreateDirectory(Movies);
+        await File.WriteAllTextAsync(Path.Combine(Movies, "clip.WAV"), "kept").ConfigureAwait(false);
+        Rig rig = await Open("--movie", "clip", "10", "50").ConfigureAwait(false);
+
+        Run(rig, 2000);
+
+        rig.Exits.ShouldBe([1]);
+        rig.Error.ToString().ShouldContain("already exists");
+        rig.Window.Count("Close").ShouldBe(1);
+        (await File.ReadAllTextAsync(Path.Combine(Movies, "clip.WAV")).ConfigureAwait(false)).ShouldBe("kept");
+    }
+
+    /// <remarks>The control is the first look: the same session and settings, before the movie, sleeps.</remarks>
+    [Test]
+    public async Task Idle_WhileAMovieRecordsBehindAnotherWindow_NeverSleeps()
+    {
+        Rig rig = await Open("--autoplay", "+engine_no_focus_sleep", "50").ConfigureAwait(false);
+        rig.Window.IsActiveApp = false;
+        FakeIdleHost before = new();
+        before.Queue.Enqueue(0x0200);
+        rig.Session.Idle(before);
+        before.Sleeps.ShouldBe([50]);
+
+        Press(rig, "F6");
+        FakeIdleHost during = new();
+        during.Queue.Enqueue(0x0200);
+        rig.Session.Idle(during);
+
+        during.Sleeps.ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Viewport_WithASizeOnTheLine_IsThatWhateverTheWindows()
+    {
+        Rig rig = await Open("-w", "3840", "-h", "2160").ConfigureAwait(false);
+
+        rig.Session.Viewport.ShouldBe((3840, 2160));
+        rig.Window.Viewport.ShouldBe((1280, 720), "the control: the window is no such size");
+    }
+
+    [TestCase("10", "10")]
+    [TestCase("50", "10")]
+    [TestCase("x", "10")]
+    [TestCase("-5", "10")]
+    public void Read_AMovieWithoutALaterLastTick_IsRefusedWithAWarning(string from, string to)
+    {
+        using RecordingLoggers log = new();
+
+        LaunchOptions read = LaunchOptionsReader.Read(["--movie", "clip", from, to], new ViewerSettings(), log.CreateLogger("test"));
+
+        read.Movie.ShouldBeNull();
+        read.Paths.ShouldBeEmpty();
+        log.Count("--movie wants").ShouldBe(1);
+    }
+
+    [TestCase("1000", 734)]
+    [TestCase("100", 0)]
+    public void Read_AMovie_OpensAheadOfItsFirstTick(string from, int opens)
+    {
+        using RecordingLoggers log = new();
+
+        LaunchOptions read = LaunchOptionsReader.Read(["--movie", "clip", from, "2000"], new ViewerSettings(), log.CreateLogger("test"));
+
+        read.Movie.ShouldBe(new LaunchMovie("clip", int.Parse(from, System.Globalization.CultureInfo.InvariantCulture), 2000));
+        read.ShotTick.ShouldBe(opens);
+    }
+}

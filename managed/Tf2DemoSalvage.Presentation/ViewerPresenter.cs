@@ -595,6 +595,8 @@ public sealed partial class ViewerPresenter : IDisposable
 
         _voice.Dispose();
 
+        _movieAudio?.Dispose();
+        _movieAudio = null;
         _audio?.Dispose();
         _audio = null;
         ClosePlayback();

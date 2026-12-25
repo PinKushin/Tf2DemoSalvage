@@ -542,7 +542,7 @@ public sealed partial class ViewerSession
     }
 
     /// <summary>Whether this run was asked for a capture or a measurement rather than for a person.</summary>
-    private bool IsHeadless => _launch.ShotPath is not null || _launch.MeasureSeconds is not null;
+    private bool IsHeadless => _launch.ShotPath is not null || _launch.MeasureSeconds is not null || _launch.Movie is not null;
 
     /// <summary>Ends a headless run whose command-line demo cannot be opened: stderr, exit 1, close.</summary>
     /// <param name="reason">What went wrong, naming the file.</param>

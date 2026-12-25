@@ -1,5 +1,9 @@
 # Tf2DemoSalvage 0.1.0-beta.72
 
+## Changes after 0.1.0-beta.72, not released yet
+
+- **A clip can be exported for a video editor (D300).** `tf2demoview <demo> --movie clip 61000 61600 +host_framerate 60` writes every frame between two ticks as an uncompressed picture, and the sound beside them, then exits. While you watch, TF2's own `startmovie` and `endmovie` do the same from a bound key. The files are the ones TF2 writes, numbered TGA pictures and one WAV, so an editor opens them the same way. Every frame is drawn however long it takes, so a slow computer makes a smooth clip too. `host_framerate` now also works while you only watch, as in TF2. See *Export a clip for a video editor* in the user guide.
+
 ## Changes in 0.1.0-beta.72
 
 beta.72 changes how the viewer plays a demo. Instead of building a timeline of the whole demo when it loads, the viewer now reads the demo from the front, packet by packet, as TF2's own demo player does, and draws everything from that one player. Most of the rest of this release is what that let the viewer do (effects, decals, corpses, the sniper scope) and how your config and the command line are read.

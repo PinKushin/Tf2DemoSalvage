@@ -95,6 +95,15 @@ public static class ViewerHelp
                                      is not a demo.
           --then-seek <tick>         With --measure: then pause, seek to this tick and measure the
                                      paused frame as long again (mean ms, phases, live particles).
+          --movie <name> <from> <to> Record the demo between two ticks for a video editor, then
+                                     exit: <name>0000.tga, <name>0001.tga ... and <name>.WAV in
+                                     the screenshot folder, as TF2's startmovie writes them.
+                                     +host_framerate <n> sets the frames a second, 30 without
+                                     it; -w and -h the size. Every frame is drawn, however long
+                                     it takes. 1080p is 6 MB a picture. Exits 1, with the
+                                     reason on stderr, if it cannot.
+          -w <n> -h <n>              Draw at this size whatever the window's, which shows it
+                                     stretched. Both or neither; also -width and -height.
           +<command> [<value>]       Run a console command after the configs, as TF2's launch
                                      line does: +fps_max 0, +exec my.cfg, +toggle cl_showfps.
                                      Anything in settings.cfg works here too. As in TF2, the

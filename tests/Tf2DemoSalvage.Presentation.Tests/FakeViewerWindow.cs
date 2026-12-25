@@ -259,7 +259,18 @@ internal sealed class FakeRenderDevice : IRenderDevice
     public int Cleared { get; private set; }
 
     /// <inheritdoc/>
-    public void CaptureNextFrame(string path) => Captured.Add(path);
+    public void CaptureNextFrame(string path, Action<string>? failed = null)
+    {
+        Captured.Add(path);
+
+        if (CaptureFailure is { } why)
+        {
+            failed?.Invoke(why);
+        }
+    }
+
+    /// <summary>Why no picture can be written, or null while they can.</summary>
+    public string? CaptureFailure { get; set; }
 
     /// <inheritdoc/>
     public void ClearWorld() => Cleared++;

@@ -138,9 +138,6 @@ public sealed partial class ViewerSession
     /// <summary>The frame-rate log's meter, independent of whether the on-screen one is shown.</summary>
     private readonly FpsMeter _loggedRate = new() { Mode = FpsMeter.Smoothed };
 
-    /// <summary>Seconds since the window opened, for VGUI's 250 ms ticks.</summary>
-    private readonly Stopwatch _vguiClock = Stopwatch.StartNew();
-
     /// <summary>Sends the current view to the device, without rebuilding anything.</summary>
     /// <remarks>
     /// **Sixty-four bytes, where telling the device the camera moved used to cost a projection of
@@ -565,6 +562,9 @@ public sealed partial class ViewerSession
 
         // Read BEFORE the sequence, because its first step is the one that applies the opening (finding 82).
         bool openedBefore = _opening.Applied;
+
+        StepLaunchMovie();
+        BeginFrameTime();
 
         // Every render frame poses, paused or not (B744): `OnRenderStart` invalidates every bone cache each frame.
         _presenter.NextFrame();
@@ -1054,7 +1054,9 @@ public sealed partial class ViewerSession
             device.FrameLabel = _shownTick;
         }
 
+        TakeMoviePicture();
         DrawScene(overlay);
+        EndMovieFrame();
     }
 
     /// <summary>Hands this frame's scene to the device: what is handed, and in which order, is the presenter's (D214).</summary>

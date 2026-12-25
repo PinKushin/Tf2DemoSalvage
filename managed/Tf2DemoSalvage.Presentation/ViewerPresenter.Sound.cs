@@ -27,9 +27,45 @@ public sealed partial class ViewerPresenter
     ///
     /// Real time rather than demo time, deliberately. `soundscape_fadetime` is three seconds of
     /// wall clock in the engine, so a fade tied to demo ticks would stretch when playback slows and
-    /// vanish when it is scrubbed.
+    /// vanish when it is scrubbed. The movie's while one records, as `SetSoundFrametime` is (`0x180018eb0`).
     /// </remarks>
-    private readonly Stopwatch _audioClock = Stopwatch.StartNew();
+    internal FrameTime Time { get; init; } = new();
+
+    /// <summary>What a movie records in place of the speakers, or null while none does.</summary>
+    private AudioOutput? _movieAudio;
+
+    /// <summary>The movie's output, for a test of what it was told.</summary>
+    internal AudioOutput? MovieAudio => _movieAudio;
+
+    /// <summary>Whether this movie has asked for its output, which is asked for once.</summary>
+    private bool _movieAudioAsked;
+
+    /// <summary>The mix of a movie's frame. The first asks for the output it is mixed on, which takes over what is playing.</summary>
+    /// <param name="frames">How many samples a side the frame is due.</param>
+    /// <returns>Interleaved stereo, silent where this machine's OpenAL cannot render into memory.</returns>
+    internal float[] MovieSound(int frames)
+    {
+        if (!_movieAudioAsked)
+        {
+            _movieAudioAsked = true;
+            _movieAudio = AudioOutput.OpenMovie(_audio, MovieRecorder.SoundRate, _audioLog);
+
+            if (_movieAudio is null)
+            {
+                _audioLog.LogWarning("{Message}", "this OpenAL cannot render into memory; the movie is silent");
+            }
+        }
+
+        return _movieAudio?.Render(frames) ?? new float[frames * 2];
+    }
+
+    /// <summary>The movie is over: what plays goes on out of the speakers.</summary>
+    internal void EndMovieSound()
+    {
+        _movieAudio?.EndMovie(_audio);
+        _movieAudio = null;
+        _movieAudioAsked = false;
+    }
 
     /// <summary>Opens the sound device, and says in the log whether there is one.</summary>
     /// <remarks>
@@ -79,7 +115,7 @@ public sealed partial class ViewerPresenter
         ArgumentNullException.ThrowIfNull(listenerEyes);
 
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (_audio is not { } output)
+        if ((_movieAudio ?? _audio) is not { } output)
         {
             if (!Skipping)
             {
@@ -90,7 +126,8 @@ public sealed partial class ViewerPresenter
             return;
         }
 
-        PlaySoundsOver(output, listener, listenerEyes, tick, focused);
+        // A clip exported behind other windows is not a silent one (docs/ABOVE-VALVE.md).
+        PlaySoundsOver(output, listener, listenerEyes, tick, focused || _movieAudio is not null);
     }
 
     /// <summary><see cref="PlaySounds(int, bool)"/> over a sink a test can read.</summary>
@@ -104,7 +141,7 @@ public sealed partial class ViewerPresenter
         // **`S_Update` last, every frame, over what this frame started**: each channel's volume ramp (B724), then the speech
         // ducker (B719), after the frame's sounds have started, paused or not, by the frame's own length. Wall clock, as the
         // engine's sound frame time is (`SetSoundFrametime`, engine.dll 0x180018eb0, real time unless a movie records).
-        double now = _audioClock.Elapsed.TotalSeconds;
+        double now = Time.Now;
         output.Update(_settingsOwner.SpeechDucking, (float)(now - (_duckedAt ?? now)));
         _duckedAt = now;
     }
@@ -161,7 +198,7 @@ public sealed partial class ViewerPresenter
             tick,
             ears.Origin,
             ears.Right,
-            _audioClock.Elapsed.TotalSeconds,
+            Time.Now,
             recorded,
             _effects.Skip,
             read);
@@ -228,7 +265,7 @@ public sealed partial class ViewerPresenter
             _sound.Jumped,
             listener,
             right,
-            _audioClock.Elapsed.TotalSeconds,
+            Time.Now,
 
             // The view entity is the recorder's: `svc_ServerInfo`'s player slot + 1, which a demo views from.
             client.Recorder ?? 0,

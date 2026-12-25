@@ -49,6 +49,8 @@ namespace Tf2DemoSalvage.Presentation;
 /// console's gate decides each against `sv_cheats` as the configs and the line so far left it; and every other declared
 /// ConVar's `+name value`, so the line wins over the configs (B816). Null when there are none.
 /// </param>
+/// <param name="Movie">`--movie`: the clip to record before exiting, or null.</param>
+/// <param name="View">`-w` and `-h`, TF2's own switches: the size every frame is drawn at, or null for the window's.</param>
 public readonly record struct LaunchOptions(
     ViewerSettings Settings,
     IReadOnlyList<string> Paths,
@@ -68,7 +70,15 @@ public readonly record struct LaunchOptions(
     int? ThenSeek = null,
     string? Hud = null,
     string? Like = null,
-    IReadOnlyList<string>? AfterConfigs = null);
+    IReadOnlyList<string>? AfterConfigs = null,
+    LaunchMovie? Movie = null,
+    (int Width, int Height)? View = null);
+
+/// <summary>The clip `--movie` records before it exits (D300).</summary>
+/// <param name="Name">Its files' name, as `startmovie` takes it.</param>
+/// <param name="From">The first tick.</param>
+/// <param name="To">The tick it ends at.</param>
+public sealed record LaunchMovie(string Name, int From, int To);
 
 /// <summary>Reads the viewer's launch options.</summary>
 /// <remarks>
@@ -93,6 +103,12 @@ public readonly record struct LaunchOptions(
 /// </remarks>
 public static class LaunchOptionsReader
 {
+    /// <summary>The least `-w` or `-h`: under it a panel's scaled height reaches zero.</summary>
+    private const int SmallestView = 240;
+
+    /// <summary>The most: the largest texture Direct3D 11 draws into.</summary>
+    private const int LargestView = 16384;
+
     /// <summary>Valve's demo replay speed command.</summary>
     public const string DemoTimescaleCommand = "demo_timescale";
 
@@ -123,6 +139,9 @@ public static class LaunchOptionsReader
 
         // The argument buffer's bytes the line's commands queued so far (B834): see `Add`.
         int queued = 0;
+
+        int? viewWidth = null;
+        int? viewHeight = null;
 
         LaunchOptions read = new(settings, paths);
 
@@ -288,6 +307,49 @@ public static class LaunchOptionsReader
                 continue;
             }
 
+            if (argument is "-w" or "-width" or "-h" or "-height" && pending.TryPeek(out string? pixels) && IsParmValue(pixels))
+            {
+                _ = pending.Dequeue();
+
+                if (Whole(pixels) is not { } size || size < SmallestView || size > LargestView)
+                {
+                    log.LogWarning("{Message}", $"{argument} {pixels} is not a size from {SmallestView} to {LargestView}; ignoring it");
+                }
+                else if (argument is "-w" or "-width")
+                {
+                    viewWidth = size;
+                }
+                else
+                {
+                    viewHeight = size;
+                }
+
+                continue;
+            }
+
+            if (argument == "--movie" && pending.Count > 2)
+            {
+                string name = pending.Dequeue();
+                string first = pending.Dequeue();
+                string last = pending.Dequeue();
+
+                if (int.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out int from) &&
+                    int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out int until) && until > from)
+                {
+                    read = read with
+                    {
+                        Movie = new LaunchMovie(name, from, until),
+                        ShotTick = Math.Max(0, from - ViewerSession.MovieLeadTicks),
+                    };
+                }
+                else
+                {
+                    log.LogWarning("{Message}", $"--movie wants a name, a first tick and a later last tick; '{first}' and '{last}' are not");
+                }
+
+                continue;
+            }
+
             // **Seconds of PLAYBACK, not of wall clock** — the distinction that made every
             // hand-driven measurement wrong. A run timed from process start spends its first twenty
             // seconds reading archives and building the map, so a "forty second" measurement was
@@ -415,6 +477,15 @@ public static class LaunchOptionsReader
             }
 
             paths.Add(argument);
+        }
+
+        if (viewWidth is { } wide && viewHeight is { } high)
+        {
+            read = read with { View = (wide, high) };
+        }
+        else if (viewWidth is not null || viewHeight is not null)
+        {
+            log.LogWarning("{Message}", "-w and -h are a size together; one alone is ignored");
         }
 
         // **Say what came in, because "no demo" and "a demo that would not open" look identical
