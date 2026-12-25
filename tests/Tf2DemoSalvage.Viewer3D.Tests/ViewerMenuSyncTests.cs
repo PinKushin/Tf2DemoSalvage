@@ -77,6 +77,7 @@ public sealed class ViewerMenuSyncTests
         SetSpecular: _ => called.Add("specular"),
         SetPhong: _ => called.Add("phong"),
         Screenshot: () => called.Add("screenshot"),
+        ToggleMovie: () => called.Add("movie"),
         SetChosenHud: _ => called.Add("hud"),
         ChooseGameFolder: () => called.Add("folder"),
         SetVolume: _ => called.Add("volume"),
