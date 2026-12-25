@@ -36,7 +36,7 @@ public sealed class MapFetchUiTests
     private const string MapName = "cp_granary";
 
     /// <summary>The fetch announcement, written by <c>MainForm.LoadDemoAsync</c>'s callback.</summary>
-    private const string FetchLine = MapName + " is not installed; fetching it";
+    private const string FetchLine = MapName + " is not here in the demo's version; fetching it";
 
     /// <summary>The decode's own completion line — the fetch must come before it, from the header.</summary>
     private const string DecodedLine = "pre-reading the demo took";
@@ -118,6 +118,9 @@ public sealed class MapFetchUiTests
         fetchedAt.ShouldBeGreaterThanOrEqualTo(0, "no fetch was announced:" + Environment.NewLine + all);
         decodedAt.ShouldBeGreaterThan(fetchedAt, "the fetch did not start before the decode finished");
         mirror.Served.ShouldBe(1, "the local mirror served the map a number of times other than once");
+
+        // Under the plain name, because the served copy is today's and the demo is 2008's (B894): another version is drawn
+        // only when there is no copy at all, and never kept as the recorded one.
         (await File.ReadAllBytesAsync(Path.Combine(cache, MapName + ".bsp")).ConfigureAwait(false)).Length.ShouldBe(map.Length);
 
         string worldLine = viewer.LastLine(WorldBuilt).ShouldNotBeNull();
@@ -151,7 +154,7 @@ public sealed class MapFetchUiTests
 
         using MapDownloader real = MapDownloader.Create(Directory.CreateDirectory(Path.Combine(_root, "source")).FullName);
 
-        string fetched = await real.TryDownloadAsync(MapName, CancellationToken.None).ConfigureAwait(false)
+        string fetched = await real.TryDownloadAsync(new MapWanted(MapName), CancellationToken.None).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"{MapName} is neither on this machine nor on {MapDownloader.DefaultMirror}");
 
         return await File.ReadAllBytesAsync(fetched).ConfigureAwait(false);

@@ -7,7 +7,10 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Microsoft.Extensions.Logging;
+
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -100,7 +103,7 @@ public sealed class MapProviderTests
         // messages drift apart until one of them is wrong.
         using MapProvider maps = Provider(TempFolder(), HttpStatusCode.NotFound);
 
-        MapFetch fetch = await maps.FetchAsync("cp_badlands", CancellationToken.None)
+        MapFetch fetch = await maps.FetchAsync(new MapWanted("cp_badlands"), CancellationToken.None)
             .ConfigureAwait(false);
 
         fetch.Path.ShouldBeNull();
@@ -112,7 +115,7 @@ public sealed class MapProviderTests
     {
         using MapProvider maps = Provider(TempFolder(), HttpStatusCode.OK);
 
-        MapFetch fetch = await maps.FetchAsync("cp_badlands", CancellationToken.None)
+        MapFetch fetch = await maps.FetchAsync(new MapWanted("cp_badlands"), CancellationToken.None)
             .ConfigureAwait(false);
 
         fetch.Path.ShouldNotBeNull();
@@ -137,8 +140,8 @@ public sealed class MapProviderTests
                 return Downloader(folder);
             });
 
-        await maps.FetchAsync("cp_badlands", CancellationToken.None).ConfigureAwait(false);
-        await maps.FetchAsync("cp_granary", CancellationToken.None).ConfigureAwait(false);
+        await maps.FetchAsync(new MapWanted("cp_badlands"), CancellationToken.None).ConfigureAwait(false);
+        await maps.FetchAsync(new MapWanted("cp_granary"), CancellationToken.None).ConfigureAwait(false);
 
         built.ShouldBe(1);
     }
@@ -408,9 +411,9 @@ public sealed class MapProviderTests
         string notADemo = Path.Combine(folder, "broken.dem");
         await File.WriteAllTextAsync(notADemo, "version https://git-lfs.github.com/spec/v1").ConfigureAwait(false);
 
-        maps.Installed(HeaderOnlyDemo("cp_fake")).ShouldBe(cached);
-        maps.Installed(HeaderOnlyDemo("cp_other")).ShouldBeNull();
-        maps.Installed(notADemo).ShouldBeNull();
+        maps.Installed(HeaderOnlyDemo("cp_fake")).ShouldBe(new MapFetch(cached, string.Empty));
+        maps.Installed(HeaderOnlyDemo("cp_other")).Path.ShouldBeNull();
+        maps.Installed(notADemo).Path.ShouldBeNull();
         mirror.Requests.ShouldBe(0);
     }
 
@@ -428,6 +431,242 @@ public sealed class MapProviderTests
             .ConfigureAwait(false);
 
         maps.Find("cp_fake").Path.ShouldBe(fetch.Path.ShouldNotBeNull());
+    }
+
+    /// <remarks>
+    /// **An installed map of another version is replaced by the recorded one** (B894): a Valve map keeps its name across
+    /// updates, so the name finds today's file and only the demo's own hash finds the one it was recorded on.
+    /// </remarks>
+    [Test]
+    public async Task PrepareAsync_WithAnotherVersionInstalled_FetchesTheRecordedOne()
+    {
+        string folder = TempFolder();
+        await File.WriteAllBytesAsync(Path.Combine(InstallTf2(folder), RecordedMap + ".bsp"), FakeMap(seed: 1)).ConfigureAwait(false);
+        byte[] recorded = FakeMap(seed: 2);
+        UrlHandler mirror = new((MirrorUrl + "maps/" + RecordedMap + ".bsp", recorded));
+        using MapProvider maps = MirrorProvider(folder, mirror);
+        string demo = RecordedDemo(Md5(recorded));
+
+        MapFetch fetch = await maps.PrepareAsync(demo, _ => { }, CancellationToken.None).ConfigureAwait(false);
+
+        (await File.ReadAllBytesAsync(fetch.Path.ShouldNotBeNull()).ConfigureAwait(false)).ShouldBe(recorded);
+        fetch.Status.ShouldBeEmpty();
+
+        // Found again, by both loads, with no second request: the versioned file beats the game folder's plain name.
+        int asked = mirror.Requests;
+        (await maps.PrepareAsync(demo, _ => { }, CancellationToken.None).ConfigureAwait(false)).Path.ShouldBe(fetch.Path);
+        maps.Installed(demo).ShouldBe(fetch);
+        mirror.Requests.ShouldBe(asked);
+    }
+
+    /// <remarks>
+    /// **The fallback says so** (B894, D162): TF2 plays a demo on a differing map without a word (engine.dll x64
+    /// `0x18008bf10` refuses only while not playing back), so the installed map is drawn and the notice is ours.
+    /// </remarks>
+    [Test]
+    public async Task PrepareAsync_WithTheRecordedVersionNowhere_FallsBackToTheInstalledOneAndSaysSo()
+    {
+        string folder = TempFolder();
+        string installed = Path.Combine(InstallTf2(folder), RecordedMap + ".bsp");
+        await File.WriteAllBytesAsync(installed, FakeMap(seed: 1)).ConfigureAwait(false);
+        using MapProvider maps = MirrorProvider(folder, new UrlHandler());
+        string demo = RecordedDemo(Md5(FakeMap(seed: 2)));
+
+        MapFetch fetch = await maps.PrepareAsync(demo, _ => { }, CancellationToken.None).ConfigureAwait(false);
+
+        fetch.ShouldBe(new MapFetch(installed, MapProvider.AnotherVersion(RecordedMap)));
+        maps.Installed(demo).ShouldBe(fetch);
+    }
+
+    /// <remarks>
+    /// **With no copy here at all, the version a source has is drawn** rather than no world: the salvage case, a machine
+    /// without TF2. It lands under the plain name, says it is another version, and the next open says so again.
+    /// </remarks>
+    [Test]
+    public async Task PrepareAsync_WithNoCopyHereAndOnlyAnotherVersionOnTheMirror_DrawsItAndSaysSo()
+    {
+        string folder = TempFolder();
+        UrlHandler mirror = new((MirrorUrl + "maps/" + RecordedMap + ".bsp", FakeMap(seed: 1)));
+        using MapProvider maps = MirrorProvider(folder, mirror);
+        string demo = RecordedDemo(Md5(FakeMap(seed: 2)));
+
+        MapFetch fetch = await maps.PrepareAsync(demo, _ => { }, CancellationToken.None).ConfigureAwait(false);
+
+        fetch.ShouldBe(new MapFetch(Path.Combine(folder, RecordedMap + ".bsp"), MapProvider.AnotherVersion(RecordedMap)));
+        maps.Installed(demo).ShouldBe(fetch);
+    }
+
+    /// <remarks>The control: a newer demo of the same name is on the installed map, and nothing is asked or said.</remarks>
+    [Test]
+    public async Task PrepareAsync_WithTheRecordedVersionInstalled_FetchesNothingAndSaysNothing()
+    {
+        string folder = TempFolder();
+        string installed = Path.Combine(InstallTf2(folder), RecordedMap + ".bsp");
+        byte[] map = FakeMap(seed: 1);
+        await File.WriteAllBytesAsync(installed, map).ConfigureAwait(false);
+        UrlHandler mirror = new();
+        using MapProvider maps = MirrorProvider(folder, mirror);
+
+        MapFetch fetch = await maps.PrepareAsync(RecordedDemo(Md5(map)), _ => { }, CancellationToken.None).ConfigureAwait(false);
+
+        fetch.ShouldBe(new MapFetch(installed, string.Empty));
+        mirror.Requests.ShouldBe(0);
+    }
+
+    /// <remarks>The recording server's own `sv_downloadurl` is asked, which D162 puts first, before the mirror.</remarks>
+    [Test]
+    public async Task PrepareAsync_ADemoNamingItsOwnServer_FetchesFromIt()
+    {
+        string folder = TempFolder();
+        byte[] recorded = FakeMap(seed: 2);
+        UrlHandler hosts = new(("https://server.invalid/tf/maps/" + RecordedMap + ".bsp", recorded));
+        using MapProvider maps = MirrorProvider(folder, hosts);
+
+        MapFetch fetch = await maps
+            .PrepareAsync(RecordedDemo(Md5(recorded), "https://server.invalid/tf"), _ => { }, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        fetch.Path.ShouldNotBeNull();
+        hosts.Requests.ShouldBe(2, "the server's .bz2, then its plain file, and the mirror never");
+    }
+
+    /// <remarks>An earlier download under the plain name can be the recorded version while the game holds a newer one.</remarks>
+    [Test]
+    public void Find_TheRecordedVersionBehindAnotherOne_IsFoundInTheLaterFolder()
+    {
+        string folder = TempFolder();
+        File.WriteAllBytes(Path.Combine(InstallTf2(folder), "cp_badlands.bsp"), FakeMap(seed: 7));
+        string ours = Path.Combine(folder, "cp_badlands.bsp");
+        File.WriteAllBytes(ours, FakeMap(seed: 9));
+        using MapProvider maps = Provider(folder);
+
+        maps.Find("cp_badlands", Md5(FakeMap(seed: 9))).ShouldBe(new MapSearch(MapOutcome.Found, ours));
+    }
+
+    /// <remarks>
+    /// **A file is the version its bytes say, not the one its name says**: a damaged download under the right name is
+    /// passed over, and fetched again.
+    /// </remarks>
+    [Test]
+    public async Task PrepareAsync_WithADamagedVersionedFile_FetchesItAgain()
+    {
+        string folder = TempFolder();
+        byte[] recorded = FakeMap(seed: 2);
+        string versioned = Path.Combine(folder, RecordedMap + "." + Convert.ToHexString(Md5(recorded)) + ".bsp");
+        await File.WriteAllBytesAsync(versioned, FakeMap(seed: 3)).ConfigureAwait(false);
+        using MapProvider maps = MirrorProvider(folder, new UrlHandler((MirrorUrl + "maps/" + RecordedMap + ".bsp", recorded)));
+
+        MapFetch fetch = await maps.PrepareAsync(RecordedDemo(Md5(recorded)), _ => { }, CancellationToken.None).ConfigureAwait(false);
+
+        fetch.Path.ShouldBe(versioned);
+        (await File.ReadAllBytesAsync(versioned).ConfigureAwait(false)).ShouldBe(recorded);
+    }
+
+    /// <summary>The map every <see cref="Core.Tests.SyntheticDemo"/> header names.</summary>
+    private const string RecordedMap = "cp_process_final";
+
+    /// <summary>A demo recorded on the map with this hash, by a server that may name its own download address.</summary>
+    private static string RecordedDemo(byte[] mapHash, string? downloadUrl = null, ushort protocol = Core.Tests.SyntheticDemo.DefaultProtocol)
+    {
+        string path = Path.Combine(TempFolder(), "recorded.dem");
+        File.WriteAllBytes(path, Core.Tests.SyntheticDemo.Containing(
+            protocol,
+            Core.Tests.SyntheticDemo.ServerInfo(mapHash, protocol),
+            new SetConVarMessage([new("sv_downloadurl", downloadUrl ?? string.Empty)])));
+
+        return path;
+    }
+
+    /// <remarks>
+    /// **The open after a miss waits for nobody** (B894 review 1): not when an installed copy of another version was drawn,
+    /// nor when that other version was itself fetched because there was no copy. Nothing says a fetch began.
+    /// </remarks>
+    /// <param name="installed">Whether another version is installed.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task PrepareAsync_TheOpenAfterAMiss_AsksNobodyAndAnnouncesNothing(bool installed)
+    {
+        string folder = TempFolder();
+        string maps = InstallTf2(folder);
+
+        if (installed)
+        {
+            await File.WriteAllBytesAsync(Path.Combine(maps, RecordedMap + ".bsp"), FakeMap(seed: 1)).ConfigureAwait(false);
+        }
+
+        UrlHandler mirror = new((MirrorUrl + "maps/" + RecordedMap + ".bsp", FakeMap(seed: 3)));
+        using MapProvider provider = MirrorProvider(folder, mirror);
+        string demo = RecordedDemo(Md5(FakeMap(seed: 2)));
+        List<string> announced = [];
+
+        MapFetch first = await provider.PrepareAsync(demo, announced.Add, CancellationToken.None).ConfigureAwait(false);
+        int asked = mirror.Requests;
+        MapFetch second = await provider.PrepareAsync(demo, announced.Add, CancellationToken.None).ConfigureAwait(false);
+
+        second.ShouldBe(first);
+        second.Status.ShouldBe(MapProvider.AnotherVersion(RecordedMap));
+        mirror.Requests.ShouldBe(asked);
+        announced.ShouldBe([RecordedMap]);
+    }
+
+    /// <remarks>
+    /// **A demo before 2013 records four bytes**, the CRC without its closing complement (finding 43), and the same map answers
+    /// to it. The control is another map, which does not.
+    /// </remarks>
+    [Test]
+    public void Installed_ADemoWithAFourByteHash_IsMatchedByIt()
+    {
+        string folder = TempFolder();
+        string path = Path.Combine(InstallTf2(folder), RecordedMap + ".bsp");
+        File.WriteAllBytes(path, FakeMap(seed: 1));
+        using MapProvider maps = MirrorProvider(folder, new UrlHandler());
+
+        maps.Installed(RecordedDemo(Crc(seed: 1), protocol: 15)).ShouldBe(new MapFetch(path, string.Empty));
+        maps.Installed(RecordedDemo(Crc(seed: 2), protocol: 15)).ShouldBe(new MapFetch(path, MapProvider.AnotherVersion(RecordedMap)));
+
+        static byte[] Crc(byte seed) => BitConverter.GetBytes(~BspMapChecksum.OfMap(FakeMap(seed)).Crc);
+    }
+
+    /// <remarks>
+    /// **A signon cut short or filled with nonsense costs the demo its map's version and nothing more** (B894 review 1): the
+    /// header still names the map. The nonsense is said in the log; a cut is an ordinary end of file.
+    /// </remarks>
+    /// <param name="nonsense">Whether the signon is damaged rather than cut.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Installed_ADemoWhoseSignonCannotBeRead_IsFoundByName(bool nonsense)
+    {
+        string folder = TempFolder();
+        string path = Path.Combine(InstallTf2(folder), RecordedMap + ".bsp");
+        await File.WriteAllBytesAsync(path, FakeMap(seed: 1)).ConfigureAwait(false);
+        string demo = RecordedDemo(Md5(FakeMap(seed: 2)));
+        byte[] bytes = await File.ReadAllBytesAsync(demo).ConfigureAwait(false);
+        int signon = Tf2DemoSalvage.Core.Container.DemoHeader.SizeBytes;
+
+        if (nonsense)
+        {
+            bytes.AsSpan(signon, 4).Fill(0xEE);
+        }
+
+        await File.WriteAllBytesAsync(demo, nonsense ? bytes : bytes[..(signon + 90)]).ConfigureAwait(false);
+        using MapProvider maps = MirrorProvider(folder, new UrlHandler());
+        CountingLog log = new();
+
+        maps.Installed(demo, log).ShouldBe(new MapFetch(path, string.Empty));
+        log.Lines.ShouldBe(nonsense ? 1 : 0);
+    }
+
+    private sealed class CountingLog : ILogger
+    {
+        public int Lines { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Lines++;
     }
 
     [Test]

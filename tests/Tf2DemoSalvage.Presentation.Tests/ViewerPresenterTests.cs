@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Content.Tests.Bsp;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Diagnostics;
@@ -385,6 +386,183 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>
+    /// **The file drawn is the version the demo recorded** (B894), on the synchronous load, the asynchronous one and the
+    /// reload after a lost world. The plain-named file is no map at all, so a read of it by name says "could not be read".
+    /// </remarks>
+    /// <param name="onTheWorker">Whether the demo is opened as production opens it.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LoadDemo_ItsRecordedMapVersionBesideAnother_DrawsTheRecordedOne(bool onTheWorker)
+    {
+        byte[] recorded = SyntheticBsp.Build(new Dictionary<int, byte[]>());
+        byte[] hash = BspMapChecksum.OfMap(recorded).Md5;
+        WriteVersionedMap("." + Convert.ToHexString(hash), recorded);
+        WriteVersionedMap(string.Empty, [0x42, 0x41, 0x44]);
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            string demo = WriteVersionedDemo(hash);
+            DemoLoadResult result = await Load(loader, demo, onTheWorker).ConfigureAwait(false);
+
+            result.Message.ShouldNotContain("could not be read");
+            result.Message.ShouldNotContain(MapProvider.AnotherVersion(VersionedMap));
+            loader.Map.ShouldNotBeNull();
+
+            loader.LoadMap(VersionedMap);
+            loader.Map.ShouldNotBeNull("the reload reads the same file the load did");
+        }
+    }
+
+    /// <remarks>With the recorded version nowhere, the installed one is drawn and the load's last status says so (B894, D162).</remarks>
+    /// <param name="onTheWorker">Whether the demo is opened as production opens it.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LoadDemo_ItsRecordedMapVersionNowhere_DrawsTheInstalledOneAndSaysSo(bool onTheWorker)
+    {
+        WriteVersionedMap(string.Empty, SyntheticBsp.Build(new Dictionary<int, byte[]>()));
+        (ViewerPresenter loader, _, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: EmptyMirror);
+
+        using (loader)
+        {
+            string demo = WriteVersionedDemo(new byte[16]);
+            DemoLoadResult result = await Load(loader, demo, onTheWorker).ConfigureAwait(false);
+
+            result.Message.ShouldContain(MapProvider.AnotherVersion(VersionedMap));
+            loader.Map.ShouldNotBeNull();
+        }
+    }
+
+    /// <summary>One of the two loads: production's, or the synchronous one.</summary>
+    private static Task<DemoLoadResult> Load(ViewerPresenter loader, string demo, bool onTheWorker)
+    {
+        // A delegate, as the synchronous load is what is tested here and CA1849 asks for the other one.
+        Func<string, DemoLoadResult> here = loader.LoadDemo;
+
+        return onTheWorker ? loader.LoadDemoAsync(demo) : Task.FromResult(here(demo));
+    }
+
+    /// <summary>The map every <see cref="SyntheticDemo"/> header names.</summary>
+    private const string VersionedMap = "cp_process_final";
+
+    private void WriteVersionedMap(string version, byte[] bytes) =>
+        File.WriteAllBytes(Path.Combine(_folder, "maps", VersionedMap + version + ".bsp"), bytes);
+
+    /// <summary>A demo whose `svc_ServerInfo` carries this map hash.</summary>
+    private string WriteVersionedDemo(byte[] mapHash)
+    {
+        string path = Path.Combine(_folder, "versioned.dem");
+        File.WriteAllBytes(path, SyntheticDemo.Containing(SyntheticDemo.ServerInfo(mapHash)));
+
+        return path;
+    }
+
+    /// <remarks>
+    /// **Opening another demo leaves the first one's map downloading** (owner, 2026-12-24, D299: *"do not cancel the dl keep it
+    /// going so the next time they try to play that demo its ready"*), and leaves the first load itself behind at once: with
+    /// the download still held the second demo is up, no load is in flight, so its overlay is down, and nothing the first does
+    /// afterwards reaches the window. The map then lands, and the first demo opens on it with no further request.
+    /// </remarks>
+    [Test]
+    public async Task LoadDemoAsync_OvertakenWhileItsMapIsFetched_KeepsTheDownloadAndShowsNothing()
+    {
+        WriteMap();
+        byte[] map = SyntheticBsp.Build(new Dictionary<int, byte[]>());
+        byte[] hash = BspMapChecksum.OfMap(map).Md5;
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using HeldHandler mirror = new(asked, release.Task, map);
+        (ViewerPresenter loader, FakeLoadView view, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: () => new MapDownloader(
+                new System.Net.Http.HttpClient(mirror), Path.Combine(_folder, "maps"), "https://example.invalid/", limits: FetchLimits.None));
+
+        using (loader)
+        {
+            string first = WriteVersionedDemo(hash);
+            Task<DemoLoadResult> overtaken = loader.LoadDemoAsync(first);
+            await asked.Task.WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+
+            DemoLoadResult second = await loader.LoadDemoAsync(WriteDemo("second")).ConfigureAwait(false);
+            second.Loaded.ShouldBeTrue(second.Message);
+            (await overtaken.WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false)).ShouldBe(DemoLoadResult.Superseded(first));
+            loader.LoadsInFlight.ShouldBe(0, "a load still waiting for the download holds the second demo's overlay up");
+            view.Status.ShouldBe(second.Message);
+            string[] shown = [.. view.Names];
+
+            release.SetResult();
+            string kept = Path.Combine(_folder, "maps", VersionedMap + "." + Convert.ToHexString(hash) + ".bsp");
+            SpinWait.SpinUntil(() => File.Exists(kept), TimeSpan.FromSeconds(20)).ShouldBeTrue("the download goes on to its end");
+            view.Names.ShouldBe(shown, "nothing asked of the window, its status and overlay included");
+            view.Status.ShouldBe(second.Message);
+            loader.LoadsInFlight.ShouldBe(0);
+            loader.Demo.ShouldNotBeNull().MapName.ShouldBe(Map);
+
+            int requests = mirror.Requests;
+            DemoLoadResult again = await loader.LoadDemoAsync(first).ConfigureAwait(false);
+            again.Loaded.ShouldBeTrue(again.Message);
+            again.Message.ShouldNotContain(MapProvider.AnotherVersion(VersionedMap));
+            mirror.Requests.ShouldBe(requests);
+        }
+    }
+
+    /// <remarks>
+    /// **A presenter let go of while a load waits for its map ends that load quietly** (B894 review 2), whether or not the
+    /// shutdown token went first. The window signals the token first (`StopBackgroundWork`, then `ReleaseDevice`), so this order
+    /// is not one it takes; here the token is never signalled, and the cancellation must not escape to whoever opened the demo.
+    /// </remarks>
+    [Test]
+    public async Task Dispose_WhileALoadWaitsForItsMap_EndsTheLoadAsOvertaken()
+    {
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using HeldHandler mirror = new(asked, new TaskCompletionSource().Task, []);
+        (ViewerPresenter loader, _, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: () => new MapDownloader(
+                new System.Net.Http.HttpClient(mirror), Path.Combine(_folder, "maps"), "https://example.invalid/", limits: FetchLimits.None));
+        string demo = WriteVersionedDemo(new byte[16]);
+        Task<DemoLoadResult> load = loader.LoadDemoAsync(demo);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+
+        loader.Dispose();
+
+        (await load.WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false)).ShouldBe(DemoLoadResult.Superseded(demo));
+    }
+
+    /// <summary>Holds every request until it is released, then serves one map in its plain form.</summary>
+    private sealed class HeldHandler(TaskCompletionSource asked, Task release, byte[] map) : System.Net.Http.HttpMessageHandler
+    {
+        private int _requests;
+
+        public int Requests => Volatile.Read(ref _requests);
+
+        protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _requests);
+            asked.TrySetResult();
+            await release.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            return request.RequestUri?.AbsolutePath.EndsWith(".bsp", StringComparison.Ordinal) == true
+                ? new System.Net.Http.HttpResponseMessage { Content = new System.Net.Http.ByteArrayContent(map) }
+                : new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        }
+    }
+
+    /// <summary>A downloader whose mirror has nothing, for a load that must ask and not get.</summary>
+    private MapDownloader EmptyMirror() => new(
+        new System.Net.Http.HttpClient(new NothingHandler()), Path.Combine(_folder, "maps"), "https://example.invalid/");
+
+    private sealed class NothingHandler : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+    }
+
     /// <remarks>Each load says only its own map's reasons: a second load whose map reads leaves nothing of the first's.</remarks>
     [Test]
     public void LoadDemo_AfterAMaplessLoad_ANextLoadWithItsMapSaysNothingOfTheFirst()
@@ -459,7 +637,7 @@ public sealed class ViewerPresenterTests
     /// <remarks>
     /// **A map being fetched says so before the decode starts** (B873 review 2, item 8): the decode waits for the map, so the
     /// overlay reads "Fetching the map" after the load's first report and before any of the decode's own. The fetch here
-    /// fails at once — the downloader cannot be built — and the load carries on mapless (D224). The control is the
+    /// finds nothing — the mirror answers 404 — and the load carries on mapless (D224). The control is the
     /// installed-map load above, whose calls hold no fetch.
     /// </remarks>
     [Test]
@@ -467,7 +645,7 @@ public sealed class ViewerPresenterTests
     {
         (ViewerPresenter loader, FakeLoadView view, _) = Loader(
             new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
-            downloader: static () => throw new ArgumentException("no download in tests"));
+            downloader: EmptyMirror);
 
         // **Posted, as the window's thread would run it** (review 3, item 13): a context that runs each post where it is
         // posted keeps the order observable here, as the window's one message queue keeps it in the viewer.
@@ -508,7 +686,7 @@ public sealed class ViewerPresenterTests
     {
         (ViewerPresenter loader, FakeLoadView view, _) = Loader(
             new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
-            downloader: static () => throw new ArgumentException("no download in tests"));
+            downloader: EmptyMirror);
 
         SynchronizationContext? before = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new InlineContext(throws));

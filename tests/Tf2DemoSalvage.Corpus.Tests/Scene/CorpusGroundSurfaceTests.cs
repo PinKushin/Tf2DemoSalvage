@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -62,7 +63,7 @@ public sealed class CorpusGroundSurfaceTests
         string game = SdkReference.GameInstall.Require();
 
         // The viewer's own search — the install, then this application's downloaded maps — as the B604 probes open it.
-        if (new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder).Find("cp_process_f12") is not { } mapPath)
+        if (new MapLocator(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder).FindAll("cp_process_f12").FirstOrDefault() is not { } mapPath)
         {
             Assert.Ignore("cp_process_f12 is neither installed nor downloaded; the recorder's floor cannot be traced without it");
             return;

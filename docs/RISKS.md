@@ -13741,7 +13741,9 @@ and its three named drifts — a removed property, an array whose LENGTH is part
 a retyped property under a stable name — are the three shapes any schema-drift handling has to
 survive. A synthetic fixture cannot supply the third convincingly; this one does, with a date.
 
-### B200 — The demo carries a map hash and nothing checks it — OPEN, cause UNPROVEN
+### B200 — The demo carries a map hash and nothing checks it — FIXED 2026-12-24 by B894
+
+*Superseded where it says the engine enforces this for a demo and that the hash is unconfirmed: finding 43 settles both.*
 
 **This is the answer to B198, and it cost an evening to reach.** The five "regressions" reported on
 2026-08-25 — door grates piled or absent, trigger volumes visible, a missing model — were one cause,
@@ -47702,7 +47704,7 @@ whitespace downloads folder or a map name that is empty or carries a path. *Test
 **Who it helps**: the probes, tests and CI on Linux or macOS. The viewer never reached B890 on Windows (above), so
 nothing it draws changes.
 
-## B894 — the viewer never asks for the map version a demo recorded, and a versioned download is never found again (2026-11-27) — OPEN
+## B894 — the viewer never asks for the map version a demo recorded, and a versioned download is never found again (2026-11-27) — FIXED 2026-12-24
 
 Found in B874 review 5 (asked by the reviewers whether it is a viewer bug), *read*. D162 settled that "an old demo gets
 the map … it was recorded against": `MapProvider.Find(mapName, checksum)` reports a `VersionMismatch`, and
@@ -47748,21 +47750,85 @@ production. D162 names the field `MapCrc`; it is `MapHash` (finding 43), and D16
    no checksum today, and the versioned name must beat the game folder's `<name>.bsp`, which `Locate` searches first
    (`MapProvider.cs` ~:156-160).
 
-**`cp_snakewater_final1` is at least three maps (2026-12-24).** A player told the owner that every official snakewater is
+**`cp_snakewater_final1` is at least two maps under four hashes (2026-12-24).** A player told the owner that every official snakewater is
 "final1" and old demos of it look wrong. Checked by the recorded `MapHash`, searched for in the first 4 MB of each demo we hold:
 
 | map | `MapHash` | our demos on it |
 |---|---|---|
 | revision 1394, 48,142,936 bytes | `12E3302401B7AFA988A43AC419E04858` | 7 |
 | revision 3281, 59,590,420 bytes, installed today | `89CC5B258F77BF4CC95DFA30CAAF8EB7` | 3 |
-| another, not found | not read out yet | 2: `20210120_2046_cp_snakewater_final1__pray__blu.dem`, `esea_match_14634302.dem` |
+| January 2021's, file not found | `6A960319435BAE179AA5C591499B56A3` | 2: `20210120_2046_cp_snakewater_final1__pray__blu.dem`, `esea_match_14634302.dem` |
+| summer 2021's, file not found | `6C5B7728D0338448CD35323BB11976E9` | 6, not in lcor yet, e.g. `…match-20210808-2022-cp_snakewater_final1.dem` |
+
+Four hashes, not four maps for certain: either of 2021's may be a known revision packed again, which only its file can say.
 
 The control is the installed map's hash turning up in the 2026 demos. Revision 1394 is whole in the Internet Archive's copy of
 `http://fakkelbrigade.eu/maps/cp_snakewater_final1.bsp.bz2` at `20170209225227` (its 2014 copy is cut at 10 MB). So **the
 archive is a source the fix shape's root list lacks**: a FastDL server holds one file a name, and `fastdl.serveme.tf` has
 today's. To look for the third: the archive's April 2024 TF2 build, and the map servers whose index did not answer that day.
 
-*Not fixed* (its own branch).
+### B894 FIXED 2026-12-24 (`fix/b894-map-version`): the map drawn is the version the demo recorded
+
+- **The version is read off the signon** (`MapWanted.FromDemo`: the header, then commands up to the first packet), so the map
+  is still found or fetched alongside the decode (B507), and the server's own `sv_downloadurl` is asked first.
+- **`MapProvider.Find` takes the copy whose bytes are that version**: the kept `NAME.HASH.bsp`, then every plain-named copy
+  in search order. The file found is the file read, by both loads and by the reload after a lost world.
+- **With the version nowhere, the copy here is drawn and the status says so** (`MapProvider.AnotherVersion`). With no copy here
+  either, another version from a mirror is drawn, with the same notice: more than no world, for a machine without TF2.
+- **The wait has bounds** (`FetchLimits`), since an installed map never waited on the network before: 5 s to connect, 10 s to
+  the headers, 15 s of silence in a body, an average under 64 KB a second after 15 s. No limit on the whole: the size cap over
+  that floor is one, and a total cut a slow line's steady download at its end (review 2).
+- **Each host's answer is remembered** (`FetchMemory`, small files under `maps\asked`): a week for a name and version it does
+  not have, a day for a host that did not answer. A host not yet asked is asked; this project's own hosts follow the same rule,
+  so a listed file not uploaded yet costs what any miss does. Not remembered: a body that broke off, stopped or crawled, which a
+  line does as often as a host, and a try in which no host's name resolved, which is this machine offline.
+- **A host a demo names is connected to only at a public address** (`PublicHosts`), checked on the address and not the name, so
+  a name or a redirect that leads to this machine or its network is refused. It uses no proxy, which would hide the address.
+- **Opening another demo leaves the first one's map downloading** (D299), and ends only the first load's wait for it, so the new
+  demo's overlay is not held up. A demo wanting a map already on its way joins that download. Closing the viewer ends it. Two
+  viewers fetching one map no longer share a `.part` name.
+- **A file's hash is remembered** by path, length and write time (`MapHashes`), as an open would otherwise read and hash each
+  candidate whole. An exploratory timing, not for quoting, put every map tried over the review's bar for doing so.
+- **The engine**: TF2 compares the MD5 and refuses a differing map only when it is NOT playing a demo
+  (`docs/findings/43-what-identifies-a-map.md`, "What the engine does with a difference"). So the notice is ours.
+- **A repack is not told apart from a rebuild**, because nothing in the demo could: it carries the hash alone.
+- *Differential*: `corsa_snakewater_11500.dem` at tick 11500, before (revision 3281) and after (revision 1394, fetched from a
+  local server through the viewer's own path).
+
+- **The files this project hosts come last** (D299, `ShippedMaps`), each checked by its hash, two hosts a file. *Tested* against a
+  local server whose first host answers 404: the second is used and the picture is byte-identical. Not uploaded yet, so until it
+  is, a user gets the notice.
+
+**Steam by version (D161): possible in code, refused or not is untested** (search only, 2026-12-24). SteamKit2 (3.5.0, 2026-10-19)
+has every step, as DepotDownloader uses them: log on (`LogOnAnonymous`, or `BeginAuthSessionViaQRAsync`), `GetDepotDecryptionKey`,
+`GetManifestRequestCode(depot, app, manifest, branch)`, `GetServersForSteamPipe`, `DownloadManifestAsync`, `DownloadDepotChunkAsync`.
+The gate is the request code: Steam gives none for a manifest it does not want downloaded, and the CDN then answers 401.
+DepotDownloader's README says a publisher can block old manifests and that a logged-in account may succeed where an anonymous
+one fails. A maintainer: *"If you get no manifest code with correct parameters, Steam doesn't want you to download it"* (issue
+577, 2025-01-04). Users report old manifests refused for other games since January 2025 (issues 574, 586, 594, 614); no report on
+TF2 was found. It would take: one test by the owner with his login and one 2014-2017 manifest id of the depot that holds
+`tf/maps` (guides name depot 441 for the shared files; ids are listed by date on SteamDB); if Steam gives the code, a tools
+project on SteamKit2 that fetches the `.bsp` chunks alone, and a table from map hash to manifest id, since Steam does not know
+our hashes.
+
+*Left open, under their own numbers*: probes read a map by its name (B1017), and most old versions have not been looked for
+(B1018).
+
+## B1017 — a probe on an old demo reads today's map, not the version the demo recorded (2026-12-24) — OPEN
+
+*Read.* `ProbeInstall.Map(name)` goes through `MapProvider.Locate`, a search by name, where the viewer since B894 takes the copy
+whose hash the demo recorded (`MapProvider.Installed(demo)`). So on a demo of a map that has changed, a probe that traces, lights
+or counts against the map answers for another map than the one drawn. `map-version` is the exception, and says which demos those
+are. **Fix shape**: `ProbeInstall` takes the demo and asks `Installed`; each probe that has a demo passes it.
+
+## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN
+
+*Measured* (finding 43's census, the `map-version` probe over lcor): of the 120 map versions our 871 demos recorded, 45 have a
+copy on the owner's machine in another version only, so those demos are drawn on the wrong one with B894's notice. Among them
+two of `cp_badlands` (165 demos), `cp_granary` (76) and `cp_process_final` (49), and January 2021's `cp_snakewater_final1`;
+summer 2021's, whose demos were not in lcor yet, makes 46.
+**Nobody has looked for them yet.** Where to look: period TF2 builds, old FastDL servers and their archived copies, and Steam by
+manifest (B894's note on D161). A file found goes on `ShippedMaps`' list after the owner approves it (D299).
 
 ## B893 — the `res`, `scheme` and `hud` probes do not read the viewer's chosen HUD (2026-11-27) — OPEN
 
