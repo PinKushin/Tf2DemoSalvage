@@ -50806,6 +50806,23 @@ any of them. *Measured* for the recorder: 217 minigun shots on `Demo1_117000_Hea
 other players' are missing too, from the same code; neither was listened to nor looked at. beta.71 was not checked. *Fix to
 try*: a step per weapon on the host's frame, as the medigun's loops have (B945 found this).
 
+## B1029 — the client resets a weapon on every second of the server's resets only (2026-12-25) — OPEN
+
+*Read* (`tf_weaponbase.cpp:2990`, `:3493`, `:3520-3523`): `WeaponReset` flips `m_bResetParity`, in code both sides run, and the client runs it when a
+packet moves the parity. So the client's own flip puts its copy one ahead, and the server's next flip arrives as no change. Ours resets on
+every change: the minigun's barrel and a melee swing (`ClientEntityList.ProcessQueued`), the medigun's sound (`ClientMedigun`) and the
+animation events' walk. *Not measured*: when it shows. A full update that sends the parity again resets there too.
+
+## B1028 — a player's voice comes from his feet and the payload cart's sound from its middle (2026-12-25) — OPEN
+
+*Read* (published source), two overrides of `GetSoundSpatialization` that `SoundOrigins` does not have:
+- `C_BaseFlex` puts `CHAN_VOICE` and `CHAN_VOICE2` at the model's mouth attachment (`c_baseflex.cpp:281-305`); ours are at the abs origin, a
+  player's feet.
+- `C_FuncTrackTrain`, the payload cart, answers the point of its long axis nearest the listener, and half its cross-section's diagonal as
+  the radius (`c_func_tracktrain.cpp:48-119`); ours is the middle of its bounds and the bounds' radius, so a rider hears it off to a side.
+
+Before B945 set `LevelSystems.Client` no sound followed anything. *Not heard* beside TF2.
+
 ## B1026 — the effects a model lists in its own file never start: sapper sparks, broken building sparks, sentry rockets, candles (2026-12-25) — OPEN
 
 *Read* (published source): a new model's `Particles` key values name effects, each with an attachment type and point, and the client starts
@@ -52056,7 +52073,9 @@ was wrong.
 *The levels, explained.* Shots and reloads were about 4 dB quieter than TF2's. `SND_Spatialize` puts the view entity's own sound 12
 units ahead, inside his model's radius, where its weight is mono and its ears are summed, 1.8 an ear (B724). The viewer handed every
 sound a radius of 0 and no origin to follow: `LevelSystems.Client`, which the lookup asks, was added with `57e4eff67` and set by no
-one, so **on main no sound follows its entity either**. It is `required` now. *Measured* on `b945sticky.dem`, each ear's gain on
+one, so **on main no sound follows its entity either**. It is `required` now, and `For_AnEntityOfTheHost_IsWhereItStandsNow` holds the
+lookup; that the presenter hands it the open demo's client is held by no test. Other players' sounds were not compared with TF2, and two
+engine rules for where they are came out as missing: B1028. *Measured* on `b945sticky.dem`, each ear's gain on
 the shipped wave (TF2, before, after): the pan's hit 0.85, 0.46, 0.92 to 0.95; the grenade launcher 0.67, 0.59, 0.99; a sticky's crit 0.67,
 0.58, 1.00. What is left is B1020: TF2 sends part of each sound through the room's reverb, more of a loud one, and a second copy
 of each shot comes 160 ms behind at about 0.37. Without it his own shots are now 3.5 dB louder than TF2's direct sound.
@@ -52070,7 +52089,10 @@ client's `CTFRocketLauncher` in a decompiler. Where TF2's film does have a view 
 of `b945sticky.dem`), ours is as far off as the shots are. The late rocket and trail are B1024.
 
 **A crash found with the probe:** `tf_flamethrower_burstammo` was not declared in `EngineConVars`, so any demo whose recorder airblasts as a
-pyro threw as the command was predicted. Main has it, since B862. It stopped `tf2-2010-build4231-spec-pov-cp_granary`.
+pyro threw as the command was predicted. Main has it, since B862. It stopped `tf2-2010-build4231-spec-pov-cp_granary`. Review 3 found its twin,
+`weapon_medigun_resist_num_chunks`, asked for when a Vaccinator medic presses attack2 (*read*, on no demo). Nothing in a frame catches
+either, so by the code the viewer ends. `ByName_EveryNameTheCodeAsksConVarsFor_IsDeclared` now looks every such name up, and found a third the HUD read
+as empty, the bumper car's `tf_halloween_kart_boost_recharge`.
 
 **Found with it and fixed.** A frame that reads a delta predicts twice, and the second pass forgot the first's landings, so the
 recorder's landing sounds were lost whenever the first pass ran the command. And a sticky launcher with attack2 held and bombs

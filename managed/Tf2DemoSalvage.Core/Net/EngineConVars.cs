@@ -160,6 +160,12 @@ public static class EngineConVars
         // The predicted airblast's cost (`tf_weapon_flamethrower.cpp:70`).
         new("tf_flamethrower_burstammo", "20", Replicated: true, Cheat: true),
 
+        // The Vaccinator's share of the bar a predicted charge needs (`tf_weapon_medigun.cpp:78`).
+        new("weapon_medigun_resist_num_chunks", "4", Replicated: true, Cheat: true),
+
+        // The bumper car's boost meter (`tf_player_shared.cpp:110`).
+        new("tf_halloween_kart_boost_recharge", "5.0f", Replicated: true, Cheat: true),
+
         // **The sound curve's parameters** (`SoundGain`). All four read out of `engine.dll`'s own
         // ConVar registrations, which is the only source that has them: the engine-side sound
         // cvars are absent from the whole SDK checkout.

@@ -1,3 +1,8 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
 using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Core.Tests.Net;
@@ -28,6 +33,30 @@ public sealed class EngineConVarsLookupTests
     {
         EngineConVars.ByName("tf_rd_points_approach_interval").Number.ShouldBe(0.1f);
         Should.Throw<System.InvalidOperationException>(() => new EngineConVar("x", "tf", Replicated: false, Cheat: false).Number);
+    }
+
+    /// <remarks>
+    /// Asking `ConVars` for an undeclared name throws, and in the prediction that ends the viewer in the middle of a demo: a
+    /// pyro's airblast (`tf_flamethrower_burstammo`), then a medic's Vaccinator (`weapon_medigun_resist_num_chunks`), both found
+    /// by review and neither by a test (B945). The HUD reads one as empty instead. So every name written where one is asked for is
+    /// looked up here, from the source.
+    /// ponytail: a name held in a constant is not seen.
+    /// </remarks>
+    [Test]
+    public void ByName_EveryNameTheCodeAsksConVarsFor_IsDeclared()
+    {
+        string managed = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", "..", "managed"));
+        List<string> asked =
+        [
+            .. Directory.EnumerateFiles(managed, "*.cs", SearchOption.AllDirectories)
+                .Where(static path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", System.StringComparison.Ordinal))
+                .SelectMany(static path => Regex.Matches(File.ReadAllText(path), """ConVars(?:Of\([^)]*\))?\)?[?!]?\.(?:Number|GetInt|GetBool|GetFloat)\(\s*"([^"]+)"\s*\)"""))
+                .Select(static match => match.Groups[1].Value)
+                .Distinct(),
+        ];
+
+        asked.ShouldContain("tf_flamethrower_burstammo", "the control: the search sees the prediction's names");
+        asked.Where(static name => !EngineConVars.TryByName(name, out _)).ShouldBeEmpty();
     }
 
     [Test]
