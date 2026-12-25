@@ -75,6 +75,10 @@ public sealed class PublicHostsTests
         using (TcpClient seen = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false))
         {
             seen.Connected.ShouldBeTrue();
+
+            // Before the connection goes: the client may ask again on a new one, which a listener nobody answers for would
+            // hold until the client's own hundred seconds are up.
+            listener.Stop();
         }
 
         await Should.ThrowAsync<HttpRequestException>(() => control).ConfigureAwait(false);
