@@ -1,11 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
-using Tf2DemoSalvage.Content.Bsp;
-using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
@@ -41,8 +40,10 @@ public enum MapOutcome
 public readonly record struct MapSearch(MapOutcome Outcome, string? Path, bool VersionMismatch = false);
 
 /// <summary>What came of trying to fetch a map.</summary>
-/// <param name="Path">Where it landed, or null if it did not arrive.</param>
-/// <param name="Status">A line to show the user, whichever way it went.</param>
+/// <param name="Path">The file to draw, or null when there is none.</param>
+/// <param name="Status">
+/// A line to show the user, or empty when there is nothing to say. With a path it is <see cref="MapProvider.AnotherVersion"/>.
+/// </param>
 public readonly record struct MapFetch(string? Path, string Status);
 
 /// <summary>Where maps come from: the disk first, then the network.</summary>
@@ -154,7 +155,10 @@ public sealed class MapProvider : IDisposable
     /// must still open a demo — it simply cannot find the map that way. A missing Steam install is not
     /// one of these: no library is searched and the other folders still are (B890).
     /// </remarks>
-    public string? Locate(string mapName)
+    public string? Locate(string mapName) => LocateAll(mapName).FirstOrDefault();
+
+    /// <summary><see cref="MapLocator.FindAll"/> over this provider's folders; none for a refused name.</summary>
+    private IEnumerable<string> LocateAll(string mapName, IReadOnlyList<byte>? checksum = null)
     {
         try
         {
@@ -162,11 +166,11 @@ public sealed class MapProvider : IDisposable
             // library list may not name it at all (D203).
             string[] game = GameFolder() is { } tf ? [Path.Combine(tf, "maps")] : [];
 
-            return new MapLocator(_steamLibraryFile, _ownMapsFolder, game).Find(mapName);
+            return new MapLocator(_steamLibraryFile, _ownMapsFolder, game).FindAll(mapName, checksum);
         }
         catch (ArgumentException)
         {
-            return null;
+            return [];
         }
     }
 
@@ -191,39 +195,46 @@ public sealed class MapProvider : IDisposable
     ///
     /// This is <c>docs/memory/sentinels-conflate-unknown-with-answer.md</c> in a place it had not
     /// been looked for: one null standing in for "no" and for "I do not know".
+    ///
+    /// **With a checksum, the copy it names wins wherever it is** (B894): the versioned file the downloader keeps
+    /// (<c>NAME.HASH.bsp</c>), then each plain-named copy in the order the folders are searched, and only
+    /// when none is that version the first of them, as a mismatch.
     /// </remarks>
     public MapSearch Find(string mapName, IReadOnlyList<byte>? checksum = null)
     {
-        if (Locate(mapName) is not { } path)
+        // The first copy that is the version ends the reading: each is a whole map file.
+        if (LocateAll(mapName, checksum).FirstOrDefault(path => !MapDownloader.IsAnotherVersion(path, checksum)) is { } recorded)
         {
-            // **Asked second, deliberately.** A found map proves an install without a second search,
-            // and this walk reads library folders off disk — so the ordinary case pays nothing for
-            // the diagnosis of the unusual one.
-            return GameFolder() is null
-                ? new MapSearch(MapOutcome.NoGame, null)
-                : new MapSearch(MapOutcome.NotInstalled, null);
+            return new MapSearch(MapOutcome.Found, recorded);
         }
 
-        if (checksum is not { Count: > 0 })
+        if (Locate(mapName) is { } other)
         {
-            return new MapSearch(MapOutcome.Found, path);
+            return new MapSearch(MapOutcome.Found, other, VersionMismatch: true);
         }
 
-        bool mismatch;
-
-        try
-        {
-            mismatch = BspMapChecksum.Matches(File.ReadAllBytes(path), checksum) == false;
-        }
-        catch (Exception failure) when (failure is IOException or InvalidDataException)
-        {
-            // Can't be confirmed as the recorded map, so it is treated the same as a definite
-            // mismatch: worth trying to fetch the right version, worth falling back to if that fails.
-            mismatch = true;
-        }
-
-        return new MapSearch(MapOutcome.Found, path, VersionMismatch: mismatch);
+        // **Asked last, deliberately.** A found map proves an install without a second search,
+        // and this walk reads library folders off disk — so the ordinary case pays nothing for
+        // the diagnosis of the unusual one.
+        return GameFolder() is null
+            ? new MapSearch(MapOutcome.NoGame, null)
+            : new MapSearch(MapOutcome.NotInstalled, null);
     }
+
+    /// <summary>What to say when the map drawn is not the version the demo was recorded on (B894).</summary>
+    /// <param name="mapName">The map.</param>
+    /// <returns>The line.</returns>
+    /// <remarks>
+    /// **Above Valve** (`docs/ABOVE-VALVE.md`): TF2 plays a demo on a differing map without a word. Its check
+    /// (engine.dll x64 `0x18008bf10`, build of 2026-10-07) compares the map's MD5 with the server's, and on a difference
+    /// refuses with *"Client's map differs from the server's"* unless `demoplayer->IsPlayingBack()`.
+    ///
+    /// **It says the file differs, not how much**: the demo carries the hash and nothing else, so a map packed again and a
+    /// map rebuilt look alike from here. The same revision number does not settle it either: the installed `cp_badlands`
+    /// and 2017's are both revision 173 with different planes and vertices (finding 43).
+    /// </remarks>
+    public static string AnotherVersion(string mapName) =>
+        "This demo was recorded on another version of " + mapName + ", which was not found; the one drawn may differ";
 
     /// <summary>Where TF2 itself is installed, if it is.</summary>
     /// <returns>The <c>tf</c> folder, or null when the game is not installed.</returns>
@@ -294,42 +305,43 @@ public sealed class MapProvider : IDisposable
         }
     }
 
-    /// <summary>A demo's map when it is already on disk, from the header alone; never a download (B873 review 2).</summary>
+    /// <summary>A demo's map when it is already on disk, the recorded version first; never a download (B873 review 2).</summary>
     /// <param name="demoPath">The demo being opened.</param>
-    /// <returns>The map's path, or null when it is not installed or the header cannot be read.</returns>
+    /// <returns>The map and what to say of it; a null path when it is not installed or the demo cannot be read.</returns>
     /// <remarks>
     /// For the synchronous load, which fetches nothing. Like <see cref="PrepareAsync"/> it never throws for a bad file: the
     /// decode reports an unreadable demo with its own message.
     /// </remarks>
-    public string? Installed(string demoPath)
+    public MapFetch Installed(string demoPath)
     {
         try
         {
-            byte[] header = new byte[DemoHeader.SizeBytes];
-            int read;
-
-            using (FileStream file = File.OpenRead(demoPath))
-            {
-                read = file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
-            }
-
-            return Locate(DemoHeader.Parse(header.AsSpan(0, read)).MapName);
+            return OnDisk(MapWanted.FromDemo(demoPath));
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             // The decode opens the same file next and says what is wrong with it.
-            return null;
+            return new MapFetch(Path: null, string.Empty);
         }
     }
 
-    /// <summary>Makes a demo's map available — found on disk or fetched — from the header alone.</summary>
+    /// <summary>The copy here to draw for a demo: silent when it is the recorded version, a notice when it is another.</summary>
+    private MapFetch OnDisk(MapWanted wanted)
+    {
+        MapSearch found = Find(wanted.Name, wanted.Checksum);
+
+        return new MapFetch(found.Path, found.VersionMismatch ? AnotherVersion(wanted.Name) : string.Empty);
+    }
+
+    /// <summary>Makes the map a demo was recorded on available, found on disk or fetched, from the demo's signon alone.</summary>
     /// <param name="demoPath">The demo being opened.</param>
     /// <param name="fetching">Told the map's name when, and only when, a download starts.</param>
     /// <param name="cancellationToken">Cancels the download.</param>
     /// <returns>Where the map is and what to tell the user; a null path with a status when it is not to be had.</returns>
     /// <remarks>
     /// **Started the moment a demo is opened, alongside the decode, never after it** (owner, 2026-10-05: *"as soon as
-    /// the map name is decoded"*). The name is in the 1,072-byte header; the decode it used to wait on took 33 s on
+    /// the map name is decoded"*). The name is in the 1,072-byte header, its version and the server's own download address in
+    /// the signon after it (B894, <see cref="MapWanted.FromDemo"/>); the decode it used to wait on took 33 s on
     /// <c>pass_sanctum_a2a</c>, and only then did a fetch begin, fire-and-forget, whose map read ran on a pool thread
     /// beside the render loop — mapless at best, a crash in <c>EntityModelSet.Collate</c> at worst (B507). The map read
     /// now awaits THIS task inside the load, behind the same barrier as any installed map.
@@ -346,25 +358,27 @@ public sealed class MapProvider : IDisposable
             {
                 try
                 {
-                    byte[] header = new byte[DemoHeader.SizeBytes];
-                    int read;
+                    MapWanted wanted = MapWanted.FromDemo(demoPath);
+                    MapFetch here = OnDisk(wanted);
 
-                    using (FileStream file = File.OpenRead(demoPath))
+                    if (here is { Path: not null, Status.Length: 0 })
                     {
-                        read = await file.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, cancellationToken)
-                            .ConfigureAwait(false);
+                        return here;
                     }
 
-                    string mapName = DemoHeader.Parse(header.AsSpan(0, read)).MapName;
+                    fetching(wanted.Name);
 
-                    if (Locate(mapName) is { } path)
+                    // **Another version beats no world** (D162): the copy here is drawn, or with none here the one a source
+                    // has, and what is on disk after the fetch says which it is.
+                    MapFetch fetched = await FetchAsync(wanted with { OrAnotherVersion = here.Path is null }, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    if (fetched.Path is not null)
                     {
-                        return new MapFetch(path, Status: string.Empty);
+                        return OnDisk(wanted);
                     }
 
-                    fetching(mapName);
-
-                    return await FetchAsync(mapName, cancellationToken).ConfigureAwait(false);
+                    return here.Path is null ? fetched : here;
                 }
                 catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException
                     or System.Net.Http.HttpRequestException or ObjectDisposedException)

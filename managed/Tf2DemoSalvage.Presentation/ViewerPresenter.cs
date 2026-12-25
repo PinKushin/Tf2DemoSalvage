@@ -690,9 +690,15 @@ public sealed partial class ViewerPresenter : IDisposable
     private (bool Drawn, IReadOnlyList<string> Said) ReadDemoMap(string mapName)
     {
         ClearMap();
-        (bool drawn, _, IReadOnlyList<string> said) = ReadMapNamed(mapName, _precached, _items);
+        (bool drawn, _, IReadOnlyList<string> said) = ReadMapNamed(mapName, _precached, _items, _openMap);
         return (drawn, said);
     }
+
+    /// <summary>
+    /// The map file the open demo is drawn on (B894), so a reload after a lost world reads the version its load did; null with
+    /// no demo open, when a map is read by name.
+    /// </summary>
+    private MapFetch? _openMap;
 
     /// <summary>Whether a map is being read on another thread right now.</summary>
     /// <remarks>
@@ -784,8 +790,8 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>).</param>
     /// <param name="items">The demo's (class, item) pairs (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="prepared">
-    /// What <see cref="MapProvider.PrepareAsync"/> came back with for this demo, or null on a path that prepared
-    /// nothing — the synchronous <see cref="LoadDemo"/> and a reload, which never fetch.
+    /// The demo's own map: what <see cref="MapProvider.PrepareAsync"/> or <see cref="MapProvider.Installed(string)"/> found,
+    /// whose file is read (B894), since a second search by name finds whichever version is installed. Null with no demo open.
     /// </param>
     /// <returns>
     /// Whether the map drew, the install, and every reason this read said about its map, the map's own first (B556): the
@@ -793,12 +799,20 @@ public sealed partial class ViewerPresenter : IDisposable
     /// </returns>
     private (bool Drawn, GameContent? Game, IReadOnlyList<string> Said) ReadMapNamed(
         string mapName, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
-        MapFetch? prepared = null)
+        MapFetch? prepared)
     {
         BeginLevelHud();
 
         List<string> said = [];
-        MapSearch found = _maps.Find(mapName);
+        MapSearch found = prepared?.Path is { } chosen ? new MapSearch(MapOutcome.Found, chosen) : _maps.Find(mapName);
+
+        // The file is another version than the demo's: said, and drawn all the same (B894, D162).
+        if (prepared is { Path: not null, Status: { Length: > 0 } notice })
+        {
+            _view.Status = notice;
+            said.Add(notice);
+            _mapLog.LogWarning("{Message}", notice);
+        }
 
         // **Three outcomes, because "not here" had two causes and only one earns a download**
         // (B211). This asked `Locate`, got null, and said "not installed; fetching it" — so a
@@ -980,14 +994,17 @@ public sealed partial class ViewerPresenter : IDisposable
         try
         {
             GameContent game = _levels.Install(_maps.GameFolder);
+            MapFetch map = _maps.Installed(path);
 
             // **The level's pakfile first, as the asynchronous load reads it** (B873 review 2): the installed map only — this
             // load fetches nothing — and the install alone when there is none (D224).
-            return Apply(DecodedDemo.Read(
-                path,
-                _demoLog,
-                interp: _settings.Interp,
-                models: game.ModelFactsAt(_maps.Installed(path), _demoLog)));
+            return Apply(
+                DecodedDemo.Read(
+                    path,
+                    _demoLog,
+                    interp: _settings.Interp,
+                    models: game.ModelFactsAt(map.Path, _demoLog)),
+                map);
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException)
         {
@@ -1055,7 +1072,7 @@ public sealed partial class ViewerPresenter : IDisposable
             // part-way — a decode and a map read are one operation each — but the token means a
             // window that closes mid-load does not come back to a disposed form afterwards, which
             // is the same crash the map fetch had.
-            // **The map is found or fetched from the HEADER, in parallel with the decode** (B507): the fetch used to start
+            // **The map is found or fetched from the SIGNON, in parallel with the decode** (B507, B894): the fetch used to start
             // only after a decode of tens of seconds, and its read then raced the render loop off the load's barrier.
             // **A fetch says so on the overlay** (B873 review 2): the decode waits for it below, so without this the overlay
             // would read "decoding 0" for the whole download. **Posted the way the decode's own reports are** (review 3,
@@ -1075,7 +1092,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 path,
                 mapName =>
                 {
-                    _mapLog.LogInformation("{Message}", $"{mapName} is not installed; fetching it");
+                    _mapLog.LogInformation("{Message}", $"{mapName} is not here in the demo's version; fetching it");
 
                     try
                     {
@@ -1375,7 +1392,7 @@ public sealed partial class ViewerPresenter : IDisposable
             try
             {
                 return _loads.IsCurrent(ticket)
-                    ? Apply(decoded, read)
+                    ? Apply(decoded, prepared, read)
                     : Superseded(_demoLog, path);
             }
             finally
@@ -1618,6 +1635,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
     /// <summary>Puts a decoded demo on screen. UI thread only.</summary>
     /// <param name="decoded">The demo and what was read of it.</param>
+    /// <param name="map">The demo's map file, which a reload reads again.</param>
     /// <param name="read">Whether the map was already read off-thread, or null to read it here.</param>
     /// <returns>What to tell the caller.</returns>
     /// <remarks>
@@ -1625,10 +1643,11 @@ public sealed partial class ViewerPresenter : IDisposable
     /// the split is where it is rather than a few lines either side. `LoadMap` reads a BSP and
     /// uploads textures to the device, and a device is owned by the thread that made it.
     /// </remarks>
-    private DemoLoadResult Apply(DecodedDemo decoded, (bool Drawn, IReadOnlyList<string> Said)? read = null)
+    private DemoLoadResult Apply(DecodedDemo decoded, MapFetch map, (bool Drawn, IReadOnlyList<string> Said)? read = null)
     {
         _effects.DropSkip();
         _demo = decoded.Demo;
+        _openMap = map;
         DecodedWith = decoded.Models;
         _items = decoded.Items;
         _precached = decoded.PreRead?.Precached;
@@ -1848,6 +1867,7 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         _effects.DropSkip();
         _demo = null;
+        _openMap = null;
         _items = [];
         _precached = null;
         ClosePlayback();

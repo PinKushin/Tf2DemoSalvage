@@ -285,7 +285,33 @@ public sealed class MapDownloaderTests
             .ConfigureAwait(false);
 
         path.ShouldBeNull();
-        Directory.GetFiles(_folder, "*", SearchOption.AllDirectories).ShouldBeEmpty();
+        Directory.GetFiles(_folder, "*.bsp", SearchOption.AllDirectories).ShouldBeEmpty();
+    }
+
+    /// <remarks>
+    /// **A refused version is not downloaded again on every open** (B894): only the bytes say which version a host has, so
+    /// each ask costs a whole map. Another version of the same name is still asked for, and so is this one a week later.
+    /// </remarks>
+    [Test]
+    public async Task Download_AVersionJustRefused_IsNotAskedForAgainForAWeek()
+    {
+        UrlHandler handler = new((MirrorUrl + "maps/cp_badlands.bsp.bz2", Bzip2(FakeBsp(4096, seed: 1))));
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);
+        MapWanted wanted = new("cp_badlands", Md5(FakeBsp(4096, seed: 2)));
+
+        await downloader.TryDownloadAsync(wanted, CancellationToken.None).ConfigureAwait(false);
+        handler.Asked.Count.ShouldBe(1, "the plain form is the same file, so it is not asked for after the compressed one");
+
+        await downloader.TryDownloadAsync(wanted, CancellationToken.None).ConfigureAwait(false);
+        handler.Asked.Count.ShouldBe(1);
+
+        await downloader.TryDownloadAsync(new MapWanted("cp_badlands", Md5(FakeBsp(4096, seed: 3))), CancellationToken.None).ConfigureAwait(false);
+        handler.Asked.Count.ShouldBe(2);
+
+        string note = Path.Combine(_folder, "cp_badlands." + Convert.ToHexString(Md5(FakeBsp(4096, seed: 2))) + ".refused");
+        File.SetLastWriteTimeUtc(note, DateTime.UtcNow.AddDays(-8));
+        await downloader.TryDownloadAsync(wanted, CancellationToken.None).ConfigureAwait(false);
+        handler.Asked.Count.ShouldBe(3);
     }
 
     /// <remarks>
@@ -324,6 +350,48 @@ public sealed class MapDownloaderTests
             .ShouldBeNull();
 
         Directory.GetFiles(_folder, "*", SearchOption.AllDirectories).ShouldBeEmpty();
+    }
+
+    /// <remarks>
+    /// **A host that cannot be reached is asked once**, not once per form (B894): an old demo names a server long gone,
+    /// and the load waits for the map, so each extra try is seconds of the watcher's time.
+    /// </remarks>
+    [Test]
+    public async Task Download_ADemoServerThatIsGone_IsAskedOnceAndTheMirrorNext()
+    {
+        byte[] map = FakeBsp(4096, seed: 5);
+        UrlHandler handler = new((MirrorUrl + "maps/koth_x.bsp", map)) { GoneHost = "server.invalid" };
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);
+
+        string? path = await downloader
+            .TryDownloadAsync(new MapWanted("koth_x", DemoDownloadUrl: new Uri("https://server.invalid/tf/")), CancellationToken.None)
+            .ConfigureAwait(false);
+
+        path.ShouldNotBeNull();
+        handler.Asked.Count(url => url.Contains("server.invalid", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    /// <remarks>A body that stops arriving is given up on, so a stalled host cannot hold a load for ever.</remarks>
+    [Test]
+    public async Task Download_ABodyThatNeverArrives_IsGivenUpOn()
+    {
+        using StreamContent stalled = new(new StalledStream());
+        using MapDownloader downloader = new(
+            new HttpClient(new ContentHandler(stalled)), _folder, MirrorUrl, stall: TimeSpan.FromMilliseconds(50));
+
+        (await downloader.TryDownloadAsync("koth_x", CancellationToken.None).ConfigureAwait(false)).ShouldBeNull();
+    }
+
+    /// <remarks>Only the caller's own cancellation escapes; it is not a miss to carry on from.</remarks>
+    [Test]
+    public async Task Download_CancelledByTheCaller_Throws()
+    {
+        using CancellationTokenSource closing = new();
+        await closing.CancelAsync().ConfigureAwait(false);
+        using MapDownloader downloader = Downloader(FakeBsp(1024));
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => downloader.TryDownloadAsync("koth_x", closing.Token)).ConfigureAwait(false);
     }
 
     /// <summary>What a demo says about its map: <c>MapWanted.From</c>, against the two facts it carries.</summary>
@@ -419,11 +487,19 @@ public sealed class MapDownloaderTests
 
         public List<string> Asked { get; } = [];
 
+        /// <summary>A host whose name no longer resolves.</summary>
+        public string? GoneHost { get; init; }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string url = request.RequestUri?.ToString() ?? string.Empty;
             Asked.Add(url);
+
+            if (request.RequestUri?.Host == GoneHost)
+            {
+                throw new HttpRequestException(HttpRequestError.NameResolutionError, "no such host");
+            }
 
             return Task.FromResult(_files.TryGetValue(url, out byte[]? body)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) }
@@ -448,6 +524,23 @@ public sealed class MapDownloaderTests
             {
                 Content = new ByteArrayContent(response),
             });
+        }
+    }
+
+    private sealed class ContentHandler(HttpContent content) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+    }
+
+    /// <summary>A body whose first byte never comes; a read ends only when its token does.</summary>
+    private sealed class StalledStream : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await new TaskCompletionSource().Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return 0;
         }
     }
 

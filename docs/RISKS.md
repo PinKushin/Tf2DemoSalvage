@@ -13741,7 +13741,9 @@ and its three named drifts — a removed property, an array whose LENGTH is part
 a retyped property under a stable name — are the three shapes any schema-drift handling has to
 survive. A synthetic fixture cannot supply the third convincingly; this one does, with a date.
 
-### B200 — The demo carries a map hash and nothing checks it — OPEN, cause UNPROVEN
+### B200 — The demo carries a map hash and nothing checks it — FIXED 2026-12-24 by B894
+
+*Superseded where it says the engine enforces this for a demo and that the hash is unconfirmed: finding 43 settles both.*
 
 **This is the answer to B198, and it cost an evening to reach.** The five "regressions" reported on
 2026-08-25 — door grates piled or absent, trigger volumes visible, a missing model — were one cause,
@@ -47702,7 +47704,7 @@ whitespace downloads folder or a map name that is empty or carries a path. *Test
 **Who it helps**: the probes, tests and CI on Linux or macOS. The viewer never reached B890 on Windows (above), so
 nothing it draws changes.
 
-## B894 — the viewer never asks for the map version a demo recorded, and a versioned download is never found again (2026-11-27) — OPEN
+## B894 — the viewer never asks for the map version a demo recorded, and a versioned download is never found again (2026-11-27) — FIXED 2026-12-24
 
 Found in B874 review 5 (asked by the reviewers whether it is a viewer bug), *read*. D162 settled that "an old demo gets
 the map … it was recorded against": `MapProvider.Find(mapName, checksum)` reports a `VersionMismatch`, and
@@ -47762,7 +47764,25 @@ The control is the installed map's hash turning up in the 2026 demos. Revision 1
 archive is a source the fix shape's root list lacks**: a FastDL server holds one file a name, and `fastdl.serveme.tf` has
 today's. To look for the third: the archive's April 2024 TF2 build, and the map servers whose index did not answer that day.
 
-*Not fixed* (its own branch).
+### B894 FIXED 2026-12-24 (`fix/b894-map-version`): the map drawn is the version the demo recorded
+
+- **The version is read off the signon** (`MapWanted.FromDemo`: the header, then commands up to the first packet), so the map
+  is still found or fetched alongside the decode (B507), and the server's own `sv_downloadurl` is asked first.
+- **`MapProvider.Find` takes the copy whose bytes are that version**: the kept `NAME.HASH.bsp`, then every plain-named copy
+  in search order. The file found is the file read, by both loads and by the reload after a lost world.
+- **With the version nowhere, the copy here is drawn and the status says so** (`MapProvider.AnotherVersion`). With no copy here
+  either, another version from a mirror is drawn, with the same notice: more than no world, for a machine without TF2.
+- **The wait has bounds**, since an installed map never waited on the network before: five seconds to connect, a host that
+  does not answer is not asked for its second form, a body silent for thirty seconds is dropped, and a version every source
+  answered with another one of is not asked for again for a week (each ask is a whole map).
+- **The engine**: TF2 compares the MD5 and refuses a differing map only when it is NOT playing a demo
+  (`docs/findings/43-what-identifies-a-map.md`, "What the engine does with a difference"). So the notice is ours.
+- **A repack is not told apart from a rebuild**, because nothing in the demo could: it carries the hash alone.
+- *Differential*: `corsa_snakewater_11500.dem` at tick 11500, before (revision 3281) and after (revision 1394, fetched from a
+  local server through the viewer's own path).
+
+*Left open*: probes find a map by name (`ProbeInstall.Map`), so a probe on an old demo still reads today's map; the 45 versions
+of installed maps the census in finding 43 counts, not yet looked for; Steam by version (D161), not wired.
 
 ## B893 — the `res`, `scheme` and `hud` probes do not read the viewer's chosen HUD (2026-11-27) — OPEN
 

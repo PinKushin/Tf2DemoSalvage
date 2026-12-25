@@ -10,6 +10,7 @@ using ICSharpCode.SharpZipLib;
 using ICSharpCode.SharpZipLib.BZip2;
 
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Scene;
@@ -24,10 +25,15 @@ namespace Tf2DemoSalvage.Scene;
 /// The recording server's <c>sv_downloadurl</c>, or null when it sent none or sent something that is not
 /// an absolute address. Only an http or https one is ever asked.
 /// </param>
+/// <param name="OrAnotherVersion">
+/// Whether another version of the map will do when no source has this one: true when there is no copy to fall back to, since
+/// another version is still more than no world (D162). It is kept under the plain name, never as the recorded one.
+/// </param>
 public readonly record struct MapWanted(
     string Name,
     IReadOnlyList<byte>? Checksum = null,
-    Uri? DemoDownloadUrl = null)
+    Uri? DemoDownloadUrl = null,
+    bool OrAnotherVersion = false)
 {
     /// <summary>Builds what a demo wants for its map, from the two facts a demo carries about it.</summary>
     /// <param name="mapName">The map, as the demo header names it.</param>
@@ -52,6 +58,63 @@ public readonly record struct MapWanted(
                 : null;
 
         return new MapWanted(mapName, mapHash, url);
+    }
+
+    /// <summary>What a demo wants, read off the front of its file: the header, then the signon.</summary>
+    /// <param name="demoPath">The demo.</param>
+    /// <returns>The map; with no version and no address when the signon does not say or cannot be read.</returns>
+    /// <exception cref="InvalidDataException">The header is not a demo's.</exception>
+    /// <remarks>
+    /// **One command at a time, to the first packet and no further** (B894): `svc_ServerInfo` and the server's ConVars are
+    /// the signon's, so a whole match costs the signon alone and the map is ready while the decode runs (B507). A recording
+    /// whose first packet carries them is read through that packet.
+    ///
+    /// **A signon that cannot be read is a map wanted by name**, as every demo's was before: the decode opens the same file
+    /// next and says what is wrong with it.
+    /// </remarks>
+    public static MapWanted FromDemo(string demoPath)
+    {
+        using FileStream file = File.OpenRead(demoPath);
+        byte[] head = new byte[DemoHeader.SizeBytes];
+        DemoHeader header = DemoHeader.Parse(head.AsSpan(0, file.ReadAtLeast(head, head.Length, throwOnEndOfStream: false)));
+
+        NetDecodeState state = new() { NetworkProtocol = (ushort)header.NetworkProtocol };
+        ServerConVars conVars = new();
+        IReadOnlyList<byte>? hash = null;
+
+        try
+        {
+            foreach (DemoCommand command in DemoCommandReader.Read(file))
+            {
+                if (command.Type is DemoCommandType.Signon or DemoCommandType.Packet)
+                {
+                    foreach (INetMessage message in DemoStringTables.MessagesOf(command, state) ?? [])
+                    {
+                        if (message is ServerInfoMessage server)
+                        {
+                            hash = server.MapHash;
+                        }
+                        else if (message is SetConVarMessage set)
+                        {
+                            conVars.Apply(set);
+                        }
+                    }
+                }
+
+                if (command.Type == DemoCommandType.Packet)
+                {
+                    break;
+                }
+            }
+        }
+        catch (Exception failure) when (failure is InvalidDataException or EndOfStreamException)
+        {
+            // The decode reads the same bytes next and reports them; what was read before the fault still names the map.
+        }
+
+        return string.IsNullOrWhiteSpace(header.MapName)
+            ? new MapWanted(header.MapName)
+            : From(header.MapName, hash, conVars);
     }
 }
 
@@ -112,6 +175,17 @@ public sealed class MapDownloader : IDisposable
     private readonly string _folder;
     private readonly string _mirror;
     private readonly int _maximumBytes;
+    private readonly TimeSpan _stall;
+
+    /// <summary>How long a host has to accept a connection (B894).</summary>
+    /// <remarks>
+    /// Ours: the load waits for the map, and an old demo's own server is usually long gone, where Windows' connect tries
+    /// for about twenty seconds. A reachable host answers in well under one.
+    /// </remarks>
+    private static readonly TimeSpan ConnectWithin = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a body may send nothing before it is given up on (B894).</summary>
+    private static readonly TimeSpan StallAfter = TimeSpan.FromSeconds(30);
 
     /// <summary>Builds a downloader that owns its own HTTP client.</summary>
     /// <param name="folder">This application's own maps folder.</param>
@@ -131,19 +205,24 @@ public sealed class MapDownloader : IDisposable
     public static MapDownloader Create(string folder) =>
         Environment.GetEnvironmentVariable(MirrorVariable) is { Length: > 0 } test
             ? new MapDownloader(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, folder, test)
-            : new MapDownloader(new HttpClient(), folder, DefaultMirror);
+#pragma warning disable CA2000 // `HttpClient(HttpMessageHandler)` owns its handler and disposes it, and this object disposes the client.
+            : new MapDownloader(
+                new HttpClient(new SocketsHttpHandler { ConnectTimeout = ConnectWithin }), folder, DefaultMirror, stall: StallAfter);
+#pragma warning restore CA2000
 
     /// <summary>Builds a downloader.</summary>
     /// <param name="client">Client to fetch with; disposed with this object.</param>
     /// <param name="folder">This application's own maps folder.</param>
     /// <param name="mirror">Base URL ending in a slash.</param>
     /// <param name="maximumBytes">Largest file to accept.</param>
+    /// <param name="stall">How long a body may send nothing before it is given up on; null waits for ever.</param>
     /// <exception cref="ArgumentNullException">A required argument is null.</exception>
     public MapDownloader(
         HttpClient client,
         string folder,
         string mirror = DefaultMirror,
-        int maximumBytes = DefaultMaximumBytes)
+        int maximumBytes = DefaultMaximumBytes,
+        TimeSpan? stall = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
@@ -154,6 +233,7 @@ public sealed class MapDownloader : IDisposable
         _folder = folder;
         _mirror = mirror.EndsWith('/') ? mirror : mirror + "/";
         _maximumBytes = maximumBytes;
+        _stall = stall ?? Timeout.InfiniteTimeSpan;
     }
 
     /// <summary>Downloads a map, unless it is already present.</summary>
@@ -188,42 +268,85 @@ public sealed class MapDownloader : IDisposable
     public async Task<string?> TryDownloadAsync(MapWanted wanted, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(wanted.Name);
-        EnsureIsAName(wanted.Name);
+        MapLocator.EnsureIsAName(wanted.Name);
 
-        string destination = Path.Combine(_folder, CacheName(wanted));
+        string destination = Path.GetFullPath(Path.Combine(_folder, CacheName(wanted)));
 
-        if (File.Exists(destination))
+        if (File.Exists(destination) && !IsAnotherVersion(destination, wanted.Checksum))
         {
             // Bandwidth belongs to the user. Re-fetching a 40 MB map for every demo recorded on it
             // is also how a client gets itself blocked by a mirror.
             return destination;
         }
 
+        string refused = Path.ChangeExtension(destination, ".refused");
+
+        if (!wanted.OrAnotherVersion && File.GetLastWriteTimeUtc(refused) > DateTime.UtcNow - AskAgainAfter)
+        {
+            return null;
+        }
+
+        byte[]? another = null;
+
         foreach (string root in Roots(wanted))
         {
             foreach ((string suffix, bool compressed) in Forms)
             {
-                byte[]? bytes = await TryFetchAsync(
-                        new Uri(root + "maps/" + wanted.Name + suffix), compressed, cancellationToken)
+                (byte[]? bytes, bool gone) = await TryFetchAsync(
+                        new Uri(root + "maps/" + Uri.EscapeDataString(wanted.Name) + suffix), compressed, cancellationToken)
                     .ConfigureAwait(false);
 
-                if (bytes is null || !LooksLikeBsp(bytes) || IsAnotherVersion(bytes, wanted.Checksum))
+                if (gone)
+                {
+                    // The host, not the file: its other form would only wait again.
+                    break;
+                }
+
+                if (bytes is null || !LooksLikeBsp(bytes))
                 {
                     continue;
                 }
 
-                return await KeepAsync(destination, bytes, cancellationToken).ConfigureAwait(false);
+                if (!IsAnotherVersion(bytes, wanted.Checksum))
+                {
+                    return await KeepAsync(destination, bytes, cancellationToken).ConfigureAwait(false);
+                }
+
+                // The other form is the same file packed the other way, so it is not worth its forty megabytes.
+                another ??= bytes;
+                break;
             }
         }
 
+        if (another is null)
+        {
+            return null;
+        }
+
+        if (wanted.OrAnotherVersion)
+        {
+            string plain = Path.GetFullPath(Path.Combine(_folder, CacheName(wanted with { Checksum = null })));
+            return await KeepAsync(plain, another, cancellationToken).ConfigureAwait(false);
+        }
+
+        await KeepAsync(refused, [], cancellationToken).ConfigureAwait(false);
         return null;
     }
+
+    /// <summary>How long a version every source answered with another one of is not asked for again (B894).</summary>
+    /// <remarks>
+    /// Ours. Only the bytes say which version a host has, so each ask is a whole map: without this, every open of an old demo
+    /// on a changed Valve map would download today's copy and throw it away. A miss that cost nothing is not remembered.
+    /// </remarks>
+    private static readonly TimeSpan AskAgainAfter = TimeSpan.FromDays(7);
 
     /// <summary>The two forms a map is asked for in, compressed first, as the engine queues them.</summary>
     private static readonly (string Suffix, bool Compressed)[] Forms = [(".bsp.bz2", true), (".bsp", false)];
 
-    /// <summary>Where a map is kept: under its checksum when the demo recorded one.</summary>
-    private static string CacheName(MapWanted wanted) =>
+    /// <summary>The file name a map is kept under: with its checksum when the demo recorded one.</summary>
+    /// <param name="wanted">The map; its name is the caller's to have checked.</param>
+    /// <returns>The file name.</returns>
+    internal static string CacheName(MapWanted wanted) =>
         wanted.Checksum is { Count: > 0 } checksum
             ? wanted.Name + "." + Convert.ToHexString([.. checksum]) + ".bsp"
             : wanted.Name + ".bsp";
@@ -273,42 +396,76 @@ public sealed class MapDownloader : IDisposable
         }
     }
 
-    /// <summary>One request, decompressed when it is the <c>.bz2</c> form, or null when it gave no file.</summary>
-    private async Task<byte[]?> TryFetchAsync(Uri url, bool compressed, CancellationToken cancellationToken)
+    /// <summary>Whether a map on disk is a different version from the one the demo recorded, or cannot be read to say.</summary>
+    /// <param name="path">The map's file.</param>
+    /// <param name="checksum">What the demo recorded, or null when it says nothing.</param>
+    /// <returns>True for a definite no; false when it is that map or there is nothing to compare.</returns>
+    public static bool IsAnotherVersion(string path, IReadOnlyList<byte>? checksum)
+    {
+        if (checksum is not { Count: > 0 })
+        {
+            return false;
+        }
+
+        try
+        {
+            return IsAnotherVersion(File.ReadAllBytes(path), checksum);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // Cannot be confirmed as the recorded map, so it is treated as a definite mismatch: worth fetching the right
+            // version for, worth falling back to if that fails.
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// One request, decompressed when it is the <c>.bz2</c> form: null bytes when it gave no file, and <c>Gone</c> when the
+    /// host itself could not be reached or did not answer in time.
+    /// </summary>
+    /// <remarks>
+    /// **The headers first, then the body under the cap** (B894): `GetAsync` alone buffers the whole body before
+    /// anything here can count it.
+    /// </remarks>
+    private async Task<(byte[]? Bytes, bool Gone)> TryFetchAsync(Uri url, bool compressed, CancellationToken cancellationToken)
     {
         try
         {
             using HttpResponseMessage response = await _client
-                .GetAsync(url, cancellationToken)
+                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
-                return null;
+                return (null, false);
             }
 
             // Checked before reading where the header offers it, and again by counting as the body
             // arrives. A Content-Length is a claim by the same host that sends the body.
             if (response.Content.Headers.ContentLength > _maximumBytes)
             {
-                return null;
+                return (null, false);
             }
 
             byte[] bytes = await ReadCappedAsync(response, cancellationToken).ConfigureAwait(false);
 
             if (bytes.Length == 0)
             {
-                return null;
+                return (null, false);
             }
 
-            return compressed ? Decompress(bytes) : bytes;
+            return (compressed ? Decompress(bytes) : bytes, false);
         }
         catch (Exception failure) when (
-            failure is HttpRequestException or IOException or TaskCanceledException)
+            failure is HttpRequestException or IOException or OperationCanceledException &&
+            !cancellationToken.IsCancellationRequested)
         {
             // No network, a source that is down, a timeout. The next form or source is tried, and
             // the caller reports it in the status line if none gives a map.
-            return null;
+            return (null, failure is OperationCanceledException or HttpRequestException
+            {
+                HttpRequestError: HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError
+            });
         }
     }
 
@@ -373,25 +530,6 @@ public sealed class MapDownloader : IDisposable
     /// <inheritdoc />
     public void Dispose() => _client.Dispose();
 
-    /// <summary>Refuses a name that is really a path.</summary>
-    /// <remarks>
-    /// The same rule as <see cref="MapLocator"/>. A header naming
-    /// <c>..\..\Windows\System32\config\SAM</c> must not choose where a downloaded file lands, and
-    /// it must not choose what gets requested from the mirror either.
-    /// </remarks>
-    private static void EnsureIsAName(string mapName)
-    {
-        if (mapName.Contains('/', StringComparison.Ordinal) ||
-            mapName.Contains('\\', StringComparison.Ordinal) ||
-            mapName.Contains("..", StringComparison.Ordinal) ||
-            Path.IsPathRooted(mapName) ||
-            mapName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-        {
-            throw new ArgumentException(
-                $"'{mapName}' is not a map name; it contains a path.", nameof(mapName));
-        }
-    }
-
     /// <summary>Reads the body, stopping if it exceeds the cap.</summary>
     /// <remarks>
     /// Counted while reading rather than trusted from a header: a host that lies about
@@ -406,9 +544,13 @@ public sealed class MapDownloader : IDisposable
         using MemoryStream buffer = new();
         byte[] chunk = new byte[81920];
 
+        using CancellationTokenSource stalled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
         while (true)
         {
-            int read = await body.ReadAsync(chunk, cancellationToken).ConfigureAwait(false);
+            // Restarted by every read, so a slow line is waited for and a silent one is not.
+            stalled.CancelAfter(_stall);
+            int read = await body.ReadAsync(chunk, stalled.Token).ConfigureAwait(false);
 
             if (read == 0)
             {

@@ -1477,8 +1477,8 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   brightness at some moments of the f12 demo. Players and weapons were compared with the game at one moment of
   one demo (a demoman, near tick 63600), and every difference found there was fixed except the heal glow cloud
   above. Other classes, weapons and moments were not compared.
-- **Downloaded maps carry no checksum.** A fetched map is cached by name, not by checksum, so the
-  checksum-named cache of D162 is not used for it (B507).
+- **Many old versions of Valve's maps are not available yet.** The viewer now asks for the version a demo was recorded on
+  (B894), but most sources hold only today's; when none has it, the installed map is drawn and the status bar says so.
 
 - **Very large demos may still not open in the viewer.** A demo left recording on an idle server for
   hours (the 1.3 GB and 2 GB specimens found so far) works in the command-line tool. Beta.71's viewer

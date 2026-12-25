@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -408,9 +409,9 @@ public sealed class MapProviderTests
         string notADemo = Path.Combine(folder, "broken.dem");
         await File.WriteAllTextAsync(notADemo, "version https://git-lfs.github.com/spec/v1").ConfigureAwait(false);
 
-        maps.Installed(HeaderOnlyDemo("cp_fake")).ShouldBe(cached);
-        maps.Installed(HeaderOnlyDemo("cp_other")).ShouldBeNull();
-        maps.Installed(notADemo).ShouldBeNull();
+        maps.Installed(HeaderOnlyDemo("cp_fake")).ShouldBe(new MapFetch(cached, string.Empty));
+        maps.Installed(HeaderOnlyDemo("cp_other")).Path.ShouldBeNull();
+        maps.Installed(notADemo).Path.ShouldBeNull();
         mirror.Requests.ShouldBe(0);
     }
 
@@ -428,6 +429,151 @@ public sealed class MapProviderTests
             .ConfigureAwait(false);
 
         maps.Find("cp_fake").Path.ShouldBe(fetch.Path.ShouldNotBeNull());
+    }
+
+    /// <remarks>
+    /// **An installed map of another version is replaced by the recorded one** (B894): a Valve map keeps its name across
+    /// updates, so the name finds today's file and only the demo's own hash finds the one it was recorded on.
+    /// </remarks>
+    [Test]
+    public async Task PrepareAsync_WithAnotherVersionInstalled_FetchesTheRecordedOne()
+    {
+        string folder = TempFolder();
+        await File.WriteAllBytesAsync(Path.Combine(InstallTf2(folder), RecordedMap + ".bsp"), FakeMap(seed: 1)).ConfigureAwait(false);
+        byte[] recorded = FakeMap(seed: 2);
+        UrlHandler mirror = new((MirrorUrl + "maps/" + RecordedMap + ".bsp", recorded));
+        using MapProvider maps = MirrorProvider(folder, mirror);
+        string demo = RecordedDemo(Md5(recorded));
+
+        MapFetch fetch = await maps.PrepareAsync(demo, _ => { }, CancellationToken.None).ConfigureAwait(false);
+
+        (await File.ReadAllBytesAsync(fetch.Path.ShouldNotBeNull()).ConfigureAwait(false)).ShouldBe(recorded);
+        fetch.Status.ShouldBeEmpty();
+
+        // Found again, by both loads, with no second request: the versioned file beats the game folder's plain name.
+        int asked = mirror.Requests;
+        (await maps.PrepareAsync(demo, _ => { }, CancellationToken.None).ConfigureAwait(false)).Path.ShouldBe(fetch.Path);
+        maps.Installed(demo).ShouldBe(fetch);
+        mirror.Requests.ShouldBe(asked);
+    }
+
+    /// <remarks>
+    /// **The fallback says so** (B894, D162): TF2 plays a demo on a differing map without a word (engine.dll x64
+    /// `0x18008bf10` refuses only while not playing back), so the installed map is drawn and the notice is ours.
+    /// </remarks>
+    [Test]
+    public async Task PrepareAsync_WithTheRecordedVersionNowhere_FallsBackToTheInstalledOneAndSaysSo()
+    {
+        string folder = TempFolder();
+        string installed = Path.Combine(InstallTf2(folder), RecordedMap + ".bsp");
+        await File.WriteAllBytesAsync(installed, FakeMap(seed: 1)).ConfigureAwait(false);
+        using MapProvider maps = MirrorProvider(folder, new UrlHandler());
+        string demo = RecordedDemo(Md5(FakeMap(seed: 2)));
+
+        MapFetch fetch = await maps.PrepareAsync(demo, _ => { }, CancellationToken.None).ConfigureAwait(false);
+
+        fetch.ShouldBe(new MapFetch(installed, MapProvider.AnotherVersion(RecordedMap)));
+        maps.Installed(demo).ShouldBe(fetch);
+    }
+
+    /// <remarks>
+    /// **With no copy here at all, the version a source has is drawn** rather than no world: the salvage case, a machine
+    /// without TF2. It lands under the plain name, says it is another version, and the next open says so again.
+    /// </remarks>
+    [Test]
+    public async Task PrepareAsync_WithNoCopyHereAndOnlyAnotherVersionOnTheMirror_DrawsItAndSaysSo()
+    {
+        string folder = TempFolder();
+        UrlHandler mirror = new((MirrorUrl + "maps/" + RecordedMap + ".bsp", FakeMap(seed: 1)));
+        using MapProvider maps = MirrorProvider(folder, mirror);
+        string demo = RecordedDemo(Md5(FakeMap(seed: 2)));
+
+        MapFetch fetch = await maps.PrepareAsync(demo, _ => { }, CancellationToken.None).ConfigureAwait(false);
+
+        fetch.ShouldBe(new MapFetch(Path.Combine(folder, RecordedMap + ".bsp"), MapProvider.AnotherVersion(RecordedMap)));
+        maps.Installed(demo).ShouldBe(fetch);
+    }
+
+    /// <remarks>The control: a newer demo of the same name is on the installed map, and nothing is asked or said.</remarks>
+    [Test]
+    public async Task PrepareAsync_WithTheRecordedVersionInstalled_FetchesNothingAndSaysNothing()
+    {
+        string folder = TempFolder();
+        string installed = Path.Combine(InstallTf2(folder), RecordedMap + ".bsp");
+        byte[] map = FakeMap(seed: 1);
+        await File.WriteAllBytesAsync(installed, map).ConfigureAwait(false);
+        UrlHandler mirror = new();
+        using MapProvider maps = MirrorProvider(folder, mirror);
+
+        MapFetch fetch = await maps.PrepareAsync(RecordedDemo(Md5(map)), _ => { }, CancellationToken.None).ConfigureAwait(false);
+
+        fetch.ShouldBe(new MapFetch(installed, string.Empty));
+        mirror.Requests.ShouldBe(0);
+    }
+
+    /// <remarks>The recording server's own `sv_downloadurl` is asked, which D162 puts first, before the mirror.</remarks>
+    [Test]
+    public async Task PrepareAsync_ADemoNamingItsOwnServer_FetchesFromIt()
+    {
+        string folder = TempFolder();
+        byte[] recorded = FakeMap(seed: 2);
+        UrlHandler hosts = new(("https://server.invalid/tf/maps/" + RecordedMap + ".bsp", recorded));
+        using MapProvider maps = MirrorProvider(folder, hosts);
+
+        MapFetch fetch = await maps
+            .PrepareAsync(RecordedDemo(Md5(recorded), "https://server.invalid/tf"), _ => { }, CancellationToken.None)
+            .ConfigureAwait(false);
+
+        fetch.Path.ShouldNotBeNull();
+        hosts.Requests.ShouldBe(2, "the server's .bz2, then its plain file, and the mirror never");
+    }
+
+    /// <remarks>An earlier download under the plain name can be the recorded version while the game holds a newer one.</remarks>
+    [Test]
+    public void Find_TheRecordedVersionBehindAnotherOne_IsFoundInTheLaterFolder()
+    {
+        string folder = TempFolder();
+        File.WriteAllBytes(Path.Combine(InstallTf2(folder), "cp_badlands.bsp"), FakeMap(seed: 7));
+        string ours = Path.Combine(folder, "cp_badlands.bsp");
+        File.WriteAllBytes(ours, FakeMap(seed: 9));
+        using MapProvider maps = Provider(folder);
+
+        maps.Find("cp_badlands", Md5(FakeMap(seed: 9))).ShouldBe(new MapSearch(MapOutcome.Found, ours));
+    }
+
+    /// <remarks>
+    /// **A file is the version its bytes say, not the one its name says**: a damaged download under the right name is
+    /// passed over, and fetched again.
+    /// </remarks>
+    [Test]
+    public async Task PrepareAsync_WithADamagedVersionedFile_FetchesItAgain()
+    {
+        string folder = TempFolder();
+        byte[] recorded = FakeMap(seed: 2);
+        string versioned = Path.Combine(folder, RecordedMap + "." + Convert.ToHexString(Md5(recorded)) + ".bsp");
+        await File.WriteAllBytesAsync(versioned, FakeMap(seed: 3)).ConfigureAwait(false);
+        using MapProvider maps = MirrorProvider(folder, new UrlHandler((MirrorUrl + "maps/" + RecordedMap + ".bsp", recorded)));
+
+        MapFetch fetch = await maps.PrepareAsync(RecordedDemo(Md5(recorded)), _ => { }, CancellationToken.None).ConfigureAwait(false);
+
+        fetch.Path.ShouldBe(versioned);
+        (await File.ReadAllBytesAsync(versioned).ConfigureAwait(false)).ShouldBe(recorded);
+    }
+
+    /// <summary>The map every <see cref="Core.Tests.SyntheticDemo"/> header names.</summary>
+    private const string RecordedMap = "cp_process_final";
+
+    /// <summary>A demo recorded on the map with this hash, by a server that may name its own download address.</summary>
+    private static string RecordedDemo(byte[] mapHash, string? downloadUrl = null)
+    {
+        string path = Path.Combine(TempFolder(), "recorded.dem");
+        File.WriteAllBytes(path, Core.Tests.SyntheticDemo.Containing(
+            new ServerInfoMessage(
+                Core.Tests.SyntheticDemo.DefaultProtocol, 7, false, true, uint.MaxValue, 9, mapHash, 1, 24, 0.015f, 'w', "tf",
+                RecordedMap, "sky_tf2_04", "synthetic", false),
+            new SetConVarMessage([new("sv_downloadurl", downloadUrl ?? string.Empty)])));
+
+        return path;
     }
 
     [Test]

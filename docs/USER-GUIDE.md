@@ -342,7 +342,9 @@ viewer ships no game files.
 plays, without the game's maps and models. File > TF2 folder sets the folder.
 
 **The map is missing.** If your install lacks the map, the viewer downloads it to
-`%LOCALAPPDATA%\Tf2DemoSalvage\maps`. A downloaded map is cached by name, not by checksum. If the map cannot be
+`%LOCALAPPDATA%\Tf2DemoSalvage\maps`. It also downloads the older version of a map when your demo was recorded on
+one, and keeps the versions side by side. If that version cannot be found, the one you have is drawn and the status bar
+says *This demo was recorded on another version of ...*; walls and doors may then not match the players. If no map can be
 had, the demo still opens, the world is not drawn, and the status bar says why (`Map <name> is not installed`,
 or the reason the download failed). TF2 itself refuses such a demo. The status-bar message is unverified on
 every route that can end without a map (B556, `RELEASE-NOTES.md` *Known gaps*), so a silent bar does not prove

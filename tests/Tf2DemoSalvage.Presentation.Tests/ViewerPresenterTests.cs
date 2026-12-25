@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Content.Tests.Bsp;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Diagnostics;
@@ -383,6 +384,82 @@ public sealed class ViewerPresenterTests
             result.Message.ShouldContain("Map " + Map + " could not be read: ");
             result.Message.ShouldNotContain(ViewerPresenter.MapNotFound);
         }
+    }
+
+    /// <remarks>
+    /// **The file drawn is the version the demo recorded** (B894), on the synchronous load, the asynchronous one and the
+    /// reload after a lost world. The plain-named file is no map at all, so a read of it by name says "could not be read".
+    /// </remarks>
+    /// <param name="onTheWorker">Whether the demo is opened as production opens it.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LoadDemo_ItsRecordedMapVersionBesideAnother_DrawsTheRecordedOne(bool onTheWorker)
+    {
+        byte[] recorded = SyntheticBsp.Build(new Dictionary<int, byte[]>());
+        byte[] hash = BspMapChecksum.OfMap(recorded).Md5;
+        WriteVersionedMap("." + Convert.ToHexString(hash), recorded);
+        WriteVersionedMap(string.Empty, [0x42, 0x41, 0x44]);
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            string demo = WriteVersionedDemo(hash);
+            DemoLoadResult result = await Load(loader, demo, onTheWorker).ConfigureAwait(false);
+
+            result.Message.ShouldNotContain("could not be read");
+            result.Message.ShouldNotContain(MapProvider.AnotherVersion(VersionedMap));
+            loader.Map.ShouldNotBeNull();
+
+            loader.LoadMap(VersionedMap);
+            loader.Map.ShouldNotBeNull("the reload reads the same file the load did");
+        }
+    }
+
+    /// <remarks>With the recorded version nowhere, the installed one is drawn and the load's last status says so (B894, D162).</remarks>
+    /// <param name="onTheWorker">Whether the demo is opened as production opens it.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task LoadDemo_ItsRecordedMapVersionNowhere_DrawsTheInstalledOneAndSaysSo(bool onTheWorker)
+    {
+        WriteVersionedMap(string.Empty, SyntheticBsp.Build(new Dictionary<int, byte[]>()));
+        (ViewerPresenter loader, _, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: static () => throw new ArgumentException("no download in tests"));
+
+        using (loader)
+        {
+            string demo = WriteVersionedDemo(new byte[16]);
+            DemoLoadResult result = await Load(loader, demo, onTheWorker).ConfigureAwait(false);
+
+            result.Message.ShouldContain(MapProvider.AnotherVersion(VersionedMap));
+            loader.Map.ShouldNotBeNull();
+        }
+    }
+
+    /// <summary>One of the two loads: production's, or the synchronous one.</summary>
+    private static Task<DemoLoadResult> Load(ViewerPresenter loader, string demo, bool onTheWorker)
+    {
+        // A delegate, as the synchronous load is what is tested here and CA1849 asks for the other one.
+        Func<string, DemoLoadResult> here = loader.LoadDemo;
+
+        return onTheWorker ? loader.LoadDemoAsync(demo) : Task.FromResult(here(demo));
+    }
+
+    /// <summary>The map every <see cref="SyntheticDemo"/> header names.</summary>
+    private const string VersionedMap = "cp_process_final";
+
+    private void WriteVersionedMap(string version, byte[] bytes) =>
+        File.WriteAllBytes(Path.Combine(_folder, "maps", VersionedMap + version + ".bsp"), bytes);
+
+    /// <summary>A demo whose `svc_ServerInfo` carries this map hash.</summary>
+    private string WriteVersionedDemo(byte[] mapHash)
+    {
+        string path = Path.Combine(_folder, "versioned.dem");
+        File.WriteAllBytes(path, SyntheticDemo.Containing(new Core.Net.ServerInfoMessage(
+            SyntheticDemo.DefaultProtocol, 7, false, true, uint.MaxValue, 9, mapHash, 1, 24, 0.015f, 'w', "tf",
+            VersionedMap, "sky_tf2_04", "synthetic", false)));
+
+        return path;
     }
 
     /// <remarks>Each load says only its own map's reasons: a second load whose map reads leaves nothing of the first's.</remarks>

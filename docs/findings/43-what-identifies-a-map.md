@@ -209,6 +209,30 @@ The failure is systematic — all four era demos, against every `.bsp` in every 
 against a one-off map swap and for something shared: the archives having been repacked after
 recording, or the client having loaded the map from somewhere other than `tf/maps` at the time.
 
+## What the engine does with a difference (2026-12-24, B894)
+
+*Read in the decompile*, engine.dll x64 as installed 2026-10-07, `0x18008bf10` (its one caller, `0x1800a3940`, runs it at signon
+before the level's models load). It does nothing on a machine whose own server is up. Otherwise it hashes `maps/NAME.bsp`,
+CRC below protocol 18 and MD5 from 18 on, and:
+
+- **a map it cannot hash** is refused, demo or not: *"Missing map %s, disconnecting"* or *"Couldn't CRC map %s, disconnecting"*;
+- **equal MD5s** pass;
+- **anything else passes too when `demoplayer->IsPlayingBack()`** (the global at `0x180524e88`, vtable `+0x30`, which B841's
+  measurements show true in playback). Only a live client is told *"Your map [%s] differs from the server's"* and dropped.
+
+So TF2 plays an old demo on today's map without a word, and B200's belief that it refuses one was wrong: what it refuses is a
+missing map. At protocol 17 and below the CRC's result is not compared on this path at all.
+
+**The hash cannot say whether a different file is a different map.** The demo carries it and nothing else, no revision. The
+revision would not settle it either: `cp_badlands` as installed and as served in February 2017 are both revision 173, and
+with every lump decompressed 35 lumps still differ, the planes and the vertices among them (408,440 against 407,040 bytes, 352,692
+against 352,716). It was rebuilt, not packed again. *Measured on both files.*
+
+**How many versions the demos want** (*measured*, the `map-version` probe over lcor, 871 demos, 120 map versions): the
+recorded version of 21 is on the owner's machine, 45 have another version there, and 54 have no copy. No demo recorded an empty
+or all-zero hash. The most wanted among the 45, whose sources have not been searched: `cp_badlands` `20A3CEA9…` (83 demos) and `0F00E44B…` (82),
+`cp_granary` `4F34345D…` (76), `cp_process_final` `FC9A650D…` (49), `cp_gullywash_final1` `AF8C47D6…` (44).
+
 ## Why this matters beyond the check
 
 The checksum turns "mysterious rendering defect on an old demo" into "wrong map, known". Three
