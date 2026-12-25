@@ -148,7 +148,8 @@ public sealed class ClientProjectileProbe : IProbe
                     flying[shell.Index] = (shell, made.System ?? "?");
                     int shooter = shell.Flight!.Shooter;
                     (float X, float Y, float Z) eye = list.Get(shooter)?.AbsOrigin ?? default;
-                    float away = MathF.Sqrt(MathF.Pow(born.X - eye.X, 2) + MathF.Pow(born.Y - eye.Y, 2) + MathF.Pow(born.Z - eye.Z - 68f, 2));
+                    float height = PlayerEye.Spectated(list.Get(shooter) is { } standing && host.PlayerOf(standing) is { IsCrouched: true });
+                    float away = MathF.Sqrt(MathF.Pow(born.X - eye.X, 2) + MathF.Pow(born.Y - eye.Y, 2) + MathF.Pow(born.Z - eye.Z - height, 2));
                     fromHand.Add(away);
 
                     // Syringes start at a hand, whatever the pose: one far from it is a gun posed without its holder.
@@ -163,15 +164,14 @@ public sealed class ClientProjectileProbe : IProbe
                         ShotPoses poses = ShotPoses.Of(host, rig.Appearance);
                         output.WriteLine(
                             $"  in the frame {string.Join(' ', poses.Players.Where(who => who.EntityIndex == shooter).Select(who => $"'{PlayerProps.ModelFor(who, rig.Appearance)}' drawn {who.Drawn} team {who.Team} class {who.PlayerClass} pose {who.HostPose is not null} at {who.X} {who.Y} {who.Z}"))}; " +
-                            $"head {rig.Bodies?.PlayerPoint(poses, shooter, "head")?.At}, muzzle {rig.Bodies?.WeaponPoint(poses, shooter, gun?.EntityIndex ?? -1, "muzzle")?.At}, " +
-                            $"alone {rig.Bodies?.WeaponPoint(ShotPoses.Of(host, rig.Appearance), shooter, gun?.EntityIndex ?? -1, "muzzle")?.At}");
+                            $"head {rig.Bodies?.PlayerPoint(poses, shooter, "head")?.At}, muzzle {rig.Bodies?.WeaponPoint(poses, shooter, gun?.EntityIndex ?? -1, "muzzle")?.At}");
                     }
 
                     if (flying.Count + ends.Values.Sum() <= show)
                     {
                         output.WriteLine(string.Create(
                             CultureInfo.InvariantCulture,
-                            $"tick {host.PlaybackTick}: {made.System} of {shooter}, {away:F1} from 68 over his feet, going {shell.Velocity}, skin {shell.Skin}, {shell.Model}") +
+                            $"tick {host.PlaybackTick}: {made.System} of {shooter}, {away:F1} from his eyes at {height}, going {shell.Velocity}, skin {shell.Skin}, {shell.Model}") +
                             $", weapon {list.Get(shooter)?.ActiveWeapon} {(list.Get(list.Get(shooter)?.ActiveWeapon ?? -1) is { } active ? $"{active.ClassName} '{active.ModelPath}' effects {active.Effects:x} dormant {active.IsDormant} item {active.Item?.DefinitionIndex}" : "not here")}" +
                             $", drawn {ShotPoses.Of(host, rig.Appearance).Equipment.Any(one => one.EntityIndex == list.Get(shooter)?.ActiveWeapon)}, from {host.PropAt(list.Get(shooter)?.ActiveWeapon ?? -1)?.ModelPath}, whose muzzle is {(list.Get(shooter)?.ActiveWeapon is { } held ? rig.Bodies?.WeaponPoint(ShotPoses.Of(host, rig.Appearance), shooter, held, "muzzle")?.At : null)}");
                     }

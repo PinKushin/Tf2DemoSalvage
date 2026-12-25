@@ -179,10 +179,15 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// <summary>`UTIL_TraceLine( …, MASK_SOLID, shooter, group )` against the frame as the host left it, for what the client flies itself (B1032).</summary>
     /// <param name="host">The host.</param>
     /// <returns>
-    /// A shooter, whom the filter passes over, the team whose combat items it does too, and whether the group is `COLLISION_GROUP_DEBRIS`, to a
-    /// line's start and end to what it met; null before a map. The frame's doors and solids are read once.
+    /// The entity the filter is given, the player it passes over with it, the team whose combat items it does too, and whether the group is
+    /// `COLLISION_GROUP_DEBRIS`, to a line's start and end to what it met; null before a map. The frame's doors and solids are read once, and
+    /// what each asker can meet once.
     /// </returns>
-    internal Func<int, int?, bool, Func<Vector3, Vector3, MeleeHit?>>? BoxLinesOf(DemoHost host)
+    /// <remarks>
+    /// `PassServerEntityFilter` (`util_shared.cpp:212-235`) passes over the entity given, what it owns and what owns it: a player given is both
+    /// of the first two; a gun given leaves its holder out as its owner, and what the holder owns in.
+    /// </remarks>
+    internal Func<int, int, int?, bool, Func<Vector3, Vector3, MeleeHit?>>? BoxLinesOf(DemoHost host)
     {
         if (world() is not { } at)
         {
@@ -192,12 +197,19 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         IReadOnlyList<SolidBrush> doors = DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing;
         Stand stand = StandOf(host);
 
-        return (shooter, spared, debris) =>
+        Dictionary<(int Passed, int Player, int? Spared, bool Debris), Func<Vector3, Vector3, MeleeHit?>> asked = [];
+
+        return (passed, player, spared, debris) =>
         {
-            IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(stand.Solids, shooter, spared);
-            Func<Vector3, Vector3, Vector3, MeleeHit?> boxes = BoxesOf(
-                at, doors, debris ? [] : TargetsOf(stand, shooter), debris ? BulletSolids.MetByDebris(solids) : solids);
-            return (from, to) => boxes(from, to, Vector3.Zero);
+            if (!asked.TryGetValue((passed, player, spared, debris), out Func<Vector3, Vector3, MeleeHit?>? line))
+            {
+                IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(stand.Solids, passed, spared);
+                Func<Vector3, Vector3, Vector3, MeleeHit?> boxes = BoxesOf(
+                    at, doors, debris ? [] : TargetsOf(stand, player), debris ? BulletSolids.MetByDebris(solids) : solids);
+                asked[(passed, player, spared, debris)] = line = (from, to) => boxes(from, to, Vector3.Zero);
+            }
+
+            return line;
         };
     }
 

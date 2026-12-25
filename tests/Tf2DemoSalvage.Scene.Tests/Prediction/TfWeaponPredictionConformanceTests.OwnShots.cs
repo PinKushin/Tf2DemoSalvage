@@ -121,7 +121,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         pitch.ShouldNotBe(yaw, "the control: the order can be told");
     }
 
-    /// <summary>`GetSpreadAngles` draws three for `projectile_spread_angle` before the shot's two, and `centerfire_projectile` 1 puts it in the middle.</summary>
+    /// <summary>`GetSpreadAngles` draws three of `rand()` for `projectile_spread_angle`, beside the shot's two of vstdlib's stream, and `centerfire_projectile` 1 puts it in the middle.</summary>
     [Test]
     public void Run_ASyringeGunWithItsOwnSpread_DrawsItsAnglesFirst()
     {
@@ -132,10 +132,13 @@ public sealed partial class TfWeaponPredictionConformanceTests
             .Run(list, Aimed(10f), firstTime: true);
 
         UniformRandomStream stream = new();
-        stream.MoveTo(new RandomStreamPosition(list.RandomStream.Seed, list.RandomStream.Drawn - 5));
+        stream.MoveTo(new RandomStreamPosition(list.RandomStream.Seed, list.RandomStream.Drawn - 2));
         OwnSyringe fired = list.OwnSyringes.ShouldHaveSingleItem();
-        fired.Angles.ShouldBe(new Vector3(10f + stream.RandomFloat(-4f, 4f), 20f + stream.RandomFloat(-4f, 4f), 0f));
-        _ = stream.RandomFloat(-4f, 4f);
+
+        // `rand()` from the start: 41, 18467 and 6334, the three numbers every program of Microsoft's that seeds nothing draws first.
+        const float Most = 32767f;
+        Vector3.Distance(fired.Angles, new Vector3(10f - 4f + (41 / Most * 8f), 20f - 4f + (18467 / Most * 8f), 0f)).ShouldBeLessThan(0.00001f);
+        list.Rand(0f, Most).ShouldBe(26500f, 0.01f, "the fourth: three were drawn");
         fired.Spread.Pitch.ShouldBe(stream.RandomFloat(-1.5f, 1.5f));
 
         (list, player, _, _) = Build("CTFSyringeGun", reloadsSingly: false, clip: 5);

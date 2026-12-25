@@ -862,17 +862,19 @@ public sealed class BurstEffectsStepTests
         bursts.StepOver(frame, World());
         bursts.Bursts.ShouldHaveSingleItem().At.At.X.ShouldBe(attach == 4 ? 40f : 50f, "not posed, its origin is the client's");
 
-        bursts.Drawn.Keep(104, [], []);
-        bursts.Drawn.KeepShot(104, Rocket, new DrawnShot(rocket.Created!.Value, ended, ended));
-        bursts.Drawn.Keep(105, [], []);
-        feeds.Dispatches.StopEmission(Rocket, 105);
+        // Long enough for a particle, ten a second, which it lives on for once stopped (B1036).
+        bursts.StepOver(frame with { Tick = 110, ShownTick = 110 }, World());
+        bursts.Drawn.Keep(114, [], []);
+        bursts.Drawn.KeepShot(114, Rocket, new DrawnShot(rocket.Created!.Value, ended, ended));
+        bursts.Drawn.Keep(115, [], []);
+        feeds.Dispatches.StopEmission(Rocket, 115);
         entities.Remove(Rocket);
-        bursts.StepOver(frame with { Tick = 106, ShownTick = 106 }, World());
+        bursts.StepOver(frame with { Tick = 116, ShownTick = 116 }, World());
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ended);
 
-        Projectile(entities, Rocket, born: 1.6f).Origin[0] = 900f;
+        Projectile(entities, Rocket, born: 1.8f).Origin[0] = 900f;
         models.Numbered[(Rocket, Tail)] = ParticleControlPoint.Unoriented(new Vector3(900f, 0f, 0f));
-        bursts.StepOver(frame with { Tick = 107, ShownTick = 107 }, World());
+        bursts.StepOver(frame with { Tick = 117, ShownTick = 117 }, World());
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ended, "the next projectile there is not it");
     }
 
@@ -1593,7 +1595,12 @@ public sealed class BurstEffectsStepTests
     private const int Viewmodel = 60;
 
     /// <summary>What the by-value walk produced over the B577 playback (B592); see its use.</summary>
-    private const ulong PlaybackFingerprint = 3714805257722811873ul;
+    /// <remarks>
+    /// Recorded again for B1036, which ends a stopped effect as it empties. *Measured*, frame by frame against the walk before it: the census
+    /// differs in 94 of the 3,000 frames, by `rocketjump_smoke` alone, stopped before its first particle; as many effects are built, 1,857,
+    /// and 2,621 fewer steps replayed and 38 fewer played. It was 3714805257722811873.
+    /// </remarks>
+    private const ulong PlaybackFingerprint = 7460578806261615718ul;
 
     /// <summary>
     /// A demo whose viewmodel, the scout's and holding his scattergun, raises its own muzzle flash parity at tick

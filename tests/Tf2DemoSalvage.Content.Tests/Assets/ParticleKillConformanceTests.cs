@@ -113,6 +113,25 @@ public sealed class ParticleKillConformanceTests
     }
 
     /// <remarks>
+    /// B1036: `StopEmission` sets +0x10 of each emitter's context, and `C_OP_ContinuousEmitter::MayCreateMoreParticles` (`0x00067430`) is false
+    /// then whatever its duration, so one that emits for ever is finished once stopped and empty, and not while it is dormant.
+    /// </remarks>
+    [Test]
+    public void Finished_AnEndlessEmitterStopped_IsTrueOnceEmpty()
+    {
+        ParticleEffect effect = new(System() with { Emitters = [new ParticleFunction("emit_continuously", "emit", Empty)] });
+        effect.Step(Origin, 0f);
+        bool running = effect.Finished;
+
+        effect.Stopped = true;
+        bool stopped = effect.Finished;
+        effect.Dormant = true;
+
+        (running, stopped, effect.Finished).ShouldBe((false, true, false));
+        effect.Empty.ShouldBeTrue("the control: nothing was born in no time");
+    }
+
+    /// <remarks>
     /// `emission_rate` unpacks with the default `"100"` (`DmxElementUnpackInit&lt;C_OP_ContinuousEmitter&gt;`, +0x40). A
     /// map's pakfile manifest (B554) can ship a system that leaves it out: it emits 100 a second and is not finished.
     /// </remarks>

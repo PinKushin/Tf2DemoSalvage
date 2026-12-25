@@ -146,6 +146,13 @@ public sealed partial class ParticleEffect
     public bool Dormant { get; set; }
 
     /// <summary>
+    /// Whether `StopEmission` stopped it for good: each emitter's `MayCreateMoreParticles` is then false whatever its duration (`0x00067430`,
+    /// context +0x10; finding 82, row 17), so it is finished once empty (B1036).
+    /// </summary>
+    /// <remarks>Set by whoever steps the effect, as <see cref="Dormant"/> is; a wake's `StartEmission` clears it.</remarks>
+    public bool Stopped { get; set; }
+
+    /// <summary>
     /// Whether its creator marked it a view-model effect, <c>SetIsViewModelEffect( true )</c> — beside the definition's own
     /// <c>view model effect</c>, which <c>m_bViewModelEffect</c> starts as (particles_new.cpp:68, particles_new.h:94; B69).
     /// </summary>
@@ -184,6 +191,12 @@ public sealed partial class ParticleEffect
             if (Dormant)
             {
                 return false;
+            }
+
+            // Its children stopped with it, and `Empty` asked them.
+            if (Stopped)
+            {
+                return true;
             }
 
             // **A burst that has not fired yet is not finished**, which is the same rule as a steady emitter

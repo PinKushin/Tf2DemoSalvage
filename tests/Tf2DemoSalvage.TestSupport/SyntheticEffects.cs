@@ -105,6 +105,12 @@ internal static class SyntheticEffects
     /// <summary>A solid entity with a studio model, `models/solid.mdl` at index 2 of the `modelprecache` a demo with one carries.</summary>
     public const string SolidClass = "CObjectDispenser";
 
+    /// <summary>The Dragon's Fury's shot.</summary>
+    public const string FireballClass = "CTFProjectile_BallOfFire";
+
+    /// <summary>One of the two classes `IsCombatItem()` answers true for, by its name alone: its table is <see cref="SolidClass"/>'s.</summary>
+    public const string CombatItemClass = "CTFReviveMarker";
+
     /// <summary>A sniper rifle, by its class's name alone: its table is <see cref="WeaponClass"/>'s.</summary>
     public const string RifleClass = "CTFSniperRifle";
 
@@ -187,6 +193,12 @@ internal static class SyntheticEffects
             new("DT_ObjectDispenser", NeedsDecoder: true, [Table("baseclass", "DT_BaseObject")]),
             new(ClientSniperDot.Table, NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Float("m_flChargeStartTime")]),
             new("DT_LocalPlayerExclusive", NeedsDecoder: true, [Float("m_vecViewOffset[2]")]),
+            new("DT_BaseCombatCharacter", NeedsDecoder: true, [Int("m_hActiveWeapon")]),
+
+            // The Dragon's Fury's shot, a rocket by its table, whose drawn half the client makes (B1032).
+            new(ProjectileKinds.RocketTable, NeedsDecoder: true, [Table("baseclass", "DT_BaseAnimating"), Vector("m_vecOrigin")]),
+            new("DT_TFProjectile_BallOfFire", NeedsDecoder: true,
+                [Table("baseclass", ProjectileKinds.RocketTable), Vector("m_vecSpawnOrigin"), Vector("m_vecInitialVelocity")]),
         ];
 
         return new DemoSchema(
@@ -202,7 +214,10 @@ internal static class SyntheticEffects
                     "DT_TFPlayer" =>
                         new SendTable(
                             table.Name, table.NeedsDecoder,
-                            [.. table.Properties, Int("m_bIsMiniBoss"), Table("playershared", "DT_TFPlayerShared")]),
+                            [
+                                .. table.Properties, Int("m_bIsMiniBoss"), Table("playershared", "DT_TFPlayerShared"),
+                                Table("combatcharacter", "DT_BaseCombatCharacter"),
+                            ]),
                     _ => table,
                 }),
                 .. weapon,
@@ -223,6 +238,8 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 8 + EffectTables.Length, SolidClass, "DT_ObjectDispenser"),
                 new ServerClass(players.ServerClasses.Count + 9 + EffectTables.Length, ClientSniperDot.ClassName, ClientSniperDot.Table),
                 new ServerClass(players.ServerClasses.Count + 10 + EffectTables.Length, RifleClass, "DT_TFScattergun"),
+                new ServerClass(players.ServerClasses.Count + 11 + EffectTables.Length, FireballClass, "DT_TFProjectile_BallOfFire"),
+                new ServerClass(players.ServerClasses.Count + 12 + EffectTables.Length, CombatItemClass, "DT_ObjectDispenser"),
             ]);
     }
 

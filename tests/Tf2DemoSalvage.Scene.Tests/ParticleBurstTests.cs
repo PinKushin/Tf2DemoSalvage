@@ -350,6 +350,43 @@ public sealed class ParticleBurstTests
     }
 
     /// <remarks>
+    /// B1036: an endless trail stopped at tick 110 and offered on is gone as its last particle dies, a seek's replay of it the same. A
+    /// particle lives 33 ticks, so the last is dead by 144.
+    /// </remarks>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void IsGone_AnEndlessBurstStoppedAndStillOffered_IsTrueOnceItsParticlesAreDead(bool sought)
+    {
+        ParticleEffects effects = new();
+        ParticleSystem endless = Beam with
+        {
+            Name = "test_endless",
+            Emitters = [new ParticleFunction("emit_continuously", "emit", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+            {
+                ["emission_rate"] = new(DmxAttributeType.Real, 20d),
+            })],
+        };
+        ParticleBurst trail = new ParticleBurst(1, endless, Origin, 100) with { StopTick = 110 };
+
+        for (int tick = sought ? 111 : 100; tick <= 111; tick++)
+        {
+            effects.Bursts([trail], Interval, null, tick, seeked: sought);
+        }
+
+        (effects.IsGone(1), effects.BurstParticles(1)!.Count > 0).ShouldBe((false, true), "the control: stopped, its particles live on");
+
+        for (int tick = 112; tick <= 180; tick++)
+        {
+            effects.Bursts([trail], Interval, null, tick);
+        }
+
+        effects.IsGone(1).ShouldBeTrue();
+        int steps = effects.BurstSteps(1);
+        effects.Bursts([trail], Interval, null, tick: 181);
+        effects.BurstSteps(1).ShouldBe(steps, "and stepped no more");
+    }
+
+    /// <remarks>
     /// **A dormant owner's empty effect is not gone** (finding 86, review item 1): `IsFinished` (`0xe3c60`) answers false
     /// while the dormant flag `SetDormant` writes is set, so the engine keeps it and `SetDormant(false)` re-emits it. Here
     /// one particle of 33 ticks is emitted at tick 100, and the owner is dormant over ticks 110–200, so the effect is empty

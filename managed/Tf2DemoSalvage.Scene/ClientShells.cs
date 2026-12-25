@@ -227,19 +227,13 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
         {
             Step(host, list, at);
         }
-
-        // What fired before a map was there was made in no world, and is not made late.
-        _dispatched = host.Effects.Dispatches.All.Count;
     }
 
     private void Step(DemoHost host, ClientEntityList list, ShellWorld at)
     {
         ShotPoses? poses = null;
-        ClientShots? shots = DemoMoments.ShotsOf(host);
-        Func<int, int?, bool, Func<Vector3, Vector3, MeleeHit?>>? stood = null;
-        Func<Vector3, Vector3, MeleeHit?> Lines(int shooter, int? spared, bool debris) =>
-            (stood ??= shots?.BoxLinesOf(host))?.Invoke(shooter, spared, debris) ?? (static (_, _) => null);
-        Launch(host, list, at, Lines, ref poses);
+        FrameLines lines = new(DemoMoments.ShotsOf(host));
+        Launch(host, list, at, ref lines, ref poses);
 
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
@@ -282,20 +276,30 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
         // Composed for a shell alone, in a frame that has one.
         IReadOnlyList<SolidBrush>? doors = null;
         float gravity = -host.FrameTime * host.ConVars.Number("sv_gravity");
-        _shells.RemoveAll(shell => !Lives(shell, host));
+        FreeTheDead(host);
+        int every = FastCollisionOf(list.ClientConVars);
 
         foreach (ThrownShell shell in _shells)
         {
-            if (shell.Flight is { } flight)
+            if (shell.Flight is not { } flight)
             {
-                Fly(host, list, shell, flight, shots, Lines);
-                continue;
+                Move(shell, host.FrameTime, gravity, at.Level, doors ??= DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing);
             }
-
-            IReadOnlyList<SolidBrush> standing = doors ??= DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing;
-            Move(shell, host.FrameTime, gravity, (from, to) => at.Level.Trace(from, to, 0f, standing));
+            else if (Looks(flight, every, list.FrameCount))
+            {
+                Look(host, list, shell, flight, every, ref lines);
+            }
+            else
+            {
+                Drift(shell, flight, host.FrameTime);
+            }
         }
     }
+
+    private void FreeTheDead(DemoHost host) => _shells.RemoveAll(shell => !Lives(shell, host));
+
+    private static void Move(ThrownShell shell, float frameTime, float gravity, MapLevel level, IReadOnlyList<SolidBrush> doors) =>
+        Move(shell, frameTime, gravity, (from, to) => level.Trace(from, to, 0f, doors));
 
     /// <summary>How often an event threw nothing, by reason: the control that a missing shell was refused.</summary>
     public Dictionary<string, int> Refusals { get; } = [];
@@ -503,7 +507,7 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
 
     /// <summary>
     /// `C_LocalTempEntity::IsActive` with `FTENT_FADEOUT` (`c_te_legacytempents.cpp:254-293`), which a projectile has not: it is gone at
-    /// once, and `TempEntFree` stops its trail (`:2090-2116`).
+    /// once, and `TempEntFree` stops its trail (`:2054-2080`).
     /// </summary>
     private static bool Lives(ThrownShell shell, DemoHost host)
     {

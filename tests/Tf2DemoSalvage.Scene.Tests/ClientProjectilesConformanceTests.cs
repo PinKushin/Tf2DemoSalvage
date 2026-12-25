@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -8,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
@@ -70,7 +72,7 @@ public sealed class ClientProjectilesConformanceTests
         ProjectileFlight flight = Flight();
         ThrownShell shot = Shot(new Vector3(1000f, 0f, 0f), flight);
 
-        ClientShells.Fly(shot, flight, FrameTime, 1f, frame: 100, static (_, _) => null, static _ => ClientShells.Met.World).ShouldBeNull();
+        ClientShells.Fly(shot, flight, FrameTime, 1f, every: 5, frame: 100, static (_, _) => null, static _ => ClientShells.Met.World).ShouldBeNull();
 
         shot.Velocity.Z.ShouldBe(-3.6f, 0.0001f);
         shot.Origin.X.ShouldBe(25f, 0.0001f);
@@ -78,12 +80,18 @@ public sealed class ClientProjectilesConformanceTests
         shot.Angles.X.ShouldBe(0.2063f, 0.001f, "down by atan( 3.6 / 1000 )");
     }
 
-    /// <summary>A wall at 20 and 15 units a frame: past it for the frames it does not look, and back on it at the one it does.</summary>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void Fly_AtAWall_LooksEveryFifthFrameFromWhereItLastLooked(bool fast)
+    /// <summary>
+    /// A wall at 20 and 15 units a frame: past it for the frames it does not look, and back on it at the one it does. `cl_fasttempentcollision`
+    /// says how many those are; at 0 or less it looks at each, from where it was the frame before.
+    /// </summary>
+    [TestCase(true, 5, 5)]
+    [TestCase(true, 3, 3)]
+    [TestCase(true, 0, 0)]
+    [TestCase(true, -1, 0)]
+    [TestCase(false, 5, 0)]
+    public void Fly_AtAWall_LooksEveryFifthFrameFromWhereItLastLooked(bool fast, int every, int past)
     {
-        float[] places = fast ? [25f, 40f, 55f, 70f, 85f, 20f] : [20f, 20f, 20f, 20f, 20f, 20f];
+        float[] places = [.. Enumerable.Range(1, past).Select(static frame => 10f + (15f * frame)), .. Enumerable.Repeat(20f, 6 - past)];
         ProjectileFlight flight = Flight(fast);
         flight.Acceleration = Vector3.Zero;
         ThrownShell shot = Shot(new Vector3(1000f, 0f, 0f), flight);
@@ -95,7 +103,7 @@ public sealed class ClientProjectilesConformanceTests
         for (int frame = 99; frame < 99 + places.Length; frame++)
         {
             ClientShells.Fly(
-                shot, flight, FrameTime, 1f, frame,
+                shot, flight, FrameTime, 1f, every, frame,
                 (from, to) =>
                 {
                     looks++;
@@ -117,7 +125,7 @@ public sealed class ClientProjectilesConformanceTests
         Vector3 asked = default;
 
         ClientShells.Fly(
-            shot, flight, FrameTime, 1f, frame: 100,
+            shot, flight, FrameTime, 1f, every: 5, frame: 100,
             (from, _) =>
             {
                 asked = from;
@@ -139,7 +147,7 @@ public sealed class ClientProjectilesConformanceTests
         ProjectileFlight flight = Flight();
         ThrownShell shot = Shot(new Vector3(1000f, 0f, 0f), flight);
 
-        (Vector3 From, MeleeHit Hit) stopped = ClientShells.Fly(shot, flight, FrameTime, 1f, 100, Wall(20f), _ => kind).ShouldNotBeNull();
+        (Vector3 From, MeleeHit Hit) stopped = ClientShells.Fly(shot, flight, FrameTime, 1f, 5, 100, Wall(20f), _ => kind).ShouldNotBeNull();
 
         stopped.From.ShouldBe(new Vector3(10f, 0f, 50f));
         shot.Origin.X.ShouldBe(20f, 0.001f);
@@ -148,7 +156,7 @@ public sealed class ClientProjectilesConformanceTests
         (shot.Velocity == Vector3.Zero && flight.Acceleration == Vector3.Zero).ShouldBe(sticks);
 
         float faced = shot.Angles.X;
-        ClientShells.Fly(shot, flight, FrameTime, 1f, 101, Wall(20f), _ => kind).ShouldBeNull();
+        ClientShells.Fly(shot, flight, FrameTime, 1f, 5, 101, Wall(20f), _ => kind).ShouldBeNull();
         shot.Angles.X.ShouldBe(faced, 0.3f, "standing still turns it no more");
     }
 
@@ -162,7 +170,7 @@ public sealed class ClientProjectilesConformanceTests
         ProjectileFlight flight = Flight(fast: false, propsOnly: true, kills: true);
         ThrownShell shot = Shot(new Vector3(1000f, 0f, 0f), flight);
 
-        (ClientShells.Fly(shot, flight, FrameTime, 1f, 100, Wall(20f), _ => kind) is not null).ShouldBe(stops);
+        (ClientShells.Fly(shot, flight, FrameTime, 1f, 5, 100, Wall(20f), _ => kind) is not null).ShouldBe(stops);
 
         shot.Origin.X.ShouldBe(stops ? 20f : 25f, 0.001f);
         shot.Die.ShouldBe(stops ? 1f : 100f);
@@ -357,14 +365,15 @@ public sealed class ClientProjectilesConformanceTests
     private static readonly string[] Names = ["", "ClientProjectile_Syringe", "ClientProjectile_EnergyRing", "ClientProjectile_EnergyRingPomson"];
 
     /// <summary>One along +x at 1000 from 40 up, for a second.</summary>
-    private static SyntheticEffects.Effect Syringe(int entity = Medic, int damage = 0, string effect = "ClientProjectile_Syringe") => new(
-        100,
+    private static SyntheticEffects.Effect Syringe(
+        int entity = Medic, int damage = 0, string effect = "ClientProjectile_Syringe", int tick = 100, float speed = 1000f) => new(
+        tick,
         "CTEEffectDispatch",
         new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
         {
             ["m_iEffectName"] = PropertyValue.FromInt(Array.IndexOf(Names, effect)),
             ["m_vOrigin[2]"] = PropertyValue.FromFloat(40f),
-            ["m_vStart[0]"] = PropertyValue.FromFloat(1000f),
+            ["m_vStart[0]"] = PropertyValue.FromFloat(speed),
             ["m_fFlags"] = PropertyValue.FromInt(1),
             ["m_nMaterial"] = PropertyValue.FromInt(Model),
             ["m_nDamageType"] = PropertyValue.FromInt(damage),
@@ -377,22 +386,50 @@ public sealed class ClientProjectilesConformanceTests
     private static readonly MapLevel Empty = new(
         null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
 
-    private static DemoHost Played(
-        SyntheticEffects.Effect[] effects, Action<ClientShells, DemoHost> eachFrame, params SyntheticEffects.Placed[] entities)
+    /// <summary>What a test's demo is played in.</summary>
+    private sealed record Stage
     {
-        HostBodies bodies = new(static _ => null);
+        public MapLevel Map { get; init; } = Empty;
+
+        public IReadOnlyList<BspTexinfo> Texinfo { get; init; } = [];
+
+        public Func<string, PropModels.ModelFrames?> Models { get; init; } = static _ => null;
+
+        /// <summary>Whether the map is there, asked as a frame that has something to throw asks.</summary>
+        public Func<bool> HasMap { get; init; } = static () => true;
+
+        /// <summary>Called with the list as it asks for the map, between the frame's prediction and its shells: where his own syringes are given.</summary>
+        public Action<ClientEntityList> Asked { get; init; } = static _ => { };
+
+        public IReadOnlyList<SyntheticEffects.Change> Changes { get; init; } = [];
+
+        /// <summary>The demo's last change, past the longest life a shot of the test has.</summary>
+        public int Last { get; init; } = 250;
+
+        public Func<byte[], byte[]> Rewritten { get; init; } = static demo => demo;
+    }
+
+    private static DemoHost Played(
+        SyntheticEffects.Effect[] effects, Action<ClientShells, DemoHost> eachFrame, params SyntheticEffects.Placed[] entities) =>
+        Played(new Stage(), effects, eachFrame, entities);
+
+    private static DemoHost Played(
+        Stage stage, SyntheticEffects.Effect[] effects, Action<ClientShells, DemoHost> eachFrame, params SyntheticEffects.Placed[] entities)
+    {
+        HostBodies bodies = new(stage.Models);
         StubAppearance appearance = new();
-        ShotWorld shots = new(Empty, new HitscanTracers(static _ => null), []) { Bodies = bodies };
+        ShotWorld shots = new(stage.Map, new HitscanTracers(static _ => null), stage.Texinfo) { Bodies = bodies };
         ShellWorld shells = new(
-            Empty, bodies, new WeaponModels(static _ => null, NullLogger.Instance), new BrassModels(static _ => null, null), (90f, 54f))
+            stage.Map, bodies, new WeaponModels(static _ => null, NullLogger.Instance), new BrassModels(static _ => null, null), (90f, 54f))
         {
             Appearance = appearance,
         };
 
-        // Past the longest life a shot here has.
-        SyntheticEffects.Change late = new(250, Solid.EntityIndex, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iHealth"] = PropertyValue.FromInt(1) });
+        SyntheticEffects.Change late = new(
+            stage.Last, Solid.EntityIndex, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iHealth"] = PropertyValue.FromInt(1) });
         return SyntheticEffects.Played(
-            SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo([.. entities, Scouts, Solid], Names, [], [late], effects)),
+            stage.Rewritten(SyntheticEffects.WithAPacketEveryTick(
+                SyntheticEffects.Demo([.. entities, Scouts, Solid], Names, [], [.. stage.Changes, late], effects))),
             host =>
             {
                 if (ClientShells.Of(host) is { } thrown)
@@ -400,10 +437,419 @@ public sealed class ClientProjectilesConformanceTests
                     eachFrame(thrown, host);
                 }
             },
-            () => new ClientEntityList(_ => false)
+            () =>
             {
-                TempEntities = new ClientShots(() => shots, () => appearance),
-                ClientTempModels = new ClientShells(() => shells),
+                ClientEntityList? list = null;
+                list = new ClientEntityList(_ => false)
+                {
+                    TempEntities = new ClientShots(() => shots, () => appearance),
+                    ClientTempModels = new ClientShells(() =>
+                    {
+                        stage.Asked(list!);
+                        return stage.HasMap() ? shells : null;
+                    }),
+                };
+                return list;
             });
+    }
+
+    /// <summary>Everything past <paramref name="face"/> along x is empty; behind it is a brush of 8 whose sides are texinfo 0.</summary>
+    private static MapLevel Behind(float face)
+    {
+        byte[] planes = new byte[60];
+        Plane(planes, 0, 1f, face);
+        Plane(planes, 1, -1f, 8f - face);
+        Plane(planes, 2, 1f, face);
+
+        byte[] nodes = new byte[32];
+        BinaryPrimitives.WriteInt32LittleEndian(nodes.AsSpan(0), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(nodes.AsSpan(4), -1);
+        BinaryPrimitives.WriteInt32LittleEndian(nodes.AsSpan(8), -2);
+
+        byte[] leaves = new byte[64];
+        BinaryPrimitives.WriteUInt16LittleEndian(leaves.AsSpan(32 + 26), 1);
+
+        byte[] brushes = new byte[12];
+        BinaryPrimitives.WriteInt32LittleEndian(brushes.AsSpan(4), 2);
+        BinaryPrimitives.WriteInt32LittleEndian(brushes.AsSpan(8), 0x1);
+
+        byte[] sides = new byte[16];
+        BinaryPrimitives.WriteUInt16LittleEndian(sides.AsSpan(8), 1);
+
+        return Empty with { Leaves = BspLeafTree.FromCollisionLumps(nodes, planes, leaves, new byte[2], brushes, sides) };
+    }
+
+    private static void Plane(byte[] planes, int index, float x, float distance)
+    {
+        BinaryPrimitives.WriteSingleLittleEndian(planes.AsSpan(index * 20), x);
+        BinaryPrimitives.WriteSingleLittleEndian(planes.AsSpan((index * 20) + 12), distance);
+    }
+
+    /// <summary>A solid entity whose box is 20 to each side of its place and 100 up.</summary>
+    private static SyntheticEffects.Placed Box(int entity, float x, string className, int group = 0, int team = Red, int owner = 0) => new(
+        entity,
+        className,
+        new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+        {
+            ["m_nModelIndex"] = PropertyValue.FromInt(Model),
+            ["m_vecOrigin"] = PropertyValue.FromVector(x, 0f, 0f),
+            ["m_vecMins"] = PropertyValue.FromVector(-20f, -20f, 0f),
+            ["m_vecMaxs"] = PropertyValue.FromVector(20f, 20f, 100f),
+            ["m_nSolidType"] = PropertyValue.FromInt(2),
+            ["m_CollisionGroup"] = PropertyValue.FromInt(group),
+            ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(team),
+            ["m_hOwnerEntity"] = PropertyValue.FromInt(Handle(owner)),
+        });
+
+    /// <summary>A handle to an entity whose serial is its index, as these demos write it.</summary>
+    private static int Handle(int entity) => (entity << 11) | entity;
+
+    /// <summary>A Dragon's Fury shot of the medic's at 3000 along +x from 40 up, whose entity stays.</summary>
+    private static readonly SyntheticEffects.Placed Fireball = new(
+        40,
+        SyntheticEffects.FireballClass,
+        new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+        {
+            ["m_nModelIndex"] = PropertyValue.FromInt(3),
+            ["m_hOwnerEntity"] = PropertyValue.FromInt(Handle(Medic)),
+            ["m_vecSpawnOrigin"] = PropertyValue.FromVector(0f, 0f, 40f),
+            ["m_vecInitialVelocity"] = PropertyValue.FromVector(3000f, 0f, 0f),
+        },
+        EntersAt: 100);
+
+    /// <summary>
+    /// `CTFProjectile_BallOfFire::ClientThink` (`tf_projectile_dragons_fury.cpp:485-503`): 2 seconds, no impact, `models/empty.mdl`, in
+    /// `COLLISION_GROUP_DEBRIS`: past a man, and gone at the first entity that group meets.
+    /// </summary>
+    [TestCase(null, null)]
+    [TestCase(0, 580f)]
+    [TestCase(1, null)]
+    [TestCase(5, null)]
+    [TestCase(17, 580f)]
+    public void Frame_ADragonsFuryShot_FliesUnseenPastAManToWhatDebrisMeets(int? group, float? stopsAt)
+    {
+        List<(int Tick, Vector3 At, float Speed)> seen = [];
+        List<SceneProp> props = [];
+        SyntheticEffects.Placed[] boxes = group is { } at ? [Box(51, 600f, SyntheticEffects.SolidClass, at)] : [];
+        using DemoHost host = Played(
+            [],
+            (shells, now) =>
+            {
+                seen.AddRange(shells.Shells.Select(shell => (now.PlaybackTick, shell.Origin, shell.Velocity.X)));
+                shells.Fill(props, now.CurTime);
+            },
+            [Standing(Medic, 0f, Red), Standing(Other, 300f, Blue), Fireball, .. boxes]);
+
+        SceneEffectDispatch made = host.Effects.Dispatches.Created.ShouldHaveSingleItem();
+        made.System.ShouldBe("projectile_fireball");
+        props.ShouldBeEmpty("`models/empty.mdl`");
+        seen[1].At.X.ShouldBe(90f, 0.1f, "45 a frame from its first");
+        (seen[^1].At.Y, seen[^1].At.Z).ShouldBe((0f, 40f), "it does not fall");
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldBeEmpty("no `m_pszImpactEffect`");
+        int stopped = host.Effects.Dispatches.CreatedStops.ShouldHaveSingleItem().ShouldNotBeNull();
+
+        if (stopsAt is { } x)
+        {
+            seen[^1].At.X.ShouldBe(x, 0.01f);
+            stopped.ShouldBe(seen[^1].Tick);
+        }
+        else
+        {
+            (stopped - made.Tick).ShouldBeInRange(132, 135, "two seconds");
+        }
+    }
+
+    /// <summary>D270 for a fireball: a snapshot with one in the air plays on to the same places and the same end, and makes no second one.</summary>
+    [Test]
+    public void FromCheckpoint_WithAFireballInTheAir_FliesItAsThePlaythroughDid()
+    {
+        List<(int Tick, Vector3 At)> places = [];
+        DemoHost? kept = null;
+        using DemoHost played = Played(
+            [],
+            (shells, now) =>
+            {
+                places.AddRange(shells.Shells.Select(shell => (now.PlaybackTick, shell.Origin)));
+                kept ??= places.Count == 7 ? now.Checkpoint() : null;
+            },
+            Standing(Medic, 0f, Red), Fireball, Box(51, 600f, SyntheticEffects.SolidClass));
+
+        using DemoHost again = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
+        List<(int Tick, Vector3 At)> resumed = [];
+        while (!again.Stopped)
+        {
+            again.RunFrame(again.IntervalPerTick);
+            resumed.AddRange(ClientShells.Of(again)!.Shells.Select(shell => (again.PlaybackTick, shell.Origin)));
+        }
+
+        resumed.ShouldBe(places.Skip(7));
+        resumed.ShouldNotBeEmpty("the control: it was in the air");
+        again.Effects.Dispatches.Created.Count.ShouldBe(1);
+        again.Effects.Dispatches.CreatedStops.ShouldBe(played.Effects.Dispatches.CreatedStops);
+    }
+
+    /// <summary>
+    /// `ClientsideProjectileCallback`: another player's leaves the `muzzle` of the gun he holds, 20 before him in this one, and the local player's,
+    /// here the first slot's, the place sent.
+    /// </summary>
+    [TestCase(Other, 320f)]
+    [TestCase(Medic, 0f)]
+    public void Frame_ASyringe_LeavesAnotherPlayersMuzzleAndTheLocalPlayersPlaceSent(int shooter, float from)
+    {
+        PropModels.ModelFrames gun = Boned("root") with { Attachments = [new StudioAttachment("muzzle", 0u, 0, [1f, 0f, 0f, 20f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 40f])] };
+        List<float> seen = [];
+        SyntheticEffects.Placed held = new(
+            Gun,
+            SyntheticEffects.WeaponClass,
+            new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+            {
+                ["m_nModelIndex"] = PropertyValue.FromInt(3),
+                ["m_hOwnerEntity"] = PropertyValue.FromInt(Handle(shooter)),
+                ["moveparent"] = PropertyValue.FromInt(Handle(shooter)),
+                ["m_fEffects"] = PropertyValue.FromInt(1),
+            });
+        SyntheticEffects.Placed player = Standing(shooter, shooter == Other ? 300f : 0f, Red);
+        Dictionary<string, PropertyValue> armed = new(player.Values, StringComparer.Ordinal) { ["m_hActiveWeapon"] = PropertyValue.FromInt(Handle(Gun)) };
+
+        using DemoHost host = Played(
+            new Stage { Models = path => path == "models/other.mdl" ? gun : Boned("root") },
+            [Syringe(shooter)],
+            (shells, _) => seen.AddRange(shells.Shells.Select(static shell => shell.Origin.X)),
+            player with { Values = armed }, held);
+
+        host.Entities!.LocalPlayer.ShouldBe(Medic, "the control");
+        seen[0].ShouldBe(from + 15f, 0.01f, "moved in the frame it was made in");
+    }
+
+    /// <summary>`pEnt->IsDormant()`: a shooter out of the recorder's sight has no syringe, though he is still held.</summary>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void Frame_ASyringeOfADormantPlayer_IsNotMade(bool leaves, int made)
+    {
+        SyntheticEffects.Change[] gone = leaves
+            ? [new(80, Other, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Leave)]
+            : [];
+        using DemoHost host = Played(
+            new Stage { Changes = gone }, [Syringe(entity: Other)], static (_, _) => { }, Standing(Medic, 0f, Red), Standing(Other, 300f, Blue));
+
+        host.Entities!.Get(Other).ShouldNotBeNull("the control: he is held").IsDormant.ShouldBe(leaves);
+        host.Effects.Dispatches.Created.Count.ShouldBe(made);
+    }
+
+    /// <summary>
+    /// The recorder's own, from his command to its end: from beside his eyes, 6 seconds however many a wire's has, its impact numbered by the
+    /// command past every other, for his team.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Frame_ASyringeOfHisOwn_FliesSixSecondsAndMarksForHisTeam(bool man)
+    {
+        List<Vector3> seen = [];
+        bool given = false;
+        SyntheticEffects.Placed[] entities = man ? [Standing(Medic, 0f, Blue), Standing(Other, 300f, Red)] : [Standing(Medic, 0f, Blue)];
+        using DemoHost host = Played(
+            new Stage
+            {
+                Last = 620,
+                Asked = list =>
+                {
+                    if (!given)
+                    {
+                        given = true;
+                        list.AddOwnSyringe(new OwnSyringe(Medic, Blue, 77, 1.5f, new Vector3(0f, 0f, 50f), Vector3.Zero, new Vector3(16f, 6f, -8f), default, true));
+                    }
+                },
+            },
+            [Syringe(effect: string.Empty)],
+            (shells, _) => seen.AddRange(shells.Shells.Select(static shell => shell.Origin)),
+            entities);
+
+        SceneEffectDispatch made = host.Effects.Dispatches.Created.ShouldHaveSingleItem();
+        made.System.ShouldBe("nailtrails_medic_blue_crit");
+        Vector3.Distance(seen[0], new Vector3(31f, -6f, 42f)).ShouldBeLessThan(0.6f, "one frame on from 16, 6 and -8 of his eye, and towards what he looks at");
+        IReadOnlyList<ShotImpact> impacts = DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts;
+
+        if (man)
+        {
+            ShotImpact impact = impacts.ShouldHaveSingleItem();
+            (impact.Shot, impact.Struck, impact.Shooter, impact.DamageType).ShouldBe(((1 << 24) + 77, Other, Medic, Blue));
+        }
+        else
+        {
+            impacts.ShouldBeEmpty();
+            (host.Effects.Dispatches.CreatedStops.ShouldHaveSingleItem().ShouldNotBeNull() * SyntheticEffects.Interval)
+                .ShouldBe(7.5f, 0.05f, "`gpGlobals->curtime` of the command and 6 more");
+        }
+    }
+
+    /// <summary>
+    /// `CTraceFilterIgnoreFriendlyCombatItems` in `GetProjectileFireSetup`: under Mann vs. Machine he aims past his own team's revive marker, at what is
+    /// 2000 away; without it, or at the other team's, at the marker. The syringe leaves 6 to his right, so its slant says which.
+    /// </summary>
+    [TestCase(true, Red, 1984f)]
+    [TestCase(true, Blue, 564f)]
+    [TestCase(false, Red, 564f)]
+    public void Frame_ASyringeOfHisOwnAtAReviveMarker_IsAimedPastHisTeamsInMannVsMachine(bool upgrades, int team, float away)
+    {
+        List<Vector3> speeds = [];
+        SyntheticEffects.Placed rules = new(
+            45, SyntheticEffects.RulesClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_bPlayingMannVsMachine"] = PropertyValue.FromInt(upgrades ? 1 : 0) });
+        bool given = false;
+        using DemoHost host = Played(
+            new Stage
+            {
+                Asked = list =>
+                {
+                    if (!given)
+                    {
+                        given = true;
+                        list.AddOwnSyringe(new OwnSyringe(Medic, Red, 77, 1.5f, new Vector3(0f, 0f, 50f), Vector3.Zero, new Vector3(16f, 6f, -8f), default, false));
+                    }
+                },
+            },
+            [Syringe(effect: string.Empty)],
+            (shells, _) => speeds.AddRange(shells.Shells.Select(static shell => shell.Velocity)),
+            Standing(Medic, 0f, Red), rules, Box(51, 600f, SyntheticEffects.CombatItemClass, team: team));
+
+        (speeds[0].Y / speeds[0].X).ShouldBe(6f / away, 0.0002f);
+    }
+
+    /// <summary>
+    /// The Pomson's trace is given the gun (`ClientProjectile( …, pEnt, … )`), and `PassServerEntityFilter` passes what owns that, the shooter he
+    /// stands in, and what it owns: a dispenser of his own is neither. A syringe's is given him, and passes his dispenser.
+    /// </summary>
+    [TestCase("ClientProjectile_EnergyRingPomson", Medic, 1)]
+    [TestCase("ClientProjectile_EnergyRingPomson", Gun, 0)]
+    [TestCase("ClientProjectile_Syringe", Medic, 0)]
+    [TestCase("ClientProjectile_Syringe", 0, 1)]
+    public void Frame_AShotAtADispenser_PassesOnlyWhatItsTracesEntityOwns(string effect, int owner, int impacts)
+    {
+        int entity = effect == "ClientProjectile_Syringe" ? Medic : Gun;
+        using DemoHost host = Played(
+            [Syringe(entity, effect: effect)], static (_, _) => { }, Standing(Medic, 0f, Red), Weapon(), Box(51, 300f, SyntheticEffects.SolidClass, owner: owner));
+
+        host.Effects.Dispatches.Created.Count.ShouldBe(1, "the control");
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.Select(static impact => (impact.Struck, impact.Solid?.Entity))
+            .ShouldBe(Enumerable.Repeat(((int?)null, (int?)51), impacts), "never the man it started in");
+    }
+
+    /// <summary>`trace.DidHitWorld() &amp;&amp; !( trace.surface.flags &amp; SURF_SKY )`, on a brush of a map: it stands in a wall for its second and is gone from the sky.</summary>
+    [TestCase(SurfaceProperties.None, true)]
+    [TestCase(SurfaceProperties.Sky, false)]
+    public void Frame_ASyringeAtTheMap_SticksInAWallAndNotInTheSky(SurfaceProperties surface, bool sticks)
+    {
+        List<(int Tick, float X)> seen = [];
+        using DemoHost host = Played(
+            new Stage { Map = Behind(-300f), Texinfo = [new BspTexinfo(surface, 0)] },
+            [Syringe(speed: -1000f)],
+            (shells, now) => seen.AddRange(shells.Shells.Select(shell => (now.PlaybackTick, shell.Origin.X))),
+            Standing(Medic, 0f, Red));
+
+        int struck = host.Effects.Dispatches.CreatedStops.ShouldHaveSingleItem().ShouldNotBeNull();
+        seen.First(at => at.Tick == struck).X.ShouldBe(-300f, 0.1f, "the control: it met the face");
+        (seen[^1].Tick - struck > 30).ShouldBe(sticks);
+        seen[^1].X.ShouldBe(-300f, 0.1f);
+    }
+
+    /// <summary>
+    /// `dynamic_cast` to `CDynamicProp` and `CBaseDoor`, which takes the classes under them (`c_props.cpp:121`, `tf_item.h:28`,
+    /// `c_vehicle_choreo_generic.cpp:34`); a brush entity by its class too.
+    /// </summary>
+    [TestCase("CBaseDoor", (int)ClientShells.Met.DoorOrProp)]
+    [TestCase("CDynamicProp", (int)ClientShells.Met.DoorOrProp)]
+    [TestCase("CBasePropDoor", (int)ClientShells.Met.DoorOrProp)]
+    [TestCase("CPropVehicleChoreoGeneric", (int)ClientShells.Met.DoorOrProp)]
+    [TestCase("CCaptureFlag", (int)ClientShells.Met.DoorOrProp)]
+    [TestCase("CObjectDispenser", (int)ClientShells.Met.Other)]
+    [TestCase("CFuncBrush", (int)ClientShells.Met.Other)]
+    public void KindOf_AnEntity_IsADoorOrPropByItsClass(string className, int kind)
+    {
+        ClientEntityList list = new(_ => false);
+        list.Create(40).ClassName = className;
+        BspTrace none = new(1f, -1, default, false);
+        MeleeHit solid = new(default, default, null, new SceneProp(40, "models/any.mdl", SceneModelKind.Studio, new ScenePose()) { ClassName = className }, none, default);
+        MeleeHit brush = solid with { Solid = null, World = none with { BrushEntity = 40 } };
+        MeleeHit man = solid with { Player = Other };
+
+        ClientShells.KindOf(list, null, solid).ShouldBe((ClientShells.Met)kind);
+        ClientShells.KindOf(list, null, brush).ShouldBe((ClientShells.Met)kind);
+        ClientShells.KindOf(list, null, man).ShouldBe(ClientShells.Met.Other);
+        ClientShells.KindOf(list, null, brush with { World = none }).ShouldBe(ClientShells.Met.World);
+    }
+
+    /// <summary>One sent before a map is there is made in no world, and not when one is.</summary>
+    [Test]
+    public void Frame_ASyringeSentBeforeTheMap_IsNotMadeLate()
+    {
+        int asked = 0;
+        int seen = 0;
+        using DemoHost host = Played(
+            new Stage { HasMap = () => ++asked > 1 },
+            [Syringe(), Syringe(tick: 120, effect: string.Empty)],
+            (shells, _) => seen += shells.Shells.Count,
+            Standing(Medic, 0f, Red));
+
+        asked.ShouldBeGreaterThan(1, "the control: a frame asked again and had it");
+        seen.ShouldBe(0);
+        host.Effects.Dispatches.Created.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// A second `dem_datatables` makes a new list, with new shells on it, and the host's dispatches outlive both: what was fired before it is not
+    /// fired again by the new ones.
+    /// </summary>
+    [Test]
+    public void Frame_AfterASecondDataTables_FliesNoneOfThePastAgain()
+    {
+        HashSet<ClientShells> lists = [];
+        using DemoHost host = Played(
+            new Stage
+            {
+                Rewritten = static demo =>
+                {
+                    List<DemoCommand> read = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes))];
+                    int at = read.FindIndex(static command => command is { Type: DemoCommandType.Packet, Tick: >= 160 });
+                    DemoCommand schema = read.First(static command => command.Type == DemoCommandType.DataTables) with { Tick = 160 };
+                    DemoCommand full = read.First(static command => command is { Type: DemoCommandType.Packet, Tick: SyntheticEffects.PlayersTick }) with { Tick = 160 };
+                    read.InsertRange(at, [schema, full]);
+                    return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
+                },
+            },
+            [Syringe()],
+            (shells, _) => lists.Add(shells),
+            Standing(Medic, 0f, Red));
+
+        lists.Count.ShouldBe(2, "the control: a new list");
+        host.Entities!.Get(Medic).ShouldNotBeNull("the control: and he is on it");
+        host.Effects.Dispatches.Created.Count.ShouldBe(1);
+        lists.Sum(static shells => shells.Refusals.Values.Sum()).ShouldBe(0);
+    }
+
+    /// <summary>`TempEntAlloc` past `MAX_TEMP_ENTITIES`: the 501st is not made, nor its trail.</summary>
+    [Test]
+    public void Frame_AFullPool_MakesNoMore()
+    {
+        bool given = false;
+        int most = 0;
+        using DemoHost host = Played(
+            new Stage
+            {
+                Asked = list =>
+                {
+                    for (int index = 0; index < 501 && !given; index++)
+                    {
+                        list.AddOwnSyringe(new OwnSyringe(Medic, Red, index, 1.5f, new Vector3(0f, 0f, 50f), Vector3.Zero, default, default, false));
+                    }
+
+                    given = true;
+                },
+            },
+            [Syringe(effect: string.Empty)],
+            (shells, _) => most = Math.Max(most, shells.Shells.Count),
+            Standing(Medic, 0f, Red));
+
+        most.ShouldBe(500);
+        host.Effects.Dispatches.Created.Count.ShouldBe(500);
+        ClientShells.Of(host).ShouldNotBeNull().Refusals.ShouldBe(new Dictionary<string, int> { ["the pool is full"] = 1 });
     }
 }

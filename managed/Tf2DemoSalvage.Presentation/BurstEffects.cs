@@ -840,11 +840,15 @@ public sealed class BurstEffects
         }
 
         // And of those the client flies itself (B1032), which no list of entities has.
-        foreach (ThrownShell shell in (entities.ClientTempModels as ClientShells)?.Shells ?? [])
+        // By index: an interface's enumerator is boxed, and a casing lies there for ten seconds of frames.
+        if (entities.ClientTempModels is ClientShells { Shells: { } shells })
         {
-            if (shell.Flight is { } flight)
+            for (int index = 0; index < shells.Count; index++)
             {
-                _drawn.KeepShot(tick, shell.Entity, new DrawnShot(flight.Born, StandsAt(shell), null));
+                if (shells[index] is { Flight: { } flight } shell)
+                {
+                    _drawn.KeepShot(tick, shell.Entity, new DrawnShot(flight.Born, StandsAt(shell), null));
+                }
             }
         }
     }

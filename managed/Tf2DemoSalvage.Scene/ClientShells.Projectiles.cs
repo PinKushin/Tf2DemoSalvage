@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -15,6 +16,9 @@ public sealed class ProjectileFlight
 
     /// <summary>The player who fired it, whom its trace passes over; −1 for none.</summary>
     public required int Shooter { get; init; }
+
+    /// <summary>`GetOwnerEntity()` where that is his gun and not he: an old demo's ring's. Null for the rest.</summary>
+    public int? Gun { get; init; }
 
     /// <summary>`m_nDamageType` of its impact: the team of the player `clientIndex` names, 0 when it names none.</summary>
     public int Team { get; init; }
@@ -81,17 +85,33 @@ public sealed partial class ClientShells
     /// <summary>`SYRINGE_VELOCITY`, and how far `GetProjectileFireSetup` looks for what it aims at.</summary>
     private const float SyringeSpeed = 1000f, AimReach = 2000f;
 
-    /// <summary>`cl_fasttempentcollision`.</summary>
-    private const int FastCollision = 5;
-
     /// <summary>`DMG_CRITICAL`, `DMG_ACID`'s bit (`shareddefs.h`).</summary>
     private const int CriticalDamage = 1 << 20;
 
     /// <summary>Where the impacts' numbers start, past any shot's: a syringe's by its dispatch, then the local player's own by its command.</summary>
     private const int WireImpacts = 1 << 23, OwnImpacts = 1 << 24;
 
-    /// <summary>How many of the host's dispatches have been read.</summary>
-    private int _dispatched;
+    /// <summary>`cl_fasttempentcollision` now.</summary>
+    /// <param name="client">The watcher's cvars, null for one never set; null for no watcher.</param>
+    /// <returns>Frames.</returns>
+    internal static int FastCollisionOf(Func<string, string?>? client)
+    {
+        const string Name = "cl_fasttempentcollision";
+        return (int)(client?.Invoke(Name) is { } set ? ConVarNumber.GetFloat(set) : EngineConVars.ByName(Name).Number);
+    }
+
+    /// <summary>What a frame's traces are against, read by the first to ask.</summary>
+    private struct FrameLines(ClientShots? shots)
+    {
+        private Func<int, int, int?, bool, Func<Vector3, Vector3, MeleeHit?>>? _stood;
+
+        /// <summary>The frame's shots, or null.</summary>
+        public readonly ClientShots? Shots => shots;
+
+        /// <summary><see cref="ClientShots.BoxLinesOf"/>'s for one asker; meets nothing before a map.</summary>
+        public Func<Vector3, Vector3, MeleeHit?> For(DemoHost host, int passed, int player, int? spared, bool debris) =>
+            (_stood ??= shots?.BoxLinesOf(host))?.Invoke(passed, player, spared, debris) ?? (static (_, _) => null);
+    }
 
     /// <summary>One in flight or stuck, by what its trail knows it by; null once it is freed.</summary>
     /// <param name="entity">Its entity index.</param>
@@ -111,15 +131,16 @@ public sealed partial class ClientShells
     }
 
     /// <summary>Whether a frame has one to make.</summary>
-    private bool Launches(DemoHost host, ClientEntityList list) =>
-        list.OwnSyringes.Count + list.Fireballs.Count > 0 || _dispatched < host.Effects.Dispatches.All.Count;
+    private static bool Launches(DemoHost host, ClientEntityList list) =>
+        list.OwnSyringes.Count + list.Fireballs.Count > 0 || host.Effects.Dispatches.FrameStart < host.Effects.Dispatches.All.Count;
 
     /// <summary>Makes what the frame asked for: the local player's own in its prediction, a fireball's in its think, the rest as the events fired.</summary>
-    private void Launch(DemoHost host, ClientEntityList list, ShellWorld at, Func<int, int?, bool, Func<Vector3, Vector3, MeleeHit?>>? lines, ref ShotPoses? poses)
+    private void Launch(DemoHost host, ClientEntityList list, ShellWorld at, ref FrameLines lines, ref ShotPoses? poses)
     {
         foreach (OwnSyringe own in list.OwnSyringes)
         {
-            (Vector3 from, Vector3 velocity) = Aim(own, lines?.Invoke(own.Shooter, list.GameRules.UsesUpgrades ? own.Team : null, false));
+            (Vector3 from, Vector3 velocity) = Aim(
+                own, lines.For(host, own.Shooter, own.Shooter, list.GameRules.UsesUpgrades ? own.Team : null, debris: false));
             Shoot(
                 host, Syringe, from, velocity, own.CurTime + 6f, SyringeTrail(own.Team, own.Critical),
                 SyringeFlight(host, own.Shooter, own.Team, OwnImpacts + own.Tick, from), own.Team);
@@ -132,22 +153,25 @@ public sealed partial class ClientShells
                 new ProjectileFlight { Born = BornAt(host, fireball.Origin), Shooter = fireball.Owner ?? -1, Debris = true });
         }
 
-        for (IReadOnlyList<SceneEffectDispatch> all = host.Effects.Dispatches.All; _dispatched < all.Count; _dispatched++)
+        // The frame's own: what fired before a map was there was made in no world, and is not made late.
+        IReadOnlyList<SceneEffectDispatch> all = host.Effects.Dispatches.All;
+
+        for (int index = host.Effects.Dispatches.FrameStart; index < all.Count; index++)
         {
-            SceneEffectDispatch one = all[_dispatched];
+            SceneEffectDispatch one = all[index];
 
             switch (host.EffectName(one.Name))
             {
                 case "ClientProjectile_Syringe":
-                    ShootSyringe(host, list, at, one, WireImpacts + _dispatched, ref poses);
+                    ShootSyringe(host, list, at, one, WireImpacts + index, ref poses);
                     break;
 
                 case "ClientProjectile_EnergyRing":
-                    ShootRing(host, list, one, WireImpacts + _dispatched, penetrates: true);
+                    ShootRing(host, list, one, WireImpacts + index, penetrates: true);
                     break;
 
                 case "ClientProjectile_EnergyRingPomson":
-                    ShootRing(host, list, one, WireImpacts + _dispatched, penetrates: false);
+                    ShootRing(host, list, one, WireImpacts + index, penetrates: false);
                     break;
 
                 default:
@@ -180,8 +204,9 @@ public sealed partial class ClientShells
     }
 
     /// <summary>
-    /// The entity is what a player owns, his gun, so the ring leaves the place sent, and its impact has no team. The Bison's dies on what it
-    /// strikes and passes men and buildings; the Pomson's is as a syringe.
+    /// The entity is what a player owns, his gun, so the ring leaves the place sent, its impact has no team, and its trace is given the gun: it
+    /// passes the shooter, who owns that, and not what he owns himself. The Bison's dies on what it strikes and passes men and buildings; the
+    /// Pomson's is as a syringe.
     /// </summary>
     private void ShootRing(DemoHost host, ClientEntityList list, SceneEffectDispatch sent, int number, bool penetrates)
     {
@@ -201,6 +226,7 @@ public sealed partial class ClientShells
             {
                 Born = BornAt(host, from),
                 Shooter = player.Index,
+                Gun = gun.Index,
                 Impact = number,
                 Fast = !penetrates,
                 PropsOnly = penetrates,
@@ -285,29 +311,24 @@ public sealed partial class ClientShells
     /// <param name="flight">Its flight.</param>
     /// <param name="frameTime">The frame's length.</param>
     /// <param name="curTime">`gpGlobals->curtime`.</param>
+    /// <param name="every">`cl_fasttempentcollision`.</param>
     /// <param name="frame">`gpGlobals->framecount`.</param>
     /// <param name="trace">Its trace, asked only on a frame that looks.</param>
     /// <param name="kind">Whether what it met is the world, the sky, a door or dynamic prop, or anything else.</param>
     /// <returns>Where the trace that stopped it started, and what it met; null for one nothing stopped this frame.</returns>
     internal static (Vector3 From, MeleeHit Hit)? Fly(
-        ThrownShell shot, ProjectileFlight flight, float frameTime, float curTime, int frame,
+        ThrownShell shot, ProjectileFlight flight, float frameTime, float curTime, int every, int frame,
         Func<Vector3, Vector3, MeleeHit?> trace, Func<MeleeHit, Met> kind)
     {
         Vector3 from = shot.Origin;
-        shot.Velocity += flight.Acceleration * frameTime;
-        shot.Origin += shot.Velocity * frameTime;
+        Drift(shot, flight, frameTime);
 
-        if (shot.Velocity != Vector3.Zero)
-        {
-            shot.Angles = Facing(shot.Velocity);
-        }
-
-        if (!flight.Collides || (flight.Fast && flight.LastTraced + FastCollision > frame))
+        if (!Looks(flight, every, frame))
         {
             return null;
         }
 
-        if (flight.Fast)
+        if (flight.Fast && every > 0)
         {
             from = flight.LastEnd == Vector3.Zero ? from : flight.LastEnd;
             flight.LastTraced = frame;
@@ -344,6 +365,22 @@ public sealed partial class ClientShells
         return (from, met);
     }
 
+    /// <summary>Its frame's move, `FTENT_ALIGNTOMOTION` with it.</summary>
+    private static void Drift(ThrownShell shot, ProjectileFlight flight, float frameTime)
+    {
+        shot.Velocity += flight.Acceleration * frameTime;
+        shot.Origin += shot.Velocity * frameTime;
+
+        if (shot.Velocity != Vector3.Zero)
+        {
+            shot.Angles = Facing(shot.Velocity);
+        }
+    }
+
+    /// <summary>`bShouldCollide`: whether it traces this frame.</summary>
+    private static bool Looks(ProjectileFlight flight, int every, int frame) =>
+        flight.Collides && !(flight.Fast && every > 0 && flight.LastTraced + every > frame);
+
     /// <summary>What a projectile's trace met, as `C_LocalTempEntity::Frame` asks.</summary>
     internal enum Met
     {
@@ -360,25 +397,42 @@ public sealed partial class ClientShells
         Sky,
     }
 
-    private static Met KindOf(ClientEntityList list, ClientShots? shots, MeleeHit hit)
+    /// <summary>
+    /// What `dynamic_cast` finds a `CBaseDoor` or a `CDynamicProp`: those, and the networked classes under the second (`C_BasePropDoor`,
+    /// `c_props.cpp:121`; `C_PropVehicleChoreoGeneric`, `c_vehicle_choreo_generic.cpp:34`; `CTFItem`, `tf_item.h:28`, whose one is the flag). A server
+    /// class with no table of its own arrives as the one above it.
+    /// </summary>
+    private static readonly HashSet<string> DoorsAndProps = new(StringComparer.Ordinal)
+    {
+        "CBaseDoor", "CDynamicProp", "CBasePropDoor", "CPropVehicleChoreoGeneric", "CTFItem", "CCaptureFlag",
+    };
+
+    /// <summary>What a trace met.</summary>
+    /// <param name="list">The client's entities.</param>
+    /// <param name="shots">Whose map says which face is sky.</param>
+    /// <param name="hit">What it met.</param>
+    /// <returns>Its kind.</returns>
+    internal static Met KindOf(ClientEntityList list, ClientShots? shots, MeleeHit hit)
     {
         if (hit.IsBrush && hit.World.BrushEntity < 0)
         {
             return shots?.IsSky(hit) is true ? Met.Sky : Met.World;
         }
 
-        string? name = hit.Solid?.ClassName ?? list.Get(hit.World.BrushEntity)?.ClassName;
-        return hit.Player is null && name is "CBaseDoor" or "CDynamicProp" ? Met.DoorOrProp : Met.Other;
+        return hit.Player is null && (hit.Solid?.ClassName ?? list.Get(hit.World.BrushEntity)?.ClassName) is { } name && DoorsAndProps.Contains(name)
+            ? Met.DoorOrProp
+            : Met.Other;
     }
 
-    /// <summary>One projectile's frame: moved, and what it struck marked and its trail ended.</summary>
-    private static void Fly(
-        DemoHost host, ClientEntityList list, ThrownShell shot, ProjectileFlight flight, ClientShots? shots,
-        Func<int, int?, bool, Func<Vector3, Vector3, MeleeHit?>>? lines)
+    /// <summary>One projectile's frame that looks: moved, and what it struck marked and its trail ended.</summary>
+    private static void Look(
+        DemoHost host, ClientEntityList list, ThrownShell shot, ProjectileFlight flight, int every, ref FrameLines lines)
     {
+        ClientShots? shots = lines.Shots;
         if (Fly(
-                shot, flight, host.FrameTime, host.CurTime, list.FrameCount,
-                (from, to) => lines?.Invoke(flight.Shooter, null, flight.Debris)(from, to), hit => KindOf(list, shots, hit)) is not { } stopped)
+                shot, flight, host.FrameTime, host.CurTime, every, list.FrameCount,
+                lines.For(host, flight.Gun ?? flight.Shooter, flight.Shooter, spared: null, flight.Debris),
+                hit => KindOf(list, shots, hit)) is not { } stopped)
         {
             return;
         }

@@ -34,6 +34,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_observing",
         "_errorTickBase",
         "<RandomStream>k__BackingField",
+        "<RandState>k__BackingField", // the C library's `rand()`
         "<Input>k__BackingField",
         "<SoundMixer>k__BackingField", // `snd_soundmixer`, a ConVar (engine.dll `0x180001ea0`, B1019)
     ];
@@ -144,6 +145,7 @@ public sealed class ClientEntityListClientStateConformanceTests
     {
         _ when type == typeof(bool) || type == typeof(bool?) => true,
         _ when type == typeof(int) || type == typeof(int?) => 41,
+        _ when type == typeof(uint) => 41u,
         _ when type == typeof((float, float, float)) => (1f, 2f, 3f),
         _ when type == typeof(RandomStreamPosition) => new RandomStreamPosition(7, 3),
         _ when type == typeof(CommandBuffer) => new CommandBuffer(),

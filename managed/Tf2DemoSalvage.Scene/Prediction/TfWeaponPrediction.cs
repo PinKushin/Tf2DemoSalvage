@@ -3106,9 +3106,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             float wide = OnWeapon("projectile_spread_angle", 0f);
             if (wide != 0f)
             {
-                // `RandomAngle` draws all three, and the roll is then zeroed. The overload's penalty is a rocket launcher's.
-                angles += new Vector3(Drawn(wide), Drawn(wide), 0f);
-                _ = Drawn(wide);
+                // `RandomAngle` draws all three, and the roll is then zeroed; by the C library's `rand()` (`vector.h:556-562`, `:1939-1945`), so
+                // vstdlib's stream does not move. The overload's penalty is a rocket launcher's.
+                angles += new Vector3(_list.Rand(-wide, wide), _list.Rand(-wide, wide), 0f);
+                _ = _list.Rand(-wide, wide);
             }
 
             float aside = OnWeapon("centerfire_projectile", 0f) is 1f ? 0f : 6f;

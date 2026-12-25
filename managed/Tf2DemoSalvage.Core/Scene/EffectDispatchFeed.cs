@@ -308,7 +308,7 @@ public sealed class EffectDispatchFeed
     }
 
     /// <summary>
-    /// `C_LocalTempEntity::AddParticleEffect` (`c_te_legacytempents.cpp:613-634`): a system following a projectile the client made itself (B1032),
+    /// `C_LocalTempEntity::AddParticleEffect` (`c_te_legacytempents.cpp:630-649`): a system following a projectile the client made itself (B1032),
     /// which <see cref="StopEmission"/> stops where it strikes or is freed.
     /// </summary>
     /// <param name="entity">The temporary entity's index, free of every networked one's.</param>
@@ -339,8 +339,18 @@ public sealed class EffectDispatchFeed
     /// <summary>What <see cref="Orphan"/> was told of this frame and will be updated: one update, then it is over and gone.</summary>
     private readonly HashSet<(int Entity, string System)> _orphans = [];
 
-    /// <summary>The frame's update is done.</summary>
-    internal void ForgetOrphans() => _orphans.Clear();
+    /// <summary>A new host frame: the last one's update is done, and what fires from here is this one's.</summary>
+    internal void BeginFrame()
+    {
+        _orphans.Clear();
+        FrameStart = _effects.Count;
+    }
+
+    /// <summary>
+    /// The place in <see cref="All"/> of the frame's first dispatch, what is before it having fired in frames gone. The feed outlives an
+    /// entity list, which a second `dem_datatables` replaces, so the place is kept here and not by what reads it.
+    /// </summary>
+    public int FrameStart { get; private set; }
 
     /// <summary>
     /// A creation whose control point has no attachment to be at. `UpdateControlPoint` stops every effect of its name as it is

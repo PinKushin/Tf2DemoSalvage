@@ -891,6 +891,7 @@ public sealed class ParticleEffects
             // **`SetDormant` writes the flag `IsFinished` reads** (`0xe5c60`, `0xe3c60`): a dormant effect is never
             // finished, so an empty one waits for its owner rather than being let go (finding 86, review item 1).
             running.Effect.Dormant = wasDormant;
+            running.Effect.Stopped = stoppedHere;
 
             // **Asleep, its clock stands**: `BuildParticleSimList` skips an effect at or past `m_flNextSleepTime` while
             // `m_nActiveParticles > 0` (particlemgr.cpp:1775-1776) — the root collection's own count; its children
@@ -1036,7 +1037,8 @@ public sealed class ParticleEffects
         bool stopped = !slot.StopCleared && burst.StopTick is { } stopTick && _burstShown >= stopTick;
 
         // **A finished effect keeps only a marker**: its store is let go, its name and place in the census kept, so the
-        // owner's continued offer neither rebuilds it nor holds its buffers.
+        // owner's continued offer neither rebuilds it nor holds its buffers. A stop on this very tick is before the frame's `IsFinished`.
+        running.Effect.Stopped = stopped;
         bool spent = running.Effect.Finished;
 
         _bursts[burst.Key] = running with

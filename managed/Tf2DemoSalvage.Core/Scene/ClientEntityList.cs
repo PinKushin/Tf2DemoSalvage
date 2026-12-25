@@ -293,6 +293,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         _observing = previous._observing;
         _errorTickBase = previous._errorTickBase;
         RandomStream = previous.RandomStream;
+        RandState = previous.RandState;
         Input = previous.Input;
         SoundMixer = previous.SoundMixer;
     }
@@ -377,7 +378,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         _ownSounds.Clear();
         _ownSyringes.Clear();
         _fireballs.Clear();
-        Particles.ForgetOrphans();
+        Particles.BeginFrame();
         _acted = 0;
         _brokenGuitars.Clear();
     }
@@ -1797,6 +1798,23 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// on the list so two hosts sharing one weapon machine each keep their own (B862).
     /// </summary>
     public RandomStreamPosition RandomStream { get; set; }
+
+    /// <summary>
+    /// The state of the C library's `rand()`, which `Vector::Random` draws from (`vector.h:556-562`) and not from vstdlib's stream; 1 until
+    /// drawn, as a program that calls no `srand` has it. *Interpolated:* a real client has drawn from it for other things, which nothing records.
+    /// </summary>
+    public uint RandState { get; set; } = 1;
+
+    /// <summary>`minVal + ((float)rand() / VALVE_RAND_MAX) * (maxVal - minVal)`, by Microsoft's `rand()`.</summary>
+    /// <param name="minimum">`minVal`.</param>
+    /// <param name="maximum">`maxVal`.</param>
+    /// <returns>The number.</returns>
+    public float Rand(float minimum, float maximum)
+    {
+        const float Most = 0x7fff;
+        RandState = unchecked((RandState * 214013u) + 2531011u);
+        return minimum + (((RandState >> 16) & 0x7fff) / Most * (maximum - minimum));
+    }
 
     /// <summary>
     /// `last_command_ack` (`CClientState`, engine.dll offset `0x8c7c`); 0 until a packet that carried the entity update ends.
