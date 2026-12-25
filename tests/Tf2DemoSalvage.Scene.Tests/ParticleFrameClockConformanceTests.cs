@@ -161,19 +161,6 @@ public sealed class ParticleFrameClockConformanceTests
         Math.Abs(played.BurstParticles(1)!.Count - sought.BurstParticles(1)!.Count).ShouldBeLessThanOrEqualTo(1);
     }
 
-    [Test]
-    public void Update_AStillFrame_ReadsTheTrailsPoint()
-    {
-        ParticleEffects effects = new();
-        ParticleSystem trail = Emitting(key: 1, tick: 0).Definition;
-
-        effects.Update([(7, Along(5f), null, 0)], trail, Interval, null, 0, 0d);
-        effects.Update([(7, Along(5f), null, 0)], trail, Interval, null, 0, 0.5d);
-        effects.Update([(7, Along(25f), null, 0)], trail, Interval, null, 0, 0.5d);
-
-        effects.TrailEffect(7)!.ControlPoint(0).At.X.ShouldBe(25f);
-    }
-
     /// <remarks>**The rebuild is ours** (D221): the same after any seek to a moment, not the same as playing to it.</remarks>
     [Test]
     public void Bursts_ReachedBySeekFromDifferentPlaces_AreTheSame()
@@ -203,21 +190,6 @@ public sealed class ParticleFrameClockConformanceTests
         {
             b.PositionOf(index).ShouldBe(a.PositionOf(index));
         }
-    }
-
-    [Test]
-    public void Update_APlayedTrail_StepsOncePerFrameByTheFramesTime()
-    {
-        ParticleEffects effects = new();
-        ParticleControlPoint here = Along(5f);
-        ParticleSystem trail = Emitting(key: 1, tick: 0).Definition;
-
-        // From the clock's own start, so the first call steps nothing.
-        effects.Update([(7, here, null, 0)], trail, Interval, null, 0, 0d);
-        effects.Update([(7, here, null, 0)], trail, Interval, null, 0, 0.5d);
-        effects.Update([(7, here, null, 0)], trail, Interval, null, 1, 1d);
-
-        effects.TrailEffect(7)!.Particles.Age.ShouldBe(Interval, 1e-6f);
     }
 
     /// <summary>
@@ -386,21 +358,6 @@ public sealed class ParticleFrameClockConformanceTests
         clock.Pause(105, paused: true);
 
         ParticleEffects.CurAge(clock, 100, runAge).ShouldBe(curAge, 1e-9);
-    }
-
-    [TestCase(true, 6)]
-    [TestCase(false, 10)]
-    public void Update_ATrailPlayedAcrossAServerPause_AgesOnTheClientsClock(bool paused, int ticks)
-    {
-        ParticleEffects effects = new() { Clock = paused ? PausedFrom102To106() : ClientClock.None };
-        ParticleSystem trail = Emitting(key: 1, tick: 0).Definition;
-
-        for (int tick = 100; tick <= 110; tick++)
-        {
-            effects.Update([(7, Along(5f), null, tick - 100)], trail, Interval, null, tick, tick);
-        }
-
-        effects.TrailEffect(7)!.Particles.Age.ShouldBe(ticks * Interval, 1e-6f);
     }
 
     private static ParticleControlPoint Along(float x) =>

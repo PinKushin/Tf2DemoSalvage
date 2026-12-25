@@ -26,6 +26,9 @@ public sealed class LoadedMapTests
         List<string> used = LoadedMap.ParticleSystemsUsed(game, read.Precached, [], []);
 
         (used.Contains("critgun_weaponmodel_red"), used.Contains("critgun_weaponmodel_blu")).ShouldBe((true, true));
+
+        // Every projectile's trail likewise, made on the client with no message naming it (B1025).
+        Core.Scene.ProjectileTrails.Systems.ShouldBeSubsetOf(used);
         LoadedMap.ParticleSystemsUsed(game, null, [], []).ShouldBeEmpty();
     }
 

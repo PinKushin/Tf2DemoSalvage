@@ -1103,7 +1103,16 @@ public sealed class ClientEntity
     /// </summary>
     public float? ProjectileSpawnTime { get; internal set; }
 
-    /// <summary>A pipebomb's `m_hLauncher` (`DT_TFProjectile_Pipebomb`), whose sticky launcher lists it (`tf_weapon_grenade_pipebomb.cpp:249-254`).</summary>
+    /// <summary>What the projectile's tables send that its trail is chosen by (B1025).</summary>
+    public ProjectileSent Shot { get; internal set; }
+
+    /// <summary>The particles its class started on it; null for no projectile (B1025).</summary>
+    internal ProjectileTrails? Trails { get; set; }
+
+    /// <summary>A sentry gun's `m_hBuilder`, resolved: its `GetOwner()`.</summary>
+    internal int? Builder { get; set; }
+
+    /// <summary>A projectile's `m_hLauncher`; a pipebomb's sticky launcher lists it (`tf_weapon_grenade_pipebomb.cpp:249-254`).</summary>
     public int? Launcher { get; internal set; }
 
     /// <summary>A sticky launcher's `m_iPipebombCount`: the server's count of its bombs, sent to its owner and not predicted.</summary>

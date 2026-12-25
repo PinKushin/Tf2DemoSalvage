@@ -1,16 +1,18 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Presentation;
 
 namespace Tf2DemoSalvage.Rendering.Tests;
 
 /// <summary>A rocket's trail through the effect the viewer runs, on the install's own `rockettrail` (B490-B496).</summary>
 /// <remarks>
 /// **The output-level half of the particle follow-ups.** The chain is `MainForm`'s: the rocket's frame from
-/// <see cref="AngleVectors"/>, <see cref="ParticleEffects.Update"/> with the install's own `rockettrail` as
+/// <see cref="AngleVectors"/>, <see cref="ParticleEffects.Bursts"/> with the install's own `rockettrail` as
 /// <see cref="MapAssets"/> loads it, and
 /// <see cref="ParticleEffects.Build(Vector3, Vector3, Vector3, IReadOnlyDictionary{string, ParticleMaterial}, CollationView)"/>.
 ///
@@ -40,31 +42,32 @@ public sealed class RocketTrailOutputTests
     /// `floor( 0.015 · 150 )` = 2, dated half and whole way through the step (B470). Six corners per particle drawn.
     /// </remarks>
     [Test]
-    public void Update_ARocketsFirstTick_DrawsItsInitialPuffOnTheRocket()
+    public void Bursts_ARocketsFirstTick_DrawsItsInitialPuffOnTheRocket()
     {
         MapAssets assets = MapCache.Load();
-        ParticleSystem trail = assets.RocketTrail.ShouldNotBeNull("the install's rockettrail must load");
+        ParticleSystem trail = assets.ParticleSystemsByName["rockettrail"];
 
         SceneProp rocket = new(
             EntityIndex: Rocket,
             ModelPath: "models/weapons/w_models/w_rocket.mdl",
             Kind: SceneModelKind.Studio,
             Pose: new ScenePose { X = -921f, Y = -1549f, Z = 91f, Pitch = 5.714286f, Yaw = 85.71429f },
-            ClassName: ParticleEffects.RocketClass);
+            ClassName: "CTFProjectile_Rocket");
 
         ParticleControlPoint here = Frame(rocket);
         ParticleEffects effects = new();
+        ParticleBurst made = new(Rocket, trail, here, FirstTick);
 
         // Playback arrives from the tick before, with the rocket not yet alive; a first call from nowhere is a seek.
-        effects.Update([], trail, IntervalPerTick, assets.ParticleSystemsByName, FirstTick - 1);
-        effects.Update([(Rocket, here, null, 0)], trail, IntervalPerTick, assets.ParticleSystemsByName, FirstTick);
+        effects.Bursts([], IntervalPerTick, assets.ParticleSystemsByName, FirstTick - 1);
+        effects.Bursts([made], IntervalPerTick, assets.ParticleSystemsByName, FirstTick);
 
-        ParticleStore puffs = effects.TrailEffect(Rocket).ShouldNotBeNull().Particles;
+        ParticleStore puffs = effects.BurstParticles(Rocket).ShouldNotBeNull();
 
         (puffs.Count, puffs.AgeOf(0)).ShouldBe((1, 0f), "the creation frame: the initial particle, nothing simulated");
         Vector3.Distance(puffs.PositionOf(0), here.At).ShouldBeLessThan(2f, "inside the 1.2-unit sphere");
 
-        effects.Update([(Rocket, here, null, 1)], trail, IntervalPerTick, assets.ParticleSystemsByName, FirstTick + 1);
+        effects.Bursts([made], IntervalPerTick, assets.ParticleSystemsByName, FirstTick + 1);
 
         puffs.Count.ShouldBe(3, "one initial particle and two emitted on the first simulated tick");
         Enumerable.Range(0, puffs.Count).Select(puffs.AgeOf).ShouldBe([0.015f, 0.0075f, 0f], "born at 0, then spread across the step");
@@ -74,6 +77,46 @@ public sealed class RocketTrailOutputTests
         IReadOnlyList<ParticleBatch> batches = effects.Build(eye, -Vector3.UnitY, Vector3.UnitZ, assets.ParticleMaterials);
 
         batches.Sum(batch => batch.Corners.Count).ShouldBeGreaterThanOrEqualTo(18, "the trail's three puffs reach the renderer");
+    }
+
+    /// <summary>
+    /// B1025: every system a projectile's class names is one the install declares, but a thrown bread's, which no file TF2 ships declares,
+    /// so TF2 draws none for it either.
+    /// </summary>
+    [Test]
+    public void Systems_EveryNameAProjectileCanAskFor_IsDeclaredByTheInstallButTheThrowables()
+    {
+        IReadOnlyDictionary<string, ParticleSystem> declared = MapCache.Load().ParticleSystemsByName;
+
+        declared.ContainsKey("trail_basic_red").ShouldBeFalse("the control: a name no file declares is missing");
+        ProjectileTrails.Systems.Where(name => !declared.ContainsKey(name)).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// B1025, D270: a seek knows where a projectile was for <see cref="FramePresenter.ShotTicks"/> before its landing, so a trail whose
+    /// particle lives longer would lose its far end.
+    /// </summary>
+    /// <remarks>
+    /// Two have no bound here, since `Remap Initial Scalar` writes their lives: the Air Strike's line, 4 s down to 2, and the Pomson's,
+    /// 0.7 at most (the files' own numbers, printed by `particle-system`). An orb's one particle lives 999,999 s and is locked to the orb.
+    /// </remarks>
+    [Test]
+    public void Systems_TheLongestAnyTrailsParticleLives_IsKeptByASeek()
+    {
+        const float Kept = FramePresenter.ShotTicks * IntervalPerTick;
+        IReadOnlyDictionary<string, ParticleSystem> declared = MapCache.Load().ParticleSystemsByName;
+        List<(string Name, double Lives)> lives =
+            [.. ProjectileTrails.Systems.Select(name => (name, ParticleEffect.LongestParticle(declared[name], declared)))];
+
+        lives.ShouldContain(("stunballtrail_red", 3d), "the control: the lives are read");
+        lives.Where(static one => one.Lives > Kept).Select(static one => one.Name).ShouldBe(
+        [
+            "rockettrail_airstrike_line", "drg_pomson_projectile", "dxhr_lightningball_parent_red", "dxhr_lightningball_parent_blue",
+            "spell_lightningball_parent_red", "spell_lightningball_parent_blue",
+        ]);
+        ParticleFunction line = declared["rockettrail_airstrike_line"].Initializers.Single(static one => one.Function == "Remap Initial Scalar");
+        Math.Max(line.Number("output minimum", 0d), line.Number("output maximum", 0d)).ShouldBe(4d);
+        Kept.ShouldBeGreaterThan(4f);
     }
 
     /// <summary>The rocket's own frame, as `MainForm` builds it for `PATTACH_POINT_FOLLOW`.</summary>

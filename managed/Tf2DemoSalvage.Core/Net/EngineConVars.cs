@@ -160,6 +160,9 @@ public static class EngineConVars
         // The predicted airblast's cost (`tf_weapon_flamethrower.cpp:70`).
         new("tf_flamethrower_burstammo", "20", Replicated: true, Cheat: true),
 
+        // When a sticky arms, which its pulse shows (`tf_weapon_grenade_pipebomb.cpp:51`).
+        new("tf_grenadelauncher_livetime", "0.8", Replicated: true, Cheat: true),
+
         // The Vaccinator's share of the bar a predicted charge needs (`tf_weapon_medigun.cpp:78`).
         new("weapon_medigun_resist_num_chunks", "4", Replicated: true, Cheat: true),
 

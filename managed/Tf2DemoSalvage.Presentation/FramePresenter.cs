@@ -264,8 +264,8 @@ public sealed partial class FramePresenter
     /// <returns>One clause a glow.</returns>
     public string GlowsUnsettled() => _frameParticles.GlowsUnsettled();
 
-    /// <summary>How many trails and bursts are running and how many quads the last frame built, for an instrument.</summary>
-    public (int Trails, int Bursts, int Quads) ParticleCounts => (_particles.Count, _particles.BurstCount, _frameParticles.Quads);
+    /// <summary>How many effects are running and how many quads the last frame built, for an instrument.</summary>
+    public (int Bursts, int Quads) ParticleCounts => (_particles.BurstCount, _frameParticles.Quads);
 
     /// <summary>The running bursts by effect name, with how many of each their caller no longer offers — a leak census.</summary>
     public IReadOnlyList<(string Name, int Live, int Unoffered, int Spent)> ParticleCensus() => _particles.Census();
@@ -295,8 +295,8 @@ public sealed partial class FramePresenter
     /// <summary>The particle phase's work, ever (finding 84), carried from `ParticleEffects` where each was counted.</summary>
     public ParticleWork ParticleWork => new(_particles.Alive, _particles.Steps, _particles.Slept, _particles.Gathered);
 
-    /// <summary>What else the frame keeps alive, for the same census: projectile trails and decals on models.</summary>
-    public (int Trails, int ModelDecals) KeptCounts => (_particles.Count, ClientDecals.Of(Host)?.Models.Count ?? 0);
+    /// <summary>What else the frame keeps alive, for the same census: decals on models.</summary>
+    public int ModelDecals => ClientDecals.Of(Host)?.Models.Count ?? 0;
 
     /// <summary>
     /// `RemoveAllDecalsFromAllModels`, which the engine's restore calls on `MATERIAL_RESTORE_VERTEX_FORMAT_CHANGED`
@@ -655,21 +655,13 @@ public sealed partial class FramePresenter
             GlowFadeSeconds(_frame, CaptureFadeSeconds),
             _frame.ViewportHeight,
             _frame.DoPixelVisibility,
-            _models,
             _frame.ShownTick,
-            seeked,
             _models.WorldView,
-            _frame.Playing,
-            _moment.FrameClock,
             Host);
 
         ParticleWorld.Take(_particles.Query, _frame.Loaded?.Level, _frame.Loaded?.Lighting, Host, _moments.Players);
 
-        bool trails = _frameParticles.Trails(particles);
-
-        partAt = Part("camera particles/trails", partAt);
-
-        if (trails)
+        if (_frameParticles.HasSystems(particles))
         {
             _bursts.Parts = Parts;
             _overheals.Clear();

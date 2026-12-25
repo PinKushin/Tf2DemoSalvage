@@ -1572,15 +1572,10 @@ public sealed class MomentScene : IGameSystemPerFrame
         }
     }
 
-    /// <summary>The clock the last moment shown was handed, or null when none was set (B876 session 5m).</summary>
-    public ClientClock? FrameClock { get; private set; }
-
-    /// <summary>The frame's clock, for the effects drawn after the moment and the live corpses' ages (B876 session 5m).</summary>
+    /// <summary>The frame's clock, for the live corpses' ages (B876 session 5m).</summary>
     /// <param name="info">The moment.</param>
     private void TakeFrameClock(in MomentInfo info)
     {
-        FrameClock = info.SetClock;
-
         // A seek's own after one. The record's pass took its clock when it started and keeps it.
         if (info.SetClock is { } frameClock)
         {

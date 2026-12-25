@@ -18,10 +18,16 @@ internal sealed class FixedFacts(IReadOnlyDictionary<string, ModelFacts> facts) 
     public string? TauntProp(int tauntItem, int playerClass) => null;
 
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) =>
-        attributeClass == Hooked ? 1f : value;
+        attributeClass == Hooked ? Answer : value;
 
-    /// <summary>The attribute class every source has at 1, or null for none.</summary>
+    /// <summary>The attribute class every source answers <see cref="Answer"/> for, or null for none.</summary>
     public string? Hooked { get; init; }
 
-    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
+    /// <summary>What <see cref="Hooked"/> answers.</summary>
+    public float Answer { get; init; } = 1f;
+
+    /// <summary>Whether it is Halloween.</summary>
+    public bool Halloween { get; init; }
+
+    public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => Halloween;
 }

@@ -105,6 +105,12 @@ public readonly record struct SceneEffectDispatch(
 
     /// <summary>Whether `StopEmissionAndDestroyImmediately` has taken it, particles and all.</summary>
     public bool Removed { get; init; }
+
+    /// <summary>
+    /// For one a projectile's class made on it (<see cref="ProjectileTrails"/>), when the client made the projectile
+    /// (<see cref="ClientEntity.Created"/>), which tells it from a later entity in its place; else null.
+    /// </summary>
+    public (float CurTime, float X, float Y, float Z)? Projectile { get; init; }
 }
 
 /// <summary>What a view model's particle event needs that only the install and the view know (B963).</summary>
@@ -276,6 +282,8 @@ public sealed class EffectDispatchFeed
     /// <param name="skip"><see cref="SceneEffectDispatch.Skip"/> for a map's own, which is then <see cref="SceneEffectDispatch.Standing"/>; else null.</param>
     /// <param name="points"><see cref="SceneEffectDispatch.Points"/>.</param>
     /// <param name="whoeverWatches"><see cref="SceneEffectDispatch.WhoeverWatches"/>.</param>
+    /// <param name="projectile"><see cref="SceneEffectDispatch.Projectile"/>.</param>
+    /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null for neither.</param>
     /// <param name="named"><see cref="SceneEffectDispatch.AttachmentName"/>.</param>
     /// <param name="flame"><see cref="SceneEffectDispatch.Flame"/>.</param>
     /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
@@ -291,13 +299,17 @@ public sealed class EffectDispatchFeed
         float? skip = null,
         IReadOnlyList<(int Point, int Entity)>? points = null,
         bool whoeverWatches = false,
+        (float CurTime, float X, float Y, float Z)? projectile = null,
+        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null,
         string? named = null,
         float? flame = null)
     {
         Create(new SceneEffectDispatch(
-            tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0)
+            tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0,
+            CustomColours: colours is not null, ColourOne: colours?.One ?? default, ColourTwo: colours?.Two ?? default)
         {
             Bearer = bearer,
+            Projectile = projectile,
             System = system,
             OnViewModel = viewModel,
             Standing = skip is not null,

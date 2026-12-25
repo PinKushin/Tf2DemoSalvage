@@ -182,7 +182,10 @@ public sealed class LoadedMap
                 CritBoostEffects.EffectName(2),
                 CritBoostEffects.EffectName(3),
 
-                // What a minigun and a flamethrower make on themselves (B1023), the same way.
+                // Every projectile's trail, likewise (B1025).
+                .. ProjectileTrails.Systems,
+
+                // And what a minigun and a flamethrower make on themselves (B1023).
                 .. WeaponEffect.Systems,
             ];
 

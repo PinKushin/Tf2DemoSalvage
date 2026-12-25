@@ -51,64 +51,17 @@ public sealed class ParticleCallerConformanceTests
         effects.BurstParticles(1)!.Age.ShouldBe(Interval * 0.5f, 1e-6f);
     }
 
-    [Test]
-    public void Update_ATrailFirstSeenOnAPlayedFrame_SimulatesNothingOnItsCreationFrame()
-    {
-        ParticleEffects effects = new();
-        ParticleSystem trail = Emitting(key: 1, tick: 0).Definition;
-
-        // The frame before, with no rocket.
-        effects.Update([], trail, Interval, null, 0, 0.5d);
-
-        // A rocket that started on tick 1 appears in the frame at 1.25; then the next frame.
-        effects.Update([(7, Along(5f), Along(0f), 0)], trail, Interval, null, 1, 1.25d);
-        float atCreation = effects.TrailEffect(7)!.Particles.Age;
-        int bornAtCreation = effects.TrailEffect(7)!.Particles.Count;
-
-        effects.Update([(7, Along(10f), Along(0f), 1)], trail, Interval, null, 2, 2d);
-
-        (atCreation, bornAtCreation).ShouldBe((0f, 0));
-        effects.TrailEffect(7)!.Particles.Age.ShouldBe(Interval * 0.75f, 1e-6f, "the second frame's own time; no replay on it");
-    }
-
-    /// <remarks>The opening is not a played frame: a rocket fired at 50 and met at 120 replays along its path (B375).</remarks>
-    [Test]
-    public void Update_TheOpeningFrameEarlyInADemo_ReplaysATrailMetInFlight()
-    {
-        ParticleEffects effects = new();
-        ParticleSystem trail = Emitting(key: 1, tick: 0).Definition;
-
-        effects.Update([(7, Along(70f), Along(0f), 70)], trail, Interval, null, 120, 120d);
-
-        effects.TrailEffect(7)!.Particles.Age.ShouldBe(70 * Interval, 1e-4f, "seventy ticks replayed");
-    }
-
     /// <remarks>A new demo's opening is an opening too: `Clear` forgets the last demo's clock, so its first frame replays.</remarks>
     [Test]
-    public void Update_TheOpeningAfterClear_ReplaysATrailMetInFlight()
+    public void Bursts_TheOpeningAfterClear_ReplayFromTheirOwnTick()
     {
         ParticleEffects effects = new();
-        ParticleSystem trail = Emitting(key: 1, tick: 0).Definition;
 
-        effects.Update([], trail, Interval, null, 40, 40d);
+        effects.Bursts([], Interval, null, 40, 40d);
         effects.Clear();
-        effects.Update([(7, Along(50f), Along(0f), 50)], trail, Interval, null, 100, 100d);
+        effects.Bursts([Emitting(key: 1, tick: 50)], Interval, null, 100, 100d);
 
-        effects.TrailEffect(7)!.Particles.Age.ShouldBe(50 * Interval, 1e-4f, "fifty ticks replayed, not a creation frame");
-    }
-
-    /// <remarks>The trail twin of the burst seek control: a seek's frame is not played, so a trail met on it replays.</remarks>
-    [Test]
-    public void Update_ATrailFirstSeenOnASeek_ReplaysFromItsRocketsStart()
-    {
-        ParticleEffects effects = new();
-        ParticleSystem trail = Emitting(key: 1, tick: 0).Definition;
-
-        effects.Update([], trail, Interval, null, 0, 0.5d);
-        // Started on tick 1, after the last frame — so only the seek flag tells this frame from a creation frame.
-        effects.Update([(7, Along(5f), Along(0f), 2)], trail, Interval, null, 3, 3.25d, seeked: true);
-
-        effects.TrailEffect(7)!.Particles.Age.ShouldBe(2 * Interval, 1e-6f, "two ticks replayed from the rocket's start");
+        effects.BurstParticles(1)!.Age.ShouldBe(50 * Interval, 1e-4f, "fifty ticks replayed, not a creation frame");
     }
 
     private static ParticleControlPoint Along(float x) =>

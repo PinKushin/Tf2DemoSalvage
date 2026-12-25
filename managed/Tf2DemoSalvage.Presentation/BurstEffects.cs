@@ -393,8 +393,11 @@ public sealed class BurstEffects
     /// <summary>What an owned effect asks of its owner as it is stepped.</summary>
     /// <param name="DormantAt"><see cref="ParticleBurst.DormantAt"/>.</param>
     /// <param name="Model"><see cref="ParticleBurst.Model"/>: `SetControlPointEntity`, which every attach type but a custom origin makes.</param>
+    /// <param name="Colours">Its colors' points, which never move (<see cref="ColoursOf"/>).</param>
     private readonly record struct OwnerAsked(
-        Func<int, bool> DormantAt, Func<(IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)?>? Model);
+        Func<int, bool> DormantAt,
+        Func<(IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)?>? Model,
+        List<(int Point, ParticleControlPoint At)>? Colours);
 
     /// <summary>One list of effects made from an entity, each of which runs until Valve ends it.</summary>
     private sealed class OwnedWalk(long keys)
@@ -442,6 +445,12 @@ public sealed class BurstEffects
 
     /// <summary>Whether this frame was played rather than landed: set once per <see cref="StepOver"/>, before any offer.</summary>
     private bool _played;
+
+    /// <summary>Whether this frame was played and shows no earlier a moment than the last, fraction included: a pause can step back inside its tick.</summary>
+    private bool _forward;
+
+    /// <summary>The moment the bursts were last offered at, fraction included.</summary>
+    private double _offeredShown = double.MinValue;
 
     /// <summary>
     /// Offers a let-go one-shot (a muzzle flash, an entity-less or TF dispatch) every played frame, as before B577's
@@ -680,6 +689,8 @@ public sealed class BurstEffects
         // frame may leave out what `ParticleEffects` already let go (finding 86).
         _played = !frame.Seeked && tick >= _offeredTick;
         _offeredTick = tick;
+        _forward = _played && frame.ShownTick >= _offeredShown;
+        _offeredShown = frame.ShownTick;
 
         // The client's clock, set before any offerer runs, so the heal beams' fade reads it too.
         _particles.Clock = source.Clock;
@@ -778,20 +789,59 @@ public sealed class BurstEffects
     internal void KeepDrawn(
         IMomentSource source, int tick, IReadOnlyList<ScenePlayer> players, IReadOnlyList<SceneDormantPlayer> dormant, bool playing)
     {
+        ForgetOthers(source);
+
+        if (playing || !_drawn.Holds(tick))
+        {
+            _drawn.Keep(tick, players, dormant);
+            KeepShots((source as DemoMoments)?.Host?.Entities, tick, posed: true);
+
+            if ((source as DemoMoments)?.Host?.Entities is { } entities)
+            {
+                _flames.Keep(tick, entities, flame => MuzzleOf(flame, entities));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Where every projectile stands on a tick a seek plays before its window, which draws none (<see cref="FramePresenter.ShotTicks"/>):
+    /// the host plays the tick as a frame, so its place is the interpolated one the window's ticks draw it at.
+    /// </summary>
+    internal void KeepShots(DemoMoments source, int tick)
+    {
+        ForgetOthers(source);
+        _drawn.Keep(tick, [], []);
+        KeepShots(source.Host?.Entities, tick, posed: false);
+    }
+
+    private void ForgetOthers(IMomentSource source)
+    {
         if (!ReferenceEquals(source, _drawnOf))
         {
             _drawnOf = source;
             _drawn.Forget();
             _flames.Forget();
         }
+    }
 
-        if (playing || !_drawn.Holds(tick))
+    /// <summary>The same of every projectile, for the trails (B1025); undrawn, by its place alone.</summary>
+    private void KeepShots(ClientEntityList? entities, int tick, bool posed)
+    {
+        if (entities is null)
         {
-            _drawn.Keep(tick, players, dormant);
+            return;
+        }
 
-            if ((source as DemoMoments)?.Host?.Entities is { } entities)
+        foreach (ClientEntity entity in entities.All)
+        {
+            if (entity is { Projectile: not ProjectileKind.None, Created: { } made })
             {
-                _flames.Keep(tick, entities, flame => MuzzleOf(flame, entities));
+                string tail = entity.Arrow == ArrowFamily.None ? "trail" : "muzzle";
+
+                _drawn.KeepShot(tick, entity.Index, new DrawnShot(
+                    made,
+                    (posed ? _models.AbsOrigin(entity.Index) : null) ?? StandsAt(entity),
+                    posed && entity.Projectile == ProjectileKind.Rocket ? _models.AttachmentPoint(entity.Index, tail) : null));
             }
         }
     }
@@ -2596,7 +2646,7 @@ public sealed class BurstEffects
     /// </code>
     /// **A following effect is offered its attachment's pose every frame**, which is `PATTACH_POINT_FOLLOW`. An entity
     /// not posed here starts nothing, standing in for the dormancy refusal. **Not built**, and absent from f12's 1,309:
-    /// a following effect's `m_vStart` offset, custom colours, and the Pyrovision translation.
+    /// a following effect's `m_vStart` offset, and the Pyrovision translation.
     /// </remarks>
     private void AddParticleDispatches(int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
@@ -2753,7 +2803,8 @@ public sealed class BurstEffects
             {
                 walk.Asked[index] = asked = new OwnerAsked(
                     DormancyOf(_frame.Dormancy, dispatch.Entity),
-                    dispatch.DamageType == AttachCustomOrigin ? null : () => _models.PosedHitboxes(dispatch.Entity));
+                    dispatch.DamageType == AttachCustomOrigin ? null : () => _models.PosedHitboxes(dispatch.Entity),
+                    ColoursOf(dispatch));
             }
 
             AddParticleEffect(walk.Keys + index, dispatch, names, systems, stopped, asked);
@@ -2873,14 +2924,10 @@ public sealed class BurstEffects
                 Undrawn = undrawn || skipped,
                 Standing = dispatch.Standing,
                 Skip = dispatch.Skip,
-                Points = PointsOf(dispatch),
+                Points = dispatch.Points is null ? owner?.Colours ?? ColoursOf(dispatch) : PointsOf(dispatch),
 
-                // What a condition puts on a player trails where he went, as the pluses do; anything else replays where it is now.
-                History = dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
-                    ? then => (_drawn.PlayersAt(then).TryGetValue(dispatch.Entity, out ScenePlayer was)
-                        ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
-                        : at, null)
-                    : null,
+                // Read by a rebuild alone, which a projectile's running on a frame no earlier than the last is not (`ParticleEffects.Bursts`).
+                History = _forward && dispatch.Projectile is not null && _particles.BurstParticles(key) is not null ? null : PathOf(dispatch, at),
             };
 
             if (remember)
@@ -2892,6 +2939,48 @@ public sealed class BurstEffects
                 _burstsNow.Add(burst);
             }
         }
+    }
+
+    /// <summary>
+    /// Where an effect's point was on an earlier tick: what a condition puts on a player trails where he went, as the pluses do, and a
+    /// projectile's along its own path (B1025). A tick no frame drew is answered with where it is now, which only a replay from more than
+    /// the seek's window ago asks, past what its particles live. Null for anything else, which replays where it is now.
+    /// </summary>
+    private Func<int, (ParticleControlPoint At, ParticleControlPoint? End)>? PathOf(SceneEffectDispatch dispatch, ParticleControlPoint now)
+    {
+        if (dispatch.Projectile is { } born)
+        {
+            return then => (_drawn.ShotAt(then, dispatch.Entity, born) is { } was ? HeldBy(dispatch, was) : now, null);
+        }
+
+        return dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
+            ? then => (_drawn.PlayersAt(then).TryGetValue(dispatch.Entity, out ScenePlayer was)
+                ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
+                : now, null)
+            : null;
+    }
+
+    /// <remarks>
+    /// ponytail: on a tick before the window, which poses nothing, an attachment's place is its projectile's origin. Of the trails on one,
+    /// only the Air Strike's line has particles that live to show it; a flaming arrow's, on its `muzzle`, are gone by the landing.
+    /// </remarks>
+    private static ParticleControlPoint HeldBy(SceneEffectDispatch dispatch, DrawnShot shot) =>
+        dispatch.DamageType == AttachPointFollow ? shot.Tail ?? shot.Stands : shot.Stands;
+
+    /// <summary>
+    /// A projectile's effect: on it while it is there, and where it was last drawn once it is gone, as `CNewParticleEffect` keeps its last
+    /// points when its owner dies (B1025). An entity made since in its place is not it.
+    /// </summary>
+    private ParticleControlPoint? ShotPoint(SceneEffectDispatch dispatch, (float CurTime, float X, float Y, float Z) born)
+    {
+        if (_frame.Entities?.Get(dispatch.Entity) is { Created: { } made } entity && made == born)
+        {
+            return dispatch.DamageType == AttachPointFollow
+                ? _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment)
+                : _models.AbsOrigin(dispatch.Entity) ?? StandsAt(entity);
+        }
+
+        return _drawn.LastShot(_frame.Tick, dispatch.Entity, born) is { } last ? HeldBy(dispatch, last) : null;
     }
 
     /// <summary>`m_nSkipRenderControlPoint` (particles_new.cpp:541-571): a view from the entity that point is on does not draw the effect.</summary>
@@ -2911,17 +3000,20 @@ public sealed class BurstEffects
     private static ParticleControlPoint StandsAt(ClientEntity entity) =>
         Turned(default(SceneEffectDispatch) with { Origin = entity.AbsOrigin, Angles = entity.AbsAngles });
 
+    /// <summary>`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2` (`effect_dispatch_data.h:37-38`, `c_particle_system.cpp:246-251`); null for none.</summary>
+    private static List<(int Point, ParticleControlPoint At)>? ColoursOf(SceneEffectDispatch dispatch) => dispatch.CustomColours
+        ? [
+            (9, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourOne.X, dispatch.ColourOne.Y, dispatch.ColourOne.Z))),
+            (10, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourTwo.X, dispatch.ColourTwo.Y, dispatch.ColourTwo.Z))),
+        ]
+        : null;
+
     /// <summary>The further control points, each where its entity is now (`AddControlPoint`); one whose entity is gone is left out.</summary>
-    private List<(int Point, ParticleControlPoint At)>? PointsOf(SceneEffectDispatch dispatch)
+    private List<(int Point, ParticleControlPoint At)> PointsOf(SceneEffectDispatch dispatch)
     {
-        if (dispatch.Points is not { } points)
-        {
-            return null;
-        }
+        List<(int Point, ParticleControlPoint At)> placed = ColoursOf(dispatch) ?? [];
 
-        List<(int Point, ParticleControlPoint At)> placed = [];
-
-        foreach ((int number, int entity) in points)
+        foreach ((int number, int entity) in dispatch.Points ?? [])
         {
             if (_models.AbsOrigin(entity) is { } posed)
             {
@@ -2989,6 +3081,11 @@ public sealed class BurstEffects
         if (dispatch.OnViewModel is { } held)
         {
             return ViewModelPoint(held);
+        }
+
+        if (dispatch.Projectile is { } born)
+        {
+            return ShotPoint(dispatch, born);
         }
 
         // **What a player's animation makes is seen from outside him alone**: the view in his eyes takes his render handle, and

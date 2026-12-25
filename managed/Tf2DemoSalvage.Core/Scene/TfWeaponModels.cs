@@ -1212,7 +1212,7 @@ internal sealed class TfWeaponModels
     private const string PlayerParityProperty = "DT_AttributeManager.m_iReapplyProvisionParity";
 
 
-    private const string OwnerEntityProperty = "DT_BaseEntity.m_hOwnerEntity";
+    internal const string OwnerEntityProperty = "DT_BaseEntity.m_hOwnerEntity";
 
     private const string SetWeaponMode = "set_weapon_mode";
 
@@ -1242,7 +1242,7 @@ internal sealed class TfWeaponModels
 
     private const string GameRulesClass = "CTFGameRulesProxy";
 
-    private const string MapHolidayTypeProperty = "DT_TFGameRules.m_nMapHolidayType";
+    internal const string MapHolidayTypeProperty = "DT_TFGameRules.m_nMapHolidayType";
 
     private const string TauntIndexProperty = "DT_TFPlayerShared.m_iTauntIndex";
 

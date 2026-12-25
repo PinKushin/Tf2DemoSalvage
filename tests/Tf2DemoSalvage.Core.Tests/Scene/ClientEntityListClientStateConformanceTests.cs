@@ -71,7 +71,6 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<TempEntities>k__BackingField",
         "<ClientSounds>k__BackingField",
         "<FlameWorld>k__BackingField",
-        "<PointContents>k__BackingField",
         "<Table>k__BackingField", // the host's table of this schema's entities, set as each flame manager's packet is read
         "<ClientDecals>k__BackingField",
         "<ClientTempModels>k__BackingField",
@@ -80,6 +79,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<ScenePlans>k__BackingField",
         "<ItemDefinitionAttribute>k__BackingField",
         "<Install>k__BackingField",
+        "<PlayerAttribute>k__BackingField",
+        "<PointContents>k__BackingField",
         "<ClientConVars>k__BackingField",
 
         // Set by the host when it builds the list (`ReadDataTables`), each packet before its entities, or each frame.

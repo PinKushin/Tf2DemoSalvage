@@ -839,6 +839,131 @@ public sealed class BurstEffectsStepTests
     }
 
     /// <remarks>
+    /// B1025: a trail hangs on its attachment or its projectile's origin, posed or not; the projectile gone, it stays where it was last
+    /// drawn (`CNewParticleEffect` keeps its points), and one made since in its place does not take it.
+    /// </remarks>
+    [TestCase(1)]
+    [TestCase(4)]
+    public void StepOver_AProjectilesTrail_FollowsItAndStaysWhereItEnded(int attach)
+    {
+        const int Rocket = 300;
+        const int Tail = 2;
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        ClientEntity rocket = Projectile(entities, Rocket, born: 1.5f);
+        ParticleControlPoint ended = ParticleControlPoint.Unoriented(new Vector3(200f, 0f, 0f));
+
+        feeds.Dispatches.Create(Rocket, "rocketjump_smoke", attach, attach == 4 ? Tail : -1, 100, projectile: rocket.Created);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities };
+        rocket.Origin[0] = 50f;
+        models.Numbered[(Rocket, Tail)] = ParticleControlPoint.Unoriented(new Vector3(40f, 0f, 0f));
+
+        bursts.StepOver(frame, World());
+        bursts.Bursts.ShouldHaveSingleItem().At.At.X.ShouldBe(attach == 4 ? 40f : 50f, "not posed, its origin is the client's");
+
+        bursts.Drawn.Keep(104, [], []);
+        bursts.Drawn.KeepShot(104, Rocket, new DrawnShot(rocket.Created!.Value, ended, ended));
+        bursts.Drawn.Keep(105, [], []);
+        feeds.Dispatches.StopEmission(Rocket, 105);
+        entities.Remove(Rocket);
+        bursts.StepOver(frame with { Tick = 106, ShownTick = 106 }, World());
+        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ended);
+
+        Projectile(entities, Rocket, born: 1.6f).Origin[0] = 900f;
+        models.Numbered[(Rocket, Tail)] = ParticleControlPoint.Unoriented(new Vector3(900f, 0f, 0f));
+        bursts.StepOver(frame with { Tick = 107, ShownTick = 107 }, World());
+        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ended, "the next projectile there is not it");
+    }
+
+    /// <summary>B1025, D270: a seek replays a trail through each place its projectile was drawn, an arc's as a line's.</summary>
+    [Test]
+    public void StepOver_AProjectilesTrail_ReplaysThroughWhereItWasDrawn()
+    {
+        const int Pipe = 300;
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        ClientEntity pipe = Projectile(entities, Pipe, born: 1.5f);
+        (BurstEffects bursts, _, _) = Presenter();
+
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities };
+
+        feeds.Dispatches.Create(Pipe, "rocketjump_smoke", 1, -1, 100, projectile: pipe.Created);
+
+        // The demo's first frame, before which nothing is kept.
+        bursts.StepOver(frame, World());
+        bursts.Drawn.Keep(101, [], []);
+        bursts.Drawn.KeepShot(101, Pipe, new DrawnShot(pipe.Created!.Value, ParticleControlPoint.Unoriented(new Vector3(10f, 0f, 30f)), null));
+        bursts.Drawn.Keep(102, [], []);
+        bursts.Drawn.KeepShot(102, Pipe, new DrawnShot((9f, 0f, 0f, 0f), ParticleControlPoint.Unoriented(new Vector3(99f, 0f, 0f)), null));
+        pipe.Origin[0] = 30f;
+
+        bursts.StepOver(frame with { Tick = 103, ShownTick = 103, Seeked = true }, World());
+
+        Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> path = bursts.Bursts.ShouldHaveSingleItem().History.ShouldNotBeNull();
+        path(101).At.At.ShouldBe(new Vector3(10f, 0f, 30f));
+        path(102).At.At.ShouldBe(new Vector3(30f, 0f, 0f), "another projectile's place: where it is now");
+
+        bursts.StepOver(frame with { Tick = 104, ShownTick = 104.5 }, World());
+        bursts.Bursts.ShouldHaveSingleItem().History.ShouldBeNull("running and played on, nothing reads it");
+        bursts.StepOver(frame with { Tick = 104, ShownTick = 104 }, World());
+        bursts.Bursts.ShouldHaveSingleItem().History.ShouldNotBeNull("a pause back inside the tick, which rebuilds it");
+    }
+
+    /// <summary>
+    /// B1025, D270: a rocket gone before the seek's window left its line four seconds long; its place on the undrawn ticks before the window
+    /// is its origin's, its `trail` not posed, and the line stays where the last of them had it.
+    /// </summary>
+    [Test]
+    public void StepOver_ARocketGoneBeforeTheWindow_LeavesItsTrailWhereItWasLast()
+    {
+        const int Rocket = 300;
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        (float CurTime, float X, float Y, float Z) born = (1.5f, 0f, 0f, 0f);
+        ParticleControlPoint last = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
+        (BurstEffects bursts, _, _) = Presenter();
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities };
+
+        feeds.Dispatches.Create(Rocket, "rocketjump_smoke", 4, 2, 100, projectile: born);
+        bursts.StepOver(frame, World());
+        bursts.Drawn.Keep(110, [], []);
+        bursts.Drawn.KeepShot(110, Rocket, new DrawnShot(born, last, Tail: null));
+        feeds.Dispatches.StopEmission(Rocket, 111);
+        int landing = 110 + FramePresenter.PreRollTicks + 40;
+
+        bursts.StepOver(frame with { Tick = landing, ShownTick = landing, Seeked = true }, World());
+
+        ParticleBurst line = bursts.Bursts.ShouldHaveSingleItem();
+        (line.At, line.Undrawn).ShouldBe((last, false));
+        line.History.ShouldNotBeNull()(110).At.ShouldBe(last);
+    }
+
+    /// <summary>B1025: `CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2` are control points 9 and 10 (`effect_dispatch_data.h:37-38`).</summary>
+    [Test]
+    public void StepOver_AnEffectWithItsOwnColors_CarriesThemInPointsNineAndTen()
+    {
+        EffectFeeds feeds = new();
+        feeds.Dispatches.Create(Sentry, "rocketjump_smoke", 1, -1, 100, colours: ((0.1f, 0.2f, 0.3f), (0.4f, 0.5f, 0.6f)));
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Origins[Sentry] = ParticleControlPoint.Unoriented(Vector3.Zero);
+
+        bursts.StepOver(Frame(Timeline(), 100) with { Effects = feeds }, World());
+
+        bursts.Bursts.ShouldHaveSingleItem().Points.ShouldNotBeNull().Select(static one => (one.Point, one.At.At))
+            .ShouldBe([(9, new Vector3(0.1f, 0.2f, 0.3f)), (10, new Vector3(0.4f, 0.5f, 0.6f))]);
+    }
+
+    private static ClientEntity Projectile(ClientEntityList entities, int index, float born)
+    {
+        ClientEntity made = entities.Create(index);
+        made.Projectile = ProjectileKind.Rocket;
+        made.Created = (born, 0f, 0f, 0f);
+
+        return made;
+    }
+
+    /// <remarks>
     /// B963: a step's print stays where it was made, its colour in control point 1 (`c_tf_player.cpp:9230-9254`). The one made
     /// for a player not drawn (`tf_player_shared.cpp:12157-12190`) is seen in his eyes alone, and his animation's from anywhere
     /// else: undrawn, he walks no event (`c_baseanimating.cpp:3567-3572`). Neither asks a pose of him.
