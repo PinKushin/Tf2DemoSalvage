@@ -50809,13 +50809,33 @@ What each weapon does now, on the host's frame for every player's weapon:
 - **The flame** (`ClientFlameManager`): the points of `CTFFlameManager`, flown on the client, with the effect they drive.
 
 A seek lands with the loops at the volume and pitch playing there would have, and with the flame replayed over the ticks before it from the points each tick
-had. The sounds stop on a weapon switch, a death, an entity out of view and its removal, each held by a test.
+had. The sounds stop on a weapon switch, a death and the weapon's removal, each held by a test; out of view a flamethrower's stop, and a minigun plays on,
+as TF2's does (`tf_weapon_minigun.cpp:1168-1190`).
 
 *Measured* with the `weapon-patches` probe on `Demo1_117000_HeavyKritz` to tick 20,000: 30 bursts of the recorder's minigun, 5 of others', 51 flames and 17
 airblasts of others, each with its sounds and effects, and at the end only pilot lights still playing. *Looked at*: the recorder's muzzle flash, and another
-pyro's flame from the side at ticks 2285 to 2355, played and landed on by a seek, which show the same flame. *Heard by nobody*: the exported clip's level rises
-as the minigun fires (tick 2276) and falls as it stops (2988). **Not compared with TF2**; no film has a firing minigun or flamethrower. Cost: none
-found, and no limit on it either (`docs/measurements/2026-12-25-flame-and-minigun-cost.md`). What is left: B1033.
+pyro's flame from the side at ticks 2285 to 2355, played and landed on by a seek, which show the same flame. Cost: none
+found, and no limit on it either (`docs/measurements/2026-12-25-flame-and-minigun-cost.md`), measured before the draw order below was added. What is left:
+B1033.
+
+**Compared with TF2 (2026-12-25)**, films of `b1023pyro.dem` and `b1023pyro2.dem` at 30 pictures a second from both, `viewmodel_fov 54`. What they showed
+wrong, and what each was; four of the five reached further than the flamethrower:
+- *The flame far too bright.* `$addself` materials (41 shipped) were blended as premultiplied while the shader never multiplied by alpha. And **no
+  effect's particles were sorted**: TF2 draws a collection from its farthest particle to its nearest, and drops those behind a camera inside it. *Measured*
+  over 38 pictures of ticks 580 to 1246: red, green and blue 218/200/181 and 4,137 white pixels before, 186/158/138 and 65 now, TF2 185/157/135 and 55.
+- *No airblast rings.* A particle whose material is a `Refract` drew nothing at all; `effects/conc_warp` is one. The rings are there now at the ticks
+  looked at (1076, 1080, 1135, 1189).
+- *An airblast fired while the flame is held was missing.* The recorder's prediction refused every trigger while the gun was lit.
+- *The flame's sound did not dip as its start fades into its loop.* TF2 does not advance a looping sound at zero volume, so the loop runs 3,072 samples
+  behind the start, two pictures of the film, as ours now does (finding 124), and the two no longer add up in step. Ours started both on one sample.
+- *The flame's blue root in the wrong place.* In the pyro's own eyes TF2 asks the model in the hands for its muzzle, not the gun on the body.
+
+*Still different*: our flame's middle is 6 pixels lower in 720 and its lit area a tenth larger, and not explained: the points' path, the particles'
+operators and the material each match what was read. A spectator's levels wait for B1038.
+
+**Review 1 (2026-12-25)** fixed, beside those: a rage bonus read from the shooter and not from each gun; a gun's sounds, crit and hit flags kept over an entity
+that leaves and returns; the order of the accuracy and Mmmph sounds; a flame that lived on past its manager, or ended with the next one; flames that burned
+through solid props; a sound started at pitch 0, which TF2 ignores, and one changed to it, which TF2 holds silent.
 
 ## B1033 — what the minigun and flamethrower still do not do (2026-12-25) — OPEN
 
@@ -50824,12 +50844,15 @@ found, and no limit on it either (`docs/measurements/2026-12-25-flame-and-minigu
 - the recorder's own Phlogistinator sparks (`drg_bison_idle`) now and then while it holds any rage (`ClientEffectsThink`, `:2650`);
 - another player's Halloween flame is drawn as a plain one: his client flag is set on a `recalculate_holidays` event, which is not read here
   (`:2133`, `:2170`);
-- the recorder's flame begins at the view model's muzzle, where TF2 asks the undrawn weapon on his body, some units away;
 - a flame's point does not go out in a brush entity's water (`func_water_analog`), only in the map's own;
 - the recorder's minigun changes its sound as the frame's data arrives, where his TF2 changes it in prediction: the same frame, except one that read no
   packet.
 
-*Fix to try*: the first two are one more patch and effect on `ClientFlamethrower`; the third needs the event.
+*Read* (disassembly of the SDK's `particles.lib`, `s_GenerateData`), and wider than these weapons: a particle is drawn at its `ALPHA` times its `ALPHA2`
+(attribute 16), which nothing here holds. 26 shipped functions write it (B984's count).
+
+*Fix to try*: the first two are one more patch and effect on `ClientFlamethrower`; the third needs the event; `ALPHA2` needs one more attribute in
+`ParticleStore`, written by `ParticleRemaps` and read as the cards are built.
 
 ## B1032 — projectiles the client makes itself are not drawn at all: syringes, the Dragon's Fury's fireball, old demos' Bison and Pomson shots (2026-12-25) — OPEN
 
@@ -50878,7 +50901,8 @@ pixels round the hit TF2's picture goes from (119, 106, 91) to (117, 105, 90), s
 ours goes from (94, 84, 72) to (134, 126, 115), a white puff. The flecks and the mark agree. Every bullet's impact takes the same path
 (`FX_DebrisFlecks`, `c_impact_effects.cpp:258-480`), unchanged since B415, so it is in the released versions, by the code.
 *Read here*: the puff takes `SurfaceColour.At`'s color, as the flecks do. *Not known*: which half is wrong, the color or how the puff is drawn
-with it. The floor is darker here as well, before the hit. *Next*: log the color at that hit, and work out what TF2's would be.
+with it. The floor is darker here as well, before the hit. *Not the cause of B1023's bright flame*: the puff's material is an `UnlitGeneric`, which has no
+`$addself`. *Next*: log the color at that hit, and work out what TF2's would be.
 
 ## B1027 — `--movie` could crash the viewer after its clip was written (2026-12-25) — FIXED
 
@@ -52044,6 +52068,7 @@ every side and holds the carried one; the frame count's hand-over is held by
 `DemoHostConformanceTests.RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`. The entities themselves still
 go, so prediction counters are carried without the slots they index. The local player is made again too, which reverts
 the carried `snd_soundmixer` (B1019, `c_baseplayer.cpp:836-839`) until the next soundscape; the engine's keeps it.
+A weapon's loop playing then (B1023) is told no stop, so it would play on: the patches that would end it went with the old list.
 
 The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
 the engine's does. A delta before it would restore slots that hold only the networked copy. *Interpolated*: no demo is

@@ -97,11 +97,8 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>For one a weapon keeps on itself, its attachment by name, asked of the model drawn; null where <see cref="Attachment"/> says it.</summary>
     public string? AttachmentName { get; init; }
 
-    /// <summary>
-    /// For a flamethrower's flame, <see cref="ClientFlameManager.Born"/> of the manager at <see cref="Entity"/>, whose points it is drawn along;
-    /// null for any other.
-    /// </summary>
-    public float? Flame { get; init; }
+    /// <summary>Whether it is a flamethrower's flame, drawn along the points of the manager at <see cref="Entity"/> while that one holds it.</summary>
+    public bool Flame { get; init; }
 
     /// <summary>Whether `StopEmissionAndDestroyImmediately` has taken it, particles and all.</summary>
     public bool Removed { get; init; }
@@ -302,7 +299,7 @@ public sealed class EffectDispatchFeed
         (float CurTime, float X, float Y, float Z)? projectile = null,
         ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null,
         string? named = null,
-        float? flame = null)
+        bool flame = false)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0,

@@ -13,62 +13,81 @@ namespace Tf2DemoSalvage.Presentation;
 /// Each flame's points and muzzle on the ticks a landing steps its effect over again (B1023, D270), as <see cref="DrawnPlayerHistory"/> keeps
 /// the players. No particle of a flame lives two seconds.
 /// </summary>
+/// <remarks>
+/// Kept by the effect a manager held (<see cref="ClientFlameManager.Effect"/>), which it sets points on until it makes another or is gone: from
+/// then on that one's stand where they were (`tf_flame.cpp:892-985`).
+/// </remarks>
 internal sealed class FlameHistory
 {
     /// <summary>`flStartRadius` (`tf_flame.cpp:902`).</summary>
     private const float MuzzleRadius = 3f;
 
-    private readonly (int Tick, Dictionary<(int Manager, float Born), (ParticleControlPoint? Muzzle, ParticlePoints Points)>? Flames)[] _slots =
-        new (int, Dictionary<(int, float), (ParticleControlPoint?, ParticlePoints)>?)[FramePresenter.PreRollTicks + 1];
+    private readonly (int Tick, Dictionary<int, (ParticleControlPoint? Muzzle, ParticlePoints Points)>? Flames)[] _slots =
+        new (int, Dictionary<int, (ParticleControlPoint?, ParticlePoints)>?)[FramePresenter.PreRollTicks + 1];
 
-    /// <summary>Keeps every flame as a frame drew it.</summary>
+    /// <summary>Starts a tick, nothing kept of it yet.</summary>
     /// <param name="tick">The whole tick shown.</param>
-    /// <param name="entities">The client's entities.</param>
-    /// <param name="muzzle">Where a manager's weapon has its `muzzle`, or null.</param>
-    public void Keep(int tick, ClientEntityList entities, Func<ClientFlameManager, ParticleControlPoint?> muzzle)
+    public void Begin(int tick)
     {
-        ref (int Tick, Dictionary<(int Manager, float Born), (ParticleControlPoint?, ParticlePoints)>? Flames) slot = ref _slots[Place(tick)];
+        ref (int Tick, Dictionary<int, (ParticleControlPoint?, ParticlePoints)>? Flames) slot = ref _slots[Place(tick)];
         slot.Tick = tick;
         slot.Flames?.Clear();
-
-        foreach (ClientEntity entity in entities.All)
-        {
-            if (entity.FlameManager is { } flame)
-            {
-                (slot.Flames ??= [])[(entity.Index, flame.Born)] = (muzzle(flame), PointsOf(flame));
-            }
-        }
     }
 
-    /// <summary>A flame on a tick; null for one no frame drew.</summary>
+    /// <summary>Keeps a flame as a frame drew it.</summary>
+    /// <param name="tick">The tick begun.</param>
+    /// <param name="effect"><see cref="ClientFlameManager.Effect"/>.</param>
+    /// <param name="flame">The manager.</param>
+    /// <param name="muzzle">Where its weapon has its `muzzle`, or null.</param>
+    public void Keep(int tick, int effect, ClientFlameManager flame, ParticleControlPoint? muzzle) =>
+        (_slots[Place(tick)].Flames ??= [])[effect] = (muzzle, PointsOf(flame));
+
+    /// <summary>An effect on a tick; null where no frame drew it, or its manager held another by then.</summary>
     /// <param name="tick">The tick.</param>
-    /// <param name="manager">The manager's index.</param>
-    /// <param name="born"><see cref="ClientFlameManager.Born"/>.</param>
+    /// <param name="effect">The effect's place in <see cref="EffectDispatchFeed.Created"/>.</param>
     /// <returns>Its muzzle, null where nobody posed it, and its points.</returns>
-    public (ParticleControlPoint? Muzzle, ParticlePoints Points)? At(int tick, int manager, float born) =>
+    public (ParticleControlPoint? Muzzle, ParticlePoints Points)? At(int tick, int effect) =>
         _slots[Place(tick)] is { Flames: { } flames } slot && slot.Tick == tick &&
-        flames.TryGetValue((manager, born), out (ParticleControlPoint?, ParticlePoints) kept)
+        flames.TryGetValue(effect, out (ParticleControlPoint?, ParticlePoints) kept)
             ? kept
             : null;
+
+    /// <summary>Where an effect's point 0 was last put, at a tick or before; null where no tick kept has it.</summary>
+    /// <param name="tick">The tick.</param>
+    /// <param name="effect">The effect.</param>
+    /// <returns>The point.</returns>
+    public ParticleControlPoint? LastMuzzle(int tick, int effect)
+    {
+        for (int back = 0; back < _slots.Length; back++)
+        {
+            if (At(tick - back, effect)?.Muzzle is { } muzzle)
+            {
+                return muzzle;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>Forgets every tick: another demo's.</summary>
     public void Forget() => Array.Clear(_slots);
 
     /// <summary>
-    /// `UpdateWeaponParticleControlPoint` and `UpdateFlameParticleControlPoint` (`tf_flame.cpp:893-953`): point 0 moving as the newest point
+    /// `UpdateWeaponParticleControlPoint` and `UpdateFlameParticleControlPoint` (`tf_flame.cpp:892-953`): point 0 moving as the newest point
     /// does, and each point as its own.
     /// </summary>
     /// <param name="flame">The manager.</param>
     /// <returns>The points.</returns>
     public static ParticlePoints PointsOf(ClientFlameManager flame)
     {
-        Vector3 newest = flame.Points.Count == 0 ? Vector3.Zero : flame.Points[^1].Velocity;
+        IReadOnlyList<FlamePoint> points = flame.Points();
+        Vector3 newest = points.Count == 0 ? Vector3.Zero : points[^1].Velocity;
 
         return new ParticlePoints(
             flame.Target,
             [
                 (0, Vector3.Zero, new CarriedPoint(newest, MuzzleRadius, 1f)),
-                .. flame.Points.Select(static point =>
+                .. points.Select(static point =>
                     (point.Point + 1, point.At, new CarriedPoint(point.Velocity, point.Radius, point.Density, point.Life))),
             ]);
     }

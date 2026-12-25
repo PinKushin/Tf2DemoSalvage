@@ -172,7 +172,7 @@ public sealed class ActiveLoops
         bool local = TraitsOf(loop).HasFlag(ChannelTraits.Local);
 
         return SoundGain.OfChannel(
-            loop.Volume,
+            SpeakerVolume.Master(loop.Volume),
             loop.SoundLevel,
             SpeakerPan.Distance((loop.X, loop.Y, loop.Z), listener, local),
             local,

@@ -306,8 +306,8 @@ public sealed class ParticleSpritesTests
 
         corners.Count.ShouldBe(2 * ParticleSprites.CornersPerParticle);
 
-        Spread(corners.GetRange(0, 6), one => one.U).ShouldBe((0f, 0.5f));
-        Spread(corners.GetRange(6, 6), one => one.U).ShouldBe((0.5f, 1f));
+        Spread(corners.GetRange(0, 6), one => one.U).ShouldBe((0.5f, 1f), "unsorted, the last made is drawn first");
+        Spread(corners.GetRange(6, 6), one => one.U).ShouldBe((0f, 0.5f));
     }
 
     /// <summary>The smallest and largest of one coordinate across a quad's corners.</summary>

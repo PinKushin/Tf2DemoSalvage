@@ -1310,6 +1310,16 @@ public sealed partial class SoundPresenter(
             return;
         }
 
+        // `S_StartDynamicSound`, past the alter: "Ignored, called with pitch 0" (engine.dll x64, `FUN_18002e6e0` in the build of our
+        // disassembly project). *Interpolated* for a static one, whose own start was not read.
+        if (sound.Pitch == 0)
+        {
+            _outcome = StartOutcome.Silenced;
+            audio.LogDebug("{Message}", $"sound ignored, called with pitch 0: {sound.Name}");
+
+            return;
+        }
+
         // Stryker disable once : a mutant that empties the guard body leaves 'opened'
         // unassigned (CS0165), and Safe Mode then drops every mutation in this method — B410.
         if (sound.Name.Length == 0 || sample(sound.Name) is not { } opened)
@@ -1364,7 +1374,8 @@ public sealed partial class SoundPresenter(
         // The general lesson is D80's, one layer up: a special case that makes something audible is
         // indistinguishable from a working feature until somebody listens.
         // One formula with every later pass's re-gain (`ActiveLoops`), so a start and its first re-gain cannot differ.
-        float gain = SoundGain.OfChannel(sound.Volume, sound.SoundLevel, distance, local, sound.Channel, music, MusicVolume());
+        float gain = SoundGain.OfChannel(
+            SpeakerVolume.Master(sound.Volume), sound.SoundLevel, distance, local, sound.Channel, music, MusicVolume());
 
         // **A loop is started even when it is currently inaudible, and a one-shot is not.** Silence
         // now is permanent for a one-shot, so skipping it saves a buffer nobody hears. A loop that

@@ -54,6 +54,7 @@ public static class ParticleSprites
     /// <param name="gammaTint">Whether the material's shader converts the tint from gamma to linear, as SpriteCard's does.</param>
     /// <param name="facing">Which way the cards are turned (B984); null for sprite cards that face the view.</param>
     /// <param name="second">A `$dualsequence` card's second sequence: its `second sequence animation rate` and `$zoomanimateseq2` (B984); null for none.</param>
+    /// <param name="sorted">The definition's "Sort particles" (<see cref="ParticleDrawOrder"/>); nothing sorts with no <paramref name="eye"/>.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **Two triangles rather than a quad**, because the existing pass draws a triangle list. The
@@ -77,7 +78,8 @@ public static class ParticleSprites
         SpriteCardSize? size = null,
         bool gammaTint = false,
         SpriteFacing? facing = null,
-        (float Rate, float Zoom)? second = null)
+        (float Rate, float Zoom)? second = null,
+        bool sorted = true)
     {
         SpriteFacing faces = facing ?? SpriteFacing.View;
 
@@ -85,7 +87,7 @@ public static class ParticleSprites
         ArgumentNullException.ThrowIfNull(into);
         ArgumentNullException.ThrowIfNull(sheet);
 
-        for (int index = 0; index < particles.Count; index++)
+        foreach (int index in ParticleDrawOrder.Of(particles, eye ?? Vector3.Zero, Vector3.Cross(up, right), sorted && eye is not null))
         {
             float radius = particles.RadiusOf(index);
             Vector3 centre = particles.PositionOf(index);

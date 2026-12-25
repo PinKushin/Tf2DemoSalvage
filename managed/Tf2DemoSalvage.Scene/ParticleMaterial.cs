@@ -60,6 +60,22 @@ public readonly record struct ParticleMaterial(
     /// </summary>
     public float Overbright { get; init; } = 1f;
 
+    /// <summary>
+    /// <c>SpriteCard</c>'s <c>$addself</c>: the texel by its own alpha, and that again this many times over by the vertex's
+    /// (`spritecard_ps2x.fxc:179-184`), blended as premultiplied; 0 for a material that states none and for every other shader (B1023).
+    /// </summary>
+    public float AddSelf { get; init; }
+
+    /// <summary>What a material states of <c>$addself</c>.</summary>
+    /// <param name="shader">The material's shader name, or null when it did not resolve.</param>
+    /// <param name="stated">Its <c>$addself</c> as text, or null.</param>
+    /// <returns>The weight, 0 for none.</returns>
+    public static float AddSelfOf(string? shader, string? stated) =>
+        TintIsGammaOf(shader) &&
+        float.TryParse(stated, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float weight)
+            ? weight
+            : 0f;
+
     /// <summary>SpriteCard's size clamps and fades by distance (B529); the shader's defaults, which touch nothing, unless stated.</summary>
     public SpriteCardSize Size { get; init; } = SpriteCardSize.Default;
 

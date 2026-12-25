@@ -2069,6 +2069,7 @@ public sealed class ParticleEffects
         }
 
         List<DetailSpriteVertex> corners = into.Next(named);
+        bool sorted = ParticleSystems.Declared(effect.System, "Sort particles", 1d) != 0d;
 
         // **EVERY renderer the system declares runs, in its own order** — the engine walks the definition's
         // renderer list and calls each one's `Render`. `Explosion_FlyingEmbers` declares two, a sprite trail and an
@@ -2101,7 +2102,8 @@ public sealed class ParticleEffects
                         SpriteFacing.Of(renderer, string.Equals(material.Shader, SpriteCard, StringComparison.OrdinalIgnoreCase), effect.ControlPoint),
                         material.SecondSequenceZoom is { } zoom
                             ? ((float)renderer.Number("second sequence animation rate", 0d), zoom)
-                            : null);
+                            : null,
+                        sorted);
                     break;
 
                 // `C_OP_RenderSpriteTrail`, read out of `client.dll` — see `ParticleSpriteTrails`. Its defaults are
@@ -2116,7 +2118,9 @@ public sealed class ParticleEffects
                         (float)renderer.Number("animation rate", 0.1d),
                         (float)renderer.Number("min length", 0d),
                         (float)renderer.Number("max length", 2000d),
-                        (float)renderer.Number("length fade in time", 0d));
+                        (float)renderer.Number("length fade in time", 0d),
+                        Vector3.Cross(up, right),
+                        sorted);
                     break;
 
                 case Rope:

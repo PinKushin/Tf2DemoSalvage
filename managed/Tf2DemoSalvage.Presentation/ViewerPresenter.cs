@@ -1754,7 +1754,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     ItemDefinitionAttribute = (definition, name) =>
                         _game?.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
 
-                    FlameWorld = list => _loaded?.Level is { } level ? FlameTraces.Through(level, list) : null,
+                    FlameTrace = host => _loaded?.Shots is { } shots ? FlameTraces.Through(shots, host) : null,
 
                     // What a projectile's trail is chosen by as it is made (B1025). Read per projectile: the install and the map can
                     // arrive after the demo.

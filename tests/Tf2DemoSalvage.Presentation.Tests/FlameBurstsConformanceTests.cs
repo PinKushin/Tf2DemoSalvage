@@ -71,18 +71,44 @@ public sealed class FlameBurstsConformanceTests
         fire.Shown(145).ShouldHaveSingleItem().Key.ShouldBe(both[0].Key, "the first is not the manager's to destroy");
     }
 
-    /// <remarks>An index used again is another manager, whose points are not this flame's.</remarks>
+    /// <remarks>
+    /// `UpdateOnRemove` (`tf_flame.cpp:169-173`) destroys the effect the manager holds. One it had let go of before is not its own any more,
+    /// and an index used again is another manager, whose points are not the old flame's.
+    /// </remarks>
     [Test]
-    public void StepOver_AFlameOfAManagerGone_IsNotDrawnFromTheNextAtItsIndex()
+    public void StepOver_AManagerRemoved_EndsItsOwnFlameAndNotTheOneBefore()
     {
         Fire fire = new();
-        fire.Models.Named[(Gun, "muzzle")] = ParticleControlPoint.Unoriented(Vector3.Zero);
+        fire.Models.Named[(Gun, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
         fire.Packet(100, Firing, 100);
-        fire.Shown(100).ShouldHaveSingleItem("the control");
+        fire.Shown(100);
+        fire.Packet(101, Firing with { Firing = false }, 100);
+        fire.Packet(102, Firing, 100);
+        fire.Shown(102).Count.ShouldBe(2, "the control: one let go of, one its own");
 
-        fire.Entity.FlameManager = new ClientFlameManager(101 * Interval);
+        fire.Replace(103);
+        fire.Models.Named[(Gun, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(90f, 0f, 0f));
+        ParticleBurst left = fire.Shown(103).ShouldHaveSingleItem();
 
-        fire.Shown(101).ShouldBeEmpty();
+        left.PointsAt.ShouldNotBeNull()(null).ShouldBeNull("no points of the next manager's");
+        left.At.At.X.ShouldBe(70f, "where its point 0 was last set");
+    }
+
+    /// <remarks>
+    /// `CEconEntity::GetAttachment` (`econ_entity.cpp:1978-2006`) answers from the model on the hands while there is one, which is while its
+    /// owner is not drawn (`:1135-1178`): the view in the pyro's eyes, and the gun out.
+    /// </remarks>
+    [Test]
+    public void StepOver_AFlameInItsPyrosEyes_BeginsAtTheGunInTheHands()
+    {
+        Fire fire = new();
+        fire.Models.Named[(Gun, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
+        fire.Models.Named[(ViewmodelScene.WeaponEntityIndex, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(75f, 9f, 0f));
+        fire.Packet(100, Firing, 100);
+
+        fire.Shown(100, eyes: Holder).ShouldHaveSingleItem().At.At.X.ShouldBe(75f);
+        fire.Shown(101, eyes: Holder + 1).ShouldHaveSingleItem().At.At.X.ShouldBe(70f, "in another's eyes, the gun on his body");
+        fire.Shown(102).ShouldHaveSingleItem().At.At.X.ShouldBe(70f, "in nobody's eyes");
     }
 
     /// <summary>A flamethrower fired in a host's entities, with the bursts offered for it.</summary>
@@ -115,6 +141,7 @@ public sealed class FlameBurstsConformanceTests
             holder.IsDormant = false;
             holder.PlayerClass = 7;
             holder.ModelScale = 1f;
+            holder.ActiveWeapon = Gun;
             ClientEntity gun = _entities.Create(Gun);
             gun.WeaponOwner = Holder;
             Entity = _entities.Create(Manager);
@@ -135,12 +162,20 @@ public sealed class FlameBurstsConformanceTests
             Entity.FlameManager.DataChanged(_entities, Entity);
         }
 
-        public IReadOnlyList<ParticleBurst> Shown(int tick)
+        /// <summary>The manager removed, and another made at its index.</summary>
+        public void Replace(int tick)
+        {
+            _entities.FrameTick = tick;
+            Entity.FlameManager!.Removed(_entities, Entity);
+            Entity.FlameManager = new ClientFlameManager(tick * Interval);
+        }
+
+        public IReadOnlyList<ParticleBurst> Shown(int tick, int? eyes = null)
         {
             _entities.FrameTick = tick;
             Entity.FlameManager!.Think(_entities, Entity, tick * Interval);
             _bursts.StepOver(
-                new BurstFrame(null, null, tick, new FreeCamera(), [], _demo, tick, Playing: true, false, null, true, false, null, Effects: _host.Effects, Entities: _entities),
+                new BurstFrame(null, null, tick, new FreeCamera(), [], _demo, tick, Playing: true, eyes is not null, eyes, true, false, null, Effects: _host.Effects, Entities: _entities),
                 new BurstWorld(Systems, null, null, null, static _ => null, null, null));
 
             return _bursts.Bursts;

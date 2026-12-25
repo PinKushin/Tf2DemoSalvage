@@ -30,7 +30,18 @@ public sealed class SoundPresenterChangeConformanceTests
 
         sink.Played.ShouldBe([Loop]);
         sink.Pitched.ShouldBe([(Entity, Channel, 1.2f)]);
-        sink.Gained[^1].Gain.ShouldBe(0.5f, 1e-6f, "the listener stands on it, so the gain is the new volume");
+        sink.Gained[^1].Gain.ShouldBe(127f / 255f, 1e-6f, "the listener stands on it, so the gain is the new volume, in whole 255ths");
+    }
+
+    /// <remarks>"S_StartDynamicSound (%s) Ignored, called with pitch 0" (engine.dll x64); a channel already playing is altered before that is asked (B1023).</remarks>
+    [Test]
+    public void Update_APitchOfNothing_StartsNoneAndStandsTheOnePlaying()
+    {
+        Run(Sound(55, Loop, volume: 1f, pitch: 0)).Played.ShouldBeEmpty();
+
+        Recording sink = Run(Sound(50, Loop, volume: 1f), Sound(55, Loop, volume: 1f, pitch: 0) with { ChangesPitch = true });
+        sink.Played.ShouldBe([Loop]);
+        sink.Pitched.ShouldHaveSingleItem().Pitch.ShouldBeInRange(0.00001f, 0.001f, "all but stopped, and not at its usual rate");
     }
 
     [Test]

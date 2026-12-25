@@ -335,7 +335,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>`C_TFPlayer::EyeAngles()` (`c_tf_player.cpp:7280-7290`): the local player's <see cref="LocalEyeAngles"/> outside a kill cam, anyone else's `m_angEyeAngles`.</summary>
-    private (float Pitch, float Yaw) EyeAnglesOf(ClientEntity entity) =>
+    internal (float Pitch, float Yaw) EyeAnglesOf(ClientEntity entity) =>
         entity.Index == LocalPlayer ? LocalEyeAngles(entity) : (entity.EyeAngles[0], entity.EyeAngles[1]);
 
     /// <summary>
@@ -408,7 +408,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `CWeaponMedigun::UpdateOnRemove` and its destructor (`tf_weapon_medigun.cpp:459-483`, `:232-256`).
             entity.Medigun?.Removed(this);
             entity.Minigun?.Removed(this);
-            entity.Flamethrower?.Removed(this);
+            entity.Flamethrower?.Removed(this, entity);
+            entity.FlameManager?.Removed(this, entity);
             CritBoostRemoved(entity);
             if (entity.IsPlayer)
             {
@@ -765,9 +766,6 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
     }
 
-    /// <summary>The local player's `IsRageDraining()`, which `CTFMinigun::SharedAttack` keeps (`tf_weapon_minigun.cpp:240`).</summary>
-    internal bool LocalRageDraining => Get(LocalPlayer)?.RageDraining is true;
-
     /// <summary>`CTFWeaponBase::ApplyFireDelay( 1 )` (`tf_weaponbase.cpp:1895-1930`), but for a flare gun's double haste.</summary>
     internal float FireDelay(ClientEntity weapon)
     {
@@ -961,8 +959,16 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="frameTime">The frame's `gpGlobals->frametime`, which a scene's clock advances by.</param>
     /// <param name="tick">The frame's whole tick, which an overhead icon a think adds is made at.</param>
     /// <param name="resolve">`CHandle::Get` over the entities as the packets left them, for a think that reads a handle; null finds none.</param>
-    public void PerformThinkFunctions(float curtime, float frameTime = 0f, int tick = 0, Func<int?, int?>? resolve = null)
+    /// <param name="flames">What a flame flies through (<see cref="FlameTrace"/>), or null.</param>
+    public void PerformThinkFunctions(
+        float curtime,
+        float frameTime = 0f,
+        int tick = 0,
+        Func<int?, int?>? resolve = null,
+        Func<Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>?>? flames = null)
     {
+        FlameWorld? world = null;
+
         foreach (ClientEntity entity in _entities.Values)
         {
             if (entity.ThinksAlways && entity.Arrow == ArrowFamily.Arrow)
@@ -981,7 +987,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.Medigun?.Think(this);
 
             // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:170-179`, `:223-229`).
-            entity.FlameManager?.Think(this, entity, curtime);
+            entity.FlameManager?.Think(this, entity, curtime, world ??= new FlameWorld(flames));
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
@@ -992,13 +998,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public MedigunSoundFeed MedigunSounds { get; set; } = new();
 
     /// <summary>
-    /// The world a flame's points fly through (B1023), asked once a manager's update: a box of a half extent swept from a place to
-    /// another, as `UTIL_TraceRay` under `MASK_SOLID` and `COLLISION_GROUP_DEBRIS`, which no player stops. Null for no map.
+    /// What a flame's points fly through on a host (B1023), asked at most once a frame or packet: a box of a half extent swept from a place
+    /// to another, as `UTIL_TraceRay` under `MASK_SOLID` and `COLLISION_GROUP_DEBRIS`, which no player or building stops. Null for no map.
     /// </summary>
-    public Func<ClientEntityList, Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>?>? FlameWorld { get; init; }
-
-    /// <summary>The entities as the packets left them, for the brush entities a flame meets; null before the first flame.</summary>
-    public EntityStateTable? Table { get; internal set; }
+    public Func<DemoHost, Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>?>? FlameTrace { get; init; }
 
     /// <summary>The miniguns' and flamethrowers' sound patches (B1023).</summary>
     public SoundPatches WeaponSounds { get; } = new();

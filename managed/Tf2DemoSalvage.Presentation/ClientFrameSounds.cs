@@ -175,8 +175,10 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     /// <summary>The ramps of the patches playing since before this frame, on their loops: what the listener hears them at.</summary>
     private void Ramp(SoundPatches weapons)
     {
-        foreach (SoundPatch patch in weapons.Playing)
+        // By index: an interface's enumerator is garbage every frame.
+        for (int index = 0; index < weapons.Playing.Count; index++)
         {
+            SoundPatch patch = weapons.Playing[index];
             if (_patches.TryGetValue(patch.Id, out (SceneSound Start, float Volume, int Pitch) held) &&
                 (held.Volume, held.Pitch) != (patch.Volume, patch.Pitch) &&
                 held.Start.WaveDraw is { } draw && _loops.TryGetValue(draw, out SceneSound loop))
@@ -216,8 +218,8 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             else if (EntitySounds.PlayedPatch(
                 EntitySounds.Emit(host.PlaybackTick, weapon.Index, name, RootOf(weapon).LocalOrigin, at.Scripts, emitted: false, act.Phase), kept: true) is { } played)
             {
-                SceneSound start = played with { Volume = patch.Volume, Pitch = patch.Pitch };
-                _patches[patch.Id] = (start, patch.Volume, patch.Pitch);
+                SceneSound start = played with { Volume = patch.StartVolume };
+                _patches[patch.Id] = (start, start.Volume, start.Pitch);
                 _frame.Add(start);
             }
         }

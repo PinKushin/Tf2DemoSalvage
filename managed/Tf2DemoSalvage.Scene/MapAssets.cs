@@ -2140,6 +2140,7 @@ public sealed class MapAssets
                 Resolve(assets, name, pak, archives, maximumTextureSize, textures: textures).Texture, frames, how, alpha)
             {
                 Overbright = OverbrightOf(vmt),
+                AddSelf = ParticleMaterial.AddSelfOf(vmt?.Shader, vmt?.Value("$addself")),
                 Size = SizeOf(vmt),
                 TintIsGamma = ParticleMaterial.TintIsGammaOf(vmt?.Shader),
                 Shader = vmt?.Shader,
@@ -3164,12 +3165,26 @@ public sealed class MapAssets
                 Sequences(named, pak, archives);
 
             VmtMaterial? stated = ReadVmt(named, pak, archives);
+
+            // An airblast's rings and their like: a `Refract` has no colour of its own but the frame it warps (B1023), as a sprite's (B476).
+            if (RefractSprite(assets, named, pak, archives, maximumTextureSize) is { Material: { Refract: { } warps } warping })
+            {
+                materials[named] = warping with
+                {
+                    // Written unless $nowritez (refract_dx9_helper.cpp:119).
+                    Depth = warps.WritesDepth ? SpriteDepth.TestAndWrite : SpriteDepth.TestNoWrite,
+                    Shader = stated?.Shader,
+                };
+                continue;
+            }
+
             MapTexture? sheet = Resolve(assets, named, pak, archives, maximumTextureSize, textures: textures).Texture;
 
             materials[named] = new ParticleMaterial(sheet, frames, how)
             {
                 // SpriteCard's own multiplier, which the medigun's beam states as 3 (B523).
                 Overbright = OverbrightOf(stated),
+                AddSelf = ParticleMaterial.AddSelfOf(stated?.Shader, stated?.Value("$addself")),
                 Size = SizeOf(stated),
                 TintIsGamma = ParticleMaterial.TintIsGammaOf(stated?.Shader),
                 SecondSequenceZoom = stated is null ? null : ParticleMaterial.SecondSequenceZoomOf(stated.Shader, stated.Value),

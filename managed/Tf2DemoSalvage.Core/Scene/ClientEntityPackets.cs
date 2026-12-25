@@ -135,6 +135,7 @@ public sealed class ClientEntityPackets(
     /// the model it wants, null when nothing can name one, and whether it is the world model, which `SetSequence( 0 )`s.
     /// Handed per packet by the host, so a copy of the host runs its own (D295). Null leaves the wire's model.
     /// </param>
+    /// <param name="flames">What a flame's late point flies through (<see cref="ClientEntityList.FlameTrace"/>), handed the same way.</param>
     /// <remarks>
     /// A `Leave` runs no `PreDataUpdate` (`NotifyShouldTransmit( SHOULDTRANSMIT_END )` only, `c_baseentity.cpp:2073-2134`),
     /// so it writes nothing here; a `Delete` destroys the entity. A new object is the table's
@@ -145,8 +146,10 @@ public sealed class ClientEntityPackets(
         IReadOnlyList<DecodedEntity> applied,
         EntityStateTable table,
         ClientFrameClock clock,
-        Func<ClientEntity, EntityState, IReadOnlyList<DecodedProperty>, (string? Model, bool World)>? weaponModel = null)
+        Func<ClientEntity, EntityState, IReadOnlyList<DecodedProperty>, (string? Model, bool World)>? weaponModel = null,
+        Func<Func<Vector3, Vector3, float, FlameHit?>?>? flames = null)
     {
+        FlameWorld? world = null;
         ArgumentNullException.ThrowIfNull(applied);
         ArgumentNullException.ThrowIfNull(table);
         _written.Clear();
@@ -290,8 +293,7 @@ public sealed class ClientEntityPackets(
 
             if (entity.FlameManager is { } flame)
             {
-                list.Table = table;
-                flame.PostDataUpdate(list, FlameOf(state, table), SpawnTimes(state), clock.CurTime);
+                flame.PostDataUpdate(list, FlameOf(state, table), SpawnTimes(state), clock.CurTime, world ??= new FlameWorld(flames));
             }
         }
 
@@ -483,17 +485,33 @@ public sealed class ClientEntityPackets(
         if (entity.IsTfWeapon)
         {
             entity.WeaponOwner = table.Resolve(state.WeaponOwnerHandle());
+            int weaponState = entity.Weapon.WeaponState;
             ReceiveWeapon(ref entity.Weapon, state, table);
             entity.ResetParity = state.Integer(DemoHost.ResetParityKey) is > 0;
             entity.MedigunResistType = state.Integer("DT_WeaponMedigun.m_nChargeResistType") ?? entity.MedigunResistType;
-            if (entity.IsMinigun)
+
+            // What the client's `WeaponReset` wrote stands until the server sends another; prediction restores its own first.
+            if (!sent.WeaponState && !entity.Predictable)
+            {
+                entity.Weapon.WeaponState = weaponState;
+            }
+
+            if (entity.IsMinigun && sent.WeaponCrit)
             {
                 entity.CritShot = state.Integer("DT_WeaponMinigun.m_bCritShot") is > 0;
             }
             else if (entity.Flamethrower is not null)
             {
-                entity.CritFire = state.Integer("DT_WeaponFlameThrower.m_bCritFire") is > 0;
-                entity.HitTarget = state.Integer("DT_WeaponFlameThrower.m_bHitTarget") is > 0;
+                if (sent.WeaponCrit || entity.Predictable)
+                {
+                    entity.CritFire = state.Integer("DT_WeaponFlameThrower.m_bCritFire") is > 0;
+                }
+
+                if (sent.HitTarget)
+                {
+                    entity.HitTarget = state.Integer("DT_WeaponFlameThrower.m_bHitTarget") is > 0;
+                }
+
                 entity.HalloweenFlame = state.Integer("DT_LocalFlameThrower.m_bHasHalloweenSpell") is > 0;
                 entity.Flames = (
                     state.Integer("DT_LocalFlameThrower.m_iActiveFlames") ?? 0, state.Integer("DT_LocalFlameThrower.m_iDamagingFlames") ?? 0);
@@ -697,6 +715,7 @@ public sealed class ClientEntityPackets(
         entity.ActiveWeapon = table.Resolve(state.ActiveWeaponHandle());
         entity.Conditions = state.Conditions();
         entity.DeadFlag = state.Integer("DT_PlayerState.deadflag") is > 0;
+        entity.Health = state.Integer("DT_BasePlayer.m_iHealth") ?? 0;
         entity.StunFlags = state.StunFlags() ?? 0;
         entity.StunIndex = state.StunIndex() ?? -1;
         entity.InFreezeCam = state.ObserverMode() == ObserverModes.FreezeCam;

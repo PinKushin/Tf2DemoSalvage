@@ -87,6 +87,65 @@ public sealed class WeaponSoundsConformanceTests
         client.List.WeaponSounds.Playing[0].Pitch.ShouldBe(110);
         client.Frame(Firing, seconds: 0.2f);
         client.List.WeaponSounds.Playing[0].Pitch.ShouldBe(120);
+
+        // The rune gone, the pitch asked for is 1 and not 100 (`:1438`): it ramps to 1%.
+        client.Owner.Conditions = default;
+        client.Frame(Firing);
+        client.Frame(Firing, seconds: 0.3f);
+        client.List.WeaponSounds.Playing[0].Pitch.ShouldBe(1);
+    }
+
+    /// <remarks>
+    /// `flPitch /= 1.65` (`:1446-1449`) of a usual rate's 1 is 0.606, sent as the integer 0; of haste's 120, 72. The sound begins again as the
+    /// drain does, at `Play`'s 100 until the next `SystemUpdate`.
+    /// </remarks>
+    [TestCase(false, 0)]
+    [TestCase(true, 72)]
+    public void Minigun_FiredOnRage_BeginsAgainAtItsLoweredPitch(bool haste, int pitch)
+    {
+        Client client = new(minigun: true, Local);
+        client.Owner.Conditions = haste ? Conditions(91) : default;
+        client.Frame(Firing);
+        client.Gun.FiresOnRage = true;
+
+        client.Frame(Firing);
+
+        client.Heard.ShouldBe(["-double_shot", "+double_shot"]);
+        client.List.WeaponSounds.Playing[0].Pitch.ShouldBe(pitch);
+    }
+
+    /// <remarks>`SetDormant` (`:1168-1190`) stops the effects and asks for the sound again, which plays on: no holster or death ends it but the state.</remarks>
+    [Test]
+    public void Minigun_OutOfSight_FlashesNoMoreAndSoundsOn()
+    {
+        Client client = new(minigun: true);
+        client.Frame(Firing);
+
+        client.Gun.Minigun!.Dormant(client.List, client.Gun);
+
+        client.Effects.ShouldAllBe(static one => one.Stopped);
+        client.List.WeaponSounds.Playing.ShouldHaveSingleItem();
+        client.Frame(Idle);
+        client.List.WeaponSounds.Playing.ShouldBeEmpty("the control: the state ends it");
+    }
+
+    /// <summary>A checkpoint's copy holds a flame's crossfade where it had got to (D270), and each plays on as the other.</summary>
+    [Test]
+    public void Checkpoint_MidwayThroughAFlame_HoldsItsRamps()
+    {
+        Client client = new(minigun: false);
+        client.Frame(FlameFiring);
+        client.Frame(FlameFiring, seconds: 1.75f);
+
+        ClientEntityList copy = StateCopy.Of(client.List, new HashSet<object>(), null, out _);
+        client.Frame(FlameFiring, seconds: 0.875f);
+
+        copy.WeaponSounds.Playing.Select(static patch => patch.Volume).ShouldBe([0.5f, 0.5f]);
+        copy.Get(Weapon)!.DataChangeEventQueued = true;
+        copy.ProcessOnDataChangedEvents(client.CurTime);
+        copy.WeaponSounds.Playing.Select(static patch => (patch.Slot, patch.Volume)).ShouldBe(
+            client.List.WeaponSounds.Playing.Select(static patch => (patch.Slot, patch.Volume)));
+        client.Volumes.ShouldBe([0.25f, 0.75f]);
     }
 
     /// <remarks>`WeaponReset` and `UpdateOnRemove` destroy it (`:149-153`, `:1149-1155`).</remarks>
@@ -149,7 +208,7 @@ public sealed class WeaponSoundsConformanceTests
 
     /// <remarks>
     /// `:2403-2425`, and `StopHitSound` writes `m_bHitTarget` itself (`:2431-2440`): a flame that ends on a target and begins again hears no
-    /// hit until the server has said false and true again.
+    /// hit until the server sends true again.
     /// </remarks>
     [Test]
     public void Flamethrower_OnATarget_PlaysTheHitLoopUntilItIsStopped()
@@ -163,10 +222,8 @@ public sealed class WeaponSoundsConformanceTests
         client.Frame(Idle);
         client.Heard.ShouldContain("-Weapon_FlameThrower.FireHit");
         client.Frame(FlameFiring);
-        client.Heard.ShouldNotContain("+Weapon_FlameThrower.FireHit", "still true, as it was");
+        client.Heard.ShouldNotContain("+Weapon_FlameThrower.FireHit", "the client cleared it");
 
-        client.Gun.HitTarget = false;
-        client.Frame(FlameFiring);
         client.Gun.HitTarget = true;
         client.Frame(FlameFiring);
         client.Heard.ShouldBe(["+Weapon_FlameThrower.FireHit"]);
@@ -198,7 +255,7 @@ public sealed class WeaponSoundsConformanceTests
         switch (how)
         {
             case "dead":
-                client.Owner.DeadFlag = true;
+                client.Owner.Health = 0;
                 break;
             case "holstered":
                 client.Gun.Weapon.State = 1;
@@ -238,9 +295,63 @@ public sealed class WeaponSoundsConformanceTests
         client.Frame(FlameFiring, seconds: 0.2f);
         client.List.WeaponSounds.Playing.Single(static one => one.Slot == "special1").Pitch.ShouldBe(140);
 
+        // Taken in hand again, `Deploy` forgets the ratio (`:2152`), so the same one is heard again.
+        client.Gun.Weapon.State = 1;
+        client.Frame(Idle);
+        client.Gun.Weapon.State = 2;
+        client.Frame(FlameFiring);
+        client.Heard.ShouldContain("+Weapon_FlameThrower.FireHitHard");
+
         client.Gun.Flames = (0, 0);
         client.Frame(FlameFiring);
         client.Heard.ShouldBe(["-Weapon_FlameThrower.FireHitHard"]);
+    }
+
+    /// <remarks>
+    /// The full Mmmph (`:2272-2284`), the local player's: made at 100 rage, stopped below. An update whose aim is newly low returns before it
+    /// (`:2253`).
+    /// </remarks>
+    [Test]
+    public void Flamethrower_FullOfRage_GlowsAfterTheUpdateItsAimIsLow()
+    {
+        Client client = new(minigun: false, Local, hooked: "set_buff_type");
+        AmmoCounts full = default;
+        full[1] = 200;
+        client.Gun.Weapon.PrimaryAmmoType = 1;
+        client.Owner.PlayerNetworked = client.Owner.PlayerNetworked with { Ammo = full };
+        client.Owner.RageMeter = 100f;
+        client.Gun.Team = 3;
+        IEnumerable<bool> Glows() => client.Effects.Where(static one => one.System == "medicgun_invulnstatus_fullcharge_blue").Select(static one => one.Stopped);
+
+        client.Frame(FlameFiring);
+        Glows().ShouldBeEmpty();
+        client.Frame(FlameFiring);
+        Glows().ShouldBe([false, false]);
+
+        client.Owner.RageMeter = 99f;
+        client.Frame(FlameFiring);
+        Glows().ShouldBe([true, true]);
+    }
+
+    /// <remarks>`FlameEffectName` and `FlameCritEffectName` (`:2550-2612`): the Halloween flame before the weapon's mode.</remarks>
+    [TestCase(1, false, false, "drg_phlo_stream_new_flame")]
+    [TestCase(1, true, false, "drg_phlo_stream_crit_new_flame")]
+    [TestCase(2, false, false, "flamethrower_giant_mvm_new_flame")]
+    [TestCase(2, true, false, "flamethrower_crit_giant_mvm_new_flame")]
+    [TestCase(3, false, false, "flamethrower_rainbow_new_flame")]
+    [TestCase(3, true, false, "flamethrower_rainbow_new_flame")]
+    [TestCase(3, false, true, "flamethrower_halloween_new_flame")]
+    [TestCase(1, true, true, "flamethrower_halloween_crit_blue_new_flame")]
+    public void Flamethrower_OfAnotherKind_BurnsItsOwnFlame(int mode, bool crit, bool halloween, string system)
+    {
+        Client client = new(minigun: false, hooked: "set_weapon_mode", answer: mode);
+        client.Owner.Team = 3;
+        client.Gun.CritFire = crit;
+        client.Gun.HalloweenFlame = halloween;
+
+        client.Frame(FlameFiring);
+
+        client.Effects.Select(static one => one.System).ShouldBe([system, system]);
     }
 
     /// <remarks>
@@ -316,12 +427,12 @@ public sealed class WeaponSoundsConformanceTests
     {
         private float _curtime = 100f;
 
-        public Client(bool minigun, int owner = Holder, string? hooked = null)
+        public Client(bool minigun, int owner = Holder, string? hooked = null, float answer = 1f)
         {
             List = new ClientEntityList(static _ => false)
             {
                 LocalPlayer = Local,
-                Install = () => new FixedFacts(new Dictionary<string, ModelFacts>()) { Hooked = hooked },
+                Install = () => new FixedFacts(new Dictionary<string, ModelFacts>()) { Hooked = hooked, Answer = answer },
             };
 
             foreach (int player in (int[])[Local, Holder])
@@ -329,6 +440,7 @@ public sealed class WeaponSoundsConformanceTests
                 ClientEntity made = List.Create(player);
                 made.IsPlayer = true;
                 made.IsDormant = false;
+                made.Health = 125;
             }
 
             Gun = List.Create(Weapon);
@@ -347,6 +459,8 @@ public sealed class WeaponSoundsConformanceTests
         public IEnumerable<(string? System, string? InWorld, string? OnViewModel, bool Stopped)> Effects =>
             List.Particles.Created.Zip(List.Particles.CreatedStops)
                 .Select(static one => (one.First.System, one.First.AttachmentName, one.First.OnViewModel?.Attachment, one.Second is not null));
+
+        public float CurTime => _curtime;
 
         public ClientEntityList List { get; }
 

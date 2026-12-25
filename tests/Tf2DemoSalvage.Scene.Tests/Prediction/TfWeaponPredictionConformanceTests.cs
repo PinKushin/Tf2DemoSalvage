@@ -1347,6 +1347,37 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// An airblast is tried before the flame (`:557-561`, `:589`), so one fired with the flame lit and attack held blasts, is heard, and
+    /// marks both attacks (`:582-585`). The control: not yet due, the frame is the flame's, which refuses.
+    /// </summary>
+    [TestCase(0f, FlameSecondary, true, 1)]
+    [TestCase(10.5f, FlameFiring, false, 0)]
+    public void Run_AnAirblastWhileTheFlameIsHeld_BlastsAllTheSame(float nextSecondary, int state, bool both, int heard)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildFlamethrower(FlameFiring);
+        weapon.Weapon = weapon.Weapon with { NextSecondaryAttack = nextSecondary };
+        list.ConVars = new Tf2DemoSalvage.Core.Net.ServerConVars();
+
+        Prediction().Run(list, Command(10f, InAttack | InAttack2), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.WeaponUnpredicted.FiredBothAttacks).ShouldBe((state, both));
+        list.OwnSounds.Count(static own => own is { Slot: "double_shot", FromWeapon: true }).ShouldBe(heard);
+    }
+
+    /// <summary>`CTFMinigun::SharedAttack` keeps whether his rage drains (`tf_weapon_minigun.cpp:238-240`), which nothing else writes.</summary>
+    [TestCase(InAttack, true)]
+    [TestCase(0, false)]
+    public void Run_AMinigunFiredWhileRageDrains_KeepsThatItDoes(int buttons, bool kept)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMinigun(MinigunFiring);
+        player.RageDraining = true;
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        weapon.FiresOnRage.ShouldBe(kept);
+    }
+
+    /// <summary>
     /// An airblast waits for `m_flNextSecondaryAttack` (`:1164-1173`; the state's reset there is the server's). The
     /// control is due.
     /// </summary>

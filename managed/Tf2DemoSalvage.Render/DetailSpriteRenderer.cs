@@ -43,6 +43,9 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     /// <summary>Sixteen floats of camera, in the slot the other renderers use.</summary>
     private const int CameraConstants = 16;
 
+    /// <summary>The floats after the camera: the colour scale and `$addself`.</summary>
+    private const int SpriteConstants = 8;
+
     /// <summary>The constant buffer slot, matching <c>WorldRenderer</c>'s.</summary>
     private const uint CameraSlot = 4;
 
@@ -55,6 +58,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         {
             row_major float4x4 viewProjection;
             float4 colourScale;     // sprite_ps2x.fxc's GAMMA_LIGHT_SCALE for a gamma-space batch, else one (B521)
+            float4 addSelf;         // spritecard_ps2x.fxc's ADDSELF combo, and fOverbrightFactor * fAdditiveSelfBlendWeight (B1023)
         };
 
         Texture2D sheet : register(t0);
@@ -78,6 +82,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             float3 refract : TEXCOORD2;
             float4 wpos : TEXCOORD3;
             float4 second : TEXCOORD4;
+            float2 self : TEXCOORD5;
         };
 
         VsOut VsMain(VsIn input)
@@ -88,6 +93,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             output.col = input.col * colourScale;
             output.next = input.next;
             output.second = input.second;
+            output.self = float2(addSelf.x, 1.0f + (addSelf.y * input.col.a));
 
             // Refract_vs20.fxc: "Map projected position to the refraction texture", y inverted, divided per pixel.
             output.refract = float3(
@@ -211,6 +217,13 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
                 float3 weight = float3(0.3f, 0.59f, 0.11f);
 
                 texel.rgb = dot(weight, frame * (1.0f - blend)) > dot(weight, later * blend) ? frame : later;
+            }
+
+            // spritecard_ps2x.fxc:179-184: "Premultiply the alpha for a ONE:INVALPHA blend", then the material's own $addself of it again.
+            if (input.self.x > 0.5f)
+            {
+                float alpha = texel.a * input.col.a;
+                return float4(texel.rgb * alpha * input.self.y * input.col.rgb, alpha);
             }
 
             return float4(texel.rgb * input.col.rgb, texel.a * input.col.a);
@@ -596,6 +609,14 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
 
     private float _colourScale = 1f;
 
+    /// <summary>`SpriteCard`'s `$addself` for the next draws, or 0 for a material without (`spritecard.cpp:438-440`).</summary>
+    /// <param name="weight">`fAdditiveSelfBlendWeight`.</param>
+    /// <param name="overbright">`fOverbrightFactor`, which the term takes a second time.</param>
+    public void SetAddSelf(float weight, float overbright) => _addSelf = (weight is 0f ? 0f : 1f, weight * overbright);
+
+    private (float Combo, float Weight) _addSelf;
+    private (float Combo, float Weight) _lastSelf;
+
     /// <summary>Whether there is anything to draw.</summary>
     public bool HasSprites => _sheet.Handle is not null && _corners > 0;
 
@@ -852,7 +873,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         {
             BufferDesc description = new()
             {
-                ByteWidth = (CameraConstants + 4) * sizeof(float),
+                ByteWidth = (CameraConstants + SpriteConstants) * sizeof(float),
                 Usage = Usage.Dynamic,
                 BindFlags = (uint)BindFlag.ConstantBuffer,
                 CPUAccessFlags = (uint)CpuAccessFlag.Write,
@@ -939,7 +960,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         // Identity, not nearness: whether the buffer already holds these very floats (`float.Equals` per element, which
         // calls +0 and −0 the same — the same matrix to the GPU).
         if (!created &&
-            BitConverter.SingleToInt32Bits(_colourScale) == BitConverter.SingleToInt32Bits(_lastScale) &&
+            BitConverter.SingleToInt32Bits(_colourScale) == BitConverter.SingleToInt32Bits(_lastScale) && _addSelf == _lastSelf &&
             viewProjection.AsSpan().SequenceEqual(_lastCamera))
         {
             return;
@@ -954,12 +975,12 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             Unsafe.CopyBlock(mapped.PData, first, CameraConstants * sizeof(float));
         }
 
-        // `colourScale`, after the matrix: rgb the scale, alpha untouched.
-        Span<float> scale = [_colourScale, _colourScale, _colourScale, 1f];
+        // `colourScale`, after the matrix: rgb the scale, alpha untouched. Then `addSelf`.
+        Span<float> scale = [_colourScale, _colourScale, _colourScale, 1f, _addSelf.Combo, _addSelf.Weight, 0f, 0f];
 
         fixed (float* first = scale)
         {
-            Unsafe.CopyBlock((float*)mapped.PData + CameraConstants, first, 4 * sizeof(float));
+            Unsafe.CopyBlock((float*)mapped.PData + CameraConstants, first, SpriteConstants * sizeof(float));
         }
 
         context.Unmap(_camera, 0);
@@ -967,6 +988,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         // Remembered only once written: a `Map` that threw leaves the buffer as it was.
         viewProjection.AsSpan().CopyTo(_lastCamera);
         _lastScale = _colourScale;
+        _lastSelf = _addSelf;
     }
 
     private static ComPtr<ID3D10Blob> Compile(

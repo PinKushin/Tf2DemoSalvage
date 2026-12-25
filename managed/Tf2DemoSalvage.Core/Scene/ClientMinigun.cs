@@ -76,9 +76,11 @@ public sealed class ClientMinigun
         }
     }
 
-    /// <summary>`WeaponReset` (`:117-165`): silent. The barrel is the list's.</summary>
+    /// <summary>`WeaponReset` (`:117-162`): idle, whatever was sent before, and silent. The barrel is the list's.</summary>
     internal void Reset(ClientEntityList list, ClientEntity gun)
     {
+        gun.Weapon.WeaponState = MinigunBarrel.Idle;
+        gun.CritShot = false;
         StopEffects(list, gun);
         list.WeaponSounds.Destroy(ref _sound, ClientSoundPhase.DataChanged);
         _current = null;
@@ -138,7 +140,7 @@ public sealed class ClientMinigun
                 break;
         }
 
-        bool draining = gun.WeaponOwner == list.LocalPlayer && list.LocalRageDraining;
+        bool draining = gun.FiresOnRage;
         float pitch = PitchOf(list.FireDelay(gun)) / (draining ? 1.65f : 1f);
 
         if (wanted == _current && draining == _previousDraining)

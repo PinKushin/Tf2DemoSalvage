@@ -66,7 +66,13 @@ public sealed class SoundPatch(int id, int weapon, string? slot, string? script,
     /// <summary>The playback tick it started on.</summary>
     public int Tick => tick;
 
-    /// <summary>Its volume, 0 to 1, which multiplies its script's (`GetVolumeForEngine`, `:470-473`).</summary>
+    /// <summary>
+    /// `Play`'s volume, which with a pitch of 100 is what it starts at: what its maker changes in the same frame is sent by the next one's
+    /// `SystemUpdate` (`StartSound`, `:569-593`; `:500-556`).
+    /// </summary>
+    public float StartVolume => volume;
+
+    /// <summary>Its volume, 0 to 1, which multiplies its script's (`GetVolumeForEngine`, `:469-472`).</summary>
     public float Volume => _volume.Value;
 
     /// <summary>`ep.m_nPitch = (int)m_pitch.Value()` (`:549`).</summary>

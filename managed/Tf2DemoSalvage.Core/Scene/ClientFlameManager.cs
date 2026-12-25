@@ -62,6 +62,25 @@ public readonly record struct FlamePoint(int Point, Vector3 At, Vector3 Velocity
 /// <param name="Normal">The face it met.</param>
 public readonly record struct FlameHit(float Fraction, bool StartSolid, Vector3 Normal);
 
+/// <summary>What one frame's or packet's flames fly through, built by the first point that asks: every other shares it.</summary>
+/// <param name="build">The trace from a place to another with half a box's size (<see cref="ClientEntityList.FlameTrace"/>), or null with no map.</param>
+internal sealed class FlameWorld(Func<Func<Vector3, Vector3, float, FlameHit?>?>? build)
+{
+    private Func<Vector3, Vector3, float, FlameHit?>? _trace;
+    private bool _built;
+
+    public FlameHit? Trace(Vector3 from, Vector3 to, float half)
+    {
+        if (!_built)
+        {
+            _built = true;
+            _trace = build?.Invoke();
+        }
+
+        return _trace?.Invoke(from, to, half);
+    }
+}
+
 /// <summary>
 /// `C_TFFlameManager` over `C_TFPointManager` (`tf_flame.cpp`, `tf_point_manager.cpp`, B1023): the points a flamethrower's flame is drawn
 /// along, which each client flies itself from the ticks the server made them on, and the effect they drive.
@@ -115,14 +134,7 @@ public sealed class ClientFlameManager
 
     /// <summary>A manager just made.</summary>
     /// <param name="curtime">`gpGlobals->curtime`.</param>
-    internal ClientFlameManager(float curtime)
-    {
-        _updated = curtime;
-        Born = curtime;
-    }
-
-    /// <summary>When it was made, which tells it from a later one at its index.</summary>
-    public float Born { get; }
+    internal ClientFlameManager(float curtime) => _updated = curtime;
 
     /// <summary>Its effect's place in <see cref="EffectDispatchFeed.Created"/>, stopped or not, until another is made or it is destroyed; null for none.</summary>
     public int? Effect => _effect;
@@ -133,17 +145,43 @@ public sealed class ClientFlameManager
     /// <summary>`SetControlPointIndex` as the effect last heard it: the newest point's control point, 0 until one is made after it.</summary>
     public int Target { get; private set; }
 
-    /// <summary>The points as the last frame left them, oldest first; a new list whenever one moved.</summary>
-    public IReadOnlyList<FlamePoint> Points { get; private set; } = [];
+    /// <summary>
+    /// The points as they stand, oldest first, with what `UpdateFlameParticleControlPoint` gives the effect of each (`tf_flame.cpp:927-953`).
+    /// </summary>
+    /// <returns>A list of the caller's own.</returns>
+    public IReadOnlyList<FlamePoint> Points()
+    {
+        if (_points.Count == 0)
+        {
+            return [];
+        }
+
+        FlamePoint[] points = new FlamePoint[_points.Count];
+
+        for (int index = 0; index < points.Length; index++)
+        {
+            Point point = _points[index];
+            points[index] = new FlamePoint(
+                point.Index, point.At, point.Carried + point.Velocity, RadiusOf(point, _shown),
+                Remapped(_shown - point.Made, point.Life, 1f, 0.01f), point.Life);
+        }
+
+        return points;
+    }
+
+    /// <summary>`curtime` as the points last moved, or one was last made.</summary>
+    private float _shown;
 
     /// <summary>`PostDataUpdate` (`tf_point_manager.cpp:181-219`), as the packet is read.</summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="sent">The fields.</param>
     /// <param name="spawned">`m_nSpawnTime`.</param>
     /// <param name="curtime">`gpGlobals->curtime`, the packet's.</param>
-    internal void PostDataUpdate(ClientEntityList list, FlameSent sent, int[] spawned, float curtime)
+    /// <param name="world">What a point made late flies through.</param>
+    internal void PostDataUpdate(ClientEntityList list, FlameSent sent, int[] spawned, float curtime, FlameWorld? world = null)
     {
         _sent = sent;
+        _shown = curtime;
         int now = (int)(0.5f + (curtime / list.IntervalPerTick));
 
         while (_next != sent.Next && _next is >= 0 and < MaxPoints)
@@ -163,7 +201,7 @@ public sealed class ClientFlameManager
                 if (now > tick)
                 {
                     // "need to update new point to catch up to current time".
-                    _ = Fly(made, _updated - (tick * list.IntervalPerTick), curtime, list.FlameWorld?.Invoke(list));
+                    _ = Fly(made, _updated - (tick * list.IntervalPerTick), curtime, world);
                 }
 
                 if (_effect is not null)
@@ -174,8 +212,6 @@ public sealed class ClientFlameManager
 
             _next = (_next + 1) % MaxPoints;
         }
-
-        Publish(curtime);
     }
 
     /// <summary>`OnDataChanged` (`tf_flame.cpp:232-240`).</summary>
@@ -196,26 +232,49 @@ public sealed class ClientFlameManager
 
         if (_sent.Firing)
         {
-            string name = list.Get(_sent.Weapon ?? ClientEntity.NoParent) is { Flamethrower: not null } gun
-                ? ClientFlamethrower.FlameName(list, gun) ?? "new_flame"
+            // A flamethrower in nobody's hands names none, and `Create( NULL, … )` makes none.
+            string? name = list.Get(_sent.Weapon ?? ClientEntity.NoParent) is { Flamethrower: not null } gun
+                ? ClientFlamethrower.FlameName(list, gun)
                 : "new_flame";
-            _effect = list.Particles.Create(manager.Index, name, CustomOrigin, -1, list.FrameTick, bearer: _sent.Attacker, flame: Born);
+            _effect = name is null
+                ? null
+                : list.Particles.Create(manager.Index, name, CustomOrigin, -1, list.FrameTick, bearer: _sent.Attacker, flame: true);
             Target = 0;
         }
     }
 
     /// <summary>`ClientThink` → `Update` (`tf_point_manager.cpp:223-306`, `tf_flame.cpp:1003-1062`).</summary>
-    internal void Think(ClientEntityList list, ClientEntity manager, float curtime)
+    internal void Think(ClientEntityList list, ClientEntity manager, float curtime, FlameWorld? world = null)
     {
         float seconds = curtime - _updated;
-        if (seconds <= 0f)
+        if (seconds > 0f)
         {
-            return;
+            _updated = curtime;
+            Move(list, seconds, curtime, world);
         }
 
-        _updated = curtime;
-        Func<Vector3, Vector3, float, FlameHit?>? world = _points.Count == 0 ? null : list.FlameWorld?.Invoke(list);
+        // `RemoveAllParticles`, asked whether time passed or not: the one it holds, every particle at once; those it let go of before live out
+        // theirs.
+        if (_points.Count == 0 && !_sent.Firing)
+        {
+            Removed(list, manager);
+        }
 
+        _shown = curtime;
+    }
+
+    /// <summary>`RemoveAllParticles` (`tf_flame.cpp:991-999`), `UpdateOnRemove`'s too (`:169-173`).</summary>
+    internal void Removed(ClientEntityList list, ClientEntity manager)
+    {
+        if (_effect is { } effect)
+        {
+            list.Particles.DestroyCreated(manager.Index, effect, list.FrameTick);
+            _effect = null;
+        }
+    }
+
+    private void Move(ClientEntityList list, float seconds, float curtime, FlameWorld? world)
+    {
         for (int index = _points.Count - 1; index >= 0; index--)
         {
             Point point = _points[index];
@@ -227,15 +286,6 @@ public sealed class ClientFlameManager
                 _points.RemoveAt(index);
             }
         }
-
-        // `RemoveAllParticles`: the one it holds, every particle at once; those it let go of before live out theirs.
-        if (_points.Count == 0 && !_sent.Firing && _effect is { } effect)
-        {
-            list.Particles.DestroyCreated(manager.Index, effect, list.FrameTick);
-            _effect = null;
-        }
-
-        Publish(curtime);
     }
 
     /// <summary>`InitializePoint` (`tf_point_manager.cpp:70-86`, `tf_flame.cpp:250-260`).</summary>
@@ -248,13 +298,14 @@ public sealed class ClientFlameManager
 
         if (holder is not null)
         {
-            (Vector3 forward, Vector3 right, _) = Axes(holder);
+            // `GetNetworkEyeAngles()` for the place, `EyeAngles()` for the way: the recorder's own are not rounded for the network.
+            (Vector3 forward, Vector3 right, _) = Axes((holder.EyeAngles[0], holder.EyeAngles[1]));
             at = Eye(holder) + (((forward * Ahead) + (right * Aside)) * holder.ModelScale);
         }
 
         if (list.PlayerAt(_sent.Attacker) is { } attacker)
         {
-            (Vector3 forward, _, _) = Axes(attacker);
+            (Vector3 forward, _, _) = Axes(list.EyeAnglesOf(attacker));
             velocity = Spread(forward) * _sent.Speed;
             carried = new Vector3(attacker.Velocity[0], attacker.Velocity[1], attacker.Velocity[2]);
         }
@@ -296,7 +347,7 @@ public sealed class ClientFlameManager
     }
 
     /// <summary>`UpdatePoint` (`tf_point_manager.cpp:309-380`); false for one to be removed.</summary>
-    private bool Fly(Point point, float seconds, float curtime, Func<Vector3, Vector3, float, FlameHit?>? world)
+    private bool Fly(Point point, float seconds, float curtime, FlameWorld? world)
     {
         if (seconds <= 0f)
         {
@@ -312,7 +363,7 @@ public sealed class ClientFlameManager
         Vector3 to = point.At + (moves * seconds);
         Vector3 leaves = point.Velocity;
 
-        if (world?.Invoke(point.At, to, radius) is { } hit)
+        if (world?.Trace(point.At, to, radius) is { } hit)
         {
             if (hit.StartSolid)
             {
@@ -374,22 +425,6 @@ public sealed class ClientFlameManager
         return from + ((to - from) * Math.Clamp(age / life, 0f, 1f));
     }
 
-    /// <summary>`UpdateFlameParticleControlPoint`'s fields of each point (`tf_flame.cpp:927-953`).</summary>
-    private void Publish(float curtime)
-    {
-        FlamePoint[] points = new FlamePoint[_points.Count];
-
-        for (int index = 0; index < points.Length; index++)
-        {
-            Point point = _points[index];
-            points[index] = new FlamePoint(
-                point.Index, point.At, point.Carried + point.Velocity, RadiusOf(point, curtime),
-                Remapped(curtime - point.Made, point.Life, 1f, 0.01f), point.Life);
-        }
-
-        Points = points;
-    }
-
     /// <summary>`EyePosition`: his view offset, which only the local player is sent, else his class's (`GetClassEyeHeight`).</summary>
     private static Vector3 Eye(ClientEntity player)
     {
@@ -400,10 +435,10 @@ public sealed class ClientFlameManager
         return new Vector3(player.Origin[0], player.Origin[1], player.Origin[2] + height);
     }
 
-    private static (Vector3 Forward, Vector3 Right, Vector3 Up) Axes(ClientEntity player)
+    private static (Vector3 Forward, Vector3 Right, Vector3 Up) Axes((float Pitch, float Yaw) angles)
     {
-        (float sp, float cp) = MathF.SinCos(player.EyeAngles[0] * (MathF.PI / 180f));
-        (float sy, float cy) = MathF.SinCos(player.EyeAngles[1] * (MathF.PI / 180f));
+        (float sp, float cp) = MathF.SinCos(angles.Pitch * (MathF.PI / 180f));
+        (float sy, float cy) = MathF.SinCos(angles.Yaw * (MathF.PI / 180f));
 
         return (new Vector3(cp * cy, cp * sy, -sp), new Vector3(sy, -cy, 0f), new Vector3(sp * cy, sp * sy, cp));
     }

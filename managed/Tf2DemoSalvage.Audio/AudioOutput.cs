@@ -141,6 +141,12 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         /// </summary>
         public float LastVolume => Gain * Mix;
 
+        /// <summary>Every speaker's volume and its target at 0: `FUN_180021480( ch, 0 )` (B1023).</summary>
+        public bool Silent => Left.Current <= 0f && Right.Current <= 0f && Left.Target <= 0 && Right.Target <= 0;
+
+        /// <summary>Whether it is a loop standing on its sample, silent (<see cref="ListChannels"/>).</summary>
+        public bool Stands { get; set; }
+
         /// <summary>Aims both ears at the gain and pan held: at once before the first frame, ramped after.</summary>
         public void Aim()
         {
@@ -774,6 +780,10 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         {
             _startAt[id] = Painted + ((long)delaySamples * MixRate / sample.SampleRate);
         }
+        else if (sample.Loops && level.Silent)
+        {
+            level.Stands = true;
+        }
         else
         {
             StartBoth(left, right);
@@ -1169,6 +1179,7 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         float duck = DuckGain;
         _ducker.Update(ducking, speech, loudest, frameTime);
         RehearDucked(duck);
+        ListChannels();
 
         // `S_Update_Guts` (0x180031510) last: its paint chooses the mix and steps the groups' ducking, for the next frame's
         // spatialise to hear (B1019).
@@ -1188,6 +1199,62 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         }
 
         mixer.Paint(ducking, _ducker.Duck, CollectionsMarshal.AsSpan(_mixed));
+    }
+
+    /// <summary>
+    /// The paint's channel list for what is silent (engine.dll of 2026-12-23, `0x180040fb5-0x180041007`, B1023): a loop is left out and so
+    /// stands on its sample until it is heard, a voice source is mixed, and any other channel is freed.
+    /// </summary>
+    /// <remarks>
+    /// So a loop faded in from 0 lags one started with it: the flame's by 3,072 samples in TF2's film, which is what makes its crossfade dip.
+    /// *Not here:* a dry channel (`SND_DRY`), which is left out as a loop is, as no start here says it is one.
+    /// </remarks>
+    private void ListChannels()
+    {
+        for (int index = _playing.Count - 1; index >= 0; index--)
+        {
+            Voice voice = _playing[index];
+
+            if (_startAt.ContainsKey(voice.Id) || voice.Sound.IsVoiceSource || voice.Stream)
+            {
+                continue;
+            }
+
+            bool silent = voice.Level.Silent;
+
+            if (!voice.Sound.Loops)
+            {
+                if (silent)
+                {
+                    Free(index);
+                }
+
+                continue;
+            }
+
+            if (silent == voice.Level.Stands)
+            {
+                continue;
+            }
+
+            voice.Level.Stands = silent;
+
+            if (silent)
+            {
+                PauseBoth(voice.Left, voice.Right);
+            }
+            else
+            {
+                StartBoth(voice.Left, voice.Right);
+            }
+        }
+    }
+
+    /// <summary>Stands a voice's two ears on their sample, as <see cref="StartBoth"/> starts them.</summary>
+    private void PauseBoth(uint left, uint right)
+    {
+        uint* both = stackalloc uint[] { left, right };
+        _al.SourcePause(2, both);
     }
 
     /// <summary>Each channel's groups and its gain as last spatialised, for the frame's paint; reused.</summary>

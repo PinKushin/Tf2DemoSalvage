@@ -93,8 +93,15 @@ public static class SoundScript
 
     /// <summary>A pitch as a playback rate: <see cref="NormalPitch"/> is 1.</summary>
     /// <param name="pitch">The pitch percentage.</param>
-    /// <returns>The rate, or 1 for a pitch of zero or below, which no sink can play.</returns>
-    public static float Rate(int pitch) => pitch > 0 ? pitch / (float)NormalPitch : 1f;
+    /// <returns>The rate, or <see cref="Standing"/> for a pitch of zero.</returns>
+    public static float Rate(int pitch) => pitch > 0 ? pitch / (float)NormalPitch : Standing;
+
+    /// <summary>
+    /// A playing sound changed to pitch 0: the engine's mixer then steps through its samples by 0 (engine.dll x64 of 2026-12-23,
+    /// `CAudioMixerWave::MixDataToDevice_`, `0x18004fc60`, no lower bound), so it stands on one sample, unheard, until its pitch is changed again.
+    /// This is OpenAL Soft's smallest step, since a source takes no pitch of 0.
+    /// </summary>
+    private const float Standing = 1f / 4096f;
 
     /// <summary><c>SNDLVL_NORM</c>.</summary>
     public const int NormalSoundLevel = 75;

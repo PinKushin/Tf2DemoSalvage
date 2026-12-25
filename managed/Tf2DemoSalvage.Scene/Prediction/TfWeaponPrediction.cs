@@ -1581,7 +1581,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         /// <summary>
         /// `CTFMinigun::SharedAttack` (`tf_weapon_minigun.cpp:226-469`), whose `m_iWeaponMode` is attack's over attack2's;
-        /// one of them is always held here. `m_bRageDraining` is read by sounds. `m_flStartedFiringAt` and
+        /// one of them is always held here. `m_bRageDraining` is kept for the sounds, even by a frame refused later. `m_flStartedFiringAt` and
         /// `m_flStartedWindUpAt` are read by the shot's spread and damage alone, and `m_bCritShot` by the muzzle effect
         /// (`:1413`); none is held. The ring of fire and the ammo drain were refused before the frame ran.
         /// </summary>
@@ -1593,6 +1593,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 MinigunWeaponIdle();
                 return;
             }
+
+            _weapon.FiresOnRage = _player.RageDraining;
 
             bool secondaryMode = (_buttons.Buttons & InAttack) == 0;
             switch (_sent.WeaponState)
@@ -1691,7 +1693,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// `DoAnimationEvent`, the flame manager and the sounds are the flame drawn. The spin-up was refused before the frame.
         /// </summary>
         /// <remarks>
-        /// A frame that starts with the flame lit refuses: `m_flMinPrimaryAttackBurstTime` forces fire for a fifth of a second
+        /// A frame that starts with the flame lit and fires no airblast refuses: `m_flMinPrimaryAttackBurstTime` forces fire for a fifth of a second
         /// (`:591-593`), and only the lighting frame sets it (`:757-760`), after the wall trace this port refuses at. Every
         /// other state reads it as 0: going idle clears it (`:1083`), and the airblast state is entered here only from idle
         /// or itself. So the burst window is not held, and the post-fire branch (`:604-611`), which needs a lit flame, is
@@ -1704,17 +1706,20 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            if (_sent.WeaponState is FlameStartFiring or FlameFiring)
-            {
-                Refuse();
-                return;
-            }
+            bool lit = _sent.WeaponState is FlameStartFiring or FlameFiring;
 
             // `m_bFiredSecondary` is false at every frame's start, so it is this frame's alone.
             int ammo = AmmoCount(_sent.PrimaryAmmoType);
             bool firedSecondary = (_buttons.Buttons & InAttack2) != 0 && FlameSecondaryAttack();
             if (_refused)
             {
+                return;
+            }
+
+            // An airblast puts out a flame held and passes over what is left of the frame (`:589`); any other lit frame is the flame's.
+            if (lit && !firedSecondary)
+            {
+                Refuse();
                 return;
             }
 

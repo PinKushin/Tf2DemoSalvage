@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
 
@@ -73,8 +74,58 @@ public sealed class SpriteCardOverbrightConformanceTests
         (thrice / once).ShouldBe(3f, 0.25f);
     }
 
+    [TestCase("SpriteCard", "0.5", 0.5f)]
+    [TestCase("SpriteCard", null, 0f)]
+    [TestCase("UnlitGeneric", "0.5", 0f)]
+    public void AddSelfOf_AShaderAndItsStatedWeight_IsSpriteCardsOrNone(string? shader, string? stated, float expected) =>
+        ParticleMaterial.AddSelfOf(shader, stated).ShouldBe(expected);
+
+    /// <remarks>
+    /// `spritecard_ps2x.fxc:179-184` with `$addself` (B1023): `rgb = tex · overbright · a · ( 1 + overbright · addself · vertex alpha ) ·
+    /// color`, `a` the texel's alpha by the vertex's. So at a weight of 0.5 the light is half as much again, twice over at an overbright of 2
+    /// (2 × 2 against 1 × 1.5), and a vertex at half alpha gives half of 1.25. Blended as premultiplied without the shader's own multiply, the
+    /// flame drew at full light however faint its particles were.
+    /// </remarks>
+    [Test]
+    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
+    public void DrawSprites_AMaterialThatAddsItself_IsPremultipliedAndAddsItsShare()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(32, 32);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        MapAssets assets = MapCache.Effects();
+        ParticleMaterial glow = assets.SpriteMaterials["sprites/light_glow03.vmt"].Material with { Blend = SpriteBlend.AddOver, GammaSpace = false };
+
+        float barely = Light(target, assets, glow with { AddSelf = 0.0001f });
+
+        barely.ShouldBeGreaterThan(0.001f, "the control: the quad must draw at all");
+        (Light(target, assets, glow with { AddSelf = 0.5f }) / barely).ShouldBe(1.5f, 0.15f);
+        (Light(target, assets, glow with { AddSelf = 0.5f, Overbright = 2f }) / barely).ShouldBe(4f, 0.4f);
+        (Light(target, assets, glow with { AddSelf = 0.5f }, alpha: 0.5f) / barely).ShouldBe(0.625f, 0.08f);
+    }
+
+    /// <remarks>
+    /// B1023: an airblast's rings are `effects/conc_warp`, a `Refract`, which has no texture of its own to draw: only the frame it warps. Loaded
+    /// as a sheet it drew nothing.
+    /// </remarks>
+    [Test]
+    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
+    public void ParticleMaterials_ARefractingOne_WarpsTheFrame()
+    {
+        ParticleMaterial rings = MapCache.Effects().ParticleMaterials.Single(
+            static pair => pair.Key.Contains("conc_warp", System.StringComparison.OrdinalIgnoreCase)).Value;
+
+        rings.Refract.ShouldNotBeNull();
+        rings.Sheet.ShouldNotBeNull("its normal map");
+    }
+
     /// <summary>The centre pixel's red as linear light, after one dim quad is added to black.</summary>
-    private static float Light(OffscreenTarget target, MapAssets assets, ParticleMaterial material)
+    private static float Light(OffscreenTarget target, MapAssets assets, ParticleMaterial material, float alpha = 1f)
     {
         const float Dim = 0.05f;
 
@@ -91,8 +142,8 @@ public sealed class SpriteCardOverbrightConformanceTests
 
         return stored <= 0.04045f ? stored / 12.92f : System.MathF.Pow((stored + 0.055f) / 1.055f, 2.4f);
 
-        static DetailSpriteVertex Corner(float x, float y, float u, float v) =>
-            new(x, y, 0.5f, u, v, Dim, Dim, Dim, 1f, u, v, 0f);
+        DetailSpriteVertex Corner(float x, float y, float u, float v) =>
+            new(x, y, 0.5f, u, v, Dim, Dim, Dim, alpha, u, v, 0f);
     }
 
     private static float[] Identity =>
