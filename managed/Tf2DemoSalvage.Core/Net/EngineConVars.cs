@@ -169,13 +169,15 @@ public static class EngineConVars
         // The bumper car's boost meter (`tf_player_shared.cpp:110`).
         new("tf_halloween_kart_boost_recharge", "5.0f", Replicated: true, Cheat: true),
 
-        // **The sound curve's parameters** (`SoundGain`). All four read out of `engine.dll`'s own
+        // **The sound curve's parameters** (`SoundGain`). All read out of `engine.dll`'s own
         // ConVar registrations, which is the only source that has them: the engine-side sound
         // cvars are absent from the whole SDK checkout.
         new("snd_refdist", "36", Replicated: false, Cheat: true),
         new("snd_refdb", "60", Replicated: false, Cheat: true),
         new("snd_gain", "1", Replicated: false, Cheat: true),
+        new("snd_gain_max", "1", Replicated: false, Cheat: true),
         new("snd_gain_min", "0.01", Replicated: false, Cheat: true),
+        new("snd_foliage_db_loss", "4", Replicated: false, Cheat: true),
 
         // **The watcher's spectator Pyrovision** (B873 review 5, item 6): `c_tf_player.cpp:218`, "0", `FCVAR_ARCHIVE`, a
         // client cvar the decode reads (`GetVisionFilterFlags`, `:8083`). Undeclared, a config's set of it was refused as no

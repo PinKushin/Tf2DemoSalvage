@@ -18,6 +18,7 @@ public sealed class SoundPresenterChangeConformanceTests
     private const string Loop = "physics/metal/metal_box_scrape_rough_loop1.wav";
     private const string Other = "doors/door_metal_rusty_move1.wav";
     private const string Third = "weapons/explode3.wav";
+    private const string Shot = "weapons/shotgun_shoot.wav";
     private const int Entity = 12;
     private const int Channel = 4;
 
@@ -30,7 +31,7 @@ public sealed class SoundPresenterChangeConformanceTests
 
         sink.Played.ShouldBe([Loop]);
         sink.Pitched.ShouldBe([(Entity, Channel, 1.2f)]);
-        sink.Gained[^1].Gain.ShouldBe(0.5f, 1e-6f, "the listener stands on it, so the gain is the new volume");
+        sink.Gained[^1].Gain.ShouldBe(0.5f, 0.001f, "the listener stands on it, so the gain is the new volume, less the curve's last 0.0003");
     }
 
     [Test]
@@ -126,6 +127,18 @@ public sealed class SoundPresenterChangeConformanceTests
         PlayedWith(heard, made: [blast]).ShouldBe([Other, Loop, Other, Third]);
     }
 
+    /// <remarks>
+    /// The distance curve ends at 0.001 and not at 0 (B1038), so what decides is the volume the mixer would hold, which the engine
+    /// frees a start for when it is 0 in every speaker (B1021). At soundlevel 75 that is about 5,000 units.
+    /// </remarks>
+    [TestCase(Shot, 4000f, true)]
+    [TestCase(Shot, 5500f, false)]
+    [TestCase(Loop, 5500f, true)]
+    public void Update_AStartTooFarToHear_IsKeptOnlyForALoop(string name, float away, bool starts)
+    {
+        PlayedWith([Sound(50, name, volume: 1f) with { OriginX = away }]).ShouldBe(starts ? [name] : []);
+    }
+
     /// <summary>
     /// **A landing starts the loops the landed host holds and stops those it lacks** (D270): a seek draws the playthrough and
     /// a loop is state, though a skip drops every dynamic sound of its ticks (B550). Playing at 40 are one heal loop and a
@@ -177,6 +190,7 @@ public sealed class SoundPresenterChangeConformanceTests
             [Loop] = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.5f, -0.5f }, Loops: true),
             [Other] = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.25f, -0.25f }, Loops: true),
             [Third] = new(SampleRate: 22050, Channels: 1, Samples: new float[] { 0.1f, -0.1f }, Loops: true),
+            [Shot] = new(SampleRate: 22050, Channels: 1, Samples: new float[] { -0.5f, 0.5f }, Loops: false),
         };
 
         return new(
@@ -215,6 +229,7 @@ public sealed class SoundPresenterChangeConformanceTests
     {
         > 0.3f => Loop,
         > 0.2f => Other,
+        < 0f => Shot,
         _ => Third,
     };
 

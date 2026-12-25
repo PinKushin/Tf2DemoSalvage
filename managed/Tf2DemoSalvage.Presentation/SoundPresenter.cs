@@ -1315,14 +1315,25 @@ public sealed partial class SoundPresenter(
         // One formula with every later pass's re-gain (`ActiveLoops`), so a start and its first re-gain cannot differ.
         float gain = SoundGain.OfChannel(sound.Volume, sound.SoundLevel, distance, local, sound.Channel, music, MusicVolume());
 
-        // **A loop is started even when it is currently inaudible, and a one-shot is not.** Silence
-        // now is permanent for a one-shot, so skipping it saves a buffer nobody hears. A loop that
-        // is out of range at the moment it starts is the ordinary case — the map's ambience begins
-        // on the first tick, wherever the camera happens to be — and refusing it would mean the
+        (_, float left, float rightGain) = SpeakerPan.Spatialize(
+            source,
+            listener,
+            right,
+            SpeakerPan.Mono(sound.SoundLevel, sound.Name, opened.Channels == 2, sound.EntityIndex == loops.ViewEntity),
+            traits,
+            spatial.Radius,
+            loops.Headphones);
+
+        // **A loop is started even when it is currently inaudible, and a one-shot is not**, as the engine frees a start whose
+        // speaker volumes are all 0 (B1021). A loop that is out of range at the moment it starts is the ordinary case — the
+        // map's ambience begins on the first tick, wherever the camera happens to be — and refusing it would mean the
         // sound never exists to be turned up when the listener walks over.
         // Music is not dropped for being silent: `snd_musicvolume 0` mutes a playing channel, and raising it again
         // brings that channel back (B545).
-        if (gain <= 0f && !opened.Loops && !music)
+        // The curve never reaches 0 (B1038), so the question is asked of the rounded volumes, before the master and the mix group.
+        bool unheard = SpeakerVolume.Quantize(255f * gain * left) == 0 && SpeakerVolume.Quantize(255f * gain * rightGain) == 0;
+
+        if (unheard && !opened.Loops && !music)
         {
             // **The audio subsystem had no output-level instrument at all**, which is why "we lost
             // sound at some point in the past 2 days" could not be placed. Every audio line in a run
@@ -1349,15 +1360,6 @@ public sealed partial class SoundPresenter(
 
             return;
         }
-
-        (_, float left, float rightGain) = SpeakerPan.Spatialize(
-            source,
-            listener,
-            right,
-            SpeakerPan.Mono(sound.SoundLevel, sound.Name, opened.Channels == 2, sound.EntityIndex == loops.ViewEntity),
-            traits,
-            spatial.Radius,
-            loops.Headphones);
 
         // **Pan and gain go separately**, each ear's volume their product (B724); every followed channel
         // is re-gained and re-panned every pass (Attenuate), as the engine re-spatialises every frame.

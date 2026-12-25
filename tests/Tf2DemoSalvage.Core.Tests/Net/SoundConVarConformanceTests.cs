@@ -48,6 +48,8 @@ public sealed class SoundConVarConformanceTests
         ("snd_refdist", "36", true),
         ("snd_refdb", "60", true),
         ("snd_gain", "1", true),
+        ("snd_gain_max", "1", true),
+        ("snd_foliage_db_loss", "4", true),
 
         // The dump says 0 here. The registration says 0.01, and the registration is the default.
         ("snd_gain_min", "0.01", false),
