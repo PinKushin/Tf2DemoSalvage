@@ -339,7 +339,7 @@ public sealed class ViewerSessionMovieTests
 
         RunToTheClose(rig);
 
-        rig.Window.Count("Close now").ShouldBe(1);
+        rig.Window.Count("Close posted").ShouldBe(1);
         rig.Exits.ShouldBeEmpty();
         rig.Session.PlaybackPosition.ShouldNotBeNull().ShouldBe(1100.67, 0.01, "the first past the clip, drawn as the window closes and not recorded");
         rig.Pictures.Count.ShouldBe(90, "a hundred ticks at 1.11 a picture");

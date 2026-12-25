@@ -177,7 +177,7 @@ public sealed partial class ViewerSession
                 Pick();
                 CaptureViewport(path);
                 WriteSidecar(path);
-                _window.Close(posted: true);
+                _window.Close();
                 break;
 
             // **Nothing is written, on purpose** (B401). An empty PNG is what the three silent
@@ -188,7 +188,7 @@ public sealed partial class ViewerSession
                     "{Message}",
                     $"no demo loaded after {PatienceFrames} frames, so --shot wrote nothing");
                 _opening.TakeShotPath();
-                _window.Close(posted: true);
+                _window.Close();
                 break;
 
             default:
@@ -571,6 +571,6 @@ public sealed partial class ViewerSession
         _host.Error.WriteLine(reason);
         _host.SetExitCode(1);
         _opening.TakeShotPath();
-        _window.Close(posted: true);
+        _window.Close();
     }
 }

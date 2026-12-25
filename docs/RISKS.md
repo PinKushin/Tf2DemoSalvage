@@ -50795,6 +50795,16 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1027 — `--movie` could crash the viewer after its clip was written (2026-12-25) — FIXED
+
+*Observed*: two `AccessViolationException`s in the Windows event log on 2026-12-25, at 06:58 and 07:31, in `GdiVgui.DrawGlyph` under
+`ViewerSession.RenderFrame`, one of them after a 30-picture-a-second clip had been written; the process exits 139 instead of 0. In
+0.1.0-beta.73, by the code. *Read here*: at the clip's last tick `StepLaunchMovie` closed the window at once, in the middle of a frame. The
+close disposes the form, its device and its fonts, and the frame went on to draw the HUD: a glyph not yet cached was copied from a deleted
+bitmap. `--measure` closed at once as well, at the end of its frame, and the idle loop goes round again when no message waits. Whether it
+crashed was a matter of what was still mapped. *Fix*: `IViewerWindow.Close` posts, as `--shot` always did, and closing at once is gone from
+the interface, so no caller can ask for it. Ours, not the engine's: TF2 has no `--movie`. The clip itself was whole each time.
+
 ## B1022 — `snd_soundmixer` typed or bound while a demo plays is ignored (2026-12-25) — OPEN
 
 *Read* (`c_baseplayer.cpp:836-839`, `:913-914`, `:930-931`; `c_soundscape.cpp:621-624`, `:710`): TF2's `snd_soundmixer` is a plain ConVar (engine.dll `0x180001ea0`, no flags), so one set while a demo plays changes
