@@ -63,21 +63,47 @@ public sealed partial class MapLocator
         _userFolders = userFolders;
     }
 
-    /// <summary>Finds a map by name.</summary>
+    /// <summary>Every copy of a map, in the order the folders are searched (B894).</summary>
     /// <param name="mapName">Map name as a demo header carries it, without extension.</param>
-    /// <returns>The full path, or <c>null</c> if no copy was found.</returns>
+    /// <param name="checksum">The version a demo recorded, whose kept download comes first; null for the plain name alone.</param>
+    /// <returns>
+    /// The full paths; two folders can hold two versions of one name. None rather than an exception for a map nobody has: a
+    /// demo can name a community map that was never installed, and the viewer still plays the demo without one.
+    /// </returns>
     /// <exception cref="ArgumentException">The name is empty or contains a path.</exception>
-    /// <remarks>
-    /// Null rather than an exception for a map nobody has: a demo can name a community map that
-    /// was never installed, and the viewer still plays the demo without one.
-    /// </remarks>
-    public string? Find(string mapName)
+    public IEnumerable<string> FindAll(string mapName, IReadOnlyList<byte>? checksum = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(mapName);
+        EnsureIsAName(mapName);
 
-        // **The name comes from a demo header, which is untrusted.** Without this, a header naming
-        // `..\..\Windows\System32\config\SAM` would send the search wherever its author liked -
-        // the classic path traversal, arriving through a file the user was told is just a replay.
+        string file = mapName + ".bsp";
+        string[] versioned = checksum is { Count: > 0 }
+            ? [Path.Combine(_ownMaps, MapDownloader.CacheName(new MapWanted(mapName, checksum)))]
+            : [];
+
+        // Explicitly configured folders first: the user set them because the automatic search was
+        // wrong, so letting detection win would defeat the setting.
+        //
+        // Then the game's own copy: it is the one the game would load, and the one nobody
+        // downloaded from a stranger. Then ours.
+        return versioned
+            .Concat(_userFolders.Select(folder => Path.Combine(folder, file)))
+            .Concat(ReadLibrariesWithTf2().Select(library => Path.Combine([library, .. MapsUnderLibrary, file])))
+            .Append(Path.Combine(_ownMaps, file))
+            .Where(File.Exists);
+    }
+
+    /// <summary>Refuses a name that is really a path.</summary>
+    /// <param name="mapName">The name, from a demo header.</param>
+    /// <exception cref="ArgumentException">The name contains a path, or is a Windows device's.</exception>
+    /// <remarks>
+    /// **The name comes from a demo header, which is untrusted.** Without this, a header naming
+    /// `..\..\Windows\System32\config\SAM` would send the search wherever its author liked -
+    /// the classic path traversal, arriving through a file the user was told is just a replay. Nor may it choose where a
+    /// downloaded file lands, or what is requested from a mirror, so <see cref="MapDownloader"/> asks this too.
+    /// </remarks>
+    internal static void EnsureIsAName(string mapName)
+    {
         if (mapName.Contains('/', StringComparison.Ordinal) ||
             mapName.Contains('\\', StringComparison.Ordinal) ||
             mapName.Contains("..", StringComparison.Ordinal) ||
@@ -88,35 +114,21 @@ public sealed partial class MapLocator
                 $"'{mapName}' is not a map name; it contains a path.", nameof(mapName));
         }
 
-        string file = mapName + ".bsp";
-
-        // Explicitly configured folders first: the user set them because the automatic search was
-        // wrong, so letting detection win would defeat the setting.
-        foreach (string folder in _userFolders)
+        // What Windows looks at: the name up to its first dot, without trailing spaces, whatever the ending.
+        if (DeviceNames.Contains(mapName.Split('.')[0].TrimEnd(' ')))
         {
-            string configured = Path.Combine(folder, file);
-
-            if (File.Exists(configured))
-            {
-                return configured;
-            }
+            throw new ArgumentException(
+                $"'{mapName}' is not a map name; it names a Windows device.", nameof(mapName));
         }
-
-        // The game's own copy first: it is the one the game would load, and the one nobody
-        // downloaded from a stranger.
-        foreach (string library in ReadLibrariesWithTf2())
-        {
-            string candidate = Path.Combine([library, .. MapsUnderLibrary, file]);
-
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        string ours = Path.Combine(_ownMaps, file);
-        return File.Exists(ours) ? ours : null;
     }
+
+    /// <summary>Names Windows opens as a device in any folder and with any ending: <c>con.bsp</c> is the console.</summary>
+    private static readonly HashSet<string> DeviceNames = new(
+        [
+            "con", "nul", "aux", "prn",
+            .. Enumerable.Range(1, 9).SelectMany(static port => new[] { $"com{port}", $"lpt{port}" }),
+        ],
+        StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Finds the game's <c>tf</c> folder, where its content archives live.</summary>
     /// <returns>The folder, or null when the game is not installed.</returns>

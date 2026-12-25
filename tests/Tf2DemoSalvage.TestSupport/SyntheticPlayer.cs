@@ -5154,7 +5154,8 @@ internal static class SyntheticPlayer
         IsDedicated: true,
         MapCrc: 0,
         MaxClasses: 1,
-        MapHash: new byte[16],
+        // The hash of a map with nothing in its lumps, which is the map a test writes beside this demo (B894): MD5 of no bytes.
+        MapHash: Convert.FromHexString("D41D8CD98F00B204E9800998ECF8427E"),
         PlayerSlot: playerSlot,
         MaxPlayers: 24,
         IntervalPerTick: intervalPerTick,

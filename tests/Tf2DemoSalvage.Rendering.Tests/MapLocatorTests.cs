@@ -208,6 +208,29 @@ public sealed class MapLocatorTests
         Should.Throw<ArgumentException>(() => locator.Find("maps/cp_badlands"));
     }
 
+    /// <remarks>
+    /// Windows opens these as devices in any folder and with any ending, so a file of the name can be neither looked for nor
+    /// written. The names in the second test only begin like one.
+    /// </remarks>
+    [TestCase("con")]
+    [TestCase("NUL")]
+    [TestCase("aux")]
+    [TestCase("prn")]
+    [TestCase("com1")]
+    [TestCase("Lpt9")]
+    [TestCase("con.v2")]
+    [TestCase("nul .b1")]
+    public void EnsureIsAName_AWindowsDevice_IsRefused(string name) =>
+        Should.Throw<ArgumentException>(() => MapLocator.EnsureIsAName(name));
+
+    [TestCase("console")]
+    [TestCase("com10")]
+    [TestCase("lpt")]
+    [TestCase("koth_con")]
+    [TestCase("cp_nul.con")]
+    public void EnsureIsAName_AMapNamedLikeOne_IsAllowed(string name) =>
+        Should.NotThrow(() => MapLocator.EnsureIsAName(name));
+
     [Test]
     public void MapLocator_AUserConfiguredFolder_BeatsTheDetectedInstall()
     {

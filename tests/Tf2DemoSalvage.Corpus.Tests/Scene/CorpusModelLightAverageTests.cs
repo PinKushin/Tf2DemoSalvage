@@ -93,7 +93,7 @@ public sealed class CorpusModelLightAverageTests
     {
         MapLocator locator = new(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder);
 
-        if (locator.Find("cp_process_final") is not { } map || locator.FindGameFolder() is not { } folder)
+        if (locator.FindAll("cp_process_final").FirstOrDefault() is not { } map || locator.FindGameFolder() is not { } folder)
         {
             Assert.Ignore("cp_process_final or the game folder is not available");
             return;
@@ -171,7 +171,7 @@ public sealed class CorpusModelLightAverageTests
 
         MapLocator locator = new(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder);
 
-        if (locator.Find(Map) is not { } map || locator.FindGameFolder() is not { } folder)
+        if (locator.FindAll(Map).FirstOrDefault() is not { } map || locator.FindGameFolder() is not { } folder)
         {
             Assert.Ignore($"{Map} or the game folder is not available");
             throw new InvalidOperationException();

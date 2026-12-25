@@ -8506,7 +8506,7 @@ cannot choose the version and the CRC can.
 *Pointer (2026-11-27, B874 review 6):* the field is `MapHash`, not `MapCrc` — finding 43 measured `mapCRC` as
 `FFFFFFFF`, never filled, from 2013 on, with the map hash carrying the CRC or MD5; `MapProvider.Find`'s `checksum` takes
 `DemoTimeline.MapHash`. Before 2013, the era this decision is about, `MapCrc` is an unidentified value that matches
-nothing and `MapHash` is 4 bytes (`docs/memory/a-demo-names-a-map-version.md`). No production caller passes it yet: B894.
+nothing and `MapHash` is 4 bytes (`docs/memory/a-demo-names-a-map-version.md`). Wired into the viewer by B894, 2026-12-24.
 
 **Steam login is the user's, through QR.** SteamKit2's QR session: the program shows a code, the user
 approves it in the Steam mobile app, and no password passes through this program. That goes a step
@@ -12717,4 +12717,27 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
 - A drop that is not massive does not block a tag. This narrows D285's *nothing worse than the last release* for frame time alone;
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
+
+## D299 — an old map nobody else serves comes from two hosts: the owner's archive.org item, then a GitHub release asset (2026-12-24)
+
+**The owner, 2026-12-24**, on old map versions no server has any more: *"if we can find them, we can package them"*. On fetching
+them from the Internet Archive's copy of somebody else's server: *"and if the archive goes down? im not in control of them then"*.
+Then, settling where: *"and yea our own archive to dl from and github release works"*.
+
+**In force.** This carries out D162's fourth source, the files this project ships, for maps:
+- Every file has both hosts, in this order: the owner's archive.org item, then an asset of this repository's `maps` release. A
+  host that is down, or serves other bytes, falls through to the next.
+- They are asked last, after the demo's own `sv_downloadurl` and the FastDL mirror. A file whose hash is not the one the demo
+  recorded is refused.
+- The list is one place, `ShippedMaps.Versions`: a name and a hash. Each file is `NAME.HASH.bsp.bz2` on both hosts.
+- Uploading stays the owner's to approve, file by file (D162). It adds to D162, which named archive.org alone.
+- The `maps` release is made with `--latest=false`, so the viewer's own release stays Latest, and never as a pre-release (D237).
+
+**Reversal, the same day: a map download outlives the demo that started it.** The review of B894 asked that opening another
+demo cancel the first one's download, and the lead's fix brief said so. The owner overruled it: *"do not cancel the dl keep it
+going so the next time they try to play that demo its ready"*. So the download runs to its end, is checked and lands in the map
+cache; a demo that wants it meanwhile joins it; only closing the viewer ends it. The demo left behind shows nothing.
+
+**First file:** `cp_snakewater_final1`, revision 1394 (B894). The item name `tf2-demo-salvage-maps` and the release tag `maps`
+are the assistant's choice, not the owner's; both are constants beside the list.
 

@@ -20,8 +20,10 @@ on-disk bytes. The expected value arrives on the wire as `svc_ServerInfo`'s `map
 (`ServerInfoMessage.MapCrc`), decoded but never compared to anything.
 
 **How to apply:** on any visual oddity from a non-f12 demo, first ask whether the map matches, not
-what the renderer did — see [[the-f12-demo-is-the-parity-reference]]. Until the CRC check exists
-(D113), reproduce on f12 before calling anything a regression.
+what the renderer did — see [[the-f12-demo-is-the-parity-reference]]. The viewer asks since B894 (2026-12-24):
+its status says "recorded on another version of ..." when the map drawn differs. **Probes do not**: they find a map by
+name. The `map-version` probe says which version a demo wants and whether it is here. A matching revision number proves
+nothing: two `cp_badlands` of revision 173 differ in their planes (finding 43).
 
 ---
 
