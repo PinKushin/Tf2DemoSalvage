@@ -1,3 +1,6 @@
+using System.Numerics;
+
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
@@ -84,5 +87,40 @@ public sealed class DrawnPlayerHistoryTests
 
         bursts.Drawn.Holds(10).ShouldBeFalse();
         bursts.Drawn.PlayersAt(11)[5].X.ShouldBe(4f);
+    }
+
+    /// <summary>
+    /// B1025: each tick keeps where the client has every projectile, a rocket's with its `trail` attachment, for the trail a seek replays;
+    /// a player is none. The rocket flies 15 units a tick.
+    /// </summary>
+    [Test]
+    public void KeepDrawn_ARocketInFlight_KeepsItsPlaceAndItsTailEachTick()
+    {
+        FakePosedEntities models = new();
+        BurstEffects bursts = new(new ParticleEffects(), models, new RecordingLogger());
+        DemoMoments demo = Hosted.Build(SyntheticRocket.DemoOverTicks(
+            0.015f, (100, 0f, 0f, 64f), (110, 150f, 0f, 64f), (120, 300f, 0f, 64f)));
+        ParticleControlPoint tail = ParticleControlPoint.Unoriented(new Vector3(1f, 2f, 3f));
+
+        models.Named[(SyntheticRocket.RocketEntityIndex, "trail")] = tail;
+
+        for (int tick = 100; tick <= 118; tick++)
+        {
+            demo.Run(tick, playing: true);
+            demo.Playback.Render(ViewGates.Drawn);
+            bursts.KeepDrawn(demo, tick, [], [], playing: true);
+        }
+
+        ClientEntityList entities = demo.Host.ShouldNotBeNull().Entities.ShouldNotBeNull();
+        ClientEntity rocket = entities.Get(SyntheticRocket.RocketEntityIndex).ShouldNotBeNull();
+        DrawnShot now = bursts.Drawn.ShotAt(118, rocket.Index, rocket.Created.ShouldNotBeNull()).ShouldNotBeNull();
+        DrawnShot before = bursts.Drawn.ShotAt(112, rocket.Index, rocket.Created.Value).ShouldNotBeNull();
+
+        now.Stands.At.ShouldBe(new Vector3(rocket.AbsOrigin.X, rocket.AbsOrigin.Y, rocket.AbsOrigin.Z));
+        (now.Stands.At.X - before.Stands.At.X).ShouldBeGreaterThan(0f, "the tick's own place");
+        now.Tail.ShouldBe(tail);
+        entities.Get(SyntheticRocket.OwnerEntityIndex).ShouldNotBeNull().Created.ShouldNotBeNull();
+        bursts.Drawn.ShotAt(118, SyntheticRocket.OwnerEntityIndex, entities.Get(SyntheticRocket.OwnerEntityIndex)!.Created!.Value).ShouldBeNull();
+        bursts.Drawn.LastShot(125, rocket.Index, rocket.Created.Value).ShouldBe(now, "gone since, it is where it was last");
     }
 }

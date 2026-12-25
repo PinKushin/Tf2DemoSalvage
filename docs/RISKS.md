@@ -50806,6 +50806,19 @@ any of them. *Measured* for the recorder: 217 minigun shots on `Demo1_117000_Hea
 other players' are missing too, from the same code; neither was listened to nor looked at. beta.71 was not checked. *Fix to
 try*: a step per weapon on the host's frame, as the medigun's loops have (B945 found this).
 
+## B1032 — projectiles the client makes itself are not drawn at all: syringes, the Dragon's Fury's fireball, old demos' Bison and Pomson shots (2026-12-25) — OPEN
+
+*Read* (published source): the server hides these and tells the client to make its own, a `C_LocalTempEntity` with a trail on it:
+- a syringe, from the effect `ClientProjectile_Syringe` (`tf_projectile_nail.cpp:58`, `:109-175`): from the gun's `muzzle` for anyone but the recorder
+  (`tf_projectile_base.cpp:304-330`), under gravity, `nailtrails_medic_*` or what its item names, stuck in the wall it hits;
+- the Dragon's Fury's shot, from its networked entity, once the watcher's interpolation has passed (`tf_projectile_dragons_fury.cpp:458-513`):
+  `projectile_fireball`, or a crit's in the team's color, for 2 seconds;
+- the Bison's and the Pomson's rings in demos made before they were networked (`tf_projectile_energy_ring.cpp:387-441`).
+
+*Read here*: nothing in `managed/` names any of the three effects or the fireball's systems; found with B1025. *Not looked at*, and beta.71 was not
+checked. *Fix to try*: `ClientShells` moves temporary entities already; these need its flight, a hit on players and buildings, the wall's impact, and a
+trail that follows them.
+
 ## B1031 — two of the sticky launcher's sounds the source does not account for (2026-12-25) — OPEN
 
 *Measured*, both beside B945, and neither heard as wrong here:
@@ -50862,7 +50875,29 @@ sappers (`sapper_sentry1_fx`), sentry, dispenser, teleporter and sapper gibs (`s
 and has its `trail` attachment. *Read here*: nothing in `managed/` reads the block. *Not looked at*, and beta.71 was not checked.
 *Fix to try*: the block read with the model, its effects started where an econ item's are.
 
-## B1025 — only rockets have a trail: pipes, stickies, flares, arrows, energy balls, jars and cleavers fly without one (2026-12-25) — OPEN
+## B1025 — only rockets have a trail: pipes, stickies, flares, arrows, energy balls, jars and cleavers fly without one (2026-12-25) — FIXED
+
+**Fixed 2026-12-25.** `ProjectileTrails` is each class's `CreateTrails` or `CreateTrailParticles`, run where the client makes the projectile and where
+it is sent back: pipes, stickies and their pulse as they arm, rockets in and out of water with the Air Strike's, the Rocket Jumper's and the
+Halloween spell's, flares by their gun, arrows alight and their glow until they stop, crossbow bolts, the Cow Mangler's ball in its colors, the
+Bison's and Pomson's rings, the Short Circuit's orb, jars, cleavers, the Sandman's ball and the spells. What it makes are effects like any other
+the client puts on an entity (`EffectDispatchFeed`, `BurstEffects`), so the step only rockets had is gone, and with it its straight-line replay: each
+tick's place of each projectile is kept, so a seek replays an arc as it was flown (D270). Every branch and its lines: `ProjectileTrailsConformanceTests`.
+
+What the reading turned up is finding 123. `ParticleEffectCallback`'s custom colors, control points 9 and 10, came with the Cow Mangler's and now
+reach every effect sent with them.
+
+*Observed*, TF2's film beside `--movie`: a pipe and a crit sticky of `b945sticky.dem`, the same place, shape and color within a picture or two; the rockets of
+`b945own.dem`, as before. The same ticks landed on by a seek draw the same trails, once at each of three ticks.
+*Measured* with 17 pipebombs out: about 0.2 ms more a frame, and nothing on a seek (`docs/measurements/2026-12-25-projectile-trails.md`).
+
+*Not looked at*, no film having one: anything on the blue team, a deflect, flares, arrows, bolts, the Cow Mangler, rings, orbs, jars, cleavers, the
+Sandman, the Air Strike, a rocket under water, a spell. *Not ported exactly*: a Short Circuit orb turned to the other team keeps its old ball's
+particles until they fade, where TF2 removes them at once; water that is a brush entity is not asked. A projectile older than the seek's window, two
+seconds, replays its first ticks where it is now, which its particles do not live to show (*interpolated* from the systems looked at, not measured for all).
+The client's own projectiles are B1032.
+
+**As filed:**
 
 *Read* (published source): the client starts each projectile's trail as it creates it. Pipe and sticky: `pipebombtrail_*`,
 `stickybombtrail_*`, a crit's second one (`tf_weapon_grenade_pipebomb.cpp:198-295`). Flare: `flaregun_trail_*`, `scorchshot_trail_*`
