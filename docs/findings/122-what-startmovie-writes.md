@@ -1,0 +1,51 @@
+# 122. What `startmovie` writes
+
+Read 2026-12-24 for the raw video export (D297), from `engine.dll` x64, build 1007, by decompiling. The console's half is not
+in the published source. *Read* unless marked.
+
+## The command (`FUN_180091460`)
+
+`startmovie <name> [types...]`. With no name it prints its usage; while one records it says `Already recording movie!`.
+
+| word | flag | writes |
+|---|---|---|
+| none given | 5 | TGAs and a WAV, the default |
+| `raw` | 5 | the same, asked for |
+| `tga` | 1 | the pictures alone |
+| `wav` | 4 | the sound alone |
+| `jpg`, `jpeg` | 0x10, and 1 is taken off | JPEGs in place of TGAs |
+| `jpeg_quality <n>` | | 1 to 100, 50 when unsaid |
+| `h264` | 10 | one QuickTime file, which needs QuickTime installed |
+| `avi`, `webm` | | refused, each with its own warning |
+
+The words are read in order and their flags added; `jpg` takes `tga`'s off, so `jpg raw` writes both and `raw jpg` does not.
+Words that add nothing are refused: `Missing or unknown recording types, ...`.
+
+**The frame rate is `host_framerate`'s, and 30 when that is 0.** So a recording is always at a fixed step: a second of video is a
+second of the demo, however long it took to draw.
+
+## The files
+
+- Pictures: `<name>%04d.tga` (`FUN_180212010`), the back buffer read at its own size, three bytes a pixel. A number past 9999 grows
+  a digit. A file of that name already there is not written over: the engine says so and runs `endmovie`.
+- Sound: `<name>.WAV` (`FUN_18008f400`), 44,100 a second, 16 bits (`FUN_1800432a0`). `StartMovie: File <x> already exists`
+  refuses the start.
+- `endmovie` with nothing recording says `No movie started.`
+
+## The frame (`FUN_18008f9a0`, whose telemetry names it `CL_TakeSnapshotAndSwap`)
+
+The picture is taken after the whole frame is drawn, HUD included, just before the buffers swap. **The first is number 0**: the
+start zeroes the count and it rises after each picture. A frame drawn while the console is open is not taken, which is what the start
+message means by *after console is cleared*, and it does not raise the count.
+
+## What recording changes while it runs
+
+- The start keeps the old `host_framerate` and sets it to the recording's rate; `endmovie` puts it back (`FUN_18008d000`).
+- The console's notify lines are not drawn (`FUN_1800b4a20`).
+- The mixer's extra updates between frames stop (`FUN_18002b350`), so sound is mixed by the frame's time alone.
+- The WAV's header is written at the start with its sizes 0 (`FUN_180055e20`) and filled in at the end, so a crash leaves a file
+  `movie_fixwave` exists to repair.
+
+## Not read
+
+`FUN_18001f1a0`, the mixer's write into the WAV, and `FUN_180047fa0`'s caller, which treats a recording like a paused tool.
