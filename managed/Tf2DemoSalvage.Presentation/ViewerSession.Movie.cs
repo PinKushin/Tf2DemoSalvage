@@ -268,7 +268,7 @@ public sealed partial class ViewerSession
 
                 _launchMovieDone = true;
                 _host.Out.WriteLine(_movieSaid);
-                _window.Close(posted: false);
+                _window.Close();
             }
         }
         else if (!_transport.Playing)

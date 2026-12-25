@@ -92,7 +92,7 @@ internal sealed class FakeViewerWindow : IViewerWindow
     public void Redraw() => Told.Add(nameof(Redraw));
 
     /// <inheritdoc/>
-    public void Close(bool posted) => Told.Add(posted ? "Close posted" : "Close now");
+    public void Close() => Told.Add("Close posted");
 
     /// <inheritdoc/>
     public void LeaveFullScreen()

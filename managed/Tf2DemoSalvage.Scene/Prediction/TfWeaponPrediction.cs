@@ -1400,8 +1400,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// within its damage radius of his feet.
         /// </summary>
         /// <remarks>
-        /// *Not here:* the client also calls the bomb's `Detonate()` (`:624`), whose `Explode` is `GAME_DLL` (`basegrenade_shared.cpp:112-114`)
-        /// and whose `UTIL_ScreenShake` the client half does run (`:301-304`).
+        /// The client also calls the bomb's `Detonate()` (`:624`), which does nothing there: `Explode` has no body
+        /// (`basegrenade_shared.cpp:112-114`) and `UTIL_ScreenShake` is empty (`cdll_util.cpp:337-340`).
         /// </remarks>
         private bool AnyBombGoesInView(ClientEntity launcher)
         {

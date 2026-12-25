@@ -1,5 +1,9 @@
+using System;
+
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
 
@@ -29,6 +33,41 @@ public sealed class SoundOriginsConformanceTests
     public void Of_AStudioModelNoModelOrABrushTheMapDoesNotHave_IsItsOrigin(string? model)
     {
         SoundOrigins.Of(At, model, Brushes).ShouldBe((100f, 200f, 300f));
+    }
+
+    /// <summary>
+    /// The host's entity as it stands now (B945): a rocket's sound goes with the rocket, 15 units a tick here, and an entity the
+    /// client does not hold, or no client at all, answers nothing, so its channel keeps the origin its message carried.
+    /// </summary>
+    [Test]
+    public void For_AnEntityOfTheHost_IsWhereItStandsNow()
+    {
+        DemoMoments moments = Hosted.Build(SyntheticRocket.DemoOverTicks(
+            0.015f, (100, 0f, 0f, 64f), (110, 150f, 0f, 64f), (120, 300f, 0f, 64f), (130, 450f, 0f, 64f), (140, 600f, 0f, 64f)));
+        bool open = true;
+        Func<int, double, (float X, float Y, float Z, float Radius)?> lookup =
+            SoundOrigins.For(() => open ? moments.Host : null, null, static _ => null);
+
+        // Past the spline's first span, which eases in from the spawn.
+        Play(100, 131);
+        (float X, float Y, float Z, float Radius) early = lookup(SyntheticRocket.RocketEntityIndex, 0d).ShouldNotBeNull();
+        Play(132, 137);
+        (float X, float Y, float Z, float Radius) late = lookup(SyntheticRocket.RocketEntityIndex, 0d).ShouldNotBeNull();
+
+        (late.X - early.X).ShouldBe(90f, 0.5f);
+        (late.Y, late.Z).ShouldBe((0f, 64f));
+        lookup(2000, 0d).ShouldBeNull("an entity the client does not hold");
+        open = false;
+        lookup(SyntheticRocket.RocketEntityIndex, 0d).ShouldBeNull("no demo open");
+
+        void Play(int from, int to)
+        {
+            for (int tick = from; tick <= to; tick++)
+            {
+                moments.Run(tick, playing: true);
+                moments.Playback.Render(ViewGates.Drawn);
+            }
+        }
     }
 
     [Test]
