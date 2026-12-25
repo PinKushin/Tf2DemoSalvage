@@ -50799,7 +50799,7 @@ into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindow
 
 *Decompiled*, `S_StartDynamicSound` (engine.dll x64 build 1007, `0x18002e6e0`): after its first spatialise a dynamic start whose speaker volumes are all 0 is freed at once, unless its
 wave loops, has a sentence, or answers its source's `+0x68` (not read). A static start is not asked. Here only a start whose gain is exactly 0 is dropped (`SoundPresenter.Start`), not one
-whose volume rounds to 0, which the mix groups (B1019) made common: at a freeze cam's 0.01 a sound below about 0.4 of full rounds to 0, holds its channel, and a long one is heard when the
+whose volume rounds to 0, which the mix groups (B1019) made common: at a freeze cam's 0.01 a sound below about 0.6 of full rounds to 0 (by arithmetic, `SpeakerVolume.Quantize`), holds its channel, and a long one is heard when the
 freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it in `AudioOutput.Start` after the channel is taken; music at `snd_musicvolume 0` (B545) is the case to settle.
 
 ## B1020 — TF2 plays nearly every sound through the reverb of the room, and the viewer plays none (2026-12-25) — OPEN
