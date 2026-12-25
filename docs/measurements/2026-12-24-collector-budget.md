@@ -64,14 +64,14 @@ processors (processor affinity 3, inherited at its start), since the reviews ask
 
 ## Verdict
 
-**The control held:** collections fall about a hundredfold and the pause a frame to under 0.1 ms.
+**The control held:** collections fall 70 to 100 times and the pause a frame to under 0.1 ms.
 
 **The server collector is faster where the machine was quiet:** on koth_product by 0.27 ms of 5.93, where one build's two runs
 differ by at most 0.13; on f12's two quiet pairs by 0.62 and 1.30 ms, where the workstation's two runs differ by 0.56 and the
 server's by 0.12. The disturbed f12 pair went the other way by 0.35 and is no evidence for either. With two processors it was
 faster too, by 1.11 ms, one run of each.
 
-**It costs about 0.2 GB of peak working set**, and nothing measurable in loading.
+**It costs about 0.2 GB of peak working set.** Whole runs differ by less than one build's own two runs do.
 
 **Against beta.71** a frame is still longer: about 0.4 ms on quiet f12, 1.2 ms on koth_product. A whole run takes a little
 over half the time, and peaks at 4.0 to 4.2 GB where beta.71 peaked at 6.0 to 7.1.

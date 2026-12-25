@@ -53,6 +53,14 @@ public sealed class TransportBarTests
 
         scrub.Value.ShouldBeGreaterThan(0, "the control: the key press must move the native bar at all");
         transport.CurrentTick.ShouldBe(scrub.Value);
+
+        // Playing, the bar is drawn behind the tick: a step is one on from the tick, not from the bar.
+        transport.ShowTick(500);
+        transport.ShowTick(506, draw: false);
+
+        _ = SendKey(scrub.Handle, KeyDown, RightArrow, 0);
+
+        transport.CurrentTick.ShouldBe(507);
     }
 
     /// <remarks>

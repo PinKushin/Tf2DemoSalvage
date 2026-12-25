@@ -182,6 +182,9 @@ internal sealed class TransportBar : UserControl, IPlaybackView
         };
         _scrub.ValueChanged += OnScrubValueChanged;
 
+        // The native bar steps from where it is drawn, which is behind the tick while playing.
+        _scrub.KeyDown += (_, _) => ShowTick(_scrubValue);
+
         // **Spans both directions**, at the owner's request: left of centre runs the demo backwards,
         // right runs it forwards, and reverse stops being a mode to find. The centre is the SLOWEST
         // speed rather than a stop, because zero is not in the range — stopping is the play button's
@@ -555,7 +558,7 @@ internal sealed class TransportBar : UserControl, IPlaybackView
         // ShowTick, which is playback reporting where it has got to. The bar is brought to that tick first: it is
         // drawn behind it while playing, and a jump to the tick drawn would change no value and raise nothing.
         ShowTick(_scrubValue);
-        _scrub.Value =Math.Clamp(tick, _scrub.Minimum, _scrub.Maximum);
+        _scrub.Value = Math.Clamp(tick, _scrub.Minimum, _scrub.Maximum);
     }
 
     /// <summary>The speed the transport is set to.</summary>
