@@ -52154,8 +52154,8 @@ carries the flash, and `ClientShots` has traced the wire's shots on the host sin
 shots whose traced bullet struck an enemy, the server bled him within 25 ticks after 63, against 10 in as long a stretch 100
 ticks earlier; for a heavy 84 of 101 against 26. So the bullets go about where the server's went. *Measured since*, made against
 the server's count: revolver 3/3, 2/2 and 1/1, sniper rifle 1/1, shotguns 38/38, 2/2 and 1/1 each for the engineer, soldier and
-pyro, pistol 7/7, flare gun 1/1, crossbow 1/1. The medic's syringe gun and the pyro's flamethrower make none: B947 refuses
-them. *Not measured:* the SMG, which fires in no demo tried.
+pyro, pistol 7/7, flare gun 1/1, crossbow 1/1. The pyro's flamethrower makes none, B947 refuses it, and so did the
+medic's syringe gun until B1032; one whose ammo is the medigun's charge (`ubercharge_ammo`) is still refused. *Not measured:* the SMG, which fires in no demo tried.
 
 *Observed*, ticks 1380 to 1760 of `20210804_1932_cp_snakewater_final1_red_blu.dem` in first person, `--movie` before (`b87a739f1`)
 and after: the two sound tracks are the same to 0.4 s, then the new one is about three times as loud for half a second from
