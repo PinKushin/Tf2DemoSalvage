@@ -87,19 +87,21 @@ public sealed class MapProvider : IDisposable
     /// <c>TF2_FOLDER</c> reaches maps as well as archives and configs (D203). Null searches the
     /// library file alone.
     /// </param>
+    /// <param name="hashes">The versions of the files here, the downloader's too; null for a list of its own.</param>
     /// <exception cref="ArgumentNullException"><paramref name="downloader"/> is null.</exception>
     public MapProvider(
         string steamLibraryFile,
         string ownMapsFolder,
         Func<MapDownloader> downloader,
-        Func<string?>? gameFolder = null)
+        Func<string?>? gameFolder = null,
+        MapHashes? hashes = null)
     {
         ArgumentNullException.ThrowIfNull(downloader);
 
         _steamLibraryFile = steamLibraryFile;
         _ownMapsFolder = ownMapsFolder;
         _downloader = downloader;
-        _hashes = new MapHashes(ownMapsFolder);
+        _hashes = hashes ?? new MapHashes(ownMapsFolder);
         _gameFolder = gameFolder ?? (() => new MapLocator(_steamLibraryFile, _ownMapsFolder).FindGameFolder());
     }
 
@@ -124,14 +126,24 @@ public sealed class MapProvider : IDisposable
     public static string OwnMapsFolder => MapDownloader.DefaultFolder;
 
     /// <summary>A provider over this machine's usual places.</summary>
+    /// <param name="log">Told why a download gave no map.</param>
     /// <returns>The provider.</returns>
     /// <remarks>
     /// **A lambda, not the method group <c>SteamInstall.Machine.GameFolder</c>** (D210): the method
     /// group binds ONE <c>Machine</c>, built with whatever the cfg said when this provider was made, so
     /// a folder chosen in the startup picker would never reach the map load that follows it.
     /// </remarks>
-    public static MapProvider Installed() =>
-        new(SteamLibraryFile, OwnMapsFolder, () => MapDownloader.Create(OwnMapsFolder), () => SteamInstall.Machine.GameFolder());
+    public static MapProvider Installed(ILogger? log = null)
+    {
+        MapHashes hashes = new(OwnMapsFolder);
+
+        return new MapProvider(
+            SteamLibraryFile,
+            OwnMapsFolder,
+            () => MapDownloader.Create(OwnMapsFolder, hashes, log),
+            () => SteamInstall.Machine.GameFolder(),
+            hashes);
+    }
 
     /// <summary>What to say when a map was found but could not be read.</summary>
     /// <param name="mapName">The map.</param>
@@ -297,7 +309,7 @@ public sealed class MapProvider : IDisposable
                 .ConfigureAwait(false);
 
             return landed is null
-                ? new MapFetch(Path: null, downloader.DescribeFailure(wanted.Name))
+                ? new MapFetch(Path: null, downloader.DescribeFailure(wanted))
                 : new MapFetch(landed, Status: string.Empty);
         }
         catch (ArgumentException failure)

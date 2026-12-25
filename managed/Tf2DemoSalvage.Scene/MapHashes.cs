@@ -24,7 +24,16 @@ public sealed class MapHashes(string folder)
     /// <param name="path">The map's file.</param>
     /// <param name="checksum">What the demo recorded, or null when it says nothing.</param>
     /// <returns>True for a definite no; false when it is that map or there is nothing to compare.</returns>
-    public bool IsAnotherVersion(string path, IReadOnlyList<byte>? checksum)
+    public bool IsAnotherVersion(string path, IReadOnlyList<byte>? checksum) => IsAnotherVersion(() => Of(path), checksum);
+
+    /// <summary>Whether a map's bytes are a different version from the one the demo recorded.</summary>
+    /// <param name="map">The map, which is not remembered.</param>
+    /// <param name="checksum">What the demo recorded, or null when it says nothing.</param>
+    /// <returns>True for a definite no; false when it is that map or there is nothing to compare.</returns>
+    public static bool IsAnotherVersion(byte[] map, IReadOnlyList<byte>? checksum) =>
+        IsAnotherVersion(() => BspMapChecksum.OfMap(map), checksum);
+
+    private static bool IsAnotherVersion(Func<(uint Crc, byte[] Md5)> hash, IReadOnlyList<byte>? checksum)
     {
         if (checksum is not { Count: > 0 })
         {
@@ -33,12 +42,12 @@ public sealed class MapHashes(string folder)
 
         try
         {
-            return BspMapChecksum.Matches(Of(path), checksum) == false;
+            return BspMapChecksum.Matches(hash(), checksum) == false;
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            // Cannot be confirmed as the recorded map, so it is treated as a definite mismatch: worth fetching the right
-            // version for, worth falling back to if that fails.
+            // Unreadable, or no map by its header. Cannot be confirmed as the recorded map, so it is treated as a definite
+            // mismatch: worth fetching the right version for, worth falling back to if that fails.
             return true;
         }
     }

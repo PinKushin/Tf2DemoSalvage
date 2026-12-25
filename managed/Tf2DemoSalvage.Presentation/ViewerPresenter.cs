@@ -592,7 +592,10 @@ public sealed partial class ViewerPresenter : IDisposable
     public void Dispose()
     {
         ReleaseCorpseRecord();
-        EndWait();
+
+        // A ticket taken, not only the wait ended: a load still waiting then finds itself overtaken and says so, whether or not
+        // the shutdown token went first. Its cancellation while it was still the newest load would escape to whoever opened it.
+        TakeLoad();
 
         _voice.Dispose();
 

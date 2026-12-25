@@ -496,7 +496,9 @@ public sealed class ViewerPresenterTests
             release.SetResult();
             string kept = Path.Combine(_folder, "maps", VersionedMap + "." + Convert.ToHexString(hash) + ".bsp");
             SpinWait.SpinUntil(() => File.Exists(kept), TimeSpan.FromSeconds(20)).ShouldBeTrue("the download goes on to its end");
-            view.Names.ShouldBe(shown);
+            view.Names.ShouldBe(shown, "nothing asked of the window, its status and overlay included");
+            view.Status.ShouldBe(second.Message);
+            loader.LoadsInFlight.ShouldBe(0);
             loader.Demo.ShouldNotBeNull().MapName.ShouldBe(Map);
 
             int requests = mirror.Requests;
@@ -505,6 +507,29 @@ public sealed class ViewerPresenterTests
             again.Message.ShouldNotContain(MapProvider.AnotherVersion(VersionedMap));
             mirror.Requests.ShouldBe(requests);
         }
+    }
+
+    /// <remarks>
+    /// **A presenter let go of while a load waits for its map ends that load quietly** (B894 review 2), whether or not the
+    /// shutdown token went first. The window signals the token first (`StopBackgroundWork`, then `ReleaseDevice`), so this order
+    /// is not one it takes; here the token is never signalled, and the cancellation must not escape to whoever opened the demo.
+    /// </remarks>
+    [Test]
+    public async Task Dispose_WhileALoadWaitsForItsMap_EndsTheLoadAsOvertaken()
+    {
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using HeldHandler mirror = new(asked, new TaskCompletionSource().Task, []);
+        (ViewerPresenter loader, _, _) = Loader(
+            new SettingsPresenter(NullLoggerFactory.Instance, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")),
+            downloader: () => new MapDownloader(
+                new System.Net.Http.HttpClient(mirror), Path.Combine(_folder, "maps"), "https://example.invalid/", limits: FetchLimits.None));
+        string demo = WriteVersionedDemo(new byte[16]);
+        Task<DemoLoadResult> load = loader.LoadDemoAsync(demo);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+
+        loader.Dispose();
+
+        (await load.WaitAsync(TimeSpan.FromSeconds(20)).ConfigureAwait(false)).ShouldBe(DemoLoadResult.Superseded(demo));
     }
 
     /// <summary>Holds every request until it is released, then serves one map in its plain form.</summary>

@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Probe;
 /// scripts (B437) and model facts (B870) and the watcher's `cl_interp` settings, so a probe that built with none of them
 /// answered a pose, cycle or activity question about a play the viewer never makes.
 ///
-/// **Found as the viewer finds it**: <see cref="MapProvider.Installed()"/>'s <see cref="MapProvider.GameFolder"/> —
+/// **Found as the viewer finds it**: <c>MapProvider.Installed()</c>'s <see cref="MapProvider.GameFolder"/> —
 /// `TF2_FOLDER`, then the saved `cl_game_folder` (the picker's choice), then Steam's library — with its catch of a disk that
 /// fails underneath the search. Maps are found by <see cref="Map"/>, the viewer's <see cref="MapProvider.Locate"/>, which
 /// searches that folder's <c>maps</c> first. **Opened as the viewer opens it**: `LevelSystems.Opened.Of` precaches the weapon

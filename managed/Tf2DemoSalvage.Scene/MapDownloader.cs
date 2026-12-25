@@ -10,8 +10,9 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
-using ICSharpCode.SharpZipLib;
 using ICSharpCode.SharpZipLib.BZip2;
+
+using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Content.Bsp;
 
@@ -81,9 +82,12 @@ public sealed class MapDownloader : IDisposable
     private readonly IReadOnlyList<ShippedMap> _shipped;
     private readonly FetchMemory _memory;
     private readonly MapHashes _hashes;
+    private readonly ILogger? _log;
 
     /// <summary>Builds a downloader that owns its own HTTP clients.</summary>
     /// <param name="folder">This application's own maps folder.</param>
+    /// <param name="hashes">The versions of the files here, shared with whoever searches them; null for a list of its own.</param>
+    /// <param name="log">Told why a download gave no map.</param>
     /// <returns>A downloader; disposing it disposes the clients it made.</returns>
     /// <remarks>
     /// **Exists so ownership of an <see cref="HttpClient"/> never has to cross a call site.** The
@@ -97,7 +101,7 @@ public sealed class MapDownloader : IDisposable
     ///
     /// **No limits against the test seam's mirror**, which holds a request for as long as its test needs (B707).
     /// </remarks>
-    public static MapDownloader Create(string folder)
+    public static MapDownloader Create(string folder, MapHashes? hashes = null, ILogger? log = null)
     {
         string? test = Environment.GetEnvironmentVariable(MirrorVariable);
         bool testing = !string.IsNullOrEmpty(test);
@@ -114,7 +118,9 @@ public sealed class MapDownloader : IDisposable
             mirror,
             limits: testing ? FetchLimits.None : FetchLimits.Default,
             shipped: testing ? ShippedMaps.At(mirror + "gone/", mirror + "shipped/") : ShippedMaps.All,
-            demoHosts: new HttpClient(PublicHosts.Handler()) { Timeout = Timeout.InfiniteTimeSpan });
+            demoHosts: new HttpClient(PublicHosts.Handler()) { Timeout = Timeout.InfiniteTimeSpan },
+            hashes: hashes,
+            log: log);
 #pragma warning restore CA2000
     }
 
@@ -127,6 +133,8 @@ public sealed class MapDownloader : IDisposable
     /// <param name="shipped">The versions this project hosts, asked after every other source; null for none.</param>
     /// <param name="demoHosts">Client for the host a demo names, disposed with this object; null for <paramref name="client"/>.</param>
     /// <param name="clock">What a body's rate is measured by; null for the machine's.</param>
+    /// <param name="hashes">The versions of the files here, shared with whoever searches them; null for a list of its own.</param>
+    /// <param name="log">Told why a download gave no map.</param>
     /// <exception cref="ArgumentNullException">A required argument is null.</exception>
     public MapDownloader(
         HttpClient client,
@@ -136,7 +144,9 @@ public sealed class MapDownloader : IDisposable
         FetchLimits? limits = null,
         IReadOnlyList<ShippedMap>? shipped = null,
         HttpClient? demoHosts = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        MapHashes? hashes = null,
+        ILogger? log = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
@@ -152,8 +162,39 @@ public sealed class MapDownloader : IDisposable
         _clock = clock ?? TimeProvider.System;
         _shipped = shipped ?? [];
         _memory = new FetchMemory(Path.Combine(folder, "asked"));
-        _hashes = new MapHashes(folder);
+        _hashes = hashes ?? new MapHashes(folder);
+        _log = log;
+        DeleteOldPartials();
     }
+
+    /// <summary>How old a partial file is when no download can still be writing it.</summary>
+    private static readonly TimeSpan Abandoned = TimeSpan.FromDays(1);
+
+    /// <summary>Deletes what a viewer that was killed in the middle of a write left behind.</summary>
+    private void DeleteOldPartials()
+    {
+        try
+        {
+            if (!Directory.Exists(_folder))
+            {
+                return;
+            }
+
+            foreach (string partial in Directory.GetFiles(_folder, "*" + Partial)
+                .Where(static file => File.GetLastWriteTimeUtc(file) < DateTime.UtcNow - Abandoned))
+            {
+                DeletePartial(partial);
+            }
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // They take room and nothing else, and are tried again next time.
+            _log?.LogInformation(failure, "{Message}", $"old partial downloads in {_folder} stay");
+        }
+    }
+
+    /// <summary>The ending of a file still being written, which no search for a map looks for.</summary>
+    private const string Partial = ".part";
 
     /// <summary>Downloads the version of a map a demo was recorded against, unless it is already here.</summary>
     /// <param name="wanted">The map, the checksum the demo recorded, and the demo's own download URL.</param>
@@ -178,8 +219,8 @@ public sealed class MapDownloader : IDisposable
     ///
     /// **A version already being downloaded is waited for, not asked for again** (D299): a demo left for another keeps its
     /// download, so opening it once more meets it still running. The download is its first caller's, whose token alone ends it;
-    /// a later caller's token ends that caller's wait. When it comes back with nothing, the later caller asks the hosts the
-    /// first did not, its own demo's server.
+    /// a later caller's token ends that caller's wait. When it comes back without the version, the later caller asks the hosts
+    /// the first did not, its own demo's server.
     /// </remarks>
     public async Task<string?> TryDownloadAsync(MapWanted wanted, CancellationToken cancellationToken, Action? asking = null)
     {
@@ -188,6 +229,8 @@ public sealed class MapDownloader : IDisposable
 
         string destination = Path.GetFullPath(Path.Combine(_folder, CacheName(wanted)));
 
+        string? another = null;
+
         while (true)
         {
             TaskCompletionSource<string?> mine = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -195,15 +238,24 @@ public sealed class MapDownloader : IDisposable
 
             if (ReferenceEquals(running, mine.Task))
             {
-                return await RunAsync(mine, destination, wanted, asking, cancellationToken).ConfigureAwait(false);
+                return await RunAsync(mine, destination, wanted, asking, cancellationToken).ConfigureAwait(false) ?? another;
             }
 
             asking?.Invoke();
             asking = null;
 
-            if (await running.WaitAsync(cancellationToken).ConfigureAwait(false) is { } landed)
+            string? landed = await running.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            if (landed == destination)
             {
                 return landed;
+            }
+
+            if (landed is not null)
+            {
+                // Another version is a copy to fall back to, so a second one is not worth asking for.
+                another = landed;
+                wanted = wanted with { OrAnotherVersion = false };
             }
         }
     }
@@ -292,10 +344,10 @@ public sealed class MapDownloader : IDisposable
         /// <summary>An answer, and no map.</summary>
         Nothing,
 
-        /// <summary>The body broke off: a line's fault as likely as the host's, so nothing is remembered.</summary>
+        /// <summary>The body broke off, stopped or crawled: a line's fault as likely as the host's, so nothing is remembered.</summary>
         Broken,
 
-        /// <summary>No connection, no answer in time, a body too slow, or a server error.</summary>
+        /// <summary>No connection, no headers in time, or a server error.</summary>
         Silent,
 
         /// <summary>The name did not resolve or no network was there: the host's fault only when another host was reached.</summary>
@@ -370,28 +422,24 @@ public sealed class MapDownloader : IDisposable
     /// <summary>Asks one source for each form until one settles it.</summary>
     private async Task<(byte[]? Map, Answer Answer)> AskAsync(Source source, MapWanted wanted, CancellationToken cancellationToken)
     {
-        Answer worst = Answer.Nothing;
-
         foreach ((Uri url, bool compressed) in source.Forms)
         {
             (byte[]? bytes, Answer answer) = await TryFetchAsync(source, url, compressed, cancellationToken).ConfigureAwait(false);
 
-            if (answer is Answer.Silent or Answer.Unreachable)
+            if (answer != Answer.Nothing)
             {
-                // The host, not the file: its other form would only wait again.
+                // The host or the line, not the file: the other form would only wait again, and is larger.
                 return (null, answer);
             }
 
             if (bytes is not null && LooksLikeBsp(bytes))
             {
                 // Another version ends it too: the other form is the same file packed the other way, and forty megabytes.
-                return (bytes, IsAnotherVersion(bytes, wanted.Checksum) ? Answer.Another : Answer.Recorded);
+                return (bytes, MapHashes.IsAnotherVersion(bytes, wanted.Checksum) ? Answer.Another : Answer.Recorded);
             }
-
-            worst = answer == Answer.Broken ? answer : worst;
         }
 
-        return (null, worst);
+        return (null, Answer.Nothing);
     }
 
     /// <summary>The file name a map is kept under: with its checksum when the demo recorded one.</summary>
@@ -401,25 +449,6 @@ public sealed class MapDownloader : IDisposable
         wanted.Checksum is { Count: > 0 } checksum
             ? wanted.Name + "." + Convert.ToHexString([.. checksum]) + ".bsp"
             : wanted.Name + ".bsp";
-
-    /// <summary>Whether a map is a different version from the one the demo recorded.</summary>
-    /// <remarks>
-    /// **Only a definite no refuses it.** No recorded checksum means nothing to compare, and the file
-    /// is taken. A file whose header will not parse cannot be the recorded map, so it is refused too.
-    /// </remarks>
-    private static bool IsAnotherVersion(byte[] bytes, IReadOnlyList<byte>? checksum)
-    {
-        try
-        {
-            return BspMapChecksum.Matches(bytes, checksum) == false;
-        }
-        catch (InvalidDataException)
-        {
-            // A map whose lump directory will not parse is not the recorded map; the next source may
-            // have one that does, so this is a refusal rather than a failure.
-            return true;
-        }
-    }
 
     /// <summary>One request, decompressed when it is the <c>.bz2</c> form: the file, or why there is none.</summary>
     /// <remarks>
@@ -450,15 +479,20 @@ public sealed class MapDownloader : IDisposable
                 return (null, Answer.Nothing);
             }
 
-            byte[] bytes = await ReadCappedAsync(response, source.Limits, cancellationToken).ConfigureAwait(false);
+            // The headers are in, and their limit is not the body's.
+            answering.CancelAfter(Timeout.InfiniteTimeSpan);
 
-            return (compressed ? Decompress(bytes) : bytes, Answer.Nothing);
+            if (await ReadBodyAsync(response, source.Limits, cancellationToken).ConfigureAwait(false) is not { } bytes)
+            {
+                return (null, Answer.Broken);
+            }
+
+            return (compressed ? Decompress(bytes, url) : bytes, Answer.Nothing);
         }
         catch (Exception failure) when (
-            failure is HttpRequestException or IOException or TimeoutException or OperationCanceledException &&
-            !cancellationToken.IsCancellationRequested)
+            failure is HttpRequestException or IOException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            // No network, a source that is down, a timeout. The next form or source is tried, and
+            // No network, a source that is down, a timeout. The next source is tried, and
             // the caller reports it in the status line if none gives a map.
             return (null, failure switch
             {
@@ -470,9 +504,28 @@ public sealed class MapDownloader : IDisposable
                         SocketErrorCode: SocketError.HostNotFound or SocketError.TryAgain or SocketError.NetworkUnreachable or SocketError.NetworkDown,
                     },
                 } => Answer.Unreachable,
-                IOException => Answer.Broken,
                 _ => Answer.Silent,
             });
+        }
+    }
+
+    /// <summary>The body, or null when it broke off, stopped arriving or came too slowly.</summary>
+    /// <remarks>
+    /// **Told apart from a host that did not answer**, since it did: what became of the body is this machine's line as likely as
+    /// its own, and a day without the mirror for a slow evening would cost every map wanted that day.
+    /// </remarks>
+    private async Task<byte[]?> ReadBodyAsync(HttpResponseMessage response, FetchLimits limits, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await ReadCappedAsync(response, limits, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (
+            failure is HttpRequestException or IOException or TimeoutException or OperationCanceledException &&
+            !cancellationToken.IsCancellationRequested)
+        {
+            _log?.LogInformation(failure, "{Message}", $"{response.RequestMessage?.RequestUri}: the download was given up on");
+            return null;
         }
     }
 
@@ -481,7 +534,7 @@ public sealed class MapDownloader : IDisposable
     /// **Capped while expanding**, because the server chooses what it sends and a few kilobytes of
     /// bzip2 can expand to gigabytes. The cap is the same one the download is held to.
     /// </remarks>
-    private byte[]? Decompress(byte[] compressed)
+    private byte[]? Decompress(byte[] compressed, Uri url)
     {
         try
         {
@@ -502,10 +555,12 @@ public sealed class MapDownloader : IDisposable
 
             return output.ToArray();
         }
-        catch (Exception failure) when (failure is SharpZipBaseException or IOException)
+        catch (Exception failure) when (failure is not (OutOfMemoryException or OperationCanceledException))
         {
             // Not bzip2 — a server that answers the `.bz2` name with the plain file, or with an error
-            // page. The plain form is asked next, so this is a miss rather than a failure.
+            // page. The plain form is asked next, so this is a miss rather than a failure. **Whatever the library throws**: on
+            // a stranger's bytes it has thrown an index out of range as well as its own exception, and a load must not end on it.
+            _log?.LogInformation(failure, "{Message}", $"{url}: not a whole bzip2 file");
             return null;
         }
     }
@@ -516,7 +571,7 @@ public sealed class MapDownloader : IDisposable
         // Written to a temporary name and moved into place, so an interrupted download cannot
         // leave a half-file that later runs will find and treat as the cached map. **A name of its own**, since two viewers,
         // or two loads in one, can fetch the same map at once (B894).
-        string partial = destination + "." + Guid.NewGuid().ToString("N") + ".part";
+        string partial = destination + "." + Guid.NewGuid().ToString("N") + Partial;
 
         try
         {
@@ -596,8 +651,7 @@ public sealed class MapDownloader : IDisposable
 
             TimeSpan taken = _clock.GetElapsedTime(started);
 
-            if (taken > limits.Total ||
-                (taken > limits.SlowAfter && buffer.Length < taken.TotalSeconds * limits.SlowestBytesPerSecond))
+            if (taken > limits.SlowAfter && buffer.Length < taken.TotalSeconds * limits.SlowestBytesPerSecond)
             {
                 throw new TimeoutException(string.Create(
                     CultureInfo.InvariantCulture, $"{buffer.Length:N0} bytes in {taken.TotalSeconds:F0} s"));
@@ -651,9 +705,8 @@ public sealed class MapDownloader : IDisposable
     public const string MirrorVariable = "TF2VIEW_MAP_MIRROR";
 
     /// <summary>Describes a failed attempt for the status line.</summary>
-    /// <param name="mapName">The map that was wanted.</param>
-    /// <returns>A sentence for the user.</returns>
-    public string DescribeFailure(string mapName) => string.Create(
-        CultureInfo.InvariantCulture,
-        $"Map {mapName} was not found here or on {new Uri(_mirror).Host}.");
+    /// <param name="wanted">The map that was wanted.</param>
+    /// <returns>A sentence for the user, naming every host the map is asked for on, now or by an earlier open.</returns>
+    public string DescribeFailure(MapWanted wanted) =>
+        $"Map {wanted.Name} was not found here or on {string.Join(" or ", Sources(wanted).Select(static source => source.Root.Host).Distinct(StringComparer.OrdinalIgnoreCase))}.";
 }

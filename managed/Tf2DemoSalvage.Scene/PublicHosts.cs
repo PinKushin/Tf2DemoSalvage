@@ -65,18 +65,27 @@ public static class PublicHosts
     /// <summary>A handler that connects to public addresses and nothing else.</summary>
     /// <returns>The handler, which its client owns.</returns>
     /// <remarks>**No proxy**: through one, the address connected to is the proxy's and the host's is never seen here.</remarks>
-    public static SocketsHttpHandler Handler() => new()
-    {
-        ConnectTimeout = FetchLimits.Connect,
-        MaxAutomaticRedirections = FetchLimits.Redirects,
-        UseProxy = false,
-        ConnectCallback = static (context, cancellationToken) => ConnectAsync(context.DnsEndPoint, cancellationToken),
-    };
+    public static SocketsHttpHandler Handler() => Handler(Dns.GetHostAddressesAsync, IsPublic);
 
-    private static async ValueTask<Stream> ConnectAsync(DnsEndPoint host, CancellationToken cancellationToken)
-    {
-        IPAddress[] addresses = [.. (await Dns.GetHostAddressesAsync(host.Host, cancellationToken).ConfigureAwait(false)).Where(IsPublic)];
+    /// <summary>The same handler over a test's own names and its own idea of a public address.</summary>
+    /// <param name="resolve">What a name resolves to.</param>
+    /// <param name="isPublic">Which addresses may be connected to.</param>
+    /// <returns>The handler, which its client owns.</returns>
+    internal static SocketsHttpHandler Handler(
+        Func<string, CancellationToken, Task<IPAddress[]>> resolve, Func<IPAddress, bool> isPublic) => new()
+        {
+            ConnectTimeout = FetchLimits.Connect,
+            MaxAutomaticRedirections = FetchLimits.Redirects,
+            UseProxy = false,
+            ConnectCallback = async (context, cancellationToken) =>
+            {
+                IPAddress[] addresses = await resolve(context.DnsEndPoint.Host, cancellationToken).ConfigureAwait(false);
+                return await ConnectAsync(context.DnsEndPoint, [.. addresses.Where(isPublic)], cancellationToken).ConfigureAwait(false);
+            },
+        };
 
+    private static async ValueTask<Stream> ConnectAsync(DnsEndPoint host, IPAddress[] addresses, CancellationToken cancellationToken)
+    {
         if (addresses.Length == 0)
         {
             throw new IOException($"{host.Host} is not a public address, and a demo named it");

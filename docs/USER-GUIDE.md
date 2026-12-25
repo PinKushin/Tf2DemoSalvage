@@ -350,7 +350,9 @@ If you open another demo while a map is downloading, the download carries on, so
 *Who is contacted.* Only when the map is not already here in the demo's version, and in this order: the download server named
 in the demo, `fastdl.serveme.tf`, and, for the few versions this project keeps, `archive.org` and `github.com`. Like any web
 server, each sees your IP address and which map was asked for; the first was chosen by whoever ran the server the demo was
-recorded on. The viewer asks a server for the same map version at most once a week.
+recorded on. A server that does not have the version is not asked for it again for a week, and one that did not answer is
+left alone for a day; a download that broke off is tried again the next time you open the demo. To ask them all again now,
+delete the folder `%LOCALAPPDATA%\Tf2DemoSalvage\maps\asked`.
 
 If no map can be
 had, the demo still opens, the world is not drawn, and the status bar says why (`Map <name> is not installed`,

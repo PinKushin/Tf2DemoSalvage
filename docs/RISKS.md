@@ -47776,11 +47776,12 @@ today's. To look for the third: the archive's April 2024 TF2 build, and the map 
 - **With the version nowhere, the copy here is drawn and the status says so** (`MapProvider.AnotherVersion`). With no copy here
   either, another version from a mirror is drawn, with the same notice: more than no world, for a machine without TF2.
 - **The wait has bounds** (`FetchLimits`), since an installed map never waited on the network before: 5 s to connect, 10 s to
-  the headers, 15 s of silence in a body, an average under 64 KB a second after 15 s, 10 minutes in all.
+  the headers, 15 s of silence in a body, an average under 64 KB a second after 15 s. No limit on the whole: the size cap over
+  that floor is one, and a total cut a slow line's steady download at its end (review 2).
 - **Each host's answer is remembered** (`FetchMemory`, small files under `maps\asked`): a week for a name and version it does
   not have, a day for a host that did not answer. A host not yet asked is asked; this project's own hosts follow the same rule,
-  so a listed file not uploaded yet costs what any miss does. Not remembered: a body that broke off part-way, which a line does
-  as often as a host, and a try in which no host's name resolved, which is this machine offline.
+  so a listed file not uploaded yet costs what any miss does. Not remembered: a body that broke off, stopped or crawled, which a
+  line does as often as a host, and a try in which no host's name resolved, which is this machine offline.
 - **A host a demo names is connected to only at a public address** (`PublicHosts`), checked on the address and not the name, so
   a name or a redirect that leads to this machine or its network is refused. It uses no proxy, which would hide the address.
 - **Opening another demo leaves the first one's map downloading** (D299), and ends only the first load's wait for it, so the new
@@ -47810,8 +47811,24 @@ TF2 was found. It would take: one test by the owner with his login and one 2014-
 project on SteamKit2 that fetches the `.bsp` chunks alone, and a table from map hash to manifest id, since Steam does not know
 our hashes.
 
-*Left open*: probes find a map by name (`ProbeInstall.Map`), so a probe on an old demo still reads today's map; the 45 versions
-of installed maps the census in finding 43 counts, not yet looked for.
+*Left open, under their own numbers*: probes read a map by its name (B1017), and most old versions have not been looked for
+(B1018).
+
+## B1017 — a probe on an old demo reads today's map, not the version the demo recorded (2026-12-24) — OPEN
+
+*Read.* `ProbeInstall.Map(name)` goes through `MapProvider.Locate`, a search by name, where the viewer since B894 takes the copy
+whose hash the demo recorded (`MapProvider.Installed(demo)`). So on a demo of a map that has changed, a probe that traces, lights
+or counts against the map answers for another map than the one drawn. `map-version` is the exception, and says which demos those
+are. **Fix shape**: `ProbeInstall` takes the demo and asks `Installed`; each probe that has a demo passes it.
+
+## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN
+
+*Measured* (finding 43's census, the `map-version` probe over lcor): of the 120 map versions our 871 demos recorded, 45 have a
+copy on the owner's machine in another version only, so those demos are drawn on the wrong one with B894's notice. Among them
+two of `cp_badlands` (165 demos), `cp_granary` (76) and `cp_process_final` (49), and January 2021's `cp_snakewater_final1`;
+summer 2021's, whose demos were not in lcor yet, makes 46.
+**Nobody has looked for them yet.** Where to look: period TF2 builds, old FastDL servers and their archived copies, and Steam by
+manifest (B894's note on D161). A file found goes on `ShippedMaps`' list after the owner approves it (D299).
 
 ## B893 — the `res`, `scheme` and `hud` probes do not read the viewer's chosen HUD (2026-11-27) — OPEN
 

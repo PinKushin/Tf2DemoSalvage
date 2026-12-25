@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -437,9 +438,8 @@ public sealed class MapDownloaderTests
     [Test]
     public async Task Download_ABodyThatNeverArrives_IsGivenUpOn()
     {
-        using StreamContent stalled = new(new StalledStream());
         using MapDownloader downloader = new(
-            new HttpClient(new ContentHandler(stalled)),
+            new HttpClient(new ContentHandler(static _ => new StreamContent(new StalledStream()))),
             _folder,
             MirrorUrl,
             limits: FetchLimits.None with { Silence = TimeSpan.FromMilliseconds(50) });
@@ -462,21 +462,243 @@ public sealed class MapDownloaderTests
 
     /// <remarks>
     /// **Every read arrives, and too little of it** (B894 review 1): a rule that asks only whether bytes still come is reset by
-    /// each one. The body gives a set number of bytes every ten seconds of a clock the test turns, and would never end.
+    /// each one. A byte a second of a clock the test turns, and no end: given up on in the first second its rate is asked about.
+    ///
+    /// **And the host is asked again at the next open** (review 2): the user's own line is as likely the slow one, and a day
+    /// without the mirror would cost every map wanted that day.
     /// </remarks>
-    /// <param name="bytesPerRead">What each read brings.</param>
-    /// <param name="reads">How many reads it takes to be given up on.</param>
-    [TestCase(1, 2, TestName = "Download_ATrickle_IsGivenUpOnOnceItsRateIsAsked")]
-    [TestCase(2_000_000, 61, TestName = "Download_ABodyFastEnoughForEver_IsGivenUpOnAtTheTotal")]
-    public async Task Download_ABodyThatNeverEnds_IsGivenUpOn(int bytesPerRead, int reads)
+    [Test]
+    public async Task Download_ATrickle_IsGivenUpOnAndNotHeldAgainstTheHost()
     {
         TurnedClock clock = new();
-        DrippingStream drips = new(clock, bytesPerRead);
-        using StreamContent endless = new(drips);
-        using MapDownloader downloader = new(new HttpClient(new ContentHandler(endless)), _folder, MirrorUrl, clock: clock);
+        List<DrippingStream> bodies = [];
+        using MapDownloader downloader = new(new HttpClient(new ContentHandler(_ => Drip())), _folder, MirrorUrl, clock: clock);
+
+        for (int open = 1; open <= 2; open++)
+        {
+            (await downloader.TryDownloadAsync("koth_x", CancellationToken.None).WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldBeNull();
+            bodies.Select(body => body.Seconds).ShouldBe(Enumerable.Repeat(16, open));
+        }
+
+        StreamContent Drip()
+        {
+            bodies.Add(new DrippingStream(clock, bytesPerSecond: 1));
+            return new StreamContent(bodies[^1]);
+        }
+    }
+
+    /// <remarks>
+    /// **A slow line that keeps coming is waited for to its end** (review 2): a little over the floor for more than twelve
+    /// minutes. A limit on the whole download cut it at ten and kept nothing.
+    /// </remarks>
+    [Test]
+    public async Task Download_ASteadyBodyJustAboveTheFloor_IsKeptHoweverLongItTakes()
+    {
+        const int PerSecond = 66_000;
+        TurnedClock clock = new();
+        byte[] map = FakeBsp(750 * PerSecond, seed: 5);
+        DrippingStream slow = new(clock, PerSecond, map);
+        using MapDownloader downloader = new(
+            new HttpClient(new ContentHandler(url => IsPlain(url) ? new StreamContent(slow) : null)), _folder, MirrorUrl, clock: clock);
+
+        string? path = await downloader.TryDownloadAsync("koth_x", CancellationToken.None).WaitAsync(RuleBroken).ConfigureAwait(false);
+
+        new FileInfo(path.ShouldNotBeNull()).Length.ShouldBe(map.Length);
+        slow.Seconds.ShouldBe(750);
+    }
+
+    /// <remarks>What ends a body that is fast enough and has no end: the cap on its size.</remarks>
+    [Test]
+    public async Task Download_ABodyFastEnoughForEver_IsEndedByTheSizeCap()
+    {
+        const int PerSecond = 80_000;
+        TurnedClock clock = new();
+        DrippingStream endless = new(clock, PerSecond);
+        using MapDownloader downloader = new(
+            new HttpClient(new ContentHandler(url => IsPlain(url) ? new StreamContent(endless) : null)),
+            _folder,
+            MirrorUrl,
+            maximumBytes: 100 * PerSecond,
+            clock: clock);
 
         (await downloader.TryDownloadAsync("koth_x", CancellationToken.None).WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldBeNull();
-        drips.Ticks.ShouldBe(reads);
+        endless.Seconds.ShouldBe(101);
+    }
+
+    private static bool IsPlain(Uri url) => url.AbsolutePath.EndsWith(".bsp", StringComparison.Ordinal);
+
+    /// <remarks>
+    /// **The limit on the headers is not the body's** (review 2), over a real connection: the headers come at once, and the body
+    /// only after the headers' limit has passed.
+    /// </remarks>
+    [Test]
+    public async Task Download_ABodySlowerThanTheHeadersLimit_IsKept()
+    {
+        TimeSpan headers = TimeSpan.FromSeconds(2);
+        byte[] map = FakeBsp(4096, seed: 5);
+        using TcpListener listener = new(IPAddress.Loopback, 0);
+        listener.Start();
+        string mirror = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/";
+        Task serving = Task.Run(async () =>
+        {
+            using TcpClient client = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
+            using NetworkStream stream = client.GetStream();
+            using StreamReader requests = new(stream, Encoding.ASCII);
+
+            await ReadRequest(requests).ConfigureAwait(false);
+            await stream.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"u8.ToArray()).ConfigureAwait(false);
+            await ReadRequest(requests).ConfigureAwait(false);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {map.Length}\r\n\r\n")).ConfigureAwait(false);
+            await stream.FlushAsync().ConfigureAwait(false);
+
+            using PeriodicTimer past = new(headers + TimeSpan.FromSeconds(1));
+            await past.WaitForNextTickAsync().ConfigureAwait(false);
+            await stream.WriteAsync(map).ConfigureAwait(false);
+        });
+
+        using MapDownloader downloader = new(new HttpClient(), _folder, mirror, limits: FetchLimits.None with { Headers = headers });
+
+        string? path = await downloader.TryDownloadAsync("koth_x", CancellationToken.None).WaitAsync(RuleBroken).ConfigureAwait(false);
+
+        (await File.ReadAllBytesAsync(path.ShouldNotBeNull()).ConfigureAwait(false)).ShouldBe(map);
+        await serving.WaitAsync(RuleBroken).ConfigureAwait(false);
+
+        static async Task ReadRequest(StreamReader requests)
+        {
+            while (await requests.ReadLineAsync().ConfigureAwait(false) is { Length: > 0 })
+            {
+                // A request's lines, to the empty one that ends it.
+            }
+        }
+    }
+
+    /// <remarks>
+    /// **Whatever the bzip2 library throws at a damaged file, the plain form is asked next** (review 2): it throws its own
+    /// exception for most damage and an index out of range for some. Every byte of a packed map is damaged in turn; the control
+    /// counts that the second kind is among them.
+    /// </remarks>
+    [Test]
+    public async Task Download_ADamagedCompressedFile_FallsBackToThePlainOneWhateverTheDamage()
+    {
+        byte[] map = FakeBsp(4096, seed: 5);
+
+        // Bytes with no pattern to them, so the packed file has tables worth damaging, and the same ones every run.
+        for (int at = 3072; at < map.Length; at++)
+        {
+            map[at] = (byte)((at * 2654435761u) >> 24);
+        }
+
+        byte[] good = Bzip2(map);
+        int notItsOwn = 0;
+
+        for (int at = 4; at < good.Length; at++)
+        {
+            byte[] bad = [.. good];
+            bad[at] = 0xF7;
+            notItsOwn += ThrowsOutOfRange(bad) ? 1 : 0;
+            string name = "koth_" + at;
+            UrlHandler handler = new((MirrorUrl + $"maps/{name}.bsp.bz2", bad), (MirrorUrl + $"maps/{name}.bsp", map));
+            using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);
+
+            (await downloader.TryDownloadAsync(new MapWanted(name, Md5(map)), CancellationToken.None).ConfigureAwait(false))
+                .ShouldNotBeNull($"byte {at}");
+        }
+
+        notItsOwn.ShouldBeGreaterThan(0);
+
+        static bool ThrowsOutOfRange(byte[] packed)
+        {
+            try
+            {
+                using BZip2InputStream input = new(new MemoryStream(packed));
+                input.CopyTo(Stream.Null);
+                return false;
+            }
+            catch (Exception failure) when (failure is ICSharpCode.SharpZipLib.SharpZipBaseException or IOException)
+            {
+                // The kinds that were expected.
+                return false;
+            }
+            catch (IndexOutOfRangeException)
+            {
+                // The kind that was not.
+                return true;
+            }
+        }
+    }
+
+    /// <remarks>
+    /// **Another version ends the wait of nobody who joined** (review 2): the first demo's download brought the mirror's other
+    /// version, which is all it could have; the second demo's own server has the right one, and is asked. The control is a second
+    /// demo with no server of its own, which gets the other version and asks nothing more.
+    /// </remarks>
+    /// <param name="hasServer">Whether the second demo names a server.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Download_AJoinedOneBringsAnotherVersion_StillAsksItsOwnServer(bool hasServer)
+    {
+        byte[] map = FakeBsp(4096, seed: 5);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        UrlHandler handler = new(
+            (MirrorUrl + "maps/koth_x.bsp.bz2", Bzip2(FakeBsp(4096, seed: 1))),
+            ("https://second.invalid/maps/koth_x.bsp.bz2", Bzip2(map))) { Held = ("example.invalid", release.Task) };
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);
+        MapWanted wanted = new("koth_x", Md5(map), OrAnotherVersion: true);
+        string plain = Path.Combine(_folder, "koth_x.bsp");
+
+        Task<string?> first = downloader.TryDownloadAsync(wanted, CancellationToken.None);
+        Task<string?> second = downloader.TryDownloadAsync(
+            hasServer ? wanted with { DemoDownloadUrl = new Uri("https://second.invalid/") } : wanted, CancellationToken.None);
+        release.SetResult();
+
+        (await first.WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldBe(plain);
+        (await second.WaitAsync(RuleBroken).ConfigureAwait(false))
+            .ShouldBe(hasServer ? Path.Combine(_folder, $"koth_x.{Convert.ToHexString(Md5(map))}.bsp") : plain);
+        handler.Asked.Count.ShouldBe(hasServer ? 2 : 1);
+    }
+
+    /// <remarks>What a viewer killed in the middle of a write left goes after a day; what another may still be writing stays.</remarks>
+    [Test]
+    public void Construct_WithPartialFilesLeftBehind_DeletesTheOldOnes()
+    {
+        string old = Path.Combine(_folder, "koth_x.bsp.1.part");
+        string recent = Path.Combine(_folder, "koth_x.bsp.2.part");
+        File.WriteAllBytes(old, [1]);
+        File.WriteAllBytes(recent, [1]);
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-25));
+
+        using MapDownloader downloader = Downloader([]);
+
+        (File.Exists(old), File.Exists(recent)).ShouldBe((false, true));
+    }
+
+    /// <remarks>
+    /// **A note from the future does not stand** (review 2): written while the clock was wrong, it would hold for years. And a
+    /// note that no longer stands is gone once it is met, here by a download that then succeeds and so writes none.
+    /// </remarks>
+    /// <param name="days">How much older the note is made; negative for the future.</param>
+    [TestCase(-400)]
+    [TestCase(8)]
+    public async Task Download_ANoteThatDoesNotStand_IsDeletedAndTheHostAsked(int days)
+    {
+        byte[] map = FakeBsp(4096, seed: 5);
+        MapWanted wanted = new("koth_x", Md5(map));
+        using MapDownloader before = new(new HttpClient(new UrlHandler()), _folder, MirrorUrl);
+        (await before.TryDownloadAsync(wanted, CancellationToken.None).ConfigureAwait(false)).ShouldBeNull();
+        AgeNotes(TimeSpan.FromDays(days));
+        using MapDownloader after = new(new HttpClient(new UrlHandler((MirrorUrl + "maps/koth_x.bsp.bz2", Bzip2(map)))), _folder, MirrorUrl);
+
+        (await after.TryDownloadAsync(wanted, CancellationToken.None).ConfigureAwait(false)).ShouldNotBeNull();
+        Directory.GetFiles(Path.Combine(_folder, "asked")).ShouldBeEmpty();
+    }
+
+    [Test]
+    public void DescribeFailure_ADemoWithItsOwnServer_NamesEveryHostAsked()
+    {
+        using MapDownloader downloader = Downloader([]);
+
+        downloader.DescribeFailure(new MapWanted("koth_x", DemoDownloadUrl: new Uri("http://server.invalid/tf/")))
+            .ShouldBe("Map koth_x was not found here or on server.invalid or example.invalid.");
     }
 
     /// <remarks>
@@ -811,11 +1033,13 @@ public sealed class MapDownloaderTests
         }
     }
 
-    private sealed class ContentHandler(HttpContent content) : HttpMessageHandler
+    /// <summary>Answers each request with the body made for it, or 404 for null.</summary>
+    private sealed class ContentHandler(Func<Uri, HttpContent?> body) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(request.RequestUri is { } url && body(url) is { } content
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = content }
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
     /// <summary>Takes every request and answers none; a request ends only when its token does.</summary>
@@ -843,26 +1067,37 @@ public sealed class MapDownloaderTests
         public void Turn(TimeSpan by) => _now += by.Ticks;
     }
 
-    /// <summary>A body with no end: ten seconds pass, then a fixed number of bytes arrive.</summary>
-    private sealed class DrippingStream(TurnedClock clock, int bytes) : MemoryStream
+    /// <summary>A body of which each read takes a second of the test's clock and brings a set number of bytes.</summary>
+    /// <remarks>
+    /// **Every read yields**, as a network's does: one that completed at once would run the whole download inside the first call,
+    /// and a test's own limit would never be reached with the rule broken.
+    /// </remarks>
+    /// <param name="clock">The clock.</param>
+    /// <param name="bytesPerSecond">What a read brings; no more than a reader asks for.</param>
+    /// <param name="content">The whole body, or null for zeroes without end.</param>
+    private sealed class DrippingStream(TurnedClock clock, int bytesPerSecond, byte[]? content = null) : MemoryStream
     {
-        private int _due;
+        private int _sent;
 
-        /// <summary>How many times ten seconds have passed.</summary>
-        public int Ticks { get; private set; }
+        /// <summary>How many seconds have brought something.</summary>
+        public int Seconds { get; private set; }
 
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            if (_due == 0)
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (_sent == content?.Length)
             {
-                clock.Turn(TimeSpan.FromSeconds(10));
-                Ticks++;
-                _due = bytes;
+                return 0;
             }
 
-            int read = Math.Min(_due, buffer.Length);
-            _due -= read;
-            return ValueTask.FromResult(read);
+            clock.Turn(TimeSpan.FromSeconds(1));
+            Seconds++;
+            bytesPerSecond.ShouldBeLessThanOrEqualTo(buffer.Length);
+            content?.AsMemory(_sent, bytesPerSecond).CopyTo(buffer);
+            _sent += bytesPerSecond;
+            return bytesPerSecond;
         }
     }
 

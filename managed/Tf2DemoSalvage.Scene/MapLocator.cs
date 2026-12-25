@@ -95,7 +95,7 @@ public sealed partial class MapLocator
 
     /// <summary>Refuses a name that is really a path.</summary>
     /// <param name="mapName">The name, from a demo header.</param>
-    /// <exception cref="ArgumentException">The name contains a path.</exception>
+    /// <exception cref="ArgumentException">The name contains a path, or is a Windows device's.</exception>
     /// <remarks>
     /// **The name comes from a demo header, which is untrusted.** Without this, a header naming
     /// `..\..\Windows\System32\config\SAM` would send the search wherever its author liked -
@@ -113,7 +113,22 @@ public sealed partial class MapLocator
             throw new ArgumentException(
                 $"'{mapName}' is not a map name; it contains a path.", nameof(mapName));
         }
+
+        // What Windows looks at: the name up to its first dot, without trailing spaces, whatever the ending.
+        if (DeviceNames.Contains(mapName.Split('.')[0].TrimEnd(' ')))
+        {
+            throw new ArgumentException(
+                $"'{mapName}' is not a map name; it names a Windows device.", nameof(mapName));
+        }
     }
+
+    /// <summary>Names Windows opens as a device in any folder and with any ending: <c>con.bsp</c> is the console.</summary>
+    private static readonly HashSet<string> DeviceNames = new(
+        [
+            "con", "nul", "aux", "prn",
+            .. Enumerable.Range(1, 9).SelectMany(static port => new[] { $"com{port}", $"lpt{port}" }),
+        ],
+        StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Finds the game's <c>tf</c> folder, where its content archives live.</summary>
     /// <returns>The folder, or null when the game is not installed.</returns>

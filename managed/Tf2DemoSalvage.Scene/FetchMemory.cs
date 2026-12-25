@@ -51,8 +51,33 @@ internal sealed class FetchMemory(string folder)
     private static string Key(string address) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(address)).AsSpan(0, 8));
 
-    // A missing file's write time is the year 1601, so it is never fresh.
-    private static bool IsFresh(string note, TimeSpan stands) => File.GetLastWriteTimeUtc(note) > DateTime.UtcNow - stands;
+    /// <summary>Whether a note is there and still stands; one that does not is deleted.</summary>
+    /// <remarks>**A note from the future does not stand**: a clock that was wrong when it was written would keep it for ever.</remarks>
+    private static bool IsFresh(string note, TimeSpan stands)
+    {
+        if (!File.Exists(note))
+        {
+            return false;
+        }
+
+        TimeSpan age = DateTime.UtcNow - File.GetLastWriteTimeUtc(note);
+
+        if (age >= TimeSpan.Zero && age < stands)
+        {
+            return true;
+        }
+
+        try
+        {
+            File.Delete(note);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // It is stale whether or not it goes, and is met again next time.
+        }
+
+        return false;
+    }
 
     private static bool SaysAnother(string note)
     {

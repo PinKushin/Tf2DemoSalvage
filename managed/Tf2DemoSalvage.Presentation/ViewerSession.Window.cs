@@ -150,7 +150,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         ArgumentNullException.ThrowIfNull(loggers);
 
         ViewerSession session = new(
-            window, transport, loggers, arguments, gdi, ViewerHost.Process, MapProvider.Installed(), new SettingsPresenter(loggers));
+            window, transport, loggers, arguments, gdi, ViewerHost.Process, MapProvider.Installed(loggers.CreateLogger("map")), new SettingsPresenter(loggers));
 
         session._presenter.OpenAudio();
 

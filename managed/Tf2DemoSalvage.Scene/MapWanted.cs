@@ -105,11 +105,10 @@ public readonly record struct MapWanted(
                 }
             }
         }
-#pragma warning disable CA1031 // Whatever a stranger's signon does to the decoder, the demo still opens; logged, and the decode reports it next.
-        catch (Exception failure)
-#pragma warning restore CA1031
+        catch (Exception failure) when (failure is not OutOfMemoryException)
         {
-            // What was read before the fault still stands.
+            // Whatever a stranger's signon does to the decoder, the demo still opens, and the decode reports the fault next. What
+            // was read before it still stands. Out of memory is the machine's trouble and not the file's to hide.
             log?.LogWarning(failure, "{Message}", $"{Path.GetFileName(demoPath)}: its map's version could not be read; the map is found by name");
         }
 
