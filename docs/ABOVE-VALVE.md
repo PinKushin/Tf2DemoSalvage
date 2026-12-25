@@ -61,6 +61,6 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | `-w` and `-h` size what is drawn and not the window, which shows it stretched, so a clip can be larger than the screen (TF2's size its window) | D300 | `Viewport_WithASizeOnTheLine_IsThatWhateverTheWindows` |
 | A movie records at full speed behind another window (`CEngine::Frame` sleeps `engine_no_focus_sleep` a frame there); the pictures are the same | D300 | `Idle_WhileAMovieRecordsBehindAnotherWindow_NeverSleeps` |
 | The menu's movie is 60 frames a second when `host_framerate` is 0 (TF2's `startmovie`, and this viewer's, is 30) | D300 | `ToggleMovie_TwiceWithNoHostFramerate_RecordsSixtyASecondInAFolderOfItsOwn` |
-| A config read at startup starts no movie (TF2's would record its menu), so one from elsewhere cannot fill a disk unasked | D300 | `Load_AConfigThatStartsAMovie_DoesNot` |
+| A config the viewer reads by itself at startup starts no movie, though one named with `+exec` does (TF2's would record its menu), so one from elsewhere cannot fill a disk unasked | D300 | `Load_AConfigThatStartsAMovie_DoesNot` |
 | A movie's pictures keep the size it began at when the window changes | D300 | `Viewport_WhenTheWindowChangesDuringAMovie_StaysTheMoviesUntilItEnds` |
 | A sound first played while a movie records is read in its frame, so it starts on its picture however slow the disk (TF2's mixer waits for the read and starts it late: finding 90) | D300 | `Sample_InFrame_IsDecodedAtOnceThoughThereIsSomewhereToLoadIt` |

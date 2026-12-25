@@ -276,7 +276,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         // Its one-shots are kept until the window is up (B829): `stuffcmds` runs `+screenshot` like any command, and the
         // window they act on is being built now.
         _console.Triggered += KeepALaunchOneShot;
-        _console.MovieCommanded = OnMovieCommand;
+        _console.MovieCommanded = _launchMovieCommands.Add;
 
         try
         {
@@ -285,6 +285,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         finally
         {
             _console.Triggered -= KeepALaunchOneShot;
+            _console.MovieCommanded = OnMovieCommand;
         }
 
         // What is read once at startup, read now that the configs and the line have run (B816 review 1).
@@ -389,8 +390,14 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         }
 
         _launchOneShots.Clear();
+        _launchMovieCommands.ForEach(OnMovieCommand);
+        _launchMovieCommands.Clear();
 
-        if (_openOnShow is not null)
+        if (_launch.MovieRefusal is { } refused)
+        {
+            FailHeadless(refused);
+        }
+        else if (_openOnShow is not null)
         {
             Loading = OpenCommandLineDemo();
         }
@@ -536,6 +543,9 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
 
     /// <summary>The launch line's one-shots, held until the window is up (B829).</summary>
     private readonly List<ViewerAction> _launchOneShots = [];
+
+    /// <summary>The launch line's `startmovie`s and `endmovie`s, held as its one-shots are: neither window nor size exists yet.</summary>
+    private readonly List<IReadOnlyList<string>> _launchMovieCommands = [];
 
     /// <summary>Holds a one-shot the launch line fired while the window was being built (B829).</summary>
     private void KeepALaunchOneShot(object? sender, ViewerActionEventArgs e) => _launchOneShots.Add(e.Action);

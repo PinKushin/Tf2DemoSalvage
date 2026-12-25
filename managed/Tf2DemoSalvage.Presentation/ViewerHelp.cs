@@ -101,7 +101,8 @@ public static class ViewerHelp
                                      +host_framerate <n> sets the frames a second, 30 without
                                      it; -w and -h the size. Every frame is drawn, however long
                                      it takes. 1080p is 6 MB a picture. Exits 1, with the
-                                     reason on stderr, if it cannot.
+                                     reason on stderr, if it cannot or the demo ends first.
+                                     --shot, --measure and --tick beside it are ignored.
           -w <n> -h <n>              Draw at this size whatever the window's, which shows it
                                      stretched. Both or neither; also -width and -height.
           +<command> [<value>]       Run a console command after the configs, as TF2's launch

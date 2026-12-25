@@ -136,6 +136,11 @@ public sealed class PlaybackPresenter
     /// </remarks>
     public double? Position => _clock?.Position;
 
+    /// <summary>Where a frame of a given length leaves playback, before it is played: null with no demo open.</summary>
+    /// <param name="seconds">The frame's length.</param>
+    /// <returns>The position, in ticks, unbounded by the demo's end.</returns>
+    public double? PositionAfter(double seconds) => _clock is { } clock ? clock.Position + clock.TicksIn(seconds, clock.TimeScale) : null;
+
     /// <summary>Move playback to a tick.</summary>
     /// <param name="tick">Where to go; the clock clamps it to the demo's length.</param>
     /// <remarks>

@@ -125,8 +125,14 @@ public sealed class PlaybackClock
             return;
         }
 
-        _position = Math.Clamp(_position + (seconds * scale / _intervalPerTick), 0, ForwardEnd);
+        _position = Math.Clamp(_position + TicksIn(seconds, scale), 0, ForwardEnd);
     }
+
+    /// <summary>How many ticks a time is.</summary>
+    /// <param name="seconds">The seconds.</param>
+    /// <param name="scale">The speed, negative for reverse.</param>
+    /// <returns>The ticks.</returns>
+    public double TicksIn(double seconds, double scale) => seconds * scale / _intervalPerTick;
 
     /// <summary>The real seconds until the position reaches the next whole tick it travels towards at a speed.</summary>
     /// <remarks>A frame's host ticks are the whole ticks it crosses (B838), each run on its own.</remarks>

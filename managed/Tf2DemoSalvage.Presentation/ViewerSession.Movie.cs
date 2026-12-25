@@ -28,7 +28,7 @@ public sealed partial class ViewerSession
     /// <summary>The movie being recorded, or null.</summary>
     private MovieRecorder? _movie;
 
-    /// <summary>The size a movie's pictures are, held from its start; null while none records.</summary>
+    /// <summary>The size a movie's pictures are, held from its first; null while none records.</summary>
     private (int Width, int Height)? _movieView;
 
     /// <summary>Whether `--movie`'s clip has begun: it is asked for once.</summary>
@@ -98,6 +98,8 @@ public sealed partial class ViewerSession
             return false;
         }
 
+        _movieFailure = null;
+
         if (MovieRequest.Parse(words, out string? refusal) is { } request)
         {
             // ponytail: no JPEG writer here; TGA is what editors read without loss. Add one if a clip's size ever matters.
@@ -108,7 +110,6 @@ public sealed partial class ViewerSession
             else
             {
                 float asked = HostFramerate();
-                _movieFailure = null;
 
                 try
                 {
@@ -127,7 +128,6 @@ public sealed partial class ViewerSession
             return false;
         }
 
-        _movieView = Viewport;
         SayMovie($"Started recording movie, frames will record after console is cleared... ({Path.Combine(CaptureFolder, words[0])})");
 
         return true;
@@ -145,7 +145,12 @@ public sealed partial class ViewerSession
         _device?.FinishCapture();
         _movie = null;
         _movieView = null;
-        ViewportResized();
+
+        if (!_deviceReleased)
+        {
+            ViewportResized();
+        }
+
         _presenter.EndMovieSound();
 
         try
@@ -194,6 +199,7 @@ public sealed partial class ViewerSession
     {
         if (MovieTakesFrame && _movie is { } movie && movie.Files.HasFlag(MovieFiles.Tga))
         {
+            _movieView ??= Viewport;
             _device?.CaptureNextFrame(movie.PicturePath, why => _movieFailure = why);
         }
     }
@@ -240,8 +246,9 @@ public sealed partial class ViewerSession
             return;
         }
 
-        // A thousandth of a tick: what a sum of steps may fall short of a whole one by.
-        double position = (_playback.Position ?? 0d) + 0.001;
+        // Where the frame about to be drawn will stand, so the first picture is of the first tick at or past the one asked
+        // for. A thousandth of a tick: what a sum of steps may fall short of a whole one by.
+        double position = (_playback.PositionAfter(_movie?.FrameSeconds ?? LeadSeconds) ?? 0d) + 0.001;
 
         if (_launchMovieBegun)
         {
@@ -282,6 +289,7 @@ public sealed partial class ViewerSession
     private void FailLaunchMovie(string reason)
     {
         _launchMovieDone = true;
+        _presenter.EndMovieSound();
         FailHeadless(reason);
     }
 

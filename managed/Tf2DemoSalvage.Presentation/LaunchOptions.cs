@@ -50,6 +50,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// ConVar's `+name value`, so the line wins over the configs (B816). Null when there are none.
 /// </param>
 /// <param name="Movie">`--movie`: the clip to record before exiting, or null.</param>
+/// <param name="MovieRefusal">Why what followed `--movie` names no clip, which ends the run; null when it does or was not asked for.</param>
 /// <param name="View">`-w` and `-h`, TF2's own switches: the size every frame is drawn at, or null for the window's.</param>
 public readonly record struct LaunchOptions(
     ViewerSettings Settings,
@@ -72,6 +73,7 @@ public readonly record struct LaunchOptions(
     string? Like = null,
     IReadOnlyList<string>? AfterConfigs = null,
     LaunchMovie? Movie = null,
+    string? MovieRefusal = null,
     (int Width, int Height)? View = null);
 
 /// <summary>The clip `--movie` records before it exits (D300).</summary>
@@ -328,20 +330,22 @@ public static class LaunchOptionsReader
                 continue;
             }
 
-            if (argument == "--movie" && pending.Count > 2)
+            if (argument == "--movie")
             {
-                string name = pending.Dequeue();
-                string first = pending.Dequeue();
-                string last = pending.Dequeue();
+                pending.TryDequeue(out string? name);
+                pending.TryDequeue(out string? first);
+                pending.TryDequeue(out string? last);
 
-                if (int.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out int from) &&
+                if (name is not null && int.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out int from) &&
                     int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out int until) && until > from)
                 {
                     read = read with { Movie = new LaunchMovie(name, from, until) };
                 }
                 else
                 {
-                    log.LogWarning("{Message}", $"--movie wants a name, a first tick and a later last tick; '{first}' and '{last}' are not");
+                    // Kept, so a script's run ends with it instead of waiting on a window.
+                    read = read with { MovieRefusal = $"--movie wants a name, a first tick and a later last tick, and '{name} {first} {last}' is not that" };
+                    log.LogWarning("{Message}", read.MovieRefusal);
                 }
 
                 continue;

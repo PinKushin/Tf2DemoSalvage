@@ -69,7 +69,8 @@ public sealed class ViewerSessionMovieTests
         string demo = Path.Combine(_folder, "one.dem");
         await File.WriteAllBytesAsync(demo, Core.Tests.SyntheticPlayer.DemoPlayedTo(Map, 12345)).ConfigureAwait(false);
 
-        FakeViewerWindow window = new();
+        // Without a size until it is up, as the real one is while its session is built.
+        FakeViewerWindow window = new() { Viewport = (0, 0) };
         FakePlaybackView transport = new();
         RecordingLoggers log = new();
         StringWriter output = new();
@@ -95,6 +96,8 @@ public sealed class ViewerSessionMovieTests
         _open.Add(log);
         _log = log;
 
+        window.Count("Status: Started").ShouldBe(0, "nothing is said to a window still being built");
+        window.Viewport = (1280, 720);
         FakeRenderDevice device = new();
         session.OpenDevice((_, _) => device, static (_, _, _) => { }).ShouldBeTrue();
         session.PlanStartup();
@@ -153,6 +156,7 @@ public sealed class ViewerSessionMovieTests
         Run(rig, 10);
 
         rig.Pictures.ShouldBe([.. Enumerable.Range(0, 11).Select(static number => $"clip{number:0000}.tga")]);
+        rig.Session.Viewport.ShouldBe((1280, 720), "the size the window came up at");
         (rig.Session.PlaybackPosition.ShouldNotBeNull() - first).ShouldBe(
             10d / 50d / PlaybackClock.DefaultIntervalPerTick, 0.01, "a fiftieth of a second a picture, not the half second each took");
     }
@@ -322,16 +326,23 @@ public sealed class ViewerSessionMovieTests
     public async Task RenderFrame_OnAMovieRun_RecordsFromTheFirstTickToTheLastAndCloses()
     {
         Rig rig = await Open("--movie", "clip", "1000", "1100", "+host_framerate", "60").ConfigureAwait(false);
+        System.Threading.SpinWait.SpinUntil(
+            () =>
+            {
+                rig.Session.RenderFrame();
+                return rig.Device.Captured.Count > 0;
+            },
+            TimeSpan.FromSeconds(60)).ShouldBeTrue();
+
+        // The lead is 266 ticks, stepped as the clip is at 1.11 a frame: the 240th is the first at or past 1000.
+        rig.Session.PlaybackPosition.ShouldNotBeNull().ShouldBe(1000.67, 0.01);
 
         RunToTheClose(rig);
 
         rig.Window.Count("Close now").ShouldBe(1);
         rig.Exits.ShouldBeEmpty();
-        rig.Session.PlaybackPosition.ShouldNotBeNull().ShouldBeInRange(1100d, 1102d);
-
-        // The lead is stepped as the clip is, so it begins at its first tick and not up to half a second late, which is what
-        // each frame here takes. A picture is a sixtieth of a second, 1.11 ticks: 90 of them are a hundred ticks.
-        rig.Pictures.Count.ShouldBe(90);
+        rig.Session.PlaybackPosition.ShouldNotBeNull().ShouldBe(1100.67, 0.01, "the first past the clip, drawn as the window closes and not recorded");
+        rig.Pictures.Count.ShouldBe(90, "a hundred ticks at 1.11 a picture");
         rig.Pictures[0].ShouldBe("clip0000.tga");
         rig.Out.ToString().ShouldContain($"Stopped recording movie: {rig.Pictures.Count} frames");
     }
@@ -379,19 +390,56 @@ public sealed class ViewerSessionMovieTests
         rig.Window.Viewport.ShouldBe((1280, 720), "the control: the window is no such size");
     }
 
-    [TestCase("10", "10")]
-    [TestCase("50", "10")]
-    [TestCase("x", "10")]
-    [TestCase("-5", "10")]
-    public void Read_AMovieWithoutALaterLastTick_IsRefusedWithAWarning(string from, string to)
+    [TestCase("clip 10 10")]
+    [TestCase("clip 50 10")]
+    [TestCase("clip x 10")]
+    [TestCase("clip -5 10")]
+    [TestCase("clip 10")]
+    [TestCase("clip")]
+    [TestCase("")]
+    public void Read_AMovieWithoutALaterLastTick_IsRefusedWithAWarning(string words)
     {
         using RecordingLoggers log = new();
 
-        LaunchOptions read = LaunchOptionsReader.Read(["--movie", "clip", from, to], new ViewerSettings(), log.CreateLogger("test"));
+        LaunchOptions read = LaunchOptionsReader.Read(
+            ["--movie", .. (words ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries)], new ViewerSettings(), log.CreateLogger("test"));
 
         read.Movie.ShouldBeNull();
+        read.MovieRefusal.ShouldNotBeNull();
         read.Paths.ShouldBeEmpty();
         log.Count("--movie wants").ShouldBe(1);
+    }
+
+    [Test]
+    public void WindowShown_AfterAMovieLineThatNamesNoClip_ExitsOneAndCloses()
+    {
+        List<int> exits = [];
+        using StringWriter output = new();
+        using StringWriter error = new();
+        using RecordingLoggers log = new();
+        FakeViewerWindow window = new();
+#pragma warning disable CA2000 // The session disposes the provider.
+        using ViewerSession session = new(
+            window,
+            new FakePlaybackView(),
+            log,
+            ["--movie", "clip", "50", "10"],
+            new FpsPanelTests.SolidGdi(),
+            new ViewerHost(output, error, exits.Add, static _ => null, static () => new FixedTime(WallSeconds)),
+            new MapProvider(
+                Path.Combine(_folder, "no-steam-library.vdf"),
+                Path.Combine(_folder, "maps"),
+                static () => throw new InvalidOperationException("no test here downloads a map"),
+                gameFolder: static () => null),
+            new SettingsPresenter(log, new ViewerSettings(), Path.Combine(_folder, "settings.cfg")));
+#pragma warning restore CA2000
+
+        session.PlanStartup();
+        session.WindowShown();
+
+        exits.ShouldBe([1]);
+        error.ToString().ShouldContain("--movie wants");
+        window.Count("Close").ShouldBe(1);
     }
 
     [TestCase("1000", 734)]

@@ -321,6 +321,12 @@ video editors open as an image sequence and an audio track. Files go to the scre
   slower or faster than real time while it records, and the speakers are silent.
 - **It needs disk space.** A 1920 by 1080 picture is 6 MB, so a minute at 60 frames a second is about 22 GB.
 - A name already used is refused rather than written over. `volume` scales the sound in the file, as in TF2.
+- While a movie records, its pictures keep the size they began at however you resize the window, and the screenshot
+  key takes nothing, since every frame is saved already.
+- `--movie` runs alone: `--shot`, `--measure` and `--tick` beside it are ignored, with a warning. It exits with 1 and
+  the reason when it cannot record what you asked, or when the demo ends before your last tick.
+- A `startmovie` in a config the viewer reads as it starts, such as `autoexec.cfg`, is not run, so a config from
+  somebody else cannot fill your disk. Put it on a key or on the command line.
 
 `jpg` is not written yet. `--movie` begins playing four seconds before its first tick, so a sound already going is in
 the file from its first frame.

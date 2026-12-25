@@ -768,8 +768,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         Action<string>? failed = _captureFailed;
         _captureFailed = null;
 
-        // Caught inside the read, whose own catch answers for the read-back and tells nobody.
-        ReadBackBuffer(
+        // The write's failure is caught inside the read, whose own catch answers for the read-back alone.
+        bool read = ReadBackBuffer(
             (width, height, mapped) =>
             {
                 try
@@ -790,6 +790,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 }
             },
             path);
+
+        if (!read)
+        {
+            failed?.Invoke("the graphics device could not hand the picture back");
+        }
     }
 
     /// <summary>A movie's picture, which says nothing: sixty lines a second would bury the log.</summary>
@@ -863,7 +868,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     /// <summary>Copies the back buffer to a staging texture and hands its mapped rows to <paramref name="read"/>.</summary>
-    private void ReadBackBuffer(Action<int, int, MappedSubresource> read, string what)
+    /// <returns>Whether it was handed over; false says why in the log.</returns>
+    private bool ReadBackBuffer(Action<int, int, MappedSubresource> read, string what)
     {
         ComPtr<ID3D11Texture2D> back = default;
 
@@ -904,11 +910,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             {
                 staging.Dispose();
             }
+
+            return true;
         }
-        catch (Exception failure) when (failure is InvalidOperationException or System.IO.IOException)
+        catch (Exception failure) when (failure is InvalidOperationException or System.IO.IOException or System.Runtime.InteropServices.COMException or OutOfMemoryException)
         {
             // A capture that fails costs a picture, not the frame the user is watching.
             _render.LogWarning(failure, "reading back the viewport for {What}", what);
+            return false;
         }
         finally
         {
@@ -3185,8 +3194,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // be struggling to load something.
         //
         // Last, so it is over everything, with depth off because a HUD is not in the world. Before
-        // Present, so it lands in the presented frame and therefore in an F12 capture, which reads
-        // the back buffer afterwards.
+        // the capture below and Present, so it lands in both.
         if (DrawHud && vgui is not null && (vgui.Quads.Count > 0 || vgui.Models.Count > 0) && _vguiResolve is not null)
         {
             Viewport vguiViewport = new(0f, 0f, _width, _height, 0f, 1f);
@@ -5553,7 +5561,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         if (FrameHash)
         {
-            // Both hashes for the frame as handed: its inputs now, on the game thread; its pixels after its own Present.
+            // Both hashes for the frame as handed: its inputs now, on the game thread; its pixels before its own Present.
             double label = FrameLabel;
             (long Pose, long Particles, long Other, long Cull) handedParts = parts();
 
