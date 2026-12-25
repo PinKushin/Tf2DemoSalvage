@@ -243,8 +243,10 @@ public readonly record struct WeaponUnpredicted(
 /// </param>
 /// <param name="MannVsMachine">`m_bPlayingMannVsMachine` (`tf_gamerules.cpp:1517`).</param>
 /// <param name="ForceUpgrades">`m_nForceUpgrades` (`tf_gamerules.cpp:1480`): 1 a map's logic turned upgrades off, 2 on, 0 the mode decides.</param>
+/// <param name="MapHoliday">`m_nMapHolidayType` (`tf_gamerules.h:595`).</param>
 public readonly record struct GameRulesState(
-    int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false, bool MannVsMachine = false, int ForceUpgrades = 0)
+    int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false, bool MannVsMachine = false, int ForceUpgrades = 0,
+    int MapHoliday = 0)
 {
     /// <summary>`GameModeUsesUpgrades()` (`tf_gamerules.cpp:2156`); `IsBountyMode()` is always false (`tf_gamerules.h:716`).</summary>
     public bool UsesUpgrades => Upgrades(ForceUpgrades, MannVsMachine);

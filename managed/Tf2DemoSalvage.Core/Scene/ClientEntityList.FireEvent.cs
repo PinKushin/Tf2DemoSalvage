@@ -275,7 +275,7 @@ public sealed partial class ClientEntityList
     }
 
     /// <summary>`ToTFPlayer` of a handle resolved.</summary>
-    private ClientEntity? PlayerAt(int? index) => Get(index ?? ClientEntity.NoParent) is { IsPlayer: true } player ? player : null;
+    internal ClientEntity? PlayerAt(int? index) => Get(index ?? ClientEntity.NoParent) is { IsPlayer: true } player ? player : null;
 
     /// <summary>The game events a player's body is built again on, and the one his bubble pulses by (`C_TFPlayer::FireGameEvent`, `c_tf_player.cpp:10975-11136`).</summary>
     /// <param name="heard">The event, as its packet is read.</param>

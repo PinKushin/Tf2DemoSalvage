@@ -1754,6 +1754,12 @@ public sealed partial class ViewerPresenter : IDisposable
                     ItemDefinitionAttribute = (definition, name) =>
                         _game?.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
 
+                    // What a projectile's trail is chosen by as it is made (B1025). Read per projectile: the install and the map can
+                    // arrive after the demo.
+                    PlayerAttribute = (player, name) =>
+                        _game?.Weapons.Items is { } hooked ? new AttributeHooks(hooked).OnPlayer(player, name, 0f) : 0f,
+                    PointContents = (x, y, z) => _loaded?.Level?.Leaves?.ContentsAt(x, y, z) ?? 0,
+
                     // Asked per update of a boosted player, the walk behind playback's too, so nothing is shared (B903).
                     CritRules = new CritWeaponRules(
                         player => _game?.Weapons is { } weapons &&

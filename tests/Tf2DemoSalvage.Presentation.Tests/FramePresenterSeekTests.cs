@@ -257,8 +257,8 @@ public sealed class FramePresenterSeekTests
         }
 
         seek.Shown[^1].ShouldBe(300d, "the moment asked of the new demo is shown");
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.CameraTicks} ticks before 500 ").ShouldBe(0, "the old pre-roll never landed");
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.CameraTicks} ticks before 300 ").ShouldBe(1, "the new demo's own pre-roll");
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.ShotTicks} ticks before 500 ").ShouldBe(0, "the old pre-roll never landed");
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.ShotTicks} ticks before 300 ").ShouldBe(1, "the new demo's own pre-roll");
     }
 
     /// <summary>The close and load paths' call: `RenderFrame` steps nothing during a map read, so nothing else would end the seek.</summary>
@@ -474,7 +474,7 @@ public sealed class FramePresenterSeekTests
         seek.Frames.FinishSkip();
 
         seek.Shown.ShouldAllBe(tick => tick >= 490 - FramePresenter.PreRollTicks, "a step back shows only its window");
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.CameraTicks} ticks before 490 ").ShouldBe(1);
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.ShotTicks} ticks before 490 ").ShouldBe(1);
         seek.Shown[^1].ShouldBe(490d);
     }
 
@@ -823,7 +823,7 @@ public sealed class FramePresenterSeekTests
 
         seek.Show(500d);
 
-        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.CameraTicks} ticks before 500 ").ShouldBe(1);
+        seek.Render.Count($"{FramePresenter.RewindRebuiltLine} {FramePresenter.ShotTicks} ticks before 500 ").ShouldBe(1);
         // Paused: the window runs through the target, then the landing (review 7 C).
         seek.Shown.ShouldBe([.. Enumerable.Range(500 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + 1).Select(static tick => (double)tick), 500d]);
     }

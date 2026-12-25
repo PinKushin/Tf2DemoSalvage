@@ -185,6 +185,7 @@ internal static class MapCache
                     entityModels,
                     wornModels,
                     spriteMaterials,
+                    particleSystemsUsed: ["rockettrail"],
                     loggers: log,
                     decalMaterials: decalMaterials);
 

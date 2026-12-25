@@ -103,7 +103,7 @@ public sealed class FramePresenterTests
         frames.DrawOver(Frame(), AlongX, device);
 
         device.Particles.ShouldHaveSingleItem().ShouldBeEmpty("no map: no trails, no bursts, no impacts");
-        frames.ParticleCounts.ShouldBe((0, 0, 0));
+        frames.ParticleCounts.ShouldBe((0, 0));
     }
 
     /// <remarks>

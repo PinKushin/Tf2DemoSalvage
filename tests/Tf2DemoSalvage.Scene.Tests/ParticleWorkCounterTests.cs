@@ -104,14 +104,6 @@ public sealed class ParticleWorkCounterTests
         effects.Bursts([beam], Interval, null, tick: 121);
 
         effects.BurstEffect(1)!.Particles.Age.ShouldBe(Interval + 0.1f, 1e-5f);
-
-        // A trail's frame, the same clamp.
-        ParticleEffects trails = new();
-        ParticleSystem smoke = Beam(sleep: 8d);
-        trails.Update([(7, Origin, null, 0)], smoke, Interval, tick: 0);
-        trails.Update([(7, Origin, null, 0)], smoke, Interval, tick: 20);
-
-        trails.TrailEffect(7)!.Particles.Age.ShouldBe(0.1f, 1e-5f);
     }
 
     private static ParticleSystem Beam(double sleep) => new(

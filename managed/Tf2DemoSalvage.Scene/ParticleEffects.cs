@@ -12,38 +12,16 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Scene;
 
 /// <summary>
-/// The particle effects a scene is running, one per live projectile (B373).
+/// The particle effects a scene is running, each handed in by its maker every frame (<see cref="Bursts"/>).
 /// </summary>
 /// <remarks>
-/// **A rocket's trail follows the rocket**, so an effect is owned per ENTITY and stepped with it —
-/// `ParticleProp()->Create( "rockettrail", PATTACH_POINT_FOLLOW, "trail" )`
-/// (`c_tf_projectile_rocket.cpp:67`) attaches to the projectile and moves with it, rather than
-/// being a one-shot at the spawn point.
-///
-/// **An effect outlives its projectile by design.** A rocket explodes and its trail hangs in the
+/// **An effect outlives what it follows.** A rocket explodes and its trail hangs in the
 /// air for the particles' remaining lifetime; removing the effect with the entity would cut the
 /// trail off at the blast, which is the opposite of what an explosion looks like. So an effect
 /// whose entity is gone stops EMITTING and keeps stepping until it is empty.
-///
-/// **Which system a projectile uses is the engine's own choice** and is read from
-/// `CreateTrails`: `rockettrail` normally, `rockettrail_underwater` when the origin is in
-/// `MASK_WATER`, `rockettrail_airstrike` for a launcher with the `mini_rockets` attribute. Only the
-/// first is resolved here — the other two need the water volume and the launcher's attributes, and
-/// picking one without them would be a guess wearing a citation.
 /// </remarks>
 public sealed class ParticleEffects
 {
-    /// <summary>The class whose trail this draws.</summary>
-    /// <remarks>
-    /// **Only the rocket for now, and stated rather than implied.** Pipebombs, arrows and flares
-    /// each name their own system, and adding one is adding a row here once its definition has been
-    /// read — not a change to this class.
-    /// </remarks>
-    public const string RocketClass = "CTFProjectile_Rocket";
-
-    /// <summary>The system a rocket's trail uses.</summary>
-    public const string RocketTrail = "rockettrail";
-
     /// <summary>
     /// The renderer whose parameters clock the sheet — the most-used one TF2 ships, by the census.
     /// </summary>
@@ -52,19 +30,7 @@ public sealed class ParticleEffects
     /// <summary>The shader that turns a card itself (<see cref="SpriteFacing"/>).</summary>
     private const string SpriteCard = "SpriteCard";
 
-    /// <summary>The demo tick this last advanced to, so a still advances nothing.</summary>
-    private double _tick = double.NaN;
-
-    /// <summary>The live effects, by the entity they follow.</summary>
-    private readonly Dictionary<int, ParticleEffect> _running = [];
-
-    /// <summary>The trails made on a played frame, which are never replayed from their rocket's start.</summary>
-    private readonly HashSet<int> _playedFrom = [];
-
-    /// <summary>The entities that still exist this tick, reused to avoid allocating per frame.</summary>
-    private readonly HashSet<int> _alive = [];
-
-    /// <summary>The one-shots, by their caller's key. See <see cref="Bursts"/>.</summary>
+    /// <summary>The effects running, by their caller's key. See <see cref="Bursts"/>.</summary>
     private readonly Dictionary<long, RunningBurst> _bursts = [];
 
     /// <summary>The moment <see cref="Bursts"/> last showed; NaN before the first call, which no burst fired after.</summary>
@@ -72,9 +38,6 @@ public sealed class ParticleEffects
 
     /// <summary>The tick <see cref="Bursts"/> last advanced to, so a backward seek can be recognised.</summary>
     private int _burstTick;
-
-    /// <summary>How many effects are running.</summary>
-    public int Count => _running.Count;
 
     /// <summary>
     /// The client's clock the effects simulate on (B880 review 14, item 1): `ParticleMgr()->Simulate( gpGlobals->frametime )`
@@ -107,10 +70,10 @@ public sealed class ParticleEffects
     /// <summary>The most one frame simulates — `if( flTimeDelta &gt; 0.1f ) flTimeDelta = 0.1f;` (particlemgr.cpp:1947).</summary>
     private const float FrameStepLimit = 0.1f;
 
-    /// <summary>Effects held, summed over every call of <see cref="Bursts"/> and <see cref="Update"/> — alive per frame.</summary>
+    /// <summary>Effects held, summed over every call of <see cref="Bursts"/> — alive per frame.</summary>
     public long Alive { get; private set; }
 
-    /// <summary>Steps taken on played frames, bursts and trails, counted at each step; a replay's are <see cref="ReplaySteps"/>.</summary>
+    /// <summary>Steps taken on played frames, counted at each step; a replay's are <see cref="ReplaySteps"/>.</summary>
     public long Steps { get; private set; }
 
     /// <summary>Played frames on which a burst stood asleep, once per burst per frame (`BuildParticleSimList`'s skip).</summary>
@@ -165,13 +128,8 @@ public sealed class ParticleEffects
     public ParticleEffect? BurstEffect(long key) =>
         _bursts.TryGetValue(key, out RunningBurst running) ? running.Effect : null;
 
-    /// <summary>One projectile's trail, children included, for a test or a diagnostic.</summary>
-    /// <param name="entity">The projectile's entity index.</param>
-    /// <returns>The effect, or null when that entity has none.</returns>
-    public ParticleEffect? TrailEffect(int entity) => _running.GetValueOrDefault(entity);
-
     /// <summary>The seed an effect's identity fixes — the engine's seeded collection, for an effect a seek must reproduce (B469).</summary>
-    /// <param name="identity">What tells this effect from every other: a burst's key, a trail's entity and spawn tick.</param>
+    /// <param name="identity">What tells this effect from every other: a burst's key.</param>
     /// <returns>A non-zero seed.</returns>
     /// <remarks>
     /// **The TF2 client seeds every collection with <c>(int)this + Plat_MSTime()</c>** — a pointer and a clock, which no
@@ -341,275 +299,13 @@ public sealed class ParticleEffects
     }
 #pragma warning restore CA1031
 
-    /// <summary>Steps every effect, starting one for each projectile that has none.</summary>
-    /// <param name="projectiles">
-    /// The live projectiles this tick: where each is, where it STARTED, and how many ticks ago
-    /// that was. The last two are what let a trail met mid-flight be replayed along its path
-    /// instead of appearing as a single puff at the rocket (B375); pass a null start for a
-    /// projectile whose history is unknown, and it simply begins empty.
-    /// </param>
-    /// <param name="definition">The system to run, or null when it could not be read.</param>
-    /// <param name="seconds">How long this step is.</param>
-    /// <param name="others">
-    /// Every system that could be a CHILD, by name — `rockettrail` names two, and a child reference
-    /// is by name rather than by value. Null runs the trail alone, which is a rocket with smoke and
-    /// no glow.
-    /// </param>
-    /// <param name="tick">
-    /// The demo tick being shown. The simulation advances by how far this MOVED since the last
-    /// call, so a viewer parked on one tick advances it not at all — which is what a paused engine
-    /// does, and what stops a still from piling every particle on one spot (B375).
-    /// </param>
-    /// <param name="shown">The moment shown, fraction included, which the trails are stepped to (D221); null for <paramref name="tick"/>.</param>
-    /// <param name="seeked">Whether this frame landed by a seek; every trail is then dropped and replayed from its rocket's start.</param>
-    /// <param name="serials">
-    /// Each projectile's serial, parallel to <paramref name="projectiles"/>, or null for all zero: a new projectile in an
-    /// index is a new entity, whose trail is its own (B727).
-    /// </param>
-    /// <param name="frameRuns">
-    /// Whether the frame runs — `gpGlobals->frametime` is not 0. One at the pause's floor steps nothing and keeps the last
-    /// moment (<see cref="ClientClock.HeldAtThePauseFloor"/>; B880 review 16, item 2; review 17, item 2).
-    /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="projectiles"/> is null.</exception>
-    /// <remarks>
-    /// **Stepped on the demo's own interval**, which is the same clock `RagdollProps` receives —
-    /// a trail that advanced on wall-clock time would stretch when the viewer stutters and compress
-    /// when it scrubs.
-    /// </remarks>
-    public void Update(
-        IReadOnlyList<(int Entity, ParticleControlPoint At, ParticleControlPoint? From, int Ticks)>
-            projectiles,
-        ParticleSystem? definition,
-        float seconds,
-        IReadOnlyDictionary<string, ParticleSystem>? others = null,
-        int tick = 0,
-        double? shown = null,
-        bool seeked = false,
-        IReadOnlyList<int>? serials = null,
-        bool frameRuns = true)
-    {
-        ArgumentNullException.ThrowIfNull(projectiles);
-
-        if (definition is null)
-        {
-            return;
-        }
-
-        double now = shown ?? tick;
-
-        // A frame that does not run takes no step back: the viewer's own pause draws the whole tick, and its frame time is 0.
-        if (!seeked && ClientClock.HeldAtThePauseFloor(frameRuns, now, _tick, 1d))
-        {
-            now = _tick;
-        }
-
-        // **The simulation runs on DEMO time, not on frames.** This used to step once per rendered
-        // frame, so a viewer sitting on one tick at 294 fps advanced the trail three hundred times
-        // a second with the emitter frozen in place — every particle born at the same point, which
-        // is exactly the dense puff the comparison against real TF2 showed where the engine has a
-        // trail stretching back down the flight path (B375).
-        //
-        // **A paused demo advances nothing**, which is also what the engine does: particles are
-        // stepped by the game clock, and a paused clock steps them not at all.
-        //
-        // **Once a FRAME, by the frame's demo time** (D221): `ParticleMgr()->Simulate( gpGlobals->frametime )`
-        // (cdll_client_int.cpp:2234), however long the frame. **A seek replays a trail along its rocket's path** — the
-        // replay below, from the projectile's start — rather than stepping it on today's point: every trail is dropped
-        // and rebuilt, our addition as the bursts' is (D221).
-        double advanced = now - _tick;
-        double previous = _tick;
-
-        _tick = now;
-        _seconds = seconds;
-
-        // NaN before the first call: the opening is not a played frame, whatever tick it opens on.
-        bool played = !(seeked || double.IsNaN(advanced) || advanced < 0d || advanced > 200d);
-
-        if (!played)
-        {
-            // **A seek throws every trail away, as `Bursts` does** (B420): backwards, or too far forwards to replay.
-            // A trail whose rocket is gone fades only by ticks played forward, and a seek plays none — so kept, it
-            // stayed for good and was gathered on every paused frame, and a later rocket reusing its entity index
-            // inherited its particles. The rockets still flying replay their own from where they started, below.
-            _running.Clear();
-            _playedFrom.Clear();
-            _trailSleep.Clear();
-            _orphans.Clear();
-            _serialOf.Clear();
-        }
-
-        // A played frame is one step, of at most 0.1 s (`UpdateAllEffects`, particlemgr.cpp:1947).
-        // `gpGlobals->frametime` on the client's clock: 0 through a server pause (B880 review 14, item 1). Births stay on
-        // the demo's ticks below, compared with the demo's ticks; only the time stepped is the client's.
-        float last = MathF.Min(
-            (float)((played ? Clock.ClientTickAt(now) - Clock.ClientTickAt(previous) : 0d) * seconds), FrameStepLimit);
-
-        _alive.Clear();
-
-        for (int p = 0; p < projectiles.Count; p++)
-        {
-            (int entity, ParticleControlPoint at, ParticleControlPoint? from, int ticks) = projectiles[p];
-            int serial = serials is null ? 0 : serials[p];
-
-            _alive.Add(entity);
-
-            // **A projectile on an index whose last one is gone is a new projectile** (Fable review, item 3): the orphan
-            // trail is dropped rather than inherited, which one asleep with live particles would otherwise be for good
-            // (B420). The engine deletes the entity and its effect stops; the new one gets its own. **So is one under a new
-            // serial with no frame between** (B727) — the old rocket deleted and the new one created in one packet.
-            // ponytail: drops that old trail's remaining particles; key trails by (entity, serial) if a fading tail must
-            // outlive its index's reuse.
-            bool replaced = _serialOf.TryGetValue(entity, out int was) && was != serial;
-
-            _serialOf[entity] = serial;
-
-            bool orphaned = _orphans.Remove(entity);
-
-            if (orphaned || replaced)
-            {
-                _running.Remove(entity);
-                _playedFrom.Remove(entity);
-                _trailSleep.Remove(entity);
-            }
-
-            if (!_running.TryGetValue(entity, out ParticleEffect? effect))
-            {
-                // Entity indices are reused, so the trail is identified by its entity AND the tick its track began.
-                effect = new ParticleEffect(definition, others, Sheets, SeedFor(((long)(tick - ticks) << 32) | (uint)entity), Query);
-                _running[entity] = effect;
-
-                // `StartEmission` at creation: asleep at now plus the no-draw time unless a draw pushes it on (finding 84).
-                _trailSleep[entity] = Clock.CurTickAt(now) + (ParticleEffect.SleepAfter(definition) / seconds);
-
-                // **Made in the frame its rocket appeared, it simulates nothing of that frame** (B557 row 6):
-                // `Simulate( 0.0f )` on the first frame (particlemgr.cpp:1572-1575), and it is never replayed. A rocket that
-                // started before the last frame was met mid-flight — a seek, or the opening — and replays below (B375).
-                if (played && tick - ticks > previous)
-                {
-                    _playedFrom.Add(entity);
-                    effect.Step(at, 0f);
-                    continue;
-                }
-            }
-
-            // **Replay when the trail is EMPTY, not only on the frame it was created.** Keying it
-            // to creation meant a projectile that appeared during a seek — before the tick settled,
-            // when its history was not yet what it would be — got its one chance and missed, and
-            // the trail stayed empty for as long as the viewer sat on that tick.
-            // **A trail has a HISTORY, and a seek does not create one.** Measured against real TF2
-            // at `cp_process_f12`: the engine's smoke stretches back along the rocket's whole flight
-            // while ours was a single puff at the rocket. An effect met mid-flight has emitted
-            // nothing, so it is replayed from where the projectile started — which is what TF2 does
-            // the long way round, by restarting the demo and fast-forwarding through it (B375).
-            //
-            // **Straight-line replay is faithful for a rocket**: `DT_TFBaseRocket` networks
-            // `m_vInitialVelocity` and nothing accelerates it, so interpolating spawn to now is the
-            // path rather than an approximation of it. It would NOT be for anything that arcs,
-            // which is why this takes the two ends rather than assuming them.
-            if (effect.Empty && from is { } start && ticks > 0 && !_playedFrom.Contains(entity))
-            {
-                for (int step = 1; step <= ticks; step++)
-                {
-                    float along = (float)step / ticks;
-                    int into = tick - ticks + step;
-
-                    // Each replayed frame's `frametime` on the client's clock: 0 for one a server pause held.
-                    effect.Step(
-                        new ParticleControlPoint(
-                            Vector3.Lerp(start.At, at.At, along),
-                            at.Forward,
-                            at.Right,
-                            at.Up),
-                        (float)((Clock.ClientTickAt(into) - Clock.ClientTickAt(into - 1)) * seconds));
-                }
-
-                continue;
-            }
-
-            if (last > 0f && TrailAsleep(entity, effect, now))
-            {
-                // Asleep, it is not simulated and its clock stands; its point is still read (particlemgr.cpp:1841-1853),
-                // and one that moved simulates its bounds only (particlemgr.cpp:1785-1789), as a burst's does (B557 row 9).
-                effect.SetControlPoint(0, at);
-
-                if (effect.HasMoved())
-                {
-                    effect.SimulateBoundsOnly(last);
-                }
-
-                Slept++;
-            }
-            else if (last > 0f)
-            {
-                effect.Step(at, last);
-                Steps++;
-            }
-            else
-            {
-                // A still frame reads the point all the same (particlemgr.cpp:1841-1853), as a burst's does.
-                effect.SetControlPoint(0, at);
-            }
-        }
-
-        // **An effect whose rocket is gone keeps stepping without emitting**, so the trail it
-        // already laid fades on its own schedule rather than vanishing with the explosion.
-        List<int>? finished = null;
-
-        foreach ((int entity, ParticleEffect effect) in _running)
-        {
-            if (_alive.Contains(entity))
-            {
-                continue;
-            }
-
-            _orphans.Add(entity);
-
-            if (last > 0f && TrailAsleep(entity, effect, now))
-            {
-                Slept++;
-            }
-            else if (last > 0f)
-            {
-                effect.Fade(last);
-                Steps++;
-            }
-
-            // **`Empty` and not `Particles.Count`**, because a parent is not finished while a child
-            // still has particles — *"make sure all children are finished"* (`particles.h:1630`).
-            // Dropping on the parent's own count alone cuts a rocket's fire off the moment its
-            // smoke runs out.
-            if (effect.Empty)
-            {
-                (finished ??= []).Add(entity);
-            }
-        }
-
-        foreach (int entity in finished ?? [])
-        {
-            _running.Remove(entity);
-            _playedFrom.Remove(entity);
-            _trailSleep.Remove(entity);
-            _orphans.Remove(entity);
-            _serialOf.Remove(entity);
-        }
-
-        Alive += _running.Count;
-    }
-
-    /// <summary>
-    /// Whether a trail sits out this frame: collated by a view, at or past its sleep time with live particles of its own —
-    /// `BuildParticleSimList`'s skip, `flNow` against `m_flNextSleepTime` (particlemgr.cpp:1775).
-    /// </summary>
-    private bool TrailAsleep(int entity, ParticleEffect effect, double now) =>
-        _collating && _trailSleep.TryGetValue(entity, out double sleepAt) && Clock.CurTickAt(now) >= sleepAt && effect.Particles.Count > 0;
-
     /// <summary>Steps every one-shot, starting one for each that is offered and not already running.</summary>
     /// <param name="live">
     /// The bursts whose effects should be running at this tick — for explosions, everything that fired inside the
     /// caller's window. A burst already running stays running whether or not it is still offered.
     /// </param>
     /// <param name="seconds">How long one tick is.</param>
-    /// <param name="others">Every system that could be a CHILD, by name, as <see cref="Update"/> takes it.</param>
+    /// <param name="others">Every system that could be a CHILD, by name; a child reference is by name rather than by value. Null runs each alone.</param>
     /// <param name="tick">The demo tick being shown.</param>
     /// <param name="shown">The moment shown, fraction included, which the bursts are stepped to; null for <paramref name="tick"/>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="live"/> is null.</exception>
@@ -1586,8 +1282,7 @@ public sealed class ParticleEffects
     /// <remarks>
     /// **`Finished` and not `Empty`, which is the difference between the two halves of the engine's own
     /// sentence**: *"IsFinished returns true when a system has no particles and won't be creating any more"*
-    /// (`particles.h:1119`). A trail can be dropped on emptiness because `Update` has already stopped its
-    /// emission by then; a burst has nothing stopping it from outside, so a system whose emitter has a start
+    /// (`particles.h:1119`). A system whose emitter has a start
     /// time is empty on its first step and must not be thrown away before it emits.
     ///
     /// **And not while the caller still offers it.** Dropped then, the next call finds it missing, builds it again
@@ -1759,27 +1454,6 @@ public sealed class ParticleEffects
 
         // A drawn effect is any view's (its sleep pushed); the main view gathers only what it collated, the sky view its own
         // (`BuildSky`) and each water view its own (B711, `BuildWater`).
-        foreach ((int entity, ParticleEffect effect) in _running)
-        {
-            if (view is not null && !_drawnKeys.Contains(TrailKey(entity)))
-            {
-                continue;
-            }
-
-            if (view is not null)
-            {
-                // `Render`: the sleep time at least this frame's simulation time plus the no-draw time.
-                _trailSleep[entity] = Math.Max(
-                    _trailSleep.GetValueOrDefault(entity), Clock.CurTickAt(_tick) + (ParticleEffect.SleepAfter(effect.System) / _seconds));
-            }
-
-            if (view is null || _mainKeys.Contains(TrailKey(entity)))
-            {
-                Gathered += effect.Empty ? 0 : 1;
-                GatherRenderable(TrailKey(entity), effect, eye, right, up, materials, _mainGather);
-            }
-        }
-
         _pushed.Clear();
 
         foreach ((long key, RunningBurst running) in _bursts)
@@ -1982,14 +1656,6 @@ public sealed class ParticleEffects
 
         view.Begin();
 
-        foreach ((int entity, ParticleEffect effect) in _running)
-        {
-            if (keys.Contains(TrailKey(entity)))
-            {
-                GatherRenderable(TrailKey(entity), effect, eye, right, up, materials, view, waterTarget);
-            }
-        }
-
         foreach ((long key, RunningBurst running) in _bursts)
         {
             if (keys.Contains(key))
@@ -2053,11 +1719,6 @@ public sealed class ParticleEffects
 
         _filedKeys.Clear();
         _viewModelKeys.Clear();
-
-        foreach ((int entity, ParticleEffect effect) in _running)
-        {
-            FileOrHold(TrailKey(entity), effect);
-        }
 
         foreach ((long key, RunningBurst running) in _bursts)
         {
@@ -2278,9 +1939,6 @@ public sealed class ParticleEffects
     /// <summary>Half the least extent an effect's filed box has on each axis, in world units.</summary>
     private static readonly Vector3 PointPad = new(0.5f);
 
-    /// <summary>A trail's key among the bursts': its entity in the top half, which no burst key reaches.</summary>
-    private static long TrailKey(int entity) => (1L << 62) | (uint)entity;
-
     private static readonly Func<int, LeafRenderGroup> OpaqueEffect = static _ => LeafRenderGroup.Opaque;
 
     /// <summary>Whether the last frame's draw was decided by a view: then only that draw pushed an effect's sleep time.</summary>
@@ -2290,18 +1948,6 @@ public sealed class ParticleEffects
     private double _burstNow;
 
     private float _seconds = 1f / 66f;
-
-    /// <summary>
-    /// Each trail's sleep time, curtime in ticks (<see cref="ClientClock.CurTickAt"/>): the clock `m_flNextSleepTime` is
-    /// stamped and asked on (`particles_new.cpp:536`, `particlemgr.cpp:1768-1775, 1833`; B880 review 15, item 5).
-    /// </summary>
-    private readonly Dictionary<int, double> _trailSleep = [];
-
-    /// <summary>The trails whose projectile is gone: a projectile that appears on one of these indices is a new one.</summary>
-    private readonly HashSet<int> _orphans = [];
-
-    /// <summary>The serial of the projectile each trail belongs to (B727).</summary>
-    private readonly Dictionary<int, int> _serialOf = [];
 
     private ClientLeafSystem? _effectLeaves;
     private BspLeafTree? _effectTree;
@@ -2530,21 +2176,15 @@ public sealed class ParticleEffects
     /// </remarks>
     public void Clear()
     {
-        _running.Clear();
         _bursts.Clear();
         _spent.Clear();
         _lives.Clear();
         _burstTick = 0;
 
-        // And the clocks the creation-frame rule reads (B557 row 6): a new demo's first frame is an opening, not a played one.
-        _tick = double.NaN;
+        // And the clock the creation-frame rule reads (B557 row 6): a new demo's first frame is an opening, not a played one.
         _burstShown = double.NaN;
-        _playedFrom.Clear();
 
-        // And the effects' sleep and filing (finding 84, D1): a new map's tree files them afresh.
-        _trailSleep.Clear();
-        _orphans.Clear();
-        _serialOf.Clear();
+        // And the effects' filing (finding 84, D1): a new map's tree files them afresh.
         _handleOfEffect.Clear();
         _keyOfHandle.Clear();
         _boxOfKey.Clear();

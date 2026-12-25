@@ -181,6 +181,9 @@ public sealed class LoadedMap
                 // the glow whether or not the server listed it.
                 CritBoostEffects.EffectName(2),
                 CritBoostEffects.EffectName(3),
+
+                // Every projectile's trail, likewise (B1025).
+                .. ProjectileTrails.Systems,
             ];
 
     /// <summary>Every distinct name one precache table's callback fired on.</summary>

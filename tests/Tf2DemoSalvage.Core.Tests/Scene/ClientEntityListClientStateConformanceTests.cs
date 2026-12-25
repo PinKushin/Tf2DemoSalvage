@@ -76,6 +76,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<ScenePlans>k__BackingField",
         "<ItemDefinitionAttribute>k__BackingField",
         "<Install>k__BackingField",
+        "<PlayerAttribute>k__BackingField",
+        "<PointContents>k__BackingField",
         "<ClientConVars>k__BackingField",
 
         // Set by the host when it builds the list (`ReadDataTables`), each packet before its entities, or each frame.
