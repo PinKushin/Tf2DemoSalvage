@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -80,6 +81,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// The Thermal Thruster's `m_flToggleEndTime`, likewise: `IsInTransition` while at or above 0. The constructor's -1
 /// (`:81-99`) arrives on the wire; a weapon that never sends it reads 0.
 /// </param>
+/// <param name="LastFireTime">`m_flLastFireTime`, which the next shot's first bullet reads (B945).</param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -111,7 +113,44 @@ public record struct WeaponSent(
     bool Charging = false,
     float InitLaunchTime = 0f,
     float LaunchTime = 0f,
-    float ToggleEndTime = 0f);
+    float ToggleEndTime = 0f,
+    float LastFireTime = 0f)
+{
+    /// <summary>
+    /// `CPredictionCopy`'s compare of the networked fields (`predictioncopy.cpp:900-934`): the times that have one within
+    /// `TD_MSECTOLERANCE`, 0.001 (`basecombatweapon_shared.cpp:2578-2580`, `tf_weaponbase.cpp:238-246`), the rest exactly.
+    /// </summary>
+    /// <remarks>
+    /// **Only `FTYPEDESC_INSENDTABLE` fields** (`predictioncopy.cpp:1053-1056`). Several fields are sent and predicted without the flag,
+    /// so TF2 keeps its own value and calls no error on them: `m_flChargedDamage` and the Classic's `m_bCharging`
+    /// (`tf_weapon_sniperrifle.cpp:80`, `:121`), and those declared with `DEFINE_FIELD`, which is `FTYPEDESC_SAVE` (`datamap.h:137`):
+    /// `m_flDetonateTime`, `m_bFirstHit`, a minigun's `m_iWeaponState` and every `m_flChargeBeginTime` but the bow's, which declares it
+    /// again with the flag (`tf_weapon_compound_bow.cpp:43`). *Not compared, though the engine does:* the fields this record does
+    /// not hold (B946).
+    /// </remarks>
+    /// <param name="networked">What the packet left.</param>
+    /// <param name="className">The weapon's class.</param>
+    /// <returns>Whether nothing differs.</returns>
+    public readonly bool Agrees(WeaponSent networked, string? className) =>
+        (this with
+        {
+            ChargedDamage = networked.ChargedDamage,
+            Charging = networked.Charging,
+            DetonateTime = networked.DetonateTime,
+            FirstHit = networked.FirstHit,
+            WeaponState = className == "CTFMinigun" ? networked.WeaponState : WeaponState,
+            ChargeBeginTime = className == "CTFCompoundBow" ? ChargeBeginTime : networked.ChargeBeginTime,
+            NextPrimaryAttack = Within(NextPrimaryAttack, networked.NextPrimaryAttack),
+            NextSecondaryAttack = Within(NextSecondaryAttack, networked.NextSecondaryAttack),
+            TimeWeaponIdle = Within(TimeWeaponIdle, networked.TimeWeaponIdle),
+            LastCritCheckTime = Within(LastCritCheckTime, networked.LastCritCheckTime),
+            ReloadPriorNextFire = Within(ReloadPriorNextFire, networked.ReloadPriorNextFire),
+            LastFireTime = Within(LastFireTime, networked.LastFireTime),
+            EffectBarRegenTime = Within(EffectBarRegenTime, networked.EffectBarRegenTime),
+        }) == networked;
+
+    private static float Within(float predicted, float networked) => MathF.Abs(predicted - networked) <= 0.001f ? networked : predicted;
+}
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>
@@ -142,6 +181,10 @@ public record struct WeaponSent(
 /// construction (`:379`) and for any other class.
 /// </param>
 /// <param name="LastComboHit">The Gunslinger's `m_flLastComboHit`, likewise: when the last hit of the combo landed.</param>
+/// <param name="LastAccuracyCheck">
+/// A revolver's `m_flLastAccuracyCheck`, predicted and not sent (`tf_weapon_revolver.cpp:30`): its last shot, which the
+/// Ambassador's spread reads (`:187-201`). 0 at construction (`:51`) and for any other class.
+/// </param>
 public record struct WeaponHeld(
     bool InReload,
     bool FireOnEmpty,
@@ -158,7 +201,8 @@ public record struct WeaponHeld(
     bool RezoomAfterShot = false,
     bool CanChangeTarget = true,
     int ComboCount = 0,
-    float LastComboHit = 0f);
+    float LastComboHit = 0f,
+    float LastAccuracyCheck = 0f);
 
 /// <summary>
 /// A weapon's fields outside its prediction data (`basecombatweapon_shared.cpp:2569-2617`, `tf_weaponbase.cpp:231-248`) and
@@ -177,13 +221,17 @@ public record struct WeaponHeld(
 /// A knife's `m_bWasTaunting` (`tf_weapon_knife.cpp:560-590`): the owner taunted on an earlier frame. False at
 /// `ResetVars` (`:75-82`).
 /// </param>
+/// <param name="StartedFiringAt">A minigun's `m_flStartedFiringAt` (`tf_weapon_minigun.h:161`), its -1 as null: only its spread reads it.</param>
+/// <param name="StartedWindUpAt">A minigun's `m_flStartedWindUpAt`, likewise.</param>
+/// <param name="LastDenySoundTime">A sticky launcher's `m_flLastDenySoundTime` (`tf_weapon_pipebomblauncher.cpp:449-452`), 0 at construction.</param>
+/// <param name="TossTick">The tick a thrown jar's `TossJarThink` waits for (`tf_weapon_jar.cpp:136`), or null for none.</param>
 /// <remarks>
 /// Not kept, as nothing here reads them (D180): `m_iReloadStartClipAmount`, read only to pick the player's reload animation
 /// event, and `m_nIdealSequence`, read only by `MaintainIdealActivity`, whose transition refuses (B947).
 /// </remarks>
 public readonly record struct WeaponUnpredicted(
     int IdealActivity, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false,
-    bool WasTaunting = false);
+    bool WasTaunting = false, float? StartedFiringAt = null, float? StartedWindUpAt = null, float LastDenySoundTime = 0f, int? TossTick = null);
 
 /// <summary>The game rules the weapons read (B862).</summary>
 /// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>
@@ -194,8 +242,19 @@ public readonly record struct WeaponUnpredicted(
 /// Whether a game rules proxy has been received: `TFGameRules()` is null without one, which `IsLoser` asks (`:13659`).
 /// </param>
 /// <param name="MannVsMachine">`m_bPlayingMannVsMachine` (`tf_gamerules.cpp:1517`).</param>
+/// <param name="ForceUpgrades">`m_nForceUpgrades` (`tf_gamerules.cpp:1480`): 1 a map's logic turned upgrades off, 2 on, 0 the mode decides.</param>
 public readonly record struct GameRulesState(
-    int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false, bool MannVsMachine = false);
+    int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false, bool MannVsMachine = false, int ForceUpgrades = 0)
+{
+    /// <summary>`GameModeUsesUpgrades()` (`tf_gamerules.cpp:2156`); `IsBountyMode()` is always false (`tf_gamerules.h:716`).</summary>
+    public bool UsesUpgrades => Upgrades(ForceUpgrades, MannVsMachine);
+
+    /// <summary>The rule behind <see cref="UsesUpgrades"/>.</summary>
+    /// <param name="forced">`m_nForceUpgrades`.</param>
+    /// <param name="mannVsMachine">`m_bPlayingMannVsMachine`.</param>
+    /// <returns>Whether upgrades are in use.</returns>
+    public static bool Upgrades(int forced, bool mannVsMachine) => forced switch { 1 => false, 2 => true, _ => mannVsMachine };
+}
 
 /// <summary>
 /// A TF weapon's crit roll state the client keeps for itself (B862): neither sent nor in the prediction data
@@ -264,7 +323,13 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// `m_Shared.m_bJumping`, predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`). The
 /// movement writes it (<c>PredictedPlayer.Jumping</c>); the sniper rifle reads it.
 /// </param>
-public record struct PlayerSent(float NextAttack, AmmoCounts Ammo, bool Jumping = false);
+/// <param name="PunchAngle">
+/// `m_Local.m_vecPunchAngle`, pitch, yaw and roll, predicted and sent to him alone (`c_baseplayer.cpp:333-337`,
+/// `playerlocaldata.cpp:39-51`): every bullet leaves along it (`tf_weaponbase_gun.cpp:500`).
+/// </param>
+/// <param name="PunchVelocity">`m_Local.m_vecPunchAngleVel`, likewise.</param>
+public record struct PlayerSent(
+    float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default);
 
 /// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
 /// <param name="Buttons">`m_nButtons`.</param>

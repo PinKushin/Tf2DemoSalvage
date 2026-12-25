@@ -302,8 +302,12 @@ public sealed class LevelSystems
     /// <summary>Serialises <see cref="Install"/>'s first open.</summary>
     private readonly System.Threading.Lock _installGate = new();
 
-    /// <summary>The open demo's client as it stands now, for where an entity's sounds are; null with none.</summary>
-    public Func<DemoHost?> Client { get; set; } = static () => null;
+    /// <summary>
+    /// The open demo's client as it stands now, for where an entity's sounds are; null with none. **Required**, because it had a default and
+    /// no one set it from the day it was added: every sound stayed where it started, and his own were 5 dB too quiet with no radius to sum
+    /// their ears inside (B945).
+    /// </summary>
+    public required Func<DemoHost?> Client { get; init; }
 
     /// <summary>Reads a level and tells every system about it.</summary>
     /// <param name="bytes">The BSP.</param>

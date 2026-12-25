@@ -352,7 +352,9 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
             Int(data.Find("AmmoPerShot")?.Value, 1),
             Int(data.Find("UseRapidFireCrits")?.Value, 0) != 0,
             Projectile(data.Find("ProjectileType")?.Value ?? "projectile_none", ProjectileNone),
-            Float(data, "SmackDelay", 0.2f));
+            Float(data, "SmackDelay", 0.2f),
+            Float(data, "Spread", 0f),
+            Float(data, "PunchAngle", 0f));
 
         // The secondary inherits each primary value but the crits and the smack delay (tf_weapon_parse.cpp).
         TfWeaponMode secondary = new(
@@ -366,7 +368,9 @@ public sealed class TfWeaponData(Func<string, byte[]?> read)
             Int(data.Find("Secondary_AmmoPerShot")?.Value, primary.AmmoPerShot),
             Int(data.Find("Secondary_UseRapidFireCrits")?.Value, 0) != 0,
             Projectile(data.Find("Secondary_ProjectileType")?.Value ?? "projectile_none", primary.ProjectileType),
-            Float(data, "Secondary_SmackDelay", 0.2f));
+            Float(data, "Secondary_SmackDelay", 0.2f),
+            Float(data, "Secondary_Spread", primary.Spread),
+            Float(data, "Secondary_PunchAngle", primary.PunchAngle));
 
         return new TfWeaponScript(
             primary,

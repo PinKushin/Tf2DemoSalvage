@@ -18,4 +18,14 @@ public interface ITempEntityReceiver
     /// <param name="className">The effect's server class.</param>
     /// <param name="effect">The decoded effect.</param>
     public void Receive(DemoHost host, string className, DecodedTempEntity effect);
+
+    /// <summary>One shot the local player's prediction fired, which no temp entity carries (B945).</summary>
+    /// <param name="host">The host predicting, as it stands when `CL_RunPrediction` returns.</param>
+    /// <param name="shot">The shot.</param>
+    public void Shoot(DemoHost host, OwnShot shot);
+
+    /// <summary>One melee swing of the local player's that landed as prediction ran (B945).</summary>
+    /// <param name="host">The host predicting, as it stands when `CL_RunPrediction` returns.</param>
+    /// <param name="smack">The swing.</param>
+    public void Smack(DemoHost host, OwnSmack smack);
 }

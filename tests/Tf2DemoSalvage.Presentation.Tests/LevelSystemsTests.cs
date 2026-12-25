@@ -81,7 +81,7 @@ public sealed class LevelSystemsTests
 
         new LevelSystems(
             moment, new EntityModelSet(), new SoundCache(NullLogger.Instance),
-            soundscape, sound, Appearances(), NullLoggerFactory.Instance)
+            soundscape, sound, Appearances(), NullLoggerFactory.Instance) { Client = static () => null }
             .Shutdown();
 
         moment.Lighting.ShouldNotBeSameAs(
@@ -116,7 +116,7 @@ public sealed class LevelSystemsTests
 
         new LevelSystems(
             moment, new EntityModelSet(), new SoundCache(NullLogger.Instance),
-            soundscape, sound, Appearances(), NullLoggerFactory.Instance)
+            soundscape, sound, Appearances(), NullLoggerFactory.Instance) { Client = static () => null }
             .Shutdown();
 
         sound.DemoOpen.ShouldBeTrue(
@@ -147,15 +147,15 @@ public sealed class LevelSystemsTests
         // names the mistake.
         Should.Throw<ArgumentNullException>(() => new LevelSystems(
             null!, new EntityModelSet(), new SoundCache(NullLogger.Instance),
-            Soundscape(), Sound(), Appearances(), NullLoggerFactory.Instance));
+            Soundscape(), Sound(), Appearances(), NullLoggerFactory.Instance) { Client = static () => null });
 
         Should.Throw<ArgumentNullException>(() => new LevelSystems(
             Scene(), new EntityModelSet(), new SoundCache(NullLogger.Instance),
-            Soundscape(), Sound(), Appearances(), loggers: null!));
+            Soundscape(), Sound(), Appearances(), loggers: null!) { Client = static () => null });
 
         Should.Throw<ArgumentNullException>(() => new LevelSystems(
             Scene(), new EntityModelSet(), new SoundCache(NullLogger.Instance),
-            Soundscape(), Sound(), appearances: null!, NullLoggerFactory.Instance));
+            Soundscape(), Sound(), appearances: null!, NullLoggerFactory.Instance) { Client = static () => null });
     }
 
     [Test]
@@ -173,7 +173,7 @@ public sealed class LevelSystemsTests
 
         new LevelSystems(
             Scene(), new EntityModelSet(), new SoundCache(NullLogger.Instance),
-            soundscape, Sound(), Appearances(), NullLoggerFactory.Instance)
+            soundscape, Sound(), Appearances(), NullLoggerFactory.Instance) { Client = static () => null }
             .OpenGame(GameContent.Open(folder: null, NullLoggerFactory.Instance));
 
         soundscape.Catalog.ShouldBeNull();
@@ -187,7 +187,7 @@ public sealed class LevelSystemsTests
 
         new LevelSystems(
             Scene(), new EntityModelSet(), new SoundCache(NullLogger.Instance),
-            Soundscape(), sound, Appearances(), NullLoggerFactory.Instance)
+            Soundscape(), sound, Appearances(), NullLoggerFactory.Instance) { Client = static () => null }
             .OpenGame(GameContent.Open(folder: null, NullLoggerFactory.Instance));
 
         sound.Scripts.ShouldBeNull();
@@ -292,7 +292,7 @@ public sealed class LevelSystemsTests
         LevelSystems systems = new(
             moment, new EntityModelSet(), sounds, soundscape,
             new SoundPresenter(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance),
-            appearances, NullLoggerFactory.Instance);
+            appearances, NullLoggerFactory.Instance) { Client = static () => null };
 
         GameContent prepared = systems.Prepare(() => { opened++; return null; });
 
@@ -343,7 +343,7 @@ public sealed class LevelSystemsTests
         new LevelSystems(
             Scene(), new EntityModelSet(), sounds, soundscape,
             new SoundPresenter(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance),
-            Appearances(), NullLoggerFactory.Instance)
+            Appearances(), NullLoggerFactory.Instance) { Client = static () => null }
             .Install(() => null);
 
         sounds.Read.ShouldNotBeNull("Install must do OpenGame's work, not merely remember the content");
@@ -365,7 +365,7 @@ public sealed class LevelSystemsTests
         LevelSystems systems = new(
             Scene(), new EntityModelSet(), sounds, soundscape,
             new SoundPresenter(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance),
-            Appearances(), NullLoggerFactory.Instance);
+            Appearances(), NullLoggerFactory.Instance) { Client = static () => null };
         GameContent game = systems.Install(() => Tf2DemoSalvage.SdkReference.GameInstall.Require());
 
         new SoundCache(NullLogger.Instance) { Read = game.Archives.Read }.Sample(Gust)
@@ -389,7 +389,7 @@ public sealed class LevelSystemsTests
         LevelSystems systems = new(
             Scene(), new EntityModelSet(), new SoundCache(NullLogger.Instance), soundscape,
             new SoundPresenter(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance),
-            Appearances(), loggers);
+            Appearances(), loggers) { Client = static () => null };
         GameContent game = systems.Install(() => null);
 
         systems.Load(
@@ -418,7 +418,10 @@ public sealed class LevelSystemsTests
             soundscape,
             new SoundPresenter(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance),
             Appearances(),
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance)
+        {
+            Client = static () => null,
+        };
     }
 
     private static MomentScene Scene() =>

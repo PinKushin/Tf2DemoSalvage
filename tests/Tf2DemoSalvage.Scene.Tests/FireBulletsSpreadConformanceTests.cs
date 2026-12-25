@@ -115,6 +115,34 @@ public sealed class FireBulletsSpreadConformanceTests
     }
 
     /// <remarks>
+    /// The recorder's rested shot (B945): `flVariance` is 0 for `iBullet == 0` alone (`tf_fx_shared.cpp:344-367`), so the first
+    /// pellet is the aim vector and every other is where it always was.
+    /// </remarks>
+    [Test]
+    public void Directions_WithNoFirstVariance_SendOnlyTheFirstBulletStraight()
+    {
+        (float X, float Y, float Z)[] rested = FireBulletsSpread.Directions(0f, 0f, 0.1f, seed: 7, bullets: 4, firstVariance: 0f);
+        (float X, float Y, float Z)[] rushed = FireBulletsSpread.Directions(0f, 0f, 0.1f, seed: 7, bullets: 4);
+
+        rested[0].X.ShouldBe(1f, 0.000001f);
+        (rested[0].Y, rested[0].Z).ShouldBe((0f, 0f));
+        rushed[0].ShouldNotBe(rested[0]);
+        rested[1..].ShouldBe(rushed[1..]);
+    }
+
+    /// <remarks>`AngleVectors( vecAngles, … )` with a landing's punch in the roll (B945): a quarter turn sends the pellet right of the aim down.</remarks>
+    [Test]
+    public void Directions_Rolled_TurnThePatternWithTheAim()
+    {
+        (float X, float Y, float Z) pellet = FireBulletsSpread.Directions(0f, 0f, 0.1f, seed: 7, bullets: 2, fixedSpread: true, roll: 90f)[1];
+
+        (float X, float Y, float Z) expected = Normalized((1f, 0f, -0.05f));
+        pellet.X.ShouldBe(expected.X, 1e-6f);
+        pellet.Y.ShouldBe(0f, 1e-6f);
+        pellet.Z.ShouldBe(expected.Z, 1e-6f);
+    }
+
+    /// <remarks>
     /// **Fixed spread takes `g_vecFixedWpnSpreadPellets` at half scale and draws nothing** (`tf_fx_shared.cpp:325`):
     /// pellet 0 and pellet 9 go straight down the middle, pellet 1 goes half a spread right. f12's server sets
     /// `tf_use_fixed_weaponspreads 1`, so every scattergun and shotgun in the reference demo takes this branch.

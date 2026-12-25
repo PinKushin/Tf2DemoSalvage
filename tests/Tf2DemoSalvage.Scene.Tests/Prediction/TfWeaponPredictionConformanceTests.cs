@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Scene.Tests.Prediction;
 /// `WeaponIdle` (`tf_weaponbase.cpp:2758-2796`). Every expected value is traced through those bodies by hand.
 /// </summary>
 [TestFixture]
-public sealed class TfWeaponPredictionConformanceTests
+public sealed partial class TfWeaponPredictionConformanceTests
 {
     private const int Player = 1, WeaponIndex = 10, OtherWeapon = 11, ViewModel = 20;
     private const int InAttack = 1 << 0, InAttack2 = 1 << 11;
@@ -1180,21 +1180,22 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// `CTFPipebombLauncher::SecondaryAttack` (`:428-469`) detonates through the client's own list of bombs and plays a
-    /// sound only when `m_iPipebombCount` is not zero, which the list does not hold, so that is refused; with none out it does
-    /// nothing, and the same command's press begins a charge.
+    /// `CTFPipebombLauncher::SecondaryAttack` (`:428-469`) writes no predicted field on the client and `ShouldBlockPrimaryFire` is
+    /// false, so a press with attack2 held begins its charge and a release fires it, as with attack2 up (B945).
     /// </summary>
-    [TestCase(3, 0f)]
-    [TestCase(0, 10f)]
-    public void Run_AStickyLauncherAttack2_IsRefusedOnlyWithBombsOut(int bombs, float charge)
+    [TestCase(InAttack | InAttack2, 0f, 10f, 8)]
+    [TestCase(InAttack2, 9.5f, 0f, 7)]
+    public void Run_AStickyLauncherWithAttack2Held_ChargesAndFires(int buttons, float charge, float chargeAfter, int clip)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFPipebombLauncher", reloadsSingly: true, clip: 8);
         player.PlayerClass = 4;
-        weapon.PipebombCount = bombs;
+        player.PlayerLocal = player.PlayerLocal with { Buttons = charge > 0f ? InAttack | InAttack2 : InAttack2 };
+        weapon.Weapon = weapon.Weapon with { ChargeBeginTime = charge };
 
-        Prediction().Run(list, Command(10f, InAttack | InAttack2), firstTime: true);
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
 
-        weapon.Weapon.ChargeBeginTime.ShouldBe(charge);
+        (weapon.Weapon.ChargeBeginTime, weapon.Weapon.Clip1).ShouldBe((chargeAfter, clip));
+        list.OwnSounds.Any(static own => own.Slot == "single_shot").ShouldBe(clip == 7);
     }
 
     /// <summary>
@@ -1333,6 +1334,9 @@ public sealed class TfWeaponPredictionConformanceTests
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildFlamethrower(FlameIdle, ammo);
         AttributeHooks? hooks = attribute is null ? null : OwnAttribute(player, attribute, value);
+
+        // As every host has them: a name `EngineConVars` does not declare throws, which stopped any demo of a pyro's airblast.
+        list.ConVars = new Tf2DemoSalvage.Core.Net.ServerConVars();
 
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack2), firstTime: true);
 
@@ -2570,6 +2574,7 @@ public sealed class TfWeaponPredictionConformanceTests
                 // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
                 buttons = InAttack;
                 player.PlayerClass = 4;
+                player.Conditions = new PlayerConditions(1 << PlayerConditions.ShieldCharge, 0, 0, 0, 0);
                 break;
             case Refusal.AttackWhileDisguised:
                 // `RemoveDisguise` changes conditions, which this port does not predict.

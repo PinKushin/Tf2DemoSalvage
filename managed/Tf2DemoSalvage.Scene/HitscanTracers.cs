@@ -33,6 +33,15 @@ public readonly record struct ShotTracer(
 {
     /// <summary>Its shot's place among every temp entity fired, the order its sounds fall in on a frame (B505); 0 unknown.</summary>
     public int Place { get; init; }
+
+    /// <summary>For the local player's own predicted shot, the right of his view (<see cref="OwnShotWeapon.ViewRight"/>); null otherwise.</summary>
+    public Vector3? OwnRight { get; init; }
+
+    /// <summary>
+    /// Whether it is a sniper rifle's beam rather than a tracer (`MaybeDrawRailgunBeam`, `tf_player_shared.cpp:10094-10140`): drawn from
+    /// <see cref="Start"/> as it stands, with no muzzle to find and no whiz.
+    /// </summary>
+    public bool IsBeam { get; init; }
 }
 
 /// <summary>One bullet the world or a player stopped — `UTIL_ImpactTrace`'s trace (B415).</summary>
@@ -278,7 +287,7 @@ public sealed class HitscanTracers
         }
 
         bool secondary = shot.Mode == SecondaryMode;
-        int bullets = Whole(script, secondary, "BulletsPerShot", 0);
+        int bullets = shot.Own?.Bullets ?? Whole(script, secondary, "BulletsPerShot", 0);
         float range = Real(script, secondary, "Range", DefaultRange);
 
         // `pPlayer->GetActiveTFWeapon()` decides the damage type and whether the crit flag is read at all.
@@ -288,8 +297,11 @@ public sealed class HitscanTracers
         bool buckshot = holding && Buckshot.Contains(shot.WeaponId);
         bool critical = holding && shot.Critical;
 
+        // The pattern asks the script's own count, before `mult_bullets_per_shot` (`tf_fx_shared.cpp:301-306`).
+        bool pattern = buckshot && Whole(script, secondary, "BulletsPerShot", 0) > 1 && (fixedSpread || shot.Own?.FixedPattern is true);
         (float X, float Y, float Z)[] directions = FireBulletsSpread.Directions(
-            shot.Pitch, shot.Yaw, shot.Spread, shot.Seed, bullets, buckshot && bullets > 1 && fixedSpread);
+            shot.Pitch, shot.Yaw, shot.Spread, shot.Seed, bullets, pattern,
+            shot.Own?.Roll ?? 0f, shot.Own?.FirstVariance ?? FireBulletsSpread.Variance);
 
         int frequency = shot.WeaponId == MinigunId ? DefaultTracerFrequency : TracerFrequency;
         string? effect = holding ? TracerType(script, shot.WeaponId, by.Team, critical) : null;
@@ -338,6 +350,16 @@ public sealed class HitscanTracers
                     Place = shot.TempEntity,
                 });
 
+            if (shot.Own?.Beam is { } beam)
+            {
+                tracers.Add(new ShotTracer(
+                    index, bullet, shot.Tick, shot.Shooter, weapon, beam.System, (beam.From.X, beam.From.Y, beam.From.Z), stopped, end)
+                {
+                    Place = shot.TempEntity,
+                    IsBeam = true,
+                });
+            }
+
             if ((count++ % frequency) != 0 || effect is null)
             {
                 continue;
@@ -346,6 +368,7 @@ public sealed class HitscanTracers
             tracers.Add(new ShotTracer(index, bullet, shot.Tick, shot.Shooter, weapon, effect, shot.Origin, stopped, end)
             {
                 Place = shot.TempEntity,
+                OwnRight = shot.Own?.ViewRight,
             });
         }
 
@@ -422,9 +445,16 @@ public sealed class HitscanTracers
             }
         }
 
-        systems.UnionWith([MinigunTracer, MinigunTracer + Critical]);
+        // `CTFSniperRifle::Precache`'s beams and the fizzle of one that would not fire.
+        systems.UnionWith([MinigunTracer, MinigunTracer + Critical, RailgunBeam + "_red", RailgunBeam + "_blue", SniperFizzle]);
         return [.. systems];
     }
+
+    /// <summary>`MaybeDrawRailgunBeam`'s system, before its team's suffix.</summary>
+    internal const string RailgunBeam = "dxhr_sniper_rail";
+
+    /// <summary>`HandleNoScopeFireDeny`'s (`tf_weapon_sniperrifle.cpp:718-731`).</summary>
+    internal const string SniperFizzle = "dxhr_sniper_fizzle";
 
     /// <summary>`GetTracerType`'s minigun answer.</summary>
     private const string MinigunTracer = "BrightTracer";

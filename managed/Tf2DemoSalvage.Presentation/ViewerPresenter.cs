@@ -346,7 +346,10 @@ public sealed partial class ViewerPresenter : IDisposable
         PlayerAppearances appearances = new(_demoLog);
 
         _levels = new LevelSystems(
-            _moment, _models, _sounds, _soundscape, _sound, appearances, loggers);
+            _moment, _models, _sounds, _soundscape, _sound, appearances, loggers)
+        {
+            Client = () => _client?.Host,
+        };
 
         _moments.Appearances = appearances;
 

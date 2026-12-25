@@ -12,9 +12,11 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="UseRapidFireCrits">`UseRapidFireCrits`, 0 by default.</param>
 /// <param name="ProjectileType">`m_iProjectile`, the `ProjectileType_t` its `ProjectileType` names; `TF_PROJECTILE_NONE` by default.</param>
 /// <param name="SmackDelay">`SmackDelay`, 0.2 by default.</param>
+/// <param name="Spread">`m_flSpread`, `Spread`, 0 by default.</param>
+/// <param name="PunchAngle">`m_flPunchAngle`, `PunchAngle`, 0 by default.</param>
 /// <remarks>
-/// Only what prediction reads (D180): `Range`, `Spread`, `PunchAngle` and `ProjectileSpeed` are read by what draws a shot
-/// or by the server, and come back with B945 if it needs them.
+/// Only what prediction reads (D180): `Range` is read by what traces a shot (<see cref="HitscanTracers"/>), and
+/// `ProjectileSpeed` by the server.
 /// </remarks>
 public sealed record TfWeaponMode(
     int Damage,
@@ -27,7 +29,9 @@ public sealed record TfWeaponMode(
     int AmmoPerShot,
     bool UseRapidFireCrits,
     int ProjectileType,
-    float SmackDelay);
+    float SmackDelay,
+    float Spread,
+    float PunchAngle);
 
 /// <summary>
 /// What prediction reads of a TF weapon's script: `FileWeaponInfo_t::Parse` (`weapon_parse.cpp:382-460`) and
@@ -43,8 +47,8 @@ public sealed record TfWeaponMode(
 /// </param>
 /// <param name="MeleeWeapon">`m_bMeleeWeapon`: `MeleeWeapon`, 0 by default (`:413`).</param>
 /// <remarks>
-/// Only what prediction reads (D180): the ammo types are networked, and `SoundData` and `LowerMainWeapon` are read by
-/// what plays or draws a shot (B945).
+/// Only what prediction reads (D180): the ammo types are networked, and `SoundData` is read by what plays a sound
+/// (<see cref="GameContent.WeaponSound"/>).
 /// </remarks>
 public sealed record TfWeaponScript(
     TfWeaponMode Primary,

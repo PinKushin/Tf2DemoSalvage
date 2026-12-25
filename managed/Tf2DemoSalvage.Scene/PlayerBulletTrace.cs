@@ -174,9 +174,10 @@ public static class PlayerBulletTrace
     /// <param name="player">The player.</param>
     /// <param name="start">The segment's start.</param>
     /// <param name="end">The segment's end.</param>
+    /// <param name="extents">Half the size of a box swept along it, centred; zero for a line.</param>
     /// <returns>The fraction the segment enters the hull at, 0 from inside, or null when it misses.</returns>
-    public static float? ClipRayToHull(BulletTarget player, Vector3 start, Vector3 end) =>
-        SegmentHitsBox(start, end, player.Origin + Bottom(player), player.Origin + Top(player));
+    public static float? ClipRayToHull(BulletTarget player, Vector3 start, Vector3 end, Vector3 extents = default) =>
+        SegmentHitsBox(start, end, player.Origin + Bottom(player) - extents, player.Origin + Top(player) + extents);
 
     /// <summary>The top of a player's collision hull, ducked or not.</summary>
     private static Vector3 Top(BulletTarget player) => (player.Ducked ? DuckHullMax : HullMax) * player.Scale;

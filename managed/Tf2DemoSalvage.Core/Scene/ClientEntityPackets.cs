@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -446,7 +447,13 @@ public sealed class ClientEntityPackets(
                 state.Integer("DT_TFGameRules.m_bPowerupMode") is { } powerup ? powerup != 0 : rules.PowerupMode,
                 state.Integer("DT_TFGameRules.m_nMatchGroupType") ?? rules.MatchGroup,
                 Exists: true,
-                MannVsMachine: state.Integer("DT_TFGameRules.m_bPlayingMannVsMachine") is { } bots ? bots != 0 : rules.MannVsMachine);
+                MannVsMachine: state.Integer("DT_TFGameRules.m_bPlayingMannVsMachine") is { } bots ? bots != 0 : rules.MannVsMachine,
+                ForceUpgrades: state.Integer("DT_TFGameRules.m_nForceUpgrades") ?? rules.ForceUpgrades);
+        }
+
+        if (entity.Projectile == ProjectileKind.Pipebomb)
+        {
+            entity.Launcher = table.Resolve(state.Integer("DT_TFProjectile_Pipebomb.m_hLauncher"));
         }
 
         if (entity.IsTfWeapon)
@@ -457,9 +464,14 @@ public sealed class ClientEntityPackets(
             entity.MedigunResistType = state.Integer("DT_WeaponMedigun.m_nChargeResistType") ?? entity.MedigunResistType;
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
-            entity.ObservedCritChance = state.Number("DT_LocalTFWeaponData.m_flObservedCritChance") ?? entity.ObservedCritChance;
+            entity.MuzzleFlashParity = state.Integer(MuzzleFlashFeed.ParityKey) ?? 0;
             entity.PipebombCount = state.Integer("DT_PipebombLauncherLocalData.m_iPipebombCount") ?? entity.PipebombCount;
+            if (sent.ConsecutiveShots)
+            {
+                entity.ConsecutiveShots = state.Integer(EntityState.ConsecutiveShotsKey) ?? entity.ConsecutiveShots;
+            }
 
+            entity.ObservedCritChance = state.Number("DT_LocalTFWeaponData.m_flObservedCritChance") ?? entity.ObservedCritChance;
         }
 
         // Every econ entity's item, which a player's hooks read through his `m_Providers` (`CAttributeContainer`,
@@ -515,6 +527,7 @@ public sealed class ClientEntityPackets(
         weapon.InitLaunchTime = state.Number("DT_TFWeaponRocketPack.m_flInitLaunchTime") ?? weapon.InitLaunchTime;
         weapon.LaunchTime = state.Number("DT_TFWeaponRocketPack.m_flLaunchTime") ?? weapon.LaunchTime;
         weapon.ToggleEndTime = state.Number("DT_TFWeaponRocketPack.m_flToggleEndTime") ?? weapon.ToggleEndTime;
+        weapon.LastFireTime = state.Number("DT_LocalTFWeaponData.m_flLastFireTime") ?? weapon.LastFireTime;
     }
 
     private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);
@@ -531,6 +544,30 @@ public sealed class ClientEntityPackets(
         }
 
         player.Ammo = ammo;
+        player.PunchAngle = Punch(state, "DT_Local.m_vecPunchAngle", PunchAngleKeys) ?? player.PunchAngle;
+        player.PunchVelocity = Punch(state, "DT_Local.m_vecPunchAngleVel", PunchVelocityKeys) ?? player.PunchVelocity;
+    }
+
+    private static readonly string[] PunchAngleKeys =
+        ["DT_Local.m_vecPunchAngle[0]", "DT_Local.m_vecPunchAngle[1]", "DT_Local.m_vecPunchAngle[2]"];
+
+    private static readonly string[] PunchVelocityKeys =
+        ["DT_Local.m_vecPunchAngleVel[0]", "DT_Local.m_vecPunchAngleVel[1]", "DT_Local.m_vecPunchAngleVel[2]"];
+
+    /// <summary>
+    /// A `DT_Local` angle, one property or three: `playerlocaldata.cpp:38-52` sends it by element in one build and whole in
+    /// another. Null where neither was sent, as for every player but the recorder.
+    /// </summary>
+    private static Vector3? Punch(EntityState state, string whole, string[] elements)
+    {
+        if (state.Vector(whole) is { } sent)
+        {
+            return new Vector3(sent.X, sent.Y, sent.Z);
+        }
+
+        return state.Number(elements[0]) is { } pitch
+            ? new Vector3(pitch, state.Number(elements[1]) ?? 0f, state.Number(elements[2]) ?? 0f)
+            : null;
     }
 
     /// <summary>
@@ -722,6 +759,7 @@ public sealed class ClientEntityPackets(
 
         entity.PlaybackRate = state.ViewmodelPlaybackRate() ?? 1f;
         entity.AnimationParity = state.ViewmodelAnimationParity() ?? 0;
+        entity.MuzzleFlashParity = state.ViewmodelMuzzleFlashParity() ?? 0;
         entity.NewSequenceParity = state.ViewmodelNewSequenceParity() ?? 0;
         entity.ResetEventsParity = state.ViewmodelResetEventsParity() ?? 0;
         entity.ViewModelSlot = state.ViewmodelSlot() ?? 0;

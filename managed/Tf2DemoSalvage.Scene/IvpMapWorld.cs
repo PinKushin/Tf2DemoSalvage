@@ -249,18 +249,32 @@ public static class IvpMapWorld
     {
         ArgumentNullException.ThrowIfNull(game);
 
-        return FirstSolid(model, file =>
+        return FirstSolid(model, file => ReadInstalled(file, game, log), log);
+    }
+
+    /// <summary>One model's own `$surfaceprop` from the install, as a surface index; −1 for none.</summary>
+    /// <param name="model">The model's path.</param>
+    /// <param name="game">The install.</param>
+    /// <param name="log">Where an unreadable model is reported.</param>
+    /// <returns>The index.</returns>
+    public static int ModelSurface(string model, GameContent game, ILogger log)
+    {
+        ArgumentNullException.ThrowIfNull(game);
+
+        return ModelSurfaceProp(ReadInstalled(model, game, log)) is { } name ? game.Surfaces?.GetSurfaceIndex(name) ?? -1 : -1;
+    }
+
+    private static byte[]? ReadInstalled(string file, GameContent game, ILogger log)
+    {
+        try
         {
-            try
-            {
-                return game.Archives.Read(file);
-            }
-            catch (Exception failure) when (failure is IOException or InvalidDataException)
-            {
-                log.LogWarning(failure, "reading {File} for a model's collide", file);
-                return null;
-            }
-        }, log);
+            return game.Archives.Read(file);
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException)
+        {
+            log.LogWarning(failure, "reading {File} for a model's collide", file);
+            return null;
+        }
     }
 
     /// <summary>A model's first solid and its first <c>solid</c> block's surface property, or null when it has no collide.</summary>

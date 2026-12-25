@@ -181,7 +181,7 @@ internal static class SyntheticEffects
             new("DT_BaseObject", NeedsDecoder: true,
             [
                 Table("baseclass", "DT_BaseAnimating"), Table("m_Collision", "DT_CollisionProperty"), Vector("m_vecOrigin"),
-                Vector("m_angRotation"), Int("m_iHealth"), Int("m_iMaxHealth"),
+                Vector("m_angRotation"), Int("m_iHealth"), Int("m_iMaxHealth"), Int("m_bHasSapper"),
             ]),
             new("DT_ObjectDispenser", NeedsDecoder: true, [Table("baseclass", "DT_BaseObject")]),
             new(ClientSniperDot.Table, NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Float("m_flChargeStartTime")]),

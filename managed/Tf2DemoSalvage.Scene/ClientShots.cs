@@ -23,6 +23,12 @@ public sealed record ShotWorld(MapLevel Level, HitscanTracers Tracing, IReadOnly
 
     /// <summary>A model's first solid, which a `SOLID_VPHYSICS` entity is traced by; null for one with none.</summary>
     public Func<string, IvpStaticPropCollide?> Collide { get; init; } = static _ => null;
+
+    /// <summary>
+    /// A model's own `$surfaceprop`, as a surface index: the surface `ClipRayToCollideable` (engine.dll `0x18018f510`) gives a studio entity
+    /// struck by its box or its collide and not by a hitbox; −1 for none.
+    /// </summary>
+    public Func<string, int> ModelSurface { get; init; } = static _ => -1;
 }
 
 /// <summary>
@@ -39,8 +45,11 @@ public sealed record ShotWorld(MapLevel Level, HitscanTracers Tracing, IReadOnly
 /// count where the playthrough had it. What it made is kept whole (<see cref="EffectLog{T}"/>) in fire order, so a window
 /// over it is a window over the playthrough's.
 ///
-/// *Not ported:* `FX_FireBullets`' client `DoAnimationEvent` for a non-local shooter, and `mult_bullets_per_shot`, which
-/// neither the load's trace nor this applies (filed in finding 118).
+/// **The local player's own shots come from his prediction** (<see cref="Shoot"/>, B945), not a temp entity: the server sends
+/// him none of them.
+///
+/// *Not ported:* `FX_FireBullets`' client `DoAnimationEvent` for a non-local shooter, and another player's
+/// `mult_bullets_per_shot` (filed in finding 118).
 /// </remarks>
 /// <param name="world">The loaded map's, asked at each fire: null before a map, when nothing is traced.</param>
 /// <param name="appearance">What the installed game says a player looks like, asked at each fire, for his hitboxes.</param>
@@ -94,17 +103,175 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         }
     }
 
-    private void FireBullets(DemoHost host, DecodedTempEntity effect, int place, int index)
+    /// <inheritdoc />
+    /// <remarks>
+    /// Its place among the temp entities is 0, before every one the frame fires, as prediction runs before them; its number
+    /// is drawn from the same count, so no two shots share a sound group or a decal's draw. **A command run again takes no
+    /// number**: how often one is depends on where the frames fell, and a seek's fall elsewhere (D270). The engine's `tracerCount`
+    /// does move with each, so it still does.
+    /// </remarks>
+    public void Shoot(DemoHost host, OwnShot shot)
     {
-        if (world() is not { } at || host.Table is not { } table)
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(shot);
+
+        Trace(host, shot.Shot with { Tick = host.PlaybackTick }, shot.FirstTime ? _shots++ : _shots, shot.FirstTime);
+    }
+
+    /// <inheritdoc />
+    public void Smack(DemoHost host, OwnSmack smack)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(smack);
+
+        if (world() is not { } at || StruckBy(host, at, smack) is not { } hit)
         {
             return;
         }
 
-        SceneShot shot = ShotFeed.Decode(effect, host.FiredTick, player => ShotShooter.Of(table, player)) with
+        // `OnSwingHit` (`tf_weaponbase_melee.cpp:553-694`): "Hit sound - immediate". Its Mann vs. Machine sound asks for a
+        // `CTFPlayer` that is not `IsPlayer()`, which none is.
+        (string slot, string? script) = hit.Player is not null ? ("melee_hit", smack.Sounds?.Flesh) : ("melee_hit_world", smack.Sounds?.World);
+        host.Entities?.AddOwnSound(new OwnSound(smack.Weapon, slot, script));
+
+        // `DoMeleeDamage`'s `UTIL_ImpactTrace` (`:959-966`), whose test of his own team is the impact's readers', as a bullet's is.
+        BspTrace surface = hit.World;
+        _impacts.Add(new ShotImpact(
+            _shots++, 0, host.PlaybackTick, smack.Shooter, smack.Team, Tuple(smack.Start), Tuple(hit.End), Tuple(hit.Reach),
+            hit.IsBrush ? surface.Texinfo : -1, Tuple(hit.Normal), DamageType: DamageClub)
         {
-            TempEntity = place,
+            Struck = hit.Player,
+            Solid = hit.Solid is { } solid ? new StruckSolid(solid.EntityIndex, solid.TeamNumber ?? 0, at.ModelSurface(solid.ModelPath)) : null,
+            DisplacementTexdata = surface.DisplacementTexdata,
+            SurfaceProp2 = surface.SurfaceProp2,
+            StudioSurfaceProp = surface.StudioSurfaceProp,
+            StaticProp = surface.StaticProp,
+            BrushEntity = surface.BrushEntity,
+            Brush = surface.BrushEntity >= 0 ? DemoMoments.DoorsOf(host, at.Level.BrushModels).Of(surface.BrushEntity) : null,
+            FrameTick = host.PlaybackTick,
+        });
+    }
+
+    /// <summary>`DMG_CLUB`.</summary>
+    private const int DamageClub = 1 << 7;
+
+    private static (float X, float Y, float Z) Tuple(Vector3 at) => (at.X, at.Y, at.Z);
+
+    /// <summary>
+    /// What a swing struck, or null: a building its weapon looks for first, then `DoSwingTraceInternal`. A wrench that found one of
+    /// its own team strikes nothing here: "`OnFriendlyBuildingHit`" is the server's, and so is its sound, which it sends him
+    /// (`tf_weapon_wrench.cpp:104-143`, `:176-198`).
+    /// </summary>
+    private MeleeHit? StruckBy(DemoHost host, ShotWorld at, OwnSmack smack)
+    {
+        const float WrenchReach = 70f, WrenchHalf = 18f;
+
+        IReadOnlyList<SolidBrush> doors = DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing;
+        Stand stand = StandOf(host);
+        Vector3 end = smack.Start + (smack.Forward * smack.Range);
+
+        // `CTraceFilterIgnorePlayers( NULL, … )`, which passes over nobody's own things.
+        const int Nobody = -1;
+        Func<Vector3, Vector3, Vector3, MeleeHit?> unmanned = BoxesOf(at, doors, [], BulletSolids.Of(stand.Solids, Nobody, spared: null));
+        if (smack.Wrench)
+        {
+            Vector3 reach = smack.Start + (smack.Forward * WrenchReach);
+            if ((unmanned(smack.Start, reach, Vector3.Zero) ?? unmanned(smack.Start, reach, new Vector3(WrenchHalf))) is { } found && FriendlyBuilding(found, smack.Team) is not null)
+            {
+                return null;
+            }
+        }
+
+        if (smack.Sappers &&
+            (unmanned(smack.Start, end, Vector3.Zero) ?? unmanned(smack.Start, end, new Vector3(smack.HalfExtent))) is { } sapped &&
+            FriendlyBuilding(sapped, smack.Team) is { } building && Sapped(host, building.EntityIndex))
+        {
+            return sapped;
+        }
+
+        List<BulletTarget> targets = TargetsOf(stand, smack.Shooter);
+        return MeleeSwing.Strike(
+            smack.Start, end, smack.HalfExtent,
+            BoxesOf(at, doors, targets, BulletSolids.Of(stand.Solids, smack.Shooter, smack.Team)),
+            BoxesOf(at, doors, targets, BulletSolids.Of(stand.Solids, smack.Shooter, spared: null)));
+    }
+
+    /// <summary>`IsBaseObject() &amp;&amp; GetTeamNumber() == pPlayer-&gt;GetTeamNumber()`: every networked `CObject…` is a `CBaseObject`.</summary>
+    private static SceneProp? FriendlyBuilding(MeleeHit hit, int team) =>
+        hit.Solid is { } solid && solid.TeamNumber == team && solid.ClassName.StartsWith("CObject", StringComparison.Ordinal) ? solid : null;
+
+    private static bool Sapped(DemoHost host, int entity)
+    {
+        foreach (SceneBuilding building in host.Frame?.Buildings ?? [])
+        {
+            if (building.EntityIndex == entity)
+            {
+                return building.Sapped;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// `UTIL_TraceLine` and `UTIL_TraceHull` under a plain `MASK_SOLID`: with no `CONTENTS_HITBOX` a player and a building are their boxes
+    /// (engine.dll `ClipRayToCollideable`, `0x18018f510`). From, to and half a box's size to what was met, or null.
+    /// </summary>
+    private static Func<Vector3, Vector3, Vector3, MeleeHit?> BoxesOf(
+        ShotWorld at, IReadOnlyList<SolidBrush> doors, List<BulletTarget> targets, IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids) =>
+        (from, to, extents) =>
+        {
+            BspTrace hit = at.Level.Trace(Tuple(from), Tuple(to), Tuple(extents), BspLeafTree.MaskSolid, doors);
+            SolidStrike? solid = BulletSolids.First(
+                solids, from, to, hit.Fraction, static (_, _, _) => null, (prop, start, end) => Against(at, prop, start, end, extents), extents);
+            float best = solid?.Fraction ?? hit.Fraction;
+            int? player = null;
+            foreach (BulletTarget target in targets)
+            {
+                if (PlayerBulletTrace.ClipRayToHull(target, from, to, extents) is { } fraction && fraction < best)
+                {
+                    (best, player) = (fraction, target.Entity);
+                }
+            }
+
+            if (best >= 1f)
+            {
+                return null;
+            }
+
+            Vector3 end = from + ((to - from) * best);
+            if (player is not null)
+            {
+                return new MeleeHit(end, to, player, null, Nothing, default);
+            }
+
+            return solid is { } met
+                ? new MeleeHit(end, to, null, met.Prop, Nothing, met.Normal)
+                : new MeleeHit(end, to, null, null, hit, new Vector3(hit.Normal.X, hit.Normal.Y, hit.Normal.Z));
         };
+
+    /// <summary>The world's trace for one an entity stopped, whose surface is not the world's.</summary>
+    private static readonly BspTrace Nothing = new(1f, -1, default, false);
+
+    private void FireBullets(DemoHost host, DecodedTempEntity effect, int place, int index)
+    {
+        if (host.Table is { } table)
+        {
+            SceneShot shot = ShotFeed.Decode(effect, host.FiredTick, player => ShotShooter.Of(table, player)) with
+            {
+                TempEntity = place,
+            };
+            Trace(host, shot, index, effects: true);
+        }
+    }
+
+    /// <summary>One shot's bullets against the frame as it stands; <paramref name="effects"/> false moves the tracer count alone.</summary>
+    private void Trace(DemoHost host, SceneShot shot, int index, bool effects)
+    {
+        if (world() is not { } at)
+        {
+            return;
+        }
 
         SolidBrushEntities doors = DemoMoments.DoorsOf(host, at.Level.BrushModels);
         bool fixedSpread = DemoMoments.FixedWeaponSpreadFor(host.Frame?.Rules.MatchGroup ?? -1, host.ConVars.GetBool(FixedSpreadConVar));
@@ -114,6 +281,10 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         _tracerCount = at.Tracing.TraceShot(
             index, shot, (from, to) => at.Level.Trace(from, to, 0f, doors.Standing), fixedSpread, _tracerCount, stopped, drawn,
             EntitiesFor(at, StandOf(host), shot.Shooter, host.Frame?.Rules.UsesUpgrades is true ? shot.By?.Team : null, bullet: true));
+        if (!effects)
+        {
+            return;
+        }
 
         foreach (ShotTracer tracer in drawn)
         {
@@ -201,20 +372,8 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// </param>
     private static Func<Vector3, Vector3, BspTrace, BulletStop?>? EntitiesFor(ShotWorld at, Stand stand, int shooter, int? spared, bool bullet)
     {
-        List<BulletTarget> targets = [];
+        List<BulletTarget> targets = TargetsOf(stand, shooter);
         IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(stand.Solids, shooter, spared, debris: !bullet);
-
-        foreach (ScenePlayer player in stand.Players)
-        {
-            if (player.EntityIndex != shooter && (player.LifeState ?? Alive) == Alive)
-            {
-                targets.Add(new BulletTarget(
-                    player.EntityIndex, new Vector3(player.X, player.Y, player.Z), ((player.Flags ?? 0) & Ducking) != 0)
-                {
-                    Scale = player.ModelScale ?? 1f,
-                });
-            }
-        }
 
         if (targets.Count + solids.Count == 0)
         {
@@ -255,14 +414,34 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         };
     }
 
+    /// <summary>Everyone alive but the shooter.</summary>
+    private static List<BulletTarget> TargetsOf(Stand stand, int shooter)
+    {
+        List<BulletTarget> targets = [];
+        foreach (ScenePlayer player in stand.Players)
+        {
+            if (player.EntityIndex != shooter && (player.LifeState ?? Alive) == Alive)
+            {
+                targets.Add(new BulletTarget(
+                    player.EntityIndex, new Vector3(player.X, player.Y, player.Z), ((player.Flags ?? 0) & Ducking) != 0)
+                {
+                    Scale = player.ModelScale ?? 1f,
+                });
+            }
+        }
+
+        return targets;
+    }
+
     /// <summary>A line against a `SOLID_VPHYSICS` entity's vcollide, placed where it stands, as a static prop's is.</summary>
     /// <param name="at">The world, which reads the collides.</param>
     /// <param name="prop">The entity.</param>
     /// <param name="from">The line's start.</param>
     /// <param name="to">Its end.</param>
+    /// <param name="extents">Half the size of a box swept along the line, centred; zero for a line.</param>
     /// <returns>Where the collide stopped it, or null.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static (float Fraction, Vector3 Normal)? Against(ShotWorld at, SceneProp prop, Vector3 from, Vector3 to)
+    public static (float Fraction, Vector3 Normal)? Against(ShotWorld at, SceneProp prop, Vector3 from, Vector3 to, Vector3 extents = default)
     {
         ArgumentNullException.ThrowIfNull(at);
         ArgumentNullException.ThrowIfNull(prop);
@@ -272,7 +451,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
                     prop.ModelPath, prop.Pose.X, prop.Pose.Y, prop.Pose.Z, prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll, 1f, Solid: 6)],
                 at.Collide,
                 static _ => -1)
-            .Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z)) is { } hit
+            .Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), (extents.X, extents.Y, extents.Z), BspLeafTree.MaskSolid) is { } hit
                 ? (hit.Fraction, hit.Normal)
                 : null;
     }

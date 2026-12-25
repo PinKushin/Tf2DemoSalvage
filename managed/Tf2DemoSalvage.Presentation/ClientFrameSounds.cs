@@ -39,7 +39,8 @@ public sealed record ClientSoundWorld(
 /// <summary>
 /// The sounds the client makes as its frame runs, which no demo carries (B172, B415, D283 group G), each with the wave its
 /// script's deck deals it: its mediguns' patches, a decapitated corpse's, an animation event's (`C_BaseAnimating::FireEvent`,
-/// `C_BaseViewModel::FireEvent`), TF2's footstep (`C_TFPlayer::FireEvent`), the recorder's predicted landing, a blast's
+/// `C_BaseViewModel::FireEvent`), TF2's footstep (`C_TFPlayer::FireEvent`), the recorder's predicted landing and his own
+/// guns and swings (`WeaponSound`), a blast's
 /// (`TFExplosionCallback`) and a bullet's where it lands (`ImpactCallback`).
 /// </summary>
 /// <remarks>
@@ -114,7 +115,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
         // A silent frame, the usual one, asks nothing and allocates nothing.
         bool silent = spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
-            list.Landings.Count == 0 && list.FiredEvents.Count == 0;
+            list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0;
         if (silent || world() is not { } at)
         {
             return;
@@ -181,6 +182,28 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             }
         }
 
+        // His own guns and swings (`WeaponSound`, B945): the server's sound leaves him out, whatever weapon he holds by now.
+        foreach (OwnSound own in list.OwnSounds)
+        {
+            if (list.Get(list.LocalPlayer) is not { } shooter || list.Get(own.Weapon) is not { } weapon)
+            {
+                continue;
+            }
+
+            if (own is { Script: { } ended, Stops: true })
+            {
+                _frame.AddRange(EntitySounds.Stops(tick, weapon.Index, ended, at.Scripts, ClientSoundPhase.Prediction));
+            }
+            else if (own.Script is { } script)
+            {
+                Emit(host, own.FromWeapon ? weapon : shooter, script, fromAttachment: false, at, ClientSoundPhase.Prediction);
+            }
+            else
+            {
+                WeaponSound(host, shooter, weapon, own.Slot, ClientSoundPhase.Prediction, at);
+            }
+        }
+
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
             if (fired.PlaysSound)
@@ -188,23 +211,25 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
                 // "We override sound requests so that we can play them locally on the owning player"
                 // (`c_baseviewmodel.cpp:138-147`): the engine then follows its source, the owner.
                 ClientEntity? owner = entity.IsViewModel && entity.ViewModelOwner is { } index ? list.Get(index) : null;
-                Emit(tick, owner ?? entity, fired.Options, fromAttachment: owner is null, at);
+                Emit(host, owner ?? entity, fired.Options, fromAttachment: owner is null, at);
             }
             else if (fired.Id == AnimationEventList.ExcludePlayerSound && entity.IsPlayer)
             {
                 // `if ( !IsLocalPlayer() ) EmitSound( options )` (`c_tf_player.cpp:9194-9200`); nothing else handles it.
                 if (entity.Index != list.LocalPlayer)
                 {
-                    Emit(tick, entity, fired.Options, fromAttachment: false, at);
+                    Emit(host, entity, fired.Options, fromAttachment: false, at);
                 }
             }
             else if (fired.Id == StudioEvent.FootstepId && host.PlayerOf(entity) is { } stepper)
             {
                 Keep(_footsteps.Step(tick, stepper, Ground(host, stepper, at), name => Named(at, name), at.Scripts, list.FlagLayout));
             }
-            else if (fired.Id == AnimationEventList.PlayWeaponSound && entity.IsPlayer)
+            else if (fired.Id == AnimationEventList.PlayWeaponSound && entity.IsPlayer &&
+                list.Get(entity.ActiveWeapon ?? ClientEntity.NoParent) is { } held)
             {
-                WeaponSound(host, list, entity, fired.Options, at);
+                // `AE_WPN_PLAYWPNSOUND` (`c_tf_player.cpp:9154-9164`): `WeaponSound( slot )` on what he holds.
+                WeaponSound(host, entity, held, fired.Options, ClientSoundPhase.Simulate, at);
             }
         }
     }
@@ -225,22 +250,17 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
     }
 
-    /// <summary>`AE_WPN_PLAYWPNSOUND` (`c_tf_player.cpp:9154-9164`): `WeaponSound( slot )` on what he holds, from him.</summary>
-    private void WeaponSound(DemoHost host, ClientEntityList list, ClientEntity player, string slot, ClientSoundWorld at)
+    /// <summary>`CBaseCombatWeapon::WeaponSound( slot )` (`basecombatweapon_shared.cpp:1902-1959`): the weapon's sound, from its owner.</summary>
+    private void WeaponSound(DemoHost host, ClientEntity player, ClientEntity weapon, string slot, ClientSoundPhase phase, ClientSoundWorld at)
     {
         // "a define used in replacing visuals via itemdefs" (`tf_weaponbase.cpp:4676-4684`).
         const int Invaders = 3, InvadingGiants = 4;
-
-        if (list.Get(player.ActiveWeapon ?? ClientEntity.NoParent) is not { } weapon)
-        {
-            return;
-        }
 
         bool giant = weapon.Team == Invaders && host.Frame?.Rules.MannVsMachine is true && host.PlayerOf(player) is { IsMiniBoss: true };
         if (at.WeaponSound?.Invoke(
                 weapon.Item?.DefinitionIndex, weapon.ClassName, player.PlayerClass, giant ? InvadingGiants : weapon.Team, slot) is { } sound)
         {
-            Emit(host.PlaybackTick, player, sound, fromAttachment: false, at);
+            Emit(host, player, sound, fromAttachment: false, at, phase);
         }
     }
 
@@ -360,7 +380,8 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             at.Scripts));
     }
 
-    private void Emit(int tick, ClientEntity entity, string script, bool fromAttachment, ClientSoundWorld at)
+    private void Emit(
+        DemoHost host, ClientEntity entity, string script, bool fromAttachment, ClientSoundWorld at, ClientSoundPhase phase = ClientSoundPhase.Simulate)
     {
         // `GetAbsOrigin()`. ponytail: a parented entity's is its root parent's, whose offset and turn are not applied; the
         // channel follows the entity wherever the drawn scene has it.
@@ -371,11 +392,33 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         if (EntitySounds.Emit(
-                tick, entity.Index, script, root.LocalOrigin, at.Scripts, emitted: true,
-                ClientSoundPhase.Simulate) is { } sound)
+                host.PlaybackTick, entity.Index, Modified(host, entity, script, at), root.LocalOrigin, at.Scripts, emitted: true, phase) is { } sound)
         {
             Keep(sound with { FromAttachment = fromAttachment });
         }
+    }
+
+    /// <summary>
+    /// `CTFPlayer::ModifyEmitSoundParams` (`tf_player_shared.cpp:12193-12202`): what is emitted from a player goes through the
+    /// weapon he holds, and what a weapon emits itself goes through its own; a rocket launcher with `centerfire_projectile` (the
+    /// Original) reloads with Quake's sound (`tf_weapon_rocketlauncher.cpp:222-225`). *Not here:* the Beggar's Bazooka's own reload and its rising pitch
+    /// (`:198-221`), whose step is the loading that prediction refuses (B947).
+    /// </summary>
+    private static string Modified(DemoHost host, ClientEntity entity, string script, ClientSoundWorld at)
+    {
+        const string Stock = "Weapon_RPG.Reload";
+
+        if (script != Stock || at.Items is not { } items || host.Entities is not { } list)
+        {
+            return script;
+        }
+
+        ClientEntity? held = entity.IsPlayer ? list.Get(entity.ActiveWeapon ?? ClientEntity.NoParent) : entity;
+        return held is { Item: { } weapon } && held.ClassName?.StartsWith("CTFRocketLauncher", StringComparison.Ordinal) is true &&
+            AttributeHooks.RoundFloatToInt(new AttributeHooks(items).OnOwnedItem(
+                list.Get(held.WeaponOwner ?? ClientEntity.NoParent)?.OwnAttributes, weapon, "centerfire_projectile", 0f)) != 0
+                ? "Weapon_QuakeRPG.Reload"
+                : script;
     }
 
     private void Keep(SceneSound? sound)

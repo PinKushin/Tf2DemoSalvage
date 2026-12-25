@@ -7,8 +7,14 @@ using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
+using Tf2DemoSalvage.Scene.Prediction;
 
 namespace Tf2DemoSalvage.Probe;
+
+/// <summary>The recorder's prediction, for a list that predicts him (B945).</summary>
+/// <param name="Movement">His movement.</param>
+/// <param name="Weapons">His weapons.</param>
+public sealed record OwnPrediction(RecorderPrediction Movement, TfWeaponPrediction Weapons);
 
 /// <summary>A demo played on the demo player's host one tick a frame, for the probes moved off the demo (D283 group H).</summary>
 public static class HostTicks
@@ -17,7 +23,7 @@ public static class HostTicks
     /// <param name="path">The demo, read once.</param>
     /// <param name="game">The install, for the level's model facts.</param>
     /// <param name="clientConVars">The watcher's own cvars, as the viewer's list reads them; null for defaults.</param>
-    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?, Func{string, string?}?, IClientSounds?, ValueTuple{GameContent, IPlayerAppearance}?, IClientFrameStep?)"/>.</returns>
+    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?, Func{string, string?}?, IClientSounds?, ValueTuple{GameContent, IPlayerAppearance}?, IClientFrameStep?, OwnPrediction?, Func{int, float}?)"/>.</returns>
     public static IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(string path, GameContent game, Func<string, string?>? clientConVars = null)
     {
         byte[] file = File.ReadAllBytes(path);
@@ -39,6 +45,8 @@ public static class HostTicks
     /// <param name="sounds">What makes the entities' own sounds, as the viewer's playback holds one; null for none.</param>
     /// <param name="players">What gives each player a model and his main sequence, as the viewer's list has it; null for players with none.</param>
     /// <param name="thrown">The models the client throws (`ClientEntityList.ClientTempModels`); null for none.</param>
+    /// <param name="prediction">The recorder's prediction, as the viewer's list has it; null for none.</param>
+    /// <param name="ticksPerFrame">How many ticks long a numbered frame is, as a viewer's frames are not one; null for one.</param>
     /// <returns>The host and its frame state. The host is disposed when the walk ends.</returns>
     /// <exception cref="InvalidOperationException">
     /// A frame's tick is neither the one after the last nor the 0 a <c>dem_synctick</c> restarts at, so the walk skipped.
@@ -57,7 +65,9 @@ public static class HostTicks
         Func<string, string?>? clientConVars = null,
         IClientSounds? sounds = null,
         (GameContent Game, IPlayerAppearance Appearance)? players = null,
-        IClientFrameStep? thrown = null)
+        IClientFrameStep? thrown = null,
+        OwnPrediction? prediction = null,
+        Func<int, float>? ticksPerFrame = null)
     {
         DemoHeader header = DemoHeader.Parse(file);
 
@@ -73,20 +83,23 @@ public static class HostTicks
                 ClientConVars = clientConVars,
                 ClassModel = playerClass => players?.Game.Classes?.Model(playerClass),
                 ClassScripts = () => players?.Game.ClassAnimation,
+                LocalPrediction = prediction is { } own ? own.Movement.FrameThrough : null,
+                CommandSimulation = prediction is { } machine ? machine.Weapons.Run : null,
                 TranslateActivity = players is { } drawn
                     ? (holder, activity, declared) => PlayerProps.TranslateActivity(holder, activity, drawn.Appearance, declared)
                     : null,
             });
 
         int last = int.MinValue;
+        int number = 0;
         while (!host.Stopped)
         {
-            host.RunFrame(host.IntervalPerTick);
+            host.RunFrame(host.IntervalPerTick * (ticksPerFrame?.Invoke(number++) ?? 1f));
             host.RenderView(ViewGates.Drawn);
             int at = host.PlaybackTick;
 
             // `dem_synctick` restarts the tick at 0 (`DemoPacketReader`, TickOffset = hostTick), which is no skip.
-            if (last != int.MinValue && at != 0 && at != last + 1)
+            if (ticksPerFrame is null && last != int.MinValue && at != 0 && at != last + 1)
             {
                 throw new InvalidOperationException($"the walk skipped from tick {last} to {at}, one frame");
             }

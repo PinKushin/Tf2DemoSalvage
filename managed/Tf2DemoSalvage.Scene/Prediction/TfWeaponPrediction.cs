@@ -2,8 +2,10 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -19,31 +21,31 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// **A command that reaches a path not ported is REFUSED, not approximated**: the weapons keep what the restore left, which
 /// is the last packet's or the last predicted command's state, and only the button state moves. The command runs on value
 /// copies and commits only when no refusal was reached. Refused: `SecondaryAttack`, a weapon switch, `DoClassSpecialSkill`
-/// for a spy, demoman or engineer, an off-hand or passive weapon, an effect bar timer, an inspect, underwater fire, metal
+/// for a spy, an engineer or a demoman with a shield and no sticky launcher, an off-hand or passive weapon, an effect bar timer, an inspect, underwater fire, metal
 /// ammo, an automatic weapon (`auto_fires_full_clip`, `auto_fires_when_full`, `can_overload`), `last_shot_crits`, an
 /// activity outside the shared list, an animation through a transition sequence, a weapon class outside
 /// <see cref="Supported"/>; and in a shot, a projectile other than a bullet or a rocket, a scattergun's knockback
 /// (`set_scattergun_has_knockback`, B947), a disguise the shot removes, `OnAttack`'s mark for death, and the two health-scaled attributes
 /// (`mult_postfiredelay_with_reduced_health`, `mult_crit_when_health_is_below_percent`), whose `HealthFraction` the list does
-/// not hold; for a melee weapon, `self_mark_for_death`, a demoman's swing (`EndClassSpecialSkill`) and a spy's or engineer's
-/// secondary (`DoClassSpecialSkill`).
+/// not hold; for a melee weapon, `self_mark_for_death` and a swing that ends a demoman's charge (`EndClassSpecialSkill`).
 /// </para>
 /// <para>
 /// **A swing is `CTFWeaponBaseMelee`'s weapon state (layer 4):** `Swing`'s times and view model animation, the melee crit
-/// roll, the smack's `m_flSmackTime` and its reset of `m_iNextMeleeCrit`, and `SecondaryAttack`'s hold. The smack's trace,
-/// sounds and decals, `SendPlayerAnimEvent` and `PlaySwingSound` are the swing drawn.
+/// roll, the smack's `m_flSmackTime` and its reset of `m_iNextMeleeCrit`, `PlaySwingSound`, and `SecondaryAttack`'s hold. The
+/// smack itself goes on the list (<see cref="ClientEntityList.OwnSmacks"/>), whose receiver traces, sounds and marks it (B945).
+/// `SendPlayerAnimEvent` is not run.
 /// </para>
 /// <para>
-/// **A shot is `CTFWeaponBaseGun::PrimaryAttack`'s weapon state (layer 3a):** the clip, the fire delay, the crit roll and
-/// its bucket and the fire animation. What it draws or plays (`FireBullet`'s sound and `FX_FireBullets`, `DoFireEffects`)
-/// is layer 3b's, and so are `m_flLastFireTime` and `m_iConsecutiveShots`, which only those read (B945), with the
-/// revolver's crosshair, which reads the packets' `m_flLastFireTime` for now.
+/// **A shot is `CTFWeaponBaseGun::PrimaryAttack`'s weapon state (layer 3a)** — the clip, the fire delay, the crit roll and
+/// its bucket and the fire animation — **and what it plays (B945):** `PlayWeaponShootSound`, `FireBullet`'s call of
+/// `FX_FireBullets`, `DoFireEffects`' muzzle flash and `UpdatePunchAngles`. The machine traces and sounds nothing: a command
+/// that commits leaves its shot and its sounds on the list (<see cref="ClientEntityList.OwnShots"/>,
+/// <see cref="ClientEntityList.OwnSounds"/>), which the host hands to the receivers of everyone else's.
 /// </para>
 /// <para>
-/// **Not ported, and not refused, because nothing this port holds reads what they write:** `WeaponSound` (no predicted
-/// weapon sound plays yet), `DoAnimationEvent` on the player, `UpdateItemChargeMeters`, the reload bodygroup, `SetViewModel`,
-/// `m_vecPunchAngle`, `m_flLastPrimaryAttackTime`, `SetFiredWeapon`, and a view model animation event's
-/// `AE_WPN_INCREMENTAMMO`.
+/// **Not ported, and not refused, because nothing this port holds reads what they write:** `DoAnimationEvent` on the
+/// player, `UpdateItemChargeMeters`, the reload bodygroup, `SetViewModel`, `m_flLastPrimaryAttackTime`, `SetFiredWeapon`, and
+/// a view model animation event's `AE_WPN_INCREMENTAMMO`.
 /// </para>
 /// <para>
 /// **Interpolated:** the weapon is asked for its sequences through its view model's model, with its pose parameters empty;
@@ -155,6 +157,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFSword", "CTFKatana",
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    /// <summary>Whether a class derives from `CTFWeaponBaseMelee`: <see cref="Melee"/> and those with a frame, an attack or a smack of their own.</summary>
+    private static bool IsMelee(string? className) =>
+        className is "CTFKnife" or "CTFRobotArm" or "CTFSlap" or "CTFBat_Wood" or "CTFBat_Giftwrap" or "CTFBuffItem" or "CTFStickBomb"
+        || Melee.Contains(className ?? string.Empty);
+
     /// <summary>
     /// `CTFBreakableMelee`'s classes (`tf_weapon_bottle.h:18-75`), whose only override in a frame is `Smack`; the Ullapool
     /// Caber's `CTFStickBomb` detonates in its own and is not run.
@@ -174,6 +181,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// </summary>
     private static readonly FrozenSet<string> ScatterGuns =
         new[] { "CTFScatterGun", "CTFPEPBrawlerBlaster", "CTFSodaPopper" }.ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>`CTFRocketLauncher` and the classes run that inherit its `FireProjectile` (`tf_weapon_rocketlauncher.h`, `tf_weapon_particle_cannon.h:28`).</summary>
+    private static readonly FrozenSet<string> Rockets = new[]
+    {
+        "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFCrossbow", "CTFParticleCannon",
+    }.ToFrozenSet(StringComparer.Ordinal);
 
     private const int LifeAlive = 0;
 
@@ -225,6 +238,23 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         // `SelectItem` of the active weapon is a no-op (`Weapon_ShouldSelectItem`, `baseplayer_shared.cpp:1009`); any
         // other is a switch, refused below.
         bool switches = usercmd.WeaponSelect != 0 && usercmd.WeaponSelect != player.ActiveWeapon;
+        if (switches && player.ActiveWeapon is { } held && list.Get(held) is { } holstered)
+        {
+            // All of the switch that is run: `CTFWeaponBase::Holster` (`tf_weaponbase.cpp:1221`), and the launchers' over it, which
+            // stop a charge's sound (`tf_weapon_pipebomblauncher.cpp:118-123`, `tf_weapon_grenadelauncher.cpp:131-134`).
+            // And a melee weapon's (`tf_weaponbase_melee.cpp:140-161`): the swing in the air is forgotten, and a crit owed to it.
+            holstered.ConsecutiveShots = 0;
+            if (IsMelee(holstered.Item?.ClassName))
+            {
+                holstered.WeaponUnpredicted = holstered.WeaponUnpredicted with { SmackTime = -1f };
+                player.NextMeleeCrit = 0; // MELEE_NOCRIT
+            }
+
+            if (firstTime && ChargeSound(holstered.Item?.ClassName) is { } charging && (holstered.Weapon.ChargeBeginTime > 0f || holstered.Weapon.DetonateTime > 0f))
+            {
+                list.AddOwnSound(new OwnSound(held, string.Empty, charging) { FromWeapon = true, Stops = true });
+            }
+        }
 
         // `UpdateButtonState` (`baseplayer_shared.cpp:752-765`), which every command runs.
         ref PlayerHeld buttons = ref player.PlayerLocal;
@@ -236,9 +266,71 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         // `gpGlobals->frametime` as the command runs: 0 when it ran paused (`prediction.cpp:895`, B949).
         float frameTime = command.Paused ? 0f : list.IntervalPerTick;
-        if (!switches && Prepare(list, player, (command.ChangeTime(list.IntervalPerTick), frameTime), SharedRandom.CommandSeed(usercmd.CommandNumber), usercmd.Impulse, firstTime) is { } run && run.Run())
+        MovePunch(ref player.PlayerNetworked, frameTime, command.LandingPunchRoll);
+        if (!switches && Prepare(list, player, (command.ChangeTime(list.IntervalPerTick), frameTime), SharedRandom.CommandSeed(usercmd.CommandNumber), command, usercmd, firstTime) is { } run && run.Run())
         {
             run.Commit();
+        }
+
+        TossJars(list, player);
+    }
+
+    /// <summary>
+    /// `CTFJar::TossJarThink` (`tf_weapon_jar.cpp:163-171`), whose client half is the throw's sound: a weapon's think, which
+    /// `RunSimulation` runs after the player's command (`prediction.cpp:1224-1275`), when the client's `tickcount` reaches its tick
+    /// (`PhysicsRunSpecificThink`). His command is finished by then, so no prediction rule holds the sound back, and a think is spent
+    /// as it runs. **The server's copy reaches him too, for the same reason**, so TF2 plays both. A throw run again after its toss
+    /// tosses again there too: `FireJar` sets the think whether or not the command is new, and no prediction table holds it.
+    /// </summary>
+    /// <remarks>
+    /// ponytail: every entity is asked, a pointer and a flag each, where the engine walks its predictables; the list keeps no list of his weapons.
+    /// </remarks>
+    private static void TossJars(ClientEntityList list, ClientEntity player)
+    {
+        foreach (ClientEntity weapon in list.All)
+        {
+            if (weapon.IsTfWeapon && weapon.WeaponOwner == player.Index && weapon.WeaponUnpredicted.TossTick is { } due && due <= list.PredictionTickCount)
+            {
+                weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { TossTick = null };
+                list.AddOwnSound(new OwnSound(weapon.Index, weapon.WeaponLocal.CurrentAttackIsCrit ? "burst" : "single_shot"));
+            }
+        }
+    }
+
+    /// <summary>`TF_WEAPON_PIPEBOMB_LAUNCHER_CHARGE_SOUND` and `TF_WEAPON_CANNON_CHARGE_SOUND`, or null for a weapon with no charge to hear.</summary>
+    private static string? ChargeSound(string? className) => className switch
+    {
+        "CTFPipebombLauncher" => "Weapon_StickyBombLauncher.ChargeUp",
+        "CTFCannon" => "Weapon_LooseCannon.Charge",
+        _ => null,
+    };
+
+    /// <summary>
+    /// What the command's move did to the punch angle before any weapon ran: `DecayPunchAngle` (`gamemovement.cpp:1211-1241`),
+    /// then a landing's `PlayerRoughLandingEffects` (`:4001-4006`).
+    /// </summary>
+    private static void MovePunch(ref PlayerSent player, float frameTime, float? landingRoll)
+    {
+        const float Damping = 9f, Spring = 65f; // PUNCH_DAMPING, PUNCH_SPRING_CONSTANT
+        const float LandingPitch = 8f;
+        const double Still = 0.001;
+
+        if (player.PunchAngle.LengthSquared() > Still || player.PunchVelocity.LengthSquared() > Still)
+        {
+            Vector3 angle = player.PunchAngle + (player.PunchVelocity * frameTime);
+            Vector3 velocity = player.PunchVelocity * Math.Max(1f - (Damping * frameTime), 0f);
+            player.PunchVelocity = velocity - (angle * Math.Clamp(Spring * frameTime, 0f, 2f));
+            player.PunchAngle = Vector3.Clamp(angle, new Vector3(-89f, -179f, -89f), new Vector3(89f, 179f, 89f));
+        }
+        else
+        {
+            player.PunchAngle = Vector3.Zero;
+            player.PunchVelocity = Vector3.Zero;
+        }
+
+        if (landingRoll is { } roll)
+        {
+            player.PunchAngle = player.PunchAngle with { X = Math.Min(player.PunchAngle.X, LandingPitch), Z = roll };
         }
     }
 
@@ -250,7 +342,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// </summary>
     /// <returns>The active weapon's command, or null when nothing runs or a refusal is reached.</returns>
     private WeaponCommand? Prepare(
-        ClientEntityList list, ClientEntity player, (float Now, float FrameTime) time, int seed, int impulse, bool firstTime)
+        ClientEntityList list, ClientEntity player, (float Now, float FrameTime) time, int seed, PredictedCommand command, UserCommand usercmd, bool firstTime)
     {
         List<ClientEntity> weapons = [.. list.All.Where(entity => entity.IsTfWeapon && entity.WeaponOwner == player.Index)];
         ClientEntity? active = weapons.FirstOrDefault(weapon => weapon.Index == player.ActiveWeapon);
@@ -259,7 +351,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         // alike, so active or holstered, and disguise on an impulse above 200 (`tf_weapon_pda.cpp:263-294`,
         // `tf_weapon_knife.cpp:551-632`, `tf_player_shared.cpp:8686-8725`): a condition, not predicted. The knife asks
         // for a disguise first. The impulse is the command's (`prediction.cpp:912-923`).
-        if (impulse > 200 && weapons.Any(weapon => weapon.Item is { ClassName: "CTFWeaponPDA_Spy" }
+        if (usercmd.Impulse > 200 && weapons.Any(weapon => weapon.Item is { ClassName: "CTFWeaponPDA_Spy" }
                 || (weapon.Item is { ClassName: "CTFKnife" } knife && player.Conditions.Has(PlayerConditions.Disguised)
                     && Int(OnItem(player, knife, "set_weapon_mode", 0f)) == KnifeDisguiseOnKill)))
         {
@@ -285,7 +377,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             return null;
         }
 
-        return new WeaponCommand(this, list, player, active, item, script, new SequenceFacts(select, transition, duration, weight), time, seed, firstTime);
+        return new WeaponCommand(this, list, player, active, item, script, new SequenceFacts(select, transition, duration, weight), time, seed, firstTime)
+        {
+            Eye = new Vector3(command.Origin.X, command.Origin.Y, command.Origin.Z + command.EyeHeight),
+            ViewAngles = new Vector3(usercmd.Pitch, usercmd.Yaw, usercmd.Roll),
+        };
     }
 
     private float OnItem(ClientEntity player, SceneItem item, string attributeClass, float value) =>
@@ -295,6 +391,29 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         list.All.FirstOrDefault(entity => entity.ViewModelOwner == player.Index && entity.ViewModelSlot == slot);
 
     private static int Int(float value) => AttributeHooks.RoundFloatToInt(value);
+
+    /// <summary>`GetWeaponID()` of each class run here that fires bullets (`tf_weapon_*.h`), an `ETFWeaponType` (`tf_shareddefs.h:401`).</summary>
+    private static readonly FrozenDictionary<string, int> BulletWeaponIds = new Dictionary<string, string>
+    {
+        ["CTFShotgun"] = "TF_WEAPON_SHOTGUN_PRIMARY",
+        ["CTFShotgun_Soldier"] = "TF_WEAPON_SHOTGUN_SOLDIER",
+        ["CTFShotgun_HWG"] = "TF_WEAPON_SHOTGUN_HWG",
+        ["CTFShotgun_Pyro"] = "TF_WEAPON_SHOTGUN_PYRO",
+        ["CTFShotgun_Revenge"] = "TF_WEAPON_SENTRY_REVENGE",
+        ["CTFScatterGun"] = "TF_WEAPON_SCATTERGUN",
+        ["CTFSodaPopper"] = "TF_WEAPON_SODA_POPPER",
+        ["CTFPEPBrawlerBlaster"] = "TF_WEAPON_PEP_BRAWLER_BLASTER",
+        ["CTFPistol"] = "TF_WEAPON_PISTOL",
+        ["CTFPistol_Scout"] = "TF_WEAPON_PISTOL_SCOUT",
+        ["CTFPistol_ScoutPrimary"] = "TF_WEAPON_HANDGUN_SCOUT_PRIMARY",
+        ["CTFPistol_ScoutSecondary"] = "TF_WEAPON_HANDGUN_SCOUT_SECONDARY",
+        ["CTFSMG"] = "TF_WEAPON_SMG",
+        ["CTFChargedSMG"] = "TF_WEAPON_CHARGED_SMG",
+        ["CTFRevolver"] = "TF_WEAPON_REVOLVER",
+        ["CTFMinigun"] = "TF_WEAPON_MINIGUN",
+        ["CTFSniperRifle"] = "TF_WEAPON_SNIPERRIFLE",
+        ["CTFSniperRifleDecap"] = "TF_WEAPON_SNIPERRIFLE_DECAP",
+    }.ToFrozenDictionary(static pair => pair.Key, static pair => TfWeaponAliases.All.ToList().IndexOf(pair.Value), StringComparer.Ordinal);
 
 
     /// <summary>The weapon's model's answers the animation reads.</summary>
@@ -337,6 +456,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
         private const float RoboArmComboTimeout = 1f; // ROBOARM_COMBO_TIMEOUT, tf_weapon_wrench.cpp:32
         private const int CondStunned = 15, StunControls = 1 << 1; // TF_COND_STUNNED, TF_STUN_CONTROLS, tf_shareddefs.h
+
+        private const float MinigunSpinUpTime = 0.75f, MinigunPenaltyPeriod = 1f; // TF_MINIGUN_*, tf_weapon_minigun.cpp:35-36
 
         // MinigunState_t (tf_weapon_minigun.h:27-35).
         private const int MinigunIdle = 0, MinigunStarting = 1, MinigunFiring = 2, MinigunSpinning = 3, MinigunDryFire = 4;
@@ -388,6 +509,19 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _firstTime;
         private readonly List<Action> _viewModelSends = [];
 
+        /// <summary>What the command played, handed on as it commits: a refused one's is not known.</summary>
+        private readonly List<OwnSound> _sounds = [];
+        private SceneShot? _shot;
+        private readonly List<OwnSmack> _smacks = [];
+
+        /// <summary>`Weapon_ShootPosition()` after the command's move (`baseplayer_shared.cpp:817-820`).</summary>
+        public Vector3 Eye { get; init; }
+
+        /// <summary>`EyeAngles()`: the command's pitch, yaw and roll.</summary>
+        public Vector3 ViewAngles { get; init; }
+
+        private int _consecutiveShots;
+
         private WeaponSent _sent;
         private WeaponHeld _local;
         private PlayerSent _playerSent;
@@ -432,8 +566,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sandman = item.ClassName is "CTFBat_Wood" or "CTFBat_Giftwrap";
             _buffItem = item.ClassName == "CTFBuffItem";
             _energy = item.ClassName is "CTFRaygun" or "CTFDRGPomson" or "CTFParticleCannon" or "CTFFlareGun_Revenge";
-            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap || _sandman || _buffItem
-                || item.ClassName == "CTFStickBomb";
+            _melee = IsMelee(item.ClassName);
             _grenade = item.ClassName is "CTFGrenadeLauncher" or "CTFCannon";
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
@@ -458,6 +591,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _playerSent = player.PlayerNetworked;
             _buttons = player.PlayerLocal;
             _unpredicted = weapon.WeaponUnpredicted;
+            _consecutiveShots = weapon.ConsecutiveShots;
         }
 
         /// <summary>`CBasePlayer::ItemPostFrame`'s dispatch (`baseplayer_shared.cpp:268-288`); false when refused.</summary>
@@ -563,9 +697,54 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _weapon.WeaponCrits = _crits;
             _list.RandomStream = _owner._random.Position;
             _player.NextMeleeCrit = _nextMeleeCrit;
+            _weapon.ConsecutiveShots = _consecutiveShots;
             foreach (Action send in _viewModelSends)
             {
                 send();
+            }
+
+            // `filter.UsePredictionRules()` (`c_recipientfilter.cpp:96-111`): a sound reaches him the first time alone.
+            foreach (OwnSound sound in _firstTime ? _sounds : [])
+            {
+                _list.AddOwnSound(sound);
+            }
+
+            if (_shot is { } shot)
+            {
+                _list.AddOwnShot(new OwnShot(shot, _firstTime));
+            }
+
+            foreach (OwnSmack smack in _firstTime ? _smacks : [])
+            {
+                _list.AddOwnSmack(smack);
+            }
+        }
+
+        /// <summary>`WeaponSound( slot )` (`basecombatweapon_shared.cpp:1902-1959`), by the slot's script name.</summary>
+        private void WeaponSound(string slot) => _sounds.Add(new OwnSound(_weapon.Index, slot));
+
+        /// <summary>
+        /// A charge's `EmitSound` as it begins, or `StopSound` as it is let go, which the client alone makes. *Interpolated:* a command
+        /// run again, after an error, would begin it again in the engine, whose filter has no prediction rules; here it is once.
+        /// </summary>
+        private void Charge(bool stops)
+        {
+            if (ChargeSound(_className) is { } script)
+            {
+                _sounds.Add(new OwnSound(_weapon.Index, string.Empty, script) { FromWeapon = true, Stops = stops });
+            }
+        }
+
+        /// <summary>
+        /// `PlayUpgradedShootSound( "Weapon_Upgrade.DamageBonus" )` (`tf_weaponbase.cpp:6681-6710`): where upgrades are in use, one of
+        /// four sounds by how much more damage the weapon does, over its own.
+        /// </summary>
+        private void UpgradedShootSound()
+        {
+            if (_list.GameRules.UsesUpgrades && OnWeapon("mult_dmg", 1f) is > 1f and float damage)
+            {
+                int level = (int)TfGameMovement.RemapValClamped(damage, 1f, 1.8f, 1f, 4f);
+                _sounds.Add(new OwnSound(_weapon.Index, string.Empty, $"Weapon_Upgrade.DamageBonus{level.ToString(System.Globalization.CultureInfo.InvariantCulture)}"));
             }
         }
 
@@ -580,8 +759,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             if ((_buttons.Buttons & InAttack2) != 0 && !_local.InAttack2)
             {
-                // `DoClassSpecialSkill` (`tf_player_shared.cpp:12311-12384`) acts only for these three.
-                if (_player.PlayerClass is ClassSpy or ClassDemoman or ClassEngineer && Refuse())
+                if (!DoClassSpecialSkill())
                 {
                     return;
                 }
@@ -632,9 +810,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 _local.NextEmptySoundTime = _now + 1f;
             }
 
-            // `CTFWeaponBaseMelee::ItemPostFrame` (`tf_weaponbase_melee.cpp:374-389`). The client's `Smack` traces, plays and
-            // decals (`:702-790`, `OnSwingHit` `:553-694`, `DoMeleeDamage` `:959-966`): the swing drawn, and `m_bConnected` has
-            // no reader here.
+            // `CTFWeaponBaseMelee::ItemPostFrame` (`tf_weaponbase_melee.cpp:374-389`). `m_bConnected` has no reader here.
             if (_melee && _unpredicted.SmackTime > 0f && _now > _unpredicted.SmackTime)
             {
                 // A smack whose client effect needs the trace: `CTFBreakableMelee::Smack` breaks on a crit's `ConnectedHit`
@@ -651,6 +827,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 }
 
                 _unpredicted = _unpredicted with { SmackTime = -1f };
+                Smack();
                 _nextMeleeCrit = MeleeNoCrit;
 
                 // `CTFSlap::Smack` after the base's: the first hit schedules the second, in the secondary mode's smack delay
@@ -708,6 +885,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 {
                     if (_local.NextEmptySoundTime < _now)
                     {
+                        WeaponSound("empty");
                         _sent.NextSecondaryAttack = _local.NextEmptySoundTime = _now + 0.5f;
                     }
                 }
@@ -755,7 +933,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     // (`tf_weapon_rocketlauncher.cpp:283-286`). `CTFCrossbow::SecondaryAttack`'s milk bolt (`:699-726`) fires
                     // and writes `m_flRegenerateDuration` and `m_flLastUsedTimestamp`, received and not predicted
                     // (`:128-141`), behind a progress read from them. Without it the secondary does nothing.
-                    if (_player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now)
+                    if (DemoShield() || _sent.NextSecondaryAttack <= _now)
                     {
                         blocked = true;
                         if (WeaponHook("fires_milk_bolt") && CanAttack() && _sent.NextPrimaryAttack <= _now && Refuse())
@@ -796,7 +974,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     // drink's always and a taunting owner's, or without `HasAmmo`. Past them it takes the ammo, switches
                     // weapon and empties the secondary item charge meter on both sides after the server's throw.
                     // `ShouldBlockPrimaryFire` is the base's false.
-                    if ((_player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now) && _className == "CTFLunchBox"
+                    if ((DemoShield() || _sent.NextSecondaryAttack <= _now) && _className == "CTFLunchBox"
                         && !_player.Conditions.Has(PlayerConditions.Taunting) && HasAmmo() && Refuse())
                     {
                         return;
@@ -816,23 +994,20 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 }
                 else if (_sticky)
                 {
-                    // `CTFPipebombLauncher::SecondaryAttack` (`tf_weapon_pipebomblauncher.cpp:428-469`) detonates through the
-                    // client's list of bombs, which the list does not hold, and changes nothing with none out. A demo shield
-                    // makes `CanPerformSecondaryAttack` true whatever the time (`tf_weaponbase.cpp:5851-5860`); the list does
-                    // not hold the shield either, so a demoman is taken to wear one, which refuses more and never less.
-                    if ((_player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now) && _weapon.PipebombCount != 0 && CanAttack())
+                    if (DemoShield() || _sent.NextSecondaryAttack <= _now)
                     {
-                        Refuse();
+                        StickySecondaryAttack(_weapon);
+                    }
+                }
+                else if (!_melee)
+                {
+                    // A gun's `SecondaryAttack` (`tf_weaponbase_gun.cpp:234-250`) and its overrides.
+                    if ((DemoShield() || _sent.NextSecondaryAttack <= _now) && Refuse())
+                    {
                         return;
                     }
                 }
-                else if (_player.PlayerClass == ClassDemoman || (_sent.NextSecondaryAttack <= _now && !_melee))
-                {
-                    // A demo shield's `CanPerformSecondaryAttack` (`tf_weaponbase.cpp:5851-5860`), or a gun's `SecondaryAttack`.
-                    Refuse();
-                    return;
-                }
-                else if (_sent.NextSecondaryAttack <= _now)
+                else if (DemoShield() || _sent.NextSecondaryAttack <= _now)
                 {
                     // `ShouldBlockPrimaryFire` is false (`basecombatweapon_shared.h:253`), so the primary may fire after it.
                     if (_fists)
@@ -1001,7 +1176,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         // `CTFRevolver::PrimaryAttack` after the shot (`tf_weapon_revolver.cpp:143-171`): `last_shot_crits`
                         // removes `TF_COND_CRITBOOSTED`, and the Diamondback spends a revenge crit the prediction does not hold.
-                        // `m_flLastAccuracyCheck` is read only by the spread and damage type, which nothing here reads (D180).
                         Refuse();
                     }
                     else
@@ -1131,7 +1305,142 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 _sent.DetonateTime = _now + mortar;
                 SendWeaponAnim("ACT_VM_PULLBACK");
+                Charge(stops: false);
             }
+        }
+
+        /// <summary>
+        /// `CTFPipebombLauncher::SecondaryAttack` (`tf_weapon_pipebomblauncher.cpp:428-469`) on the client, where the detonation is
+        /// `GAME_DLL` and what is left is its sound: `SPECIAL3`, or `SPECIAL2` once a second when a bomb would not go. It writes no
+        /// predicted field, so a shot with attack2 held is still a shot.
+        /// </summary>
+        /// <remarks>
+        /// Every command with attack2 down asks again until the server's count comes back 0, as the engine's does. Another weapon in his
+        /// hands asks through <see cref="DoClassSpecialSkill"/>, but the grenade launcher, whose own `SecondaryAttack` is `GAME_DLL`.
+        /// </remarks>
+        /// <param name="launcher">The sticky launcher, held or not.</param>
+        private void StickySecondaryAttack(ClientEntity launcher)
+        {
+            if (launcher.PipebombCount == 0 || !CanAttack())
+            {
+                return;
+            }
+
+            const int DetonateInView = 1; // TF_DETONATE_MODE_DOT
+            bool failed = Int(OnLauncher(launcher, "set_detonate_mode", 0f)) == DetonateInView ? !AnyBombGoesInView(launcher) : AnyBombWouldNotGo(launcher);
+            bool held = ReferenceEquals(launcher, _weapon);
+            if (!failed)
+            {
+                _sounds.Add(new OwnSound(launcher.Index, "special3"));
+            }
+            else if ((held ? _unpredicted : launcher.WeaponUnpredicted).LastDenySoundTime <= _now)
+            {
+                _sounds.Add(new OwnSound(launcher.Index, "special2"));
+                if (held)
+                {
+                    _unpredicted = _unpredicted with { LastDenySoundTime = _now + 1f };
+                }
+                else
+                {
+                    _viewModelSends.Add(() => launcher.WeaponUnpredicted = launcher.WeaponUnpredicted with { LastDenySoundTime = _now + 1f });
+                }
+            }
+        }
+
+        /// <summary>
+        /// `CTFPlayer::DoClassSpecialSkill` (`tf_player_shared.cpp:12311-12384`), which acts for three classes. A demoman's is his sticky
+        /// launcher's `SecondaryAttack` (`Weapon_OwnsThisID`), and with none a shield's charge, whose conditions are not predicted here
+        /// (B947), as a spy's cloak and an engineer's building are not.
+        /// </summary>
+        /// <returns>False when it refused.</returns>
+        private bool DoClassSpecialSkill()
+        {
+            switch (_player.PlayerClass)
+            {
+                case ClassSpy or ClassEngineer:
+                    return !Refuse();
+                case ClassDemoman when !_player.HasPasstimeBall && !_player.Conditions.Has(PlayerConditions.HalloweenKart):
+                    if (_list.All.FirstOrDefault(entity => entity.WeaponOwner == _player.Index && entity.Item?.ClassName == "CTFPipebombLauncher") is { } launcher)
+                    {
+                        StickySecondaryAttack(launcher);
+                        return true;
+                    }
+
+                    return !DemoShield() || !Refuse();
+                default:
+                    return true;
+            }
+        }
+
+        /// <summary>
+        /// `HasDemoShieldEquipped()` (`tf_player_shared.cpp:626-639`, `:6117-6120`), under which `CanPerformSecondaryAttack` is true whatever
+        /// the time (`tf_weaponbase.cpp:5851-5860`). *Interpolated:* the shield is found by what it is parented to, not by `m_hMyWearables`.
+        /// </summary>
+        private bool DemoShield() =>
+            _player.PlayerClass == ClassDemoman && _list.All.Any(entity => entity.ClassName == "CTFWearableDemoShield" && ReferenceEquals(entity.MoveParent, _player));
+
+        private float OnLauncher(ClientEntity launcher, string attributeClass, float value) =>
+            launcher.Item is { } item ? _owner.OnItem(_player, item, attributeClass, value) : value;
+
+        /// <summary>The launcher's `m_Pipebombs`: every bomb naming it, but those gone off, which are `EF_NODRAW`.</summary>
+        private IEnumerable<(ClientEntity Bomb, float Age)> Bombs(ClientEntity launcher) =>
+            from entity in _list.All
+            where entity.Launcher == launcher.Index && entity.ProjectileSpawnTime is not null && (entity.Effects & ClientEntity.NoDrawEffect) == 0
+            select (entity, _now - entity.ProjectileSpawnTime!.Value);
+
+        /// <summary>`DetonateRemotePipebombs( false )` (`:523-580`): whether one is younger than `GetLiveTime()`.</summary>
+        private bool AnyBombWouldNotGo(ClientEntity launcher)
+        {
+            float live = LiveTime(launcher);
+            return Bombs(launcher).Any(bomb => bomb.Age < live);
+        }
+
+        /// <summary>
+        /// `ModifyPipebombsInView( TF_PIPEBOMB_DETONATE )` (`:585-655`), the Scottish Resistance's: an armed bomb under the crosshair, or
+        /// within its damage radius of his feet.
+        /// </summary>
+        /// <remarks>
+        /// The client also calls the bomb's `Detonate()` (`:624`), which does nothing there: `Explode` has no body
+        /// (`basegrenade_shared.cpp:112-114`) and `UTIL_ScreenShake` is empty (`cdll_util.cpp:337-340`).
+        /// </remarks>
+        private bool AnyBombGoesInView(ClientEntity launcher)
+        {
+            const float UnderCrosshair = 0.975f;
+
+            // `CTFWeaponBaseGrenadeProj::GetDamageRadius` (`tf_weaponbase_grenadeproj.cpp:137-142`) over `TF_ROCKET_RADIUS`.
+            float radius = OnLauncher(launcher, "mult_explosion_radius", 146f);
+            float live = LiveTime(launcher);
+            (float x, float y, float z) = AngleVectors.Forward(ViewAngles.X, ViewAngles.Y);
+            Vector3 forward = new(x, y, z);
+            Vector3 feet = new(_player.LocalOrigin.X, _player.LocalOrigin.Y, _player.LocalOrigin.Z);
+            return Bombs(launcher).Any(bomb =>
+            {
+                Vector3 at = new(bomb.Bomb.LocalOrigin.X, bomb.Bomb.LocalOrigin.Y, bomb.Bomb.LocalOrigin.Z);
+                return bomb.Age > live &&
+                    (Vector3.Dot(Vector3.Normalize(at - Eye), forward) > UnderCrosshair || Vector3.Distance(feet, at) < radius);
+            });
+        }
+
+        /// <summary>
+        /// `CTFGrenadePipebombProjectile::GetLiveTime` (`tf_weapon_grenade_pipebomb.cpp:1186-1210`): `tf_grenadelauncher_livetime`, 0.8,
+        /// through `sticky_arm_time`, and in powerup mode half it for haste and three quarters for a king or his buffed.
+        /// </summary>
+        private float LiveTime(ClientEntity launcher)
+        {
+            const int RuneHaste = 91, RuneKing = 109, KingBuffed = 113;
+
+            float live = OnLauncher(launcher, "sticky_arm_time", 0.8f);
+            if (!_list.GameRules.PowerupMode)
+            {
+                return live;
+            }
+
+            if (_player.Conditions.Has(RuneHaste))
+            {
+                return live * 0.5f;
+            }
+
+            return _player.Conditions.Has(RuneKing) || _player.Conditions.Has(KingBuffed) ? live * 0.75f : live;
         }
 
         /// <summary>
@@ -1186,6 +1495,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             _sent.DetonateTime = 0f;
+            Charge(stops: true);
+            UpgradedShootSound();
         }
 
         /// <summary>
@@ -1210,6 +1521,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 _sent.ChargeBeginTime = _now;
                 SendWeaponAnim("ACT_VM_PULLBACK");
+                Charge(stops: false);
             }
             else if (_now - _sent.ChargeBeginTime >= ChargeMaxTime())
             {
@@ -1262,6 +1574,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             _sent.ChargeBeginTime = 0f;
+            _unpredicted = _unpredicted with { LastDenySoundTime = _now };
+            Charge(stops: true);
+            UpgradedShootSound();
         }
 
         /// <summary>
@@ -1283,6 +1598,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             switch (_sent.WeaponState)
             {
                 case MinigunStarting:
+                    // The wind-up that began this is refused below; it set the attack its spin-up after its own curtime
+                    // (`:259-275`), which is sent.
+                    _unpredicted = _unpredicted with
+                    {
+                        StartedFiringAt = null,
+                        StartedWindUpAt = _sent.NextPrimaryAttack - OnWeapon("mult_minigun_spinup_time", MinigunSpinUpTime),
+                    };
                     if (_sent.NextPrimaryAttack <= _now)
                     {
                         _sent.WeaponState = secondaryMode ? MinigunSpinning : MinigunFiring;
@@ -1302,6 +1624,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
                     else
                     {
+                        _unpredicted = _unpredicted with { StartedFiringAt = _unpredicted.StartedFiringAt ?? _now };
                         PrimaryAttack();
                         if (_refused)
                         {
@@ -1314,6 +1637,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
                     break;
                 case MinigunDryFire:
+                    _unpredicted = _unpredicted with { StartedFiringAt = null, StartedWindUpAt = null };
                     if (AmmoCount(_sent.PrimaryAmmoType) > 0)
                     {
                         _sent.WeaponState = MinigunFiring;
@@ -1326,6 +1650,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     SendWeaponAnim("ACT_VM_SECONDARYATTACK");
                     break;
                 case MinigunSpinning:
+                    _unpredicted = _unpredicted with { StartedFiringAt = null };
                     if (!secondaryMode)
                     {
                         _sent.WeaponState = AmmoCount(_sent.PrimaryAmmoType) > 0 ? MinigunFiring : MinigunDryFire;
@@ -2017,10 +2342,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             if (Int(OnWeapon("sniper_only_fire_zoomed", 0f)) != 0 && !zoomed)
             {
-                // `HandleNoScopeFireDeny` (`:718-731`); its sound and fizzle are effects. `curtime + 0.5` in double is
-                // the float sum, since both are floats.
+                // `HandleNoScopeFireDeny` (`:718-731`). `curtime + 0.5` in double is the float sum, since both are floats.
                 if (_local.NextEmptySoundTime < _now)
                 {
+                    WeaponSound("special2");
+                    if (_firstTime)
+                    {
+                        _viewModelSends.Add(() => _list.CreateFollowing(_weapon, HitscanTracers.SniperFizzle, "muzzle"));
+                    }
+
                     _local.NextEmptySoundTime = _now + 0.5f;
                 }
 
@@ -2102,8 +2432,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
-            if (_player.PlayerClass == ClassDemoman && Refuse())
+            // `EndClassSpecialSkill` ends a demoman's shield charge, and only a charge (`tf_player_shared.cpp:12389-12416`,
+            // `tf_wearable_weapons.cpp:72-87`): conditions, which this port does not predict.
+            if (_player.PlayerClass == ClassDemoman && _player.Conditions.Has(PlayerConditions.ShieldCharge) && Refuse())
             {
                 return;
             }
@@ -2160,13 +2491,61 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sent.NextPrimaryAttack = _now + delay;
             _sent.NextSecondaryAttack = _now + delay;
             _sent.TimeWeaponIdle = _sent.NextPrimaryAttack + mode.TimeIdleEmpty;
+
+            // `PlaySwingSound` (`:256-266`); `CTFSlap`'s own says the same (`tf_weapon_slap.cpp:179-198`).
+            WeaponSound(_local.CurrentAttackIsCrit ? "burst" : "melee_miss");
             _unpredicted = _unpredicted with { SmackTime = _now + mode.SmackDelay };
         }
 
         /// <summary>
-        /// `CTFWeaponBaseMelee::SecondaryAttack` (`:234-250`). `DoClassSpecialSkill` acts for a spy, demoman or engineer
-        /// (`tf_player_shared.cpp:12311-12384`); a demoman was refused before, and his 0.1 delay with him
-        /// (`tf_weaponbase.cpp:2630-2642`).
+        /// `CTFWeaponBaseMelee::Smack` (`tf_weaponbase_melee.cpp:702-790`), what it swings: `DoSwingTraceInternal`'s range and box
+        /// (`:392-425`) and `GetSwingRange` (`:164-180`, `CTFSword`'s `tf_weapon_sword.cpp:276-294`). The receiver traces it.
+        /// </summary>
+        /// <remarks>
+        /// *Not ported:* `melee_cleave_attack`, which no shipped item has (read 2026-12-25), the filter for Mann vs. Machine's own team,
+        /// and `hit_self_on_miss`, which on the client strikes only himself and marks nothing.
+        /// </remarks>
+        private void Smack()
+        {
+            const float Charging = 128f, Sword = 72f, Fist = 48f, HalfBox = 18f;
+
+            bool wrench = _className is "CTFWrench" or "CTFRobotArm";
+            if (wrench && !CanAttack())
+            {
+                return;
+            }
+
+            float range = _className is "CTFSword" or "CTFKatana" || WeaponHook("is_a_sword") ? Sword : Fist;
+            if (_player.Conditions.Has(PlayerConditions.ShieldCharge))
+            {
+                range = Charging;
+            }
+
+            float scale = Math.Max(_player.ModelScale, 1f);
+            (float x, float y, float z) = AngleVectors.Forward(ViewAngles.X, ViewAngles.Y);
+            _smacks.Add(new OwnSmack(
+                _player.Index, _player.Team, _weapon.Index, Eye, new Vector3(x, y, z),
+                OnWeapon("melee_range_multiplier", range * scale), OnWeapon("melee_bounds_multiplier", HalfBox) * scale)
+            {
+                Wrench = wrench,
+                Sappers = WeaponHook("set_dmg_apply_to_sapper"),
+                Sounds = SlapSounds(),
+            });
+        }
+
+        /// <summary>`CTFSlap::GetShootSound` (`tf_weapon_slap.cpp:231-243`), asked before `CTFSlap::Smack` clears `m_bFirstHit`.</summary>
+        private (string Flesh, string World)? SlapSounds()
+        {
+            if (!_slap)
+            {
+                return null;
+            }
+
+            return _sent.FirstHit ? ("Weapon_Slap.OpenHand", "Weapon_Slap.OpenHandHitWorld") : ("Weapon_Slap.BackHand", "Weapon_Slap.BackHandHitWorld");
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseMelee::SecondaryAttack` (`:234-250`).
         /// </summary>
         private void MeleeSecondaryAttack()
         {
@@ -2175,25 +2554,25 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            if (_player.PlayerClass is ClassSpy or ClassEngineer && Refuse())
+            if (!DoClassSpecialSkill())
             {
                 return;
             }
 
+            // `GetNextSecondaryAttackDelay` (`tf_weaponbase.cpp:2630-2642`): "the demo needs fast-cycle secondary attacks".
             _local.InAttack2 = true;
-            _sent.NextSecondaryAttack = _now + NextSecondaryAttackDelay;
+            _sent.NextSecondaryAttack = _now + (_player.PlayerClass == ClassDemoman ? 0.1f : NextSecondaryAttackDelay);
         }
 
         /// <summary>
         /// `CTFKnife::SecondaryAttack` (`tf_weapon_knife.cpp:295-310`), which unlike the melee base asks no `CanAttack`, and
         /// `CTFWeaponPDA::SecondaryAttack` (`tf_weapon_pda.cpp:103-119`), the same body with the knife's delay written out,
         /// and `C_TFWeaponBuilder::SecondaryAttack` (`c_tf_weapon_builder.cpp:143-158`), which latches before the skill and
-        /// waits 0.2; a refusal discards the latch, so the order changes nothing. `DoClassSpecialSkill` acts for a spy or
-        /// engineer; a demoman was refused before.
+        /// waits 0.2; a refusal discards the latch, so the order changes nothing.
         /// </summary>
         private void SpecialSkillSecondaryAttack(float delay)
         {
-            if (_local.InAttack2 || (_player.PlayerClass is ClassSpy or ClassEngineer && Refuse()))
+            if (_local.InAttack2 || !DoClassSpecialSkill())
             {
                 return;
             }
@@ -2550,9 +2929,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>
-        /// `CTFWeaponBaseGun::FireProjectile` (`tf_weaponbase_gun.cpp:253-371`) for a bullet. `FireBullet`'s sound and
-        /// `FX_FireBullets`, `DoAnimationEvent` and `DoFireEffects` are the shot drawn (B862 layer 3b); the base
-        /// `UpdatePunchAngles` writes `m_vecPunchAngle`, which nothing here reads.
+        /// `CTFWeaponBaseGun::FireProjectile` (`tf_weaponbase_gun.cpp:253-371`): what it fires, its ammo, its flash and its
+        /// punch. `DoAnimationEvent` is not run.
         /// </summary>
         private void FireProjectile()
         {
@@ -2586,9 +2964,20 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (jar && Jars.Contains(_className))
             {
                 _sent.EffectBarRegenTime = _now + OnWeapon("effectbar_recharge_rate", _className == "CTFCleaver" ? 5.1f : 20.1f);
+                _unpredicted = _unpredicted with { TossTick = (int)(0.5f + ((_now + 0.1f) / _list.IntervalPerTick)) }; // `TIME_TO_TICKS`
             }
 
             // `RemoveProjectileAmmo` (`:373-412`), primary mode.
+            if (!jar)
+            {
+                PlayWeaponShootSound();
+            }
+
+            if (projectile == ProjectileBullet && BulletWeaponIds.TryGetValue(_className, out int weaponId))
+            {
+                FireBullet(weaponId);
+            }
+
             if (_sent.Clip1 != -1)
             {
                 _sent.Clip1 -= AmmoPerShot();
@@ -2597,6 +2986,160 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 RemoveAmmo(AmmoPerShot(), _sent.PrimaryAmmoType);
             }
+
+            // `CTFRocketLauncher::FireProjectile` (`tf_weapon_rocketlauncher.cpp:330-335`) and its subclasses, after the base's.
+            if (Rockets.Contains(_className))
+            {
+                UpgradedShootSound();
+            }
+
+            _sent.LastFireTime = _now;
+            _consecutiveShots++;
+
+            // `DoFireEffects` (`:1008-1018`) into `CBasePlayer::DoMuzzleFlash` (`baseplayer_shared.cpp:1771-1783`): every view
+            // model of his, then the weapon (`c_basecombatcharacter.cpp:91-104`). The minigun and the bow answer
+            // `ShouldDoMuzzleFlash` no.
+            if (!_minigun && !_bow)
+            {
+                foreach (ClientEntity flashing in _list.All.Where(entity => entity.ViewModelOwner == _player.Index).Append(_weapon))
+                {
+                    _viewModelSends.Add(flashing.DoMuzzleFlash);
+                }
+            }
+
+            // The base's `UpdatePunchAngles` (`:473-485`), which nothing overrides through this call; the script's float is
+            // truncated into `SharedRandomInt`'s ints.
+            float punch = _script.Primary.PunchAngle;
+            if (punch > 0f)
+            {
+                int kick = SharedRandom.RandomInt(_seed, "ShotgunPunchAngle", (int)(punch - 1f), (int)(punch + 1f));
+                _playerSent.PunchAngle = _playerSent.PunchAngle with { X = _playerSent.PunchAngle.X - kick };
+            }
+
+            // `CTFRevolver::PrimaryAttack` after the base's (`tf_weapon_revolver.cpp:157`), at the same curtime.
+            if (_className == "CTFRevolver")
+            {
+                _local.LastAccuracyCheck = _now;
+            }
+        }
+
+        /// <summary>
+        /// `PlayWeaponShootSound` (`tf_weaponbase_gun.cpp:829-839`); the minigun's is empty (`tf_weapon_minigun.h:153`) and the
+        /// sniper rifle's asks its charge first (`tf_weapon_sniperrifle.cpp:437-456`). A sniper rifle, the shotgun's family and the
+        /// Shortstop accent it (<see cref="UpgradedShootSound"/>; `tf_weapon_shotgun.cpp:100-108`, `tf_weapon_pistol.cpp:81-89`), the
+        /// rifle before its own sound. *Not ported:* the Cow Mangler's silent charged shot, which refuses.
+        /// </summary>
+        private void PlayWeaponShootSound()
+        {
+            if (_minigun)
+            {
+                return;
+            }
+
+            if (_sniper)
+            {
+                UpgradedShootSound();
+            }
+
+            bool uncharged = _sniper && _sent.ChargedDamage < ChargedDamageMax && OnWeapon("sniper_full_charge_damage_bonus", 1f) > 1f;
+            string slot = _local.CurrentAttackIsCrit ? "burst" : "single_shot";
+            WeaponSound(uncharged ? "special3" : slot);
+            if (_className == "CTFPistol_ScoutPrimary" || ScatterGuns.Contains(_className) || _className.StartsWith("CTFShotgun", StringComparison.Ordinal))
+            {
+                UpgradedShootSound();
+            }
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseGun::FireBullet`'s `FX_FireBullets` (`tf_weaponbase_gun.cpp:492-507`), with what that asks of the
+        /// weapon (<see cref="OwnShotWeapon"/>). `m_iWeaponMode` is the primary.
+        /// </summary>
+        private void FireBullet(int weaponId)
+        {
+            Vector3 angles = ViewAngles + _playerSent.PunchAngle;
+
+            // `CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` into the int count truncates.
+            int bullets = (int)OnWeapon("mult_bullets_per_shot", _script.Primary.BulletsPerShot);
+            float since = _now - _sent.LastFireTime;
+            bool rested = (bullets > 1 && since > 0.25f) || (bullets == 1 && since > 1.25f);
+            (float x, float y, float z) = AngleVectors.Right(ViewAngles.X, ViewAngles.Y, ViewAngles.Z);
+
+            _shot = new SceneShot(
+                Tick: 0, _player.Index, (Eye.X, Eye.Y, Eye.Z), angles.X, angles.Y, weaponId, Mode: 0, _seed & 255, WeaponSpread(),
+                _local.CurrentAttackIsCrit, new ShotShooter(_player.Team, _weapon.Index, _item.DefinitionIndex))
+            {
+                Own = new OwnShotWeapon(
+                    bullets,
+                    rested ? OnWeapon("mult_spread_scale_first_shot", 0f) : FireBulletsSpread.Variance,
+                    WeaponHook("fixed_shot_pattern"),
+                    angles.Z,
+                    new Vector3(x, y, z))
+                {
+                    Beam = Beam(new Vector3(x, y, z)),
+                },
+            };
+        }
+
+        /// <summary>
+        /// `MaybeDrawRailgunBeam` (`tf_player_shared.cpp:10094-10140`): the Machina's attribute, its hidden twin, or a sniper rifle under
+        /// the Heatmaker's rage; from beside the gun along his view (`GetHorriblyHackedRailgunPosition`, `:10142-10162`), across from it
+        /// with the view model flipped.
+        /// </summary>
+        private (string System, Vector3 From)? Beam(Vector3 right)
+        {
+            if (!WeaponHook("sniper_fires_tracer") && !WeaponHook("sniper_fires_tracer_HIDDEN") && !(_sniper && _player.Conditions.Has(SniperChargeRage)))
+            {
+                return null;
+            }
+
+            (float fx, float fy, float fz) = AngleVectors.Forward(ViewAngles.X, ViewAngles.Y);
+            (float ux, float uy, float uz) = AngleVectors.Up(ViewAngles.X, ViewAngles.Y, ViewAngles.Z);
+            Vector3 aside = _owner.FlipViewModels() ? -right : right;
+            return (
+                HitscanTracers.RailgunBeam + (_weapon.Team == TfTeamBlue ? "_blue" : "_red"),
+                Eye + (new Vector3(fx, fy, fz) * 60.9f) + (aside * 13.1f) - (new Vector3(ux, uy, uz) * 15.1f));
+        }
+
+        private const int TfTeamBlue = 3;
+
+        /// <summary>
+        /// `CTFWeaponBaseGun::GetWeaponSpread` (`:844-886`), the minigun's (`tf_weapon_minigun.cpp:1019-1037`) and the
+        /// revolver's (`tf_weapon_revolver.cpp:187-201`) over it.
+        /// </summary>
+        /// <remarks>
+        /// *Not ported:* `panic_attack_negative`, which scales by the health the list does not hold; no item in the shipped
+        /// schema carries it (read 2026-12-25).
+        /// </remarks>
+        private float WeaponSpread()
+        {
+            float spread = OnWeapon("mult_spread_scale", _script.Primary.Spread);
+            if (TfAmmo.CarryingRuneType(_player.Conditions) == TfAmmo.RunePrecision)
+            {
+                spread *= _minigun ? 0.4f : 0.1f;
+            }
+
+            if (_consecutiveShots != 0 && OnWeapon("mult_spread_scales_consecutive", 0f) is not 0f)
+            {
+                spread *= TfGameMovement.RemapValClamped(_consecutiveShots, 1f, 5f, 1.125f, 1.5f);
+            }
+
+            if (_minigun)
+            {
+                // `GetWindUpDuration` and `GetFiringDuration` are 0 at -1 (`tf_weapon_minigun.h:97-98`).
+                float wound = _unpredicted.StartedWindUpAt is { } windUp ? _now - windUp : 0f;
+                float firing = _unpredicted.StartedFiringAt is { } started ? _now - started : 0f;
+                float spun = Math.Max(wound - MinigunSpinUpTime, firing);
+                if (spun < MinigunPenaltyPeriod)
+                {
+                    spread *= TfGameMovement.RemapValClamped(spun, 0f, MinigunPenaltyPeriod, 1.5f, 1f);
+                }
+            }
+            else if (_className == "CTFRevolver" && Int(OnWeapon("set_weapon_mode", 0f)) == 1)
+            {
+                spread = TfGameMovement.RemapValClamped(_now - _local.LastAccuracyCheck, 1f, 0.5f, 0f, spread);
+            }
+
+            return spread;
         }
 
         /// <summary>`CTFWeaponBaseGun::GetAmmoPerShot` (`:455-471`): 0 for an energy weapon.</summary>
@@ -2631,6 +3174,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             if (_local.NextEmptySoundTime < _now)
             {
+                WeaponSound("empty");
                 _local.NextEmptySoundTime = _now + 0.5f;
             }
 
@@ -2758,6 +3302,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 _local.ReloadsSingly = false;
             }
 
+            _consecutiveShots = 0;
+
             if (_sent.ReloadMode == ReloadStart && (AmmoCount(_sent.PrimaryAmmoType) <= 0 || _sent.Clip1 >= MaxClip1()))
             {
                 return false;
@@ -2807,6 +3353,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
 
                     SetReloadTimer(loop);
+                    ReloadSound();
                     _sent.ReloadMode = ReloadingContinue;
                     return true;
                 case ReloadingContinue:
@@ -2822,6 +3369,20 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     SendWeaponAnim("ACT_RELOAD_FINISH");
                     _sent.ReloadMode = ReloadStart;
                     return true;
+            }
+        }
+
+        /// <summary>
+        /// `if ( ShouldPlayClientReloadSound() ) WeaponSound( RELOAD )` (`:2030-2036`, `:2210-2216`): true for
+        /// `CTFPistol_ScoutPrimary`, `CTFFlareGun`, `CTFParticleCannon`, `CTFRaygun` and what derives from them
+        /// (`tf_weapon_pistol.h:88`, `tf_weapon_flaregun.h:95`, `tf_weapon_particle_cannon.h:77`, `tf_weapon_raygun.h:68`).
+        /// The rest sound by their view model's animation.
+        /// </summary>
+        private void ReloadSound()
+        {
+            if (_energy || _className is "CTFPistol_ScoutPrimary" or "CTFFlareGun")
+            {
+                WeaponSound("reload");
             }
         }
 
@@ -2853,6 +3414,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 return;
             }
+
+            ReloadSound();
 
             // "We consider the reload finished 0.2 sec before the anim is".
             float reloadTime;
@@ -2947,10 +3510,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 SendWeaponAnim("ACT_VM_IDLE");
             }
-            else if (_now > _sent.TimeWeaponIdle && !(_local.ReloadsSingly && _sent.ReloadMode != ReloadStart))
+            else if (_now > _sent.TimeWeaponIdle)
             {
-                SendWeaponAnim("ACT_VM_IDLE");
-                _sent.TimeWeaponIdle = _now + SequenceDuration();
+                if (!(_local.ReloadsSingly && _sent.ReloadMode != ReloadStart))
+                {
+                    SendWeaponAnim("ACT_VM_IDLE");
+                    _sent.TimeWeaponIdle = _now + SequenceDuration();
+                }
+
+                _consecutiveShots = 0;
             }
         }
 

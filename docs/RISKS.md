@@ -50795,6 +50795,53 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — OPEN
+
+*Read* (published source): each client makes these itself from the weapon's networked state, for every player's weapon, so no
+demo carries them. The minigun's wind-up, spin, fire, crit and wind-down sounds are `CTFMinigun::WeaponSoundUpdate`
+(`tf_weapon_minigun.cpp:1381-1515`, from `m_iWeaponState`, `m_bCritShot` and the barrel's speed). The flamethrower's start,
+fire, hit and end sounds and its pilot light are `CSoundEnvelopeController` sounds too
+(`tf_weapon_flamethrower.cpp:2339-2513`), beside its flame particles. *Read here:* nothing in Presentation, Audio or Scene names
+any of them. *Measured* for the recorder: 217 minigun shots on `Demo1_117000_HeavyKritz`, no firing sound. *Interpolated:* that
+other players' are missing too, from the same code; neither was listened to nor looked at. beta.71 was not checked. *Fix to
+try*: a step per weapon on the host's frame, as the medigun's loops have (B945 found this).
+
+## B1031 — two of the sticky launcher's sounds the source does not account for (2026-12-25) — OPEN
+
+*Measured*, both beside B945, and neither heard as wrong here:
+- one of two TF2 films of `b945sticky3.dem` plays the first refusal 47 ticks after the press (371.2 against 324.0), with nothing left to
+  refuse; ours is at the press, as in the other film;
+- `rgl-pug-2026-08-10-pov` carries 109 of the recorder's own detonations, pressed while his launcher was busy, which the prediction rules
+  that keep his other sounds out of the file should keep out too. They are played once, from the file.
+
+*Next*: a film of a demo recorded over a real delay shows whether TF2 plays those twice.
+
+## B1029 — the client resets a weapon on every second of the server's resets only (2026-12-25) — OPEN
+
+*Read* (`tf_weaponbase.cpp:2990`, `:3493`, `:3520-3523`): `WeaponReset` flips `m_bResetParity`, in code both sides run, and the client runs it when a
+packet moves the parity. So the client's own flip puts its copy one ahead, and the server's next flip arrives as no change. Ours resets on
+every change: the minigun's barrel and a melee swing (`ClientEntityList.ProcessQueued`), the medigun's sound (`ClientMedigun`) and the
+animation events' walk. *Not measured*: when it shows. A full update that sends the parity again resets there too.
+
+## B1028 — a player's voice comes from his feet and the payload cart's sound from its middle (2026-12-25) — OPEN
+
+*Read* (published source), two overrides of `GetSoundSpatialization` that `SoundOrigins` does not have:
+- `C_BaseFlex` puts `CHAN_VOICE` and `CHAN_VOICE2` at the model's mouth attachment (`c_baseflex.cpp:281-305`); ours are at the abs origin, a
+  player's feet.
+- `C_FuncTrackTrain`, the payload cart, answers the point of its long axis nearest the listener, and half its cross-section's diagonal as
+  the radius (`c_func_tracktrain.cpp:48-119`); ours is the middle of its bounds and the bounds' radius, so a rider hears it off to a side.
+
+Before B945 set `LevelSystems.Client` no sound followed anything. *Not heard* beside TF2.
+
+## B1030 — the dust an impact throws is too bright (2026-12-25) — OPEN
+
+*Observed and measured*, a bat on itemtest's sandy floor in the shade, TF2's film beside `--movie` (`b945swing.dem`, tick 164): over the 120 by 100
+pixels round the hit TF2's picture goes from (119, 106, 91) to (117, 105, 90), so its dust is the ground's color or not there at all, while
+ours goes from (94, 84, 72) to (134, 126, 115), a white puff. The flecks and the mark agree. Every bullet's impact takes the same path
+(`FX_DebrisFlecks`, `c_impact_effects.cpp:258-480`), unchanged since B415, so it is in the released versions, by the code.
+*Read here*: the puff takes `SurfaceColour.At`'s color, as the flecks do. *Not known*: which half is wrong, the color or how the puff is drawn
+with it. The floor is darker here as well, before the hit. *Next*: log the color at that hit, and work out what TF2's would be.
+
 ## B1027 — `--movie` could crash the viewer after its clip was written (2026-12-25) — FIXED
 
 *Observed*: two `AccessViolationException`s in the Windows event log on 2026-12-25, at 06:58 and 07:31, in `GdiVgui.DrawGlyph` under
@@ -51961,6 +52008,10 @@ paragraphs; each paragraph holds the actual reason):
 `Dead` and `UnsupportedClass` stay refused by design: a dead player runs no `ItemPostFrame`, and the unsupported classes
 are the census's, each filed with its reason. Fix shape: conditions and traces first, since most paths need one of them.
 Then each refusal is removed by its own conformance test.
+**What a refusal costs since B945**: his shot, its sound and its tracers come from the prediction, so a refused command makes none.
+*Measured* against the server's shot count: the syringe gun 0 of 11, the Rescue Ranger 0 of 2, one 2010 scattergun shot
+(probably the Force-A-Nature's), and the flamethrower. The Beggar's Bazooka also keeps the stock reload sound
+(`tf_weapon_rocketlauncher.cpp:198-221`), and a demoman's attack2 during a reload keeps the client's own detonation silent.
 
 ## B946 — a mispredicted weapon field never resets the predictables' histories (2026-12-16) — OPEN
 
@@ -51971,23 +52022,161 @@ tolerance (`predictioncopy.cpp:900-934`). Any difference lists the entity, and `
 `ClientEntityList.PostNetworkDataReceived` compares the local player's origin and velocity only (B862's `CheckError`
 paragraph). Since B862 his TF weapons and view models are predicted too, so a weapon timer the client got wrong resets
 the engine's histories, a small snap, and ours does not.
-**Why it is not ported yet.** The comparison is only faithful for a command whose frame was predicted whole. A refused
+**Half ported with B945 (2026-12-25).** The TF weapons' fields and the view models' flash parity are compared now, a time within
+a thousandth of a second and the rest exactly (`WeaponSent.Agrees`), and a difference runs the outstanding commands again from the
+packet's state, as `RestoreEntityToPredictedFrame` is skipped after an error. **The reset of the histories is still
+missing**, so there is no snap here. A refused command's slot does disagree and does run again, which leaves the packet's
+values, the same as before. Only fields with `FTYPEDESC_INSENDTABLE` are compared, as in the engine: a rifle's charge, a sticky's, the
+minigun's state and the like are networked without it. *Not compared, though the engine does*, because the port does not hold them:
+a weapon's `m_hOwner`, `m_iViewModelIndex`, `m_iWorldModelIndex`, `m_nViewModelIndex`, `m_bDisguiseWeapon`,
+`m_bBeingRepurposedForTaunt` and a flamethrower's `m_bCritFire`; and of a view model everything but its flash counter
+(`baseviewmodel_shared.cpp:601-620`).
+**Why the reset is not ported yet.** The comparison is only faithful for a command whose frame was predicted whole. A refused
 command (`TfWeaponPrediction`'s `Refuse`) commits nothing but the buttons, so its slot holds the packet's old values, and a
 comparison would see an error where the engine predicted correctly. It becomes faithful once refused paths are rare
 enough to measure. Split from B862 by the owner (D290); must be fixed before the main merge and any release.
 
-## B945 — a point-of-view demo draws none of the recorder's own shots (2026-12-16) — OPEN
+## B945 — a point-of-view demo draws none of the recorder's own shots (2026-12-16) — FIXED 2026-12-25
 
 **Read** (published source): the server's `TEFireBullets` uses `UsePredictionRules`, so it leaves out the shooter, and
 `WeaponSound` emits through a filter with the same rules (`basecombatweapon_shared.cpp:1902-1959`). His own client draws
 and plays them while predicting: `FireBullet` to `FX_FireBullets` (`tf_fx_shared.cpp:154-410`) and
 `CTFPlayer::FireBullet` (`tf_player_shared.cpp:10273-10616`), with the tracers, impacts, sound and muzzle flash, played
 only the first time a command is predicted (`SuppressEvents( !IsFirstTimePredicted() )`, `prediction.cpp:1208`). So a
-point-of-view demo carries none of his gunshots, and the viewer shows and plays none.
-**What it needs.** B862 predicts his weapons' shots (`TfWeaponPrediction.PrimaryAttack`, with the seed and the first-time
-flag on the host), but the only shot path is the timeline's (`ShotFeed`, B415), and the host has none. The host's shot
-path is D283's step; this draws the predicted shots through it. Split from B862's layer 3b by the owner (D290); must be
-fixed before the main merge and any release.
+point-of-view demo carries none of his gunshots. Split from B862's layer 3b by the owner (D290).
+
+**Ported 2026-12-25 (branch `fix/b945-own-shots`): his bullets, his shot sounds and his swing sounds.** The mechanism, with
+the engine's lines, is finding 57's last section. *Measured* with the `ownshots` probe on nine point-of-view demos; the
+control is the server's own shot count, the changes of his weapon's `m_flLastFireTime`:
+
+| what | in the demo | before | now |
+|---|---|---|---|
+| shot sound, bullets and projectiles alike | none | none | one a shot: scattergun 48 of 48, sticky launcher 73 of 73, rocket launcher 32/33, 42/41, 14/15, 64/66, 72/72 and 57/57, scout's pistol 63/62, grenade launcher 59/58 (made/server's) |
+| tracers, impacts and their decals | none | none | scattergun 48 shots, 240 tracers, 480 impacts; pistol 27 and 63; minigun 217 shots, 217 and 868 |
+| swing sound | none | none | made (bat, shovel, bottle, fists) |
+| melee hit sound and mark | none in 26 demos | none | made (fists, bonesaw, bat, Eviction Notice, wrench on the world) |
+| reload sound | none | the stock launcher's for the Original | the engine's (below) |
+| sticky detonation and refusal, launcher in hand | only while it reloads | none | made, once a command as TF2's client does |
+| the same with another weapon in hand | all (53 on one demo with the grenade launcher) | the demo's alone | the demo's, and the client's own with a melee weapon out or any weapon reloading (`DoClassSpecialSkill` is shared code); the grenade launcher's attack2 is the server's |
+| a demoman's melee swing | none | none | made, unless it ends a shield charge |
+| sticky and Loose Cannon charge | none | none | made, and stopped |
+| jar toss | the server's | heard once | twice, as TF2's source has it (read, not heard): its think runs outside prediction on both sides |
+| hard landing, and a slam into a wall | none | landing lost | made |
+| railgun beam, no-scope fizzle, MvM upgraded shot | none | none | made; tested, seen on no demo |
+| first-person muzzle flash | his view model's counter, sent to him | drawn | drawn, at the command |
+| shells, reload and draw sounds | none (his view model's animation events) | made | unchanged |
+| rocket, grenade, sticky | the projectile entity and its explosion | drawn | unchanged |
+
+This entry said the flash was missing and the host had no shot path. Neither was so by 2026-12-25: the view model's counter
+carries the flash, and `ClientShots` has traced the wire's shots on the host since D283's group G. *Measured:* of 78 scout
+shots whose traced bullet struck an enemy, the server bled him within 25 ticks after 63, against 10 in as long a stretch 100
+ticks earlier; for a heavy 84 of 101 against 26. So the bullets go about where the server's went. *Measured since*, made against
+the server's count: revolver 3/3, 2/2 and 1/1, sniper rifle 1/1, shotguns 38/38, 2/2 and 1/1 each for the engineer, soldier and
+pyro, pistol 7/7, flare gun 1/1, crossbow 1/1. The medic's syringe gun and the pyro's flamethrower make none: B947 refuses
+them. *Not measured:* the SMG, which fires in no demo tried.
+
+*Observed*, ticks 1380 to 1760 of `20210804_1932_cp_snakewater_final1_red_blu.dem` in first person, `--movie` before (`b87a739f1`)
+and after: the two sound tracks are the same to 0.4 s, then the new one is about three times as loud for half a second from
+0.4, 3.0, 3.7, 4.3 and 5.1 s, which are his scattergun shots at 1408, 1582, 1623, 1666 and 1721. Pictures at 1965, 2602 and 2801 show
+his flash at the muzzle on the tick after the shot, where the old one had none yet. **The first pictures showed a second flash
+in the air beside the gun**: prediction raises his world weapon's counter too, which no packet does, and the engine never
+looks at it because that weapon is not visible to him (`c_baseanimating.cpp:3567-3572`). Every count above was right while that
+was wrong.
+
+**Compared with TF2 the same day** (`b945own.dem`, the lead's recording on itemtest: `startmovie` at 30 frames a second beside
+`--movie`), which found two faults no count had shown:
+- *Shots lost in frames longer than a tick.* At 30 frames a second 4 of 24 rockets were silent. A reload's round reaches the client's
+  clip through a view model event (`tf_weaponbase.cpp:4978`), outside prediction here and in TF2, so his predicted clip is wrong
+  until a packet says otherwise. TF2 finds that by comparing the weapon's networked fields (B946) and runs his commands again
+  from the packet; the port compared only his movement. A frame of one tick hid it, because its next command starts from the
+  packet anyway. Now 24 of 24 at 1, 2.2222, 6 and an uneven number of ticks a frame, with the tracers, impacts and flashes
+  equal at all four. The same compare shows a flash the server alone knew of on its packet's frame (review 1).
+- *The wrong reload sound.* The Original's view model asks for `Weapon_RPG.Reload`, and
+  `CTFPlayer::ModifyEmitSoundParams` hands every sound emitted from him to the weapon in his hands, which renames it
+  (`tf_player_shared.cpp:12193-12202`, `tf_weapon_rocketlauncher.cpp:195-228`). The stock sound was playing, so a list of names
+  did not show it, and main has the fault as well. *Measured* by matching the shipped wave against each recording at TF2's eight
+  reloads: TF2 0.57 to 0.71, here 0.68 to 0.83 at both frame rates, before the fix 0.27 to 0.29, which is chance. Shotgun and
+  scattergun reloads carry their own names and were right. `ReloadSingly` and `DefaultReload` also play `WeaponSound( RELOAD )` on
+  the client for four weapon classes (`ShouldPlayClientReloadSound`), which was missing too.
+
+*The levels, explained.* Shots and reloads were about 4 dB quieter than TF2's. `SND_Spatialize` puts the view entity's own sound 12
+units ahead, inside his model's radius, where its weight is mono and its ears are summed, 1.8 an ear (B724). The viewer handed every
+sound a radius of 0 and no origin to follow: `LevelSystems.Client`, which the lookup asks, was added with `57e4eff67` and set by no
+one, so **on main no sound follows its entity either**. It is `required` now, and `For_AnEntityOfTheHost_IsWhereItStandsNow` holds the
+lookup; that the presenter hands it the open demo's client is held by no test. Other players' sounds were not compared with TF2, and two
+engine rules for where they are came out as missing: B1028. *Measured* on `b945sticky.dem`, each ear's gain on
+the shipped wave (TF2, before, after): the pan's hit 0.85, 0.46, 0.92 to 0.95; the grenade launcher 0.67, 0.59, 0.99; a sticky's crit 0.67,
+0.58, 1.00. What is left is B1020: TF2 sends part of each sound through the room's reverb, more of a loud one, and a second copy
+of each shot comes 160 ms behind at about 0.37. Without it his own shots are now 3.5 dB louder than TF2's direct sound.
+
+*The reload, settled the same day* by four more TF2 films, two of them with the view model shown (`b945own.dem`, `b945sticky3.dem`,
+`b945swing.dem`, each beside `--movie`, by matching the shipped waves). TF2 plays **one** Original reload, the view model's event, as ours
+does: its eight reloads fall at the same ticks to a tenth with the view model hidden and shown, and no second place in a window matches above
+0.09. It comes 17.8 to 21.7 ticks before the next shot in TF2 and 17.7 to 22.2 here, by one picture (2.2 ticks) at most apart. *What was
+believed first and was wrong:* that hiding the view model silences its animation, so that the reload in the hidden film was another sound.
+The sticky launcher's bolt and the shotgun's cock are in both films alike. What was measured as a late reload is this film's offset against
+ours, which its shots have too: 1.9 to 4.6 ticks, one or two pictures. On `b945sticky3.dem` the same offset runs from 2.6 early to 2.3 late.
+
+*The rest of what those films show* (TF2 hidden, TF2 shown, ours, in ticks):
+
+| what | TF2, hidden | TF2, shown | ours |
+|---|---|---|---|
+| detonation, one press, launcher in hand | 112.0, once | 111.1, once | 113.1, once |
+| detonation, one press, the melee weapon out | 355.7, once | 355.7, once | 357.6, once |
+| refusal, a bomb not yet armed | 324.0 and 646.7 | 371.2 and 646.7 | 324.2 and 648.7 |
+| charge, held 13 ticks | lost in the room's hum | the same | the same |
+| melee swing, and the pan on the floor | 502.8, 508.1 | 502.8, 508.2 | 502.0, 508.7 |
+| the bat on the floor (hidden film only) | 162 and 289 | - | 162 and 289 |
+
+Each sounds as often as TF2's. *Not explained* (B1031): the first refusal, which one film of the same demo plays 47 ticks after the other, where the
+source has nothing left to refuse; ours agrees with the film that has it at the press. The bat leaves the same small dark mark and flecks at
+the same place in the same picture; its puff of dust is too bright here, for every bullet as well: B1030. The late rocket and trail are B1024.
+
+**A crash found with the probe:** `tf_flamethrower_burstammo` was not declared in `EngineConVars`, so any demo whose recorder airblasts as a
+pyro threw as the command was predicted. Main has it, since B862. It stopped `tf2-2010-build4231-spec-pov-cp_granary`. Review 3 found its twin,
+`weapon_medigun_resist_num_chunks`, asked for when a Vaccinator medic presses attack2 (*read*, on no demo). Nothing in a frame catches
+either, so by the code the viewer ends. `ByName_EveryNameTheCodeAsksConVarsFor_IsDeclared` now looks every such name up, and found a third the HUD read
+as empty, the bumper car's `tf_halloween_kart_boost_recharge`.
+
+**Found with it and fixed.** A frame that reads a delta predicts twice, and the second pass forgot the first's landings, so the
+recorder's landing sounds were lost whenever the first pass ran the command. And a sticky launcher with attack2 held and bombs
+out refused its command, which lost 25 of 73 shots on one demo; the client writes no predicted field there.
+
+**The punch angle and his movement: no divergence.** This entry listed it as one. `CheckParameters` adds the punch to
+`mv->m_vecAngles` alone (`gamemovement.cpp:1055-1068`), every `AngleVectors` of a move reads `m_vecViewAngles`, and the client's
+`FinishMove` copies neither back (`prediction.cpp:697-737`).
+
+**A seek and a pause.** `OwnShotsCorpusTests` plays the live granary specimen: a host resumed between two of his shots, drawn five
+times over, makes the playthrough's sounds, tracers and impacts and no more, and at 1, 2.2222 and 6 ticks a frame his guns sound
+as often as the server counts.
+
+**Which detonations the client adds.** With the launcher in hand TF2's client asks again each command while attack2 is held and
+`m_iPipebombCount`, the server's, is not yet 0, so one press sounds three to five times in a row, each cutting the last off. On
+`rgl-pug-2026-08-10-pov` the client makes 292 and the demo carries 109 more with the launcher held, the ones pressed while it was
+busy (`ItemBusyFrame`, `tf_weapon_pipebomblauncher.cpp:408-423`). *Not explained* (B1031): the same prediction rules should leave
+him out of those as well, and the file has them. The repeats are read from the source, not heard: every film so far is of a
+listen server, whose new count is in the next packet, so one press sounds once there, in TF2 and here (above). That shows the sound, its place
+and that one answered press makes one; it does not show what a press does across a real delay.
+
+**What ends a charge.** Neither wave loops (4.0 and 3.46 seconds, no cue and no loop chunk), so one left running by a death or a switch the
+server made ends by itself, in TF2 and here. A skip ahead past its release stops it (`Update_ASkipAheadPastAStopTheClientMade_StopsWhatPlays`):
+his prediction runs through a skip and its `StopSound` does not pass `CL_DispatchSound`. A seek into a charge starts nothing, as for
+every sound that does not loop (B550).
+
+**What a command run again does twice, in TF2 as well.** `m_iConsecutiveShots` is in no prediction table, so the shot counts again until a
+packet corrects it; and a throw run again after its toss tosses again. Both have a test that says so.
+
+**The Scottish Resistance's `Detonate()`: nothing to port.** Its client calls each bomb's (`:624`), but the client's `Explode` has no body
+(`basegrenade_shared.cpp:108-116`) and its `UTIL_ScreenShake` is `// Nothing for now` (`cdll_util.cpp:337-340`). This entry said it shook the
+screen.
+
+**Shown by no film or demo, and why none of it is left to do.** Each is ported from the source, and no recording at hand holds
+it: the SMG, which takes the path the pistol and the other guns were counted on; and, each with a test, the Machina's beam and the no-scope fizzle; Mann vs.
+Machine's upgraded shot; the jar's second toss sound; the Scottish Resistance's refusals. A charge held long enough to hear was not filmed.
+
+A weapon or state that B947 still refuses fires, sounds and flashes nothing for him; that is B947's to close.
+
+The minigun's and flamethrower's loops are B1023: they are missing for every player.
 
 ## B944 — the timeline's own local player animates on the unturned `v_angle` (2026-12-14) — OPEN
 
@@ -60084,6 +60273,8 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `Run_AStickyLauncherHeld_LaunchesAtItsMaximumCharge` (4, including the lowered weapon, whose launch can only be
      the post-frame's), `Run_AStickyLauncherAttack2_IsRefusedOnlyWithBombsOut` (2), and two more fields in
      `Apply_ThePlayerAndHisWeapon_TakeTheFieldsTheAttackReads`. All red first, sabotaged in two disjoint runs.
+     *Reversed by B945 (2026-12-25):* attack2 refuses no longer, bombs out or not, since the client writes no predicted field
+     there; the bomb count went with it, and the test is `Run_AStickyLauncherWithAttack2Held_ChargesAndFires`.
      **The minigun landed 2026-12-15** (`CTFMinigun`). Core receives `m_iWeaponState` (predicted, `DT_WeaponMinigun`)
      into `WeaponSent.WeaponState`. `SharedAttack` (`tf_weapon_minigun.cpp:226-469`) is ported: the start-up wait, firing
      through the gun's `PrimaryAttack` and an idle 0.2 s later, spinning, and dry fire. Its `ItemPostFrame` empty-sound

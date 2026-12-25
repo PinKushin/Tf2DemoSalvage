@@ -1517,7 +1517,7 @@ snaps and ramps on its own, and a pan is a pair of gains that can move, where be
 now is; the view entity's own sounds are 12 units ahead and summed into both ears when fully mono; a sound turns mono
 inside its model's radius; a non-positioned soundscape loop is 0.9 in each ear; and `snd_surround_speakers 2` takes
 the two-speaker law, four virtual speakers folded to two. **Still ours:** surround settings (4, 5, 6) play the
-two-speaker law on this stereo output; a parented entity's sound keeps its message's origin. `SpeakerPan`;
+two-speaker law on this stereo output. (A parented entity's sound goes with it since B945, by its abs origin.) `SpeakerPan`;
 `SpeakerPanConformanceTests`.
 
 ## 64 dynamic channels, and which one a new sound steals (B730)

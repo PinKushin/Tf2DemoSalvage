@@ -738,7 +738,7 @@ public sealed class DemoHost : IDisposable
             {
                 // Nothing writes `tickcount` between the ticks and this call (`_Host_RunFrame`, `0x1801a4570` in the imported
                 // build), so it is the last value written (finding 118).
-                predicted.RunPrediction(PlaybackTick, TickCount);
+                Predict(predicted);
             }
         }
 
@@ -824,6 +824,11 @@ public sealed class DemoHost : IDisposable
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
         Entities?.PerformThinkFunctions(frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null);
         Entities?.Simulate(frame, FrameTime);
+        if (Entities is { } flashing)
+        {
+            ObservePredictedFlashes(flashing);
+        }
+
         if (hasLocal)
         {
             (int? handle, FogParams? controller) = FogController(local!);
@@ -864,6 +869,54 @@ public sealed class DemoHost : IDisposable
         }
 
         _frameRan = true;
+    }
+
+    /// <summary>
+    /// `CL_RunPrediction`, and the shots its commands fired and the swings they landed, traced before anything else moves (B945): the engine's
+    /// `FX_FireBullets` runs inside the command.
+    /// </summary>
+    private void Predict(ClientEntityList list)
+    {
+        list.RunPrediction(PlaybackTick, TickCount);
+        foreach (OwnShot shot in list.OwnShots)
+        {
+            list.TempEntities?.Shoot(this, shot);
+        }
+
+        foreach (OwnSmack smack in list.OwnSmacks)
+        {
+            list.TempEntities?.Smack(this, smack);
+        }
+    }
+
+    /// <summary>
+    /// The local player's view models and weapons through `DoAnimationEvents`' muzzle flash test (`c_baseanimating.cpp:3575-3580`),
+    /// whose parity his own prediction raises before the server's arrives (B945). Everyone else's changes only with a packet,
+    /// where <see cref="ObserveWeaponFeeds"/> sees it.
+    /// </summary>
+    private void ObservePredictedFlashes(ClientEntityList list)
+    {
+        foreach (ClientEntity entity in list.All)
+        {
+            if (!entity.Predictable)
+            {
+                continue;
+            }
+
+            if (entity.IsViewModel)
+            {
+                ClientEntity? held = entity.ViewModelWeapon is { } weapon ? list.Get(weapon) : null;
+                MuzzleFlashes.ObserveViewmodel(
+                    entity.Index, entering: false, entity.MuzzleFlashParity, entity.ViewModelWeapon, entity.ViewModelOwner,
+                    held?.Item?.DefinitionIndex, held?.Team ?? 0, PlaybackTick);
+            }
+            else if (entity.IsTfWeapon)
+            {
+                MuzzleFlashes.Observe(
+                    entity.Index, entering: false, isWeapon: true, entity.MuzzleFlashParity, entity.Item?.DefinitionIndex,
+                    entity.Team, PlaybackTick, entity.WeaponOwner);
+            }
+        }
     }
 
     /// <summary>The local player while he is a demoman, the one class the charge glow is stepped for.</summary>
@@ -1103,7 +1156,8 @@ public sealed class DemoHost : IDisposable
     public EntityDormancy Dormancy { get; } = new();
 
     /// <summary>
-    /// A received entity's medigun beam and muzzle flash counters, read from the table as the packet left it.
+    /// A received entity's medigun beam and muzzle flash counters, read from the table as the packet left it; for one the
+    /// local player predicts, <paramref name="predicted"/>, only its entry's.
     /// </summary>
     internal static void ObserveWeaponFeeds(
         DecodedEntity entity,
@@ -1111,8 +1165,11 @@ public sealed class DemoHost : IDisposable
         HashSet<int> combatWeapons,
         int tick,
         HealBeamFeed healBeams,
-        MuzzleFlashFeed muzzleFlashes)
+        MuzzleFlashFeed muzzleFlashes,
+        bool predicted = false)
     {
+        // A predicted entity's parity is not the packet's until his prediction has run over it (`ObservePredictedFlashes`).
+        bool flashes = !predicted || entity.UpdateType == EntityUpdateType.Enter;
         if (entity.UpdateType is EntityUpdateType.Leave or EntityUpdateType.Delete)
         {
             healBeams.Leave(entity.EntityIndex, tick);
@@ -1140,7 +1197,7 @@ public sealed class DemoHost : IDisposable
             muzzleFlashes.Observe(
                 entity.EntityIndex,
                 entity.UpdateType == EntityUpdateType.Enter,
-                isWeapon: true,
+                isWeapon: flashes,
                 weaponState.Integer(MuzzleFlashFeed.ParityKey),
                 weaponState.ItemDefinitionIndex(),
                 weaponState.Integer("DT_BaseEntity.m_iTeamNum") ?? 0,
@@ -1150,7 +1207,7 @@ public sealed class DemoHost : IDisposable
 
         // **The first-person flash travels in the VIEWMODEL's own counter** (B415), which the server bumps beside the
         // weapon's and sends only to the owner.
-        if (entities.TryGet(entity.EntityIndex, out EntityState? viewmodelState) &&
+        if (flashes && entities.TryGet(entity.EntityIndex, out EntityState? viewmodelState) &&
             viewmodelState.ViewmodelMuzzleFlashParity() is { } viewmodelParity)
         {
             int? flashing = viewmodelState.ViewmodelWeapon();
@@ -1603,7 +1660,7 @@ public sealed class DemoHost : IDisposable
                 // Then `PreEntityPacketReceived` (`0x1800881dd`, `0x1800881ff`).
                 if (!_reader.IsSkipping)
                 {
-                    predicting.RunPrediction(PlaybackTick, TickCount);
+                    Predict(predicting);
                 }
 
                 predicting.PreEntityPacketReceived(_commandAck);
@@ -1661,7 +1718,8 @@ public sealed class DemoHost : IDisposable
                 Effects.Dispatches.StopEmission(entity.EntityIndex, command.Tick);
             }
 
-            ObserveWeaponFeeds(entity, table, Props!.CombatWeapons, command.Tick, HealBeams, MuzzleFlashes);
+            ObserveWeaponFeeds(
+                entity, table, Props!.CombatWeapons, command.Tick, HealBeams, MuzzleFlashes, Entities?.Get(entity.EntityIndex)?.Predictable is true);
         }
 
         Tonemap.Sample(read);

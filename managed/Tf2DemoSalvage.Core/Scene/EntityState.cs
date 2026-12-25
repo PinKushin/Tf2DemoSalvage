@@ -1013,6 +1013,9 @@ public sealed partial class EntityState
     /// <summary>`m_iNextMeleeCrit`'s key (`DT_TFPlayerShared`, `tf_player_shared.cpp:380`).</summary>
     internal const string NextMeleeCritKey = "DT_TFPlayerShared.m_iNextMeleeCrit";
 
+    /// <summary>`m_iConsecutiveShots`' key (`DT_TFWeaponBase`, `tf_weaponbase.cpp:209`).</summary>
+    internal const string ConsecutiveShotsKey = "DT_TFWeaponBase.m_iConsecutiveShots";
+
     /// <summary>`m_flCycle`'s key.</summary>
     private const string CycleKey = $"{ServerAnimationTable}.{CycleProperty}";
 
@@ -1054,6 +1057,11 @@ public sealed partial class EntityState
         if (key.Equals(NextMeleeCritKey, StringComparison.Ordinal))
         {
             return sent with { NextMeleeCrit = true };
+        }
+
+        if (key.Equals(ConsecutiveShotsKey, StringComparison.Ordinal))
+        {
+            return sent with { ConsecutiveShots = true };
         }
 
         if (key.Equals(AllowMoveDuringTauntKey, StringComparison.Ordinal))

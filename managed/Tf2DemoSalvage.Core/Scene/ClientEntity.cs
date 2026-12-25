@@ -582,7 +582,7 @@ public sealed class ClientEntity
     internal bool KingRuneBuffActive { get; set; }
 
     /// <summary>`GetModelScale()`, a player's.</summary>
-    internal float ModelScale { get; set; } = 1f;
+    public float ModelScale { get; set; } = 1f;
 
     /// <summary>What his conditions put on him, made at his first update (B987).</summary>
     internal ConditionParticles? ConditionParticles { get; set; }
@@ -855,6 +855,21 @@ public sealed class ClientEntity
     /// <summary>`m_nOldAnimationParity`, caught up by a draw (`C_BaseViewModel::DrawModel`, `c_baseviewmodel.cpp:364-369`).</summary>
     internal int OldAnimationParity { get; set; }
 
+    /// <summary>
+    /// A view model's or a TF weapon's `m_nMuzzleFlashParity` (two bits), which prediction raises with a shot of the local
+    /// player's (`C_BaseAnimating::DoMuzzleFlash`, `c_baseanimating.cpp:6282-6285`).
+    /// </summary>
+    public int MuzzleFlashParity { get; set; }
+
+    /// <summary>`C_BaseAnimating::DoMuzzleFlash`: the next of `EF_MUZZLEFLASH_BITS`' four.</summary>
+    public void DoMuzzleFlash() => MuzzleFlashParity = (MuzzleFlashParity + 1) & 3;
+
+    /// <summary>
+    /// A TF weapon's `m_iConsecutiveShots` (`tf_weaponbase.cpp:209`), networked and not predicted: written only by an update
+    /// that carries it, so the count a predicted shot raises holds until the server's arrives (B945).
+    /// </summary>
+    public int ConsecutiveShots { get; set; }
+
     /// <summary>A viewmodel's `m_hOwner.Get()`'s index; null for none.</summary>
     public int? ViewModelOwner { get; set; }
 
@@ -870,7 +885,7 @@ public sealed class ClientEntity
     /// <summary>A minigun's `m_iPrevMinigunState`, its state at its last `OnDataChanged` (`tf_weapon_minigun.cpp:1145`).</summary>
     internal int PrevMinigunState { get; set; }
 
-    /// <summary>A minigun's `m_bResetParity` (`tf_weaponbase.cpp:213`), and the one its last `OnDataChanged` saw.</summary>
+    /// <summary>A TF weapon's `m_bResetParity` (`tf_weaponbase.cpp:213`), and the one its last `OnDataChanged` saw.</summary>
     internal bool ResetParity { get; set; }
 
     /// <inheritdoc cref="ResetParity"/>
@@ -931,12 +946,6 @@ public sealed class ClientEntity
 
     /// <summary>A TF weapon's `m_flObservedCritChance` (`DT_LocalTFWeaponData`, `tf_weaponbase.cpp:175`), 0 until sent.</summary>
     public float ObservedCritChance { get; set; }
-
-    /// <summary>
-    /// A pipebomb launcher's `m_iPipebombCount` (`DT_PipebombLauncherLocalData`, `tf_weapon_pipebomblauncher.cpp:40-48`),
-    /// networked "for prediction purposes" and not predicted (`tf_weapon_pipebomblauncher.h:100-105`); 0 until sent.
-    /// </summary>
-    public int PipebombCount { get; set; }
 
     /// <summary>
     /// A medigun's `m_nChargeResistType` (`DT_WeaponMedigun`, `tf_weapon_medigun.cpp:146-170`), networked and not predicted:
@@ -1062,7 +1071,13 @@ public sealed class ClientEntity
     /// `tf_projectile_base.cpp:102`); a pipebomb's `m_flCreationTime`, its creating `OnDataChanged`'s curtime
     /// (`tf_weapon_grenade_pipebomb.cpp:246`), null until then.
     /// </summary>
-    internal float? ProjectileSpawnTime { get; set; }
+    public float? ProjectileSpawnTime { get; internal set; }
+
+    /// <summary>A pipebomb's `m_hLauncher` (`DT_TFProjectile_Pipebomb`), whose sticky launcher lists it (`tf_weapon_grenade_pipebomb.cpp:249-254`).</summary>
+    public int? Launcher { get; internal set; }
+
+    /// <summary>A sticky launcher's `m_iPipebombCount`: the server's count of its bombs, sent to its owner and not predicted.</summary>
+    public int PipebombCount { get; set; }
 
     /// <summary>
     /// Where and when the client made it, stamped as its creating `OnDataChanged( DATA_UPDATE_CREATED )` runs, which is where
@@ -1372,7 +1387,7 @@ public sealed class ClientEntity
 
     /// <summary>The fields prediction copies, as they are now.</summary>
     internal PredictedFields SavePredicted() =>
-        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity, ResetEventsParity);
+        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity, ResetEventsParity, MuzzleFlashParity);
 
     /// <summary>
     /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): a view model's, a TF weapon's
@@ -1402,6 +1417,7 @@ public sealed class ClientEntity
         {
             NewSequenceParity = from.NewSequenceParity;
             ResetEventsParity = from.ResetEventsParity;
+            MuzzleFlashParity = from.MuzzleFlashParity;
         }
 
         if (IsTfWeapon)
@@ -1470,6 +1486,16 @@ public sealed class ClientEntity
 
     /// <summary>`GetPredictedFrame` (`c_baseentity.cpp:5262-5272`): the slot at <paramref name="slot"/> modulo the backup.</summary>
     internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames?[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]];
+
+    /// <summary>
+    /// `C_BaseEntity::PostNetworkDataReceived`'s compare (`c_baseentity.cpp:4666-4717`) for what a weapon and a view model have to get
+    /// wrong: a TF weapon's networked predicted fields, each within its own tolerance, and either's `m_nMuzzleFlashParity`.
+    /// </summary>
+    /// <param name="acknowledged">The newest acknowledged command's slot.</param>
+    /// <returns>Whether what the packet left is what that command was predicted to leave; true for any other entity.</returns>
+    internal bool WeaponAgrees(int acknowledged) =>
+        (!IsTfWeapon && !IsViewModel) || PredictedFrame(acknowledged) is not { } told ||
+        (told.Fields.MuzzleFlashParity == MuzzleFlashParity && (!IsTfWeapon || told.Fields.Weapon.Agrees(_weapon, ClassName)));
 
     /// <summary>
     /// `InitPredictable`'s copy (`c_baseentity.cpp:4561-4585`): the original saved, then copied into every slot, "so we

@@ -118,7 +118,7 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// `GameModeUsesUpgrades()` (tf_gamerules.cpp:2156), under which a bullet passes over the shooter's teammates;
     /// `IsBountyMode()` is always false (tf_gamerules.h:716).
     /// </summary>
-    public bool UsesUpgrades => ForceUpgrades switch { 1 => false, 2 => true, _ => MannVsMachine };
+    public bool UsesUpgrades => GameRulesState.Upgrades(ForceUpgrades, MannVsMachine);
 
     /// <summary>`IsTruceActive()`: `m_bTruceActive` (tf_gamerules.cpp:1539), under which `Impact` skips a flesh decal.</summary>
     public bool TruceActive { get; init; }

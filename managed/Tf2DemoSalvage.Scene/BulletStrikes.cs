@@ -33,7 +33,9 @@ public static class BulletStrikes
     /// <param name="place">The temp entity's place among every one fired (<see cref="ShotImpact.Place"/>).</param>
     /// <param name="bullet">The pellet.</param>
     /// <returns>The order.</returns>
-    public static ClientSoundOrder ShotOrder(int place, int bullet) => new(ClientSoundPhase.TempEntities, place, bullet);
+    /// <remarks>Place 0 is no temp entity's: the recorder's own shot, fired as his command was predicted (B945).</remarks>
+    public static ClientSoundOrder ShotOrder(int place, int bullet) =>
+        new(place == 0 ? ClientSoundPhase.Prediction : ClientSoundPhase.TempEntities, place, bullet);
 
     /// <summary>A player's hitboxes against a ray, as <see cref="PlayerBulletTrace.ClipRayToEntity"/> asks for them.</summary>
     /// <param name="models">The posed entities.</param>

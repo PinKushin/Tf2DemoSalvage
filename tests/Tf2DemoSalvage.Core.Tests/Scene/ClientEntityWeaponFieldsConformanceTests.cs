@@ -183,7 +183,7 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
                 ? [
                     Property(1, "DT_TFWeaponBase", "m_nKillComboCount", PropertyValue.FromInt(2)),
                     Property(2, "DT_LocalTFWeaponData", "m_flObservedCritChance", PropertyValue.FromFloat(0.125f), SendPropType.Float),
-                    Property(3, "DT_PipebombLauncherLocalData", "m_iPipebombCount", PropertyValue.FromInt(5)),
+                    Property(3, "DT_TFWeaponBase", "m_iConsecutiveShots", PropertyValue.FromInt(5)),
                     Property(4, "DT_PipebombLauncherLocalData", "m_flChargeBeginTime", PropertyValue.FromFloat(9.25f), SendPropType.Float),
                     Property(5, "DT_WeaponMinigun", "m_iWeaponState", PropertyValue.FromInt(3)),
                 ]
@@ -210,10 +210,67 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
 
         ClientEntity held = list.Get(Weapon)!;
         ClientEntity owner = list.Get(Player)!;
-        (held.KillComboCount, held.ObservedCritChance, held.PipebombCount, held.Weapon.ChargeBeginTime, held.Weapon.WeaponState)
+        (held.KillComboCount, held.ObservedCritChance, held.ConsecutiveShots, held.Weapon.ChargeBeginTime, held.Weapon.WeaponState)
             .ShouldBe(sent ? (2, 0.125f, 5, 9.25f, 3) : (0, 0f, 0, 0f, 0));
         (owner.CritMult, owner.StealthNoAttackExpire, owner.FeignDeathReady, owner.HasPasstimeBall, owner.ViewingCyoaPda, owner.Decapitations, owner.RevengeCrits)
             .ShouldBe(sent ? (160, 7.5f, true, true, true, 3, 6) : (0, 0f, false, false, false, 0, 0));
+    }
+
+    /// <summary>
+    /// What a shot of his own reads (B945): `m_flLastFireTime` and `m_nMuzzleFlashParity` of the weapon, and his punch angle and
+    /// its velocity, which `DT_Local` sends whole in one build and by element in another (`playerlocaldata.cpp:38-52`).
+    /// `m_iConsecutiveShots` is networked and not predicted (`tf_weaponbase.cpp:209`), so the count his client has raised stands
+    /// through an update without it, and one that carries it writes it over.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Apply_ThePlayerAndHisWeapon_TakeTheFieldsHisShotReads(bool whole)
+    {
+        ClientEntityList list = new(_ => true);
+        ClientEntityPackets packets = new(list, _ => false, player: state => state.EntityIndex == Player, tfWeapon: state => state.EntityIndex == Weapon);
+        EntityStateTable table = new(EntityBaselines.None);
+        void Update(EntityUpdateType type, DecodedProperty[] weapon, DecodedProperty[] player)
+        {
+            DecodedEntity[] entities = [new(Player, 1, 5, type, player), new(Weapon, 1, 5, type, weapon)];
+            foreach (DecodedEntity entity in entities)
+            {
+                table.Apply(entity);
+            }
+
+            packets.Apply(entities, table, Clock);
+        }
+
+        Update(
+            EntityUpdateType.Enter,
+            [
+                Property(0, "DT_LocalTFWeaponData", "m_flLastFireTime", PropertyValue.FromFloat(8.5f), SendPropType.Float),
+                Property(1, "DT_BaseAnimating", "m_nMuzzleFlashParity", PropertyValue.FromInt(2)),
+                Property(2, "DT_TFWeaponBase", "m_iConsecutiveShots", PropertyValue.FromInt(1)),
+            ],
+            whole
+                ? [
+                    Property(0, "DT_Local", "m_vecPunchAngle", PropertyValue.FromVector(-3f, 1f, 6f), SendPropType.Vector),
+                    Property(1, "DT_Local", "m_vecPunchAngleVel", PropertyValue.FromVector(4f, 5f, 7f), SendPropType.Vector),
+                ]
+                : [
+                    Property(0, "DT_Local", "m_vecPunchAngle[0]", PropertyValue.FromFloat(-3f), SendPropType.Float),
+                    Property(1, "DT_Local", "m_vecPunchAngle[1]", PropertyValue.FromFloat(1f), SendPropType.Float),
+                    Property(2, "DT_Local", "m_vecPunchAngle[2]", PropertyValue.FromFloat(6f), SendPropType.Float),
+                    Property(3, "DT_Local", "m_vecPunchAngleVel[0]", PropertyValue.FromFloat(4f), SendPropType.Float),
+                    Property(4, "DT_Local", "m_vecPunchAngleVel[1]", PropertyValue.FromFloat(5f), SendPropType.Float),
+                    Property(5, "DT_Local", "m_vecPunchAngleVel[2]", PropertyValue.FromFloat(7f), SendPropType.Float),
+                ]);
+        ClientEntity held = list.Get(Weapon)!;
+        (held.Weapon.LastFireTime, held.MuzzleFlashParity).ShouldBe((8.5f, 2));
+        (list.Get(Player)!.PlayerNetworked.PunchAngle, list.Get(Player)!.PlayerNetworked.PunchVelocity)
+            .ShouldBe((new System.Numerics.Vector3(-3f, 1f, 6f), new System.Numerics.Vector3(4f, 5f, 7f)));
+
+        held.ConsecutiveShots = 4;
+        Update(EntityUpdateType.Delta, [Property(1, "DT_BaseAnimating", "m_nMuzzleFlashParity", PropertyValue.FromInt(3))], []);
+        int kept = held.ConsecutiveShots;
+        Update(EntityUpdateType.Delta, [Property(2, "DT_TFWeaponBase", "m_iConsecutiveShots", PropertyValue.FromInt(2))], []);
+
+        (kept, held.ConsecutiveShots).ShouldBe((4, 2));
     }
 
     /// <summary>

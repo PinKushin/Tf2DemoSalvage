@@ -21,6 +21,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// `m_nResetEventsParity`, copied with it (`c_baseanimating.cpp:226`); a TF player's is `FTYPEDESC_PRIVATE`, not copied
 /// (`c_tf_player.cpp:3849`).
 /// </param>
+/// <param name="MuzzleFlashParity">`m_nMuzzleFlashParity`, copied with them (`c_baseanimating.cpp:229`).</param>
 public readonly record struct PredictedFields(
     int Sequence,
     int AnimationParity,
@@ -31,7 +32,8 @@ public readonly record struct PredictedFields(
     PlayerSent Player = default,
     PlayerHeld PlayerLocal = default,
     int NewSequenceParity = 0,
-    int ResetEventsParity = 0);
+    int ResetEventsParity = 0,
+    int MuzzleFlashParity = 0);
 
 /// <summary>One of an entity's predicted slots (`m_pIntermediateData`, `c_baseentity.h:109`).</summary>
 /// <param name="Fields">The fields prediction copies.</param>

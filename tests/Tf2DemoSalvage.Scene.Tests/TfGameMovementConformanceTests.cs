@@ -349,7 +349,7 @@ public sealed class TfGameMovementConformanceTests
     internal static PlayerTraceRay Floor() => Through(HalfSpace(0f, 0f, 1f, 0f));
 
     /// <summary>A wall with no floor: everything at x ≥ 100 is solid.</summary>
-    private static PlayerTraceRay Wall() => Through(HalfSpace(-1f, 0f, 0f, -100f));
+    internal static PlayerTraceRay Wall() => Through(HalfSpace(-1f, 0f, 0f, -100f));
 
     internal static PlayerTraceRay Through(BspLeafTree tree) => (start, end, mins, maxs, mask) =>
     {

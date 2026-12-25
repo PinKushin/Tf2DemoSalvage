@@ -201,6 +201,7 @@ public static class BulletSolids
     /// not be tested, whose collision box then stands in as `ClipRayToBBox` does.
     /// </param>
     /// <param name="collide">A `SOLID_VPHYSICS` entity's vcollide against a line: the hit, or null for a miss or none.</param>
+    /// <param name="extents">Half the size of a box swept along the line, centred, which meets the boxes and not the hitboxes; zero for a line.</param>
     /// <returns>The strike.</returns>
     public static SolidStrike? First(
         IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids,
@@ -208,7 +209,8 @@ public static class BulletSolids
         Vector3 end,
         float worldFraction,
         Func<int, Vector3, Vector3, (float Fraction, Vector3 Normal, string? SurfaceProp)?> hitboxes,
-        Func<SceneProp, Vector3, Vector3, (float Fraction, Vector3 Normal)?> collide)
+        Func<SceneProp, Vector3, Vector3, (float Fraction, Vector3 Normal)?> collide,
+        Vector3 extents = default)
     {
         ArgumentNullException.ThrowIfNull(solids);
         ArgumentNullException.ThrowIfNull(hitboxes);
@@ -220,13 +222,13 @@ public static class BulletSolids
 
         foreach ((SceneProp prop, Vector3 min, Vector3 max) in solids)
         {
-            if (PlayerBulletTrace.SegmentHitsBox(start, clipped, min - Bloat, max + Bloat) is null)
+            if (PlayerBulletTrace.SegmentHitsBox(start, clipped, min - Bloat - extents, max + Bloat + extents) is null)
             {
                 continue;
             }
 
             (float Fraction, Vector3 Normal, string? SurfaceProp) hit = hitboxes(prop.EntityIndex, start, delta) ??
-                (OnBox(prop, start, end), -Vector3.Normalize(delta), null);
+                (OnBox(prop, start, end, extents), -Vector3.Normalize(delta), null);
 
             // The vcollide's own trace stands, with the hitbox's surface: a bullet through its gaps meets nothing.
             if (hit.Fraction < 1f && ByItsCollide(prop.Collision))
@@ -244,11 +246,11 @@ public static class BulletSolids
         return first;
     }
 
-    /// <summary>`ClipRayToBBox`: how far a line gets before an entity's collision box, 1 past it.</summary>
-    private static float OnBox(SceneProp prop, Vector3 start, Vector3 end)
+    /// <summary>`ClipRayToBBox`: how far a line, or a box swept along it, gets before an entity's collision box, 1 past it.</summary>
+    private static float OnBox(SceneProp prop, Vector3 start, Vector3 end, Vector3 extents)
     {
         (Vector3 min, Vector3 max) = Bounds(prop, prop.Collision!.Value);
-        return PlayerBulletTrace.SegmentHitsBox(start, end, min, max) ?? 1f;
+        return PlayerBulletTrace.SegmentHitsBox(start, end, min - extents, max + extents) ?? 1f;
     }
 
     /// <summary>

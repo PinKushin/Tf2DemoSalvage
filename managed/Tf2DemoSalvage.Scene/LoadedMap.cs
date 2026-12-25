@@ -259,10 +259,12 @@ public sealed class LoadedMap
         // read once for every host, and the texinfo a bolt's sky test reads. Nothing is traced here any more.
         // Each solid model's collide is read once, by whichever host's bullet first asks (B964).
         System.Collections.Concurrent.ConcurrentDictionary<string, Tf2DemoSalvage.Animation.Animating.IvpStaticPropCollide?> collides = new(StringComparer.OrdinalIgnoreCase);
+        System.Collections.Concurrent.ConcurrentDictionary<string, int> modelSurfaces = new(StringComparer.OrdinalIgnoreCase);
         ShotWorld shots = new(level, new HitscanTracers(game.Archives.Read), BspMaterials.ReadTexinfo(bytes))
         {
             SurfaceIndex = name => game.Surfaces?.GetSurfaceIndex(name) ?? -1,
             Collide = model => collides.GetOrAdd(model, path => IvpMapWorld.ModelCollide(path, game, assetLog)),
+            ModelSurface = model => modelSurfaces.GetOrAdd(model, path => IvpMapWorld.ModelSurface(path, game, assetLog)),
         };
         ImpactDecals? impactDecals = null;
         BspLightSamples? lightSamples = null;
