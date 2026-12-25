@@ -1124,8 +1124,9 @@ public sealed class TfGameMovement
     /// *Interpolated:* the ground is never <c>IsFloating()</c> and never descends — the client's ground velocity is zero
     /// (<see cref="SetGroundEntity"/>). The <c>PLAYER_MIN_BOUNCE_SPEED</c> branch (200) is dead under a 350 threshold, so
     /// it is absent. <c>PlayerFallingDamage</c> is the server's; the client's <c>MoveHelper</c> answers
-    /// alive. The punch angle the landing sets is the weapons' (<see cref="LandingPunchRoll"/>); this movement does not turn
-    /// its wish direction by the punch, as `PlayerMove` does (`:1055`, `:1070-1071`).
+    /// alive. The punch angle the landing sets is the weapons' (<see cref="LandingPunchRoll"/>). **It never turns the movement**:
+    /// `CheckParameters` adds it to `mv->m_vecAngles` alone (`:1055-1068`), every `AngleVectors` of a move reads
+    /// `mv->m_vecViewAngles`, the command's own, and the client's `FinishMove` copies neither back (`prediction.cpp:697-737`).
     /// </remarks>
     private void CheckFalling()
     {
@@ -1152,26 +1153,34 @@ public sealed class TfGameMovement
                 volume = 0.85f;
             }
 
-            // CTFGameMovement::PlayerRoughLandingEffects: a grapple lands silently, a scout only when it hurts.
-            if (_player.Conditions.Has(ConditionGrapplingHook) || (_player.PlayerClass == ClassScout && volume < 1f))
-            {
-                volume = 0f;
-            }
-
-            LandingVolume = volume > 0f ? volume : null;
-            LandingPunchRoll = volume > 0f ? (float)(_player.FallVelocity * 0.013) : null;
+            RoughLanding(volume);
         }
 
         _player.FallVelocity = 0f;
     }
 
     /// <summary>
-    /// The <c>fvol</c> the last command's landing handed <c>PlayStepSound</c> (<c>gamemovement.cpp:3995</c>), or null for
-    /// none: <c>m_pSurfaceData</c>'s step sound, forced, on <c>CHAN_BODY</c> at this volume (B172).
+    /// `CTFGameMovement::PlayerRoughLandingEffects` (`tf_gamemovement.cpp:2975-3005`) over the base's (`gamemovement.cpp:3987-4012`): a
+    /// grapple lands silently, a scout only when it hurts. A command can come here more than once, off a wall and then the ground: every
+    /// one of its sounds is on `CHAN_BODY`, so the last is the one heard, and the last roll the one kept.
+    /// </summary>
+    private void RoughLanding(float volume)
+    {
+        if (!_player.Conditions.Has(ConditionGrapplingHook) && (_player.PlayerClass != ClassScout || volume >= 1f))
+        {
+            LandingVolume = volume;
+            LandingPunchRoll = (float)(_player.FallVelocity * 0.013);
+        }
+    }
+
+    /// <summary>
+    /// The <c>fvol</c> the last command's landing, or its slam into a wall, handed <c>PlayStepSound</c>
+    /// (<c>gamemovement.cpp:3995</c>), or null for none: <c>m_pSurfaceData</c>'s step sound, forced, on <c>CHAN_BODY</c> at this
+    /// volume (B172).
     /// </summary>
     public float? LandingVolume { get; private set; }
 
-    /// <summary>The roll that landing sets the punch angle to, `m_flFallVelocity * 0.013` (<c>gamemovement.cpp:4001</c>), or null for none.</summary>
+    /// <summary>The roll that set the punch angle to, `m_flFallVelocity * 0.013` (<c>gamemovement.cpp:4001</c>), or null for none.</summary>
     public float? LandingPunchRoll { get; private set; }
 
     /// <summary><c>PLAYER_FALL_PUNCH_THRESHOLD</c> and <c>PLAYER_MAX_SAFE_FALL_SPEED</c> outside HL2 (<c>shareddefs.h:416-419</c>).</summary>
@@ -1863,6 +1872,13 @@ public sealed class TfGameMovement
         if (allFraction == 0f)
         {
             _player.Velocity = Vector3.Zero;
+        }
+
+        // "Check if they slammed into a wall" (`gamemovement.cpp:2796-2810`).
+        float stopped = new Vector2(primalVelocity.X, primalVelocity.Y).Length() - new Vector2(_player.Velocity.X, _player.Velocity.Y).Length();
+        if (stopped > MaxSafeFallSpeed)
+        {
+            RoughLanding(stopped > MaxSafeFallSpeed * 2f ? 1f : 0.85f);
         }
 
         return blocked;

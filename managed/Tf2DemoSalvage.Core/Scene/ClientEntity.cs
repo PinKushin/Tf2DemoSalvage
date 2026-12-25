@@ -582,7 +582,7 @@ public sealed class ClientEntity
     internal bool KingRuneBuffActive { get; set; }
 
     /// <summary>`GetModelScale()`, a player's.</summary>
-    internal float ModelScale { get; set; } = 1f;
+    public float ModelScale { get; set; } = 1f;
 
     /// <summary>What his conditions put on him, made at his first update (B987).</summary>
     internal ConditionParticles? ConditionParticles { get; set; }
@@ -1071,7 +1071,13 @@ public sealed class ClientEntity
     /// `tf_projectile_base.cpp:102`); a pipebomb's `m_flCreationTime`, its creating `OnDataChanged`'s curtime
     /// (`tf_weapon_grenade_pipebomb.cpp:246`), null until then.
     /// </summary>
-    internal float? ProjectileSpawnTime { get; set; }
+    public float? ProjectileSpawnTime { get; internal set; }
+
+    /// <summary>A pipebomb's `m_hLauncher` (`DT_TFProjectile_Pipebomb`), whose sticky launcher lists it (`tf_weapon_grenade_pipebomb.cpp:249-254`).</summary>
+    public int? Launcher { get; internal set; }
+
+    /// <summary>A sticky launcher's `m_iPipebombCount`: the server's count of its bombs, sent to its owner and not predicted.</summary>
+    public int PipebombCount { get; set; }
 
     /// <summary>
     /// Where and when the client made it, stamped as its creating `OnDataChanged( DATA_UPDATE_CREATED )` runs, which is where
@@ -1480,6 +1486,16 @@ public sealed class ClientEntity
 
     /// <summary>`GetPredictedFrame` (`c_baseentity.cpp:5262-5272`): the slot at <paramref name="slot"/> modulo the backup.</summary>
     internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames?[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]];
+
+    /// <summary>
+    /// `C_BaseEntity::PostNetworkDataReceived`'s compare (`c_baseentity.cpp:4666-4717`) for what a weapon and a view model have to get
+    /// wrong: a TF weapon's networked predicted fields, each within its own tolerance, and either's `m_nMuzzleFlashParity`.
+    /// </summary>
+    /// <param name="acknowledged">The newest acknowledged command's slot.</param>
+    /// <returns>Whether what the packet left is what that command was predicted to leave; true for any other entity.</returns>
+    internal bool WeaponAgrees(int acknowledged) =>
+        (!IsTfWeapon && !IsViewModel) || PredictedFrame(acknowledged) is not { } told ||
+        (told.Fields.MuzzleFlashParity == MuzzleFlashParity && (!IsTfWeapon || told.Fields.Weapon.Agrees(_weapon)));
 
     /// <summary>
     /// `InitPredictable`'s copy (`c_baseentity.cpp:4561-4585`): the original saved, then copied into every slot, "so we

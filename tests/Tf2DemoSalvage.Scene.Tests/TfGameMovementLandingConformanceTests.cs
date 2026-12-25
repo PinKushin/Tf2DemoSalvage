@@ -85,6 +85,29 @@ public sealed class TfGameMovementLandingConformanceTests
         movement.LandingPunchRoll.ShouldBe(roll);
     }
 
+    /// <summary>
+    /// "Check if they slammed into a wall" (`gamemovement.cpp:2796-2810`): `PlayerRoughLandingEffects` at 0.85 for a horizontal speed of
+    /// more than 580 lost in one move and at 1 for more than 1160, with the punch's roll by his fall speed, 100 here; a scout's below
+    /// 1 is dropped (`tf_gamemovement.cpp:2994-3001`). The wall is square to his path and takes all of it.
+    /// </summary>
+    [TestCase(570f, 3, null)]
+    [TestCase(600f, 3, 0.85f)]
+    [TestCase(1150f, 3, 0.85f)]
+    [TestCase(1200f, 3, 1f)]
+    [TestCase(600f, 1, null)]
+    [TestCase(1200f, 1, 1f)]
+    public void ProcessMovement_SlammingIntoAWall_LandsByTheSpeedItTook(float speed, int playerClass, float? volume)
+    {
+        PredictedPlayer player = Falling(100f) with { Origin = new Vector3(74f, 0f, 500f), Velocity = new Vector3(speed, 0f, -100f), PlayerClass = playerClass };
+        TfGameMovement movement = new(Wall(), MovementConVars.Defaults, maxClients: 24);
+
+        movement.ProcessMovement(ref player, Command(), Tick, first: true, commandNumber: 1).ShouldBeTrue();
+
+        player.Velocity.X.ShouldBe(0f, 0.01f, "the control: the wall took it");
+        movement.LandingVolume.ShouldBe(volume);
+        movement.LandingPunchRoll.ShouldBe(volume is null ? null : 1.3f);
+    }
+
     /// <remarks>
     /// **Four units up, past `CategorizePosition`'s two-unit probe.** At two, the engine's walk (`FUN_180169100`, its far half starting
     /// an epsilon early) reaches the floor at `(2 − ε)/2` and grounds the player before the fall speed is stored, so nothing lands (B681).

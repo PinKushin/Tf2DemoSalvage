@@ -130,6 +130,20 @@ public sealed partial class ClientEntityList
             entity.IsPlayer ? null : BodyOwnerOf(entity)?.Index);
     }
 
+    /// <summary>`entity-&gt;ParticleProp()-&gt;Create( system, PATTACH_POINT_FOLLOW, attachment )`, which makes none on a model without the attachment.</summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="system">The system.</param>
+    /// <param name="attachment">The attachment's name.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="entity"/> is null.</exception>
+    public void CreateFollowing(ClientEntity entity, string system, string attachment)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (entity.Model?.LookupAttachment?.Invoke(attachment) is > 0 and int found)
+        {
+            Particles.Create(entity.Index, system, AttachPointFollow, found, FrameTick, bearer: BodyOwnerOf(entity)?.Index);
+        }
+    }
+
     /// <summary>`C_TFPlayer::ModifyEventParticles` (`c_tf_player.cpp:11231-11245`): a scout's third jump puffs otherwise.</summary>
     /// <remarks>A view model's is its weapon's, which reads the item schema, so it is asked where the effect is placed.</remarks>
     private static string ModifyEventParticles(ClientEntity entity, string system) =>

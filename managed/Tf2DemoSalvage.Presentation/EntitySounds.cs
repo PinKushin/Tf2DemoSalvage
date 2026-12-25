@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Primitives;
@@ -51,6 +52,30 @@ public static class EntitySounds
             EntityIndex = entity,
             Order = new ClientSoundOrder(phase, 0, 0),
         };
+    }
+
+    /// <summary>`StopSound( entindex, name )`: every wave the script names, on its channel (`SoundEmitterSystem.cpp:865-879`).</summary>
+    /// <param name="tick">When.</param>
+    /// <param name="entity">The entity it was emitted from.</param>
+    /// <param name="name">The script name.</param>
+    /// <param name="scripts">The sound scripts.</param>
+    /// <param name="phase">Where on the client's frame it is made.</param>
+    /// <param name="at">Where a listener would place it; a stop is heard nowhere.</param>
+    /// <returns>The stops; none for a name no script declares.</returns>
+    public static IEnumerable<SceneSound> Stops(
+        int tick, int entity, string name, IReadOnlyDictionary<string, SoundScriptEntry> scripts, ClientSoundPhase phase, (float X, float Y, float Z) at = default)
+    {
+        ArgumentNullException.ThrowIfNull(scripts);
+        if (!scripts.TryGetValue(name, out SoundScriptEntry entry))
+        {
+            return [];
+        }
+
+        return entry.Waves.Select(wave => new SceneSound(tick, wave, ExplosionSounds.NotPrecached, entity, entry.Channel, 0f, 0, 0, 0f, at.X, at.Y, at.Z)
+        {
+            IsStop = true,
+            Order = new ClientSoundOrder(phase, 0, 0),
+        });
     }
 
     /// <summary>Whether `CSoundEmitterSystem::EmitSound` plays a name as itself rather than as a script.</summary>

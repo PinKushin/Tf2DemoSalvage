@@ -289,6 +289,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         _commandsPredicted = previous._commandsPredicted;
         _serverCommandsAcknowledged = previous._serverCommandsAcknowledged;
         _previousAckHadErrors = previous._previousAckHadErrors;
+        _weaponsHadErrors = previous._weaponsHadErrors;
         _observing = previous._observing;
         _errorTickBase = previous._errorTickBase;
         RandomStream = previous.RandomStream;
@@ -1485,6 +1486,18 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="shot">The shot.</param>
     public void AddOwnShot(OwnShot shot) => _ownShots.Add(shot);
 
+    /// <summary>`gpGlobals->tickcount` in the last prediction pass, which no command moves and an entity's think waits by.</summary>
+    public int PredictionTickCount { get; private set; }
+
+    /// <summary>The swings that landed in the last prediction pass, kept as <see cref="OwnShots"/> are.</summary>
+    public IReadOnlyList<OwnSmack> OwnSmacks => _ownSmacks;
+
+    private readonly List<OwnSmack> _ownSmacks = [];
+
+    /// <summary>A swing landing in a predicted command.</summary>
+    /// <param name="smack">The swing.</param>
+    public void AddOwnSmack(OwnSmack smack) => _ownSmacks.Add(smack);
+
     /// <summary>A sound of a command predicted for the first time.</summary>
     /// <param name="sound">The sound.</param>
     public void AddOwnSound(OwnSound sound) => _ownSounds.Add(sound);
@@ -1519,7 +1532,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             _landingsFrame = FrameCount;
         }
 
+        PredictionTickCount = tickCount;
         _ownShots.Clear();
+        _ownSmacks.Clear();
         if (Get(LocalPlayer) is not { } local)
         {
             return;
@@ -1758,8 +1773,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <remarks>
     /// The count is added to `m_nServerCommandsAcknowledged`, and the check reads that sum's slot whatever filled it: an
     /// acknowledgement past the commands last predicted is compared with what an earlier frame, or `InitPredictable`, left.
-    /// **Not ported:** every other `PC_NETWORKED_ONLY` field the engine compares (B946), because this port predicts only the
-    /// origin and velocity; and `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`), which a demo
+    /// His weapons' networked fields are compared too (<see cref="ClientEntity.WeaponAgrees"/>), and a difference runs the commands
+    /// again. **Not ported:** the reset of the histories with it, and the other fields the engine compares (B946); and `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`), which a demo
     /// never shows.
     /// </remarks>
     public void PostNetworkDataReceived(
@@ -1772,6 +1787,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         // Each acknowledgement starts clean (`prediction.cpp:435-437`): a second packet before the next `_Update` replaces
         // the first's errors with its own.
         _previousAckHadErrors = false;
+        _weaponsHadErrors = false;
 
         // His networked `m_nTickBase` came with the packet (`c_baseplayer.cpp:403`; B949), so the original holds it.
         if (Get(LocalPlayer) is { } received)
@@ -1796,6 +1812,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 }
 
                 entity.OriginalPredicted = entity.SavePredictedSlot();
+                _weaponsHadErrors |= _serverCommandsAcknowledged > 0 && !entity.WeaponAgrees(_serverCommandsAcknowledged - 1);
             }
         }
 
@@ -1956,7 +1973,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>`ComputeFirstCommandToExecute`'s second branch: no errors, and the acknowledged commands were all predicted.</summary>
     private bool RestoresPredicted =>
-        !_previousAckHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted;
+        !_previousAckHadErrors && !_weaponsHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted;
+
+    /// <summary>
+    /// Whether the last acknowledgement found a weapon or a muzzle flash counter not as predicted, which has every command after it
+    /// run again from the packet's state: a clip a reload's animation event refilled, or a shot of a command the prediction
+    /// refuses (B945). *Not ported (B946):* the histories the engine's error also resets, since a refused command, which the
+    /// engine predicts, is an error here alone.
+    /// </summary>
+    private bool _weaponsHadErrors;
 
     /// <summary>`CPredictionCopy::CompareVector` with a tolerance (`predictioncopy.cpp:912-929`): any component past it.</summary>
     private static bool Differs((float X, float Y, float Z) predicted, (float X, float Y, float Z) networked, float tolerance) =>
@@ -2008,6 +2033,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         _commandsPredicted = 0;
         _previousAckHadErrors = false;
+        _weaponsHadErrors = false;
         _serverCommandsAcknowledged = 0;
         return skip;
     }

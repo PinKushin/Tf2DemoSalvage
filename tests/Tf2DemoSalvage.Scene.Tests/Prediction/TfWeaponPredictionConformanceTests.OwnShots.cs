@@ -180,6 +180,33 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `ReloadSingly` (`tf_weaponbase.cpp:2030-2036`) and `DefaultReload` (`:2210-2216`) play `WeaponSound( RELOAD )` on the client
+    /// for the classes whose `ShouldPlayClientReloadSound` is true (`tf_weapon_pistol.h:88`, `tf_weapon_flaregun.h:95`,
+    /// `tf_weapon_particle_cannon.h:77`, `tf_weapon_raygun.h:68`), once a shell or a clip; the rest leave it to the view model's
+    /// animation. A command run again is silent.
+    /// </summary>
+    [TestCase("CTFParticleCannon", true, true, true)]
+    [TestCase("CTFRaygun", true, true, true)]
+    [TestCase("CTFDRGPomson", true, true, true)]
+    [TestCase("CTFFlareGun", false, true, true)]
+    [TestCase("CTFPistol_ScoutPrimary", false, true, true)]
+    [TestCase("CTFPistol_ScoutPrimary", false, false, false)]
+    [TestCase("CTFRocketLauncher", true, true, false)]
+    [TestCase("CTFScatterGun", true, true, false)]
+    [TestCase("CTFShotgun_Soldier", true, true, false)]
+    [TestCase("CTFSMG", false, true, false)]
+    [TestCase("CTFRevolver", false, true, false)]
+    public void Run_AReload_SoundsOnTheClientForFourWeapons(string className, bool reloadsSingly, bool firstTime, bool sounds)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly, clip: 0);
+        weapon.Weapon = weapon.Weapon with { ReloadMode = reloadsSingly ? 1 : 0, Energy = 20f };
+
+        Prediction().Run(list, Command(10f, 1 << 13), firstTime);
+
+        (weapon.Sequence, list.OwnSounds.SequenceEqual(sounds ? [new OwnSound(WeaponIndex, "reload")] : [])).ShouldBe((ReloadLoop, true));
+    }
+
+    /// <summary>
     /// `CTFRevolver::GetWeaponSpread` (`tf_weapon_revolver.cpp:187-201`): an Ambassador (`set_weapon_mode` 1) is dead straight a
     /// second after its last shot, spreads in full at half a second, and half at three quarters. The stock revolver spreads in
     /// full. `m_flLastAccuracyCheck` is then this shot's time (`:157`).
@@ -303,6 +330,76 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
         list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, slot)]);
         list.OwnShots.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// `Smack` once its time has passed (`tf_weaponbase_melee.cpp:374-389`), from his eyes along his view: 48 reach (72 for a sword's
+    /// class or `is_a_sword`, 128 charging behind a shield), a cube of 18, both through his model's scale above 1. A run again finds
+    /// `m_flSmackTime` spent, which is no predicted field.
+    /// </summary>
+    [TestCase("CTFShovel", null, 1f, false, 48f, 18f)]
+    [TestCase("CTFShovel", "is_a_sword", 1f, false, 72f, 18f)]
+    [TestCase("CTFShovel", null, 1.5f, false, 72f, 27f)]
+    [TestCase("CTFShovel", null, 0.5f, false, 48f, 18f)]
+    [TestCase("CTFShovel", null, 1f, true, 128f, 18f)]
+    [TestCase("CTFKatana", null, 1f, false, 72f, 18f)]
+    public void Run_ASwingLanding_SmacksFromHisEyes(string className, string? attribute, float scale, bool charging, float range, float half)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(className: className);
+        player.Team = Blue;
+        player.ModelScale = scale;
+        player.Conditions = charging ? new PlayerConditions(1 << PlayerConditions.ShieldCharge, 0, 0, 0, 0) : default;
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 9.9f };
+        TfWeaponPrediction prediction = new(Guns(), attribute is null ? null : OwnAttribute(player, attribute, 1f), items: null);
+
+        prediction.Run(list, Aimed(10f, buttons: 0), firstTime: true);
+        prediction.Run(list, Aimed(10f, buttons: 0), firstTime: false);
+
+        OwnSmack smack = list.OwnSmacks.ShouldHaveSingleItem();
+        (smack.Shooter, smack.Team, smack.Weapon, smack.Start).ShouldBe((Player, Blue, WeaponIndex, new Vector3(100f, 200f, 365f)));
+        (smack.Range, smack.HalfExtent, smack.Wrench, smack.Sappers, smack.Sounds).ShouldBe((range, half, false, false, null));
+        smack.Forward.Z.ShouldBe(-MathF.Sin(10f * MathF.PI / 180f), 0.0001f);
+    }
+
+    /// <summary>Before its time a swing has not landed.</summary>
+    [Test]
+    public void Run_ASwingStillInTheAir_SmacksNothing()
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(className: "CTFShovel");
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 10.1f };
+
+        new TfWeaponPrediction(Guns(), hooks: null, items: null).Run(list, Aimed(10f, buttons: 0), firstTime: true);
+
+        list.OwnSmacks.ShouldBeEmpty();
+    }
+
+    /// <summary>`CTFWrench` looks for a building first, and `set_dmg_apply_to_sapper` for a sapped one.</summary>
+    [TestCase("CTFWrench", null, true, false)]
+    [TestCase("CTFFireAxe", "set_dmg_apply_to_sapper", false, true)]
+    public void Run_ASwingLanding_SaysWhatItLooksForFirst(string className, string? attribute, bool wrench, bool sappers)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(className: className);
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 9.9f };
+
+        new TfWeaponPrediction(Guns(), attribute is null ? null : OwnAttribute(player, attribute, 1f), items: null)
+            .Run(list, Aimed(10f, buttons: 0), firstTime: true);
+
+        OwnSmack smack = list.OwnSmacks.ShouldHaveSingleItem();
+        (smack.Wrench, smack.Sappers).ShouldBe((wrench, sappers));
+    }
+
+    /// <summary>`CTFSlap::GetShootSound` (`tf_weapon_slap.cpp:231-243`): the open hand, then the back of it, by `m_bFirstHit` as the smack starts.</summary>
+    [TestCase(true, "Weapon_Slap.OpenHand")]
+    [TestCase(false, "Weapon_Slap.BackHand")]
+    public void Run_AHotHandLanding_NamesItsHand(bool first, string sound)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMelee(className: "CTFSlap");
+        weapon.Weapon = weapon.Weapon with { FirstHit = first };
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 9.9f };
+
+        new TfWeaponPrediction(Guns(), hooks: null, items: null).Run(list, Aimed(10f, buttons: 0), firstTime: true);
+
+        list.OwnSmacks.ShouldHaveSingleItem().Sounds.ShouldBe((sound, sound + "HitWorld"));
     }
 
     /// <summary>

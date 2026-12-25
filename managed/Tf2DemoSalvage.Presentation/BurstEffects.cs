@@ -888,7 +888,8 @@ public sealed class BurstEffects
                 continue;
             }
 
-            if (!_tracerStarts.TryGetValue(index, out ((float X, float Y, float Z) From, (float X, float Y, float Z) To) path))
+            ((float X, float Y, float Z) From, (float X, float Y, float Z) To) path = (tracer.Start, tracer.End);
+            if (!tracer.IsBeam && !_tracerStarts.TryGetValue(index, out path))
             {
                 (float X, float Y, float Z)? muzzle = TracerMuzzle(tracer);
 
@@ -2428,7 +2429,7 @@ public sealed class BurstEffects
             // The recorder's own weapon is not drawn in his first person, so `bIsInvisible` returns before the parity is read
             // (`c_baseanimating.cpp:3567-3572`): his view model's own flash is the one seen (B945). A weapon a spectator
             // watches in-eye is hidden in `DrawModel` instead (`c_basecombatweapon.cpp:484-493`) and does flash.
-            if (flash.Viewmodel is null && _frame.FirstPerson && flash.Owner is { } own && own == recorder)
+            if (flash.Viewmodel is null && _frame.FirstPerson && _frame.Followed == recorder && flash.Owner is { } own && own == recorder)
             {
                 continue;
             }

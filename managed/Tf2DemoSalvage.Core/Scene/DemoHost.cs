@@ -872,7 +872,7 @@ public sealed class DemoHost : IDisposable
     }
 
     /// <summary>
-    /// `CL_RunPrediction`, and the shots its commands fired, traced before anything else moves (B945): the engine's
+    /// `CL_RunPrediction`, and the shots its commands fired and the swings they landed, traced before anything else moves (B945): the engine's
     /// `FX_FireBullets` runs inside the command.
     /// </summary>
     private void Predict(ClientEntityList list)
@@ -881,6 +881,11 @@ public sealed class DemoHost : IDisposable
         foreach (OwnShot shot in list.OwnShots)
         {
             list.TempEntities?.Shoot(this, shot);
+        }
+
+        foreach (OwnSmack smack in list.OwnSmacks)
+        {
+            list.TempEntities?.Smack(this, smack);
         }
     }
 

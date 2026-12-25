@@ -31,7 +31,7 @@ public sealed class OwnShotsProbe : IProbe
     public string Name => "ownshots";
 
     /// <inheritdoc/>
-    public string Summary => "the recorder's own shots by weapon, carried by the demo and made by the client: ownshots <pov demo> [toTick] [sounds]";
+    public string Summary => "the recorder's own shots by weapon, carried by the demo and made by the client: ownshots <pov demo> [toTick] [sounds] [ticks a frame | irregular]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -45,50 +45,25 @@ public sealed class OwnShotsProbe : IProbe
             return;
         }
 
-        byte[] file = File.ReadAllBytes(path);
-        if (ProbeInstall.Game(output) is not { Archives: { IsEmpty: false } archives } game ||
-            ProbeInstall.Map(DemoHeader.Parse(file).MapName) is not { } mapPath)
+        if (OwnShotsRig.Open(File.ReadAllBytes(path), output) is not { } rig)
         {
-            output.WriteLine("The game or the map could not be found.");
             return;
         }
 
         int to = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : int.MaxValue;
-        IPlayerAppearance appearance = DemoAppearance.Ensure(DemoAppearance.None, demo: null, game, NullLogger.Instance);
-        LoadedMap map = LoadedMap.Read(
-            File.ReadAllBytes(mapPath), game, null, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
-        AttributeHooks? hooks = game.Weapons.Items is { } schema ? new AttributeHooks(schema) : null;
-        TfWeaponData scripts = new(one => game.HudArchives.Read(one));
-        scripts.Precache();
-
-        ClientSoundWorld world = new(SoundScriptCatalog.Load(archives.Read).Entries, map.Level, map.ImpactDecals, game.Surfaces)
-        {
-            WeaponSound = game.WeaponSound,
-            Items = game.Weapons.Items,
-        };
-        ClientFrameSounds sounds = new(() => world);
-        ClientShots shots = new(() => map.Shots, () => appearance);
-        OwnPrediction prediction = new(
-            new RecorderPrediction(() => map.Level)
-            {
-                Hooks = () => hooks,
-                GroundSurface = trace => map.ImpactDecals is { } decals ? game.Surfaces?.GetSurfaceData(decals.SurfacePropOfTrace(trace)) : null,
-            },
-            new TfWeaponPrediction(scripts, hooks, game.Weapons.Items));
+        (ClientFrameSounds sounds, ClientShots shots) = (rig.Sounds, rig.Shots);
 
         Dictionary<string, Row> rows = [];
         Dictionary<int, float> fired = [];
-        SortedDictionary<string, int> carriedSounds = new(StringComparer.Ordinal);
-        SortedDictionary<string, int> madeSounds = new(StringComparer.Ordinal);
+        SortedDictionary<string, List<int>> carriedSounds = new(StringComparer.Ordinal);
+        SortedDictionary<string, List<int>> madeSounds = new(StringComparer.Ordinal);
         (int Tracer, int Impact, int Shot, int Flash, int Sent, int Made, int Blood) at = default;
         List<(int Shot, int Tick, int Struck, Vector3 At)> hits = [];
         List<(int Tick, int Entity, (float X, float Y, float Z) At)> blood = [];
         int frames = 0;
         int landings = 0;
 
-        foreach ((DemoHost host, HostFrame _) in HostTicks.Frames(
-            file, ProbeInstall.LevelFacts(file, game), ProbeInstall.Interp(), shots, sounds: sounds,
-            players: (game, appearance), prediction: prediction))
+        foreach ((DemoHost host, HostFrame _) in rig.Frames(Pace(arguments.ElementAtOrDefault(3))))
         {
             if (host.PlaybackTick > to)
             {
@@ -203,22 +178,36 @@ public sealed class OwnShotsProbe : IProbe
         }
     }
 
-    private static void Heard(SceneSound sound, int recorder, Row held, ref int count, SortedDictionary<string, int> names)
+    /// <summary>How long each frame is: one tick, a number of ticks (2.2222 is 30 frames a second), or `irregular`, from a tenth to seven.</summary>
+    private static Func<int, float>? Pace(string? asked) => asked switch
+    {
+        null or "1" => null,
+        "irregular" => static number => new[] { 1f, 0.1f, 3.7f, 1.2f, 7f, 0.5f, 2.2f, 5f }[number % 8],
+        _ => _ => float.Parse(asked, CultureInfo.InvariantCulture),
+    };
+
+    private static void Heard(SceneSound sound, int recorder, Row held, ref int count, SortedDictionary<string, List<int>> names)
     {
         if (sound.EntityIndex == recorder && !sound.IsStop)
         {
             count++;
             string name = $"{held.Name}: {sound.Script ?? sound.Name}";
-            names[name] = names.GetValueOrDefault(name) + 1;
+            if (!names.TryGetValue(name, out List<int>? ticks))
+            {
+                names[name] = ticks = [];
+            }
+
+            ticks.Add(sound.Tick);
         }
     }
 
-    private static void List(TextWriter output, string title, SortedDictionary<string, int> names)
+    /// <summary>Each sound with how often, and the first ticks to compare the two lists by.</summary>
+    private static void List(TextWriter output, string title, SortedDictionary<string, List<int>> names)
     {
         output.WriteLine($"{title}:");
-        foreach ((string name, int count) in names)
+        foreach ((string name, List<int> ticks) in names)
         {
-            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {count,6} {name}"));
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"  {ticks.Count,6} {name} at {string.Join(' ', ticks.Take(120))}"));
         }
     }
 

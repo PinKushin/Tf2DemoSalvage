@@ -1195,7 +1195,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         Prediction().Run(list, Command(10f, buttons), firstTime: true);
 
         (weapon.Weapon.ChargeBeginTime, weapon.Weapon.Clip1).ShouldBe((chargeAfter, clip));
-        list.OwnSounds.Count.ShouldBe(8 - clip);
+        list.OwnSounds.Any(static own => own.Slot == "single_shot").ShouldBe(clip == 7);
     }
 
     /// <summary>

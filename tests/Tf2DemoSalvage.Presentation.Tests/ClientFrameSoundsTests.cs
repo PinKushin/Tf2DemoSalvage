@@ -5,6 +5,7 @@ using System.Text;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
@@ -52,7 +53,7 @@ public sealed class ClientFrameSoundsTests
     }
 
     private static Dictionary<string, SoundScriptEntry> Scripts() =>
-        new[] { "Water.StepLeft", "Water.StepRight", "Wade.StepLeft", "Wade.StepRight", "Test.Reload" }.ToDictionary(
+        new[] { "Water.StepLeft", "Water.StepRight", "Wade.StepLeft", "Wade.StepRight", "Test.Reload", "Weapon_RPG.Reload", "Weapon_QuakeRPG.Reload" }.ToDictionary(
             static name => name,
             static name => new SoundScriptEntry(name, 4, new SoundRange(0.9f, 0.9f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), [$"{name}.wav"]),
             StringComparer.OrdinalIgnoreCase);
@@ -259,6 +260,69 @@ public sealed class ClientFrameSoundsTests
         SceneSound made = Made(host).Skip(before).ShouldHaveSingleItem();
         (made.Name, made.EntityIndex, made.FromAttachment, made.Order.Phase).ShouldBe(("Test.Reload.wav", Player, false, ClientSoundPhase.Prediction));
         asked.ShouldBe([(weapon.Item?.DefinitionIndex, "CTFRocketLauncher", weapon.Team, "burst")]);
+    }
+
+    /// <summary>
+    /// `CTFPlayer::ModifyEmitSoundParams` (`tf_player_shared.cpp:12193-12202`) hands what is emitted from him to the weapon he
+    /// holds, and `CTFRocketLauncher`'s renames the stock reload with `centerfire_projectile` on
+    /// (`tf_weapon_rocketlauncher.cpp:222-225`): the Original's view model asks for `Weapon_RPG.Reload` and TF2 plays Quake's.
+    /// The controls: the stock launcher, and another sound.
+    /// </summary>
+    [TestCase(35, "Weapon_RPG.Reload", "Weapon_QuakeRPG.Reload")]
+    [TestCase(18, "Weapon_RPG.Reload", "Weapon_RPG.Reload")]
+    [TestCase(35, "Test.Reload", "Test.Reload")]
+    public void Frame_AReloadWithACenterFireLauncherHeld_IsQuakes(int item, string emitted, string heard)
+    {
+        ClientSoundWorld world = World with
+        {
+            Items = ItemSchema.Read(Encoding.UTF8.GetBytes("""
+                "items_game"
+                {
+                    "attributes" { "1" { "name" "centerfire" "attribute_class" "centerfire_projectile" "description_format" "value_is_additive" } }
+                    "items"
+                    {
+                        "18" { "name" "stock" }
+                        "35" { "name" "original" "attributes" { "centerfire" { "attribute_class" "centerfire_projectile" "value" "1" } } }
+                    }
+                }
+                """)),
+        };
+        using DemoHost host = Host(Walking(waterLevel: 0, recorder: true, weaponItem: item), StudioEvent.FootstepId, world: world);
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        ClientEntity weapon = list.Get(list.Get(Player)?.ActiveWeapon ?? -1).ShouldNotBeNull();
+        weapon.ClassName.ShouldBe("CTFRocketLauncher", "the control");
+
+        // The fixture's weapon declares no attribute container, so its item is set here.
+        weapon.Item = new SceneItem(weapon.Index, weapon.ClassName, item, new EconAttributeWire([], [], HasValidItemId: false), IsWeapon: true);
+        int before = Made(host).Count;
+
+        list.AddOwnSound(new OwnSound(weapon.Index, string.Empty, emitted));
+        list.ClientSounds.ShouldNotBeNull().Frame(host);
+
+        SceneSound made = Made(host).Skip(before).ShouldHaveSingleItem();
+        (made.Name, made.EntityIndex).ShouldBe(($"{heard}.wav", Player));
+    }
+
+    /// <summary>
+    /// A charge (`CTFPipebombLauncher::PrimaryAttack`, `tf_weapon_pipebomblauncher.cpp:217`) is the launcher's own sound, so what its
+    /// `StopSound` ends is on the launcher too, by the script's wave and channel (`SoundEmitterSystem.cpp:865-879`).
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Frame_HisLaunchersCharge_StartsAndStopsOnTheLauncher(bool stops)
+    {
+        using DemoHost host = Host(Walking(waterLevel: 0, recorder: true, weaponItem: 35), StudioEvent.FootstepId);
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        int weapon = list.Get(Player)?.ActiveWeapon ?? -1;
+        int before = Made(host).Count;
+
+        list.AddOwnSound(new OwnSound(weapon, string.Empty, "Test.Reload") { FromWeapon = true, Stops = stops });
+        list.ClientSounds.ShouldNotBeNull().Frame(host);
+
+        SceneSound made = Made(host).Skip(before).ShouldHaveSingleItem();
+        (made.Name, made.EntityIndex, made.Channel, made.IsStop, made.Order.Phase).ShouldBe(("Test.Reload.wav", weapon, 4, stops, ClientSoundPhase.Prediction));
     }
 
     /// <summary>`if ( !IsLocalPlayer() ) EmitSound( options )` (`c_tf_player.cpp:9194-9200`).</summary>

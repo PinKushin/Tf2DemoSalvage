@@ -36,6 +36,12 @@ public readonly record struct ShotTracer(
 
     /// <summary>For the local player's own predicted shot, the right of his view (<see cref="OwnShotWeapon.ViewRight"/>); null otherwise.</summary>
     public Vector3? OwnRight { get; init; }
+
+    /// <summary>
+    /// Whether it is a sniper rifle's beam rather than a tracer (`MaybeDrawRailgunBeam`, `tf_player_shared.cpp:10094-10140`): drawn from
+    /// <see cref="Start"/> as it stands, with no muzzle to find and no whiz.
+    /// </summary>
+    public bool IsBeam { get; init; }
 }
 
 /// <summary>One bullet the world or a player stopped — `UTIL_ImpactTrace`'s trace (B415).</summary>
@@ -344,6 +350,16 @@ public sealed class HitscanTracers
                     Place = shot.TempEntity,
                 });
 
+            if (shot.Own?.Beam is { } beam)
+            {
+                tracers.Add(new ShotTracer(
+                    index, bullet, shot.Tick, shot.Shooter, weapon, beam.System, (beam.From.X, beam.From.Y, beam.From.Z), stopped, end)
+                {
+                    Place = shot.TempEntity,
+                    IsBeam = true,
+                });
+            }
+
             if ((count++ % frequency) != 0 || effect is null)
             {
                 continue;
@@ -429,9 +445,16 @@ public sealed class HitscanTracers
             }
         }
 
-        systems.UnionWith([MinigunTracer, MinigunTracer + Critical]);
+        // `CTFSniperRifle::Precache`'s beams and the fizzle of one that would not fire.
+        systems.UnionWith([MinigunTracer, MinigunTracer + Critical, RailgunBeam + "_red", RailgunBeam + "_blue", SniperFizzle]);
         return [.. systems];
     }
+
+    /// <summary>`MaybeDrawRailgunBeam`'s system, before its team's suffix.</summary>
+    internal const string RailgunBeam = "dxhr_sniper_rail";
+
+    /// <summary>`HandleNoScopeFireDeny`'s (`tf_weapon_sniperrifle.cpp:718-731`).</summary>
+    internal const string SniperFizzle = "dxhr_sniper_fizzle";
 
     /// <summary>`GetTracerType`'s minigun answer.</summary>
     private const string MinigunTracer = "BrightTracer";

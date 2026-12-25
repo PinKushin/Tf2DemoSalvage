@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// has one bone at its owner's origin and one hitbox, 10 units about it in x, so a man at 300 is struck at 290 by his
 /// hitbox and would be at 276 by his collision box.
 /// </remarks>
-public sealed class ClientShotsPlayerConformanceTests
+public sealed partial class ClientShotsPlayerConformanceTests
 {
     private const int Red = 2;
     private const int Blue = 3;
@@ -106,7 +106,8 @@ public sealed class ClientShotsPlayerConformanceTests
     /// The recorder's own shot (B945) through the same `FX_FireBullets` as anyone's: stopped by the man's hitbox, on the
     /// host's tick, and numbered after the shot the wire carried. Predicted again it leaves nothing, but its bullet still
     /// took its turn of `tracerCount`: the wire's shot, the re-run's and the first-time one count 0, 1 and 2, and every other
-    /// draws. Without the re-run the last would count 1 and draw nothing.
+    /// draws. Without the re-run the last would count 1 and draw nothing. Its own number is 1 either way: the re-runs differ between
+    /// a seek and the playthrough (D270), and its decal and sounds are drawn by it.
     /// </summary>
     [TestCase(true, 1)]
     [TestCase(false, 0)]
@@ -137,7 +138,7 @@ public sealed class ClientShotsPlayerConformanceTests
 
         shots.Impacts.Count.ShouldBe(2);
         ShotImpact impact = shots.Impacts[1];
-        (impact.Struck, impact.Shot, impact.Tick, impact.FrameTick, impact.Place).ShouldBe((Scout, rerun ? 2 : 1, host.PlaybackTick, host.PlaybackTick, 0));
+        (impact.Struck, impact.Shot, impact.Tick, impact.FrameTick, impact.Place).ShouldBe((Scout, 1, host.PlaybackTick, host.PlaybackTick, 0));
         impact.End.X.ShouldBe(290f, 0.01f);
         shots.Tracers.Count.ShouldBe(tracers, "the wire's shooter holds nothing here, so his bullet counts and draws none");
         shots.Tracers.ShouldAllBe(tracer => tracer.OwnRight == right && tracer.Effect == "bullet_red");
@@ -177,7 +178,7 @@ public sealed class ClientShotsPlayerConformanceTests
             .ShouldHaveSingleItem().Struck.ShouldBe(Scout);
 
     /// <summary>A solid entity at x, its collision box 30 about it and its hitbox 10 (<see cref="Model"/>).</summary>
-    private static SyntheticEffects.Placed Solid(float x, int team, int type = 2, int flags = 0, int group = 21, int owner = -1) =>
+    private static SyntheticEffects.Placed Solid(float x, int team, int type = 2, int flags = 0, int group = 21, int owner = -1, bool sapped = false) =>
         new(
             Dispenser,
             SyntheticEffects.SolidClass,
@@ -192,6 +193,7 @@ public sealed class ClientShotsPlayerConformanceTests
                 ["m_CollisionGroup"] = PropertyValue.FromInt(group),
                 ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(team),
                 ["m_hOwnerEntity"] = PropertyValue.FromInt(owner),
+                ["m_bHasSapper"] = PropertyValue.FromInt(sapped ? 1 : 0),
             });
 
     private const int Dispenser = 50;

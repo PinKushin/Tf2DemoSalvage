@@ -447,7 +447,13 @@ public sealed class ClientEntityPackets(
                 state.Integer("DT_TFGameRules.m_bPowerupMode") is { } powerup ? powerup != 0 : rules.PowerupMode,
                 state.Integer("DT_TFGameRules.m_nMatchGroupType") ?? rules.MatchGroup,
                 Exists: true,
-                MannVsMachine: state.Integer("DT_TFGameRules.m_bPlayingMannVsMachine") is { } bots ? bots != 0 : rules.MannVsMachine);
+                MannVsMachine: state.Integer("DT_TFGameRules.m_bPlayingMannVsMachine") is { } bots ? bots != 0 : rules.MannVsMachine,
+                ForceUpgrades: state.Integer("DT_TFGameRules.m_nForceUpgrades") ?? rules.ForceUpgrades);
+        }
+
+        if (entity.Projectile == ProjectileKind.Pipebomb)
+        {
+            entity.Launcher = table.Resolve(state.Integer("DT_TFProjectile_Pipebomb.m_hLauncher"));
         }
 
         if (entity.IsTfWeapon)
@@ -459,6 +465,7 @@ public sealed class ClientEntityPackets(
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
             entity.MuzzleFlashParity = state.Integer(MuzzleFlashFeed.ParityKey) ?? 0;
+            entity.PipebombCount = state.Integer("DT_PipebombLauncherLocalData.m_iPipebombCount") ?? entity.PipebombCount;
             if (sent.ConsecutiveShots)
             {
                 entity.ConsecutiveShots = state.Integer(EntityState.ConsecutiveShotsKey) ?? entity.ConsecutiveShots;

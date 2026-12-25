@@ -30,6 +30,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_commandsPredicted",
         "_serverCommandsAcknowledged",
         "_previousAckHadErrors",
+        "_weaponsHadErrors",
         "_observing",
         "_errorTickBase",
         "<RandomStream>k__BackingField",
@@ -51,6 +52,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_landingsFrame",
         "_ownSounds", // the same frame's sounds of his weapons (B945)
         "_ownShots", // the last prediction pass's shots, traced as it ends
+        "_ownSmacks", // and its melee landings, likewise
+        "<PredictionTickCount>k__BackingField", // that pass's own clock
         "_fired", // the frame's animation events, forgotten as the next frame begins
         "_brokenGuitars", // the same frame's broken guitars
         "_queuedInUpdate", // false again as each walk of the data change queue ends

@@ -1080,17 +1080,18 @@ public sealed class BurstEffectsStepTests
 
     /// <summary>
     /// The local player's weapon is not visible in his own first person, so `DoAnimationEvents` returns before its parity
-    /// (`c_baseanimating.cpp:3567-3572`, B945); in third person, and for anyone else's, it flashes.
+    /// (`c_baseanimating.cpp:3567-3572`, B945); in third person, in another's eyes, and for anyone else's, it flashes.
     /// </summary>
-    [TestCase(Soldier, true, 0)]
-    [TestCase(Soldier, false, 1)]
-    [TestCase(Scout, true, 1)]
-    public void StepOver_TheRecordersWorldWeapon_FlashesOnlyOutsideHisEyes(int owner, bool firstPerson, int flashes)
+    [TestCase(Soldier, true, Soldier, 0)]
+    [TestCase(Soldier, false, Soldier, 1)]
+    [TestCase(Soldier, true, Scout, 1)]
+    [TestCase(Scout, true, Scout, 1)]
+    public void StepOver_TheRecordersWorldWeapon_FlashesOnlyOutsideHisEyes(int owner, bool firstPerson, int followed, int flashes)
     {
         (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
 
         models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
-        bursts.StepOver(Frame(Firing(item: 200, owner), 100, firstPerson: firstPerson, followed: owner), World());
+        bursts.StepOver(Frame(Firing(item: 200, owner), 100, firstPerson: firstPerson, followed: followed), World());
 
         bursts.Bursts.Count.ShouldBe(flashes);
     }

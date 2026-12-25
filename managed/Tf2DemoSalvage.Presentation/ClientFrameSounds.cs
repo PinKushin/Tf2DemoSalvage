@@ -185,7 +185,20 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         // His own guns and swings (`WeaponSound`, B945): the server's sound leaves him out, whatever weapon he holds by now.
         foreach (OwnSound own in list.OwnSounds)
         {
-            if (list.Get(list.LocalPlayer) is { } shooter && list.Get(own.Weapon) is { } weapon)
+            if (list.Get(list.LocalPlayer) is not { } shooter || list.Get(own.Weapon) is not { } weapon)
+            {
+                continue;
+            }
+
+            if (own is { Script: { } ended, Stops: true })
+            {
+                _frame.AddRange(EntitySounds.Stops(tick, weapon.Index, ended, at.Scripts, ClientSoundPhase.Prediction));
+            }
+            else if (own.Script is { } script)
+            {
+                Emit(host, own.FromWeapon ? weapon : shooter, script, fromAttachment: false, at, ClientSoundPhase.Prediction);
+            }
+            else
             {
                 WeaponSound(host, shooter, weapon, own.Slot, ClientSoundPhase.Prediction, at);
             }
@@ -198,14 +211,14 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
                 // "We override sound requests so that we can play them locally on the owning player"
                 // (`c_baseviewmodel.cpp:138-147`): the engine then follows its source, the owner.
                 ClientEntity? owner = entity.IsViewModel && entity.ViewModelOwner is { } index ? list.Get(index) : null;
-                Emit(tick, owner ?? entity, fired.Options, fromAttachment: owner is null, at);
+                Emit(host, owner ?? entity, fired.Options, fromAttachment: owner is null, at);
             }
             else if (fired.Id == AnimationEventList.ExcludePlayerSound && entity.IsPlayer)
             {
                 // `if ( !IsLocalPlayer() ) EmitSound( options )` (`c_tf_player.cpp:9194-9200`); nothing else handles it.
                 if (entity.Index != list.LocalPlayer)
                 {
-                    Emit(tick, entity, fired.Options, fromAttachment: false, at);
+                    Emit(host, entity, fired.Options, fromAttachment: false, at);
                 }
             }
             else if (fired.Id == StudioEvent.FootstepId && host.PlayerOf(entity) is { } stepper)
@@ -247,7 +260,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         if (at.WeaponSound?.Invoke(
                 weapon.Item?.DefinitionIndex, weapon.ClassName, player.PlayerClass, giant ? InvadingGiants : weapon.Team, slot) is { } sound)
         {
-            Emit(host.PlaybackTick, player, sound, fromAttachment: false, at, phase);
+            Emit(host, player, sound, fromAttachment: false, at, phase);
         }
     }
 
@@ -368,7 +381,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     }
 
     private void Emit(
-        int tick, ClientEntity entity, string script, bool fromAttachment, ClientSoundWorld at, ClientSoundPhase phase = ClientSoundPhase.Simulate)
+        DemoHost host, ClientEntity entity, string script, bool fromAttachment, ClientSoundWorld at, ClientSoundPhase phase = ClientSoundPhase.Simulate)
     {
         // `GetAbsOrigin()`. ponytail: a parented entity's is its root parent's, whose offset and turn are not applied; the
         // channel follows the entity wherever the drawn scene has it.
@@ -379,10 +392,28 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         if (EntitySounds.Emit(
-                tick, entity.Index, script, root.LocalOrigin, at.Scripts, emitted: true, phase) is { } sound)
+                host.PlaybackTick, entity.Index, Modified(host, entity, script, at), root.LocalOrigin, at.Scripts, emitted: true, phase) is { } sound)
         {
             Keep(sound with { FromAttachment = fromAttachment });
         }
+    }
+
+    /// <summary>
+    /// `CTFPlayer::ModifyEmitSoundParams` (`tf_player_shared.cpp:12193-12202`): what is emitted from a player goes through the
+    /// weapon he holds, and a rocket launcher with `centerfire_projectile` (the Original) reloads with Quake's sound
+    /// (`tf_weapon_rocketlauncher.cpp:222-225`). *Not here:* the Beggar's Bazooka's own reload and its rising pitch
+    /// (`:198-221`), whose step is the loading that prediction refuses (B947).
+    /// </summary>
+    private static string Modified(DemoHost host, ClientEntity entity, string script, ClientSoundWorld at)
+    {
+        const string Stock = "Weapon_RPG.Reload";
+
+        return script == Stock && entity.IsPlayer && at.Items is { } items &&
+            host.Entities?.Get(entity.ActiveWeapon ?? ClientEntity.NoParent) is { Item: { } weapon } held &&
+            held.ClassName?.StartsWith("CTFRocketLauncher", StringComparison.Ordinal) is true &&
+            AttributeHooks.RoundFloatToInt(new AttributeHooks(items).OnOwnedItem(entity.OwnAttributes, weapon, "centerfire_projectile", 0f)) != 0
+                ? "Weapon_QuakeRPG.Reload"
+                : script;
     }
 
     private void Keep(SceneSound? sound)

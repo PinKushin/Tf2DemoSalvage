@@ -114,7 +114,28 @@ public record struct WeaponSent(
     float InitLaunchTime = 0f,
     float LaunchTime = 0f,
     float ToggleEndTime = 0f,
-    float LastFireTime = 0f);
+    float LastFireTime = 0f)
+{
+    /// <summary>
+    /// `CPredictionCopy`'s compare of the networked fields (`predictioncopy.cpp:900-934`): the times that have one within
+    /// `TD_MSECTOLERANCE`, 0.001 (`basecombatweapon_shared.cpp:2578-2580`, `tf_weaponbase.cpp:238-246`), the rest exactly.
+    /// </summary>
+    /// <param name="networked">What the packet left.</param>
+    /// <returns>Whether nothing differs.</returns>
+    public readonly bool Agrees(WeaponSent networked) =>
+        (this with
+        {
+            NextPrimaryAttack = Within(NextPrimaryAttack, networked.NextPrimaryAttack),
+            NextSecondaryAttack = Within(NextSecondaryAttack, networked.NextSecondaryAttack),
+            TimeWeaponIdle = Within(TimeWeaponIdle, networked.TimeWeaponIdle),
+            LastCritCheckTime = Within(LastCritCheckTime, networked.LastCritCheckTime),
+            ReloadPriorNextFire = Within(ReloadPriorNextFire, networked.ReloadPriorNextFire),
+            LastFireTime = Within(LastFireTime, networked.LastFireTime),
+            EffectBarRegenTime = Within(EffectBarRegenTime, networked.EffectBarRegenTime),
+        }) == networked;
+
+    private static float Within(float predicted, float networked) => MathF.Abs(predicted - networked) <= 0.001f ? networked : predicted;
+}
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>
@@ -187,13 +208,15 @@ public record struct WeaponHeld(
 /// </param>
 /// <param name="StartedFiringAt">A minigun's `m_flStartedFiringAt` (`tf_weapon_minigun.h:161`), its -1 as null: only its spread reads it.</param>
 /// <param name="StartedWindUpAt">A minigun's `m_flStartedWindUpAt`, likewise.</param>
+/// <param name="LastDenySoundTime">A sticky launcher's `m_flLastDenySoundTime` (`tf_weapon_pipebomblauncher.cpp:449-452`), 0 at construction.</param>
+/// <param name="TossTick">The tick a thrown jar's `TossJarThink` waits for (`tf_weapon_jar.cpp:136`), or null for none.</param>
 /// <remarks>
 /// Not kept, as nothing here reads them (D180): `m_iReloadStartClipAmount`, read only to pick the player's reload animation
 /// event, and `m_nIdealSequence`, read only by `MaintainIdealActivity`, whose transition refuses (B947).
 /// </remarks>
 public readonly record struct WeaponUnpredicted(
     int IdealActivity, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false,
-    bool WasTaunting = false, float? StartedFiringAt = null, float? StartedWindUpAt = null);
+    bool WasTaunting = false, float? StartedFiringAt = null, float? StartedWindUpAt = null, float LastDenySoundTime = 0f, int? TossTick = null);
 
 /// <summary>The game rules the weapons read (B862).</summary>
 /// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>
@@ -204,8 +227,19 @@ public readonly record struct WeaponUnpredicted(
 /// Whether a game rules proxy has been received: `TFGameRules()` is null without one, which `IsLoser` asks (`:13659`).
 /// </param>
 /// <param name="MannVsMachine">`m_bPlayingMannVsMachine` (`tf_gamerules.cpp:1517`).</param>
+/// <param name="ForceUpgrades">`m_nForceUpgrades` (`tf_gamerules.cpp:1480`): 1 a map's logic turned upgrades off, 2 on, 0 the mode decides.</param>
 public readonly record struct GameRulesState(
-    int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false, bool MannVsMachine = false);
+    int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false, bool MannVsMachine = false, int ForceUpgrades = 0)
+{
+    /// <summary>`GameModeUsesUpgrades()` (`tf_gamerules.cpp:2156`); `IsBountyMode()` is always false (`tf_gamerules.h:716`).</summary>
+    public bool UsesUpgrades => Upgrades(ForceUpgrades, MannVsMachine);
+
+    /// <summary>The rule behind <see cref="UsesUpgrades"/>.</summary>
+    /// <param name="forced">`m_nForceUpgrades`.</param>
+    /// <param name="mannVsMachine">`m_bPlayingMannVsMachine`.</param>
+    /// <returns>Whether upgrades are in use.</returns>
+    public static bool Upgrades(int forced, bool mannVsMachine) => forced switch { 1 => false, 2 => true, _ => mannVsMachine };
+}
 
 /// <summary>
 /// A TF weapon's crit roll state the client keeps for itself (B862): neither sent nor in the prediction data

@@ -133,5 +133,7 @@ public sealed class TempEntityReceiverConformanceTests
         }
 
         public void Shoot(DemoHost host, OwnShot shot) => throw new System.InvalidOperationException("No recorder predicts here.");
+
+        public void Smack(DemoHost host, OwnSmack smack) => throw new System.InvalidOperationException("No recorder predicts here.");
     }
 }

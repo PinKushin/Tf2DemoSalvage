@@ -171,12 +171,18 @@ prediction rules (`SuppressHostEvents`, `physics_main.cpp:1999`; `basecombatweap
 as it runs his command, and it runs his commands in a demo too, because a point-of-view demo records them. So a parser that
 looks for the recorder's shots in the file finds other players' and never his.
 
+That holds while he predicts his weapons, which is the default: the server suppresses him only `if ( IsPredictingWeapons() )`
+(`player.cpp:3355-3358`, `:3523`; `physics_main.cpp:1997`). A recorder who played with `cl_predictweapons 0` is sent his own
+shots, and a client playing that demo predicts them as well. *Not measured:* no demo known to be one; read this way TF2 doubles
+them too.
+
 What the client's own call has that the wire's has not:
 
 - **The weapon.** `FX_FireBullets` gets a `pWpn` only here. That opens the first-shot bonus (`tf_fx_shared.cpp:344-367`: the
   shot's first bullet goes straight when the last shot is more than 0.25 s old for a weapon of several bullets, 1.25 s for one
-  of a single bullet, unless `mult_spread_scale_first_shot` gives it a variance), `mult_bullets_per_shot` and `fixed_shot_pattern`. Every other shot in a
-  demo is drawn without them, in TF2 too.
+  of a single bullet, unless `mult_spread_scale_first_shot` gives it a variance) and `fixed_shot_pattern`. Every other shot in a
+  demo is drawn without them, in TF2 too. `mult_bullets_per_shot` is not one of these: it is asked of the shooter's active
+  weapon (`tf_fx_shared.cpp:271`, `:303-306`), so a shot off the wire has it as well.
 - **The seed** is the command's prediction seed `& 255` (`tf_weaponbase_gun.cpp:492-507`), and **the angles** are his view plus
   his punch angle, roll included, which the wire's shot zeroes. The punch is predicted as well: a spring that decays each
   command (`gamemovement.cpp:1211-1241`), a kick from the weapon script, a landing's roll.
@@ -188,7 +194,8 @@ What the client's own call has that the wire's has not:
 **A command runs many times and plays once.** The client reruns every command the server has not acknowledged, each frame.
 Sounds and effects belong to the first run (`IsFirstTimePredicted`, `prediction.cpp:1208`). The tracer count is not guarded: a
 rerun of a minigun's shot moves it, so which bullet of the next shot shows a tracer depends on how many commands were
-outstanding. A paused or skipped demo runs no command and so fires nothing twice.
+outstanding. A command run while the server is paused runs with a frame time of 0 (B949); it is still one command, so it fires
+nothing twice.
 
 **The first run is usually in the frame's first of two predictions.** A frame that reads a delta predicts before the entities are
 read and again at its end (finding 118). A list cleared at each prediction held only the second's, which is how the
@@ -201,6 +208,23 @@ stop the packet's copy from flashing it a second time.
 *What the counts could not show:* the client also raises the counter on his world weapon, which the engine never looks at because
 that weapon is not visible to him (`c_baseanimating.cpp:3567-3572`). The port drew it, a second flash in the air beside the
 gun, with every number right. The first picture showed it.
+
+**A swing meets boxes.** `CTFWeaponBaseMelee::Smack` traces a line and then a cube under `MASK_SOLID`, which has no
+`CONTENTS_HITBOX`, so a man and a building stop it with their collision boxes and never their hitboxes (engine.dll
+`ClipRayToCollideable`, `0x18018f510`), and the mark's surface is the model's own `$surfaceprop`. No demo of 26 held a hit sound
+of the recorder's own swing.
+
+**The client is wrong about his clip after every shell, and TF2 knows it.** A reload's round reaches the clip through a view
+model animation event (`tf_weaponbase.cpp:4978`), which runs outside prediction. The next packet disagrees with what the client
+predicted, the engine calls that an error, and it runs the outstanding commands again from the packet. Without that compare
+a rocket fired in the same frame as the packet found an empty clip and was never made. *What was believed first and was wrong:*
+that a count of shots at one tick a frame was a count of shots. A viewer's frames are longer, and at 30 a second one rocket in
+six was missing with every earlier number right.
+
+**A sound's name can change as it is emitted.** `CBaseEntity::EmitSound` first asks the entity to modify it
+(`SoundEmitterSystem.cpp:1235-1252`), and a player asks the weapon in his hands, so the Original turns the stock launcher's reload
+into Quake's though its view model's event names the stock one. The probe listed a reload sound as made, and it was: the wrong
+one. Only the shipped wave matched against TF2's own recording showed it.
 
 Which weapons this covers, how many shots each made beside the server's count, and what is missing: `docs/RISKS.md` B945.
 
