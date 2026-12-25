@@ -216,6 +216,9 @@ public sealed class ClientEntityPackets(
                     entity.Medigun = new ClientMedigun(index);
                 }
 
+                entity.Minigun = entity.IsMinigun ? new ClientMinigun() : null;
+                entity.Flamethrower = string.Equals(state.ClassName, "CTFFlameThrower", StringComparison.Ordinal) ? new ClientFlamethrower() : null;
+
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -291,6 +294,10 @@ public sealed class ClientEntityPackets(
             if (held == entity.IsDormant)
             {
                 ClientEntityList.NotifyShouldTransmit(entity, transmit: held);
+                if (!held)
+                {
+                    entity.Flamethrower?.Dormant(list, entity);
+                }
             }
         }
     }
@@ -462,6 +469,18 @@ public sealed class ClientEntityPackets(
             ReceiveWeapon(ref entity.Weapon, state, table);
             entity.ResetParity = state.Integer(DemoHost.ResetParityKey) is > 0;
             entity.MedigunResistType = state.Integer("DT_WeaponMedigun.m_nChargeResistType") ?? entity.MedigunResistType;
+            if (entity.IsMinigun)
+            {
+                entity.CritShot = state.Integer("DT_WeaponMinigun.m_bCritShot") is > 0;
+            }
+            else if (entity.Flamethrower is not null)
+            {
+                entity.CritFire = state.Integer("DT_WeaponFlameThrower.m_bCritFire") is > 0;
+                entity.HitTarget = state.Integer("DT_WeaponFlameThrower.m_bHitTarget") is > 0;
+                entity.Flames = (
+                    state.Integer("DT_LocalFlameThrower.m_iActiveFlames") ?? 0, state.Integer("DT_LocalFlameThrower.m_iDamagingFlames") ?? 0);
+            }
+
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
             entity.MuzzleFlashParity = state.Integer(MuzzleFlashFeed.ParityKey) ?? 0;
@@ -582,6 +601,7 @@ public sealed class ClientEntityPackets(
         entity.EyeAngles[1] = eyeYaw;
         entity.Flags = state.Flags() ?? 0;
         entity.WaterLevel = state.WaterLevel() ?? 0;
+        entity.RageDraining = state.Integer("DT_TFPlayerSharedLocal.m_bRageDraining") is > 0;
         entity.ModelScale = state.ModelScale() ?? 1f;
         entity.TeleporterTeam = state.Integer("DT_TFPlayerShared.m_nTeamTeleporterUsed") ?? 0;
         entity.EnergyDrinkMeter = state.Number("DT_TFPlayerShared.m_flEnergyDrinkMeter") ?? 0f;

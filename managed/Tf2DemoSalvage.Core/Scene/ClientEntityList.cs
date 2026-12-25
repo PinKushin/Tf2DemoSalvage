@@ -375,6 +375,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         _fired.Clear();
         _ownSounds.Clear();
+        WeaponSounds.ForgetActs();
         Particles.ForgetOrphans();
         _acted = 0;
         _brokenGuitars.Clear();
@@ -406,6 +407,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `CWeaponMedigun::UpdateOnRemove` and its destructor (`tf_weapon_medigun.cpp:459-483`, `:232-256`).
             entity.Medigun?.Removed(this);
+            entity.Minigun?.Removed(this);
+            entity.Flamethrower?.Removed(this);
             CritBoostRemoved(entity);
             if (entity.IsPlayer)
             {
@@ -535,6 +538,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="received">A player as his fields now stand (`DemoHost`), which a crit boost asks about; null for none.</param>
     public void ProcessOnDataChangedEvents(float curtime, Func<ClientEntity, ScenePlayer?>? received = null)
     {
+        // `HudUpdate` → `UpdateAllSystems`, ahead of the frame's render.
+        WeaponSounds.Update(curtime);
+
         // One queued by another's `OnDataChanged` joins the end of the list being walked (`cdll_client_int.cpp:2051-2067`).
         do
         {
@@ -612,7 +618,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 entity.OldResetParity = entity.ResetParity;
                 entity.Barrel = default;
                 entity.WeaponUnpredicted = entity.WeaponUnpredicted with { SmackTime = -1f };
+                entity.Minigun?.Reset(this);
+                entity.Flamethrower?.Reset(this);
             }
+
+            entity.Flamethrower?.DataChanged(this, entity);
 
             if (entity.IsMinigun)
             {
@@ -677,6 +687,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         {
             minigun.Barrel = minigun.Barrel with { Target = 0f };
         }
+
+        minigun.Minigun?.DataChanged(this, minigun);
     }
 
     /// <summary>
@@ -737,14 +749,48 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         bool fast = spin.Velocity != spin.Target && WeaponAttribute(minigun, "mod_minigun_can_holster_while_spinning") != 0;
 #pragma warning restore S1244
         minigun.Barrel = MinigunBarrel.Step(spin, fast, frameTime);
+
+        // "if we've stopped rotating, turn off the wind-down sound" (`:1110-1114`).
+        if (spin.Velocity is not 0f && minigun.Barrel.Velocity is 0f)
+        {
+            minigun.Minigun?.Update(this, minigun, ClientSoundPhase.TempEntities);
+        }
+    }
+
+    /// <summary>The local player's `IsRageDraining()`, which `CTFMinigun::SharedAttack` keeps (`tf_weapon_minigun.cpp:240`).</summary>
+    internal bool LocalRageDraining => Get(LocalPlayer)?.RageDraining is true;
+
+    /// <summary>`CTFWeaponBase::ApplyFireDelay( 1 )` (`tf_weaponbase.cpp:1895-1930`), but for a flare gun's double haste.</summary>
+    internal float FireDelay(ClientEntity weapon)
+    {
+        // `TF_COND_RUNE_HASTE`, `_RUNE_KING`, `_KING_BUFFED` and `_POWERUPMODE_DOMINANT` (`tf_shareddefs.h`).
+        const int RuneHaste = 91, RuneKing = 109, KingBuffed = 113, Dominant = 129;
+
+        float delay = WeaponHook(weapon, "mult_postfiredelay", 1f) - (WeaponHook(weapon, "kill_combo_fire_rate_boost", 0f) * weapon.KillComboCount);
+
+        if (PlayerAt(weapon.WeaponOwner)?.Conditions is not { } conditions)
+        {
+            return delay;
+        }
+
+        if (conditions.Has(RuneHaste))
+        {
+            return delay * (conditions.Has(Dominant) ? 0.75f : 0.5f);
+        }
+
+        return conditions.Has(RuneKing) || conditions.Has(KingBuffed) ? delay * 0.75f : delay;
     }
 
     /// <summary>`CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install.</summary>
-    internal int WeaponAttribute(ClientEntity weapon, string attributeClass)
+    internal int WeaponAttribute(ClientEntity weapon, string attributeClass) =>
+        (int)MathF.Round(WeaponHook(weapon, attributeClass, 0f), MidpointRounding.ToEven);
+
+    /// <summary>`CALL_ATTRIB_HOOK_FLOAT` on a weapon, as <see cref="WeaponAttribute"/>; the value handed in without an install.</summary>
+    internal float WeaponHook(ClientEntity weapon, string attributeClass, float value)
     {
         if (Install?.Invoke() is not { } install)
         {
-            return 0;
+            return value;
         }
 
         AttributeSource[] sources =
@@ -753,7 +799,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             new(null, null, weapon.WeaponOwner is { } owner ? Get(owner)?.OwnAttributes : null),
         ];
 
-        return (int)MathF.Round(install.AttributeHook(attributeClass, 0f, sources), MidpointRounding.ToEven);
+        return install.AttributeHook(attributeClass, value, sources);
     }
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
     internal const float ControlStunAnimTime = 1.5f;
@@ -921,6 +967,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>What the mediguns' sound patches did (<see cref="ClientMedigun"/>), handed by the host.</summary>
     public MedigunSoundFeed MedigunSounds { get; set; } = new();
+
+    /// <summary>The miniguns' and flamethrowers' sound patches (B1023).</summary>
+    public SoundPatches WeaponSounds { get; } = new();
 
     /// <summary>What the crit boosts left outside any player (<see cref="CritBoostGlow"/>), handed by the host.</summary>
     public CritBoostFeed CritBoosts { get; set; } = new();

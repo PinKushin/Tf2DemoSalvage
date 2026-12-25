@@ -1,0 +1,231 @@
+using System;
+
+namespace Tf2DemoSalvage.Core.Scene;
+
+/// <summary>`CTFFlameThrower`'s client sounds (`tf_weapon_flamethrower.cpp:2151-2513`, B1023).</summary>
+/// <remarks>
+/// <code>
+/// OnDataChanged: the carrier alive, the weapon active, and for the local player ammo left:
+///                    state above idle → StartFlame, but not the local player's airblast, which his prediction starts;  idle → StartPilotLight
+///                else StopFlame, StopPilotLight
+/// StartFlame:    airblast → EmitSound( WPN_DOUBLE ), each time.   A crit begun or ended → StopFlame( abrupt ), no start sound this time
+///                StopPilotLight;  nothing playing → SINGLE at 1 fading to 0 over 3.5 s, and the loop (BURST or SPECIAL1) from 0 to 1;
+///                    after a crit's change the loop alone, at 1
+///                m_bHitTarget moved → the hit loop starts or StopHitSound
+/// StopFlame:     a start or loop playing and not abrupt → EmitSound( SPECIAL3 );  both destroyed;  not abrupt → StopHitSound
+/// StopHitSound:  the hit loop destroyed, m_bHitTarget = false — on the entity, so the server's next hit is a change only once it has sent false
+/// the local player's: m_iDamagingFlames / m_iActiveFlames, 1 to 100: from 60 the loop at pitch 140 and "FireHitHard", else 100
+/// </code>
+/// *Not here:* the spin-up sound of `mod_flamethrower_spinup_time` (`:674-703`), which only the local player's prediction plays.
+/// </remarks>
+public sealed class ClientFlamethrower
+{
+    private const int Idle = 0, Secondary = 3;
+
+    /// <summary>`WEAPON_IS_ACTIVE` (`shareddefs.h`).</summary>
+    private const int Active = 2;
+
+    /// <summary>`TF_FLAMETHROWER_MODE_RAINBOW`.</summary>
+    private const int Rainbow = 3;
+
+    private const float Crossfade = 3.5f;
+
+    private const string Start = "single_shot", Loop = "special1", CritLoop = "burst", Pilot = "special2", WindDown = "special3", AirBlast = "double_shot";
+
+    private SoundPatch? _start, _loop, _hit, _accuracy, _pilot;
+
+    /// <summary>`m_bFiringLoopCritical` and `m_bFiringHitTarget`.</summary>
+    private bool _loopCrit, _playsHit;
+
+    /// <summary>`m_bHitTarget`, which the client writes, and the value last received, which alone writes over it.</summary>
+    private bool _hitTarget, _hitReceived;
+
+    /// <summary>`m_flPrevFlameHitRatio`, −1 from `Deploy`.</summary>
+    private float _ratio = -1f;
+
+    /// <summary>`WeaponReset` (`:453-475`), whose `DestroySounds` plays no end.</summary>
+    internal void Reset(ClientEntityList list) => DestroySounds(list, ClientSoundPhase.DataChanged);
+
+    /// <summary>The destructor's `DestroySounds`.</summary>
+    internal void Removed(ClientEntityList list) => DestroySounds(list, ClientSoundPhase.Network);
+
+    /// <summary>`SetDormant( true )` for another player's (`:2262-2279`).</summary>
+    internal void Dormant(ClientEntityList list, ClientEntity gun)
+    {
+        if (gun.WeaponOwner != list.LocalPlayer)
+        {
+            StopFlame(list, gun, abrupt: false, ClientSoundPhase.Network);
+            list.WeaponSounds.Destroy(ref _pilot, ClientSoundPhase.Network);
+        }
+    }
+
+    /// <summary>`OnDataChanged` after its base (`:2151-2255`).</summary>
+    internal void DataChanged(ClientEntityList list, ClientEntity gun)
+    {
+        const ClientSoundPhase Phase = ClientSoundPhase.DataChanged;
+
+        if (gun.HitTarget != _hitReceived)
+        {
+            _hitReceived = gun.HitTarget;
+            _hitTarget = gun.HitTarget;
+        }
+
+        ClientEntity? owner = list.PlayerAt(gun.WeaponOwner);
+        bool local = owner is not null && owner.Index == list.LocalPlayer;
+
+        if (owner is { DeadFlag: false } && gun.Weapon.State == Active && (!local || AmmoOf(owner, gun.Weapon.PrimaryAmmoType) > 0))
+        {
+            if (gun.Weapon.WeaponState <= Idle)
+            {
+                StartPilotLight(list, gun);
+            }
+            else if (gun.Weapon.WeaponState != Secondary || !local)
+            {
+                StartFlame(list, gun);
+            }
+        }
+        else
+        {
+            StopFlame(list, gun, abrupt: false, Phase);
+            list.WeaponSounds.Destroy(ref _pilot, Phase);
+        }
+
+        if (!local)
+        {
+            return;
+        }
+
+        if (_loop is null)
+        {
+            list.WeaponSounds.Destroy(ref _accuracy, Phase);
+        }
+        else
+        {
+            Accuracy(list, gun, _loop);
+        }
+    }
+
+    /// <summary>`:2190-2231`: "We play accent sounds based on accuracy".</summary>
+    private void Accuracy(ClientEntityList list, ClientEntity gun, SoundPatch loop)
+    {
+        const float High = 60f;
+
+        // `GetFlameHitRatio` (`:1992-2003`).
+        float hits = gun.Flames.Active == 0 ? 0.1f : (float)gun.Flames.Damaging / gun.Flames.Active;
+        float ratio = 1f + (Math.Clamp(hits, 0f, 1f) * 99f);
+
+#pragma warning disable S1244 // `if ( m_flFlameHitRatio != m_flPrevFlameHitRatio )`
+        if (ratio == _ratio)
+#pragma warning restore S1244
+        {
+            return;
+        }
+
+        _ratio = ratio;
+        loop.ChangePitch(ratio >= High ? 140f : 100f, 0.1f);
+
+        if (ratio < High)
+        {
+            list.WeaponSounds.Destroy(ref _accuracy, ClientSoundPhase.DataChanged);
+        }
+        else
+        {
+            _accuracy ??= list.WeaponSounds.Play(
+                gun.Index, null, list.FrameTick, ClientSoundPhase.DataChanged, script: "Weapon_FlameThrower.FireHitHard");
+        }
+    }
+
+    private void StartFlame(ClientEntityList list, ClientEntity gun)
+    {
+        const ClientSoundPhase Phase = ClientSoundPhase.DataChanged;
+        SoundPatches sounds = list.WeaponSounds;
+
+        if (gun.Weapon.WeaponState == Secondary)
+        {
+            sounds.Emit(gun.Index, AirBlast, Phase);
+            return;
+        }
+
+        bool turned = _loop is not null && gun.CritFire != _loopCrit;
+        if (turned)
+        {
+            StopFlame(list, gun, abrupt: true, Phase);
+        }
+
+        sounds.Destroy(ref _pilot, Phase);
+
+        if (_start is null && _loop is null)
+        {
+            if (!turned)
+            {
+                _start = sounds.Play(gun.Index, Start, list.FrameTick, Phase);
+                _start.ChangeVolume(0f, Crossfade);
+            }
+
+            _loop = sounds.Play(gun.Index, gun.CritFire ? CritLoop : Loop, list.FrameTick, Phase, volume: turned ? 1f : 0f);
+            _loop.ChangeVolume(1f, turned ? 0f : Crossfade);
+            _loopCrit = gun.CritFire;
+        }
+
+        if (_hitTarget == _playsHit)
+        {
+            return;
+        }
+
+        if (_hitTarget)
+        {
+            _hit = sounds.Play(
+                gun.Index, null, list.FrameTick, Phase,
+                script: list.WeaponAttribute(gun, "set_weapon_mode") == Rainbow ? "Weapon_Rainblower.FireHit" : "Weapon_FlameThrower.FireHit");
+            _playsHit = true;
+        }
+        else
+        {
+            StopHitSound(list, Phase);
+        }
+    }
+
+    private void StopHitSound(ClientEntityList list, ClientSoundPhase phase)
+    {
+        list.WeaponSounds.Destroy(ref _hit, phase);
+        _hitTarget = false;
+        _playsHit = false;
+    }
+
+    private void StopFlame(ClientEntityList list, ClientEntity gun, bool abrupt, ClientSoundPhase phase)
+    {
+        if ((_loop is not null || _start is not null) && !abrupt)
+        {
+            list.WeaponSounds.Emit(gun.Index, WindDown, phase);
+        }
+
+        list.WeaponSounds.Destroy(ref _loop, phase);
+        list.WeaponSounds.Destroy(ref _start, phase);
+
+        if (!abrupt)
+        {
+            StopHitSound(list, phase);
+        }
+    }
+
+    private void StartPilotLight(ClientEntityList list, ClientEntity gun)
+    {
+        if (_pilot is null)
+        {
+            StopFlame(list, gun, abrupt: false, ClientSoundPhase.DataChanged);
+            _pilot = list.WeaponSounds.Play(gun.Index, Pilot, list.FrameTick, ClientSoundPhase.DataChanged);
+        }
+    }
+
+    private void DestroySounds(ClientEntityList list, ClientSoundPhase phase)
+    {
+        list.WeaponSounds.Destroy(ref _start, phase);
+        list.WeaponSounds.Destroy(ref _loop, phase);
+        list.WeaponSounds.Destroy(ref _pilot, phase);
+        list.WeaponSounds.Destroy(ref _accuracy, phase);
+        StopHitSound(list, phase);
+    }
+
+    private static int AmmoOf(ClientEntity player, int type) =>
+        type is >= 0 and < ClientEntity.MaxAmmoSlots ? player.PlayerNetworked.Ammo[type] : 0;
+}

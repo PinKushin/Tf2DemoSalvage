@@ -1023,6 +1023,27 @@ public sealed class ClientEntity
     /// <summary>A `C_WeaponMedigun`'s sound half, set on creation; null for every other class.</summary>
     public ClientMedigun? Medigun { get; internal set; }
 
+    /// <summary>A `CTFMinigun`'s sounds, set on creation; null for every other class (B1023).</summary>
+    public ClientMinigun? Minigun { get; internal set; }
+
+    /// <summary>A `CTFFlameThrower`'s sounds, set on creation; null for every other class (B1023).</summary>
+    public ClientFlamethrower? Flamethrower { get; internal set; }
+
+    /// <summary>A minigun's `m_bCritShot`.</summary>
+    public bool CritShot { get; internal set; }
+
+    /// <summary>A flamethrower's `m_bCritFire` as received.</summary>
+    public bool CritFire { get; internal set; }
+
+    /// <summary>A flamethrower's `m_bHitTarget` as received.</summary>
+    public bool HitTarget { get; internal set; }
+
+    /// <summary>A flamethrower's `m_iActiveFlames` and `m_iDamagingFlames`, sent to its owner alone.</summary>
+    public (int Active, int Damaging) Flames { get; internal set; }
+
+    /// <summary>A player's `m_Shared.m_bRageDraining`, sent to him alone.</summary>
+    public bool RageDraining { get; internal set; }
+
     /// <summary>What a `C_ParticleSystem` starts and stops, set on creation; null for every other class (B986).</summary>
     public ClientParticleSystem? ParticleSystem { get; internal set; }
 

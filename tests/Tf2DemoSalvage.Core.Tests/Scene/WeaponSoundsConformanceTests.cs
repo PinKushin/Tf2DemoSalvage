@@ -1,0 +1,310 @@
+using System.Collections.Generic;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// The minigun's and the flamethrower's own sounds (B1023): what `CTFMinigun::WeaponSoundUpdate` (`tf_weapon_minigun.cpp:1381-1515`) and
+/// `CTFFlameThrower`'s `StartFlame`, `StopFlame` and `StartPilotLight` (`tf_weapon_flamethrower.cpp:2151-2513`) start and destroy, and the
+/// ramps `CSoundEnvelopeController` runs on them (`soundenvelope.cpp`).
+/// </summary>
+/// <remarks>The weapon scripts name the slots: `special1` the wind-up or the fire loop, `special2` the wind-down or the pilot light, and so on.</remarks>
+public sealed class WeaponSoundsConformanceTests
+{
+    private const int Local = 1, Holder = 2, Weapon = 10;
+    private const int Idle = 0, Starting = 1, Firing = 2, Spinning = 3, DryFire = 4;
+    private const int FlameFiring = 2, FlameSecondary = 3;
+    private const float Interval = 0.015f;
+
+    /// <remarks>Each state's sound destroys the one before it (`:1384-1438`, `:1475-1484`).</remarks>
+    [Test]
+    public void Minigun_WoundFiredSpunAndDry_PlaysEachStatesSoundAlone()
+    {
+        Client client = new(minigun: true);
+
+        client.Frame(Idle);
+        client.Heard.ShouldBeEmpty("the control: an idle gun at rest is silent");
+        client.Frame(Starting);
+        client.Heard.ShouldBe(["+special1"]);
+        client.Frame(Firing);
+        client.Heard.ShouldBe(["-special1", "+double_shot"]);
+        client.Frame(Firing);
+        client.Heard.ShouldBeEmpty("the same sound plays on");
+        client.Gun.CritShot = true;
+        client.Frame(Firing);
+        client.Heard.ShouldBe(["-double_shot", "+burst"]);
+        client.Frame(Spinning);
+        client.Heard.ShouldBe(["-burst", "+special3"]);
+        client.Frame(DryFire);
+        client.Heard.ShouldBe(["-special3", "+empty"]);
+    }
+
+    /// <remarks>Idle with the barrel turning is the wind-down, which ends as `UpdateBarrelMovement` brings it to rest (`:1110-1114`).</remarks>
+    [Test]
+    public void Minigun_LetGo_WindsDownUntilTheBarrelRests()
+    {
+        Client client = new(minigun: true);
+        client.Frame(Firing);
+        client.Gun.Barrel = new BarrelSpin(20f, 0.15f, 0f);
+
+        client.Frame(Idle);
+        client.Heard.ShouldBe(["-double_shot", "+special2"]);
+        client.Gun.Barrel.Target.ShouldBe(0f);
+
+        client.List.StandardBlendingRules(Interval);
+        client.List.WeaponSounds.Playing.ShouldHaveSingleItem("the control: 0.1 a frame leaves it turning");
+        client.List.StandardBlendingRules(Interval);
+
+        client.Heard.ShouldBe(["-double_shot", "+special2", "-special2"]);
+    }
+
+    /// <remarks>The Tomislav: no spinning or wind-down loop, but the stop-firing sound from firing (`:1134-1143`), which idling keeps (`:1388-1393`).</remarks>
+    [Test]
+    public void Minigun_WithNoSpinSounds_EndsItsFireWithTheStopSoundAndKeepsIt()
+    {
+        Client client = new(minigun: true, hooked: "minigun_no_spin_sounds");
+        client.Frame(Firing);
+
+        client.Frame(Spinning);
+        client.Heard.ShouldBe(["-double_shot", "+special2"]);
+        client.Frame(Idle);
+        client.Heard.ShouldBeEmpty();
+    }
+
+    /// <remarks>`RemapValClamped( 0.5, 1.5, 0.5, 80, 120 )` under haste: 120, over 0.3 s on a sound already playing (`:1449-1473`).</remarks>
+    [Test]
+    public void Minigun_UnderHaste_RampsItsPitchTo120()
+    {
+        Client client = new(minigun: true);
+        client.Frame(Firing);
+        client.List.WeaponSounds.Playing[0].Pitch.ShouldBe(100);
+
+        client.Owner.Conditions = Conditions(91);
+        client.Frame(Firing);
+        client.Frame(Firing, seconds: 0.15f);
+        client.List.WeaponSounds.Playing[0].Pitch.ShouldBe(110);
+        client.Frame(Firing, seconds: 0.2f);
+        client.List.WeaponSounds.Playing[0].Pitch.ShouldBe(120);
+    }
+
+    /// <remarks>`WeaponReset` and `UpdateOnRemove` destroy it (`:149-153`, `:1149-1155`).</remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Minigun_ResetOrRemoved_IsSilent(bool removed)
+    {
+        Client client = new(minigun: true);
+        client.Frame(Firing);
+
+        if (removed)
+        {
+            client.List.Remove(Weapon);
+        }
+        else
+        {
+            client.Gun.ResetParity = true;
+            client.Frame(Idle);
+        }
+
+        client.List.WeaponSounds.Playing.ShouldBeEmpty();
+    }
+
+    /// <remarks>
+    /// `:2341-2395`: the start sound fades out as the loop fades in, 3.5 s; the pilot light goes, and comes back with the wind-down as it ends
+    /// (`:2418-2487`).
+    /// </remarks>
+    [Test]
+    public void Flamethrower_AFlame_CrossfadesItsStartIntoItsLoop()
+    {
+        Client client = new(minigun: false);
+        client.Frame(Idle);
+        client.Heard.ShouldBe(["+special2"], "the pilot light");
+        client.Frame(FlameFiring);
+        client.Heard.ShouldBe(["-special2", "+single_shot", "+special1"]);
+        client.Volumes.ShouldBe([1f, 0f]);
+
+        client.Frame(FlameFiring, seconds: 1.75f);
+        client.Volumes.ShouldBe([0.5f, 0.5f]);
+        client.Frame(FlameFiring, seconds: 2f);
+        client.Volumes.ShouldBe([0f, 1f]);
+
+        client.Frame(Idle);
+        client.Heard.ShouldBe(["!special3", "-special1", "-single_shot", "+special2"]);
+    }
+
+    /// <remarks>"Set crossfade time to zero so we skip the start sound and go to the loop immediately" (`:2324-2331`), with no wind-down.</remarks>
+    [Test]
+    public void Flamethrower_ACritBegins_TakesTheCritLoopAtOnce()
+    {
+        Client client = new(minigun: false);
+        client.Frame(FlameFiring);
+        client.Gun.CritFire = true;
+
+        client.Frame(FlameFiring);
+
+        client.Heard.ShouldBe(["-special1", "-single_shot", "+burst"]);
+        client.Volumes.ShouldBe([1f]);
+    }
+
+    /// <remarks>
+    /// `:2397-2421`, and `StopHitSound` writes `m_bHitTarget` itself (`:2424-2433`): a flame that ends on a target and begins again hears no
+    /// hit until the server has said false and true again.
+    /// </remarks>
+    [Test]
+    public void Flamethrower_OnATarget_PlaysTheHitLoopUntilItIsStopped()
+    {
+        Client client = new(minigun: false);
+        client.Frame(FlameFiring);
+        client.Gun.HitTarget = true;
+        client.Frame(FlameFiring);
+        client.Heard.ShouldBe(["+Weapon_FlameThrower.FireHit"]);
+
+        client.Frame(Idle);
+        client.Heard.ShouldContain("-Weapon_FlameThrower.FireHit");
+        client.Frame(FlameFiring);
+        client.Heard.ShouldNotContain("+Weapon_FlameThrower.FireHit", "still true, as it was");
+
+        client.Gun.HitTarget = false;
+        client.Frame(FlameFiring);
+        client.Gun.HitTarget = true;
+        client.Frame(FlameFiring);
+        client.Heard.ShouldBe(["+Weapon_FlameThrower.FireHit"]);
+    }
+
+    /// <remarks>Another player's airblast sounds on each update that has it (`:2169-2172`, `:2305-2315`); the local player's is his prediction's.</remarks>
+    [TestCase(Holder, "!double_shot")]
+    [TestCase(Local, null)]
+    public void Flamethrower_AnAirblast_SoundsForAnotherPlayer(int owner, string? heard)
+    {
+        Client client = new(minigun: false, owner);
+
+        client.Frame(FlameSecondary);
+
+        client.Heard.ShouldBe(heard is null ? [] : [heard]);
+    }
+
+    /// <remarks>`IsCarrierAlive()` and `WeaponState() == WEAPON_IS_ACTIVE` (`:2165`), and `SetDormant` (`:2262-2279`).</remarks>
+    [TestCase("dead")]
+    [TestCase("holstered")]
+    [TestCase("dormant")]
+    [TestCase("removed")]
+    public void Flamethrower_ItsOwnerGone_IsSilent(string how)
+    {
+        Client client = new(minigun: false);
+        client.Frame(FlameFiring);
+        client.List.WeaponSounds.Playing.Count.ShouldBe(2, "the control: it burns");
+
+        switch (how)
+        {
+            case "dead":
+                client.Owner.DeadFlag = true;
+                break;
+            case "holstered":
+                client.Gun.Weapon.State = 1;
+                break;
+            case "dormant":
+                client.Gun.Flamethrower!.Dormant(client.List, client.Gun);
+                break;
+            default:
+                client.List.Remove(Weapon);
+                break;
+        }
+
+        if (how is "dead" or "holstered")
+        {
+            client.Frame(FlameFiring);
+        }
+
+        client.List.WeaponSounds.Playing.ShouldBeEmpty();
+    }
+
+    /// <remarks>The local player's empty tank stops it whatever his state says (`:2160-2165`); from 60 in 100 his loop is at 140 with the hard hit (`:2183-2231`).</remarks>
+    [Test]
+    public void Flamethrower_TheLocalPlayers_ReadsHisAmmoAndHisAim()
+    {
+        Client client = new(minigun: false, Local);
+        client.Gun.Weapon.PrimaryAmmoType = 1;
+        client.Frame(FlameFiring);
+        client.List.WeaponSounds.Playing.ShouldBeEmpty("no ammo");
+
+        AmmoCounts full = default;
+        full[1] = 200;
+        client.Owner.PlayerNetworked = client.Owner.PlayerNetworked with { Ammo = full };
+        client.Frame(FlameFiring);
+        client.Gun.Flames = (1, 1);
+        client.Frame(FlameFiring);
+        client.Heard.ShouldBe(["+Weapon_FlameThrower.FireHitHard"]);
+        client.Frame(FlameFiring, seconds: 0.2f);
+        client.List.WeaponSounds.Playing.Single(static one => one.Slot == "special1").Pitch.ShouldBe(140);
+
+        client.Gun.Flames = (0, 0);
+        client.Frame(FlameFiring);
+        client.Heard.ShouldBe(["-Weapon_FlameThrower.FireHitHard"]);
+    }
+
+    private static PlayerConditions Conditions(int one)
+    {
+        int Word(int word) => one / 32 == word ? 1 << (one % 32) : 0;
+
+        return new PlayerConditions(Word(0), Word(1), Word(2), Word(3), Word(4));
+    }
+
+    /// <summary>A weapon, whoever holds it, and the frames its packets land on.</summary>
+    private sealed class Client
+    {
+        private float _curtime = 100f;
+
+        public Client(bool minigun, int owner = Holder, string? hooked = null)
+        {
+            List = new ClientEntityList(static _ => false)
+            {
+                LocalPlayer = Local,
+                Install = () => new FixedFacts(new Dictionary<string, ModelFacts>()) { Hooked = hooked },
+            };
+
+            foreach (int player in (int[])[Local, Holder])
+            {
+                ClientEntity made = List.Create(player);
+                made.IsPlayer = true;
+                made.IsDormant = false;
+            }
+
+            Gun = List.Create(Weapon);
+            Gun.IsDormant = false;
+            Gun.IsTfWeapon = true;
+            Gun.WeaponOwner = owner;
+            Gun.Weapon.State = 2;
+            Gun.HasRenderHandle = true;
+            Gun.IsMinigun = minigun;
+            Gun.Minigun = minigun ? new ClientMinigun() : null;
+            Gun.Flamethrower = minigun ? null : new ClientFlamethrower();
+            Owner = List.Get(owner)!;
+        }
+
+        public ClientEntityList List { get; }
+
+        public ClientEntity Gun { get; }
+
+        public ClientEntity Owner { get; }
+
+        /// <summary>This frame's acts: + a patch started, − destroyed, ! a sound emitted.</summary>
+        public IEnumerable<string> Heard => List.WeaponSounds.Acts.Select(static act => act switch
+        {
+            { Patch: null } => "!" + act.Slot,
+            { Stops: true } => "-" + (act.Patch.Slot ?? act.Patch.Script),
+            _ => "+" + (act.Patch.Slot ?? act.Patch.Script),
+        });
+
+        public IEnumerable<float> Volumes => List.WeaponSounds.Playing.Select(static patch => patch.Volume);
+
+        public void Frame(int state, float seconds = Interval)
+        {
+            _curtime += seconds;
+            List.ForgetFiredEvents();
+            Gun.Weapon.WeaponState = state;
+            Gun.DataChangeEventQueued = true;
+            List.ProcessOnDataChangedEvents(_curtime);
+        }
+    }
+}

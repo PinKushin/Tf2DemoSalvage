@@ -155,6 +155,33 @@ public sealed class SoundPresenterChangeConformanceTests
         sink.Stopped.ShouldBe([(30, Channel, Loop)]);
     }
 
+    /// <summary>
+    /// **A patch's ramp is the host's state** (B1023; `CSoundPatch::Update`, `soundenvelope.cpp:503-560`): each pass that finds a loop at another
+    /// volume or pitch changes it where it plays, and one that finds it as it was does nothing.
+    /// </summary>
+    [Test]
+    public void Update_ALoopThatRamps_IsChangedWhereItPlays()
+    {
+        SceneSound start = Sound(45, Loop, volume: 0f) with { WaveDraw = new ScriptWaveDraw("Weapon_FlameThrower.FireLoop", Emitted: false, default) { Kept = true } };
+        SceneSound half = start with { Volume = 0.5f, Pitch = 140, ChangesVolume = true, ChangesPitch = true };
+        Recording sink = new(NameOf);
+        SoundPresenter presenter = Presenter();
+        void Pass(int tick, params SceneSound[] loops) =>
+            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now: tick * 0.015d, host: new HostReads([], [start], loops));
+
+        Pass(40);
+        Pass(50, start);
+        sink.Played.ShouldBe([Loop], "the control: it starts, silent");
+        sink.Pitched.ShouldBeEmpty();
+
+        Pass(51, half);
+        Pass(52, half);
+
+        sink.Played.ShouldBe([Loop], "never started again");
+        sink.Pitched.ShouldHaveSingleItem().Pitch.ShouldBe(1.4f, 0.001f);
+        sink.Gained[^1].Gain.ShouldBeGreaterThan(0f);
+    }
+
     /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard and made handed to each.</summary>
     private static List<string> PlayedWith(IReadOnlyList<SceneSound>? heard, IReadOnlyList<SceneSound>? made = null)
     {

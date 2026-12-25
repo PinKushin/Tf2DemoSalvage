@@ -114,7 +114,9 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         _sparks = sparks.Count;
 
         // A silent frame, the usual one, asks nothing and allocates nothing.
-        bool silent = spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
+        SoundPatches weapons = list.WeaponSounds;
+        Ramp(weapons);
+        bool silent = weapons.Acts.Count == 0 && spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
             list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0;
         if (silent || world() is not { } at)
         {
@@ -127,6 +129,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         _frame.AddRange(MedigunSounds.For(acts, at.Scripts, at.MedigunMode, act));
+        Weapons(host, list, weapons.Acts, at);
         _frame.AddRange(DecapitationSounds.For(corpses, at.Scripts, corpse));
         Simulated(host, list, at);
         Landed(host, list, at, impacts, impact, dispatches, dispatch);
@@ -146,7 +149,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             SceneSound made = dealt with { Tick = host.PlaybackTick };
             _made.Add(made);
 
-            // Of what this client makes only a medigun's patches are named again; a stop is its start's draw.
+            // Of what this client makes only a medigun's and a weapon's patches are named again; a stop is its start's draw.
             if (made.WaveDraw is { Kept: true } patch && !MedigunSounds.IsDetach(patch.Script))
             {
                 if (made.IsStop)
@@ -161,6 +164,75 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         _frame.Clear();
+    }
+
+    /// <summary>
+    /// Each weapon patch playing (<see cref="SoundPatches"/>, B1023), by its number: its start as made, before the deal, and the volume and
+    /// pitch its loop was last given.
+    /// </summary>
+    private readonly Dictionary<int, (SceneSound Start, float Volume, int Pitch)> _patches = [];
+
+    /// <summary>The ramps of the patches playing since before this frame, on their loops: what the listener hears them at.</summary>
+    private void Ramp(SoundPatches weapons)
+    {
+        foreach (SoundPatch patch in weapons.Playing)
+        {
+            if (_patches.TryGetValue(patch.Id, out (SceneSound Start, float Volume, int Pitch) held) &&
+                (held.Volume, held.Pitch) != (patch.Volume, patch.Pitch) &&
+                held.Start.WaveDraw is { } draw && _loops.TryGetValue(draw, out SceneSound loop))
+            {
+                _patches[patch.Id] = (held.Start, patch.Volume, patch.Pitch);
+                _loops[draw] = Deck.Named(loop with { Volume = patch.Volume, Pitch = patch.Pitch, ChangesVolume = true, ChangesPitch = true });
+            }
+        }
+    }
+
+    /// <summary>What the miniguns and flamethrowers started, ended and emitted, each from the weapon.</summary>
+    private void Weapons(DemoHost host, ClientEntityList list, IReadOnlyList<WeaponSoundAct> acts, ClientSoundWorld at)
+    {
+        foreach (WeaponSoundAct act in acts)
+        {
+            if (act is { Stops: true, Patch: { } ended })
+            {
+                if (_patches.Remove(ended.Id, out (SceneSound Start, float Volume, int Pitch) held))
+                {
+                    _frame.Add(held.Start with { Tick = host.PlaybackTick, IsStop = true, Order = new ClientSoundOrder(act.Phase, 0, 0) });
+                }
+
+                continue;
+            }
+
+            // Deleted in the frame it sounded in: `EntIndex()` is −1 and nothing plays (`soundenvelope.cpp:453-457`).
+            if (list.Get(act.Weapon) is not { } weapon ||
+                (act.Patch?.Script ?? NameOf(host, list.Get(weapon.WeaponOwner ?? ClientEntity.NoParent), weapon, act.Patch?.Slot ?? act.Slot!, at)) is not { } name)
+            {
+                continue;
+            }
+
+            if (act.Patch is not { } patch)
+            {
+                Emit(host, weapon, name, fromAttachment: false, at, act.Phase);
+            }
+            else if (EntitySounds.PlayedPatch(
+                EntitySounds.Emit(host.PlaybackTick, weapon.Index, name, RootOf(weapon).LocalOrigin, at.Scripts, emitted: false, act.Phase), kept: true) is { } played)
+            {
+                SceneSound start = played with { Volume = patch.Volume, Pitch = patch.Pitch };
+                _patches[patch.Id] = (start, patch.Volume, patch.Pitch);
+                _frame.Add(start);
+            }
+        }
+    }
+
+    /// <summary>The entity whose place a parented one's sounds are from; see <see cref="Emit"/>.</summary>
+    private static ClientEntity RootOf(ClientEntity entity)
+    {
+        ClientEntity root = entity;
+        while (root.MoveParent is { } parent)
+        {
+            root = parent;
+        }
+
+        return root;
     }
 
     /// <summary>What the frame's prediction and `Simulate`s played.</summary>
@@ -198,9 +270,14 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             {
                 Emit(host, own.FromWeapon ? weapon : shooter, script, fromAttachment: false, at, ClientSoundPhase.Prediction);
             }
-            else
+            else if (!own.FromWeapon)
             {
                 WeaponSound(host, shooter, weapon, own.Slot, ClientSoundPhase.Prediction, at);
+            }
+            else if (NameOf(host, shooter, weapon, own.Slot, at) is { } blast)
+            {
+                // `StartFlame`'s `EmitSound( filter, entindex(), … )` (`tf_weapon_flamethrower.cpp:2307-2314`).
+                Emit(host, weapon, blast, fromAttachment: false, at, ClientSoundPhase.Prediction);
             }
         }
 
@@ -253,15 +330,23 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     /// <summary>`CBaseCombatWeapon::WeaponSound( slot )` (`basecombatweapon_shared.cpp:1902-1959`): the weapon's sound, from its owner.</summary>
     private void WeaponSound(DemoHost host, ClientEntity player, ClientEntity weapon, string slot, ClientSoundPhase phase, ClientSoundWorld at)
     {
-        // "a define used in replacing visuals via itemdefs" (`tf_weaponbase.cpp:4676-4684`).
-        const int Invaders = 3, InvadingGiants = 4;
-
-        bool giant = weapon.Team == Invaders && host.Frame?.Rules.MannVsMachine is true && host.PlayerOf(player) is { IsMiniBoss: true };
-        if (at.WeaponSound?.Invoke(
-                weapon.Item?.DefinitionIndex, weapon.ClassName, player.PlayerClass, giant ? InvadingGiants : weapon.Team, slot) is { } sound)
+        if (NameOf(host, player, weapon, slot, at) is { } sound)
         {
             Emit(host, player, sound, fromAttachment: false, at, phase);
         }
+    }
+
+    /// <summary>`CTFWeaponBase::GetShootSound` (`tf_weaponbase.cpp:4669-4691`) of a weapon somebody holds, or nobody; null for none.</summary>
+    private static string? NameOf(DemoHost host, ClientEntity? player, ClientEntity weapon, string slot, ClientSoundWorld at)
+    {
+        // "a define used in replacing visuals via itemdefs" (`tf_weaponbase.cpp:4676-4684`).
+        const int Invaders = 3, InvadingGiants = 4;
+
+        bool giant = weapon.Team == Invaders && host.Frame?.Rules.MannVsMachine is true && player is not null &&
+            host.PlayerOf(player) is { IsMiniBoss: true };
+
+        return at.WeaponSound?.Invoke(
+            weapon.Item?.DefinitionIndex, weapon.ClassName, player?.PlayerClass, giant ? InvadingGiants : weapon.Team, slot);
     }
 
     /// <summary>
@@ -385,14 +470,8 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     {
         // `GetAbsOrigin()`. ponytail: a parented entity's is its root parent's, whose offset and turn are not applied; the
         // channel follows the entity wherever the drawn scene has it.
-        ClientEntity root = entity;
-        while (root.MoveParent is { } parent)
-        {
-            root = parent;
-        }
-
         if (EntitySounds.Emit(
-                host.PlaybackTick, entity.Index, Modified(host, entity, script, at), root.LocalOrigin, at.Scripts, emitted: true, phase) is { } sound)
+                host.PlaybackTick, entity.Index, Modified(host, entity, script, at), RootOf(entity).LocalOrigin, at.Scripts, emitted: true, phase) is { } sound)
         {
             Keep(sound with { FromAttachment = fromAttachment });
         }

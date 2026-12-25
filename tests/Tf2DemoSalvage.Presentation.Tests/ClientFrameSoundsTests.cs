@@ -263,6 +263,57 @@ public sealed class ClientFrameSoundsTests
     }
 
     /// <summary>
+    /// A weapon's own patch (B1023): its `GetShootSound` slot's script, from the weapon, at `Play`'s volume times the script's; its ramp is the
+    /// loop's as it stands, no sound of its own; its destruction stops the wave it started.
+    /// </summary>
+    [Test]
+    public void Frame_AWeaponsPatch_StartsRampsAsALoopAndStops()
+    {
+        List<string> asked = [];
+        ClientSoundWorld world = World with
+        {
+            WeaponSound = (_, _, _, _, slot) =>
+            {
+                asked.Add(slot);
+                return "Test.Reload";
+            },
+        };
+        using DemoHost host = Host(Walking(waterLevel: 0, weaponItem: 35), StudioEvent.FootstepId, world: world);
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        ClientFrameSounds sounds = list.ClientSounds.ShouldBeOfType<ClientFrameSounds>();
+        int weapon = list.Get(Player)?.ActiveWeapon ?? -1;
+        int before = Made(host).Count;
+        void Frame()
+        {
+            sounds.Frame(host);
+            list.WeaponSounds.ForgetActs();
+        }
+
+        SoundPatch? patch = list.WeaponSounds.Play(weapon, "special1", host.PlaybackTick, ClientSoundPhase.DataChanged, volume: 0.5f);
+        Frame();
+
+        SceneSound start = Made(host).Skip(before).ShouldHaveSingleItem();
+        (start.Name, start.EntityIndex, start.Pitch, start.IsStop).ShouldBe(("Test.Reload.wav", weapon, 100, false));
+        start.Volume.ShouldBe(0.45f, 0.001f, "half the script's 0.9");
+        asked.ShouldBe(["special1"]);
+
+        patch.ChangeVolume(1f, 0f);
+        patch.ChangePitch(140f, 0f);
+        Frame();
+        Made(host).Count.ShouldBe(before + 1, "a ramp makes no sound");
+        SceneSound loop = sounds.Loops.ShouldHaveSingleItem();
+        (loop.Pitch, loop.ChangesVolume, loop.Tick).ShouldBe((140, true, start.Tick));
+        loop.Volume.ShouldBe(0.9f, 0.001f);
+
+        list.WeaponSounds.Destroy(ref patch, ClientSoundPhase.DataChanged);
+        Frame();
+        SceneSound stop = Made(host)[^1];
+        (stop.Name, stop.EntityIndex, stop.IsStop).ShouldBe(("Test.Reload.wav", weapon, true));
+        sounds.Loops.ShouldBeEmpty();
+    }
+
+    /// <summary>
     /// `CTFPlayer::ModifyEmitSoundParams` (`tf_player_shared.cpp:12193-12202`) hands what is emitted from him to the weapon he
     /// holds, and `CTFRocketLauncher`'s renames the stock reload with `centerfire_projectile` on
     /// (`tf_weapon_rocketlauncher.cpp:222-225`): the Original's view model asks for `Weapon_RPG.Reload` and TF2 plays Quake's.

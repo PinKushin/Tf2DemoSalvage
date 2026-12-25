@@ -705,7 +705,7 @@ public sealed partial class SoundPresenter(
         bool reloads = _repositioned && (from is not { } was || tick < was);
 
         // **A loop is state, so a landing plays the playthrough's** (D270), asked before this pass's are taken as heard.
-        List<SceneSound> loopsNow = landed ? LandingLoops(host, tick, reloads) : [];
+        List<SceneSound> loopsNow = landed ? LandingLoops(host, tick, reloads) : TurnedLoops(host, tick, started: true);
 
         _playedTo = tick;
         HeardPast(host, tick, landed);
@@ -784,7 +784,7 @@ public sealed partial class SoundPresenter(
         }
         else if (loopsNow.Count > 0)
         {
-            starting = loopsNow;
+            starting = [.. starting, .. loopsNow];
         }
 
         // **Dealt before the camera gate**, since `GetParametersForSoundEx` deals in `EmitSoundByHandle` before the engine
@@ -873,7 +873,10 @@ public sealed partial class SoundPresenter(
     /// each playing that the landed host has none of, then a start for each of its that was not playing. A reload has stopped
     /// everything already.
     /// </summary>
-    /// <remarks>ponytail: a loop restarts at its first sample, not where the playthrough's would be.</remarks>
+    /// <remarks>
+    /// Each starts as far in as it has played since its own start, wrapped when its wave loops, so one that has run out starts nothing
+    /// (`DelaySeconds` below 0, `AudioOutput.PlayAt`).
+    /// </remarks>
     private List<SceneSound> LandingLoops(HostReads? host, int tick, bool reloads)
     {
         if (host is not { Loops: { } playing })
@@ -881,16 +884,64 @@ public sealed partial class SoundPresenter(
             return [];
         }
 
-        static bool Holds(IEnumerable<SceneSound> loops, SceneSound loop) =>
-            loops.Any(other => other.EntityIndex == loop.EntityIndex && other.WaveDraw == loop.WaveDraw);
-
         IReadOnlyList<SceneSound> heard = reloads ? [] : _loopsHeard;
+        float interval = SecondsPerTick();
 
         return
         [
             .. heard.Where(loop => !Holds(playing, loop)).Select(loop => loop with { Tick = tick, IsStop = true }),
-            .. playing.Where(loop => !Holds(heard, loop)).Select(loop => loop with { Tick = tick }),
+            .. playing.Where(loop => !Holds(heard, loop)).Select(loop => loop with
+            {
+                Tick = tick,
+                DelaySeconds = (loop.Tick - tick) * interval,
+                ChangesVolume = false,
+                ChangesPitch = false,
+            }),
+            .. TurnedLoops(host, tick, started: false),
         ];
+    }
+
+    private static bool Holds(IEnumerable<SceneSound> loops, SceneSound loop) => loops.Any(other => SamePatch(other, loop));
+
+    private static bool SamePatch(SceneSound one, SceneSound other) =>
+        one.EntityIndex == other.EntityIndex && one.WaveDraw == other.WaveDraw;
+
+    /// <summary>
+    /// The `SND_CHANGE_VOL | SND_CHANGE_PITCH` a ramping patch sends each frame (`CSoundPatch::Update`, `soundenvelope.cpp:503-560`): each of
+    /// the host's loops whose volume or pitch is not what the last pass heard.
+    /// </summary>
+    /// <param name="host">What the host read and made.</param>
+    /// <param name="tick">The tick now played.</param>
+    /// <param name="started">Whether one not heard before counts, its start being among this pass's.</param>
+    private List<SceneSound> TurnedLoops(HostReads? host, int tick, bool started)
+    {
+        if (host is not { Loops: { Count: > 0 } playing })
+        {
+            return [];
+        }
+
+        List<SceneSound> turned = [];
+
+        foreach (SceneSound loop in playing)
+        {
+            if (!loop.ChangesVolume)
+            {
+                continue;
+            }
+
+            int heard = _loopsHeard.FindIndex(other => SamePatch(other, loop));
+            bool differs = heard < 0
+                ? started
+                : (_loopsHeard[heard].Volume, _loopsHeard[heard].Pitch) != (loop.Volume, loop.Pitch);
+
+            if (differs)
+            {
+                // After anything this frame starts.
+                turned.Add(loop with { Tick = tick, Order = new ClientSoundOrder(ClientSoundPhase.TempEntities, int.MaxValue, 0) });
+            }
+        }
+
+        return turned;
     }
 
     /// <summary>One frame's sounds in the order the client makes them: phase first, then tick, then place (B505).</summary>

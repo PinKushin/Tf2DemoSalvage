@@ -1837,6 +1837,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             SetFlameState(FlameSecondary);
             SendWeaponAnim("ACT_VM_SECONDARYATTACK");
             _unpredicted = _unpredicted with { SecondaryAnimTime = _now + SequenceDuration() };
+            _sounds.Add(new OwnSound(_weapon.Index, "double_shot") { FromWeapon = true });
 
             float refire = OnWeapon("mult_airblast_refire_time", 1f);
             if (refire <= 0f)
