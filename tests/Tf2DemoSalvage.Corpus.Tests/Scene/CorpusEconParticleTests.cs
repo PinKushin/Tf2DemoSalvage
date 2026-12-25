@@ -98,7 +98,7 @@ public sealed class CorpusEconParticleTests
         string mapName = Tf2DemoSalvage.Core.Container.DemoHeader.Parse(bytes).MapName;
         MapLocator locator = new(MapProvider.SteamLibraryFile, MapProvider.OwnMapsFolder);
 
-        if (locator.Find(mapName) is not { } map)
+        if (locator.FindAll(mapName).FirstOrDefault() is not { } map)
         {
             Assert.Ignore($"{mapName} is not installed, so no model can be posed");
             return;
