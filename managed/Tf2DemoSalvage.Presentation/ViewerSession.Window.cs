@@ -204,7 +204,10 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         // `PlaybackPresenter`, which knows nothing about a toolkit.
         // A fixed step a frame when a script asks (TF2VIEW_FIXED_FRAME), so two builds play the same moments.
         _playback = new PlaybackPresenter(
-            transport, _time.Over((IElapsedTime?)FixedStepTime.Parse(host.Environment("TF2VIEW_FIXED_FRAME")) ?? host.Clock()));
+            transport, _time.Over((IElapsedTime?)FixedStepTime.Parse(host.Environment("TF2VIEW_FIXED_FRAME")) ?? host.Clock()))
+        {
+            Time = _time,
+        };
         _playedCaptures = PlayedCaptures.Parse(host.Environment("TF2VIEW_PLAY_SHOTS"), out string? refused);
 
         if (refused is not null)
@@ -285,7 +288,6 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         finally
         {
             _console.Triggered -= KeepALaunchOneShot;
-            _console.MovieCommanded = OnMovieCommand;
         }
 
         // What is read once at startup, read now that the configs and the line have run (B816 review 1).
@@ -390,14 +392,20 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         }
 
         _launchOneShots.Clear();
-        _launchMovieCommands.ForEach(OnMovieCommand);
-        _launchMovieCommands.Clear();
+
+        // Held until now, a `wait`ed one a frame ran before the window was up included, so their order stands.
+        _console.MovieCommanded = OnMovieCommand;
 
         if (_launch.MovieRefusal is { } refused)
         {
             FailHeadless(refused);
+            return;
         }
-        else if (_openOnShow is not null)
+
+        _launchMovieCommands.ForEach(OnMovieCommand);
+        _launchMovieCommands.Clear();
+
+        if (_openOnShow is not null)
         {
             Loading = OpenCommandLineDemo();
         }

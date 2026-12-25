@@ -262,7 +262,7 @@ public sealed partial class ViewerSession
 
                 if (_movieFailure is not null || position < asked.To)
                 {
-                    FailLaunchMovie(_movieFailure is not null ? _movieSaid : $"{_movieSaid}; the demo ended before tick {asked.To}");
+                    FailLaunchMovie(_movieFailure is not null ? _movieSaid : $"{_movieSaid}; playback stopped before tick {asked.To}");
                     return;
                 }
 
@@ -270,6 +270,10 @@ public sealed partial class ViewerSession
                 _host.Out.WriteLine(_movieSaid);
                 _window.Close(posted: false);
             }
+        }
+        else if (!_transport.Playing)
+        {
+            FailLaunchMovie($"playback stopped before tick {asked.From}, so no movie was recorded");
         }
         else if (position >= asked.From)
         {
@@ -279,10 +283,6 @@ public sealed partial class ViewerSession
             {
                 FailLaunchMovie(_movieSaid);
             }
-        }
-        else if (!_transport.Playing)
-        {
-            FailLaunchMovie($"the demo ended before tick {asked.From}, so no movie was recorded");
         }
     }
 

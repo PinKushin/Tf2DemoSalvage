@@ -410,9 +410,38 @@ public sealed class ViewerSessionMovieTests
         log.Count("--movie wants").ShouldBe(1);
     }
 
+    /// <remarks>
+    /// Five pictures a second: each is a fifth of a second of the demo, 13.33 ticks. A frame that runs long is held to a tenth,
+    /// and this is not one.
+    /// </remarks>
+    [Test]
+    public async Task RenderFrame_WithAStepLongerThanALongFramesCap_StepsByAllOfIt()
+    {
+        Rig rig = await Open("--autoplay", "+host_framerate", "5", "+startmovie", "clip").ConfigureAwait(false);
+        RunToTheFirstPicture(rig);
+        double first = rig.Session.PlaybackPosition.ShouldNotBeNull();
+
+        Run(rig, 10);
+
+        (rig.Session.PlaybackPosition.ShouldNotBeNull() - first).ShouldBe(2d / PlaybackClock.DefaultIntervalPerTick, 0.01);
+    }
+
+    [Test]
+    public async Task RenderFrame_OnAMovieRunFromUnderAFramePastTheEnd_RecordsNothing()
+    {
+        Rig rig = await Open("--movie", "clip", "12350", "12360", "+host_framerate", "5").ConfigureAwait(false);
+
+        RunToTheClose(rig);
+
+        rig.Exits.ShouldBe([1]);
+        rig.Device.Captured.ShouldBeEmpty();
+    }
+
     [Test]
     public void WindowShown_AfterAMovieLineThatNamesNoClip_ExitsOneAndCloses()
     {
+        string demo = Path.Combine(_folder, "one.dem");
+        File.WriteAllBytes(demo, Core.Tests.SyntheticPlayer.DemoPlayedTo(Map, 100));
         List<int> exits = [];
         using StringWriter output = new();
         using StringWriter error = new();
@@ -423,7 +452,7 @@ public sealed class ViewerSessionMovieTests
             window,
             new FakePlaybackView(),
             log,
-            ["--movie", "clip", "50", "10"],
+            [demo, "--movie", "clip", "50", "10", "+startmovie", "other", "+cl_screenshot_folder", Movies],
             new FpsPanelTests.SolidGdi(),
             new ViewerHost(output, error, exits.Add, static _ => null, static () => new FixedTime(WallSeconds)),
             new MapProvider(
@@ -440,6 +469,8 @@ public sealed class ViewerSessionMovieTests
         exits.ShouldBe([1]);
         error.ToString().ShouldContain("--movie wants");
         window.Count("Close").ShouldBe(1);
+        session.Loading.IsCompletedSuccessfully.ShouldBeTrue("the demo beside it was not opened");
+        Directory.Exists(Movies).ShouldBeFalse("nor the other movie begun");
     }
 
     [TestCase("1000", 734)]

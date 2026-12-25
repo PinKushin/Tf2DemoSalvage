@@ -117,22 +117,22 @@ public sealed class PlaybackClock
     /// <summary>Advances by an interval of real time at a given speed.</summary>
     /// <param name="seconds">How long has passed.</param>
     /// <param name="scale">The speed: a frame's own, which a command inside it may have changed since (B832 review 2).</param>
-    public void Advance(double seconds, double scale)
+    public void Advance(double seconds, double scale) => _position = PositionAfter(seconds, scale);
+
+    /// <summary>Where <see cref="Advance(double, double)"/> would leave the position.</summary>
+    /// <param name="seconds">How long would pass.</param>
+    /// <param name="scale">The speed, negative for reverse.</param>
+    /// <returns>The position, in ticks, within the demo.</returns>
+    public double PositionAfter(double seconds, double scale)
     {
         // At the end, forward time moves nothing: past the last tick only the host's stop ends it (B937, review 1, Gemini).
         if (seconds <= 0 || scale == 0 || (scale > 0 && AtEnd))
         {
-            return;
+            return _position;
         }
 
-        _position = Math.Clamp(_position + TicksIn(seconds, scale), 0, ForwardEnd);
+        return Math.Clamp(_position + (seconds * scale / _intervalPerTick), 0, ForwardEnd);
     }
-
-    /// <summary>How many ticks a time is.</summary>
-    /// <param name="seconds">The seconds.</param>
-    /// <param name="scale">The speed, negative for reverse.</param>
-    /// <returns>The ticks.</returns>
-    public double TicksIn(double seconds, double scale) => seconds * scale / _intervalPerTick;
 
     /// <summary>The real seconds until the position reaches the next whole tick it travels towards at a speed.</summary>
     /// <remarks>A frame's host ticks are the whole ticks it crosses (B838), each run on its own.</remarks>
