@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -176,6 +177,7 @@ public sealed class MapDownloader : IDisposable
     private readonly string _mirror;
     private readonly int _maximumBytes;
     private readonly TimeSpan _stall;
+    private readonly IReadOnlyList<ShippedMap> _shipped;
 
     /// <summary>How long a host has to accept a connection (B894).</summary>
     /// <remarks>
@@ -204,10 +206,15 @@ public sealed class MapDownloader : IDisposable
     /// </remarks>
     public static MapDownloader Create(string folder) =>
         Environment.GetEnvironmentVariable(MirrorVariable) is { Length: > 0 } test
-            ? new MapDownloader(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, folder, test)
+            ? new MapDownloader(
+                new HttpClient { Timeout = Timeout.InfiniteTimeSpan }, folder, test, shipped: ShippedMaps.At(test + "gone/", test + "shipped/"))
 #pragma warning disable CA2000 // `HttpClient(HttpMessageHandler)` owns its handler and disposes it, and this object disposes the client.
             : new MapDownloader(
-                new HttpClient(new SocketsHttpHandler { ConnectTimeout = ConnectWithin }), folder, DefaultMirror, stall: StallAfter);
+                new HttpClient(new SocketsHttpHandler { ConnectTimeout = ConnectWithin }),
+                folder,
+                DefaultMirror,
+                stall: StallAfter,
+                shipped: ShippedMaps.All);
 #pragma warning restore CA2000
 
     /// <summary>Builds a downloader.</summary>
@@ -216,13 +223,15 @@ public sealed class MapDownloader : IDisposable
     /// <param name="mirror">Base URL ending in a slash.</param>
     /// <param name="maximumBytes">Largest file to accept.</param>
     /// <param name="stall">How long a body may send nothing before it is given up on; null waits for ever.</param>
+    /// <param name="shipped">The versions this project hosts, asked after every other source; null for none.</param>
     /// <exception cref="ArgumentNullException">A required argument is null.</exception>
     public MapDownloader(
         HttpClient client,
         string folder,
         string mirror = DefaultMirror,
         int maximumBytes = DefaultMaximumBytes,
-        TimeSpan? stall = null)
+        TimeSpan? stall = null,
+        IReadOnlyList<ShippedMap>? shipped = null)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
@@ -234,6 +243,7 @@ public sealed class MapDownloader : IDisposable
         _mirror = mirror.EndsWith('/') ? mirror : mirror + "/";
         _maximumBytes = maximumBytes;
         _stall = stall ?? Timeout.InfiniteTimeSpan;
+        _shipped = shipped ?? [];
     }
 
     /// <summary>Downloads a map, unless it is already present.</summary>
@@ -281,14 +291,11 @@ public sealed class MapDownloader : IDisposable
 
         string refused = Path.ChangeExtension(destination, ".refused");
 
-        if (!wanted.OrAnotherVersion && File.GetLastWriteTimeUtc(refused) > DateTime.UtcNow - AskAgainAfter)
-        {
-            return null;
-        }
-
+        // A public source's refusal says nothing of what this project hosts, which is asked every time.
+        bool refusedLately = !wanted.OrAnotherVersion && File.GetLastWriteTimeUtc(refused) > DateTime.UtcNow - AskAgainAfter;
         byte[]? another = null;
 
-        foreach (string root in Roots(wanted))
+        foreach (string root in refusedLately ? [] : Roots(wanted))
         {
             foreach ((string suffix, bool compressed) in Forms)
             {
@@ -318,6 +325,16 @@ public sealed class MapDownloader : IDisposable
             }
         }
 
+        foreach (Uri url in Shipped(wanted))
+        {
+            (byte[]? bytes, _) = await TryFetchAsync(url, compressed: true, cancellationToken).ConfigureAwait(false);
+
+            if (bytes is not null && LooksLikeBsp(bytes) && !IsAnotherVersion(bytes, wanted.Checksum))
+            {
+                return await KeepAsync(destination, bytes, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         if (another is null)
         {
             return null;
@@ -331,6 +348,17 @@ public sealed class MapDownloader : IDisposable
 
         await KeepAsync(refused, [], cancellationToken).ConfigureAwait(false);
         return null;
+    }
+
+    /// <summary>Where this project hosts the version wanted, if it does (D299).</summary>
+    private IEnumerable<Uri> Shipped(MapWanted wanted)
+    {
+        string hash = Convert.ToHexString([.. wanted.Checksum ?? []]);
+
+        return _shipped
+            .Where(map => string.Equals(map.Name, wanted.Name, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(map.Hash, hash, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(map => map.From);
     }
 
     /// <summary>How long a version every source answered with another one of is not asked for again (B894).</summary>
@@ -604,7 +632,10 @@ public sealed class MapDownloader : IDisposable
     /// <summary>TEST SEAM (D210's kind): replaces <see cref="DefaultFolder"/>, so a UI test starts with no map cached.</summary>
     public const string CacheVariable = "TF2VIEW_MAP_CACHE";
 
-    /// <summary>TEST SEAM (D210's kind): replaces <see cref="DefaultMirror"/> in <see cref="Create"/>, for a local fake.</summary>
+    /// <summary>
+    /// TEST SEAM (D210's kind): replaces <see cref="DefaultMirror"/> in <see cref="Create"/>, for a local fake; ends in a slash.
+    /// This project's own hosts become its <c>gone/</c> and <c>shipped/</c> folders, so a run against it asks nobody else.
+    /// </summary>
     public const string MirrorVariable = "TF2VIEW_MAP_MIRROR";
 
     /// <summary>Describes a failed attempt for the status line.</summary>

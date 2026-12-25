@@ -12718,3 +12718,20 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
 
+## D299 — an old map nobody else serves comes from two hosts: the owner's archive.org item, then a GitHub release asset (2026-12-24)
+
+**The owner, 2026-12-24**, on old map versions no server has any more: *"if we can find them, we can package them"*. On fetching
+them from the Internet Archive's copy of somebody else's server: *"and if the archive goes down? im not in control of them then"*.
+Then, settling where: *"and yea our own archive to dl from and github release works"*.
+
+**In force.** This carries out D162's fourth source, the files this project ships, for maps:
+- Every file has both hosts, in this order: the owner's archive.org item, then an asset of this repository's `maps` release. A
+  host that is down, or serves other bytes, falls through to the next.
+- They are asked last, after the demo's own `sv_downloadurl` and the FastDL mirror. A file whose hash is not the one the demo
+  recorded is refused.
+- The list is one place, `ShippedMaps.Versions`: a name and a hash. Each file is `NAME.HASH.bsp.bz2` on both hosts.
+- Uploading stays the owner's to approve, file by file (D162). It adds to D162, which named archive.org alone.
+
+**First file:** `cp_snakewater_final1`, revision 1394 (B894). The item name `tf2-demo-salvage-maps` and the release tag `maps`
+are the assistant's choice, not the owner's; both are constants beside the list.
+

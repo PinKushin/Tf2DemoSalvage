@@ -2412,9 +2412,10 @@ public sealed class ViewerSessionTests
         Core.Net.INetMessage[] messages = off ? [new Core.Net.SetConVarMessage([new("sv_allow_wait_command", "0")])] : [];
         await File.WriteAllBytesAsync(demo, Core.Tests.SyntheticPlayer.DemoWithMessagesAt((2, messages))).ConfigureAwait(false);
 
-        // The synthetic demo's map, present so nothing is fetched; it is not a map, which a demo survives (D224).
+        // The synthetic demo's map, in the version its hash names, so nothing is fetched (B894).
         Directory.CreateDirectory(Path.Combine(_folder, "maps"));
-        await File.WriteAllBytesAsync(Path.Combine(_folder, "maps", "cp_process_final.bsp"), [0]).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(
+            Path.Combine(_folder, "maps", "cp_process_final.bsp"), SyntheticBsp.Build(new Dictionary<int, byte[]>())).ConfigureAwait(false);
         using Rig rig = BuildWithAutoexec("bind \"k\" \"wait; togglefullscreen\"\n").WithDevice();
         rig.Session.WindowShown();
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();

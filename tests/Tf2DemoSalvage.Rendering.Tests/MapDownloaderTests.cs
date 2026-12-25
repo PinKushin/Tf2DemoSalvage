@@ -353,6 +353,80 @@ public sealed class MapDownloaderTests
     }
 
     /// <remarks>
+    /// **What this project hosts comes last, and a dead or wrong host falls through to the next** (B894, D299): the mirror
+    /// has another version, the first host is gone, the second serves other bytes under the right name, the third has it.
+    /// </remarks>
+    [Test]
+    public async Task Download_AVersionOnlyThisProjectHosts_IsFetchedFromTheFirstHostThatHasIt()
+    {
+        byte[] map = FakeBsp(4096, seed: 6);
+        MapWanted wanted = new("cp_old", Md5(map));
+        UrlHandler handler = new(
+            (MirrorUrl + "maps/cp_old.bsp.bz2", Bzip2(FakeBsp(4096, seed: 1))),
+            ("https://wrong.invalid/cp_old.bsp.bz2", Bzip2(FakeBsp(4096, seed: 2))),
+            ("https://right.invalid/cp_old.bsp.bz2", Bzip2(map))) { GoneHost = "gone.invalid" };
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl, shipped: Shipped(map));
+
+        string? path = await downloader.TryDownloadAsync(wanted, CancellationToken.None).ConfigureAwait(false);
+
+        (await File.ReadAllBytesAsync(path.ShouldNotBeNull()).ConfigureAwait(false)).ShouldBe(map);
+        handler.Asked.ShouldBe(
+        [
+            MirrorUrl + "maps/cp_old.bsp.bz2",
+            "https://gone.invalid/cp_old.bsp.bz2",
+            "https://wrong.invalid/cp_old.bsp.bz2",
+            "https://right.invalid/cp_old.bsp.bz2",
+        ]);
+    }
+
+    /// <remarks>
+    /// The controls: another version of that map, and another map of that version, ask no host of ours; and a refusal the
+    /// public sources gave earlier this week does not keep this project's own hosts from being asked.
+    /// </remarks>
+    [Test]
+    public async Task Download_AVersionThisProjectDoesNotHost_AsksNoneOfItsHosts()
+    {
+        byte[] map = FakeBsp(4096, seed: 6);
+        UrlHandler handler = new((MirrorUrl + "maps/cp_old.bsp.bz2", Bzip2(FakeBsp(4096, seed: 1))));
+        using MapDownloader before = new(new HttpClient(handler), _folder, MirrorUrl);
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl, shipped: Shipped(map));
+
+        await downloader.TryDownloadAsync(new MapWanted("cp_old", Md5(FakeBsp(4096, seed: 9))), CancellationToken.None).ConfigureAwait(false);
+        await downloader.TryDownloadAsync(new MapWanted("cp_new", Md5(map)), CancellationToken.None).ConfigureAwait(false);
+        handler.Asked.ShouldAllBe(url => url.StartsWith(MirrorUrl, StringComparison.Ordinal));
+
+        await before.TryDownloadAsync(new MapWanted("cp_old", Md5(map)), CancellationToken.None).ConfigureAwait(false);
+        handler.Asked.Clear();
+        await downloader.TryDownloadAsync(new MapWanted("cp_old", Md5(map)), CancellationToken.None).ConfigureAwait(false);
+        handler.Asked.Count.ShouldBe(3);
+        handler.Asked.ShouldAllBe(url => !url.StartsWith(MirrorUrl, StringComparison.Ordinal));
+    }
+
+    /// <remarks>Every file has two places to come from, both over HTTPS, and its hash is a whole MD5 (D299).</remarks>
+    [Test]
+    public void ShippedMaps_EveryVersion_HasTwoHttpsHostsAndAWholeHash()
+    {
+        ShippedMaps.All.ShouldNotBeEmpty();
+
+        foreach (ShippedMap map in ShippedMaps.All)
+        {
+            map.From.Select(url => url.Host).Distinct().Count().ShouldBeGreaterThanOrEqualTo(2);
+            map.From.ShouldAllBe(url => url.Scheme == Uri.UriSchemeHttps && url.AbsolutePath.EndsWith(".bsp.bz2", StringComparison.Ordinal));
+            Convert.FromHexString(map.Hash).Length.ShouldBe(16);
+        }
+    }
+
+    private static ShippedMap[] Shipped(byte[] map) =>
+    [
+        new("cp_old", Convert.ToHexString(Md5(map)),
+        [
+            new Uri("https://gone.invalid/cp_old.bsp.bz2"),
+            new Uri("https://wrong.invalid/cp_old.bsp.bz2"),
+            new Uri("https://right.invalid/cp_old.bsp.bz2"),
+        ]),
+    ];
+
+    /// <remarks>
     /// **A host that cannot be reached is asked once**, not once per form (B894): an old demo names a server long gone,
     /// and the load waits for the map, so each extra try is seconds of the watcher's time.
     /// </remarks>

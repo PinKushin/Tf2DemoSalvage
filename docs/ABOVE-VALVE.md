@@ -14,6 +14,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | Rewind through the real transport bar | D246 | `Transport_JumpBackToTheStart_ShowsIt` |
 | Maps fetched from a mirror | none found | `MapDownloader_TheDefaultMirror_IsHttps` |
 | A demo is drawn on the version of its map it was recorded on, found or fetched by its hash; with that version nowhere, another is drawn and the status says so (TF2 plays a demo on a differing map without a word, engine.dll x64 `0x18008bf10`) | D162, B894 | `PrepareAsync_WithAnotherVersionInstalled_FetchesTheRecordedOne`, `PrepareAsync_WithTheRecordedVersionNowhere_FallsBackToTheInstalledOneAndSaysSo`, `LoadDemo_ItsRecordedMapVersionBesideAnother_DrawsTheRecordedOne` |
+| A map version no server has any more is fetched from this project's own two hosts | D162, D299 | `Download_AVersionOnlyThisProjectHosts_IsFetchedFromTheFirstHostThatHasIt`, `ShippedMaps_EveryVersion_HasTwoHttpsHostsAndAWholeHash` |
 | Export a demo to text and compile it back | none found | `ExportThenCompile_OpenDemo_RebuildsItsBytes` |
 | A demo decompiled to a text trace | ROADMAP Phase 1 | `Main_WithTraceAndAnOutputPath_WritesTheTraceFormatToTheGivenFile` |
 | A chosen HUD is kept | D91 | `SaveThenLoad_ACustomHudPath_KeepsTheChosenHud` |

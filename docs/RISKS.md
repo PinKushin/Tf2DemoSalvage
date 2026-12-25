@@ -47750,14 +47750,17 @@ production. D162 names the field `MapCrc`; it is `MapHash` (finding 43), and D16
    no checksum today, and the versioned name must beat the game folder's `<name>.bsp`, which `Locate` searches first
    (`MapProvider.cs` ~:156-160).
 
-**`cp_snakewater_final1` is at least three maps (2026-12-24).** A player told the owner that every official snakewater is
+**`cp_snakewater_final1` is at least two maps under four hashes (2026-12-24).** A player told the owner that every official snakewater is
 "final1" and old demos of it look wrong. Checked by the recorded `MapHash`, searched for in the first 4 MB of each demo we hold:
 
 | map | `MapHash` | our demos on it |
 |---|---|---|
 | revision 1394, 48,142,936 bytes | `12E3302401B7AFA988A43AC419E04858` | 7 |
 | revision 3281, 59,590,420 bytes, installed today | `89CC5B258F77BF4CC95DFA30CAAF8EB7` | 3 |
-| another, not found | not read out yet | 2: `20210120_2046_cp_snakewater_final1__pray__blu.dem`, `esea_match_14634302.dem` |
+| January 2021's, file not found | `6A960319435BAE179AA5C591499B56A3` | 2: `20210120_2046_cp_snakewater_final1__pray__blu.dem`, `esea_match_14634302.dem` |
+| summer 2021's, file not found | `6C5B7728D0338448CD35323BB11976E9` | 6, not in lcor yet, e.g. `…match-20210808-2022-cp_snakewater_final1.dem` |
+
+Four hashes, not four maps for certain: either of 2021's may be a known revision packed again, which only its file can say.
 
 The control is the installed map's hash turning up in the 2026 demos. Revision 1394 is whole in the Internet Archive's copy of
 `http://fakkelbrigade.eu/maps/cp_snakewater_final1.bsp.bz2` at `20170209225227` (its 2014 copy is cut at 10 MB). So **the
@@ -47781,8 +47784,24 @@ today's. To look for the third: the archive's April 2024 TF2 build, and the map 
 - *Differential*: `corsa_snakewater_11500.dem` at tick 11500, before (revision 3281) and after (revision 1394, fetched from a
   local server through the viewer's own path).
 
+- **The files this project hosts come last** (D299, `ShippedMaps`), each checked by its hash, two hosts a file. *Tested* against a
+  local server whose first host answers 404: the second is used and the picture is byte-identical. Not uploaded yet, so until it
+  is, a user gets the notice.
+
+**Steam by version (D161): possible in code, refused or not is untested** (search only, 2026-12-24). SteamKit2 (3.5.0, 2026-10-19)
+has every step, as DepotDownloader uses them: log on (`LogOnAnonymous`, or `BeginAuthSessionViaQRAsync`), `GetDepotDecryptionKey`,
+`GetManifestRequestCode(depot, app, manifest, branch)`, `GetServersForSteamPipe`, `DownloadManifestAsync`, `DownloadDepotChunkAsync`.
+The gate is the request code: Steam gives none for a manifest it does not want downloaded, and the CDN then answers 401.
+DepotDownloader's README says a publisher can block old manifests and that a logged-in account may succeed where an anonymous
+one fails. A maintainer: *"If you get no manifest code with correct parameters, Steam doesn't want you to download it"* (issue
+577, 2025-01-04). Users report old manifests refused for other games since January 2025 (issues 574, 586, 594, 614); no report on
+TF2 was found. It would take: one test by the owner with his login and one 2014-2017 manifest id of the depot that holds
+`tf/maps` (guides name depot 441 for the shared files; ids are listed by date on SteamDB); if Steam gives the code, a tools
+project on SteamKit2 that fetches the `.bsp` chunks alone, and a table from map hash to manifest id, since Steam does not know
+our hashes.
+
 *Left open*: probes find a map by name (`ProbeInstall.Map`), so a probe on an old demo still reads today's map; the 45 versions
-of installed maps the census in finding 43 counts, not yet looked for; Steam by version (D161), not wired.
+of installed maps the census in finding 43 counts, not yet looked for.
 
 ## B893 — the `res`, `scheme` and `hud` probes do not read the viewer's chosen HUD (2026-11-27) — OPEN
 
