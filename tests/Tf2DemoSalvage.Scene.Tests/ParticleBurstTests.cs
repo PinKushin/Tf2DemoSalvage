@@ -1452,18 +1452,6 @@ public sealed class ParticleBurstTests
             .ShouldBe((ParticleEffects.SeedFor(1), ParticleEffects.SeedFor(2)));
     }
 
-    /// <remarks>A trail's identity is its entity and the tick its track began, since entity indices are reused.</remarks>
-    [Test]
-    public void Update_ANewTrail_IsSeededFromItsEntityAndSpawnTick()
-    {
-        ParticleEffects effects = new();
-        ParticleControlPoint here = new(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
-
-        effects.Update([(7, here, here, 3)], LongLived, Interval, tick: 10);
-
-        effects.TrailEffect(7)!.Particles.Seed.ShouldBe(ParticleEffects.SeedFor((7L << 32) | 7L));
-    }
-
     /// <remarks>
     /// The identity's Fibonacci hash — the upper 32 bits of it times <c>0x9E3779B97F4A7C15</c>, so neighbouring keys land
     /// far apart in the 4,096-entry table — and never 0, which is the engine's "unseeded".

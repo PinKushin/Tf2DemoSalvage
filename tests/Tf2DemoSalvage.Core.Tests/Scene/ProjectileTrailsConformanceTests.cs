@@ -58,7 +58,8 @@ public sealed class ProjectileTrailsConformanceTests
         client.Frame(110, thrown, team, type: type);
 
         SceneEffectDispatch made = client.Made.ShouldHaveSingleItem("once, as it is made");
-        (made.System, made.Entity, made.DamageType, made.Tick, made.Projectile).ShouldBe((system, Shot, Follow, 100, 100 * Client.Interval));
+        (made.System, made.Entity, made.DamageType, made.Tick).ShouldBe((system, Shot, Follow, 100));
+        made.Projectile.ShouldBe((100 * Client.Interval, Client.Place.X, Client.Place.Y, Client.Place.Z));
         client.Stops.ShouldBe([null]);
     }
 

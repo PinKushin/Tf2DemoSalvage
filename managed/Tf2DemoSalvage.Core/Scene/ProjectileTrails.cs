@@ -475,7 +475,7 @@ public sealed class ProjectileTrails
         in Thrown shot, string system, int? attachment = null, ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null) =>
         shot.List.Particles.Create(
             shot.Entity.Index, system, attachment is null ? AbsOriginFollow : PointFollow, attachment ?? -1, shot.List.FrameTick,
-            projectile: shot.Entity.Created?.CurTime ?? 0f, colours: colours);
+            projectile: shot.Entity.Created, colours: colours);
 
     private static void Stop(in Thrown shot, ref int? held)
     {

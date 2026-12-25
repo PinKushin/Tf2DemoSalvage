@@ -12,8 +12,7 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Presentation.Tests;
 
 /// <summary>
-/// A frame's particles as `MainForm.DrawParticles` decided them and as they left it (D214): which projectile carries a
-/// trail (`CTFBaseRocket::CreateTrails`, `PATTACH_POINT_FOLLOW`), the order the batches are joined in, and the glow
+/// A frame's particles as `MainForm.DrawParticles` decided them and as they left it (D214): the order the batches are joined in, and the glow
 /// occlusion gate the sprites and the strips pass through (`PixelVisibility_FractionVisible`, c_pixel_visibility.cpp).
 /// </summary>
 /// <remarks>
@@ -32,9 +31,6 @@ public sealed class FrameParticlesTests
     private static readonly MapLevel Empty = new(
         null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
 
-    private static readonly ParticleSystem Trail = new(
-        "rockettrail", [], [], [], [], [], new Dictionary<string, DmxValue>(StringComparer.Ordinal));
-
     /// <summary>Straight down from five hundred units up, which a viewplane-parallel glow at the origin faces.</summary>
     private static readonly FreeCamera Overhead = new() { Origin = (0f, 0f, 500f), Angles = (90f, 0f, 0f) };
 
@@ -44,8 +40,7 @@ public sealed class FrameParticlesTests
     private static readonly ParticleBatch Strip =
         new([new DetailSpriteVertex(7f, 7f, 7f, 0f, 0f, 1f, 1f, 1f, 1f, 0f, 0f, 0f)], default);
 
-    private static ParticleMap Map(bool trail = true, bool sprite = false) => new(
-        trail ? Trail : null,
+    private static ParticleMap Map(bool sprite = false) => new(
         null,
         null,
         sprite
@@ -70,37 +65,7 @@ public sealed class FrameParticlesTests
         Pose: new ScenePose { RenderMode = RenderModes.WorldGlow, Sprite = SceneSprite.Default });
 
     private static ParticleFrame Frame(int tick, IReadOnlyList<SceneProp>? drawn = null, FreeCamera? viewing = null, bool pixelVisibility = false) =>
-        new(null, tick, viewing ?? Overhead, drawn ?? [], 0.05f, 720, pixelVisibility, WithTails(drawn ?? []), Host: Hosted.Host(Rocket));
-
-    /// <summary>Models whose `trail` attachment is at their origin.</summary>
-    private static FakePosedEntities WithTails(IReadOnlyList<SceneProp> drawn)
-    {
-        FakePosedEntities posed = new();
-
-        foreach (SceneProp prop in drawn)
-        {
-            posed.Named[(prop.EntityIndex, "trail")] = new ParticleControlPoint(
-                new Vector3(prop.Pose.X, prop.Pose.Y, prop.Pose.Z), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ);
-        }
-
-        return posed;
-    }
-
-    private static List<SceneProp> DrawnAt(int tick)
-    {
-        DemoMoments moments = Hosted.Build(Hosted.DemoOf(Rocket).ShouldNotBeNull());
-        List<SceneProp> drawn = [];
-
-        for (int frame = 100; frame <= tick; frame++)
-        {
-            moments.Run(frame, playing: true);
-            moments.Playback.Render(ViewGates.Drawn);
-        }
-
-        moments.PropsInto(drawn);
-
-        return drawn;
-    }
+        new(null, tick, viewing ?? Overhead, drawn ?? [], 0.05f, 720, pixelVisibility, Host: Hosted.Host(Rocket));
 
     private static IReadOnlyList<ParticleBatch> NoStrips(Vector3 forward, Vector3 right, Vector3 up, Func<GlowQuery, float> sees) => [];
 
@@ -125,148 +90,6 @@ public sealed class FrameParticlesTests
         frame.JoinWater([[other]]);
 
         frame.WaterBatches[0].ShouldBe([Strip, other], "after the view's own batches, in order");
-    }
-
-    [Test]
-    public void TrailsOver_ARocketTheFrameDrew_StartsItsTrail()
-    {
-        ParticleEffects particles = new();
-        FrameParticles frame = new(particles, new RecordingLogger());
-        List<SceneProp> drawn = DrawnAt(118);
-
-        drawn.ShouldContain(static prop => prop.ClassName == ParticleEffects.RocketClass, "the control: the demo's rocket is drawn at this tick");
-
-        frame.TrailsOver(Frame(118, drawn), Map()).ShouldBeTrue();
-
-        particles.TrailEffect(SyntheticRocket.RocketEntityIndex).ShouldNotBeNull();
-        particles.TrailEffect(SyntheticRocket.OwnerEntityIndex).ShouldBeNull("its owner is no projectile");
-        particles.Count.ShouldBe(1);
-    }
-
-    /// <remarks>
-    /// `CTFBaseRocket::OnDataChanged` starts the trail at `DATA_UPDATE_CREATED` (`tf_weaponbase_rocket.cpp:222-229`), and only
-    /// `DrawModel` waits 0.2 s, 13.3 ticks (`:237-244`): the rocket is made at 100, so its trail flies from there with no model
-    /// drawn (B1024). *Observed* beside TF2's own movie: ours came in 18 ticks after the shot, already far away.
-    /// </remarks>
-    [Test]
-    public void TrailsOver_ARocketWhoseModelIsNotDrawnYet_StartsItsTrail()
-    {
-        ParticleEffects particles = new();
-        FrameParticles frame = new(particles, new RecordingLogger());
-        List<SceneProp> drawn = DrawnAt(104);
-
-        frame.TrailsOver(Frame(104, drawn), Map()).ShouldBeTrue();
-
-        drawn.Single(static prop => prop.ClassName == ParticleEffects.RocketClass).DrawsNoModel.ShouldBeTrue("the control: too young for its model");
-        particles.TrailEffect(SyntheticRocket.RocketEntityIndex).ShouldNotBeNull();
-    }
-
-    /// <remarks>
-    /// `ParticleProp()->Create( …, PATTACH_POINT_FOLLOW, "trail" )` (`c_tf_projectile_rocket.cpp:67-117`): the attachment's place
-    /// and axes, not the rocket's, and no trail for a model without one (`:61-63`, B1024).
-    /// </remarks>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void TrailsOver_AModelsTrailAttachment_CarriesTheTrailOrThereIsNone(bool has)
-    {
-        ParticleEffects particles = new();
-        FrameParticles frame = new(particles, new RecordingLogger());
-        FakePosedEntities posed = new();
-        ParticleControlPoint tail = new(new Vector3(7f, 8f, 9f), Vector3.UnitZ, Vector3.UnitX, -Vector3.UnitY);
-
-        if (has)
-        {
-            posed.Named[(SyntheticRocket.RocketEntityIndex, "trail")] = tail;
-        }
-
-        frame.TrailsOver(Frame(104, DrawnAt(104)) with { Posed = posed }, Map()).ShouldBeTrue();
-
-        particles.TrailEffect(SyntheticRocket.RocketEntityIndex)?.ControlPoint(0).ShouldBe(tail);
-        particles.Count.ShouldBe(has ? 1 : 0);
-    }
-
-    /// <summary>A replayed trail starts at the attachment as it stood on the rocket's first place, as far off it as it is now.</summary>
-    [Test]
-    public void TailAt_ARocketsFirstPlace_IsItsAttachmentThere()
-    {
-        ParticleControlPoint tail = new(new Vector3(95f, 20f, 31f), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ);
-
-        FrameParticles.TailAt(tail, new ScenePose { X = 100f, Y = 20f, Z = 30f }, new Vector3(10f, 20f, 30f))
-            .ShouldBe(tail with { At = new Vector3(5f, 20f, 31f) });
-    }
-
-    /// <remarks>
-    /// **The trails step on the frame's clock** (B876 session 5m): after a seek, `gpGlobals->curtime` runs on the clock the
-    /// skip left, so a frame handed one hands it to the effects; with none, the client's own stands.
-    /// </remarks>
-    [TestCase(true)]
-    [TestCase(false)]
-    public void TrailsOver_AFrameHandedASeeksClock_StepsTheEffectsOnIt(bool handed)
-    {
-        ParticleEffects particles = new();
-        FrameParticles frame = new(particles, new RecordingLogger());
-        ParticleFrame shown = Frame(118, DrawnAt(118));
-        ClientClock seek = new();
-
-        frame.TrailsOver(handed ? shown with { Clock = seek } : shown, Map()).ShouldBeTrue();
-
-        particles.Clock.ShouldBeSameAs(handed ? seek : shown.Host!.Table!.Clock);
-    }
-
-    /// <remarks>**The frame's moment reaches the trails** (D221): half a tick later is half a tick of simulation.</remarks>
-    [Test]
-    public void TrailsOver_AFrameHalfATickLater_StepsTheTrailByHalfATick()
-    {
-        ParticleEffects particles = new();
-        FrameParticles frame = new(particles, new RecordingLogger());
-        List<SceneProp> drawn = DrawnAt(118);
-
-        // A trail that emits, so it is not empty and replayed from its rocket's start on every call.
-        ParticleMap map = Map() with
-        {
-            RocketTrail = Trail with
-            {
-                Emitters =
-                [
-                    new ParticleFunction(
-                        "emit_continuously",
-                        "emitter",
-                        new Dictionary<string, DmxValue>(StringComparer.Ordinal) { ["emission_rate"] = new(DmxAttributeType.Real, 132d) }),
-                ],
-            },
-        };
-
-        frame.TrailsOver(Frame(118, drawn) with { ShownTick = 118d }, map).ShouldBeTrue();
-        float before = particles.TrailEffect(SyntheticRocket.RocketEntityIndex)!.Particles.Age;
-
-        frame.TrailsOver(Frame(118, drawn) with { ShownTick = 118.5d }, map).ShouldBeTrue();
-
-        (particles.TrailEffect(SyntheticRocket.RocketEntityIndex)!.Particles.Age - before)
-            .ShouldBe(0.5f * Rocket.IntervalPerTick, 1e-6f);
-    }
-
-    [Test]
-    public void TrailsOver_AMapWithNoRocketTrail_StepsNothingAndSaysSo()
-    {
-        ParticleEffects particles = new();
-        FrameParticles frame = new(particles, new RecordingLogger());
-
-        frame.TrailsOver(Frame(118, DrawnAt(118)), Map(trail: false)).ShouldBeFalse("no .pcf, which is every CI run");
-        frame.TrailsOver(Frame(118, DrawnAt(118)), null).ShouldBeFalse();
-
-        particles.Count.ShouldBe(0);
-    }
-
-    [Test]
-    public void TrailsOver_ARocketNoLongerDrawn_LosesItsTrail()
-    {
-        ParticleEffects particles = new();
-        FrameParticles frame = new(particles, new RecordingLogger());
-
-        frame.TrailsOver(Frame(118, DrawnAt(118)), Map());
-        frame.TrailsOver(Frame(111, []), Map());
-
-        particles.TrailEffect(SyntheticRocket.RocketEntityIndex).ShouldBeNull("offered every frame: a rocket not offered is gone");
     }
 
     [Test]

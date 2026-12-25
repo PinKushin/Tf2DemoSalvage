@@ -98,7 +98,7 @@ public readonly record struct SceneEffectDispatch(
     /// For one a projectile's class made on it (<see cref="ProjectileTrails"/>), when the client made the projectile
     /// (<see cref="ClientEntity.Created"/>), which tells it from a later entity in its place; else null.
     /// </summary>
-    public float? Projectile { get; init; }
+    public (float CurTime, float X, float Y, float Z)? Projectile { get; init; }
 }
 
 /// <summary>What a view model's particle event needs that only the install and the view know (B963).</summary>
@@ -285,7 +285,7 @@ public sealed class EffectDispatchFeed
         float? skip = null,
         IReadOnlyList<(int Point, int Entity)>? points = null,
         bool whoeverWatches = false,
-        float? projectile = null,
+        (float CurTime, float X, float Y, float Z)? projectile = null,
         ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null)
     {
         Create(new SceneEffectDispatch(

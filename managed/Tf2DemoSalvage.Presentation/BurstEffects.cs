@@ -803,12 +803,12 @@ public sealed class BurstEffects
         {
             if (entity is { Projectile: not ProjectileKind.None, Created: { } made })
             {
+                string tail = entity.Arrow == ArrowFamily.None ? "trail" : "muzzle";
+
                 _drawn.KeepShot(tick, entity.Index, new DrawnShot(
-                    made.CurTime,
+                    made,
                     _models.AbsOrigin(entity.Index) ?? StandsAt(entity),
-                    entity.Projectile == ProjectileKind.Rocket
-                        ? _models.AttachmentPoint(entity.Index, entity.Arrow == ArrowFamily.None ? "trail" : "muzzle")
-                        : null));
+                    entity.Projectile == ProjectileKind.Rocket ? _models.AttachmentPoint(entity.Index, tail) : null));
             }
         }
     }
@@ -2864,9 +2864,9 @@ public sealed class BurstEffects
     /// A projectile's effect: on it while it is there, and where it was last drawn once it is gone, as `CNewParticleEffect` keeps its last
     /// points when its owner dies (B1025). An entity made since in its place is not it.
     /// </summary>
-    private ParticleControlPoint? ShotPoint(SceneEffectDispatch dispatch, float born)
+    private ParticleControlPoint? ShotPoint(SceneEffectDispatch dispatch, (float CurTime, float X, float Y, float Z) born)
     {
-        if (_frame.Entities?.Get(dispatch.Entity) is { Created: { } made } entity && made.CurTime.Equals(born))
+        if (_frame.Entities?.Get(dispatch.Entity) is { Created: { } made } entity && made == born)
         {
             return dispatch.DamageType == AttachPointFollow
                 ? _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment)
