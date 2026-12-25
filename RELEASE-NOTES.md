@@ -14,7 +14,9 @@ beta.72 changes how the viewer plays a demo. Instead of building a timeline of t
 
 - **A jump to a part the viewer has not read yet keeps the last frame on screen until it has (D284, D292).** A background walk reads the demo ahead of playback and takes the snapshots a seek resumes from. A jump forward past what the walk has reached freezes the last frame until the walk gets there, as TF2 does while it skips (the owner's pick, D292), and then lands. On `z1800` (57,551 ticks) a full walk took 30 to 34 seconds on the author's machine, down from 47 to 54 seconds; a jump to the end the moment the demo opens waits that long. TF2's own skip is faster: about 7 seconds to tick 50,000 of a different demo, `f12` (docs/measurements/2026-12-22-d292-jump-ahead.md; one TF2 run, read from time stamps good to about a second). How much memory the walk's snapshots hold on a full match has not been measured.
 
-- **Opening a demo loads everything TF2 precaches for it, and peaks at beta.71's memory (B968).** The viewer now offers TF2's whole precache list: 1,151 models on one specimen where beta.71 offered 206 (the difference is taken to be what beta.71 did not load; no build with beta.71's list was measured). On one capture of a 1.4 MB point-of-view demo, `hudref-cp_process_f12-2026-10-17-pov.dem`, the peak working set was 2.4 GB for this build and for beta.71, peak private bytes 4.4 to 4.8 GB against 3.4 GB, and process start to exit 23 to 24 seconds against 20 to 23, with the picture byte-identical to before the memory work. A full match was not measured.
+- **Opening a demo loads everything TF2 precaches for it, and peaks at beta.71's memory (B968).** The viewer now offers TF2's whole precache list: 1,151 models on one specimen where beta.71 offered 206 (the difference is taken to be what beta.71 did not load; no build with beta.71's list was measured). On one capture of a 1.4 MB point-of-view demo, `hudref-cp_process_f12-2026-10-17-pov.dem`, the peak working set was 2.4 GB for this build and for beta.71, peak private bytes 4.4 to 4.8 GB against 3.4 GB, and process start to exit 23 to 24 seconds against 20 to 23, with the picture byte-identical to before the memory work.
+
+- **A full match opens in about half the time and with about a third less memory.** On two full SourceTV matches, a whole run (open, go to the middle, play 25 seconds) took 103 to 138 seconds against beta.71's 202 to 214, and peaked at 4.0 to 4.2 GB against 6.0 to 7.1. The viewer also collects its garbage in fewer, larger steps, which stopped the short pauses that did about 20 times a second while it read ahead. A single frame still costs more than in beta.71 (see *Known gaps*). One machine, two demos (docs/measurements/2026-12-24-collector-budget.md).
 
 - **A paused frame is frozen (D279, B912 to B917).** While you pause, nothing drawn moves: jiggle bones, the HUD's clock, the bloom amount, a HUD model panel's jiggle bones and the water's scrolling all hold, so two captures seconds apart are the same picture. This is above Valve, which keeps some of these running through a demo pause; playback itself is unchanged. A related fault was fixed with it: the material proxies' clock was never set, so every `Sine`, `TextureScroll` and `AnimatedTexture` material, water's bump scroll included, stood still while a demo played. They now read the client's clock, and water's wall-clock scroll runs on the wall clock as TF2's does (B914, B916).
 
@@ -1352,8 +1354,8 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 
 - **Jumps and playback (beta.72), open:**
   a first jump into a part of the demo the viewer has not read yet freezes the last frame until it has read it, as TF2's does (D292); on `z1800` that is up to 30 to 34 seconds at the start of a 57,551-tick match, and TF2's own skip is faster (docs/measurements/2026-12-22-d292-jump-ahead.md);
-  how much memory the walk's snapshots hold on a full match has not been measured, and neither has a very large demo's, such as the 1.3 GB and 2 GB specimens, on the new player;
-  on one first-person run of `demostf-cp_process_f12-2026-08-08-2207.dem` a frame took a mean of 9.74 ms against beta.71's 8.50, measured before the later changes of this release and not taken again (docs/measurements/2026-12-21-d283-host-frame.md);
+  how much memory a very large demo needs, such as the 1.3 GB and 2 GB specimens, has not been measured on the new player;
+  a frame takes longer than in beta.71, because the viewer now steps TF2's client each frame where it used to look answers up: 8.7 to 8.9 ms against 8.3 to 8.5 in first person on one full match, 5.6 to 5.7 against 4.4 to 4.5 from the free camera on another (docs/measurements/2026-12-24-collector-budget.md);
   a point-of-view demo draws none of the recorder's own shots, with their tracers, impacts, sound and muzzle flash, because the server leaves the shooter out and TF2's own client adds them itself; beta.71 took its shots from the demo too, so it had the same gap (B945);
   a TF weapon whose model differs by style or team can draw another model than TF2's, and a taunt's prop, a disguised spy's weapon and a few other moment-dependent models are not chosen as TF2 chooses (B957, B882);
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
@@ -1532,11 +1534,9 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 ## Requirements
 
 - **Windows 10 or 11, x64**, with a Direct3D 11 GPU.
-- **16 GB of RAM.** The figures this advice rests on, a peak of about 9 GB while a full match loads and about 6.4 GB
-  while it plays (measured 2026-10-15, B433), were taken with beta.71's whole-demo timeline, which is gone. A full
-  match has not been measured on the new player; one capture of a 1.4 MB point-of-view demo peaked at 2.4 GB of working
-  set, the same as beta.71 (B968). With 8 GB the system paged heavily or the viewer ran out of memory in that older
-  measurement.
+- **16 GB of RAM.** Two full matches peaked at 4.0 to 4.2 GB of working set on a machine with 32 GB (2026-12-24,
+  docs/measurements/2026-12-24-collector-budget.md); a short point-of-view demo peaked at 2.4 GB (B968). A machine with
+  8 GB has not been tried on the new player; on an older version it paged heavily or ran out of memory (B433).
 - **Nothing else to install.** Both programs carry their own copy of .NET, so no runtime download is
   needed; unzip and run.
 - **Your own Team Fortress 2 install**, for the viewer. Nothing from the game is included — no maps,

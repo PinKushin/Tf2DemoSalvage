@@ -552,8 +552,10 @@ internal sealed class TransportBar : UserControl, IPlaybackView
     private void Seek(int tick)
     {
         // Deliberately NOT suppressed: a jump is a seek the caller must hear about, unlike
-        // ShowTick, which is playback reporting where it has got to.
-        _scrub.Value = Math.Clamp(tick, _scrub.Minimum, _scrub.Maximum);
+        // ShowTick, which is playback reporting where it has got to. The bar is brought to that tick first: it is
+        // drawn behind it while playing, and a jump to the tick drawn would change no value and raise nothing.
+        ShowTick(_scrubValue);
+        _scrub.Value =Math.Clamp(tick, _scrub.Minimum, _scrub.Maximum);
     }
 
     /// <summary>The speed the transport is set to.</summary>

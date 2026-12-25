@@ -684,7 +684,8 @@ public sealed class EntityStateTableTests
         table.Apply(Entity(14, EntityUpdateType.Enter, classId: 4));
         table.OfClass("CD").Select(e => e.EntityIndex).ShouldBe([13, 14]);
         table.OfClass("CD").Count().ShouldBe(2);
-        table.OfClass("CD").FirstOrDefault()?.EntityIndex.ShouldBe(13);
+        table.OfClass("CD").FirstOrDefault().ShouldNotBeNull().EntityIndex.ShouldBe(13);
+        table.OfClass("never").Count().ShouldBe(0);
         table.Apply(Entity(13, EntityUpdateType.Delete, classId: 3));
         table.OfClass("CD").FirstOrDefault().ShouldNotBeNull().EntityIndex.ShouldBe(14);
         (table.OfClass("CD").Any(), table.OfClass("CC").Any(), table.OfClass("never").Any()).ShouldBe((true, false, false));

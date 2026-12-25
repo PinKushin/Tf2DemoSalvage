@@ -423,7 +423,12 @@ public sealed class DemoMomentsPlaybackTests
         moments.Players().ShouldHaveSingleItem().Team.ShouldBeNull("the control: nothing walked");
         long builds = playback.Host.PlayersBuilds;
 
-        moments.Players();
+        // A list refilled under a walk of it throws, so asking again inside one must not refill.
+        foreach (ScenePlayer player in moments.Players())
+        {
+            moments.Players().ShouldHaveSingleItem().EntityIndex.ShouldBe(player.EntityIndex);
+        }
+
         playback.Host.PlayersBuilds.ShouldBe(builds, "the same frame is built once");
 
         while (playback.Walked is null)
@@ -486,6 +491,12 @@ public sealed class DemoMomentsPlaybackTests
         SceneProp first = Drawn();
 
         Drawn().ShouldBeSameAs(first);
+
+        // The shortcut is only for a table unedited since: any edit may change what another entity's handles resolve to.
+        DrawnProp kept = entity.Drawn.ShouldNotBeNull();
+        long edits = playback.Host.Table!.Edits;
+        kept.Stands(entity, entity.Received!, edits, entity.Placement, kept.RecorderTeam).ShouldBeTrue();
+        kept.Stands(entity, entity.Received!, edits + 1, entity.Placement, kept.RecorderTeam).ShouldBeFalse();
 
         entity.ModelPath = "models/other.mdl";
         SceneProp model = Drawn();

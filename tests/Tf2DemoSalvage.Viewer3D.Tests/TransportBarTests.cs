@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -52,6 +53,29 @@ public sealed class TransportBarTests
 
         scrub.Value.ShouldBeGreaterThan(0, "the control: the key press must move the native bar at all");
         transport.CurrentTick.ShouldBe(scrub.Value);
+    }
+
+    /// <remarks>
+    /// While playing the bar is drawn behind the tick the frame reads. The start button pressed before the first redraw is
+    /// a jump to the very tick drawn, which the bar's own value would not call a change.
+    /// </remarks>
+    [Test]
+    public void ShowTick_NotDrawn_MovesTheTickAloneAndTheStartButtonStillSeeks()
+    {
+        using TransportBar transport = new();
+        transport.SetDemoLength(1000);
+        TrackBar scrub = transport.Controls.OfType<TrackBar>().Single(bar => bar.Maximum == 1000);
+        List<int> sought = [];
+        transport.Scrubbed += (_, moved) => sought.Add(moved.Tick);
+
+        transport.ShowTick(5, draw: false);
+
+        (transport.CurrentTick, transport.Position.Tick, scrub.Value).ShouldBe((5, 5, 0));
+
+        transport.Controls.OfType<Button>().Single(button => button.Name == TransportBar.StartButtonId).PerformClick();
+
+        sought.ShouldBe([0]);
+        (transport.CurrentTick, scrub.Value).ShouldBe((0, 0));
     }
 
     [Test]

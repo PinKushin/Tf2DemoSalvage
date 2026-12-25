@@ -200,6 +200,28 @@ public sealed class TfSpectatorGuiConformanceTests
         card.ClassImage.DrawColor.ShouldBe(((byte)1, (byte)2, (byte)3, (byte)255));
     }
 
+    /// <summary>The cards have settled after a seek once an update leaves nothing to lay out, and not before (D270; B1015).</summary>
+    [Test]
+    public void UpdatePlayerPanels_WithNothingToLayOut_HasTheCardsSettledOnTheSeek()
+    {
+        (TfSpectatorGui gui, HudState state) = Built();
+        HudViewport viewport = HudViewport.Of(gui).ShouldNotBeNull();
+        Frame(gui, state);
+        gui.PlayerPanels.Count.ShouldBe(3);
+        viewport.Seeks = 3;
+
+        // The medic dies: his card changes, so all three are laid out.
+        HudState died = state with
+        {
+            ScoreboardPlayers = [.. state.ScoreboardPlayers!.Select(static player => player.EntityIndex == 2 ? player with { Alive = false } : player)],
+        };
+        gui.UpdatePlayerPanels(died);
+        gui.PlayerPanels.ShouldAllBe(static panel => panel.SettledSeek == 0);
+
+        gui.UpdatePlayerPanels(died);
+        gui.PlayerPanels.ShouldAllBe(static panel => panel.SettledSeek == 3);
+    }
+
     [Test]
     public void Update_WithTheSpecGuiConVarOff_MakesNoPlayerPanels()
     {

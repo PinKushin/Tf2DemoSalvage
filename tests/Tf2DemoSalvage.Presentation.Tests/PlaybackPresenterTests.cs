@@ -218,6 +218,9 @@ public sealed class PlaybackPresenterTests
 
         called.ShouldBe(calls);
         view.LastShownTick.ShouldBe(shown);
+
+        // The frame a command paused in redraws the scrubber, which no paused frame after it does.
+        view.DrawnTicks[^1].ShouldBe(view.Playing ? 0 : shown);
     }
 
     /// <remarks>

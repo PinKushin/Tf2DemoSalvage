@@ -12335,7 +12335,7 @@ can merge and release them, but do not let this refactor out of its cage till it
 - Real fixes to code users already run, and will keep running, may merge; none releases before D283 is done
   (see below).
 - A release is never worse than the one before it. A known regression against the last release blocks the tag; it is
-  not listed as a known gap and shipped.
+  not listed as a known gap and shipped. (Frame time excepted: D298.)
 - A remark about how long it has been since a release is an observation and a push to work faster and longer, not an
   instruction to cut one (see [[owner-narration-is-not-an-instruction]]).
 

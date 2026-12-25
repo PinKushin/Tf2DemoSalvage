@@ -40,9 +40,9 @@ public readonly record struct ClassMembers : IEnumerable<EntityState>
     public int Count()
     {
         int count = 0;
-        foreach (int id in _ids ?? [])
+        for (int at = 0; at < _ids?.Count; at++)
         {
-            count += _byClass.TryGetValue(id, out Dictionary<int, EntityState>? members) ? members.Count : 0;
+            count += _byClass.TryGetValue(_ids[at], out Dictionary<int, EntityState>? members) ? members.Count : 0;
         }
 
         return count;

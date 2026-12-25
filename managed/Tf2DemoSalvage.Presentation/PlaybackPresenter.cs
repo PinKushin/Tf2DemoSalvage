@@ -279,7 +279,8 @@ public sealed class PlaybackPresenter
         }
 
         _sinceDrawn += seconds;
-        bool draw = _sinceDrawn >= DrawnTickSeconds;
+        // A command that paused inside this frame leaves no first paused frame to draw it.
+        bool draw = _sinceDrawn >= DrawnTickSeconds || !_view.Playing;
         _sinceDrawn = draw ? 0d : _sinceDrawn;
         _view.ShowTick(clock.Tick, draw);
         _shownPlaying = _view.Playing;
