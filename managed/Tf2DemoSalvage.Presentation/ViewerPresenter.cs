@@ -1754,6 +1754,9 @@ public sealed partial class ViewerPresenter : IDisposable
                     ItemDefinitionAttribute = (definition, name) =>
                         _game?.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
 
+                    PointContents = (x, y, z) => _loaded?.Level?.Leaves?.ContentsAt(x, y, z) ?? 0,
+                    FlameWorld = list => _loaded?.Level is { } level ? FlameTraces.Through(level, list) : null,
+
                     // Asked per update of a boosted player, the walk behind playback's too, so nothing is shared (B903).
                     CritRules = new CritWeaponRules(
                         player => _game?.Weapons is { } weapons &&

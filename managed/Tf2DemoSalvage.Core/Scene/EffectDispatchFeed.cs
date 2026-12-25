@@ -96,6 +96,15 @@ public readonly record struct SceneEffectDispatch(
 
     /// <summary>For one a weapon keeps on itself, its attachment by name, asked of the model drawn; null where <see cref="Attachment"/> says it.</summary>
     public string? AttachmentName { get; init; }
+
+    /// <summary>
+    /// For a flamethrower's flame, <see cref="ClientFlameManager.Born"/> of the manager at <see cref="Entity"/>, whose points it is drawn along;
+    /// null for any other.
+    /// </summary>
+    public float? Flame { get; init; }
+
+    /// <summary>Whether `StopEmissionAndDestroyImmediately` has taken it, particles and all.</summary>
+    public bool Removed { get; init; }
 }
 
 /// <summary>What a view model's particle event needs that only the install and the view know (B963).</summary>
@@ -268,6 +277,7 @@ public sealed class EffectDispatchFeed
     /// <param name="points"><see cref="SceneEffectDispatch.Points"/>.</param>
     /// <param name="whoeverWatches"><see cref="SceneEffectDispatch.WhoeverWatches"/>.</param>
     /// <param name="named"><see cref="SceneEffectDispatch.AttachmentName"/>.</param>
+    /// <param name="flame"><see cref="SceneEffectDispatch.Flame"/>.</param>
     /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
     internal int Create(
         int entity,
@@ -281,7 +291,8 @@ public sealed class EffectDispatchFeed
         float? skip = null,
         IReadOnlyList<(int Point, int Entity)>? points = null,
         bool whoeverWatches = false,
-        string? named = null)
+        string? named = null,
+        float? flame = null)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0)
@@ -294,6 +305,7 @@ public sealed class EffectDispatchFeed
             Points = points,
             WhoeverWatches = whoeverWatches,
             AttachmentName = named,
+            Flame = flame,
         });
         int index = _created.Count - 1;
         Run(entity, created: true, index, system, tick);
@@ -311,6 +323,16 @@ public sealed class EffectDispatchFeed
         {
             Stop((true, index), tick);
         }
+    }
+
+    /// <summary>`ParticleProp()->StopEmissionAndDestroyImmediately( pEffect )`.</summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <param name="index">Its place in <see cref="Created"/>.</param>
+    /// <param name="tick">The tick.</param>
+    internal void DestroyCreated(int entity, int index, int tick)
+    {
+        StopCreated(entity, index, tick);
+        _created[index] = _created[index] with { Removed = true };
     }
 
     /// <summary>What <see cref="Orphan"/> was told of this frame and will be updated: one update, then it is over and gone.</summary>

@@ -782,11 +782,78 @@ public sealed class BurstEffects
         {
             _drawnOf = source;
             _drawn.Forget();
+            _flames.Forget();
         }
 
         if (playing || !_drawn.Holds(tick))
         {
             _drawn.Keep(tick, players, dormant);
+
+            if ((source as DemoMoments)?.Host?.Entities is { } entities)
+            {
+                _flames.Keep(tick, entities, flame => MuzzleOf(flame, entities));
+            }
+        }
+    }
+
+    /// <summary>Every flame's points, tick by tick (B1023).</summary>
+    private readonly FlameHistory _flames = new();
+
+    /// <summary>
+    /// `m_hWeapon->GetAttachment( "muzzle" )` (`tf_flame.cpp:893-918`), the world weapon's wherever the view is; a weapon nobody posed, in its
+    /// holder's eyes, has the view model's.
+    /// </summary>
+    /// <remarks>
+    /// ponytail: the engine sets an undrawn weapon's bones up to answer, on his third-person body; the view model's muzzle is some units from
+    /// it, and shows only in where a flame's first inch is.
+    /// </remarks>
+    private ParticleControlPoint? MuzzleOf(ClientFlameManager flame, ClientEntityList entities)
+    {
+        const string Muzzle = "muzzle";
+
+        if (flame.Weapon is not { } weapon)
+        {
+            return null;
+        }
+
+        return _models.AttachmentPoint(weapon, Muzzle) ??
+            (entities.Get(weapon)?.WeaponOwner is { } holder ? ViewModelPoint(new ViewModelEffect(holder, null, null, 0, Muzzle)) : null);
+    }
+
+    /// <summary>A flamethrower's flame (<see cref="SceneEffectDispatch.Flame"/>), until its manager destroys it.</summary>
+    private void AddFlame(long key, SceneEffectDispatch dispatch, float born, ParticleSystem? definition, int? stop, OwnerAsked? owner)
+    {
+        // Not offered, it goes at once, as `RemoveAllParticles` has it (`tf_flame.cpp:1000-1010`, `:1035-1043`).
+        if (definition is null || dispatch.Removed || _frame.Entities is not { } entities ||
+            entities.Get(dispatch.Entity)?.FlameManager is not { } flame || flame.Born - born is not 0f)
+        {
+            return;
+        }
+
+        ParticleControlPoint? muzzle = MuzzleOf(flame, entities);
+        bool current = flame.Effect == key - CreatedKeys;
+        int entity = dispatch.Entity;
+        ParticleControlPoint here = muzzle ?? ParticleControlPoint.Unoriented(Vector3.Zero);
+
+        _burstsNow.Add(new ParticleBurst(key, definition, here, dispatch.Tick, StopTick: stop)
+        {
+            DormantAt = owner?.DormantAt,
+            Undrawn = muzzle is null,
+            RemovedWhenUnoffered = true,
+            History = then => (_flames.At(then, entity, born)?.Muzzle ?? here, null),
+
+            // Once another is made, the manager moves this one's points no more.
+            PointsAt = Moved,
+        });
+
+        ParticlePoints? Moved(int? then)
+        {
+            if (!current && (then is not { } before || before >= stop))
+            {
+                return null;
+            }
+
+            return then is { } tick ? _flames.At(tick, entity, born)?.Points : FlameHistory.PointsOf(flame);
         }
     }
 
@@ -2754,6 +2821,13 @@ public sealed class BurstEffects
     {
         string? name = dispatch.System is null ? particleNames.Name(dispatch.HitBox) : CreatedSystem(dispatch);
         ParticleSystem? definition = name is null ? null : systems.GetValueOrDefault(name);
+
+        if (dispatch.Flame is { } born)
+        {
+            AddFlame(key, dispatch, born, definition, stop, owner);
+            return;
+        }
+
         ParticleControlPoint? point = definition is null ? null : DispatchedPoint(key, dispatch);
 
         if (dispatch.OnViewModel?.Attachment is not null)

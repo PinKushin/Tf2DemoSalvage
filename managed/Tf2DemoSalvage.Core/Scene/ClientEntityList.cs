@@ -623,6 +623,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
 
             entity.Flamethrower?.DataChanged(this, entity);
+            entity.FlameManager?.DataChanged(this, entity);
 
             if (entity.IsMinigun)
             {
@@ -960,6 +961,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `OnDataChanged` keeps it there.
             entity.Medigun?.Think(this);
 
+            // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:180-190`, `:241-247`).
+            entity.FlameManager?.Think(this, entity, curtime);
+
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
         }
@@ -967,6 +971,19 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>What the mediguns' sound patches did (<see cref="ClientMedigun"/>), handed by the host.</summary>
     public MedigunSoundFeed MedigunSounds { get; set; } = new();
+
+    /// <summary>
+    /// The world a flame's points fly through (B1023), asked once a manager's update: a box of a half extent swept from a place to
+    /// another, as `UTIL_TraceRay` under `MASK_SOLID` and `COLLISION_GROUP_DEBRIS`, which no player stops. Null for no map.
+    /// </summary>
+    public Func<ClientEntityList, Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>?>? FlameWorld { get; init; }
+
+    /// <summary>`enginetrace->GetPointContents` of the loaded map's world; null for no map, where nothing is water.</summary>
+    /// <remarks>Not asked of a brush entity's water, which the engine's walks too (`func_water_analog`).</remarks>
+    public Func<float, float, float, int>? PointContents { get; init; }
+
+    /// <summary>The entities as the packets left them, for the brush entities a flame meets; null before the first flame.</summary>
+    public EntityStateTable? Table { get; internal set; }
 
     /// <summary>The miniguns' and flamethrowers' sound patches (B1023).</summary>
     public SoundPatches WeaponSounds { get; } = new();

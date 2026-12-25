@@ -219,6 +219,10 @@ public sealed class ClientEntityPackets(
                 entity.Minigun = entity.IsMinigun ? new ClientMinigun() : null;
                 entity.Flamethrower = string.Equals(state.ClassName, "CTFFlameThrower", StringComparison.Ordinal) ? new ClientFlamethrower() : null;
 
+                entity.FlameManager = string.Equals(state.ClassName, ClientFlameManager.ClassName, StringComparison.Ordinal)
+                    ? new ClientFlameManager(clock.CurTime)
+                    : null;
+
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -283,6 +287,12 @@ public sealed class ClientEntityPackets(
             }
 
             list.PostDataUpdate(entity, created, clock);
+
+            if (entity.FlameManager is { } flame)
+            {
+                list.Table = table;
+                flame.PostDataUpdate(list, FlameOf(state, table), SpawnTimes(state), clock.CurTime);
+            }
         }
 
         // Then the walk over the entity list (engine.dll `CL_ProcessPacketEntities`, `0x180089550`, after every
@@ -550,6 +560,48 @@ public sealed class ClientEntityPackets(
         weapon.ToggleEndTime = state.Number("DT_TFWeaponRocketPack.m_flToggleEndTime") ?? weapon.ToggleEndTime;
         weapon.LastFireTime = state.Number("DT_LocalTFWeaponData.m_flLastFireTime") ?? weapon.LastFireTime;
     }
+
+    /// <summary>`DT_TFFlameManager`, a field never sent being the constructor's (`tf_flame.cpp:130-155`).</summary>
+    private static FlameSent FlameOf(EntityState state, EntityStateTable table)
+    {
+        float Number(string name, float otherwise = 0f) => state.Number("DT_TFFlameManager." + name) ?? otherwise;
+        int Whole(string name) => state.Integer("DT_TFFlameManager." + name) ?? 0;
+
+        return new FlameSent(
+            table.Resolve(state.Integer("DT_TFFlameManager.m_hWeapon")),
+            table.Resolve(state.Integer("DT_TFFlameManager.m_hAttacker")),
+            Whole("m_bIsFiring") != 0,
+            state.Integer("DT_TFPointManager.m_nRandomSeed") ?? 0,
+            state.Integer("DT_TFPointManager.m_unNextPointIndex") ?? 0,
+            Number("m_flSpreadDegree"),
+            Number("m_flRedirectedFlameSizeMult", 1f),
+            Number("m_flFlameStartSizeMult", 1f),
+            Number("m_flFlameEndSizeMult", 1f),
+            Number("m_flFlameIgnorePlayerVelocity"),
+            Number("m_flFlameReflectionAdditionalLifeTime"),
+            Whole("m_iMaxFlameReflectionCount"),
+            Whole("m_nShouldReflect"),
+            Number("m_flFlameSpeed"),
+            Number("m_flFlameLifeTime"),
+            Number("m_flRandomLifeTimeOffset"),
+            Number("m_flFlameGravity"),
+            Number("m_flFlameDrag"),
+            Number("m_flFlameUp"));
+    }
+
+    private static int[] SpawnTimes(EntityState state)
+    {
+        int[] ticks = new int[ClientFlameManager.MaxPoints];
+
+        for (int index = 0; index < ticks.Length; index++)
+        {
+            ticks[index] = state.Integer(SpawnTimeKeys[index]) ?? 0;
+        }
+
+        return ticks;
+    }
+
+    private static readonly ElementKeys SpawnTimeKeys = new("m_nSpawnTime", ClientFlameManager.MaxPoints);
 
     private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);
 

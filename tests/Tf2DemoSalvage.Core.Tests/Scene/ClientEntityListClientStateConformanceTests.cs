@@ -70,6 +70,9 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<WeaponPoseParameters>k__BackingField",
         "<TempEntities>k__BackingField",
         "<ClientSounds>k__BackingField",
+        "<FlameWorld>k__BackingField",
+        "<PointContents>k__BackingField",
+        "<Table>k__BackingField", // the host's table of this schema's entities, set as each flame manager's packet is read
         "<ClientDecals>k__BackingField",
         "<ClientTempModels>k__BackingField",
         "<LocalPrediction>k__BackingField",

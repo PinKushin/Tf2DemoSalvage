@@ -1029,6 +1029,9 @@ public sealed class ClientEntity
     /// <summary>A `CTFFlameThrower`'s sounds, set on creation; null for every other class (B1023).</summary>
     public ClientFlamethrower? Flamethrower { get; internal set; }
 
+    /// <summary>A `CTFFlameManager`'s points and effect, set on creation; null for every other class (B1023).</summary>
+    public ClientFlameManager? FlameManager { get; internal set; }
+
     /// <summary>A minigun's `m_bCritShot`.</summary>
     public bool CritShot { get; internal set; }
 
