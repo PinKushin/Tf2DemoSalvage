@@ -47748,6 +47748,20 @@ production. D162 names the field `MapCrc`; it is `MapHash` (finding 43), and D16
    no checksum today, and the versioned name must beat the game folder's `<name>.bsp`, which `Locate` searches first
    (`MapProvider.cs` ~:156-160).
 
+**`cp_snakewater_final1` is at least three maps (2026-12-24).** A player told the owner that every official snakewater is
+"final1" and old demos of it look wrong. Checked by the recorded `MapHash`, searched for in the first 4 MB of each demo we hold:
+
+| map | `MapHash` | our demos on it |
+|---|---|---|
+| revision 1394, 48,142,936 bytes | `12E3302401B7AFA988A43AC419E04858` | 7 |
+| revision 3281, 59,590,420 bytes, installed today | `89CC5B258F77BF4CC95DFA30CAAF8EB7` | 3 |
+| another, not found | not read out yet | 2: `20210120_2046_cp_snakewater_final1__pray__blu.dem`, `esea_match_14634302.dem` |
+
+The control is the installed map's hash turning up in the 2026 demos. Revision 1394 is whole in the Internet Archive's copy of
+`http://fakkelbrigade.eu/maps/cp_snakewater_final1.bsp.bz2` at `20170209225227` (its 2014 copy is cut at 10 MB). So **the
+archive is a source the fix shape's root list lacks**: a FastDL server holds one file a name, and `fastdl.serveme.tf` has
+today's. To look for the third: the archive's April 2024 TF2 build, and the map servers whose index did not answer that day.
+
 *Not fixed* (its own branch).
 
 ## B893 — the `res`, `scheme` and `hud` probes do not read the viewer's chosen HUD (2026-11-27) — OPEN
