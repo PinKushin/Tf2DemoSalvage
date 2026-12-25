@@ -543,11 +543,13 @@ public sealed partial class EntityModelSet
 
             // A merge without fast-cull aligns its first merged bone at its own bone setup (B69); the provider answers null
             // for every other entity, so it is attached once per entity and asks the frame's prop each time.
-            int entity = prop.EntityIndex;
             animating.MergeWithoutFastCull = prop is { BoneMerged: true, BoneMergeFastCull: false };
-            animating.MergedBoneLocal ??= bone => MergedBoneLocal(entity, bone);
+            animating.MergedBoneLocal ??= MergedBoneOf(prop.EntityIndex);
         }
     }
+
+    /// <summary>An entity's merged-bone provider. Apart from the loop, whose every pass would make its closure.</summary>
+    private Func<int, float[]?> MergedBoneOf(int entity) => bone => MergedBoneLocal(entity, bone);
 
     /// <summary>What each entity's next build blends, as this frame's simulate left it (finding 102).</summary>
     private readonly Dictionary<int, PendingBlend> _pendingBlends = [];

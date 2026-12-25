@@ -46,6 +46,26 @@ public sealed class RuntimeConfigConformanceTests
             .GetProperty("System.Runtime.TieredCompilation.CallCountingDelayMs").GetInt32().ShouldBe(0);
     }
 
+    /// <remarks>
+    /// **The server collector with two heaps and a fixed budget** (`docs/measurements/2026-12-24-collector-budget.md`): the
+    /// default's small young generation paused the frame about 20 times a second beside the read-ahead. No heap has a core of
+    /// its own, or a core another program holds stalls every collection.
+    /// </remarks>
+    [Test]
+    public void RuntimeConfig_ForTheViewer_GivesTheCollectorTwoHeapsAndAFixedBudget()
+    {
+        string path = Path.Combine(TestContext.CurrentContext.TestDirectory, "tf2demoview.runtimeconfig.json");
+
+        using JsonDocument config = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement properties = config.RootElement.GetProperty("runtimeOptions").GetProperty("configProperties");
+
+        properties.GetProperty("System.GC.Server").GetBoolean().ShouldBeTrue();
+        properties.GetProperty("System.GC.HeapCount").GetInt32().ShouldBe(2);
+        properties.GetProperty("System.GC.NoAffinitize").GetBoolean().ShouldBeTrue();
+        properties.GetProperty("System.GC.DynamicAdaptationMode").GetInt32().ShouldBe(0);
+        properties.TryGetProperty("System.GC.Concurrent", out _).ShouldBeFalse("a full collection stays in the background");
+    }
+
     /// <remarks>ReadyToRun was measured too and made the first seconds of playback worse (finding 84): no build file sets it.</remarks>
     [Test]
     public void BuildFiles_ForTheViewer_DoNotPublishReadyToRun()

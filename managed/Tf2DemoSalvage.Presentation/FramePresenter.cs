@@ -554,26 +554,33 @@ public sealed partial class FramePresenter
     {
         _frame = frame;
 
-        // **Every frame, a skip's included** (B702): the shadows are the frame's casters and the camera, with nothing
-        // one-shot to fire, so a jump's frames draw them as any other. Timed where it runs (B243).
+        // Timed where it runs (B243).
         long shadowsAt = Parts is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
 
-        _shadows.Step(
-            new ShadowStep(
-                _frame.RenderToTextureShadows,
-                _frame.Loaded,
-                _frame.Loaded is { } loaded ? _walk(loaded) : null,
-                _frame.Tick,
-                _moment.Drawn,
-                _moments.PlayersShownAt(_frame.Tick),
-                viewing,
-                _frame.ViewportHeight,
-                _frame.BlobbyShadows,
-                _frame.ShadowMaxRendered,
-                _frame.Shadows,
-                Host),
-            device,
-            Parts);
+        // A frame between a seek's batches keeps the last picture's shadows, posing nothing (B1013).
+        if (Skipping)
+        {
+            _shadows.Hold(device);
+        }
+        else
+        {
+            _shadows.Step(
+                new ShadowStep(
+                    _frame.RenderToTextureShadows,
+                    _frame.Loaded,
+                    _frame.Loaded is { } loaded ? _walk(loaded) : null,
+                    _frame.Tick,
+                    _moment.Drawn,
+                    _moments.PlayersShownAt(_frame.Tick),
+                    viewing,
+                    _frame.ViewportHeight,
+                    _frame.BlobbyShadows,
+                    _frame.ShadowMaxRendered,
+                    _frame.Shadows,
+                    Host),
+                device,
+                Parts);
+        }
 
         Part("camera particles/shadows", shadowsAt);
 

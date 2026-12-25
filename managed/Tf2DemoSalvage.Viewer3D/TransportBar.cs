@@ -64,9 +64,12 @@ internal sealed class TransportBar : UserControl, IPlaybackView
     /// <remarks>
     /// `TrackBar.Value` is a `TBM_GETPOS` SendMessage once the handle exists, and the frame reads the tick several times
     /// (camera, listener, overlay): 12.8% of the game thread's stacked frame samples in a WPR capture of f12 (2026-11-07).
-    /// Every write to the bar raises `ValueChanged`, a user drag included, so this copy cannot drift.
+    /// Every write to the bar raises `ValueChanged`, a user drag included; between redraws <see cref="ShowTick"/> moves it alone.
     /// </remarks>
     private int _scrubValue;
+
+    /// <summary>The tick the bar and the readout were last drawn at.</summary>
+    private int _drawnTick;
 
     /// <summary>The continuous speed control (D97).</summary>
     /// <remarks>
@@ -178,6 +181,9 @@ internal sealed class TransportBar : UserControl, IPlaybackView
             Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
         };
         _scrub.ValueChanged += OnScrubValueChanged;
+
+        // The native bar steps from where it is drawn, which is behind the tick while playing.
+        _scrub.KeyDown += (_, _) => ShowTick(_scrubValue);
 
         // **Spans both directions**, at the owner's request: left of centre runs the demo backwards,
         // right runs it forwards, and reverse stops being a mode to find. The centre is the SLOWEST
@@ -327,6 +333,7 @@ internal sealed class TransportBar : UserControl, IPlaybackView
         // `Maximum` clamps the value through `SetRange` without raising `ValueChanged`, so `Value = 0` can be a no-op
         // and the copy would keep the old tick.
         _scrubValue = 0;
+        _drawnTick = 0;
 
         bool playable = lastTick > 0;
 
@@ -368,11 +375,14 @@ internal sealed class TransportBar : UserControl, IPlaybackView
     /// the scrub bar's <c>ValueChanged</c>, whose handler writes the readout — the second, explicit write that
     /// followed it here put the same text and accessible name on the label twice a frame.
     /// </remarks>
-    public void ShowTick(int tick)
+    /// <param name="draw">Whether to move the bar and the readout now; <see cref="CurrentTick"/> moves either way.</param>
+    public void ShowTick(int tick, bool draw = true)
     {
         int clamped = Math.Clamp(tick, _scrub.Minimum, _scrub.Maximum);
 
-        if (clamped == _scrubValue)
+        _scrubValue = clamped;
+
+        if (!draw || clamped == _drawnTick)
         {
             return;
         }
@@ -385,6 +395,7 @@ internal sealed class TransportBar : UserControl, IPlaybackView
     private void OnScrubValueChanged(object? sender, EventArgs e)
     {
         _scrubValue = _scrub.Value;
+        _drawnTick = _scrubValue;
         UpdateTickLabel();
 
         if (!_suppressScrubEvent)
@@ -544,7 +555,9 @@ internal sealed class TransportBar : UserControl, IPlaybackView
     private void Seek(int tick)
     {
         // Deliberately NOT suppressed: a jump is a seek the caller must hear about, unlike
-        // ShowTick, which is playback reporting where it has got to.
+        // ShowTick, which is playback reporting where it has got to. The bar is brought to that tick first: it is
+        // drawn behind it while playing, and a jump to the tick drawn would change no value and raise nothing.
+        ShowTick(_scrubValue);
         _scrub.Value = Math.Clamp(tick, _scrub.Minimum, _scrub.Maximum);
     }
 

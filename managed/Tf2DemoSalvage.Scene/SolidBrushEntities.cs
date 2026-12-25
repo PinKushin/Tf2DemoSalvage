@@ -66,8 +66,10 @@ public sealed class SolidBrushEntities
         ArgumentNullException.ThrowIfNull(modelOf);
         ArgumentNullException.ThrowIfNull(models);
 
-        List<SolidBrush> standing = [];
-        foreach (EntityState door in entities.OfClass(DoorClass))
+        // Made for every trace step of every frame, so to size: growing it made twice the garbage.
+        ClassMembers held = entities.OfClass(DoorClass);
+        List<SolidBrush> standing = new(held.Count());
+        foreach (EntityState door in held)
         {
             if (modelOf(door.EntityIndex) is { } path && HeadNode(path, models) is { } head && door.Origin() is { } at)
             {

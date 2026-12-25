@@ -408,6 +408,39 @@ public sealed class DemoMomentsPlaybackTests
         (TeamAt(13d), TeamAt(24d), TeamAt(34d)).ShouldBe((SceneTeams.Blu, SceneTeams.Blu, SceneTeams.Red));
     }
 
+    /// <summary>
+    /// The list every camera shares is filled again only when it would differ: when the host has moved, and when the walk ahead
+    /// has read a team the frame already drawn lacks.
+    /// </summary>
+    [Test]
+    public void Players_AskedAgain_AreRefilledWhenTheHostMovesOrTheWalkStatesATeam()
+    {
+        DemoMoments moments = OpenedDemo.Moments(
+            SyntheticPlayer.DemoOfALateTeam(0.015f, (10, null), (20, SceneTeams.Blu), (30, SceneTeams.Red)));
+        using DemoPlayback playback = moments.Playback;
+        moments.Players().ShouldBeEmpty("nothing has run");
+        moments.Run(12d, playing: true);
+        moments.Players().ShouldHaveSingleItem().Team.ShouldBeNull("the control: nothing walked");
+        long builds = playback.Host.PlayersBuilds;
+
+        // A list refilled under a walk of it throws, so asking again inside one must not refill.
+        foreach (ScenePlayer player in moments.Players())
+        {
+            moments.Players().ShouldHaveSingleItem().EntityIndex.ShouldBe(player.EntityIndex);
+        }
+
+        playback.Host.PlayersBuilds.ShouldBe(builds, "the same frame is built once");
+
+        while (playback.Walked is null)
+        {
+            playback.WalkFrame();
+        }
+
+        moments.Players().ShouldHaveSingleItem().Team.ShouldBe(SceneTeams.Blu, "with no frame run between");
+        moments.Run(34d, playing: true);
+        moments.Players().ShouldHaveSingleItem().Team.ShouldBe(SceneTeams.Red);
+    }
+
     /// <summary>A played frame's prop stands where the client's entity does, to the bit, at every fraction of a tick.</summary>
     [Test]
     public void PropsInto_APlayedProp_IsDrawnWhereTheHostHoldsIt()
@@ -442,6 +475,50 @@ public sealed class DemoMomentsPlaybackTests
         }
 
         (DrawnX(moments, 12.6d) is not null).ShouldBe(drawn);
+    }
+
+    /// <summary>
+    /// With no packet between two asks an entity's prop is handed back as it was, the object included, until something its
+    /// client keeps has changed: each of those changes makes a new one.
+    /// </summary>
+    [Test]
+    public void PropsInto_WithNoPacketBetween_IsTheSamePropUntilTheClientsHalfChanges()
+    {
+        DemoMoments moments = OpenedDemo.Moments(Stepping());
+        using DemoPlayback playback = moments.Playback;
+        DrawnX(moments, 12d).ShouldNotBeNull();
+        ClientEntity entity = playback.Host.Entities!.Get(Prop)!;
+        SceneProp first = Drawn();
+
+        Drawn().ShouldBeSameAs(first);
+
+        // The shortcut is only for a table unedited since: any edit may change what another entity's handles resolve to.
+        DrawnProp kept = entity.Drawn.ShouldNotBeNull();
+        long edits = playback.Host.Table!.Edits;
+        kept.Stands(entity, entity.Received!, edits, entity.Placement, kept.RecorderTeam).ShouldBeTrue();
+        kept.Stands(entity, entity.Received!, edits + 1, entity.Placement, kept.RecorderTeam).ShouldBeFalse();
+
+        entity.ModelPath = "models/other.mdl";
+        SceneProp model = Drawn();
+        model.ModelPath.ShouldBe("models/other.mdl");
+        Drawn().ShouldBeSameAs(model);
+
+        entity.EffectsReceived++;
+        SceneProp effects = Drawn();
+        effects.EffectsReceived.ShouldBe(entity.EffectsReceived);
+
+        entity.Collision = new SceneCollision(6, 4, 1);
+        Drawn().Collision.ShouldBe(entity.Collision);
+
+        entity.Origin[0] += 5f;
+        Drawn().Pose.X.ShouldBe(entity.Origin[0]);
+
+        SceneProp Drawn()
+        {
+            List<SceneProp> props = [];
+            moments.PropsInto(props);
+            return props.Single(prop => prop.EntityIndex == Prop);
+        }
     }
 
     /// <summary>

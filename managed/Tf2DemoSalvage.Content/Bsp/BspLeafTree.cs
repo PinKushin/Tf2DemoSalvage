@@ -711,9 +711,11 @@ public sealed class BspLeafTree
             return;
         }
 
-        Stack<int> pending = new();
+        // A thread's own, reused: a frame asks for hundreds of boxes, and the tree is read by several threads.
+        Stack<int> pending = BoxWalk.Value!;
         int budget = NodeCount + LeafCount + 1;
 
+        pending.Clear();
         pending.Push(0);
 
         while (pending.Count > 0 && budget-- > 0)
@@ -757,6 +759,9 @@ public sealed class BspLeafTree
             }
         }
     }
+
+    /// <summary><see cref="EnumerateLeavesInBox"/>'s nodes still to visit.</summary>
+    private static readonly System.Threading.ThreadLocal<Stack<int>> BoxWalk = new(static () => new());
 
     /// <summary>
     /// The leaves a swept box crosses — <c>CEngineBSPTree::EnumerateLeavesAlongRay</c> with a box (`engine.dll` vtable

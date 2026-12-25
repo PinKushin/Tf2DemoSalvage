@@ -38,6 +38,13 @@ public sealed class PlaybackPresenter
     /// </remarks>
     public const double MaximumFrameSeconds = 0.1;
 
+    /// <summary>Seconds of playing between two redraws of the scrubber and its readout.</summary>
+    /// <remarks>
+    /// Two window controls repainted on every one of 66 ticks a second cost near half a millisecond a frame, for a thumb
+    /// that moves less than a pixel. A pause, a load and a scrub draw at once.
+    /// </remarks>
+    public const double DrawnTickSeconds = 0.1;
+
     private readonly IPlaybackView _view;
     private readonly IElapsedTime _elapsed;
 
@@ -45,6 +52,9 @@ public sealed class PlaybackPresenter
 
     /// <summary>Whether the moment last shown by <see cref="Advance"/> was shown playing, so a pause shows it again.</summary>
     private bool _shownPlaying;
+
+    /// <summary>Seconds played since the scrubber was last redrawn.</summary>
+    private double _sinceDrawn;
 
     /// <summary>Wires a presenter to its view.</summary>
     /// <param name="view">The transport controls.</param>
@@ -222,6 +232,7 @@ public sealed class PlaybackPresenter
             if (_shownPlaying)
             {
                 _shownPlaying = false;
+                _view.ShowTick(clock.Tick);
                 MomentChanged?.Invoke(this, new MomentEventArgs(clock.Position));
             }
 
@@ -267,7 +278,11 @@ public sealed class PlaybackPresenter
             left -= toTick;
         }
 
-        _view.ShowTick(clock.Tick);
+        _sinceDrawn += seconds;
+        // A command that paused inside this frame leaves no first paused frame to draw it.
+        bool draw = _sinceDrawn >= DrawnTickSeconds || !_view.Playing;
+        _sinceDrawn = draw ? 0d : _sinceDrawn;
+        _view.ShowTick(clock.Tick, draw);
         _shownPlaying = _view.Playing;
         MomentChanged?.Invoke(this, new MomentEventArgs(clock.Position));
 

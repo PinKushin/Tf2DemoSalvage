@@ -197,7 +197,7 @@ internal sealed class TfWeaponModels
                     : new AttributeSource(state.ItemDefinitionIndex() ?? 0, EconWireOf(state), null),
                 player ? state.ActiveWeaponHandle() : null,
                 player && (state.Integer(OnTargetProperty) ?? 0) != 0,
-                player ? [.. state.MyWeapons()] : [],
+                player ? state.MyWeapons() : [],
                 player ? state.Team() ?? 0 : 0,
                 player && state.ObserverMode() == ObserverModes.FreezeCam,
                 player ? state.ObserverTargetHandle() : null);
@@ -1076,12 +1076,7 @@ internal sealed class TfWeaponModels
     internal static int MapHolidayType(EntityStateTable entities) => GameRules(entities)?.Integer(MapHolidayTypeProperty) ?? 0;
 
     /// <summary>The game rules proxy, or null before it exists — `GameRules()` is null until then.</summary>
-    private static EntityState? GameRules(EntityStateTable entities)
-    {
-        using IEnumerator<EntityState> rules = entities.OfClass(GameRulesClass).GetEnumerator();
-
-        return rules.MoveNext() ? rules.Current : null;
-    }
+    private static EntityState? GameRules(EntityStateTable entities) => entities.OfClass(GameRulesClass).FirstOrDefault();
 
     /// <summary>An item entity's networked attribute inputs; null when it states none (B252).</summary>
     /// <param name="item">The item entity.</param>

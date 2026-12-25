@@ -24,6 +24,8 @@ half done (new player drawing doors only, doors off the timeline by up to 332 un
 - A fix to code D283 removes (timeline core, samplers, checkpoint trim carries) is not released; it goes with step 6.
 - Before tagging, ask: does a release build reach anything part-way, and is anything worse than the last release?
   Either one blocks it. A regression is fixed, never shipped as a known gap.
+- **Frame time is the exception (D298, 2026-12-24):** *"i wont block on a small fps drop"*. Its target is TF2, not the last
+  beta: *"it is parity with tf2, not with the old beta"*. Keep trimming, state the cost in the notes, tag anyway.
 - An owner remark about release cadence means work faster and longer, not cut a release.
 - beta.72's notes and version bump sit untagged on main (`b37add1ed`); rewrite the block when D283 is done.
 

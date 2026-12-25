@@ -47748,6 +47748,20 @@ production. D162 names the field `MapCrc`; it is `MapHash` (finding 43), and D16
    no checksum today, and the versioned name must beat the game folder's `<name>.bsp`, which `Locate` searches first
    (`MapProvider.cs` ~:156-160).
 
+**`cp_snakewater_final1` is at least three maps (2026-12-24).** A player told the owner that every official snakewater is
+"final1" and old demos of it look wrong. Checked by the recorded `MapHash`, searched for in the first 4 MB of each demo we hold:
+
+| map | `MapHash` | our demos on it |
+|---|---|---|
+| revision 1394, 48,142,936 bytes | `12E3302401B7AFA988A43AC419E04858` | 7 |
+| revision 3281, 59,590,420 bytes, installed today | `89CC5B258F77BF4CC95DFA30CAAF8EB7` | 3 |
+| another, not found | not read out yet | 2: `20210120_2046_cp_snakewater_final1__pray__blu.dem`, `esea_match_14634302.dem` |
+
+The control is the installed map's hash turning up in the 2026 demos. Revision 1394 is whole in the Internet Archive's copy of
+`http://fakkelbrigade.eu/maps/cp_snakewater_final1.bsp.bz2` at `20170209225227` (its 2014 copy is cut at 10 MB). So **the
+archive is a source the fix shape's root list lacks**: a FastDL server holds one file a name, and `fastdl.serveme.tf` has
+today's. To look for the third: the archive's April 2024 TF2 build, and the map servers whose index did not answer that day.
+
 *Not fixed* (its own branch).
 
 ## B893 — the `res`, `scheme` and `hud` probes do not read the viewer's chosen HUD (2026-11-27) — OPEN
@@ -50714,6 +50728,58 @@ now answers the last size the view had (`Viewport_OfAMinimizedWindow_IsTheLastSi
 so it now starts at 640x480; and a view dragged to a few pixels scales a panel's height to zero as well, so the least size drawn and laid out at is 320x240, stretched
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
+
+## B1016 — opened at a tick, the payload bar does not show that the cart is rolling back (2026-12-24) — FIXED (branch `fix/release-scrub`)
+
+*Observed* on `demostf-pl_upward_f12-1491354.dem` at 40000: the arrow on the cart is there after a drag and missing when opened there. *Cause*, read: "escort_speed" shows
+it only as the speed changes (tf_hud_escort.cpp:895-900), and a layout's `.res` hides it again. A jump builds the bar and lays it out just after its first look at the speed;
+playing there, the layout came long before. *Fix*: a layout the jump itself causes, before the bar's first settled tick, says the speed and the blocked mark again
+(`Update_TheBarLaidOutAgainWhileTheCartRollsBack_ShowsTheArrowInAPreRoll`). *Observed* with every layout of the pre-roll saying them, before that was narrowed: the two
+pictures are the same to the pixel.
+
+## B1015 — after a jump, a player dead for more than 12 seconds has no death flag on the team bar (2026-12-24) — FIXED (branch `fix/release-scrub`)
+
+*Observed* on `J_peg_match1_17000.dem` at 17000: opened there, two dead players have no skull flag under their portraits; played to from 15900, and dragged to from later
+ticks, both have it. *Cause*, read: the panels mark a death only when they see it (`m_bPrevAlive != bAlive`, tf_teamstatus.cpp:174, tf_playerpanel.cpp:168), and a new panel
+takes everyone for dead (tf_playerpanel.cpp:69), so one made in a seek's pre-roll never sees a death from before it. The spectator bar's gray portrait has the same rule.
+*Fix*: a pre-roll's first look at a dead player the server names a killed class for (`m_iPlayerClassWhenKilled`, set at the death and cleared at the spawn, tf_player.cpp:12631,
+:3912) counts as a death seen (`TfPlayerPanel.SawThemDie`; `Update_APlayerDeadBeforeASeeksPreRoll_IsMarkedOnce`, `Update_APlayerDeadBeforeASeeksPreRoll_IsGreyAsOneSeenToDie`). A bar lays its panels
+out again as it sizes them, which puts the flag away, so the look is taken again after a layout until the bar has settled (a later one, a capture's on a king of the hill map, puts the flags away in TF2 too); the first fix missed that and only a picture showed it. *Observed* after
+both: that moment opened directly has the played one's flags. The gun's sway in the same pictures is at
+another point of its swing by each route: its phase is a sum since the view model was made, in TF2 too (B525), and is left so.
+
+## B1014 — a seek's first frame starts an unusual hat's effect at the map's origin when the hat is out of view — OPEN
+
+*Observed* on `z1800.dem` at 20000, printed: `superrare_plasma1` on a player outside the view is offered at (0, 0, 0) on the landing frame and at his head (781, -1509, 120)
+from the next. `HeadBone` answers a hat never set up with TF2's identity (c_baseanimating.cpp:1085-1094), which is right for one never drawn; playing through, his
+shadow's cell had posed it (B723), and a seek's window poses no shadow caster. So its two seconds of particles stand at the map's origin until they die. Seen only
+with that origin in view. The same by every route, so it is not B1013; beta.71 was not checked. *Fix to try*: pose a landing's casters before its effects are placed.
+
+## B1013 — after a scrub forward, effects are drawn from where their players stood before it (2026-12-24) — FIXED (branch `fix/release-scrub`)
+
+*Observed*: `z1800.dem` at 20000, scrubbed forward from 12000, has a blue medigun beam at the right that neither opening there nor playing there from 19300 has. *Cause*,
+printed: the medic died at 19987, and his skeleton then went back to his place at tick 12000, twice. A frame drawn between a seek's batches shows the picture from before
+the seek and is to pose nothing (B876 review 8), but its shadow step posed that picture's casters no view drew (`PoseUndrawnCasters`, B723) over the entities the window was
+posing. Alive, he was put right by the next tick; dead, he was not. A second one behind it: the view's skeletons were forgotten as the seek began, and the next frame posed
+the old picture once more, so a hat out of view kept its old place and its sparkle was drawn there.
+
+*Fix*: such a frame holds the last shadows (`ShadowEffects.Hold`), and the skeletons are forgotten at the window's first tick. Tests: `DrawOver_ASeeksFrames_HoldTheShadowsUntilTheLanding`,
+`Hold_AfterAStep_KeepsItsShadowsWithNoCellToDraw`, `Seek_AfterAFrameThatPosedTheOldPicture_LandsWithNoneOfItsBones`. *Observed* after it: that moment opened directly,
+scrubbed back to and scrubbed forward to differs by at most 2 color steps of 255 a pixel, and `cp_process_f12` at 40000 by at most 1.
+
+## B1012 — after a scrub back the chat shows a line from after the moment, and a jump draws the chat's lines too high (2026-12-24) — FIXED (branch `fix/release-scrub`)
+
+*Observed*: `cp_process_f12` at tick 40000, reached by a jump to 45000 and one back, shows "[STV Stats] RED had uber for 55 seconds before using it", which the demo
+sends at tick 44945; reached directly it does not. On `z1800.dem` at 20000 (scrubbed back from 24000) the three lines right for it are a row lower than reached directly.
+
+*Causes*, read. The first: a seek's HUD lands its clock a whole reach after the clock it began on (D275), which is what ends the lines it left, but
+the clock moved on only once a frame was drawn at the landing. Two seeks with no HUD frame between, or one dropped for the next as a dragged slider does, landed on one
+clock, and what the first heard was still fresh. The second: `CHudChat` never empties its history (`CBaseHudChat::Clear`, hud_basechat.cpp:1673, only leaves message
+mode), so in a playthrough the faded lines still fill the rows above the newest, and a seek heard only the last 12 seconds' lines.
+
+*Fix*: the clock goes on from a landing no frame read (`_hudClockFloor`), which also ends anything else timed by it; and the host carries the 64 newest messages that
+print to the chat (`HudCarry.ChatMessages`), which a pre-roll's first tick puts back in an emptied history, faded and silent (`TfHudChat.Restore`). Tests:
+`Seek_AfterOneNoFrameLanded_DrawsThePlaythroughsChat`, `Restore_LinesSaidBefore_DrawTheNextLineWhereTheyWouldHave`, `ChatMessages_AHostLandedByASeek_AreTheOnesPlayingThereKept`.
 
 ## B1011 — after full screen and back, a paused viewer's HUD text is drawn in pieces of other letters (2026-12-24) — FIXED (branch `fix/b1010-item-panel`)
 

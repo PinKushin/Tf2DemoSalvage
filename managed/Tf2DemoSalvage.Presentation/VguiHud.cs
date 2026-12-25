@@ -379,8 +379,17 @@ public sealed class VguiHud
                         : 0);
             }
 
-            // A chat line from before the seek is not ended here: the HUD's clock lands a whole reach on (D275,
-            // `FramePresenter.HudClockAt`), longer than any line lives, so it has faded by the landing as the playthrough's had.
+            // The chat as the playthrough left it (B1012): its older lines, faded, still hold the rows above the newest. A
+            // cheap reset leaves the lines fading on as drawn (D276). The carry stands on this tick, whose own lines are said below.
+            if (Viewport.PreRolls)
+            {
+                Viewport.Seeks++;
+                Chat.Restore(
+                    (carry?.ChatMessages ?? []).SkipLast((userMessages ?? []).Count(TfHudChat.Prints)),
+                    (carry?.ChatEvents ?? []).SkipLast((events ?? []).Count(static fired => TfHudChat.ListensFor.Contains(fired.Event.Name))),
+                    state);
+            }
+
             Crosshair.LevelShutdown();
             VoiceStatus.LevelShutdown();
 

@@ -383,6 +383,80 @@ public sealed class FramePresenterSeekTests
     }
 
     /// <summary>
+    /// **A seek's frames keep the shadows they were given** (B1013): two frames between batches hand the device one shadow
+    /// frame, where a shadow step on each would pose the old picture's casters over the window's; the frame after the landing
+    /// steps again.
+    /// </summary>
+    [Test]
+    public void DrawOver_ASeeksFrames_HoldTheShadowsUntilTheLanding()
+    {
+        Seeking seek = new();
+        FakeFrameDevice device = new();
+
+        seek.Frames.SkipsAcrossFrames = true;
+        seek.Show(150d);
+        seek.Step();
+        seek.Frames.Skipping.ShouldBeTrue("the control: a seek under way");
+
+        Draw();
+        Draw();
+        device.Shadows.Count.ShouldBe(1);
+
+        seek.Frames.FinishSkip();
+        Draw();
+        device.Shadows.Count.ShouldBe(2, "the control: a landed frame steps them");
+
+        void Draw() => seek.Frames.DrawOver(
+            new ViewFrame(seek.Demo, null, null, 150, 150d, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true },
+            new FreeCamera(),
+            device);
+    }
+
+    /// <summary>
+    /// **A seek's window starts from entities never posed, whatever a frame drew since the seek began** (B1013): a frame
+    /// between batches poses the picture from before the seek, and the landing must hold no bone of it.
+    /// </summary>
+    [Test]
+    public void Seek_AfterAFrameThatPosedTheOldPicture_LandsWithNoneOfItsBones()
+    {
+        Seeking seek = new();
+        SceneProp[] old = [new(7, "models/items/medkit_medium.mdl", SceneModelKind.Studio, new ScenePose { X = 100f }, null)];
+        List<ModelInstance> drawn = [];
+
+        seek.Models.Add(old, static path => Tf2DemoSalvage.Scene.Tests.ModelFramesFixture.OneSecondLoop(path));
+        seek.Frames.SkipsAcrossFrames = true;
+        seek.Show(500d);
+        seek.Frames.Skipping.ShouldBeTrue("the control: a seek under way");
+
+        seek.Models.Instances(old, drawn, seconds: 1d);
+        seek.Models.ReadableBonesOf(7).ShouldNotBe(0, "the control: the old picture's bones");
+
+        seek.Frames.FinishSkip();
+
+        seek.Models.ReadableBonesOf(7).ShouldBe(0);
+    }
+
+    /// <summary>**So does a seek to the demo's first tick, which has no window** (B1013).</summary>
+    [Test]
+    public void Seek_ToTheFirstTick_LandsWithNoneOfTheOldPicturesBones()
+    {
+        Seeking seek = new();
+        SceneProp[] old = [new(7, "models/items/medkit_medium.mdl", SceneModelKind.Studio, new ScenePose { X = 100f }, null)];
+        List<ModelInstance> drawn = [];
+
+        seek.Models.Add(old, static path => Tf2DemoSalvage.Scene.Tests.ModelFramesFixture.OneSecondLoop(path));
+        seek.Show(500d, demoFrameSeconds: 0.015d);
+        seek.Frames.FinishSkip();
+        seek.Models.Instances(old, drawn, seconds: 1d);
+        seek.Models.ReadableBonesOf(7).ShouldNotBe(0, "the control: the old picture's bones");
+
+        seek.Show(Timeline.FirstTick, demoFrameSeconds: 0.015d);
+        seek.Frames.FinishSkip();
+
+        seek.Models.ReadableBonesOf(7).ShouldBe(0);
+    }
+
+    /// <summary>
     /// Rewind is the owner's addition above the engine (D246). B504 made it read from tick 0 with nobody told; this test holds what
     /// came before: a step back never poses from the demo's start once checkpoints are kept — its shows are its window's.
     /// </summary>

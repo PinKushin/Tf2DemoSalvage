@@ -37,6 +37,7 @@ public class VguiRichText : VguiPanel
     private int _recalculateBreaksIndex;
     private bool _recalcLineBreaks = true;
     private bool _invalidateSlider;
+    private bool _staysAtEnd;
     private bool _resetFades;
     private bool _scrollBarVisible = true;
     /// <summary>`DefaultTextColor`: `Color( 0, 0, 0, 0 )`, never changed.</summary>
@@ -298,6 +299,16 @@ public class VguiRichText : VguiPanel
         {
             _format.Add(previous with { PixelsIndent = pixels, TextStreamIndex = _text.Count });
         }
+    }
+
+    /// <summary>
+    /// The next layout keeps the end in view, as one after each line inserted would have (B1012): text put in whole before
+    /// any layout has no range yet for the slider to be at the end of.
+    /// </summary>
+    internal void StayAtEnd()
+    {
+        _invalidateSlider = true;
+        _staysAtEnd = true;
     }
 
     /// <summary>`GotoTextStart`: the slider to the top.</summary>
@@ -643,7 +654,10 @@ public class VguiRichText : VguiPanel
         _invalidateSlider = false;
 
         (int min, int max, int window, int value) = _slider[0];
-        bool atEnd = max != 0 && value + min + window == max;
+        bool atEnd = _staysAtEnd || (max != 0 && value + min + window == max);
+
+        _staysAtEnd = false;
+
         int displayLines = Tall / Math.Max(1, LineHeight(Surface) + _drawOffsetY);
         int numLines = _lineBreaks.Count;
 

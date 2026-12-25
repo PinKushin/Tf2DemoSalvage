@@ -248,6 +248,49 @@ public sealed class ShadowEffectsTests
         device.Shadows[1].CasterInstances.Select(instance => instance.EntityIndex).ShouldBe(posed);
     }
 
+    /// <remarks>
+    /// **Held shadows are the last step's with no cell to draw** (B1013): the crate's shadow stays where it was handed, clean,
+    /// and once is enough. One no draw took keeps its cell to draw and is left as handed. A new level's hold is none of the
+    /// old one's.
+    /// </remarks>
+    [Test]
+    public void Hold_AfterAStep_KeepsItsShadowsWithNoCellToDraw()
+    {
+        FakeFrameDevice device = new();
+        LoadedMap map = SyntheticMap.Read(lumps: new Dictionary<int, byte[]>
+        {
+            [1] = Plane(), [5] = Node(), [10] = new byte[64],
+        });
+        Core.Scene.SceneProp prop = new(
+            7, "models/props/crate.mdl", Core.Scene.SceneModelKind.Studio, new Core.Scene.ScenePose { X = 100f }, null);
+        ShadowEffects effects = new(new EntityModelSet());
+
+        ShadowStep step = new(true, map, new DecalWorld([], [[], []], []), 0, [prop], null, Camera, 720);
+
+        effects.Step(step, device);
+        device.ShadowsTaken = false;
+        effects.Hold(device);
+        device.Shadows.Count.ShouldBe(1, "its cell is not drawn yet");
+
+        device.ShadowsTaken = true;
+        effects.Hold(device);
+        effects.Hold(device);
+
+        device.Shadows.Count.ShouldBe(2);
+        device.Shadows[0].Casters.Single().Redraw.ShouldBeTrue("the control: a new cell");
+        device.Shadows[1].Casters.Single().ShouldBe(device.Shadows[0].Casters.Single() with { Redraw = false });
+
+        // A step between two seeks is held afresh.
+        effects.Step(step, device);
+        effects.Hold(device);
+        device.Shadows.Count.ShouldBe(4);
+
+        effects.ClearMap();
+        effects.Hold(device);
+
+        device.Shadows[4].Casters.ShouldBeEmpty();
+    }
+
     private static byte[] Plane()
     {
         byte[] plane = new byte[20];

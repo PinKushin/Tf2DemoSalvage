@@ -12335,7 +12335,7 @@ can merge and release them, but do not let this refactor out of its cage till it
 - Real fixes to code users already run, and will keep running, may merge; none releases before D283 is done
   (see below).
 - A release is never worse than the one before it. A known regression against the last release blocks the tag; it is
-  not listed as a known gap and shipped.
+  not listed as a known gap and shipped. (Frame time excepted: D298.)
 - A remark about how long it has been since a release is an observation and a push to work faster and longer, not an
   instruction to cut one (see [[owner-narration-is-not-an-instruction]]).
 
@@ -12690,4 +12690,31 @@ engine's client keeps it (D89, D283), and a timeline workaround is deleted, not 
 
 **What still holds.** D270: a seek draws what playing there draws. D292: a jump the walk has yet to reach freezes the last
 frame, which is what stands where D271's approximate frame stood. D275: the HUD hears its whole reach.
+
+## D297 — the rewrite's own bugs and the scrub, then a release, then at least one a week; video export is next (2026-12-24)
+
+**The owner, 2026-12-24**, on hearing that most of the day's bugs were old ones and one was new: *"lets focus on any new from the
+rewrite bugs and making sure the scrub works, then we can do a release and start taking care of bugs and releasing at least once a
+week again"*. Then: *"me saying weekly is at least weekly not a hard cap on cadence, but i dont want more than like 1 a day either"*.
+And of exporting video for editors who make frag videos: *"that was already roadmap, but it needs done like as the next thing after
+the rewrite bugs and release"*, *"a video export to raw ... so video editors can use it for frag vids"*.
+
+**In force, in this order:**
+1. What the rewrite (D283) made worse than beta.71, and the scrub. Older gaps, found or filed, wait; B1008 is parked on its branch.
+2. A release. D285's bar stands: nothing worse than the last one. Its other condition is met: the timeline is out of the code.
+3. Video export, raw, for a video editor. The one feature D277 lets past playback's parity.
+4. Bugs, with a release at least every week and at most one a day. D206's release per user-visible merge gives way to that.
+
+## D298 — frame speed is measured against TF2, and a small drop does not hold a release (2026-12-24)
+
+**The owner, 2026-12-24**, asked whether a small frame-rate gap to beta.71 still blocks beta.72: *"i wont block on a small fps drop,
+because we can work on that later, fps drops that are not massive are really not bugs, or true parity, but im glad you're working on
+them. id rather they get fixed now than later"*. Then, correcting it: *"well sorry rephrase, it is parity with tf2, not with the
+old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold this rewrite release either way"*.
+
+**In force:**
+- The target for frame time is TF2's own, which is parity work and stays open. An earlier beta is not the target.
+- A drop that is not massive does not block a tag. This narrows D285's *nothing worse than the last release* for frame time alone;
+  a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
+- Speed is still worth fixing as it is found, before the release where it is cheap.
 

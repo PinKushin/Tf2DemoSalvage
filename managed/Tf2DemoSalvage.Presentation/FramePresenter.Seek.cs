@@ -482,9 +482,6 @@ public sealed partial class FramePresenter
         // The frame in flight draws from the entities about to be forgotten and posed again (B581).
         _seekQueue?.Lock();
 
-        // The view's bone setups are posed again by the window (review 7 E).
-        _models.ForgetEntities();
-
         // **The HUD hears a whole reach before the target, a frame a tick** (D275, the owner's pick), each tick a frame of the
         // one walk the scene's pre-roll is (D283 group G): its listeners read the host standing on that tick. With no window
         // there is no HUD to hear, and the walk reaches back a pre-roll only.
@@ -668,6 +665,13 @@ public sealed partial class FramePresenter
                 // through computed.
                 _moments.PreRolls = false;
 
+                // The view's bone setups are posed again by the window (review 7 E). Here, not where the seek begins: a frame
+                // drawn before this tick poses the picture from before the seek once more (B1013).
+                if (rebuild.Next == rebuild.WindowFirst)
+                {
+                    _models.ForgetEntities();
+                }
+
                 ShowOnly(rebuild.Next);
 
                 // Where the tick drew each player, for the effects the landing steps again over these ticks.
@@ -728,6 +732,12 @@ public sealed partial class FramePresenter
     {
         _rebuild = null;
 
+        // With no window, the landing's own pose is the first.
+        if (rebuild.End <= rebuild.WindowFirst)
+        {
+            _models.ForgetEntities();
+        }
+
         // The landing is the paused frame after the playthrough's last, so it reads paused; one with no window takes the jump.
         _moments.PlaysThrough = false;
         HoldHost(false);
@@ -767,7 +777,7 @@ public sealed partial class FramePresenter
     {
         // The HUD clock its landing would have read goes with the seek (B876 review 10, Fable L4): kept, the next frame — another demo's,
         // at another tick — would shift the HUD's clock by the distance between the two.
-        _hudLanding = null;
+        ForgetHudLanding();
         _moments.PlaysThrough = false;
         _heldSeek = null;
         HoldHost(false);

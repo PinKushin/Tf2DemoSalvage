@@ -112,6 +112,31 @@ public sealed class PlaybackPresenterTests
         view.ShownTicks.ShouldBeEmpty();
     }
 
+    /// <summary>Playing, the scrubber is redrawn ten times a second and told every tick; the first paused frame redraws it.</summary>
+    [Test]
+    public void Advance_WhilePlaying_RedrawsTheScrubberEveryTenthOfASecondAndAtAPause()
+    {
+        (PlaybackPresenter presenter, FakePlaybackView view, FakeElapsedTime time) = Wired();
+
+        view.PressPlayPause(true);
+
+        for (int frame = 0; frame < 9; frame++)
+        {
+            time.Seconds = 0.015;    // exactly one tick
+            presenter.Advance();
+        }
+
+        view.ShownTicks.ShouldBe([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        view.DrawnTicks.ShouldBe([0, 7], "the load, then the seven ticks that fill the first 0.1 s");
+        view.CurrentTick.ShouldBe(9, "what the frame reads is never late");
+
+        view.PressPlayPause(false);
+        presenter.Advance();
+        presenter.Advance();
+
+        view.DrawnTicks.ShouldBe([0, 7, 9]);
+    }
+
     [Test]
     public void Advance_WhilePlaying_MovesTheClockByTheElapsedTime()
     {
@@ -193,6 +218,9 @@ public sealed class PlaybackPresenterTests
 
         called.ShouldBe(calls);
         view.LastShownTick.ShouldBe(shown);
+
+        // The frame a command paused in redraws the scrubber, which no paused frame after it does.
+        view.DrawnTicks[^1].ShouldBe(view.Playing ? 0 : shown);
     }
 
     /// <remarks>

@@ -44,19 +44,19 @@ If the file is not a demo, `--shot` and `--measure` exit with code 1 and print t
   **Page Down** for itself, so **Home** moves that slider instead of resetting the speed.
 
 A seek, a scrub, a rewind and a forward skip all land on the same picture playing to that tick would show, like
-scrubbing a video file. The game's own seek can land a few ticks off its playback; the viewer's does not. To do it
-the viewer saves the state animations build up over time (walk cycles, feet, minigun barrels, footsteps, sound
-variants) every two seconds, in a background pass that starts after a demo loads. On a long demo that pass takes one
-to three minutes and holds up to 2 GB more memory, released when it ends. A seek to a part it has not reached yet is
-drawn at once and corrected a moment later, when the pass gets there. A seek also silences every sound except the
-loops.
+scrubbing a video file. The game's own seek can land a few ticks off its playback; the viewer's does not.
 
-While a demo plays, doors are drawn by a new player that reads the demo as TF2's does; everything else, and a paused
-frame, is drawn as before. While playing, a far jump forward past the part already played lands the doors from a
-snapshot that a second background walk takes ahead of playback. If the walk has not yet reached the target, the
-doors stay as the whole-demo timeline draws them until it does, while everything else jumps at once; how long that
-takes on a full match has not been measured. A jump to a near target replays the doors on the window's thread. While
-paused, nothing drawn moves, jiggle bones, the HUD's clock and the water's scrolling included.
+The viewer plays the demo as TF2's demo player does, reading it from the front. While you play, it takes snapshots
+of its state, and a seek resumes from the nearest snapshot behind the target and plays forward from there. A
+background walk reads the demo ahead of the part you have played, so that snapshots exist further on. If you jump
+forward past what the walk has read, the last frame stays on the screen until the walk reaches the target, and then
+the jump lands, as TF2 does while it skips. On `z1800` (57,551 ticks) a full walk took 30 to 34 seconds on the
+author's machine; a jump to the end right after opening a demo waits that long. A jump to a part the walk has
+already passed does not wait. While you play backwards the HUD is approximate and becomes exact on
+the first frame after reverse play stops; `demo_reverse_hud_exact 1` keeps it exact on every frame.
+
+While paused, nothing drawn moves: jiggle bones, the HUD's clock, the bloom and the water's scrolling all hold, so a
+screenshot taken seconds later is the same picture.
 
 ## Cameras
 
@@ -320,9 +320,12 @@ saw.
 The full list is `RELEASE-NOTES.md`, *Known gaps*. Read it before you report something as broken. Two limits
 affect every user:
 
-- The viewer needs a lot of memory. See *Requirements* in the release notes.
-- Demos from a server left recording for hours cannot be opened in the viewer, though the command-line tool
-  reads them.
+- The viewer needs a lot of memory: a full match used 4.4 GB of RAM and reserved 6.8 GB. See *Requirements* in the release notes.
+- Demos from a server left recording for hours could not be opened in beta.71's viewer, though the command-line tool
+  reads them. They have not been tried on the current player.
+- A first jump into a part of the demo the viewer has not read yet freezes the last frame until it has, as TF2's
+  does.
+- A hat that falls off a dying player is not drawn, and a map's dust, smoke stacks, rain and wind are not drawn.
 - Some options of TF2's highest-quality setups are missing: edge smoothing (`mat_antialias`),
   the flashlight's shadows, water quality options and a few effect options (B701 to B705). They are planned for after the viewer is faster.
 - With `demo_retimeview` on (the default), a point-of-view camera can stall or snap more often in places than TF2's

@@ -207,7 +207,7 @@ public sealed class TfTeamStatusPlayerPanel : TfPlayerPanel
 
         if (base.ClassImage is { } image)
         {
-            if (_previousAlive != alive)
+            if (SawThemDie(alive, slot) || _previousAlive != alive)
             {
                 changed = true;
                 _previousAlive = alive;
@@ -548,6 +548,11 @@ public sealed class TfTeamStatus : VguiEditablePanel
         foreach (TfTeamStatusPlayerPanel panel in _panels)
         {
             panel.Update(state);
+
+            if (!needsLayout)
+            {
+                panel.SettledSeek = HudViewport.Of(this)?.Seeks ?? 0;
+            }
         }
 
         if (needsLayout)
