@@ -2935,7 +2935,9 @@ public sealed class BurstEffects
         switch (fromEntity ? dispatch.DamageType : AttachCustomOrigin)
         {
             case AttachPointFollow:
-                return _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment);
+                return dispatch.AttachmentName is { } named
+                    ? _models.AttachmentPoint(dispatch.Entity, named)
+                    : _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment);
 
             // An event's `follow_rootbone` is this too: `GetAttachTypeFromString`'s list skips `PATTACH_WORLDORIGIN`, so the
             // name gives its number (`particle_parse.cpp:43-51`), whose point is the switch's `default` and is kept up.

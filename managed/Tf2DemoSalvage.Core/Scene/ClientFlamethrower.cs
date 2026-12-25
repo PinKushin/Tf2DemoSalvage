@@ -16,7 +16,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// StopHitSound:  the hit loop destroyed, m_bHitTarget = false — on the entity, so the server's next hit is a change only once it has sent false
 /// the local player's: m_iDamagingFlames / m_iActiveFlames, 1 to 100: from 60 the loop at pitch 140 and "FireHitHard", else 100
 /// </code>
-/// *Not here:* the spin-up sound of `mod_flamethrower_spinup_time` (`:674-703`), which only the local player's prediction plays.
+/// *Not here:* the spin-up sound of `mod_flamethrower_spinup_time` (`:674-703`), which only the local player's prediction plays, and
+/// `ClientEffectsThink`'s sparks on his own Phlogistinator (`:2651-2690`).
 /// </remarks>
 public sealed class ClientFlamethrower
 {
@@ -43,8 +44,102 @@ public sealed class ClientFlamethrower
     /// <summary>`m_flPrevFlameHitRatio`, −1 from `Deploy`.</summary>
     private float _ratio = -1f;
 
+    /// <summary>`m_FlameEffects` and `m_MmmmphEffect`.</summary>
+    private readonly WeaponEffect _flame = new(), _full = new();
+
+    /// <summary>`m_iParticleWaterLevel`, null for −1.</summary>
+    private int? _waterLevel;
+
+    /// <summary>`WL_Eyes`.</summary>
+    private const int Eyes = 3;
+
+    private const string Muzzle = "muzzle";
+
+    /// <summary>
+    /// `GetParticleEffectName` (`:2611-2646`) with `FlameEffectName` and `FlameCritEffectName` (`:2545-2597`), by the holder's team.
+    /// </summary>
+    /// <remarks>
+    /// The Halloween flame is the local player's alone: `m_bHasHalloweenSpell` is sent to the holder, and another client's stays false until
+    /// a `recalculate_holidays` event, which is not heard here.
+    /// </remarks>
+    /// <param name="list">The client's entities.</param>
+    /// <param name="gun">The flamethrower.</param>
+    /// <returns>The system, or null with no holder.</returns>
+    internal static string? FlameName(ClientEntityList list, ClientEntity gun)
+    {
+        if (list.PlayerAt(gun.WeaponOwner) is not { } owner)
+        {
+            return null;
+        }
+
+        bool blue = owner.Team == SceneTeams.Blu, crit = gun.CritFire;
+
+        if (owner.WaterLevel == Eyes)
+        {
+            return "flamethrower_underwater";
+        }
+
+        if (gun.HalloweenFlame)
+        {
+            return (crit, blue) switch
+            {
+                (false, _) => "flamethrower_halloween_new_flame",
+                (_, true) => "flamethrower_halloween_crit_blue_new_flame",
+                _ => "flamethrower_halloween_crit_red_new_flame",
+            };
+        }
+
+        // `TF_FLAMETHROWER_MODE_PHLOG`, `_GIANT` and `_RAINBOW` (`tf_weapon_flamethrower.h:43-49`).
+        return (list.WeaponAttribute(gun, "set_weapon_mode"), crit) switch
+        {
+            (1, false) => "drg_phlo_stream_new_flame",
+            (1, true) => "drg_phlo_stream_crit_new_flame",
+            (2, false) => "flamethrower_giant_mvm_new_flame",
+            (2, true) => "flamethrower_crit_giant_mvm_new_flame",
+            (Rainbow, _) => "flamethrower_rainbow_new_flame",
+            (_, false) => "new_flame",
+            _ => blue ? "new_flame_crit_blue" : "new_flame_crit_red",
+        };
+    }
+
+    /// <summary>`RestartParticleEffect` (`:2526-2540`).</summary>
+    private void RestartFlame(ClientEntityList list, ClientEntity gun)
+    {
+        if (gun.Weapon.WeaponState is Idle or Secondary || FlameName(list, gun) is not { } name)
+        {
+            return;
+        }
+
+        _waterLevel = list.PlayerAt(gun.WeaponOwner)?.WaterLevel;
+        _flame.Start(list, gun, name, Muzzle);
+    }
+
+    /// <summary>`FireAirBlast` on the local player's client (`:975-1019`): his flame stops, and the blast is drawn. Its sound is his prediction's.</summary>
+    internal void OwnAirBlast(ClientEntityList list, ClientEntity gun)
+    {
+        StopFlame(list, gun, abrupt: false, ClientSoundPhase.Prediction);
+        new WeaponEffect().Start(list, gun, "pyro_blast", Muzzle);
+    }
+
+    /// <summary>The local player's full Mmmph (`:2236-2249`): his rage is sent to him alone.</summary>
+    private void FullRage(ClientEntityList list, ClientEntity gun, ClientEntity owner)
+    {
+        if (list.WeaponAttribute(gun, "set_buff_type") <= 0 || owner.RageMeter < 100f)
+        {
+            _full.Stop(list, gun);
+        }
+        else if (!_full.Runs)
+        {
+            _full.Start(list, gun, gun.Team == SceneTeams.Blu ? "medicgun_invulnstatus_fullcharge_blue" : "medicgun_invulnstatus_fullcharge_red", Muzzle);
+        }
+    }
+
     /// <summary>`WeaponReset` (`:453-475`), whose `DestroySounds` plays no end.</summary>
-    internal void Reset(ClientEntityList list) => DestroySounds(list, ClientSoundPhase.DataChanged);
+    internal void Reset(ClientEntityList list, ClientEntity gun)
+    {
+        DestroySounds(list, ClientSoundPhase.DataChanged);
+        _full.Stop(list, gun);
+    }
 
     /// <summary>The destructor's `DestroySounds`.</summary>
     internal void Removed(ClientEntityList list) => DestroySounds(list, ClientSoundPhase.Network);
@@ -56,6 +151,7 @@ public sealed class ClientFlamethrower
         {
             StopFlame(list, gun, abrupt: false, ClientSoundPhase.Network);
             list.WeaponSounds.Destroy(ref _pilot, ClientSoundPhase.Network);
+            _full.Stop(list, gun);
         }
     }
 
@@ -88,12 +184,21 @@ public sealed class ClientFlamethrower
         {
             StopFlame(list, gun, abrupt: false, Phase);
             list.WeaponSounds.Destroy(ref _pilot, Phase);
+            _full.Stop(list, gun);
         }
 
         if (!local)
         {
             return;
         }
+
+        // `PrimaryAttack`'s "Restart our particle effect if we've transitioned across water boundaries" (`:781-789`), his prediction's.
+        if (_flame.Runs && _waterLevel != owner!.WaterLevel && (_waterLevel == Eyes || owner.WaterLevel == Eyes))
+        {
+            RestartFlame(list, gun);
+        }
+
+        FullRage(list, gun, owner!);
 
         if (_loop is null)
         {
@@ -142,6 +247,8 @@ public sealed class ClientFlamethrower
 
         if (gun.Weapon.WeaponState == Secondary)
         {
+            // `GetAppropriateWorldOrViewModel()->ParticleProp()->Create( "pyro_blast", … )` (`:2307`), which nothing stops.
+            new WeaponEffect().Start(list, gun, "pyro_blast", Muzzle);
             sounds.Emit(gun.Index, AirBlast, Phase);
             return;
         }
@@ -156,6 +263,8 @@ public sealed class ClientFlamethrower
 
         if (_start is null && _loop is null)
         {
+            RestartFlame(list, gun);
+
             if (!turned)
             {
                 _start = sounds.Play(gun.Index, Start, list.FrameTick, Phase);
@@ -201,6 +310,8 @@ public sealed class ClientFlamethrower
 
         list.WeaponSounds.Destroy(ref _loop, phase);
         list.WeaponSounds.Destroy(ref _start, phase);
+        _flame.Stop(list, gun);
+        _waterLevel = null;
 
         if (!abrupt)
         {

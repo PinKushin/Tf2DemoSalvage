@@ -18,6 +18,9 @@ internal sealed record BirthSources(
     /// <summary>What a control point carries beside its place.</summary>
     public Func<int, CarriedPoint> Carried { get; init; } = static _ => CarriedPoint.Unset;
 
+    /// <summary>`GetControlPointIndex`: the point set active from outside.</summary>
+    public int Target { get; init; }
+
     /// <summary>`GetHighestControlPoint`.</summary>
     public int Highest { get; init; }
 

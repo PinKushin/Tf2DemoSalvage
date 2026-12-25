@@ -296,6 +296,7 @@ public sealed class ClientEntityPackets(
                 ClientEntityList.NotifyShouldTransmit(entity, transmit: held);
                 if (!held)
                 {
+                    entity.Minigun?.Dormant(list, entity);
                     entity.Flamethrower?.Dormant(list, entity);
                 }
             }
@@ -477,6 +478,7 @@ public sealed class ClientEntityPackets(
             {
                 entity.CritFire = state.Integer("DT_WeaponFlameThrower.m_bCritFire") is > 0;
                 entity.HitTarget = state.Integer("DT_WeaponFlameThrower.m_bHitTarget") is > 0;
+                entity.HalloweenFlame = state.Integer("DT_LocalFlameThrower.m_bHasHalloweenSpell") is > 0;
                 entity.Flames = (
                     state.Integer("DT_LocalFlameThrower.m_iActiveFlames") ?? 0, state.Integer("DT_LocalFlameThrower.m_iDamagingFlames") ?? 0);
             }
@@ -601,6 +603,7 @@ public sealed class ClientEntityPackets(
         entity.EyeAngles[1] = eyeYaw;
         entity.Flags = state.Flags() ?? 0;
         entity.WaterLevel = state.WaterLevel() ?? 0;
+        entity.RageMeter = state.Number("DT_TFPlayerSharedLocal.m_flRageMeter") ?? 0f;
         entity.RageDraining = state.Integer("DT_TFPlayerSharedLocal.m_bRageDraining") is > 0;
         entity.ModelScale = state.ModelScale() ?? 1f;
         entity.TeleporterTeam = state.Integer("DT_TFPlayerShared.m_nTeamTeleporterUsed") ?? 0;

@@ -1172,7 +1172,7 @@ public sealed partial class ParticleEffect
                 break;
 
             case ParticleFollows.Follow:
-                ParticleFollows.Chase(Particles, one, ControlPoint(0), CarriedBy(0));
+                ParticleFollows.Chase(Particles, one, _pointOf, _carriedOf);
                 break;
 
             case ParticleRemaps.Distance:
@@ -1629,6 +1629,7 @@ public sealed partial class ParticleEffect
             {
                 Now = _pointOf,
                 Carried = _carriedOf,
+                Target = _target,
                 Highest = Math.Max(0, _points.Count - 1),
                 Paths = _paths,
                 Lit = _lit,

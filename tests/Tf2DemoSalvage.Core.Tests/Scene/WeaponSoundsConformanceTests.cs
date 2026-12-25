@@ -243,6 +243,67 @@ public sealed class WeaponSoundsConformanceTests
         client.Heard.ShouldBe(["-Weapon_FlameThrower.FireHitHard"]);
     }
 
+    /// <remarks>
+    /// `HandleBrassEffect` and `HandleMuzzleEffect` (`tf_weapon_minigun.cpp:1327-1354`): made once as it fires, on the world weapon's own
+    /// attachments and on the view model's, and stopped as it no longer does.
+    /// </remarks>
+    [Test]
+    public void Minigun_WhileItFires_FlashesAndThrowsBrass()
+    {
+        Client client = new(minigun: true);
+        client.Frame(Starting);
+        client.Effects.ShouldBeEmpty("the control: winding up");
+
+        client.Frame(Firing);
+        client.Frame(Firing);
+        client.Effects.ShouldBe(
+        [
+            ("eject_minigunbrass", "eject_brass", null, false), ("eject_minigunbrass", null, "eject_brass", false),
+            ("muzzle_minigun_constant", "muzzle", null, false), ("muzzle_minigun_constant", null, "muzzle", false),
+        ]);
+
+        client.Frame(Spinning);
+        client.Effects.ShouldAllBe(static one => one.Stopped);
+    }
+
+    /// <remarks>`GetParticleEffectName` (`tf_weapon_flamethrower.cpp:2611-2646`): by the holder's water, crit and team; stopped with the flame.</remarks>
+    [TestCase(2, false, 0, "new_flame")]
+    [TestCase(2, true, 0, "new_flame_crit_red")]
+    [TestCase(3, true, 2, "new_flame_crit_blue")]
+    [TestCase(3, true, 3, "flamethrower_underwater")]
+    public void Flamethrower_AFlame_BurnsAsItsHolderStands(int team, bool crit, int water, string system)
+    {
+        Client client = new(minigun: false);
+        client.Owner.Team = team;
+        client.Owner.WaterLevel = water;
+        client.Gun.CritFire = crit;
+
+        client.Frame(FlameFiring);
+        client.Frame(FlameFiring);
+        client.Effects.ShouldBe([(system, "muzzle", null, false), (system, null, "muzzle", false)]);
+
+        client.Frame(Idle);
+        client.Effects.ShouldAllBe(static one => one.Stopped);
+    }
+
+    /// <remarks>`StartFlame`'s "pyro_blast" (`:2305-2315`), which nothing stops; the local player's from his prediction, which ends his flame (`:975-981`).</remarks>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Flamethrower_AnAirblast_IsDrawnAtItsMuzzle(bool own)
+    {
+        Client client = new(minigun: false, own ? Local : Holder);
+
+        if (own)
+        {
+            client.List.AddOwnSound(new OwnSound(Weapon, "double_shot") { FromWeapon = true });
+        }
+
+        client.Frame(FlameSecondary);
+        client.Frame(Idle);
+
+        client.Effects.ShouldBe([("pyro_blast", "muzzle", null, false), ("pyro_blast", null, "muzzle", false)]);
+    }
+
     private static PlayerConditions Conditions(int one)
     {
         int Word(int word) => one / 32 == word ? 1 << (one % 32) : 0;
@@ -281,6 +342,11 @@ public sealed class WeaponSoundsConformanceTests
             Gun.Flamethrower = minigun ? null : new ClientFlamethrower();
             Owner = List.Get(owner)!;
         }
+
+        /// <summary>Every effect made: its system, its attachment on the world's weapon or the view model, and whether it was stopped.</summary>
+        public IEnumerable<(string? System, string? InWorld, string? OnViewModel, bool Stopped)> Effects =>
+            List.Particles.Created.Zip(List.Particles.CreatedStops)
+                .Select(static one => (one.First.System, one.First.AttachmentName, one.First.OnViewModel?.Attachment, one.Second is not null));
 
         public ClientEntityList List { get; }
 

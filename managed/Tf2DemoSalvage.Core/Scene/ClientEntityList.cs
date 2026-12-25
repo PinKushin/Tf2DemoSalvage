@@ -618,8 +618,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 entity.OldResetParity = entity.ResetParity;
                 entity.Barrel = default;
                 entity.WeaponUnpredicted = entity.WeaponUnpredicted with { SmackTime = -1f };
-                entity.Minigun?.Reset(this);
-                entity.Flamethrower?.Reset(this);
+                entity.Minigun?.Reset(this, entity);
+                entity.Flamethrower?.Reset(this, entity);
             }
 
             entity.Flamethrower?.DataChanged(this, entity);
@@ -1553,7 +1553,16 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>A sound of a command predicted for the first time.</summary>
     /// <param name="sound">The sound.</param>
-    public void AddOwnSound(OwnSound sound) => _ownSounds.Add(sound);
+    public void AddOwnSound(OwnSound sound)
+    {
+        // His airblast (`FireAirBlast`, `tf_weapon_flamethrower.cpp:975-1019`): `StopFlame`, then `StartFlame`'s effect with its sound.
+        if (sound is { FromWeapon: true, Script: null } && Get(sound.Weapon) is { Flamethrower: { } flame } gun)
+        {
+            flame.OwnAirBlast(this, gun);
+        }
+
+        _ownSounds.Add(sound);
+    }
 
     /// <summary>
     /// The local player's `m_vecVelocity` and whether `GetGroundEntity()` holds one, as this frame's prediction left them

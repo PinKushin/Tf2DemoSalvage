@@ -37,21 +37,62 @@ public sealed class ClientMinigun
     /// <summary>`m_iPrevMinigunState`.</summary>
     private int _previousState;
 
-    /// <summary>`WeaponReset` (`:117-165`): silent. The barrel is the list's.</summary>
-    internal void Reset(ClientEntityList list)
+    /// <summary>`m_pMuzzleEffect` and `m_pEjectBrassEffect`.</summary>
+    private readonly WeaponEffect _muzzle = new(), _brass = new();
+
+    /// <summary>`HandleBrassEffect` and `HandleMuzzleEffect` (`:1327-1354`): both run while it fires.</summary>
+    private void Effects(ClientEntityList list, ClientEntity gun)
     {
+        bool fires = gun.Weapon.WeaponState == Firing;
+
+        if (fires && !_brass.Runs)
+        {
+            _brass.Start(list, gun, "eject_minigunbrass", "eject_brass");
+        }
+
+        if (fires && !_muzzle.Runs)
+        {
+            _muzzle.Start(list, gun, "muzzle_minigun_constant", "muzzle");
+        }
+
+        if (!fires)
+        {
+            StopEffects(list, gun);
+        }
+    }
+
+    private void StopEffects(ClientEntityList list, ClientEntity gun)
+    {
+        _brass.Stop(list, gun);
+        _muzzle.Stop(list, gun);
+    }
+
+    /// <summary>`SetDormant( true )` for another player's, wound up (`:1168-1190`): the effects stop, and its sound, asked again, plays on.</summary>
+    internal void Dormant(ClientEntityList list, ClientEntity gun)
+    {
+        if (gun.WeaponOwner != list.LocalPlayer && gun.Weapon.WeaponState != MinigunBarrel.Idle)
+        {
+            StopEffects(list, gun);
+        }
+    }
+
+    /// <summary>`WeaponReset` (`:117-165`): silent. The barrel is the list's.</summary>
+    internal void Reset(ClientEntityList list, ClientEntity gun)
+    {
+        StopEffects(list, gun);
         list.WeaponSounds.Destroy(ref _sound, ClientSoundPhase.DataChanged);
         _current = null;
         _pitch = 1f;
     }
 
-    /// <summary>`UpdateOnRemove` (`:1149-1163`).</summary>
+    /// <summary>`UpdateOnRemove` (`:1149-1163`); its effects end with it, as every deleted entity's do (`EffectDispatchFeed.StopEmission`).</summary>
     internal void Removed(ClientEntityList list) => list.WeaponSounds.Destroy(ref _sound, ClientSoundPhase.Network);
 
     /// <summary>`OnDataChanged` after its base (`:1131-1145`).</summary>
     internal void DataChanged(ClientEntityList list, ClientEntity gun)
     {
         int state = gun.Weapon.WeaponState;
+        Effects(list, gun);
         Update(list, gun, ClientSoundPhase.DataChanged);
 
         // "Turn off the firing sound here for the Tomislav".

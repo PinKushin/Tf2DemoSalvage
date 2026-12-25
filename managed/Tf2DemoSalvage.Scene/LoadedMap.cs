@@ -181,6 +181,9 @@ public sealed class LoadedMap
                 // the glow whether or not the server listed it.
                 CritBoostEffects.EffectName(2),
                 CritBoostEffects.EffectName(3),
+
+                // What a minigun and a flamethrower make on themselves (B1023), the same way.
+                .. WeaponEffect.Systems,
             ];
 
     /// <summary>Every distinct name one precache table's callback fired on.</summary>

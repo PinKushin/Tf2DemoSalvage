@@ -1041,6 +1041,12 @@ public sealed class ClientEntity
     /// <summary>A flamethrower's `m_iActiveFlames` and `m_iDamagingFlames`, sent to its owner alone.</summary>
     public (int Active, int Damaging) Flames { get; internal set; }
 
+    /// <summary>A flamethrower's `m_bHasHalloweenSpell`, sent to its owner alone.</summary>
+    public bool HalloweenFlame { get; internal set; }
+
+    /// <summary>A player's `m_Shared.m_flRageMeter`, 0 to 100, sent to him alone.</summary>
+    public float RageMeter { get; internal set; }
+
     /// <summary>A player's `m_Shared.m_bRageDraining`, sent to him alone.</summary>
     public bool RageDraining { get; internal set; }
 

@@ -136,6 +136,9 @@ public sealed class ParticleStore
     /// </remarks>
     internal float[] TrailLength = new float[Initial];
 
+    /// <summary>Attribute 21, the control point each was given by `Assign target CP`; 0 for a system without it (B1023).</summary>
+    internal int[] Target = new int[Initial];
+
     /// <summary>What <c>TRAIL_LENGTH</c> is when no initializer writes it.</summary>
     /// <remarks>
     /// **Read out of the collection's own init in `client.dll`, not assumed.** `FUN_107a0870` fills the per-attribute
@@ -368,6 +371,7 @@ public sealed class ParticleStore
         Sequence[Count] = 0;
         SecondSequence[Count] = 0;
         TrailLength[Count] = DefaultTrailLength;
+        Target[Count] = 0;
         HitboxIndex[Count] = 0;
         HitboxRelative[Count] = Vector3.Zero;
         Id[Count] = _next++;
@@ -574,6 +578,7 @@ public sealed class ParticleStore
         Sequence[to] = Sequence[from];
         SecondSequence[to] = SecondSequence[from];
         TrailLength[to] = TrailLength[from];
+        Target[to] = Target[from];
         TrailLengthAtBirth[to] = TrailLengthAtBirth[from];
         HitboxIndex[to] = HitboxIndex[from];
         HitboxRelative[to] = HitboxRelative[from];
@@ -616,6 +621,7 @@ public sealed class ParticleStore
         Array.Resize(ref Sequence, size);
         Array.Resize(ref SecondSequence, size);
         Array.Resize(ref TrailLength, size);
+        Array.Resize(ref Target, size);
         Array.Resize(ref HitboxIndex, size);
         Array.Resize(ref HitboxRelative, size);
         Array.Resize(ref Id, size);
