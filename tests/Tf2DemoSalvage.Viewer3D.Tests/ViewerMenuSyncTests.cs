@@ -80,5 +80,6 @@ public sealed class ViewerMenuSyncTests
         SetChosenHud: _ => called.Add("hud"),
         ChooseGameFolder: () => called.Add("folder"),
         SetVolume: _ => called.Add("volume"),
-        SetMuteLoseFocus: _ => called.Add("mute"));
+        SetMuteLoseFocus: _ => called.Add("mute"),
+        ToggleMovie: () => called.Add("movie"));
 }
