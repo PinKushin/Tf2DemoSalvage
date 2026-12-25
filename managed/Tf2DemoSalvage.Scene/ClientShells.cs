@@ -279,7 +279,8 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
             return;
         }
 
-        IReadOnlyList<SolidBrush> doors = DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing;
+        // Composed for a shell alone, in a frame that has one.
+        IReadOnlyList<SolidBrush>? doors = null;
         float gravity = -host.FrameTime * host.ConVars.Number("sv_gravity");
         _shells.RemoveAll(shell => !Lives(shell, host));
 
@@ -291,7 +292,8 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
                 continue;
             }
 
-            Move(shell, host.FrameTime, gravity, (from, to) => at.Level.Trace(from, to, 0f, doors));
+            IReadOnlyList<SolidBrush> standing = doors ??= DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing;
+            Move(shell, host.FrameTime, gravity, (from, to) => at.Level.Trace(from, to, 0f, standing));
         }
     }
 

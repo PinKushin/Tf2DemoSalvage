@@ -232,6 +232,39 @@ public sealed class ClientProjectilesConformanceTests
         ClientShells.Of(host).ShouldNotBeNull().Shells.ShouldBeEmpty("nothing sticks in a man");
     }
 
+    /// <summary>
+    /// D270: a snapshot taken with one in the air, played on, flies it through the same places to the same mark, on the same frames; and
+    /// playing on from it leaves the snapshot's own where it was.
+    /// </summary>
+    [Test]
+    public void FromCheckpoint_WithASyringeInTheAir_FliesItAsThePlaythroughDid()
+    {
+        List<(int Tick, Vector3 At, Vector3 Velocity)> places = [];
+        DemoHost? kept = null;
+        using DemoHost played = Played(
+            [Syringe()],
+            (shells, now) =>
+            {
+                places.AddRange(shells.Shells.Select(shell => (now.PlaybackTick, shell.Origin, shell.Velocity)));
+                kept ??= places.Count == 7 ? now.Checkpoint() : null;
+            },
+            Standing(Medic, 0f, Red), Standing(Other, 300f, Blue));
+
+        using DemoHost again = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
+        List<(int Tick, Vector3 At, Vector3 Velocity)> resumed = [];
+        while (!again.Stopped)
+        {
+            again.RunFrame(again.IntervalPerTick);
+            resumed.AddRange(ClientShells.Of(again)!.Shells.Select(shell => (again.PlaybackTick, shell.Origin, shell.Velocity)));
+        }
+
+        resumed.ShouldBe(places.Skip(7));
+        resumed.ShouldNotBeEmpty("the control: it was in the air");
+        DemoMoments.ShotsOf(again)!.Impacts.ShouldBe(DemoMoments.ShotsOf(played)!.Impacts);
+        again.Effects.Dispatches.CreatedStops.ShouldBe(played.Effects.Dispatches.CreatedStops);
+        ClientShells.Of(kept)!.Shells.ShouldHaveSingleItem().Origin.ShouldBe(places[6].At);
+    }
+
     /// <summary>`if ( !pEnt || pEnt->IsDormant() ) return NULL`, and a callback that asks for a player.</summary>
     [TestCase(Other)]
     [TestCase(0)]

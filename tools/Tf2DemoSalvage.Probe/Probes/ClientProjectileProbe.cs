@@ -208,6 +208,7 @@ public sealed class ClientProjectileProbe : IProbe
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"{sent} sent and {own} his own; {fromHand.Count} made, {(fromHand.Count > 0 ? fromHand[fromHand.Count / 2] : 0f):F1} from the shooter's eyes in the middle, {(fromHand.Count > 0 ? fromHand[^1] : 0f):F1} at most"));
+        output.WriteLine($"{flying.Values.Count(static one => !one.Shell.Flight!.Collides)} stuck and {flying.Values.Count(static one => one.Shell.Flight!.Collides)} in the air at the end");
         foreach ((string end, int count) in ends)
         {
             output.WriteLine($"{count} {end}");
