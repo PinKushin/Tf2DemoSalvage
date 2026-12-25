@@ -24,6 +24,16 @@ gain table; a tone of its own points at an extra sound.
 - **Record the demo to compare yourself** (B945): `+map itemtest`, `record`, fire each weapon at a wall by `+attack; wait 8; -attack`, then
   `playdemo` and `startmovie` from tick 0. Quiet, no voice, every shot known. Today's TF2 refuses 2021 demos (`healing_array`), and a
   demo replays the menu commands its player typed, so dialogs cover the picture; `demoui` brings them up too.
+- `wait` counts FRAMES: at hundreds a second `wait 10` is under a tick and the press is lost. A `cfg` run by `exec` over RCON ran every wait in
+  one frame (B1023). Simplest: no waits, `host_framerate 0`, one console call per press; the demo holds the exact ticks.
+- `mp_idledealmethod 0` or the server kicks you mid-take. `tv_enable 1` before the map, then `tv_record` beside `record`: the same minutes from
+  another player's side. `impulse 101` refills ammo between takes.
+- The welcome, team and class panels eat the first commands: real keys Return, Return, 4 (red), then the class number.
+- The class settings can hide the view model on spawn, its animation sounds with it: `alias vmloop "r_drawviewmodel 1; wait 1; vmloop"`,
+  `sv_allow_wait_command 1`, `vmloop` after `playdemo`. Look at the contact sheet before calling a film good.
+- A movie runs on past the demo's end; `startmovie` refuses a name whose WAV exists. Without a movie `host_framerate 30` races through the demo.
+- **Pictures caught what tests and three reviews had not** (B1023): the flame far too bright, no airblast swirl, an airblast missing, no dip in
+  the flame's sound. Film before the review, not after.
 - **Compare at 30 pictures a second, not a tick a frame**: a probe at one tick a frame counted 48 of 48 shots, and the export lost some.
 - The first such film also showed rockets popping in mid-flight (B1024) and, in review, that no other projectile has a trail (B1025).
 - Only the whole gate builds every test project: a new argument to a view record left one that did not compile for two days of reviews.

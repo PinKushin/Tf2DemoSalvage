@@ -50795,6 +50795,21 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
+
+*Observed*: an orange cone by itemtest's exit stands in every picture TF2 makes of `b1023heavy` and `b1023pyro2`, and in none of ours. *Read* (the map): it is a
+`prop_physics_multiplayer` with `physicsmode` 3. *Read* (published source): at a level's start the client reads the map's own entities and makes these
+itself (`C_PhysPropClientside::RecreateAll`, `physpropclientside.cpp:178-186`, `:600-630`; called from `cdll_client_int.cpp:1685`). It keeps one whose mode is
+client-side, and one that names no mode is client-side when its box is smaller than `sv_pushaway_clientside_size` cubed (`props_shared.cpp:666-682`). No
+demo carries them. *Read here*: the class is ported for gibs and thrown props (`ClientShells`, `IvpRagdollWorld`), and nothing in `managed/` names
+`prop_physics_multiplayer`, so no map's own are read.
+
+*Exploratory* (a script over the entity lumps, not committed): 137 of the 244 maps installed here have at least one, 1,734 in all, most of them bottles, cans
+and cones. How many of those are the client's own is not counted. beta.71 was not checked.
+
+*Fix to try*: make them at map load as the client does, with the body a thrown prop already has. They lie still until something pushes them. A
+player's push, a bullet and a blast are later parts, and a seek has to land them where playing would.
+
 ## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — OPEN
 
 *Read* (published source): each client makes these itself from the weapon's networked state, for every player's weapon, so no
