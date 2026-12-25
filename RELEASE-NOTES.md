@@ -3,6 +3,7 @@
 ## Changes after 0.1.0-beta.73, not released yet
 
 - **`--movie` no longer crashes after writing its clip (B1027).** The viewer closed its window in the middle of drawing a frame, and sometimes crashed on the way out. The clip was complete, but a script saw a failed run.
+- **A rocket's trail starts at the gun (B1024).** A rocket used to appear about a quarter of a second after the shot, already in flight. Its fire and smoke now start with the shot, as in TF2, and the smoke spreads around the rocket instead of sinking.
 
 ## Changes in 0.1.0-beta.73
 

@@ -638,6 +638,7 @@ public readonly record struct ScenePose
 /// <param name="ShieldFalloff">What <c>ShieldFalloff</c> writes for a resist's bubble (B991); null for everything else.</param>
 /// <param name="AssociatedItem">The item of the weapon <paramref name="WeaponAssociatedWith"/> names; null with it (B1002).</param>
 /// <param name="GibItem">The item a corpse's copy of a hat was given (`c_tf_player.cpp:10229`), for its tint (B1004); null for everything else.</param>
+/// <param name="DrawsNoModel">Whether its <c>DrawModel</c> returns 0 this frame, a projectile's first moments (B1024).</param>
 public sealed record SceneProp(
     int EntityIndex,
     string ModelPath,
@@ -821,7 +822,15 @@ public sealed record SceneProp(
 
     // **The item a corpse's copy of a hat holds** (B1004), which only its tint asks. Apart from `ItemDefinitionIndex`, whose
     // readers give an item its forced material, extra models and effects: an entity no update reaches has none of them.
-    (int? DefinitionIndex, EconAttributeWire? Econ)? GibItem = null);
+    (int? DefinitionIndex, EconAttributeWire? Econ)? GibItem = null,
+
+    // **A projectile whose `DrawModel` returns 0 at this frame** (B1024, `ClientEntity.HidesItsModel`): in the scene, so its
+    // trail and lights follow it, with no model drawn and an empty shadow. As `kRenderNone` below, refused where a model is drawn.
+    bool DrawsNoModel = false)
+{
+    /// <summary>Whether its model is refused at the draw: `kRenderNone` (`c_baseentity.cpp:1447`) or <see cref="DrawsNoModel"/>.</summary>
+    public bool RefusesItsModel => DrawsNoModel || Pose.RenderMode == RenderModes.None;
+}
 
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>
 /// <param name="ModelPath">What <c>m_nModelIndex</c> named.</param>

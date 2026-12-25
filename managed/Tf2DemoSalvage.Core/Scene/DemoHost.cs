@@ -2063,10 +2063,15 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// Every entity the client's leaf system draws this frame, as a scene prop (D283 group G): in the render list
-    /// (`UpdateVisibility`, `c_baseentity.cpp:1370`), not a player, a viewmodel or a projectile whose `DrawModel` draws nothing
-    /// yet, placed where the host's interpolation put it and posed as its `FrameAdvance` left it. The identity and the received
-    /// pose are the one builders' (<see cref="ReceivedPose.Of"/>, <see cref="ClientReads.PropOf"/>, D293).
+    /// (`UpdateVisibility`, `c_baseentity.cpp:1370`), not a player or a viewmodel, placed where the host's interpolation put it
+    /// and posed as its `FrameAdvance` left it. The identity and the received pose are the one builders'
+    /// (<see cref="ReceivedPose.Of"/>, <see cref="ClientReads.PropOf"/>, D293).
     /// </summary>
+    /// <remarks>
+    /// **A projectile whose `DrawModel` draws nothing yet is here, marked** (<see cref="SceneProp.DrawsNoModel"/>, B1024): it is
+    /// in the render list, and its trail starts at its creation (`CTFBaseRocket::OnDataChanged`,
+    /// `tf_weaponbase_rocket.cpp:222-229`), not when its model is first drawn.
+    /// </remarks>
     /// <param name="into">The props, cleared first, in entity order.</param>
     public void PropsInto(IList<SceneProp> into)
     {
@@ -2084,11 +2089,11 @@ public sealed class DemoHost : IDisposable
 
         foreach (ClientEntity entity in list.All)
         {
-            if (entity.HasRenderHandle && !entity.IsPlayer && !entity.HidesItsModel(CurTime) &&
+            if (entity.HasRenderHandle && !entity.IsPlayer &&
                 table.TryGet(entity.Index, out EntityState? state) && state.ViewmodelModelIndex() is null &&
                 Prop(entity, state, table, feed, _precache, protocol, recorderTeam) is { } prop)
             {
-                _drawn.Add(prop);
+                _drawn.Add(entity.HidesItsModel(CurTime) ? prop with { DrawsNoModel = true } : prop);
             }
         }
 

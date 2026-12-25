@@ -231,6 +231,28 @@ public sealed class AttachmentQueryTests
         Near(Posed().AttachmentPoint(Entity, "muzzle").ShouldNotBeNull().At, new Vector3(100f, 201f, 300f));
     }
 
+    /// <remarks>
+    /// The engine poses a model of one still pose like any other (`SetupBones_AttachmentHelper`, `c_baseanimating.cpp:2055`), so
+    /// a rocket's `trail` answers (B1024). Its bone is ten up the model's +x and the attachment one further; yaw 90 turns both
+    /// to the world's +y. Number 2 is on a bone the model lacks.
+    /// </remarks>
+    [Test]
+    public void AttachmentPoint_OnAModelBakedInItsOnePose_RidesItsBoneWhereItStands()
+    {
+        EntityModelSet models = new();
+        SceneProp[] props = [Subject()];
+
+        models.Add(props, _ => Model() with { Skinned = null, BakedBones = [[1f, 0f, 0f, 10f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f]] });
+        models.Instances(props, [], seconds: 0d);
+
+        ParticleControlPoint point = models.AttachmentPoint(Entity, "muzzle").ShouldNotBeNull();
+        Near(point.At, new Vector3(100f, 211f, 300f));
+        Near(point.Forward, new Vector3(0f, 1f, 0f));
+        Near(point.Up, new Vector3(0f, 0f, 1f));
+        models.AttachmentPoint(Entity, 2).ShouldBeNull();
+        models.AttachmentPoint(Entity, "nothing").ShouldBeNull();
+    }
+
     [Test]
     public void AttachmentPoint_ForAnEntityNotPosed_IsNull()
     {

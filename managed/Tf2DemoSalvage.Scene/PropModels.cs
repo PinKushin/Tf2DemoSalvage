@@ -3205,8 +3205,8 @@ public static class PropModels
         public int StudioFlags { get; init; }
 
         /// <summary>
-        /// For a model baked in its one pose, that pose's bones in the model's space, which its hitboxes ride as the engine's
-        /// `SetupBones` would put them (B964); null for one posed by its bones, or with no hitbox.
+        /// For a model baked in its one pose, that pose's bones in the model's space, which its hitboxes and attachments ride as the
+        /// engine's `SetupBones` would put them (B964, B1024); null for one posed by its bones, or with none.
         /// </summary>
         public IReadOnlyList<float[]>? BakedBones { get; init; }
 

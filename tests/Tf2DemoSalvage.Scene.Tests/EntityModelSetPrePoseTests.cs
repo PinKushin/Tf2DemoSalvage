@@ -164,6 +164,26 @@ public sealed class EntityModelSetPrePoseTests
         (firstInFork, firstElsewhere).ShouldBe((0, 0), "a frame's first blend of any entity ran inside the fork or off the caller");
     }
 
+    /// <summary>
+    /// The pre-pass builds only what the draw loop would: a model refused in the last of five frames is not posed there (B1024).
+    /// From the third frame each root is posed by it, so two roots make six, less the one refused.
+    /// </summary>
+    [Test]
+    public void Instances_ThreadedPrePass_LeavesOutAModelThatIsNotDrawn()
+    {
+        EntityModelSet models = new() { ThreadedBoneSetup = true };
+        SceneProp[] props = [Prop("models/player/demo.mdl", 1), Prop("models/player/demo.mdl", 2, x: 100f)];
+        models.Add(props, Loaded);
+
+        for (int frame = 0; frame < FrameCount; frame++)
+        {
+            props[1] = props[1] with { DrawsNoModel = frame == FrameCount - 1 };
+            models.Instances(props, [], seconds: frame / 66d);
+        }
+
+        models.PrePosed.ShouldBe(5);
+    }
+
     /// <summary>How the pre-pass's roots are run.</summary>
     public enum Lanes
     {
