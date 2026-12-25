@@ -227,9 +227,19 @@ public sealed partial class ViewerSession
     void ILoadView.HideLoading() => _window.HideLoading();
 
     /// <inheritdoc/>
-    (bool Play, string Reason) ILoadView.AutoPlay =>
-        (_launch.AutoPlay || _host.Environment(AutoPlayVariable) is { Length: > 0 },
-            _launch.AutoPlay ? "--autoplay" : $"{AutoPlayVariable} is set");
+    (bool Play, string Reason) ILoadView.AutoPlay
+    {
+        get
+        {
+            if (_launch.Movie is not null)
+            {
+                return (true, "--movie");
+            }
+
+            return (_launch.AutoPlay || _host.Environment(AutoPlayVariable) is { Length: > 0 },
+                _launch.AutoPlay ? "--autoplay" : $"{AutoPlayVariable} is set");
+        }
+    }
 
     /// <inheritdoc/>
     void ILoadView.ClearWorld()

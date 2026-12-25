@@ -599,6 +599,8 @@ public sealed partial class ViewerPresenter : IDisposable
 
         _voice.Dispose();
 
+        _movieAudio?.Dispose();
+        _movieAudio = null;
         _audio?.Dispose();
         _audio = null;
         ClosePlayback();
@@ -1824,7 +1826,7 @@ public sealed partial class ViewerPresenter : IDisposable
             _client,
             _demo.NetworkProtocol,
             _client?.StopTick ?? _demo.LastTick,
-            _audio,
+            _movieAudio ?? _audio,
             autoPlay,
             autoPlayReason,
             _playback is { } played && decoded.PreRead is { } read1
@@ -1940,7 +1942,7 @@ public sealed partial class ViewerPresenter : IDisposable
         // (it silenced every run, B228) leaves this the only place a failed load can let go of the
         // previous demo's sounds. Two hand-maintained lists of what a demo owns is the shape that
         // let three sources go missing separately in B193.
-        _demoSystems.Open(null, protocol: 0, lastTick: 0, _audio, autoPlay: false, autoPlayReason: string.Empty);
+        _demoSystems.Open(null, protocol: 0, lastTick: 0, _movieAudio ?? _audio, autoPlay: false, autoPlayReason: string.Empty);
 
         // **The wording is `DemoLoadResult`'s** (B188, D90), which also keeps the status line and
         // the returned message identically worded by construction rather than by `_status.Text`

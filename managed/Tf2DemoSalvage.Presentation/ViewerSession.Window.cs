@@ -197,14 +197,17 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         _transport = transport;
         _host = host;
         _maps = maps;
-        _clock = new FrameClock(host.Clock(), host.Clock());
+        _clock = new FrameClock(host.Clock(), host.Clock(), _time);
 
         // **Playback belongs to a presenter (D62).** What used to be three event handlers and a stopwatch in the
         // window — scrub, play/pause, speed, each with a rule about when to restart the watch — is
         // `PlaybackPresenter`, which knows nothing about a toolkit.
         // A fixed step a frame when a script asks (TF2VIEW_FIXED_FRAME), so two builds play the same moments.
         _playback = new PlaybackPresenter(
-            transport, (IElapsedTime?)FixedStepTime.Parse(host.Environment("TF2VIEW_FIXED_FRAME")) ?? host.Clock());
+            transport, _time.Over((IElapsedTime?)FixedStepTime.Parse(host.Environment("TF2VIEW_FIXED_FRAME")) ?? host.Clock()))
+        {
+            Time = _time,
+        };
         _playedCaptures = PlayedCaptures.Parse(host.Environment("TF2VIEW_PLAY_SHOTS"), out string? refused);
 
         if (refused is not null)
@@ -215,7 +218,10 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         // **What a load fills is composed by its owner** (D214), in the order the window's constructor built them.
         _settingsOwner = settings;
         _presenter = new ViewerPresenter(
-            this, loggers, this, () => CameraWindowNow, () => _launch.SpectateWho, _maps, _settingsOwner, _playback, ClientConVar, _shutdown.Token);
+            this, loggers, this, () => CameraWindowNow, () => _launch.SpectateWho, _maps, _settingsOwner, _playback, ClientConVar, _shutdown.Token)
+        {
+            Time = _time,
+        };
         _moments = _presenter.Moments;
         _effects = _presenter.Effects;
         _effects.SkipsAcrossFrames = true;
@@ -229,7 +235,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
                 () => Bindings,
                 ClientConVar,
                 ClientConVarsAt,
-                () => _vguiClock.Elapsed.TotalSeconds,
+                () => _time.Now,
                 () => _console.IsHeld(ViewerAction.ShowScores),
                 () => _clock.LastFrameSeconds),
             gdi);
@@ -273,6 +279,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         // Its one-shots are kept until the window is up (B829): `stuffcmds` runs `+screenshot` like any command, and the
         // window they act on is being built now.
         _console.Triggered += KeepALaunchOneShot;
+        _console.MovieCommanded = _launchMovieCommands.Add;
 
         try
         {
@@ -386,6 +393,18 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
 
         _launchOneShots.Clear();
 
+        // Held until now, a `wait`ed one a frame ran before the window was up included, so their order stands.
+        _console.MovieCommanded = OnMovieCommand;
+
+        if (_launch.MovieRefusal is { } refused)
+        {
+            FailHeadless(refused);
+            return;
+        }
+
+        _launchMovieCommands.ForEach(OnMovieCommand);
+        _launchMovieCommands.Clear();
+
         if (_openOnShow is not null)
         {
             Loading = OpenCommandLineDemo();
@@ -393,6 +412,10 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         else if (_failOnShow is { } reason)
         {
             FailHeadless(reason);
+        }
+        else if (_launch.Movie is not null)
+        {
+            FailHeadless("--movie records a demo, and none was named");
         }
     }
 
@@ -528,6 +551,9 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
 
     /// <summary>The launch line's one-shots, held until the window is up (B829).</summary>
     private readonly List<ViewerAction> _launchOneShots = [];
+
+    /// <summary>The launch line's `startmovie`s and `endmovie`s, held as its one-shots are: neither window nor size exists yet.</summary>
+    private readonly List<IReadOnlyList<string>> _launchMovieCommands = [];
 
     /// <summary>Holds a one-shot the launch line fired while the window was being built (B829).</summary>
     private void KeepALaunchOneShot(object? sender, ViewerActionEventArgs e) => _launchOneShots.Add(e.Action);
@@ -709,6 +735,13 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
     {
         get
         {
+            // `-w` and `-h`: drawn at that size whatever the window's, which shows it stretched (docs/ABOVE-VALVE.md).
+            // And a movie's size is the one it began at: an editor's sequence is one size throughout.
+            if ((_launch.View ?? _movieView) is { } asked)
+            {
+                return asked;
+            }
+
             (int width, int height) = _window.Viewport;
 
             ViewSize last = _lastViewport;
@@ -845,6 +878,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         }
 
         _deviceReleased = true;
+        EndMovie();
 
         // Dropped before the device is disposed, so nothing can hand geometry to a dead one.
         _presenter.DetachDevice();
@@ -890,6 +924,7 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
         StopBackgroundWork();
         ReleaseDevice();
         ReleaseServices(static _ => { });
+        _movie?.Dispose();
         _heartbeat?.Dispose();
         _heartbeat = null;
     }

@@ -264,8 +264,7 @@ public sealed class LaunchOptionsTests
 
     /// <remarks>
     /// **A pasted TF2 line with `-h` opens its demo** (B836, the owner's pick, "TF2's meaning"): `-h` is TF2's window
-    /// height, so it is an unknown flag here and drops its value as `stuffcmds` does (B828), where it was help and left
-    /// `1080` as a demo path.
+    /// height. It was help once, and left `1080` as a demo path.
     /// </remarks>
     [Test]
     public void Read_ATf2WindowSizeLine_OpensItsDemoAndShowsNoHelp()
@@ -276,6 +275,23 @@ public sealed class LaunchOptionsTests
 
         read.Paths.ShouldBe(["a.dem"]);
         read.ShowHelp.ShouldBeFalse();
+        read.View.ShouldBe((1920, 1080));
+    }
+
+    [TestCase("-w 1920 a.dem", 1)]
+    [TestCase("-w 1920 -h 12 a.dem", 2)]
+    [TestCase("-w big -h 1080 a.dem", 2)]
+    [TestCase("-w 20000 -h 1080 a.dem", 2)]
+    [TestCase("-w +fps_max 60 a.dem", 1)]
+    public void Read_AWindowSizeThatIsNotOne_IsLeftOutAndSaidSo(string line, int warnings)
+    {
+        RecordingLogger log = new();
+
+        LaunchOptions read = LaunchOptionsReader.Read((line ?? string.Empty).Split(' '), ViewerSettings.Load(), log);
+
+        read.View.ShouldBeNull();
+        read.Paths.ShouldBe(["a.dem"]);
+        log.Lines.Count(static line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning).ShouldBe(warnings);
     }
 
     /// <remarks>

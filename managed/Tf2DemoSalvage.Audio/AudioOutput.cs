@@ -31,7 +31,7 @@ namespace Tf2DemoSalvage.Audio;
 /// card, CI has no sound card, and a viewer on a machine with audio disabled should draw silently
 /// rather than refuse to start.
 /// </remarks>
-public sealed unsafe class AudioOutput : IAudioSink, IDisposable
+public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
 {
     private readonly AL _al;
     private readonly ALContext _alc;
@@ -138,10 +138,10 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     }
 
     /// <summary>The engine's speech ducker, stepped by <see cref="Update"/> (B719).</summary>
-    private readonly SpeechDucker _ducker = new();
+    private SpeechDucker _ducker = new();
 
     /// <summary>The voice overdrive, stepped by <see cref="VoiceIdle"/> (B549).</summary>
-    private readonly VoiceOverdrive _overdrive = new();
+    private VoiceOverdrive _overdrive = new();
 
     /// <summary>
     /// What a non-voice channel's volume is multiplied by: the smaller of the speech duck's and the overdrive's scales, over
@@ -399,26 +399,14 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
             return false;
         }
 
-        stream.Dequeued += Unqueue(found.Left, stream.Left);
-        _ = Unqueue(found.Right, stream.Right);
+        DropPlayed(found, stream);
 
         if (samples.IsEmpty)
         {
             return true;
         }
 
-        SoundSample chunk = new(found.Sound.SampleRate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = samples };
-
-        if (_stereo.Length < samples.Length * 2)
-        {
-            _stereo = new short[samples.Length * 2];
-        }
-
-        _ = ToStereo16(chunk, 1f, 0f, _stereo);
-        Enqueue(found.Left, stream.Left, samples.Length, chunk.SampleRate);
-        _ = ToStereo16(chunk, 0f, 1f, _stereo);
-        Enqueue(found.Right, stream.Right, samples.Length, chunk.SampleRate);
-        stream.Fed += samples.Length;
+        Append(found, stream, samples);
 
         // A queue played dry (a hitch longer than the lead) stopped both ears; started again, as the engine's channel plays on.
         _al.GetSourceProperty(found.Left, GetSourceInteger.SourceState, out int state);
@@ -431,6 +419,24 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         return true;
     }
 
+    /// <summary>Queues samples behind what a stream voice holds, on both ears.</summary>
+    private void Append(Voice voice, StreamQueue stream, ReadOnlyMemory<short> samples)
+    {
+        SoundSample chunk = new(voice.Sound.SampleRate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = samples };
+
+        if (_stereo.Length < samples.Length * 2)
+        {
+            _stereo = new short[samples.Length * 2];
+        }
+
+        _ = ToStereo16(chunk, 1f, 0f, _stereo);
+        Enqueue(voice.Left, stream.Left, samples.Length, chunk.SampleRate);
+        _ = ToStereo16(chunk, 0f, 1f, _stereo);
+        Enqueue(voice.Right, stream.Right, samples.Length, chunk.SampleRate);
+        stream.Samples.Enqueue(samples.ToArray());
+        stream.Fed += samples.Length;
+    }
+
     /// <summary>A stream voice's queued buffers per ear, and its frames queued in all and unqueued as played.</summary>
     private sealed class StreamQueue
     {
@@ -438,9 +444,24 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
 
         public Queue<(uint Buffer, int Frames)> Right { get; } = new();
 
+        /// <summary>What each buffer of <see cref="Left"/> holds, for a move to another device (<see cref="OpenMovie"/>): OpenAL gives none back.</summary>
+        public Queue<short[]> Samples { get; } = new();
+
         public long Fed { get; set; }
 
         public long Dequeued { get; set; }
+    }
+
+    /// <summary>Takes what a stream voice has played off its queues.</summary>
+    private void DropPlayed(Voice voice, StreamQueue stream)
+    {
+        stream.Dequeued += Unqueue(voice.Left, stream.Left);
+        _ = Unqueue(voice.Right, stream.Right);
+
+        while (stream.Samples.Count > stream.Left.Count)
+        {
+            _ = stream.Samples.Dequeue();
+        }
     }
 
     /// <summary>The stream voices' queues, by handle.</summary>
@@ -646,6 +667,13 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
         level.Aim();
 
         uint left = Source(sample, pitch, Heard(sample, level.Left, level), stream, out uint leftBuffer);
+        short[] first = stream ? new short[sample.FrameCount] : [];
+
+        for (int at = 0; at < first.Length; at++)
+        {
+            first[at] = _stereo[at * 2];
+        }
+
         _ = ToStereo16(sample, 0f, 1f, _stereo);
         uint right = Source(sample, pitch, Heard(sample, level.Right, level), stream, out uint rightBuffer);
 
@@ -690,6 +718,7 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
             StreamQueue queue = new() { Fed = sample.FrameCount };
             queue.Left.Enqueue((leftBuffer, sample.FrameCount));
             queue.Right.Enqueue((rightBuffer, sample.FrameCount));
+            queue.Samples.Enqueue(first);
             _streams[id] = queue;
         }
 
@@ -1795,7 +1824,10 @@ public sealed unsafe class AudioOutput : IAudioSink, IDisposable
     private Context* _previous;
 
     /// <summary>Renders the next frames of a loopback device's mix, interleaved stereo (`alcRenderSamplesSOFT`).</summary>
-    internal float[] Render(int frames)
+    /// <param name="frames">How many frames, two samples each.</param>
+    /// <returns>The samples.</returns>
+    /// <exception cref="InvalidOperationException">This output plays through a speaker.</exception>
+    public float[] Render(int frames)
     {
         if (_render is null)
         {

@@ -12718,6 +12718,28 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
 
+## D300 — the export feeds a video editor and is not one; its five steps (2026-12-24)
+
+**The owner, 2026-12-24**, shown what makers of frag videos use now: *"I kinda would like this to be mostly all in one, but i mean
+a tf2 only video editor would also be weird sooo its really something to make the video makers job easy to get into a true video
+editor i think"*, and of Méliès, which finds the airshots and killstreaks in a demo: *"maybe something that also does this or
+integrates this"*. The lead put the order below to them as a question; the answer: *"yes decision"*.
+
+**In force, in this order:**
+1. A clip exported: a file a video editor opens as it is, and TF2's own `startmovie` output, numbered pictures with a WAV
+   (finding 122).
+2. The moments worth recording found: airshots, killstreaks, medic picks, whole lives, listed and clickable.
+3. A queue: many clips chosen, recorded unattended.
+4. Layers in one pass: world, players, viewmodel, HUD and depth as matching files.
+5. Motion blur and smooth cameras.
+
+Opening the clip lists people already have (TF2's own bookmarks, Méliès's) is an extra to step 2, not a dependency: the owner
+does not know Méliès beyond what was posted to them. Its code is MIT licensed, so what is learned from it is credited.
+
+**Why this project suits it**, from the tools' own pages: SparklyFX is loaded into TF2 by a DLL injector, and a guide to it says
+injection counts as a cheat to VAC and needs antivirus off, and that TF2's 64-bit update broke stock Lawena. This viewer runs no game,
+so none of that applies, and it plays demos the game no longer can.
+
 ## D299 — an old map nobody else serves comes from two hosts: the owner's archive.org item, then a GitHub release asset (2026-12-24)
 
 **The owner, 2026-12-24**, on old map versions no server has any more: *"if we can find them, we can package them"*. On fetching

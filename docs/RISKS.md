@@ -50795,6 +50795,13 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1019 — a spawn room's hum is about 4 dB louder than TF2's (2026-12-24) — OPEN
+
+*Measured* (`docs/measurements/2026-12-24-movie-beside-tf2.md`): 17 seconds in a respawn room of `cp_process_f12`, recorded by both, is 4.3 dB louder here in the mean and
+4.5 at the peak, steadily, and holds a tone TF2's does not. The mixer plays a sound at the level it is told, so the cause is what plays or its volume: the soundscape's loops
+(`Gorge.Inside`, `tf2.respawn_room`), a loop of the map's own, or a gain TF2 applies after its channels. *Not known*: whether a fight is louder too, though a fight's clip here
+reaches full scale. *Next*: list both clients' channels at one tick (`snd_show`), then record a gunfight of a point of view demo in both.
+
 ## B1016 — opened at a tick, the payload bar does not show that the cart is rolling back (2026-12-24) — FIXED (branch `fix/release-scrub`)
 
 *Observed* on `demostf-pl_upward_f12-1491354.dem` at 40000: the arrow on the cart is there after a drag and missing when opened there. *Cause*, read: "escort_speed" shows

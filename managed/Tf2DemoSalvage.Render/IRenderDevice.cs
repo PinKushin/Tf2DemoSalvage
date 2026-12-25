@@ -45,9 +45,13 @@ public interface IRenderDevice
     /// <summary>Whether the frame on screen is a held freeze frame, which draws no world (B738, B753).</summary>
     public bool ShowingFreezeFrame { get; }
 
-    /// <summary>Writes the next drawn frame to a PNG.</summary>
+    /// <summary>Writes the next drawn frame to a picture: a TGA for a <c>.tga</c>, else a PNG.</summary>
     /// <param name="path">Where to write it.</param>
-    public void CaptureNextFrame(string path);
+    /// <param name="failed">Told why, on the drawing thread, when the file cannot be written; null leaves it to throw.</param>
+    public void CaptureNextFrame(string path, System.Action<string>? failed = null);
+
+    /// <summary>Waits until the picture last asked for is written, or its failure told.</summary>
+    public void FinishCapture();
 
     /// <summary>Throws the uploaded world away.</summary>
     public void ClearWorld();

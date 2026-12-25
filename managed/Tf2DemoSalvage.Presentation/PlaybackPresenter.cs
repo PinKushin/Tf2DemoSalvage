@@ -136,6 +136,14 @@ public sealed class PlaybackPresenter
     /// </remarks>
     public double? Position => _clock?.Position;
 
+    /// <summary>What says a frame's length is fixed, or null for never.</summary>
+    internal FrameTime? Time { get; init; }
+
+    /// <summary>Where a frame of a given length leaves playback, before it is played: null with no demo open.</summary>
+    /// <param name="seconds">The frame's length.</param>
+    /// <returns>The position, in ticks, within the demo.</returns>
+    public double? PositionAfter(double seconds) => _clock is { } clock ? clock.PositionAfter(seconds, clock.TimeScale) : null;
+
     /// <summary>Move playback to a tick.</summary>
     /// <param name="tick">Where to go; the clock clamps it to the demo's length.</param>
     /// <remarks>
@@ -248,7 +256,8 @@ public sealed class PlaybackPresenter
 
         _elapsed.Restart();
 
-        double left = Math.Min(seconds, MaximumFrameSeconds);
+        // The cap is for a frame that ran long: `Host_FilterTime` (0x1801a1920) clamps no `host_framerate` step.
+        double left = Time?.Step is null ? Math.Min(seconds, MaximumFrameSeconds) : seconds;
 
         // **The frame's ticks are counted at the speed it began with** (B832 review 2, Sonnet): `_Host_RunFrame` (FUN_1801a5eb0)
         // fixes how many host ticks the frame runs from its frame time before the loop, so a speed a command sets inside

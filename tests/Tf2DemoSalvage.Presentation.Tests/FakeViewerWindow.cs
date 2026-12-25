@@ -259,7 +259,29 @@ internal sealed class FakeRenderDevice : IRenderDevice
     public int Cleared { get; private set; }
 
     /// <inheritdoc/>
-    public void CaptureNextFrame(string path) => Captured.Add(path);
+    public void CaptureNextFrame(string path, Action<string>? failed = null)
+    {
+        FinishCapture();
+        Captured.Add(path);
+        _failed = failed;
+    }
+
+    private Action<string>? _failed;
+
+    /// <inheritdoc/>
+    /// <remarks>A picture's failure is told late, as a render thread tells it: when the next is asked for, or this is.</remarks>
+    public void FinishCapture()
+    {
+        if (CaptureFailure is { } why)
+        {
+            _failed?.Invoke(why);
+        }
+
+        _failed = null;
+    }
+
+    /// <summary>Why no picture can be written, or null while they can.</summary>
+    public string? CaptureFailure { get; set; }
 
     /// <inheritdoc/>
     public void ClearWorld() => Cleared++;

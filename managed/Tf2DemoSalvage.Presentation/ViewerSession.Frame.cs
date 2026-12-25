@@ -138,9 +138,6 @@ public sealed partial class ViewerSession
     /// <summary>The frame-rate log's meter, independent of whether the on-screen one is shown.</summary>
     private readonly FpsMeter _loggedRate = new() { Mode = FpsMeter.Smoothed };
 
-    /// <summary>Seconds since the window opened, for VGUI's 250 ms ticks.</summary>
-    private readonly Stopwatch _vguiClock = Stopwatch.StartNew();
-
     /// <summary>Sends the current view to the device, without rebuilding anything.</summary>
     /// <remarks>
     /// **Sixty-four bytes, where telling the device the camera moved used to cost a projection of
@@ -566,6 +563,9 @@ public sealed partial class ViewerSession
         // Read BEFORE the sequence, because its first step is the one that applies the opening (finding 82).
         bool openedBefore = _opening.Applied;
 
+        StepLaunchMovie();
+        BeginFrameTime();
+
         // Every render frame poses, paused or not (B744): `OnRenderStart` invalidates every bone cache each frame.
         _presenter.NextFrame();
 
@@ -614,7 +614,7 @@ public sealed partial class ViewerSession
 
         if (onScreen && _wasOnScreen)
         {
-            _frameSeconds += _clock.LastFrameSeconds;
+            _frameSeconds += _clock.DrawnSeconds;
 
             // The large-allocation tally counts the measured frames only, not the load before them (finding 80).
             if (_framesMeasured == 0 && _launch.MeasureSeconds is not null)
@@ -741,7 +741,7 @@ public sealed partial class ViewerSession
             }
         }
 
-        if (_frameRateLog.Report(_loggedRate.Sample(_clock.LastFrameSeconds), phases, _frameSeconds) is { } logged)
+        if (_frameRateLog.Report(_loggedRate.Sample(_clock.DrawnSeconds), phases, _frameSeconds) is { } logged)
         {
             // The parts of `camera` and `hud`, over the same frames as the line they follow. Nested: `hud frame` holds
             // the `hud think`…`hud paint` parts, `hud paint` the viewport's children, `specgui` its cards, a card its `card.*`.
@@ -911,7 +911,7 @@ public sealed partial class ViewerSession
 
         FlyCamera();
 
-        _stoodSeconds += _clock.LastFrameSeconds;
+        _stoodSeconds += _clock.DrawnSeconds;
         _askedView = _camera.Asked();
         _pictureStands = _presenter.Effects.AwaitsWalk
             && _askedView == _drawnView
@@ -964,7 +964,11 @@ public sealed partial class ViewerSession
     /// Valve sets the audio state from the same `viewEye` it just built the camera from, four
     /// statements later (`view.cpp:779-796`).
     /// </remarks>
-    public void UpdateListener() => PlaySounds();
+    public void UpdateListener()
+    {
+        BeginMovieSound();
+        PlaySounds();
+    }
 
     /// <summary>Rebuild the projected world, if anything invalidated it.</summary>
     /// <remarks>
@@ -1054,7 +1058,9 @@ public sealed partial class ViewerSession
             device.FrameLabel = _shownTick;
         }
 
+        TakeMoviePicture();
         DrawScene(overlay);
+        EndMovieFrame();
     }
 
     /// <summary>Hands this frame's scene to the device: what is handed, and in which order, is the presenter's (D214).</summary>

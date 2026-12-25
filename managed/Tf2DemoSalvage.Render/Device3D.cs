@@ -740,9 +740,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// chain the user is looking at. The cost is that it needs a real window, so the test that uses
     /// it is a UI test and takes the desktop.
     ///
-    /// Taken after Present rather than before, so what lands in the file is exactly what was shown.
+    /// **Taken just before Present, as the engine takes its own** (`CL_TakeSnapshotAndSwap`, finding 122): a flip chain's
+    /// buffer 0 is another buffer once it has presented, an older frame's. Taken after, as this was, a picture of a playing
+    /// demo was a frame or more behind the one it was asked for; of a paused one, which every shot is, the same.
     /// </remarks>
-    public void CaptureNextFrame(string path)
+    /// <param name="failed">Told why when the file cannot be written; null leaves it to throw.</param>
+    public void CaptureNextFrame(string path, Action<string>? failed = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -751,10 +754,55 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         Lock();
 
         _captureTo = path;
+        _captureFailed = failed;
     }
 
-    private void SaveBackBuffer(string path) =>
-        ReadBackBuffer((width, height, mapped) => WritePngAndLog(path, width, height, mapped), path);
+    /// <summary>Waits until the picture last asked for is written, or its failure told: the frame drawing it is done.</summary>
+    public void FinishCapture() => Lock();
+
+    /// <summary>Who hears that <see cref="_captureTo"/> could not be written.</summary>
+    private Action<string>? _captureFailed;
+
+    private void SaveBackBuffer(string path)
+    {
+        Action<string>? failed = _captureFailed;
+        _captureFailed = null;
+
+        // The write's failure is caught inside the read, whose own catch answers for the read-back alone.
+        bool read = ReadBackBuffer(
+            (width, height, mapped) =>
+            {
+                try
+                {
+                    if (path.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
+                    {
+                        WriteTga(path, width, height, mapped);
+                    }
+                    else
+                    {
+                        WritePngAndLog(path, width, height, mapped);
+                    }
+                }
+                catch (Exception failure) when (failed is not null && (failure is IOException or UnauthorizedAccessException))
+                {
+                    _render.LogError(failure, "{File} could not be written", path);
+                    failed(failure.Message);
+                }
+            },
+            path);
+
+        if (!read)
+        {
+            failed?.Invoke("the graphics device could not hand the picture back");
+        }
+    }
+
+    /// <summary>A movie's picture, which says nothing: sixty lines a second would bury the log.</summary>
+    private static void WriteTga(string path, int width, int height, MappedSubresource mapped)
+    {
+        using FileStream file = new(path, FileMode.Create);
+        TgaWriter.Write(file, width, height, new ReadOnlySpan<byte>(mapped.PData, (int)mapped.RowPitch * height), (int)mapped.RowPitch);
+    }
 
     private void WritePngAndLog(string path, int width, int height, MappedSubresource mapped)
     {
@@ -791,7 +839,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>The tick the next handed frame shows, for <see cref="FrameHashVariable"/>'s lines; set by the game thread before the draw.</summary>
     public double FrameLabel { get; set; }
 
-    private void LogFrameHash(double label, (long Pose, long Particles, long Other, long Cull) inputs)
+    /// <summary>The hash of the frame last presented, taken before its swap.</summary>
+    private long _frameImage;
+
+    private void LogFrameHash(double label, (long Pose, long Particles, long Other, long Cull) inputs) =>
+        _render.LogInformation("{Message}", string.Create(
+            System.Globalization.CultureInfo.InvariantCulture, $"frame hash at {label:0.####}: pose {inputs.Pose:x16} particles {inputs.Particles:x16} rest {inputs.Other:x16} cull {inputs.Cull:x16} image {_frameImage:x16}"));
+
+    private long HashBackBuffer()
     {
         long image = 0;
 
@@ -809,12 +864,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             },
             "frame hash");
 
-        _render.LogInformation("{Message}", string.Create(
-            System.Globalization.CultureInfo.InvariantCulture, $"frame hash at {label:0.####}: pose {inputs.Pose:x16} particles {inputs.Particles:x16} rest {inputs.Other:x16} cull {inputs.Cull:x16} image {image:x16}"));
+        return image;
     }
 
     /// <summary>Copies the back buffer to a staging texture and hands its mapped rows to <paramref name="read"/>.</summary>
-    private void ReadBackBuffer(Action<int, int, MappedSubresource> read, string what)
+    /// <returns>Whether it was handed over; false says why in the log.</returns>
+    private bool ReadBackBuffer(Action<int, int, MappedSubresource> read, string what)
     {
         ComPtr<ID3D11Texture2D> back = default;
 
@@ -855,11 +910,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             {
                 staging.Dispose();
             }
+
+            return true;
         }
-        catch (Exception failure) when (failure is InvalidOperationException or System.IO.IOException)
+        catch (Exception failure) when (failure is InvalidOperationException or System.IO.IOException or System.Runtime.InteropServices.COMException or OutOfMemoryException)
         {
             // A capture that fails costs a picture, not the frame the user is watching.
             _render.LogWarning(failure, "reading back the viewport for {What}", what);
+            return false;
         }
         finally
         {
@@ -3136,8 +3194,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // be struggling to load something.
         //
         // Last, so it is over everything, with depth off because a HUD is not in the world. Before
-        // Present, so it lands in the presented frame and therefore in an F12 capture, which reads
-        // the back buffer afterwards.
+        // the capture below and Present, so it lands in both.
         if (DrawHud && vgui is not null && (vgui.Quads.Count > 0 || vgui.Models.Count > 0) && _vguiResolve is not null)
         {
             Viewport vguiViewport = new(0f, 0f, _width, _height, 0f, 1f);
@@ -3155,6 +3212,18 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         Passed(profile, RenderPass.Hud);
 
+        // Before the swap, while buffer 0 is still this frame's (`CaptureNextFrame`).
+        if (_captureTo is { } file)
+        {
+            _captureTo = null;
+            SaveBackBuffer(file);
+        }
+
+        if (FrameHash)
+        {
+            _frameImage = HashBackBuffer();
+        }
+
         // **Synced to the display, which is also what paces the render loop.** The loop draws for
         // as long as Windows has nothing else for the thread, so without a sync interval it spins
         // a core producing frames no one can see. Blocking here until the next vertical blank
@@ -3171,12 +3240,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         Passed(profile, RenderPass.Present);
         profile?.EndFrame(_context);
-
-        if (_captureTo is { } file)
-        {
-            _captureTo = null;
-            SaveBackBuffer(file);
-        }
     }
 
     /// <summary>
@@ -5498,7 +5561,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         if (FrameHash)
         {
-            // Both hashes for the frame as handed: its inputs now, on the game thread; its pixels after its own Present.
+            // Both hashes for the frame as handed: its inputs now, on the game thread; its pixels before its own Present.
             double label = FrameLabel;
             (long Pose, long Particles, long Other, long Cull) handedParts = parts();
 

@@ -50,11 +50,14 @@ public sealed class FrameClock
     /// <summary>Creates a clock over two independent time sources.</summary>
     /// <param name="sinceAllowed">Measures from when a frame was last allowed.</param>
     /// <param name="sinceDrawn">Measures from when a frame last started drawing.</param>
+    /// <param name="time">What a frame's length is while a step is fixed (`host_framerate`, a movie); null for never.</param>
     /// <exception cref="ArgumentNullException">Either source is null.</exception>
-    public FrameClock(IElapsedTime sinceAllowed, IElapsedTime sinceDrawn)
+    public FrameClock(IElapsedTime sinceAllowed, IElapsedTime sinceDrawn, FrameTime? time = null)
     {
         ArgumentNullException.ThrowIfNull(sinceAllowed);
         ArgumentNullException.ThrowIfNull(sinceDrawn);
+
+        _time = time;
 
         _sinceAllowed = sinceAllowed;
         _sinceDrawn = sinceDrawn;
@@ -68,7 +71,13 @@ public sealed class FrameClock
     /// a second" and the log for those exact seconds said `longest 100 ms`: the clamp showing
     /// through, not a measurement. The clamp lives with FLIGHT, which is what it was always for.
     /// </remarks>
+    public double DrawnSeconds { get; private set; }
+
+    /// <summary>What the last frame moves things by: the fixed step while one is set, else <see cref="DrawnSeconds"/>.</summary>
+    /// <remarks>A meter reads <see cref="DrawnSeconds"/>: a step says nothing of what a frame costs.</remarks>
     public double LastFrameSeconds { get; private set; }
+
+    private readonly FrameTime? _time;
 
     /// <summary>Whether enough time has passed to draw another frame, stamping if it has.</summary>
     /// <param name="framesPerSecond">The cap, or zero and below for none.</param>
@@ -127,7 +136,8 @@ public sealed class FrameClock
     /// </remarks>
     public double Drew()
     {
-        LastFrameSeconds = _drewOne ? _sinceDrawn.Seconds : 0d;
+        DrawnSeconds = _drewOne ? _sinceDrawn.Seconds : 0d;
+        LastFrameSeconds = _drewOne && _time?.Step is { } step ? step : DrawnSeconds;
 
         _drewOne = true;
         _sinceDrawn.Restart();

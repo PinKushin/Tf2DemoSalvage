@@ -1511,6 +1511,32 @@ public sealed class ViewerPresenterTests
     }
 
     [Test]
+    public void PlaySounds_WhileAMovieRecordsBehindAnotherWindow_KeepsItsVolume()
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader(settings: ViewerSettings.Parse("volume 0.4"));
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("behind")).Loaded.ShouldBeTrue();
+            loader.BeginMovieSound();
+            loader.MovieSound(441).Length.ShouldBe(882);
+
+            if (loader.MovieAudio is not { } movie)
+            {
+                Assert.Ignore("this OpenAL cannot render into memory");
+                return;
+            }
+
+            loader.PlaySounds(() => Ears, static () => null, tick: 100, focused: false);
+
+            movie.MasterGain.ShouldBe(0.4f, "a clip exported behind another window is heard (docs/ABOVE-VALVE.md)");
+            loader.EndMovieSound();
+            loader.MovieAudio.ShouldBeNull();
+        }
+    }
+
+    [Test]
     public void PlaySoundsOver_WithTheDuckerConVarsSet_DucksTheSinkOnceAFrameWithThem()
     {
         // `S_Update` steps the ducker once a frame, after the frame's starts (B719); the sink measures and applies it.

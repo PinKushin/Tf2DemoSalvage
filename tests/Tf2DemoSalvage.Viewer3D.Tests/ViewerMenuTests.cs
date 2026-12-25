@@ -79,12 +79,14 @@ public sealed class ViewerMenuTests
         // screenshot, on the owner's direction.
         //
         // **Fifteen since 2026-10-14**: Volume, TF2's `volume` and `snd_mute_losefocus` (D218).
+        //
+        // **Sixteen since 2026-12-24**: the clip recorder, TF2's `startmovie` (D300).
         using MainForm form = new();
 
         ToolStripMenuItem view = form.MainMenuStrip!.Items.OfType<ToolStripMenuItem>()
             .Single(item => item.Name == MainForm.ViewMenuId);
 
-        view.DropDownItems.Count.ShouldBe(15);
+        view.DropDownItems.Count.ShouldBe(16);
     }
 
     [Test]

@@ -24,6 +24,7 @@ namespace Tf2DemoSalvage.Viewer3D;
 /// <param name="SetSpecular">Add cubemap reflections.</param>
 /// <param name="SetPhong">Add specular highlights to materials asking for <c>$phong</c>.</param>
 /// <param name="Screenshot">Write a picture of the viewport.</param>
+/// <param name="ToggleMovie">Begin recording a movie, or end the one being recorded.</param>
 /// <param name="SetChosenHud">Choose a HUD from the picker — a folder or <c>.vpk</c>, or null for TF2's stock HUD (D193).</param>
 /// <param name="ChooseGameFolder">Pick the TF2 <c>tf</c> folder and save it to the cfg (D210).</param>
 /// <param name="SetVolume">Set `volume`, by the percentage the item carries.</param>
@@ -58,6 +59,7 @@ internal readonly record struct ViewerMenuActions(
     Action<bool> SetSpecular,
     Action<bool> SetPhong,
     Action Screenshot,
+    Action ToggleMovie,
     Action<string?> SetChosenHud,
     Action ChooseGameFolder,
     Action<string> SetVolume,
@@ -719,6 +721,16 @@ internal sealed class ViewerMenu : IDisposable
         screenshot.Click += (_, _) => actions.Screenshot();
 
         view.DropDownItems.Add(screenshot);
+
+        // `startmovie` and `endmovie` have no key of TF2's, so none is printed; the status line says which it did.
+        ToolStripMenuItem movie = new("Start or stop &recording a movie")
+        {
+            Name = MainForm.MovieItemId,
+            AccessibleName = MainForm.MovieItemName,
+            AccessibleDescription = "Writes every frame and the sound for a video editor, until chosen again.",
+        };
+        movie.Click += (_, _) => actions.ToggleMovie();
+        view.DropDownItems.Add(movie);
         view.DropDownItems.Add(Wireframe);
         view.DropDownItems.Add(Specular);
         view.DropDownItems.Add(Phong);

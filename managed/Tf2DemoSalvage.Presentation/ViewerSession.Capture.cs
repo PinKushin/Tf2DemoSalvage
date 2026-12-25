@@ -433,6 +433,14 @@ public sealed partial class ViewerSession
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
+        // The device takes one picture a frame, and each of a movie's frames has one already.
+        if (_movie?.Files.HasFlag(MovieFiles.Tga) == true)
+        {
+            _window.Status = "No screenshot while a movie records: every frame is already saved.";
+            _renderLog.LogWarning("{Message}", $"{path} was not captured: a movie is recording");
+            return;
+        }
+
         _device?.CaptureNextFrame(path);
         _window.Redraw();
     }
@@ -542,7 +550,7 @@ public sealed partial class ViewerSession
     }
 
     /// <summary>Whether this run was asked for a capture or a measurement rather than for a person.</summary>
-    private bool IsHeadless => _launch.ShotPath is not null || _launch.MeasureSeconds is not null;
+    private bool IsHeadless => _launch.ShotPath is not null || _launch.MeasureSeconds is not null || _launch.Movie is not null || _launch.MovieRefusal is not null;
 
     /// <summary>Ends a headless run whose command-line demo cannot be opened: stderr, exit 1, close.</summary>
     /// <param name="reason">What went wrong, naming the file.</param>
