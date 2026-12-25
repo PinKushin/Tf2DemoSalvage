@@ -4136,6 +4136,17 @@ public sealed class ViewerSessionTests
             Asked().ShouldBe(expected, $"landed on {tick}");
         }
 
+        // A soundscape simulated here sets the mix in his eyes only where the demo carries none of his.
+        rig.Session.Presenter.Soundscapes.Catalog = SoundscapeCatalog.Load(path => path switch
+        {
+            "scripts/soundscapes_manifest.txt" => "\"m\" { \"file\" \"scripts/soundscapes_test.txt\" }"u8.ToArray(),
+            "scripts/soundscapes_test.txt" => "\"test.room\" { \"dsp\" \"1\" }\n\"test.lab\" { \"soundmixer\" \"Lab_Mix\" }"u8.ToArray(),
+            _ => null,
+        });
+        rig.Session.Presenter.Soundscapes.Update(
+            sink, (0f, 0f, 0f), (1f, 0f, 0f), now: 1d, new Core.Scene.SceneSoundscape(1, 0, new (float, float, float)?[8], 3));
+        Asked().ShouldBe(soundscape < -1 ? "Lab_Mix" : "Default_Mix");
+
         // What the groups are decided by and the ducking steps by, from the host too: the maker's class, and `host_time`.
         Core.Scene.DemoHost host = (rig.Session.Presenter.Moments.Source as DemoMoments)?.Host.ShouldNotBeNull()!;
         string made = (host.Entities?.Get(1)?.ClassName).ShouldNotBeNull("the control: the recorder is there");

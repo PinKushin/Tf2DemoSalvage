@@ -245,6 +245,9 @@ public sealed partial class ViewerPresenter
     /// <summary>The voice presenter, for a test of what each pass hands it.</summary>
     internal VoicePresenter Voice => _voice;
 
+    /// <summary>The soundscape system, for a test to start one the mix is then asked of.</summary>
+    internal SoundscapeSystem Soundscapes => _soundscape;
+
     /// <summary>The demo <see cref="_voice"/>'s channels play.</summary>
     private DemoMoments? _voiceClient;
 
