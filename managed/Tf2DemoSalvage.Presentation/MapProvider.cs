@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Microsoft.Extensions.Logging;
+
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
@@ -67,6 +69,9 @@ public sealed class MapProvider : IDisposable
     private readonly string _ownMapsFolder;
     private readonly Func<MapDownloader> _downloader;
     private readonly Func<string?> _gameFolder;
+    private readonly MapHashes _hashes;
+
+    private readonly Lock _opening = new();
 
     private MapDownloader? _open;
 
@@ -94,6 +99,7 @@ public sealed class MapProvider : IDisposable
         _steamLibraryFile = steamLibraryFile;
         _ownMapsFolder = ownMapsFolder;
         _downloader = downloader;
+        _hashes = new MapHashes(ownMapsFolder);
         _gameFolder = gameFolder ?? (() => new MapLocator(_steamLibraryFile, _ownMapsFolder).FindGameFolder());
     }
 
@@ -202,8 +208,8 @@ public sealed class MapProvider : IDisposable
     /// </remarks>
     public MapSearch Find(string mapName, IReadOnlyList<byte>? checksum = null)
     {
-        // The first copy that is the version ends the reading: each is a whole map file.
-        if (LocateAll(mapName, checksum).FirstOrDefault(path => !MapDownloader.IsAnotherVersion(path, checksum)) is { } recorded)
+        // The first copy that is the version ends the search: a file not hashed before is read whole.
+        if (LocateAll(mapName, checksum).FirstOrDefault(path => !_hashes.IsAnotherVersion(path, checksum)) is { } recorded)
         {
             return new MapSearch(MapOutcome.Found, recorded);
         }
@@ -226,8 +232,8 @@ public sealed class MapProvider : IDisposable
     /// <returns>The line.</returns>
     /// <remarks>
     /// **Above Valve** (`docs/ABOVE-VALVE.md`): TF2 plays a demo on a differing map without a word. Its check
-    /// (engine.dll x64 `0x18008bf10`, build of 2026-10-07) compares the map's MD5 with the server's, and on a difference
-    /// refuses with *"Client's map differs from the server's"* unless `demoplayer->IsPlayingBack()`.
+    /// (engine.dll x64 `0x18008bf10`; the build and the words are finding 43's) compares the map's MD5 with the server's, and
+    /// refuses a difference unless `demoplayer->IsPlayingBack()`.
     ///
     /// **It says the file differs, not how much**: the demo carries the hash and nothing else, so a map packed again and a
     /// map rebuilt look alike from here. The same revision number does not settle it either: the installed `cp_badlands`
@@ -265,22 +271,12 @@ public sealed class MapProvider : IDisposable
         }
     }
 
-    /// <summary>Fetch a map that is not installed, or not the recorded version.</summary>
-    /// <param name="mapName">The map, without extension.</param>
-    /// <param name="cancellationToken">Cancels the download.</param>
-    /// <returns>Where it landed and what to tell the user.</returns>
-    /// <remarks>
-    /// Delegates to <see cref="FetchAsync(MapWanted, CancellationToken)"/> with no checksum and no
-    /// download URL, for a caller that has neither — the command line and the tests before D162.
-    /// </remarks>
-    public Task<MapFetch> FetchAsync(string mapName, CancellationToken cancellationToken) =>
-        FetchAsync(new MapWanted(mapName), cancellationToken);
-
     /// <summary>Fetch the version of a map a demo was recorded on, from the first source that has it.</summary>
     /// <param name="wanted">The map, its recorded checksum, and the demo's own download URL (D162).</param>
     /// <param name="cancellationToken">Cancels the download.</param>
+    /// <param name="asking">Told once, when a host is about to be asked; never when none is.</param>
     /// <returns>Where it landed and what to tell the user.</returns>
-    public async Task<MapFetch> FetchAsync(MapWanted wanted, CancellationToken cancellationToken)
+    public async Task<MapFetch> FetchAsync(MapWanted wanted, CancellationToken cancellationToken, Action? asking = null)
     {
         try
         {
@@ -288,10 +284,16 @@ public sealed class MapProvider : IDisposable
             // `_downloader ??= MapDownloader.Create(...)` within the `catch (ArgumentException)`,
             // and the downloader's constructor validates its folder. Hoisting it out would be a
             // faithful-looking move that quietly narrows what is handled.
-            MapDownloader downloader = _open ??= _downloader();
+            MapDownloader downloader;
+
+            // One, however many loads fetch at once: it is what knows a download is already running (B894).
+            lock (_opening)
+            {
+                downloader = _open ??= _downloader();
+            }
 
             string? landed = await downloader
-                .TryDownloadAsync(wanted, cancellationToken)
+                .TryDownloadAsync(wanted, cancellationToken, asking)
                 .ConfigureAwait(false);
 
             return landed is null
@@ -307,16 +309,17 @@ public sealed class MapProvider : IDisposable
 
     /// <summary>A demo's map when it is already on disk, the recorded version first; never a download (B873 review 2).</summary>
     /// <param name="demoPath">The demo being opened.</param>
+    /// <param name="log">Told when the demo's signon cannot be read, so the map is found by name.</param>
     /// <returns>The map and what to say of it; a null path when it is not installed or the demo cannot be read.</returns>
     /// <remarks>
     /// For the synchronous load, which fetches nothing. Like <see cref="PrepareAsync"/> it never throws for a bad file: the
     /// decode reports an unreadable demo with its own message.
     /// </remarks>
-    public MapFetch Installed(string demoPath)
+    public MapFetch Installed(string demoPath, ILogger? log = null)
     {
         try
         {
-            return OnDisk(MapWanted.FromDemo(demoPath));
+            return OnDisk(MapWanted.FromDemo(demoPath, log));
         }
         catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -337,6 +340,7 @@ public sealed class MapProvider : IDisposable
     /// <param name="demoPath">The demo being opened.</param>
     /// <param name="fetching">Told the map's name when, and only when, a download starts.</param>
     /// <param name="cancellationToken">Cancels the download.</param>
+    /// <param name="log">Told when the demo's signon cannot be read, so the map is found by name.</param>
     /// <returns>Where the map is and what to tell the user; a null path with a status when it is not to be had.</returns>
     /// <remarks>
     /// **Started the moment a demo is opened, alongside the decode, never after it** (owner, 2026-10-05: *"as soon as
@@ -349,7 +353,8 @@ public sealed class MapProvider : IDisposable
     /// **Never throws for a bad file or a failed download** — the decode reports an unreadable demo with its own
     /// message, and a map that cannot be had is a status line, not a failed load. Only cancellation escapes.
     /// </remarks>
-    public Task<MapFetch> PrepareAsync(string demoPath, Action<string> fetching, CancellationToken cancellationToken)
+    public Task<MapFetch> PrepareAsync(
+        string demoPath, Action<string> fetching, CancellationToken cancellationToken, ILogger? log = null)
     {
         ArgumentNullException.ThrowIfNull(fetching);
 
@@ -358,7 +363,7 @@ public sealed class MapProvider : IDisposable
             {
                 try
                 {
-                    MapWanted wanted = MapWanted.FromDemo(demoPath);
+                    MapWanted wanted = MapWanted.FromDemo(demoPath, log);
                     MapFetch here = OnDisk(wanted);
 
                     if (here is { Path: not null, Status.Length: 0 })
@@ -366,11 +371,10 @@ public sealed class MapProvider : IDisposable
                         return here;
                     }
 
-                    fetching(wanted.Name);
-
                     // **Another version beats no world** (D162): the copy here is drawn, or with none here the one a source
                     // has, and what is on disk after the fetch says which it is.
-                    MapFetch fetched = await FetchAsync(wanted with { OrAnotherVersion = here.Path is null }, cancellationToken)
+                    MapFetch fetched = await FetchAsync(
+                            wanted with { OrAnotherVersion = here.Path is null }, cancellationToken, () => fetching(wanted.Name))
                         .ConfigureAwait(false);
 
                     if (fetched.Path is not null)

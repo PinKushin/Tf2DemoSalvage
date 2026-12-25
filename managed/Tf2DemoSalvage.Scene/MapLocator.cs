@@ -63,20 +63,13 @@ public sealed partial class MapLocator
         _userFolders = userFolders;
     }
 
-    /// <summary>Finds a map by name.</summary>
-    /// <param name="mapName">Map name as a demo header carries it, without extension.</param>
-    /// <returns>The full path, or <c>null</c> if no copy was found.</returns>
-    /// <exception cref="ArgumentException">The name is empty or contains a path.</exception>
-    /// <remarks>
-    /// Null rather than an exception for a map nobody has: a demo can name a community map that
-    /// was never installed, and the viewer still plays the demo without one.
-    /// </remarks>
-    public string? Find(string mapName) => FindAll(mapName).FirstOrDefault();
-
     /// <summary>Every copy of a map, in the order the folders are searched (B894).</summary>
     /// <param name="mapName">Map name as a demo header carries it, without extension.</param>
     /// <param name="checksum">The version a demo recorded, whose kept download comes first; null for the plain name alone.</param>
-    /// <returns>The full paths; two folders can hold two versions of one name.</returns>
+    /// <returns>
+    /// The full paths; two folders can hold two versions of one name. None rather than an exception for a map nobody has: a
+    /// demo can name a community map that was never installed, and the viewer still plays the demo without one.
+    /// </returns>
     /// <exception cref="ArgumentException">The name is empty or contains a path.</exception>
     public IEnumerable<string> FindAll(string mapName, IReadOnlyList<byte>? checksum = null)
     {

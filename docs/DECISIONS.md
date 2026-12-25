@@ -12731,6 +12731,12 @@ Then, settling where: *"and yea our own archive to dl from and github release wo
   recorded is refused.
 - The list is one place, `ShippedMaps.Versions`: a name and a hash. Each file is `NAME.HASH.bsp.bz2` on both hosts.
 - Uploading stays the owner's to approve, file by file (D162). It adds to D162, which named archive.org alone.
+- The `maps` release is made with `--latest=false`, so the viewer's own release stays Latest, and never as a pre-release (D237).
+
+**Reversal, the same day: a map download outlives the demo that started it.** The review of B894 asked that opening another
+demo cancel the first one's download, and the lead's fix brief said so. The owner overruled it: *"do not cancel the dl keep it
+going so the next time they try to play that demo its ready"*. So the download runs to its end, is checked and lands in the map
+cache; a demo that wants it meanwhile joins it; only closing the viewer ends it. The demo left behind shows nothing.
 
 **First file:** `cp_snakewater_final1`, revision 1394 (B894). The item name `tf2-demo-salvage-maps` and the release tag `maps`
 are the assistant's choice, not the owner's; both are constants beside the list.

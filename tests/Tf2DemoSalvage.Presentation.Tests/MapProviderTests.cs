@@ -7,6 +7,8 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Microsoft.Extensions.Logging;
+
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Scene;
@@ -101,7 +103,7 @@ public sealed class MapProviderTests
         // messages drift apart until one of them is wrong.
         using MapProvider maps = Provider(TempFolder(), HttpStatusCode.NotFound);
 
-        MapFetch fetch = await maps.FetchAsync("cp_badlands", CancellationToken.None)
+        MapFetch fetch = await maps.FetchAsync(new MapWanted("cp_badlands"), CancellationToken.None)
             .ConfigureAwait(false);
 
         fetch.Path.ShouldBeNull();
@@ -113,7 +115,7 @@ public sealed class MapProviderTests
     {
         using MapProvider maps = Provider(TempFolder(), HttpStatusCode.OK);
 
-        MapFetch fetch = await maps.FetchAsync("cp_badlands", CancellationToken.None)
+        MapFetch fetch = await maps.FetchAsync(new MapWanted("cp_badlands"), CancellationToken.None)
             .ConfigureAwait(false);
 
         fetch.Path.ShouldNotBeNull();
@@ -138,8 +140,8 @@ public sealed class MapProviderTests
                 return Downloader(folder);
             });
 
-        await maps.FetchAsync("cp_badlands", CancellationToken.None).ConfigureAwait(false);
-        await maps.FetchAsync("cp_granary", CancellationToken.None).ConfigureAwait(false);
+        await maps.FetchAsync(new MapWanted("cp_badlands"), CancellationToken.None).ConfigureAwait(false);
+        await maps.FetchAsync(new MapWanted("cp_granary"), CancellationToken.None).ConfigureAwait(false);
 
         built.ShouldBe(1);
     }
@@ -564,16 +566,107 @@ public sealed class MapProviderTests
     private const string RecordedMap = "cp_process_final";
 
     /// <summary>A demo recorded on the map with this hash, by a server that may name its own download address.</summary>
-    private static string RecordedDemo(byte[] mapHash, string? downloadUrl = null)
+    private static string RecordedDemo(byte[] mapHash, string? downloadUrl = null, ushort protocol = Core.Tests.SyntheticDemo.DefaultProtocol)
     {
         string path = Path.Combine(TempFolder(), "recorded.dem");
         File.WriteAllBytes(path, Core.Tests.SyntheticDemo.Containing(
-            new ServerInfoMessage(
-                Core.Tests.SyntheticDemo.DefaultProtocol, 7, false, true, uint.MaxValue, 9, mapHash, 1, 24, 0.015f, 'w', "tf",
-                RecordedMap, "sky_tf2_04", "synthetic", false),
+            protocol,
+            Core.Tests.SyntheticDemo.ServerInfo(mapHash, protocol),
             new SetConVarMessage([new("sv_downloadurl", downloadUrl ?? string.Empty)])));
 
         return path;
+    }
+
+    /// <remarks>
+    /// **The open after a miss waits for nobody** (B894 review 1): not when an installed copy of another version was drawn,
+    /// nor when that other version was itself fetched because there was no copy. Nothing says a fetch began.
+    /// </remarks>
+    /// <param name="installed">Whether another version is installed.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task PrepareAsync_TheOpenAfterAMiss_AsksNobodyAndAnnouncesNothing(bool installed)
+    {
+        string folder = TempFolder();
+        string maps = InstallTf2(folder);
+
+        if (installed)
+        {
+            await File.WriteAllBytesAsync(Path.Combine(maps, RecordedMap + ".bsp"), FakeMap(seed: 1)).ConfigureAwait(false);
+        }
+
+        UrlHandler mirror = new((MirrorUrl + "maps/" + RecordedMap + ".bsp", FakeMap(seed: 3)));
+        using MapProvider provider = MirrorProvider(folder, mirror);
+        string demo = RecordedDemo(Md5(FakeMap(seed: 2)));
+        List<string> announced = [];
+
+        MapFetch first = await provider.PrepareAsync(demo, announced.Add, CancellationToken.None).ConfigureAwait(false);
+        int asked = mirror.Requests;
+        MapFetch second = await provider.PrepareAsync(demo, announced.Add, CancellationToken.None).ConfigureAwait(false);
+
+        second.ShouldBe(first);
+        second.Status.ShouldBe(MapProvider.AnotherVersion(RecordedMap));
+        mirror.Requests.ShouldBe(asked);
+        announced.ShouldBe([RecordedMap]);
+    }
+
+    /// <remarks>
+    /// **A demo before 2013 records four bytes**, the CRC without its closing complement (finding 43), and the same map answers
+    /// to it. The control is another map, which does not.
+    /// </remarks>
+    [Test]
+    public void Installed_ADemoWithAFourByteHash_IsMatchedByIt()
+    {
+        string folder = TempFolder();
+        string path = Path.Combine(InstallTf2(folder), RecordedMap + ".bsp");
+        File.WriteAllBytes(path, FakeMap(seed: 1));
+        using MapProvider maps = MirrorProvider(folder, new UrlHandler());
+
+        maps.Installed(RecordedDemo(Crc(seed: 1), protocol: 15)).ShouldBe(new MapFetch(path, string.Empty));
+        maps.Installed(RecordedDemo(Crc(seed: 2), protocol: 15)).ShouldBe(new MapFetch(path, MapProvider.AnotherVersion(RecordedMap)));
+
+        static byte[] Crc(byte seed) => BitConverter.GetBytes(~BspMapChecksum.OfMap(FakeMap(seed)).Crc);
+    }
+
+    /// <remarks>
+    /// **A signon cut short or filled with nonsense costs the demo its map's version and nothing more** (B894 review 1): the
+    /// header still names the map. The nonsense is said in the log; a cut is an ordinary end of file.
+    /// </remarks>
+    /// <param name="nonsense">Whether the signon is damaged rather than cut.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Installed_ADemoWhoseSignonCannotBeRead_IsFoundByName(bool nonsense)
+    {
+        string folder = TempFolder();
+        string path = Path.Combine(InstallTf2(folder), RecordedMap + ".bsp");
+        await File.WriteAllBytesAsync(path, FakeMap(seed: 1)).ConfigureAwait(false);
+        string demo = RecordedDemo(Md5(FakeMap(seed: 2)));
+        byte[] bytes = await File.ReadAllBytesAsync(demo).ConfigureAwait(false);
+        int signon = Tf2DemoSalvage.Core.Container.DemoHeader.SizeBytes;
+
+        if (nonsense)
+        {
+            bytes.AsSpan(signon, 4).Fill(0xEE);
+        }
+
+        await File.WriteAllBytesAsync(demo, nonsense ? bytes : bytes[..(signon + 90)]).ConfigureAwait(false);
+        using MapProvider maps = MirrorProvider(folder, new UrlHandler());
+        CountingLog log = new();
+
+        maps.Installed(demo, log).ShouldBe(new MapFetch(path, string.Empty));
+        log.Lines.ShouldBe(nonsense ? 1 : 0);
+    }
+
+    private sealed class CountingLog : ILogger
+    {
+        public int Lines { get; private set; }
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Lines++;
     }
 
     [Test]

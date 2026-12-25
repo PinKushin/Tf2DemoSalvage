@@ -47775,9 +47775,19 @@ today's. To look for the third: the archive's April 2024 TF2 build, and the map 
   in search order. The file found is the file read, by both loads and by the reload after a lost world.
 - **With the version nowhere, the copy here is drawn and the status says so** (`MapProvider.AnotherVersion`). With no copy here
   either, another version from a mirror is drawn, with the same notice: more than no world, for a machine without TF2.
-- **The wait has bounds**, since an installed map never waited on the network before: five seconds to connect, a host that
-  does not answer is not asked for its second form, a body silent for thirty seconds is dropped, and a version every source
-  answered with another one of is not asked for again for a week (each ask is a whole map).
+- **The wait has bounds** (`FetchLimits`), since an installed map never waited on the network before: 5 s to connect, 10 s to
+  the headers, 15 s of silence in a body, an average under 64 KB a second after 15 s, 10 minutes in all.
+- **Each host's answer is remembered** (`FetchMemory`, small files under `maps\asked`): a week for a name and version it does
+  not have, a day for a host that did not answer. A host not yet asked is asked; this project's own hosts follow the same rule,
+  so a listed file not uploaded yet costs what any miss does. Not remembered: a body that broke off part-way, which a line does
+  as often as a host, and a try in which no host's name resolved, which is this machine offline.
+- **A host a demo names is connected to only at a public address** (`PublicHosts`), checked on the address and not the name, so
+  a name or a redirect that leads to this machine or its network is refused. It uses no proxy, which would hide the address.
+- **Opening another demo leaves the first one's map downloading** (D299), and ends only the first load's wait for it, so the new
+  demo's overlay is not held up. A demo wanting a map already on its way joins that download. Closing the viewer ends it. Two
+  viewers fetching one map no longer share a `.part` name.
+- **A file's hash is remembered** by path, length and write time (`MapHashes`), as an open would otherwise read and hash each
+  candidate whole. An exploratory timing, not for quoting, put every map tried over the review's bar for doing so.
 - **The engine**: TF2 compares the MD5 and refuses a differing map only when it is NOT playing a demo
   (`docs/findings/43-what-identifies-a-map.md`, "What the engine does with a difference"). So the notice is ours.
 - **A repack is not told apart from a rebuild**, because nothing in the demo could: it carries the hash alone.

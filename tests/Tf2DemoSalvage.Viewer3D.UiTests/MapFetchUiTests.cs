@@ -154,7 +154,7 @@ public sealed class MapFetchUiTests
 
         using MapDownloader real = MapDownloader.Create(Directory.CreateDirectory(Path.Combine(_root, "source")).FullName);
 
-        string fetched = await real.TryDownloadAsync(MapName, CancellationToken.None).ConfigureAwait(false)
+        string fetched = await real.TryDownloadAsync(new MapWanted(MapName), CancellationToken.None).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"{MapName} is neither on this machine nor on {MapDownloader.DefaultMirror}");
 
         return await File.ReadAllBytesAsync(fetched).ConfigureAwait(false);

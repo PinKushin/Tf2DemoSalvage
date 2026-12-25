@@ -1,5 +1,9 @@
 # Tf2DemoSalvage 0.1.0-beta.72
 
+## Changes after 0.1.0-beta.72, not released yet
+
+- **An old demo is drawn on the version of the map it was recorded on (B894).** Valve's maps keep their name when they change, so an old demo used to be drawn on today's map, with walls and doors that did not match the players. The viewer now reads which version the demo recorded, uses that copy if you have it, and otherwise looks for it: on the download server the demo names, then `fastdl.serveme.tf`, then, for the versions this project keeps, `archive.org` and `github.com`. Those servers see your IP address (see the user guide). When the version cannot be found, the map you have is drawn and the status bar says so; TF2 itself plays such a demo without a word. Looked at on one demo, `corsa_snakewater_11500.dem`, drawn on `cp_snakewater_final1` as it was in 2017. Most old versions are not available yet.
+
 ## Changes in 0.1.0-beta.72
 
 beta.72 changes how the viewer plays a demo. Instead of building a timeline of the whole demo when it loads, the viewer now reads the demo from the front, packet by packet, as TF2's own demo player does, and draws everything from that one player. Most of the rest of this release is what that let the viewer do (effects, decals, corpses, the sniper scope) and how your config and the command line are read.

@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// </summary>
 /// <remarks>
 /// **The production path for both halves**: <see cref="MapWanted.FromDemo"/> reads what the viewer's load reads, and
-/// <see cref="MapProvider.Installed(string)"/> finds what it finds. Nothing is downloaded. **The control** is a demo on a map
+/// <see cref="MapProvider"/>'s <c>Installed</c> finds what it finds. Nothing is downloaded. **The control** is a demo on a map
 /// known to be installed: it must come back "recorded version here".
 /// <code>
 ///   map-version F:/Tf2DemoSalvage-lcor snakewater

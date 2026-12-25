@@ -117,14 +117,21 @@ public static class BspMapChecksum
     /// **Null rather than false when there is nothing to compare**, because "this demo does not say"
     /// and "this is the wrong map" call for opposite responses from a caller.
     /// </remarks>
-    public static bool? Matches(ReadOnlyMemory<byte> file, IReadOnlyList<byte>? recorded)
+    public static bool? Matches(ReadOnlyMemory<byte> file, IReadOnlyList<byte>? recorded) =>
+        recorded is { Count: > 0 } ? Matches(OfMap(file), recorded) : null;
+
+    /// <summary>Whether a map whose checksums are known is the one a demo was recorded on.</summary>
+    /// <param name="map">What <see cref="OfMap"/> said of it.</param>
+    /// <param name="recorded">The checksum <c>svc_ServerInfo</c> carried — four bytes or sixteen.</param>
+    /// <returns>True or false, or null when the demo carried nothing comparable.</returns>
+    public static bool? Matches((uint Crc, byte[] Md5) map, IReadOnlyList<byte>? recorded)
     {
         if (recorded is not { Count: > 0 } checksum)
         {
             return null;
         }
 
-        (uint crc, byte[] md5) = OfMap(file);
+        (uint crc, byte[] md5) = map;
 
         if (checksum.Count == sizeof(uint))
         {

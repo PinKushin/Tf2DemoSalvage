@@ -134,6 +134,28 @@ internal static class SyntheticDemo
         0,
         new PacketEntitiesMessage(64, IsDelta: false, null, false, 0, 0, false, ReadOnlyMemory<byte>.Empty));
 
+    /// <summary>A <c>svc_ServerInfo</c> for a test about the map: a dedicated server at the usual tick rate.</summary>
+    /// <param name="mapHash">The map's recorded hash: sixteen bytes, or four below protocol 18.</param>
+    /// <param name="protocol">Network protocol, which decides the hash's width.</param>
+    /// <returns>The message, naming the map every header here names.</returns>
+    public static ServerInfoMessage ServerInfo(IReadOnlyList<byte> mapHash, ushort protocol = DefaultProtocol) => new(
+        NetworkProtocol: protocol,
+        ServerCount: 7,
+        IsSourceTv: false,
+        IsDedicated: true,
+        MapCrc: uint.MaxValue,
+        MaxClasses: 9,
+        MapHash: mapHash,
+        PlayerSlot: 1,
+        MaxPlayers: 24,
+        IntervalPerTick: 0.015f,
+        Platform: 'w',
+        GameDirectory: "tf",
+        Map: Header(protocol).MapName,
+        Skybox: "sky_tf2_04",
+        ServerName: "synthetic",
+        IsReplay: false);
+
     /// <summary>A <c>dem_datatables</c> command carrying a schema.</summary>
     /// <param name="schema">The entity schema.</param>
     /// <param name="protocol">Protocol, which sizes two of the schema's fields.</param>

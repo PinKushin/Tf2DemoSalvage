@@ -211,14 +211,16 @@ recording, or the client having loaded the map from somewhere other than `tf/map
 
 ## What the engine does with a difference (2026-12-24, B894)
 
-*Read in the decompile*, engine.dll x64 as installed 2026-10-07, `0x18008bf10` (its one caller, `0x1800a3940`, runs it at signon
+*Read in the decompile*, engine.dll x64, PE time stamp `0x6AC41507`, `0x18008bf10` (its one caller, `0x1800a3940`, runs it at signon
 before the level's models load). It does nothing on a machine whose own server is up. Otherwise it hashes `maps/NAME.bsp`,
 CRC below protocol 18 and MD5 from 18 on, and:
 
 - **a map it cannot hash** is refused, demo or not: *"Missing map %s, disconnecting"* or *"Couldn't CRC map %s, disconnecting"*;
 - **equal MD5s** pass;
 - **anything else passes too when `demoplayer->IsPlayingBack()`** (the global at `0x180524e88`, vtable `+0x30`, which B841's
-  measurements show true in playback). Only a live client is told *"Your map [%s] differs from the server's"* and dropped.
+  measurements show true in playback). Only a live client is refused, with two strings: the console prints
+  *"Your map [%s] differs from the server's."* (`0x18037ad18`) and the disconnect's reason is *"Client's map differs from the
+  server's"* (`0x18037ad48`).
 
 So TF2 plays an old demo on today's map without a word, and B200's belief that it refuses one was wrong: what it refuses is a
 missing map. At protocol 17 and below the CRC's result is not compared on this path at all.

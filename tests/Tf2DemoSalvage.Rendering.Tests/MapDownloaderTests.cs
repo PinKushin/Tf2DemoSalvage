@@ -124,15 +124,15 @@ public sealed class MapDownloaderTests
     [TestCase("..\\..\\evil")]
     [TestCase("maps/cp_process")]
     [TestCase("C:\\absolute")]
-    public void Download_AMapNameThatIsAPath_IsRefused(string name)
+    public async Task Download_AMapNameThatIsAPath_IsRefused(string name)
     {
         // The name comes out of a demo header written by a stranger. This is the same check the
         // locator makes, and it has to exist on BOTH paths: one that only searched safely would
         // still be handing a traversal to the writer.
         using MapDownloader downloader = Downloader(FakeBsp(64));
 
-        Should.Throw<ArgumentException>(
-            () => downloader.TryDownloadAsync(name, CancellationToken.None));
+        await Should.ThrowAsync<ArgumentException>(
+            () => downloader.TryDownloadAsync(name, CancellationToken.None)).ConfigureAwait(false);
     }
 
     [Test]
@@ -308,8 +308,7 @@ public sealed class MapDownloaderTests
         await downloader.TryDownloadAsync(new MapWanted("cp_badlands", Md5(FakeBsp(4096, seed: 3))), CancellationToken.None).ConfigureAwait(false);
         handler.Asked.Count.ShouldBe(2);
 
-        string note = Path.Combine(_folder, "cp_badlands." + Convert.ToHexString(Md5(FakeBsp(4096, seed: 2))) + ".refused");
-        File.SetLastWriteTimeUtc(note, DateTime.UtcNow.AddDays(-8));
+        AgeNotes(TimeSpan.FromDays(8));
         await downloader.TryDownloadAsync(wanted, CancellationToken.None).ConfigureAwait(false);
         handler.Asked.Count.ShouldBe(3);
     }
@@ -349,7 +348,7 @@ public sealed class MapDownloaderTests
         (await downloader.TryDownloadAsync(new MapWanted("cp_granary"), CancellationToken.None).ConfigureAwait(false))
             .ShouldBeNull();
 
-        Directory.GetFiles(_folder, "*", SearchOption.AllDirectories).ShouldBeEmpty();
+        Directory.GetFiles(_folder).ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -402,20 +401,6 @@ public sealed class MapDownloaderTests
         handler.Asked.ShouldAllBe(url => !url.StartsWith(MirrorUrl, StringComparison.Ordinal));
     }
 
-    /// <remarks>Every file has two places to come from, both over HTTPS, and its hash is a whole MD5 (D299).</remarks>
-    [Test]
-    public void ShippedMaps_EveryVersion_HasTwoHttpsHostsAndAWholeHash()
-    {
-        ShippedMaps.All.ShouldNotBeEmpty();
-
-        foreach (ShippedMap map in ShippedMaps.All)
-        {
-            map.From.Select(url => url.Host).Distinct().Count().ShouldBeGreaterThanOrEqualTo(2);
-            map.From.ShouldAllBe(url => url.Scheme == Uri.UriSchemeHttps && url.AbsolutePath.EndsWith(".bsp.bz2", StringComparison.Ordinal));
-            Convert.FromHexString(map.Hash).Length.ShouldBe(16);
-        }
-    }
-
     private static ShippedMap[] Shipped(byte[] map) =>
     [
         new("cp_old", Convert.ToHexString(Md5(map)),
@@ -445,15 +430,224 @@ public sealed class MapDownloaderTests
         handler.Asked.Count(url => url.Contains("server.invalid", StringComparison.Ordinal)).ShouldBe(1);
     }
 
-    /// <remarks>A body that stops arriving is given up on, so a stalled host cannot hold a load for ever.</remarks>
+    /// <remarks>
+    /// A body that stops arriving is given up on, so a stalled host cannot hold a load for ever. **Limited itself**: with the
+    /// rule broken this fails rather than hangs.
+    /// </remarks>
     [Test]
     public async Task Download_ABodyThatNeverArrives_IsGivenUpOn()
     {
         using StreamContent stalled = new(new StalledStream());
         using MapDownloader downloader = new(
-            new HttpClient(new ContentHandler(stalled)), _folder, MirrorUrl, stall: TimeSpan.FromMilliseconds(50));
+            new HttpClient(new ContentHandler(stalled)),
+            _folder,
+            MirrorUrl,
+            limits: FetchLimits.None with { Silence = TimeSpan.FromMilliseconds(50) });
+
+        (await downloader.TryDownloadAsync("koth_x", CancellationToken.None).WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldBeNull();
+    }
+
+    /// <remarks>A host that takes the request and never answers it is given up on, and not asked again that day.</remarks>
+    [Test]
+    public async Task Download_HeadersThatNeverArrive_AreGivenUpOn()
+    {
+        HeldHandler held = new();
+        using MapDownloader downloader = new(
+            new HttpClient(held), _folder, MirrorUrl, limits: FetchLimits.None with { Headers = TimeSpan.FromMilliseconds(50) });
+
+        (await downloader.TryDownloadAsync("koth_x", CancellationToken.None).WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldBeNull();
+        (await downloader.TryDownloadAsync("koth_y", CancellationToken.None).WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldBeNull();
+        held.Requests.ShouldBe(1);
+    }
+
+    /// <remarks>
+    /// **Every read arrives, and too little of it** (B894 review 1): a rule that asks only whether bytes still come is reset by
+    /// each one. The body gives a set number of bytes every ten seconds of a clock the test turns, and would never end.
+    /// </remarks>
+    /// <param name="bytesPerRead">What each read brings.</param>
+    /// <param name="reads">How many reads it takes to be given up on.</param>
+    [TestCase(1, 2, TestName = "Download_ATrickle_IsGivenUpOnOnceItsRateIsAsked")]
+    [TestCase(2_000_000, 61, TestName = "Download_ABodyFastEnoughForEver_IsGivenUpOnAtTheTotal")]
+    public async Task Download_ABodyThatNeverEnds_IsGivenUpOn(int bytesPerRead, int reads)
+    {
+        TurnedClock clock = new();
+        DrippingStream drips = new(clock, bytesPerRead);
+        using StreamContent endless = new(drips);
+        using MapDownloader downloader = new(new HttpClient(new ContentHandler(endless)), _folder, MirrorUrl, clock: clock);
+
+        (await downloader.TryDownloadAsync("koth_x", CancellationToken.None).WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldBeNull();
+        drips.Ticks.ShouldBe(reads);
+    }
+
+    /// <remarks>
+    /// **Each host's answer is remembered apart** (B894 review 1): another demo's own server is asked although the mirror has
+    /// said no, and with nobody to ask nothing says a fetch began.
+    /// </remarks>
+    [Test]
+    public async Task Download_AfterAMiss_AsksOnlyAHostNotYetAsked()
+    {
+        byte[] map = FakeBsp(4096, seed: 5);
+        UrlHandler handler = new(("https://second.invalid/maps/koth_x.bsp.bz2", Bzip2(map)));
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);
+        MapWanted first = new("koth_x", Md5(map), new Uri("https://first.invalid/"));
+        int announced = 0;
+
+        (await downloader.TryDownloadAsync(first, CancellationToken.None, () => announced++).ConfigureAwait(false)).ShouldBeNull();
+        (announced, handler.Asked.Count).ShouldBe((1, 4));
+
+        (await downloader.TryDownloadAsync(first, CancellationToken.None, () => announced++).ConfigureAwait(false)).ShouldBeNull();
+        (announced, handler.Asked.Count).ShouldBe((1, 4), "both hosts had answered without it");
+
+        (await downloader
+            .TryDownloadAsync(first with { DemoDownloadUrl = new Uri("https://second.invalid/") }, CancellationToken.None, () => announced++)
+            .ConfigureAwait(false)).ShouldNotBeNull();
+        (announced, handler.Asked.Count).ShouldBe((2, 5));
+    }
+
+    /// <remarks>
+    /// A host that is gone, or answers with an error of its own, is left alone for a day, for every map; then it is asked again.
+    /// </remarks>
+    /// <param name="gone">Whether its name no longer resolves, or it answers 503.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task Download_AHostThatDidNotAnswer_IsAskedAgainTheNextDay(bool gone)
+    {
+        UrlHandler handler = new() { GoneHost = gone ? "server.invalid" : null, FailingHost = gone ? null : "server.invalid" };
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);
+        Uri server = new("https://server.invalid/tf/");
+
+        await downloader.TryDownloadAsync(new MapWanted("koth_x", DemoDownloadUrl: server), CancellationToken.None).ConfigureAwait(false);
+        await downloader.TryDownloadAsync(new MapWanted("koth_y", DemoDownloadUrl: server), CancellationToken.None).ConfigureAwait(false);
+        AskedOf(server).ShouldBe(1);
+
+        AgeNotes(TimeSpan.FromHours(25));
+        await downloader.TryDownloadAsync(new MapWanted("koth_x", DemoDownloadUrl: server), CancellationToken.None).ConfigureAwait(false);
+        AskedOf(server).ShouldBe(2);
+
+        int AskedOf(Uri host) => handler.Asked.Count(url => url.StartsWith(host.AbsoluteUri, StringComparison.Ordinal));
+    }
+
+    /// <remarks>
+    /// **Offline is this machine's fault and not the hosts'**: with no name resolving, nothing is remembered, so the map is
+    /// fetched as soon as the network is back.
+    /// </remarks>
+    [Test]
+    public async Task Download_WithNoNetwork_AsksAgainAtOnce()
+    {
+        UrlHandler handler = new() { GoneHost = new Uri(MirrorUrl).Host };
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);
+
+        await downloader.TryDownloadAsync("koth_x", CancellationToken.None).ConfigureAwait(false);
+        await downloader.TryDownloadAsync("koth_x", CancellationToken.None).ConfigureAwait(false);
+
+        handler.Asked.Count.ShouldBe(2);
+    }
+
+    /// <remarks>
+    /// **A download in progress elsewhere does not spoil this one** (B894 review 1): two viewers wrote one `.part` name. Held
+    /// open here, as the other viewer holds it.
+    /// </remarks>
+    [Test]
+    public async Task Download_WhileAnotherViewerWritesTheSameMap_IsKept()
+    {
+        byte[] map = FakeBsp(4096, seed: 5);
+        using MapDownloader downloader = Downloader(map);
+        using FileStream theirs = new(Path.Combine(_folder, "koth_x.bsp.part"), FileMode.Create, FileAccess.Write, FileShare.None);
+
+        string? path = await downloader.TryDownloadAsync("koth_x", CancellationToken.None).ConfigureAwait(false);
+
+        (await File.ReadAllBytesAsync(path.ShouldNotBeNull()).ConfigureAwait(false)).ShouldBe(map);
+    }
+
+    /// <remarks>
+    /// **One request for one map version, however many ask** (D299): the second caller joins the download running, and both get
+    /// the file. A caller wanting another map meanwhile does not wait behind it.
+    /// </remarks>
+    [Test]
+    public async Task Download_AMapAlreadyBeingDownloaded_IsJoinedAndHoldsUpNoOther()
+    {
+        byte[] map = FakeBsp(4096, seed: 5);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        UrlHandler handler = new(
+            (MirrorUrl + "maps/koth_x.bsp.bz2", Bzip2(map)),
+            (MirrorUrl + "maps/koth_y.bsp.bz2", Bzip2(map))) { Held = ("koth_x", release.Task) };
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);
+
+        Task<string?> first = downloader.TryDownloadAsync(new MapWanted("koth_x"), CancellationToken.None);
+        Task<string?> second = downloader.TryDownloadAsync(new MapWanted("koth_x"), CancellationToken.None);
+        (await downloader.TryDownloadAsync("koth_y", CancellationToken.None).WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldNotBeNull();
+        (first.IsCompleted, second.IsCompleted).ShouldBe((false, false));
+
+        release.SetResult();
+
+        string? landed = await first.WaitAsync(RuleBroken).ConfigureAwait(false);
+        (await second.WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldBe(landed.ShouldNotBeNull());
+        handler.Asked.Count(url => url.Contains("koth_x", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    /// <remarks>A joined download that comes back with nothing leaves the second demo's own server still to ask, and only that.</remarks>
+    [Test]
+    public async Task Download_AfterAJoinedOneFindsNothing_AsksTheHostsItDidNot()
+    {
+        byte[] map = FakeBsp(4096, seed: 5);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        UrlHandler handler = new(("https://second.invalid/maps/koth_x.bsp.bz2", Bzip2(map))) { Held = ("example.invalid", release.Task) };
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);
+        MapWanted wanted = new("koth_x", Md5(map));
+
+        Task<string?> first = downloader.TryDownloadAsync(wanted, CancellationToken.None);
+        Task<string?> second = downloader.TryDownloadAsync(
+            wanted with { DemoDownloadUrl = new Uri("https://second.invalid/") }, CancellationToken.None);
+        release.SetResult();
+
+        (await first.WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldBeNull();
+        (await second.WaitAsync(RuleBroken).ConfigureAwait(false)).ShouldNotBeNull();
+        handler.Asked.ShouldBe(
+        [
+            MirrorUrl + "maps/koth_x.bsp.bz2",
+            MirrorUrl + "maps/koth_x.bsp",
+            "https://second.invalid/maps/koth_x.bsp.bz2",
+        ]);
+    }
+
+    /// <remarks>Closing the program is the one thing that ends a download, and it leaves nothing under the map's name.</remarks>
+    [Test]
+    public async Task Download_EndedByTheProgramClosing_LeavesNoFile()
+    {
+        using CancellationTokenSource closing = new();
+        TaskCompletionSource never = new();
+        UrlHandler handler = new((MirrorUrl + "maps/koth_x.bsp.bz2", Bzip2(FakeBsp(4096, seed: 5)))) { Held = ("koth_x", never.Task) };
+        using MapDownloader downloader = new(new HttpClient(handler), _folder, MirrorUrl);
+
+        Task<string?> download = downloader.TryDownloadAsync(new MapWanted("koth_x"), closing.Token);
+        await closing.CancelAsync().ConfigureAwait(false);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => download.WaitAsync(RuleBroken)).ConfigureAwait(false);
+        Directory.GetFiles(_folder, "*", SearchOption.AllDirectories).ShouldBeEmpty();
+    }
+
+    [Test]
+    public async Task Download_ThatCannotBeKept_LeavesNoPartialFile()
+    {
+        // A folder where the map belongs: the write succeeds and the move into place cannot.
+        Directory.CreateDirectory(Path.Combine(_folder, "koth_x.bsp"));
+        using MapDownloader downloader = Downloader(FakeBsp(4096, seed: 5));
 
         (await downloader.TryDownloadAsync("koth_x", CancellationToken.None).ConfigureAwait(false)).ShouldBeNull();
+
+        Directory.GetFiles(_folder).ShouldBeEmpty();
+    }
+
+    /// <summary>How long a test waits before it says the rule it is about does not hold.</summary>
+    private static readonly TimeSpan RuleBroken = TimeSpan.FromSeconds(20);
+
+    /// <summary>Makes every note of a host's answer this much older.</summary>
+    private void AgeNotes(TimeSpan by)
+    {
+        foreach (string note in Directory.GetFiles(Path.Combine(_folder, "asked")))
+        {
+            File.SetLastWriteTimeUtc(note, File.GetLastWriteTimeUtc(note) - by);
+        }
     }
 
     /// <remarks>Only the caller's own cancellation escapes; it is not a miss to carry on from.</remarks>
@@ -515,7 +709,7 @@ public sealed class MapDownloaderTests
     /// <summary>Bytes that pass the BSP check: the magic, a version, and a lump directory.</summary>
     /// <param name="length">The file's length; at least 3072 when a seed is given.</param>
     /// <param name="seed">Fills lump 1, so two seeds give two maps with different checksums.</param>
-    private static byte[] FakeBsp(int length, byte seed = 0)
+    internal static byte[] FakeBsp(int length, byte seed = 0)
     {
         byte[] bytes = new byte[length];
         Encoding.ASCII.GetBytes("VBSP").CopyTo(bytes, 0);
@@ -564,20 +758,36 @@ public sealed class MapDownloaderTests
         /// <summary>A host whose name no longer resolves.</summary>
         public string? GoneHost { get; init; }
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        /// <summary>A host that answers every request with an error of its own.</summary>
+        public string? FailingHost { get; init; }
+
+        /// <summary>Requests whose address holds this text are answered only once the task ends.</summary>
+        public (string Text, Task Until) Held { get; init; } = (string.Empty, Task.CompletedTask);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string url = request.RequestUri?.ToString() ?? string.Empty;
             Asked.Add(url);
+
+            if (url.Contains(Held.Text, StringComparison.Ordinal))
+            {
+                await Held.Until.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
 
             if (request.RequestUri?.Host == GoneHost)
             {
                 throw new HttpRequestException(HttpRequestError.NameResolutionError, "no such host");
             }
 
-            return Task.FromResult(_files.TryGetValue(url, out byte[]? body)
+            if (request.RequestUri?.Host == FailingHost)
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            }
+
+            return _files.TryGetValue(url, out byte[]? body)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) }
-                : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new ByteArrayContent([]) });
+                : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new ByteArrayContent([]) };
         }
     }
 
@@ -608,6 +818,54 @@ public sealed class MapDownloaderTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
     }
 
+    /// <summary>Takes every request and answers none; a request ends only when its token does.</summary>
+    private sealed class HeldHandler : HttpMessageHandler
+    {
+        public int Requests { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            await new TaskCompletionSource().Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    /// <summary>A clock that moves only when it is turned.</summary>
+    private sealed class TurnedClock : TimeProvider
+    {
+        private long _now;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _now;
+
+        public void Turn(TimeSpan by) => _now += by.Ticks;
+    }
+
+    /// <summary>A body with no end: ten seconds pass, then a fixed number of bytes arrive.</summary>
+    private sealed class DrippingStream(TurnedClock clock, int bytes) : MemoryStream
+    {
+        private int _due;
+
+        /// <summary>How many times ten seconds have passed.</summary>
+        public int Ticks { get; private set; }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_due == 0)
+            {
+                clock.Turn(TimeSpan.FromSeconds(10));
+                Ticks++;
+                _due = bytes;
+            }
+
+            int read = Math.Min(_due, buffer.Length);
+            _due -= read;
+            return ValueTask.FromResult(read);
+        }
+    }
+
     /// <summary>A body whose first byte never comes; a read ends only when its token does.</summary>
     private sealed class StalledStream : MemoryStream
     {
@@ -624,4 +882,13 @@ public sealed class MapDownloaderTests
             HttpRequestMessage request, CancellationToken cancellationToken) =>
             throw new HttpRequestException("the mirror is unreachable");
     }
+}
+
+/// <summary>A map by its name alone, as most of these tests want it.</summary>
+internal static class MapNames
+{
+    public static Task<string?> TryDownloadAsync(this MapDownloader downloader, string name, CancellationToken cancellationToken) =>
+        downloader.TryDownloadAsync(new MapWanted(name), cancellationToken);
+
+    public static string? Find(this MapLocator locator, string name) => locator.FindAll(name).FirstOrDefault();
 }

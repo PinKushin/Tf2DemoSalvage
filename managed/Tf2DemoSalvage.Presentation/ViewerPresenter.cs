@@ -592,6 +592,7 @@ public sealed partial class ViewerPresenter : IDisposable
     public void Dispose()
     {
         ReleaseCorpseRecord();
+        EndWait();
 
         _voice.Dispose();
 
@@ -790,7 +791,7 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <param name="precached">The demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>).</param>
     /// <param name="items">The demo's (class, item) pairs (<see cref="DecodedDemo.Items"/>).</param>
     /// <param name="prepared">
-    /// The demo's own map: what <see cref="MapProvider.PrepareAsync"/> or <see cref="MapProvider.Installed(string)"/> found,
+    /// The demo's own map: what <see cref="MapProvider.PrepareAsync"/> or <see cref="MapProvider.Installed(string, ILogger)"/> found,
     /// whose file is read (B894), since a second search by name finds whichever version is installed. Null with no demo open.
     /// </param>
     /// <returns>
@@ -989,12 +990,12 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         // **Takes a ticket it never asks about**, so that starting a synchronous load supersedes any
         // async one already decoding. Both paths end by assigning the same fields.
-        _loads.Take();
+        TakeLoad();
 
         try
         {
             GameContent game = _levels.Install(_maps.GameFolder);
-            MapFetch map = _maps.Installed(path);
+            MapFetch map = _maps.Installed(path, _mapLog);
 
             // **The level's pakfile first, as the asynchronous load reads it** (B873 review 2): the installed map only — this
             // load fetches nothing — and the install alone when there is none (D224).
@@ -1043,7 +1044,8 @@ public sealed partial class ViewerPresenter : IDisposable
     /// </remarks>
     public async Task<DemoLoadResult> LoadDemoAsync(string path)
     {
-        int ticket = _loads.Take();
+        int ticket = TakeLoad();
+        CancellationToken waiting = WaitFor(ticket);
 
         _view.Status = DemoLoadResult.Opening(path);
 
@@ -1103,7 +1105,8 @@ public sealed partial class ViewerPresenter : IDisposable
                         _mapLog.LogInformation(closing, "{Message}", "the window is closing; the fetch goes unreported");
                     }
                 },
-                _shutdown);
+                _shutdown,
+                _mapLog);
 
             // **The install is opened first, because the decode reads its class scripts** (B437): `DontDoAirwalk` and
             // `DontDoNewJump` are anim-state inputs the demo does not carry. **Prepared here, published on the UI thread
@@ -1118,7 +1121,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     async () =>
                     {
                         GameContent game = _levels.Prepare(_maps.GameFolder);
-                        MapFetch map = await mapReady.ConfigureAwait(false);
+                        MapFetch map = await mapReady.WaitAsync(waiting).ConfigureAwait(false);
 
                         return DecodedDemo.Read(
                             path,
@@ -1183,6 +1186,11 @@ public sealed partial class ViewerPresenter : IDisposable
             return _view.OnUi(() => _loads.IsCurrent(ticket)
                 ? CouldNotOpen(path, failure)
                 : Superseded(_demoLog, path));
+        }
+        catch (OperationCanceledException) when (!_shutdown.IsCancellationRequested && !_loads.IsCurrent(ticket))
+        {
+            // The newer load ended this one's wait for its map. The download goes on, and is there for the next open.
+            return _view.OnUi(() => Superseded(_demoLog, path));
         }
         finally
         {
@@ -1546,6 +1554,53 @@ public sealed partial class ViewerPresenter : IDisposable
     /// loads against a real 24-minute demo.
     /// </remarks>
     private readonly LoadTickets _loads = new();
+
+    private readonly Lock _waitGate = new();
+
+    /// <summary>Ends the newest load's wait for its map; disposed with the next load or this presenter, never while one can ask it.</summary>
+    private CancellationTokenSource? _wait;
+
+    /// <summary>Claims the next ticket and ends the wait of the load it supersedes (B894).</summary>
+    /// <returns>The new ticket.</returns>
+    /// <remarks>
+    /// **The wait, never the download** (owner, 2026-12-24, D299: *"do not cancel the dl keep it going so the next time they try
+    /// to play that demo its ready"*). A load that went on waiting would count as in flight, and the new demo's overlay stays up
+    /// while any load does.
+    ///
+    /// The ticket first, so a load whose wait ends is already told it is not the newest.
+    /// </remarks>
+    private int TakeLoad()
+    {
+        int ticket = _loads.Take();
+        EndWait();
+        return ticket;
+    }
+
+    private void EndWait()
+    {
+        lock (_waitGate)
+        {
+            _wait?.Cancel();
+            _wait?.Dispose();
+            _wait = null;
+        }
+    }
+
+    /// <summary>A token for one load's wait for its map, cancelled by the next load and by the window closing.</summary>
+    private CancellationToken WaitFor(int ticket)
+    {
+        lock (_waitGate)
+        {
+            // Taken by a newer load already, on another thread.
+            if (!_loads.IsCurrent(ticket))
+            {
+                return new CancellationToken(canceled: true);
+            }
+
+            _wait = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
+            return _wait.Token;
+        }
+    }
 
     // `Decoded` and `Decode` were here until 2026-08-25. They are `DecodedDemo` in the Scene project
     // now (B188, D90). Nothing about them was ever window work: the static was made static when the
