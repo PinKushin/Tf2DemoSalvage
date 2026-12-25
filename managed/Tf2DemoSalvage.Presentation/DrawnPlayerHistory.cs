@@ -1,12 +1,13 @@
 using System.Collections.Generic;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>
-/// Where each played frame drew every player, tick by tick, for the particle effects a landing steps again (D221, D283
+/// Where each played frame drew every player and every projectile, tick by tick, for the particle effects a landing steps again (D221, D283
 /// group G).
 /// </summary>
 /// <remarks>
@@ -28,7 +29,9 @@ internal sealed class DrawnPlayerHistory
         ref Slot slot = ref _slots[Place(tick)];
         slot.Players ??= [];
         slot.Dormant ??= [];
+        slot.Shots ??= [];
         slot.Tick = tick;
+        slot.Shots.Clear();
         slot.Players.Clear();
         slot.Dormant.Clear();
         slot.Dormant.AddRange(dormant);
@@ -37,6 +40,38 @@ internal sealed class DrawnPlayerHistory
         {
             slot.Players[player.EntityIndex] = player;
         }
+    }
+
+    /// <summary>Keeps where a projectile was on the tick last kept (B1025).</summary>
+    /// <param name="tick">The tick, as <see cref="Keep"/> was given it.</param>
+    /// <param name="entity">The projectile.</param>
+    /// <param name="shot">When the client made it, and where it was.</param>
+    public void KeepShot(int tick, int entity, DrawnShot shot) => _slots[Place(tick)].Shots![entity] = shot;
+
+    /// <summary>Where a projectile was on a tick; null for a tick no frame drew it on.</summary>
+    /// <param name="tick">The tick.</param>
+    /// <param name="entity">The projectile.</param>
+    /// <param name="born">When the client made it, which tells it from another in its place.</param>
+    /// <returns>Where it was, or null.</returns>
+    public DrawnShot? ShotAt(int tick, int entity, float born) =>
+        Holds(tick) && _slots[Place(tick)].Shots!.TryGetValue(entity, out DrawnShot shot) && shot.Born.Equals(born) ? shot : null;
+
+    /// <summary>Where a projectile now gone was last drawn, for the trail it leaves; null when no tick kept has it.</summary>
+    /// <param name="tick">The tick shown.</param>
+    /// <param name="entity">The projectile.</param>
+    /// <param name="born">When the client made it.</param>
+    /// <returns>Where it was, or null.</returns>
+    public DrawnShot? LastShot(int tick, int entity, float born)
+    {
+        for (int back = 0; back < _slots.Length; back++)
+        {
+            if (ShotAt(tick - back, entity, born) is { } shot)
+            {
+                return shot;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>Whether a frame drew a tick that is still kept.</summary>
@@ -67,5 +102,12 @@ internal sealed class DrawnPlayerHistory
         public int Tick;
         public Dictionary<int, ScenePlayer>? Players;
         public List<SceneDormantPlayer>? Dormant;
+        public Dictionary<int, DrawnShot>? Shots;
     }
 }
+
+/// <summary>Where one tick drew a projectile (B1025).</summary>
+/// <param name="Born">When the client made it (`ClientEntity.Created`).</param>
+/// <param name="Stands">Its `GetAbsOrigin()` and the axes of its angles.</param>
+/// <param name="Tail">The attachment its trail hangs on, or null for a model without one.</param>
+internal readonly record struct DrawnShot(float Born, ParticleControlPoint Stands, ParticleControlPoint? Tail);

@@ -674,9 +674,6 @@ public sealed partial class FramePresenter
 
                 ShowOnly(rebuild.Next);
 
-                // Where the tick drew each player, for the effects the landing steps again over these ticks.
-                _bursts.KeepDrawn(rebuild.Demo, rebuild.Next, _moments.Players, rebuild.Demo.DormantPlayers, playing: true);
-
                 // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups and
                 // `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what playing
                 // through it with the same camera would have drawn. With no camera to ask (a test, a probe), nothing is drawn.
@@ -691,6 +688,10 @@ public sealed partial class FramePresenter
                 {
                     _moments.PoseNow(ViewFrustum.Nothing);
                 }
+
+                // Where the tick drew each player and projectile, for the effects the landing steps again over these ticks: after
+                // the pose, which a rocket's `trail` attachment is asked of (B1025).
+                _bursts.KeepDrawn(rebuild.Demo, rebuild.Next, _moments.Players, rebuild.Demo.DormantPlayers, playing: true);
 
                 // Its tracers' whizzes under that camera, for the wait each starts, which the landing hands to the played
                 // frames (B876 fix 11): the played frame's own walk, offering nothing. A whiz clears no wave flag, so it deals none.
