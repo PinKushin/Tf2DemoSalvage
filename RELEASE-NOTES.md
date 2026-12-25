@@ -6,6 +6,7 @@
 - **The recorder's hard landings are heard (B945).** The sound TF2's client makes when the recorder lands hard was lost on every frame that read a packet and ran the landing before it. Slamming into a wall now sounds too.
 - **Sounds move with what makes them again.** Since the viewer began playing demos the way TF2 does (beta.72), every sound stayed where it started, and the sounds of the player you watch were about 5 dB too quiet. Both are fixed.
 - **A pyro's demo no longer stops at the first airblast.** A point-of-view demo whose recorder used the flamethrower's airblast failed with an error (`tf_flamethrower_burstammo`).
+- **A rocket's trail starts at the gun (B1024).** A rocket used to appear about a quarter of a second after the shot, already in flight. Its fire and smoke now start with the shot, as in TF2, and the smoke spreads around the rocket instead of sinking.
 
 ## Changes in 0.1.0-beta.73
 

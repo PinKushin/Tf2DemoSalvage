@@ -268,6 +268,11 @@ public sealed class ParentedPropPlacementTests
                 // **`ShieldFalloff`, what the bubble's proxy writes** (B991): only `ResistShields` makes one, and null, "no
                 // bubble", is the right answer at every other site.
                 nameof(SceneProp.ShieldFalloff),
+
+                // **`DrawsNoModel`, a projectile's first moments** (B1024): only `DemoHost.PropsInto` lists a projectile for the
+                // draw, and it asks each. False is the true answer for a player, a viewmodel, a corpse, a bolt already stuck
+                // and the synthetic load-set prop, none of them in flight.
+                nameof(SceneProp.DrawsNoModel),
             ],
             ignoreOrder: true,
             "a defaulted field on SceneProp is a claim every construction site makes silently. "

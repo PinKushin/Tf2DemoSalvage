@@ -559,7 +559,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             bool created = entity.DataChangeEventCreated;
             if (created)
             {
-                entity.Created = (curtime, entity.NetworkOrigin[0], entity.NetworkOrigin[1], entity.NetworkOrigin[2]);
+                // As the frame's interpolation left it, which runs before this (`cdll_client_int.cpp:2156`, `:2194`): a rocket's
+                // first place is behind the received one by its velocity times the interpolation (B1024). Local to a move parent.
+                entity.Created = (curtime, entity.Origin[0], entity.Origin[1], entity.Origin[2]);
             }
 
             // `C_TFProjectile_Arrow::OnDataChanged` replaces the rocket's and calls no base: on creation it only joins the

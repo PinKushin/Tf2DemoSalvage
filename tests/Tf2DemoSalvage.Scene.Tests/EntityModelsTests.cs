@@ -670,6 +670,26 @@ public sealed class EntityModelsTests
         instances.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// A rocket's `DrawModel` returns 0 for its first 0.2 s (`tf_weaponbase_rocket.cpp:237-244`), and a shadow is drawn by the
+    /// same call (`clientshadowmgr.cpp:3774`), so it has neither. In the scene all the same (B1024).
+    /// </summary>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void Instances_AProjectileThatDrawsNoModelYet_HasNeitherModelNorShadow(bool young, int drawn)
+    {
+        EntityModelSet models = new();
+        List<ModelInstance> instances = [];
+        List<ModelInstance> shadows = [];
+        SceneProp[] props = [Prop("models/weapons/w_models/w_rocket.mdl") with { DrawsNoModel = young }];
+
+        models.Add(props, OneTriangle);
+        models.Instances(props, instances);
+        models.ShadowInstances(props, shadows);
+
+        (instances.Count, shadows.Count).ShouldBe((drawn, drawn));
+    }
+
     [Test]
     public void Instances_APropAtAnyOtherRenderMode_IsDrawn()
     {

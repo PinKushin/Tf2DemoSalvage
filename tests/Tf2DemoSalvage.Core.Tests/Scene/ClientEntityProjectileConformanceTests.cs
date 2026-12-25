@@ -111,6 +111,21 @@ public sealed class ClientEntityProjectileConformanceTests
         entity.WatcherOf(entity.Angles)!.ChangeTimeAt(0).ShouldBe(11f);
     }
 
+    /// <summary>
+    /// `CreateTrails` runs in the creating `OnDataChanged`, after the frame's `InterpolateServerEntities`
+    /// (`cdll_client_int.cpp:2156`, `:2194`), so the trail starts where the rocket is drawn, not where it was received (B1024).
+    /// </summary>
+    [Test]
+    public void ProcessOnDataChangedEvents_ACreatedRocket_IsStampedWhereItIsDrawn()
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(ProjectileKind.Rocket);
+        entity.Origin[0] = Position[0] - 110f;
+
+        list.ProcessOnDataChangedEvents(11f);
+
+        entity.Created.ShouldBe((11f, Position[0] - 110f, Position[1], Position[2]));
+    }
+
     /// <summary>`OnDataChanged( DATA_UPDATE_DATATABLE_CHANGED )` is not a creation: the history the packet latched stays.</summary>
     [Test]
     public void ProcessOnDataChangedEvents_AGrenadeOnlyChanged_KeepsItsHistory()
