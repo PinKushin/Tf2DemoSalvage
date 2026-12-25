@@ -825,7 +825,7 @@ public sealed record SceneProp(
     (int? DefinitionIndex, EconAttributeWire? Econ)? GibItem = null,
 
     // **A projectile whose `DrawModel` returns 0 at this frame** (B1024, `ClientEntity.HidesItsModel`): in the scene, so its
-    // trail and lights follow it, with no model or shadow drawn. As `kRenderNone` below, refused where a model is drawn.
+    // trail and lights follow it, with no model drawn and an empty shadow. As `kRenderNone` below, refused where a model is drawn.
     bool DrawsNoModel = false)
 {
     /// <summary>Whether its model is refused at the draw: `kRenderNone` (`c_baseentity.cpp:1447`) or <see cref="DrawsNoModel"/>.</summary>

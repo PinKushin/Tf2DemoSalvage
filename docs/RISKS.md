@@ -50795,6 +50795,16 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1026 — the effects a model lists in its own file never start: sapper sparks, broken building sparks, sentry rockets, candles (2026-12-25) — OPEN
+
+*Read* (published source): a new model's `Particles` key values name effects, each with an attachment type and point, and the client starts
+them on the entity (`C_BaseAnimating::InitModelEffects`, `DelayedInitModelEffects`, `c_baseanimating.cpp:1257-1330`; a corpse's too, `:4831`).
+*Measured* over `tf2_misc`: 143 of its 14,727 models list some, by a search of each file for a `particles` block. Among them the placed
+sappers (`sapper_sentry1_fx`), sentry, dispenser, teleporter and sapper gibs (`spark_electric01`), a sentry's rockets (`sentry_rocket` on
+`rocket1` to `rocket4`), robot gibs, the Halloween ghosts and spellbooks, and map candles and lanterns. The control: `w_rocket.mdl` lists none
+and has its `trail` attachment. *Read here*: nothing in `managed/` reads the block. *Not looked at*, and beta.71 was not checked.
+*Fix to try*: the block read with the model, its effects started where an econ item's are.
+
 ## B1025 — only rockets have a trail: pipes, stickies, flares, arrows, energy balls, jars and cleavers fly without one (2026-12-25) — OPEN
 
 *Read* (published source): the client starts each projectile's trail as it creates it. Pipe and sticky: `pipebombtrail_*`,
@@ -50803,7 +50813,7 @@ into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindow
 Cow Mangler: `drg_cow_rockettrail_*` (`c_tf_projectile_energy_ball.cpp:47-97`). Rocket: also `rockettrail_underwater`, the Air Strike's, the
 Halloween spell's, and a crit's `critical_rocket_*` glow (`c_tf_projectile_rocket.cpp:64-147`). A deflect starts it again in the new
 team's color (`tf_weaponbase_rocket.cpp:226`).
-*Read here*: `FrameParticles.TrailsOver` starts `rockettrail` for a rocket and a sentry's, and nothing in `managed/` names any of the others.
+*Read here*: `FrameParticles.TrailsOver` starts `rockettrail` for a rocket, and nothing in `managed/` names any of the others.
 *Not looked at*: no picture was taken of one, and beta.71 was not checked. The syringe's (`tf_projectile_nail.cpp:109-137`) was not searched for here.
 *Fix to try*: the system and its attachment per class, read once at creation as `CreateTrails` does, on the trail step that rockets use.
 
@@ -50825,9 +50835,9 @@ the room. Every player's rockets were the same, from any camera, by the code bel
    `rockettrail` pushes its smoke along that point's own Z. Ours used the rocket's axes, so all smoke drifted down. The attachment
    query answered nothing for a model of one still pose, which a rocket is; it now rides the model's baked bone, as its hitboxes do.
 
-Found in its review and fixed with it: a sentry gun's rockets had no trail at all, by their class name, though the client's class is a
-`C_TFProjectile_Rocket` (`c_obj_sentrygun.h:161`); not looked at in a picture. And a seek into a flight rebuilt the trail from where the
-rocket was received, where playing starts it from where it was first drawn, behind that by its velocity times the interpolation.
+Found in its review and fixed with it: a seek into a flight rebuilt the trail from where the rocket was received, where playing starts it
+from where it was first drawn, behind that by its velocity times the interpolation. *Wrong turn*: a sentry gun's rocket was given the
+rocket's trail by its class (`c_obj_sentrygun.h:161`), but its model has no `trail` attachment, so TF2 starts none; its own is B1026.
 
 *Observed after*: the fireball is in the picture of the shot, within one picture of TF2's, and the smoke spreads around the rocket as TF2's
 does. Both were compared with the watcher's interpolation at TF2's own setting (`cl_interp 0`, ratio 1); at the default 0.1 s the rocket is

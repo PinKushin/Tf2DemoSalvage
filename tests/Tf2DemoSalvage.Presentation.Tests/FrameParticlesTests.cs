@@ -185,20 +185,6 @@ public sealed class FrameParticlesTests
         particles.Count.ShouldBe(has ? 1 : 0);
     }
 
-    /// <summary>A sentry gun's rocket is a `C_TFProjectile_Rocket` with the same `CreateTrails` (`c_obj_sentrygun.h:161`, B1024).</summary>
-    [TestCase("CTFProjectile_SentryRocket", 1)]
-    [TestCase("CTFProjectile_EnergyBall", 0)]
-    public void TrailsOver_ByClass_IsARocketsOrASentryRockets(string className, int trails)
-    {
-        ParticleEffects particles = new();
-        FrameParticles frame = new(particles, new RecordingLogger());
-        List<SceneProp> drawn = [.. DrawnAt(118).Select(prop => prop with { ClassName = className })];
-
-        frame.TrailsOver(Frame(118, drawn), Map()).ShouldBeTrue();
-
-        particles.Count.ShouldBe(trails);
-    }
-
     /// <summary>A replayed trail starts at the attachment as it stood on the rocket's first place, as far off it as it is now.</summary>
     [Test]
     public void TailAt_ARocketsFirstPlace_IsItsAttachmentThere()

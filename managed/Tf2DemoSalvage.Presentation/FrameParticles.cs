@@ -655,7 +655,8 @@ public sealed class FrameParticles
 
         foreach (SceneProp prop in frame.Drawn)
         {
-            if (prop.ClassName is ParticleEffects.RocketClass or ParticleEffects.SentryRocketClass)
+            if (string.Equals(
+                prop.ClassName, ParticleEffects.RocketClass, StringComparison.Ordinal))
             {
                 // **The model's `trail` attachment, turned as it is** (B1024): `CreateTrails` attaches with
                 // `PATTACH_POINT_FOLLOW, "trail"`, and `rockettrail` pushes its particles ten units per second down that
