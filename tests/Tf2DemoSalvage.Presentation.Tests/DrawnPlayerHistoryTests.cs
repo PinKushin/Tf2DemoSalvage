@@ -54,6 +54,32 @@ public sealed class DrawnPlayerHistoryTests
         history.DormantAt(landing - Span).ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// B1025: where a projectile gone was last, asked each frame of its trail's fade and found once; a clock gone back asks again, and one gone
+    /// before every tick kept is nowhere, found once too.
+    /// </summary>
+    [Test]
+    public void LastShot_AskedAgain_AnswersTheSameUntilTheClockGoesBack()
+    {
+        (float CurTime, float X, float Y, float Z) born = (1f, 0f, 0f, 0f), other = (2f, 0f, 0f, 0f);
+        DrawnPlayerHistory history = new();
+        for (int tick = 100; tick <= 110; tick++)
+        {
+            history.Keep(tick, [], []);
+            history.KeepShot(tick, 60, new DrawnShot(born, ParticleControlPoint.Unoriented(new Vector3(tick, 0f, 0f)), null));
+        }
+
+        float? X(int tick, (float CurTime, float X, float Y, float Z) of) => history.LastShot(tick, 60, of)?.Stands.At.X;
+
+        X(120, born).ShouldBe(110f);
+        X(121, born).ShouldBe(110f);
+        X(110 + Span, born).ShouldBe(110f, "kept from when it was found, its tick no longer in reach");
+        X(105, born).ShouldBe(105f, "the clock went back");
+        X(120, other).ShouldBeNull("another projectile");
+        X(121, other).ShouldBeNull();
+        X(121, born).ShouldBe(110f);
+    }
+
     [Test]
     public void Forget_AKeptTick_IsHeldNoLonger()
     {

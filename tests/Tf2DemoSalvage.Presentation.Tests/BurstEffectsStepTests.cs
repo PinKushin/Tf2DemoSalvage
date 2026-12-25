@@ -950,8 +950,10 @@ public sealed class BurstEffectsStepTests
         path(101).At.At.ShouldBe(new Vector3(10f, 0f, 30f));
         path(102).At.At.ShouldBe(new Vector3(30f, 0f, 0f), "another projectile's place: where it is now");
 
-        bursts.StepOver(frame with { Tick = 104, ShownTick = 104 }, World());
+        bursts.StepOver(frame with { Tick = 104, ShownTick = 104.5 }, World());
         bursts.Bursts.ShouldHaveSingleItem().History.ShouldBeNull("running and played on, nothing reads it");
+        bursts.StepOver(frame with { Tick = 104, ShownTick = 104 }, World());
+        bursts.Bursts.ShouldHaveSingleItem().History.ShouldNotBeNull("a pause back inside the tick, which rebuilds it");
     }
 
     /// <summary>

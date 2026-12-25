@@ -23,12 +23,12 @@ to draw any of them, and until B1025 it made one, for a plain rocket.
 - **The Bison and Pomson have their two colors the other way round** to every other gun: `GetParticleColor( 0 )` then `( 1 )` where the function knows 1 and
   2, and anything but 1 is the second color (`tf_projectile_energy_ring.cpp:348-349`, `tf_weaponbase.cpp:6592-6634`).
 - **Thrown bread names a trail nobody made.** `trail_basic_red` and `trail_basic_blue` (`tf_weapon_throwable.h:161`) are in none of the 136 `.pcf` files TF2
-  ships, by a search of each. Every other name a projectile can ask for is declared.
+  ships, by a search of each, so TF2 draws none for it, and a map load here does not ask for them. Every other name a projectile can ask for is declared.
 - **A sticky's arrival at `sticky_arm_time` is a second effect**, once, from `Simulate` (`:345-372`), in its own team's color. A sticky
   pushed by an airblast keeps its color; a pipe takes the color of whoever sent it back (`:202-210`).
 
 ## What it replaced
 
 The rocket's trail had a step of its own, which on a seek replayed the flight as a straight line from its first place. That is right for a rocket and wrong for
-anything that falls. The step every other effect takes needed only the place of each projectile on each tick of the seek's window, kept as the window is
-posed, as it already kept each player's.
+anything that falls. The step every other effect takes needed only the place of each projectile on each of the last 267 ticks (4 seconds) before the
+landing, which is longer than the window the seek poses. Each player's place was already kept.

@@ -419,7 +419,7 @@ public sealed class ProjectileTrailsConformanceTests
     /// creation and for another team: two trails in water, and its glow made again.
     /// </summary>
     [Test]
-    public void DataChanged_ACritOrbInWater_HasTwoTrailsAndItsGlowMadeAgain()
+    public void DataChanged_ACritOrbInWater_HasTwoTrailsAndOneGlow()
     {
         const int Water = 0x20;
         Client client = new(contents: static (_, _, _) => Water);

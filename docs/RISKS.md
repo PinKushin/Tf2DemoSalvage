@@ -50925,8 +50925,10 @@ What the reading turned up is finding 123. `ParticleEffectCallback`'s custom col
 reach every effect sent with them.
 
 *Observed*, TF2's film beside `--movie`: a pipe and a crit sticky of `b945sticky.dem`, the same place, shape and color within a picture or two; the rockets of
-`b945own.dem`, as before. The same ticks landed on by a seek draw the same trails, once at each of three ticks.
-*Measured* with 17 pipebombs out: about 0.2 ms more a frame, and nothing on a seek (`docs/measurements/2026-12-25-projectile-trails.md`).
+`b945own.dem`, as before. *Observed* with review 2's code: ticks 1340 of `b945own` and 120 and 1212 of `b945sticky`, played to in a `--movie` and landed on
+by a seek, have the trail in the same place, shape and color. The landing is paused, so its projectile stands a few ticks ahead of the trail's end,
+where it was last received; the movie's is interpolated.
+*Measured* with 17 pipebombs out: about 0.2 ms more a frame, and no more for a seek's landing at tick 24464 (`docs/measurements/2026-12-25-projectile-trails.md`).
 
 **Three things have been seen in a picture: a red pipe, a red crit sticky, and a red plain rocket.** Nothing else has, on either team: a sticky's pulse,
 `CTFProjectile_Flare` (Flare Gun, Scorch Shot, Manmelter), `_Arrow` alight or crit, `_HealingBolt`, `_EnergyBall`, `_EnergyRing`, `_MechanicalArmOrb`,
@@ -50938,8 +50940,8 @@ from the source and tested by name.
 
 A seek keeps where each projectile was for four seconds before its landing, the longest any trail's particle lives where it was born (the Air Strike's
 line; `Systems_TheLongestAnyTrailsParticleLives_IsKeptByASeek`). An older projectile's trail replays its first ticks where it is now, which nothing lives to
-show. That costs a landing nothing measurable, with 14 stickies up to 1182 ticks old:
-178.8 ms against main's 177.9 (`docs/measurements/2026-12-25-projectile-trails.md`).
+show. What that costs a landing is not resolved, with 14 stickies up to 1182 ticks old:
+about 50 ms more on average in a seek of 3.5 to 5 seconds, and the runs differ among themselves by as much, so neither a cost found nor a limit on one (`docs/measurements/2026-12-25-projectile-trails.md`).
 
 *Not ported exactly*: a Short Circuit orb turned to the other team keeps its old ball's particles until they fade, where TF2 removes them at once; water
 that is a brush entity is not asked. The client's own projectiles are B1032.
