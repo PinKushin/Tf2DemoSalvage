@@ -95,7 +95,13 @@ public sealed class ThrownShell
     public required int Tick { get; init; }
 
     /// <summary>`die`, on curtime.</summary>
-    public required float Die { get; init; }
+    public required float Die { get; set; }
+
+    /// <summary>What a projectile has that a shell has not (B1032); null for a shell.</summary>
+    public ProjectileFlight? Flight { get; init; }
+
+    /// <summary>The entity index it is drawn and followed under.</summary>
+    public int Entity => ClientShells.FirstShellEntityIndex + (Index % ClientShells.Slots);
 
     /// <summary>`GetLocalOrigin()`.</summary>
     public Vector3 Origin { get; set; }
@@ -133,11 +139,11 @@ public sealed class ThrownShell
 /// `CTempEnts::PlaySound` knows only in Counter-Strike (`c_te_legacytempents.cpp:2225-2245`).
 ///
 /// *Not here:* the bob of the hands in the throw's place, a unit at most, which the drawn view alone steps; and
-/// `FTENT_COLLIDEALL` against anything but the world, its props and its doors; and `burstScale`, which adds 1 unit a second
+/// a shell's `FTENT_COLLIDEALL` against anything but the world, its props and its doors; and `burstScale`, which adds 1 unit a second
 /// to a broken piece.
 /// </remarks>
 /// <param name="world">The loaded map's; null before a map, when nothing is thrown.</param>
-public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
+public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
 {
     /// <summary>The viewmodel event that throws one.</summary>
     private const int EjectBrass = 6002;
@@ -155,7 +161,7 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     public const int FirstPropEntityIndex = FirstShellEntityIndex + Slots;
 
     /// <summary>How many of either are told apart at once: every player's shells are here, each with a pool of his own.</summary>
-    private const int Slots = 1 << 14;
+    internal const int Slots = 1 << 14;
 
     /// <summary>`TF_TEAM_RED`.</summary>
     private const int Red = 2;
@@ -216,16 +222,24 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
         ArgumentNullException.ThrowIfNull(host);
 
         // The usual frame, with nothing thrown and nothing to throw, asks nothing and allocates nothing.
-        if (host.Entities is { } list && list.FiredEvents.Count + list.BrokenGuitars.Count + _shells.Count > 0 &&
-            world() is { } at)
+        if (host.Entities is { } list &&
+            (list.FiredEvents.Count + list.BrokenGuitars.Count + _shells.Count > 0 || Launches(host, list)) && world() is { } at)
         {
             Step(host, list, at);
         }
+
+        // What fired before a map was there was made in no world, and is not made late.
+        _dispatched = host.Effects.Dispatches.All.Count;
     }
 
     private void Step(DemoHost host, ClientEntityList list, ShellWorld at)
     {
         ShotPoses? poses = null;
+        ClientShots? shots = DemoMoments.ShotsOf(host);
+        Func<int, int?, bool, Func<Vector3, Vector3, MeleeHit?>>? stood = null;
+        Func<Vector3, Vector3, MeleeHit?> Lines(int shooter, int? spared, bool debris) =>
+            (stood ??= shots?.BoxLinesOf(host))?.Invoke(shooter, spared, debris) ?? (static (_, _) => null);
+        Launch(host, list, at, Lines, ref poses);
 
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
@@ -267,10 +281,16 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
 
         IReadOnlyList<SolidBrush> doors = DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing;
         float gravity = -host.FrameTime * host.ConVars.Number("sv_gravity");
-        _shells.RemoveAll(shell => !Lives(shell, host.CurTime));
+        _shells.RemoveAll(shell => !Lives(shell, host));
 
         foreach (ThrownShell shell in _shells)
         {
+            if (shell.Flight is { } flight)
+            {
+                Fly(host, list, shell, flight, shots, Lines);
+                continue;
+            }
+
             Move(shell, host.FrameTime, gravity, (from, to) => at.Level.Trace(from, to, 0f, doors));
         }
     }
@@ -321,10 +341,8 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     /// <summary>`SpawnTempModel` as both callbacks have it: end up, `FTENT_FADEOUT | FTENT_GRAVITY | FTENT_COLLIDEALL | FTENT_ROTATE`.</summary>
     internal void Spawn(DemoHost host, string model, Vector3 at, Vector3 up, Vector3 velocity, int? owner, int skin)
     {
-        // The pool holds what one watcher sees: his own eyes' shells and everyone's cigarettes.
-        if (_shells.Count(shell => shell.Owner is null || shell.Owner == owner) >= MostShells)
+        if (IsFull(owner))
         {
-            Refuse("the pool is full");
             return;
         }
 
@@ -347,6 +365,18 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
             Angles = Facing(-up),
             Spin = new Vector3(_random.RandomFloat(-512f, 511f), _random.RandomFloat(-255f, 255f), _random.RandomFloat(-255f, 255f)),
         });
+    }
+
+    /// <summary>Whether the pool has no room: it holds what one watcher sees, his own eyes' shells and what everyone does.</summary>
+    private bool IsFull(int? owner)
+    {
+        if (_shells.Count(shell => shell.Owner is null || shell.Owner == owner) < MostShells)
+        {
+            return false;
+        }
+
+        Refuse("the pool is full");
+        return true;
     }
 
     /// <summary>
@@ -469,13 +499,22 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
     /// <summary>Degrees from 0 up, as `VectorAngles` leaves them: each bounce takes a tenth of them away.</summary>
     private static float Around(float radians) => float.RadiansToDegrees(radians) is < 0f and float below ? below + 360f : float.RadiansToDegrees(radians);
 
-    /// <summary>`C_LocalTempEntity::IsActive` with `FTENT_FADEOUT` (`c_te_legacytempents.cpp:254-293`).</summary>
-    private static bool Lives(ThrownShell shell, float curTime)
+    /// <summary>
+    /// `C_LocalTempEntity::IsActive` with `FTENT_FADEOUT` (`c_te_legacytempents.cpp:254-293`), which a projectile has not: it is gone at
+    /// once, and `TempEntFree` stops its trail (`:2090-2116`).
+    /// </summary>
+    private static bool Lives(ThrownShell shell, DemoHost host)
     {
-        float life = shell.Die - curTime;
+        float life = shell.Die - host.CurTime;
         if (life >= 0f)
         {
             return true;
+        }
+
+        if (shell.Flight is not null)
+        {
+            host.Effects.Dispatches.StopEmission(shell.Entity, host.PlaybackTick);
+            return false;
         }
 
         int alpha = (int)(255 * (1 + (life * FadeSpeed)));
@@ -555,8 +594,13 @@ public sealed class ClientShells(Func<ShellWorld?> world) : IClientFrameStep
 
         foreach (ThrownShell shell in _shells)
         {
+            if (shell.Flight is { Drawn: false })
+            {
+                continue;
+            }
+
             into.Add(new SceneProp(
-                FirstShellEntityIndex + (shell.Index % Slots),
+                shell.Entity,
                 shell.Model,
                 SceneModelKind.Studio,
                 new ScenePose

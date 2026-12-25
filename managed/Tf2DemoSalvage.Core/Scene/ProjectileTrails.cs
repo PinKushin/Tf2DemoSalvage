@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -24,7 +25,11 @@ public readonly record struct ProjectileSent(
     bool Alight,
     bool Charged,
     (float X, float Y, float Z) ColourOne,
-    (float X, float Y, float Z) ColourTwo);
+    (float X, float Y, float Z) ColourTwo)
+{
+    /// <summary>A Dragon's Fury fireball's `m_vecSpawnOrigin` and `m_vecInitialVelocity`; zero for anything else.</summary>
+    public ((float X, float Y, float Z) Origin, (float X, float Y, float Z) Velocity) Fireball { get; init; }
+}
 
 /// <summary>
 /// The particles a projectile's client class starts on it (B1025): each `CreateTrails` and `CreateTrailParticles`, as its `OnDataChanged`
@@ -34,8 +39,10 @@ public readonly record struct ProjectileSent(
 /// Each body is quoted by its lines beside it, and in `ProjectileTrailsConformanceTests`. The projectile's deletion stops what is left
 /// (`EffectDispatchFeed.StopEmission`), as `~CParticleProperty` does.
 ///
-/// *Not here*: the syringe and the Dragon's Fury fireball, which are the client's own temporary entities; the arrow's streak, a
-/// `CSpriteTrail` the server sends (<see cref="SceneSpriteTrail"/>); the grappling hook's rope.
+/// A syringe's and an old demo's ring's are started by the temporary entity itself, and the Dragon's Fury fireball's by the one its think
+/// asks for (<see cref="Think"/>, B1032); their names are here with the rest.
+///
+/// *Not here*: the arrow's streak, a `CSpriteTrail` the server sends (<see cref="SceneSpriteTrail"/>); the grappling hook's rope.
 /// </remarks>
 public sealed class ProjectileTrails
 {
@@ -79,7 +86,22 @@ public sealed class ProjectileTrails
         "spell_fireball_small_red", "spell_fireball_small_blue", "spell_batball_throw_red", "spell_batball_throw_blue",
         "unusual_bubbles_green_fumes", "spell_teleport_red", "spell_teleport_blue",
         "spell_lightningball_parent_red", "spell_lightningball_parent_blue",
+        "nailtrails_medic_red", "nailtrails_medic_blue", "nailtrails_medic_red_crit", "nailtrails_medic_blue_crit",
+        "projectile_fireball", "projectile_fireball_crit_red", "projectile_fireball_crit_blue",
+        "drg_bison_projectile_crit", "drg_pomson_projectile_crit",
     ];
+
+    /// <summary>The Dragon's Fury's networked shot, whose client makes another to be seen.</summary>
+    private const string FireballClass = "CTFProjectile_BallOfFire";
+
+    /// <summary>
+    /// `m_flTempProjCreationTime` less the interpolation it adds: when a fireball was made. Null, the 0 of its constructor, for one whose
+    /// `OnDataChanged` returned before setting it, which is due at once.
+    /// </summary>
+    private float? _fireballMade;
+
+    /// <summary>`m_bTempProjCreated`.</summary>
+    private bool _fireballSeen;
 
     /// <summary>`pEffect` or `pEffectTrail`, `pEffectCrit` or `m_pCritEffect`, and an orb's `m_pTrailParticle`, by place in the feed.</summary>
     private int? _trail, _crit, _orb;
@@ -130,6 +152,13 @@ public sealed class ProjectileTrails
             }
 
             Orb(shot, created);
+
+            // `CTFProjectile_BallOfFire::OnDataChanged` (`tf_projectile_dragons_fury.cpp:458-483`).
+            if (created && string.Equals(projectile.ClassName, FireballClass, StringComparison.Ordinal) &&
+                projectile.Model?.LookupAttachment?.Invoke("empty") is > 0 && list.PlayerAt(projectile.Shot.Owner) is not null)
+            {
+                _fireballMade = projectile.Created?.CurTime;
+            }
         }
         else if (created && string.Equals(projectile.ClassName, "CTFProjectile_EnergyRing", StringComparison.Ordinal))
         {
@@ -154,6 +183,37 @@ public sealed class ProjectileTrails
 
         _pulsed = true;
         Create(new Thrown(list, projectile, null), projectile.Team == SceneTeams.Red ? "stickybomb_pulse_red" : "stickybomb_pulse_blue");
+    }
+
+    /// <summary>
+    /// `CTFProjectile_BallOfFire::ClientThink` (`tf_projectile_dragons_fury.cpp:485-503`), what of it is drawn: the client's own fireball,
+    /// once, on the first think at or past `m_flTempProjCreationTime`.
+    /// </summary>
+    /// <remarks>
+    /// **The wait is for a model with an `empty` attachment**, and the one TF2 sends is a rocket's, which has none: `OnDataChanged` then
+    /// leaves the time at 0, and the fireball is made on the first think after the entity. *Not here*: the recorder's own light
+    /// (`DynamicLights`), and the whoosh of one passing by (B1034).
+    /// </remarks>
+    /// <param name="list">The client's entities.</param>
+    /// <param name="projectile">The projectile.</param>
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
+    /// <param name="interpolation">`GetInterpolationAmount( 0 )`.</param>
+    internal void Think(ClientEntityList list, ClientEntity projectile, float curtime, float interpolation)
+    {
+        if (_fireballSeen || !string.Equals(projectile.ClassName, FireballClass, StringComparison.Ordinal) ||
+            curtime < (_fireballMade is { } made ? made + interpolation : 0f))
+        {
+            return;
+        }
+
+        _fireballSeen = true;
+        ((float X, float Y, float Z) origin, (float X, float Y, float Z) velocity) = projectile.Shot.Fireball;
+        list.AddFireball(new ClientFireball(
+            projectile.Index,
+            projectile.Shot.Owner,
+            projectile.Shot.Critical ? Of(projectile.Team == SceneTeams.Blu, "projectile_fireball_crit_red", "projectile_fireball_crit_blue") : "projectile_fireball",
+            new Vector3(origin.X, origin.Y, origin.Z),
+            new Vector3(velocity.X, velocity.Y, velocity.Z)));
     }
 
     /// <summary>`C_TFProjectile_Arrow::ClientThink`'s: "Remove crit effect if we hit a wall" (`c_tf_projectile_arrow.cpp:107-112`).</summary>

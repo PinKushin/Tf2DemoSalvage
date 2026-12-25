@@ -307,6 +307,23 @@ public sealed class EffectDispatchFeed
         return index;
     }
 
+    /// <summary>
+    /// `C_LocalTempEntity::AddParticleEffect` (`c_te_legacytempents.cpp:613-634`): a system following a projectile the client made itself (B1032),
+    /// which <see cref="StopEmission"/> stops where it strikes or is freed.
+    /// </summary>
+    /// <param name="entity">The temporary entity's index, free of every networked one's.</param>
+    /// <param name="system">The system.</param>
+    /// <param name="tick">The tick of the frame making it.</param>
+    /// <param name="born"><see cref="SceneEffectDispatch.Projectile"/>.</param>
+    /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null for neither.</param>
+    public void CreateOnTempEntity(
+        int entity,
+        string system,
+        int tick,
+        (float CurTime, float X, float Y, float Z) born,
+        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null) =>
+        Create(entity, system, AbsOriginFollow, attachment: -1, tick, projectile: born, colours: colours);
+
     /// <summary>`ParticleProp()->StopEmission( pEffect )`: stops one effect the entity still runs.</summary>
     /// <param name="entity">The entity's index.</param>
     /// <param name="index">Its place in <see cref="Created"/>, as its creation answered.</param>
@@ -374,8 +391,8 @@ public sealed class EffectDispatchFeed
             InEyesOf = inHisEyes ? player : null,
         });
 
-    /// <summary>`PATTACH_ABSORIGIN` and `PATTACH_CUSTOMORIGIN`.</summary>
-    private const int AbsOrigin = 0, CustomOrigin = 2;
+    /// <summary>`PATTACH_ABSORIGIN`, `PATTACH_ABSORIGIN_FOLLOW` and `PATTACH_CUSTOMORIGIN`.</summary>
+    private const int AbsOrigin = 0, AbsOriginFollow = 1, CustomOrigin = 2;
 
     private void Create(SceneEffectDispatch created)
     {

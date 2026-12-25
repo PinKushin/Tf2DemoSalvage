@@ -510,7 +510,12 @@ public sealed class ClientEntityPackets(
             Alight: state.Integer("DT_TFProjectile_Arrow.m_bArrowAlight") is > 0,
             Charged: state.Integer("DT_TFProjectile_EnergyBall.m_bChargedShot") is > 0,
             ColourOne: state.Vector("DT_TFProjectile_EnergyBall.m_vColor1") ?? default,
-            ColourTwo: state.Vector("DT_TFProjectile_EnergyBall.m_vColor2") ?? default);
+            ColourTwo: state.Vector("DT_TFProjectile_EnergyBall.m_vColor2") ?? default)
+        {
+            Fireball = (
+                state.Vector("DT_TFProjectile_BallOfFire.m_vecSpawnOrigin") ?? default,
+                state.Vector("DT_TFProjectile_BallOfFire.m_vecInitialVelocity") ?? default),
+        };
     }
 
     /// <summary>

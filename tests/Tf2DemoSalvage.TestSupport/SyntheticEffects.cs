@@ -66,7 +66,8 @@ internal static class SyntheticEffects
             Int("m_nAttachmentIndex"), Int("m_nSurfaceProp"), Int("m_nDamageType"), Int("m_nHitBox"), Int("entindex"),
             Int("m_bControlPoint1"),
             Float("m_ControlPoint1.m_vecOffset[0]"), Float("m_ControlPoint1.m_vecOffset[1]"),
-            Float("m_ControlPoint1.m_vecOffset[2]"), Float("m_flScale"),
+            Float("m_ControlPoint1.m_vecOffset[2]"), Float("m_flScale"), Int("m_nMaterial"), Int("m_bCustomColors"),
+            Vector("m_CustomColors.m_vecColor1"), Vector("m_CustomColors.m_vecColor2"),
         ])),
         ("CTESparks", new SendTable("DT_TESparks", NeedsDecoder: true,
         [

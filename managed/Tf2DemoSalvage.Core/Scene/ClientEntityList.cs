@@ -375,6 +375,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         _fired.Clear();
         _ownSounds.Clear();
+        _ownSyringes.Clear();
+        _fireballs.Clear();
         Particles.ForgetOrphans();
         _acted = 0;
         _brokenGuitars.Clear();
@@ -911,14 +913,17 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>
     /// `CClientThinkList::PerformThinkFunctions`, from `SimulateEntities` before any `Simulate` (`cdll_client_int.cpp:2005`):
-    /// every entity at `CLIENT_THINK_ALWAYS`, dormant or not (`client_thinklist.cpp:186-220`, `:266-300`). The only thinkers
-    /// ported are the arrows; the grappling hook's think is its rope (`c_tf_projectile_arrow.cpp:273-276`), not drawn here.
+    /// every entity at `CLIENT_THINK_ALWAYS`, dormant or not (`client_thinklist.cpp:186-220`, `:266-300`). The projectiles that
+    /// think here are the arrows and the Dragon's Fury's; the grappling hook's think is its rope
+    /// (`c_tf_projectile_arrow.cpp:273-276`), not drawn here.
     /// </summary>
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
     /// <param name="frameTime">The frame's `gpGlobals->frametime`, which a scene's clock advances by.</param>
     /// <param name="tick">The frame's whole tick, which an overhead icon a think adds is made at.</param>
     /// <param name="resolve">`CHandle::Get` over the entities as the packets left them, for a think that reads a handle; null finds none.</param>
-    public void PerformThinkFunctions(float curtime, float frameTime = 0f, int tick = 0, Func<int?, int?>? resolve = null)
+    /// <param name="interpolation">`GetInterpolationAmount( 0 )` this frame, which a fireball waits.</param>
+    public void PerformThinkFunctions(
+        float curtime, float frameTime = 0f, int tick = 0, Func<int?, int?>? resolve = null, float interpolation = 0f)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
@@ -926,6 +931,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             {
                 ArrowThink(entity, curtime);
             }
+
+            entity.Trails?.Think(this, entity, curtime, interpolation);
 
             // A player's `ClientThink` for his overhead icons, dormant or not (`c_tf_player.cpp:6109-6111`, B765).
             entity.Overhead?.Think(entity.OverheadInputs, tick);
@@ -1533,6 +1540,24 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>A sound of a command predicted for the first time.</summary>
     /// <param name="sound">The sound.</param>
     public void AddOwnSound(OwnSound sound) => _ownSounds.Add(sound);
+
+    /// <summary>The syringes the local player's commands fired for the first time this frame (B1032), kept as <see cref="OwnSounds"/> are.</summary>
+    public IReadOnlyList<OwnSyringe> OwnSyringes => _ownSyringes;
+
+    private readonly List<OwnSyringe> _ownSyringes = [];
+
+    /// <summary>A syringe of a command predicted for the first time.</summary>
+    /// <param name="syringe">The syringe.</param>
+    public void AddOwnSyringe(OwnSyringe syringe) => _ownSyringes.Add(syringe);
+
+    /// <summary>The Dragon's Fury shots whose think asked for their client half this frame (B1032), kept as <see cref="OwnSounds"/> are.</summary>
+    public IReadOnlyList<ClientFireball> Fireballs => _fireballs;
+
+    private readonly List<ClientFireball> _fireballs = [];
+
+    /// <summary>A fireball's think asking for its client half.</summary>
+    /// <param name="fireball">The fireball.</param>
+    internal void AddFireball(ClientFireball fireball) => _fireballs.Add(fireball);
 
     /// <summary>
     /// The local player's `m_vecVelocity` and whether `GetGroundEntity()` holds one, as this frame's prediction left them

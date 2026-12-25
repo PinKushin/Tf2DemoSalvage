@@ -876,6 +876,52 @@ public sealed class BurstEffectsStepTests
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ended, "the next projectile there is not it");
     }
 
+    /// <summary>
+    /// B1032: the trail of a projectile the client flies itself, which is no entity of its list, is where that is now, kept by each tick for a
+    /// seek, and stays where it was last once it is gone.
+    /// </summary>
+    [Test]
+    public void StepOver_TheTrailOfAClientsOwnProjectile_FollowsItAndIsKept()
+    {
+        EffectFeeds feeds = new();
+        ClientShells shells = new(static () => null);
+        ClientEntityList entities = new(_ => true) { ClientTempModels = shells };
+        (float CurTime, float X, float Y, float Z) born = (1.5f, 0f, 0f, 0f);
+        ThrownShell syringe = new()
+        {
+            Index = 0,
+            Owner = null,
+            Model = "models/syringe.mdl",
+            Tick = 100,
+            Die = 9f,
+            Origin = new Vector3(50f, 0f, 0f),
+            Angles = new Vector3(0f, 90f, 0f),
+            Flight = new ProjectileFlight { Born = born, Shooter = 1 },
+        };
+        shells.Keep(syringe);
+        feeds.Dispatches.CreateOnTempEntity(syringe.Entity, "rocketjump_smoke", 100, born);
+        (BurstEffects bursts, _, _) = Presenter();
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities };
+
+        bursts.StepOver(frame, World());
+
+        ParticleBurst trail = bursts.Bursts.ShouldHaveSingleItem();
+        trail.At.At.ShouldBe(new Vector3(50f, 0f, 0f));
+        Vector3.Distance(trail.At.Forward, Vector3.UnitY).ShouldBeLessThan(1e-6f, "facing the way it goes");
+
+        bursts.Drawn.Keep(101, [], []);
+        bursts.KeepShotsOf(entities, 101, posed: false);
+        syringe.Origin = new Vector3(65f, 0f, 0f);
+        bursts.Drawn.Keep(102, [], []);
+        bursts.KeepShotsOf(entities, 102, posed: false);
+        ClientEntityList freed = new(_ => true) { ClientTempModels = new ClientShells(static () => null) };
+        bursts.StepOver(frame with { Tick = 103, ShownTick = 103, Seeked = true, Entities = freed }, World());
+
+        ParticleBurst left = bursts.Bursts.ShouldHaveSingleItem();
+        (left.At.At, left.Undrawn).ShouldBe((new Vector3(65f, 0f, 0f), false));
+        left.History.ShouldNotBeNull()(101).At.At.ShouldBe(new Vector3(50f, 0f, 0f));
+    }
+
     /// <summary>B1025, D270: a seek replays a trail through each place its projectile was drawn, an arc's as a line's.</summary>
     [Test]
     public void StepOver_AProjectilesTrail_ReplaysThroughWhereItWasDrawn()

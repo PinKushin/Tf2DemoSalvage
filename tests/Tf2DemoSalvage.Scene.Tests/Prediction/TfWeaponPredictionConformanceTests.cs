@@ -736,7 +736,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
     /// <summary>
     /// A rocket (`FireProjectile`'s `TF_PROJECTILE_ROCKET`, `tf_weaponbase_gun.cpp:280-283`): the client's `FireRocket`
     /// only plays the shoot sound (`:512-546`), so the shot is the gun's: one rocket from the clip and the script's 0.8.
-    /// The control, a projectile not ported, is the refusal test's `SyringeProjectile`.
+    /// The control, a projectile not ported, is the refusal test's `FlameRocketProjectile`.
     /// </summary>
     [Test]
     public void Run_ARocketLauncherFiring_TakesARocketAndWaitsItsFireDelay()
@@ -755,7 +755,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
     /// `_FESTIVE_ARROW` and `_FESTIVE_HEALING_BOLT` (`tf_shareddefs.h:546-571`). The `FireJar` kinds, 7, 10, 15, 20, 22, 24,
     /// 25 and 29, go to the base `FireJar` on a class that is not a jar, which returns null (`tf_weaponbase_gun.cpp:813-816`),
     /// so they take the shot and start no recharge. The control, a projectile not ported, is the refusal test's
-    /// `SyringeProjectile`.
+    /// `FlameRocketProjectile`.
     /// </summary>
     [TestCase(8f)]
     [TestCase(11f)]
@@ -2175,7 +2175,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         AttackWhileDisguised,
         DemomanSwing,
         SelfMarkForDeath,
-        SyringeProjectile,
+        FlameRocketProjectile,
         FullClipAllAtOnce,
         RingOfFire,
         AmmoWhileAiming,
@@ -2210,7 +2210,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         SapperCloak,
         RevengeCritSpent,
         RevengeCritBoostRemoved,
-        SyringeShot,
         SyringeUberChargeAmmo,
         SodaPopperHype,
         RevolverLastShotCrits,
@@ -2253,7 +2252,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.AttackWhileDisguised)]
     [TestCase(Refusal.DemomanSwing)]
     [TestCase(Refusal.SelfMarkForDeath)]
-    [TestCase(Refusal.SyringeProjectile)]
+    [TestCase(Refusal.FlameRocketProjectile)]
     [TestCase(Refusal.FullClipAllAtOnce)]
     [TestCase(Refusal.RingOfFire)]
     [TestCase(Refusal.AmmoWhileAiming)]
@@ -2288,7 +2287,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.SapperCloak)]
     [TestCase(Refusal.RevengeCritSpent)]
     [TestCase(Refusal.RevengeCritBoostRemoved)]
-    [TestCase(Refusal.SyringeShot)]
     [TestCase(Refusal.SyringeUberChargeAmmo)]
     [TestCase(Refusal.SodaPopperHype)]
     [TestCase(Refusal.RevolverLastShotCrits)]
@@ -2346,7 +2344,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                     Refusal.BuilderPrimary => "CTFWeaponBuilder",
                     Refusal.SapperCloak => "CTFWeaponSapper",
                     Refusal.RevengeCritSpent or Refusal.RevengeCritBoostRemoved => "CTFShotgun_Revenge",
-                    Refusal.SyringeShot or Refusal.SyringeUberChargeAmmo => "CTFSyringeGun",
+                    Refusal.SyringeUberChargeAmmo => "CTFSyringeGun",
                     Refusal.SodaPopperHype => "CTFSodaPopper",
                     Refusal.RevolverLastShotCrits or Refusal.RevolverSapperCrit => "CTFRevolver",
                     Refusal.ChargedSmgMinicrit => "CTFChargedSMG",
@@ -2465,11 +2463,11 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 // with no button held, so an unrefused frame would send the idle animation.
                 hooks = OwnAttribute(player, "self_mark_for_death", 3f);
                 break;
-            case Refusal.SyringeProjectile:
-                // `override_projectile_type` 5 is `TF_PROJECTILE_SYRINGE` (`tf_shareddefs.h:553`), whose `FireNail` makes a
-                // client projectile and draws from the random stream (`tf_weaponbase_gun.cpp:604-642`).
+            case Refusal.FlameRocketProjectile:
+                // `override_projectile_type` 9 is `TF_PROJECTILE_FLAME_ROCKET` (`tf_shareddefs.h:557`), whose `FireFlameRocket` is not
+                // ported.
                 buttons = InAttack;
-                hooks = OwnAttribute(player, "override_projectile_type", 5f);
+                hooks = OwnAttribute(player, "override_projectile_type", 9f);
                 break;
             case Refusal.FullClipAllAtOnce:
                 // `LaunchGrenade` reseeds the stream once per pipe for the whole clip (`tf_weapon_grenadelauncher.cpp:395-414`).
@@ -2656,11 +2654,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 // With none left, a crit boost from anywhere is removed by the shot.
                 buttons = InAttack;
                 player.Conditions = new PlayerConditions(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0);
-                break;
-            case Refusal.SyringeShot:
-                // The script's own projectile, `TF_PROJECTILE_SYRINGE`: `FireNail` makes a client projectile
-                // (`tf_weaponbase_gun.cpp:604-642`).
-                buttons = InAttack;
                 break;
             case Refusal.SyringeUberChargeAmmo:
                 // `ubercharge_ammo` spends the medigun's charge, not the clip, and its `HasPrimaryAmmo` reads that charge

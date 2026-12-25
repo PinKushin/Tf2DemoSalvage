@@ -822,7 +822,7 @@ public sealed class DemoHost : IDisposable
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
-        Entities?.PerformThinkFunctions(frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null);
+        Entities?.PerformThinkFunctions(frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation);
         Entities?.Simulate(frame, FrameTime);
         if (Entities is { } flashing)
         {
@@ -851,6 +851,9 @@ public sealed class DemoHost : IDisposable
             glow.Bind(bound, frame.CurTime, Entities!.CritRules.WeaponCrits);
         }
 
+        // `tempents->Update()`, after the events (`cdll_client_int.cpp:2218`): what a syringe strikes is marked and sounds below.
+        Entities?.ClientTempModels?.Frame(this);
+
         // What this frame's data changes wiped and its events shot, in the order the events fired. Before the sounds, which play
         // the ricochets it made.
         Entities?.ClientDecals?.Frame(this);
@@ -858,9 +861,6 @@ public sealed class DemoHost : IDisposable
         // What this frame's prediction, animation and `Simulate`s played (`ClientEntityList.FiredEvents`): sounds only, each
         // carrying the phase it falls in, so making them here moves none.
         Entities?.ClientSounds?.Frame(this);
-
-        // `tempents->Update()`, after the events (`cdll_client_int.cpp:2218`).
-        Entities?.ClientTempModels?.Frame(this);
 
         // The HUD paints after the frame; only a frame that ran a tick read anything new for it.
         if (ticks > 0)
@@ -1229,6 +1229,19 @@ public sealed class DemoHost : IDisposable
     /// <param name="index">The index.</param>
     /// <returns>The effect's name.</returns>
     public string? EffectName(int index) => Effects.Dispatches.Names.Name(index);
+
+    /// <summary>`modelinfo->GetModel( index )`'s name, as a temp entity's model index is looked up; null for none.</summary>
+    /// <param name="index">The index.</param>
+    /// <returns>The model's path.</returns>
+    public string? ModelName(int index) => _precache.Path(index);
+
+    /// <summary>Any entity's `GetOwnerEntity()`; null for none.</summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <returns>Its owner's index.</returns>
+    public int? OwnerEntityOf(int entity) =>
+        _table is { } table && table.TryGet(entity, out EntityState? state)
+            ? table.Resolve(state.Integer(TfWeaponModels.OwnerEntityProperty))
+            : null;
 
     /// <summary>
     /// A copy of the host at the end of a frame, which playing on leaves untouched (D283 step 4; above Valve, whose seek

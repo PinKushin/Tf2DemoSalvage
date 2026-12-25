@@ -53,6 +53,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_ownSounds", // the same frame's sounds of his weapons (B945)
         "_ownShots", // the last prediction pass's shots, traced as it ends
         "_ownSmacks", // and its melee landings, likewise
+        "_ownSyringes", // the frame's syringes of his, made by the shells the same frame (B1032)
+        "_fireballs", // and the fireballs whose think asked for theirs
         "<PredictionTickCount>k__BackingField", // that pass's own clock
         "_fired", // the frame's animation events, forgotten as the next frame begins
         "_brokenGuitars", // the same frame's broken guitars
