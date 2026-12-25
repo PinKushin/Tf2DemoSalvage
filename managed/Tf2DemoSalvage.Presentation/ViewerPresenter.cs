@@ -299,10 +299,11 @@ public sealed partial class ViewerPresenter : IDisposable
             Headphones = () => _settingsOwner.Headphones,
             VoiceSteal = () => _settingsOwner.VoiceSteal,
             DelaySoundShift = () => _settingsOwner.DelaySoundShift,
+            ClassOf = ClassOf,
         };
 
         // A proximity voice is followed with every other channel (B731).
-        _voice.Loops = _loops;
+        _voice = new VoicePresenter { ClassOf = ClassOf, Loops = _loops };
 
         // **A real source that answers unlit, rather than a null field checked at every call.** The
         // asset loader and the model set both take it as a delegate, and a null there is the shape

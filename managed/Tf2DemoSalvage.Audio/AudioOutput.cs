@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 
 using Microsoft.Extensions.Logging;
 
@@ -105,7 +106,7 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
 
         public SpeakerVolume Right { get; } = new();
 
-        /// <summary>The channel's gain: the sound's volume × its distance gain × the mixer's scales.</summary>
+        /// <summary>The channel's gain before its mix: the sound's volume × its distance gain × the caller's scales.</summary>
         public float Gain { get; set; }
 
         /// <summary>Each ear's share, from <see cref="SpeakerPan"/>.</summary>
@@ -117,18 +118,54 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         /// <summary>The channel's origin, `ch->origin`, moved as its entity is (<see cref="MoveVoice"/>); null when unsaid.</summary>
         public (float X, float Y, float Z)? Origin { get; set; }
 
+        /// <summary>The channel's mix groups, `ch +0xc0`, decided at its start (<see cref="SoundMixer.GroupsOf"/>, B1019).</summary>
+        public int[] Groups { get; private set; } = [];
+
+        /// <summary>What <see cref="Groups"/> is decided by, and the `CHAN_*` with it.</summary>
+        public (MixSource Source, int Channel) Mixed { get; init; }
+
+        /// <summary>Decides its groups by a mixer, whose ids they are, and takes its mix.</summary>
+        /// <param name="mixer">The mixer, or null for none.</param>
+        public void Group(SoundMixer? mixer)
+        {
+            Groups = mixer?.GroupsOf(Mixed.Source, Mixed.Channel) ?? [];
+            Remix(mixer);
+        }
+
+        /// <summary>What its groups' mix multiplies the gain by, as last spatialised.</summary>
+        public float Mix { get; private set; } = 1f;
+
+        /// <summary>
+        /// The channel's gain with its mix, 1 at full: `ch +0xe4`, which the groups' ducking adds up (0x18002a2f5-, the last write
+        /// of FUN_180029440).
+        /// </summary>
+        public float LastVolume => Gain * Mix;
+
         /// <summary>Aims both ears at the gain and pan held: at once before the first frame, ramped after.</summary>
         public void Aim()
         {
-            Left.Aim(Spatialised(Pan.Left, Gain));
-            Right.Aim(Spatialised(Pan.Right, Gain));
+            Left.Aim(Spatialised(Pan.Left, LastVolume));
+            Right.Aim(Spatialised(Pan.Right, LastVolume));
+        }
+
+        /// <summary>Takes the mixer's mix of this channel's groups now, and re-aims when it moved.</summary>
+        /// <param name="mixer">The mixer, or null for 1.</param>
+        public void Remix(SoundMixer? mixer)
+        {
+            float mix = mixer?.Of(Groups) ?? 1f;
+
+            if (mix.CompareTo(Mix) != 0)
+            {
+                Mix = mix;
+                Aim();
+            }
         }
 
         /// <summary>One speaker's volume on the engine's 0..255 scale, before it is made an integer.</summary>
         /// <param name="share">That speaker's share, from <see cref="SpeakerPan"/>.</param>
         /// <param name="gain">The channel's own gain.</param>
         /// <remarks>
-        /// Master volume × <c>snd_gain</c> × the distance gain × the mixer's scales × the speaker's share, clamped to
+        /// Master volume × <c>snd_gain</c> × the distance gain × the mix groups' × the speaker's share, clamped to
         /// 0..255 (engine.dll <c>FUN_18001e0b0</c> at <c>0x18001ee40</c>) and made the speaker's integer target by
         /// <c>FUN_1800214a0</c> (<see cref="SpeakerVolume.Quantize"/>), before the paint ducks it: the ceiling is 255 in
         /// each ear. Master <c>volume</c> is applied after the mix and <c>voice_scale</c> in the voice's samples, so
@@ -136,6 +173,32 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         /// </remarks>
         private static float Spatialised(float share, float gain) => gain * share * 255f;
     }
+
+    /// <summary>TF2's mix groups (B1019), or null to play everything at 1.</summary>
+    /// <remarks>
+    /// Another one groups what is playing afresh, so no voice holds an id of a script no longer read. TF2 reads one a session.
+    /// </remarks>
+    public SoundMixer? Mixer
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value))
+            {
+                return;
+            }
+
+            field = value;
+
+            foreach (Voice voice in _playing)
+            {
+                voice.Level.Group(value);
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    void IAudioSink.MixBy(SoundMixer? mixer) => Mixer = mixer;
 
     /// <summary>The engine's speech ducker, stepped by <see cref="Update"/> (B719).</summary>
     private SpeechDucker _ducker = new();
@@ -663,7 +726,15 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         // Flag 0x20: any delay on a dynamic channel; only a positive one on a static (0x18002efbc, 0x18002f05d, 0x18002fbf3).
         bool delayed = delay > 0f || (delay < 0f && dynamic);
 
-        Level level = new() { Gain = gain, Pan = (leftPan, rightPan), Origin = place.Origin };
+        // A soundscape's key is no channel of the engine's: its loops are CHAN_STATIC (c_soundscape.cpp:1170).
+        Level level = new()
+        {
+            Gain = gain,
+            Pan = (leftPan, rightPan),
+            Origin = place.Origin,
+            Mixed = (place.Mix, dynamic ? channel : StaticChannel),
+        };
+        level.Group(Mixer);
         level.Aim();
 
         uint left = Source(sample, pitch, Heard(sample, level.Left, level), stream, out uint leftBuffer);
@@ -1078,6 +1149,7 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
             SpeakerVolume right = voice.Level.Right;
             float wasLeft = left.Current;
             float wasRight = right.Current;
+            voice.Level.Remix(Mixer);
             left.Step(frameTime);
             right.Step(frameTime);
 
@@ -1097,7 +1169,29 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         float duck = DuckGain;
         _ducker.Update(ducking, speech, loudest, frameTime);
         RehearDucked(duck);
+
+        // `S_Update_Guts` (0x180031510) last: its paint chooses the mix and steps the groups' ducking, for the next frame's
+        // spatialise to hear (B1019).
+        if (Mixer is not { } mixer)
+        {
+            return;
+        }
+
+        _mixed.Clear();
+
+        foreach (Voice voice in _playing)
+        {
+            if (IsPlaying(voice))
+            {
+                _mixed.Add((voice.Level.Groups, voice.Level.LastVolume));
+            }
+        }
+
+        mixer.Paint(ducking, _ducker.Duck, CollectionsMarshal.AsSpan(_mixed));
     }
+
+    /// <summary>Each channel's groups and its gain as last spatialised, for the frame's paint; reused.</summary>
+    private readonly List<(int[] Groups, float Volume)> _mixed = [];
 
     /// <summary>
     /// One frame of <c>Voice_Idle</c>'s overdrive (B549): stepped by the host frame time, and every non-voice channel
@@ -1894,7 +1988,11 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
     }
 
     /// <inheritdoc/>
-    void IAudioSink.SilenceAll() => StopAll();
+    void IAudioSink.SilenceAll()
+    {
+        StopAll();
+        Mixer?.Settle();
+    }
 
     /// <inheritdoc/>
     int IAudioSink.Reclaim() => Reclaim();

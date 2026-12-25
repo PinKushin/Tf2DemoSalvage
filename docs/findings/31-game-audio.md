@@ -1847,3 +1847,50 @@ its channel and plays nothing; a local `CHAN_WEAPON` channel below compatibility
 **Not ported:** the speaker paintbuffer. The engine mixes `SND_SPEAKER` channels apart, which is what lets it treat
 them alone (the comment at `envmicrophone.cpp:478` says the flag "applies the speaker filter"); where buffer 5 is
 processed was not read, and this viewer runs no DSP at all. *Interpolated:* a speaker's sound here is heard clean.
+
+## Every sound has a mix group, and "1 : Generic" is not "no reverb" (B1019)
+
+**What was believed first.** A recording of the same 17 seconds of a spawn room by TF2 and by this viewer was 4.3 dB louder here.
+The mixer plays a tone at the level it is told, so the fault was taken to be one thing: a sound that should not play, or a volume.
+It was three.
+
+**One: TF2 multiplies every channel by its mix group's volume.** *Decompiled, the mix read in disassembly*, x64 engine.dll build
+1007. `scripts/soundmixers.txt` is read once, at sound init (`0x1800260a0`): up to 80 rows of eleven columns that put a sound in
+a group by a piece of its name, the class of the entity that makes it, its channel and its soundlevel, then up to 32 mixes, each a
+volume a group. The groups are decided once, as a channel starts (`0x180025e40`), and the volume is applied each time it is
+spatialised, to the gain and before the ears share it (`0x18002a10e`), so it is under each ear's ramp (B724). TF2's `Default_Mix`
+is 0.72 for nearly everything. The rules with their addresses are in `SoundMixerConformanceTests`.
+
+- **A group's second row does nothing.** `0x180025280` numbers groups by first row and leaves a later row of the same name at -1, and
+  a channel takes a row's own number. So TF2's `"UI" "ui/"`, `"Player" "physics/"`, `"Dialog" "combined/"` and the second rows of
+  "Combat" and "Doors" put nothing in their groups, though each still uses one of a channel's eight places. The file reads as if they did.
+- **The mix a frame plays under is the last frame's choice.** `S_Update` spatialises every channel, and then its paint reads
+  `snd_soundmixer` (`0x180046910`), so a freeze cam goes quiet from the frame after.
+- **There is a second ducker, and it is on.** The speech ducker (B719) is off by default. This one (`0x180026940`) is not: every tenth
+  of a second it adds up what each "causes ducking" group plays at, and turns down each "is ducked" group of lower priority while one
+  is over its threshold. In TF2's file a voice line over a fifth of full takes `ambient/water`, `ambient/wind` and seven more folders to 60%.
+  It borrows the speech ducker's attack and release times, and waits while that one is down. **But not its clock**: the speech ducker
+  steps by the sound frame, wall time, and this one by `host_time` (`0x1807571c4`), which is the demo's: it stands still in a pause and slows
+  with playback. The first port gave it the sound frame, marked interpolated; reading who writes the address settled it.
+- **A full table breaks the file.** At the 80th row the loader stops without reading the closing brace, takes it for the name of the first mix,
+  and has none called "Default_Mix", so everything plays at 1. TF2's file has 69 rows. Kept, with a test.
+- **Who sets the mix** is published: the freeze cam (`c_baseplayer.cpp:836-839`, `:913-914`, `:930-931`) and a soundscape's
+  `soundmixer` key (`c_soundscape.cpp:621-624`, `:705-713`). A soundscape that starts *during* a freeze cam reverts it: its own key is
+  refused and the revert for "wrote no mixer" still runs. No soundscape TF2 ships has the key, and nothing in its client.dll or
+  engine.dll names "Menu_Only", though the file defines it (*measured*: a search of both files that does find "FreezeCam_Only").
+
+**Two: one loop of ours never stopped.** The second recording still held a tone at 15,734 Hz that TF2's has not. It is in
+`ambient/outdoors_quiet_birds.wav`, the first loop of the soundscape *outside* the room. This project numbers a soundscape's loops itself and
+hands the number to the sink as a channel; it began at 0, which is `CHAN_AUTO`, which a stop by channel refuses. So the first loop
+a session started was never stopped: left at the last step of its fade, or, after one frame longer than the fade, at full. Every
+test of the fade used a sink that stops whatever it is told to. `Update_LeavingASoundscape_StopsItsFirstLoopOnTheDevice` uses the device's.
+
+**Three: TF2 plays the room.** *Measured*, by lining each loop's file up with each recording: ours holds one copy of
+`underground.wav` at 0.387, which is 0.6 × 0.9 × 0.72. TF2's holds one at 0.296, a second 58 ms later at 0.128, and a scatter of small
+ones after (docs/measurements/2026-12-25-spawn-room-mix.md). That is a reverb. The soundscape asks for `dsp 1`,
+which its own comment calls "Generic" and whose row in `dsp_presets.txt` is an empty pass-through, so 1 had been taken as "nothing". *Decompiled:* the mixer asks
+`dsp_room == 1` and uses **`dsp_automatic`** instead (`0x18003ac20`). `S_Update` then measures the room itself (`0x180022650`): three traces a
+frame out from the listener to twenty in all (`0x180024000`), a room's width, length, height and how much its walls reflect, and a preset
+built from them between two templates (`0x180035b50`), kept in up to forty slots and used again when the listener comes back. Of the 150 `dsp` lines in TF2's
+soundscape scripts 101 ask for 1 and the rest for a fixed preset (*measured*, a count over the shipped files), so **TF2 plays nearly
+everything through a reverb this viewer has not got**. RISKS B1020.

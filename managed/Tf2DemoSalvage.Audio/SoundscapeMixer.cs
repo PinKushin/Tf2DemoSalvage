@@ -84,7 +84,8 @@ public sealed class SoundscapeMixer
     private int _generation;
 
     /// <summary>The next sink key, so a sound that is stopped and restarted never reuses one still sounding.</summary>
-    private int _nextKey;
+    /// <remarks>From 1: the sink takes a key as a channel, and 0 is `CHAN_AUTO`, which no key stops (B1019).</remarks>
+    private int _nextKey = SoundScript.AutoChannel + 1;
 
     /// <summary>One loop, with the two volumes the client's model gives it — <c>loopingsound_t</c>.</summary>
     /// <remarks>
@@ -117,6 +118,12 @@ public sealed class SoundscapeMixer
 
     /// <summary>The soundscape in force, or <c>null</c> when none is.</summary>
     public SoundscapePlacement? Current => _current;
+
+    /// <summary>
+    /// The last one `StartNewSoundscape` ran for, which outlasts <see cref="Current"/>: leaving the last trigger names none
+    /// and starts none, so what this one set stands (`c_soundscape.cpp:562`, B1019).
+    /// </summary>
+    public Soundscape? Started { get; private set; }
 
     /// <summary>Moves to a soundscape, crossfading from whatever was playing.</summary>
     /// <param name="placement">The chosen placement, or <c>null</c> for params naming no entity — which starts nothing and leaves every loop playing.</param>
@@ -155,6 +162,8 @@ public sealed class SoundscapeMixer
         {
             return;
         }
+
+        Started = soundscape;
 
         // Every existing loop starts fading out. They keep playing meanwhile, which is the whole
         // point of a crossfade — the new room's ambience rises as the old one falls.
@@ -326,6 +335,7 @@ public sealed class SoundscapeMixer
     {
         _looping.Clear();
         _current = null;
+        Started = null;
     }
 
     /// <summary>Which voices have just stopped, so the caller can silence them.</summary>

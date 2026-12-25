@@ -142,16 +142,21 @@ public sealed class LevelSystems
     /// would claim the install HAS no soundscapes, which is a statement about TF2 rather than about
     /// whether we could read it.
     /// </remarks>
-    public void OpenGame(GameContent game) => Publish(Opened.Of(game));
+    public void OpenGame(GameContent game) => Publish(Opened.Of(game, _audio));
+
+    /// <summary>TF2's mix groups, the install's (B1019), or null before one or where its script is missing.</summary>
+    /// <remarks>Once an install, not once a level: the engine loads the script at sound init (engine.dll FUN_18002c300).</remarks>
+    public SoundMixer? SoundMixer { get; private set; }
 
     /// <summary>An install read and its catalogs loaded, not yet handed to anything the frame reads (B603).</summary>
     /// <param name="Game">The install.</param>
     /// <param name="Soundscapes">Its soundscape catalog, or null with no archives.</param>
     /// <param name="Scripts">Its soundscripts, or null with no archives.</param>
-    private sealed record Opened(GameContent Game, SoundscapeCatalog? Soundscapes, SoundScriptCatalog? Scripts)
+    /// <param name="Mixer">Its mix groups, or null with no archives or no readable script.</param>
+    private sealed record Opened(GameContent Game, SoundscapeCatalog? Soundscapes, SoundScriptCatalog? Scripts, SoundMixer? Mixer)
     {
         /// <summary>The slow half, which touches nothing the frame reads, so a worker can run it.</summary>
-        public static Opened Of(GameContent game)
+        public static Opened Of(GameContent game, ILogger audio)
         {
             ArgumentNullException.ThrowIfNull(game);
 
@@ -164,14 +169,18 @@ public sealed class LevelSystems
             // worker and a synchronous load can both read it (Fable review).
             _ = game.ClassAnimation;
 
-            // Null when there are no archives, not empty, for both catalogs.
+            // Null when there are no archives, not empty, for all three.
             return game.Archives.IsEmpty
-                ? new Opened(game, null, null)
-                : new Opened(game, SoundscapeCatalog.Load(game.Archives.Read), SoundScriptCatalog.Load(game.Archives.Read));
+                ? new Opened(game, null, null, null)
+                : new Opened(
+                    game,
+                    SoundscapeCatalog.Load(game.Archives.Read),
+                    SoundScriptCatalog.Load(game.Archives.Read),
+                    SoundMixer.Load(game.Archives.Read, audio));
         }
     }
 
-    /// <summary>The five writes the frame reads, together, on the thread the frame runs on (B603).</summary>
+    /// <summary>The writes the frame reads, together, on the thread the frame runs on (B603).</summary>
     private void Publish(Opened opened)
     {
         GameContent game = opened.Game;
@@ -180,6 +189,7 @@ public sealed class LevelSystems
         _soundscape.Catalog = opened.Soundscapes;
         _installScripts = opened.Scripts;
         _sound.Scripts = _installScripts;
+        SoundMixer = opened.Mixer;
         BindGame(_moment, _appearances, game);
     }
 
@@ -230,7 +240,7 @@ public sealed class LevelSystems
                 return already;
             }
 
-            _prepared ??= Opened.Of(GameContent.Open(locate(), _loggers));
+            _prepared ??= Opened.Of(GameContent.Open(locate(), _loggers), _audio);
 
             return _prepared.Game;
         }
@@ -278,7 +288,7 @@ public sealed class LevelSystems
                 return already;
             }
 
-            Opened opened = _prepared ?? Opened.Of(GameContent.Open(locate(), _loggers));
+            Opened opened = _prepared ?? Opened.Of(GameContent.Open(locate(), _loggers), _audio);
 
             Publish(opened);
 

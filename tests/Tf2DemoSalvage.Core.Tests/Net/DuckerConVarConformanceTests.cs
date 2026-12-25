@@ -16,6 +16,13 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 /// FUN_180001a60  ConVar @1804a6e10 "snd_duckerthreshold"   default @180360310 "0.15" flags 0x80
 /// </code>
 ///
+/// The mix groups' two (B1019), build 1007, both flags 0:
+///
+/// <code>
+/// FUN_180001ea0  ConVar @1804a72f0 "snd_soundmixer"         default "Default_Mix"
+/// FUN_1800019a0  ConVar @1804a7410 "snd_disable_mixer_duck" default @18035fe18 "0"
+/// </code>
+///
 /// <c>S_Update</c> (<c>FUN_180030870</c>) reads each through its <c>m_pParent</c> at <c>+0x38</c>: the int at
 /// <c>+0x58</c> of <c>snd_ducking_off</c> (<c>0x180030e97</c>), the float at <c>+0x54</c> of the other four.
 /// </remarks>
@@ -26,6 +33,8 @@ public sealed class DuckerConVarConformanceTests
     [TestCase("snd_duckerattacktime", "0.5")]
     [TestCase("snd_duckerreleasetime", "2.5")]
     [TestCase("snd_duckerthreshold", "0.15")]
+    [TestCase("snd_soundmixer", "Default_Mix")]
+    [TestCase("snd_disable_mixer_duck", "0")]
     public void Declaration_ForADuckerConVar_MatchesTheRegistration(string name, string expected)
     {
         EngineConVar declared = EngineConVars.ByName(name);

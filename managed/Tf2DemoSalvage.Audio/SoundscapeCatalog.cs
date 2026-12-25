@@ -194,6 +194,7 @@ public sealed class SoundscapeCatalog
     {
         string? name = null;
         int dsp = 0;
+        string? mixer = null;
         List<SoundscapeSound> looping = [];
         List<string> other = [];
 
@@ -238,11 +239,12 @@ public sealed class SoundscapeCatalog
 
             if (name is not null)
             {
-                soundscapes.Add(new Soundscape(name, dsp, looping, other));
+                soundscapes.Add(new Soundscape(name, dsp, looping, other) { SoundMixer = mixer });
             }
 
             name = null;
             dsp = 0;
+            mixer = null;
             looping = [];
             other = [];
         }
@@ -267,6 +269,10 @@ public sealed class SoundscapeCatalog
                     if (key.Equals("dsp", StringComparison.OrdinalIgnoreCase))
                     {
                         dsp = CStdlib.Atoi(value);
+                    }
+                    else if (key.Equals("soundmixer", StringComparison.OrdinalIgnoreCase))
+                    {
+                        mixer = value;
                     }
 
                     break;

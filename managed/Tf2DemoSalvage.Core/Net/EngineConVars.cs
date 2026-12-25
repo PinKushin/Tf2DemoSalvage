@@ -191,6 +191,10 @@ public static class EngineConVars
         new("snd_duckerreleasetime", "2.5", Replicated: false, Cheat: false),
         new("snd_duckerthreshold", "0.15", Replicated: false, Cheat: false),
 
+        // **The mix groups'** (`SoundMixer`, B1019), flags 0 both: FUN_180001ea0, FUN_1800019a0 (DuckerConVarConformanceTests).
+        new("snd_soundmixer", "Default_Mix", Replicated: false, Cheat: false),
+        new("snd_disable_mixer_duck", "0", Replicated: false, Cheat: false),
+
         // engine.dll FUN_180002180: "2", flags 0. How SND_PickDynamicChannel (FUN_18002a480) steals (B730).
         new("voice_steal", "2", Replicated: false, Cheat: false),
 

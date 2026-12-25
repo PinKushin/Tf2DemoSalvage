@@ -546,10 +546,11 @@ public sealed class ViewerSettingsTests
         defaults.DuckerAttackTime.ShouldBe(0.5f);
         defaults.DuckerReleaseTime.ShouldBe(2.5f);
         defaults.DuckerThreshold.ShouldBe(0.15f);
+        defaults.DisableMixerDuck.ShouldBeFalse();
 
         File.WriteAllText(
             file,
-            "snd_ducking_off 0\nsnd_ducktovolume 0.3\nsnd_duckerattacktime 0.25\nsnd_duckerreleasetime 4\nsnd_duckerthreshold 0.5\n");
+            "snd_ducking_off 0\nsnd_ducktovolume 0.3\nsnd_duckerattacktime 0.25\nsnd_duckerreleasetime 4\nsnd_duckerthreshold 0.5\nsnd_disable_mixer_duck 1\n");
 
         ViewerSettings set = ViewerSettings.Load(file);
 
@@ -558,6 +559,7 @@ public sealed class ViewerSettingsTests
         set.DuckerAttackTime.ShouldBe(0.25f);
         set.DuckerReleaseTime.ShouldBe(4f);
         set.DuckerThreshold.ShouldBe(0.5f);
+        set.DisableMixerDuck.ShouldBeTrue();
     }
 
     /// <summary>

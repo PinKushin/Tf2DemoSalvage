@@ -57,6 +57,9 @@ public readonly record struct SoundPlace(
     /// <summary>`params.flags &amp; SND_SPEAKER`: a start that plays nothing when its wave loops, after taking its channel (B724).</summary>
     public bool Speaker { get; init; }
 
+    /// <summary>What decides its mix groups (<see cref="SoundMixer"/>, B1019); default for a start that is not mixed.</summary>
+    public MixSource Mix { get; init; }
+
     /// <summary>A point's squared distance from <see cref="Listener"/>; 0 for none.</summary>
     /// <param name="point">The point.</param>
     /// <returns>The squared distance, summed y, x, z as FUN_18002a480 does.</returns>

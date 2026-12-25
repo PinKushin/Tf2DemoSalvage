@@ -257,6 +257,12 @@ every other sound down, as TF2 does, and the HUD lists who is speaking. `voice_s
 channel a new sound takes once the 64 dynamic channels are full, and `snd_delay_sound_shift` (default `0.01`) is added
 to the delay of a sound the server timed.
 
+Every sound plays at the level TF2's own mix gives its kind (`scripts/soundmixers.txt`, read through your TF2 install and its
+`custom` folder), and during the recorder's freeze cam almost everything goes quiet, as in TF2. A voice line turns some of the
+map's ambience down; `snd_disable_mixer_duck 1` stops that. The viewer chooses the mix itself and ignores `snd_soundmixer`. In a
+config that is no difference, since TF2 resets it as a demo starts; typed or bound while a demo plays, it changes TF2's mix for a while
+and not the viewer's.
+
 Dead bodies and gibs cast shadows. An entity the server marks as casting or receiving no shadow (`EF_NOSHADOW`,
 `EF_NORECEIVESHADOW`) does neither. Shadows fade with an entity's fade or cloak, sentries and other animated props are
 redrawn as they animate, and the Halloween bosses switch between the blob and a full shadow by distance, as in TF2.

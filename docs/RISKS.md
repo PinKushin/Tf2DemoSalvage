@@ -50795,12 +50795,52 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
-## B1019 — a spawn room's hum is about 4 dB louder than TF2's (2026-12-24) — OPEN
+## B1022 — `snd_soundmixer` typed or bound while a demo plays is ignored (2026-12-25) — OPEN
 
-*Measured* (`docs/measurements/2026-12-24-movie-beside-tf2.md`): 17 seconds in a respawn room of `cp_process_f12`, recorded by both, is 4.3 dB louder here in the mean and
-4.5 at the peak, steadily, and holds a tone TF2's does not. The mixer plays a sound at the level it is told, so the cause is what plays or its volume: the soundscape's loops
-(`Gorge.Inside`, `tf2.respawn_room`), a loop of the map's own, or a gain TF2 applies after its channels. *Not known*: whether a fight is louder too, though a fight's clip here
-reaches full scale. *Next*: list both clients' channels at one tick (`snd_show`), then record a gunfight of a point of view demo in both.
+*Read* (`c_baseplayer.cpp:836-839`, `:913-914`, `:930-931`; `c_soundscape.cpp:621-624`, `:710`): TF2's `snd_soundmixer` is a plain ConVar (engine.dll `0x180001ea0`, no flags), so one set while a demo plays changes
+the mix at the next paint, until a soundscape starts, a freeze cam begins or ends, or the local player is made again, each of which sets or reverts it. The viewer declares it, takes its default from the declaration,
+and passes over a set. A config's line is no difference: the local player's creation reverts it. *Next*: keep the watcher's set beside `SoundMixerChoice` with the choice it was typed under, and drop it when the choice
+is next written, a write of the same value included; a seek has to say whether it survives.
+
+## B1021 — a sound that starts too quiet to hear keeps its channel, where TF2 frees it (2026-12-25) — OPEN
+
+*Decompiled*, `S_StartDynamicSound` (engine.dll x64 build 1007, `0x18002e6e0`): after its first spatialise a dynamic start whose speaker volumes are all 0 is freed at once, unless its
+wave loops, has a sentence, or answers its source's `+0x68` (not read). A static start is not asked. Here only a start whose gain is exactly 0 is dropped (`SoundPresenter.Start`), not one
+whose volume rounds to 0, which the mix groups (B1019) made common: at a freeze cam's 0.01 a sound below about 0.6 of full rounds to 0 (by arithmetic, `SpeakerVolume.Quantize`), holds its channel, and a long one is heard when the
+freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it in `AudioOutput.Start` after the channel is taken; music at `snd_musicvolume 0` (B545) is the case to settle.
+
+## B1020 — TF2 plays nearly every sound through the reverb of the room, and the viewer plays none (2026-12-25) — OPEN
+
+*Measured* (`docs/measurements/2026-12-25-spawn-room-mix.md`): with B1019 fixed our spawn room is 1.3 dB louder than TF2's. TF2 plays each loop at 0.76 of ours and sends echoes after it, the first
+58 ms behind; ours has none.
+
+*Decompiled* (engine.dll x64 build 1007; what it means is in finding 31):
+
+- **`dsp 1` is not "off".** A soundscape's `dsp` sets `dsp_room`. At 1 the mixer uses `dsp_automatic`'s processor in its place (`0x18003ac20`), and 1 is what 101 of TF2's 150 `dsp` lines ask for. The
+  rest name fixed presets in `scripts/dsp_presets.txt`, which are not here either. `dsp_slow_cpu` and `dsp_off` turn it off.
+- **The room is measured**, every quarter second at most, three traces a frame (`0x180022650`, `0x180024000`): twenty rays, their lengths and how much each surface reflects, reduced to a width, length,
+  height and wall count (`0x180021d80`), and sorted into room, duct, hall, tunnel, street, alley, courtyard or open (`0x180032040`).
+- **The preset is built** between two templates named by `adsp_room_min` and its ten like (`0x180035b50`, `0x180032720`), kept in 40 slots and found again near where it was made (`0x180022d50`, `0x180023410`).
+- **Each channel is split** as it is painted (`0x180041fb0`): a share by distance (`dsp_mix_min` 0.2 to `dsp_mix_max` 0.8 over 0 to 1,440 units, less for a quiet sound) goes to the room's buffer, the rest
+  is dry. The room's buffer is made mono, run through the processors (`0x18003fca0`), and added back.
+
+*Not known*: how a dry share of 0.76 comes out of those numbers, which processors the built preset holds, and their arithmetic. *What it needs here*: OpenAL mixes our voices one gain a source, so a shared
+room buffer means mixing in software or its effects extension, whose reverb is not TF2's. That is a design to settle before any of it is ported.
+
+## B1019 — a spawn room's hum is about 4 dB louder than TF2's (2026-12-24) — FIXED (branch `fix/b1019-sound-mixers`), the reverb is B1020
+
+*Was measured* (`docs/measurements/2026-12-24-movie-beside-tf2.md`): 17 seconds in a respawn room of `cp_process_f12`, recorded by both, 4.3 dB louder here in the mean and 4.5 at the peak, with a tone TF2's
+does not have. Now 1.3 dB (`docs/measurements/2026-12-25-spawn-room-mix.md`). Two causes were ours, and finding 31 has how they were found:
+
+- **TF2's mix groups were never read.** `SoundMixer` ports `scripts/soundmixers.txt`: the groups, the mix `snd_soundmixer` names, and the ducking between groups. The choice is `DemoHost`'s state
+  (`SoundMixerChoice` on `ClientEntityList`), so a checkpoint restores it with a seek; the ducks are the device's, and a reload settles them. A free camera takes the mix of the soundscape it is in, and never the freeze
+  cam's (docs/ABOVE-VALVE.md). A set of `snd_soundmixer` while a demo plays is B1022.
+- **A soundscape's first loop never stopped.** `SoundscapeMixer` numbered its loops from 0, `CHAN_AUTO` to the sink, which refuses to stop it. In beta.72 and before it as well, by reading; not run there.
+- **The ducking steps by `host_time`** (`0x1807571c4`; `DemoHost.HostTime`), not by the sound frame's wall clock, which the first port passed. `_Host_RunFrame` writes it as the tick count times the interval plus the
+  remainder (`0x1801a6f4d`-`0x1801a6f68`), and `Host_FilterTime` (`0x1801a1920`) scales what the remainder adds up, or fixes it for a movie. While playback is paused neither moves (`+0x38`, asked at `0x1801a6054` and
+  `0x1801a6f46`), so a pause holds a duck half way; at half speed it takes twice as long.
+
+*Not known*: whether a gunfight now matches; no recording of one was compared. The explosions' 0.90 and the weapons' 0.79 are held by tests on small scripts and by TF2's file, not by ear.
 
 ## B1016 — opened at a tick, the payload bar does not show that the cart is rolling back (2026-12-24) — FIXED (branch `fix/release-scrub`)
 
@@ -51823,7 +51863,8 @@ frame (the `gpGlobals` members, the player slot, the view entity, the convars). 
 list holds defaults until the proxy entity's next full packet. `ClientEntityListClientStateConformanceTests` names
 every side and holds the carried one; the frame count's hand-over is held by
 `DemoHostConformanceTests.RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`. The entities themselves still
-go, so prediction counters are carried without the slots they index.
+go, so prediction counters are carried without the slots they index. The local player is made again too, which reverts
+the carried `snd_soundmixer` (B1019, `c_baseplayer.cpp:836-839`) until the next soundscape; the engine's keeps it.
 
 The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
 the engine's does. A delta before it would restore slots that hold only the networked copy. *Interpolated*: no demo is

@@ -39,6 +39,7 @@ public sealed unsafe partial class AudioOutput
             // One mixer, so a duck under way goes on, and comes back as the movie leaves it.
             movie._ducker = playing._ducker;
             movie._overdrive = playing._overdrive;
+            movie.Mixer = playing.Mixer;
         }
 
         (movie ?? playing)?.Take(moving, next);
@@ -57,6 +58,7 @@ public sealed unsafe partial class AudioOutput
         if (speakers is not null)
         {
             speakers.StopAll();
+            speakers.Mixer = Mixer;
             speakers.Take(moving, next);
         }
     }

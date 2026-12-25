@@ -3730,6 +3730,11 @@ public sealed class ViewerSessionTests
         /// <summary>The entity of each sound started, in order.</summary>
         public List<int> Started { get; } = [];
 
+        /// <summary>The mixer handed over, which asks for a mix by name (B1019).</summary>
+        public SoundMixer? Mixer { get; private set; }
+
+        public void MixBy(SoundMixer? mixer) => Mixer = mixer;
+
         public int Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel)
         {
             Started.Add(entity);
@@ -4065,6 +4070,92 @@ public sealed class ViewerSessionTests
         sink.Started.Count(entity => entity == corpse).ShouldBe(
             expected + 1,
             $"started {string.Join(",", sink.Started)}; asked (shown, host) {string.Join(" ", asked)}");
+    }
+
+    /// <summary>
+    /// **A freeze cam's mix is asked for while the recorder is in it, and a seek asks for what playing there does** (B1019,
+    /// D270): the install's `soundmixers.txt` reaches the sound device, `snd_soundmixer` is the host's own state, and a scrub
+    /// back into the freeze cam, and out before it, finds it as it was. A free camera and another player are in no freeze cam. It asks
+    /// for no soundscape (`c_baseplayer.cpp:885-914`), so a recorder who never sent one is no different.
+    /// </summary>
+    /// <param name="soundscape">What he sends as `m_audio.soundscapeIndex`, or -2 for a demo that never carries it.</param>
+    [TestCase(0)]
+    [TestCase(-2)]
+    public async Task PlaySoundsOver_AcrossAFreezeCamAndSeeksAroundIt_AsksForTheMixOfTheTick(int soundscape)
+    {
+        string tf = Path.Combine(_folder, "tf");
+        Directory.CreateDirectory(Path.Combine(tf, "scripts"));
+        await File.WriteAllTextAsync(
+            Path.Combine(tf, "scripts", "soundmixers.txt"),
+            "\"GROUPRULES\" { \"All\" \"\" \"\" \"\" \"\" \"\" \"50\" \"0\" \"0\" \"100\" \"40\" }\n\"Default_Mix\" { \"All\" \"0.72\" }\n\"FreezeCam_Only\" { \"All\" \"0.01\" }\n")
+            .ConfigureAwait(false);
+        _gameFolder = tf;
+        bool duckingOff = soundscape < -1;
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, DisableMixerDuck = duckingOff });
+        byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfSoundMixers(
+            [.. Enumerable.Range(1, 90).Select(
+                tick => ((int?)(soundscape < -1 ? null : soundscape), 20, tick is >= 40 and < 70 ? Core.Scene.ObserverModes.FreezeCam : 0))]);
+        byte[] synced = DemoWriter.Write(
+            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
+        string demo = await WriteDemoBesideTheMap("frozen", synced, 90).ConfigureAwait(false);
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        rig.Transport.PressPlayPause(true);
+        AskedSink sink = new();
+        FreeCamera ears = new() { Origin = (0f, 0f, 0f), Angles = (0f, 0f, 0f) };
+
+        string Asked(int? eyes = 1)
+        {
+            rig.Session.Presenter.PlaySoundsOver(sink, () => ears, () => eyes, rig.Transport.CurrentTick);
+
+            return sink.Mixer.ShouldNotBeNull("the install's script").Asked;
+        }
+
+        Dictionary<int, string> played = [];
+
+        for (int frame = 0; frame < 120 && rig.Transport.CurrentTick < 85; frame++)
+        {
+            rig.Session.RenderFrame();
+            played[rig.Transport.CurrentTick] = Asked();
+
+            if (rig.Transport.CurrentTick is > 45 and < 65)
+            {
+                Asked(eyes: null).ShouldBe("Default_Mix", "a free camera hears the room");
+                Asked(eyes: 2).ShouldBe("Default_Mix", "so does another player");
+            }
+        }
+
+        played.Where(static at => at.Key is > 0 and < 38 or > 72).ShouldAllBe(static at => at.Value == "Default_Mix");
+        played.Where(static at => at.Key is > 42 and < 68).ShouldNotBeEmpty();
+        played.Where(static at => at.Key is > 42 and < 68).ShouldAllBe(static at => at.Value == "FreezeCam_Only");
+
+        foreach ((int tick, string expected) in new[] { (55, "FreezeCam_Only"), (20, "Default_Mix"), (60, "FreezeCam_Only"), (80, "Default_Mix") })
+        {
+            rig.Transport.Scrub(tick);
+            rig.Session.Presenter.FinishSkip();
+            Asked().ShouldBe(expected, $"landed on {tick}");
+        }
+
+        // A soundscape simulated here sets the mix in his eyes only where the demo carries none of his.
+        rig.Session.Presenter.Soundscapes.Catalog = SoundscapeCatalog.Load(path => path switch
+        {
+            "scripts/soundscapes_manifest.txt" => "\"m\" { \"file\" \"scripts/soundscapes_test.txt\" }"u8.ToArray(),
+            "scripts/soundscapes_test.txt" => "\"test.room\" { \"dsp\" \"1\" }\n\"test.lab\" { \"soundmixer\" \"Lab_Mix\" }"u8.ToArray(),
+            _ => null,
+        });
+        rig.Session.Presenter.Soundscapes.Update(
+            sink, (0f, 0f, 0f), (1f, 0f, 0f), now: 1d, new Core.Scene.SceneSoundscape(1, 0, new (float, float, float)?[8], 3));
+        Asked().ShouldBe(soundscape < -1 ? "Lab_Mix" : "Default_Mix");
+
+        // What the groups are decided by and the ducking steps by, from the host too: the maker's class, and `host_time`.
+        Core.Scene.DemoHost host = (rig.Session.Presenter.Moments.Source as DemoMoments)?.Host.ShouldNotBeNull()!;
+        string made = (host.Entities?.Get(1)?.ClassName).ShouldNotBeNull("the control: the recorder is there");
+        rig.Session.Presenter.Sound.ClassOf(1).ShouldBe(made);
+        rig.Session.Presenter.Voice.ClassOf(1).ShouldBe(made);
+        rig.Session.Presenter.Sound.ClassOf(33).ShouldBeNull();
+        host.HostTime.ShouldBeGreaterThan(0f);
+        sink.Mixer.ShouldNotBeNull().HostTime.ShouldBe(host.HostTime);
+        sink.Mixer.DuckingOff.ShouldBe(duckingOff, "snd_disable_mixer_duck");
     }
 
     /// <summary>

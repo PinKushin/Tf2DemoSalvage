@@ -141,6 +141,15 @@ public sealed partial class ViewerPresenter
         // The master gain first, so a change reaches what is already playing and a lost focus silences even a paused frame.
         output.MasterGain = _settingsOwner.MasterGain(focused);
 
+        // Before the frame's starts, which are mixed as they start (B1019).
+        if (_levels.SoundMixer is { } mixer)
+        {
+            mixer.DuckingOff = _settingsOwner.DisableMixerDuck;
+            mixer.HostTime = _client?.Host?.HostTime ?? mixer.HostTime;
+        }
+
+        output.MixBy(_levels.SoundMixer);
+
         StepSounds(output, listener, listenerEyes, tick);
 
         // **`S_Update` last, every frame, over what this frame started**: each channel's volume ramp (B724), then the speech
@@ -192,6 +201,16 @@ public sealed partial class ViewerPresenter
         DemoHost? host = _client?.Host;
         SceneSoundscape? recorded = SoundPresenter.RecordedSoundscape(host, eyes);
 
+        // `snd_soundmixer` as the local player's client left it, in his eyes; a free camera and another player's eyes are in no
+        // freeze cam of his. Where no soundscape of his is heard, the one simulated here is what sets it, but for his freeze cam.
+        // Before the frame's starts, so a landing's play under the mix it lands in (B1019, D270).
+        if (_levels.SoundMixer is { } mixer)
+        {
+            SoundMixerChoice? his = eyes is { } watched && watched == host?.LocalPlayer ? host.Entities?.SoundMixer : null;
+            bool simulated = recorded is null && his is not { Setter: SoundMixerSetter.FreezeCam };
+            mixer.Asked = _soundscape.MixerName(simulated ? null : his);
+        }
+
         // The view entity's own sounds play ahead and in both ears (B724) while the ears are its own, which is where TF2
         // hears a POV demo from. Outside its eyes they come from where it stands, as any other entity's do.
         _sound.ViewEntity = eyes is { } viewer && viewer == _client?.Recorder ? viewer : null;
@@ -218,10 +237,16 @@ public sealed partial class ViewerPresenter
     }
 
     /// <summary>The demo's voice, through the engine's voice channels (<see cref="VoicePresenter"/>).</summary>
-    private readonly VoicePresenter _voice = new();
+    private readonly VoicePresenter _voice;
+
+    /// <summary>The client class of an entity of the open demo now, for a sound's mix groups (B1019); null for none.</summary>
+    private string? ClassOf(int entity) => _client?.Host?.Entities?.Get(entity)?.ClassName;
 
     /// <summary>The voice presenter, for a test of what each pass hands it.</summary>
     internal VoicePresenter Voice => _voice;
+
+    /// <summary>The soundscape system, for a test to start one the mix is then asked of.</summary>
+    internal SoundscapeSystem Soundscapes => _soundscape;
 
     /// <summary>The demo <see cref="_voice"/>'s channels play.</summary>
     private DemoMoments? _voiceClient;
