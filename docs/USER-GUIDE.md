@@ -320,7 +320,7 @@ saw.
 The full list is `RELEASE-NOTES.md`, *Known gaps*. Read it before you report something as broken. Two limits
 affect every user:
 
-- The viewer needs a lot of memory: about 4 GB for a full match. See *Requirements* in the release notes.
+- The viewer needs a lot of memory: 4 to 7 GB for a full match. See *Requirements* in the release notes.
 - Demos from a server left recording for hours could not be opened in beta.71's viewer, though the command-line tool
   reads them. They have not been tried on the current player.
 - A first jump into a part of the demo the viewer has not read yet freezes the last frame until it has, as TF2's

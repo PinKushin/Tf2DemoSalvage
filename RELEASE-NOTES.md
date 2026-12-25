@@ -12,11 +12,11 @@ beta.72 changes how the viewer plays a demo. Instead of building a timeline of t
 
 - **A seek, a scrub, a rewind and a skip draw what playing to that tick draws (D270, D275, D296).** It is like scrubbing a video file: the same tick gives the same picture whichever way you reached it. TF2's own seek can land a few ticks off its playback, and the viewer's does not (above Valve, listed in `docs/ABOVE-VALVE.md` with its tests). While you play, the viewer keeps small snapshots of the player; a seek resumes from the nearest one behind the target and plays forward a tick at a time, and the HUD hears everything in its reach before the target. While you play backwards the HUD is approximate and becomes exact on the first frame after reverse play stops; `demo_reverse_hud_exact 1` keeps it exact on every frame (D276).
 
-- **A jump to a part the viewer has not read yet keeps the last frame on screen until it has (D284, D292).** A background walk reads the demo ahead of playback and takes the snapshots a seek resumes from. A jump forward past what the walk has reached freezes the last frame until the walk gets there, as TF2 does while it skips (the owner's pick, D292), and then lands. On `z1800` (57,551 ticks) a full walk took 30 to 34 seconds on the author's machine, down from 47 to 54 seconds; a jump to the end the moment the demo opens waits that long. TF2's own skip is faster: about 7 seconds to tick 50,000 of a different demo, `f12` (docs/measurements/2026-12-22-d292-jump-ahead.md; one TF2 run, read from time stamps good to about a second). How much memory the walk's snapshots hold on a full match has not been measured.
+- **A jump to a part the viewer has not read yet keeps the last frame on screen until it has (D284, D292).** A background walk reads the demo ahead of playback and takes the snapshots a seek resumes from. A jump forward past what the walk has reached freezes the last frame until the walk gets there, as TF2 does while it skips (the owner's pick, D292), and then lands. On `z1800` (57,551 ticks) a full walk took 30 to 34 seconds on the author's machine, down from 47 to 54 seconds; a jump to the end the moment the demo opens waits that long. TF2's own skip is faster: about 7 seconds to tick 50,000 of a different demo, `f12` (docs/measurements/2026-12-22-d292-jump-ahead.md; one TF2 run, read from time stamps good to about a second). With the walk finished and its snapshots kept, a full match holds 4.4 GB of working set (docs/measurements/2026-12-24-full-match-memory.md).
 
 - **Opening a demo loads everything TF2 precaches for it, and peaks at beta.71's memory (B968).** The viewer now offers TF2's whole precache list: 1,151 models on one specimen where beta.71 offered 206 (the difference is taken to be what beta.71 did not load; no build with beta.71's list was measured). On one capture of a 1.4 MB point-of-view demo, `hudref-cp_process_f12-2026-10-17-pov.dem`, the peak working set was 2.4 GB for this build and for beta.71, peak private bytes 4.4 to 4.8 GB against 3.4 GB, and process start to exit 23 to 24 seconds against 20 to 23, with the picture byte-identical to before the memory work.
 
-- **A full match opens in about half the time and with about a third less memory.** On two full SourceTV matches, a whole run (open, go to the middle, play 25 seconds) took 103 to 138 seconds against beta.71's 202 to 214, and peaked at 4.0 to 4.2 GB against 6.0 to 7.1. The viewer also collects its garbage in fewer, larger steps, which stopped the short pauses that did about 20 times a second while it read ahead. A single frame still costs more than in beta.71 (see *Known gaps*). One machine, two demos (docs/measurements/2026-12-24-collector-budget.md).
+- **A full match opens in about half the time and with about a third less memory.** On two full SourceTV matches, a whole run (open, go to the middle, play 25 seconds) took 103 to 138 seconds against beta.71's 202 to 214, and peaked at 4.0 to 4.2 GB against 6.0 to 7.1. The viewer also collects its garbage in fewer, larger steps, which ended the short pauses, about 20 a second, while it reads ahead. A single frame still costs more than in beta.71 (see *Known gaps*). One machine, two demos (docs/measurements/2026-12-24-collector-budget.md).
 
 - **A paused frame is frozen (D279, B912 to B917).** While you pause, nothing drawn moves: jiggle bones, the HUD's clock, the bloom amount, a HUD model panel's jiggle bones and the water's scrolling all hold, so two captures seconds apart are the same picture. This is above Valve, which keeps some of these running through a demo pause; playback itself is unchanged. A related fault was fixed with it: the material proxies' clock was never set, so every `Sine`, `TextureScroll` and `AnimatedTexture` material, water's bump scroll included, stood still while a demo played. They now read the client's clock, and water's wall-clock scroll runs on the wall clock as TF2's does (B914, B916).
 
@@ -1483,9 +1483,8 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   hours (the 1.3 GB and 2 GB specimens found so far) works in the command-line tool. Beta.71's viewer
   needed too much memory for them because of its whole-demo timeline (B449, B439). That timeline is gone
   in beta.72, but these demos have not been tried on the new player, so nobody knows yet.
-- **The viewer's memory on a full match is not measured on the new player.** The figures of 9 GB at the
-  peak while loading and 6.4 GB once playing were measured 2026-10-15 on a 58 MB six-versus-six match with
-  the whole-demo timeline, which is gone. See *Requirements* (B433, B407, B449).
+- **The viewer needs several gigabytes for a full match**, and a machine with 8 GB has not been tried on the new
+  player. See *Requirements* (B433, B407, B449).
 - **A truncated 2007 SourceTV schema is only completed for the one build known to truncate it**
   (build 3258). Another launch-era SourceTV demo with a cut schema would be refused with a message
   saying so (B24).
@@ -1534,8 +1533,8 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 ## Requirements
 
 - **Windows 10 or 11, x64**, with a Direct3D 11 GPU.
-- **16 GB of RAM.** Two full matches peaked at 4.0 to 4.2 GB of working set on a machine with 32 GB (2026-12-24,
-  docs/measurements/2026-12-24-collector-budget.md); a short point-of-view demo peaked at 2.4 GB (B968). A machine with
+- **16 GB of RAM.** A full match settles at 4.4 GB of working set and 6.8 GB of private bytes on a machine with 32 GB
+  (docs/measurements/2026-12-24-full-match-memory.md); a short point-of-view demo peaked at 2.4 GB of working set (B968). A machine with
   8 GB has not been tried on the new player; on an older version it paged heavily or ran out of memory (B433).
 - **Nothing else to install.** Both programs carry their own copy of .NET, so no runtime download is
   needed; unzip and run.

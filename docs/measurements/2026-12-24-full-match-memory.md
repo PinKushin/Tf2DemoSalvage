@@ -30,3 +30,25 @@ The owner's machine, Windows 11, .NET 10.0.16, 32 GB.
 
 ## Result
 
+`07dbc092f`, one run.
+
+| seconds since the start | working set GB | private GB | cores in use |
+|---|---|---|---|
+| 30 | 2.56 | 4.73 | 2.5 |
+| 60 | 3.43 | 5.65 | 2.6 |
+| 90 | 3.69 | 5.94 | 2.4 |
+| 121 | 4.13 | 6.46 | 2.4 |
+| 136 | 4.36 | 6.69 | 2.5 |
+| 151 | 4.44 | 6.77 | 1.4 |
+| 166 | 4.43 | 6.75 | 1.3 |
+| 181 | 4.44 | 6.76 | 1.6 |
+| 196 | 4.43 | 6.75 | 1.3 |
+
+## Verdict
+
+Confirmed: 4.4 GB of working set and 6.8 GB of private bytes, flat from 150 seconds. The control held, a core freed between
+136 and 151 seconds. The exploratory run before it read the same to 0.02 GB. So the peaks in
+`2026-12-24-collector-budget.md` are of a read-ahead still running, a little under what the match goes on to hold.
+
+One demo on one machine; beta.71 was not run beside it.
+
