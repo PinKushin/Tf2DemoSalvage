@@ -776,7 +776,12 @@ public sealed class DemoHost : IDisposable
         bool hasLocal = TryLocal(out EntityState? local);
         if (hasLocal && Entities!.Get(_playerSlot + 1) is { DataChangeEventQueued: true } changed)
         {
-            Soundscape = SceneSoundscape.Of(local!) ?? Soundscape;
+            if (SceneSoundscape.Of(local!) is { } audio)
+            {
+                Entities.SoundMixer = Entities.SoundMixer.Started(Soundscape, audio, changed.InFreezeCam);
+                Soundscape = audio;
+            }
+
             (int? handle, FogParams? controller) = FogController(local!);
             _fog.DataChanged(handle, controller, changed.DataChangeEventCreated, frame.CurTime);
         }

@@ -84,7 +84,8 @@ public sealed class SoundscapeMixer
     private int _generation;
 
     /// <summary>The next sink key, so a sound that is stopped and restarted never reuses one still sounding.</summary>
-    private int _nextKey;
+    /// <remarks>From 1: the sink takes a key as a channel, and 0 is `CHAN_AUTO`, which no key stops (B1019).</remarks>
+    private int _nextKey = SoundScript.AutoChannel + 1;
 
     /// <summary>One loop, with the two volumes the client's model gives it — <c>loopingsound_t</c>.</summary>
     /// <remarks>

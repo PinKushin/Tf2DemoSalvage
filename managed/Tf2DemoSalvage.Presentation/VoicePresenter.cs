@@ -121,6 +121,12 @@ public sealed class VoicePresenter : IDisposable
     /// <summary>The local player, `svc_ServerInfo`'s player slot + 1, whose voice channel another start's steal spares (B730).</summary>
     public int? LocalPlayer { get; set; }
 
+    /// <summary>What the engine names a voice channel's sound (engine.dll 0x180364a20), which `soundmixers.txt`'s "PlayerVoice" matches (B1019).</summary>
+    private const string SfxName = "?VoiceSfx";
+
+    /// <summary>An entity's client class name, for its voice's mix groups (<see cref="SoundPresenter.ClassOf"/>); none by default.</summary>
+    public Func<int, string?> ClassOf { get; init; } = static _ => null;
+
     /// <summary>`voice_steal`, for the steal a voice channel's start may make (B730); null for its default.</summary>
     public int? VoiceSteal { get; set; }
 
@@ -646,7 +652,10 @@ public sealed class VoicePresenter : IDisposable
             SoundGain.AtDistance(soundLevel, distance),
             entity,
             channel,
-            new SoundPlace(source, listener, LocalPlayer is { } player && entity == player, VoiceSteal));
+            new SoundPlace(source, listener, LocalPlayer is { } player && entity == player, VoiceSteal)
+            {
+                Mix = new MixSource(SfxName, ClassOf(entity), soundLevel),
+            });
 
         // `S_StartDynamicSound` (`0x18002dd10`) picks the channel (`FUN_18002a330`) before it loads the source and makes its
         // mixer (`FUN_18002c350`), and returns with neither when it gets none. A rate it does not expect is only a warning

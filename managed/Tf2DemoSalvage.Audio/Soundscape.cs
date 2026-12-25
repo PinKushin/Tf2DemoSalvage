@@ -76,4 +76,9 @@ public sealed record Soundscape(
     string Name,
     int Dsp,
     IReadOnlyList<SoundscapeSound> Looping,
-    IReadOnlyList<string> OtherRules);
+    IReadOnlyList<string> OtherRules)
+{
+    /// <summary>Its `soundmixer` key, which sets `snd_soundmixer` as it starts (`c_soundscape.cpp:660-666`, B1019); null for none.</summary>
+    /// <remarks>Its own alone: one it plays with `playsoundscape` writes none (`allowDSP` is off for those, `:1028-1029`).</remarks>
+    public string? SoundMixer { get; init; }
+}

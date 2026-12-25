@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Audio.Tests;
 
@@ -56,6 +57,30 @@ public sealed class SoundscapeCatalogTests
 
         only.Name.ShouldBe("test.silent");
         only.Looping.ShouldBeEmpty("a playlooping block with no wave has nothing to play");
+    }
+
+    /// <summary>
+    /// A soundscape's own `soundmixer` key sets `snd_soundmixer` as it starts and one without reverts it (`c_soundscape.cpp:621-624`,
+    /// `:660-666`); the freeze cam's own mixer is the recorder's client's, whatever soundscape plays (B1019).
+    /// </summary>
+    [Test]
+    public void MixerName_BySetter_IsTheSoundscapesKeyTheFreezeCamsOrTheDefault()
+    {
+        SoundscapeSystem system = new(new ActiveLoops(), static _ => null, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
+        {
+            Catalog = SoundscapeCatalog.Load(Files(new()
+            {
+                [Manifest] = Listing("scripts/soundscapes_test.txt"),
+                ["scripts/soundscapes_test.txt"] =
+                    "\"test.lab\"\n{\n    \"dsp\" \"1\"\n    \"SoundMixer\" \"Lab_Mix\"\n}\n\"test.room\"\n{\n    \"dsp\" \"1\"\n}\n",
+            })),
+        };
+
+        system.MixerName(new SoundMixerChoice(SoundMixerSetter.Soundscape, 0)).ShouldBe("Lab_Mix");
+        system.MixerName(new SoundMixerChoice(SoundMixerSetter.Soundscape, 1)).ShouldBe("Default_Mix");
+        system.MixerName(new SoundMixerChoice(SoundMixerSetter.FreezeCam)).ShouldBe("FreezeCam_Only");
+        system.MixerName(new SoundMixerChoice(SoundMixerSetter.Reverted)).ShouldBe("Default_Mix");
+        system.MixerName(null).ShouldBe("Default_Mix", "a free camera in no soundscape");
     }
 
     [Test]

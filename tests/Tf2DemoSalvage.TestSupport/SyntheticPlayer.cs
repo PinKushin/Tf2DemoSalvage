@@ -4328,6 +4328,64 @@ internal static class SyntheticPlayer
         return LocalData(ticks, null, recorderSlot, [.. players.Select(player => (player.EntityIndex, player.Soundscape, 0))]);
     }
 
+    /// <summary>A recorder (entity 1) whose soundscape and observer mode change as given, one packet a tick from 1.</summary>
+    /// <param name="ticks">What he carries at each tick: `m_audio.soundscapeIndex`, `m_audio.entIndex` and `m_iObserverMode`.</param>
+    /// <returns>A demo's bytes.</returns>
+    public static byte[] DemoOfSoundMixers(params (int Soundscape, int Setter, int ObserverMode)[] ticks)
+    {
+        ArgumentNullException.ThrowIfNull(ticks);
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables.Select(table => table.Name == "DT_BasePlayer"
+                    ? table with { Properties = [.. table.Properties, Table("localdata", "DT_Local"), UnsignedInt("m_iObserverMode", bits: 3)] }
+                    : table),
+                new SendTable("DT_Local", NeedsDecoder: true, [Int("m_audio.soundscapeIndex", bits: 17), Int("m_audio.entIndex", bits: 17)]),
+            ],
+            baseline.ServerClasses);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(playerSlot: 0)),
+            SyntheticDemo.DataTables(schema),
+        ];
+
+        for (int index = 0; index < ticks.Length; index++)
+        {
+            Dictionary<string, PropertyValue> values = new()
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(index, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+                ["m_audio.soundscapeIndex"] = PropertyValue.FromInt(ticks[index].Soundscape),
+                ["m_audio.entIndex"] = PropertyValue.FromInt(ticks[index].Setter),
+                ["m_iObserverMode"] = PropertyValue.FromInt(ticks[index].ObserverMode),
+            };
+
+            byte[] body = decoder.EncodeEntities(
+                [Entity(decoder, PlayerClassId, 1, values) with { UpdateType = index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta }],
+                [],
+                isDelta: index > 0,
+                0,
+                out int bits);
+
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                index + 1,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: index > 0,
+                    DeltaFromTick: index > 0 ? index : null,
+                    BaselineIndex: false,
+                    UpdatedEntries: 1,
+                    LengthBits: bits,
+                    UpdateBaseline: false,
+                    Body: body)));
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
     /// <summary>
     /// Several players each carrying `DT_Local`'s `m_audio.soundscapeIndex` and `m_iHideHUD`, sent on entry and held over
     /// ticks; optionally every `m_iHideHUD` changes on the last tick.

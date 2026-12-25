@@ -39,8 +39,10 @@ public sealed class SoundPresenterChannelPlaceTests
 
         sink.Places.ShouldBe(
         [
-            new SoundPlace((10f, 20f, 30f), (1f, 2f, 3f), FromLocalPlayer: true),
-            new SoundPlace((-5f, 0f, 2f), (1f, 2f, 3f), FromLocalPlayer: false),
+            new SoundPlace((10f, 20f, 30f), (1f, 2f, 3f), FromLocalPlayer: true) { Mix = new MixSource("ui/a.wav", "CTFPlayer", 75) },
+
+            // What its mix groups are decided by (B1019): the name as sent, the class of whoever makes it, its soundlevel.
+            new SoundPlace((-5f, 0f, 2f), (1f, 2f, 3f), FromLocalPlayer: false) { Mix = new MixSource("ui/b.wav", null, 75) },
         ]);
     }
 
@@ -297,6 +299,7 @@ public sealed class SoundPresenterChannelPlaceTests
                 NullLogger.Instance)
             {
                 EntityOrigin = (entity, _) => origins?.Invoke(entity),
+                ClassOf = static entity => entity == Player ? "CTFPlayer" : null,
             },
             sounds);
     }

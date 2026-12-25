@@ -298,6 +298,11 @@ public sealed class PlayedDemo
     /// <returns>The soundscape, or null before one is handed over.</returns>
     public SceneSoundscape? SoundscapeAt(int tick) => At(tick).Soundscape;
 
+    /// <summary>What `snd_soundmixer` was left at by a tick.</summary>
+    /// <param name="tick">The playback tick.</param>
+    /// <returns>Who set it.</returns>
+    public SoundMixerChoice? SoundMixerAt(int tick) => At(tick).Entities?.SoundMixer;
+
     /// <summary>The game events the whole demo fired.</summary>
     public IReadOnlyList<SceneGameEvent> GameEvents => AtTheEnd().HudHeard.Events;
 

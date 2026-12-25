@@ -153,6 +153,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>The local player's entity, `IsLocalPlayer()`: the player slot from `svc_ServerInfo`, plus one.</summary>
     public int LocalPlayer { get; set; }
 
+    /// <summary>`snd_soundmixer` as the local player's data left it (B1019), copied with the list.</summary>
+    public SoundMixerChoice SoundMixer { get; internal set; }
+
     /// <summary>
     /// `cl_predict->GetInt()`: `sv_client_predict` where the server's is not -1, else the client's, which TF2 forces to 1
     /// (`cdll_bounded_cvars.cpp:36-48`, `cdll_client_int.cpp:1645-1652`), so on wherever the server's is not 0.
@@ -1171,7 +1174,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             SetLocalAngles(entity, _engineViewAngles);
 
-            // `if ( !m_bWasFreezeFraming && GetObserverMode() == OBS_MODE_FREEZECAM )` (`:885-888`).
+            // `if ( !m_bWasFreezeFraming && GetObserverMode() == OBS_MODE_FREEZECAM )` (`:885-888`), and the mixer with it.
+            SoundMixer = SoundMixer.Updated(created, entity.FreezeFrameStart is not null, entity.InFreezeCam);
             entity.FreezeFrameStart = entity.InFreezeCam ? entity.FreezeFrameStart ?? clock.CurTime : null;
         }
 

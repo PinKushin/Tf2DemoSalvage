@@ -138,6 +138,10 @@ public sealed partial class SoundPresenter(
     /// </remarks>
     public Func<int, double, (float X, float Y, float Z, float Radius)?> EntityOrigin { get; set; } = static (_, _) => null;
 
+    /// <summary>An entity's client class name, which some mix groups ask for (B1019), or null for none; none by default.</summary>
+    /// <remarks>`GetClientEntity( soundsource )->GetClientNetworkable()->GetClientClass()->GetName()` (engine.dll FUN_180025e40).</remarks>
+    public Func<int, string?> ClassOf { get; init; } = static _ => null;
+
     /// <summary>The view entity, whose own sounds play ahead of the listener and in both ears (<see cref="SpeakerPan.Spatialize"/>).</summary>
     /// <remarks>A demo views from its recorder: `svc_ServerInfo`'s player slot + 1.</remarks>
     public int? ViewEntity
@@ -1387,6 +1391,9 @@ public sealed partial class SoundPresenter(
             {
                 // `SND_SPEAKER`: the sink plays nothing when the wave loops, after its channel is taken (B724).
                 Speaker = sound.ThroughSpeaker,
+
+                // Its mix groups are decided here, once, by the class of whoever makes it now (B1019).
+                Mix = new MixSource(sound.Name, ClassOf(sound.EntityIndex), sound.SoundLevel),
             });
 
         // Followed as its own voice: a sound that replaces it on a named channel ends that voice in the sink, and one

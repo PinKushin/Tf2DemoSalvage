@@ -270,6 +270,29 @@ public sealed class SoundscapeSystem(
             positions);
     }
 
+    /// <summary>What `snd_soundmixer` holds (B1019): as the recorder's client left it, or by the soundscape the listener is in.</summary>
+    /// <param name="recorded">
+    /// Who last set it on the recorder's client (<see cref="Core.Scene.ClientEntityList.SoundMixer"/>) while the ears are his,
+    /// or null for a free camera, whose soundscape is simulated and who is in no freeze cam.
+    /// </param>
+    /// <returns>The mixer's name.</returns>
+    /// <remarks>
+    /// *Interpolated:* a soundscape index the catalog has not reads as a soundscape with no key, where the engine starts
+    /// nothing and leaves the last (`c_soundscape.cpp:562`); no shipped demo carries one.
+    /// </remarks>
+    public string MixerName(SoundMixerChoice? recorded)
+    {
+        SoundMixerChoice choice = recorded ??
+            (Current is { } placed ? new SoundMixerChoice(SoundMixerSetter.Soundscape, placed.Index) : default);
+
+        return choice.Setter switch
+        {
+            SoundMixerSetter.FreezeCam => SoundMixer.FreezeCamName,
+            SoundMixerSetter.Soundscape => Catalog?.At(choice.Soundscape)?.SoundMixer ?? SoundMixer.DefaultName,
+            _ => SoundMixer.DefaultName,
+        };
+    }
+
     /// <summary>What the mixer is playing: the soundscape the listener's params name, or null for none.</summary>
     public SoundscapePlacement? Current => _mixer.Current;
 
@@ -459,14 +482,16 @@ public sealed class SoundscapeSystem(
         // (`c_soundscape.cpp:1161,1171`). Every loop played at rate 1 until B462; `Halloween.Outside` is at 50.
         // Gained by key, not handle: the key is a channel on the reserved soundscape entity that the mixer never hands
         // out twice while it sounds, so a key names exactly one voice.
-        int started = output.Play(
+        // Mixed by its wave at the soundlevel it is started with, from the world or no entity: no class (B1019).
+        int started = output.PlayAt(
             opened,
             left,
             rightGain,
             GainOf(voice, listener, MusicVolume()),
             SoundScript.Rate(voice.Pitch),
             SoundscapeEntity,
-            voice.Key);
+            voice.Key,
+            default(SoundPlace) with { Mix = new MixSource(voice.Wave, ClassName: null, voice.Position is null ? 0 : voice.SoundLevel) });
 
         // A refused start is remembered as started, as an unopenable file is above, so it is tried once and not
         // every frame of a fade; the reason is the sample's shape, said here because the sink has no log.

@@ -193,6 +193,13 @@ public interface IAudioSink
     /// <summary>The gain over the whole mix — `volume`, or 0 under `snd_mute_losefocus` — applied after every sound's own.</summary>
     public float MasterGain { get; set; }
 
+    /// <summary>Hands over TF2's mix groups (B1019), before each frame's starts: one mixer for every output.</summary>
+    /// <param name="mixer">The mixer, or null to play everything at 1.</param>
+    public void MixBy(SoundMixer? mixer)
+    {
+        // A sink that mixes nothing has no channel to mix.
+    }
+
     /// <summary>
     /// One frame of <c>S_Update</c> over what this sink plays: each channel's volume ramp (B724; <see cref="SpeakerVolume"/>)
     /// and the speech ducker (B719; <see cref="SpeechDucker"/>).
