@@ -15,7 +15,7 @@ public sealed class WeaponEffect
 {
     /// <summary>
     /// Every system the miniguns and flamethrowers name, which a map loads whether or not the demo's table lists it. The items' own flames
-    /// (`fire particle red` and its kin, `tf_weapon_flamethrower.cpp:289-318`) are on no item TF2 ships.
+    /// (`fire particle red` and its kin, `tf_weapon_flamethrower.cpp:285-318`) are on no item TF2 ships.
     /// </summary>
     public static IReadOnlyList<string> Systems { get; } =
     [

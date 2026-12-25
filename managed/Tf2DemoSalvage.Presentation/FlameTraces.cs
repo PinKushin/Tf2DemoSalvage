@@ -8,7 +8,7 @@ using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
 
-/// <summary>`UTIL_TraceRay` of a flame's point through a level (`tf_point_manager.cpp:352-356`, B1023).</summary>
+/// <summary>`UTIL_TraceRay` of a flame's point through a level (`tf_point_manager.cpp:323-328`, B1023).</summary>
 public static class FlameTraces
 {
     /// <summary>`MASK_SOLID`.</summary>

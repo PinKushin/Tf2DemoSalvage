@@ -873,7 +873,7 @@ public sealed class BurstEffects
     /// <summary>A flamethrower's flame (<see cref="SceneEffectDispatch.Flame"/>), until its manager destroys it.</summary>
     private void AddFlame(long key, SceneEffectDispatch dispatch, float born, ParticleSystem? definition, int? stop, OwnerAsked? owner)
     {
-        // Not offered, it goes at once, as `RemoveAllParticles` has it (`tf_flame.cpp:1000-1010`, `:1035-1043`).
+        // Not offered, it goes at once, as `RemoveAllParticles` has it (`tf_flame.cpp:991-999`, `:1030-1038`).
         if (definition is null || dispatch.Removed || _frame.Entities is not { } entities ||
             entities.Get(dispatch.Entity)?.FlameManager is not { } flame || flame.Born - born is not 0f)
         {

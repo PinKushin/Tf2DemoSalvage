@@ -50795,16 +50795,41 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
-## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — OPEN
+## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — FIXED
 
-*Read* (published source): each client makes these itself from the weapon's networked state, for every player's weapon, so no
-demo carries them. The minigun's wind-up, spin, fire, crit and wind-down sounds are `CTFMinigun::WeaponSoundUpdate`
-(`tf_weapon_minigun.cpp:1381-1515`, from `m_iWeaponState`, `m_bCritShot` and the barrel's speed). The flamethrower's start,
-fire, hit and end sounds and its pilot light are `CSoundEnvelopeController` sounds too
-(`tf_weapon_flamethrower.cpp:2339-2513`), beside its flame particles. *Read here:* nothing in Presentation, Audio or Scene names
-any of them. *Measured* for the recorder: 217 minigun shots on `Demo1_117000_HeavyKritz`, no firing sound. *Interpolated:* that
-other players' are missing too, from the same code; neither was listened to nor looked at. beta.71 was not checked. *Fix to
-try*: a step per weapon on the host's frame, as the medigun's loops have (B945 found this).
+Each client makes these itself from the weapon's networked state, so no demo carries them, and nothing here made them. The gap was every player's, not
+only the recorder's. It is not a regression: beta.71's source names none of the sounds or effects either. How TF2 makes them:
+`docs/findings/124-a-weapon-plays-its-own-sound.md`.
+
+What each weapon does now, on the host's frame for every player's weapon:
+- **Minigun** (`ClientMinigun`): wind-up, spin, fire, crit, empty and wind-down sounds, their pitch under a rune or an attribute, and the muzzle flash and
+  thrown brass while it fires.
+- **Flamethrower** (`ClientFlamethrower`): pilot light, start, loop, crit loop, hit, the recorder's accuracy sound and the end, the airblast's sound and
+  puff, and the recorder's full Mmmph glow.
+- **The flame** (`ClientFlameManager`): the points of `CTFFlameManager`, flown on the client, with the effect they drive.
+
+A seek lands with the loops at the volume and pitch playing there would have, and with the flame replayed over the ticks before it from the points each tick
+had. The sounds stop on a weapon switch, a death, an entity out of view and its removal, each held by a test.
+
+*Measured* with the `weapon-patches` probe on `Demo1_117000_HeavyKritz` to tick 20,000: 30 bursts of the recorder's minigun, 5 of others', 51 flames and 17
+airblasts of others, each with its sounds and effects, and at the end only pilot lights still playing. *Looked at*: the recorder's muzzle flash, and another
+pyro's flame from the side at ticks 2285 to 2355, played and landed on by a seek, which show the same flame. *Heard by nobody*: the exported clip's level rises
+as the minigun fires (tick 2276) and falls as it stops (2988). **Not compared with TF2**; no film has a firing minigun or flamethrower. Cost: none
+found, and no limit on it either (`docs/measurements/2026-12-25-flame-and-minigun-cost.md`). What is left: B1033.
+
+## B1033 — what the minigun and flamethrower still do not do (2026-12-25) — OPEN
+
+*Read* (published source), found with B1023, none of it looked for in a demo:
+- a flamethrower with `mod_flamethrower_spinup_time` plays a rising sound before it fires, for the recorder alone (`tf_weapon_flamethrower.cpp:675-698`);
+- the recorder's own Phlogistinator sparks (`drg_bison_idle`) now and then while it holds any rage (`ClientEffectsThink`, `:2650`);
+- another player's Halloween flame is drawn as a plain one: his client flag is set on a `recalculate_holidays` event, which is not read here
+  (`:2133`, `:2170`);
+- the recorder's flame begins at the view model's muzzle, where TF2 asks the undrawn weapon on his body, some units away;
+- a flame's point does not go out in a brush entity's water (`func_water_analog`), only in the map's own;
+- the recorder's minigun changes its sound as the frame's data arrives, where his TF2 changes it in prediction: the same frame, except one that read no
+  packet.
+
+*Fix to try*: the first two are one more patch and effect on `ClientFlamethrower`; the third needs the event.
 
 ## B1032 — projectiles the client makes itself are not drawn at all: syringes, the Dragon's Fury's fireball, old demos' Bison and Pomson shots (2026-12-25) — OPEN
 
@@ -52223,7 +52248,7 @@ Machine's upgraded shot; the jar's second toss sound; the Scottish Resistance's 
 
 A weapon or state that B947 still refuses fires, sounds and flashes nothing for him; that is B947's to close.
 
-The minigun's and flamethrower's loops are B1023: they are missing for every player.
+The minigun's and flamethrower's loops were missing for every player, and are B1023.
 
 ## B944 — the timeline's own local player animates on the unturned `v_angle` (2026-12-14) — OPEN
 

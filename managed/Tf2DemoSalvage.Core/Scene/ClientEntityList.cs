@@ -980,7 +980,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // `OnDataChanged` keeps it there.
             entity.Medigun?.Think(this);
 
-            // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:180-190`, `:241-247`).
+            // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:170-179`, `:223-229`).
             entity.FlameManager?.Think(this, entity, curtime);
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
@@ -1592,7 +1592,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="sound">The sound.</param>
     public void AddOwnSound(OwnSound sound)
     {
-        // His airblast (`FireAirBlast`, `tf_weapon_flamethrower.cpp:975-1019`): `StopFlame`, then `StartFlame`'s effect with its sound.
+        // His airblast (`FireAirBlast`, `tf_weapon_flamethrower.cpp:965-1022`): `StopFlame`, then `StartFlame`'s effect with its sound.
         if (sound is { FromWeapon: true, Script: null } && Get(sound.Weapon) is { Flamethrower: { } flame } gun)
         {
             flame.OwnAirBlast(this, gun);

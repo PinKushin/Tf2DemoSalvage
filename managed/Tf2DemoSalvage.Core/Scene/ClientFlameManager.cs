@@ -52,7 +52,7 @@ public readonly record struct FlameSent(
 /// <param name="At">`m_vecPosition`.</param>
 /// <param name="Velocity">`m_vecAttackerVelocity + m_vecVelocity`.</param>
 /// <param name="Radius">`GetRadius`.</param>
-/// <param name="Density">1 as it is made, down to 0.01 as it ends (`tf_flame.cpp:46`, `:937`).</param>
+/// <param name="Density">1 as it is made, down to 0.01 as it ends (`tf_flame.cpp:46`, `:927-953`).</param>
 /// <param name="Life">`m_flLifeTime`.</param>
 public readonly record struct FlamePoint(int Point, Vector3 At, Vector3 Velocity, float Radius, float Density, float Life);
 
@@ -69,11 +69,11 @@ public readonly record struct FlameHit(float Fraction, bool StartSolid, Vector3 
 /// <remarks>
 /// <code>
 /// PostDataUpdate  every index up to the server's next not yet made: none on tick 0, wait for one ahead; else made at the holder's eyes,
-///                 its spread and life from the stream seeded by tick + seed + index; made late, moved on  (tf_point_manager.cpp:192-239)
-/// OnDataChanged   m_bIsFiring moved → the effect stopped, and one begun while it fires                     (tf_flame.cpp:213-221, :959-994)
+///                 its spread and life from the stream seeded by tick + seed + index; made late, moved on  (tf_point_manager.cpp:181-219)
+/// OnDataChanged   m_bIsFiring moved → the effect stopped, and one begun while it fires                     (tf_flame.cpp:232-240, :956-985)
 /// ClientThink     each frame: a point past its life or in water goes; the rest fly, slide along what they meet, and slow
-///                 (tf_point_manager.cpp:250-405, tf_flame.cpp:1067-1097)
-///                 no point left and not firing → every particle destroyed                                  (tf_flame.cpp:1035-1043)
+///                 (tf_point_manager.cpp:233-380, tf_flame.cpp:1064-1097)
+///                 no point left and not firing → every particle destroyed                                  (tf_flame.cpp:1030-1038)
 /// </code>
 /// A point's position is its muzzle by the eye angles (`GetFlameOriginPos`, 40 ahead and 5 right of the eye), not the model's; the effect's
 /// point 0 is the model's, which only the drawing side knows.
@@ -136,7 +136,7 @@ public sealed class ClientFlameManager
     /// <summary>The points as the last frame left them, oldest first; a new list whenever one moved.</summary>
     public IReadOnlyList<FlamePoint> Points { get; private set; } = [];
 
-    /// <summary>`PostDataUpdate` (`tf_point_manager.cpp:192-239`), as the packet is read.</summary>
+    /// <summary>`PostDataUpdate` (`tf_point_manager.cpp:181-219`), as the packet is read.</summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="sent">The fields.</param>
     /// <param name="spawned">`m_nSpawnTime`.</param>
@@ -178,7 +178,7 @@ public sealed class ClientFlameManager
         Publish(curtime);
     }
 
-    /// <summary>`OnDataChanged` (`tf_flame.cpp:213-221`).</summary>
+    /// <summary>`OnDataChanged` (`tf_flame.cpp:232-240`).</summary>
     internal void DataChanged(ClientEntityList list, ClientEntity manager)
     {
         if (_wasFiring == _sent.Firing)
@@ -188,7 +188,7 @@ public sealed class ClientFlameManager
 
         _wasFiring = _sent.Firing;
 
-        // `OnFiringStateChange` (`:959-994`): stopped, the old one is still the manager's until another is made.
+        // `OnFiringStateChange` (`:956-985`): stopped, the old one is still the manager's until another is made.
         if (_effect is { } old)
         {
             list.Particles.StopCreated(manager.Index, old, list.FrameTick);
@@ -204,7 +204,7 @@ public sealed class ClientFlameManager
         }
     }
 
-    /// <summary>`ClientThink` → `Update` (`tf_point_manager.cpp:250-337`, `tf_flame.cpp:996-1064`).</summary>
+    /// <summary>`ClientThink` → `Update` (`tf_point_manager.cpp:223-306`, `tf_flame.cpp:1003-1062`).</summary>
     internal void Think(ClientEntityList list, ClientEntity manager, float curtime)
     {
         float seconds = curtime - _updated;
@@ -238,7 +238,7 @@ public sealed class ClientFlameManager
         Publish(curtime);
     }
 
-    /// <summary>`InitializePoint` (`tf_point_manager.cpp:76-92`, `tf_flame.cpp:229-240`).</summary>
+    /// <summary>`InitializePoint` (`tf_point_manager.cpp:70-86`, `tf_flame.cpp:250-260`).</summary>
     private Point Make(ClientEntityList list, int index, int tick, float curtime)
     {
         _random.SetSeed(unchecked(tick + _sent.Seed + index));
@@ -295,7 +295,7 @@ public sealed class ClientFlameManager
         return forward + (right * (x * wide)) + (up * (y * wide));
     }
 
-    /// <summary>`UpdatePoint` (`tf_point_manager.cpp:340-405`); false for one to be removed.</summary>
+    /// <summary>`UpdatePoint` (`tf_point_manager.cpp:309-380`); false for one to be removed.</summary>
     private bool Fly(Point point, float seconds, float curtime, Func<Vector3, Vector3, float, FlameHit?>? world)
     {
         if (seconds <= 0f)
@@ -307,7 +307,7 @@ public sealed class ClientFlameManager
         Vector3 falls = new(0f, 0f, _sent.Gravity * seconds);
         Vector3 way = Unit(point.Velocity);
 
-        // "only add attacker vel in the direction of base vel" (`tf_flame.cpp:1186-1200`).
+        // "only add attacker vel in the direction of base vel" (`tf_flame.cpp:1185-1199`).
         Vector3 moves = point.Velocity + falls + new Vector3(0f, 0f, _sent.Up) + (way * Vector3.Dot(point.Carried, way));
         Vector3 to = point.At + (moves * seconds);
         Vector3 leaves = point.Velocity;
@@ -325,7 +325,7 @@ public sealed class ClientFlameManager
                 return false;
             }
 
-            // `OnPointHitWall` (`tf_flame.cpp:1067-1097`): on along the wall, the attacker's speed forgotten.
+            // `OnPointHitWall` (`tf_flame.cpp:1064-1097`): on along the wall, the attacker's speed forgotten.
             point.Life += _sent.ReflectionLife;
             leaves = moves - (hit.Normal * Vector3.Dot(hit.Normal, moves));
             if (_sent.Reflects > 0)
@@ -355,7 +355,7 @@ public sealed class ClientFlameManager
         return Unit(velocity) * Math.Clamp(speed - (seconds * _sent.Drag * speed), 0f, speed);
     }
 
-    /// <summary>`GetRadius` with `GetFlameSizeMult` (`tf_flame.cpp:805-815`, `:1205`).</summary>
+    /// <summary>`GetRadius` with `GetFlameSizeMult` (`tf_flame.cpp:816-838`, `:1201`).</summary>
     private float RadiusOf(Point point, float curtime)
     {
         float size = Remapped(curtime - point.Made, point.Life, _sent.StartSize, _sent.EndSize);
@@ -374,7 +374,7 @@ public sealed class ClientFlameManager
         return from + ((to - from) * Math.Clamp(age / life, 0f, 1f));
     }
 
-    /// <summary>`UpdateFlameParticleControlPoint`'s fields of each point (`tf_flame.cpp:924-953`).</summary>
+    /// <summary>`UpdateFlameParticleControlPoint`'s fields of each point (`tf_flame.cpp:927-953`).</summary>
     private void Publish(float curtime)
     {
         FlamePoint[] points = new FlamePoint[_points.Count];

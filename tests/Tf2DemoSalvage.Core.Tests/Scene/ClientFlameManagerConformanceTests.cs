@@ -17,8 +17,8 @@ public sealed class ClientFlameManagerConformanceTests
         ReflectionLife: 0f, MaxReflections: 0, Reflects: 0, Speed: 1000f, Life: 0.6f, LifeOffset: 0f, Gravity: 0f, Drag: 0f, Up: 0f);
 
     /// <remarks>
-    /// `GetFlameOriginPos`: 40 ahead of the eye and 5 to its right (`tf_weapon_flamethrower.cpp:61`, `:2070-2088`); flown at the client's own
-    /// curtime (`tf_point_manager.cpp:250-256`). The size grows from 12 to 24 and the density falls from 1 to 0.01 over its life.
+    /// `GetFlameOriginPos`: 40 ahead of the eye and 5 to its right (`tf_weapon_flamethrower.cpp:61`, `:2111-2130`); flown at the client's own
+    /// curtime (`tf_point_manager.cpp:233-241`). The size grows from 12 to 24 and the density falls from 1 to 0.01 over its life.
     /// </remarks>
     [Test]
     public void Think_APointMade_FliesFromTheHoldersEyes()
@@ -41,7 +41,7 @@ public sealed class ClientFlameManagerConformanceTests
     }
 
     /// <remarks>
-    /// `PostDataUpdate` (`tf_point_manager.cpp:192-239`): each index up to the server's next once, none for tick 0, none for a tick to come
+    /// `PostDataUpdate` (`tf_point_manager.cpp:181-219`): each index up to the server's next once, none for tick 0, none for a tick to come
     /// until it has, round from 29 to 0.
     /// </remarks>
     [Test]
@@ -59,7 +59,18 @@ public sealed class ClientFlameManagerConformanceTests
         client.Flame.Points.Select(static point => point.Point).ShouldBe([0, 2, .. Enumerable.Range(3, 27), 0]);
     }
 
-    /// <remarks>`OnPointHitWall` (`tf_flame.cpp:1067-1097`): it goes on along the wall, a radius off it, at the redirected size.</remarks>
+    /// <remarks>"need to update new point to catch up to current time" (`tf_point_manager.cpp:206-211`): two ticks late, two ticks on.</remarks>
+    [Test]
+    public void PostDataUpdate_APointMadeLate_HasFlownSinceItsTick()
+    {
+        Client client = new();
+
+        client.Packet(100, Plain with { Next = 1 }, (0, 98));
+
+        client.Flame.Points.ShouldHaveSingleItem().At.X.ShouldBe(170f, 0.01f);
+    }
+
+    /// <remarks>`OnPointHitWall` (`tf_flame.cpp:1064-1097`): it goes on along the wall, a radius off it, at the redirected size.</remarks>
     [Test]
     public void Think_APointThatMeetsAWall_SlidesAlongIt()
     {
@@ -94,7 +105,7 @@ public sealed class ClientFlameManagerConformanceTests
 
     /// <remarks>
     /// `ApplySpread` within a cone and `GetLifeTime` within its offset, both from the stream seeded by tick, seed and index
-    /// (`tf_point_manager.cpp:82-90`): the same for a client that reads it again.
+    /// (`tf_point_manager.cpp:70-86`): the same for a client that reads it again.
     /// </remarks>
     [Test]
     public void PostDataUpdate_WithSpread_IsTheSameEachTime()
@@ -116,7 +127,7 @@ public sealed class ClientFlameManagerConformanceTests
     }
 
     /// <remarks>
-    /// `OnFiringStateChange` (`tf_flame.cpp:959-994`): an effect as firing begins, stopped as it ends. The active control point is the newest
+    /// `OnFiringStateChange` (`tf_flame.cpp:956-985`): an effect as firing begins, stopped as it ends. The active control point is the newest
     /// point's, but for one made before the effect was (`OnClientPointAdded`, `:867-885`).
     /// </remarks>
     [Test]
@@ -137,7 +148,7 @@ public sealed class ClientFlameManagerConformanceTests
         client.List.Particles.CreatedStops.ShouldHaveSingleItem().ShouldNotBeNull();
         client.List.Particles.Created[0].Removed.ShouldBeFalse("its points still fly");
 
-        // Fired again before they are gone: the first effect is let go of, and only the second is the manager's to destroy (`:996-1010`).
+        // Fired again before they are gone: the first effect is let go of, and only the second is the manager's to destroy (`:991-999`).
         client.Packet(103, Plain with { Next = 2 }, (0, 100), (1, 101));
         client.Frame(103);
         client.Packet(104, Plain with { Next = 2, Firing = false }, (0, 100), (1, 101));

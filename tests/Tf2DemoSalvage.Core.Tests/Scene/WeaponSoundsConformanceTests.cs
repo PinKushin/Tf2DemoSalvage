@@ -7,7 +7,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 
 /// <summary>
 /// The minigun's and the flamethrower's own sounds (B1023): what `CTFMinigun::WeaponSoundUpdate` (`tf_weapon_minigun.cpp:1381-1515`) and
-/// `CTFFlameThrower`'s `StartFlame`, `StopFlame` and `StartPilotLight` (`tf_weapon_flamethrower.cpp:2151-2513`) start and destroy, and the
+/// `CTFFlameThrower`'s `StartFlame`, `StopFlame` and `StartPilotLight` (`tf_weapon_flamethrower.cpp:2183-2520`) start and destroy, and the
 /// ramps `CSoundEnvelopeController` runs on them (`soundenvelope.cpp`).
 /// </summary>
 /// <remarks>The weapon scripts name the slots: `special1` the wind-up or the fire loop, `special2` the wind-down or the pilot light, and so on.</remarks>
@@ -111,8 +111,8 @@ public sealed class WeaponSoundsConformanceTests
     }
 
     /// <remarks>
-    /// `:2341-2395`: the start sound fades out as the loop fades in, 3.5 s; the pilot light goes, and comes back with the wind-down as it ends
-    /// (`:2418-2487`).
+    /// `:2344-2401`: the start sound fades out as the loop fades in, 3.5 s; the pilot light goes, and comes back with the wind-down as it ends
+    /// (`:2445-2520`).
     /// </remarks>
     [Test]
     public void Flamethrower_AFlame_CrossfadesItsStartIntoItsLoop()
@@ -133,7 +133,7 @@ public sealed class WeaponSoundsConformanceTests
         client.Heard.ShouldBe(["!special3", "-special1", "-single_shot", "+special2"]);
     }
 
-    /// <remarks>"Set crossfade time to zero so we skip the start sound and go to the loop immediately" (`:2324-2331`), with no wind-down.</remarks>
+    /// <remarks>"Set crossfade time to zero so we skip the start sound and go to the loop immediately" (`:2349-2356`), with no wind-down.</remarks>
     [Test]
     public void Flamethrower_ACritBegins_TakesTheCritLoopAtOnce()
     {
@@ -148,7 +148,7 @@ public sealed class WeaponSoundsConformanceTests
     }
 
     /// <remarks>
-    /// `:2397-2421`, and `StopHitSound` writes `m_bHitTarget` itself (`:2424-2433`): a flame that ends on a target and begins again hears no
+    /// `:2403-2425`, and `StopHitSound` writes `m_bHitTarget` itself (`:2431-2440`): a flame that ends on a target and begins again hears no
     /// hit until the server has said false and true again.
     /// </remarks>
     [Test]
@@ -172,7 +172,7 @@ public sealed class WeaponSoundsConformanceTests
         client.Heard.ShouldBe(["+Weapon_FlameThrower.FireHit"]);
     }
 
-    /// <remarks>Another player's airblast sounds on each update that has it (`:2169-2172`, `:2305-2315`); the local player's is his prediction's.</remarks>
+    /// <remarks>Another player's airblast sounds on each update that has it (`:2200-2206`, `:2332-2342`); the local player's is his prediction's.</remarks>
     [TestCase(Holder, "!double_shot")]
     [TestCase(Local, null)]
     public void Flamethrower_AnAirblast_SoundsForAnotherPlayer(int owner, string? heard)
@@ -184,7 +184,7 @@ public sealed class WeaponSoundsConformanceTests
         client.Heard.ShouldBe(heard is null ? [] : [heard]);
     }
 
-    /// <remarks>`IsCarrierAlive()` and `WeaponState() == WEAPON_IS_ACTIVE` (`:2165`), and `SetDormant` (`:2262-2279`).</remarks>
+    /// <remarks>`IsCarrierAlive()` and `WeaponState() == WEAPON_IS_ACTIVE` (`:2198`), and `SetDormant` (`:2291-2307`).</remarks>
     [TestCase("dead")]
     [TestCase("holstered")]
     [TestCase("dormant")]
@@ -219,7 +219,7 @@ public sealed class WeaponSoundsConformanceTests
         client.List.WeaponSounds.Playing.ShouldBeEmpty();
     }
 
-    /// <remarks>The local player's empty tank stops it whatever his state says (`:2160-2165`); from 60 in 100 his loop is at 140 with the hard hit (`:2183-2231`).</remarks>
+    /// <remarks>The local player's empty tank stops it whatever his state says (`:2193-2198`); from 60 in 100 his loop is at 140 with the hard hit (`:2220-2270`).</remarks>
     [Test]
     public void Flamethrower_TheLocalPlayers_ReadsHisAmmoAndHisAim()
     {
@@ -244,7 +244,7 @@ public sealed class WeaponSoundsConformanceTests
     }
 
     /// <remarks>
-    /// `HandleBrassEffect` and `HandleMuzzleEffect` (`tf_weapon_minigun.cpp:1327-1354`): made once as it fires, on the world weapon's own
+    /// `HandleBrassEffect` and `HandleMuzzleEffect` (`tf_weapon_minigun.cpp:1304-1330`): made once as it fires, on the world weapon's own
     /// attachments and on the view model's, and stopped as it no longer does.
     /// </remarks>
     [Test]
@@ -266,7 +266,7 @@ public sealed class WeaponSoundsConformanceTests
         client.Effects.ShouldAllBe(static one => one.Stopped);
     }
 
-    /// <remarks>`GetParticleEffectName` (`tf_weapon_flamethrower.cpp:2611-2646`): by the holder's water, crit and team; stopped with the flame.</remarks>
+    /// <remarks>`GetParticleEffectName` (`tf_weapon_flamethrower.cpp:2617-2645`): by the holder's water, crit and team; stopped with the flame.</remarks>
     [TestCase(2, false, 0, "new_flame")]
     [TestCase(2, true, 0, "new_flame_crit_red")]
     [TestCase(3, true, 2, "new_flame_crit_blue")]
@@ -286,7 +286,7 @@ public sealed class WeaponSoundsConformanceTests
         client.Effects.ShouldAllBe(static one => one.Stopped);
     }
 
-    /// <remarks>`StartFlame`'s "pyro_blast" (`:2305-2315`), which nothing stops; the local player's from his prediction, which ends his flame (`:975-981`).</remarks>
+    /// <remarks>`StartFlame`'s "pyro_blast" (`:2332-2342`), which nothing stops; the local player's from his prediction, which ends his flame (`:975-981`).</remarks>
     [TestCase(false)]
     [TestCase(true)]
     public void Flamethrower_AnAirblast_IsDrawnAtItsMuzzle(bool own)

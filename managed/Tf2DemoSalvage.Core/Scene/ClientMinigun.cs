@@ -40,7 +40,7 @@ public sealed class ClientMinigun
     /// <summary>`m_pMuzzleEffect` and `m_pEjectBrassEffect`.</summary>
     private readonly WeaponEffect _muzzle = new(), _brass = new();
 
-    /// <summary>`HandleBrassEffect` and `HandleMuzzleEffect` (`:1327-1354`): both run while it fires.</summary>
+    /// <summary>`HandleBrassEffect` and `HandleMuzzleEffect` (`:1304-1330`): both run while it fires.</summary>
     private void Effects(ClientEntityList list, ClientEntity gun)
     {
         bool fires = gun.Weapon.WeaponState == Firing;

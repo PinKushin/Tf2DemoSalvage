@@ -1,0 +1,48 @@
+# A weapon plays its own sound, and each client flies its own flame
+
+B1023, 2026-12-25. *Read* from the published source unless a claim says otherwise.
+
+A demo holds no message for a firing minigun or flamethrower: no sound, no muzzle flash, no flame. The server sends the weapon's state (`m_iWeaponState`,
+`m_bCritFire`, `m_bHitTarget`) and each client makes the rest, for every player's weapon and not only its own. So the viewer had to run both weapons'
+client halves. Until B1023 nothing here named one of these sounds, and beta.71 did not either.
+
+## The sounds are patches, whose volume and pitch ramp
+
+Both weapons play through `CSoundEnvelopeController` (`soundenvelope.cpp`): a sound with a volume and a pitch that move toward a target every frame.
+A flame's start fades from full to nothing over 3.5 seconds while its loop fades in over the same time. The ramp is state, stepped each frame, so it is
+kept in the seek's checkpoint, and a landing in the middle of a burst starts the loop where it had got to.
+
+What does not look intended, and is ported as written:
+
+- **A minigun's pitch that goes back to normal goes to 1%.** `WeaponSoundUpdate` holds an unchanged rate as `1.0f` and passes it to a patch whose
+  scale is 100 (`tf_weapon_minigun.cpp:1381-1515`). A sound begun at the usual rate never uses it, so it shows only when a rune or an attribute's
+  bonus ends while the gun fires.
+- **An airblast sounds each time the weapon's data changes while it lasts.** `StartFlame` plays it with no check that it has already
+  (`tf_weapon_flamethrower.cpp:2332-2342`). *Measured* with the `weapon-patches` probe on `Demo1_117000_HeavyKritz` to tick 20,000: 17 airblasts of
+  other players start the sound and the effect 49 times. *Interpolated*: TF2 does the same on that demo; no film has shown it.
+- **The client writes over a networked field.** `StopHitSound` sets `m_bHitTarget` to false on the entity, so the server's next hit counts as a change only
+  after the server has sent false.
+
+## The flame is thirty points that every client flies itself
+
+`CTFFlameManager` is a networked entity beside the flamethrower. It does not send where its flame is. It sends the tick each point was made on, a random
+seed, and the flame's speed, drag, life and spread. Each client makes each point at the holder's eyes, 40 units ahead and 5 to the right, and flies it:
+along the walls it meets, slowed by drag, gone in water or at the end of its life (`tf_point_manager.cpp:181-380`, `tf_flame.cpp:1064-1097`). The
+server runs the same code to decide who burns.
+
+The particles follow the points. The effect has the gun's muzzle as control point 0 and flame point *n* as control point *n* + 1, each with a velocity,
+a radius, a density and a duration (`tf_flame.cpp:893-953`). `SetControlPointIndex` names the newest one. The shipped effect uses three operators that read
+these: a new particle is given that point, lives as long as it does, and flies to it.
+
+**What was believed first, and was wrong.** The particle code here said that nothing sets a control point's duration or the active point, so those
+operators took point 0 and no life. That was right for every effect the viewer drew until then. The flame manager sets both, and without them a flame's body has no
+particle at all: only the drips at the muzzle. The three operators' clamps were read from the disassembly of the SDK's own `particles.lib`.
+
+**A flame is faint near the gun by design.** `new_flame_core` raises a particle's opacity with its distance from the muzzle, up to 64 units, and colors it
+blue there. In a picture the flame seems to begin an arm's length ahead of the gun.
+
+## Two managers of one effect
+
+- The flamethrower also makes the same effect on itself, at its muzzle (`m_FlameEffects`). No one moves its points, so it gives the pilot and the drips.
+- When no point is left and the trigger is up, the manager destroys its effect with every particle in it. If the pyro fires again before that, the first
+  effect is let go of and lives out its particles where its points last were.

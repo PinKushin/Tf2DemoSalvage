@@ -47,7 +47,7 @@ public sealed class FlameBurstsConformanceTests
         points(105).ShouldBeNull("a tick no frame drew leaves them as they are");
     }
 
-    /// <remarks>`RemoveAllParticles` (`:1000-1010`): the last point gone and the gun let go, the effect goes at once. Let go of and fired again
+    /// <remarks>`RemoveAllParticles` (`:991-999`): the last point gone and the gun let go, the effect goes at once. Let go of and fired again
     /// before that, the first effect lives on with its points where they last were.</remarks>
     [Test]
     public void StepOver_AFlameFiredAgain_LeavesTheFirstsPointsAndEndsTheSecondAtOnce()

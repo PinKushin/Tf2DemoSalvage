@@ -16,12 +16,8 @@ public sealed record ParticlePoints(int Target, IReadOnlyList<(int Point, Vector
     {
         foreach ((int point, Vector3 at, CarriedPoint carried) in Points)
         {
-            // Point 0's place is the step's own.
-            if (point != 0)
-            {
-                effect.SetControlPoint(point, ParticleControlPoint.Unoriented(at));
-            }
-
+            // Point 0's place is the step's own, set after this.
+            effect.SetControlPoint(point, ParticleControlPoint.Unoriented(at));
             effect.Carry(point, carried);
         }
 

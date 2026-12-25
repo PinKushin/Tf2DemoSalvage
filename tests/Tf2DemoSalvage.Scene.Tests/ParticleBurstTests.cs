@@ -1359,8 +1359,9 @@ public sealed class ParticleBurstTests
     /// What its maker sets each frame is set on each step, a replayed tick's with that tick's (`UpdateFlameParticleControlPoint`,
     /// `tf_flame.cpp:924-953`, B1023), and left as it was where nothing is answered; point 0's place stays the burst's.
     /// </remarks>
-    [Test]
-    public void Bursts_WhoseMakerMovesItsPoints_StepEachPastTickWithThatTicks()
+    [TestCase(2)]
+    [TestCase(0)]
+    public void Bursts_WhoseMakerMovesItsPoints_StepEachPastTickWithThatTicks(int bornAt)
     {
         ParticleEffects effects = new();
         ParticleBurst emitting = Emitting(key: 1, tick: 100, stop: null);
@@ -1373,8 +1374,8 @@ public sealed class ParticleBurstTests
                 [
                     new ParticleFunction(
                         "Position Within Sphere Random",
-                        "at the second point",
-                        new Dictionary<string, DmxValue>(StringComparer.Ordinal) { ["control_point_number"] = new(DmxAttributeType.Whole, 2d) }),
+                        "at a point",
+                        new Dictionary<string, DmxValue>(StringComparer.Ordinal) { ["control_point_number"] = new(DmxAttributeType.Whole, bornAt) }),
                 ],
             },
             PointsAt = then =>
@@ -1389,11 +1390,17 @@ public sealed class ParticleBurstTests
 
         effects.Bursts([burst], Interval, null, tick: 110);
 
+        asked[^1].ShouldBeNull("the moment itself is the maker's now");
         (float Least, float Most) = Span(effects.BurstParticles(1)!);
+
+        if (bornAt == 0)
+        {
+            (Least, Most).ShouldBe((burst.At.At.X, burst.At.At.X), "point 0's place is the burst's");
+            return;
+        }
+
         Least.ShouldBeLessThanOrEqualTo(101f, "the first tick's particles were born where the point was on tick 101");
         Most.ShouldBe(110f);
-        asked[^1].ShouldBeNull("the moment itself is the maker's now");
-        effects.BurstEffect(1)!.ControlPoint(0).At.ShouldBe(burst.At.At);
     }
 
     /// <remarks>
