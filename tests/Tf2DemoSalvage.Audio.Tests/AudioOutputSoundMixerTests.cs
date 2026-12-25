@@ -76,6 +76,7 @@ public sealed class AudioOutputSoundMixerTests
 
         for (int frame = 0; frame < 40; frame++)
         {
+            output.Mixer.HostTime += 0.5f;
             output.Update(SpeechDucking.Engine, 0.1f);
         }
 
@@ -85,6 +86,75 @@ public sealed class AudioOutputSoundMixerTests
         ((IAudioSink)output).SilenceAll();
         output.GainOf(Play(output, "ambient/hum.wav")).ShouldBe(1f, 1e-5f, "a reload plays under its own mix at once, with nothing ducking it");
     }
+
+    /// <summary>
+    /// A voice playing when another install's script comes takes that script's groups: its ids were the old one's, which in a
+    /// smaller script are past the end.
+    /// </summary>
+    [Test]
+    public void Mixer_ReplacedUnderAPlayingVoice_GroupsItByTheNewScript()
+    {
+        using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
+        output.Mixer = SoundMixerConformanceTests.Mixer();
+        int voice = Play(output, "doors/a.wav");
+        output.Update(SpeechDucking.Engine, Frame);
+
+        output.Mixer = SoundMixerConformanceTests.Mixer(
+            "\"R\" { \"Doors\" \"doors/\" \"Player\" \"CHAN_WEAPON\" \"75\" \"75\" \"\" \"\" \"\" \"\" \"\" } \"Default_Mix\" { \"Doors\" \"0.7\" }");
+        output.Update(SpeechDucking.Engine, Frame);
+        output.Update(SpeechDucking.Engine, Frame);
+        output.GainOf(voice).ShouldBe(Device(0.7f), 1e-5f);
+
+        output.Mixer = null;
+
+        for (int frame = 0; frame < 10; frame++)
+        {
+            output.Update(SpeechDucking.Engine, Frame);
+        }
+
+        output.GainOf(voice).ShouldBe(1f, 1e-5f);
+    }
+
+    /// <summary>
+    /// What a soundscape's loop is grouped as (B1019): `CHAN_STATIC`, whatever key it plays under here, at soundlevel 0 where it
+    /// has no place (`EmitAmbientSound`, engine.dll 0x180017150) and at its own where it has one, by no class.
+    /// </summary>
+    [TestCase(false, 0.5f)]
+    [TestCase(true, 0.25f)]
+    public void Update_ASoundscapesLoop_IsGroupedAsAStaticSoundAtItsLevel(bool positioned, float expected)
+    {
+        using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
+        output.Mixer = SoundMixerConformanceTests.Mixer(
+            "\"R\" { \"Other\" \"\" \"\" \"CHAN_WEAPON\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"Classed\" \"\" \"C\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\""
+            + " \"Ambient\" \"ambient/\" \"\" \"CHAN_STATIC\" \"\" \"0\" \"\" \"\" \"\" \"\" \"\""
+            + " \"Placed\" \"ambient/\" \"\" \"CHAN_STATIC\" \"75\" \"75\" \"\" \"\" \"\" \"\" \"\" }"
+            + " \"Default_Mix\" { \"Other\" \"0.1\" \"Classed\" \"0.1\" \"Ambient\" \"0.5\" \"Placed\" \"0.25\" }");
+        SoundscapeSystem system = new(new ActiveLoops(), static name => Hum() with { Key = name }, NullLogger.Instance)
+        {
+            Catalog = SoundscapeCatalog.ForSoundscapes([Room("room", "ambient/room.wav", 1f, positioned ? 0 : null)]),
+        };
+        (float X, float Y, float Z)?[] places = new (float X, float Y, float Z)?[8];
+        places[0] = (0f, 0f, 0f);
+
+        for (int second = 0; second < 5; second++)
+        {
+            system.Update(output, default, (0f, -1f, 0f), second, new Core.Scene.SceneSoundscape(0, 1, places, EntityIndex: 20));
+            output.Update(SpeechDucking.Engine, 1f);
+        }
+
+        for (int frame = 0; frame < 20; frame++)
+        {
+            output.Update(SpeechDucking.Engine, Frame);
+        }
+
+        output.GainOf(output.Voices.ShouldHaveSingleItem()).ShouldBe(Device(0.9f * expected), 2f / 255f);
+    }
+
+    /// <summary>One soundscape of one loop.</summary>
+    private static Soundscape Room(string name, string wave, float volume = 0.75f, int? position = null) => new(
+        name, 1,
+        [new SoundscapeSound(wave, new Core.Primitives.Interval(volume, 0f), new Core.Primitives.Interval(100f, 0f), position, SoundscapeLevel.Normal)],
+        []);
 
     /// <summary>
     /// **A soundscape left behind falls silent on the device, its first loop included** (B1019): the mixer numbered its loops
@@ -117,11 +187,6 @@ public sealed class AudioOutputSoundMixerTests
                     new Core.Scene.SceneSoundscape(soundscape, 0, new (float X, float Y, float Z)?[8], EntityIndex: 20 + soundscape));
             }
         }
-
-        static Soundscape Room(string name, string wave) => new(
-            name, 1,
-            [new SoundscapeSound(wave, new Core.Primitives.Interval(0.75f, 0f), new Core.Primitives.Interval(100f, 0f), null, SoundscapeLevel.Normal)],
-            []);
     }
 
     /// <summary>One mixer: a voice moved to a movie's output keeps its groups, and so does what it is ducked by.</summary>

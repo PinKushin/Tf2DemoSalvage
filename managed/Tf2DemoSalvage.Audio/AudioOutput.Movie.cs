@@ -58,6 +58,7 @@ public sealed unsafe partial class AudioOutput
         if (speakers is not null)
         {
             speakers.StopAll();
+            speakers.Mixer = Mixer;
             speakers.Take(moving, next);
         }
     }

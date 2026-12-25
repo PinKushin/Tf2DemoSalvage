@@ -277,20 +277,25 @@ public sealed class SoundscapeSystem(
     /// </param>
     /// <returns>The mixer's name.</returns>
     /// <remarks>
-    /// *Interpolated:* a soundscape index the catalog has not reads as a soundscape with no key, where the engine starts
-    /// nothing and leaves the last (`c_soundscape.cpp:562`); no shipped demo carries one.
+    /// *Interpolated:* a recorded index the catalog has not reads as a soundscape with no key, where the engine starts
+    /// nothing and leaves the last (`c_soundscape.cpp:562`); no demo here is known to carry one. A free camera that leaves every
+    /// trigger keeps the last one's (<see cref="SoundscapeMixer.Started"/>), as the engine does.
     /// </remarks>
     public string MixerName(SoundMixerChoice? recorded)
     {
-        SoundMixerChoice choice = recorded ??
-            (Current is { } placed ? new SoundMixerChoice(SoundMixerSetter.Soundscape, placed.Index) : default);
-
-        return choice.Setter switch
+        if (recorded is { Setter: SoundMixerSetter.FreezeCam })
         {
-            SoundMixerSetter.FreezeCam => SoundMixer.FreezeCamName,
-            SoundMixerSetter.Soundscape => Catalog?.At(choice.Soundscape)?.SoundMixer ?? SoundMixer.DefaultName,
-            _ => SoundMixer.DefaultName,
+            return SoundMixer.FreezeCamName;
+        }
+
+        Soundscape? started = recorded switch
+        {
+            { Setter: SoundMixerSetter.Soundscape } choice => Catalog?.At(choice.Soundscape),
+            { } => null,
+            null => _mixer.Started,
         };
+
+        return started?.SoundMixer ?? SoundMixer.DefaultName;
     }
 
     /// <summary>What the mixer is playing: the soundscape the listener's params name, or null for none.</summary>

@@ -12,12 +12,6 @@ namespace Tf2DemoSalvage.Audio;
 /// <param name="Threshold"><c>snd_duckerthreshold</c>: the loudest speech, as a fraction of 255, that does not duck.</param>
 public readonly record struct SpeechDucking(bool Off, float ToVolume, float AttackTime, float ReleaseTime, float Threshold)
 {
-    /// <summary>
-    /// <c>snd_disable_mixer_duck</c>'s int nonzero: no mix group ducks another (<see cref="SoundMixer"/>, B1019), whose ducking
-    /// takes this one's attack and release times. "0" by default.
-    /// </summary>
-    public bool MixerOff { get; init; }
-
     /// <summary>engine.dll's registered defaults: off, 0.55, 0.5, 2.5, 0.15.</summary>
     public static SpeechDucking Engine { get; } = new(
         (int)EngineConVars.ByName("snd_ducking_off").Number != 0,

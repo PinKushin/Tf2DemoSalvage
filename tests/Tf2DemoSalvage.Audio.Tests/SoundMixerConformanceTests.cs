@@ -171,6 +171,13 @@ public sealed class SoundMixerConformanceTests
     private static (int[] Groups, float Volume)[] Channel(SoundMixer mixer, string name, float volume) =>
         [(mixer.GroupsOf(new MixSource(name, null, 75), 0), volume)];
 
+    /// <summary>A paint a second of the host's clock after the last, so one that steps the ducking.</summary>
+    private static void Step(SoundMixer mixer, (int[] Groups, float Volume)[] channels, float speechDuck = 1f)
+    {
+        mixer.HostTime += 1f;
+        mixer.Paint(Engine, speechDuck, channels);
+    }
+
     /// <summary>
     /// A voice line ducks the ambience: 0x180026940 sums what each causing group plays at, and a ducked group of lower
     /// priority eases to its share, `(1 - 0.6) * (0.1 / 0.5)` = 0.08 each tenth of a second down and `(1 - 0.6) * (0.1 / 2.5)`
@@ -183,18 +190,18 @@ public sealed class SoundMixerConformanceTests
         (int[] Groups, float Volume)[] hum = Channel(mixer, "ambient/hum.wav", 0.5f);
         (int[] Groups, float Volume)[] talking = [.. hum, .. Channel(mixer, "vo/hello.mp3", 0.21f)];
 
-        mixer.Paint(Engine, 1f, 0.1f, talking);
+        Step(mixer, talking);
         Of(mixer, "ambient/hum.wav").ShouldBe(0.72f * 0.92f, 1e-5f);
         Of(mixer, "vo/hello.mp3").ShouldBe(0.72f, "nothing ducks what is not ducked");
 
         for (int tenth = 0; tenth < 9; tenth++)
         {
-            mixer.Paint(Engine, 1f, 0.1f, talking);
+            Step(mixer, talking);
         }
 
         Of(mixer, "ambient/hum.wav").ShouldBe(0.72f * 0.6f, 1e-5f, "it stops at its share");
 
-        mixer.Paint(Engine, 1f, 0.1f, hum);
+        Step(mixer, hum);
         Of(mixer, "ambient/hum.wav").ShouldBe(0.72f * 0.616f, 1e-5f);
 
         mixer.Settle();
@@ -208,7 +215,7 @@ public sealed class SoundMixerConformanceTests
         SoundMixer mixer = Mixer();
         (int[] Groups, float Volume)[] at = [.. Channel(mixer, "ambient/hum.wav", 0.5f), .. Channel(mixer, "vo/hello.mp3", 20 * 0.01f)];
 
-        mixer.Paint(Engine, 1f, 0.1f, at);
+        Step(mixer, at);
         Of(mixer, "ambient/hum.wav").ShouldBe(0.72f);
     }
 
@@ -219,39 +226,121 @@ public sealed class SoundMixerConformanceTests
         SoundMixer mixer = Mixer();
         (int[] Groups, float Volume)[] line = Channel(mixer, "vo/hello.mp3", 0.5f);
 
-        mixer.Paint(Engine, 1f, 0.1f, [.. Channel(mixer, "ambient/hum.wav", 0.5f), .. line]);
+        Step(mixer, [.. Channel(mixer, "ambient/hum.wav", 0.5f), .. line]);
         float ducked = Of(mixer, "ambient/hum.wav");
         ducked.ShouldBeLessThan(0.72f);
 
-        mixer.Paint(Engine, 1f, 0.1f, Channel(mixer, "ambient/hum.wav", 0f));
+        Step(mixer, Channel(mixer, "ambient/hum.wav", 0f));
         Of(mixer, "ambient/hum.wav").ShouldBe(ducked, "a channel at 0 is not sounding");
     }
 
-    /// <summary>At most every 0.1 s of the clock, whatever the frame rate: `|time - last| &lt; 0.1` returns.</summary>
+    /// <summary>
+    /// At most every 0.1 s of the host's clock, however many frames: `|host_time - last| &lt; 0.1` returns. So none while
+    /// playback is paused, when that clock stands still, and one at once after a seek back, which moves it.
+    /// </summary>
     [Test]
-    public void Paint_BetweenTenths_StepsNothing()
+    public void Paint_ByTheHostsClock_StepsOncePerTenthAndNeverWhileItStands()
     {
         SoundMixer mixer = Mixer();
         (int[] Groups, float Volume)[] talking = [.. Channel(mixer, "ambient/hum.wav", 0.5f), .. Channel(mixer, "vo/hello.mp3", 0.5f)];
-
-        mixer.Paint(Engine, 1f, 0.06f, talking);
-        Of(mixer, "ambient/hum.wav").ShouldBe(0.72f);
-
-        mixer.Paint(Engine, 1f, 0.06f, talking);
+        Step(mixer, talking);
         Of(mixer, "ambient/hum.wav").ShouldBe(0.72f * 0.92f, 1e-5f);
+
+        for (int frame = 0; frame < 100; frame++)
+        {
+            mixer.Paint(Engine, 1f, talking);
+        }
+
+        Of(mixer, "ambient/hum.wav").ShouldBe(0.72f * 0.92f, 1e-5f, "paused");
+
+        mixer.HostTime += 0.06f;
+        mixer.Paint(Engine, 1f, talking);
+        Of(mixer, "ambient/hum.wav").ShouldBe(0.72f * 0.92f, 1e-5f);
+
+        mixer.HostTime += 0.06f;
+        mixer.Paint(Engine, 1f, talking);
+        Of(mixer, "ambient/hum.wav").ShouldBe(0.72f * 0.84f, 1e-5f);
+
+        mixer.HostTime -= 0.5f;
+        mixer.Paint(Engine, 1f, talking);
+        Of(mixer, "ambient/hum.wav").ShouldBe(0.72f * 0.76f, 1e-5f);
     }
 
-    /// <summary>`snd_disable_mixer_duck` stops the steps and is read again by the mix, which then takes every duck as 1.</summary>
+    /// <summary>`priority &lt; other's`, strictly: a causing group of the ducked one's own priority leaves it alone.</summary>
+    [TestCase("20", 0.5f)]
+    [TestCase("21", 0.46f)]
+    public void Paint_ByPriority_DucksOnlyTheLower(string causing, float expected)
+    {
+        SoundMixer mixer = Mixer(
+            "\"R\" { \"Low\" \"hum\" \"\" \"\" \"\" \"\" \"20\" \"1\" \"0\" \"60\" \"40\" "
+            + $"\"High\" \"vo\" \"\" \"\" \"\" \"\" \"{causing}\" \"0\" \"1\" \"100\" \"20\" }}"
+            + " \"Default_Mix\" { \"Low\" \"0.5\" }");
+
+        Step(mixer, [.. Channel(mixer, "hum.wav", 0.5f), .. Channel(mixer, "vo.wav", 0.5f)]);
+
+        Of(mixer, "hum.wav").ShouldBe(expected, 1e-5f);
+    }
+
+    /// <summary>
+    /// At the 80th row the loop breaks without reading its '}' (`0x4f &lt; count`), which is then the name of the first mixer:
+    /// "Default_Mix" is read as a group of it, its '{' as that group's value, and its values as the brace's. So no mixer is
+    /// called "Default_Mix", none is chosen, and everything plays at 1: TF2's own mistake, kept.
+    /// </summary>
+    [TestCase(79, 0.5f)]
+    [TestCase(80, 1f)]
+    public void Read_ATableOfEightyRows_TakesItsClosingBraceAsAMixersName(int rows, float expected)
+    {
+        string script = "\"R\" {" + string.Concat(Enumerable.Range(0, rows - 1).Select(static row => $"\"g{row}\" \"none{row}\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\"\n")) +
+            "\"All\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" } \"Default_Mix\" { \"All\" \"0.5\" } \"Other\" { \"All\" \"0.25\" }";
+        SoundMixer mixer = Mixer(script);
+
+        Of(mixer, "a.wav").ShouldBe(expected);
+        mixer.Choose("}");
+        Of(mixer, "a.wav").ShouldBe(0.5f, "at 79 no mixer has that name and the default stands; at 80 it holds the default's values");
+        mixer.Choose("Other");
+        Of(mixer, "a.wav").ShouldBe(0.25f, "the mixers after it are read as ever");
+    }
+
+    /// <summary>31 characters of a name are kept, of a directory's as of a group's, and a mixer's value is matched to the kept one.</summary>
     [Test]
-    public void Paint_WithTheMixersDuckOff_MixesAtOne()
+    public void Read_ANameOverThirtyOneCharacters_IsCutThere()
+    {
+        string cut = new('a', 31);
+        SoundMixer mixer = Mixer(
+            $"\"R\" {{ \"Long\" \"{cut}b\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" }} \"Default_Mix\" {{ \"Long\" \"0.5\" }} \"{cut}c\" {{ \"Long\" \"0.25\" }}");
+
+        Of(mixer, cut + "z.wav").ShouldBe(0.5f, "the row asks for the first 31");
+        Of(mixer, cut[1..] + "z.wav").ShouldBe(1f);
+        mixer.Choose(cut);
+        Of(mixer, cut + "z.wav").ShouldBe(0.25f);
+    }
+
+    /// <summary>A channel name the loader has not leaves the field as the table was zeroed: `CHAN_AUTO`, not any.</summary>
+    [Test]
+    public void Read_AnUnknownChannelName_IsChannelZero()
+    {
+        SoundMixer mixer = Mixer("\"R\" { \"G\" \"\" \"\" \"CHAN_STREAM\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" } \"Default_Mix\" { \"G\" \"0.5\" }");
+
+        Of(mixer, "a.wav", channel: 0).ShouldBe(0.5f);
+        Of(mixer, "a.wav", channel: 5).ShouldBe(1f);
+    }
+
+    /// <summary>`snd_disable_mixer_duck` is read by the mix itself, which then takes every duck as 1 at once, and stops the steps.</summary>
+    [Test]
+    public void Of_WithTheMixersDuckOff_MixesAtOneAndStepsNothing()
     {
         SoundMixer mixer = Mixer();
         (int[] Groups, float Volume)[] talking = [.. Channel(mixer, "ambient/hum.wav", 0.5f), .. Channel(mixer, "vo/hello.mp3", 0.5f)];
-        mixer.Paint(Engine, 1f, 0.1f, talking);
-        Of(mixer, "ambient/hum.wav").ShouldBeLessThan(0.72f);
+        Step(mixer, talking);
+        float ducked = Of(mixer, "ambient/hum.wav");
+        ducked.ShouldBeLessThan(0.72f);
 
-        mixer.Paint(Engine with { MixerOff = true }, 1f, 0.1f, talking);
-        Of(mixer, "ambient/hum.wav").ShouldBe(0.72f);
+        mixer.DuckingOff = true;
+        Of(mixer, "ambient/hum.wav").ShouldBe(0.72f, "with no paint between");
+
+        Step(mixer, talking);
+        mixer.DuckingOff = false;
+        Of(mixer, "ambient/hum.wav").ShouldBe(ducked, "the duck stayed where it was");
     }
 
     /// <summary>While the speech ducker (B719) is down this one aims at 1, so nothing is ducked twice (`1.0 &lt;= duck`).</summary>
@@ -261,7 +350,7 @@ public sealed class SoundMixerConformanceTests
         SoundMixer mixer = Mixer();
         (int[] Groups, float Volume)[] talking = [.. Channel(mixer, "ambient/hum.wav", 0.5f), .. Channel(mixer, "vo/hello.mp3", 0.5f)];
 
-        mixer.Paint(Engine, 0.99f, 0.1f, talking);
+        Step(mixer, talking, speechDuck: 0.99f);
         Of(mixer, "ambient/hum.wav").ShouldBe(0.72f);
     }
 }

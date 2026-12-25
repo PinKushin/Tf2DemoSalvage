@@ -39,7 +39,7 @@ public sealed class SoundMixer
     private const int MaxName = 31;
     private const int MaxMatches = 8;
 
-    /// <summary>The least the host's clock moves between two steps of the ducking, and the time each step is worth.</summary>
+    /// <summary>The time each step of the ducking is worth, whatever the clock moved.</summary>
     private const float DuckInterval = 0.1f;
 
     /// <summary>A mixer's value for a group it does not name.</summary>
@@ -91,8 +91,9 @@ public sealed class SoundMixer
     private readonly List<(string Name, float[] Values)> _mixers;
 
     private int _chosen = -1;
-    private bool _duckingOff;
-    private float _sinceDuck;
+
+    /// <summary>The host's clock when the ducking last stepped (`0x1804a75b8`).</summary>
+    private double _duckedAt;
 
     private SoundMixer(List<Row> rows, List<Row> groups, List<(string Name, float[] Values)> mixers)
     {
@@ -275,13 +276,30 @@ public sealed class SoundMixer
     /// <param name="name">The mixer's name.</param>
     internal void Choose(string name)
     {
-        int found = _mixers.FindIndex(mixer => Same(mixer.Name, name));
-
-        if (found >= 0)
+        // The present name first, as the engine asks it: every frame but a change ends here.
+        if (_chosen >= 0 && Same(_mixers[_chosen].Name, name))
         {
-            _chosen = found;
+            return;
+        }
+
+        for (int mixer = 0; mixer < _mixers.Count; mixer++)
+        {
+            if (Same(_mixers[mixer].Name, name))
+            {
+                _chosen = mixer;
+                return;
+            }
         }
     }
+
+    /// <summary>`snd_disable_mixer_duck`, which the engine reads at each spatialise and again before a step.</summary>
+    public bool DuckingOff { get; set; }
+
+    /// <summary>
+    /// `host_time`, the clock the ducking steps by (engine.dll `0x1807571c4`, sound services `+0x20`): <see cref="Core.Scene.DemoHost.HostTime"/>,
+    /// which stands still while playback is paused, runs at its speed, and is a movie's own while one records.
+    /// </summary>
+    public float HostTime { get; set; }
 
     /// <summary>A channel's groups, decided once, at its start (<c>0x180027350</c>, <c>0x180025e40</c>).</summary>
     /// <param name="source">What the channel plays, and whose it is.</param>
@@ -352,7 +370,7 @@ public sealed class SoundMixer
 
         foreach (int group in groups)
         {
-            if (!_duckingOff && _groups[group].IsDucked)
+            if (!DuckingOff && _groups[group].IsDucked)
             {
                 least = Math.Min(least, _groups[group].Duck);
             }
@@ -373,28 +391,17 @@ public sealed class SoundMixer
     /// </summary>
     /// <param name="ducking">The ConVars: the attack and release times are the speech ducker's own.</param>
     /// <param name="speechDuck">The speech ducker's duck: below 1, no group ducks another.</param>
-    /// <param name="frameTime">How far the host's clock moved.</param>
     /// <param name="channels">Each channel's groups, and its gain as last spatialised, its mix included.</param>
-    public void Paint(SpeechDucking ducking, float speechDuck, float frameTime, IEnumerable<(int[] Groups, float Volume)> channels)
+    public void Paint(SpeechDucking ducking, float speechDuck, ReadOnlySpan<(int[] Groups, float Volume)> channels)
     {
-        ArgumentNullException.ThrowIfNull(channels);
-
         Choose(Asked);
-        _duckingOff = ducking.MixerOff;
 
-        if (_duckingOff)
+        if (DuckingOff || Math.Abs(HostTime - _duckedAt) < 0.1)
         {
             return;
         }
 
-        _sinceDuck += frameTime;
-
-        if (_sinceDuck < DuckInterval)
-        {
-            return;
-        }
-
-        _sinceDuck = 0f;
+        _duckedAt = HostTime;
 
         if (!Measure(channels))
         {
@@ -408,15 +415,27 @@ public sealed class SoundMixer
                 continue;
             }
 
-            bool ducked = speechDuck >= 1f && _rows.Exists(
-                other => row.Priority < other.Priority && other.CausesDucking && other.Threshold < other.Total);
-            row.Target = ducked ? row.DuckTo : 1f;
+            row.Target = speechDuck >= 1f && IsOver(row) ? row.DuckTo : 1f;
             Step(row, ducking);
         }
     }
 
+    /// <summary>Whether a causing group of higher priority than a row's plays over its threshold.</summary>
+    private bool IsOver(Row row)
+    {
+        foreach (Row other in _rows)
+        {
+            if (row.Priority < other.Priority && other.CausesDucking && other.Threshold < other.Total)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Sums what each causing group plays at; answers whether any ducked group sounds.</summary>
-    private bool Measure(IEnumerable<(int[] Groups, float Volume)> channels)
+    private bool Measure(ReadOnlySpan<(int[] Groups, float Volume)> channels)
     {
         foreach (Row row in _rows)
         {
@@ -470,7 +489,5 @@ public sealed class SoundMixer
             row.Target = 1f;
             row.Duck = 1f;
         }
-
-        _sinceDuck = 0f;
     }
 }

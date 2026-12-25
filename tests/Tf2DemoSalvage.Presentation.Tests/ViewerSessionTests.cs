@@ -4075,10 +4075,13 @@ public sealed class ViewerSessionTests
     /// <summary>
     /// **A freeze cam's mix is asked for while the recorder is in it, and a seek asks for what playing there does** (B1019,
     /// D270): the install's `soundmixers.txt` reaches the sound device, `snd_soundmixer` is the host's own state, and a scrub
-    /// back into the freeze cam, and out before it, finds it as it was. A free camera is in no freeze cam.
+    /// back into the freeze cam, and out before it, finds it as it was. A free camera is in no freeze cam. The freeze cam asks
+    /// for no soundscape (`c_baseplayer.cpp:885-914`), so a recorder who never sent one is no different.
     /// </summary>
-    [Test]
-    public async Task PlaySoundsOver_AcrossAFreezeCamAndSeeksAroundIt_AsksForTheMixOfTheTick()
+    /// <param name="soundscape">What he sends as `m_audio.soundscapeIndex`, or -2 for a demo that never carries it.</param>
+    [TestCase(0)]
+    [TestCase(-2)]
+    public async Task PlaySoundsOver_AcrossAFreezeCamAndSeeksAroundIt_AsksForTheMixOfTheTick(int soundscape)
     {
         string tf = Path.Combine(_folder, "tf");
         Directory.CreateDirectory(Path.Combine(tf, "scripts"));
@@ -4089,7 +4092,8 @@ public sealed class ViewerSessionTests
         _gameFolder = tf;
         using Rig rig = Build();
         byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfSoundMixers(
-            [.. Enumerable.Range(1, 90).Select(static tick => (0, 20, tick is >= 40 and < 70 ? Core.Scene.ObserverModes.FreezeCam : 0))]);
+            [.. Enumerable.Range(1, 90).Select(
+                tick => ((int?)(soundscape < -1 ? null : soundscape), 20, tick is >= 40 and < 70 ? Core.Scene.ObserverModes.FreezeCam : 0))]);
         byte[] synced = DemoWriter.Write(
             DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
         string demo = await WriteDemoBesideTheMap("frozen", synced, 90).ConfigureAwait(false);
@@ -4129,6 +4133,15 @@ public sealed class ViewerSessionTests
             rig.Session.Presenter.FinishSkip();
             Asked().ShouldBe(expected, $"landed on {tick}");
         }
+
+        // What the groups are decided by and the ducking steps by, from the host too: the maker's class, and `host_time`.
+        Core.Scene.DemoHost host = (rig.Session.Presenter.Moments.Source as DemoMoments)?.Host.ShouldNotBeNull()!;
+        string made = (host.Entities?.Get(1)?.ClassName).ShouldNotBeNull("the control: the recorder is there");
+        rig.Session.Presenter.Sound.ClassOf(1).ShouldBe(made);
+        rig.Session.Presenter.Voice.ClassOf(1).ShouldBe(made);
+        rig.Session.Presenter.Sound.ClassOf(33).ShouldBeNull();
+        host.HostTime.ShouldBeGreaterThan(0f);
+        sink.Mixer.ShouldNotBeNull().HostTime.ShouldBe(host.HostTime);
     }
 
     /// <summary>

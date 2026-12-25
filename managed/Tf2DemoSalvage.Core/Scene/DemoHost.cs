@@ -228,6 +228,14 @@ public sealed class DemoHost : IDisposable
     /// </summary>
     public double DrawnTick => PlaybackTick + (_remainder / IntervalPerTick);
 
+    /// <summary>
+    /// `host_time` (engine.dll `0x1807571c4`), which `_Host_RunFrame` writes at each frame's end from the tick count, the
+    /// interval and the remainder (`0x1801a6f4d`-`0x1801a6f68`): demo time, scaled and a movie's own, as the remainder adds up
+    /// `host_frametime` (`Host_FilterTime`, `0x1801a1920`). Both the write and the remainder's (`0x1801a6054`) are passed over
+    /// while playback is paused (`IsPlaybackPaused`, `+0x38`), when no frame here moves either.
+    /// </summary>
+    public float HostTime => (HostTickCount * IntervalPerTick) + (float)_remainder;
+
     /// <summary>Whether `dem_stop` was read.</summary>
     public bool Stopped => _reader.Stopped;
 

@@ -125,7 +125,7 @@ public sealed class VoicePresenter : IDisposable
     private const string SfxName = "?VoiceSfx";
 
     /// <summary>An entity's client class name, for its voice's mix groups (<see cref="SoundPresenter.ClassOf"/>); none by default.</summary>
-    public Func<int, string?> ClassOf { get; init; } = static _ => null;
+    public Func<int, string?> ClassOf { get; set; } = static _ => null;
 
     /// <summary>`voice_steal`, for the steal a voice channel's start may make (B730); null for its default.</summary>
     public int? VoiceSteal { get; set; }

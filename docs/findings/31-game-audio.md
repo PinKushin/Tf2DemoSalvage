@@ -1869,7 +1869,11 @@ is 0.72 for nearly everything. The rules with their addresses are in `SoundMixer
 - **There is a second ducker, and it is on.** The speech ducker (B719) is off by default. This one (`0x180026940`) is not: every tenth
   of a second it adds up what each "causes ducking" group plays at, and turns down each "is ducked" group of lower priority while one
   is over its threshold. In TF2's file a voice line over a fifth of full takes `ambient/water`, `ambient/wind` and seven more folders to 60%.
-  It borrows the speech ducker's attack and release times, and waits while that one is down.
+  It borrows the speech ducker's attack and release times, and waits while that one is down. **But not its clock**: the speech ducker
+  steps by the sound frame, wall time, and this one by `host_time` (`0x1807571c4`), which is the demo's: it stands still in a pause and slows
+  with playback. The first port gave it the sound frame, marked interpolated; reading who writes the address settled it.
+- **A full table breaks the file.** At the 80th row the loader stops without reading the closing brace, takes it for the name of the first mix,
+  and has none called "Default_Mix", so everything plays at 1. TF2's file has 69 rows. Kept, with a test.
 - **Who sets the mix** is published: the freeze cam (`c_baseplayer.cpp:836-839`, `:913-914`, `:930-931`) and a soundscape's
   `soundmixer` key (`c_soundscape.cpp:621-624`, `:705-713`). A soundscape that starts *during* a freeze cam reverts it: its own key is
   refused and the revert for "wrote no mixer" still runs. No soundscape TF2 ships has the key, and nothing in its client.dll or

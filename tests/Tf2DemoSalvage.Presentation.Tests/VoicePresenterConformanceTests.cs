@@ -1254,6 +1254,23 @@ public sealed class VoicePresenterConformanceTests
         (presenter.Channels.InUse, string.Join(",", presenter.Speaking)).ShouldBe((0, speaking));
     }
 
+    /// <summary>
+    /// What a voice channel's mix groups are decided by (B1019): the engine's own name for its sound (0x180364a20), its source
+    /// entity's class, and the level it is started at.
+    /// </summary>
+    [TestCase(false, View, 60)]
+    [TestCase(true, Speaker, 80)]
+    public void Update_AVoiceStarting_IsMixedAsVoiceSfxByItsSourcesClass(bool proximity, int source, int soundLevel)
+    {
+        Recording sink = new();
+        VoicePresenter presenter = Presenter();
+        presenter.ClassOf = static entity => $"C{entity}";
+
+        Run(presenter, sink, Speech(proximity), 9, 20);
+
+        sink.Places.ShouldHaveSingleItem().Mix.ShouldBe(new MixSource("?VoiceSfx", $"C{source}", soundLevel));
+    }
+
     /// <summary>Every channel's part of the state the next pass reads, and the codec of the init in force.</summary>
     private static string ChannelState(VoicePresenter presenter)
     {

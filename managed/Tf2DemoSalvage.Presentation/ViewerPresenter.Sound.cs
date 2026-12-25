@@ -140,6 +140,14 @@ public sealed partial class ViewerPresenter
     {
         // The master gain first, so a change reaches what is already playing and a lost focus silences even a paused frame.
         output.MasterGain = _settingsOwner.MasterGain(focused);
+
+        // Before the frame's starts, which are mixed as they start (B1019).
+        if (_levels.SoundMixer is { } mixer)
+        {
+            mixer.DuckingOff = _settingsOwner.DisableMixerDuck;
+            mixer.HostTime = _client?.Host?.HostTime ?? mixer.HostTime;
+        }
+
         output.MixBy(_levels.SoundMixer);
 
         StepSounds(output, listener, listenerEyes, tick);
@@ -193,11 +201,14 @@ public sealed partial class ViewerPresenter
         DemoHost? host = _client?.Host;
         SceneSoundscape? recorded = SoundPresenter.RecordedSoundscape(host, eyes);
 
-        // `snd_soundmixer` as his client left it, whoever's eyes he watches through; the ears elsewhere are in no freeze cam.
+        // `snd_soundmixer` as the local player's client left it, whoever's eyes he watches through; a free camera is in no freeze
+        // cam. Where the demo carries no soundscape of his, the one simulated here is what sets it, but for his freeze cam.
         // Before the frame's starts, so a landing's play under the mix it lands in (B1019, D270).
         if (_levels.SoundMixer is { } mixer)
         {
-            mixer.Asked = _soundscape.MixerName(eyes is not null && host is { Soundscape: not null } ? host.Entities?.SoundMixer : null);
+            SoundMixerChoice? his = eyes is null ? null : host?.Entities?.SoundMixer;
+            bool simulated = host?.Soundscape is null && his is not { Setter: SoundMixerSetter.FreezeCam };
+            mixer.Asked = _soundscape.MixerName(simulated ? null : his);
         }
 
         // The view entity's own sounds play ahead and in both ears (B724) while the ears are its own, which is where TF2

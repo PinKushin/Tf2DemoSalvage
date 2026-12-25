@@ -4329,9 +4329,12 @@ internal static class SyntheticPlayer
     }
 
     /// <summary>A recorder (entity 1) whose soundscape and observer mode change as given, one packet a tick from 1.</summary>
-    /// <param name="ticks">What he carries at each tick: `m_audio.soundscapeIndex`, `m_audio.entIndex` and `m_iObserverMode`.</param>
+    /// <param name="ticks">
+    /// What he carries at each tick: `m_audio.soundscapeIndex`, null to send no `m_audio`; `m_audio.entIndex`; and
+    /// `m_iObserverMode`, -1 for him made again (another serial in his slot) and alive.
+    /// </param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoOfSoundMixers(params (int Soundscape, int Setter, int ObserverMode)[] ticks)
+    public static byte[] DemoOfSoundMixers(params (int? Soundscape, int Setter, int ObserverMode)[] ticks)
     {
         ArgumentNullException.ThrowIfNull(ticks);
         DemoSchema baseline = Schema(OriginTable.NonLocal);
@@ -4351,19 +4354,34 @@ internal static class SyntheticPlayer
             SyntheticDemo.DataTables(schema),
         ];
 
+        int serial = 0;
+
         for (int index = 0; index < ticks.Length; index++)
         {
             Dictionary<string, PropertyValue> values = new()
             {
                 ["m_vecOrigin"] = PropertyValue.FromVectorXY(index, 0f),
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
-                ["m_audio.soundscapeIndex"] = PropertyValue.FromInt(ticks[index].Soundscape),
-                ["m_audio.entIndex"] = PropertyValue.FromInt(ticks[index].Setter),
-                ["m_iObserverMode"] = PropertyValue.FromInt(ticks[index].ObserverMode),
+                ["m_iObserverMode"] = PropertyValue.FromInt(Math.Max(0, ticks[index].ObserverMode)),
             };
 
+            if (ticks[index].Soundscape is { } soundscape)
+            {
+                values["m_audio.soundscapeIndex"] = PropertyValue.FromInt(soundscape);
+                values["m_audio.entIndex"] = PropertyValue.FromInt(ticks[index].Setter);
+            }
+
+            bool made = index == 0 || ticks[index].ObserverMode < 0;
+            serial += made ? 1 : 0;
+
             byte[] body = decoder.EncodeEntities(
-                [Entity(decoder, PlayerClassId, 1, values) with { UpdateType = index == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta }],
+                [
+                    Entity(decoder, PlayerClassId, 1, values) with
+                    {
+                        SerialNumber = serial,
+                        UpdateType = made ? EntityUpdateType.Enter : EntityUpdateType.Delta,
+                    },
+                ],
                 [],
                 isDelta: index > 0,
                 0,

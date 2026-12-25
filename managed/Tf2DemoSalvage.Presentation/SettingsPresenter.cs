@@ -314,12 +314,12 @@ public sealed class SettingsPresenter
     /// <summary>`snd_delay_sound_shift`, added to a server-timed sound's delay (B732).</summary>
     public float DelaySoundShift => _settings.DelaySoundShift;
 
-    /// <summary>The speech ducker's five ConVars and the mix groups' switch as stored, read every frame as `S_Update` reads them (B719, B1019).</summary>
+    /// <summary>The speech ducker's five ConVars as stored, read every frame as `S_Update` reads them (B719).</summary>
     public Audio.SpeechDucking SpeechDucking => new(
-        _settings.DuckingOff, _settings.DuckToVolume, _settings.DuckerAttackTime, _settings.DuckerReleaseTime, _settings.DuckerThreshold)
-    {
-        MixerOff = _settings.DisableMixerDuck,
-    };
+        _settings.DuckingOff, _settings.DuckToVolume, _settings.DuckerAttackTime, _settings.DuckerReleaseTime, _settings.DuckerThreshold);
+
+    /// <summary>`snd_disable_mixer_duck`: no mix group ducks another (B1019).</summary>
+    public bool DisableMixerDuck => _settings.DisableMixerDuck;
 
     /// <summary>The Volume menu's levels, a tenth apart as TF2's Audio slider is read.</summary>
     private static readonly int[] VolumeSteps = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];

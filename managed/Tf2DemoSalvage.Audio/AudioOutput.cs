@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 
 using Microsoft.Extensions.Logging;
 
@@ -118,7 +119,18 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         public (float X, float Y, float Z)? Origin { get; set; }
 
         /// <summary>The channel's mix groups, `ch +0xc0`, decided at its start (<see cref="SoundMixer.GroupsOf"/>, B1019).</summary>
-        public int[] Groups { get; init; } = [];
+        public int[] Groups { get; private set; } = [];
+
+        /// <summary>What <see cref="Groups"/> is decided by, and the `CHAN_*` with it.</summary>
+        public (MixSource Source, int Channel) Mixed { get; init; }
+
+        /// <summary>Decides its groups by a mixer, whose ids they are, and takes its mix.</summary>
+        /// <param name="mixer">The mixer, or null for none.</param>
+        public void Group(SoundMixer? mixer)
+        {
+            Groups = mixer?.GroupsOf(Mixed.Source, Mixed.Channel) ?? [];
+            Remix(mixer);
+        }
 
         /// <summary>What its groups' mix multiplies the gain by, as last spatialised.</summary>
         public float Mix { get; private set; } = 1f;
@@ -163,8 +175,27 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
     }
 
     /// <summary>TF2's mix groups (B1019), or null to play everything at 1.</summary>
-    /// <remarks>Set before the first start of a session and never swapped under a playing voice, whose groups are its ids.</remarks>
-    public SoundMixer? Mixer { get; set; }
+    /// <remarks>
+    /// Another one groups what is playing afresh, so no voice holds an id of a script no longer read. TF2 reads one a session.
+    /// </remarks>
+    public SoundMixer? Mixer
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value))
+            {
+                return;
+            }
+
+            field = value;
+
+            foreach (Voice voice in _playing)
+            {
+                voice.Level.Group(value);
+            }
+        }
+    }
 
     /// <inheritdoc/>
     void IAudioSink.MixBy(SoundMixer? mixer) => Mixer = mixer;
@@ -696,9 +727,14 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         bool delayed = delay > 0f || (delay < 0f && dynamic);
 
         // A soundscape's key is no channel of the engine's: its loops are CHAN_STATIC (c_soundscape.cpp:1170).
-        int[] groups = Mixer?.GroupsOf(place.Mix, dynamic ? channel : StaticChannel) ?? [];
-        Level level = new() { Gain = gain, Pan = (leftPan, rightPan), Origin = place.Origin, Groups = groups };
-        level.Remix(Mixer);
+        Level level = new()
+        {
+            Gain = gain,
+            Pan = (leftPan, rightPan),
+            Origin = place.Origin,
+            Mixed = (place.Mix, dynamic ? channel : StaticChannel),
+        };
+        level.Group(Mixer);
         level.Aim();
 
         uint left = Source(sample, pitch, Heard(sample, level.Left, level), stream, out uint leftBuffer);
@@ -1136,20 +1172,26 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
 
         // `S_Update_Guts` (0x180031510) last: its paint chooses the mix and steps the groups' ducking, for the next frame's
         // spatialise to hear (B1019).
-        Mixer?.Paint(ducking, _ducker.Duck, frameTime, Mixed());
-    }
+        if (Mixer is not { } mixer)
+        {
+            return;
+        }
 
-    /// <summary>Each channel's groups and its gain as last spatialised.</summary>
-    private IEnumerable<(int[] Groups, float Volume)> Mixed()
-    {
+        _mixed.Clear();
+
         foreach (Voice voice in _playing)
         {
             if (IsPlaying(voice))
             {
-                yield return (voice.Level.Groups, voice.Level.LastVolume);
+                _mixed.Add((voice.Level.Groups, voice.Level.LastVolume));
             }
         }
+
+        mixer.Paint(ducking, _ducker.Duck, CollectionsMarshal.AsSpan(_mixed));
     }
+
+    /// <summary>Each channel's groups and its gain as last spatialised, for the frame's paint; reused.</summary>
+    private readonly List<(int[] Groups, float Volume)> _mixed = [];
 
     /// <summary>
     /// One frame of <c>Voice_Idle</c>'s overdrive (B549): stepped by the host frame time, and every non-voice channel
