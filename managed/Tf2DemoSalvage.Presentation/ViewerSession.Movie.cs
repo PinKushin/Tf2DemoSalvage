@@ -62,8 +62,26 @@ public sealed partial class ViewerSession
         _ = StartMovie(words);
     }
 
+    /// <summary>What the menu's movie has when `host_framerate` says nothing: twice TF2's 30, which is what a clip for an editor wants.</summary>
+    private const float MenuFrameRate = 60f;
+
+    /// <summary>The menu's item: ends the movie being recorded, or begins one in a folder of its own, named by the time.</summary>
+    public void ToggleMovie()
+    {
+        if (_movie is not null)
+        {
+            EndMovie();
+        }
+        else
+        {
+            _ = StartMovie([string.Create(CultureInfo.InvariantCulture, $"movie-{DateTime.Now:yyyyMMdd-HHmmss}/clip")], MenuFrameRate);
+        }
+    }
+
     /// <summary>Begins a movie; its first picture is the next frame a demo draws.</summary>
-    private bool StartMovie(List<string> words)
+    /// <param name="words">What `startmovie` takes after its name.</param>
+    /// <param name="otherwise">The frames a second when `host_framerate` is 0; null for TF2's.</param>
+    private bool StartMovie(List<string> words, float? otherwise = null)
     {
         if (_movie is not null)
         {
@@ -82,9 +100,12 @@ public sealed partial class ViewerSession
             {
                 _movieFailure = null;
 
+                float asked = HostFramerate();
+
                 try
                 {
-                    _movie = MovieRecorder.Start(request, MovieRequest.FrameRate(HostFramerate()), CaptureFolder, out refusal);
+                    _movie = MovieRecorder.Start(
+                        request, MovieRequest.FrameRate(asked > 0f ? asked : otherwise ?? 0f), CaptureFolder, out refusal);
                 }
                 catch (Exception failed) when (failed is IOException or UnauthorizedAccessException)
                 {
@@ -120,7 +141,7 @@ public sealed partial class ViewerSession
             _movieFailure = failed.Message;
         }
 
-        SayMovie(string.Create(CultureInfo.InvariantCulture, $"Stopped recording movie: {movie.Frames} frames, {movie.Frames * movie.FrameSeconds:0.##} seconds"));
+        SayMovie(string.Create(CultureInfo.InvariantCulture, $"Stopped recording movie: {movie.Frames} frames, {movie.Frames * movie.FrameSeconds:0.##} seconds, in {Path.GetDirectoryName(movie.PicturePath("tga"))}"));
     }
 
     /// <summary>

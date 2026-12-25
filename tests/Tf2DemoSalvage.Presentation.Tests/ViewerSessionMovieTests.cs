@@ -159,7 +159,25 @@ public sealed class ViewerSessionMovieTests
         rig.Pictures.Count.ShouldBe(30, "the default rate is 30");
         RiffWave wave = Sound("clip.WAV");
         (wave.SampleRate, wave.Channels, wave.BitsPerSample, wave.Data.Length).ShouldBe((44100, 2, 16, 44100 * 4));
-        rig.Window.Status.ShouldBe("Stopped recording movie: 30 frames, 1 seconds");
+        rig.Window.Status.ShouldBe($"Stopped recording movie: 30 frames, 1 seconds, in {Movies}");
+    }
+
+    [Test]
+    public async Task ToggleMovie_TwiceWithNoHostFramerate_RecordsSixtyASecondInAFolderOfItsOwn()
+    {
+        Rig rig = await Open("--autoplay").ConfigureAwait(false);
+        Run(rig, 10);
+
+        rig.Session.ToggleMovie();
+        Run(rig, 60);
+        rig.Session.ToggleMovie();
+        Run(rig, 5);
+
+        rig.Pictures.Count.ShouldBe(60);
+        string folder = Directory.GetDirectories(Movies).ShouldHaveSingleItem();
+        Path.GetFileName(folder).ShouldStartWith("movie-");
+        Path.GetFullPath(rig.Device.Captured[0]).ShouldBe(Path.Combine(folder, "clip0000.tga"));
+        Sound(Path.Combine(folder, "clip.WAV")).Data.Length.ShouldBe(44100 * 4, "a second");
     }
 
     [Test]

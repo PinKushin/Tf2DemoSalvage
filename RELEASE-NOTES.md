@@ -2,7 +2,7 @@
 
 ## Changes after 0.1.0-beta.72, not released yet
 
-- **A clip can be exported for a video editor (D300).** `tf2demoview <demo> --movie clip 61000 61600 +host_framerate 60` writes every frame between two ticks as an uncompressed picture, and the sound beside them, then exits. While you watch, TF2's own `startmovie` and `endmovie` do the same from a bound key. The files are the ones TF2 writes, numbered TGA pictures and one WAV, so an editor opens them the same way. Every frame is drawn however long it takes, so a slow computer makes a smooth clip too. `host_framerate` now also works while you only watch, as in TF2. See *Export a clip for a video editor* in the user guide.
+- **A clip can be exported for a video editor (D300).** `tf2demoview <demo> --movie clip 61000 61600 +host_framerate 60` writes every frame between two ticks as an uncompressed picture, and the sound beside them, then exits. While you watch, *View > Start or stop recording a movie* does the same, and so do TF2's own `startmovie` and `endmovie` from a bound key. The files are the ones TF2 writes, numbered TGA pictures and one WAV, so an editor opens them the same way. Every frame is drawn however long it takes, so a slow computer makes a smooth clip too. `host_framerate` now also works while you only watch, as in TF2. See *Export a clip for a video editor* in the user guide.
 
 ## Changes in 0.1.0-beta.72
 

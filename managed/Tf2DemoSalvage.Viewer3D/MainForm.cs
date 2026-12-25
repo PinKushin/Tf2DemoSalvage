@@ -174,6 +174,12 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     /// </remarks>
     public const string ScreenshotItemId = "ScreenshotMenuItem";
 
+    /// <summary>Accessible name of the item that starts and stops a movie.</summary>
+    public const string MovieItemName = "Start or stop recording a movie";
+
+    /// <summary>Automation id of the movie item.</summary>
+    public const string MovieItemId = "MovieMenuItem";
+
     /// <summary>Automation id of the borderless full-screen mode item.</summary>
     public const string BorderlessItemId = "BorderlessModeMenuItem";
 
@@ -725,6 +731,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
                 SetSpecular: _session.SetSpecular,
                 SetPhong: _session.SetPhong,
                 Screenshot: _session.CaptureViewportToFile,
+                ToggleMovie: _session.ToggleMovie,
                 SetChosenHud: _session.SetChosenHud,
                 // Posted for the same reason as Export: the menu closes before the dialog opens.
                 ChooseGameFolder: () => BeginInvoke(ChooseGameFolder),
