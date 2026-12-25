@@ -47,9 +47,11 @@ public interface IViewerWindow
     /// <summary>Asks for the viewport to be painted again.</summary>
     public void Redraw();
 
-    /// <summary>Closes the window.</summary>
-    /// <param name="posted">Whether to post the close behind the messages already queued rather than close now.</param>
-    public void Close(bool posted);
+    /// <summary>
+    /// Posts the window's close behind the messages already queued, so the frame that asks is finished first and the idle loop
+    /// ends on the message. Closing at once released the fonts and the device under the frame being drawn (B1027).
+    /// </summary>
+    public void Close();
 
     /// <summary>Leaves full screen.</summary>
     public void LeaveFullScreen();

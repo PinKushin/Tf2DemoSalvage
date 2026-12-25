@@ -1177,17 +1177,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     void IViewerWindow.Redraw() => _viewport.Invalidate();
 
     /// <inheritdoc/>
-    void IViewerWindow.Close(bool posted)
-    {
-        if (posted)
-        {
-            BeginInvoke(Close);
-        }
-        else
-        {
-            Close();
-        }
-    }
+    void IViewerWindow.Close() => BeginInvoke(Close);
 
     /// <inheritdoc/>
     void IViewerWindow.LeaveFullScreen() => SetFullScreen(false);

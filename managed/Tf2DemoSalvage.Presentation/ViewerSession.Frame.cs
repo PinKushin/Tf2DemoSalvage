@@ -233,7 +233,7 @@ public sealed partial class ViewerSession
         _heartbeat?.Dispose();
         _heartbeat = null;
 
-        _window.Close(posted: false);
+        _window.Close();
     }
 
     /// <summary>A measurement's stalls and heartbeat gaps (finding 88); made when its first frame is counted.</summary>
