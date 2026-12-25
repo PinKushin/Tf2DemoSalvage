@@ -76,7 +76,7 @@ public sealed class VoicePresenterConformanceTests
 
         Recording.Play played = sink.Played.ShouldHaveSingleItem();
         (played.Entity, played.Channel, played.Pitch, played.Sample.IsVoiceSource).ShouldBe((View, 8, 1f, true));
-        played.Gain.ShouldBe(0.99426425f, 1e-6f, "soundlevel 60 at the 12 units a local channel is ahead: 1 − 1 / (2^3.5 × 2.977^2.5) (B1038)");
+        played.Gain.ShouldBe(0.99426425f, 1e-6f, "soundlevel 60 at the 12 units a local channel is ahead: 1 − 1 / (2^3.5 × 2.986^2.5) (B1038)");
         played.Left.ShouldBe(played.Right, "a non-proximity voice is sourced at the view entity");
     }
 

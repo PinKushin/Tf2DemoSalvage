@@ -50826,8 +50826,8 @@ Ours had `distance * attenuation / 36`, from a reading of the x86 file (B142), w
 goldsrc's straight line instead (`0x18002a63b`), which was not ported either and now is. The voice of a player and a soundscape's placed loops use the same
 function. As the curve never reaches 0, a one-shot too quiet to hear is now refused by its rounded volumes, which is most of B1021.
 
-*Tested*: fourteen values worked out from the disassembly in a separate program. *Not compared with TF2 by ear or film yet beyond B1023's flame*, whose level
-from across a room is what showed it. Sounds behind walls are still a little loud (B1039), and sounds in a room lack its reverb (B1020).
+*Tested*: values worked out from the disassembly in a separate program. *Measured* against TF2's own film of a flare gun across a room: within a few percent, where
+before a shot could not be told from the room's hum (`docs/measurements/2026-12-25-sound-distance.md`). Nobody has listened to it. Sounds behind walls are still a little loud (B1039), and sounds in a room lack its reverb (B1020).
 
 ## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — OPEN
 

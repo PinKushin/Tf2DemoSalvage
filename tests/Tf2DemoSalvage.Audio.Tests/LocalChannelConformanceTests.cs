@@ -39,7 +39,7 @@ public sealed class LocalChannelConformanceTests
     private const int WeaponChannel = 1;
     private const int VoiceChannel = 2;
 
-    /// <summary>The gain of soundlevel 75 within the first of the curve's distances, 0 to 16 units (<see cref="SoundGainTests"/>).</summary>
+    /// <summary>The gain of soundlevel 75 over the curve's flat start, to 20 units (<see cref="SoundGainTests"/>).</summary>
     private const float Near = 0.99972051f;
 
     /// <summary>The gain at the curve's end.</summary>

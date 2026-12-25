@@ -1343,7 +1343,7 @@ public sealed partial class SoundPresenter(
             // `docs/memory/measure-the-output-not-the-capability.md`, which this is a textbook case
             // of and which was written about a different subsystem.
             //
-            // This is the drop that can silence everything: a one-shot whose gain came out zero is
+            // This is the drop that can silence everything: a one-shot whose volume rounds to zero is
             // discarded here, so a wrong gain curve removes nearly all sound and reports nothing.
             _silenced++;
             _outcome = StartOutcome.Silenced;

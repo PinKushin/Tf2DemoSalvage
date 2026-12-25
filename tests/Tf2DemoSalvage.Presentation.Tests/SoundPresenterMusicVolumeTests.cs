@@ -220,7 +220,7 @@ public sealed class SoundPresenterMusicVolumeTests
         sink.Started.ShouldHaveSingleItem().ShouldBe(gain, 1e-6f);
     }
 
-    /// <summary>Soundlevel 75's gain within the curve's first 16 units (`SoundGainTests`, B1038).</summary>
+    /// <summary>Soundlevel 75's gain over the curve's flat start, to 20 units (`SoundGainTests`, B1038).</summary>
     private const float AtTwelveUnits = 0.99972051f;
 
     /// <remarks>

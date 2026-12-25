@@ -30,6 +30,8 @@ public sealed class SoundGainTests
     [TestCase(75, 4500f, 0.0075f)]
     [TestCase(75, 6000f, 0.001f)]
     [TestCase(75, 9000f, 0.001f)]
+    [TestCase(-5, 0f, 0.99972051f)]
+    [TestCase(-5, 1000f, 0.001f)]
     public void AtDistance_ALevelAndADistance_IsTheEnginesGain(int soundLevel, float distance, float expected)
     {
         SoundGain.AtDistance(soundLevel, distance).ShouldBe(expected, 0.000001f);

@@ -24,7 +24,7 @@ namespace Tf2DemoSalvage.Core.Net;
 /// **The default is a string because Valve's is a string.** `ConVar( "sv_maxspeed", "320", … )`
 /// takes a literal, and the engine parses it on demand — so a declaration that stored `320f` would
 /// have made a decision the engine leaves open, and would be unable to carry `sv_downloadurl`.
-/// <see cref="Number"/> is the parse, at the point of use.
+/// <see cref="Number"/> is the parse.
 /// </remarks>
 public sealed record EngineConVar(
     string Name, string Default, bool Replicated, bool Cheat, bool UserInfo = false, float? Min = null, float? Max = null)
@@ -40,11 +40,14 @@ public sealed record EngineConVar(
     /// **Read as the engine reads it, `atof`** (B823 review 3, Fable; <see cref="ConVarNumber"/>): `"0.1f"`, which
     /// `tf_rd_points_approach_interval` declares, is 0.1 where `float.Parse` threw. Still a throw when no number starts
     /// the default at all.
+    ///
+    /// **Parsed once, when it is declared**: the sound curve reads six of these for every channel of every frame (B1038).
     /// </remarks>
-    public float Number =>
-        ConVarNumber.ReadsANumber(Default)
-            ? ConVarNumber.GetFloat(Default)
-            : throw new InvalidOperationException($"{Name}'s default \"{Default}\" is not a number.");
+    public float Number => float.IsNaN(_number)
+        ? throw new InvalidOperationException($"{Name}'s default \"{Default}\" is not a number.")
+        : _number;
+
+    private readonly float _number = ConVarNumber.ReadsANumber(Default) ? ConVarNumber.GetFloat(Default) : float.NaN;
 }
 
 /// <summary>

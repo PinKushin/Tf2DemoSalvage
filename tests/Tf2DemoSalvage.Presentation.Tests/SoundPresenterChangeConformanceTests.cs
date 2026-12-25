@@ -31,7 +31,7 @@ public sealed class SoundPresenterChangeConformanceTests
 
         sink.Played.ShouldBe([Loop]);
         sink.Pitched.ShouldBe([(Entity, Channel, 1.2f)]);
-        sink.Gained[^1].Gain.ShouldBe(0.5f, 0.001f, "the listener stands on it, so the gain is the new volume, less the curve's last 0.0003");
+        sink.Gained[^1].Gain.ShouldBe(0.5f * 0.99972051f, 1e-6f, "the listener stands on it: the new volume times the curve's start (SoundGainTests)");
     }
 
     [Test]
@@ -137,6 +137,13 @@ public sealed class SoundPresenterChangeConformanceTests
     public void Update_AStartTooFarToHear_IsKeptOnlyForALoop(string name, float away, bool starts)
     {
         PlayedWith([Sound(50, name, volume: 1f) with { OriginX = away }]).ShouldBe(starts ? [name] : []);
+    }
+
+    /// <remarks>To the listener's right, −Y, where the left ear has nothing at all: one ear that hears it is enough.</remarks>
+    [Test]
+    public void Update_AStartHeardInOneEarOnly_IsKept()
+    {
+        PlayedWith([Sound(50, Shot, volume: 1f) with { OriginY = -1000f }]).ShouldBe([Shot]);
     }
 
     /// <summary>
