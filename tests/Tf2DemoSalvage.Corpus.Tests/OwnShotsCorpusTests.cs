@@ -103,6 +103,51 @@ public sealed class OwnShotsCorpusTests
         walk.Dispose();
     }
 
+    /// <summary>
+    /// A medic's bonesaw striking a wall on the October specimen, by hand at tick 6451: the hit sound his client alone makes, on the
+    /// command after the swing's 13 ticks, and one club mark on the map.
+    /// </summary>
+    [Test]
+    public void Frames_ToABonesawStrikingTheMap_MakeItsHitAndItsMark()
+    {
+        const int Bonesaw = 6451, Club = 1 << 7;
+        OwnShotsRig rig = Rig("tf2ds_specimen-2026-10-02");
+        PlayTo(rig, Bonesaw + 5);
+
+        SceneSound hit = rig.Sounds.Made.Where(static one => one.Name.Contains("cbar_hit", StringComparison.OrdinalIgnoreCase)).ShouldHaveSingleItem();
+        ShotImpact mark = rig.Shots.Impacts.Where(static one => !one.FromServer && one.DamageType == Club).ShouldHaveSingleItem();
+        (hit.Tick, mark.Tick, mark.Struck).ShouldBe((Bonesaw, Bonesaw, null));
+    }
+
+    /// <summary>
+    /// A demoman's attack2 on the 2011 specimen, by hand: the refusal at 4483 with the launcher in hand and a bomb just fired, and the
+    /// detonation at 4656 with the bottle out, which `DoClassSpecialSkill` asks the holstered launcher for. The demo carries neither.
+    /// </summary>
+    [Test]
+    public void Frames_ToADemomansDetonation_SoundTheRefusalAndTheBang()
+    {
+        OwnShotsRig rig = Rig("tf2-2011-build4604-spec-pov-cp_granary");
+        DemoHost host = PlayTo(rig, 4700);
+
+        static bool Sticky(SceneSound one) =>
+            one.Name.Contains("stickybomblauncher_det", StringComparison.OrdinalIgnoreCase) || one.Name.Contains("wpn_denyselect", StringComparison.OrdinalIgnoreCase);
+        rig.Sounds.Made.Where(Sticky).Select(static one => $"{one.Tick} {one.Name}")
+            .ShouldBe(["4483 common/wpn_denyselect.wav", "4656 )weapons/stickybomblauncher_det.wav"]);
+        host.Sounds.Where(one => Sticky(one) && one.EntityIndex == host.Entities!.LocalPlayer).ShouldBeEmpty("the server left him out");
+        host.Sounds.Any(one => one.EntityIndex == host.Entities!.LocalPlayer).ShouldBeTrue("the control: it does carry others of his");
+    }
+
+    private static DemoHost PlayTo(OwnShotsRig rig, int tick)
+    {
+        DemoHost? played = null;
+        foreach ((DemoHost host, HostFrame _) in rig.Frames().TakeWhile(at => at.Host.PlaybackTick <= tick))
+        {
+            played = host;
+        }
+
+        return played.ShouldNotBeNull();
+    }
+
     private static List<string> Sounds(DemoHost host) =>
         [.. host.Entities!.ClientSounds!.Made.Select(static one => $"{one.Tick} {one.EntityIndex} {one.Name}")];
 
@@ -119,15 +164,15 @@ public sealed class OwnShotsCorpusTests
         ];
     }
 
-    private static OwnShotsRig Rig()
+    private static OwnShotsRig Rig(string demo = Demo)
     {
         StringWriter said = new();
-        if (Corpus.Demo(Demo) is { } path && OwnShotsRig.Open(File.ReadAllBytes(path), said) is { } rig)
+        if (Corpus.Demo(demo) is { } path && OwnShotsRig.Open(File.ReadAllBytes(path), said) is { } rig)
         {
             return rig;
         }
 
-        Assert.Ignore($"{Demo}.dem, the game or its map is not available. {said}");
+        Assert.Ignore($"{demo}.dem, the game or its map is not available. {said}");
         throw new InvalidOperationException("unreachable: Assert.Ignore throws");
     }
 }

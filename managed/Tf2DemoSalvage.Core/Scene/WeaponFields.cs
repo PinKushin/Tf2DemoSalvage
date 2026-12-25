@@ -120,11 +120,26 @@ public record struct WeaponSent(
     /// `CPredictionCopy`'s compare of the networked fields (`predictioncopy.cpp:900-934`): the times that have one within
     /// `TD_MSECTOLERANCE`, 0.001 (`basecombatweapon_shared.cpp:2578-2580`, `tf_weaponbase.cpp:238-246`), the rest exactly.
     /// </summary>
+    /// <remarks>
+    /// **Only `FTYPEDESC_INSENDTABLE` fields** (`predictioncopy.cpp:1053-1056`). Several fields are sent and predicted without the flag,
+    /// so TF2 keeps its own value and calls no error on them: `m_flChargedDamage` and the Classic's `m_bCharging`
+    /// (`tf_weapon_sniperrifle.cpp:80`, `:121`), and those declared with `DEFINE_FIELD`, which is `FTYPEDESC_SAVE` (`datamap.h:137`):
+    /// `m_flDetonateTime`, `m_bFirstHit`, a minigun's `m_iWeaponState` and every `m_flChargeBeginTime` but the bow's, which declares it
+    /// again with the flag (`tf_weapon_compound_bow.cpp:43`). *Not compared, though the engine does:* the fields this record does
+    /// not hold (B946).
+    /// </remarks>
     /// <param name="networked">What the packet left.</param>
+    /// <param name="className">The weapon's class.</param>
     /// <returns>Whether nothing differs.</returns>
-    public readonly bool Agrees(WeaponSent networked) =>
+    public readonly bool Agrees(WeaponSent networked, string? className) =>
         (this with
         {
+            ChargedDamage = networked.ChargedDamage,
+            Charging = networked.Charging,
+            DetonateTime = networked.DetonateTime,
+            FirstHit = networked.FirstHit,
+            WeaponState = className == "CTFMinigun" ? networked.WeaponState : WeaponState,
+            ChargeBeginTime = className == "CTFCompoundBow" ? ChargeBeginTime : networked.ChargeBeginTime,
             NextPrimaryAttack = Within(NextPrimaryAttack, networked.NextPrimaryAttack),
             NextSecondaryAttack = Within(NextSecondaryAttack, networked.NextSecondaryAttack),
             TimeWeaponIdle = Within(TimeWeaponIdle, networked.TimeWeaponIdle),

@@ -160,6 +160,153 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// `CTFWeaponBaseMelee::Holster` (`tf_weaponbase_melee.cpp:140-161`): the swing in the air is forgotten and the crit owed to the next
+    /// one with it, so a switch away and back lands nothing. The control is the same command with no switch between.
+    /// </summary>
+    [TestCase(true, 0, 0)]
+    [TestCase(false, 2, 1)]
+    public void Run_ASwingHolstered_NeverLands(bool switches, int nextCrit, int smacks)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(className: "CTFShovel");
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 10.2f };
+        player.NextMeleeCrit = 2;
+        TfWeaponPrediction prediction = new(Guns(), hooks: null, items: null);
+
+        prediction.Run(list, Command(10f, 0, select: switches ? OtherWeapon : 0), firstTime: true);
+        player.NextMeleeCrit.ShouldBe(nextCrit);
+        prediction.Run(list, Command(10.3f, 0), firstTime: true);
+
+        list.OwnSmacks.Count.ShouldBe(smacks);
+    }
+
+    /// <summary>
+    /// `m_iConsecutiveShots` is networked and in no prediction table (`tf_weaponbase.cpp:209`, `:231-247`), so nothing puts it back before
+    /// a command runs again: TF2's count takes the same shot twice, and its spread with it, until a packet says otherwise.
+    /// </summary>
+    [Test]
+    public void Run_AShotPredictedAgain_CountsAgainAsTheEngines()
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFScatterGun", reloadsSingly: true);
+        WeaponSent before = weapon.Weapon;
+        TfWeaponPrediction prediction = new(Guns(), hooks: null, items: null);
+
+        prediction.Run(list, Aimed(10f), firstTime: true);
+        weapon.Weapon = before;
+        prediction.Run(list, Aimed(10f), firstTime: false);
+
+        weapon.ConsecutiveShots.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// `FireJar` asks nothing about the first time (`tf_weapon_jar.cpp:133-139`), and a think outside the player's own command is held back by
+    /// no prediction rule, so a throw run again after its jar was tossed (a round trip above a tenth of a second and an error) tosses,
+    /// and sounds, again in TF2.
+    /// </summary>
+    [Test]
+    public void Run_AThrowPredictedAgainAfterItsToss_TossesAgainAsTheEngines()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFJar", reloadsSingly: false, clip: -1, ammo: 1);
+        list.IntervalPerTick = 100f; // so that a tenth of a second on is tick 0, which the list is at
+        (WeaponSent sent, PlayerSent told) = (weapon.Weapon, player.PlayerNetworked);
+        TfWeaponPrediction prediction = Prediction();
+
+        prediction.Run(list, Command(10f, InAttack), firstTime: true);
+        (weapon.Weapon, player.PlayerNetworked) = (sent, told);
+        prediction.Run(list, Command(10f, InAttack), firstTime: false);
+
+        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, "single_shot"), new OwnSound(WeaponIndex, "single_shot")]);
+    }
+
+    /// <summary>
+    /// `DoClassSpecialSkill` is shared code and a demoman's asks his sticky launcher (`tf_player_shared.cpp:12353-12360`), so its sounds are
+    /// the client's as well from a melee weapon's `SecondaryAttack` (`tf_weaponbase_melee.cpp:234-250`), every tenth of a second
+    /// (`tf_weaponbase.cpp:2630-2642`), and once a press while any weapon is busy (`:2388-2392`). The grenade launcher's own
+    /// `SecondaryAttack` is `GAME_DLL` (`tf_weapon_grenadelauncher.cpp:491-502`). They are the launcher's sounds, by the launcher's bombs.
+    /// </summary>
+    [TestCase("CTFBottle", false, 1f, "special3", 10.1f)]
+    [TestCase("CTFBottle", false, 0.1f, "special2", 10.1f)]
+    [TestCase("CTFBottle", true, 1f, "special3", 0f)]
+    [TestCase("CTFGrenadeLauncher", true, 1f, "special3", 0f)]
+    [TestCase("CTFGrenadeLauncher", false, 1f, null, 0f)]
+    public void Run_ADemomansAttack2_SoundsHisHolsteredLauncher(string className, bool busy, float age, string? slot, float nextSecondary)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: 4);
+        player.PlayerClass = 4;
+        player.PlayerNetworked = player.PlayerNetworked with { NextAttack = busy ? 11f : 0f };
+        ClientEntity launcher = list.Create(Launcher);
+        (launcher.IsTfWeapon, launcher.WeaponOwner, launcher.PipebombCount) = (true, Player, 1);
+        launcher.Item = new SceneItem(Launcher, "CTFPipebombLauncher", null, new EconAttributeWire([], [], HasValidItemId: true), IsWeapon: true);
+        ClientEntity bomb = list.Create(Bomb);
+        (bomb.Launcher, bomb.ProjectileSpawnTime) = (Launcher, 10f - age);
+
+        Prediction().Run(list, Command(10f, InAttack2), firstTime: true);
+
+        list.OwnSounds.ShouldBe(slot is null ? [] : [new OwnSound(Launcher, slot)]);
+        weapon.Weapon.NextSecondaryAttack.ShouldBe(nextSecondary);
+        launcher.WeaponUnpredicted.LastDenySoundTime.ShouldBe(slot == "special2" ? 11f : 0f);
+    }
+
+    private const int Launcher = 61;
+
+    /// <summary>
+    /// With no sticky launcher `DoClassSpecialSkill` charges behind a shield, which is not predicted here (B947) and refuses, and
+    /// without a shield does nothing (`tf_player_shared.cpp:12361-12370`): the command commits and the latch says so.
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void Run_ADemomansAttack2WithNoLauncher_RefusesOnlyBehindAShield(bool shield, bool latched)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 4, className: "CTFBottle");
+        if (shield)
+        {
+            WearShield(list, player);
+        }
+
+        Prediction().Run(list, Command(10f, InAttack2), firstTime: true);
+
+        weapon.WeaponLocal.InAttack2.ShouldBe(latched);
+    }
+
+    /// <summary>`CanPerformSecondaryAttack` is true whatever the time only behind a demo shield (`tf_weaponbase.cpp:5851-5860`).</summary>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void Run_AStickyLauncherWaitingForItsSecondary_DetonatesOnlyBehindAShield(bool shield, int sounds)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = WithBomb(age: 1f);
+        weapon.Weapon = weapon.Weapon with { NextSecondaryAttack = 11f };
+        if (shield)
+        {
+            WearShield(list, player);
+        }
+
+        Prediction().Run(list, Aimed(10f, InAttack2), firstTime: true);
+
+        list.OwnSounds.Count.ShouldBe(sounds);
+    }
+
+    private static void WearShield(ClientEntityList list, ClientEntity player)
+    {
+        ClientEntity shield = list.Create(62);
+        shield.ClassName = "CTFWearableDemoShield";
+        shield.MoveParent = player;
+    }
+
+    /// <summary>
+    /// `EndClassSpecialSkill` ends a charge and nothing else (`tf_player_shared.cpp:12389-12416`, `tf_wearable_weapons.cpp:72-87`), so a
+    /// demoman who is not charging swings, and sounds, as anyone does. The charging one is the refusal test's `DemomanSwing`.
+    /// </summary>
+    [Test]
+    public void Run_ADemomansSwing_Sounds()
+    {
+        (ClientEntityList list, _, _, _) = BuildMelee(playerClass: 4, className: "CTFBottle");
+        int number = Enumerable.Range(1, 10000).First(candidate => RollFor(candidate, MeleeMask) >= 1500);
+
+        Prediction().Run(list, Command(10f, InAttack, number: number), firstTime: true);
+
+        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, "melee_miss")]);
+    }
+
+    /// <summary>
     /// `FireJar` sets `TossJarThink` a tenth of a second on (`tf_weapon_jar.cpp:133-139`), `TIME_TO_TICKS( curtime + 0.1 )`: at 0.015 a
     /// tick and 10 seconds, tick 673.
     /// </summary>

@@ -157,6 +157,9 @@ public static class EngineConVars
         new("tf_weapon_criticals_bucket_bottom", "-250.0", Replicated: true, Cheat: true),
         new("tf_weapon_criticals_bucket_default", "300.0", Replicated: true, Cheat: true),
 
+        // The predicted airblast's cost (`tf_weapon_flamethrower.cpp:70`).
+        new("tf_flamethrower_burstammo", "20", Replicated: true, Cheat: true),
+
         // **The sound curve's parameters** (`SoundGain`). All four read out of `engine.dll`'s own
         // ConVar registrations, which is the only source that has them: the engine-side sound
         // cvars are absent from the whole SDK checkout.

@@ -1335,6 +1335,9 @@ public sealed partial class TfWeaponPredictionConformanceTests
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildFlamethrower(FlameIdle, ammo);
         AttributeHooks? hooks = attribute is null ? null : OwnAttribute(player, attribute, value);
 
+        // As every host has them: a name `EngineConVars` does not declare throws, which stopped any demo of a pyro's airblast.
+        list.ConVars = new Tf2DemoSalvage.Core.Net.ServerConVars();
+
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack2), firstTime: true);
 
         (weapon.Weapon.WeaponState, weapon.Sequence, weapon.Weapon.NextSecondaryAttack, weapon.Weapon.NextPrimaryAttack)
@@ -2571,6 +2574,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
                 buttons = InAttack;
                 player.PlayerClass = 4;
+                player.Conditions = new PlayerConditions(1 << PlayerConditions.ShieldCharge, 0, 0, 0, 0);
                 break;
             case Refusal.AttackWhileDisguised:
                 // `RemoveDisguise` changes conditions, which this port does not predict.

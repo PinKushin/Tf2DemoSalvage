@@ -509,6 +509,7 @@ public sealed class CommandBufferConformanceTests
                 .. Enumerable.Range(101, 20).Select(static tick => SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick)),
             ]));
         bool fired = false;
+        List<int> thinksAt = [];
         using DemoHost host = new(
             [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
             SyntheticDemo.DefaultProtocol,
@@ -518,6 +519,7 @@ public sealed class CommandBufferConformanceTests
                 LocalPrediction = static (_, input, _) => new PredictedFrame([.. input.Commands.Select(command => new PredictedCommand(-1, default, command.Sequence))]),
                 CommandSimulation = (list, _, _) =>
                 {
+                    thinksAt.Add(list.PredictionTickCount);
                     if (!fired && list.Get(Weapon) is { } weapon)
                     {
                         fired = true;
@@ -531,6 +533,10 @@ public sealed class CommandBufferConformanceTests
             host.RunFrame(host.IntervalPerTick);
         }
 
+        // `gpGlobals->tickcount`, which a jar's think waits by: the client's, so it runs on with the frames.
+        thinksAt.Distinct().Count().ShouldBeGreaterThan(5);
+        thinksAt.ShouldBe(thinksAt.Order());
+        thinksAt[^1].ShouldBe(host.ClientTick);
         fired.ShouldBeTrue("the control: the command ran");
         host.MuzzleFlashes.All.Count(static flash => flash is { Weapon: Weapon, Viewmodel: null, Owner: 1 }).ShouldBe(flashes);
         host.MuzzleFlashes.All.Count.ShouldBe(flashes);
@@ -544,7 +550,61 @@ public sealed class CommandBufferConformanceTests
     {
         WeaponSent predicted = new(1f, 2f, 3f, 1, -1, 1, -1, 2, false, 0, false, 0f, 0f, 0f, 0f, LastFireTime: 4f);
 
-        predicted.Agrees(predicted with { NextPrimaryAttack = 1f + later, LastFireTime = 4f + later, Clip1 = clip }).ShouldBe(agrees);
+        predicted.Agrees(predicted with { NextPrimaryAttack = 1f + later, LastFireTime = 4f + later, Clip1 = clip }, null).ShouldBe(agrees);
+    }
+
+    private static readonly (string Name, Func<WeaponSent, float, WeaponSent> Moved)[] Times =
+    [
+        ("m_flNextPrimaryAttack", static (sent, by) => sent with { NextPrimaryAttack = by }),
+        ("m_flNextSecondaryAttack", static (sent, by) => sent with { NextSecondaryAttack = by }),
+        ("m_flTimeWeaponIdle", static (sent, by) => sent with { TimeWeaponIdle = by }),
+        ("m_flLastCritCheckTime", static (sent, by) => sent with { LastCritCheckTime = by }),
+        ("m_flReloadPriorNextFire", static (sent, by) => sent with { ReloadPriorNextFire = by }),
+        ("m_flLastFireTime", static (sent, by) => sent with { LastFireTime = by }),
+        ("m_flEffectBarRegenTime", static (sent, by) => sent with { EffectBarRegenTime = by }),
+    ];
+
+    /// <summary>Each of the seven fields with `TD_MSECTOLERANCE`, alone (`basecombatweapon_shared.cpp:2578-2580`, `tf_weaponbase.cpp:239-245`).</summary>
+    [Test]
+    public void Agrees_EachTimeWithATolerance_HasAThousandth([Range(0, 6)] int field)
+    {
+        (string name, Func<WeaponSent, float, WeaponSent> moved) = Times[field];
+
+        default(WeaponSent).Agrees(moved(default, 0.0005f), null).ShouldBeTrue(name);
+        default(WeaponSent).Agrees(moved(default, 0.002f), null).ShouldBeFalse(name);
+    }
+
+    /// <summary>
+    /// Only `FTYPEDESC_INSENDTABLE` fields are compared (`predictioncopy.cpp:1053-1056`), and these are networked without the flag:
+    /// `DEFINE_FIELD` is `FTYPEDESC_SAVE` (`datamap.h:137`). A rifle's charge and the Classic's (`tf_weapon_sniperrifle.cpp:80`, `:121`),
+    /// a sticky launcher's (`tf_weapon_pipebomblauncher.cpp:62`) where the bow's has the flag (`tf_weapon_compound_bow.cpp:43`), the
+    /// minigun's state (`tf_weapon_minigun.cpp:58`) where the flamethrower's has it (`tf_weapon_flamethrower.cpp:216`), the Loose
+    /// Cannon's fuse (`tf_weapon_grenadelauncher.cpp:66`) and the Hot Hand's first slap (`tf_weapon_slap.cpp:48`).
+    /// </summary>
+    [TestCase("CTFSniperRifle", "charged", true)]
+    [TestCase("CTFSniperRifleClassic", "charging", true)]
+    [TestCase("CTFPipebombLauncher", "charge", true)]
+    [TestCase("CTFFlameThrower", "charge", true)]
+    [TestCase("CTFCompoundBow", "charge", false)]
+    [TestCase("CTFMinigun", "state", true)]
+    [TestCase("CTFFlameThrower", "state", false)]
+    [TestCase("CTFCannon", "fuse", true)]
+    [TestCase("CTFSlap", "slap", true)]
+    [TestCase("CTFCompoundBow", "nofire", false)]
+    public void Agrees_AFieldTheEngineDoesNotCompare_IsPassedOver(string className, string field, bool agrees)
+    {
+        WeaponSent networked = field switch
+        {
+            "charged" => default(WeaponSent) with { ChargedDamage = 50f },
+            "charging" => default(WeaponSent) with { Charging = true },
+            "charge" => default(WeaponSent) with { ChargeBeginTime = 5f },
+            "state" => default(WeaponSent) with { WeaponState = 2 },
+            "fuse" => default(WeaponSent) with { DetonateTime = 5f },
+            "slap" => default(WeaponSent) with { FirstHit = true },
+            _ => default(WeaponSent) with { NoFire = true },
+        };
+
+        default(WeaponSent).Agrees(networked, className).ShouldBe(agrees);
     }
 
     /// <summary>The numbers of the commands whose shots were handed on as predicted for the first time.</summary>

@@ -51930,7 +51930,11 @@ the engine's histories, a small snap, and ours does not.
 a thousandth of a second and the rest exactly (`WeaponSent.Agrees`), and a difference runs the outstanding commands again from the
 packet's state, as `RestoreEntityToPredictedFrame` is skipped after an error. **The reset of the histories is still
 missing**, so there is no snap here. A refused command's slot does disagree and does run again, which leaves the packet's
-values, the same as before.
+values, the same as before. Only fields with `FTYPEDESC_INSENDTABLE` are compared, as in the engine: a rifle's charge, a sticky's, the
+minigun's state and the like are networked without it. *Not compared, though the engine does*, because the port does not hold them:
+a weapon's `m_hOwner`, `m_iViewModelIndex`, `m_iWorldModelIndex`, `m_nViewModelIndex`, `m_bDisguiseWeapon`,
+`m_bBeingRepurposedForTaunt` and a flamethrower's `m_bCritFire`; and of a view model everything but its flash counter
+(`baseviewmodel_shared.cpp:601-620`).
 **Why the reset is not ported yet.** The comparison is only faithful for a command whose frame was predicted whole. A refused
 command (`TfWeaponPrediction`'s `Refuse`) commits nothing but the buttons, so its slot holds the packet's old values, and a
 comparison would see an error where the engine predicted correctly. It becomes faithful once refused paths are rare
@@ -51957,9 +51961,10 @@ control is the server's own shot count, the changes of his weapon's `m_flLastFir
 | melee hit sound and mark | none in 26 demos | none | made (fists, bonesaw, bat, Eviction Notice, wrench on the world) |
 | reload sound | none | the stock launcher's for the Original | the engine's (below) |
 | sticky detonation and refusal, launcher in hand | only while it reloads | none | made, once a command as TF2's client does |
-| the same with another weapon in hand | all (53 on one demo with the grenade launcher) | heard | unchanged |
+| the same with another weapon in hand | all (53 on one demo with the grenade launcher) | the demo's alone | the demo's, and the client's own with a melee weapon out or any weapon reloading (`DoClassSpecialSkill` is shared code); the grenade launcher's attack2 is the server's |
+| a demoman's melee swing | none | none | made, unless it ends a shield charge |
 | sticky and Loose Cannon charge | none | none | made, and stopped |
-| jar toss | the server's | heard once | twice, as in TF2: its think runs outside prediction on both sides |
+| jar toss | the server's | heard once | twice, as TF2's source has it (read, not heard): its think runs outside prediction on both sides |
 | hard landing, and a slam into a wall | none | landing lost | made |
 | railgun beam, no-scope fizzle, MvM upgraded shot | none | none | made; tested, seen on no demo |
 | first-person muzzle flash | his view model's counter, sent to him | drawn | drawn, at the command |
@@ -51998,9 +52003,24 @@ was wrong.
   scattergun reloads carry their own names and were right. `ReloadSingly` and `DefaultReload` also play `WeaponSound( RELOAD )` on
   the client for four weapon classes (`ShouldPlayClientReloadSound`), which was missing too.
 
-*Measured, not explained:* the reload is 1 to 6 ticks later here than in TF2 (3 on average) while the shots around it fall within
-a tick or two, and it was as late before the fix; its event's place in the view model's animation was not traced. Shots and
-reloads alike are about 4 dB quieter than TF2's recording. The late rocket and trail are B1024.
+*The levels, explained.* Shots and reloads were about 4 dB quieter than TF2's. `SND_Spatialize` puts the view entity's own sound 12
+units ahead, inside his model's radius, where its weight is mono and its ears are summed, 1.8 an ear (B724). The viewer handed every
+sound a radius of 0 and no origin to follow: `LevelSystems.Client`, which the lookup asks, was added with `57e4eff67` and set by no
+one, so **on main no sound follows its entity either**. It is `required` now. *Measured* on `b945sticky.dem`, each ear's gain on
+the shipped wave (TF2, before, after): the pan's hit 0.85, 0.46, 0.92 to 0.95; the grenade launcher 0.67, 0.59, 0.99; a sticky's crit 0.67,
+0.58, 1.00. What is left is B1020: TF2 sends part of each sound through the room's reverb, more of a loud one, and a second copy
+of each shot comes 160 ms behind at about 0.37. Without it his own shots are now 3.5 dB louder than TF2's direct sound.
+
+*The reload's timing, not settled.* It is 1 to 6 ticks later here than in TF2's film, but **they are not the same sound**. The film was made with
+the view model hidden, and no other sound of a view model's animation is in it (the pistol's reload, the shotgun's cock). TF2's
+reload is heard as the loop begins, where `ReloadSingly` runs; ours is the view model's event, 8% into the loop. The published source
+plays nothing there on the client for a rocket launcher (`ShouldPlayClientReloadSound`), and the pistol's, shotgun's, scattergun's and
+grenade launcher's own reload waves are indeed absent. So TF2 may play two. *Next*: a film with `r_drawviewmodel 1`, or the shipped
+client's `CTFRocketLauncher` in a decompiler. Where TF2's film does have a view model's sound (the grenade launcher's drum at 47 and 67
+of `b945sticky.dem`), ours is as far off as the shots are. The late rocket and trail are B1024.
+
+**A crash found with the probe:** `tf_flamethrower_burstammo` was not declared in `EngineConVars`, so any demo whose recorder airblasts as a
+pyro threw as the command was predicted. Main has it, since B862. It stopped `tf2-2010-build4231-spec-pov-cp_granary`.
 
 **Found with it and fixed.** A frame that reads a delta predicts twice, and the second pass forgot the first's landings, so the
 recorder's landing sounds were lost whenever the first pass ran the command. And a sticky launcher with attack2 held and bombs
@@ -52018,13 +52038,24 @@ as often as the server counts.
 `m_iPipebombCount`, the server's, is not yet 0, so one press sounds three to five times in a row, each cutting the last off. On
 `rgl-pug-2026-08-10-pov` the client makes 292 and the demo carries 109 more with the launcher held, the ones pressed while it was
 busy (`ItemBusyFrame`, `tf_weapon_pipebomblauncher.cpp:408-423`). *Not explained:* the same prediction rules should leave
-him out of those as well, and the file has them.
+him out of those as well, and the file has them. The repeats are read from the source, not heard: `b945sticky.dem` holds one sticky
+and one detonation, on a listen server, whose answer comes back at once.
+
+**What ends a charge.** Neither wave loops (4.0 and 3.46 seconds, no cue and no loop chunk), so one left running by a death or a switch the
+server made ends by itself, in TF2 and here. A skip ahead past its release stops it (`Update_ASkipAheadPastAStopTheClientMade_StopsWhatPlays`):
+his prediction runs through a skip and its `StopSound` does not pass `CL_DispatchSound`. A seek into a charge starts nothing, as for
+every sound that does not loop (B550).
+
+**What a command run again does twice, in TF2 as well.** `m_iConsecutiveShots` is in no prediction table, so the shot counts again until a
+packet corrects it; and a throw run again after its toss tosses again. Both have a test that says so.
 
 **Still open:**
-- the reload's 1 to 6 ticks, above;
+- the reload's source and timing, above;
 - the SMG, measured on no demo;
-- nobody has looked at the beam, the fizzle, a melee mark or the Scottish Resistance's refusals, or listened to the charge,
-  the jar or the upgraded shot.
+- the Scottish Resistance's client also calls each bomb's `Detonate()`, whose screen shake it runs (`basegrenade_shared.cpp:281-305`); not
+  ported;
+- nobody has looked at the beam, the fizzle, a melee mark (the one filmed swing met a beach ball) or the Scottish Resistance's
+  refusals, or listened to the charge, the jar or the upgraded shot.
 
 A weapon or state that B947 still refuses fires, sounds and flashes nothing for him; that is B947's to close.
 

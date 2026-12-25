@@ -603,6 +603,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 ShutdownPredictable(entity);
             }
 
+            // `if ( m_bResetParity != m_bOldResetParity ) WeaponReset()` (`tf_weaponbase.cpp:3520-3523`), of what the client keeps
+            // and no packet tells: the minigun's barrel, and a melee weapon's swing in the air (`tf_weaponbase_melee.cpp:73-81`).
+            if (entity.ResetParity != entity.OldResetParity)
+            {
+                entity.OldResetParity = entity.ResetParity;
+                entity.Barrel = default;
+                entity.WeaponUnpredicted = entity.WeaponUnpredicted with { SmackTime = -1f };
+            }
+
             if (entity.IsMinigun)
             {
                 MinigunDataChanged(entity, created);
@@ -641,8 +650,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>
-    /// What `CTFMinigun::OnDataChanged` (`tf_weapon_minigun.cpp:1124-1146`) does to the barrel: its base's `WeaponReset` on
-    /// a moved `m_bResetParity` (`tf_weaponbase.cpp:3520-3523`), then `WeaponSoundUpdate`'s stop of an idle gun still
+    /// What `CTFMinigun::OnDataChanged` (`tf_weapon_minigun.cpp:1124-1146`) does to the barrel after its base's: `WeaponSoundUpdate`'s stop of an idle gun still
     /// turning, which only a gun with spin sounds takes (`:1383-1402`).
     /// </summary>
     /// <param name="minigun">The weapon.</param>
@@ -655,12 +663,6 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </remarks>
     private void MinigunDataChanged(ClientEntity minigun, bool created)
     {
-        if (minigun.ResetParity != minigun.OldResetParity)
-        {
-            minigun.Barrel = default;
-            minigun.OldResetParity = minigun.ResetParity;
-        }
-
         int state = minigun.Weapon.WeaponState;
         bool wound = state > MinigunBarrel.Idle;
         if (minigun.WeaponOwner == LocalPlayer && wound != minigun.PrevMinigunState > MinigunBarrel.Idle && (!created || state == MinigunBarrel.Firing))

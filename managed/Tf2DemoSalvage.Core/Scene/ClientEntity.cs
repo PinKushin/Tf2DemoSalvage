@@ -885,7 +885,7 @@ public sealed class ClientEntity
     /// <summary>A minigun's `m_iPrevMinigunState`, its state at its last `OnDataChanged` (`tf_weapon_minigun.cpp:1145`).</summary>
     internal int PrevMinigunState { get; set; }
 
-    /// <summary>A minigun's `m_bResetParity` (`tf_weaponbase.cpp:213`), and the one its last `OnDataChanged` saw.</summary>
+    /// <summary>A TF weapon's `m_bResetParity` (`tf_weaponbase.cpp:213`), and the one its last `OnDataChanged` saw.</summary>
     internal bool ResetParity { get; set; }
 
     /// <inheritdoc cref="ResetParity"/>
@@ -1495,7 +1495,7 @@ public sealed class ClientEntity
     /// <returns>Whether what the packet left is what that command was predicted to leave; true for any other entity.</returns>
     internal bool WeaponAgrees(int acknowledged) =>
         (!IsTfWeapon && !IsViewModel) || PredictedFrame(acknowledged) is not { } told ||
-        (told.Fields.MuzzleFlashParity == MuzzleFlashParity && (!IsTfWeapon || told.Fields.Weapon.Agrees(_weapon)));
+        (told.Fields.MuzzleFlashParity == MuzzleFlashParity && (!IsTfWeapon || told.Fields.Weapon.Agrees(_weapon, ClassName)));
 
     /// <summary>
     /// `InitPredictable`'s copy (`c_baseentity.cpp:4561-4585`): the original saved, then copied into every slot, "so we

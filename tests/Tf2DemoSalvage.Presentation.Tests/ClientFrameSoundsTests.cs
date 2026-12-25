@@ -304,6 +304,34 @@ public sealed class ClientFrameSoundsTests
         (made.Name, made.EntityIndex).ShouldBe(($"{heard}.wav", Player));
     }
 
+    /// <summary>What the launcher emits itself goes through its own `ModifyEmitSoundParams` (`SoundEmitterSystem.cpp:1235-1252`), and stays its own.</summary>
+    [Test]
+    public void Frame_AReloadTheLauncherItselfEmits_IsQuakes()
+    {
+        ClientSoundWorld world = World with
+        {
+            Items = ItemSchema.Read(Encoding.UTF8.GetBytes("""
+                "items_game"
+                {
+                    "attributes" { "1" { "name" "centerfire" "attribute_class" "centerfire_projectile" "description_format" "value_is_additive" } }
+                    "items" { "35" { "name" "original" "attributes" { "centerfire" { "attribute_class" "centerfire_projectile" "value" "1" } } } }
+                }
+                """)),
+        };
+        using DemoHost host = Host(Walking(waterLevel: 0, recorder: true, weaponItem: 35), StudioEvent.FootstepId, world: world);
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        ClientEntity weapon = list.Get(list.Get(Player)?.ActiveWeapon ?? -1).ShouldNotBeNull();
+        weapon.Item = new SceneItem(weapon.Index, weapon.ClassName, 35, new EconAttributeWire([], [], HasValidItemId: false), IsWeapon: true);
+        int before = Made(host).Count;
+
+        list.AddOwnSound(new OwnSound(weapon.Index, string.Empty, "Weapon_RPG.Reload") { FromWeapon = true });
+        list.ClientSounds.ShouldNotBeNull().Frame(host);
+
+        SceneSound made = Made(host).Skip(before).ShouldHaveSingleItem();
+        (made.Name, made.EntityIndex).ShouldBe(("Weapon_QuakeRPG.Reload.wav", weapon.Index));
+    }
+
     /// <summary>
     /// A charge (`CTFPipebombLauncher::PrimaryAttack`, `tf_weapon_pipebomblauncher.cpp:217`) is the launcher's own sound, so what its
     /// `StopSound` ends is on the launcher too, by the script's wave and channel (`SoundEmitterSystem.cpp:865-879`).

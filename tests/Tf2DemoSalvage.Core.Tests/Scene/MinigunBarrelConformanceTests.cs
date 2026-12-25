@@ -203,6 +203,22 @@ public sealed class MinigunBarrelConformanceTests
     }
 
     /// <summary>
+    /// `CTFWeaponBaseMelee::WeaponReset`'s `m_flSmackTime = -1` (`tf_weaponbase_melee.cpp:73-81`) by the same parity, which the server
+    /// moves as it gives a respawned player his weapons: a swing he died in never lands. The rest of what the client keeps stays.
+    /// </summary>
+    [TestCase(1, -1f)]
+    [TestCase(0, 9f)]
+    public void OnDataChanged_AResetParityMoved_ForgetsTheSwingInTheAir(int parity, float smackTime)
+    {
+        Held held = new();
+        held.Gun.WeaponUnpredicted = held.Gun.WeaponUnpredicted with { SmackTime = 9f, LastDenySoundTime = 3f };
+
+        held.State(3, parity);
+
+        (held.Gun.WeaponUnpredicted.SmackTime, held.Gun.WeaponUnpredicted.LastDenySoundTime).ShouldBe((smackTime, 3f));
+    }
+
+    /// <summary>
     /// One `StandardBlendingRules` a frame for a drawn minigun: 0.1, or 0.5 for a gun that can be holstered spinning. One
     /// nobody draws keeps its barrel (`SetupBones` is not reached), and so does the predicting recorder's, whose own
     /// commands turn it.

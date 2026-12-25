@@ -58,6 +58,26 @@ public sealed class SoundPresenterSkipConformanceTests
         sink.Stopped.ShouldBe([(24, Static, Hum)]);
     }
 
+    /// <summary>
+    /// A skip ahead over the end of a sound the client made (B945): his prediction runs in the skipped ticks and its `StopSound` goes
+    /// straight to the engine, past `CL_DispatchSound`'s test, so a sticky launcher's charge playing as the skip began is quiet at the
+    /// landing. What the client started in those ticks is not heard (B550).
+    /// </summary>
+    [Test]
+    public void Update_ASkipAheadPastAStopTheClientMade_StopsWhatPlays()
+    {
+        (SoundPresenter presenter, Recording sink) = Presenter([]);
+        HostReads made = new([], [Sound(50, Door, 30, Body), Sound(300, Door, 30, Body) with { IsStop = true }, Sound(400, Shot, 22, Weapon)]);
+
+        foreach (int tick in (int[])[40, 50, 1000])
+        {
+            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), tick * 0.015d, host: made);
+        }
+
+        sink.Played.ShouldBe([Door], "the control: it played, and nothing of the skipped ticks did");
+        sink.Stopped.ShouldBe([(30, Body, Door)]);
+    }
+
     [Test]
     public void Update_ASkipAheadThenOneBack_StopsOnlyForTheReloadAndStartsTheStaticSoundsFromTheStart()
     {

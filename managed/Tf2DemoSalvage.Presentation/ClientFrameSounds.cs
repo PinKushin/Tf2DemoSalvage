@@ -400,18 +400,23 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
     /// <summary>
     /// `CTFPlayer::ModifyEmitSoundParams` (`tf_player_shared.cpp:12193-12202`): what is emitted from a player goes through the
-    /// weapon he holds, and a rocket launcher with `centerfire_projectile` (the Original) reloads with Quake's sound
-    /// (`tf_weapon_rocketlauncher.cpp:222-225`). *Not here:* the Beggar's Bazooka's own reload and its rising pitch
+    /// weapon he holds, and what a weapon emits itself goes through its own; a rocket launcher with `centerfire_projectile` (the
+    /// Original) reloads with Quake's sound (`tf_weapon_rocketlauncher.cpp:222-225`). *Not here:* the Beggar's Bazooka's own reload and its rising pitch
     /// (`:198-221`), whose step is the loading that prediction refuses (B947).
     /// </summary>
     private static string Modified(DemoHost host, ClientEntity entity, string script, ClientSoundWorld at)
     {
         const string Stock = "Weapon_RPG.Reload";
 
-        return script == Stock && entity.IsPlayer && at.Items is { } items &&
-            host.Entities?.Get(entity.ActiveWeapon ?? ClientEntity.NoParent) is { Item: { } weapon } held &&
-            held.ClassName?.StartsWith("CTFRocketLauncher", StringComparison.Ordinal) is true &&
-            AttributeHooks.RoundFloatToInt(new AttributeHooks(items).OnOwnedItem(entity.OwnAttributes, weapon, "centerfire_projectile", 0f)) != 0
+        if (script != Stock || at.Items is not { } items || host.Entities is not { } list)
+        {
+            return script;
+        }
+
+        ClientEntity? held = entity.IsPlayer ? list.Get(entity.ActiveWeapon ?? ClientEntity.NoParent) : entity;
+        return held is { Item: { } weapon } && held.ClassName?.StartsWith("CTFRocketLauncher", StringComparison.Ordinal) is true &&
+            AttributeHooks.RoundFloatToInt(new AttributeHooks(items).OnOwnedItem(
+                list.Get(held.WeaponOwner ?? ClientEntity.NoParent)?.OwnAttributes, weapon, "centerfire_projectile", 0f)) != 0
                 ? "Weapon_QuakeRPG.Reload"
                 : script;
     }

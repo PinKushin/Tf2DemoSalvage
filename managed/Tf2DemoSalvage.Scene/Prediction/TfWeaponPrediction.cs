@@ -21,14 +21,13 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// **A command that reaches a path not ported is REFUSED, not approximated**: the weapons keep what the restore left, which
 /// is the last packet's or the last predicted command's state, and only the button state moves. The command runs on value
 /// copies and commits only when no refusal was reached. Refused: `SecondaryAttack`, a weapon switch, `DoClassSpecialSkill`
-/// for a spy, demoman or engineer, an off-hand or passive weapon, an effect bar timer, an inspect, underwater fire, metal
+/// for a spy, an engineer or a demoman with a shield and no sticky launcher, an off-hand or passive weapon, an effect bar timer, an inspect, underwater fire, metal
 /// ammo, an automatic weapon (`auto_fires_full_clip`, `auto_fires_when_full`, `can_overload`), `last_shot_crits`, an
 /// activity outside the shared list, an animation through a transition sequence, a weapon class outside
 /// <see cref="Supported"/>; and in a shot, a projectile other than a bullet or a rocket, a scattergun's knockback
 /// (`set_scattergun_has_knockback`, B947), a disguise the shot removes, `OnAttack`'s mark for death, and the two health-scaled attributes
 /// (`mult_postfiredelay_with_reduced_health`, `mult_crit_when_health_is_below_percent`), whose `HealthFraction` the list does
-/// not hold; for a melee weapon, `self_mark_for_death`, a demoman's swing (`EndClassSpecialSkill`) and a spy's or engineer's
-/// secondary (`DoClassSpecialSkill`).
+/// not hold; for a melee weapon, `self_mark_for_death` and a swing that ends a demoman's charge (`EndClassSpecialSkill`).
 /// </para>
 /// <para>
 /// **A swing is `CTFWeaponBaseMelee`'s weapon state (layer 4):** `Swing`'s times and view model animation, the melee crit
@@ -158,6 +157,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         "CTFSword", "CTFKatana",
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    /// <summary>Whether a class derives from `CTFWeaponBaseMelee`: <see cref="Melee"/> and those with a frame, an attack or a smack of their own.</summary>
+    private static bool IsMelee(string? className) =>
+        className is "CTFKnife" or "CTFRobotArm" or "CTFSlap" or "CTFBat_Wood" or "CTFBat_Giftwrap" or "CTFBuffItem" or "CTFStickBomb"
+        || Melee.Contains(className ?? string.Empty);
+
     /// <summary>
     /// `CTFBreakableMelee`'s classes (`tf_weapon_bottle.h:18-75`), whose only override in a frame is `Smack`; the Ullapool
     /// Caber's `CTFStickBomb` detonates in its own and is not run.
@@ -238,7 +242,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             // All of the switch that is run: `CTFWeaponBase::Holster` (`tf_weaponbase.cpp:1221`), and the launchers' over it, which
             // stop a charge's sound (`tf_weapon_pipebomblauncher.cpp:118-123`, `tf_weapon_grenadelauncher.cpp:131-134`).
+            // And a melee weapon's (`tf_weaponbase_melee.cpp:140-161`): the swing in the air is forgotten, and a crit owed to it.
             holstered.ConsecutiveShots = 0;
+            if (IsMelee(holstered.Item?.ClassName))
+            {
+                holstered.WeaponUnpredicted = holstered.WeaponUnpredicted with { SmackTime = -1f };
+                player.NextMeleeCrit = 0; // MELEE_NOCRIT
+            }
+
             if (firstTime && ChargeSound(holstered.Item?.ClassName) is { } charging && (holstered.Weapon.ChargeBeginTime > 0f || holstered.Weapon.DetonateTime > 0f))
             {
                 list.AddOwnSound(new OwnSound(held, string.Empty, charging) { FromWeapon = true, Stops = true });
@@ -268,8 +279,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// `CTFJar::TossJarThink` (`tf_weapon_jar.cpp:163-171`), whose client half is the throw's sound: a weapon's think, which
     /// `RunSimulation` runs after the player's command (`prediction.cpp:1224-1275`), when the client's `tickcount` reaches its tick
     /// (`PhysicsRunSpecificThink`). His command is finished by then, so no prediction rule holds the sound back, and a think is spent
-    /// as it runs. **The server's copy reaches him too, for the same reason**, so TF2 plays both.
+    /// as it runs. **The server's copy reaches him too, for the same reason**, so TF2 plays both. A throw run again after its toss
+    /// tosses again there too: `FireJar` sets the think whether or not the command is new, and no prediction table holds it.
     /// </summary>
+    /// <remarks>
+    /// ponytail: every entity is asked, a pointer and a flag each, where the engine walks its predictables; the list keeps no list of his weapons.
+    /// </remarks>
     private static void TossJars(ClientEntityList list, ClientEntity player)
     {
         foreach (ClientEntity weapon in list.All)
@@ -551,8 +566,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sandman = item.ClassName is "CTFBat_Wood" or "CTFBat_Giftwrap";
             _buffItem = item.ClassName == "CTFBuffItem";
             _energy = item.ClassName is "CTFRaygun" or "CTFDRGPomson" or "CTFParticleCannon" or "CTFFlareGun_Revenge";
-            _melee = Melee.Contains(item.ClassName ?? string.Empty) || _knife || _robotArm || _slap || _sandman || _buffItem
-                || item.ClassName == "CTFStickBomb";
+            _melee = IsMelee(item.ClassName);
             _grenade = item.ClassName is "CTFGrenadeLauncher" or "CTFCannon";
             _fists = item.ClassName == "CTFFists";
             _sticky = item.ClassName == "CTFPipebombLauncher";
@@ -745,8 +759,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             if ((_buttons.Buttons & InAttack2) != 0 && !_local.InAttack2)
             {
-                // `DoClassSpecialSkill` (`tf_player_shared.cpp:12311-12384`) acts only for these three.
-                if (_player.PlayerClass is ClassSpy or ClassDemoman or ClassEngineer && Refuse())
+                if (!DoClassSpecialSkill())
                 {
                     return;
                 }
@@ -920,7 +933,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     // (`tf_weapon_rocketlauncher.cpp:283-286`). `CTFCrossbow::SecondaryAttack`'s milk bolt (`:699-726`) fires
                     // and writes `m_flRegenerateDuration` and `m_flLastUsedTimestamp`, received and not predicted
                     // (`:128-141`), behind a progress read from them. Without it the secondary does nothing.
-                    if (_player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now)
+                    if (DemoShield() || _sent.NextSecondaryAttack <= _now)
                     {
                         blocked = true;
                         if (WeaponHook("fires_milk_bolt") && CanAttack() && _sent.NextPrimaryAttack <= _now && Refuse())
@@ -961,7 +974,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     // drink's always and a taunting owner's, or without `HasAmmo`. Past them it takes the ammo, switches
                     // weapon and empties the secondary item charge meter on both sides after the server's throw.
                     // `ShouldBlockPrimaryFire` is the base's false.
-                    if ((_player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now) && _className == "CTFLunchBox"
+                    if ((DemoShield() || _sent.NextSecondaryAttack <= _now) && _className == "CTFLunchBox"
                         && !_player.Conditions.Has(PlayerConditions.Taunting) && HasAmmo() && Refuse())
                     {
                         return;
@@ -981,20 +994,20 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 }
                 else if (_sticky)
                 {
-                    // A demo shield's `CanPerformSecondaryAttack` is true whatever the time (`tf_weaponbase.cpp:5851-5860`); nothing
-                    // here moves a sticky launcher's secondary time ahead of its primary's, so which of the two asks is not told apart.
-                    if (_player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now)
+                    if (DemoShield() || _sent.NextSecondaryAttack <= _now)
                     {
-                        StickySecondaryAttack();
+                        StickySecondaryAttack(_weapon);
                     }
                 }
-                else if (_player.PlayerClass == ClassDemoman || (_sent.NextSecondaryAttack <= _now && !_melee))
+                else if (!_melee)
                 {
-                    // A demo shield's `CanPerformSecondaryAttack` (`tf_weaponbase.cpp:5851-5860`), or a gun's `SecondaryAttack`.
-                    Refuse();
-                    return;
+                    // A gun's `SecondaryAttack` (`tf_weaponbase_gun.cpp:234-250`) and its overrides.
+                    if ((DemoShield() || _sent.NextSecondaryAttack <= _now) && Refuse())
+                    {
+                        return;
+                    }
                 }
-                else if (_sent.NextSecondaryAttack <= _now)
+                else if (DemoShield() || _sent.NextSecondaryAttack <= _now)
                 {
                     // `ShouldBlockPrimaryFire` is false (`basecombatweapon_shared.h:253`), so the primary may fire after it.
                     if (_fists)
@@ -1302,58 +1315,105 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// predicted field, so a shot with attack2 held is still a shot.
         /// </summary>
         /// <remarks>
-        /// Every command with attack2 down asks again until the server's count comes back 0, as the engine's does. With another weapon
-        /// in his hands the launcher is asked by the server alone (`DoClassSpecialSkill`; the grenade launcher's `SecondaryAttack` is
-        /// `GAME_DLL`), and the demo carries that sound.
+        /// Every command with attack2 down asks again until the server's count comes back 0, as the engine's does. Another weapon in his
+        /// hands asks through <see cref="DoClassSpecialSkill"/>, but the grenade launcher, whose own `SecondaryAttack` is `GAME_DLL`.
         /// </remarks>
-        private void StickySecondaryAttack()
+        /// <param name="launcher">The sticky launcher, held or not.</param>
+        private void StickySecondaryAttack(ClientEntity launcher)
         {
-            if (_weapon.PipebombCount == 0 || !CanAttack())
+            if (launcher.PipebombCount == 0 || !CanAttack())
             {
                 return;
             }
 
             const int DetonateInView = 1; // TF_DETONATE_MODE_DOT
-            bool failed = Int(OnWeapon("set_detonate_mode", 0f)) == DetonateInView ? !AnyBombGoesInView() : AnyBombWouldNotGo();
+            bool failed = Int(OnLauncher(launcher, "set_detonate_mode", 0f)) == DetonateInView ? !AnyBombGoesInView(launcher) : AnyBombWouldNotGo(launcher);
+            bool held = ReferenceEquals(launcher, _weapon);
             if (!failed)
             {
-                WeaponSound("special3");
+                _sounds.Add(new OwnSound(launcher.Index, "special3"));
             }
-            else if (_unpredicted.LastDenySoundTime <= _now)
+            else if ((held ? _unpredicted : launcher.WeaponUnpredicted).LastDenySoundTime <= _now)
             {
-                _unpredicted = _unpredicted with { LastDenySoundTime = _now + 1f };
-                WeaponSound("special2");
+                _sounds.Add(new OwnSound(launcher.Index, "special2"));
+                if (held)
+                {
+                    _unpredicted = _unpredicted with { LastDenySoundTime = _now + 1f };
+                }
+                else
+                {
+                    _viewModelSends.Add(() => launcher.WeaponUnpredicted = launcher.WeaponUnpredicted with { LastDenySoundTime = _now + 1f });
+                }
             }
         }
 
+        /// <summary>
+        /// `CTFPlayer::DoClassSpecialSkill` (`tf_player_shared.cpp:12311-12384`), which acts for three classes. A demoman's is his sticky
+        /// launcher's `SecondaryAttack` (`Weapon_OwnsThisID`), and with none a shield's charge, whose conditions are not predicted here
+        /// (B947), as a spy's cloak and an engineer's building are not.
+        /// </summary>
+        /// <returns>False when it refused.</returns>
+        private bool DoClassSpecialSkill()
+        {
+            switch (_player.PlayerClass)
+            {
+                case ClassSpy or ClassEngineer:
+                    return !Refuse();
+                case ClassDemoman when !_player.HasPasstimeBall && !_player.Conditions.Has(PlayerConditions.HalloweenKart):
+                    if (_list.All.FirstOrDefault(entity => entity.WeaponOwner == _player.Index && entity.Item?.ClassName == "CTFPipebombLauncher") is { } launcher)
+                    {
+                        StickySecondaryAttack(launcher);
+                        return true;
+                    }
+
+                    return !DemoShield() || !Refuse();
+                default:
+                    return true;
+            }
+        }
+
+        /// <summary>
+        /// `HasDemoShieldEquipped()` (`tf_player_shared.cpp:626-639`, `:6117-6120`), under which `CanPerformSecondaryAttack` is true whatever
+        /// the time (`tf_weaponbase.cpp:5851-5860`). *Interpolated:* the shield is found by what it is parented to, not by `m_hMyWearables`.
+        /// </summary>
+        private bool DemoShield() =>
+            _player.PlayerClass == ClassDemoman && _list.All.Any(entity => entity.ClassName == "CTFWearableDemoShield" && ReferenceEquals(entity.MoveParent, _player));
+
+        private float OnLauncher(ClientEntity launcher, string attributeClass, float value) =>
+            launcher.Item is { } item ? _owner.OnItem(_player, item, attributeClass, value) : value;
+
         /// <summary>The launcher's `m_Pipebombs`: every bomb naming it, but those gone off, which are `EF_NODRAW`.</summary>
-        private IEnumerable<(ClientEntity Bomb, float Age)> Bombs() =>
+        private IEnumerable<(ClientEntity Bomb, float Age)> Bombs(ClientEntity launcher) =>
             from entity in _list.All
-            where entity.Launcher == _weapon.Index && entity.ProjectileSpawnTime is not null && (entity.Effects & ClientEntity.NoDrawEffect) == 0
+            where entity.Launcher == launcher.Index && entity.ProjectileSpawnTime is not null && (entity.Effects & ClientEntity.NoDrawEffect) == 0
             select (entity, _now - entity.ProjectileSpawnTime!.Value);
 
         /// <summary>`DetonateRemotePipebombs( false )` (`:523-580`): whether one is younger than `GetLiveTime()`.</summary>
-        private bool AnyBombWouldNotGo()
+        private bool AnyBombWouldNotGo(ClientEntity launcher)
         {
-            float live = LiveTime();
-            return Bombs().Any(bomb => bomb.Age < live);
+            float live = LiveTime(launcher);
+            return Bombs(launcher).Any(bomb => bomb.Age < live);
         }
 
         /// <summary>
         /// `ModifyPipebombsInView( TF_PIPEBOMB_DETONATE )` (`:585-655`), the Scottish Resistance's: an armed bomb under the crosshair, or
         /// within its damage radius of his feet.
         /// </summary>
-        private bool AnyBombGoesInView()
+        /// <remarks>
+        /// *Not here:* the client also calls the bomb's `Detonate()` (`:624`), whose `Explode` is `GAME_DLL` (`basegrenade_shared.cpp:112-114`)
+        /// and whose `UTIL_ScreenShake` the client half does run (`:301-304`).
+        /// </remarks>
+        private bool AnyBombGoesInView(ClientEntity launcher)
         {
             const float UnderCrosshair = 0.975f;
 
             // `CTFWeaponBaseGrenadeProj::GetDamageRadius` (`tf_weaponbase_grenadeproj.cpp:137-142`) over `TF_ROCKET_RADIUS`.
-            float radius = OnWeapon("mult_explosion_radius", 146f);
-            float live = LiveTime();
+            float radius = OnLauncher(launcher, "mult_explosion_radius", 146f);
+            float live = LiveTime(launcher);
             (float x, float y, float z) = AngleVectors.Forward(ViewAngles.X, ViewAngles.Y);
             Vector3 forward = new(x, y, z);
             Vector3 feet = new(_player.LocalOrigin.X, _player.LocalOrigin.Y, _player.LocalOrigin.Z);
-            return Bombs().Any(bomb =>
+            return Bombs(launcher).Any(bomb =>
             {
                 Vector3 at = new(bomb.Bomb.LocalOrigin.X, bomb.Bomb.LocalOrigin.Y, bomb.Bomb.LocalOrigin.Z);
                 return bomb.Age > live &&
@@ -1365,11 +1425,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// `CTFGrenadePipebombProjectile::GetLiveTime` (`tf_weapon_grenade_pipebomb.cpp:1186-1210`): `tf_grenadelauncher_livetime`, 0.8,
         /// through `sticky_arm_time`, and in powerup mode half it for haste and three quarters for a king or his buffed.
         /// </summary>
-        private float LiveTime()
+        private float LiveTime(ClientEntity launcher)
         {
             const int RuneHaste = 91, RuneKing = 109, KingBuffed = 113;
 
-            float live = OnWeapon("sticky_arm_time", 0.8f);
+            float live = OnLauncher(launcher, "sticky_arm_time", 0.8f);
             if (!_list.GameRules.PowerupMode)
             {
                 return live;
@@ -2372,8 +2432,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
-            if (_player.PlayerClass == ClassDemoman && Refuse())
+            // `EndClassSpecialSkill` ends a demoman's shield charge, and only a charge (`tf_player_shared.cpp:12389-12416`,
+            // `tf_wearable_weapons.cpp:72-87`): conditions, which this port does not predict.
+            if (_player.PlayerClass == ClassDemoman && _player.Conditions.Has(PlayerConditions.ShieldCharge) && Refuse())
             {
                 return;
             }
@@ -2484,9 +2545,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>
-        /// `CTFWeaponBaseMelee::SecondaryAttack` (`:234-250`). `DoClassSpecialSkill` acts for a spy, demoman or engineer
-        /// (`tf_player_shared.cpp:12311-12384`); a demoman was refused before, and his 0.1 delay with him
-        /// (`tf_weaponbase.cpp:2630-2642`).
+        /// `CTFWeaponBaseMelee::SecondaryAttack` (`:234-250`).
         /// </summary>
         private void MeleeSecondaryAttack()
         {
@@ -2495,25 +2554,25 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            if (_player.PlayerClass is ClassSpy or ClassEngineer && Refuse())
+            if (!DoClassSpecialSkill())
             {
                 return;
             }
 
+            // `GetNextSecondaryAttackDelay` (`tf_weaponbase.cpp:2630-2642`): "the demo needs fast-cycle secondary attacks".
             _local.InAttack2 = true;
-            _sent.NextSecondaryAttack = _now + NextSecondaryAttackDelay;
+            _sent.NextSecondaryAttack = _now + (_player.PlayerClass == ClassDemoman ? 0.1f : NextSecondaryAttackDelay);
         }
 
         /// <summary>
         /// `CTFKnife::SecondaryAttack` (`tf_weapon_knife.cpp:295-310`), which unlike the melee base asks no `CanAttack`, and
         /// `CTFWeaponPDA::SecondaryAttack` (`tf_weapon_pda.cpp:103-119`), the same body with the knife's delay written out,
         /// and `C_TFWeaponBuilder::SecondaryAttack` (`c_tf_weapon_builder.cpp:143-158`), which latches before the skill and
-        /// waits 0.2; a refusal discards the latch, so the order changes nothing. `DoClassSpecialSkill` acts for a spy or
-        /// engineer; a demoman was refused before.
+        /// waits 0.2; a refusal discards the latch, so the order changes nothing.
         /// </summary>
         private void SpecialSkillSecondaryAttack(float delay)
         {
-            if (_local.InAttack2 || (_player.PlayerClass is ClassSpy or ClassEngineer && Refuse()))
+            if (_local.InAttack2 || !DoClassSpecialSkill())
             {
                 return;
             }

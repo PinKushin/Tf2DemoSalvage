@@ -961,6 +961,19 @@ public sealed partial class SoundPresenter(
             }
         }
 
+        // His prediction runs through a skip, and a `StopSound` of the client's own goes to the engine past that test: what it ended in
+        // the skipped ticks must not play on after them (B945). A loop's stop is <see cref="LandingLoops"/>'.
+        if (host is { Made: { } made } && after is { } from)
+        {
+            for (int index = MadeAfter(made, from); index < made.Count && made[index].Tick <= to; index++)
+            {
+                if (made[index] is { IsStop: true, WaveDraw: null } stop)
+                {
+                    dispatched.Add(stop);
+                }
+            }
+        }
+
         return dispatched;
     }
 
@@ -1359,7 +1372,7 @@ public sealed partial class SoundPresenter(
                 "{Message}",
                 string.Create(
                     CultureInfo.InvariantCulture,
-                    $"sound start tick {sound.Tick} {sound.Name} : src {sound.EntityIndex} : channel {sound.Channel} : gain {gain:0.###}"));
+                    $"sound start tick {sound.Tick} {sound.Name} : src {sound.EntityIndex} : channel {sound.Channel} : gain {gain:0.###} : ears {left:0.###} {rightGain:0.###} : {traits} {distance:0} of radius {spatial.Radius:0}"));
         }
 
         int started = output.PlayAt(
