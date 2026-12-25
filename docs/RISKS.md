@@ -50826,8 +50826,25 @@ Ours had `distance * attenuation / 36`, from a reading of the x86 file (B142), w
 goldsrc's straight line instead (`0x18002a63b`), which was not ported either and now is. The voice of a player and a soundscape's placed loops use the same
 function. As the curve never reaches 0, a one-shot too quiet to hear is now refused by its rounded volumes, which is most of B1021.
 
-*Tested*: values worked out from the disassembly in a separate program. *Measured* against TF2's own film of a flare gun across a room: within a few percent, where
+*Tested*: values worked out from the disassembly in a separate program. *Measured* against TF2's own film of a flare gun across a room: within 7 percent, where
 before a shot could not be told from the room's hum (`docs/measurements/2026-12-25-sound-distance.md`). Nobody has listened to it. Sounds behind walls are still a little loud (B1039), and sounds in a room lack its reverb (B1020).
+
+## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
+
+*Observed*: an orange cone by itemtest's exit stands in every picture TF2 makes of `b1023heavy` and `b1023pyro2`, and in none of ours. *Read* (the map): it is a
+`prop_physics_multiplayer` with `physicsmode` 3. *Read* (published source): at a level's start the client reads the map's own entities and makes these
+itself (`C_PhysPropClientside::RecreateAll`, `physpropclientside.cpp:178-186`, `:600-630`; called from `cdll_client_int.cpp:1685`). It keeps one whose mode is
+client-side, and one that names no mode is client-side when its box is smaller than `sv_pushaway_clientside_size` cubed (`props_shared.cpp:666-682`). No
+demo carries them. *Read here*: the class is ported for gibs and thrown props (`ClientShells`, `IvpRagdollWorld`), and nothing in `managed/` names
+`prop_physics_multiplayer`, so no map's own are read.
+
+*Exploratory* (a script over the entity lumps, not committed): 137 of the 244 maps installed here have at least one, 1,734 in all, most of them bottles, cans
+and cones. How many of those are the client's own is not counted. beta.71 was not checked.
+
+*Fix to try*: make them at map load as the client does, with the body a thrown prop already has. They lie still until something pushes them. A
+player's push, a bullet and a blast are later parts, and a seek has to land them where playing would. `Initialize` decides which stay (`:233-330`): the mode, asked
+once the model's box and mass are known; not one with `SF_PHYSPROP_FORCE_SERVER_SIDE`; and none when `cl_phys_props_enable` is 0 (`:181`). The same pass reads
+`func_proprrespawnzone`, which puts lost ones back.
 
 ## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — OPEN
 
