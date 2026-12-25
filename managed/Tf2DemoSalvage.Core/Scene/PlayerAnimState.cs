@@ -316,12 +316,7 @@ public sealed class PlayerAnimState
         // `RestartGesture( GESTURE_SLOT_JUMP, ACT_MP_JUMP_LAND )` (`tf_playeranimstate.cpp:1453`, `:1507`).
         if (gestures.TakeLanding(index))
         {
-            Slots.Restart(
-                GestureSlot.Jump,
-                PlayerGestureFeed.LandActivity,
-                autoKill: true,
-                name => frame.Translate is { } land && body.Context.Holder is { } lander ? land(lander, name, model.DeclaresActivity) : name,
-                name => SelectGesture(player, name, frame.Tick));
+            RestartLanding(player, model, frame);
         }
 
         MainSequenceComputed = true;
@@ -364,6 +359,17 @@ public sealed class PlayerAnimState
 
         player.ResetSequence(Math.Max(0, desired));
     }
+
+    /// <summary>The landing's gesture. Apart from <see cref="ComputeMainSequence"/>, whose every call would make its closures.</summary>
+    private void RestartLanding(ClientEntity player, ModelFacts model, AnimStateFrame frame) =>
+        Slots.Restart(
+            GestureSlot.Jump,
+            PlayerGestureFeed.LandActivity,
+            autoKill: true,
+            name => frame.Translate is { } land && frame.Body.Context.Holder is { } lander
+                ? land(lander, name, model.DeclaresActivity)
+                : name,
+            name => SelectGesture(player, name, frame.Tick));
 
     /// <summary>`GetSequenceActivity`'s name, empty for `ACT_INVALID`.</summary>
     private static string SequenceActivity(ModelFacts model, int sequence) => model.SequenceActivity?.Invoke(sequence) ?? string.Empty;

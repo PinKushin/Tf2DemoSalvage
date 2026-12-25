@@ -220,28 +220,40 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
     public void PlayersInto(IList<ScenePlayer> into)
     {
         ArgumentNullException.ThrowIfNull(into);
-        into.Clear();
-        if (Host is not { } host)
-        {
-            return;
-        }
+        FillPlayers(into, Host?.PlayersNow());
+    }
 
-        foreach (ScenePlayer player in host.PlayersNow())
+    private void FillPlayers(IList<ScenePlayer> into, IReadOnlyList<ScenePlayer>? held)
+    {
+        into.Clear();
+        for (int at = 0; at < held?.Count; at++)
         {
-            into.Add(Playback.FirstStated.Fill(player));
+            into.Add(Playback.FirstStated.Fill(held[at]));
         }
     }
 
-    /// <summary>The players as the client holds them now, in a list the next call refills.</summary>
+    /// <summary>The players as the client holds them now, in a list refilled when they have moved.</summary>
     /// <returns>The players; none before the first packet's entities.</returns>
+    /// <remarks>Every camera, the HUD and the sound ask several times a frame, and each fill copied every player.</remarks>
     public IReadOnlyList<ScenePlayer> Players()
     {
-        PlayersInto(_players);
+        // Asked first: it is what builds them, and the count of builds says whether these are the ones held.
+        IReadOnlyList<ScenePlayer>? held = Host?.PlayersNow();
+        (DemoHost? Host, long Builds, long Stated) now = (Host, Host?.PlayersBuilds ?? 0, Playback.FirstStated.Version);
+        if (now != _playersOf)
+        {
+            FillPlayers(_players, held);
+            _playersOf = now;
+        }
+
         return _players;
     }
 
     /// <summary><see cref="Players"/>' buffer.</summary>
     private readonly List<ScenePlayer> _players = [];
+
+    /// <summary>What <see cref="_players"/> was filled from.</summary>
+    private (DemoHost? Host, long Builds, long Stated) _playersOf;
 
     /// <inheritdoc />
     /// <remarks>

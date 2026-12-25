@@ -19,9 +19,25 @@ internal sealed record DrawnProp(ReceivedProp Received, ScenePropFacts Facts, Pl
     private readonly IReadOnlyList<float> _parameters = Prop.Pose.PoseParameters;
     private readonly IReadOnlyList<float> _controllers = Prop.Pose.BoneControllers;
 
+    /// <summary>The entity table's <see cref="EntityStateTable.Edits"/> when <see cref="Facts"/>' handles were last resolved.</summary>
+    internal long Edits { get; set; }
+
+    /// <summary>
+    /// Whether the prop is still what the entity makes, asked before its facts are built: with the table unedited every handle
+    /// resolves as it did, so only what the client itself keeps is compared.
+    /// </summary>
+    internal bool Stands(ClientEntity entity, ReceivedProp received, long edits, in PlacedAt at, int? recorderTeam) =>
+        Edits == edits && HoldsStill(entity, received, at, recorderTeam) &&
+        ReferenceEquals(Facts.ModelPath, entity.ModelPath) && ReferenceEquals(Facts.Vision, entity.Vision) &&
+        Facts.EffectsReceived == entity.EffectsReceived && Facts.Collision == entity.Collision &&
+        (received.Facts.ItemDefinitionIndex is null || Facts.Received == entity.ItemReceived);
+
     /// <summary>Whether the prop is still what these make.</summary>
     internal bool Holds(ClientEntity entity, ReceivedProp received, in ScenePropFacts facts, in PlacedAt at, int? recorderTeam) =>
-        ReferenceEquals(Received, received) && At == at && RecorderTeam == recorderTeam && Facts == facts &&
+        HoldsStill(entity, received, at, recorderTeam) && Facts == facts;
+
+    private bool HoldsStill(ClientEntity entity, ReceivedProp received, in PlacedAt at, int? recorderTeam) =>
+        ReferenceEquals(Received, received) && At == at && RecorderTeam == recorderTeam &&
         (at.Animating is null || (Same(_parameters, entity.PoseParameters) && Same(_controllers, entity.EncodedControllers)));
 
     private static bool Same(IReadOnlyList<float> held, float[] now)

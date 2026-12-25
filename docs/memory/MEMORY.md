@@ -7,7 +7,7 @@
 - [[the-timeline-is-coming-out]] — timeline-only gaps close by D283, not fixed in place; every review brief says so.
 - [[rewrite-bugs-then-release-then-video-export]] (D297) READ FIRST — regressions vs beta.71 + scrub, release, raw video export, then weekly-to-daily releases.
 - [[playback-at-100-before-anything-else]] (D277) — no new front ends or features until playback matches TF2; video export excepted (D297).
-- [[never-release-a-worse-product]] (D285) — timeline is out; bar left: nothing worse than beta.71.
+- [[never-release-a-worse-product]] (D285, D298) — nothing worse than beta.71 but a small fps drop; speed's target is TF2.
 - [[handoff-2026-12-21]] — group G merged locally (`8d502f0ae`); B963 to B981, B984 to B988, B989, B991 to B997, B999 on main; open B998, B990, B982, B983.
 - [[tf2-lists-its-own-client-entities]] (B997) — `cl_showents` in playback = oracle for what the host holds.
 - [[photograph-what-the-change-is-for]] (B986) — ordinary shots and six reviews missed a whole entity class.

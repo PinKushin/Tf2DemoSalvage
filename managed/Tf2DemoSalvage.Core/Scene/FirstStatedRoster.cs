@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -28,8 +29,18 @@ public sealed class FirstStatedRoster
     internal void Observe(int slot, int serial, (int? Team, int? PlayerClass) stated)
     {
         _earliest.TryGetValue((slot, serial), out (int? Team, int? PlayerClass) known);
-        _earliest[(slot, serial)] = (known.Team ?? stated.Team, known.PlayerClass ?? stated.PlayerClass);
+        (int? Team, int? PlayerClass) now = (known.Team ?? stated.Team, known.PlayerClass ?? stated.PlayerClass);
+        if (now != known)
+        {
+            _earliest[(slot, serial)] = now;
+            Interlocked.Increment(ref _version);
+        }
     }
+
+    /// <summary>Grows with every statement recorded, so a reader knows its filled players still stand.</summary>
+    public long Version => Interlocked.Read(ref _version);
+
+    private long _version;
 
     /// <summary>A player with his unstated team and class filled from the earliest statement.</summary>
     /// <param name="player">The player as received.</param>

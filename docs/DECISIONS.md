@@ -12705,3 +12705,16 @@ the rewrite bugs and release"*, *"a video export to raw ... so video editors can
 3. Video export, raw, for a video editor. The one feature D277 lets past playback's parity.
 4. Bugs, with a release at least every week and at most one a day. D206's release per user-visible merge gives way to that.
 
+## D298 — frame speed is measured against TF2, and a small drop does not hold a release (2026-12-24)
+
+**The owner, 2026-12-24**, asked whether a small frame-rate gap to beta.71 still blocks beta.72: *"i wont block on a small fps drop,
+because we can work on that later, fps drops that are not massive are really not bugs, or true parity, but im glad you're working on
+them. id rather they get fixed now than later"*. Then, correcting it: *"well sorry rephrase, it is parity with tf2, not with the
+old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold this rewrite release either way"*.
+
+**In force:**
+- The target for frame time is TF2's own, which is parity work and stays open. An earlier beta is not the target.
+- A drop that is not massive does not block a tag. This narrows D285's *nothing worse than the last release* for frame time alone;
+  a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
+- Speed is still worth fixing as it is found, before the release where it is cheap.
+

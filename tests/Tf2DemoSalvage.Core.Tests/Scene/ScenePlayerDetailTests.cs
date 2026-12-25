@@ -45,25 +45,19 @@ public sealed class ScenePlayerDetailTests
         (Player() with { Gravity = 1f }).ShouldNotBe(Player());
     }
 
+    /// <remarks>What makes an unchanged detail equal its last: a list read again with the same elements is the one held.</remarks>
     [Test]
-    public void SameValues_EqualListsInDifferentInstances_AreTheSame()
+    public void Shared_AListReadAgain_IsTheOneHeldOnlyWithTheSameElements()
     {
-        ScenePlayerDetail first = new() { Ammo = [1, 2], ItemChargeMeter = [3f], CloakMeter = 50f };
-        ScenePlayerDetail second = new() { Ammo = [1, 2], ItemChargeMeter = [3f], CloakMeter = 50f };
+        int[] held = [1, 2];
+        int[] changed = [1, 3];
 
-        first.SameValues(second).ShouldBeTrue();
-    }
-
-    [TestCase(1)]
-    [TestCase(2)]
-    public void SameValues_OneValueDifferent_AreNotTheSame(int which)
-    {
-        ScenePlayerDetail first = new() { Ammo = [1, 2], CloakMeter = 50f };
-        ScenePlayerDetail second = which == 1
-            ? first with { Ammo = [1, 3] }
-            : first with { CloakMeter = 51f };
-
-        first.SameValues(second).ShouldBeFalse();
+        ClientReads.Shared(held, new[] { 1, 2 }).ShouldBeSameAs(held);
+        ClientReads.Shared(held, changed).ShouldBeSameAs(changed);
+        ClientReads.Shared(null, changed).ShouldBeSameAs(changed);
+        ClientReads.Shared(held, null).ShouldBeNull();
+        (new ScenePlayerDetail { Ammo = held } == new ScenePlayerDetail { Ammo = ClientReads.Shared(held, new[] { 1, 2 }) }).ShouldBeTrue();
+        (new ScenePlayerDetail { Ammo = held } == new ScenePlayerDetail { Ammo = changed }).ShouldBeFalse();
     }
 
     /// <remarks>**The output-level half**: a recorder's `m_iHideHUD`, held across three ticks or changed on the last.</remarks>

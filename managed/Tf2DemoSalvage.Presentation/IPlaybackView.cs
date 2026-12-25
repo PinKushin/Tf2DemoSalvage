@@ -79,7 +79,11 @@ public interface IPlaybackView
 
     /// <summary>Displays the current tick.</summary>
     /// <param name="tick">The tick to show.</param>
-    public void ShowTick(int tick);
+    /// <param name="draw">
+    /// Whether the scrubber and the readout are redrawn. <see cref="CurrentTick"/> is the tick given either way: the frame
+    /// reads it, and only the picture of it may wait.
+    /// </param>
+    public void ShowTick(int tick, bool draw = true);
 
     /// <summary>Sizes and enables the controls for a demo of the given length.</summary>
     /// <param name="lastTick">Highest tick in the demo; zero means no demo, and disables them.</param>

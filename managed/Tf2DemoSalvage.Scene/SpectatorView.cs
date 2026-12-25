@@ -1192,11 +1192,13 @@ public sealed class SpectatorView
             return null;
         }
 
-        foreach (ScenePlayer player in eyes.PlayersAt(tick))
+        // By index: an interface's enumerator is an object a call, and this is asked many times a frame.
+        IReadOnlyList<ScenePlayer> players = eyes.PlayersAt(tick);
+        for (int at = 0; at < players.Count; at++)
         {
-            if (player.EntityIndex == index)
+            if (players[at].EntityIndex == index)
             {
-                return player;
+                return players[at];
             }
         }
 

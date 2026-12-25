@@ -33,14 +33,23 @@ internal sealed class FakePlaybackView : IPlaybackView
     /// <summary>Every tick the presenter asked to be displayed, in order.</summary>
     public List<int> ShownTicks { get; } = [];
 
+    /// <summary>The ticks the scrubber was redrawn at, in order.</summary>
+    public List<int> DrawnTicks { get; } = [];
+
     /// <summary>The last tick shown, or -1 when none has been.</summary>
     public int LastShownTick => ShownTicks.Count > 0 ? ShownTicks[^1] : -1;
 
     /// <inheritdoc />
     /// <remarks>The scrubber's tick is clamped to the bar, as `TransportBar.ShowTick` does (B937 review 1, Fable).</remarks>
-    public void ShowTick(int tick)
+    public void ShowTick(int tick, bool draw = true)
     {
         ShownTicks.Add(tick);
+
+        if (draw)
+        {
+            DrawnTicks.Add(tick);
+        }
+
         CurrentTick = DemoLength < 0 ? tick : Math.Clamp(tick, 0, DemoLength);
     }
 

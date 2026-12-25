@@ -2733,7 +2733,8 @@ public sealed partial class EntityState
     /// <remarks>`SendPropArray3( m_hMyWeapons )` on `DT_BaseCombatCharacter`, `MAX_WEAPONS` (48) elements.</remarks>
     public IReadOnlyList<int> MyWeapons()
     {
-        List<int> weapons = [];
+        // A TF2 player carries up to eight, so one array and no growing.
+        List<int> weapons = new(8);
 
         for (int element = 0; element < MaxWeapons; element++)
         {

@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -14,8 +13,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// reference, and the read hands a frame the previous frame's instance whenever every value is equal, the way
 /// B433's `SameAsBefore` already shares item lists.
 ///
-/// **Record equality is unchanged**: lists still compare by reference, as they did on the struct. Only the sharing
-/// test, <see cref="SameValues"/>, compares them element by element.
+/// **Record equality is unchanged**: lists still compare by reference, as they did on the struct. The one builder
+/// (`ClientReads.ReceivedDetail`) hands a list back as last held when its elements are, so an unchanged detail is equal.
 /// </remarks>
 [SharedByCopies]
 internal sealed record ScenePlayerDetail
@@ -105,20 +104,4 @@ internal sealed record ScenePlayerDetail
     /// <param name="detail">The detail.</param>
     /// <returns>The detail, or null.</returns>
     public static ScenePlayerDetail? Normal(ScenePlayerDetail? detail) => detail == Empty ? null : detail;
-
-    /// <summary>Whether every value equals another's, lists compared element by element — the test for sharing one copy.</summary>
-    /// <param name="other">The other detail, or null.</param>
-    /// <returns>Whether a reader could tell the two apart by any value.</returns>
-    public bool SameValues(ScenePlayerDetail? other) =>
-        other is not null
-        && Same(Ammo, other.Ammo)
-        && Same(Items, other.Items)
-        && Same(OwnAttributes, other.OwnAttributes)
-        && Same(ItemChargeMeter, other.ItemChargeMeter)
-        // The lists are equal by now, so lending them to one copy of the other leaves only the scalars to differ: one
-        // clone per comparison where two (both sides with the lists nulled) were 1.1 GB of the f12 decode (B613).
-        && this == other with { Ammo = Ammo, Items = Items, OwnAttributes = OwnAttributes, ItemChargeMeter = ItemChargeMeter };
-
-    private static bool Same<T>(IReadOnlyList<T>? left, IReadOnlyList<T>? right) =>
-        ReferenceEquals(left, right) || (left is not null && right is not null && left.SequenceEqual(right));
 }

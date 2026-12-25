@@ -635,10 +635,5 @@ public sealed class EntityStateTable
     /// <summary>Every entity of one class.</summary>
     /// <param name="className">Server class name to match exactly.</param>
     /// <returns>Matching entities.</returns>
-    public IEnumerable<EntityState> OfClass(string className) =>
-        _classIds.TryGetValue(className, out List<int>? ids)
-            ? ids.SelectMany(id => _byClass.TryGetValue(id, out Dictionary<int, EntityState>? members)
-                ? (IEnumerable<EntityState>)members.Values
-                : [])
-            : [];
+    public ClassMembers OfClass(string className) => new(_classIds.GetValueOrDefault(className), _byClass);
 }

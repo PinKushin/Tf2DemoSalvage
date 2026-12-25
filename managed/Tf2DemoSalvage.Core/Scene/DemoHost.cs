@@ -1782,10 +1782,15 @@ public sealed class DemoHost : IDisposable
             players.Clear();
             BuildPlayers(players);
             _playersBuilt = _frameRan ? paused : null;
+            PlayersBuilds++;
         }
 
         return players;
     }
+
+    /// <summary>How many times <see cref="PlayersNow"/>'s list was filled: the same number is the same players.</summary>
+    [field: StateCopy.NotCopied]
+    public long PlayersBuilds { get; private set; }
 
     private void BuildPlayers(List<ScenePlayer> players)
     {
@@ -2224,6 +2229,14 @@ public sealed class DemoHost : IDisposable
         int? recorderTeam)
     {
         ReceivedProp received = ReceivedProp.Of(entity, state, feed, precache, protocol);
+
+        // An entity that stands as it stood is the same prop, the object included: what a scene remembers of a prop is keyed by it.
+        PlacedAt at = entity.Placement;
+        if (entity.Drawn is { } stood && stood.Stands(entity, received, table.Edits, at, recorderTeam))
+        {
+            return stood.Prop;
+        }
+
         int? attachedTo = table.Resolve(received.ParentHandle);
         if (attachedTo is null && !received.HasOrigin)
         {
@@ -2250,17 +2263,17 @@ public sealed class DemoHost : IDisposable
             Vision = entity.Vision,
         };
 
-        // An entity that stands as it stood is the same prop, the object included: what a scene remembers of a prop is keyed by it.
-        PlacedAt at = entity.Placement;
+        // A packet that changed other entities leaves this one's prop too.
         if (entity.Drawn is { } drawn && drawn.Holds(entity, received, facts, at, recorderTeam))
         {
+            drawn.Edits = table.Edits;
             return drawn.Prop;
         }
 
         SceneProp prop = ClientReads.PropOf(
             entity.Index, state.SerialNumber, feed.NoIk.Contains(classId), feed.Weapons.Wearables.Contains(classId), facts,
             entity.Placed(received.Pose), recorderTeam);
-        entity.Drawn = new DrawnProp(received, facts, at, recorderTeam, prop);
+        entity.Drawn = new DrawnProp(received, facts, at, recorderTeam, prop) { Edits = table.Edits };
         return prop;
     }
 

@@ -115,21 +115,9 @@ internal static partial class ClientReads
         return now;
     }
 
-    /// <summary>The player's previous detail when every value is unchanged, so frames share one copy (D217); otherwise this one.</summary>
-    /// <param name="before">Each player's last stored detail, updated here.</param>
-    /// <param name="player">The player's entity index.</param>
-    /// <param name="now">This frame's detail.</param>
-    /// <returns>The instance to store.</returns>
-    private static ScenePlayerDetail SharedDetail(Dictionary<int, ScenePlayerDetail> before, int player, ScenePlayerDetail now)
-    {
-        if (before.TryGetValue(player, out ScenePlayerDetail? last) && now.SameValues(last))
-        {
-            return last;
-        }
-
-        before[player] = now;
-        return now;
-    }
+    /// <summary>The list held when it has the same elements, so frames share one copy (D217); otherwise the one just read.</summary>
+    internal static IReadOnlyList<T>? Shared<T>(IReadOnlyList<T>? held, IReadOnlyList<T>? now) =>
+        held is not null && now is not null && held.SequenceEqual(now) ? held : now;
 
     /// <summary>
     /// One player as the wire describes him (D293): every field read
@@ -232,6 +220,7 @@ internal static partial class ClientReads
     /// <param name="recorderSlot">The local player's slot, whose local data alone arrives.</param>
     /// <param name="items">The items he carries and wears, or null.</param>
     /// <param name="client">What his client keeps.</param>
+    /// <param name="last">His last detail, or null: a list with the same elements is its list, so an unchanged detail equals it.</param>
     /// <returns>The detail.</returns>
     internal static ScenePlayerDetail ReceivedDetail(
         EntityState player,
@@ -239,7 +228,8 @@ internal static partial class ClientReads
         EntityState? resource,
         int? recorderSlot,
         IReadOnlyList<SceneItem>? items,
-        PlayerClientDetail client)
+        PlayerClientDetail client,
+        ScenePlayerDetail? last)
     {
         int slot = player.EntityIndex;
         bool local = slot == recorderSlot + 1;
@@ -257,9 +247,9 @@ internal static partial class ClientReads
             // and `RecvProxy_IntSubOne` takes it off (sendproxy.cpp:39, recvproxy.cpp:26) — -1, no clip, sends 0.
             WeaponClip1 = active?.Integer("DT_LocalWeaponData.m_iClip1") - 1,
             WeaponPrimaryAmmoType = active?.Integer("DT_LocalWeaponData.m_iPrimaryAmmoType"),
-            Ammo = AmmoCounts(player),
+            Ammo = Shared(last?.Ammo, AmmoCounts(player)),
             Items = items,
-            OwnAttributes = player.EconAttributes(EconAttributeList.Local) is { Count: > 0 } own ? own : null,
+            OwnAttributes = player.EconAttributes(EconAttributeList.Local) is { Count: > 0 } own ? Shared(last?.OwnAttributes, own) : null,
             DisguiseTarget = EntityState.Slot(player.DisguiseTargetHandle()),
             DisguiseHealth = player.Integer("DT_TFPlayerShared.m_iDisguiseHealth"),
             PlayerState = player.PlayerState(),
@@ -283,7 +273,7 @@ internal static partial class ClientReads
             Decapitations = player.Integer("DT_TFPlayerShared.m_iDecapitations"),
             RageMeter = player.Number("DT_TFPlayerSharedLocal.m_flRageMeter"),
             RageDraining = player.Integer("DT_TFPlayerSharedLocal.m_bRageDraining") is > 0,
-            ItemChargeMeter = ItemChargeMeters(player),
+            ItemChargeMeter = Shared(last?.ItemChargeMeter, ItemChargeMeters(player)),
             // Local data: only the recorder's arrives, so only his is looked for.
             DominatingMe = local ? DominatingMe(player) : null,
             HypeMeter = player.HypeMeter(),
@@ -407,9 +397,16 @@ internal static partial class ClientReads
                 return held.Player with { X = origin.X, Y = origin.Y, Z = origin.Z };
             }
 
+            ScenePlayerDetail? last = _details.GetValueOrDefault(slot);
             ScenePlayerDetail detail = ReceivedDetail(
-                player, entities, _resource, _recorderSlot, SameAsBefore(_carried, slot, CarriedItems(player, entities, _items)), client);
-            ScenePlayer now = Received(player, origin, entities, _resource, RecorderTeam, SharedDetail(_details, slot, detail));
+                player, entities, _resource, _recorderSlot, SameAsBefore(_carried, slot, CarriedItems(player, entities, _items)), client, last);
+            if (detail == last)
+            {
+                detail = last;
+            }
+
+            _details[slot] = detail;
+            ScenePlayer now = Received(player, origin, entities, _resource, RecorderTeam, detail);
             made[slot] = new Made(player, entities.Edits, _recorderSlot, client, now);
             return now;
         }
