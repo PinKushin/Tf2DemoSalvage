@@ -115,8 +115,11 @@ public sealed class OwnShotsCorpusTests
         PlayTo(rig, Bonesaw + 5);
 
         SceneSound hit = rig.Sounds.Made.Where(static one => one.Name.Contains("cbar_hit", StringComparison.OrdinalIgnoreCase)).ShouldHaveSingleItem();
-        ShotImpact mark = rig.Shots.Impacts.Where(static one => !one.FromServer && one.DamageType == Club).ShouldHaveSingleItem();
-        (hit.Tick, mark.Tick, mark.Struck).ShouldBe((Bonesaw, Bonesaw, null));
+        hit.Tick.ShouldBe(Bonesaw);
+
+        // And before it a frying pan of his at 3368, 14 ticks after its swing, which sounds as a pan.
+        rig.Shots.Impacts.Where(static one => !one.FromServer && one.DamageType == Club).Select(static one => (one.Tick, one.Struck))
+            .ShouldBe([(3368, null), (Bonesaw, null)]);
     }
 
     /// <summary>

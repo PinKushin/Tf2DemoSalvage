@@ -285,6 +285,8 @@ public sealed class ClientProjectilesConformanceTests
         bodies.WeaponPoint(poses, Other, Gun, "muzzle").ShouldNotBeNull().At.ShouldBe(new Vector3(120f, 200f, 340f));
         bodies.WeaponPoint(poses, Other, Gun, "no_such").ShouldBeNull();
         bodies.WeaponPoint(poses, Other, 99, "muzzle").ShouldBeNull();
+        ShotPoses unknown = poses with { Players = [poses.Players[0] with { Drawn = false }] };
+        bodies.WeaponPoint(unknown, Other, Gun, "muzzle").ShouldBeNull("a holder with no model: alone the gun is at the map's origin");
     }
 
     private static PropModels.ModelFrames Boned(string bone) =>

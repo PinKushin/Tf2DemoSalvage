@@ -202,7 +202,10 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
     /// <param name="player">The player.</param>
     /// <param name="weapon">The weapon.</param>
     /// <param name="name">The attachment.</param>
-    /// <returns>The point; null for a weapon with no model here, or whose model has none of that name.</returns>
+    /// <returns>
+    /// The point; null for a weapon with no model here, or whose model has none of that name, or whose holder has none: alone it would stand
+    /// at the map's origin.
+    /// </returns>
     public ParticleControlPoint? WeaponPoint(ShotPoses shot, int player, int weapon, string name)
     {
         ArgumentNullException.ThrowIfNull(shot);
@@ -219,13 +222,13 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
                     {
                         // A follower is placed by the pass that has whom it follows in it, so he comes first in this one.
                         _made.Clear();
-                        if (Dress(shot, player))
+                        if (Dress(shot, player) && _made.Count > shot.Equipment.Count)
                         {
                             _made.RemoveRange(0, shot.Equipment.Count);
+                            _made.Add(held);
+                            _bodies.PoseForTrace(_made, models, shot.Seconds);
                         }
 
-                        _made.Add(held);
-                        _bodies.PoseForTrace(_made, models, shot.Seconds);
                         break;
                     }
                 }

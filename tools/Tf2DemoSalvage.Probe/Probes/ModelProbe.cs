@@ -105,6 +105,9 @@ public sealed class ModelProbe : IProbe
             + string.Join(", ", bones.Take(24).Select(bone => bone.Name))
             + (bones.Count > 24 ? ", …" : string.Empty));
 
+        // By name, as `LookupAttachment( "muzzle" )` asks: one a model lacks gives an effect the entity's own origin (B1032).
+        output.WriteLine("    attachments: " + string.Join(", ", StudioAttachment.Read(bytes).Select(static one => one.Name)));
+
         // **Which bones are NOT aligned to identity in the bind pose** (B349). Valve's barrel
         // override replaces a bone's whole local rotation with a pure Z one, guarded by a comment
         // saying "Weapon happens to be aligned to (0,0,0)" — so whether that holds for a given

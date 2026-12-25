@@ -28,8 +28,10 @@ public sealed class OwnShotsRig
     {
         _file = file;
         _game = game;
-        _appearance = DemoAppearance.Ensure(DemoAppearance.None, demo: null, game, NullLogger.Instance);
-        LoadedMap level = LoadedMap.Read(map, game, null, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
+        // Faces with nothing to say: with no feed at all `Ensure` answers `None`, and every player is a box with no model (B1035).
+        _appearance = DemoAppearance.Ensure(
+            DemoAppearance.None, new FaceFeed(static _ => [], static () => null, PlaybackClock.DefaultIntervalPerTick), game, NullLogger.Instance);
+        LoadedMap level = LoadedMap.Read(map, game, DemoPreRead.Read(file).Precached, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
         AttributeHooks? hooks = game.Weapons.Items is { } schema ? new AttributeHooks(schema) : null;
         TfWeaponData scripts = new(one => game.HudArchives.Read(one));
         scripts.Precache();
@@ -41,6 +43,11 @@ public sealed class OwnShotsRig
         };
         Sounds = new ClientFrameSounds(() => world);
         Shots = new ClientShots(() => level.Shots, () => _appearance);
+        ShellWorld? thrown = level.Shots is { Bodies: { } bodies } shots
+            ? new ShellWorld(shots.Level, bodies, game.Weapons, game.Brass, (90f, 54f)) { Appearance = _appearance }
+            : null;
+        Bodies = thrown?.Bodies;
+        Shells = new ClientShells(() => thrown);
         _prediction = new OwnPrediction(
             new RecorderPrediction(() => level.Level)
             {
@@ -55,6 +62,15 @@ public sealed class OwnShotsRig
 
     /// <summary>The client's own tracers and impacts.</summary>
     public ClientShots Shots { get; }
+
+    /// <summary>The client's own models: its shells, and the projectiles it flies itself.</summary>
+    public ClientShells Shells { get; }
+
+    /// <summary>The map's models as a trace poses them; null for a map with none.</summary>
+    public HostBodies? Bodies { get; }
+
+    /// <summary>What the installed game says a player looks like.</summary>
+    public IPlayerAppearance Appearance => _appearance;
 
     /// <summary>The demo's rig, or null, said to <paramref name="output"/>, without the game or the map.</summary>
     /// <param name="file">The demo's bytes.</param>
@@ -78,5 +94,5 @@ public sealed class OwnShotsRig
     /// <returns>The walk, as <see cref="HostTicks"/> plays it.</returns>
     public IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(Func<int, float>? ticksPerFrame = null) => HostTicks.Frames(
         _file, ProbeInstall.LevelFacts(_file, _game), ProbeInstall.Interp(), Shots, sounds: Sounds,
-        players: (_game, _appearance), prediction: _prediction, ticksPerFrame: ticksPerFrame);
+        players: (_game, _appearance), thrown: Shells, prediction: _prediction, ticksPerFrame: ticksPerFrame);
 }
