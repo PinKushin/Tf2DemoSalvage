@@ -117,6 +117,9 @@ through the same Silk.NET family, FreeType in place of the GDI rasteriser. Possi
 because the view is thin (D90); the plan and the D34 line it reverses: D209. Its portable renderer is also what the
 online viewer below needs.
 
+**Clips for a video editor (owner-stated, 2026-12-24; being built).** Export, then finding the moments, a queue, layers and
+motion blur, in that order. It feeds a video editor and is not one: D300.
+
 **Online viewer — match dribble.tf's reach in the browser (owner-stated, 2026-10-03).** A roadmap item, ordered
 **after full Valve parity in the 3D viewer**, and possibly after video editing and export. dribble.tf plays demos in
 the browser on demos.tf's Rust parser; the goal is to match that capability from this codebase and be faster and
