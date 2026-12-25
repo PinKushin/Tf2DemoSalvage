@@ -27,6 +27,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Playing">Whether the frame runs (`gpGlobals->frametime` not 0): one that does not steps no trail back (B880 review 16, item 2).</param>
 /// <param name="Clock">The frame's clock — a seek's own after one (B876 session 5m); null for the client's.</param>
 /// <param name="Host">The client as this frame left it, for its suns, its projectiles' births and its clock; null for none.</param>
+/// <param name="Posed">The frame's models, whose `trail` attachment a rocket's trail follows; null puts it on the rocket itself.</param>
 public readonly record struct ParticleFrame(
     LoadedMap? Loaded,
     int Tick,
@@ -40,7 +41,8 @@ public readonly record struct ParticleFrame(
     CollationView? View = null,
     bool Playing = true,
     ClientClock? Clock = null,
-    DemoHost? Host = null);
+    DemoHost? Host = null,
+    IPosedEntities? Posed = null);
 
 /// <summary>What a loaded map holds that a frame's particles read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="RocketTrail">The rocket trail's definition, or null when the map loaded none.</param>
@@ -656,26 +658,14 @@ public sealed class FrameParticles
             if (string.Equals(
                 prop.ClassName, ParticleEffects.RocketClass, StringComparison.Ordinal))
             {
-                // **The rocket's own frame, not just its position.** `CreateTrails` attaches
-                // with `PATTACH_POINT_FOLLOW`, so the control point carries the projectile's
-                // orientation — and `rockettrail` pushes its particles ten units per second
-                // down that point's LOCAL Z. Passing a bare position would blow every trail in
-                // the game the same way regardless of where its rocket pointed.
-                // Forward takes no roll, because rolling about the forward axis cannot move it.
-                (float fx, float fy, float fz) = AngleVectors.Forward(
-                    prop.Pose.Pitch, prop.Pose.Yaw);
-
-                (float px, float py, float pz) = AngleVectors.Right(
-                    prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll);
-
-                (float qx, float qy, float qz) = AngleVectors.Up(
-                    prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll);
-
-                ParticleControlPoint here = new(
-                    new Vector3(prop.Pose.X, prop.Pose.Y, prop.Pose.Z),
-                    new Vector3(fx, fy, fz),
-                    new Vector3(px, py, pz),
-                    new Vector3(qx, qy, qz));
+                // **The model's `trail` attachment, turned as it is** (B1024): `CreateTrails` attaches with
+                // `PATTACH_POINT_FOLLOW, "trail"`, and `rockettrail` pushes its particles ten units per second down that
+                // point's LOCAL Z, so the rocket's own axes blew every trail towards the ground. A model without the
+                // attachment has no trail (`c_tf_projectile_rocket.cpp:61-63`).
+                if ((frame.Posed is { } posed ? posed.AttachmentPoint(prop.EntityIndex, "trail") : OwnFrame(prop.Pose)) is not { } here)
+                {
+                    continue;
+                }
 
                 // **Where it started and how long ago**, so a trail seen for the first time
                 // mid-flight can be replayed along the path instead of piling up at the rocket.
@@ -687,7 +677,7 @@ public sealed class FrameParticles
                 {
                     age = Math.Max(0, (int)MathF.Round((host.CurTime - made.CurTime) / host.IntervalPerTick));
                     born = new ParticleControlPoint(
-                        new Vector3(made.X, made.Y, made.Z),
+                        new Vector3(made.X, made.Y, made.Z) + here.At - new Vector3(prop.Pose.X, prop.Pose.Y, prop.Pose.Z),
                         here.Forward,
                         here.Right,
                         here.Up);
@@ -711,6 +701,17 @@ public sealed class FrameParticles
             frameRuns: frame.Playing);
 
         return true;
+    }
+
+    /// <summary>An entity's own place and axes, for a frame handed no models. Forward takes no roll, which cannot move it.</summary>
+    private static ParticleControlPoint? OwnFrame(ScenePose pose)
+    {
+        (float fx, float fy, float fz) = AngleVectors.Forward(pose.Pitch, pose.Yaw);
+        (float px, float py, float pz) = AngleVectors.Right(pose.Pitch, pose.Yaw, pose.Roll);
+        (float qx, float qy, float qz) = AngleVectors.Up(pose.Pitch, pose.Yaw, pose.Roll);
+
+        return new ParticleControlPoint(
+            new Vector3(pose.X, pose.Y, pose.Z), new Vector3(fx, fy, fz), new Vector3(px, py, pz), new Vector3(qx, qy, qz));
     }
 
     /// <summary>

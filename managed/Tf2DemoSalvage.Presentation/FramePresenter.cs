@@ -660,7 +660,8 @@ public sealed partial class FramePresenter
             _models.WorldView,
             _frame.Playing,
             _moment.FrameClock,
-            Host);
+            Host,
+            _models);
 
         ParticleWorld.Take(_particles.Query, _frame.Loaded?.Level, _frame.Loaded?.Lighting, Host, _moments.Players);
 

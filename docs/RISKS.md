@@ -50795,6 +50795,28 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1024 — a rocket and its trail appeared already in flight, and its smoke blew towards the ground (2026-12-25) — FIXED
+
+*Observed*, one soldier's rocket recorded with TF2's `startmovie` and with `--movie`, 30 pictures a second, first person, side by side:
+TF2 shows a fireball at the gun on the shot; ours showed nothing for about 18 ticks and then a rocket with its smoke, already across
+the room. Every player's rockets were the same, from any camera, by the code below; only the recorder's were looked at.
+
+*Read* (published source), two faults:
+
+1. **Only the model waits.** `CTFBaseRocket::DrawModel` returns 0 for the first 0.2 s (`tf_weaponbase_rocket.cpp:237-244`), while the
+   trail starts at `DATA_UPDATE_CREATED` (`:222-229`). `DemoHost.PropsInto` left such a projectile out of the frame, so its trail had
+   nothing to follow. It is now in the frame, marked `SceneProp.DrawsNoModel`, and refused where a model or its shadow is drawn, as
+   `kRenderNone` is. A pipebomb's and a base projectile's first 0.1 s go the same way, so whatever else follows them starts earlier too.
+2. **The trail follows the model's `trail` attachment** (`PATTACH_POINT_FOLLOW, "trail"`, `c_tf_projectile_rocket.cpp:61-117`), and
+   `rockettrail` pushes its smoke along that point's own Z. Ours used the rocket's axes, so all smoke drifted down. The attachment
+   query answered nothing for a model of one still pose, which a rocket is; it now rides the model's baked bone, as its hitboxes do.
+
+*Observed after*: the fireball is in the picture of the shot, within one picture of TF2's, and the smoke spreads around the rocket as TF2's
+does. Both were compared with the watcher's interpolation at TF2's own setting (`cl_interp 0`, ratio 1); at the default 0.1 s the rocket is
+that much later in both, by the engine's rule.
+*Not done*: a move child hung on an attachment of a still-posed model is still placed at its origin (`PosedAttachmentMatrix`), and no
+demo was searched for one.
+
 ## B1022 — `snd_soundmixer` typed or bound while a demo plays is ignored (2026-12-25) — OPEN
 
 *Read* (`c_baseplayer.cpp:836-839`, `:913-914`, `:930-931`; `c_soundscape.cpp:621-624`, `:710`): TF2's `snd_soundmixer` is a plain ConVar (engine.dll `0x180001ea0`, no flags), so one set while a demo plays changes

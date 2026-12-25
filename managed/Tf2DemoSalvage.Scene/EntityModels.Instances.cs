@@ -332,8 +332,9 @@ public sealed partial class EntityModelSet
             // whether the parent renders. Remove the parent from the scene and the child has
             // nothing to hang off.
             //
-            // Only this mode refuses. Every other value is a blend that still draws.
-            if (prop.Pose.RenderMode == RenderModes.None)
+            // Only this mode refuses. Every other value is a blend that still draws. **And a projectile's first moments**
+            // (B1024): `CTFBaseRocket::DrawModel` returns 0 for 0.2 s (`tf_weaponbase_rocket.cpp:237-244`), a shadow's too.
+            if (prop.RefusesItsModel)
             {
                 _tally.NotDrawn();
                 continue;
@@ -1187,7 +1188,7 @@ public sealed partial class EntityModelSet
         foreach ((SceneProp prop, _, _, _, _, _) in _ordered)
         {
             // The engine's `!GetMoveParent()`: a parent that is not a merge is a move parent too.
-            if (prop.Pose.RenderMode == RenderModes.None || prop is { AttachedTo: not null, BoneMerged: false })
+            if (prop.RefusesItsModel || prop is { AttachedTo: not null, BoneMerged: false })
             {
                 continue;
             }

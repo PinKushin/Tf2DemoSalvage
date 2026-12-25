@@ -400,7 +400,28 @@ public sealed partial class EntityModelSet
 
     /// <summary>The attachment's world matrix, 3×4 row-major, for the attachment <paramref name="pick"/> chooses.</summary>
     private float[]? AttachmentMatrix(int entity, AttachmentPick pick) =>
-        InScene(entity) is null ? null : PosedAttachmentMatrix(entity, pick);
+        InScene(entity) is not { } prop ? null : BakedAttachmentMatrix(prop, pick) ?? PosedAttachmentMatrix(entity, pick);
+
+    /// <summary>
+    /// The same on a model baked in its one pose, a rocket's: the engine poses it like any other, so its attachment rides its
+    /// bone where the entity stands (B1024); null for any other model, or no such attachment.
+    /// </summary>
+    private float[]? BakedAttachmentMatrix(SceneProp prop, AttachmentPick pick)
+    {
+        if (!_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? frames) ||
+            frames is not { Skinned: null, BakedBones: { } bones, Attachments: { Count: > 0 } attachments } ||
+            pick.In(attachments) is not (>= 0 and int point) ||
+            attachments[point].Bone is not (>= 0 and int bone) || bone >= bones.Count)
+        {
+            return null;
+        }
+
+        Span<float> placed = stackalloc float[16];
+        AttachmentPlacement.Matrix(
+            MatrixConvention.Concatenate(PlacementOf(prop), bones[bone]), attachments[point].Local, IdentityWearer,
+            attachments[point].IsWorldAligned, placed);
+        return MatrixConvention.BoneMatrixOf(placed);
+    }
 
     /// <summary>An entity's readable bones by usage bit, for a test of what a query built; 0 for one not held.</summary>
     internal int ReadableBonesOf(int entity) => _entities.TryGetValue(entity, out AnimatingEntity? animating) ? animating.ReadableBones : 0;
