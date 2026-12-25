@@ -58,7 +58,10 @@ public sealed class ProjectileTrails
     private static readonly (float X, float Y, float Z) BlueOne = (0.345f, 0.52f, 0.635f), BlueTwo = (0.145f, 0.427f, 0.55f),
         RedOne = (0.72f, 0.22f, 0.23f), RedTwo = (0.5f, 0.18f, 0.125f);
 
-    /// <summary>Every system named here, which a map loads whether or not the demo's table lists it.</summary>
+    /// <summary>
+    /// Every system named here, which a map loads whether or not the demo's table lists it, but a thrown bread's `trail_basic_*`, which no
+    /// file TF2 ships declares.
+    /// </summary>
     public static IReadOnlyList<string> Systems { get; } =
     [
         "pipebombtrail_red", "pipebombtrail_blue", "stickybombtrail_red", "stickybombtrail_blue",
@@ -72,7 +75,7 @@ public sealed class ProjectileTrails
         "drg_cow_rockettrail_normal", "drg_cow_rockettrail_normal_blue", "drg_cow_rockettrail_charged", "drg_cow_rockettrail_charged_blue",
         "drg_bison_projectile", "drg_pomson_projectile", "dxhr_lightningball_parent_red", "dxhr_lightningball_parent_blue",
         "stunballtrail_red", "stunballtrail_blue", "stunballtrail_red_crit", "stunballtrail_blue_crit",
-        "peejar_trail_red", "peejar_trail_blu", "peejar_trail_red_glow", "peejar_trail_blu_glow", "trail_basic_red", "trail_basic_blue",
+        "peejar_trail_red", "peejar_trail_blu", "peejar_trail_red_glow", "peejar_trail_blu_glow",
         "spell_fireball_small_red", "spell_fireball_small_blue", "spell_batball_throw_red", "spell_batball_throw_blue",
         "unusual_bubbles_green_fumes", "spell_teleport_red", "spell_teleport_blue",
         "spell_lightningball_parent_red", "spell_lightningball_parent_blue",
@@ -161,10 +164,15 @@ public sealed class ProjectileTrails
     /// <summary>`HasStickyEffects` (`tf_weapon_grenade_pipebomb.h:53`).</summary>
     private static bool IsSticky(ClientEntity bomb) => bomb.Shot.Type is RemoteDetonate or RemoteDetonatePractice;
 
-    /// <summary>`GetLiveTime` (`tf_weapon_grenade_pipebomb.cpp:1186-1210`), `tf_grenadelauncher_livetime` at its 0.8.</summary>
+    /// <summary>`GetLiveTime` (`tf_weapon_grenade_pipebomb.cpp:1186-1210`), from the server's `tf_grenadelauncher_livetime`.</summary>
     private static float LiveTime(ClientEntityList list, ClientEntity bomb)
     {
-        float live = list.Get(bomb.Launcher ?? ClientEntity.NoParent) is { } launcher ? list.WeaponHook(launcher, "sticky_arm_time", 0.8f) : 0.8f;
+        float live = list.ConVars?.Number("tf_grenadelauncher_livetime") ?? 0.8f;
+
+        if (list.Get(bomb.Launcher ?? ClientEntity.NoParent) is { } launcher)
+        {
+            live = list.WeaponHook(launcher, "sticky_arm_time", live);
+        }
 
         if (!list.GameRules.PowerupMode || list.PlayerAt(bomb.Shot.Thrower) is not { } thrower)
         {
@@ -383,8 +391,8 @@ public sealed class ProjectileTrails
     /// (`tf_weapon_spellbook.cpp:3019-3027`).
     /// </summary>
     /// <remarks>
-    /// *Not run twice*: the Short Circuit's `OnDataChanged` calls `CreateTrails` once more on creation, whose rocket half makes a second
-    /// effect only where the first was not the class's own (in water, on no team).
+    /// The Short Circuit's `OnDataChanged` calls the whole of `CreateTrails` once more, its rocket half too: made in water or by a spell, it
+    /// has two of those trails.
     /// ponytail: the engine destroys a turned orb's old effect at once (`StopEmissionAndDestroyImmediately`), where this one fades; the
     /// feed has no such stop, and gains one when a picture shows the difference.
     /// </remarks>
@@ -396,6 +404,7 @@ public sealed class ProjectileTrails
         {
             case "CTFProjectile_MechanicalArmOrb" when created || _team != shot.Entity.Team:
                 _team = shot.Entity.Team;
+                Rocket(shot, deflected: false);
                 Stop(shot, ref _orb);
                 _orb = Create(shot, Of(blue, "dxhr_lightningball_parent_red", "dxhr_lightningball_parent_blue"));
                 break;

@@ -898,11 +898,43 @@ public sealed class BurstEffectsStepTests
         bursts.Drawn.KeepShot(102, Pipe, new DrawnShot((9f, 0f, 0f, 0f), ParticleControlPoint.Unoriented(new Vector3(99f, 0f, 0f)), null));
         pipe.Origin[0] = 30f;
 
-        bursts.StepOver(frame with { Tick = 103, ShownTick = 103 }, World());
+        bursts.StepOver(frame with { Tick = 103, ShownTick = 103, Seeked = true }, World());
 
         Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> path = bursts.Bursts.ShouldHaveSingleItem().History.ShouldNotBeNull();
         path(101).At.At.ShouldBe(new Vector3(10f, 0f, 30f));
         path(102).At.At.ShouldBe(new Vector3(30f, 0f, 0f), "another projectile's place: where it is now");
+
+        bursts.StepOver(frame with { Tick = 104, ShownTick = 104 }, World());
+        bursts.Bursts.ShouldHaveSingleItem().History.ShouldBeNull("running and played on, nothing reads it");
+    }
+
+    /// <summary>
+    /// B1025, D270: a rocket gone before the seek's window left its line four seconds long; its place on the undrawn ticks before the window
+    /// is its origin's, its `trail` not posed, and the line stays where the last of them had it.
+    /// </summary>
+    [Test]
+    public void StepOver_ARocketGoneBeforeTheWindow_LeavesItsTrailWhereItWasLast()
+    {
+        const int Rocket = 300;
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        (float CurTime, float X, float Y, float Z) born = (1.5f, 0f, 0f, 0f);
+        ParticleControlPoint last = ParticleControlPoint.Unoriented(new Vector3(70f, 0f, 0f));
+        (BurstEffects bursts, _, _) = Presenter();
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities };
+
+        feeds.Dispatches.Create(Rocket, "rocketjump_smoke", 4, 2, 100, projectile: born);
+        bursts.StepOver(frame, World());
+        bursts.Drawn.Keep(110, [], []);
+        bursts.Drawn.KeepShot(110, Rocket, new DrawnShot(born, last, Tail: null));
+        feeds.Dispatches.StopEmission(Rocket, 111);
+        int landing = 110 + FramePresenter.PreRollTicks + 40;
+
+        bursts.StepOver(frame with { Tick = landing, ShownTick = landing, Seeked = true }, World());
+
+        ParticleBurst line = bursts.Bursts.ShouldHaveSingleItem();
+        (line.At, line.Undrawn).ShouldBe((last, false));
+        line.History.ShouldNotBeNull()(110).At.ShouldBe(last);
     }
 
     /// <summary>B1025: `CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2` are control points 9 and 10 (`effect_dispatch_data.h:37-38`).</summary>

@@ -35,6 +35,15 @@ code as main's merge of B945; the branch is `1720198bf`.
 
 The branch's second run was slower in every phase, sound and the host's step among them, and had one 117 ms frame.
 
+A landing on an old trap, added after review: tick 23750 of the same demo has 15 pipebombs, 14 of them older than 400 ticks and the oldest 1182 (from
+the trace). A trail replays from its own tick whatever its age. Once each, with the review's changes in the branch:
+
+| | main | branch |
+|---|---|---|
+| the seek's landing, its effects stepped | 177.9 ms | 178.8 ms |
+
+The three longest replays are other effects on both: an ornament's smash, a wall blast and a rocket jump's smoke.
+
 ## Verdict
 
 About eight more effects a frame, and about 0.2 ms for them, of 8. The seek's landing costs the same: its longest replays are other effects. The whole

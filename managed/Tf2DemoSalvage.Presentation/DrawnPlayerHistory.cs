@@ -14,11 +14,12 @@ namespace Tf2DemoSalvage.Presentation;
 /// **The engine keeps none**: `CParticleProperty::UpdateControlPoint` (particle_property.cpp:560-640) reads a followed point
 /// from the entity as it stands, one frame at a time. A landing here rebuilds its effects from an offer, stepping each from
 /// up to two seconds back, so it needs where the point stood on each of those ticks. The seek's own window drew exactly those
-/// ticks on the way (<see cref="FramePresenter.PreRollTicks"/>), so what it drew is kept instead of asked of the recording.
+/// ticks on the way (<see cref="FramePresenter.PreRollTicks"/>), so what it drew is kept instead of asked of the recording. A
+/// projectile's place is kept for longer, from ticks it stood on and nothing drew (<see cref="FramePresenter.ShotTicks"/>).
 /// </remarks>
 internal sealed class DrawnPlayerHistory
 {
-    private readonly Slot[] _slots = new Slot[FramePresenter.PreRollTicks + 1];
+    private readonly Slot[] _slots = new Slot[FramePresenter.ShotTicks + 1];
 
     /// <summary>Keeps what a frame drew, in place of what an earlier frame of the same tick did.</summary>
     /// <param name="tick">The whole tick shown.</param>
@@ -63,16 +64,26 @@ internal sealed class DrawnPlayerHistory
     /// <returns>Where it was, or null.</returns>
     public DrawnShot? LastShot(int tick, int entity, (float CurTime, float X, float Y, float Z) born)
     {
+        // Asked every frame until its last particle is gone, and it does not come back: found once, until the clock goes back.
+        if (_last.TryGetValue(entity, out (int Tick, DrawnShot Shot) last) && last.Shot.Born == born && last.Tick <= tick)
+        {
+            return last.Shot;
+        }
+
         for (int back = 0; back < _slots.Length; back++)
         {
             if (ShotAt(tick - back, entity, born) is { } shot)
             {
+                _last[entity] = (tick, shot);
                 return shot;
             }
         }
 
         return null;
     }
+
+    /// <summary>What <see cref="LastShot"/> found of each entity's last one gone, and when it was asked.</summary>
+    private readonly Dictionary<int, (int Tick, DrawnShot Shot)> _last = [];
 
     /// <summary>Whether a frame drew a tick that is still kept.</summary>
     /// <param name="tick">The tick.</param>
@@ -90,7 +101,11 @@ internal sealed class DrawnPlayerHistory
     public IReadOnlyList<SceneDormantPlayer> DormantAt(int tick) => Holds(tick) ? _slots[Place(tick)].Dormant! : [];
 
     /// <summary>Forgets every tick: another demo's.</summary>
-    public void Forget() => System.Array.Clear(_slots);
+    public void Forget()
+    {
+        System.Array.Clear(_slots);
+        _last.Clear();
+    }
 
     private static readonly Dictionary<int, ScenePlayer> Nobody = [];
 
@@ -109,6 +124,6 @@ internal sealed class DrawnPlayerHistory
 /// <summary>Where one tick drew a projectile (B1025).</summary>
 /// <param name="Born">When the client made it (`ClientEntity.Created`).</param>
 /// <param name="Stands">Its `GetAbsOrigin()` and the axes of its angles.</param>
-/// <param name="Tail">The attachment its trail hangs on, or null for a model without one.</param>
+/// <param name="Tail">The attachment its trail hangs on, or null for a model without one, or one not posed on that tick.</param>
 internal readonly record struct DrawnShot(
     (float CurTime, float X, float Y, float Z) Born, ParticleControlPoint Stands, ParticleControlPoint? Tail);

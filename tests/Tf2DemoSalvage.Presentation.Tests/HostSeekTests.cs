@@ -263,7 +263,7 @@ public sealed partial class HostSeekTests
         // Shown, so the frame drawn is this demo's (review 5): a demo's first show is a seek, in one call here.
         seek.Play(drawn);
         playback.Host.DrawnTick.ShouldBe(drawn, "the control: the host drew the frame shown");
-        int windowFirst = 450 - FramePresenter.CameraTicks;
+        int windowFirst = 450 - FramePresenter.ShotTicks;
         long hostDrawn = BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick);
         List<double> windowTicks = [];
         seek.Frames.CameraAt = tick =>
@@ -307,7 +307,7 @@ public sealed partial class HostSeekTests
 
         held.ShouldBeGreaterThan(1, "the control: the jump waited over several frames");
         windowTicks.ShouldNotBeEmpty();
-        windowTicks[0].ShouldBe(windowFirst);
+        windowTicks[0].ShouldBe(450 - FramePresenter.CameraTicks);
         moments.SeekHolds.ShouldBeFalse("a begun seek's ticks are its own frames");
         seek.Frames.Skip.ShouldNotBeNull().Skipped.ShouldBeTrue("the begun seek publishes its jump");
         seek.Frames.Skip.Tick.ShouldBe(450);
@@ -422,7 +422,7 @@ public sealed partial class HostSeekTests
         seek.Show(near);
         seek.Frames.Skipping.ShouldBeTrue("the control: the first seek is under way");
         seek.Frames.Holding.ShouldBeFalse();
-        moments.JumpWaits(450 - FramePresenter.CameraTicks).ShouldBeTrue("the control: the second jump waits where the hold asks");
+        moments.JumpWaits(450 - FramePresenter.ShotTicks).ShouldBeTrue("the control: the second jump waits where the hold asks");
 
         jumps = 2;
         seek.Show(450d);
@@ -434,7 +434,7 @@ public sealed partial class HostSeekTests
         seek.Shown.Clear();
         int waited = 0;
 
-        for (int frame = 0; frame < 400 && moments.JumpWaits(450 - FramePresenter.CameraTicks); frame++)
+        for (int frame = 0; frame < 400 && moments.JumpWaits(450 - FramePresenter.ShotTicks); frame++)
         {
             seek.Frames.AwaitsWalk.ShouldBeTrue("a seek begun waits as a held one does (B1000)");
             seek.Frames.StepSkip(seek.Window(450d)).ShouldBeTrue("the seek takes the frame");
@@ -537,8 +537,13 @@ public sealed partial class HostSeekTests
 
         seek.Show(450d);
 
+        int landing = playing ? 0 : 1;
+        Enumerable.Range(0, 600).Where(tick => seek.Frames.Bursts.Drawn.PlayersAt(tick).Count > 0).ShouldBe(
+            Enumerable.Range(450 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + landing));
+
+        // The ticks before it, which draw nobody, keep the projectiles alone (B1025).
         Enumerable.Range(0, 600).Where(seek.Frames.Bursts.Drawn.Holds).ShouldBe(
-            Enumerable.Range(450 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + (playing ? 0 : 1)));
+            Enumerable.Range(450 - FramePresenter.ShotTicks, FramePresenter.ShotTicks + landing));
     }
 
     /// <summary>

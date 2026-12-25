@@ -1,9 +1,11 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Presentation;
 
 namespace Tf2DemoSalvage.Rendering.Tests;
 
@@ -86,8 +88,35 @@ public sealed class RocketTrailOutputTests
     {
         IReadOnlyDictionary<string, ParticleSystem> declared = MapCache.Load().ParticleSystemsByName;
 
-        declared.ContainsKey("not_a_system").ShouldBeFalse("the control: an unknown name is missing");
-        ProjectileTrails.Systems.Where(name => !declared.ContainsKey(name)).ShouldBe(["trail_basic_red", "trail_basic_blue"]);
+        declared.ContainsKey("trail_basic_red").ShouldBeFalse("the control: a name no file declares is missing");
+        ProjectileTrails.Systems.Where(name => !declared.ContainsKey(name)).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// B1025, D270: a seek knows where a projectile was for <see cref="FramePresenter.ShotTicks"/> before its landing, so a trail whose
+    /// particle lives longer would lose its far end.
+    /// </summary>
+    /// <remarks>
+    /// Two have no bound here, since `Remap Initial Scalar` writes their lives: the Air Strike's line, 4 s down to 2, and the Pomson's,
+    /// 0.7 at most (the files' own numbers, printed by `particle-system`). An orb's one particle lives 999,999 s and is locked to the orb.
+    /// </remarks>
+    [Test]
+    public void Systems_TheLongestAnyTrailsParticleLives_IsKeptByASeek()
+    {
+        const float Kept = FramePresenter.ShotTicks * IntervalPerTick;
+        IReadOnlyDictionary<string, ParticleSystem> declared = MapCache.Load().ParticleSystemsByName;
+        List<(string Name, double Lives)> lives =
+            [.. ProjectileTrails.Systems.Select(name => (name, ParticleEffect.LongestParticle(declared[name], declared)))];
+
+        lives.ShouldContain(("stunballtrail_red", 3d), "the control: the lives are read");
+        lives.Where(static one => one.Lives > Kept).Select(static one => one.Name).ShouldBe(
+        [
+            "rockettrail_airstrike_line", "drg_pomson_projectile", "dxhr_lightningball_parent_red", "dxhr_lightningball_parent_blue",
+            "spell_lightningball_parent_red", "spell_lightningball_parent_blue",
+        ]);
+        ParticleFunction line = declared["rockettrail_airstrike_line"].Initializers.Single(static one => one.Function == "Remap Initial Scalar");
+        Math.Max(line.Number("output minimum", 0d), line.Number("output maximum", 0d)).ShouldBe(4d);
+        Kept.ShouldBeGreaterThan(4f);
     }
 
     /// <summary>The rocket's own frame, as `MainForm` builds it for `PATTACH_POINT_FOLLOW`.</summary>

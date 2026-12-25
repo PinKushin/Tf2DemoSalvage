@@ -114,6 +114,43 @@ public sealed class ProjectileTrailsConformanceTests
     }
 
     /// <summary>
+    /// `SimulateEntities`' iterator skips a dormant entity (`cliententitylist.cpp:497-510`), so a sticky that armed out of sight pulses on its
+    /// first frame back.
+    /// </summary>
+    [Test]
+    public void Simulate_AStickyThatArmsDormant_PulsesOnItsFirstFrameBack()
+    {
+        Client client = new();
+
+        client.Frame(100, "CTFGrenadePipebombProjectile", Red, type: 1);
+        client.Frame(120, "CTFGrenadePipebombProjectile", Red, type: 1, update: EntityUpdateType.Leave);
+        client.Frame(200, "CTFGrenadePipebombProjectile", Red, type: 1, update: EntityUpdateType.Leave);
+        client.List.Get(Shot).ShouldNotBeNull().IsDormant.ShouldBeTrue("the control: it left the PVS");
+        client.Names.ShouldBe(["stickybombtrail_red"]);
+
+        client.Frame(210, "CTFGrenadePipebombProjectile", Red, type: 1, update: EntityUpdateType.Enter);
+
+        client.Made.Skip(1).Select(static made => (made.System, made.Tick)).ShouldBe([("stickybomb_pulse_red", 210)]);
+    }
+
+    /// <summary>`tf_grenadelauncher_livetime` is replicated, so the server's 0.31 s is the client's.</summary>
+    [Test]
+    public void Simulate_AServersOwnLiveTime_IsWhenTheStickyPulses()
+    {
+        ServerConVars server = new();
+        server.Apply(new SetConVarMessage([new KeyValuePair<string, string>("tf_grenadelauncher_livetime", "0.31")]));
+        Client client = new();
+        client.List.ConVars = server;
+
+        for (int tick = 100; tick < 200; tick++)
+        {
+            client.Frame(tick, "CTFGrenadePipebombProjectile", Red, type: 1);
+        }
+
+        client.Made[^1].Tick.ShouldBe(121);
+    }
+
+    /// <summary>
     /// In powerup mode: half for haste, three quarters for a king; a gun whose `sticky_arm_time` hook answers says its own. Three quarters
     /// of 0.8 in floats is a hair over 0.6, so tick 140 is just short of it.
     /// </summary>
@@ -342,7 +379,30 @@ public sealed class ProjectileTrailsConformanceTests
         client.Stops.ShouldBe([120, null]);
     }
 
-    /// <summary>Every name a branch can give is one the map load is told of, so none is made undrawn.</summary>
+    /// <summary>
+    /// `CTFProjectile_MechanicalArmOrb::OnDataChanged` (`tf_weapon_mechanical_arm.cpp:895-918`) calls `CreateTrails` after the base has, on
+    /// creation and for another team: two trails in water, and its glow made again.
+    /// </summary>
+    [Test]
+    public void DataChanged_ACritOrbInWater_HasTwoTrailsAndItsGlowMadeAgain()
+    {
+        const int Water = 0x20;
+        Client client = new(contents: static (_, _, _) => Water);
+
+        client.Frame(100, "CTFProjectile_MechanicalArmOrb", Red, critical: true);
+        client.Frame(120, "CTFProjectile_MechanicalArmOrb", Blue, critical: true);
+
+        client.Made.Zip(client.Stops).Select(static one => (one.First.System, one.First.Tick, one.Second)).ShouldBe(
+        [
+            ("rockettrail_underwater", 100, null), ("critical_rocket_red", 100, 100), ("rockettrail_underwater", 100, null),
+            ("critical_rocket_red", 100, 120), ("dxhr_lightningball_parent_red", 100, 120),
+            ("rockettrail_underwater", 120, null), ("critical_rocket_blue", 120, null), ("dxhr_lightningball_parent_blue", 120, null),
+        ]);
+    }
+
+    /// <summary>
+    /// Every name a branch can give is one the map load is told of, so none is made undrawn, but a thrown bread's, which TF2 lacks too.
+    /// </summary>
     [Test]
     public void Systems_EveryNameMadeHere_IsListed()
     {
@@ -350,7 +410,7 @@ public sealed class ProjectileTrailsConformanceTests
             .SelectMany(static method => method.GetCustomAttributes(typeof(TestCaseAttribute), false).Cast<TestCaseAttribute>()))
         {
             foreach (string name in of.Arguments.OfType<string>().Where(static one => one.Contains('_', StringComparison.Ordinal) &&
-                !one.StartsWith("CTF", StringComparison.Ordinal) && one is not ("sticky_arm_time" or "mini_rockets" or "no_self_blast_dmg")))
+                !one.StartsWith("CTF", StringComparison.Ordinal) && !one.StartsWith("trail_basic_", StringComparison.Ordinal) && one is not ("sticky_arm_time" or "mini_rockets" or "no_self_blast_dmg")))
             {
                 ProjectileTrails.Systems.ShouldContain(name);
             }
@@ -421,8 +481,9 @@ public sealed class ProjectileTrailsConformanceTests
 
         public void Frame(
             int tick, string thrown, int team, int type = 0, bool critical = false, int deflected = 0, bool charged = false, bool alight = false,
-            bool moves = true)
+            bool moves = true, EntityUpdateType? update = null)
         {
+            _update = update;
             _table.SetClassName(3, thrown);
             ClientFrameClock clock = new(tick * Interval, 0f, tick * Interval);
             int Word(int word) => Conditions.Where(one => one / 32 == word).Aggregate(0, static (bits, one) => bits | (1 << (one % 32)));
@@ -487,7 +548,10 @@ public sealed class ProjectileTrailsConformanceTests
         private static int Handle(int entity) => (entity << 11) | entity;
 
         private DecodedEntity Of(int entity, int classId, IReadOnlyList<DecodedProperty> properties) =>
-            new(entity, classId, _made == 0 ? entity : 0, _made == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta, properties);
+            new(entity, classId, _made == 0 || _update == EntityUpdateType.Enter ? entity : 0, _update ?? (_made == 0 ? EntityUpdateType.Enter : EntityUpdateType.Delta), properties);
+
+        /// <summary>How this frame's packet carries the projectile, where it is not the usual.</summary>
+        private EntityUpdateType? _update;
 
         private void Send(ClientFrameClock clock, DecodedEntity entity)
         {

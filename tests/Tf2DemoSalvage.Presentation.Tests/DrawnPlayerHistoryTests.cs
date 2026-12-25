@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Presentation.Tests;
 /// </summary>
 public sealed class DrawnPlayerHistoryTests
 {
-    private const int Span = FramePresenter.PreRollTicks + 1;
+    private const int Span = FramePresenter.ShotTicks + 1;
 
     private static ScenePlayer At(float x) => new(5, x, 0f, 0f, 2, 100, 1);
 

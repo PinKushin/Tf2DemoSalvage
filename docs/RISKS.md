@@ -50891,11 +50891,21 @@ reach every effect sent with them.
 `b945own.dem`, as before. The same ticks landed on by a seek draw the same trails, once at each of three ticks.
 *Measured* with 17 pipebombs out: about 0.2 ms more a frame, and nothing on a seek (`docs/measurements/2026-12-25-projectile-trails.md`).
 
-*Not looked at*, no film having one: anything on the blue team, a deflect, flares, arrows, bolts, the Cow Mangler, rings, orbs, jars, cleavers, the
-Sandman, the Air Strike, a rocket under water, a spell. *Not ported exactly*: a Short Circuit orb turned to the other team keeps its old ball's
-particles until they fade, where TF2 removes them at once; water that is a brush entity is not asked. A projectile older than the seek's window, two
-seconds, replays its first ticks where it is now, which its particles do not live to show (*interpolated* from the systems looked at, not measured for all).
-The client's own projectiles are B1032.
+**Three things have been seen in a picture: a red pipe, a red crit sticky, and a red plain rocket.** Nothing else has, on either team: a sticky's pulse,
+`CTFProjectile_Flare` (Flare Gun, Scorch Shot, Manmelter), `_Arrow` alight or crit, `_HealingBolt`, `_EnergyBall`, `_EnergyRing`, `_MechanicalArmOrb`,
+`_SentryRocket`, a crit rocket, the Air Strike's and the Rocket Jumper's, a rocket under water or spelled, `_Jar`, `_JarMilk`, `_JarGas`, `_Cleaver`,
+`CTFStunBall`, `CTFBall_Ornament`, the thrown breads (which TF2 draws no trail for), every `_Spell*`, and anything sent back by an airblast. They are read
+from the source and tested by name.
+
+*Measured*: the class tables of eight demos, 2007 to today, name no other class of these bases with a trail of its own, so none falls to a pipe's.
+
+A seek keeps where each projectile was for four seconds before its landing, the longest any trail's particle lives where it was born (the Air Strike's
+line; `Systems_TheLongestAnyTrailsParticleLives_IsKeptByASeek`). An older projectile's trail replays its first ticks where it is now, which nothing lives to
+show. That costs a landing nothing measurable, with 14 stickies up to 1182 ticks old:
+178.8 ms against main's 177.9 (`docs/measurements/2026-12-25-projectile-trails.md`).
+
+*Not ported exactly*: a Short Circuit orb turned to the other team keeps its old ball's particles until they fade, where TF2 removes them at once; water
+that is a brush entity is not asked. The client's own projectiles are B1032.
 
 **As filed:**
 

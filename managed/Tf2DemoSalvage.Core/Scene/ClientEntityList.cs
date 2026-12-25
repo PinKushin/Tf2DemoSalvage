@@ -2314,8 +2314,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         foreach (ClientEntity entity in _entities.Values)
         {
-            // A pipebomb's own (`tf_weapon_grenade_pipebomb.cpp:345-372`), whose base's half below reads nothing of it.
-            entity.Trails?.Simulate(this, entity, clock.CurTime);
+            // A pipebomb's own (`tf_weapon_grenade_pipebomb.cpp:345-372`), whose base's half below reads nothing of it. The iterator
+            // skips a dormant entity (`cliententitylist.cpp:497-510`), so a sticky armed out of sight pulses on its first frame back.
+            if (!entity.IsDormant)
+            {
+                entity.Trails?.Simulate(this, entity, clock.CurTime);
+            }
 
             if (!entity.IsAnimating)
             {

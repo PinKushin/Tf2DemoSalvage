@@ -436,6 +436,12 @@ public sealed partial class FramePresenter
     /// </summary>
     public const int CameraTicks = 200;
 
+    /// <summary>
+    /// How many ticks before its target a seek keeps where each projectile was: four seconds, the longest a particle of any of their
+    /// trails lives where it was born (`rockettrail_airstrike_line`, B1025).
+    /// </summary>
+    public const int ShotTicks = 267;
+
     /// <summary>Whether the crit-boost loops hold a rebuild's landing for the next heard frame, for a test (B903 review 15).</summary>
     internal bool CritPowerLanding => _bursts.CritPowerLanding;
 
@@ -534,11 +540,11 @@ public sealed partial class FramePresenter
     private bool JumpWaits(int tick) => (_moments.Source as DemoMoments)?.JumpWaits(tick) == true;
 
     /// <summary>
-    /// The first tick a seek plays, where the host lands its jump (D283 group G): <see cref="CameraTicks"/> before the target,
+    /// The first tick a seek plays, where the host lands its jump (D283 group G): <see cref="ShotTicks"/> before the target,
     /// or the HUD's reach before it where that is further, never before the demo's first tick.
     /// </summary>
     private int PreRollFirst(DemoMoments demo, int target) =>
-        Math.Min(target, Math.Max(demo.FirstTick, target - Math.Max(CameraTicks, _window is null ? 0 : HudReachOf(demo))));
+        Math.Min(target, Math.Max(demo.FirstTick, target - Math.Max(ShotTicks, _window is null ? 0 : HudReachOf(demo))));
 
     /// <summary>A seek waiting to begin while its jump waits on the walk (D292), or null.</summary>
     private HeldSeek? _heldSeek;
@@ -652,6 +658,11 @@ public sealed partial class FramePresenter
                     if (rebuild.Next >= rebuild.Target - CameraTicks)
                     {
                         _ = CameraAt?.Invoke(rebuild.Next);
+                    }
+
+                    if (rebuild.Next >= rebuild.Target - ShotTicks)
+                    {
+                        _bursts.KeepShots(rebuild.Demo, rebuild.Next);
                     }
 
                     HearHud(rebuild.Demo, rebuild.Next, window: false);

@@ -393,8 +393,11 @@ public sealed class BurstEffects
     /// <summary>What an owned effect asks of its owner as it is stepped.</summary>
     /// <param name="DormantAt"><see cref="ParticleBurst.DormantAt"/>.</param>
     /// <param name="Model"><see cref="ParticleBurst.Model"/>: `SetControlPointEntity`, which every attach type but a custom origin makes.</param>
+    /// <param name="Colours">Its colors' points, which never move (<see cref="ColoursOf"/>).</param>
     private readonly record struct OwnerAsked(
-        Func<int, bool> DormantAt, Func<(IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)?>? Model);
+        Func<int, bool> DormantAt,
+        Func<(IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)?>? Model,
+        List<(int Point, ParticleControlPoint At)>? Colours);
 
     /// <summary>One list of effects made from an entity, each of which runs until Valve ends it.</summary>
     private sealed class OwnedWalk(long keys)
@@ -778,21 +781,36 @@ public sealed class BurstEffects
     internal void KeepDrawn(
         IMomentSource source, int tick, IReadOnlyList<ScenePlayer> players, IReadOnlyList<SceneDormantPlayer> dormant, bool playing)
     {
+        ForgetOthers(source);
+
+        if (playing || !_drawn.Holds(tick))
+        {
+            _drawn.Keep(tick, players, dormant);
+            KeepShots((source as DemoMoments)?.Host?.Entities, tick, posed: true);
+        }
+    }
+
+    /// <summary>
+    /// Where every projectile stands on a tick a seek plays before its window, which draws none (<see cref="FramePresenter.ShotTicks"/>).
+    /// </summary>
+    internal void KeepShots(DemoMoments source, int tick)
+    {
+        ForgetOthers(source);
+        _drawn.Keep(tick, [], []);
+        KeepShots(source.Host?.Entities, tick, posed: false);
+    }
+
+    private void ForgetOthers(IMomentSource source)
+    {
         if (!ReferenceEquals(source, _drawnOf))
         {
             _drawnOf = source;
             _drawn.Forget();
         }
-
-        if (playing || !_drawn.Holds(tick))
-        {
-            _drawn.Keep(tick, players, dormant);
-            KeepShots((source as DemoMoments)?.Host?.Entities, tick);
-        }
     }
 
-    /// <summary>The same of every projectile, for the trails (B1025).</summary>
-    private void KeepShots(ClientEntityList? entities, int tick)
+    /// <summary>The same of every projectile, for the trails (B1025); undrawn, by its place alone.</summary>
+    private void KeepShots(ClientEntityList? entities, int tick, bool posed)
     {
         if (entities is null)
         {
@@ -807,8 +825,8 @@ public sealed class BurstEffects
 
                 _drawn.KeepShot(tick, entity.Index, new DrawnShot(
                     made,
-                    _models.AbsOrigin(entity.Index) ?? StandsAt(entity),
-                    entity.Projectile == ProjectileKind.Rocket ? _models.AttachmentPoint(entity.Index, tail) : null));
+                    (posed ? _models.AbsOrigin(entity.Index) : null) ?? StandsAt(entity),
+                    posed && entity.Projectile == ProjectileKind.Rocket ? _models.AttachmentPoint(entity.Index, tail) : null));
             }
         }
     }
@@ -2709,7 +2727,8 @@ public sealed class BurstEffects
             {
                 walk.Asked[index] = asked = new OwnerAsked(
                     DormancyOf(_frame.Dormancy, dispatch.Entity),
-                    dispatch.DamageType == AttachCustomOrigin ? null : () => _models.PosedHitboxes(dispatch.Entity));
+                    dispatch.DamageType == AttachCustomOrigin ? null : () => _models.PosedHitboxes(dispatch.Entity),
+                    ColoursOf(dispatch));
             }
 
             AddParticleEffect(walk.Keys + index, dispatch, names, systems, stopped, asked);
@@ -2822,9 +2841,10 @@ public sealed class BurstEffects
                 Undrawn = undrawn || skipped,
                 Standing = dispatch.Standing,
                 Skip = dispatch.Skip,
-                Points = PointsOf(dispatch),
+                Points = dispatch.Points is null ? owner?.Colours ?? ColoursOf(dispatch) : PointsOf(dispatch),
 
-                History = PathOf(dispatch, at),
+                // Read by a rebuild alone, which one running on a played frame is not.
+                History = _played && _particles.BurstParticles(key) is not null ? null : PathOf(dispatch, at),
             };
 
             if (remember)
@@ -2847,7 +2867,7 @@ public sealed class BurstEffects
     {
         if (dispatch.Projectile is { } born)
         {
-            return then => (_drawn.ShotAt(then, dispatch.Entity, born) is { } was ? HeldBy(dispatch, was) ?? now : now, null);
+            return then => (_drawn.ShotAt(then, dispatch.Entity, born) is { } was ? HeldBy(dispatch, was) : now, null);
         }
 
         return dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
@@ -2857,8 +2877,9 @@ public sealed class BurstEffects
             : null;
     }
 
-    private static ParticleControlPoint? HeldBy(SceneEffectDispatch dispatch, DrawnShot shot) =>
-        dispatch.DamageType == AttachPointFollow ? shot.Tail : shot.Stands;
+    /// <remarks>ponytail: a rocket's tail on a tick not posed is its origin, a few units ahead of it; two seconds old, nobody can tell.</remarks>
+    private static ParticleControlPoint HeldBy(SceneEffectDispatch dispatch, DrawnShot shot) =>
+        dispatch.DamageType == AttachPointFollow ? shot.Tail ?? shot.Stands : shot.Stands;
 
     /// <summary>
     /// A projectile's effect: on it while it is there, and where it was last drawn once it is gone, as `CNewParticleEffect` keeps its last
@@ -2893,25 +2914,20 @@ public sealed class BurstEffects
     private static ParticleControlPoint StandsAt(ClientEntity entity) =>
         Turned(default(SceneEffectDispatch) with { Origin = entity.AbsOrigin, Angles = entity.AbsAngles });
 
+    /// <summary>`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2` (`effect_dispatch_data.h:37-38`, `c_particle_system.cpp:246-251`); null for none.</summary>
+    private static List<(int Point, ParticleControlPoint At)>? ColoursOf(SceneEffectDispatch dispatch) => dispatch.CustomColours
+        ? [
+            (9, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourOne.X, dispatch.ColourOne.Y, dispatch.ColourOne.Z))),
+            (10, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourTwo.X, dispatch.ColourTwo.Y, dispatch.ColourTwo.Z))),
+        ]
+        : null;
+
     /// <summary>The further control points, each where its entity is now (`AddControlPoint`); one whose entity is gone is left out.</summary>
-    private List<(int Point, ParticleControlPoint At)>? PointsOf(SceneEffectDispatch dispatch)
+    private List<(int Point, ParticleControlPoint At)> PointsOf(SceneEffectDispatch dispatch)
     {
-        // `CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2` (`effect_dispatch_data.h:37-38`, `c_particle_system.cpp:246-251`).
-        List<(int Point, ParticleControlPoint At)>? placed = dispatch.CustomColours
-            ? [
-                (9, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourOne.X, dispatch.ColourOne.Y, dispatch.ColourOne.Z))),
-                (10, ParticleControlPoint.Unoriented(new Vector3(dispatch.ColourTwo.X, dispatch.ColourTwo.Y, dispatch.ColourTwo.Z))),
-            ]
-            : null;
+        List<(int Point, ParticleControlPoint At)> placed = ColoursOf(dispatch) ?? [];
 
-        if (dispatch.Points is not { } points)
-        {
-            return placed;
-        }
-
-        placed ??= [];
-
-        foreach ((int number, int entity) in points)
+        foreach ((int number, int entity) in dispatch.Points ?? [])
         {
             if (_models.AbsOrigin(entity) is { } posed)
             {
