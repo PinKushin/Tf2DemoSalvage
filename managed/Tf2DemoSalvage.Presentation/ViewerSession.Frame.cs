@@ -350,7 +350,7 @@ public sealed partial class ViewerSession
             // is stamped mid-sequence.
             double each(double total) => total * 1000d / Stopwatch.Frequency / _framesMeasured;
             FramePhases sum = _phasesMeasured;
-            (int trails, int bursts, int quads) = _effects.ParticleCounts;
+            (int bursts, int quads) = _effects.ParticleCounts;
 
             // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
             _host.Out.WriteLine(string.Create(
@@ -359,7 +359,7 @@ public sealed partial class ViewerSession
                 $"advance {each(sum.Advance):0.00}, capture {each(sum.Capture):0.00}, hud {each(sum.Hud):0.00}, draw {each(sum.Draw):0.00}, " +
                 $"between {(_frameSeconds * 1000d / _framesMeasured) - each(sum.Total):0.00}; " +
                 $"render thread draw {each(_renderMeasured):0.00} (mode 2 only, frame-weighted like the phases); " +
-                $"particles now: {trails} trails, {bursts} bursts, {quads} quads last frame"));
+                $"particles now: {bursts} bursts, {quads} quads last frame"));
         }
 
         // What the collector cost over the counted frames, from its own counters (finding 82).
@@ -766,12 +766,11 @@ public sealed partial class ViewerSession
             // **What is alive, once a second, for a leak to show as a count that climbs** (lifetime audit, 2026-10-17).
             if (_launch.MeasureSeconds is not null)
             {
-                (int trails, int modelDecals) = _effects.KeptCounts;
                 (long replayTicks, long replaySteps) = _effects.ParticleReplay;
                 (long Checked, long Asked, long Merged, long Ticks) merges =_presenter.Map?.Lighting.DynamicMerges ?? default;
                 _measured.AddNote(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{ParticleCensusLine.Format(_shownTick, _effects.ParticleCensus())}; trails {trails}; model decals {modelDecals}" +
+                    $"{ParticleCensusLine.Format(_shownTick, _effects.ParticleCensus())}; model decals {_effects.ModelDecals}" +
                     $"; replays so far {replayTicks * 1000d / Stopwatch.Frequency:0.#} ms of thread time over {replaySteps} steps" +
                     $"; dynamic light draws so far {merges.Asked} of {merges.Checked}, re-ranked {merges.Merged}, {merges.Ticks * 1000d / Stopwatch.Frequency:0.##} ms" +
                     $"; particle forks so far {_effects.ParticleForks}; bone forks so far {_presenter.BoneForks}; {_sunMeter.Report()}"));

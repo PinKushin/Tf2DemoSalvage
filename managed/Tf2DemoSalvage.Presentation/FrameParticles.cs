@@ -21,13 +21,9 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="FrameSeconds">The demo time this frame covered, for the glow gate's fade: `gpGlobals->frametime`, zero while paused.</param>
 /// <param name="ViewportHeight">The viewport's height in pixels, for the glow proxies.</param>
 /// <param name="DoPixelVisibility">`r_dopixelvisibility`.</param>
-/// <param name="Posed">The frame's models, whose `trail` attachment a rocket's trail follows.</param>
-/// <param name="ShownTick">The moment the frame showed, fraction included, which the trails are stepped to (D221); null for <paramref name="Tick"/>.</param>
-/// <param name="Seeked">Whether this frame landed by a seek, the frame's one skip decision — a transport jump, never a long frame (`FrameSkip`, D221).</param>
+/// <param name="ShownTick">The moment the frame showed, fraction included (D221); null for <paramref name="Tick"/>.</param>
 /// <param name="View">The views the world pass collated by, which the effects are collated by too (finding 84, D1); null draws every effect.</param>
-/// <param name="Playing">Whether the frame runs (`gpGlobals->frametime` not 0): one that does not steps no trail back (B880 review 16, item 2).</param>
-/// <param name="Clock">The frame's clock — a seek's own after one (B876 session 5m); null for the client's.</param>
-/// <param name="Host">The client as this frame left it, for its suns, its projectiles' births and its clock; null for none.</param>
+/// <param name="Host">The client as this frame left it, for its suns and its clock; null for none.</param>
 public readonly record struct ParticleFrame(
     LoadedMap? Loaded,
     int Tick,
@@ -36,23 +32,17 @@ public readonly record struct ParticleFrame(
     float FrameSeconds,
     int ViewportHeight,
     bool DoPixelVisibility,
-    IPosedEntities Posed,
     double? ShownTick = null,
-    bool Seeked = false,
     CollationView? View = null,
-    bool Playing = true,
-    ClientClock? Clock = null,
     DemoHost? Host = null);
 
 /// <summary>What a loaded map holds that a frame's particles read, as data (D214): a test supplies it by hand.</summary>
-/// <param name="RocketTrail">The rocket trail's definition, or null when the map loaded none.</param>
 /// <param name="Systems">The map's particle systems by name.</param>
 /// <param name="ParticleMaterials">The particle materials by name.</param>
 /// <param name="SpriteMaterials">The entity sprites by material.</param>
 /// <param name="Level">The map's geometry, for a glow's line of sight.</param>
 /// <param name="Hdr">Whether the map runs HDR, for a glow's <c>$hdrcolorscale</c> (B988).</param>
 internal sealed record ParticleMap(
-    ParticleSystem? RocketTrail,
     IReadOnlyDictionary<string, ParticleSystem>? Systems,
     IReadOnlyDictionary<string, ParticleMaterial>? ParticleMaterials,
     IReadOnlyDictionary<string, EngineSprite>? SpriteMaterials,
@@ -60,14 +50,13 @@ internal sealed record ParticleMap(
     bool Hdr = false);
 
 /// <summary>
-/// A frame's particles in the order they are made: the rocket trails stepped, the effects' quads built against the
+/// A frame's particles in the order they are made: the effects' quads built against the
 /// camera, the entity sprites and the strips gated by the glow occlusion, and the lot joined into one list (B373, B378).
 /// </summary>
 /// <remarks>
-/// **Moved out of `MainForm.DrawParticles`** (D214, thin view slice 3): what is decided there — which projectile
-/// carries a trail and from where, which batches there are, their order and what joins what — with the same
-/// arithmetic and order. The view keeps the calls: <see cref="Trails"/>, the one-shot effects' step between,
-/// <see cref="Build"/>, and handing the result to the device.
+/// **Moved out of `MainForm.DrawParticles`** (D214, thin view slice 3): what is decided there — which batches there are, their order and what
+/// joins what — with the same arithmetic and order. The view keeps the calls: the effects' step, <see cref="Build"/>, and handing the
+/// result to the device.
 ///
 /// **The basis comes from the camera's ANGLES rather than from its matrix.** `AngleVectors.Right` and `Up` are the
 /// engine's own decomposition and are what every other direction in this project is taken from; pulling rows out of
@@ -558,14 +547,6 @@ public sealed class FrameParticles
 
     private readonly ILogger _renderLog;
 
-    /// <summary>This tick's projectiles, reused.</summary>
-    private readonly
-        List<(int Entity, ParticleControlPoint At, ParticleControlPoint? From, int Ticks)>
-        _projectilesNow = [];
-
-    /// <summary>This tick's projectiles' serials, parallel to <see cref="_projectilesNow"/> (B727), reused.</summary>
-    private readonly List<int> _projectileSerials = [];
-
     /// <summary>Every `env_sprite` in the moment, as quads (B378).</summary>
     private readonly EntitySpriteBatches _sprites = new();
 
@@ -628,87 +609,16 @@ public sealed class FrameParticles
     /// <param name="doPixelVisibility">`r_dopixelvisibility`.</param>
     public void LevelInit(bool doPixelVisibility) => _pixelVisibility.LevelInit(doPixelVisibility);
 
-    /// <summary>Steps every rocket's trail to the frame's tick.</summary>
+    /// <summary>
+    /// Whether the frame's map has any particle system. **Without one no effect is stepped**: no TF2 install means no `.pcf`, which is
+    /// every CI run, and everything else still draws.
+    /// </summary>
     /// <param name="frame">What this frame is built against.</param>
-    /// <returns>
-    /// Whether the map has a rocket trail at all. **A missing definition costs the trails and everything stepped with
-    /// them** — no TF2 install means no `.pcf`, which is every CI run, and the rockets still draw.
-    /// </returns>
-    public bool Trails(in ParticleFrame frame) => TrailsOver(frame, MapOf(frame));
-
-    /// <summary>The same, over what the frame's map holds as data (D214).</summary>
-    /// <param name="frame">What this frame is built against; its map is not read here.</param>
-    /// <param name="map">What the map holds, or null for none.</param>
-    /// <returns>Whether the map has a rocket trail.</returns>
-    internal bool TrailsOver(in ParticleFrame frame, ParticleMap? map)
-    {
-        _map = map;
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (map?.RocketTrail is not { } trail)
-        {
-            return false;
-        }
-
-        _projectilesNow.Clear();
-        _projectileSerials.Clear();
-
-        foreach (SceneProp prop in frame.Drawn)
-        {
-            if (string.Equals(
-                prop.ClassName, ParticleEffects.RocketClass, StringComparison.Ordinal))
-            {
-                // **The model's `trail` attachment, turned as it is** (B1024): `CreateTrails` attaches with
-                // `PATTACH_POINT_FOLLOW, "trail"`, and `rockettrail` pushes its particles ten units per second down that
-                // point's LOCAL Z, so the rocket's own axes blew every trail towards the ground. A model without the
-                // attachment has no trail (`c_tf_projectile_rocket.cpp:61-63`).
-                if (frame.Posed.AttachmentPoint(prop.EntityIndex, "trail") is not { } here)
-                {
-                    continue;
-                }
-
-                // **Where it started and how long ago**, so a trail seen for the first time
-                // mid-flight can be replayed along the path instead of piling up at the rocket.
-                // Both are the entity's own, stamped as the client made it (<see cref="ClientEntity.Created"/>).
-                ParticleControlPoint? born = null;
-                int age = 0;
-
-                if (frame.Host is { } host && host.Entities?.Get(prop.EntityIndex)?.Created is { } made)
-                {
-                    age = Math.Max(0, (int)MathF.Round((host.CurTime - made.CurTime) / host.IntervalPerTick));
-                    born = TailAt(here, prop.Pose, new Vector3(made.X, made.Y, made.Z));
-                }
-
-                _projectilesNow.Add((prop.EntityIndex, here, born, age));
-                _projectileSerials.Add(prop.SerialNumber);
-            }
-        }
-
-        _particles.Clock = frame.Clock ?? frame.Host?.Table?.Clock ?? ClientClock.None;
-        _particles.Update(
-            _projectilesNow,
-            trail,
-            frame.Host?.IntervalPerTick ?? (1f / 66f),
-            map.Systems,
-            frame.Tick,
-            frame.ShownTick,
-            frame.Seeked,
-            _projectileSerials,
-            frameRuns: frame.Playing);
-
-        return true;
-    }
-
-    /// <summary>Where a rocket's `trail` attachment was when the rocket stood at <paramref name="origin"/>, turned as it is now.</summary>
-    /// <param name="tail">The attachment now.</param>
-    /// <param name="pose">The rocket now.</param>
-    /// <param name="origin">Where the rocket stood.</param>
-    /// <returns>The attachment then.</returns>
-    internal static ParticleControlPoint TailAt(ParticleControlPoint tail, ScenePose pose, Vector3 origin) =>
-        tail with { At = origin + tail.At - new Vector3(pose.X, pose.Y, pose.Z) };
+    /// <returns>Whether it has one.</returns>
+    public bool HasSystems(in ParticleFrame frame) => MapOf(frame)?.Systems is { Count: > 0 };
 
     /// <summary>
-    /// The frame's batches after <see cref="Trails"/> and the one-shot effects' step: the effects' quads, then the entity
+    /// The frame's batches after the effects' step: the effects' quads, then the entity
     /// sprites, then the strips <paramref name="effectEntities"/> answers, the last two behind the glow occlusion gate.
     /// </summary>
     /// <param name="frame">What this frame is built against.</param>
@@ -997,7 +907,6 @@ public sealed class FrameParticles
             _mapOf = frame.Loaded;
             _map = frame.Loaded is { } loaded
                 ? new ParticleMap(
-                    loaded.Assets?.RocketTrail,
                     loaded.Assets?.ParticleSystemsByName,
                     loaded.Assets?.ParticleMaterials,
                     loaded.Assets?.SpriteMaterials,

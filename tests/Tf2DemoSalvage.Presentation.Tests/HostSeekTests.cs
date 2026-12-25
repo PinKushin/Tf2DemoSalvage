@@ -263,7 +263,7 @@ public sealed partial class HostSeekTests
         // Shown, so the frame drawn is this demo's (review 5): a demo's first show is a seek, in one call here.
         seek.Play(drawn);
         playback.Host.DrawnTick.ShouldBe(drawn, "the control: the host drew the frame shown");
-        int windowFirst = 450 - FramePresenter.CameraTicks;
+        int windowFirst = 450 - FramePresenter.ShotTicks;
         long hostDrawn = BitConverter.DoubleToInt64Bits(playback.Host.DrawnTick);
         List<double> windowTicks = [];
         seek.Frames.CameraAt = tick =>
@@ -307,7 +307,7 @@ public sealed partial class HostSeekTests
 
         held.ShouldBeGreaterThan(1, "the control: the jump waited over several frames");
         windowTicks.ShouldNotBeEmpty();
-        windowTicks[0].ShouldBe(windowFirst);
+        windowTicks[0].ShouldBe(450 - FramePresenter.CameraTicks);
         moments.SeekHolds.ShouldBeFalse("a begun seek's ticks are its own frames");
         seek.Frames.Skip.ShouldNotBeNull().Skipped.ShouldBeTrue("the begun seek publishes its jump");
         seek.Frames.Skip.Tick.ShouldBe(450);
@@ -422,7 +422,7 @@ public sealed partial class HostSeekTests
         seek.Show(near);
         seek.Frames.Skipping.ShouldBeTrue("the control: the first seek is under way");
         seek.Frames.Holding.ShouldBeFalse();
-        moments.JumpWaits(450 - FramePresenter.CameraTicks).ShouldBeTrue("the control: the second jump waits where the hold asks");
+        moments.JumpWaits(450 - FramePresenter.ShotTicks).ShouldBeTrue("the control: the second jump waits where the hold asks");
 
         jumps = 2;
         seek.Show(450d);
@@ -434,7 +434,7 @@ public sealed partial class HostSeekTests
         seek.Shown.Clear();
         int waited = 0;
 
-        for (int frame = 0; frame < 400 && moments.JumpWaits(450 - FramePresenter.CameraTicks); frame++)
+        for (int frame = 0; frame < 400 && moments.JumpWaits(450 - FramePresenter.ShotTicks); frame++)
         {
             seek.Frames.AwaitsWalk.ShouldBeTrue("a seek begun waits as a held one does (B1000)");
             seek.Frames.StepSkip(seek.Window(450d)).ShouldBeTrue("the seek takes the frame");
@@ -537,8 +537,40 @@ public sealed partial class HostSeekTests
 
         seek.Show(450d);
 
+        int landing = playing ? 0 : 1;
+        Enumerable.Range(0, 600).Where(tick => seek.Frames.Bursts.Drawn.PlayersAt(tick).Count > 0).ShouldBe(
+            Enumerable.Range(450 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + landing));
+
+        // The ticks before it, which draw nobody, keep the projectiles alone (B1025).
         Enumerable.Range(0, 600).Where(seek.Frames.Bursts.Drawn.Holds).ShouldBe(
-            Enumerable.Range(450 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + (playing ? 0 : 1)));
+            Enumerable.Range(450 - FramePresenter.ShotTicks, FramePresenter.ShotTicks + landing));
+    }
+
+    /// <summary>
+    /// **A seek keeps where a projectile was on the ticks before its window** (B1025, D270), which pose nothing: a rocket flying 10 units a
+    /// tick is 10 units on at every tick, across the window's edge as either side of it, so its places there are the interpolated ones.
+    /// </summary>
+    [Test]
+    public void Show_ASeek_KeepsWhereARocketWasBeforeItsWindow()
+    {
+        const int Target = 450, Speed = 10;
+        Seeker seek = new(demo: SyntheticRocket.DemoOverTicks(
+            0.015f, [.. Enumerable.Range(0, 101).Select(static step => (100 + (step * 5), step * 5f * Speed, 0f, 64f))]))
+        {
+            Playing = true,
+        };
+
+        seek.Show(Target);
+
+        ClientEntity rocket = seek.Host.ShouldNotBeNull().Entities.ShouldNotBeNull().Get(SyntheticRocket.RocketEntityIndex).ShouldNotBeNull();
+        (float CurTime, float X, float Y, float Z) born = rocket.Created.ShouldNotBeNull();
+        float At(int tick) => seek.Frames.Bursts.Drawn.ShotAt(tick, rocket.Index, born).ShouldNotBeNull($"tick {tick}").Stands.At.X;
+
+        At(Target - FramePresenter.ShotTicks).ShouldBeInRange(500f, 900f, "the control: well into its flight");
+        for (int tick = Target - FramePresenter.ShotTicks + 1; tick < Target; tick++)
+        {
+            (At(tick) - At(tick - 1)).ShouldBe(Speed, 0.5f, $"tick {tick}");
+        }
     }
 
     /// <summary>
@@ -1112,9 +1144,9 @@ public sealed partial class HostSeekTests
         private readonly Pipe _pipe;
         private int _jumps;
 
-        public Seeker(SoundPresenter? sound = null, DemoPlayback? playback = null)
+        public Seeker(SoundPresenter? sound = null, DemoPlayback? playback = null, byte[]? demo = null)
         {
-            _pipe = Pipe.Over(Hosted.Build(Bytes));
+            _pipe = Pipe.Over(Hosted.Build(demo ?? Bytes));
 
             if (playback is not null)
             {

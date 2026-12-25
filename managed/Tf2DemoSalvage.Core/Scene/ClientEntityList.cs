@@ -564,6 +564,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 entity.Created = (curtime, entity.Origin[0], entity.Origin[1], entity.Origin[2]);
             }
 
+            // The class's own `CreateTrails` (B1025), which reads nothing its base's half below writes.
+            if (entity.Projectile != ProjectileKind.None)
+            {
+                entity.Trails ??= new ProjectileTrails();
+                entity.Trails.DataChanged(this, entity, created, received);
+            }
+
             // `C_TFProjectile_Arrow::OnDataChanged` replaces the rocket's and calls no base: on creation it only joins the
             // think list (`c_tf_projectile_arrow.cpp:63-70`); the healing bolt's and the grappling hook's call it (`:209`, `:215`).
             if (entity.Arrow != ArrowFamily.None)
@@ -740,11 +747,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>`CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install.</summary>
-    internal int WeaponAttribute(ClientEntity weapon, string attributeClass)
+    internal int WeaponAttribute(ClientEntity weapon, string attributeClass) =>
+        (int)MathF.Round(WeaponHook(weapon, attributeClass, 0f), MidpointRounding.ToEven);
+
+    /// <summary>`CALL_ATTRIB_HOOK_FLOAT` on a weapon, as <see cref="WeaponAttribute"/>; the value handed in without an install.</summary>
+    internal float WeaponHook(ClientEntity weapon, string attributeClass, float value)
     {
         if (Install?.Invoke() is not { } install)
         {
-            return 0;
+            return value;
         }
 
         AttributeSource[] sources =
@@ -753,8 +764,20 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             new(null, null, weapon.WeaponOwner is { } owner ? Get(owner)?.OwnAttributes : null),
         ];
 
-        return (int)MathF.Round(install.AttributeHook(attributeClass, 0f, sources), MidpointRounding.ToEven);
+        return install.AttributeHook(attributeClass, value, sources);
     }
+
+    /// <summary>`TF_IsHolidayActive( kHoliday_HalloweenOrFullMoon )`; false with no game rules or no install.</summary>
+    internal bool HalloweenOrFullMoon() =>
+        GameRules.Exists && ConVars is { } server && Install?.Invoke() is { } install && install.HalloweenOrFullMoon(server.Value, GameRules.MapHoliday);
+
+    /// <summary>`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` on a player from 0, which only the item schema answers; null for no install.</summary>
+    public Func<ScenePlayer, string, float>? PlayerAttribute { get; init; }
+
+    /// <summary>`enginetrace->GetPointContents` of the loaded map's world; null for no map, where nothing is water.</summary>
+    /// <remarks>Not asked of a brush entity's water, which the engine's walks too (`func_water_analog`).</remarks>
+    public Func<float, float, float, int>? PointContents { get; init; }
+
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
     internal const float ControlStunAnimTime = 1.5f;
 
@@ -952,7 +975,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>
     /// `C_TFProjectile_Arrow::ClientThink` (`c_tf_projectile_arrow.cpp:98-140`) for a networked arrow, which is never bone
     /// attached (`AttachEntityToBone`'s callers are client-created arrows only), so the `m_pAttachedTo` branch never runs.
-    /// Not ported: the crit trail's particles. A stopped think still finishes this call, as the engine's does.
+    /// A stopped think still finishes this call, as the engine's does.
     /// </summary>
     private void ArrowThink(ClientEntity arrow, float curtime)
     {
@@ -960,6 +983,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         {
             CheckNearMiss(arrow);
             arrow.NextNearMissCheck = curtime + 0.05f;
+        }
+
+        if (arrow.MoveType == MoveTypeNone)
+        {
+            arrow.Trails?.Struck(this, arrow);
         }
 
         if (arrow.IsDormant && (arrow.Effects & ClientEntity.NoDrawEffect) == 0)
@@ -2286,6 +2314,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         foreach (ClientEntity entity in _entities.Values)
         {
+            // A pipebomb's own (`tf_weapon_grenade_pipebomb.cpp:345-372`), whose base's half below reads nothing of it. The iterator
+            // skips a dormant entity (`cliententitylist.cpp:497-510`), so a sticky armed out of sight pulses on its first frame back.
+            if (!entity.IsDormant)
+            {
+                entity.Trails?.Simulate(this, entity, clock.CurTime);
+            }
+
             if (!entity.IsAnimating)
             {
                 continue;

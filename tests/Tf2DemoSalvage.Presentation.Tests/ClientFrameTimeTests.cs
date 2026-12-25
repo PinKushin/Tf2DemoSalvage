@@ -87,7 +87,7 @@ public sealed class ClientFrameTimeTests
     [TestCase(5d, 3d)]
     [TestCase(8.5, 4.5)]
     public void SpriteClock_AroundAServerPause_IsTheClientsClock(double shown, double client) =>
-        FrameParticles.SpriteClock(new ParticleFrame(null, (int)shown, new FreeCamera(), [], 0f, 0, false, new FakePosedEntities(), shown, Host: Hosted.At(PausedDemo, 10)))
+        FrameParticles.SpriteClock(new ParticleFrame(null, (int)shown, new FreeCamera(), [], 0f, 0, false, shown, Host: Hosted.At(PausedDemo, 10)))
             .ShouldBe(client * Interval, 1e-9);
 
     /// <summary>

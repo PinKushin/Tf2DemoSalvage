@@ -436,6 +436,12 @@ public sealed partial class FramePresenter
     /// </summary>
     public const int CameraTicks = 200;
 
+    /// <summary>
+    /// How many ticks before its target a seek keeps where each projectile was: four seconds, the longest a particle of any of their
+    /// trails lives where it was born (`rockettrail_airstrike_line`, B1025), at TF2's 0.015 s a tick.
+    /// </summary>
+    public const int ShotTicks = 267;
+
     /// <summary>Whether the crit-boost loops hold a rebuild's landing for the next heard frame, for a test (B903 review 15).</summary>
     internal bool CritPowerLanding => _bursts.CritPowerLanding;
 
@@ -464,9 +470,10 @@ public sealed partial class FramePresenter
 
     /// <summary>
     /// What a seek owes the view (B527, D270): every entity's built-up drawing state forgotten, then every tick from
-    /// <see cref="PreRollTicks"/> before <paramref name="target"/>, or from the HUD's reach before it, posed one frame a tick —
-    /// entities only, no demo read. The demo's own state is the host's, which lands on the first of them from a snapshot of
-    /// its walk and plays the rest.
+    /// <see cref="PreRollTicks"/> before <paramref name="target"/> posed one frame a tick — entities only, no demo read. The ticks
+    /// before those, from <see cref="ShotTicks"/> or the HUD's reach before it, play and pose nothing: the HUD hears them, the camera steps
+    /// over <see cref="CameraTicks"/> of them and each projectile's place is kept. The demo's own state is the host's, which lands on
+    /// the first of them from a snapshot of its walk and plays the rest.
     /// </summary>
     /// <remarks>
     /// **Forgetting is the reload's half** (B676): TF2's way back reloads, so every entity is new. **Posing the window is the playing
@@ -534,11 +541,11 @@ public sealed partial class FramePresenter
     private bool JumpWaits(int tick) => (_moments.Source as DemoMoments)?.JumpWaits(tick) == true;
 
     /// <summary>
-    /// The first tick a seek plays, where the host lands its jump (D283 group G): <see cref="CameraTicks"/> before the target,
+    /// The first tick a seek plays, where the host lands its jump (D283 group G): <see cref="ShotTicks"/> before the target,
     /// or the HUD's reach before it where that is further, never before the demo's first tick.
     /// </summary>
     private int PreRollFirst(DemoMoments demo, int target) =>
-        Math.Min(target, Math.Max(demo.FirstTick, target - Math.Max(CameraTicks, _window is null ? 0 : HudReachOf(demo))));
+        Math.Min(target, Math.Max(demo.FirstTick, target - Math.Max(ShotTicks, _window is null ? 0 : HudReachOf(demo))));
 
     /// <summary>A seek waiting to begin while its jump waits on the walk (D292), or null.</summary>
     private HeldSeek? _heldSeek;
@@ -654,6 +661,11 @@ public sealed partial class FramePresenter
                         _ = CameraAt?.Invoke(rebuild.Next);
                     }
 
+                    if (rebuild.Next >= rebuild.Target - ShotTicks)
+                    {
+                        _bursts.KeepShots(rebuild.Demo, rebuild.Next);
+                    }
+
                     HearHud(rebuild.Demo, rebuild.Next, window: false);
                     hudSpent += Stopwatch.GetTimestamp() - hudBegan;
 
@@ -674,9 +686,6 @@ public sealed partial class FramePresenter
 
                 ShowOnly(rebuild.Next);
 
-                // Where the tick drew each player, for the effects the landing steps again over these ticks.
-                _bursts.KeepDrawn(rebuild.Demo, rebuild.Next, _moments.Players, rebuild.Demo.DormantPlayers, playing: true);
-
                 // **Culled by the camera the view would have at this tick** (D271, the lead's design): B878's bone setups and
                 // `r_lightaverage` remember what was drawn, each for less than the window, so the window poses what playing
                 // through it with the same camera would have drawn. With no camera to ask (a test, a probe), nothing is drawn.
@@ -691,6 +700,10 @@ public sealed partial class FramePresenter
                 {
                     _moments.PoseNow(ViewFrustum.Nothing);
                 }
+
+                // Where the tick drew each player and projectile, for the effects the landing steps again over these ticks: after
+                // the pose, which a rocket's `trail` attachment is asked of (B1025).
+                _bursts.KeepDrawn(rebuild.Demo, rebuild.Next, _moments.Players, rebuild.Demo.DormantPlayers, playing: true);
 
                 // Its tracers' whizzes under that camera, for the wait each starts, which the landing hands to the played
                 // frames (B876 fix 11): the played frame's own walk, offering nothing. A whiz clears no wave flag, so it deals none.

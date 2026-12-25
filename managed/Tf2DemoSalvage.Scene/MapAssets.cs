@@ -1539,18 +1539,7 @@ public sealed class MapAssets
     /// </remarks>
     public MapTexture? DetailSpriteSheet { get; private init; }
 
-    /// <summary>The rocket trail's particle system, or null when it could not be read (B373).</summary>
-    /// <remarks>
-    /// **Loaded with the map's other assets because it is loaded ONCE**, like every other material
-    /// and model here: a `.pcf` is 118 KB of definitions and reading it when the first rocket
-    /// spawns would hitch mid-match, which is the cost D86 says the up-front pass exists to avoid.
-    ///
-    /// **`rockettrail` is the only one read**, and `ParticleEffects` says why: the underwater and
-    /// airstrike variants need the water volume and the launcher's attributes to choose between.
-    /// </remarks>
-    public ParticleSystem? RocketTrail { get; private init; }
-
-    /// <summary>Every system the trail's file declares, by name, so a child can be resolved.</summary>
+    /// <summary>Every particle system declared, by name, so a child can be resolved.</summary>
     /// <remarks>
     /// **A child is referred to BY NAME**, which is why the whole file is kept rather than the one
     /// system: `rockettrail` names `rockettrail_burst` and `rockettrail_fire`, and the reference
@@ -1825,7 +1814,7 @@ public sealed class MapAssets
     /// <param name="particleSystemsUsed">
     /// The particle systems whose MATERIALS to upload (B415): the demo's precached systems, as
     /// <c>LoadedMap.ParticleSystemsUsed</c> lists them (B905). Definitions for every system the manifest names are read
-    /// regardless. Null means the rocket trail alone.
+    /// regardless. Null means none.
     /// </param>
     /// <param name="brushModels">
     /// The map's own brush entities, keyed <c>*N</c>, already built from its models lump. Passed
@@ -1859,7 +1848,7 @@ public sealed class MapAssets
         // 106 files declare 9,050 systems naming 910 distinct materials, and a `.vtf` decode plus a GPU upload
         // each is a load-time cost nothing here can afford — measured with `particles manifest`. The DEFINITIONS
         // are all read, so any effect can be resolved; only the ones the demo actually reaches get a texture.
-        // Null means the rocket trail alone, which is what this did before explosions existed.
+        // Null means none.
         IReadOnlyCollection<string>? particleSystemsUsed = null,
         Func<LightmapAtlas, IReadOnlyDictionary<string, PropModels.ModelFrames>>? brushModels = null,
         ILoggerFactory? loggers = null,
@@ -2113,16 +2102,15 @@ public sealed class MapAssets
 
         propTiming.Dispose();
 
-        // **The rocket trail, read once with everything else** (B373). A `.pcf` is 118 KB of
+        // **The particle systems, read once with everything else** (B373). `rockettrail.pcf` alone is 118 KB of
         // definitions and reading it when the first rocket spawns would hitch mid-match, which is
         // the cost the up-front pass exists to avoid (D86).
         //
-        // **A missing install or a missing file costs the trail and nothing else** — this is every
+        // **A missing install or a missing file costs the effects and nothing else** — this is every
         // CI run, where there is no TF2 to read, and a rocket must still draw its model.
-        (ParticleSystem? rocketTrail,
-         IReadOnlyDictionary<string, ParticleSystem> particleSystems,
+        (IReadOnlyDictionary<string, ParticleSystem> particleSystems,
          IReadOnlyDictionary<string, ParticleMaterial> particleMaterials) =
-            LoadRocketTrail(assets, pak, archives, maximumTextureSize, particleSystemsUsed ?? [], textures, mapName);
+            LoadParticles(assets, pak, archives, maximumTextureSize, particleSystemsUsed ?? [], textures, mapName);
 
         IReadOnlyDictionary<string, EngineSprite> sprites =
             LoadSpriteMaterials(assets, spriteMaterials ?? [], pak, archives, maximumTextureSize, textures);
@@ -2549,7 +2537,6 @@ public sealed class MapAssets
             DetailProps = detailProps,
             DetailSpriteRectangles = detailRectangles,
             DetailSpriteSheet = detailSheet,
-            RocketTrail = rocketTrail,
             ParticleSystemsByName = particleSystems,
             ParticleMaterials = allParticleMaterials,
             ShadowBlob = Resolve(assets, ShadowBlobMaterial, pak, archives, maximumTextureSize).Texture,
@@ -3025,7 +3012,7 @@ public sealed class MapAssets
     /// <remarks>
     /// **One copy per process, not one per map: the INSTALL's definitions.** Keyed by the archives instance, so a different
     /// install is a different set, dropped with it. **A map's own `maps/&lt;name&gt;_particles.txt` (B554, closed) is layered per
-    /// map in `LoadRocketTrail`** by `ParticleManifest.Layer`, into a copy and never into this set; a map with no manifest
+    /// map in `LoadParticles`** by `ParticleManifest.Layer`, into a copy and never into this set; a map with no manifest
     /// gets this instance itself. The definitions are immutable (`ParticleParameterDictionary`), so no map can write into
     /// another's.
     /// </remarks>
@@ -3054,11 +3041,11 @@ public sealed class MapAssets
     /// <param name="archives">The install.</param>
     /// <param name="maximumTextureSize">The device's limit, as every other material load takes.</param>
     /// <param name="used">
-    /// The systems whose materials to resolve, on top of the rocket trail. Their children come with them.
+    /// The systems whose materials to resolve. Their children come with them.
     /// </param>
     /// <param name="textures">The load's shared texture files (finding 80).</param>
     /// <param name="mapName">The level's name, for its own particle manifest (B554); null reads none.</param>
-    /// <returns>The rocket trail, every system by name, and every material they need.</returns>
+    /// <returns>Every system by name, and every material the used ones need.</returns>
     /// <remarks>
     /// **Driven by `particles/particles_manifest.txt`, which is Valve's own list.** `GetParticleManifest`
     /// (`particle_parse.cpp:65`) walks every `"file"` subkey of it and `ParseParticleEffects` (`:94`) reads each
@@ -3080,9 +3067,8 @@ public sealed class MapAssets
     /// effect is honoured rather than overridden — the same reason the detail sheet is read from `worldspawn`.
     /// </remarks>
     private static (
-        ParticleSystem? System,
         IReadOnlyDictionary<string, ParticleSystem> Systems,
-        IReadOnlyDictionary<string, ParticleMaterial> Materials) LoadRocketTrail(
+        IReadOnlyDictionary<string, ParticleMaterial> Materials) LoadParticles(
         ILogger assets,
         PakFile pak,
         GameArchives archives,
@@ -3112,28 +3098,8 @@ public sealed class MapAssets
 
         if (systems.Count == 0)
         {
-            return (null, EmptySystems, EmptyMaterials);
+            return (EmptySystems, EmptyMaterials);
         }
-
-        // The definition's own name carries a suffix in the shipped file, so the base name is tried
-        // first and the decorated one after rather than either being assumed.
-        if (!systems.TryGetValue(ParticleEffects.RocketTrail, out ParticleSystem? trail))
-        {
-            foreach ((string named, ParticleSystem candidate) in systems)
-            {
-                if (named.StartsWith(ParticleEffects.RocketTrail, StringComparison.OrdinalIgnoreCase))
-                {
-                    trail = candidate;
-                    break;
-                }
-            }
-        }
-
-        string material = trail is not null &&
-            trail.Parameters.TryGetValue("material", out DmxValue named2) &&
-            named2.Text is { Length: > 0 } declared
-            ? declared.Replace('\\', '/').Replace(".vmt", string.Empty, StringComparison.OrdinalIgnoreCase)
-            : string.Empty;
 
         // **The materials of the systems this demo PRECACHES, not of every definition.** Every definition is read
         // above, so any effect can be resolved by name; a texture, though, is a `.vtf` decode and a GPU upload. The
@@ -3157,11 +3123,6 @@ public sealed class MapAssets
         foreach (string one in used)
         {
             pending.Enqueue(one);
-        }
-
-        if (trail is not null)
-        {
-            pending.Enqueue(trail.Name);
         }
 
         while (pending.Count > 0)
@@ -3219,10 +3180,6 @@ public sealed class MapAssets
             };
         }
 
-        ParticleMaterial own = materials.TryGetValue(material, out ParticleMaterial found)
-            ? found
-            : ParticleMaterial.None;
-
         // Stryker disable all : the String mutator wraps the interpolated literal in a
         // ternary that cannot bind to string.Create's interpolated-string handler (CS1620),
         // and Safe Mode then drops every mutation in this method — B410.
@@ -3231,14 +3188,11 @@ public sealed class MapAssets
             string.Create(
                 System.Globalization.CultureInfo.InvariantCulture,
                 $"particles: {files} manifest entries, {systems.Count} systems, " +
-                $"{wanted.Count} wanted, {materials.Count} materials; rocket trail " +
-                $"'{trail?.Name ?? "MISSING"}' material '{material}' " +
-                $"{(own.Sheet is null ? "did NOT resolve" : "resolved")}, " +
-                $"{own.Sequences.Count} sheet sequences, {own.Blend} blending"));
+                $"{wanted.Count} wanted, {wanted.Count(name => !systems.ContainsKey(name))} of them not declared, {materials.Count} materials"));
 
         // Stryker restore all
 
-        return (trail, systems, materials);
+        return (systems, materials);
     }
 
     /// <summary>How many models' files are read ahead at once (<see cref="ReadModelAhead"/>).</summary>

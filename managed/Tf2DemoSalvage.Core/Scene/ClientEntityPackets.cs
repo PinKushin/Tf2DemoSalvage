@@ -448,12 +448,18 @@ public sealed class ClientEntityPackets(
                 state.Integer("DT_TFGameRules.m_nMatchGroupType") ?? rules.MatchGroup,
                 Exists: true,
                 MannVsMachine: state.Integer("DT_TFGameRules.m_bPlayingMannVsMachine") is { } bots ? bots != 0 : rules.MannVsMachine,
-                ForceUpgrades: state.Integer("DT_TFGameRules.m_nForceUpgrades") ?? rules.ForceUpgrades);
+                ForceUpgrades: state.Integer("DT_TFGameRules.m_nForceUpgrades") ?? rules.ForceUpgrades,
+                MapHoliday: state.Integer(TfWeaponModels.MapHolidayTypeProperty) ?? rules.MapHoliday);
         }
 
-        if (entity.Projectile == ProjectileKind.Pipebomb)
+        if (entity.Projectile != ProjectileKind.None)
         {
-            entity.Launcher = table.Resolve(state.Integer("DT_TFProjectile_Pipebomb.m_hLauncher"));
+            ReceiveProjectile(entity, state, table);
+        }
+
+        if (string.Equals(state.ClassName, SceneBuilding.SentrygunClass, StringComparison.Ordinal))
+        {
+            entity.Builder = table.Resolve(state.Integer("DT_BaseObject.m_hBuilder"));
         }
 
         if (entity.IsTfWeapon)
@@ -479,6 +485,32 @@ public sealed class ClientEntityPackets(
         entity.Item = entity.IsTfWeapon || state.Integer(TfWeaponModels.ContainerParityProperty) is not null
             ? ItemFields.ItemOf(entity.Index, state, isWeapon: entity.IsTfWeapon)
             : null;
+    }
+
+    /// <summary>What a projectile's trail is chosen by (<see cref="ProjectileSent"/>), a field never sent as the constructor left it.</summary>
+    private static void ReceiveProjectile(ClientEntity entity, EntityState state, EntityStateTable table)
+    {
+        entity.Launcher = table.Resolve(state.Integer(entity.Projectile switch
+        {
+            ProjectileKind.Pipebomb => "DT_TFProjectile_Pipebomb.m_hLauncher",
+            ProjectileKind.Rocket => "DT_TFBaseRocket.m_hLauncher",
+            _ => "DT_TFBaseProjectile.m_hLauncher",
+        }));
+        bool grenade = entity.Projectile is ProjectileKind.Grenade or ProjectileKind.Pipebomb;
+        entity.Shot = new ProjectileSent(
+            Owner: table.Resolve(state.Integer(TfWeaponModels.OwnerEntityProperty)),
+            Critical: (grenade
+                ? state.Integer("DT_TFWeaponBaseGrenadeProj.m_bCritical")
+                : state.Integer("DT_TFProjectile_Rocket.m_bCritical") ?? state.Integer("DT_TFProjectile_Flare.m_bCritical") ??
+                    state.Integer("DT_TFProjectile_Arrow.m_bCritical")) is > 0,
+            Deflected: state.Integer(grenade ? "DT_TFWeaponBaseGrenadeProj.m_iDeflected" : "DT_TFBaseRocket.m_iDeflected") ?? 0,
+            DeflectOwner: grenade ? table.Resolve(state.Integer("DT_TFWeaponBaseGrenadeProj.m_hDeflectOwner")) : null,
+            Thrower: grenade ? table.Resolve(state.Integer("DT_BaseGrenade.m_hThrower")) : null,
+            Type: state.Integer("DT_TFProjectile_Pipebomb.m_iType") ?? 0,
+            Alight: state.Integer("DT_TFProjectile_Arrow.m_bArrowAlight") is > 0,
+            Charged: state.Integer("DT_TFProjectile_EnergyBall.m_bChargedShot") is > 0,
+            ColourOne: state.Vector("DT_TFProjectile_EnergyBall.m_vColor1") ?? default,
+            ColourTwo: state.Vector("DT_TFProjectile_EnergyBall.m_vColor2") ?? default);
     }
 
     /// <summary>
