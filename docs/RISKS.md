@@ -51863,7 +51863,8 @@ frame (the `gpGlobals` members, the player slot, the view entity, the convars). 
 list holds defaults until the proxy entity's next full packet. `ClientEntityListClientStateConformanceTests` names
 every side and holds the carried one; the frame count's hand-over is held by
 `DemoHostConformanceTests.RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`. The entities themselves still
-go, so prediction counters are carried without the slots they index.
+go, so prediction counters are carried without the slots they index. The local player is made again too, which reverts
+the carried `snd_soundmixer` (B1019, `c_baseplayer.cpp:836-839`) until the next soundscape; the engine's keeps it.
 
 The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
 the engine's does. A delta before it would restore slots that hold only the networked copy. *Interpolated*: no demo is
