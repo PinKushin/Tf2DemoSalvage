@@ -34,6 +34,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_errorTickBase",
         "<RandomStream>k__BackingField",
         "<Input>k__BackingField",
+        "<SoundMixer>k__BackingField", // `snd_soundmixer`, a ConVar (engine.dll `0x180001ea0`, B1019)
     ];
 
     /// <summary>The list's own, or set by the host before it is read.</summary>
@@ -137,6 +138,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         _ when type == typeof((float, float, float)) => (1f, 2f, 3f),
         _ when type == typeof(RandomStreamPosition) => new RandomStreamPosition(7, 3),
         _ when type == typeof(CommandBuffer) => new CommandBuffer(),
+        _ when type == typeof(SoundMixerChoice) => new SoundMixerChoice(SoundMixerSetter.Soundscape, 41),
         _ => throw new NotSupportedException(type.Name),
     };
 }
