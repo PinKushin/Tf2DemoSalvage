@@ -76,8 +76,9 @@ The sample was all ten gcor demos plus nine lcor demos (two 2026 pubs, `koth_har
 ETF2L POV, `pl_badwater_pro`, `pass_sanctum`, `hackermgereddit`, and a `cp_process` movement test). Across all 19:
 
 - **`CTEDynamicLight`: 0.** `CDynamicLight` entities: 0. `m_fEffects` with bit 2 or 4: 0.
-- `CTFProjectile_BallOfFire`: 72 fireballs, in `tf2-2026-pub-pov-clean` only. All 72 are owned by entity 17, and the
-  recorder is entity 9 (`roster` probe). **So none of them allocates a light.**
+- `CTFProjectile_BallOfFire`: 20 fireballs, in `tf2-2026-pub-pov-clean` only. All 20 are owned by entity 17, and the
+  recorder is entity 9 (`roster` probe). **So none of them allocates a light.** (This said 72 until B1032: that is how often the trace says
+  one ENTERs, and the same 20 enter again and again.)
 
 ## What was built
 
