@@ -446,6 +446,12 @@ public sealed class BurstEffects
     /// <summary>Whether this frame was played rather than landed: set once per <see cref="StepOver"/>, before any offer.</summary>
     private bool _played;
 
+    /// <summary>Whether this frame was played and shows no earlier a moment than the last, fraction included: a pause can step back inside its tick.</summary>
+    private bool _forward;
+
+    /// <summary>The moment the bursts were last offered at, fraction included.</summary>
+    private double _offeredShown = double.MinValue;
+
     /// <summary>
     /// Offers a let-go one-shot (a muzzle flash, an entity-less or TF dispatch) every played frame, as before B577's
     /// remainder: the reference a state-equivalence test compares with.
@@ -683,6 +689,8 @@ public sealed class BurstEffects
         // frame may leave out what `ParticleEffects` already let go (finding 86).
         _played = !frame.Seeked && tick >= _offeredTick;
         _offeredTick = tick;
+        _forward = _played && frame.ShownTick >= _offeredShown;
+        _offeredShown = frame.ShownTick;
 
         // The client's clock, set before any offerer runs, so the heal beams' fade reads it too.
         _particles.Clock = source.Clock;
@@ -791,7 +799,8 @@ public sealed class BurstEffects
     }
 
     /// <summary>
-    /// Where every projectile stands on a tick a seek plays before its window, which draws none (<see cref="FramePresenter.ShotTicks"/>).
+    /// Where every projectile stands on a tick a seek plays before its window, which draws none (<see cref="FramePresenter.ShotTicks"/>):
+    /// the host plays the tick as a frame, so its place is the interpolated one the window's ticks draw it at.
     /// </summary>
     internal void KeepShots(DemoMoments source, int tick)
     {
@@ -2843,8 +2852,8 @@ public sealed class BurstEffects
                 Skip = dispatch.Skip,
                 Points = dispatch.Points is null ? owner?.Colours ?? ColoursOf(dispatch) : PointsOf(dispatch),
 
-                // Read by a rebuild alone, which one running on a played frame is not.
-                History = _played && _particles.BurstParticles(key) is not null ? null : PathOf(dispatch, at),
+                // Read by a rebuild alone, which a projectile's running on a frame no earlier than the last is not (`ParticleEffects.Bursts`).
+                History = _forward && dispatch.Projectile is not null && _particles.BurstParticles(key) is not null ? null : PathOf(dispatch, at),
             };
 
             if (remember)
@@ -2877,7 +2886,10 @@ public sealed class BurstEffects
             : null;
     }
 
-    /// <remarks>ponytail: a rocket's tail on a tick not posed is its origin, a few units ahead of it; two seconds old, nobody can tell.</remarks>
+    /// <remarks>
+    /// ponytail: on a tick before the window, which poses nothing, an attachment's place is its projectile's origin. Of the trails on one,
+    /// only the Air Strike's line has particles that live to show it; a flaming arrow's, on its `muzzle`, are gone by the landing.
+    /// </remarks>
     private static ParticleControlPoint HeldBy(SceneEffectDispatch dispatch, DrawnShot shot) =>
         dispatch.DamageType == AttachPointFollow ? shot.Tail ?? shot.Stands : shot.Stands;
 

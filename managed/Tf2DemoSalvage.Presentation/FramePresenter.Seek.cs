@@ -438,7 +438,7 @@ public sealed partial class FramePresenter
 
     /// <summary>
     /// How many ticks before its target a seek keeps where each projectile was: four seconds, the longest a particle of any of their
-    /// trails lives where it was born (`rockettrail_airstrike_line`, B1025).
+    /// trails lives where it was born (`rockettrail_airstrike_line`, B1025), at TF2's 0.015 s a tick.
     /// </summary>
     public const int ShotTicks = 267;
 
@@ -470,9 +470,10 @@ public sealed partial class FramePresenter
 
     /// <summary>
     /// What a seek owes the view (B527, D270): every entity's built-up drawing state forgotten, then every tick from
-    /// <see cref="PreRollTicks"/> before <paramref name="target"/>, or from the HUD's reach before it, posed one frame a tick —
-    /// entities only, no demo read. The demo's own state is the host's, which lands on the first of them from a snapshot of
-    /// its walk and plays the rest.
+    /// <see cref="PreRollTicks"/> before <paramref name="target"/> posed one frame a tick — entities only, no demo read. The ticks
+    /// before those, from <see cref="ShotTicks"/> or the HUD's reach before it, play and pose nothing: the HUD hears them, the camera steps
+    /// over <see cref="CameraTicks"/> of them and each projectile's place is kept. The demo's own state is the host's, which lands on
+    /// the first of them from a snapshot of its walk and plays the rest.
     /// </summary>
     /// <remarks>
     /// **Forgetting is the reload's half** (B676): TF2's way back reloads, so every entity is new. **Posing the window is the playing

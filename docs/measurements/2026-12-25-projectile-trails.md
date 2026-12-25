@@ -36,15 +36,22 @@ code as main's merge of B945; the branch is `1720198bf`.
 The branch's second run was slower in every phase, sound and the host's step among them, and had one 117 ms frame.
 
 A landing on an old trap, added after review: tick 23750 of the same demo has 15 pipebombs, 14 of them older than 400 ticks and the oldest 1182 (from
-the trace). A trail replays from its own tick whatever its age. Once each, with the review's changes in the branch:
+the trace). A trail replays from its own tick whatever its age. Main and the branch alternated, three times each, with review 2's code, while another
+agent's builds and probes ran on the machine:
 
 | | main | branch |
 |---|---|---|
-| the seek's landing, its effects stepped | 177.9 ms | 178.8 ms |
+| the landing's effects stepped | 168.1, 199.8, 204.1 ms | 271.5, 250.9, 199.4 ms |
+| every tick before the landing, played and posed | 4671, 3777, 3367 ms | 4584, 3911, 4862 ms |
 
-The three longest replays are other effects on both: an ornament's smash, a wall blast and a rocket jump's smoke.
+A single pair the same day, with review 1's code, read 177.9 ms on main and 178.8 ms on the branch for the effects.
+
+Both sides play the same 667 ticks before the landing, the HUD's reach, so keeping projectiles for 267 ticks adds none where there is a HUD.
+The three longest replays are other effects on both: an ornament's smash, a wall blast and rocket jumps' smoke.
 
 ## Verdict
 
-About eight more effects a frame, and about 0.2 ms for them, of 8. The seek's landing costs the same: its longest replays are other effects. The whole
+About eight more effects a frame, and about 0.2 ms for them, of 8. At tick 24464 the
+seek's landing cost the same. On the old trap the branch's effects took about 50 ms more on average, in a seek of 3.5 to 5 seconds; the runs differ
+among themselves by as much, so that is a ceiling and not a cost found. The whole
 frame's difference is not read from these runs, whose spread is as large.

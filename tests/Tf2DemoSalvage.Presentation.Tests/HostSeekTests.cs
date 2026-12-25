@@ -547,6 +547,33 @@ public sealed partial class HostSeekTests
     }
 
     /// <summary>
+    /// **A seek keeps where a projectile was on the ticks before its window** (B1025, D270), which pose nothing: a rocket flying 10 units a
+    /// tick is 10 units on at every tick, across the window's edge as either side of it, so its places there are the interpolated ones.
+    /// </summary>
+    [Test]
+    public void Show_ASeek_KeepsWhereARocketWasBeforeItsWindow()
+    {
+        const int Target = 450, Speed = 10;
+        Seeker seek = new(demo: SyntheticRocket.DemoOverTicks(
+            0.015f, [.. Enumerable.Range(0, 101).Select(static step => (100 + (step * 5), step * 5f * Speed, 0f, 64f))]))
+        {
+            Playing = true,
+        };
+
+        seek.Show(Target);
+
+        ClientEntity rocket = seek.Host.ShouldNotBeNull().Entities.ShouldNotBeNull().Get(SyntheticRocket.RocketEntityIndex).ShouldNotBeNull();
+        (float CurTime, float X, float Y, float Z) born = rocket.Created.ShouldNotBeNull();
+        float At(int tick) => seek.Frames.Bursts.Drawn.ShotAt(tick, rocket.Index, born).ShouldNotBeNull($"tick {tick}").Stands.At.X;
+
+        At(Target - FramePresenter.ShotTicks).ShouldBeInRange(500f, 900f, "the control: well into its flight");
+        for (int tick = Target - FramePresenter.ShotTicks + 1; tick < Target; tick++)
+        {
+            (At(tick) - At(tick - 1)).ShouldBe(Speed, 0.5f, $"tick {tick}");
+        }
+    }
+
+    /// <summary>
     /// **A jump that ends a hold lands with the transport's pause, not the held frames'** (D292; every seat, step 2a review 4;
     /// Fable, reviews 5-7): a held frame covers no demo time and its client clock is stopped whatever the transport does, so
     /// the seek reads the transport's own pause (`ViewFrame.TransportPaused`). A paused seek's window plays its target, and
@@ -1117,9 +1144,9 @@ public sealed partial class HostSeekTests
         private readonly Pipe _pipe;
         private int _jumps;
 
-        public Seeker(SoundPresenter? sound = null, DemoPlayback? playback = null)
+        public Seeker(SoundPresenter? sound = null, DemoPlayback? playback = null, byte[]? demo = null)
         {
-            _pipe = Pipe.Over(Hosted.Build(Bytes));
+            _pipe = Pipe.Over(Hosted.Build(demo ?? Bytes));
 
             if (playback is not null)
             {

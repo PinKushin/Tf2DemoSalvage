@@ -65,25 +65,26 @@ internal sealed class DrawnPlayerHistory
     public DrawnShot? LastShot(int tick, int entity, (float CurTime, float X, float Y, float Z) born)
     {
         // Asked every frame until its last particle is gone, and it does not come back: found once, until the clock goes back.
-        if (_last.TryGetValue(entity, out (int Tick, DrawnShot Shot) last) && last.Shot.Born == born && last.Tick <= tick)
+        if (_last.TryGetValue(entity, out FoundShot last) && last.Born == born && last.Tick <= tick)
         {
             return last.Shot;
         }
 
-        for (int back = 0; back < _slots.Length; back++)
+        DrawnShot? found = null;
+        for (int back = 0; back < _slots.Length && found is null; back++)
         {
-            if (ShotAt(tick - back, entity, born) is { } shot)
-            {
-                _last[entity] = (tick, shot);
-                return shot;
-            }
+            found = ShotAt(tick - back, entity, born);
         }
 
-        return null;
+        _last[entity] = new FoundShot(tick, born, found);
+        return found;
     }
 
-    /// <summary>What <see cref="LastShot"/> found of each entity's last one gone, and when it was asked.</summary>
-    private readonly Dictionary<int, (int Tick, DrawnShot Shot)> _last = [];
+    /// <summary>What <see cref="LastShot"/> found of each entity's last one gone.</summary>
+    private readonly Dictionary<int, FoundShot> _last = [];
+
+    /// <summary>When it was asked, of which projectile, and where that was; null for one gone before every tick kept.</summary>
+    private readonly record struct FoundShot(int Tick, (float CurTime, float X, float Y, float Z) Born, DrawnShot? Shot);
 
     /// <summary>Whether a frame drew a tick that is still kept.</summary>
     /// <param name="tick">The tick.</param>
