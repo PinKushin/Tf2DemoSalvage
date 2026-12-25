@@ -29,6 +29,9 @@ namespace Tf2DemoSalvage.Core.Net;
 public sealed record EngineConVar(
     string Name, string Default, bool Replicated, bool Cheat, bool UserInfo = false, float? Min = null, float? Max = null)
 {
+    /// <summary>The text it is declared with. Not settable by <c>with</c>, which would copy the old <see cref="Number"/> beside it.</summary>
+    public string Default { get; } = Default;
+
     /// <summary>The default as a number, for the ones that are numbers.</summary>
     /// <exception cref="InvalidOperationException">The default is not numeric, so a caller asked wrongly.</exception>
     /// <remarks>
