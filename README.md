@@ -28,7 +28,8 @@ your `tf` folder (for example `E:\Games\Team Fortress 2\tf`). **File > TF2 folde
 The choice is saved as `cl_game_folder` in `%LOCALAPPDATA%\Tf2DemoSalvage\settings.cfg`, and maps,
 models, materials, sounds and configs all come from it. If you cancel the picker, the viewer asks no
 more on later launches (`cl_game_folder_ask 0`) and still plays the demo, without the game's maps and
-models; a map that is missing from your install is downloaded into `%LOCALAPPDATA%\Tf2DemoSalvage\maps`.
+models; a map that is missing from your install, or that has changed since the demo was recorded, is
+looked for online and downloaded into `%LOCALAPPDATA%\Tf2DemoSalvage\maps`.
 No environment variable is needed. To try a folder for one run without saving it, start the viewer
 with `+cl_game_folder <path>`; `TF2_FOLDER` exists as a script and CI override and beats both the
 command-line value and the saved folder (`docs/DECISIONS.md` D210).
@@ -40,6 +41,11 @@ O play/pause, Home normal speed, Tab scoreboard (held), W/A/S/D with `'` and `/`
 (up and down), Shift slows it, Ctrl+E first person, Ctrl+B third person, Ctrl+R reset camera, F5
 screenshot, F8 frame rate, F11 full screen. The full table is `KeyBindings.Defaults` in
 `managed/Tf2DemoSalvage.Presentation/ViewerAction.cs`.
+
+**A clip for a video editor.** View > Start or stop recording a movie writes every frame as an
+uncompressed picture, with the sound as one WAV beside them, as TF2's `startmovie` does.
+`tf2demoview <demo> --movie <name> <from tick> <to tick>` does the same without you watching. See
+*Export a clip for a video editor* in `docs/USER-GUIDE.md`.
 
 **Assembly text.** File > Export assembly writes the open demo as text; File > Compile assembly
 turns such a text file back into a `.dem`. The rebuilt demo is byte-identical to the original.

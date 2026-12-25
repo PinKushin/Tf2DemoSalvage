@@ -1,6 +1,6 @@
-# Tf2DemoSalvage 0.1.0-beta.72
+# Tf2DemoSalvage 0.1.0-beta.73
 
-## Changes after 0.1.0-beta.72, not released yet
+## Changes in 0.1.0-beta.73
 
 - **A clip can be exported for a video editor (D300).** `tf2demoview <demo> --movie clip 61000 61600 +host_framerate 60` writes every frame between two ticks as an uncompressed picture, and the sound beside them, then exits. While you watch, *View > Start or stop recording a movie* does the same, and so do TF2's own `startmovie` and `endmovie` from a bound key. The files are the ones TF2 writes, numbered TGA pictures and one WAV, so an editor opens them the same way. Every frame is drawn however long it takes, so a slow computer makes a smooth clip too. `host_framerate` now also works while you only watch, as in TF2. See *Export a clip for a video editor* in the user guide.
 - **An old demo is drawn on the version of the map it was recorded on (B894).** Valve's maps keep their name when they change, so an old demo used to be drawn on today's map, with walls and doors that did not match the players. The viewer now reads which version the demo recorded, uses that copy if you have it, and otherwise looks for it: on the download server the demo names, then `fastdl.serveme.tf`, then, for the versions this project keeps, `archive.org` and `github.com`. Those servers see your IP address (see the user guide). When the version cannot be found, the map you have is drawn and the status bar says so; TF2 itself plays such a demo without a word. Looked at on one demo, `corsa_snakewater_11500.dem`, drawn on `cp_snakewater_final1` as it was in 2017. Most old versions are not available yet.
@@ -1363,7 +1363,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   a frame takes longer than in beta.71, because the viewer now steps TF2's client each frame where it used to look answers up: 8.7 to 8.9 ms against 8.3 to 8.5 in first person on one full match, 5.6 to 5.7 against 4.4 to 4.5 from the free camera on another (docs/measurements/2026-12-24-collector-budget.md);
   a point-of-view demo draws none of the recorder's own shots, with their tracers, impacts, sound and muzzle flash, because the server leaves the shooter out and TF2's own client adds them itself; beta.71 took its shots from the demo too, so it had the same gap (B945);
   a TF weapon whose model differs by style or team can draw another model than TF2's, and a taunt's prop, a disguised spy's weapon and a few other moment-dependent models are not chosen as TF2 chooses (B957, B882);
-  an old demo on a map TF2 has changed since without renaming it, such as `cp_snakewater_final1` or `cp_badlands`, is drawn on the version you have installed, without a word; doors and players can then look wrong (B894);
+  an old demo on a map TF2 has changed since without renaming it is drawn on the version you have installed when the recorded one cannot be found, as for 45 of the 120 map versions this project's demos recorded; the status bar says so, and doors and players can then look wrong (B894, B1018);
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
   `spec_mode <n>` does nothing, where TF2 sets that observer mode (B851).
 - **Effects, hats and corpses (beta.72), open:**

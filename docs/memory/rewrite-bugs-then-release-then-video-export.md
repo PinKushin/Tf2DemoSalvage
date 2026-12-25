@@ -16,3 +16,7 @@ weekly not a hard cap on cadence, but i dont want more than like 1 a day either"
 
 **How to apply:** an old gap found on the way is filed, not worked, until the release is out. A new finding: ask first whether
 beta.71 has it. B1008 (hats thrown off a corpse) parked on `fix/b1008-dropped-hats`. Bar for the tag: [[never-release-a-worse-product]].
+
+**State 2026-12-25:** 1 and 2 done; export (D300 step 1) on main `0399c7594`. **Answer key for D300 step 2** (find the moments): about 35
+lcor demos carry a person's own tick and find in the file name (`11500_vocey_sollyAirshot_process`, `27000_Morni_doubleair`,
+`6000+89000_vocey_4k+doubleAirpipe_snakewater`). A finder is right when it lists those.
