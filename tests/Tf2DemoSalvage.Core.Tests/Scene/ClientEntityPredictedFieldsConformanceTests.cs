@@ -67,7 +67,8 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
     /// **A landing sounds once, the frame its command is first predicted** (`PlayStepSound` returns in prediction unless
     /// `IsFirstTimePredicted`, `baseplayer_shared.cpp:673-676`; `m_bFirstTimePredicted = !cmd->hasbeenpredicted`,
     /// `prediction.cpp:1632`): command 11 lands. The first frame runs 10 and 11 for the first time and keeps 11's landing.
-    /// After a full packet the next runs 10 to 12 again, none of them landing for the first time, and keeps none.
+    /// The same frame's second pass (`CL_RunPrediction` runs before a delta's entities and again at the frame's end) runs it
+    /// again and leaves it one landing; the next frame's keeps none.
     /// </summary>
     [Test]
     public void RunPrediction_ALandingPredictedAgain_SoundsOnlyTheFirstTime()
@@ -88,8 +89,13 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
         List<(int?, (float, string?)?)> first = [.. list.Landings.Select(command => (command.Sequence, command.Landing))];
         list.OnReceivedUncompressedPacket();
         list.RunPrediction(Landing(10, 11, 12));
+        List<(int?, (float, string?)?)> second = [.. list.Landings.Select(command => (command.Sequence, command.Landing))];
+        list.OnReceivedUncompressedPacket();
+        list.FrameCount++;
+        list.RunPrediction(Landing(10, 11, 12));
 
         first.ShouldBe([(11, (0.85f, "concrete"))]);
+        second.ShouldBe(first);
         list.Landings.ShouldBeEmpty();
     }
 

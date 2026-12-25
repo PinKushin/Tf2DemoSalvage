@@ -330,6 +330,8 @@ public sealed class RecorderPrediction
             {
                 Landing = movement.LandingVolume is { } landed ? (landed, player.Surface?.Name) : null,
                 OnGround = player.OnGround,
+                EyeHeight = player.ViewOffsetZ,
+                LandingPunchRoll = movement.LandingPunchRoll,
             };
             player.TickBase = ran.TickBaseAfter;
             commands?.Add(ran);

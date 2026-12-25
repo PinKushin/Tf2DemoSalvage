@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -80,6 +81,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// The Thermal Thruster's `m_flToggleEndTime`, likewise: `IsInTransition` while at or above 0. The constructor's -1
 /// (`:81-99`) arrives on the wire; a weapon that never sends it reads 0.
 /// </param>
+/// <param name="LastFireTime">`m_flLastFireTime`, which the next shot's first bullet reads (B945).</param>
 public record struct WeaponSent(
     float NextPrimaryAttack,
     float NextSecondaryAttack,
@@ -111,7 +113,8 @@ public record struct WeaponSent(
     bool Charging = false,
     float InitLaunchTime = 0f,
     float LaunchTime = 0f,
-    float ToggleEndTime = 0f);
+    float ToggleEndTime = 0f,
+    float LastFireTime = 0f);
 
 /// <summary>A TF weapon's predicted fields that are not in its send table, from the same two blocks.</summary>
 /// <param name="InReload">`m_bInReload`.</param>
@@ -142,6 +145,10 @@ public record struct WeaponSent(
 /// construction (`:379`) and for any other class.
 /// </param>
 /// <param name="LastComboHit">The Gunslinger's `m_flLastComboHit`, likewise: when the last hit of the combo landed.</param>
+/// <param name="LastAccuracyCheck">
+/// A revolver's `m_flLastAccuracyCheck`, predicted and not sent (`tf_weapon_revolver.cpp:30`): its last shot, which the
+/// Ambassador's spread reads (`:187-201`). 0 at construction (`:51`) and for any other class.
+/// </param>
 public record struct WeaponHeld(
     bool InReload,
     bool FireOnEmpty,
@@ -158,7 +165,8 @@ public record struct WeaponHeld(
     bool RezoomAfterShot = false,
     bool CanChangeTarget = true,
     int ComboCount = 0,
-    float LastComboHit = 0f);
+    float LastComboHit = 0f,
+    float LastAccuracyCheck = 0f);
 
 /// <summary>
 /// A weapon's fields outside its prediction data (`basecombatweapon_shared.cpp:2569-2617`, `tf_weaponbase.cpp:231-248`) and
@@ -177,13 +185,15 @@ public record struct WeaponHeld(
 /// A knife's `m_bWasTaunting` (`tf_weapon_knife.cpp:560-590`): the owner taunted on an earlier frame. False at
 /// `ResetVars` (`:75-82`).
 /// </param>
+/// <param name="StartedFiringAt">A minigun's `m_flStartedFiringAt` (`tf_weapon_minigun.h:161`), its -1 as null: only its spread reads it.</param>
+/// <param name="StartedWindUpAt">A minigun's `m_flStartedWindUpAt`, likewise.</param>
 /// <remarks>
 /// Not kept, as nothing here reads them (D180): `m_iReloadStartClipAmount`, read only to pick the player's reload animation
 /// event, and `m_nIdealSequence`, read only by `MaintainIdealActivity`, whose transition refuses (B947).
 /// </remarks>
 public readonly record struct WeaponUnpredicted(
     int IdealActivity, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false,
-    bool WasTaunting = false);
+    bool WasTaunting = false, float? StartedFiringAt = null, float? StartedWindUpAt = null);
 
 /// <summary>The game rules the weapons read (B862).</summary>
 /// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>
@@ -264,7 +274,13 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// `m_Shared.m_bJumping`, predicted and sent to everyone (`DT_TFPlayerShared`, `tf_player_shared.cpp:360`, `:454`). The
 /// movement writes it (<c>PredictedPlayer.Jumping</c>); the sniper rifle reads it.
 /// </param>
-public record struct PlayerSent(float NextAttack, AmmoCounts Ammo, bool Jumping = false);
+/// <param name="PunchAngle">
+/// `m_Local.m_vecPunchAngle`, pitch, yaw and roll, predicted and sent to him alone (`c_baseplayer.cpp:333-337`,
+/// `playerlocaldata.cpp:39-51`): every bullet leaves along it (`tf_weaponbase_gun.cpp:500`).
+/// </param>
+/// <param name="PunchVelocity">`m_Local.m_vecPunchAngleVel`, likewise.</param>
+public record struct PlayerSent(
+    float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default);
 
 /// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
 /// <param name="Buttons">`m_nButtons`.</param>

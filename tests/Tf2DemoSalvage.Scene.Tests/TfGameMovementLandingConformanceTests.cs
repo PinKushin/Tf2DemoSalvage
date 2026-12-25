@@ -69,6 +69,22 @@ public sealed class TfGameMovementLandingConformanceTests
         Land(Falling(600f) with { Origin = new Vector3(0f, 0f, 500f) }).ShouldBeNull();
     }
 
+    /// <summary>
+    /// `m_vecPunchAngle.Set( ROLL, m_flFallVelocity * 0.013 )` (`gamemovement.cpp:4001`) with every landing that sounds, and none
+    /// with a silent one: a scout's safe landing here.
+    /// </summary>
+    [TestCase(3, 7.8f)]
+    [TestCase(1, null)]
+    public void ProcessMovement_ALanding_RollsThePunchByItsFall(int playerClass, float? roll)
+    {
+        PredictedPlayer player = Falling(playerClass == 1 ? 400f : 600f) with { PlayerClass = playerClass };
+        TfGameMovement movement = new(Floor(), MovementConVars.Defaults, maxClients: 24);
+
+        movement.ProcessMovement(ref player, Command(), Tick, first: true, commandNumber: 1).ShouldBeTrue();
+
+        movement.LandingPunchRoll.ShouldBe(roll);
+    }
+
     /// <remarks>
     /// **Four units up, past `CategorizePosition`'s two-unit probe.** At two, the engine's walk (`FUN_180169100`, its far half starting
     /// an epsilon early) reaches the floor at `(2 − ε)/2` and grounds the player before the fall speed is stored, so nothing lands (B681).

@@ -1,5 +1,10 @@
 # Tf2DemoSalvage 0.1.0-beta.73
 
+## Changes after 0.1.0-beta.73, not released yet
+
+- **A point-of-view demo now has the recorder's own shots (B945).** TF2's server never sends a player his own gunfire, so no demo holds it; the player's TF2 makes it from his commands. The viewer now does the same: his gun's sound, his tracers, the holes and puffs where his bullets land, and the sound of his melee swings. Counted on nine demos beside the server's own count of his shots, and looked at on one; not yet compared with TF2. Still missing: the sound and mark of a melee hit, the sticky launcher's charge sound, and the weapons the viewer does not predict yet (B947). A minigun and a flamethrower make no firing sound, whoever holds them (B1023).
+- **The recorder's hard landings are heard (B945).** The sound TF2's client makes when the recorder lands hard was lost on every frame that read a packet and ran the landing before it.
+
 ## Changes in 0.1.0-beta.73
 
 **What was compared with TF2 and what was not.** The same 17 seconds of one point-of-view demo were recorded with TF2's `startmovie` and with the viewer's, and set side by side: the same number of pictures, and the sound of a quiet spawn room, 4.3 dB too loud before this release and 1.3 dB now. No fight was compared, nobody has listened to it yet, and nobody has opened the files in a video editor.
@@ -1370,7 +1375,8 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   a first jump into a part of the demo the viewer has not read yet freezes the last frame until it has read it, as TF2's does (D292); on `z1800` that is up to 30 to 34 seconds at the start of a 57,551-tick match, and TF2's own skip is faster (docs/measurements/2026-12-22-d292-jump-ahead.md);
   how much memory a very large demo needs, such as the 1.3 GB and 2 GB specimens, has not been measured on the new player;
   a frame takes longer than in beta.71, because the viewer now steps TF2's client each frame where it used to look answers up: 8.7 to 8.9 ms against 8.3 to 8.5 in first person on one full match, 5.6 to 5.7 against 4.4 to 4.5 from the free camera on another (docs/measurements/2026-12-24-collector-budget.md);
-  a point-of-view demo draws none of the recorder's own shots, with their tracers, impacts, sound and muzzle flash, because the server leaves the shooter out and TF2's own client adds them itself; beta.71 took its shots from the demo too, so it had the same gap (B945);
+  a point-of-view demo has none of the recorder's own shots, with their tracers, impacts and sound, because the server leaves the shooter out and TF2's own client adds them itself; beta.71 took its shots from the demo too, so it had the same gap; mostly fixed since beta.73, see the top of this file for what is still missing (B945);
+  a firing minigun and flamethrower make no sound, and the flamethrower has no flame (B1023);
   a TF weapon whose model differs by style or team can draw another model than TF2's, and a taunt's prop, a disguised spy's weapon and a few other moment-dependent models are not chosen as TF2 chooses (B957, B882);
   an old demo on a map TF2 has changed since without renaming it is drawn on the version you have installed when the recorded one cannot be found; of the 120 map versions this project's demos recorded, it holds 45 only in another version and has not searched for them yet; the status bar says so, and doors and players can then look wrong (B894, B1018);
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);

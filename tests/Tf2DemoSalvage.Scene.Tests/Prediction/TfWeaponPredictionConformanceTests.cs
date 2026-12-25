@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Scene.Tests.Prediction;
 /// `WeaponIdle` (`tf_weaponbase.cpp:2758-2796`). Every expected value is traced through those bodies by hand.
 /// </summary>
 [TestFixture]
-public sealed class TfWeaponPredictionConformanceTests
+public sealed partial class TfWeaponPredictionConformanceTests
 {
     private const int Player = 1, WeaponIndex = 10, OtherWeapon = 11, ViewModel = 20;
     private const int InAttack = 1 << 0, InAttack2 = 1 << 11;
@@ -1180,21 +1180,22 @@ public sealed class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// `CTFPipebombLauncher::SecondaryAttack` (`:428-469`) detonates through the client's own list of bombs and plays a
-    /// sound only when `m_iPipebombCount` is not zero, which the list does not hold, so that is refused; with none out it does
-    /// nothing, and the same command's press begins a charge.
+    /// `CTFPipebombLauncher::SecondaryAttack` (`:428-469`) writes no predicted field on the client and `ShouldBlockPrimaryFire` is
+    /// false, so a press with attack2 held begins its charge and a release fires it, as with attack2 up (B945).
     /// </summary>
-    [TestCase(3, 0f)]
-    [TestCase(0, 10f)]
-    public void Run_AStickyLauncherAttack2_IsRefusedOnlyWithBombsOut(int bombs, float charge)
+    [TestCase(InAttack | InAttack2, 0f, 10f, 8)]
+    [TestCase(InAttack2, 9.5f, 0f, 7)]
+    public void Run_AStickyLauncherWithAttack2Held_ChargesAndFires(int buttons, float charge, float chargeAfter, int clip)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFPipebombLauncher", reloadsSingly: true, clip: 8);
         player.PlayerClass = 4;
-        weapon.PipebombCount = bombs;
+        player.PlayerLocal = player.PlayerLocal with { Buttons = charge > 0f ? InAttack | InAttack2 : InAttack2 };
+        weapon.Weapon = weapon.Weapon with { ChargeBeginTime = charge };
 
-        Prediction().Run(list, Command(10f, InAttack | InAttack2), firstTime: true);
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
 
-        weapon.Weapon.ChargeBeginTime.ShouldBe(charge);
+        (weapon.Weapon.ChargeBeginTime, weapon.Weapon.Clip1).ShouldBe((chargeAfter, clip));
+        list.OwnSounds.Count.ShouldBe(8 - clip);
     }
 
     /// <summary>

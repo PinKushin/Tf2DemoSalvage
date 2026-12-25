@@ -4,7 +4,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>Where on a client frame a sound the client emits itself is made — `CHLClient::OnRenderStart`'s order (B505).</summary>
 /// <remarks>
-/// `cdll_client_int.cpp:2137-2255`: game events are fired while the packet is parsed, before the frame; then
+/// `cdll_client_int.cpp:2137-2255`: game events are fired while the packet is parsed, before the frame; `CL_RunPrediction`
+/// runs as the frame's ticks end, before it renders; then
 /// `ProcessOnDataChangedEvents`, `SimulateEntities` (`C_BaseAnimating::Simulate` → `DoAnimationEvents`), `PhysicsSimulate`,
 /// and last `engine->FireEvents()`, the temp entities.
 /// </remarks>
@@ -13,17 +14,20 @@ public enum ClientSoundPhase
     /// <summary>A game event's handler, during the packet's parse (a HUD sound).</summary>
     Network = 0,
 
+    /// <summary>`CL_RunPrediction` (the recorder's own gun, and where its bullets land).</summary>
+    Prediction = 1,
+
     /// <summary>`ProcessOnDataChangedEvents` (a medigun's patch).</summary>
-    DataChanged = 1,
+    DataChanged = 2,
 
     /// <summary>`SimulateEntities` (animation events, footsteps).</summary>
-    Simulate = 2,
+    Simulate = 3,
 
     /// <summary>`PhysicsSimulate` (physics impacts, friction).</summary>
-    Physics = 3,
+    Physics = 4,
 
     /// <summary>`engine->FireEvents()` (explosions, impacts, the tracer whiz).</summary>
-    TempEntities = 4,
+    TempEntities = 5,
 }
 
 /// <summary>A client sound's place within its tick: its phase, its temp entity's place in the stream, and its place within that.</summary>

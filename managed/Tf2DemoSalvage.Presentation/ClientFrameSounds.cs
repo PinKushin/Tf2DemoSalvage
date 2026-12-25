@@ -39,7 +39,8 @@ public sealed record ClientSoundWorld(
 /// <summary>
 /// The sounds the client makes as its frame runs, which no demo carries (B172, B415, D283 group G), each with the wave its
 /// script's deck deals it: its mediguns' patches, a decapitated corpse's, an animation event's (`C_BaseAnimating::FireEvent`,
-/// `C_BaseViewModel::FireEvent`), TF2's footstep (`C_TFPlayer::FireEvent`), the recorder's predicted landing, a blast's
+/// `C_BaseViewModel::FireEvent`), TF2's footstep (`C_TFPlayer::FireEvent`), the recorder's predicted landing and his own
+/// guns and swings (`WeaponSound`), a blast's
 /// (`TFExplosionCallback`) and a bullet's where it lands (`ImpactCallback`).
 /// </summary>
 /// <remarks>
@@ -114,7 +115,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
         // A silent frame, the usual one, asks nothing and allocates nothing.
         bool silent = spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
-            list.Landings.Count == 0 && list.FiredEvents.Count == 0;
+            list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0;
         if (silent || world() is not { } at)
         {
             return;
@@ -181,6 +182,15 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             }
         }
 
+        // His own guns and swings (`WeaponSound`, B945): the server's sound leaves him out, whatever weapon he holds by now.
+        foreach (OwnSound own in list.OwnSounds)
+        {
+            if (list.Get(list.LocalPlayer) is { } shooter && list.Get(own.Weapon) is { } weapon)
+            {
+                WeaponSound(host, shooter, weapon, own.Slot, ClientSoundPhase.Prediction, at);
+            }
+        }
+
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
             if (fired.PlaysSound)
@@ -202,9 +212,11 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             {
                 Keep(_footsteps.Step(tick, stepper, Ground(host, stepper, at), name => Named(at, name), at.Scripts, list.FlagLayout));
             }
-            else if (fired.Id == AnimationEventList.PlayWeaponSound && entity.IsPlayer)
+            else if (fired.Id == AnimationEventList.PlayWeaponSound && entity.IsPlayer &&
+                list.Get(entity.ActiveWeapon ?? ClientEntity.NoParent) is { } held)
             {
-                WeaponSound(host, list, entity, fired.Options, at);
+                // `AE_WPN_PLAYWPNSOUND` (`c_tf_player.cpp:9154-9164`): `WeaponSound( slot )` on what he holds.
+                WeaponSound(host, entity, held, fired.Options, ClientSoundPhase.Simulate, at);
             }
         }
     }
@@ -225,22 +237,17 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
     }
 
-    /// <summary>`AE_WPN_PLAYWPNSOUND` (`c_tf_player.cpp:9154-9164`): `WeaponSound( slot )` on what he holds, from him.</summary>
-    private void WeaponSound(DemoHost host, ClientEntityList list, ClientEntity player, string slot, ClientSoundWorld at)
+    /// <summary>`CBaseCombatWeapon::WeaponSound( slot )` (`basecombatweapon_shared.cpp:1902-1959`): the weapon's sound, from its owner.</summary>
+    private void WeaponSound(DemoHost host, ClientEntity player, ClientEntity weapon, string slot, ClientSoundPhase phase, ClientSoundWorld at)
     {
         // "a define used in replacing visuals via itemdefs" (`tf_weaponbase.cpp:4676-4684`).
         const int Invaders = 3, InvadingGiants = 4;
-
-        if (list.Get(player.ActiveWeapon ?? ClientEntity.NoParent) is not { } weapon)
-        {
-            return;
-        }
 
         bool giant = weapon.Team == Invaders && host.Frame?.Rules.MannVsMachine is true && host.PlayerOf(player) is { IsMiniBoss: true };
         if (at.WeaponSound?.Invoke(
                 weapon.Item?.DefinitionIndex, weapon.ClassName, player.PlayerClass, giant ? InvadingGiants : weapon.Team, slot) is { } sound)
         {
-            Emit(host.PlaybackTick, player, sound, fromAttachment: false, at);
+            Emit(host.PlaybackTick, player, sound, fromAttachment: false, at, phase);
         }
     }
 
@@ -360,7 +367,8 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             at.Scripts));
     }
 
-    private void Emit(int tick, ClientEntity entity, string script, bool fromAttachment, ClientSoundWorld at)
+    private void Emit(
+        int tick, ClientEntity entity, string script, bool fromAttachment, ClientSoundWorld at, ClientSoundPhase phase = ClientSoundPhase.Simulate)
     {
         // `GetAbsOrigin()`. ponytail: a parented entity's is its root parent's, whose offset and turn are not applied; the
         // channel follows the entity wherever the drawn scene has it.
@@ -371,8 +379,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         if (EntitySounds.Emit(
-                tick, entity.Index, script, root.LocalOrigin, at.Scripts, emitted: true,
-                ClientSoundPhase.Simulate) is { } sound)
+                tick, entity.Index, script, root.LocalOrigin, at.Scripts, emitted: true, phase) is { } sound)
         {
             Keep(sound with { FromAttachment = fromAttachment });
         }

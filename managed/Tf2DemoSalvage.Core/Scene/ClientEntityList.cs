@@ -373,6 +373,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     internal void ForgetFiredEvents()
     {
         _fired.Clear();
+        _ownSounds.Clear();
         Particles.ForgetOrphans();
         _acted = 0;
         _brokenGuitars.Clear();
@@ -1465,6 +1466,30 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     private readonly List<PredictedCommand> _landings = [];
 
     /// <summary>
+    /// What the local player's weapons sounded in the commands this frame's prediction ran for the first time (B945), oldest
+    /// first; forgotten with <see cref="FiredEvents"/> as the next frame begins.
+    /// </summary>
+    public IReadOnlyList<OwnSound> OwnSounds => _ownSounds;
+
+    private readonly List<OwnSound> _ownSounds = [];
+
+    /// <summary>
+    /// The shots the last prediction pass fired, a command run again among them (<see cref="OwnShot.FirstTime"/>). One
+    /// pass's and not the frame's: each is traced against the world its pass ran in (<see cref="ITempEntityReceiver.Shoot"/>).
+    /// </summary>
+    public IReadOnlyList<OwnShot> OwnShots => _ownShots;
+
+    private readonly List<OwnShot> _ownShots = [];
+
+    /// <summary>A predicted command's shot.</summary>
+    /// <param name="shot">The shot.</param>
+    public void AddOwnShot(OwnShot shot) => _ownShots.Add(shot);
+
+    /// <summary>A sound of a command predicted for the first time.</summary>
+    /// <param name="sound">The sound.</param>
+    public void AddOwnSound(OwnSound sound) => _ownSounds.Add(sound);
+
+    /// <summary>
     /// The local player's `m_vecVelocity` and whether `GetGroundEntity()` holds one, as this frame's prediction left them
     /// on him, or as the packet left them where none ran; null with no local player.
     /// </summary>
@@ -1473,7 +1498,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             ? new PredictedMotion((local.Velocity[0], local.Velocity[1], local.Velocity[2]), local.GroundEntity is not null)
             : null;
 
-    /// <summary>The <see cref="FrameCount"/> <see cref="_landings"/> was predicted in.</summary>
+    /// <summary>The <see cref="FrameCount"/> <see cref="_landings"/> were predicted in.</summary>
     private int _landingsFrame;
 
     /// <summary>The ask that declines, so a null one given to the test form never reaches <see cref="LocalPrediction"/>.</summary>
@@ -1486,8 +1511,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </summary>
     private void RunPrediction(int tick, int tickCount, Func<PredictedFrame?>? predict)
     {
-        _landings.Clear();
-        _landingsFrame = FrameCount;
+        // A frame that reads a delta predicts twice (`0x1800881c0`, then the frame's end), and the first pass is the first
+        // to run a command just read: what it played is the frame's as much as the second's.
+        if (_landingsFrame != FrameCount)
+        {
+            _landings.Clear();
+            _landingsFrame = FrameCount;
+        }
+
+        _ownShots.Clear();
         if (Get(LocalPlayer) is not { } local)
         {
             return;

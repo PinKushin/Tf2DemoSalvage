@@ -2,8 +2,10 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
 
@@ -30,20 +32,20 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// </para>
 /// <para>
 /// **A swing is `CTFWeaponBaseMelee`'s weapon state (layer 4):** `Swing`'s times and view model animation, the melee crit
-/// roll, the smack's `m_flSmackTime` and its reset of `m_iNextMeleeCrit`, and `SecondaryAttack`'s hold. The smack's trace,
-/// sounds and decals, `SendPlayerAnimEvent` and `PlaySwingSound` are the swing drawn.
+/// roll, the smack's `m_flSmackTime` and its reset of `m_iNextMeleeCrit`, `PlaySwingSound`, and `SecondaryAttack`'s hold. The
+/// smack's trace, its hit sounds and decals, and `SendPlayerAnimEvent` are not run (B945, open).
 /// </para>
 /// <para>
-/// **A shot is `CTFWeaponBaseGun::PrimaryAttack`'s weapon state (layer 3a):** the clip, the fire delay, the crit roll and
-/// its bucket and the fire animation. What it draws or plays (`FireBullet`'s sound and `FX_FireBullets`, `DoFireEffects`)
-/// is layer 3b's, and so are `m_flLastFireTime` and `m_iConsecutiveShots`, which only those read (B945), with the
-/// revolver's crosshair, which reads the packets' `m_flLastFireTime` for now.
+/// **A shot is `CTFWeaponBaseGun::PrimaryAttack`'s weapon state (layer 3a)** — the clip, the fire delay, the crit roll and
+/// its bucket and the fire animation — **and what it plays (B945):** `PlayWeaponShootSound`, `FireBullet`'s call of
+/// `FX_FireBullets`, `DoFireEffects`' muzzle flash and `UpdatePunchAngles`. The machine traces and sounds nothing: a command
+/// that commits leaves its shot and its sounds on the list (<see cref="ClientEntityList.OwnShots"/>,
+/// <see cref="ClientEntityList.OwnSounds"/>), which the host hands to the receivers of everyone else's.
 /// </para>
 /// <para>
-/// **Not ported, and not refused, because nothing this port holds reads what they write:** `WeaponSound` (no predicted
-/// weapon sound plays yet), `DoAnimationEvent` on the player, `UpdateItemChargeMeters`, the reload bodygroup, `SetViewModel`,
-/// `m_vecPunchAngle`, `m_flLastPrimaryAttackTime`, `SetFiredWeapon`, and a view model animation event's
-/// `AE_WPN_INCREMENTAMMO`.
+/// **Not ported, and not refused, because nothing this port holds reads what they write:** `DoAnimationEvent` on the
+/// player, `UpdateItemChargeMeters`, the reload bodygroup, `SetViewModel`, `m_flLastPrimaryAttackTime`, `SetFiredWeapon`, and
+/// a view model animation event's `AE_WPN_INCREMENTAMMO`.
 /// </para>
 /// <para>
 /// **Interpolated:** the weapon is asked for its sequences through its view model's model, with its pose parameters empty;
@@ -236,9 +238,39 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         // `gpGlobals->frametime` as the command runs: 0 when it ran paused (`prediction.cpp:895`, B949).
         float frameTime = command.Paused ? 0f : list.IntervalPerTick;
-        if (!switches && Prepare(list, player, (command.ChangeTime(list.IntervalPerTick), frameTime), SharedRandom.CommandSeed(usercmd.CommandNumber), usercmd.Impulse, firstTime) is { } run && run.Run())
+        MovePunch(ref player.PlayerNetworked, frameTime, command.LandingPunchRoll);
+        if (!switches && Prepare(list, player, (command.ChangeTime(list.IntervalPerTick), frameTime), SharedRandom.CommandSeed(usercmd.CommandNumber), command, usercmd, firstTime) is { } run && run.Run())
         {
             run.Commit();
+        }
+    }
+
+    /// <summary>
+    /// What the command's move did to the punch angle before any weapon ran: `DecayPunchAngle` (`gamemovement.cpp:1211-1241`),
+    /// then a landing's `PlayerRoughLandingEffects` (`:4001-4006`).
+    /// </summary>
+    private static void MovePunch(ref PlayerSent player, float frameTime, float? landingRoll)
+    {
+        const float Damping = 9f, Spring = 65f; // PUNCH_DAMPING, PUNCH_SPRING_CONSTANT
+        const float LandingPitch = 8f;
+        const double Still = 0.001;
+
+        if (player.PunchAngle.LengthSquared() > Still || player.PunchVelocity.LengthSquared() > Still)
+        {
+            Vector3 angle = player.PunchAngle + (player.PunchVelocity * frameTime);
+            Vector3 velocity = player.PunchVelocity * Math.Max(1f - (Damping * frameTime), 0f);
+            player.PunchVelocity = velocity - (angle * Math.Clamp(Spring * frameTime, 0f, 2f));
+            player.PunchAngle = Vector3.Clamp(angle, new Vector3(-89f, -179f, -89f), new Vector3(89f, 179f, 89f));
+        }
+        else
+        {
+            player.PunchAngle = Vector3.Zero;
+            player.PunchVelocity = Vector3.Zero;
+        }
+
+        if (landingRoll is { } roll)
+        {
+            player.PunchAngle = player.PunchAngle with { X = Math.Min(player.PunchAngle.X, LandingPitch), Z = roll };
         }
     }
 
@@ -250,7 +282,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// </summary>
     /// <returns>The active weapon's command, or null when nothing runs or a refusal is reached.</returns>
     private WeaponCommand? Prepare(
-        ClientEntityList list, ClientEntity player, (float Now, float FrameTime) time, int seed, int impulse, bool firstTime)
+        ClientEntityList list, ClientEntity player, (float Now, float FrameTime) time, int seed, PredictedCommand command, UserCommand usercmd, bool firstTime)
     {
         List<ClientEntity> weapons = [.. list.All.Where(entity => entity.IsTfWeapon && entity.WeaponOwner == player.Index)];
         ClientEntity? active = weapons.FirstOrDefault(weapon => weapon.Index == player.ActiveWeapon);
@@ -259,7 +291,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         // alike, so active or holstered, and disguise on an impulse above 200 (`tf_weapon_pda.cpp:263-294`,
         // `tf_weapon_knife.cpp:551-632`, `tf_player_shared.cpp:8686-8725`): a condition, not predicted. The knife asks
         // for a disguise first. The impulse is the command's (`prediction.cpp:912-923`).
-        if (impulse > 200 && weapons.Any(weapon => weapon.Item is { ClassName: "CTFWeaponPDA_Spy" }
+        if (usercmd.Impulse > 200 && weapons.Any(weapon => weapon.Item is { ClassName: "CTFWeaponPDA_Spy" }
                 || (weapon.Item is { ClassName: "CTFKnife" } knife && player.Conditions.Has(PlayerConditions.Disguised)
                     && Int(OnItem(player, knife, "set_weapon_mode", 0f)) == KnifeDisguiseOnKill)))
         {
@@ -285,7 +317,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             return null;
         }
 
-        return new WeaponCommand(this, list, player, active, item, script, new SequenceFacts(select, transition, duration, weight), time, seed, firstTime);
+        return new WeaponCommand(this, list, player, active, item, script, new SequenceFacts(select, transition, duration, weight), time, seed, firstTime)
+        {
+            Eye = new Vector3(command.Origin.X, command.Origin.Y, command.Origin.Z + command.EyeHeight),
+            ViewAngles = new Vector3(usercmd.Pitch, usercmd.Yaw, usercmd.Roll),
+        };
     }
 
     private float OnItem(ClientEntity player, SceneItem item, string attributeClass, float value) =>
@@ -295,6 +331,29 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         list.All.FirstOrDefault(entity => entity.ViewModelOwner == player.Index && entity.ViewModelSlot == slot);
 
     private static int Int(float value) => AttributeHooks.RoundFloatToInt(value);
+
+    /// <summary>`GetWeaponID()` of each class run here that fires bullets (`tf_weapon_*.h`), an `ETFWeaponType` (`tf_shareddefs.h:401`).</summary>
+    private static readonly FrozenDictionary<string, int> BulletWeaponIds = new Dictionary<string, string>
+    {
+        ["CTFShotgun"] = "TF_WEAPON_SHOTGUN_PRIMARY",
+        ["CTFShotgun_Soldier"] = "TF_WEAPON_SHOTGUN_SOLDIER",
+        ["CTFShotgun_HWG"] = "TF_WEAPON_SHOTGUN_HWG",
+        ["CTFShotgun_Pyro"] = "TF_WEAPON_SHOTGUN_PYRO",
+        ["CTFShotgun_Revenge"] = "TF_WEAPON_SENTRY_REVENGE",
+        ["CTFScatterGun"] = "TF_WEAPON_SCATTERGUN",
+        ["CTFSodaPopper"] = "TF_WEAPON_SODA_POPPER",
+        ["CTFPEPBrawlerBlaster"] = "TF_WEAPON_PEP_BRAWLER_BLASTER",
+        ["CTFPistol"] = "TF_WEAPON_PISTOL",
+        ["CTFPistol_Scout"] = "TF_WEAPON_PISTOL_SCOUT",
+        ["CTFPistol_ScoutPrimary"] = "TF_WEAPON_HANDGUN_SCOUT_PRIMARY",
+        ["CTFPistol_ScoutSecondary"] = "TF_WEAPON_HANDGUN_SCOUT_SECONDARY",
+        ["CTFSMG"] = "TF_WEAPON_SMG",
+        ["CTFChargedSMG"] = "TF_WEAPON_CHARGED_SMG",
+        ["CTFRevolver"] = "TF_WEAPON_REVOLVER",
+        ["CTFMinigun"] = "TF_WEAPON_MINIGUN",
+        ["CTFSniperRifle"] = "TF_WEAPON_SNIPERRIFLE",
+        ["CTFSniperRifleDecap"] = "TF_WEAPON_SNIPERRIFLE_DECAP",
+    }.ToFrozenDictionary(static pair => pair.Key, static pair => TfWeaponAliases.All.ToList().IndexOf(pair.Value), StringComparer.Ordinal);
 
 
     /// <summary>The weapon's model's answers the animation reads.</summary>
@@ -337,6 +396,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int MeleeNoCrit = 0, MeleeCrit = 2; // tf_player_shared.h:51-53
         private const float RoboArmComboTimeout = 1f; // ROBOARM_COMBO_TIMEOUT, tf_weapon_wrench.cpp:32
         private const int CondStunned = 15, StunControls = 1 << 1; // TF_COND_STUNNED, TF_STUN_CONTROLS, tf_shareddefs.h
+
+        private const float MinigunSpinUpTime = 0.75f, MinigunPenaltyPeriod = 1f; // TF_MINIGUN_*, tf_weapon_minigun.cpp:35-36
 
         // MinigunState_t (tf_weapon_minigun.h:27-35).
         private const int MinigunIdle = 0, MinigunStarting = 1, MinigunFiring = 2, MinigunSpinning = 3, MinigunDryFire = 4;
@@ -387,6 +448,18 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly int _seed;
         private readonly bool _firstTime;
         private readonly List<Action> _viewModelSends = [];
+
+        /// <summary>What the command played, handed on as it commits: a refused one's is not known.</summary>
+        private readonly List<string> _sounds = [];
+        private SceneShot? _shot;
+
+        /// <summary>`Weapon_ShootPosition()` after the command's move (`baseplayer_shared.cpp:817-820`).</summary>
+        public Vector3 Eye { get; init; }
+
+        /// <summary>`EyeAngles()`: the command's pitch, yaw and roll.</summary>
+        public Vector3 ViewAngles { get; init; }
+
+        private int _consecutiveShots;
 
         private WeaponSent _sent;
         private WeaponHeld _local;
@@ -458,6 +531,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _playerSent = player.PlayerNetworked;
             _buttons = player.PlayerLocal;
             _unpredicted = weapon.WeaponUnpredicted;
+            _consecutiveShots = weapon.ConsecutiveShots;
         }
 
         /// <summary>`CBasePlayer::ItemPostFrame`'s dispatch (`baseplayer_shared.cpp:268-288`); false when refused.</summary>
@@ -563,11 +637,26 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _weapon.WeaponCrits = _crits;
             _list.RandomStream = _owner._random.Position;
             _player.NextMeleeCrit = _nextMeleeCrit;
+            _weapon.ConsecutiveShots = _consecutiveShots;
             foreach (Action send in _viewModelSends)
             {
                 send();
             }
+
+            // `filter.UsePredictionRules()` (`c_recipientfilter.cpp:96-111`): a sound reaches him the first time alone.
+            foreach (string slot in _firstTime ? _sounds : [])
+            {
+                _list.AddOwnSound(new OwnSound(_weapon.Index, slot));
+            }
+
+            if (_shot is { } shot)
+            {
+                _list.AddOwnShot(new OwnShot(shot, _firstTime));
+            }
         }
+
+        /// <summary>`WeaponSound( slot )` (`basecombatweapon_shared.cpp:1902-1959`), by the slot's script name.</summary>
+        private void WeaponSound(string slot) => _sounds.Add(slot);
 
         private bool Refuse()
         {
@@ -708,6 +797,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 {
                     if (_local.NextEmptySoundTime < _now)
                     {
+                        WeaponSound("empty");
                         _sent.NextSecondaryAttack = _local.NextEmptySoundTime = _now + 0.5f;
                     }
                 }
@@ -816,15 +906,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 }
                 else if (_sticky)
                 {
-                    // `CTFPipebombLauncher::SecondaryAttack` (`tf_weapon_pipebomblauncher.cpp:428-469`) detonates through the
-                    // client's list of bombs, which the list does not hold, and changes nothing with none out. A demo shield
-                    // makes `CanPerformSecondaryAttack` true whatever the time (`tf_weaponbase.cpp:5851-5860`); the list does
-                    // not hold the shield either, so a demoman is taken to wear one, which refuses more and never less.
-                    if ((_player.PlayerClass == ClassDemoman || _sent.NextSecondaryAttack <= _now) && _weapon.PipebombCount != 0 && CanAttack())
-                    {
-                        Refuse();
-                        return;
-                    }
+                    // `CTFPipebombLauncher::SecondaryAttack` (`tf_weapon_pipebomblauncher.cpp:428-469`) writes no predicted field
+                    // on the client: the detonation is `GAME_DLL`, and what is left is the deny or detonate sound, which its
+                    // list of bombs picks and which this machine does not hold (B945, open), and that sound's time. So a shot
+                    // with attack2 held is still a shot (B945; it used to refuse with bombs out).
                 }
                 else if (_player.PlayerClass == ClassDemoman || (_sent.NextSecondaryAttack <= _now && !_melee))
                 {
@@ -1001,7 +1086,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         // `CTFRevolver::PrimaryAttack` after the shot (`tf_weapon_revolver.cpp:143-171`): `last_shot_crits`
                         // removes `TF_COND_CRITBOOSTED`, and the Diamondback spends a revenge crit the prediction does not hold.
-                        // `m_flLastAccuracyCheck` is read only by the spread and damage type, which nothing here reads (D180).
                         Refuse();
                     }
                     else
@@ -1283,6 +1367,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             switch (_sent.WeaponState)
             {
                 case MinigunStarting:
+                    // The wind-up that began this is refused below; it set the attack its spin-up after its own curtime
+                    // (`:259-275`), which is sent.
+                    _unpredicted = _unpredicted with
+                    {
+                        StartedFiringAt = null,
+                        StartedWindUpAt = _sent.NextPrimaryAttack - OnWeapon("mult_minigun_spinup_time", MinigunSpinUpTime),
+                    };
                     if (_sent.NextPrimaryAttack <= _now)
                     {
                         _sent.WeaponState = secondaryMode ? MinigunSpinning : MinigunFiring;
@@ -1302,6 +1393,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
                     else
                     {
+                        _unpredicted = _unpredicted with { StartedFiringAt = _unpredicted.StartedFiringAt ?? _now };
                         PrimaryAttack();
                         if (_refused)
                         {
@@ -1314,6 +1406,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
                     break;
                 case MinigunDryFire:
+                    _unpredicted = _unpredicted with { StartedFiringAt = null, StartedWindUpAt = null };
                     if (AmmoCount(_sent.PrimaryAmmoType) > 0)
                     {
                         _sent.WeaponState = MinigunFiring;
@@ -1326,6 +1419,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     SendWeaponAnim("ACT_VM_SECONDARYATTACK");
                     break;
                 case MinigunSpinning:
+                    _unpredicted = _unpredicted with { StartedFiringAt = null };
                     if (!secondaryMode)
                     {
                         _sent.WeaponState = AmmoCount(_sent.PrimaryAmmoType) > 0 ? MinigunFiring : MinigunDryFire;
@@ -2017,10 +2111,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             if (Int(OnWeapon("sniper_only_fire_zoomed", 0f)) != 0 && !zoomed)
             {
-                // `HandleNoScopeFireDeny` (`:718-731`); its sound and fizzle are effects. `curtime + 0.5` in double is
+                // `HandleNoScopeFireDeny` (`:718-731`); its fizzle is not drawn. `curtime + 0.5` in double is
                 // the float sum, since both are floats.
                 if (_local.NextEmptySoundTime < _now)
                 {
+                    WeaponSound("special2");
                     _local.NextEmptySoundTime = _now + 0.5f;
                 }
 
@@ -2160,6 +2255,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             _sent.NextPrimaryAttack = _now + delay;
             _sent.NextSecondaryAttack = _now + delay;
             _sent.TimeWeaponIdle = _sent.NextPrimaryAttack + mode.TimeIdleEmpty;
+
+            // `PlaySwingSound` (`:256-266`); `CTFSlap`'s own says the same (`tf_weapon_slap.cpp:179-198`).
+            WeaponSound(_local.CurrentAttackIsCrit ? "burst" : "melee_miss");
             _unpredicted = _unpredicted with { SmackTime = _now + mode.SmackDelay };
         }
 
@@ -2550,9 +2648,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>
-        /// `CTFWeaponBaseGun::FireProjectile` (`tf_weaponbase_gun.cpp:253-371`) for a bullet. `FireBullet`'s sound and
-        /// `FX_FireBullets`, `DoAnimationEvent` and `DoFireEffects` are the shot drawn (B862 layer 3b); the base
-        /// `UpdatePunchAngles` writes `m_vecPunchAngle`, which nothing here reads.
+        /// `CTFWeaponBaseGun::FireProjectile` (`tf_weaponbase_gun.cpp:253-371`): what it fires, its ammo, its flash and its
+        /// punch. `DoAnimationEvent` is not run.
         /// </summary>
         private void FireProjectile()
         {
@@ -2589,6 +2686,16 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             // `RemoveProjectileAmmo` (`:373-412`), primary mode.
+            if (!jar)
+            {
+                PlayWeaponShootSound();
+            }
+
+            if (projectile == ProjectileBullet && BulletWeaponIds.TryGetValue(_className, out int weaponId))
+            {
+                FireBullet(weaponId);
+            }
+
             if (_sent.Clip1 != -1)
             {
                 _sent.Clip1 -= AmmoPerShot();
@@ -2597,6 +2704,119 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 RemoveAmmo(AmmoPerShot(), _sent.PrimaryAmmoType);
             }
+
+            _sent.LastFireTime = _now;
+            _consecutiveShots++;
+
+            // `DoFireEffects` (`:1008-1018`) into `CBasePlayer::DoMuzzleFlash` (`baseplayer_shared.cpp:1771-1783`): every view
+            // model of his, then the weapon (`c_basecombatcharacter.cpp:91-104`). The minigun and the bow answer
+            // `ShouldDoMuzzleFlash` no.
+            if (!_minigun && !_bow)
+            {
+                foreach (ClientEntity flashing in _list.All.Where(entity => entity.ViewModelOwner == _player.Index).Append(_weapon))
+                {
+                    _viewModelSends.Add(flashing.DoMuzzleFlash);
+                }
+            }
+
+            // The base's `UpdatePunchAngles` (`:473-485`), which nothing overrides through this call; the script's float is
+            // truncated into `SharedRandomInt`'s ints.
+            float punch = _script.Primary.PunchAngle;
+            if (punch > 0f)
+            {
+                int kick = SharedRandom.RandomInt(_seed, "ShotgunPunchAngle", (int)(punch - 1f), (int)(punch + 1f));
+                _playerSent.PunchAngle = _playerSent.PunchAngle with { X = _playerSent.PunchAngle.X - kick };
+            }
+
+            // `CTFRevolver::PrimaryAttack` after the base's (`tf_weapon_revolver.cpp:157`), at the same curtime.
+            if (_className == "CTFRevolver")
+            {
+                _local.LastAccuracyCheck = _now;
+            }
+        }
+
+        /// <summary>
+        /// `PlayWeaponShootSound` (`tf_weaponbase_gun.cpp:829-839`); the minigun's is empty (`tf_weapon_minigun.h:153`) and the
+        /// sniper rifle's asks its charge first (`tf_weapon_sniperrifle.cpp:437-456`). *Not ported:* `PlayUpgradedShootSound`,
+        /// Mann vs. Machine's accent over it, and the Cow Mangler's silent charged shot, which refuses.
+        /// </summary>
+        private void PlayWeaponShootSound()
+        {
+            if (_minigun)
+            {
+                return;
+            }
+
+            bool uncharged = _sniper && _sent.ChargedDamage < ChargedDamageMax && OnWeapon("sniper_full_charge_damage_bonus", 1f) > 1f;
+            string slot = _local.CurrentAttackIsCrit ? "burst" : "single_shot";
+            WeaponSound(uncharged ? "special3" : slot);
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseGun::FireBullet`'s `FX_FireBullets` (`tf_weaponbase_gun.cpp:492-507`), with what that asks of the
+        /// weapon (<see cref="OwnShotWeapon"/>). `m_iWeaponMode` is the primary.
+        /// </summary>
+        private void FireBullet(int weaponId)
+        {
+            Vector3 angles = ViewAngles + _playerSent.PunchAngle;
+
+            // `CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` into the int count truncates.
+            int bullets = (int)OnWeapon("mult_bullets_per_shot", _script.Primary.BulletsPerShot);
+            float since = _now - _sent.LastFireTime;
+            bool rested = (bullets > 1 && since > 0.25f) || (bullets == 1 && since > 1.25f);
+            (float x, float y, float z) = AngleVectors.Right(ViewAngles.X, ViewAngles.Y, ViewAngles.Z);
+
+            _shot = new SceneShot(
+                Tick: 0, _player.Index, (Eye.X, Eye.Y, Eye.Z), angles.X, angles.Y, weaponId, Mode: 0, _seed & 255, WeaponSpread(),
+                _local.CurrentAttackIsCrit, new ShotShooter(_player.Team, _weapon.Index, _item.DefinitionIndex))
+            {
+                Own = new OwnShotWeapon(
+                    bullets,
+                    rested ? OnWeapon("mult_spread_scale_first_shot", 0f) : FireBulletsSpread.Variance,
+                    WeaponHook("fixed_shot_pattern"),
+                    angles.Z,
+                    new Vector3(x, y, z)),
+            };
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseGun::GetWeaponSpread` (`:844-886`), the minigun's (`tf_weapon_minigun.cpp:1019-1037`) and the
+        /// revolver's (`tf_weapon_revolver.cpp:187-201`) over it.
+        /// </summary>
+        /// <remarks>
+        /// *Not ported:* `panic_attack_negative`, which scales by the health the list does not hold; no item in the shipped
+        /// schema carries it (read 2026-12-25).
+        /// </remarks>
+        private float WeaponSpread()
+        {
+            float spread = OnWeapon("mult_spread_scale", _script.Primary.Spread);
+            if (TfAmmo.CarryingRuneType(_player.Conditions) == TfAmmo.RunePrecision)
+            {
+                spread *= _minigun ? 0.4f : 0.1f;
+            }
+
+            if (_consecutiveShots != 0 && OnWeapon("mult_spread_scales_consecutive", 0f) is not 0f)
+            {
+                spread *= TfGameMovement.RemapValClamped(_consecutiveShots, 1f, 5f, 1.125f, 1.5f);
+            }
+
+            if (_minigun)
+            {
+                // `GetWindUpDuration` and `GetFiringDuration` are 0 at -1 (`tf_weapon_minigun.h:97-98`).
+                float wound = _unpredicted.StartedWindUpAt is { } windUp ? _now - windUp : 0f;
+                float firing = _unpredicted.StartedFiringAt is { } started ? _now - started : 0f;
+                float spun = Math.Max(wound - MinigunSpinUpTime, firing);
+                if (spun < MinigunPenaltyPeriod)
+                {
+                    spread *= TfGameMovement.RemapValClamped(spun, 0f, MinigunPenaltyPeriod, 1.5f, 1f);
+                }
+            }
+            else if (_className == "CTFRevolver" && Int(OnWeapon("set_weapon_mode", 0f)) == 1)
+            {
+                spread = TfGameMovement.RemapValClamped(_now - _local.LastAccuracyCheck, 1f, 0.5f, 0f, spread);
+            }
+
+            return spread;
         }
 
         /// <summary>`CTFWeaponBaseGun::GetAmmoPerShot` (`:455-471`): 0 for an energy weapon.</summary>
@@ -2631,6 +2851,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             if (_local.NextEmptySoundTime < _now)
             {
+                WeaponSound("empty");
                 _local.NextEmptySoundTime = _now + 0.5f;
             }
 
@@ -2757,6 +2978,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 _local.ReloadsSingly = false;
             }
+
+            _consecutiveShots = 0;
 
             if (_sent.ReloadMode == ReloadStart && (AmmoCount(_sent.PrimaryAmmoType) <= 0 || _sent.Clip1 >= MaxClip1()))
             {
@@ -2947,10 +3170,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 SendWeaponAnim("ACT_VM_IDLE");
             }
-            else if (_now > _sent.TimeWeaponIdle && !(_local.ReloadsSingly && _sent.ReloadMode != ReloadStart))
+            else if (_now > _sent.TimeWeaponIdle)
             {
-                SendWeaponAnim("ACT_VM_IDLE");
-                _sent.TimeWeaponIdle = _now + SequenceDuration();
+                if (!(_local.ReloadsSingly && _sent.ReloadMode != ReloadStart))
+                {
+                    SendWeaponAnim("ACT_VM_IDLE");
+                    _sent.TimeWeaponIdle = _now + SequenceDuration();
+                }
+
+                _consecutiveShots = 0;
             }
         }
 

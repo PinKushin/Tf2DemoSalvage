@@ -31,4 +31,9 @@ public sealed class BulletStrikesTests
     [Test]
     public void ShotOrder_APlaceAndAPellet_IsTheTempEntityPhaseAtThatPlaceThenThePellet() =>
         BulletStrikes.ShotOrder(3, 5).ShouldBe(new ClientSoundOrder(ClientSoundPhase.TempEntities, 3, 5));
+
+    /// <summary>The recorder's own shot has no temp entity's place and is fired as his command is predicted (B945).</summary>
+    [Test]
+    public void ShotOrder_WithNoPlace_IsThePredictionPhase() =>
+        BulletStrikes.ShotOrder(0, 5).ShouldBe(new ClientSoundOrder(ClientSoundPhase.Prediction, 0, 5));
 }

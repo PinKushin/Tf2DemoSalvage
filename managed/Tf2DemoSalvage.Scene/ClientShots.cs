@@ -39,8 +39,11 @@ public sealed record ShotWorld(MapLevel Level, HitscanTracers Tracing, IReadOnly
 /// count where the playthrough had it. What it made is kept whole (<see cref="EffectLog{T}"/>) in fire order, so a window
 /// over it is a window over the playthrough's.
 ///
-/// *Not ported:* `FX_FireBullets`' client `DoAnimationEvent` for a non-local shooter, and `mult_bullets_per_shot`, which
-/// neither the load's trace nor this applies (filed in finding 118).
+/// **The local player's own shots come from his prediction** (<see cref="Shoot"/>, B945), not a temp entity: the server sends
+/// him none of them.
+///
+/// *Not ported:* `FX_FireBullets`' client `DoAnimationEvent` for a non-local shooter, and another player's
+/// `mult_bullets_per_shot` (filed in finding 118).
 /// </remarks>
 /// <param name="world">The loaded map's, asked at each fire: null before a map, when nothing is traced.</param>
 /// <param name="appearance">What the installed game says a player looks like, asked at each fire, for his hitboxes.</param>
@@ -94,17 +97,38 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         }
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Its place among the temp entities is 0, before every one the frame fires, as prediction runs before them; its number
+    /// is drawn from the same count, so no two shots share a sound group or a decal's draw.
+    /// </remarks>
+    public void Shoot(DemoHost host, OwnShot shot)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(shot);
+
+        Trace(host, shot.Shot with { Tick = host.PlaybackTick }, _shots++, shot.FirstTime);
+    }
+
     private void FireBullets(DemoHost host, DecodedTempEntity effect, int place, int index)
     {
-        if (world() is not { } at || host.Table is not { } table)
+        if (host.Table is { } table)
+        {
+            SceneShot shot = ShotFeed.Decode(effect, host.FiredTick, player => ShotShooter.Of(table, player)) with
+            {
+                TempEntity = place,
+            };
+            Trace(host, shot, index, effects: true);
+        }
+    }
+
+    /// <summary>One shot's bullets against the frame as it stands; <paramref name="effects"/> false moves the tracer count alone.</summary>
+    private void Trace(DemoHost host, SceneShot shot, int index, bool effects)
+    {
+        if (world() is not { } at)
         {
             return;
         }
-
-        SceneShot shot = ShotFeed.Decode(effect, host.FiredTick, player => ShotShooter.Of(table, player)) with
-        {
-            TempEntity = place,
-        };
 
         SolidBrushEntities doors = DemoMoments.DoorsOf(host, at.Level.BrushModels);
         bool fixedSpread = DemoMoments.FixedWeaponSpreadFor(host.Frame?.Rules.MatchGroup ?? -1, host.ConVars.GetBool(FixedSpreadConVar));
@@ -114,6 +138,10 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         _tracerCount = at.Tracing.TraceShot(
             index, shot, (from, to) => at.Level.Trace(from, to, 0f, doors.Standing), fixedSpread, _tracerCount, stopped, drawn,
             EntitiesFor(at, StandOf(host), shot.Shooter, host.Frame?.Rules.UsesUpgrades is true ? shot.By?.Team : null, bullet: true));
+        if (!effects)
+        {
+            return;
+        }
 
         foreach (ShotTracer tracer in drawn)
         {

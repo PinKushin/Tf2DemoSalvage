@@ -244,6 +244,7 @@ public sealed class TfGameMovement
         _player = player;
         _declined = false;
         LandingVolume = null;
+        LandingPunchRoll = null;
         _frametime = frametime;
 
         // SetupMove (prediction.cpp:610).
@@ -820,6 +821,11 @@ public sealed class TfGameMovement
                 OnUnDuck(released);
             }
         }
+        else if (MathF.Abs(_player.ViewOffsetZ - PlayerEye.Standing(_player.PlayerClass)) > 0.1f)
+        {
+            // "this code will sense the problem and restore the eye to the proper position" (`tf_gamemovement.cpp:3444-3466`).
+            SetDuckedEyeOffset(0f);
+        }
     }
 
     /// <summary><c>CTFPlayer::CanDuck</c> (<c>tf_player_shared.cpp:12298</c>): <c>CALL_ATTRIB_HOOK_INT( iNoDuck, no_duck )</c> is 0.</summary>
@@ -899,6 +905,10 @@ public sealed class TfGameMovement
             {
                 FinishDuck();
             }
+            else
+            {
+                SetDuckedEyeOffset(SimpleSpline(duckSeconds / TimeToDuck));
+            }
         }
     }
 
@@ -952,18 +962,27 @@ public sealed class TfGameMovement
                 }
                 else
                 {
+                    SetDuckedEyeOffset(SimpleSpline(1f - (duckSeconds / TimeToUnduck)));
                     _player.Ducking = true;
                 }
             }
         }
         else if (_player.DuckTime - GameMovementDuckTime != 0f)
         {
+            SetDuckedEyeOffset(1f);
             _player.DuckTime = GameMovementDuckTime;
             _player.Ducked = true;
             _player.Ducking = false;
             _player.FlDucking = true;
         }
     }
+
+    /// <summary>
+    /// `SetDuckedEyeOffset` (`gamemovement.cpp:4285-4298`) between `CTFGameMovement::GetPlayerViewOffset`'s two heights
+    /// (`tf_gamemovement.cpp:251-254`); both hulls stand on the same floor, so `fMore` is 0.
+    /// </summary>
+    private void SetDuckedEyeOffset(float fraction) =>
+        _player.ViewOffsetZ = (PlayerEye.Ducking(_player.PlayerClass) * fraction) + (PlayerEye.Standing(_player.PlayerClass) * (1f - fraction));
 
     /// <summary>How far the origin moves when the hull changes in the air: the standing hull's height less the ducked one's.</summary>
     private static Vector3 ViewDelta => (HullMax - HullMin) - (DuckHullMax - DuckHullMin);
@@ -989,6 +1008,7 @@ public sealed class TfGameMovement
         _player.FlDucking = false;
         _player.Ducking = false;
         _player.InDuckJump = false;
+        _player.ViewOffsetZ = PlayerEye.Standing(_player.PlayerClass);
         _player.DuckTime = 0f;
         _player.Origin = newOrigin;
 
@@ -1005,6 +1025,7 @@ public sealed class TfGameMovement
         _player.FlDucking = true;
         _player.Ducked = true;
         _player.Ducking = false;
+        _player.ViewOffsetZ = PlayerEye.Ducking(_player.PlayerClass);
 
         _player.Origin = _player.OnGround
             ? _player.Origin - (DuckHullMin - HullMin)
@@ -1103,7 +1124,8 @@ public sealed class TfGameMovement
     /// *Interpolated:* the ground is never <c>IsFloating()</c> and never descends — the client's ground velocity is zero
     /// (<see cref="SetGroundEntity"/>). The <c>PLAYER_MIN_BOUNCE_SPEED</c> branch (200) is dead under a 350 threshold, so
     /// it is absent. <c>PlayerFallingDamage</c> is the server's; the client's <c>MoveHelper</c> answers
-    /// alive. The punch angle is not ported.
+    /// alive. The punch angle the landing sets is the weapons' (<see cref="LandingPunchRoll"/>); this movement does not turn
+    /// its wish direction by the punch, as `PlayerMove` does (`:1055`, `:1070-1071`).
     /// </remarks>
     private void CheckFalling()
     {
@@ -1137,6 +1159,7 @@ public sealed class TfGameMovement
             }
 
             LandingVolume = volume > 0f ? volume : null;
+            LandingPunchRoll = volume > 0f ? (float)(_player.FallVelocity * 0.013) : null;
         }
 
         _player.FallVelocity = 0f;
@@ -1147,6 +1170,9 @@ public sealed class TfGameMovement
     /// none: <c>m_pSurfaceData</c>'s step sound, forced, on <c>CHAN_BODY</c> at this volume (B172).
     /// </summary>
     public float? LandingVolume { get; private set; }
+
+    /// <summary>The roll that landing sets the punch angle to, `m_flFallVelocity * 0.013` (<c>gamemovement.cpp:4001</c>), or null for none.</summary>
+    public float? LandingPunchRoll { get; private set; }
 
     /// <summary><c>PLAYER_FALL_PUNCH_THRESHOLD</c> and <c>PLAYER_MAX_SAFE_FALL_SPEED</c> outside HL2 (<c>shareddefs.h:416-419</c>).</summary>
     private const float FallPunchThreshold = 350f;

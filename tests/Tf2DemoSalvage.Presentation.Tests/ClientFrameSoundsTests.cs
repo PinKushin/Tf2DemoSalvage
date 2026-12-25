@@ -100,7 +100,6 @@ public sealed class ClientFrameSoundsTests
                 ? [new StudioEvent(0.5f, fires, StudioEvent.NewSystemType | StudioEvent.ClientType, options)]
                 : [],
         };
-        int sequence = 0;
 
         return new DemoHost(
             SyntheticDemo.Synced(demo),
@@ -110,7 +109,7 @@ public sealed class ClientFrameSoundsTests
             {
                 ClientSounds = new ClientFrameSounds(() => world ?? World),
                 LocalPrediction = predictsLandings
-                    ? (_, _, _) => new PredictedFrame([new PredictedCommand(0, (1f, 2f, 3f), ++sequence) { Landing = (0.85f, "water") }])
+                    ? (tick, _, _) => new PredictedFrame([new PredictedCommand(0, (1f, 2f, 3f), tick) { Landing = (0.85f, "water") }])
                     : null,
             });
     }
@@ -231,6 +230,37 @@ public sealed class ClientFrameSoundsTests
         asked.Distinct().ShouldBe([(weapon.Item?.DefinitionIndex, weapon.ClassName, weapon.Team, "TAUNT")]);
     }
 
+    /// <summary>
+    /// The recorder's own gun (B945): what a predicted command sounded, the weapon's sound of that slot, once and from him, before
+    /// anything the frame's animation makes.
+    /// </summary>
+    [Test]
+    public void Frame_HisOwnPredictedShot_IsTheWeaponsSoundFromHim()
+    {
+        List<(int? Item, string? Weapon, int Team, string Slot)> asked = [];
+        ClientSoundWorld world = World with
+        {
+            WeaponSound = (item, weapon, _, team, slot) =>
+            {
+                asked.Add((item, weapon, team, slot));
+                return "Test.Reload";
+            },
+        };
+        using DemoHost host = Host(Walking(waterLevel: 0, recorder: true, weaponItem: 35), StudioEvent.FootstepId, world: world);
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        ClientEntity weapon = list.Get(list.Get(Player)?.ActiveWeapon ?? -1).ShouldNotBeNull();
+        int before = Made(host).Count;
+
+        list.AddOwnSound(new OwnSound(weapon.Index, "burst"));
+        list.ClientSounds.ShouldNotBeNull().Frame(host);
+        Play(host, First + 4);
+
+        SceneSound made = Made(host).Skip(before).ShouldHaveSingleItem();
+        (made.Name, made.EntityIndex, made.FromAttachment, made.Order.Phase).ShouldBe(("Test.Reload.wav", Player, false, ClientSoundPhase.Prediction));
+        asked.ShouldBe([(weapon.Item?.DefinitionIndex, "CTFRocketLauncher", weapon.Team, "burst")]);
+    }
+
     /// <summary>`if ( !IsLocalPlayer() ) EmitSound( options )` (`c_tf_player.cpp:9194-9200`).</summary>
     [TestCase(true)]
     [TestCase(false)]
@@ -272,7 +302,8 @@ public sealed class ClientFrameSoundsTests
 
     /// <summary>
     /// The recorder's landing: what his prediction ran for the first time this frame (`PlayStepSound`,
-    /// `baseplayer_shared.cpp:673-676`). Each frame here predicts one new landing command.
+    /// `baseplayer_shared.cpp:673-676`). Each tick here is one new landing command, which the frame's first pass predicts and
+    /// its second, after the packet's entities, predicts again (B945: the second used to forget what the first had landed).
     /// </summary>
     [Test]
     public void Frame_APredictedLanding_IsTheRecordersStepWhereHeLanded()

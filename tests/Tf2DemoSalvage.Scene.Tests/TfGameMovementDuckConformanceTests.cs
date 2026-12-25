@@ -149,7 +149,41 @@ public sealed class TfGameMovementDuckConformanceTests
         player.OnGround.ShouldBeTrue();
     }
 
-    private static PredictedPlayer Airborne() => Standing() with { Origin = new Vector3(0f, 0f, 500f), OnGround = false };
+    /// <summary>
+    /// `m_vecViewOffset.z` through a duck (B945): `SetDuckedEyeOffset` (`gamemovement.cpp:4285-4298`) between a soldier's 68 and
+    /// 45 by `SimpleSpline` of the transition, `m_flDucktime` having lost the command's 15 ms first. Half way down is half
+    /// way; a quarter up is `1 - 0.25` splined, 0.84375; a finished one is whole; and a standing man left low is put back
+    /// (`tf_gamemovement.cpp:3444-3466`).
+    /// </summary>
+    [TestCase(InDuck, InDuck, false, 915f, 56.5f)]
+    [TestCase(0u, 0u, true, 965f, 48.59375f)]
+    [TestCase(InDuck, InDuck, false, 615f, 45f)]
+    [TestCase(0u, 0u, true, 615f, 68f)]
+    public void ProcessMovement_DuckingOnTheGround_MovesHisEyes(uint buttons, uint oldButtons, bool ducked, float duckTime, float eye)
+    {
+        PredictedPlayer player = Standing() with
+        {
+            PlayerClass = 3, ViewOffsetZ = 60f, Ducking = true, Ducked = ducked, FlDucking = ducked, DuckTime = duckTime,
+        };
+
+        Run(ref player, Move(buttons), oldButtons);
+
+        player.ViewOffsetZ.ShouldBe(eye, 0.0001f);
+    }
+
+    /// <summary>The rest of that rule: eyes a tenth of a unit off standing are left, and further off are restored.</summary>
+    [TestCase(68.05f, 68.05f)]
+    [TestCase(45f, 68f)]
+    public void ProcessMovement_StandingWithHisEyesLow_PutsThemBack(float before, float after)
+    {
+        PredictedPlayer player = Standing() with { PlayerClass = 3, ViewOffsetZ = before };
+
+        Run(ref player, Move());
+
+        player.ViewOffsetZ.ShouldBe(after);
+    }
+
+    private static PredictedPlayer Airborne() =>Standing() with { Origin = new Vector3(0f, 0f, 500f), OnGround = false };
 
     private static UserCommand Move(uint buttons = 0) => Command(buttons: buttons);
 

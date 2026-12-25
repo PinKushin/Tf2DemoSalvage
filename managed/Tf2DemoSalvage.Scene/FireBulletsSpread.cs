@@ -39,14 +39,14 @@ namespace Tf2DemoSalvage.Scene;
 /// per axis, and that `random` is the ENGINE's stream, which `RandomSeed( iSeed )` does not seed — so the noise cannot
 /// be rebuilt from the wire, and the table alone is used. No stock weapon fires fifteen pellets.
 ///
-/// **The first shot's accuracy bonus** (`tf_fx_shared.cpp:344-367`) never runs for a demo's bullets: its guard is
-/// `iBullet == 0 &amp;&amp; pWpn`, and `C_TEFireBullets::PostDataUpdate` passes `pWpn = NULL`. So `flVariance` is always 0.5
-/// here, which is why this takes no variance parameter.
+/// **The first shot's accuracy bonus** (`tf_fx_shared.cpp:344-367`) never runs for a bullet off the wire: its guard is
+/// `iBullet == 0 &amp;&amp; pWpn`, and `C_TEFireBullets::PostDataUpdate` passes `pWpn = NULL`. Only the recorder's own
+/// predicted shot has a weapon to ask, and hands its answer in as <c>firstVariance</c> (B945).
 /// </remarks>
 public static class FireBulletsSpread
 {
     /// <summary>`flVariance`, Valve's default, before any first-shot accuracy bonus.</summary>
-    private const float Variance = 0.5f;
+    public const float Variance = 0.5f;
 
     /// <summary>`flScalar` for the square pattern.</summary>
     private const float SquareScale = 0.5f;
@@ -76,9 +76,11 @@ public static class FireBulletsSpread
     /// <param name="seed">`m_iSeed`. The FIRST bullet's seed; each later one adds its own index.</param>
     /// <param name="bullets">`m_nBulletsPerShot` from the weapon script — one for a rifle, several for a shotgun.</param>
     /// <param name="fixedSpread">Whether the fixed pellet pattern replaces the random draws — see the type's remarks.</param>
+    /// <param name="roll">The shooting angles' roll.</param>
+    /// <param name="firstVariance">The first bullet's `flVariance`; 0 draws nothing and sends it down the middle.</param>
     /// <returns>One unit direction per bullet, in firing order.</returns>
     /// <remarks>
-    /// **The roll is zero because the wire has no roll**: `DT_TEFireBullets` sends two angles, and
+    /// **The roll is zero off the wire**: `DT_TEFireBullets` sends two angles, and
     /// `C_TEFireBullets::PostDataUpdate` sets `m_vecAngles.z = 0` before calling in.
     ///
     /// **The seed run wraps as the engine's does.** `++iSeed` on an `int` past `int.MaxValue` is
@@ -86,13 +88,13 @@ public static class FireBulletsSpread
     /// shot seeded near the top of the range rebuilds the same way rather than throwing.
     /// </remarks>
     public static (float X, float Y, float Z)[] Directions(
-        float pitch, float yaw, float spread, int seed, int bullets, bool fixedSpread = false)
+        float pitch, float yaw, float spread, int seed, int bullets, bool fixedSpread = false, float roll = 0f, float firstVariance = Variance)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bullets);
 
         (float X, float Y, float Z) forward = AngleVectors.Forward(pitch, yaw);
-        (float X, float Y, float Z) right = AngleVectors.Right(pitch, yaw, 0f);
-        (float X, float Y, float Z) up = AngleVectors.Up(pitch, yaw, 0f);
+        (float X, float Y, float Z) right = AngleVectors.Right(pitch, yaw, roll);
+        (float X, float Y, float Z) up = AngleVectors.Up(pitch, yaw, roll);
 
         (float X, float Y, float Z)[] directions = new (float, float, float)[bullets];
 
@@ -104,13 +106,17 @@ public static class FireBulletsSpread
         {
             stream.SetSeed(seed + bullet);
 
-            float x;
-            float y;
+            float x = 0f;
+            float y = 0f;
+            float variance = bullet == 0 ? firstVariance : Variance;
 
             if (!fixedSpread)
             {
-                x = stream.RandomFloat(-Variance, Variance) + stream.RandomFloat(-Variance, Variance);
-                y = stream.RandomFloat(-Variance, Variance) + stream.RandomFloat(-Variance, Variance);
+                if (variance != 0f)
+                {
+                    x = stream.RandomFloat(-variance, variance) + stream.RandomFloat(-variance, variance);
+                    y = stream.RandomFloat(-variance, variance) + stream.RandomFloat(-variance, variance);
+                }
             }
             else if (bullets >= WideLargeFrom)
             {

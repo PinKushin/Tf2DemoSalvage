@@ -55,6 +55,15 @@ public readonly record struct PredictedCommand(
     /// the predicted `m_hGroundEntity` (`c_baseplayer.cpp:405`). Null where a test states no move, which leaves it.
     /// </summary>
     public bool? OnGround { get; init; }
+
+    /// <summary>`GetViewOffset().z` as its move left it, ducking included: his `Weapon_ShootPosition` is this above <see cref="Origin"/> (B945).</summary>
+    public float EyeHeight { get; init; }
+
+    /// <summary>
+    /// The roll its landing set the punch angle to, `m_flFallVelocity * 0.013` (`PlayerRoughLandingEffects`,
+    /// `gamemovement.cpp:4001`); null for no <see cref="Landing"/>.
+    /// </summary>
+    public float? LandingPunchRoll { get; init; }
 }
 
 /// <summary>What <c>CPrediction::Update</c> left on the local player in one frame (D205, B862).</summary>

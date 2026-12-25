@@ -237,6 +237,26 @@ public sealed class HitscanTracersConformanceTests
         tracers[5].End.Z.ShouldBe(0f, 0.001f);
     }
 
+    /// <summary>
+    /// `fixed_shot_pattern` on the weapon gives the recorder's own shot the pattern with the server's cvar off
+    /// (`tf_fx_shared.cpp:301-306`, B945); the wire's shot has no weapon to ask. The first variance here is the ordinary one,
+    /// so a random first pellet does scatter.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Trace_TheRecordersOwnBlast_TakesThePatternItsWeaponNames(bool pattern)
+    {
+        SceneShot own = Shot(Scattergun, tick: 1, spread: 0.1f) with
+        {
+            Own = new OwnShotWeapon(10, FireBulletsSpread.Variance, pattern, 0f, default),
+        };
+
+        IReadOnlyList<ShotTracer> tracers = Tracers(Scattergun, "bullet_tracer01", pellets: 10, range: 1000f)
+            .Trace([own], Halfway, fixedSpread: false);
+
+        (Math.Abs(tracers[0].End.Y) + Math.Abs(tracers[0].End.Z) < 0.001f).ShouldBe(pattern);
+    }
+
     /// <summary>A tracer builder over one synthetic weapon script.</summary>
     private static HitscanTracers Tracers(int weaponId, string? tracer, int pellets = 1, float range = 8192f)
     {

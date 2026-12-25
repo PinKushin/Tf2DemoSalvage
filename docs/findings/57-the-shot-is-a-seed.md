@@ -150,6 +150,8 @@ The second one matters more than it looks: when the bonus applies, `flVariance` 
 `if ( flVariance != 0.f )` then takes no draws at all — the stream is not advanced. A reconstruction that always
 draws would be wrong for exactly the shots a player notices most.
 
+*Since then:* the fixed pattern is ported for every shot, and the first-shot bonus for the one player it can apply to (below).
+
 **There is no oracle for this loop, unlike the RNG under it.** `FX_FireBullets` lives in `client.dll` and is not
 exported; calling it would need a live `CTFPlayer`, a weapon-info handle and the entity list. So
 `FireBulletsSpreadConformanceTests` pins the reconstruction's SHAPE — zero spread is the aim vector exactly, a
@@ -161,6 +163,46 @@ in the suite re-checks it.
 disassembly and its memory for every RNG constant.* *Not established*: whether
 `mult_spread_scale_first_shot` appears on any weapon a demo in this corpus carries; and whether any corpus shot
 takes the fixed-spread branch, which cannot be answered before weapon scripts are read.
+
+### The recorder's own shots are his prediction's, and no demo holds them (B945, 2026-12-25)
+
+*Read* (published source). The server leaves the shooter out of `CTEFireBullets` and of his weapon's sound: both filters use
+prediction rules (`SuppressHostEvents`, `physics_main.cpp:1999`; `basecombatweapon_shared.cpp:1902-1959`). His client makes them
+as it runs his command, and it runs his commands in a demo too, because a point-of-view demo records them. So a parser that
+looks for the recorder's shots in the file finds other players' and never his.
+
+What the client's own call has that the wire's has not:
+
+- **The weapon.** `FX_FireBullets` gets a `pWpn` only here. That opens the first-shot bonus (`tf_fx_shared.cpp:344-367`: the
+  shot's first bullet goes straight when the last shot is more than 0.25 s old for a weapon of several bullets, 1.25 s for one
+  of a single bullet, unless `mult_spread_scale_first_shot` gives it a variance), `mult_bullets_per_shot` and `fixed_shot_pattern`. Every other shot in a
+  demo is drawn without them, in TF2 too.
+- **The seed** is the command's prediction seed `& 255` (`tf_weaponbase_gun.cpp:492-507`), and **the angles** are his view plus
+  his punch angle, roll included, which the wire's shot zeroes. The punch is predicted as well: a spring that decays each
+  command (`gamemovement.cpp:1211-1241`), a kick from the weapon script, a landing's roll.
+- **The spread** is `GetWeaponSpread`'s, and differs by weapon: a minigun starts at 1.5 times and narrows to 1 over its first
+  second (`tf_weapon_minigun.cpp:1019-1037`), an Ambassador recovers over a second (`tf_weapon_revolver.cpp:187-201`), and
+  `mult_spread_scales_consecutive` widens each shot held.
+- **The tracer** starts at his view model's muzzle, 4 units right and half a unit down (`fx_tracer.cpp:158-171`).
+
+**A command runs many times and plays once.** The client reruns every command the server has not acknowledged, each frame.
+Sounds and effects belong to the first run (`IsFirstTimePredicted`, `prediction.cpp:1208`). The tracer count is not guarded: a
+rerun of a minigun's shot moves it, so which bullet of the next shot shows a tracer depends on how many commands were
+outstanding. A paused or skipped demo runs no command and so fires nothing twice.
+
+**The first run is usually in the frame's first of two predictions.** A frame that reads a delta predicts before the entities are
+read and again at its end (finding 118). A list cleared at each prediction held only the second's, which is how the
+recorder's landing sounds had been lost since they were ported.
+
+*What was believed first and was wrong:* the entry said his muzzle flash was missing with the rest. It was there: the server
+sends him his view model's flash counter (`m_nMuzzleFlashParity`), which his client also raises itself, so the port had to
+stop the packet's copy from flashing it a second time.
+
+*What the counts could not show:* the client also raises the counter on his world weapon, which the engine never looks at because
+that weapon is not visible to him (`c_baseanimating.cpp:3567-3572`). The port drew it, a second flash in the air beside the
+gun, with every number right. The first picture showed it.
+
+Which weapons this covers, how many shots each made beside the server's count, and what is missing: `docs/RISKS.md` B945.
 
 ### `RandomInt`'s mapping, read and measured (B733, 2026-11-20)
 

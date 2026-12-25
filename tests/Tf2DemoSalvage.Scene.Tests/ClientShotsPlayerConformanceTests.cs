@@ -102,6 +102,47 @@ public sealed class ClientShotsPlayerConformanceTests
         return DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts;
     }
 
+    /// <summary>
+    /// The recorder's own shot (B945) through the same `FX_FireBullets` as anyone's: stopped by the man's hitbox, on the
+    /// host's tick, and numbered after the shot the wire carried. Predicted again it leaves nothing, but its bullet still
+    /// took its turn of `tracerCount`: the wire's shot, the re-run's and the first-time one count 0, 1 and 2, and every other
+    /// draws. Without the re-run the last would count 1 and draw nothing.
+    /// </summary>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void Shoot_ThePredictedShot_IsTracedAsAnyOther(bool rerun, int tracers)
+    {
+        HitscanTracers tracing = new(static path =>
+            string.Equals(path, "scripts/" + TfWeaponAliases.Of(0) + ".txt", StringComparison.Ordinal)
+                ? Encoding.UTF8.GetBytes("WeaponData\n{\n\"BulletsPerShot\"\t\"1\"\n\"Range\"\t\"1000\"\n\"TracerEffect\"\t\"bullet\"\n}\n")
+                : null);
+        ShotWorld world = new(Empty, tracing, []) { Bodies = new HostBodies(static _ => Model()) };
+        StubAppearance appearance = new();
+        DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo([Standing(Shooter, 0f, Red), Standing(Scout, 300f, Blue), Scouts], [], [], [], Shot(100)),
+            list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
+        ClientShots shots = DemoMoments.ShotsOf(host).ShouldNotBeNull();
+        Vector3 right = new(0f, -1f, 0f);
+        SceneShot own = new(0, Shooter, (0f, 0f, 40f), 0f, 0f, 0, 0, 0, 0f, false, new ShotShooter(Red, 30, null))
+        {
+            Own = new OwnShotWeapon(1, 0f, false, 0f, right),
+        };
+
+        if (rerun)
+        {
+            shots.Shoot(host, new OwnShot(own, FirstTime: false));
+        }
+
+        shots.Shoot(host, new OwnShot(own, FirstTime: true));
+
+        shots.Impacts.Count.ShouldBe(2);
+        ShotImpact impact = shots.Impacts[1];
+        (impact.Struck, impact.Shot, impact.Tick, impact.FrameTick, impact.Place).ShouldBe((Scout, rerun ? 2 : 1, host.PlaybackTick, host.PlaybackTick, 0));
+        impact.End.X.ShouldBe(290f, 0.01f);
+        shots.Tracers.Count.ShouldBe(tracers, "the wire's shooter holds nothing here, so his bullet counts and draws none");
+        shots.Tracers.ShouldAllBe(tracer => tracer.OwnRight == right && tracer.Effect == "bullet_red");
+    }
+
     [Test]
     public void Receive_AShotAtAMansHitboxes_StopsOnThemAndNamesHim()
     {

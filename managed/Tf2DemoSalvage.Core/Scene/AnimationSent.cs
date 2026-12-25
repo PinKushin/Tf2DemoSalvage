@@ -48,6 +48,12 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     public bool NextMeleeCrit { get; init; }
 
     /// <summary>
+    /// Whether <c>m_iConsecutiveShots</c> was carried: networked and not predicted (<c>tf_weaponbase.cpp:209</c>), so the
+    /// count a predicted shot raises (<c>tf_weaponbase_gun.cpp:355</c>) survives an update without it (B945).
+    /// </summary>
+    public bool ConsecutiveShots { get; init; }
+
+    /// <summary>
     /// Whether <c>m_nSequence</c> was carried: only then is it written, so the <c>SetSequence( 0 )</c> a TF weapon's
     /// <c>UpdateModelIndex</c> made (<c>tf_weaponbase.cpp:3480</c>) survives an update without it (B873 review 3, item 10).
     /// </summary>
@@ -68,6 +74,7 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
         {
             PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true, NewSequenceParity = true, NextMeleeCrit = true,
             Sequence = true, ResetEventsParity = true, AllowMoveDuringTaunt = true, Body = true,
+            ConsecutiveShots = true,
         };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>

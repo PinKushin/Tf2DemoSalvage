@@ -890,9 +890,15 @@ public sealed class BurstEffects
 
             if (!_tracerStarts.TryGetValue(index, out ((float X, float Y, float Z) From, (float X, float Y, float Z) To) path))
             {
-                (float X, float Y, float Z)? muzzle = _models.AttachmentPosition(tracer.Weapon, "muzzle");
+                (float X, float Y, float Z)? muzzle = TracerMuzzle(tracer);
 
                 (float X, float Y, float Z) start = muzzle ?? tracer.Start;
+
+                // "Adjust view model tracers", for any tracer of the local player's (`fx_tracer.cpp:158-171`).
+                if (tracer.OwnRight is { } right)
+                {
+                    start = (start.X + (OwnTracerRight * right.X), start.Y + (OwnTracerRight * right.Y), start.Z + (OwnTracerRight * right.Z) - OwnTracerDrop);
+                }
 
                 path = (start, tracer.End);
 
@@ -954,6 +960,19 @@ public sealed class BurstEffects
                 ParticleControlPoint.Unoriented(new Vector3(to.X, to.Y, to.Z))));
         }
     }
+
+    /// <summary>`VectorMA( data.m_vStart, 4, vright, vecStart ); vecStart[2] -= 0.5f` (`fx_tracer.cpp:169-170`).</summary>
+    private const float OwnTracerRight = 4f, OwnTracerDrop = 0.5f;
+
+    /// <summary>
+    /// Where `FireBullet` moves a tracer's start (`tf_player_shared.cpp:10556-10592`): the shooter's weapon's `muzzle`, or for the
+    /// recorder's own shot seen from his eyes the view model's (`pWpn->GetAppropriateWorldOrViewModel()`), which a shot off
+    /// the wire, with no `pWpn`, never asks.
+    /// </summary>
+    private (float X, float Y, float Z)? TracerMuzzle(ShotTracer tracer) =>
+        tracer.OwnRight is not null && _frame.FirstPerson && _frame.Followed == tracer.Shooter
+            ? _models.AttachmentPosition(ViewmodelScene.WeaponEntityIndex, "muzzle") ?? _models.AttachmentPosition(ViewmodelScene.ArmsEntityIndex, "muzzle")
+            : _models.AttachmentPosition(tracer.Weapon, "muzzle");
 
     /// <summary>
     /// Starts a splash where each bullet in the window entered water — `ImpactWaterTrace`'s `tf_gunshotsplash`, which
@@ -2406,6 +2425,14 @@ public sealed class BurstEffects
 
         foreach ((int index, SceneMuzzleFlash flash) in _weaponFlashesNow)
         {
+            // The recorder's own weapon is not drawn in his first person, so `bIsInvisible` returns before the parity is read
+            // (`c_baseanimating.cpp:3567-3572`): his view model's own flash is the one seen (B945). A weapon a spectator
+            // watches in-eye is hidden in `DrawModel` instead (`c_basecombatweapon.cpp:484-493`) and does flash.
+            if (flash.Viewmodel is null && _frame.FirstPerson && flash.Owner is { } own && own == recorder)
+            {
+                continue;
+            }
+
             long muzzleKey = WeaponFlashKeys + (index * 2L);
             WeaponMuzzleFlash what = _weaponMuzzles.For(flash.Item, flash.Team);
 

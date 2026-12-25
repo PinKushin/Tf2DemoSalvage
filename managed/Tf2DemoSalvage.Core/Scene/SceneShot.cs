@@ -36,6 +36,9 @@ public readonly record struct SceneShot(
 {
     /// <summary>Its 1-based place among every temp entity the demo carried — `CL_FireEvents`' order (B505); 0 when unknown.</summary>
     public int TempEntity { get; init; }
+
+    /// <summary>`pWpn`, for a shot the local player's prediction fired (<see cref="OwnShot"/>); null off the wire.</summary>
+    public OwnShotWeapon? Own { get; init; }
 }
 
 /// <summary>What the client knew about a shooter when their shot fired.</summary>

@@ -50795,6 +50795,17 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — OPEN
+
+*Read* (published source): each client makes these itself from the weapon's networked state, for every player's weapon, so no
+demo carries them. The minigun's wind-up, spin, fire, crit and wind-down sounds are `CTFMinigun::WeaponSoundUpdate`
+(`tf_weapon_minigun.cpp:1381-1515`, from `m_iWeaponState`, `m_bCritShot` and the barrel's speed). The flamethrower's start,
+fire, hit and end sounds and its pilot light are `CSoundEnvelopeController` sounds too
+(`tf_weapon_flamethrower.cpp:2339-2513`), beside its flame particles. *Read here:* nothing in Presentation, Audio or Scene names
+any of them. *Measured* for the recorder: 217 minigun shots on `Demo1_117000_HeavyKritz`, no firing sound. *Interpolated:* that
+other players' are missing too, from the same code; neither was listened to nor looked at. beta.71 was not checked. *Fix to
+try*: a step per weapon on the host's frame, as the medigun's loops have (B945 found this).
+
 ## B1022 — `snd_soundmixer` typed or bound while a demo plays is ignored (2026-12-25) — OPEN
 
 *Read* (`c_baseplayer.cpp:836-839`, `:913-914`, `:930-931`; `c_soundscape.cpp:621-624`, `:710`): TF2's `snd_soundmixer` is a plain ConVar (engine.dll `0x180001ea0`, no flags), so one set while a demo plays changes
@@ -51923,11 +51934,49 @@ enough to measure. Split from B862 by the owner (D290); must be fixed before the
 and plays them while predicting: `FireBullet` to `FX_FireBullets` (`tf_fx_shared.cpp:154-410`) and
 `CTFPlayer::FireBullet` (`tf_player_shared.cpp:10273-10616`), with the tracers, impacts, sound and muzzle flash, played
 only the first time a command is predicted (`SuppressEvents( !IsFirstTimePredicted() )`, `prediction.cpp:1208`). So a
-point-of-view demo carries none of his gunshots, and the viewer shows and plays none.
-**What it needs.** B862 predicts his weapons' shots (`TfWeaponPrediction.PrimaryAttack`, with the seed and the first-time
-flag on the host), but the only shot path is the timeline's (`ShotFeed`, B415), and the host has none. The host's shot
-path is D283's step; this draws the predicted shots through it. Split from B862's layer 3b by the owner (D290); must be
-fixed before the main merge and any release.
+point-of-view demo carries none of his gunshots. Split from B862's layer 3b by the owner (D290).
+
+**Ported 2026-12-25 (branch `fix/b945-own-shots`): his bullets, his shot sounds and his swing sounds.** The mechanism, with
+the engine's lines, is finding 57's last section. *Measured* with the `ownshots` probe on nine point-of-view demos; the
+control is the server's own shot count, the changes of his weapon's `m_flLastFireTime`:
+
+| what | in the demo | before | now |
+|---|---|---|---|
+| shot sound, bullets and projectiles alike | none | none | one a shot: scattergun 48 of 48, sticky launcher 73 of 73, rocket launcher 32/33, 42/41, 14/15, 64/66, 72/72 and 57/57, scout's pistol 63/62, grenade launcher 59/58 (made/server's) |
+| tracers, impacts and their decals | none | none | scattergun 48 shots, 240 tracers, 480 impacts; pistol 27 and 63; minigun 217 shots, 217 and 868 |
+| swing sound | none | none | made (bat, shovel, bottle, fists) |
+| first-person muzzle flash | his view model's counter, sent to him | drawn | drawn, at the command |
+| shells, reload and draw sounds | none (his view model's animation events) | made | unchanged |
+| rocket, grenade, sticky | the projectile entity and its explosion | drawn | unchanged |
+
+This entry said the flash was missing and the host had no shot path. Neither was so by 2026-12-25: the view model's counter
+carries the flash, and `ClientShots` has traced the wire's shots on the host since D283's group G. *Measured:* of 78 scout
+shots whose traced bullet struck an enemy, the server bled him within 25 ticks after 63, against 10 in as long a stretch 100
+ticks earlier; for a heavy 84 of 101 against 26. So the bullets go about where the server's went. *Not measured:* sniper
+rifles, revolver, SMG, shotgun (one shot seen), medic and pyro.
+
+*Observed*, ticks 1380 to 1760 of `20210804_1932_cp_snakewater_final1_red_blu.dem` in first person, `--movie` before (`b87a739f1`)
+and after: the two sound tracks are the same to 0.4 s, then the new one is about three times as loud for half a second from
+0.4, 3.0, 3.7, 4.3 and 5.1 s, which are his scattergun shots at 1408, 1582, 1623, 1666 and 1721. Pictures at 1965, 2602 and 2801 show
+his flash at the muzzle on the tick after the shot, where the old one had none yet. **The first pictures showed a second flash
+in the air beside the gun**: prediction raises his world weapon's counter too, which no packet does, and the engine never
+looks at it because that weapon is not visible to him (`c_baseanimating.cpp:3567-3572`). Every count above was right while that
+was wrong. Nobody has listened to the clip or compared it with TF2's.
+
+**Found with it and fixed.** A frame that reads a delta predicts twice, and the second pass forgot the first's landings, so the
+recorder's landing sounds were lost whenever the first pass ran the command. And a sticky launcher with attack2 held and bombs
+out refused its command, which lost 25 of 73 shots on one demo; the client writes no predicted field there.
+
+**Still open:**
+- the melee smack: its trace, its hit sounds and its impact (`CTFWeaponBaseMelee::Smack`);
+- the sticky launcher's detonate, deny and charge sounds, and the Loose Cannon's charge. The demo carries many of the
+  detonations (53 `stickybomblauncher_det.wav` on one demo), so read which the client adds first;
+- the jar's throw sound, the railgun beam (`MaybeDrawRailgunBeam`), and the fizzle of a rifle that only fires scoped;
+- Mann vs. Machine's upgraded shot sound over the ordinary one;
+- every weapon and state B947 still refuses: a refused command fires, sounds and flashes nothing;
+- the punch angle turns the shot but not his movement's wish direction (`gamemovement.cpp:1055`, `:1070-1071`).
+
+The minigun's and flamethrower's loops are B1023: they are missing for every player.
 
 ## B944 — the timeline's own local player animates on the unturned `v_angle` (2026-12-14) — OPEN
 
@@ -60024,6 +60073,8 @@ the timeline went from a mean of 51.6 units to 6.35. Still open:
      `Run_AStickyLauncherHeld_LaunchesAtItsMaximumCharge` (4, including the lowered weapon, whose launch can only be
      the post-frame's), `Run_AStickyLauncherAttack2_IsRefusedOnlyWithBombsOut` (2), and two more fields in
      `Apply_ThePlayerAndHisWeapon_TakeTheFieldsTheAttackReads`. All red first, sabotaged in two disjoint runs.
+     *Reversed by B945 (2026-12-25):* attack2 refuses no longer, bombs out or not, since the client writes no predicted field
+     there; the bomb count went with it, and the test is `Run_AStickyLauncherWithAttack2Held_ChargesAndFires`.
      **The minigun landed 2026-12-15** (`CTFMinigun`). Core receives `m_iWeaponState` (predicted, `DT_WeaponMinigun`)
      into `WeaponSent.WeaponState`. `SharedAttack` (`tf_weapon_minigun.cpp:226-469`) is ported: the start-up wait, firing
      through the gun's `PrimaryAttack` and an idle 0.2 s later, spinning, and dry fire. Its `ItemPostFrame` empty-sound

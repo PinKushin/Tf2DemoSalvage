@@ -131,5 +131,7 @@ public sealed class TempEntityReceiverConformanceTests
                 DispatchTicks.Add((host.FiredTick, host.PlaybackTick));
             }
         }
+
+        public void Shoot(DemoHost host, OwnShot shot) => throw new System.InvalidOperationException("No recorder predicts here.");
     }
 }

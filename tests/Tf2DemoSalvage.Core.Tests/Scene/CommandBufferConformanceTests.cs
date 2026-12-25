@@ -6,6 +6,7 @@ using System.Linq;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.TestSupport;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -253,6 +254,171 @@ public sealed class CommandBufferConformanceTests
 
         acknowledged.Count.ShouldBe(2);
         acknowledged[0].ShouldBe(acknowledged[1] - 1);
+    }
+
+    /// <summary>
+    /// What a command plays the first time it is predicted reaches the client once, whichever of a frame's two passes ran it
+    /// (B945): its shot to the receiver as its pass ends, its sound among the frame's, which the frame's second pass leaves
+    /// alone. The control is the command numbers themselves: every one from the first on, in order.
+    /// </summary>
+    [Test]
+    public void RunFrame_ACommandThatFires_IsHandedOnOnceAndHeardInItsFrame()
+    {
+        using DemoHost host = Firing();
+        List<int> heard = [];
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            heard.AddRange(host.Entities?.OwnSounds.Select(static sound => sound.Weapon) ?? []);
+        }
+
+        List<int> fired = FiredOn(host);
+        fired.Count.ShouldBeGreaterThan(10);
+        fired.ShouldBe(Enumerable.Range(fired[0], fired.Count));
+        heard.ShouldBe(fired);
+    }
+
+    /// <summary>
+    /// A seek resumes a snapshot of the host (D270, B945): the shots handed on before it are kept, those after it are handed on
+    /// as the playthrough's were, and none twice, though the original played on past it first.
+    /// </summary>
+    [Test]
+    public void Checkpoint_BetweenShots_FiresThePlaythroughsShotsOnce()
+    {
+        using DemoHost host = Firing();
+        while (host.PlaybackTick < 108)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        using DemoHost kept = host.Checkpoint();
+        int before = FiredOn(kept).Count;
+        foreach (DemoHost playing in (DemoHost[])[host, kept])
+        {
+            while (!playing.Stopped)
+            {
+                playing.RunFrame(playing.IntervalPerTick);
+            }
+        }
+
+        before.ShouldBeInRange(1, FiredOn(host).Count - 1, "the control: shots on both sides of it");
+        FiredOn(kept).ShouldBe(FiredOn(host));
+    }
+
+    private static List<int> FiredOn(DemoHost host) => ((ShotRecorder)host.Entities.ShouldNotBeNull().TempEntities!).First;
+
+    /// <summary>A recorder's demo, every command of whose fires a shot numbered as it is and sounds it.</summary>
+    private static DemoHost Firing()
+    {
+        ReadOnlyMemory<byte> file = WithInput(SyntheticPlayer.DemoOfARecorderAndABystander(viewed: true, lastTick: 120));
+        return new DemoHost(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
+            _ => new ClientEntityList(_ => false)
+            {
+                TempEntities = new ShotRecorder(),
+                LocalPrediction = static (_, input, _) => new PredictedFrame(
+                    [.. input.Commands.Where(command => input.Packets.Count == 0 || command.Sequence > input.Packets[^1].Acknowledged)
+                        .Select(command => new PredictedCommand(command.Sequence - 4900, default, command.Sequence))]),
+                CommandSimulation = static (list, command, first) =>
+                {
+                    int number = command.Sequence!.Value;
+                    list.AddOwnShot(new OwnShot(new SceneShot(0, 1, default, 0f, 0f, 0, 0, number, 0f, false, null), first));
+                    if (first)
+                    {
+                        list.AddOwnSound(new OwnSound(number, "single_shot"));
+                    }
+                },
+            });
+    }
+
+    /// <summary>
+    /// `m_nMuzzleFlashParity` is a predicted field (`c_baseanimating.cpp:229`): the shot raises it as its command is predicted,
+    /// and `DoAnimationEvents` flashes once that frame (`:3575-3580`), not again as the same parity stands on every frame
+    /// after (B945). The packets here never raise it, so a flash is the prediction's.
+    /// </summary>
+    [Test]
+    public void RunFrame_AViewModelFlashedByPrediction_FlashesOnceOnThatFrame()
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoWithViewmodel(owner: 1, parityOmittedLater: true);
+        const int Entered = 100, Shot = 115; // the first packet with entities; the next, at 132, is whole again
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(),
+            _ => new ClientEntityList(static entity => entity.IsViewModel)
+            {
+                // One command a tick, none ever acknowledged: each frame runs the new one from the last one's slot.
+                LocalPrediction = static (tick, _, _) =>
+                    new PredictedFrame([.. Enumerable.Range(Entered, Math.Max(tick - Entered + 1, 0)).Select(static at => new PredictedCommand(at, default, at))]),
+                CommandSimulation = static (list, command, _) =>
+                {
+                    if (command.Sequence == Shot)
+                    {
+                        ClientEntity viewModel = list.All.First(static entity => entity.IsViewModel);
+                        viewModel.MuzzleFlashParity = 1;
+                        viewModel.ViewModelWeapon = 7;
+                    }
+                },
+            });
+
+        while (host.PlaybackTick < Shot + 10)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        SceneMuzzleFlash flash = host.MuzzleFlashes.All.ShouldHaveSingleItem();
+        (flash.Tick, flash.Weapon, flash.Owner, flash.Viewmodel).ShouldBe((Shot, 7, 1, host.Entities!.All.First(static entity => entity.IsViewModel).Index));
+    }
+
+    /// <summary>
+    /// The server's parity reaches his weapon behind the prediction's: two shots predicted (parity 2), then the packet that
+    /// tells of the first (parity 1). `DoAnimationEvents` compares only after the prediction is laid over the packet's, so the
+    /// packet flashes nothing (B945). Another player's weapon has nothing laid over it and flashes with the packet.
+    /// </summary>
+    [TestCase(true, 0)]
+    [TestCase(false, 1)]
+    public void ObserveWeaponFeeds_APacketBehindThePredictedParity_FlashesOnlyAnUnpredictedWeapon(bool predicted, int flashes)
+    {
+        const int Weapon = 30;
+        using DemoHost host = SyntheticEffects.Played(SyntheticEffects.Demo(
+            [
+                new SyntheticEffects.Placed(Weapon, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["m_nMuzzleFlashParity"] = PropertyValue.FromInt(1),
+                }),
+            ],
+            [],
+            [],
+            []));
+        host.Table!.TryGet(Weapon, out EntityState? told).ShouldBeTrue();
+        MuzzleFlashFeed feed = new();
+        feed.Observe(Weapon, entering: false, isWeapon: true, parity: 2, item: null, team: 0, tick: 37);
+
+        DemoHost.ObserveWeaponFeeds(
+            new DecodedEntity(Weapon, told.ClassId, 0, EntityUpdateType.Delta, []), host.Table, [told.ClassId], 40, new HealBeamFeed(), feed, predicted);
+
+        feed.All.Count.ShouldBe(flashes);
+    }
+
+    /// <summary>The numbers of the commands whose shots were handed on as predicted for the first time.</summary>
+    private sealed class ShotRecorder : ITempEntityReceiver
+    {
+        public List<int> First { get; } = [];
+
+        public void Receive(DemoHost host, string className, DecodedTempEntity effect)
+        {
+        }
+
+        public void Shoot(DemoHost host, OwnShot shot)
+        {
+            if (shot.FirstTime)
+            {
+                First.Add(shot.Shot.Seed);
+            }
+        }
     }
 
     /// <summary>

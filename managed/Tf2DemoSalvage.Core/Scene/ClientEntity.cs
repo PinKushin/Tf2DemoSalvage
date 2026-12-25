@@ -855,6 +855,21 @@ public sealed class ClientEntity
     /// <summary>`m_nOldAnimationParity`, caught up by a draw (`C_BaseViewModel::DrawModel`, `c_baseviewmodel.cpp:364-369`).</summary>
     internal int OldAnimationParity { get; set; }
 
+    /// <summary>
+    /// A view model's or a TF weapon's `m_nMuzzleFlashParity` (two bits), which prediction raises with a shot of the local
+    /// player's (`C_BaseAnimating::DoMuzzleFlash`, `c_baseanimating.cpp:6282-6285`).
+    /// </summary>
+    public int MuzzleFlashParity { get; set; }
+
+    /// <summary>`C_BaseAnimating::DoMuzzleFlash`: the next of `EF_MUZZLEFLASH_BITS`' four.</summary>
+    public void DoMuzzleFlash() => MuzzleFlashParity = (MuzzleFlashParity + 1) & 3;
+
+    /// <summary>
+    /// A TF weapon's `m_iConsecutiveShots` (`tf_weaponbase.cpp:209`), networked and not predicted: written only by an update
+    /// that carries it, so the count a predicted shot raises holds until the server's arrives (B945).
+    /// </summary>
+    public int ConsecutiveShots { get; set; }
+
     /// <summary>A viewmodel's `m_hOwner.Get()`'s index; null for none.</summary>
     public int? ViewModelOwner { get; set; }
 
@@ -931,12 +946,6 @@ public sealed class ClientEntity
 
     /// <summary>A TF weapon's `m_flObservedCritChance` (`DT_LocalTFWeaponData`, `tf_weaponbase.cpp:175`), 0 until sent.</summary>
     public float ObservedCritChance { get; set; }
-
-    /// <summary>
-    /// A pipebomb launcher's `m_iPipebombCount` (`DT_PipebombLauncherLocalData`, `tf_weapon_pipebomblauncher.cpp:40-48`),
-    /// networked "for prediction purposes" and not predicted (`tf_weapon_pipebomblauncher.h:100-105`); 0 until sent.
-    /// </summary>
-    public int PipebombCount { get; set; }
 
     /// <summary>
     /// A medigun's `m_nChargeResistType` (`DT_WeaponMedigun`, `tf_weapon_medigun.cpp:146-170`), networked and not predicted:
@@ -1372,7 +1381,7 @@ public sealed class ClientEntity
 
     /// <summary>The fields prediction copies, as they are now.</summary>
     internal PredictedFields SavePredicted() =>
-        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity, ResetEventsParity);
+        new(Sequence, AnimationParity, PlaybackRate, AnimTime, _weapon, _weaponLocal, _player, _playerLocal, NewSequenceParity, ResetEventsParity, MuzzleFlashParity);
 
     /// <summary>
     /// `RestoreData` of one part of <paramref name="from"/> (`predictioncopy.cpp:1050-1056`): a view model's, a TF weapon's
@@ -1402,6 +1411,7 @@ public sealed class ClientEntity
         {
             NewSequenceParity = from.NewSequenceParity;
             ResetEventsParity = from.ResetEventsParity;
+            MuzzleFlashParity = from.MuzzleFlashParity;
         }
 
         if (IsTfWeapon)

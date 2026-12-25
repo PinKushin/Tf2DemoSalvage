@@ -335,9 +335,46 @@ public sealed class BurstEffectsStepTests
         DemoMoments whole = Timeline();
         (BurstEffects bursts, _, _) = Presenter();
 
-        SceneSound whiz = bursts.StepOver(Frame(whole, 100, BesideThePath), World([Tracer(100, bullet: 4)])).ShouldHaveSingleItem();
+        SceneSound whiz = bursts.StepOver(Frame(whole, 100, BesideThePath), World([Tracer(100, bullet: 4) with { Place = 7 }])).ShouldHaveSingleItem();
 
-        whiz.ShouldBe(TracerWhiz.SoundAt(100, (0f, 0f, 64f), Scripts, new ClientSoundOrder(ClientSoundPhase.TempEntities, 0, 4)).ShouldNotBeNull());
+        whiz.ShouldBe(TracerWhiz.SoundAt(100, (0f, 0f, 64f), Scripts, new ClientSoundOrder(ClientSoundPhase.TempEntities, 7, 4)).ShouldNotBeNull());
+    }
+
+    /// <summary>
+    /// The recorder's own tracer (B945): from the view model's `muzzle` in his own eyes and from his world weapon's outside them
+    /// (`tf_player_shared.cpp:10556-10592`), then 4 along his view's right and half a unit down in either
+    /// (`fx_tracer.cpp:158-171`). A view model with no weapon attached to the hands is the arms' own.
+    /// </summary>
+    [TestCase(true, true, 11f, 5f, 59.5f)]
+    [TestCase(true, false, 21f, 5f, 59.5f)]
+    [TestCase(false, true, 31f, 5f, 59.5f)]
+    public void StepOver_TheRecordersOwnTracer_StartsBesideTheMuzzleTheViewShows(bool firstPerson, bool attached, float x, float y, float z)
+    {
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Named[(ViewmodelScene.ArmsEntityIndex, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(21f, 1f, 60f));
+        models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(31f, 1f, 60f));
+        if (attached)
+        {
+            models.Named[(ViewmodelScene.WeaponEntityIndex, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(11f, 1f, 60f));
+        }
+
+        bursts.StepOver(
+            Frame(Timeline(), 100, firstPerson: firstPerson, followed: Soldier), World([Tracer(100) with { OwnRight = Vector3.UnitY }]));
+
+        bursts.Bursts.ShouldHaveSingleItem().At.At.ShouldBe(new Vector3(x, y, z));
+    }
+
+    /// <summary>Another player's tracer never asks for a view model, whoever's eyes the view is in: `C_TEFireBullets` gives no `pWpn`.</summary>
+    [Test]
+    public void StepOver_AWatchedPlayersTracer_StartsAtHisWorldWeapon()
+    {
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Named[(ViewmodelScene.WeaponEntityIndex, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(11f, 1f, 60f));
+        models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(31f, 1f, 60f));
+
+        bursts.StepOver(Frame(Timeline(), 100, firstPerson: true, followed: Soldier), World([Tracer(100)]));
+
+        bursts.Bursts.ShouldHaveSingleItem().At.At.ShouldBe(new Vector3(31f, 1f, 60f));
     }
 
     [Test]
@@ -1039,6 +1076,23 @@ public sealed class BurstEffectsStepTests
         bursts.StepOver(Frame(whole, 100), World());
 
         bursts.Bursts.ShouldHaveSingleItem().ShouldBe(new ParticleBurst(WeaponFlashKeys, Systems["muzzle_scattergun"], muzzle, 100));
+    }
+
+    /// <summary>
+    /// The local player's weapon is not visible in his own first person, so `DoAnimationEvents` returns before its parity
+    /// (`c_baseanimating.cpp:3567-3572`, B945); in third person, and for anyone else's, it flashes.
+    /// </summary>
+    [TestCase(Soldier, true, 0)]
+    [TestCase(Soldier, false, 1)]
+    [TestCase(Scout, true, 1)]
+    public void StepOver_TheRecordersWorldWeapon_FlashesOnlyOutsideHisEyes(int owner, bool firstPerson, int flashes)
+    {
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+
+        models.Named[(Weapon, "muzzle")] = ParticleControlPoint.Unoriented(new Vector3(20f, 0f, 60f));
+        bursts.StepOver(Frame(Firing(item: 200, owner), 100, firstPerson: firstPerson, followed: owner), World());
+
+        bursts.Bursts.Count.ShouldBe(flashes);
     }
 
     [Test]
