@@ -57,10 +57,13 @@ public sealed class TransportBarTests
         // Playing, the bar is drawn behind the tick: a step is one on from the tick, not from the bar.
         transport.ShowTick(500);
         transport.ShowTick(506, draw: false);
+        List<int> sought = [];
+        transport.Scrubbed += (_, moved) => sought.Add(moved.Tick);
 
         _ = SendKey(scrub.Handle, KeyDown, RightArrow, 0);
 
         transport.CurrentTick.ShouldBe(507);
+        sought.ShouldBe([507]);
     }
 
     /// <remarks>

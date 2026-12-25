@@ -47,8 +47,9 @@ The owner's machine, Windows 11, .NET 10.0.16, 32 GB.
 ## Verdict
 
 Confirmed: 4.4 GB of working set and 6.8 GB of private bytes, flat from 150 seconds. The control held, a core freed between
-136 and 151 seconds. The exploratory run before it read the same to 0.02 GB. So the peaks in
-`2026-12-24-collector-budget.md` are of a read-ahead still running, a little under what the match goes on to hold.
+136 and 151 seconds. The exploratory run before it read the same to 0.02 GB. Inferred, not
+measured: the peaks in `2026-12-24-collector-budget.md`, from another tick and with no frame cap, are of a read-ahead still
+running.
 
 One demo on one machine; beta.71 was not run beside it.
 
