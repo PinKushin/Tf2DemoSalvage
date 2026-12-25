@@ -655,13 +655,13 @@ public sealed partial class FramePresenter
             GlowFadeSeconds(_frame, CaptureFadeSeconds),
             _frame.ViewportHeight,
             _frame.DoPixelVisibility,
+            _models,
             _frame.ShownTick,
             seeked,
             _models.WorldView,
             _frame.Playing,
             _moment.FrameClock,
-            Host,
-            _models);
+            Host);
 
         ParticleWorld.Take(_particles.Query, _frame.Loaded?.Level, _frame.Loaded?.Lighting, Host, _moments.Players);
 

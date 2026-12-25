@@ -41,6 +41,9 @@ public sealed class ParticleEffects
     /// </remarks>
     public const string RocketClass = "CTFProjectile_Rocket";
 
+    /// <summary>A sentry gun's, whose client class is a `C_TFProjectile_Rocket` with the same `CreateTrails` (`c_obj_sentrygun.h:161`).</summary>
+    public const string SentryRocketClass = "CTFProjectile_SentryRocket";
+
     /// <summary>The system a rocket's trail uses.</summary>
     public const string RocketTrail = "rockettrail";
 

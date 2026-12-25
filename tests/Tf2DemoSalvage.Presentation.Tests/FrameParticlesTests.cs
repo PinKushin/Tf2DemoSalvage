@@ -70,7 +70,21 @@ public sealed class FrameParticlesTests
         Pose: new ScenePose { RenderMode = RenderModes.WorldGlow, Sprite = SceneSprite.Default });
 
     private static ParticleFrame Frame(int tick, IReadOnlyList<SceneProp>? drawn = null, FreeCamera? viewing = null, bool pixelVisibility = false) =>
-        new(null, tick, viewing ?? Overhead, drawn ?? [], 0.05f, 720, pixelVisibility, Host: Hosted.Host(Rocket));
+        new(null, tick, viewing ?? Overhead, drawn ?? [], 0.05f, 720, pixelVisibility, WithTails(drawn ?? []), Host: Hosted.Host(Rocket));
+
+    /// <summary>Models whose `trail` attachment is at their origin.</summary>
+    private static FakePosedEntities WithTails(IReadOnlyList<SceneProp> drawn)
+    {
+        FakePosedEntities posed = new();
+
+        foreach (SceneProp prop in drawn)
+        {
+            posed.Named[(prop.EntityIndex, "trail")] = new ParticleControlPoint(
+                new Vector3(prop.Pose.X, prop.Pose.Y, prop.Pose.Z), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ);
+        }
+
+        return posed;
+    }
 
     private static List<SceneProp> DrawnAt(int tick)
     {
@@ -169,6 +183,30 @@ public sealed class FrameParticlesTests
 
         particles.TrailEffect(SyntheticRocket.RocketEntityIndex)?.ControlPoint(0).ShouldBe(tail);
         particles.Count.ShouldBe(has ? 1 : 0);
+    }
+
+    /// <summary>A sentry gun's rocket is a `C_TFProjectile_Rocket` with the same `CreateTrails` (`c_obj_sentrygun.h:161`, B1024).</summary>
+    [TestCase("CTFProjectile_SentryRocket", 1)]
+    [TestCase("CTFProjectile_EnergyBall", 0)]
+    public void TrailsOver_ByClass_IsARocketsOrASentryRockets(string className, int trails)
+    {
+        ParticleEffects particles = new();
+        FrameParticles frame = new(particles, new RecordingLogger());
+        List<SceneProp> drawn = [.. DrawnAt(118).Select(prop => prop with { ClassName = className })];
+
+        frame.TrailsOver(Frame(118, drawn), Map()).ShouldBeTrue();
+
+        particles.Count.ShouldBe(trails);
+    }
+
+    /// <summary>A replayed trail starts at the attachment as it stood on the rocket's first place, as far off it as it is now.</summary>
+    [Test]
+    public void TailAt_ARocketsFirstPlace_IsItsAttachmentThere()
+    {
+        ParticleControlPoint tail = new(new Vector3(95f, 20f, 31f), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ);
+
+        FrameParticles.TailAt(tail, new ScenePose { X = 100f, Y = 20f, Z = 30f }, new Vector3(10f, 20f, 30f))
+            .ShouldBe(tail with { At = new Vector3(5f, 20f, 31f) });
     }
 
     /// <remarks>

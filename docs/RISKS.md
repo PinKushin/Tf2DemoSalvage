@@ -50795,6 +50795,18 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1025 — only rockets have a trail: pipes, stickies, flares, arrows, energy balls, jars and cleavers fly without one (2026-12-25) — OPEN
+
+*Read* (published source): the client starts each projectile's trail as it creates it. Pipe and sticky: `pipebombtrail_*`,
+`stickybombtrail_*`, a crit's second one (`tf_weapon_grenade_pipebomb.cpp:198-295`). Flare: `flaregun_trail_*`, `scorchshot_trail_*`
+(`c_tf_projectile_flare.cpp:46-107`). Arrow, bolt and jar kin: `c_tf_projectile_arrow.cpp`, `tf_weapon_jar.cpp:766-774`, `:1155-1163`.
+Cow Mangler: `drg_cow_rockettrail_*` (`c_tf_projectile_energy_ball.cpp:47-97`). Rocket: also `rockettrail_underwater`, the Air Strike's, the
+Halloween spell's, and a crit's `critical_rocket_*` glow (`c_tf_projectile_rocket.cpp:64-147`). A deflect starts it again in the new
+team's color (`tf_weaponbase_rocket.cpp:226`).
+*Read here*: `FrameParticles.TrailsOver` starts `rockettrail` for a rocket and a sentry's, and nothing in `managed/` names any of the others.
+*Not looked at*: no picture was taken of one, and beta.71 was not checked. The syringe's (`tf_projectile_nail.cpp:109-137`) was not searched for here.
+*Fix to try*: the system and its attachment per class, read once at creation as `CreateTrails` does, on the trail step that rockets use.
+
 ## B1024 — a rocket and its trail appeared already in flight, and its smoke blew towards the ground (2026-12-25) — FIXED
 
 *Observed*, one soldier's rocket recorded with TF2's `startmovie` and with `--movie`, 30 pictures a second, first person, side by side:
@@ -50805,11 +50817,17 @@ the room. Every player's rockets were the same, from any camera, by the code bel
 
 1. **Only the model waits.** `CTFBaseRocket::DrawModel` returns 0 for the first 0.2 s (`tf_weaponbase_rocket.cpp:237-244`), while the
    trail starts at `DATA_UPDATE_CREATED` (`:222-229`). `DemoHost.PropsInto` left such a projectile out of the frame, so its trail had
-   nothing to follow. It is now in the frame, marked `SceneProp.DrawsNoModel`, and refused where a model or its shadow is drawn, as
-   `kRenderNone` is. A pipebomb's and a base projectile's first 0.1 s go the same way, so whatever else follows them starts earlier too.
+   nothing to follow. It is now in the frame, marked `SceneProp.DrawsNoModel`, and refused where a model is drawn, as `kRenderNone`
+   is. A pipebomb's and a base projectile's first 0.1 s go the same way. A shadow is drawn by the same `DrawModel`, so a base
+   projectile's is an empty one for that time, as the engine's `DrawShadowHierarchy` leaves it (`clientshadowmgr.cpp:3773-3796`); a
+   rocket, a grenade and an arrow cast none (`EF_NOSHADOW`).
 2. **The trail follows the model's `trail` attachment** (`PATTACH_POINT_FOLLOW, "trail"`, `c_tf_projectile_rocket.cpp:61-117`), and
    `rockettrail` pushes its smoke along that point's own Z. Ours used the rocket's axes, so all smoke drifted down. The attachment
    query answered nothing for a model of one still pose, which a rocket is; it now rides the model's baked bone, as its hitboxes do.
+
+Found in its review and fixed with it: a sentry gun's rockets had no trail at all, by their class name, though the client's class is a
+`C_TFProjectile_Rocket` (`c_obj_sentrygun.h:161`); not looked at in a picture. And a seek into a flight rebuilt the trail from where the
+rocket was received, where playing starts it from where it was first drawn, behind that by its velocity times the interpolation.
 
 *Observed after*: the fireball is in the picture of the shot, within one picture of TF2's, and the smoke spreads around the rocket as TF2's
 does. Both were compared with the watcher's interpolation at TF2's own setting (`cl_interp 0`, ratio 1); at the default 0.1 s the rocket is

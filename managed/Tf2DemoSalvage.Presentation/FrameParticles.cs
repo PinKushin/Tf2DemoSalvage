@@ -21,13 +21,13 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="FrameSeconds">The demo time this frame covered, for the glow gate's fade: `gpGlobals->frametime`, zero while paused.</param>
 /// <param name="ViewportHeight">The viewport's height in pixels, for the glow proxies.</param>
 /// <param name="DoPixelVisibility">`r_dopixelvisibility`.</param>
+/// <param name="Posed">The frame's models, whose `trail` attachment a rocket's trail follows.</param>
 /// <param name="ShownTick">The moment the frame showed, fraction included, which the trails are stepped to (D221); null for <paramref name="Tick"/>.</param>
 /// <param name="Seeked">Whether this frame landed by a seek, the frame's one skip decision — a transport jump, never a long frame (`FrameSkip`, D221).</param>
 /// <param name="View">The views the world pass collated by, which the effects are collated by too (finding 84, D1); null draws every effect.</param>
 /// <param name="Playing">Whether the frame runs (`gpGlobals->frametime` not 0): one that does not steps no trail back (B880 review 16, item 2).</param>
 /// <param name="Clock">The frame's clock — a seek's own after one (B876 session 5m); null for the client's.</param>
 /// <param name="Host">The client as this frame left it, for its suns, its projectiles' births and its clock; null for none.</param>
-/// <param name="Posed">The frame's models, whose `trail` attachment a rocket's trail follows; null puts it on the rocket itself.</param>
 public readonly record struct ParticleFrame(
     LoadedMap? Loaded,
     int Tick,
@@ -36,13 +36,13 @@ public readonly record struct ParticleFrame(
     float FrameSeconds,
     int ViewportHeight,
     bool DoPixelVisibility,
+    IPosedEntities Posed,
     double? ShownTick = null,
     bool Seeked = false,
     CollationView? View = null,
     bool Playing = true,
     ClientClock? Clock = null,
-    DemoHost? Host = null,
-    IPosedEntities? Posed = null);
+    DemoHost? Host = null);
 
 /// <summary>What a loaded map holds that a frame's particles read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="RocketTrail">The rocket trail's definition, or null when the map loaded none.</param>
@@ -655,14 +655,13 @@ public sealed class FrameParticles
 
         foreach (SceneProp prop in frame.Drawn)
         {
-            if (string.Equals(
-                prop.ClassName, ParticleEffects.RocketClass, StringComparison.Ordinal))
+            if (prop.ClassName is ParticleEffects.RocketClass or ParticleEffects.SentryRocketClass)
             {
                 // **The model's `trail` attachment, turned as it is** (B1024): `CreateTrails` attaches with
                 // `PATTACH_POINT_FOLLOW, "trail"`, and `rockettrail` pushes its particles ten units per second down that
                 // point's LOCAL Z, so the rocket's own axes blew every trail towards the ground. A model without the
                 // attachment has no trail (`c_tf_projectile_rocket.cpp:61-63`).
-                if ((frame.Posed is { } posed ? posed.AttachmentPoint(prop.EntityIndex, "trail") : OwnFrame(prop.Pose)) is not { } here)
+                if (frame.Posed.AttachmentPoint(prop.EntityIndex, "trail") is not { } here)
                 {
                     continue;
                 }
@@ -676,11 +675,7 @@ public sealed class FrameParticles
                 if (frame.Host is { } host && host.Entities?.Get(prop.EntityIndex)?.Created is { } made)
                 {
                     age = Math.Max(0, (int)MathF.Round((host.CurTime - made.CurTime) / host.IntervalPerTick));
-                    born = new ParticleControlPoint(
-                        new Vector3(made.X, made.Y, made.Z) + here.At - new Vector3(prop.Pose.X, prop.Pose.Y, prop.Pose.Z),
-                        here.Forward,
-                        here.Right,
-                        here.Up);
+                    born = TailAt(here, prop.Pose, new Vector3(made.X, made.Y, made.Z));
                 }
 
                 _projectilesNow.Add((prop.EntityIndex, here, born, age));
@@ -703,16 +698,13 @@ public sealed class FrameParticles
         return true;
     }
 
-    /// <summary>An entity's own place and axes, for a frame handed no models. Forward takes no roll, which cannot move it.</summary>
-    private static ParticleControlPoint? OwnFrame(ScenePose pose)
-    {
-        (float fx, float fy, float fz) = AngleVectors.Forward(pose.Pitch, pose.Yaw);
-        (float px, float py, float pz) = AngleVectors.Right(pose.Pitch, pose.Yaw, pose.Roll);
-        (float qx, float qy, float qz) = AngleVectors.Up(pose.Pitch, pose.Yaw, pose.Roll);
-
-        return new ParticleControlPoint(
-            new Vector3(pose.X, pose.Y, pose.Z), new Vector3(fx, fy, fz), new Vector3(px, py, pz), new Vector3(qx, qy, qz));
-    }
+    /// <summary>Where a rocket's `trail` attachment was when the rocket stood at <paramref name="origin"/>, turned as it is now.</summary>
+    /// <param name="tail">The attachment now.</param>
+    /// <param name="pose">The rocket now.</param>
+    /// <param name="origin">Where the rocket stood.</param>
+    /// <returns>The attachment then.</returns>
+    internal static ParticleControlPoint TailAt(ParticleControlPoint tail, ScenePose pose, Vector3 origin) =>
+        tail with { At = origin + tail.At - new Vector3(pose.X, pose.Y, pose.Z) };
 
     /// <summary>
     /// The frame's batches after <see cref="Trails"/> and the one-shot effects' step: the effects' quads, then the entity
