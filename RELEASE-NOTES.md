@@ -1357,13 +1357,17 @@ Each claim below is a measurement, not an expectation.
 
 Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the repository.
 
+- **Sound (beta.73), open:**
+  the echo of the room is missing: TF2 plays nearly every sound through the reverb of the room you are in, so indoors the viewer is a little louder and drier (B1020; 1.3 dB in one spawn room, docs/measurements/2026-12-25-spawn-room-mix.md);
+  a sound that starts too quiet to hear keeps its channel, where TF2 frees it, so in a very busy moment another sound can lose its place (B1021);
+  `snd_soundmixer` typed or bound while a demo plays does nothing (B1022).
 - **Jumps and playback (beta.72), open:**
   a first jump into a part of the demo the viewer has not read yet freezes the last frame until it has read it, as TF2's does (D292); on `z1800` that is up to 30 to 34 seconds at the start of a 57,551-tick match, and TF2's own skip is faster (docs/measurements/2026-12-22-d292-jump-ahead.md);
   how much memory a very large demo needs, such as the 1.3 GB and 2 GB specimens, has not been measured on the new player;
   a frame takes longer than in beta.71, because the viewer now steps TF2's client each frame where it used to look answers up: 8.7 to 8.9 ms against 8.3 to 8.5 in first person on one full match, 5.6 to 5.7 against 4.4 to 4.5 from the free camera on another (docs/measurements/2026-12-24-collector-budget.md);
   a point-of-view demo draws none of the recorder's own shots, with their tracers, impacts, sound and muzzle flash, because the server leaves the shooter out and TF2's own client adds them itself; beta.71 took its shots from the demo too, so it had the same gap (B945);
   a TF weapon whose model differs by style or team can draw another model than TF2's, and a taunt's prop, a disguised spy's weapon and a few other moment-dependent models are not chosen as TF2 chooses (B957, B882);
-  an old demo on a map TF2 has changed since without renaming it is drawn on the version you have installed when the recorded one cannot be found, as for 45 of the 120 map versions this project's demos recorded; the status bar says so, and doors and players can then look wrong (B894, B1018);
+  an old demo on a map TF2 has changed since without renaming it is drawn on the version you have installed when the recorded one cannot be found; of the 120 map versions this project's demos recorded, it holds 45 only in another version and has not searched for them yet; the status bar says so, and doors and players can then look wrong (B894, B1018);
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
   `spec_mode <n>` does nothing, where TF2 sets that observer mode (B851).
 - **Effects, hats and corpses (beta.72), open:**
