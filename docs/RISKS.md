@@ -50837,7 +50837,7 @@ beta.71 drew none of them (its code names none of the effects), so it is no regr
 
 | | the demo carries | TF2's client makes | here |
 |---|---|---|---|
-| syringe, another player's | `ClientProjectile_Syringe`: 392 on `demostf-koth_product_final-2026-08-07` | one from the gun's `muzzle`, with its team's or crit's trail | the same: 349 of the 349 up to tick 45000, a median of 20 units from his eyes |
+| syringe, another player's | `ClientProjectile_Syringe`: 392 on `demostf-koth_product_final-2026-08-07` | one from the gun's `muzzle`, with its team's or crit's trail | the same: 349 of the 349 up to tick 45000, a median of 33 units from his eyes, crouched or not, and 46 at most |
 | syringe, the recorder's | nothing | one from his eyes as he predicts the shot | the same: 11, 8, 8 and 8 on four demos |
 | Dragon's Fury | the entity, with a rocket's model that is not drawn | a fireball at 3000 units a second for 2 seconds | the same, 20 of 20 on `tf2-2026-pub-pov-clean` |
 | Bison, Pomson, old demos | `ClientProjectile_EnergyRing` and `…Pomson`, in none of the 74 demos whose dispatched effects were counted by name | a trail in the two colors sent, no model | the same, on a made-up demo only |

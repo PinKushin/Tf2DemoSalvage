@@ -37,5 +37,7 @@ nothing, and this one did until B1032.
 ## The wrong turn
 
 The first probe could not find the guns' muzzles on a real demo, and the fault was the probe's and not the port's. It had built its players with no
-appearance: it passed nothing where the game's face data goes, and the builder answers that with "no model" and no complaint (B1035). With models, 349 syringes of 349 left a gun, a median of 20 units from the eyes. The same rig had measured B945's impacts, and once mended it
+appearance: it passed nothing where the game's face data goes, and the builder answers that with "no model" and no complaint (B1035). Mended, it still had no list of the demo's models, so no gun had one, and it reported syringes a median of 20 units from the eyes: that
+is the place sent, 16 ahead, 6 aside and 8 down. The number looked like a hand and was written down as one, here too, until review 1 measured it again. From
+the guns the median is 33, and 46 at most, over 349 syringes. Not all leave a gun: a man killed since he fired holds none, and his leaves the place sent. The same rig had measured B945's impacts, and once mended it
 found a pan striking a wall that it had missed.
