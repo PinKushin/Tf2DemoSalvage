@@ -40,7 +40,8 @@ public sealed class EngineConVarsLookupTests
     /// pyro's airblast (`tf_flamethrower_burstammo`), then a medic's Vaccinator (`weapon_medigun_resist_num_chunks`), both found
     /// by review and neither by a test (B945). The HUD reads one as empty instead. So every name written where one is asked for is
     /// looked up here, from the source.
-    /// ponytail: a name held in a constant is not seen.
+    /// ponytail: a name held in a constant, or asked of something not called `ConVars`, is not seen; a wider search by hand found
+    /// 62 names, all declared (review 4).
     /// </remarks>
     [Test]
     public void ByName_EveryNameTheCodeAsksConVarsFor_IsDeclared()

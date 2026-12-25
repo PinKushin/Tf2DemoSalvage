@@ -50806,6 +50806,16 @@ any of them. *Measured* for the recorder: 217 minigun shots on `Demo1_117000_Hea
 other players' are missing too, from the same code; neither was listened to nor looked at. beta.71 was not checked. *Fix to
 try*: a step per weapon on the host's frame, as the medigun's loops have (B945 found this).
 
+## B1031 — two of the sticky launcher's sounds the source does not account for (2026-12-25) — OPEN
+
+*Measured*, both beside B945, and neither heard as wrong here:
+- one of two TF2 films of `b945sticky3.dem` plays the first refusal 47 ticks after the press (371.2 against 324.0), with nothing left to
+  refuse; ours is at the press, as in the other film;
+- `rgl-pug-2026-08-10-pov` carries 109 of the recorder's own detonations, pressed while his launcher was busy, which the prediction rules
+  that keep his other sounds out of the file should keep out too. They are played once, from the file.
+
+*Next*: a film of a demo recorded over a real delay shows whether TF2 plays those twice.
+
 ## B1029 — the client resets a weapon on every second of the server's resets only (2026-12-25) — OPEN
 
 *Read* (`tf_weaponbase.cpp:2990`, `:3493`, `:3520-3523`): `WeaponReset` flips `m_bResetParity`, in code both sides run, and the client runs it when a
@@ -52118,7 +52128,7 @@ ours, which its shots have too: 1.9 to 4.6 ticks, one or two pictures. On `b945s
 | melee swing, and the pan on the floor | 502.8, 508.1 | 502.8, 508.2 | 502.0, 508.7 |
 | the bat on the floor (hidden film only) | 162 and 289 | - | 162 and 289 |
 
-Each sounds as often as TF2's. *Not explained*: the first refusal, which one film of the same demo plays 47 ticks after the other, where the
+Each sounds as often as TF2's. *Not explained* (B1031): the first refusal, which one film of the same demo plays 47 ticks after the other, where the
 source has nothing left to refuse; ours agrees with the film that has it at the press. The bat leaves the same small dark mark and flecks at
 the same place in the same picture; its puff of dust is too bright here, for every bullet as well: B1030. The late rocket and trail are B1024.
 
@@ -52143,8 +52153,8 @@ as often as the server counts.
 **Which detonations the client adds.** With the launcher in hand TF2's client asks again each command while attack2 is held and
 `m_iPipebombCount`, the server's, is not yet 0, so one press sounds three to five times in a row, each cutting the last off. On
 `rgl-pug-2026-08-10-pov` the client makes 292 and the demo carries 109 more with the launcher held, the ones pressed while it was
-busy (`ItemBusyFrame`, `tf_weapon_pipebomblauncher.cpp:408-423`). *Not explained:* the same prediction rules should leave
-him out of those as well, and the file has them. The repeats are read from the source, not heard: every film TF2 made is of a
+busy (`ItemBusyFrame`, `tf_weapon_pipebomblauncher.cpp:408-423`). *Not explained* (B1031): the same prediction rules should leave
+him out of those as well, and the file has them. The repeats are read from the source, not heard: every film so far is of a
 listen server, whose new count is in the next packet, so one press sounds once there, in TF2 and here (above). That shows the sound, its place
 and that one answered press makes one; it does not show what a press does across a real delay.
 
@@ -52157,7 +52167,7 @@ every sound that does not loop (B550).
 packet corrects it; and a throw run again after its toss tosses again. Both have a test that says so.
 
 **The Scottish Resistance's `Detonate()`: nothing to port.** Its client calls each bomb's (`:624`), but the client's `Explode` has no body
-(`basegrenade_shared.cpp:112-114`) and its `UTIL_ScreenShake` is `// Nothing for now` (`cdll_util.cpp:337-340`). This entry said it shook the
+(`basegrenade_shared.cpp:108-116`) and its `UTIL_ScreenShake` is `// Nothing for now` (`cdll_util.cpp:337-340`). This entry said it shook the
 screen.
 
 **Shown by no film or demo, and why none of it is left to do.** Each is ported from the source, and no recording at hand holds
