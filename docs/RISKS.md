@@ -50904,7 +50904,7 @@ from the source and tested by name.
 A seek keeps where each projectile was for four seconds before its landing, the longest any trail's particle lives where it was born (the Air Strike's
 line; `Systems_TheLongestAnyTrailsParticleLives_IsKeptByASeek`). An older projectile's trail replays its first ticks where it is now, which nothing lives to
 show. What that costs a landing is not resolved, with 14 stickies up to 1182 ticks old:
-at most about 50 ms of a seek of 3.5 to 5 seconds, no more than the runs' own spread (`docs/measurements/2026-12-25-projectile-trails.md`).
+about 50 ms more on average in a seek of 3.5 to 5 seconds, and the runs differ among themselves by as much, so neither a cost found nor a limit on one (`docs/measurements/2026-12-25-projectile-trails.md`).
 
 *Not ported exactly*: a Short Circuit orb turned to the other team keeps its old ball's particles until they fade, where TF2 removes them at once; water
 that is a brush entity is not asked. The client's own projectiles are B1032.

@@ -30,5 +30,5 @@ to draw any of them, and until B1025 it made one, for a plain rocket.
 ## What it replaced
 
 The rocket's trail had a step of its own, which on a seek replayed the flight as a straight line from its first place. That is right for a rocket and wrong for
-anything that falls. The step every other effect takes needed only the place of each projectile on each tick of the seek's window, kept as the window is
-posed, as it already kept each player's.
+anything that falls. The step every other effect takes needed only the place of each projectile on each of the last 267 ticks (4 seconds) before the
+landing, which is longer than the window the seek poses. Each player's place was already kept.

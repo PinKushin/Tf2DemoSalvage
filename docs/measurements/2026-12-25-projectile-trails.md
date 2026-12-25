@@ -53,5 +53,5 @@ The three longest replays are other effects on both: an ornament's smash, a wall
 
 About eight more effects a frame, and about 0.2 ms for them, of 8. At tick 24464 the
 seek's landing cost the same. On the old trap the branch's effects took about 50 ms more on average, in a seek of 3.5 to 5 seconds; the runs differ
-among themselves by as much, so that is a ceiling and not a cost found. The whole
+among themselves by as much, so that is neither a cost found nor a limit on one. The whole
 frame's difference is not read from these runs, whose spread is as large.
