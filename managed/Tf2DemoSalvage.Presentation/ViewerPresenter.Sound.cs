@@ -201,13 +201,13 @@ public sealed partial class ViewerPresenter
         DemoHost? host = _client?.Host;
         SceneSoundscape? recorded = SoundPresenter.RecordedSoundscape(host, eyes);
 
-        // `snd_soundmixer` as the local player's client left it, whoever's eyes he watches through; a free camera is in no freeze
-        // cam. Where the demo carries no soundscape of his, the one simulated here is what sets it, but for his freeze cam.
+        // `snd_soundmixer` as the local player's client left it, in his eyes; a free camera and another player's eyes are in no
+        // freeze cam of his. Where no soundscape of his is heard, the one simulated here is what sets it, but for his freeze cam.
         // Before the frame's starts, so a landing's play under the mix it lands in (B1019, D270).
         if (_levels.SoundMixer is { } mixer)
         {
-            SoundMixerChoice? his = eyes is null ? null : host?.Entities?.SoundMixer;
-            bool simulated = host?.Soundscape is null && his is not { Setter: SoundMixerSetter.FreezeCam };
+            SoundMixerChoice? his = eyes is { } watched && watched == host?.LocalPlayer ? host.Entities?.SoundMixer : null;
+            bool simulated = recorded is null && his is not { Setter: SoundMixerSetter.FreezeCam };
             mixer.Asked = _soundscape.MixerName(simulated ? null : his);
         }
 

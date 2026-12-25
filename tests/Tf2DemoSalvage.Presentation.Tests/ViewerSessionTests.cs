@@ -4075,7 +4075,7 @@ public sealed class ViewerSessionTests
     /// <summary>
     /// **A freeze cam's mix is asked for while the recorder is in it, and a seek asks for what playing there does** (B1019,
     /// D270): the install's `soundmixers.txt` reaches the sound device, `snd_soundmixer` is the host's own state, and a scrub
-    /// back into the freeze cam, and out before it, finds it as it was. A free camera is in no freeze cam. The freeze cam asks
+    /// back into the freeze cam, and out before it, finds it as it was. A free camera and another player are in no freeze cam. It asks
     /// for no soundscape (`c_baseplayer.cpp:885-914`), so a recorder who never sent one is no different.
     /// </summary>
     /// <param name="soundscape">What he sends as `m_audio.soundscapeIndex`, or -2 for a demo that never carries it.</param>
@@ -4090,7 +4090,8 @@ public sealed class ViewerSessionTests
             "\"GROUPRULES\" { \"All\" \"\" \"\" \"\" \"\" \"\" \"50\" \"0\" \"0\" \"100\" \"40\" }\n\"Default_Mix\" { \"All\" \"0.72\" }\n\"FreezeCam_Only\" { \"All\" \"0.01\" }\n")
             .ConfigureAwait(false);
         _gameFolder = tf;
-        using Rig rig = Build();
+        bool duckingOff = soundscape < -1;
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, DisableMixerDuck = duckingOff });
         byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfSoundMixers(
             [.. Enumerable.Range(1, 90).Select(
                 tick => ((int?)(soundscape < -1 ? null : soundscape), 20, tick is >= 40 and < 70 ? Core.Scene.ObserverModes.FreezeCam : 0))]);
@@ -4120,6 +4121,7 @@ public sealed class ViewerSessionTests
             if (rig.Transport.CurrentTick is > 45 and < 65)
             {
                 Asked(eyes: null).ShouldBe("Default_Mix", "a free camera hears the room");
+                Asked(eyes: 2).ShouldBe("Default_Mix", "so does another player");
             }
         }
 
@@ -4142,6 +4144,7 @@ public sealed class ViewerSessionTests
         rig.Session.Presenter.Sound.ClassOf(33).ShouldBeNull();
         host.HostTime.ShouldBeGreaterThan(0f);
         sink.Mixer.ShouldNotBeNull().HostTime.ShouldBe(host.HostTime);
+        sink.Mixer.DuckingOff.ShouldBe(duckingOff, "snd_disable_mixer_duck");
     }
 
     /// <summary>

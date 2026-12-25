@@ -83,25 +83,6 @@ public sealed class SoundscapeCatalogTests
         system.MixerName(null).ShouldBe("Default_Mix", "a free camera in no soundscape");
     }
 
-    /// <summary>
-    /// Params that name no entity start nothing and so revert nothing (`c_soundscape.cpp:562`): what the last soundscape set
-    /// stands, for a free camera out of its last trigger. A reload forgets it, as it does every loop.
-    /// </summary>
-    [Test]
-    public void MixerName_AfterTheListenerLeavesItsLastTrigger_KeepsThatSoundscapes()
-    {
-        SoundscapeMixer mixer = new();
-        Soundscape lab = new("test.lab", 1, [], []) { SoundMixer = "Lab_Mix" };
-        mixer.MoveTo(new SoundscapePlacement(0, "test.lab", 0, 0f, 0f, 0f, -1f, []), lab);
-        mixer.MoveTo(null, null);
-
-        mixer.Current.ShouldBeNull("the control: he is in none");
-        mixer.Started.ShouldBe(lab);
-
-        mixer.Clear();
-        mixer.Started.ShouldBeNull();
-    }
-
     [Test]
     public void Load_APlayloopingRuleWithAWave_IsCountedAsALoop()
     {

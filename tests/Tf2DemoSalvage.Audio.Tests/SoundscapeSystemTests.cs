@@ -263,6 +263,31 @@ public sealed class SoundscapeSystemTests
         control.Played.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// Params that name no entity start nothing and so revert nothing (`c_soundscape.cpp:562`): what the last soundscape set
+    /// stands, for a free camera out of its last trigger. A reload forgets it, as it does every loop (B1019).
+    /// </summary>
+    [Test]
+    public void MixerName_AfterTheListenerLeavesItsLastTrigger_KeepsThatSoundscapes()
+    {
+        Sink sink = new();
+        SoundscapeSystem system = Triggered();
+        bool inside = true;
+        system.Inside = (_, _) => inside;
+        system.MixerName(null).ShouldBe("Default_Mix", "the control: in none yet");
+
+        system.Update(sink, Origin, Right, now: 1d);
+        system.MixerName(null).ShouldBe("Lab_Mix");
+
+        inside = false;
+        system.Update(sink, Origin, Right, now: 2d);
+        system.Current.ShouldBeNull("the control: out of it");
+        system.MixerName(null).ShouldBe("Lab_Mix");
+
+        system.Clear();
+        system.MixerName(null).ShouldBe("Default_Mix");
+    }
+
     /// <remarks>
     /// **Through the recorder's eyes the client hears its networked params, not a simulation.**
     /// <c>C_SoundscapeSystem::UpdateAudioParams</c> (<c>c_soundscape.cpp:555-576</c>) copies <c>m_audio</c> when the
@@ -339,7 +364,7 @@ public sealed class SoundscapeSystemTests
             "scripts/soundscapes_manifest.txt" => global::System.Text.Encoding.UTF8.GetBytes(
                 "\"soundscapes_manifest\"\n{\n    \"file\"    \"scripts/soundscapes_test.txt\"\n}\n"),
             "scripts/soundscapes_test.txt" => global::System.Text.Encoding.UTF8.GetBytes(
-                "\"test.room\"\n{\n    \"playlooping\"\n    {\n        \"volume\"    \"0.5\"\n" + position +
+                "\"test.room\"\n{\n    \"soundmixer\"    \"Lab_Mix\"\n    \"playlooping\"\n    {\n        \"volume\"    \"0.5\"\n" + position +
                 "        \"wave\"    \"" + wave + "\"\n    }\n}\n"),
             _ => null,
         });
