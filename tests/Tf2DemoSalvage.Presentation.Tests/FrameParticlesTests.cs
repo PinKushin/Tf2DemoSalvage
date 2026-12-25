@@ -70,7 +70,21 @@ public sealed class FrameParticlesTests
         Pose: new ScenePose { RenderMode = RenderModes.WorldGlow, Sprite = SceneSprite.Default });
 
     private static ParticleFrame Frame(int tick, IReadOnlyList<SceneProp>? drawn = null, FreeCamera? viewing = null, bool pixelVisibility = false) =>
-        new(null, tick, viewing ?? Overhead, drawn ?? [], 0.05f, 720, pixelVisibility, Host: Hosted.Host(Rocket));
+        new(null, tick, viewing ?? Overhead, drawn ?? [], 0.05f, 720, pixelVisibility, WithTails(drawn ?? []), Host: Hosted.Host(Rocket));
+
+    /// <summary>Models whose `trail` attachment is at their origin.</summary>
+    private static FakePosedEntities WithTails(IReadOnlyList<SceneProp> drawn)
+    {
+        FakePosedEntities posed = new();
+
+        foreach (SceneProp prop in drawn)
+        {
+            posed.Named[(prop.EntityIndex, "trail")] = new ParticleControlPoint(
+                new Vector3(prop.Pose.X, prop.Pose.Y, prop.Pose.Z), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ);
+        }
+
+        return posed;
+    }
 
     private static List<SceneProp> DrawnAt(int tick)
     {
@@ -127,6 +141,58 @@ public sealed class FrameParticlesTests
         particles.TrailEffect(SyntheticRocket.RocketEntityIndex).ShouldNotBeNull();
         particles.TrailEffect(SyntheticRocket.OwnerEntityIndex).ShouldBeNull("its owner is no projectile");
         particles.Count.ShouldBe(1);
+    }
+
+    /// <remarks>
+    /// `CTFBaseRocket::OnDataChanged` starts the trail at `DATA_UPDATE_CREATED` (`tf_weaponbase_rocket.cpp:222-229`), and only
+    /// `DrawModel` waits 0.2 s, 13.3 ticks (`:237-244`): the rocket is made at 100, so its trail flies from there with no model
+    /// drawn (B1024). *Observed* beside TF2's own movie: ours came in 18 ticks after the shot, already far away.
+    /// </remarks>
+    [Test]
+    public void TrailsOver_ARocketWhoseModelIsNotDrawnYet_StartsItsTrail()
+    {
+        ParticleEffects particles = new();
+        FrameParticles frame = new(particles, new RecordingLogger());
+        List<SceneProp> drawn = DrawnAt(104);
+
+        frame.TrailsOver(Frame(104, drawn), Map()).ShouldBeTrue();
+
+        drawn.Single(static prop => prop.ClassName == ParticleEffects.RocketClass).DrawsNoModel.ShouldBeTrue("the control: too young for its model");
+        particles.TrailEffect(SyntheticRocket.RocketEntityIndex).ShouldNotBeNull();
+    }
+
+    /// <remarks>
+    /// `ParticleProp()->Create( …, PATTACH_POINT_FOLLOW, "trail" )` (`c_tf_projectile_rocket.cpp:67-117`): the attachment's place
+    /// and axes, not the rocket's, and no trail for a model without one (`:61-63`, B1024).
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TrailsOver_AModelsTrailAttachment_CarriesTheTrailOrThereIsNone(bool has)
+    {
+        ParticleEffects particles = new();
+        FrameParticles frame = new(particles, new RecordingLogger());
+        FakePosedEntities posed = new();
+        ParticleControlPoint tail = new(new Vector3(7f, 8f, 9f), Vector3.UnitZ, Vector3.UnitX, -Vector3.UnitY);
+
+        if (has)
+        {
+            posed.Named[(SyntheticRocket.RocketEntityIndex, "trail")] = tail;
+        }
+
+        frame.TrailsOver(Frame(104, DrawnAt(104)) with { Posed = posed }, Map()).ShouldBeTrue();
+
+        particles.TrailEffect(SyntheticRocket.RocketEntityIndex)?.ControlPoint(0).ShouldBe(tail);
+        particles.Count.ShouldBe(has ? 1 : 0);
+    }
+
+    /// <summary>A replayed trail starts at the attachment as it stood on the rocket's first place, as far off it as it is now.</summary>
+    [Test]
+    public void TailAt_ARocketsFirstPlace_IsItsAttachmentThere()
+    {
+        ParticleControlPoint tail = new(new Vector3(95f, 20f, 31f), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ);
+
+        FrameParticles.TailAt(tail, new ScenePose { X = 100f, Y = 20f, Z = 30f }, new Vector3(10f, 20f, 30f))
+            .ShouldBe(tail with { At = new Vector3(5f, 20f, 31f) });
     }
 
     /// <remarks>

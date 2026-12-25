@@ -72,16 +72,17 @@ public sealed class SyntheticRocketPositionTests
     }
 
     [Test]
-    public void PropsAt_ARocketsFirstFifthOfASecond_DrawsNothing()
+    public void PropsAt_ARocketsFirstFifthOfASecond_IsInTheSceneWithNoModel()
     {
-        // `C_TFBaseRocket::DrawModel` returns 0 until 0.2 s after its spawn (`tf_weaponbase_rocket.cpp:237-244`), 13.3 ticks.
+        // `CTFBaseRocket::DrawModel` returns 0 until 0.2 s after its spawn (`tf_weaponbase_rocket.cpp:237-244`), 13.3 ticks. It is
+        // in the render list all the same, and its trail starts at its creation (`:222-229`, B1024).
         PlayedDemo played = PlayedDemo.Build(SyntheticRocket.DemoOverTicks(
             Interval,
             (100, -2478f, -2452f, 699f),
             (110, -2278f, -2452f, 699f),
             (120, -2078f, -2452f, 699f)));
 
-        played.PropsAt(112).ShouldBeEmpty();
-        played.PropsAt(115).ShouldHaveSingleItem();
+        played.PropsAt(112).ShouldHaveSingleItem().DrawsNoModel.ShouldBeTrue();
+        played.PropsAt(115).ShouldHaveSingleItem().DrawsNoModel.ShouldBeFalse();
     }
 }

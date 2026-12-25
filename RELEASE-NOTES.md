@@ -1,5 +1,9 @@
 # Tf2DemoSalvage 0.1.0-beta.73
 
+## Changes after 0.1.0-beta.73, not released yet
+
+- **A rocket's trail starts at the gun (B1024).** A rocket used to appear about a quarter of a second after the shot, already in flight. Its fire and smoke now start with the shot, as in TF2, and the smoke spreads around the rocket instead of sinking.
+
 ## Changes in 0.1.0-beta.73
 
 **What was compared with TF2 and what was not.** The same 17 seconds of one point-of-view demo were recorded with TF2's `startmovie` and with the viewer's, and set side by side: the same number of pictures, and the sound of a quiet spawn room, 4.3 dB too loud before this release and 1.3 dB now. No fight was compared, nobody has listened to it yet, and nobody has opened the files in a video editor.

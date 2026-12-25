@@ -556,7 +556,8 @@ projectile classes, by an engine-reader pass):
   a base projectile's first 0.1 s (`tf_projectile_base.cpp:292-299`, whose comment says 0.2), and for a pipebomb's first
   0.1 s from its creating `OnDataChanged`, compared against a double (`tf_weapon_grenade_pipebomb.cpp:246`, `:379-385`).
   The plain grenade base has no delay. Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`),
-  under the packet's curtime.
+  under the packet's curtime. Only the model waits: the trail starts at creation. Leaving the whole projectile out of the
+  frame hid the trail too, until a TF2 movie of the same shot was set beside ours (RISKS B1024).
 
 The family comes from the demo's own schema: the class's table descends from `DT_TFProjectile_Pipebomb`,
 `DT_TFWeaponBaseGrenadeProj`, `DT_TFBaseRocket` or `DT_TFBaseProjectile`, the most derived first.

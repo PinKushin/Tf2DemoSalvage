@@ -21,6 +21,11 @@ gain table; a tone of its own points at an extra sound.
   its gain. A second copy of a loop a few hundredths of a second behind is an echo. Control: our own gains are known.
 - Review rounds on the recorder found what tests with a stand-in window and device could not: `+startmovie` before the window exists, a
   picture read after the swap, a write failure swallowed one level down. Run the real exe once per entry point.
+- **Record the demo to compare yourself** (B945): `+map itemtest`, `record`, fire each weapon at a wall by `+attack; wait 8; -attack`, then
+  `playdemo` and `startmovie` from tick 0. Quiet, no voice, every shot known. Today's TF2 refuses 2021 demos (`healing_array`), and a
+  demo replays the menu commands its player typed, so dialogs cover the picture; `demoui` brings them up too.
+- **Compare at 30 pictures a second, not a tick a frame**: a probe at one tick a frame counted 48 of 48 shots, and the export lost some.
+- The first such film also showed rockets popping in mid-flight (B1024) and, in review, that no other projectile has a trail (B1025).
 - Only the whole gate builds every test project: a new argument to a view record left one that did not compile for two days of reviews.
 
 Related: [[measure-tf2-first-then-the-viewer-at-its-tick]], [[tf2-is-a-shared-fixture]], [[output-level-assertion-or-it-is-not-done]].
