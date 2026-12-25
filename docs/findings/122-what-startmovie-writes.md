@@ -27,7 +27,10 @@ second of the demo, however long it took to draw.
 ## The files
 
 - Pictures: `<name>%04d.tga` (`FUN_180212010`), the back buffer read at its own size, three bytes a pixel. A number past 9999 grows
-  a digit. A file of that name already there is not written over: the engine says so and runs `endmovie`.
+  a digit. The TGA is 18 bytes of header, type 2, 24 bits, 0x20 (the top row first), then blue, green, red (`FUN_180248640`).
+  **A file of that name already there is written over**: the engine warns `file already exists`, queues `endmovie` and writes it
+  all the same (`FUN_180211db0`). This viewer refuses at the start instead (`docs/ABOVE-VALVE.md`).
+- The name: refused when it is empty or holds `\\`, `:`, `..` or a line end (`FUN_180176d10`, `COM_IsValidPath`).
 - Sound: `<name>.WAV` (`FUN_18008f400`), 44,100 a second, 16 bits (`FUN_1800432a0`). `StartMovie: File <x> already exists`
   refuses the start.
 - `endmovie` with nothing recording says `No movie started.`
