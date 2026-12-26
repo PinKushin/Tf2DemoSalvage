@@ -111,11 +111,11 @@ public sealed class SteamInstall(
 
     /// <summary>The <c>tf</c> folder of an old TF2 a user picked, or null when it holds no models a file can be read from (D303).</summary>
     /// <param name="chosen">The folder picked: <c>tf</c> itself or the one above it.</param>
-    /// <returns>The folder with a `.vpk` or a loose <c>models</c> folder, or null; the `.gcf` files of 2011 are neither.</returns>
+    /// <returns>The folder with a `*_dir.vpk` or a loose <c>models</c> folder, or null; the `.gcf` files of 2011 are neither.</returns>
     public static string? AsOldGameFolder(string chosen) =>
         ((string[])[chosen, Path.Combine(chosen, "tf")]).FirstOrDefault(static folder =>
             Directory.Exists(Path.Combine(folder, "models")) ||
-            (Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*_dir.vpk").Any()));
+            (Directory.Exists(folder) && Content.Assets.GameArchives.ArchivesIn(folder).Any()));
 
     private readonly Func<string, bool> _fileExists = fileExists ?? File.Exists;
 

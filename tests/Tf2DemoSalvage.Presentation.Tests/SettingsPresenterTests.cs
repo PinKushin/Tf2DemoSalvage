@@ -253,7 +253,7 @@ public sealed class SettingsPresenterTests
         (SettingsPresenter settings, RecordingLogger log) = Owner();
 
         string refused = settings.SetOldGameFolder(_folder, installOpen: true);
-        refused.ShouldBe($"Not an old TF2 folder: {_folder} holds no models folder and no .vpk files.");
+        refused.ShouldBe($"Not an old TF2 folder: {_folder} holds no models folder and no _dir.vpk file.");
         log.Lines.ShouldContain((LogLevel.Warning, refused));
         settings.OldGameFolder.ShouldBeNull();
 

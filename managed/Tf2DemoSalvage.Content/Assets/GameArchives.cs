@@ -244,7 +244,7 @@ public sealed class GameArchives
 
     /// <summary>This search path with a user's own old TF2 behind it, asked only for models today's TF2 lacks (B1041, D303).</summary>
     /// <param name="folder">The old <c>tf</c> folder, or null for none.</param>
-    /// <returns>The view; unchanged when there is no such folder.</returns>
+    /// <returns>The view; one that finds nothing more when there is no such folder.</returns>
     /// <remarks>
     /// Above the engine, which has one install. Under `models/` and `materials/models/` alone, so nothing else that is meant to be absent
     /// appears; and never a part of a model today's TF2 has, whose hull or strips of another build would not fit it. A HUD's view
@@ -260,14 +260,14 @@ public sealed class GameArchives
 
         List<(string Path, VpkArchive? Archive)> old = [];
 
-        foreach (string root in (string[])[folder, Path.Join(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder)), "hl2")])
+        foreach (string root in (string[])[folder, Path.Join(folder, "..", "hl2")])
         {
             if (!Directory.Exists(root))
             {
                 continue;
             }
 
-            foreach (string archive in Directory.GetFiles(root, "*_dir.vpk"))
+            foreach (string archive in ArchivesIn(root))
             {
                 try
                 {
@@ -285,6 +285,12 @@ public sealed class GameArchives
 
         return new(_sources) { _held = _held, SequenceOrder = SequenceOrder, _old = old };
     }
+
+    /// <summary>The archives directly in a folder, by name.</summary>
+    /// <param name="folder">A folder that is there.</param>
+    /// <returns>Each `*_dir.vpk`; none for a folder the user may not list, which the default options pass over and a bare call throws on.</returns>
+    public static IEnumerable<string> ArchivesIn(string folder) =>
+        Directory.EnumerateFiles(folder, "*_dir.vpk", new EnumerationOptions()).Order(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The old game's places; empty with none.</summary>
     private List<(string Path, VpkArchive? Archive)> _old = [];

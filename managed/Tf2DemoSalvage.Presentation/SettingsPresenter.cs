@@ -473,7 +473,7 @@ public sealed class SettingsPresenter
 
         if (selected is not null && old is null)
         {
-            string refused = $"Not an old TF2 folder: {selected} holds no models folder and no .vpk files.";
+            string refused = $"Not an old TF2 folder: {selected} holds no models folder and no _dir.vpk file.";
             _log.LogWarning("{Message}", refused);
 
             return refused;

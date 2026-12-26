@@ -70,6 +70,26 @@ public sealed class GameArchivesWithOldModelsTests
         Text(archives, "models/w/shared.mdl").ShouldBe("old hl2");
     }
 
+    /// <remarks>A copy of 2013 or later keeps its models in archives, its own above its `hl2`'s; one that is damaged costs only itself.</remarks>
+    [Test]
+    public void Read_ACopyWithArchives_IsReadFromThemAndPastADamagedOne()
+    {
+        static byte[] Vpk(string text) => VpkFixture.Build(
+            new VpkFile("mdl", "models/w", "packed", 0x7FFF, 0u, 0u, Encoding.ASCII.GetBytes(text)));
+        string copy = Path.Combine(_root, "packed", "tf"), hl2 = Path.Combine(_root, "packed", "hl2");
+        Directory.CreateDirectory(copy);
+        Directory.CreateDirectory(hl2);
+        File.WriteAllText(Path.Combine(copy, "a_damaged_dir.vpk"), "not an archive");
+        File.WriteAllBytes(Path.Combine(copy, "tf2_misc_dir.vpk"), Vpk("old tf"));
+        File.WriteAllBytes(Path.Combine(hl2, "hl2_misc_dir.vpk"), Vpk("old hl2"));
+
+        Text(GameArchives.Open(Today).WithOldModels(copy), "models/w/packed.mdl").ShouldBe("old tf");
+
+        File.Delete(Path.Combine(copy, "tf2_misc_dir.vpk"));
+
+        Text(GameArchives.Open(Today).WithOldModels(copy), "models/w/packed.mdl").ShouldBe("old hl2");
+    }
+
     [Test]
     public void WithHud_OfAViewWithAnOldFolder_HasNoneOfIt() =>
         Text(GameArchives.Open(Today).WithOldModels(Old).WithHud(null), "models/w/gone.mdl").ShouldBeNull();

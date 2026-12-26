@@ -355,7 +355,7 @@ public sealed class GameContent
         }
         else if (oldFolder is not null)
         {
-            assets.LogWarning("{Message}", $"old game folder not used: {oldFolder} holds no models folder and no .vpk files");
+            assets.LogWarning("{Message}", $"old game folder not used: {oldFolder} holds no models folder and no _dir.vpk file");
         }
 
         assets.LogInformation(
