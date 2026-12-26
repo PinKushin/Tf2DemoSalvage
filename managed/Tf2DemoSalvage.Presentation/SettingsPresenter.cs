@@ -321,6 +321,9 @@ public sealed class SettingsPresenter
     /// <summary>`snd_disable_mixer_duck`: no mix group ducks another (B1019).</summary>
     public bool DisableMixerDuck => _settings.DisableMixerDuck;
 
+    /// <summary>`dsp_off` and `dsp_slow_cpu`: no echo of the room, with the water's muffle or without (B1020).</summary>
+    public (bool Off, bool SlowCpu) RoomEffect => (_settings.RoomEffectOff, _settings.RoomEffectSlowCpu);
+
     /// <summary>The Volume menu's levels, a tenth apart as TF2's Audio slider is read.</summary>
     private static readonly int[] VolumeSteps = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 

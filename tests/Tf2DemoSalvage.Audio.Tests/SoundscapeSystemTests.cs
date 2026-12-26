@@ -184,6 +184,22 @@ public sealed class SoundscapeSystemTests
         sink.Gains[^1].ShouldBe(whole * share, 0.00001f);
     }
 
+    /// <remarks>
+    /// Where a loop stands is what its share of the room goes by (B1020): the map's middle for one with no place
+    /// (`EmitAmbientSound`, engine.dll of 2026-12-23, 0x1800171b0), so heard from (150, 200, 0) it is 250 away.
+    /// </remarks>
+    [TestCase(false, 250f)]
+    [TestCase(true, 206.1553f)]
+    public void Update_ALoop_IsAsFarAwayAsItsPlaceOrTheMapsMiddle(bool positioned, float away)
+    {
+        Sink sink = new();
+
+        Playing(opens: true, positioned: positioned).Update(sink, (150f, 200f, 0f), Right, now: 1d);
+
+        SoundPlace place = sink.Places.ShouldHaveSingleItem();
+        global::System.MathF.Sqrt(place.DistanceSquared(place.Origin)).ShouldBe(away, 0.01f);
+    }
+
     /// <remarks>A loop ends only when told to (B731): one the sink no longer has is forgotten at its re-pan and started again.</remarks>
     [Test]
     public void Update_ALoopWhoseVoiceIsGone_IsStartedAgain()
@@ -450,6 +466,15 @@ public sealed class SoundscapeSystemTests
             Played.Add((entity, channel));
             Pans.Add((leftPan, rightPan));
             return Played.Count;
+        }
+
+        public List<SoundPlace> Places { get; } = [];
+
+        public int PlayAt(
+            SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel, SoundPlace place)
+        {
+            Places.Add(place);
+            return Play(sample, leftPan, rightPan, gain * (place.Walls ?? 1f), pitch, entity, channel);
         }
 
         public List<(float Left, float Right)> Pans { get; } = [];

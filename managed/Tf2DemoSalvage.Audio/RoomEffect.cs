@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 
 using Tf2DemoSalvage.Core.Primitives;
 
@@ -65,6 +66,7 @@ public sealed class RoomEffect
     internal RoomEffect(DspPresets presets)
     {
         Presets = presets;
+        _walk = new RoomWalk(presets);
         _room = New(RoomFade);
         _measured = New(RoomFade);
         _water = New(WaterFade);
@@ -77,7 +79,19 @@ public sealed class RoomEffect
     public int Asked { get; set; }
 
     /// <summary>`dsp_automatic`: the preset of the measured room, 0 before one is.</summary>
-    public int Automatic { get; internal set; }
+    public int Automatic
+    {
+        get => _walk.Preset;
+        internal set => _walk.Preset = value;
+    }
+
+    /// <summary>The level the room is measured in, or null for none, when none is.</summary>
+    public RoomTrace? Level { get; set; }
+
+    /// <summary>`host_time`, which paces the walk alone.</summary>
+    public double HostTime { get; set; }
+
+    private readonly RoomWalk _walk;
 
     /// <summary>Whether the listener's ears are under water (`AudioState_t::m_bIsUnderwater`).</summary>
     public bool Underwater { get; set; }
@@ -114,6 +128,45 @@ public sealed class RoomEffect
         return new RoomLimits(_mix.Near * drop, _mix.Far * drop);
     }
 
+    /// <summary>
+    /// A frame's part of the walk that measures the room, before any channel is spatialised (<c>I:0x1800229e0</c>). A room asked for by
+    /// number stops it, and it starts over when one is not.
+    /// </summary>
+    /// <param name="listener">Where the ears are.</param>
+    internal void Walk((float X, float Y, float Z) listener)
+    {
+        if (Level is not { } level || SlowCpu || Asked != AutomaticRoom)
+        {
+            _walk.Restart();
+            return;
+        }
+
+        Vector3 ears = new(listener.X, listener.Y, listener.Z);
+
+        if (_cleared)
+        {
+            _walk.Settle(ears, HostTime, level);
+        }
+        else
+        {
+            _walk.Step(ears, HostTime, level);
+        }
+    }
+
+    /// <summary>
+    /// After a jump, before anything starts at its landing: the room there, found at once and playing with no fade, so what starts keeps
+    /// its limits. Nothing otherwise.
+    /// </summary>
+    /// <param name="listener">Where the ears are.</param>
+    internal void Land((float X, float Y, float Z) listener)
+    {
+        if (_cleared)
+        {
+            Walk(listener);
+            Poll();
+        }
+    }
+
     /// <summary>`CheckNewDspPresets`, as each paint begins: each slot is changed whose number is not the one last applied.</summary>
     /// <remarks>A slot still fading waits; a number that names no preset is applied once and changes nothing.</remarks>
     internal void Poll()
@@ -125,6 +178,13 @@ public sealed class RoomEffect
         {
             _cleared = false;
             (_room, _measured, _water) = (New(RoomFade, room), New(RoomFade, measured), New(WaterFade, WaterPreset));
+
+            // The ConVars hold what the room before the clear set; a room found as it ends is a change, which sets its own.
+            if (measured > 0 && measured < Presets.Count)
+            {
+                TakeMix(measured);
+            }
+
             return;
         }
 
@@ -153,7 +213,10 @@ public sealed class RoomEffect
         }
     }
 
-    /// <summary>`S_StopAllSounds`' part: every line silent, and no room until one is measured again (<c>I:0x18003fde0</c>).</summary>
+    /// <summary>
+    /// `S_StopAllSounds`' part: every line silent, and no measured room until one is again (<c>I:0x18003fde0</c>). The rooms met are kept,
+    /// from one level to the next, as the engine keeps them.
+    /// </summary>
     internal void Clear()
     {
         Automatic = 0;
@@ -171,9 +234,14 @@ public sealed class RoomEffect
 
         if (asker.Slot.SetPreset(number) && sets)
         {
-            DspPreset preset = Presets[number];
-            _mix = (preset.MixMin, preset.MixMax, preset.DecibelsMin, preset.MixDrop);
+            TakeMix(number);
         }
+    }
+
+    private void TakeMix(int number)
+    {
+        DspPreset preset = Presets[number];
+        _mix = (preset.MixMin, preset.MixMax, preset.DecibelsMin, preset.MixDrop);
     }
 
     private Asker New(float fade, int number = 0)

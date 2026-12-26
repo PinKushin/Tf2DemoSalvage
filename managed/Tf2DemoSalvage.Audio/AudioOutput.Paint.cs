@@ -251,6 +251,7 @@ public sealed partial class AudioOutput
         _roomEffect = room;
         _listener = listener;
         _viewEntity = viewEntity;
+        room?.Land(listener);
     }
 
     /// <summary>A channel's volumes in one buffer: its share of 256ths, clamped to 0..255 and made whole.</summary>

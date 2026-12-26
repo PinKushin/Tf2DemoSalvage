@@ -935,6 +935,18 @@ public sealed record ViewerSettings
     /// <summary>`snd_disable_mixer_duck`, default 0: on, a voice line does not turn the map's ambience down (B1019).</summary>
     public bool DisableMixerDuck { get; init; } = (int)EngineConVars.ByName(DisableMixerDuckCommand).Number != 0;
 
+    /// <summary>`dsp_off`, default 0: on, no room has an echo and the water does not muffle (B1020).</summary>
+    public bool RoomEffectOff { get; init; } = (int)EngineConVars.ByName(RoomEffectOffCommand).Number != 0;
+
+    /// <summary>Command name for <see cref="RoomEffectOff"/>.</summary>
+    public const string RoomEffectOffCommand = "dsp_off";
+
+    /// <summary>`dsp_slow_cpu`, default 0: on, no room has an echo, and the water still muffles (B1020).</summary>
+    public bool RoomEffectSlowCpu { get; init; } = (int)EngineConVars.ByName(RoomEffectSlowCpuCommand).Number != 0;
+
+    /// <summary>Command name for <see cref="RoomEffectSlowCpu"/>.</summary>
+    public const string RoomEffectSlowCpuCommand = "dsp_slow_cpu";
+
     /// <summary>Command name for <see cref="DisableMixerDuck"/>.</summary>
     public const string DisableMixerDuckCommand = "snd_disable_mixer_duck";
 
@@ -1403,6 +1415,16 @@ public sealed record ViewerSettings
             settings = settings with { DisableMixerDuck = mixerDuckOff != 0 };
         }
 
+        if (Read(values, RoomEffectOffCommand) is { } roomOff)
+        {
+            settings = settings with { RoomEffectOff = roomOff != 0 };
+        }
+
+        if (Read(values, RoomEffectSlowCpuCommand) is { } slowCpu)
+        {
+            settings = settings with { RoomEffectSlowCpu = slowCpu != 0 };
+        }
+
         if (Read(values, FlipViewModelsCommand) is { } flip)
         {
             settings = settings with { FlipViewModels = flip != 0 };
@@ -1857,6 +1879,8 @@ public sealed record ViewerSettings
         (DuckerReleaseTimeCommand, s => EngineFloat(s.DuckerReleaseTime)),
         (DuckerThresholdCommand, s => EngineFloat(s.DuckerThreshold)),
         (DisableMixerDuckCommand, s => Switch(s.DisableMixerDuck)),
+        (RoomEffectOffCommand, s => Switch(s.RoomEffectOff)),
+        (RoomEffectSlowCpuCommand, s => Switch(s.RoomEffectSlowCpu)),
         (FlipViewModelsCommand, s => Switch(s.FlipViewModels)),
         (UseMinViewmodelsCommand, s => Switch(s.UseMinViewmodels)),
         (HdrLevelCommand, s => Int(s.HdrLevel)),

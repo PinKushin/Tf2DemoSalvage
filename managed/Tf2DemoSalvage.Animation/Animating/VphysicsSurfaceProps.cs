@@ -88,12 +88,15 @@ public readonly record struct SurfaceSoundNames(string? StepLeft, string? StepRi
     public string? Strain { get; init; }
 }
 
-/// <summary>`surfaceaudioparams_t`, the parts `PlayImpactSounds` and `PhysFrictionSound` read.</summary>
+/// <summary>`surfaceaudioparams_t`, the parts `PlayImpactSounds`, `PhysFrictionSound` and the room's walk (B1020) read.</summary>
 /// <param name="HardnessFactor">`audiohardnessfactor` — `hardnessFactor`.</param>
 /// <param name="HardThreshold">`impacthardthreshold` — `hardThreshold`.</param>
 /// <param name="HardVelocityThreshold">`audiohardminvelocity` — `hardVelocityThreshold`.</param>
 public readonly record struct SurfaceAudio(float HardnessFactor, float HardThreshold, float HardVelocityThreshold)
 {
+    /// <summary>`audioreflectivity` — `reflectivity`, how much of a sound comes back from this surface, 0 to 1.</summary>
+    public float Reflectivity { get; init; }
+
     /// <summary>`audioroughnessfactor` — `roughnessFactor`, how rough this surface is to something sliding on it.</summary>
     public float RoughnessFactor { get; init; }
 

@@ -113,14 +113,14 @@ public sealed class VphysicsSurfaceDataConformanceTests
 
         props.ParseSurfaceData(Encoding.Latin1.GetBytes(
             "\"default\" { \"impacthard\" \"Default.ImpactHard\" \"impactsoft\" \"Default.ImpactSoft\" " +
-            "\"audiohardnessfactor\" \"1.0\" \"impactHardThreshold\" \"0.5\" \"audioHardMinVelocity\" \"0\" } " +
+            "\"audiohardnessfactor\" \"1.0\" \"impactHardThreshold\" \"0.5\" \"audioHardMinVelocity\" \"0\" \"audioReflectivity\" \"0.66\" } " +
             "\"flesh\" { \"impacthard\" \"Flesh.ImpactHard\" \"audiohardnessfactor\" \"0.25\" \"audioHardMinVelocity\" \"500\" }"));
 
         VphysicsSurface flesh = props.Surfaces.Single(surface => surface.Name == "flesh");
 
         flesh.Sounds.ImpactHard.ShouldBe("flesh.impacthard");
         flesh.Sounds.ImpactSoft.ShouldBe("default.impactsoft");
-        flesh.Audio.ShouldBe(new SurfaceAudio(HardnessFactor: 0.25f, HardThreshold: 0.5f, HardVelocityThreshold: 500f));
+        flesh.Audio.ShouldBe(new SurfaceAudio(HardnessFactor: 0.25f, HardThreshold: 0.5f, HardVelocityThreshold: 500f) { Reflectivity = 0.66f });
     }
 
     /// <remarks>

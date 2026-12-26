@@ -61,10 +61,8 @@ public readonly record struct SoundscapeLevel(Interval Value, bool IsAttenuation
 /// <summary>What a soundscape plays, as its script defines it.</summary>
 /// <param name="Name">The section name, such as <c>tf2.respawn_room</c>.</param>
 /// <param name="Dsp">
-/// The room effect the engine applies while this soundscape is active, from the table at the top of
-/// <c>scripts/soundscapes.txt</c> — 1 is "Generic", 19 is "Concrete Large", and so on. Recorded
-/// rather than applied: reproducing Valve's DSP is a separate problem from playing the loops, and
-/// keeping the number means a later implementation has it.
+/// The room effect it asks for as it starts (`dsp_room`, <see cref="RoomEffect.Asked"/>): 1 for the room as measured, else a preset's
+/// number. Null for one that asks for none, which leaves the last one's (`c_soundscape.cpp:634-640`).
 /// </param>
 /// <param name="Looping">The sounds that play continuously while this soundscape is active.</param>
 /// <param name="OtherRules">
@@ -74,11 +72,14 @@ public readonly record struct SoundscapeLevel(Interval Value, bool IsAttenuation
 /// </param>
 public sealed record Soundscape(
     string Name,
-    int Dsp,
+    int? Dsp,
     IReadOnlyList<SoundscapeSound> Looping,
     IReadOnlyList<string> OtherRules)
 {
     /// <summary>Its `soundmixer` key, which sets `snd_soundmixer` as it starts (`c_soundscape.cpp:660-666`, B1019); null for none.</summary>
     /// <remarks>Its own alone: one it plays with `playsoundscape` writes none (`allowDSP` is off for those, `:1028-1029`).</remarks>
     public string? SoundMixer { get; init; }
+
+    /// <summary>Its `dsp_volume` key, or null for none, which puts it back to 1 (`c_soundscape.cpp:617-620`). No script TF2 ships has one.</summary>
+    public float? DspVolume { get; init; }
 }

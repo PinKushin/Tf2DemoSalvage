@@ -301,6 +301,9 @@ public sealed class SoundscapeSystem(
         return started?.SoundMixer ?? SoundMixer.DefaultName;
     }
 
+    /// <summary>`dsp_room` and `dsp_volume` as the soundscapes started so far left them (B1020).</summary>
+    public (int Room, float Volume) Dsp => (_mixer.Dsp, _mixer.Started?.DspVolume ?? 1f);
+
     /// <summary>What the mixer is playing: the soundscape the listener's params name, or null for none.</summary>
     public SoundscapePlacement? Current => _mixer.Current;
 
@@ -501,7 +504,13 @@ public sealed class SoundscapeSystem(
             SoundScript.Rate(voice.Pitch),
             SoundscapeEntity,
             voice.Key,
-            default(SoundPlace) with { Mix = new MixSource(voice.Wave, ClassName: null, voice.Position is null ? 0 : voice.SoundLevel) });
+
+            // **An ambient loop stands at the middle of the map** (`EmitAmbientSound`, I:0x1800171b0), which nothing but its share of the
+            // room asks: nearly always as far as can be (B1020).
+            new SoundPlace(voice.Position ?? default((float X, float Y, float Z)), listener, FromLocalPlayer: false)
+            {
+                Mix = new MixSource(voice.Wave, ClassName: null, voice.Position is null ? 0 : voice.SoundLevel),
+            });
 
         // A refused start is remembered as started, as an unopenable file is above, so it is tried once and not
         // every frame of a fade; the reason is the sample's shape, said here because the sink has no log.

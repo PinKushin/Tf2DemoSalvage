@@ -148,12 +148,16 @@ public sealed class LevelSystems
     /// <remarks>Once an install, not once a level: the engine loads the script at sound init (engine.dll FUN_18002c300).</remarks>
     public SoundMixer? SoundMixer { get; private set; }
 
+    /// <summary>TF2's room effect with the install's presets (B1020), or null before one or where its script is missing; once an install, as the mix groups.</summary>
+    public RoomEffect? Room { get; private set; }
+
     /// <summary>An install read and its catalogs loaded, not yet handed to anything the frame reads (B603).</summary>
     /// <param name="Game">The install.</param>
     /// <param name="Soundscapes">Its soundscape catalog, or null with no archives.</param>
     /// <param name="Scripts">Its soundscripts, or null with no archives.</param>
     /// <param name="Mixer">Its mix groups, or null with no archives or no readable script.</param>
-    private sealed record Opened(GameContent Game, SoundscapeCatalog? Soundscapes, SoundScriptCatalog? Scripts, SoundMixer? Mixer)
+    /// <param name="Room">Its room effect, or null with no archives or no readable presets.</param>
+    private sealed record Opened(GameContent Game, SoundscapeCatalog? Soundscapes, SoundScriptCatalog? Scripts, SoundMixer? Mixer, RoomEffect? Room)
     {
         /// <summary>The slow half, which touches nothing the frame reads, so a worker can run it.</summary>
         public static Opened Of(GameContent game, ILogger audio)
@@ -169,14 +173,15 @@ public sealed class LevelSystems
             // worker and a synchronous load can both read it (Fable review).
             _ = game.ClassAnimation;
 
-            // Null when there are no archives, not empty, for all three.
+            // Null when there are no archives, not empty, for all four.
             return game.Archives.IsEmpty
-                ? new Opened(game, null, null, null)
+                ? new Opened(game, null, null, null, null)
                 : new Opened(
                     game,
                     SoundscapeCatalog.Load(game.Archives.Read),
                     SoundScriptCatalog.Load(game.Archives.Read),
-                    SoundMixer.Load(game.Archives.Read, audio));
+                    SoundMixer.Load(game.Archives.Read, audio),
+                    RoomEffect.Load(game.Archives.Read, audio));
         }
     }
 
@@ -190,6 +195,7 @@ public sealed class LevelSystems
         _installScripts = opened.Scripts;
         _sound.Scripts = _installScripts;
         SoundMixer = opened.Mixer;
+        Room = opened.Room;
         BindGame(_moment, _appearances, game);
     }
 
@@ -375,6 +381,11 @@ public sealed class LevelSystems
 
         _sound.Walls = SoundPresenter.WallsOf(map.Level);
 
+        if (Room is { } room)
+        {
+            room.Level = RoomTraces.Of(map.Level, map.ImpactDecals, game.Surfaces);
+        }
+
         _soundscape.Placements = _soundscape.Catalog is { } loaded
             ? SoundscapePlacements.From(map.Level.Entities, loaded, map.Level.Leaves, map.Level.BrushModels)
             : null;
@@ -512,6 +523,11 @@ public sealed class LevelSystems
 
         // Nor its walls, which a demo with no map would be heard through (B1039).
         _sound.Walls = null;
+
+        if (Room is { } room)
+        {
+            room.Level = null;
+        }
     }
 
     /// <summary>Says what the level gave the ambience system to work with.</summary>

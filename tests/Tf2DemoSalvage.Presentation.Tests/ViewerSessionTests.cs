@@ -3734,6 +3734,11 @@ public sealed class ViewerSessionTests
 
         public void MixBy(SoundMixer? mixer) => Mixer = mixer;
 
+        /// <summary>The room effect handed over (B1020).</summary>
+        public RoomEffect? Room { get; private set; }
+
+        public void HearIn(RoomEffect? room, (float X, float Y, float Z) listener, int? viewEntity) => Room = room;
+
         public int Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel)
         {
             Started.Add(entity);
@@ -4088,9 +4093,10 @@ public sealed class ViewerSessionTests
             Path.Combine(tf, "scripts", "soundmixers.txt"),
             "\"GROUPRULES\" { \"All\" \"\" \"\" \"\" \"\" \"\" \"50\" \"0\" \"0\" \"100\" \"40\" }\n\"Default_Mix\" { \"All\" \"0.72\" }\n\"FreezeCam_Only\" { \"All\" \"0.01\" }\n")
             .ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(tf, "scripts", "dsp_presets.txt"), "{ 0 LINEAR 0 0 0 0 0 0 { 0 } }").ConfigureAwait(false);
         _gameFolder = tf;
         bool duckingOff = soundscape < -1;
-        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, DisableMixerDuck = duckingOff });
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, DisableMixerDuck = duckingOff, RoomEffectSlowCpu = duckingOff, RoomEffectOff = !duckingOff });
         byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfSoundMixers(
             [.. Enumerable.Range(1, 90).Select(
                 tick => ((int?)(soundscape < -1 ? null : soundscape), 20, tick is >= 40 and < 70 ? Core.Scene.ObserverModes.FreezeCam : 0))]);
@@ -4146,6 +4152,20 @@ public sealed class ViewerSessionTests
             sink, (0f, 0f, 0f), (1f, 0f, 0f), now: 1d, new Core.Scene.SceneSoundscape(1, 0, new (float, float, float)?[8], 3));
         Asked().ShouldBe(soundscape < -1 ? "Lab_Mix" : "Default_Mix");
 
+        // The room effect reaches the device too, with what the settings, the soundscapes and the host say (B1020). `test.lab` asks for no
+        // room, which leaves the one before it: none yet, or his own `test.room`'s, and then `test.room`'s.
+        RoomEffect room = sink.Room.ShouldNotBeNull("the install's presets");
+        (room.Off, room.SlowCpu, room.Asked, room.Volume, room.Underwater).ShouldBe((!duckingOff, duckingOff, soundscape < -1 ? 0 : 1, 1f, false));
+        room.Level.ShouldNotBeNull("the level's lines");
+
+        foreach (int next in (int[])[0, 1])
+        {
+            rig.Session.Presenter.Soundscapes.Update(
+                sink, (0f, 0f, 0f), (1f, 0f, 0f), now: 2d + next, new Core.Scene.SceneSoundscape(next, 0, new (float, float, float)?[8], 3));
+            _ = Asked();
+            room.Asked.ShouldBe(1, $"soundscape {next}");
+        }
+
         // What the groups are decided by and the ducking steps by, from the host too: the maker's class, and `host_time`.
         Core.Scene.DemoHost host = (rig.Session.Presenter.Moments.Source as DemoMoments)?.Host.ShouldNotBeNull()!;
         string made = (host.Entities?.Get(1)?.ClassName).ShouldNotBeNull("the control: the recorder is there");
@@ -4154,6 +4174,7 @@ public sealed class ViewerSessionTests
         rig.Session.Presenter.Sound.ClassOf(33).ShouldBeNull();
         host.HostTime.ShouldBeGreaterThan(0f);
         sink.Mixer.ShouldNotBeNull().HostTime.ShouldBe(host.HostTime);
+        room.HostTime.ShouldBe(host.HostTime);
         sink.Mixer.DuckingOff.ShouldBe(duckingOff, "snd_disable_mixer_duck");
     }
 

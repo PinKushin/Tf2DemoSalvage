@@ -800,6 +800,9 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
         int speech = 0;
         int loudest = 0;
 
+        // The room is measured first (0x1800229e0, called before any channel is spatialised).
+        _roomEffect?.Walk(_listener);
+
         // The paint's latch rule, after the frame's dispatches (B732).
         DropServerLatch(frameTime);
 
