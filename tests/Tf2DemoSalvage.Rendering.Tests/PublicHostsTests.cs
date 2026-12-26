@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Tf2DemoSalvage.Rendering.Tests;
@@ -65,7 +66,11 @@ public sealed class PublicHostsTests
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         Uri url = new($"http://{host}:{((IPEndPoint)listener.LocalEndpoint).Port}/maps/cp_x.bsp");
-        using HttpClient guarded = new(PublicHosts.Handler());
+        using SocketsHttpHandler handler = PublicHosts.Handler();
+
+        // The refusal is the subject: on a loaded machine looking up `localhost` outlasted the five seconds a real host gets.
+        handler.ConnectTimeout = Timeout.InfiniteTimeSpan;
+        using HttpClient guarded = new(handler);
 
         await Should.ThrowAsync<HttpRequestException>(() => guarded.GetAsync(url)).ConfigureAwait(false);
         listener.Pending().ShouldBeFalse();

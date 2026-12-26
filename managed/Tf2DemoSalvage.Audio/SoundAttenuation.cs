@@ -23,11 +23,8 @@ namespace Tf2DemoSalvage.Audio;
 ///
 /// **So the radius is 2000 / attenuation**, and at <c>SNDLVL_NORM</c> that is 2500 units.
 ///
-/// **This is a CUTOFF, not a falloff.** It says where a sound stops being audible; it says nothing
-/// about the gain curve inside that radius, which is what `snd_refdist` (36) and `snd_refdb` (60)
-/// parameterise and which is still unrecovered. Do not treat the radius as the curve — see
-/// `docs/findings/31-game-audio.md`, where several plausible dB falloff formulas fit those two
-/// constants and disagree by several dB at ordinary range.
+/// **This is a CUTOFF, not a falloff.** It says whom the server sends a sound to, and nothing about how loud it is: that is
+/// <see cref="SoundGain.AtDistance"/>, which asks the attenuation only for a compatibility-mode soundlevel (B1038).
 ///
 /// **Found by grepping for CALLERS of a closed component rather than for the component.** The mixer
 /// will never be in the SDK, but a server-side recipient filter had to reason about audible range

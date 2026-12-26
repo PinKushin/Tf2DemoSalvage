@@ -830,6 +830,13 @@ input refusal. The C and COM options costed in `docs/findings/31-game-audio.md` 
 
 ## The gain curve, recovered from the binary — and both errors in ours
 
+**This section's curve is wrong, and stood for four months (B1038, 2026-12-25).** The right one is under B1038 in `docs/RISKS.md`. What misled: the function
+was read as taking an attenuation, when its argument is the channel's distance multiplier, `10^((60 − level) / 20) / 36`; and the branch above 0.5, which
+squeezes a loud sound under 1 and so holds it near full a long way out, was not mentioned. This same document came to state the multiplier correctly
+further down (the music section, B545) without anyone holding the two beside each other. No test could object, because the tests were
+written from this section. What found it was a picture and a recording from *across a room*: every earlier recording was made beside the sound, where
+any curve gives 1. The account below is kept for how the function was found.
+
 **B142 is closed, 2026-08-24.** The section above concluded the curve was ours, flagged it, and
 recorded that fetching a leaked-source mirror returned HTTP 451 and was not routed around. None of
 that was necessary: the curve is in `engine.dll`, and reading a shipped binary is not that.

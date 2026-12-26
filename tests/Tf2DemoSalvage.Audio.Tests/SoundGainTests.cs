@@ -4,113 +4,87 @@ using Tf2DemoSalvage.SdkReference;
 
 namespace Tf2DemoSalvage.Audio.Tests;
 
-/// <summary>
-/// Distance gain and stereo placement, separating what Valve publishes from what this project chose.
-/// </summary>
+/// <summary>Distance gain, as <c>SND_GetGainFromMult</c> gives it (B1038).</summary>
 /// <remarks>
-/// **The tests are split on purpose, by evidence class.** The cutoff and the attenuation mapping are
-/// Valve's and are compared against the SDK; the falloff shape and the pan law are ours, so their
-/// tests assert *properties* that any acceptable curve must hold — monotonic, bounded, continuous —
-/// rather than pinning numbers that would have to be rewritten when the real curve is recovered
-/// (B142).
-///
-/// That distinction matters more than it looks: a test asserting `AtDistance(75, 500) == 0.31f`
-/// would be a change-detector for an interpolation this project has already flagged as provisional,
-/// and would make replacing it look like a regression.
+/// engine.dll of 2026-12-23 (x64), <c>0x1801ff790</c>, called from <c>SND_Spatialize</c> at <c>0x18002a732</c> with
+/// <c>snd_gain</c>, the channel's <c>dist_mult</c> and the distance. The expected values were worked out from the disassembly in a
+/// separate program, in the same single and double steps, before the code was written.
 /// </remarks>
 public sealed class SoundGainTests
 {
-    [Test]
-    public void AtDistance_WhereGainFallsBelowSndGainMin_IsSilentAsTheEngineIs()
+    /// <remarks>
+    /// The first four are inside the squeeze; 94 and 140 bend its power down above 90 dB, which is why the loudest sound there is
+    /// plays at 0.959 however near; 1000 to 2500 are the plain inverse; from 60 dB at 2000 on is the taper, whose end is 0.001.
+    /// </remarks>
+    [TestCase(75, 0f, 0.99972051f)]
+    [TestCase(75, 36f, 0.99877989f)]
+    [TestCase(75, 100f, 0.98331577f)]
+    [TestCase(75, 300f, 0.68490475f)]
+    [TestCase(94, 570f, 0.98988688f)]
+    [TestCase(140, 900f, 0.95889348f)]
+    [TestCase(75, 500f, 0.33419439f)]
+    [TestCase(75, 1000f, 0.13792272f)]
+    [TestCase(75, 2500f, 0.03102386f)]
+    [TestCase(94, 3000f, 0.19018710f)]
+    [TestCase(60, 2000f, 0.00803092f)]
+    [TestCase(75, 4500f, 0.0075f)]
+    [TestCase(75, 6000f, 0.001f)]
+    [TestCase(75, 9000f, 0.001f)]
+    [TestCase(-5, 0f, 0.99972051f)]
+    [TestCase(-5, 1000f, 0.001f)]
+    public void AtDistance_ALevelAndADistance_IsTheEnginesGain(int soundLevel, float distance, float expected)
     {
-        // **The engine's own silence point, and it is NOT the recipient radius.** `SND_GetGain`
-        // (decompiled from `engine.dll`, B142) compares the computed gain against `snd_gain_min`
-        // and tapers to zero below it; it never mentions `(2 * SOUND_NORMAL_CLIP_DIST) /
-        // attenuation`. That expression is in `recipientfilter.cpp` and governs whether the SERVER
-        // SENDS the event — a different question, and using it as a gain cutoff put a hard edge
-        // 2,000 units closer than the engine's.
-        float attenuation = SoundAttenuation.FromSoundLevel(SoundAttenuation.Normal);
-
-        // gain = refdist / (distance * attenuation), so silence begins where that reaches 0.01:
-        // distance = 36 / (0.01 * 0.8) = 4,500 units.
-        float silent = SoundGain.ReferenceDistance / (SoundGain.MinimumGain * attenuation);
-
-        silent.ShouldBe(4500f, 0.01, "36 / (0.01 * 0.8)");
-
-        SoundGain.AtDistance(SoundAttenuation.Normal, silent + 1f).ShouldBe(0f);
-        SoundGain.AtDistance(SoundAttenuation.Normal, silent - 1f).ShouldBeGreaterThan(0f);
-
-        // And the send radius is well inside it, which is the point: a sound the server bothered to
-        // send is still meaningfully audible when it arrives.
-        SoundGain.AtDistance(SoundAttenuation.Normal, SoundAttenuation.AudibleRadius(attenuation))
-            .ShouldBe(0.018f, 0.001, "36 / (2500 * 0.8)");
+        SoundGain.AtDistance(soundLevel, distance).ShouldBe(expected, 0.000001f);
     }
 
+    /// <remarks>
+    /// A start writes a <c>dist_mult</c> of 0 for soundlevel 0 alone (<c>0x18002f183</c>), and the caller then skips the function
+    /// (<c>0x18002a720</c>), which settles B143.
+    /// </remarks>
     [Test]
     public void AtDistance_SoundLevelNone_IsFullVolumeEverywhereRatherThanSilent()
     {
-        // **Valve's two macros disagree at zero, and this pins which reading we took.**
-        // `ATTN_TO_SNDLVL(0)` is 0 and `recipientfilter.cpp` leaves every recipient in when
-        // attenuation is zero — but `SNDLVL_TO_ATTN(0)` returns 4.0, near MAX_ATTENUATION, which
-        // would make the sound intensely local instead. 676 shipped soundscript entries declare
-        // SNDLVL_NONE, so the choice is not academic.
-        //
-        // Taken as unattenuated. B143 tracks confirming it against the binary; if it is wrong, this
-        // test is what will have to change, which is the point of pinning it.
         SoundGain.AtDistance(0, 0f).ShouldBe(1f);
-        SoundGain.AtDistance(0, 10_000f).ShouldBe(1f);
         SoundGain.AtDistance(0, 1_000_000f).ShouldBe(1f);
     }
 
-    [Test]
-    public void AtDistance_WithinTheReferenceDistance_IsFullVolume()
+    /// <remarks>
+    /// 256 and up is goldsrc's attenuation (<c>0x18002a63b</c>-<c>0x18002a6ee</c>): <c>1 − distance × attenuation / 1000</c>, clamped to
+    /// 0..1, the attenuation 20 / (level − 50) of the level less 256, or 4 at 50 and under and at 0. The level comes back
+    /// truncated from the distance multiplier, so 75 may read 75 or 74; the expected value says which.
+    /// </remarks>
+    [TestCase(256 + 75, 0f, 1f)]
+    [TestCase(256 + 75, 500f, 0.6f)]
+    [TestCase(256 + 75, 1250f, 0f)]
+    [TestCase(256 + 75, 5000f, 0f)]
+    [TestCase(256 + 40, 125f, 0.5f)]
+    [TestCase(256, 125f, 0.5f)]
+    public void AtDistance_ACompatibilityLevel_FallsInAStraightLine(int soundLevel, float distance, float expected)
     {
-        // snd_refdist = 36, recovered from engine.dll. Inside it there is nothing to attenuate.
-        SoundGain.ReferenceDistance.ShouldBe(36f);
-
-        SoundGain.AtDistance(SoundAttenuation.Normal, 0f).ShouldBe(1f);
-        SoundGain.AtDistance(SoundAttenuation.Normal, 36f).ShouldBe(1f);
+        SoundGain.AtDistance(soundLevel, distance).ShouldBe(expected, 0.000001f);
     }
 
-    [Test]
-    public void AtDistance_AcrossItsRange_FallsMonotonicallyAndStaysBounded()
+    /// <remarks>
+    /// To where the volume rounds to 0. Past that the taper runs on towards 0 and then goes back up to 0.001, which nobody hears.
+    /// </remarks>
+    [TestCase(60, 2000f, 3000f)]
+    [TestCase(75, 4500f, 5500f)]
+    [TestCase(94, 8000f, 9000f)]
+    public void AtDistance_AcrossItsRange_NeverRisesAndEndsInSilence(int soundLevel, float heardAt, float silentBy)
     {
-        // **A property alongside the pinned values, not instead of them.** The shape is now the
-        // engine's (B142), and it is pinned in the tests above; this asks the weaker question that
-        // any implementation must also satisfy — never rising with distance, never leaving 0..1.
-        // A transcription error breaks one of those long before it gets a value wrong.
-        float previous = float.MaxValue;
+        float previous = 1f;
+        float distance = 0f;
 
-        for (float distance = 0f; distance <= 5000f; distance += 25f)
+        while (SpeakerVolume.Quantize(255f * previous) != 0)
         {
-            float gain = SoundGain.AtDistance(SoundAttenuation.Normal, distance);
+            float gain = SoundGain.AtDistance(soundLevel, distance);
 
-            gain.ShouldBeInRange(0f, 1f, $"at {distance}");
-            gain.ShouldBeLessThanOrEqualTo(previous, $"gain rose between {distance - 25f} and {distance}");
-
+            gain.ShouldBeInRange(0f, previous, $"gain rose, or left its bounds, at {distance}");
             previous = gain;
+            distance += 25f;
         }
 
-        previous.ShouldBe(0f, "and it has reached silence by the cutoff");
-    }
-
-    [Test]
-    public void AtDistance_ALouderSound_CarriesFurtherThanAQuieterOne()
-    {
-        // The control on the whole model: soundlevel has to *do* something. A gunshot at SNDLVL 140
-        // must beat an idle at SNDLVL 60 at the same distance, or the attenuation mapping is not
-        // being consulted at all.
-        //
-        // **The cutoffs differ by 9x, which is what makes this decisive.** SNDLVL 60 gives
-        // attenuation 2.0 and falls under `snd_gain_min` at 1,800 units; SNDLVL 140 gives 0.222 and
-        // does not until 16,200. So a distance beyond the idle's cutoff but inside the gunfire's
-        // separates them completely, where a distance inside both would only compare two values.
-        SoundAttenuation.FromSoundLevel(60).ShouldBe(2f, 0.01, "20 / (60 - 50)");
-
-        SoundGain.AtDistance(140, 900f).ShouldBeGreaterThan(SoundGain.AtDistance(60, 900f));
-
-        SoundGain.AtDistance(60, 2000f).ShouldBe(0f, "past the idle sound's own cutoff");
-        SoundGain.AtDistance(140, 2000f).ShouldBeGreaterThan(0f, "but well inside gunfire's");
+        distance.ShouldBeInRange(heardAt, silentBy);
     }
 
     [Test]
@@ -120,14 +94,12 @@ public sealed class SoundGainTests
         // sound never having played. Origins come off the wire, so this is reachable.
         SoundGain.AtDistance(SoundAttenuation.Normal, float.NaN).ShouldBe(1f);
         SoundGain.AtDistance(SoundAttenuation.Normal, float.PositiveInfinity).ShouldBe(1f);
-        SoundGain.AtDistance(SoundAttenuation.Normal, -5f).ShouldBe(1f);
     }
 
     [Test]
     public void Attenuation_TheMapping_MatchesTheMacroTheSdkPublishes()
     {
-        // The one piece of this file that can be compared against Valve directly rather than
-        // asserted as a property.
+        // The one piece of this file that can be compared against Valve's source directly.
         if (!SourceSdk.Available)
         {
             Assert.Ignore(SourceSdk.Missing);

@@ -39,6 +39,12 @@ public sealed class LocalChannelConformanceTests
     private const int WeaponChannel = 1;
     private const int VoiceChannel = 2;
 
+    /// <summary>The gain of soundlevel 75 over the curve's flat start, to 20 units (<see cref="SoundGainTests"/>).</summary>
+    private const float Near = 0.99972051f;
+
+    /// <summary>The gain at the curve's end.</summary>
+    private const float Far = 0.001f;
+
     /// <summary>A listener looking down +X, whose right is −Y.</summary>
     private static readonly (float X, float Y, float Z) Right = (0f, -1f, 0f);
 
@@ -160,14 +166,15 @@ public sealed class LocalChannelConformanceTests
     }
 
     /// <remarks>Volume × distance gain × the weapon's 2 dB × the music volume: the one formula a start and a re-gain share.</remarks>
-    [TestCase(0.5f, 75, 12f, true, WeaponChannel, false, 0.25f, 0.5f * 1.2589254f)]
-    [TestCase(0.5f, 75, 12f, false, WeaponChannel, false, 0.25f, 0.5f)]
+    [TestCase(0.5f, 75, 12f, true, WeaponChannel, false, 0.25f, 0.5f * Near * 1.2589254f)]
+    [TestCase(0.5f, 75, 12f, false, WeaponChannel, false, 0.25f, 0.5f * Near)]
     [TestCase(0.8f, 0, 5000f, false, 0, true, 0.25f, 0.2f)]
-    [TestCase(0.8f, 75, 50000f, false, 0, false, 1f, 0f)]
+    [TestCase(0.8f, 75, 50000f, false, 0, false, 1f, 0.8f * Far)]
     public void OfChannel_AChannel_IsVolumeTimesDistanceTimesWeaponTimesMusic(
         float volume, int soundLevel, float distance, bool local, int channel, bool music, float musicVolume, float expected)
     {
-        Assert.That(SoundGain.OfChannel(volume, soundLevel, distance, local, channel, music, musicVolume), Is.EqualTo(expected));
+        Assert.That(
+            SoundGain.OfChannel(volume, soundLevel, distance, local, channel, music, musicVolume), Is.EqualTo(expected).Within(1e-6f));
     }
 
     [TestCase(false, 1.8f)]
@@ -183,26 +190,26 @@ public sealed class LocalChannelConformanceTests
         right.ShouldBe(each, 1e-6f);
     }
 
-    [TestCase(Entity, 1f)]
-    [TestCase(null, 0f)]
+    [TestCase(Entity, Near)]
+    [TestCase(null, Far)]
     public void GainsAt_AChannelFarAway_IsTakenAtTwelveUnitsWhenLocal(int? viewEntity, float expected)
     {
-        // 50,000 units at soundlevel 75 is silent; a local channel's gain is taken 12 units ahead, which is full.
+        // 50,000 units at soundlevel 75 is the curve's end; a local channel's gain is taken 12 units ahead, which is as good as full.
         ActiveLoops loops = new() { ViewEntity = viewEntity };
         loops.Track(new SceneSound(1, "npc/beep.wav", 1, Entity, 0, 1f, 75, 100, 0f, 0f, -50000f, 0f), Voice);
 
-        loops.GainsAt(0f, 0f, 0f, musicVolume: 1f).ShouldHaveSingleItem().Gain.ShouldBe(expected);
+        loops.GainsAt(0f, 0f, 0f, musicVolume: 1f).ShouldHaveSingleItem().Gain.ShouldBe(expected, 1e-6f);
     }
 
-    [TestCase(WeaponChannel, Entity, 1.2589254f)]
-    [TestCase(VoiceChannel, Entity, 1f)]
-    [TestCase(WeaponChannel, null, 1f)]
+    [TestCase(WeaponChannel, Entity, Near * 1.2589254f)]
+    [TestCase(VoiceChannel, Entity, Near)]
+    [TestCase(WeaponChannel, null, Near)]
     public void GainsAt_AChannelOnChanWeapon_IsTwoDecibelsUpOnlyForTheViewEntity(int channel, int? viewEntity, float expected)
     {
         ActiveLoops loops = new() { ViewEntity = viewEntity };
         loops.Track(new SceneSound(1, "weapons/shot.wav", 1, Entity, channel, 1f, 75, 100, 0f, 0f, -10f, 0f), Voice);
 
-        loops.GainsAt(0f, 0f, 0f, musicVolume: 1f).ShouldHaveSingleItem().Gain.ShouldBe(expected);
+        loops.GainsAt(0f, 0f, 0f, musicVolume: 1f).ShouldHaveSingleItem().Gain.ShouldBe(expected, 1e-6f);
     }
 
     /// <remarks>'#' at soundlevel 0 or 256 is dry: summed without being local. At 75 it has a distance multiplier and is not.</remarks>
