@@ -1,5 +1,6 @@
 - [[merge-gated-parts-as-they-land]] (D278) READ FIRST.
 - [[a-movie-is-the-sound-oracle]] (B1019) — TF2's `startmovie` WAV beside our `--movie`; run the real exe once per entry point.
+- [[movie-makers-need-it-to-look-right]] (D300) — looks before new export steps; skybox choice missing.
 - [[a-film-must-cover-the-moment]] (B1042) — event's ticks first, then film; [[renumber-the-model-not-the-numbers]] (B380).
 - [[playback-runs-on-the-servers-clock]] (B880) — slams only >10 ticks off; ONE stamp offset; `ClientTickAt` vs `CurTickAt`.
 - [[a-measurement-hook-checks-the-record-not-the-science]] — `git cat-file`, not `git show sha:path`.

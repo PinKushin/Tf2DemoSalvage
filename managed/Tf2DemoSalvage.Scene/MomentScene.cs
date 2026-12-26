@@ -2249,6 +2249,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         // it: `pItem->GetPlayerDisplayModel( iClass, team )`, `econ_entity.cpp:1167`. Only the
         // question "which weapon" moves.
         SceneViewmodel? inHand = source.MainHandAt(follower);
+        hands = Weapons.HandsFor(inHand?.ModelPath, hands);
 
         // **The player's active weapon still decides, and the viewmodel's own is REPORTED beside
         // it** (B222). Switching the decision to `m_hWeapon` did not fix the reported dropout, so it

@@ -2,6 +2,10 @@ using System;
 using System.IO;
 using System.Linq;
 
+using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.SdkReference;
+
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
@@ -97,6 +101,63 @@ public sealed class GameContentTests
         {
             Directory.Delete(Path.GetDirectoryName(folder)!, recursive: true);
         }
+    }
+
+    /// <remarks>
+    /// **Today's TF2 has the model read for each weapon it took out, whole** (B1041): a rename by Valve would bring the ERROR sign back. And the two that held their
+    /// weapon in hands of their own are the pyro's and the sniper's hands to the first-person scene. The control: a name that has no stand-in is not there.
+    /// </remarks>
+    [Test]
+    public void Open_OfTheInstall_HasEachWeaponTf2TookOut()
+    {
+        GameContent install = GameContent.Open(GameInstall.Require(), new RecordingLoggerFactory());
+        string[] gone =
+        [
+            "models/weapons/v_models/v_flamethrower_pyro", "models/weapons/v_models/v_machete_sniper", "models/weapons/w_models/w_flamethrower",
+            "models/weapons/w_models/w_machete", "models/weapons/w_models/w_bottle_broken", "models/weapons/w_models/w_never_was",
+        ];
+
+        gone.Where(name => ((string[])[".mdl", ".vvd", ".dx90.vtx"]).All(part => install.Archives.Read(name + part) is not null)).ShouldBe(gone[..5]);
+
+        install.Weapons.HandsFor(gone[0] + ".mdl", install.Classes!.Hands(7)).ShouldBe(gone[0] + ".mdl");
+        install.Weapons.HandsFor(gone[1] + ".mdl", install.Classes.Hands(2)).ShouldBe(gone[1] + ".mdl");
+    }
+
+    /// <remarks>
+    /// **The recorder's own move is found by the name his TF2 had for it, and by today's** (B1041): a demo of 2008 sends no item, so his client asks for
+    /// `ACT_VM_PRIMARYATTACK`; one of 2009 sends the item, which today's list holds in the hands, so it is `ACT_PRIMARY_VM_PRIMARYATTACK`. The control: the
+    /// same model in a demo of today's has only the second.
+    /// </remarks>
+    [Test]
+    public void FactsOf_AWeaponReadAsTheHands_AnswersToTheOldActivityAndTodays()
+    {
+        const string Flamethrower = "models/weapons/v_models/v_flamethrower_pyro.mdl", Machete = "models/weapons/v_models/v_machete_sniper.mdl";
+        GameContent install = GameContent.Open(GameInstall.Require(), new RecordingLoggerFactory());
+        CarriedItems demo = new() { NetworkProtocol = 14 };
+        demo.ServerClasses.Add("CTFPlayer");
+        StudioModelFacts then = install.ModelFacts.NumberedAs(SequenceEras.Shipped.OrderOf(demo));
+
+        int Asked(StudioModelFacts facts, string model, string activity, ulong roll = 0) =>
+            facts.FactsOf(model).ShouldNotBeNull().SelectWeightedSequence.ShouldNotBeNull()(activity, -1, roll);
+
+        Asked(then, Flamethrower, "ACT_VM_IDLE").ShouldBe(0);
+        Asked(then, Flamethrower, "ACT_VM_PRIMARYATTACK").ShouldBe(1);
+        Asked(then, Flamethrower, "ACT_PRIMARY_VM_PRIMARYATTACK").ShouldBe(1);
+        Asked(then, Flamethrower, "ACT_VM_DRAW").ShouldBe(2);
+        Asked(then, Flamethrower, "ACT_VM_SECONDARYATTACK").ShouldBe(3);
+        Asked(then, Machete, "ACT_VM_DRAW").ShouldBe(2);
+
+        // Whatever is rolled: the machete's two swings, and the flamethrower's own idle, never the Dragon's Fury's, which is of the same activity today.
+        int[] Rolled(string model, string activity) =>
+        [
+            .. Enumerable.Range(0, (int)then.FactsOf(model).ShouldNotBeNull().ActivityTotalWeight.ShouldNotBeNull()(activity))
+                .Select(roll => Asked(then, model, activity, (ulong)roll)).Distinct().Order(),
+        ];
+
+        Rolled(Machete, "ACT_VM_HITCENTER").ShouldBe([3, 4]);
+        Rolled(Flamethrower, "ACT_VM_IDLE").ShouldBe([0]);
+
+        Asked(install.ModelFacts, Flamethrower, "ACT_VM_PRIMARYATTACK").ShouldBe(-1);
     }
 
     /// <remarks>
