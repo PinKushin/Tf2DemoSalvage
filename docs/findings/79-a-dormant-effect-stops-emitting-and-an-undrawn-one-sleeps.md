@@ -25,7 +25,7 @@ The functions keep their mangled symbols, so there was nothing to rename (D174).
   `StopEmission(false, false, false)`. Waking, it calls `StartEmission(false)`. That is the whole function.
 - **`CParticleCollection::Simulate(float, bool)`** (`0x000e62e0`) never reads `+0x68`. A dormant effect is
   simulated like any other. Its live particles age and die, and no new ones are born.
-- **`StopEmission`** (`0x000e7070`) sets `+0x69` and calls each emitter's `StopEmission`.
+- **`StopEmission`** (`0x000e7070`) clears `+0x68`, sets `+0x69` and calls each emitter's `StopEmission`.
   `C_OP_ContinuousEmitter::StopEmission` (`builtin_particle_emitters.obj`, `0x00067050`) sets a
   stopped flag in its context. **`StartEmission`** (`0x000e6fa0`) clears both flags. It calls each emitter's
   `StartEmission`, and the continuous emitter's version (`0x00067070`) calls a further virtual with
@@ -132,8 +132,9 @@ disassembly could not settle. Valve's own commented-out line names the cost, so 
 `SetDormant` checks emission-stopped (`+0x69`) only on entering dormancy. So the latch follows that rule:
 
 - An effect already stopped when its owner goes dormant never goes dormant, and does not wake.
-- A stop that lands inside the gap does not cancel the wake. `StartEmission` clears `+0x69`, so the effect
-  emits again afterwards.
+- A stop that lands inside the gap cancels the wake. `StopEmission` (`0x000e7070`) writes 0 to `+0x68` before it sets
+  `+0x69`, so the owner's return finds the dormant flag already clear and starts nothing. **This said the opposite until
+  2026-12-25** (B1036): it had read `SetDormant` and `StartEmission`, and of `StopEmission` only that it sets `+0x69`.
 
 Measured on synthetic systems, exact:
 

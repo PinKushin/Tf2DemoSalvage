@@ -195,6 +195,50 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
     }
 
     /// <summary>
+    /// An attachment of the weapon a player holds, merged onto him: `GetActiveWeapon()->GetAttachment( name )` as an effect asks it
+    /// (`tf_projectile_base.cpp:304-330`, B1032).
+    /// </summary>
+    /// <param name="shot">The frame asking.</param>
+    /// <param name="player">The player.</param>
+    /// <param name="weapon">The weapon.</param>
+    /// <param name="name">The attachment.</param>
+    /// <returns>
+    /// The point; null for a weapon with no model here, or whose model has none of that name, or whose holder has none: alone it would stand
+    /// at the map's origin.
+    /// </returns>
+    public ParticleControlPoint? WeaponPoint(ShotPoses shot, int player, int weapon, string name)
+    {
+        ArgumentNullException.ThrowIfNull(shot);
+
+        lock (_gate)
+        {
+            Ask(shot, player);
+
+            if (_asked.Add(weapon))
+            {
+                foreach (SceneProp held in shot.Equipment)
+                {
+                    if (held.EntityIndex == weapon)
+                    {
+                        // A follower is placed by the pass that has whom it follows in it, so he comes first in this one.
+                        _made.Clear();
+                        if (Dress(shot, player) && _made.Count > shot.Equipment.Count)
+                        {
+                            _made.RemoveRange(0, shot.Equipment.Count);
+                            _made.Add(held);
+                            _bodies.PoseForTrace(_made, models, shot.Seconds);
+                        }
+
+                        break;
+                    }
+                }
+            }
+
+            return _bodies.AttachmentPoint(weapon, name);
+        }
+    }
+
+    /// <summary>
     /// An attachment of a viewmodel as its event finds it (B963): by name on the weapon attached to the hands when there is
     /// one, else on the viewmodel itself (`CBaseViewModel::GetAttachment`, `baseviewmodel_shared.cpp:638-677`), else by number.
     /// </summary>
@@ -253,6 +297,27 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
 
     private void Pose(ShotPoses shot, int entity)
     {
+        _made.Clear();
+
+        if (Dress(shot, entity))
+        {
+            for (int at = shot.Equipment.Count; at < _made.Count; at++)
+            {
+                _bodies.PoseForTrace(_made[at], models, shot.Seconds);
+            }
+
+            return;
+        }
+
+        if (shot.Entity(entity) is { } prop)
+        {
+            _bodies.PoseForTrace(prop, models, shot.Seconds);
+        }
+    }
+
+    /// <summary>Fills <see cref="_made"/>, empty, with a frame's props and then a player's own; false for one who is no player there.</summary>
+    private bool Dress(ShotPoses shot, int entity)
+    {
         foreach (ScenePlayer player in shot.Players)
         {
             if (player.EntityIndex != entity)
@@ -266,21 +331,11 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
                 _bodies.HoldForTrace(model, models);
             }
 
-            _made.Clear();
             _made.AddRange(shot.Equipment);
             PlayerProps.Add([player], _made, shot.Appearance, _bodies, curTime: (float)shot.Seconds);
-
-            for (int at = shot.Equipment.Count; at < _made.Count; at++)
-            {
-                _bodies.PoseForTrace(_made[at], models, shot.Seconds);
-            }
-
-            return;
+            return true;
         }
 
-        if (shot.Entity(entity) is { } prop)
-        {
-            _bodies.PoseForTrace(prop, models, shot.Seconds);
-        }
+        return false;
     }
 }

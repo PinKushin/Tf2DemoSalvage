@@ -87,6 +87,67 @@ public sealed partial class TfWeaponPredictionConformanceTests
         list.OwnSounds.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// `FireNail` (`tf_weaponbase_gun.cpp:604-642`, B1032): one syringe from his eyes with an offset of (16, 6, -8), the pitch's spread drawn
+    /// before the yaw's, from the stream the crit's roll left. Predicted again it is not dispatched (`c_te.cpp:140-143`), but it takes its round.
+    /// </summary>
+    [TestCase(true, false, 6f)]
+    [TestCase(true, true, -6f)]
+    [TestCase(false, false, 6f)]
+    public void Run_ASyringeGunFiring_LeavesOneSyringe(bool firstTime, bool flipped, float aside)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFSyringeGun", reloadsSingly: false, clip: 5);
+        player.Team = Blue;
+        list.IntervalPerTick = 0.015f;
+
+        new TfWeaponPrediction(Guns(projectile: "projectile_syringe"), hooks: null, items: null) { FlipViewModels = () => flipped }
+            .Run(list, Aimed(10f), firstTime);
+
+        weapon.Weapon.Clip1.ShouldBe(4);
+        list.OwnShots.ShouldBeEmpty("it is no bullet");
+
+        if (!firstTime)
+        {
+            list.OwnSyringes.ShouldBeEmpty();
+            return;
+        }
+
+        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, "single_shot")]);
+        UniformRandomStream stream = new();
+        stream.MoveTo(new RandomStreamPosition(list.RandomStream.Seed, list.RandomStream.Drawn - 2));
+        (float pitch, float yaw) = (stream.RandomFloat(-1.5f, 1.5f), stream.RandomFloat(-1.5f, 1.5f));
+        list.OwnSyringes.ShouldHaveSingleItem().ShouldBe(new OwnSyringe(
+            Player, Blue, 667, 10f, new Vector3(100f, 200f, 365f), new Vector3(10f, 20f, 0f), new Vector3(16f, aside, -8f), (pitch, yaw), false));
+        pitch.ShouldNotBe(yaw, "the control: the order can be told");
+    }
+
+    /// <summary>`GetSpreadAngles` draws three of `rand()` for `projectile_spread_angle`, beside the shot's two of vstdlib's stream, and `centerfire_projectile` 1 puts it in the middle.</summary>
+    [Test]
+    public void Run_ASyringeGunWithItsOwnSpread_DrawsItsAnglesFirst()
+    {
+        (ClientEntityList list, ClientEntity player, _, _) = Build("CTFSyringeGun", reloadsSingly: false, clip: 5);
+        list.IntervalPerTick = 0.015f;
+
+        new TfWeaponPrediction(Guns(projectile: "projectile_syringe"), OwnAttribute(player, "projectile_spread_angle", 4f), items: null)
+            .Run(list, Aimed(10f), firstTime: true);
+
+        UniformRandomStream stream = new();
+        stream.MoveTo(new RandomStreamPosition(list.RandomStream.Seed, list.RandomStream.Drawn - 2));
+        OwnSyringe fired = list.OwnSyringes.ShouldHaveSingleItem();
+
+        // `rand()` from the start: 41, 18467 and 6334, the three numbers every program of Microsoft's that seeds nothing draws first.
+        const float Most = 32767f;
+        Vector3.Distance(fired.Angles, new Vector3(10f - 4f + (41 / Most * 8f), 20f - 4f + (18467 / Most * 8f), 0f)).ShouldBeLessThan(0.00001f);
+        list.Rand(0f, Most).ShouldBe(26500f, 0.01f, "the fourth: three were drawn");
+        fired.Spread.Pitch.ShouldBe(stream.RandomFloat(-1.5f, 1.5f));
+
+        (list, player, _, _) = Build("CTFSyringeGun", reloadsSingly: false, clip: 5);
+        list.IntervalPerTick = 0.015f;
+        new TfWeaponPrediction(Guns(projectile: "projectile_syringe"), OwnAttribute(player, "centerfire_projectile", 1f), items: null)
+            .Run(list, Aimed(10f), firstTime: true);
+        list.OwnSyringes.ShouldHaveSingleItem().Offset.Y.ShouldBe(0f);
+    }
+
     /// <summary>A refused command plays nothing: the port cannot say what the engine's left. The control is the test above it.</summary>
     [Test]
     public void Run_ARefusedShot_PlaysNothing()

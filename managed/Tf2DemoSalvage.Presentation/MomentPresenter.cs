@@ -406,7 +406,7 @@ public sealed class MomentPresenter
 
         source.PropsInto(_props);
         DrawsViewmodel = LocalPlayerVisibility.DrawsViewmodel(view.DrawViewmodel, _players, source.Recorder, view.Followed);
-        ClientShells.KeepOnly(_props, view.FirstPerson && DrawsViewmodel ? view.Followed : null);
+        ClientShells.KeepOnly(_props, view.FirstPerson ? view.Followed : null, DrawsViewmodel);
 
         // **What the read through this frame precached, loaded in this frame** (D283 group D, D286): `SetModel` loads a
         // `RES_PRELOAD` entry inside the message read, before the frame draws. From the whole record, so a seek past the

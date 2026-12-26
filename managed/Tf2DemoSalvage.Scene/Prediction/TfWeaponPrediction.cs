@@ -81,8 +81,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// And <see cref="Pdas"/>, whose attack switches away and refuses, and `CTFWeaponBuilder` and `CTFWeaponSapper`, whose
     /// attack is the server's placement and refuses, and whose secondary latches like a PDA's (`c_tf_weapon_builder.cpp:143-158`).
     /// And the Frontier Justice's `CTFShotgun_Revenge`, a shotgun whose shot refuses when it would spend a revenge crit, and
-    /// the Loose Cannon's `CTFCannon`, the grenade launcher whose charge lights a fuse. And `CTFSyringeGun`, whose shot makes
-    /// a client projectile and refuses (<c>FireProjectile</c>). And the Shortstop's `CTFPistol_ScoutPrimary`, a pistol
+    /// the Loose Cannon's `CTFCannon`, the grenade launcher whose charge lights a fuse. And `CTFSyringeGun`, whose shot leaves
+    /// a client projectile on the list (<c>FireNail</c>). And the Shortstop's `CTFPistol_ScoutPrimary`, a pistol
     /// whose secondary shoves. And `CTFRevolver`, whose crit, reload and shot follow its own rules. And the Cleaner's
     /// Carbine's `CTFChargedSMG`, the SMG whose secondary adds a condition and refuses with every gun's. And the Crusader's
     /// Crossbow's `CTFCrossbow`, the rocket launcher whose held secondary blocks the shot and whose milk bolt refuses. And
@@ -445,6 +445,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private const int ProjectileJar = 7, ProjectileJarMilk = 10, ProjectileCleaver = 15, ProjectileThrowable = 20, ProjectileFestiveJar = 22,
             ProjectileBreadJarate = 24, ProjectileBreadMadMilk = 25, ProjectileJarGas = 29;
 
+        private const int ProjectileSyringe = 5; // TF_PROJECTILE_SYRINGE, `FireNail`
+
         private const int ProjectileFlare = 6, ProjectileArrow = 8, ProjectileHealingBolt = 11, ProjectileRepairBolt = 18, ProjectileFestiveArrow = 19, ProjectileFestiveHealingBolt = 23;
         private const float CritChance = 0.02f, CritDurationRapid = 2f, CritMultiplier = 3f; // TF_DAMAGE_CRIT_*, tf_shareddefs.h:146-156
         private const float RandomRange = 10000f; // WEAPON_RANDOM_RANGE, tf_weaponbase.h:809
@@ -512,6 +514,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>What the command played, handed on as it commits: a refused one's is not known.</summary>
         private readonly List<OwnSound> _sounds = [];
         private SceneShot? _shot;
+        private OwnSyringe? _syringe;
         private readonly List<OwnSmack> _smacks = [];
 
         /// <summary>`Weapon_ShootPosition()` after the command's move (`baseplayer_shared.cpp:817-820`).</summary>
@@ -712,6 +715,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (_shot is { } shot)
             {
                 _list.AddOwnShot(new OwnShot(shot, _firstTime));
+            }
+
+            // `te->DispatchEffect` is held back when predicted again, as a sound is (`c_te.cpp:140-143`).
+            if (_firstTime && _syringe is { } syringe)
+            {
+                _list.AddOwnSyringe(syringe);
             }
 
             foreach (OwnSmack smack in _firstTime ? _smacks : [])
@@ -2943,7 +2952,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 or ProjectileBreadJarate or ProjectileBreadMadMilk or ProjectileJarGas;
             if (!jar && projectile
                     is not (ProjectileBullet or ProjectileRocket or ProjectilePipe or ProjectilePipeRemote or ProjectilePipePractice or ProjectileCannonball
-                        or ProjectileFlare or ProjectileArrow or ProjectileHealingBolt or ProjectileRepairBolt or ProjectileFestiveArrow or ProjectileFestiveHealingBolt)
+                        or ProjectileFlare or ProjectileArrow or ProjectileHealingBolt or ProjectileRepairBolt or ProjectileFestiveArrow or ProjectileFestiveHealingBolt
+                        or ProjectileSyringe)
                 && Refuse())
             {
                 return;
@@ -2976,6 +2986,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (projectile == ProjectileBullet && BulletWeaponIds.TryGetValue(_className, out int weaponId))
             {
                 FireBullet(weaponId);
+            }
+            else if (projectile == ProjectileSyringe)
+            {
+                FireNail();
             }
 
             if (_sent.Clip1 != -1)
@@ -3078,6 +3092,36 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     Beam = Beam(new Vector3(x, y, z)),
                 },
             };
+        }
+
+        /// <summary>
+        /// `CTFWeaponBaseGun::FireNail` (`tf_weaponbase_gun.cpp:604-642`) with what of `GetProjectileFireSetup` (`tf_weaponbase.cpp:5745-5809`)
+        /// needs no trace, and `GetSpreadAngles` (`:5814-5845`), whose draws come first. `GetProjectileSpread` is 0 and has no override
+        /// a syringe gun reaches.
+        /// </summary>
+        private void FireNail()
+        {
+            const float Spread = 1.5f;
+            Vector3 angles = ViewAngles;
+            float wide = OnWeapon("projectile_spread_angle", 0f);
+            if (wide != 0f)
+            {
+                // `RandomAngle` draws all three, and the roll is then zeroed; by the C library's `rand()` (`vector.h:556-562`, `:1939-1945`), so
+                // vstdlib's stream does not move. The overload's penalty is a rocket launcher's.
+                angles += new Vector3(_list.Rand(-wide, wide), _list.Rand(-wide, wide), 0f);
+                _ = _list.Rand(-wide, wide);
+            }
+
+            float aside = OnWeapon("centerfire_projectile", 0f) is 1f ? 0f : 6f;
+            bool itemFlips = _item.DefinitionIndex is { } definition && _owner._items?.FlipsViewmodel(definition) is true;
+            Vector3 offset = new(16f, itemFlips != _owner.FlipViewModels() ? -aside : aside, -8f);
+
+            float pitch = Drawn(Spread);
+            float yaw = Drawn(Spread);
+            _syringe = new OwnSyringe(
+                _player.Index, _player.Team, (int)(0.5f + (_now / _list.IntervalPerTick)), _now, Eye, angles, offset, (pitch, yaw), _local.CurrentAttackIsCrit);
+
+            float Drawn(float most) => _owner._random.RandomFloat(-most, most);
         }
 
         /// <summary>

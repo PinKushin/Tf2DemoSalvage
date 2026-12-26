@@ -244,7 +244,7 @@ public sealed class EffectDispatchFeedConformanceTests
         feed.Orphan(7, "Steam", 100, updates: true);
         Feed(feed, 100, ParticleEffect, 8, 1);
         Feed(feed, 100, ParticleEffect, 7, 1);
-        feed.ForgetOrphans();
+        feed.BeginFrame();
         Feed(feed, 100, ParticleEffect, 7, 1);
 
         feed.Stops.ShouldBe([null, 100, null]);

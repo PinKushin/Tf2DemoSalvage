@@ -11,6 +11,7 @@ public sealed class ShippedMapsTests
     public void All_EveryVersion_HasTwoHttpsHostsAndAWholeHash()
     {
         ShippedMaps.All.ShouldNotBeEmpty();
+        ShippedMaps.All.Select(map => (map.Name, map.Hash)).ShouldBeUnique();
 
         foreach (ShippedMap map in ShippedMaps.All)
         {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -354,6 +355,40 @@ public sealed class ProjectileTrailsConformanceTests
         client.Made.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// `CTFProjectile_BallOfFire` (`tf_projectile_dragons_fury.cpp:454-503`, B1032): its think asks once for the client's own, `m_vecSpawnOrigin` and
+    /// `m_vecInitialVelocity`, once the interpolation has passed. Its model with no `empty` attachment, as the one TF2 sends, waits for nothing.
+    /// </summary>
+    [TestCase(Red, false, true, 107, "projectile_fireball")]
+    [TestCase(Red, false, false, 100, "projectile_fireball")]
+    [TestCase(Red, true, false, 100, "projectile_fireball_crit_red")]
+    [TestCase(Blue, true, false, 100, "projectile_fireball_crit_blue")]
+    public void Think_ADragonsFuryShot_AsksOnceForTheClientsOwn(int team, bool critical, bool empty, int asked, string system)
+    {
+        Client client = new(empty: empty) { Interpolation = 0.1f };
+        List<(int Tick, ClientFireball Fireball)> made = [];
+
+        for (int tick = 100; tick < 130; tick++)
+        {
+            client.List.ForgetFiredEvents();
+            client.Frame(tick, "CTFProjectile_BallOfFire", team, critical: critical);
+            made.AddRange(client.List.Fireballs.Select(one => (tick, one)));
+        }
+
+        made.ShouldBe([(asked, new ClientFireball(Shot, Owner, system, new Vector3(1f, 2f, 3f), new Vector3(3000f, 0f, 5f)))]);
+    }
+
+    /// <summary>The control: a rocket's think asks for none.</summary>
+    [Test]
+    public void Think_ARocket_AsksForNoFireball()
+    {
+        Client client = new();
+
+        client.Frame(100, "CTFProjectile_Rocket", Red);
+
+        client.List.Fireballs.ShouldBeEmpty();
+    }
+
     [TestCase(Red, "healshot_trail_red")]
     [TestCase(Blue, "healshot_trail_blue")]
     public void DataChanged_AHealingBolt_HasItsTrail(int team, string system)
@@ -433,12 +468,12 @@ public sealed class ProjectileTrailsConformanceTests
 
         public Client(
             string? hooked = null, float answer = 1f, bool halloween = false, bool spelled = false, bool attachments = true,
-            string launcher = "CTFRocketLauncher", Func<float, float, float, int>? contents = null)
+            string launcher = "CTFRocketLauncher", Func<float, float, float, int>? contents = null, bool empty = false)
         {
             _spelled = spelled;
             ModelFacts facts = new([false], StaticProp: false, SequenceLoops: null)
             {
-                LookupAttachment = name => attachments ? name switch { "trail" => Tail, "muzzle" => Muzzle, _ => 0 } : 0,
+                LookupAttachment = name => attachments ? name switch { "trail" => Tail, "muzzle" => Muzzle, "empty" when empty => 1, _ => 0 } : 0,
             };
             List = new ClientEntityList(_ => true, _ => facts)
             {
@@ -468,6 +503,9 @@ public sealed class ProjectileTrailsConformanceTests
         }
 
         public ClientEntityList List { get; }
+
+        /// <summary>`GetInterpolationAmount( 0 )`, seconds.</summary>
+        public float Interpolation { get; init; }
 
         /// <summary>The conditions the shooter is under.</summary>
         public IReadOnlyCollection<int> Conditions { get; init; } = [];
@@ -527,12 +565,14 @@ public sealed class ProjectileTrailsConformanceTests
                 Int(11, "DT_TFProjectile_Arrow", "m_bArrowAlight", alight ? 1 : 0),
                 Int(12, "DT_TFProjectile_EnergyBall", "m_bChargedShot", charged ? 1 : 0),
                 Of(13, "DT_TFProjectile_EnergyBall", "m_vColor1", PropertyValue.FromVector(0.1f, 0.2f, 0.3f), SendPropType.Vector),
-                Of(14, "DT_TFProjectile_EnergyBall", "m_vColor2", PropertyValue.FromVector(0.4f, 0.5f, 0.6f), SendPropType.Vector)]));
+                Of(14, "DT_TFProjectile_EnergyBall", "m_vColor2", PropertyValue.FromVector(0.4f, 0.5f, 0.6f), SendPropType.Vector),
+                Of(15, "DT_TFProjectile_BallOfFire", "m_vecSpawnOrigin", PropertyValue.FromVector(1f, 2f, 3f), SendPropType.Vector),
+                Of(16, "DT_TFProjectile_BallOfFire", "m_vecInitialVelocity", PropertyValue.FromVector(3000f, 0f, 5f), SendPropType.Vector)]));
             _made++;
             List.FrameTick = tick;
             List.InterpolateServerEntities(clock, interpolate: true, extrapolate: false);
             List.ProcessOnDataChangedEvents(clock.CurTime, static _ => new ScenePlayer());
-            List.PerformThinkFunctions(clock.CurTime);
+            List.PerformThinkFunctions(clock.CurTime, interpolation: Interpolation);
             List.Simulate(clock, Interval);
         }
 

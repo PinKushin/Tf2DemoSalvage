@@ -115,8 +115,11 @@ public sealed class OwnShotsCorpusTests
         PlayTo(rig, Bonesaw + 5);
 
         SceneSound hit = rig.Sounds.Made.Where(static one => one.Name.Contains("cbar_hit", StringComparison.OrdinalIgnoreCase)).ShouldHaveSingleItem();
-        ShotImpact mark = rig.Shots.Impacts.Where(static one => !one.FromServer && one.DamageType == Club).ShouldHaveSingleItem();
-        (hit.Tick, mark.Tick, mark.Struck).ShouldBe((Bonesaw, Bonesaw, null));
+        hit.Tick.ShouldBe(Bonesaw);
+
+        // And before it a frying pan of his at 3368, 14 ticks after its swing, which sounds as a pan.
+        rig.Shots.Impacts.Where(static one => !one.FromServer && one.DamageType == Club).Select(static one => (one.Tick, one.Struck))
+            .ShouldBe([(3368, null), (Bonesaw, null)]);
     }
 
     /// <summary>
@@ -135,6 +138,74 @@ public sealed class OwnShotsCorpusTests
             .ShouldBe(["4483 common/wpn_denyselect.wav", "4656 )weapons/stickybomblauncher_det.wav"]);
         host.Sounds.Where(one => Sticky(one) && one.EntityIndex == host.Entities!.LocalPlayer).ShouldBeEmpty("the server left him out");
         host.Sounds.Any(one => one.EntityIndex == host.Entities!.LocalPlayer).ShouldBeTrue("the control: it does carry others of his");
+    }
+
+    /// <summary>
+    /// What a real demo sends of the shots the client makes (B1032): every syringe of the first 1,900 ticks of a match flies, from the gun of the
+    /// one who fired it and not the place sent, with a trail; and most strike something by then.
+    /// </summary>
+    [Test]
+    public void Frames_OfAMatchWithMedics_FlyEverySyringeSentFromItsGun()
+    {
+        OwnShotsRig rig = Rig("demostf-koth_product_final-2026-08-07");
+        List<(float X, float Y, float Z)> sent = [];
+        int read = 0;
+        bool asserted = false;
+
+        foreach ((DemoHost host, HostFrame _) in rig.Frames().TakeWhile(static at => at.Host.PlaybackTick <= 1900))
+        {
+            for (IReadOnlyList<SceneEffectDispatch> all = host.Effects.Dispatches.All; read < all.Count; read++)
+            {
+                if (host.EffectName(all[read].Name) == "ClientProjectile_Syringe")
+                {
+                    sent.Add(all[read].Origin);
+                }
+            }
+
+            if (host.PlaybackTick < 1900)
+            {
+                continue;
+            }
+
+            List<(float CurTime, float X, float Y, float Z)> made = [.. host.Effects.Dispatches.Created
+                .Where(static one => one.System?.StartsWith("nailtrails_medic_", StringComparison.Ordinal) is true).Select(static one => one.Projectile!.Value)];
+            sent.Count.ShouldBeGreaterThan(20, "the control: the demo sends some");
+            made.Count.ShouldBe(sent.Count);
+
+            // The third, at tick 18, is of a man killed since he fired it: he holds no weapon, and it leaves the place sent.
+            List<float> away = [.. made.Zip(sent, Away)];
+            away[2].ShouldBe(0f);
+            away.RemoveAt(2);
+            away.Min().ShouldBeGreaterThan(1f, "not the place sent");
+            away.Max().ShouldBeLessThan(60f);
+            rig.Shots.Impacts.Count(static one => one.Shot >= 1 << 23).ShouldBeGreaterThan(sent.Count / 2);
+            asserted = true;
+        }
+
+        asserted.ShouldBeTrue("a frame fell on the last tick");
+
+        rig.Shells.Refusals.Keys.ShouldNotContain("no player or model for a syringe");
+
+        static float Away((float CurTime, float X, float Y, float Z) from, (float X, float Y, float Z) to) =>
+            MathF.Sqrt(MathF.Pow(from.X - to.X, 2f) + MathF.Pow(from.Y - to.Y, 2f) + MathF.Pow(from.Z - to.Z, 2f));
+    }
+
+    /// <summary>The first Dragon's Fury shot of a public server's demo, at tick 5833, is one fireball of the client's, unseen but for its fire.</summary>
+    [Test]
+    public void Frames_ToADragonsFuryShot_FlyItsFireball()
+    {
+        OwnShotsRig rig = Rig("tf2-2026-pub-pov-clean");
+        List<SceneEffectDispatch> made = [];
+        float fastest = 0f;
+
+        foreach ((DemoHost host, HostFrame _) in rig.Frames().TakeWhile(static at => at.Host.PlaybackTick <= 5840))
+        {
+            made = [.. host.Effects.Dispatches.Created.Where(static one => one.System?.StartsWith("projectile_fireball", StringComparison.Ordinal) is true)];
+            fastest = rig.Shells.Shells.Where(static one => one.Flight is { Debris: true, Drawn: false }).Aggregate(fastest, static (most, one) => MathF.Max(most, one.Velocity.Length()));
+        }
+
+        made.ShouldHaveSingleItem().Tick.ShouldBeInRange(5830, 5837);
+        fastest.ShouldBe(3000f, 5f);
     }
 
     private static DemoHost PlayTo(OwnShotsRig rig, int tick)

@@ -794,7 +794,7 @@ public sealed class BurstEffects
         if (playing || !_drawn.Holds(tick))
         {
             _drawn.Keep(tick, players, dormant);
-            KeepShots((source as DemoMoments)?.Host?.Entities, tick, posed: true);
+            KeepShotsOf((source as DemoMoments)?.Host?.Entities, tick, posed: true);
         }
     }
 
@@ -806,7 +806,7 @@ public sealed class BurstEffects
     {
         ForgetOthers(source);
         _drawn.Keep(tick, [], []);
-        KeepShots(source.Host?.Entities, tick, posed: false);
+        KeepShotsOf(source.Host?.Entities, tick, posed: false);
     }
 
     private void ForgetOthers(IMomentSource source)
@@ -819,7 +819,7 @@ public sealed class BurstEffects
     }
 
     /// <summary>The same of every projectile, for the trails (B1025); undrawn, by its place alone.</summary>
-    private void KeepShots(ClientEntityList? entities, int tick, bool posed)
+    internal void KeepShotsOf(ClientEntityList? entities, int tick, bool posed)
     {
         if (entities is null)
         {
@@ -836,6 +836,19 @@ public sealed class BurstEffects
                     made,
                     (posed ? _models.AbsOrigin(entity.Index) : null) ?? StandsAt(entity),
                     posed && entity.Projectile == ProjectileKind.Rocket ? _models.AttachmentPoint(entity.Index, tail) : null));
+            }
+        }
+
+        // And of those the client flies itself (B1032), which no list of entities has.
+        // By index: an interface's enumerator is boxed, and a casing lies there for ten seconds of frames.
+        if (entities.ClientTempModels is ClientShells { Shells: { } shells })
+        {
+            for (int index = 0; index < shells.Count; index++)
+            {
+                if (shells[index] is { Flight: { } flight } shell)
+                {
+                    _drawn.KeepShot(tick, shell.Entity, new DrawnShot(flight.Born, StandsAt(shell), null));
+                }
             }
         }
     }
@@ -2906,6 +2919,12 @@ public sealed class BurstEffects
                 : _models.AbsOrigin(dispatch.Entity) ?? StandsAt(entity);
         }
 
+        if (ClientShells.IsShell(dispatch.Entity) &&
+            (_frame.Entities?.ClientTempModels as ClientShells)?.Flying(dispatch.Entity, born) is { } flown)
+        {
+            return StandsAt(flown);
+        }
+
         return _drawn.LastShot(_frame.Tick, dispatch.Entity, born) is { } last ? HeldBy(dispatch, last) : null;
     }
 
@@ -2925,6 +2944,13 @@ public sealed class BurstEffects
     /// <summary>Where an entity with no model, so never posed, stands: its `GetAbsOrigin()` and the axes of its `GetAbsAngles()`.</summary>
     private static ParticleControlPoint StandsAt(ClientEntity entity) =>
         Turned(default(SceneEffectDispatch) with { Origin = entity.AbsOrigin, Angles = entity.AbsAngles });
+
+    /// <summary>The same of a projectile the client flies itself.</summary>
+    private static ParticleControlPoint StandsAt(ThrownShell shell) => Turned(default(SceneEffectDispatch) with
+    {
+        Origin = (shell.Origin.X, shell.Origin.Y, shell.Origin.Z),
+        Angles = (shell.Angles.X, shell.Angles.Y, shell.Angles.Z),
+    });
 
     /// <summary>`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2` (`effect_dispatch_data.h:37-38`, `c_particle_system.cpp:246-251`); null for none.</summary>
     private static List<(int Point, ParticleControlPoint At)>? ColoursOf(SceneEffectDispatch dispatch) => dispatch.CustomColours
@@ -3009,18 +3035,19 @@ public sealed class BurstEffects
             return ViewModelPoint(held);
         }
 
-        if (dispatch.Projectile is { } born)
-        {
-            return ShotPoint(dispatch, born);
-        }
-
         // **What a player's animation makes is seen from outside him alone**: the view in his eyes takes his render handle, and
         // `DoAnimationEvents` returns for one with none (`c_baseanimating.cpp:3567-3572`). The one made for his eyes is the
-        // other way about. By where the view is now, as the shells are, since nothing says where it was before a seek.
-        if (dispatch is { System: not null, WhoeverWatches: false } &&
+        // other way about. By where the view is now, as the shells are, since nothing says where it was before a seek. A projectile's is
+        // every view's, but for the recorder's own syringe, made once for each (B1032).
+        if (dispatch is { System: not null, WhoeverWatches: false } && (dispatch.Projectile is null || dispatch.Bearer is not null) &&
             (_frame.FirstPerson && _frame.Followed == (dispatch.Bearer ?? dispatch.Entity)) != dispatch.InEyesOf is not null)
         {
             return null;
+        }
+
+        if (dispatch.Projectile is { } born)
+        {
+            return ShotPoint(dispatch, born);
         }
 
         // One made by the client that stays where it was made knows where: no pose is asked, so a seek past it agrees.

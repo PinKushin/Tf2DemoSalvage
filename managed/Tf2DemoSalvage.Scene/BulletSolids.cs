@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Core.Scene;
@@ -189,6 +190,19 @@ public static class BulletSolids
         }
 
         return solids;
+    }
+
+    /// <summary>
+    /// Those a `COLLISION_GROUP_DEBRIS` trace meets: `COLLISION_GROUP_NONE` and `COLLISION_GROUP_PUSHAWAY` alone
+    /// (`CGameRules::ShouldCollide`, `gamerules.cpp:692-717`).
+    /// </summary>
+    /// <param name="solids">Those a trace of `COLLISION_GROUP_NONE` can meet.</param>
+    /// <returns>The ones left.</returns>
+    internal static IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> MetByDebris(
+        IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids)
+    {
+        const int None = 0, PushAway = 17;
+        return [.. solids.Where(static solid => solid.Prop.Collision?.CollisionGroup is None or PushAway)];
     }
 
     /// <summary>The first of them a bullet meets before the world stops it, or null.</summary>

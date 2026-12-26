@@ -113,6 +113,87 @@ public sealed class ParticleKillConformanceTests
     }
 
     /// <remarks>
+    /// B1036: `StopEmission` sets +0x10 of each emitter's context, and `C_OP_ContinuousEmitter::MayCreateMoreParticles` (`0x00067430`) is false
+    /// then whatever its duration, so one that emits for ever is finished once stopped and empty, and not while it is dormant.
+    /// </remarks>
+    [Test]
+    public void Finished_AnEndlessEmitterStopped_IsTrueOnceEmpty()
+    {
+        ParticleEffect effect = new(System() with { Emitters = [new ParticleFunction("emit_continuously", "emit", Empty)] });
+        effect.Step(Origin, 0f);
+        bool running = effect.Finished;
+
+        effect.Stopped = true;
+        bool stopped = effect.Finished;
+        effect.Dormant = true;
+
+        (running, stopped, effect.Finished).ShouldBe((false, true, false));
+        effect.Empty.ShouldBeTrue("the control: nothing was born in no time");
+    }
+
+    /// <remarks>
+    /// `C_OP_InstantaneousEmitter::StopEmission` writes 0 to what it owes, which is all its `MayCreateMoreParticles` asks (`[0] > 0`): a burst
+    /// stopped before its start time never fires, and its effect is finished.
+    /// </remarks>
+    [Test]
+    public void Finished_ABurstStoppedBeforeItFires_IsTrue()
+    {
+        ParticleEffect effect = new(System() with
+        {
+            Emitters = [new ParticleFunction("emit_instantaneously", "emit", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+            {
+                ["num_to_emit"] = new DmxValue(DmxAttributeType.Whole, 5d),
+                ["emission_start_time"] = new DmxValue(DmxAttributeType.Real, 1d),
+            })],
+        });
+        effect.Step(Origin, 0.1f);
+        bool waiting = effect.Finished;
+
+        effect.Stopped = true;
+
+        (waiting, effect.Finished).ShouldBe((false, true));
+        effect.Fade(2f);
+        effect.Particles.Count.ShouldBe(0, "past its start time, and none born");
+    }
+
+    /// <remarks>
+    /// `IsFinished` asks each child in full: a stopped parent with none of its own waits for its child's last particle, and for a child its delay
+    /// still holds, whose first-frame flag is set until it is simulated.
+    /// </remarks>
+    [TestCase(0f, 0.2f, 1.5f)]
+    [TestCase(0.5f, 0.2f, 0.4f)]
+    public void Finished_AStoppedParentOfAChild_IsTrueOnceTheChildIs(float delay, float before, float after)
+    {
+        ParticleSystem child = System("Lifespan Decay") with { Name = "child" };
+        ParticleSystem parent = System() with { Emitters = [], Children = [new ParticleChild("child", delay)] };
+        ParticleEffect effect = new(parent, new Dictionary<string, ParticleSystem>(StringComparer.Ordinal) { ["child"] = child });
+        effect.Step(Origin, 0f);
+        effect.Step(Origin, before);
+        effect.Children[0].Particles.Count.ShouldBe(delay > 0f ? 0 : 13, "the control: 66 a second, or none while it waits");
+
+        effect.Stopped = true;
+        bool stopped = effect.Finished;
+        effect.Fade(after);
+
+        // The call that ends its delay simulates it not at all (`ParticleChildConformanceTests`); the one after does.
+        effect.Fade(0.015f);
+
+        (stopped, effect.Finished).ShouldBe((false, true));
+    }
+
+    /// <remarks>Stopped as it is made, it still has its first-frame flag, and is finished after the `Simulate( 0.0f )` that clears it.</remarks>
+    [Test]
+    public void Finished_StoppedBeforeItsFirstSimulate_IsTrueOnlyAfterIt()
+    {
+        ParticleEffect effect = new(System()) { Stopped = true };
+        bool made = effect.Finished;
+
+        effect.Fade(0f);
+
+        (made, effect.Finished).ShouldBe((false, true));
+    }
+
+    /// <remarks>
     /// `emission_rate` unpacks with the default `"100"` (`DmxElementUnpackInit&lt;C_OP_ContinuousEmitter&gt;`, +0x40). A
     /// map's pakfile manifest (B554) can ship a system that leaves it out: it emits 100 a second and is not finished.
     /// </remarks>

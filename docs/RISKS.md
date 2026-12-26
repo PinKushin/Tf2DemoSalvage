@@ -47827,13 +47827,41 @@ whose hash the demo recorded (`MapProvider.Installed(demo)`). So on a demo of a 
 or counts against the map answers for another map than the one drawn. `map-version` is the exception, and says which demos those
 are. **Fix shape**: `ProbeInstall` takes the demo and asks `Installed`; each probe that has a demo passes it.
 
-## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN
+## B1042 — a recorder's taunt is watched from inside his head: there is no taunt camera (2026-12-25) — OPEN
+
+*Read*: in a point-of-view demo TF2 plays the recorder's own client, whose `C_TFPlayer::HandleTaunting` (`c_tf_player.cpp:5677-5739`) turns his
+camera to outside him with `TurnOnTauntCam`, and back with `TurnOffTauntCam`, `TauntCamInterpolation` moving it between the two. It is on while he
+taunts, is stunned under control, has lost the round, waits for a high five or has `m_nForceTauntCam`, and under the bomb head, giant, tiny,
+ghost, kart, melee-only and swimming curse conditions. `tf_taunt_first_person` turns it off.
+
+Here his view stays in his eyes through all of them. Noted as not built under B989 and B882, and found again in B1032's review.
+**Not established**: whether TF2's demo playback overrides it with the recorded view, which a film of TF2 on a point-of-view demo with a taunt settles.
+
+## B1041 — an old demo's weapon that today's TF2 no longer ships is drawn as Valve's ERROR sign (2026-12-25) — OPEN
+
+*Observed*: `tf2-2009-build3862-spec-pov-cp_granary` at tick 3300, first person: the stock flamethrower is the red letters of `models/error.mdl`, over the
+top of the view. The demo names `models/weapons/v_models/v_flamethrower_pyro.mdl`, and no VPK or folder of today's TF2 has it. That is B157 doing
+as asked, and what today's TF2 would draw; the 2009 game drew the flamethrower, which is the parity target (B380). A beta tester who films old demos in TF2
+named the same signs.
+
+*Exploratory* (a script over 13 demos' model precache, 2009 to 2026, not committed): each asks for 4 to 32 models by names today's TF2 has not, before
+its own doubled slashes are taken out. Real ones: the flamethrower and the machete in the hand and in the world (2009, 2010), the festive and botkiller parts of
+weapons (`xms_*_v`, `fob_*_v`), the Sticky Jumper, the Winger and Pretty Boy's in third person, the plate steak. A name in the precache is not yet a model
+on screen.
+
+*Two ways*: the period's own files, hosted as old maps are (D299), which also brings the animations their numbers belong to (B380's open half); or today's model for the
+same item, which looks wrong for its year and needs its numbers translated. The owner's to choose.
+
+## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); seven of `cp_snakewater_final1` hosted, the rest to be looked for
 
 *Measured* (finding 43's census, the `map-version` probe over lcor): of the 120 map versions our 871 demos recorded, 45 have a
 copy on the owner's machine in another version only, so those demos are drawn on the wrong one with B894's notice. Among them
 two of `cp_badlands` (165 demos), `cp_granary` (76) and `cp_process_final` (49), and January 2021's `cp_snakewater_final1`;
 summer 2021's, whose demos were not in lcor yet, makes 46.
-**Nobody has looked for them yet.** Where to look: period TF2 builds, old FastDL servers and their archived copies, and Steam by
+**Seven versions of `cp_snakewater_final1` are hosted since 2026-12-25** (`ShippedMaps`), six of them from an archive a beta tester passed on. An eighth,
+`88EFA6EC38367DE5EA00FBCCCE5052B8`, is not found: two demos of a tester's archive have it, one of 2016-04-09.
+*Measured* by the probe that day, eight demos in lcor get their own map by it: six on revision 2917 and two on 2363.
+**Nobody has looked for the others yet.** Where to look: period TF2 builds, old FastDL servers and their archived copies, and Steam by
 manifest (B894's note on D161). A file found goes on `ShippedMaps`' list after the owner approves it (D299).
 
 ## B893 — the `res`, `scheme` and `hud` probes do not read the viewer's chosen HUD (2026-11-27) — OPEN
@@ -50857,18 +50885,81 @@ any of them. *Measured* for the recorder: 217 minigun shots on `Demo1_117000_Hea
 other players' are missing too, from the same code; neither was listened to nor looked at. beta.71 was not checked. *Fix to
 try*: a step per weapon on the host's frame, as the medigun's loops have (B945 found this).
 
-## B1032 — projectiles the client makes itself are not drawn at all: syringes, the Dragon's Fury's fireball, old demos' Bison and Pomson shots (2026-12-25) — OPEN
+## B1036 — a stopped trail is kept and offered for 660 ticks, where the engine removes it as its last particle dies (2026-12-25) — FIXED
 
-*Read* (published source): the server hides these and tells the client to make its own, a `C_LocalTempEntity` with a trail on it:
-- a syringe, from the effect `ClientProjectile_Syringe` (`tf_projectile_nail.cpp:58`, `:109-175`): from the gun's `muzzle` for anyone but the recorder
-  (`tf_projectile_base.cpp:304-330`), under gravity, `nailtrails_medic_*` or what its item names, stuck in the wall it hits;
-- the Dragon's Fury's shot, from its networked entity, once the watcher's interpolation has passed (`tf_projectile_dragons_fury.cpp:458-513`):
-  `projectile_fireball`, or a crit's in the team's color, for 2 seconds;
-- the Bison's and the Pomson's rings in demos made before they were networked (`tf_projectile_energy_ring.cpp:387-441`).
+*Read* (the binary, finding 82, row 17): `IsFinished` asks each emitter's `MayCreateMoreParticles` (`0x00067430`), false once its emission is stopped. *Read
+here*: `ParticleEffect.Finished` answered by the emitter's duration alone, so an endless one stopped and empty was not finished, and was offered and stepped until
+660 ticks past its stop: 34 to 42 syringe trails at a time with few syringes in the air (`docs/measurements/2026-12-25-client-projectiles.md`). So was a trail of
+B1025 whose projectile had stopped it and was still there; one whose projectile had gone ended on `Empty` already.
 
-*Read here*: nothing in `managed/` names any of the three effects or the fireball's systems; found with B1025. *Not looked at*, and beta.71 was not
-checked. *Fix to try*: `ClientShells` moves temporary entities already; these need its flight, a hit on players and buildings, the wall's impact, and a
-trail that follows them.
+**Fixed with B1032**: `ParticleEffect.Stopped`, which `ParticleEffects` sets as it steps one, ends it and its children as they empty. *Disassembled*
+(`builtin_particle_emitters.obj`): a stop also zeroes what a burst still owes, so one that has not fired never does; a child still waiting on its delay keeps the
+effect until it has been simulated once.
+
+**The same reading found a stopped effect waking.** `CParticleCollection::StopEmission` (`0x000e7070`) clears the dormant flag, so an effect stopped while its owner
+was out of sight does not start again when he returns. Ours did, and a test and finding 79 said that it should, from `SetDormant` read alone. Fixed with it.
+
+*Why B592's recorded fingerprint moved, measured frame by frame*: in 94 of its 3,000 made-up frames one `rocketjump_smoke`, stopped before its first particle, is
+finished where it was kept. No other effect changes, and as many are built. The two B1025 fixtures stopped the same smoke 5 ticks old, before the first of its
+ten particles a second; they stop it at 15 now.
+
+## B1035 — probes ask `DemoAppearance.Ensure` with no face feed, which answers "no appearance" (2026-12-25) — OPEN
+
+*Measured*: with `demo: null` it returns `DemoAppearance.None`, so in a probe that builds its own bodies no player has a model, a bullet meets his box and
+not his hitboxes, and an activity is not translated by his weapon's role. `OwnShotsRig` did it, and passed no precache list either; both are fixed with B1032, and
+the rig then heard and marked a demoman's pan hitting a wall (tick 3368 of `tf2ds_specimen-2026-10-02`) that it had missed. **B945's counts of traced
+impacts were taken with the old rig.** *Still so*: `ProbeInstall.Play`, `ShellProbe`, `SolidHitProbe`, `CorpseProbe`, `FlexExtentProbe`, probably
+`AnimationEventProbe` and `BodygroupProbe`, and two corpus tests (`CorpusEconParticleTests`, `CorpusMainThreadReadsInPlayTests`). The viewer is not affected.
+
+## B1034 — a Dragon's Fury shot passing close by makes no whoosh (2026-12-25) — OPEN
+
+*Read* (`tf_projectile_dragons_fury.cpp:532-536`): its think asks `UTIL_BPerformNearMiss( this, "Weapon_DragonsFury.Nearmiss", 200.f )` every 0.05 seconds until
+it has, for every one but the local player's own. *Read here*: nothing in `managed/` names the sound. Found with B1032; not listened to.
+
+## B1032 — projectiles the client makes itself are not drawn at all: syringes, the Dragon's Fury's fireball, old demos' Bison and Pomson shots (2026-12-25) — FIXED
+
+**All are ported, and every kind today's TF2 can show was compared with it and matches by eye**, though not from every view (below). The reading, and what in it is odd: finding 125.
+beta.71 drew none of them (its code names none of the effects), so it is no regression.
+
+| | the demo carries | TF2's client makes | here |
+|---|---|---|---|
+| syringe, another player's | `ClientProjectile_Syringe`: 392 on `demostf-koth_product_final-2026-08-07` | one from the gun's `muzzle`, with its team's or crit's trail | the same: 349 of the 349 up to tick 45000, a median of 33 units from his eyes, crouched or not, and 46 at most |
+| syringe, the recorder's | nothing | one as he predicts the shot, from his eyes, or from the muzzle in a view from outside him | both, each for its view (`docs/ABOVE-VALVE.md`): 11, 8, 8 and 8 shots on four demos |
+| Dragon's Fury | the entity, with a rocket's model that is not drawn | a fireball at 3000 units a second for 2 seconds | the same, 20 of 20 on `tf2-2026-pub-pov-clean` |
+| Bison, Pomson, old demos | `ClientProjectile_EnergyRing` and `…Pomson`, in none of the 74 demos whose dispatched effects were counted by name | a trail in the two colors sent, no model | the same, on a made-up demo only |
+
+*Measured*: the recorder's syringes beside the server's for the same session, from the SourceTV half of the pair (`tf2-live-build11138802-spec1`): 11 and 11, both a
+mean of about 25 units a second up, 19 and 28 to the left of 1000, inside what the random spread gives. Each one's own direction differs, as it does in TF2.
+*Observed*: a syringe with its trail and its puff (tick 1825 of the koth demo) and a fireball (tick 5837 of the pub demo), where the commit before draws neither.
+*Observed* by the lead, TF2's films beside this viewer's:
+- **the recorder's own**, `tf2-live-build11138802-spec1-pov-cp_granary` from tick 10250, first person: the same size, the red trail, the orange puff at the muzzle,
+  and syringes left standing in the door;
+- **another player's**, `b1032medstv.dem`, a SourceTV demo of a medic with the stock gun on itemtest: every burst starts within 0.03 seconds, and size, trail, crit
+  trail and the stuck ones look the same;
+- **the fireball**, `tf2-2026-pub-pov-clean` from tick 5740: burst, glow and the row of puffs.
+
+*What would show this wrong*, each a question without a specimen:
+- a demo that carries an old Bison's or Pomson's ring: none here does, and the item cannot be had in an old client offline;
+- a client of the winter of 2011-12. Ten demos from 2011-12-28 to 2012-03-09 send no `m_fFlags`, a syringe's lifetime in seconds, where earlier and later ones send
+  6, and by today's source it then lasts one frame;
+- TF2 showing the recorder's own syringe from outside him. The films are from his eyes; from outside it was looked at here only (tick 10384 of the same demo).
+
+*Known and small*:
+- On `20120909_1804_cp_gullywash_final1_red_fags` the syringe gun has no model here, which is B873's gap. Such a gun's syringe leaves the place sent, by his eyes, where
+  the engine uses the gun's own origin, his feet (`C_BaseAnimating::GetAttachment`, `c_baseanimating.cpp:2165-2180`). A gun whose model has no `muzzle` would do
+  the same; every syringe gun TF2 ships has one.
+- **The viewer has no taunt camera** (B1042), so in a taunt the syringe drawn is the one from his eyes, as fits the view shown. A taunt itself fires none (`CanAttack`,
+  `tf_player_shared.cpp:12246`), but he can fire as a giant, or in the half second the camera takes to come back, and TF2's leaves the muzzle. That one is already
+  made, and B1042's camera will show it.
+- `bRemoveInstantly` (`particle_property.cpp:255`) is not modeled for a dispatched effect: stopped in the very frame its owner comes into or goes out of sight, it
+  fades here where TF2 removes it at once.
+- The C library's `rand()`, which turns a syringe gun with `projectile_spread_angle`, is drawn from its unseeded start: where a client's stood is not recorded.
+- From outside him the recorder's syringe is put where the one from his muzzle stops, and the mark where the one from his eyes does: about as far apart as
+  his muzzle is from them, more on a slanted wall. TF2 marks where the one it made stops.
+- `projectile_particle_name`, which could name a syringe's trail: no item TF2 ships has it (`items_game.txt` declares it once and uses it nowhere).
+- The passing whoosh of a fireball, B1034. Its light is only the recorder's own (`DynamicLights`).
+- **Cost**: none seen in the two pairs of runs at a like load, with 51 syringes in ten seconds from two medics; a few tenths of a millisecond would not show in
+  them. `docs/measurements/2026-12-25-client-projectiles.md`.
 
 ## B1031 — two of the sticky launcher's sounds the source does not account for (2026-12-25) — OPEN
 
@@ -52070,6 +52161,7 @@ every side and holds the carried one; the frame count's hand-over is held by
 `DemoHostConformanceTests.RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`. The entities themselves still
 go, so prediction counters are carried without the slots they index. The local player is made again too, which reverts
 the carried `snd_soundmixer` (B1019, `c_baseplayer.cpp:836-839`) until the next soundscape; the engine's keeps it.
+Shells and syringes in the air go too (B1032): `ClientShells` is the list's, where the engine's `tempents` is a client global.
 
 The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
 the engine's does. A delta before it would restore slots that hold only the networked copy. *Interpolated*: no demo is
@@ -52091,7 +52183,7 @@ paragraphs; each paragraph holds the actual reason):
   `RevolverLastShotCrits`), the soda popper's hype, and the medigun's heal and uber.
 - **World traces**: a melee smack (`RobotArmSmack`, `CaberSmack`, B862's smack test), a backstab
   (`KnifeBackstabTrace`), the enemy under the sniper's crosshair, and the flamethrower's wall trace.
-- **Projectiles and throws**, created by the client while predicting: the syringe, the jar, the gas passer, the
+- **Projectiles and throws**, created by the client while predicting: the jar, the gas passer, the
   Sandman's ball, the milk bolt, and the flame ball.
 - **Weapon-level state**: `Switch` (`weaponselect` through `SelectItem`, `prediction.cpp:903-910`), `Inspect`, an effect
   bar on another weapon, the bow's draw and release, energy weapons, charging (flare gun, particle cannon, Manmelter), the
@@ -52107,7 +52199,7 @@ paragraphs; each paragraph holds the actual reason):
 are the census's, each filed with its reason. Fix shape: conditions and traces first, since most paths need one of them.
 Then each refusal is removed by its own conformance test.
 **What a refusal costs since B945**: his shot, its sound and its tracers come from the prediction, so a refused command makes none.
-*Measured* against the server's shot count: the syringe gun 0 of 11, the Rescue Ranger 0 of 2, one 2010 scattergun shot
+The syringe gun's shot is ported since (B1032): 11 of 11 where it was 0. *Measured* against the server's shot count: the Rescue Ranger 0 of 2, one 2010 scattergun shot
 (probably the Force-A-Nature's), and the flamethrower. The Beggar's Bazooka also keeps the stock reload sound
 (`tf_weapon_rocketlauncher.cpp:198-221`), and a demoman's attack2 during a reload keeps the client's own detonation silent.
 
@@ -52170,8 +52262,8 @@ carries the flash, and `ClientShots` has traced the wire's shots on the host sin
 shots whose traced bullet struck an enemy, the server bled him within 25 ticks after 63, against 10 in as long a stretch 100
 ticks earlier; for a heavy 84 of 101 against 26. So the bullets go about where the server's went. *Measured since*, made against
 the server's count: revolver 3/3, 2/2 and 1/1, sniper rifle 1/1, shotguns 38/38, 2/2 and 1/1 each for the engineer, soldier and
-pyro, pistol 7/7, flare gun 1/1, crossbow 1/1. The medic's syringe gun and the pyro's flamethrower make none: B947 refuses
-them. *Not measured:* the SMG, which fires in no demo tried.
+pyro, pistol 7/7, flare gun 1/1, crossbow 1/1. The pyro's flamethrower makes none, B947 refuses it, and so did the
+medic's syringe gun until B1032; one whose ammo is the medigun's charge (`ubercharge_ammo`) is still refused. *Not measured:* the SMG, which fires in no demo tried.
 
 *Observed*, ticks 1380 to 1760 of `20210804_1932_cp_snakewater_final1_red_blu.dem` in first person, `--movie` before (`b87a739f1`)
 and after: the two sound tracks are the same to 0.4 s, then the new one is about three times as loud for half a second from
