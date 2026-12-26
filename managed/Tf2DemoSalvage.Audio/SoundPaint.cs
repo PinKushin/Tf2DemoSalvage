@@ -95,6 +95,15 @@ public sealed class SoundPaint
         }
     }
 
+    /// <summary>
+    /// Whether `S_ExtraUpdate` (<c>I:0x18002ba60</c>) paints: nine tenths of `snd_mixahead` have passed since the last `S_Update` or paint of its
+    /// own, or the clock went back.
+    /// </summary>
+    /// <param name="sinceLast">The seconds since.</param>
+    /// <param name="mixahead">`snd_mixahead`.</param>
+    /// <returns>Whether it paints.</returns>
+    public static bool ExtraDue(float sinceLast, float mixahead) => !(sinceLast > 0f && mixahead * 0.9f > sinceLast);
+
     /// <summary>How many buffers today's client paints now, to have so much queued (`0x1800306c0`).</summary>
     /// <param name="ahead">The seconds to be ahead of the device by.</param>
     /// <param name="queued">The buffers it holds and has not played.</param>

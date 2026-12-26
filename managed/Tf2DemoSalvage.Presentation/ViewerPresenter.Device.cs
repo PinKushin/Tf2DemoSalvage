@@ -180,8 +180,10 @@ public sealed partial class ViewerPresenter
         // a viewmodel posed for no camera at all. `ProjectWorld`'s own call then finds the moment posed and returns.
         // **The pose ends with the wait for the frame in flight**, timed on its own (B581 rung 3, finding 98 §9): `SetCamera`
         // above writes its own view half and the pose its own pose half, so both overlap the draw; the effects do not.
+        MoreSound();
         long posingAt = Stopwatch.GetTimestamp();
         long waitAt = PoseOver(device);
+        MoreSound();
 
         long particlesAt = Stopwatch.GetTimestamp();
 

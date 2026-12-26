@@ -88,6 +88,9 @@ public sealed partial class ViewerPresenter
                 : "audio output opened");
     }
 
+    /// <summary>Paints the sound on where a frame runs long (<see cref="AudioOutput.ExtraUpdate"/>): cheap, and nothing on most calls.</summary>
+    public void MoreSound() => _audio?.ExtraUpdate();
+
     /// <summary>Steps the sound for this frame, with the ears wherever the camera is and in whoever's eyes it is (B483).</summary>
     /// <param name="tick">The transport's tick.</param>
     /// <param name="focused">Whether the window has focus, for `snd_mute_losefocus`.</param>

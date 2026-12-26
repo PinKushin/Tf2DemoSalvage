@@ -76,6 +76,13 @@ public interface IFrameSteps
     /// <param name="overlay">What <see cref="BuildOverlay"/> returned.</param>
     public void Draw(FrameOverlay overlay);
 
+    /// <summary>Paint the sound on if this frame is running long, between its stages.</summary>
+    /// <remarks>Valve: `engine->Sound_ExtraUpdate()`, seven times in a frame's render (`viewrender.cpp:1456` to `:5613`). Nothing where there is no sound.</remarks>
+    public void MoreSound()
+    {
+        // No sound to paint on.
+    }
+
     /// <summary>Opens or closes the host frame every other step runs in (B873 review 10, items 1-2).</summary>
     /// <param name="open">True before the first step, false after the last.</param>
     /// <remarks>Valve: `_Host_RunFrame`, which renders once after all its read loops.</remarks>
@@ -145,19 +152,25 @@ public static class FrameSequence
         // the seek — three cobwebs at the wrong camera on z1800 at tick 20000. The engine takes new
         // state in FRAME_NET_UPDATE_START..END, before FRAME_RENDER_START (`cdll_int.h:134-152`).
         // A capture it asks for is still of THIS frame's draw: `CaptureNextFrame` fires on present.
+        // Between the stages `MoreSound`, but before the listener, whose own step paints.
         long capture = Time(steps.TakeShot);
+        steps.MoreSound();
         long advance = Time(steps.Simulate);
+        steps.MoreSound();
 
         // A queued draw's wait is inside the camera stage, at its pose, and has its own `camera wait` part (B581 rung 2).
         long camera = Time(steps.PlaceCamera);
         long sound = Time(steps.UpdateListener);
         long project = Time(steps.ProjectWorld);
+        steps.MoreSound();
 
         long hudAt = Stopwatch.GetTimestamp();
         FrameOverlay overlay = steps.BuildOverlay();
         long hud = Stopwatch.GetTimestamp() - hudAt;
+        steps.MoreSound();
 
         long draw = Time(() => steps.Draw(overlay));
+        steps.MoreSound();
 
         return new FramePhases(
             Sound: sound,

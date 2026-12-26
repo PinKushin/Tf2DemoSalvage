@@ -12742,7 +12742,9 @@ through its effect; the three are summed and clipped. Whole numbers throughout, 
 - **Latency** is TF2's own: a block of 512 samples at a time, painted ahead of the speaker by `snd_mixahead` (0.1 s) and the mean frame
   time, by `SoundPaint`'s rule and at most 13 blocks. Before, a sound reached OpenAL at once.
 - **A frame longer than what is painted ahead leaves a gap**, as in TF2. OpenAL used to play on by itself. The paint stays on the frame's
-  thread, where the engine has it; a thread of its own would need every volume and channel under a lock.
+  thread, where the engine has it: `snd_mix_async`, which gives it a thread, is 0 by default (`I:0x180001bbe`). Between the parts of a frame
+  the sound is painted on where nine tenths of `snd_mixahead` have passed, TF2's `S_ExtraUpdate` (`I:0x18002ba60`, called from seven places of its render), so
+  the gap is where one part of a frame is that long, not the frame.
 - **`snd_surround_speakers`** goes on choosing between the headphone and the two-speaker pan. The engine halves the wet share for a device of 4 or
   more speakers; ours is always two, so it is not halved, whatever the setting.
 - **Kept above the engine**: a sound at another rate than the three plays, resampled, where the engine warns and leaves it silent.

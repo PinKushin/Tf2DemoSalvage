@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 
 using Microsoft.Extensions.Logging;
 
@@ -113,22 +114,51 @@ public sealed partial class AudioOutput
     private void PaintAhead(float frameTime)
     {
         _estimate = (_estimate * 0.9f) + (frameTime * 0.1f);
+        _paintedAt = Stopwatch.GetTimestamp();
 
         if (_speaker is not { } speaker || Recording)
         {
             return;
         }
 
-        for (int left = SoundPaint.Buffers(_estimate + MixAhead, speaker.Queued()); left > 0; left--)
-        {
-            Paint(SoundPaint.BufferSamples);
-            speaker.Queue(_block);
-        }
+        Fill(speaker, _estimate + MixAhead);
 
         if (speaker.Gaps != _gaps)
         {
             _gaps = speaker.Gaps;
             _log.LogInformation("{Message}", $"sound: played dry before this frame, {_gaps} times so far; the last frame took {frameTime * 1000f:0} ms");
+        }
+    }
+
+    /// <summary>
+    /// `S_ExtraUpdate` (<c>I:0x18002ba60</c>), which TF2 calls between the parts of a frame ("Make sure sound doesn't stutter",
+    /// `viewrender.cpp:5135`): paints on, over what plays as the last `S_Update` left it, once most of what that painted has been heard. A movie's
+    /// paint is its own.
+    /// </summary>
+    /// <remarks>So a long frame leaves a gap only where one part of it is itself longer than what is painted ahead.</remarks>
+    public void ExtraUpdate()
+    {
+        // No `S_Update` yet: the engine's listener is still at 0, and it returns.
+        if (_disposed || _paintedAt == 0 || _speaker is not { } speaker || Recording ||
+            !SoundPaint.ExtraDue((float)Stopwatch.GetElapsedTime(_paintedAt).TotalSeconds, MixAhead))
+        {
+            return;
+        }
+
+        _paintedAt = Stopwatch.GetTimestamp();
+        Fill(speaker, MixAhead);
+    }
+
+    /// <summary>When the last `S_Update` or <see cref="ExtraUpdate"/> painted (<c>I:0x1804a65e0</c>), or 0 before one.</summary>
+    private long _paintedAt;
+
+    /// <summary>`S_Update_Guts`: paints until so many seconds are queued.</summary>
+    private void Fill(SpeakerStream speaker, float ahead)
+    {
+        for (int left = SoundPaint.Buffers(ahead, speaker.Queued()); left > 0; left--)
+        {
+            Paint(SoundPaint.BufferSamples);
+            speaker.Queue(_block);
         }
     }
 

@@ -119,6 +119,19 @@ public sealed class SoundPaintConformanceTests
     }
 
     /// <summary>
+    /// `S_ExtraUpdate` (<c>I:0x18002bb6e</c> to <c>0x18002bb9f</c>) paints from 0.9 of a 0.1 s `snd_mixahead` after the last paint on, and where the clock
+    /// has not gone forward.
+    /// </summary>
+    [TestCase(0.001f, false)]
+    [TestCase(0.0899f, false)]
+    [TestCase(0.0901f, true)]
+    [TestCase(2f, true)]
+    [TestCase(0f, true)]
+    [TestCase(-1f, true)]
+    public void ExtraDue_ByTheTimeSinceTheLastPaint_IsFromNineTenthsOfTheMixahead(float sinceLast, bool due) =>
+        SoundPaint.ExtraDue(sinceLast, MixAhead).ShouldBe(due);
+
+    /// <summary>
     /// The queue's cap with buffers still queued: a 1 s mixahead paints the 13 the device holds; 2600 samples on, 5 have
     /// played, 8 are queued, 79 are wanted and <c>13 - 8 = 5</c> are painted.
     /// </summary>
