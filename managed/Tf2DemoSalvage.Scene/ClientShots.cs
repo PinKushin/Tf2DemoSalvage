@@ -682,17 +682,20 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
 
         float nearest = prop?.Fraction ?? 1f;
         CorpseBody? struck = null;
+        int element = 0;
         foreach (CorpseBody body in physics.Corpses.Responsive(host.PlaybackTick))
         {
             if (at.Bodies?.StrikeDead(body, from, to - from, host.CurTime) is { } hit && hit.Fraction < nearest)
             {
-                (nearest, struck, body.Element) = (hit.Fraction, body, hit.Element);
+                (nearest, struck, element) = (hit.Fraction, body, hit.Element);
             }
         }
 
         Vector3 reached = from + ((to - from) * nearest);
         if (struck is not null)
         {
+            // The one struck alone: one a nearer body then beat still answers with the body it did.
+            struck.Element = element;
             ClientCorpses.Struck(struck, from, reached, host.CurTime);
             return true;
         }

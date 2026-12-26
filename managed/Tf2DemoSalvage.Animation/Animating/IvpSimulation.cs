@@ -37,10 +37,12 @@ public sealed class IvpSimulation
     private int _marginDecay;
 
     /// <summary>The two motion caches every time-of-impact search is handed, rebuilt per search — the searcher's own storage (B574).</summary>
-    private readonly IvpMotionCache _motionA = new(new IvpRigidBody(), default, resting: true);
+    private readonly IvpMotionCache _motionA;
 
     /// <inheritdoc cref="_motionA"/>
-    private readonly IvpMotionCache _motionB = new(new IvpRigidBody(), default, resting: true);
+    private readonly IvpMotionCache _motionB;
+
+    private static IvpMotionCache Resting(IvpImpactEnvironment environment) => new(new IvpRigidBody(environment), default, resting: true);
 
     /// <summary>Starts a simulation with one gravity controller, as an environment's <c>+0x0</c> holds one.</summary>
     /// <param name="environment">The environment: its step, limits, anomaly manager and materials.</param>
@@ -54,6 +56,7 @@ public sealed class IvpSimulation
         Environment = environment ?? throw new ArgumentNullException(nameof(environment));
         _random = random ?? throw new ArgumentNullException(nameof(random));
         _gravity = new IvpGravityController(gravity);
+        (_motionA, _motionB) = (Resting(environment), Resting(environment));
         Collisions = new IvpCollisionEnvironment
         {
             // vphysics' own filter asks the game's collision rules (`env+0x30`'s slot 0); a pair the rules do not name collides.
@@ -196,7 +199,7 @@ public sealed class IvpSimulation
 
     private IvpCollisionObject File(IvpRigidBody core, IIvpSurfaceManager surface, IIvpMaterial material)
     {
-        IvpCollisionObject collisionObject = new()
+        IvpCollisionObject collisionObject = new(Environment)
         {
             Core = core,
             Environment = Collisions,

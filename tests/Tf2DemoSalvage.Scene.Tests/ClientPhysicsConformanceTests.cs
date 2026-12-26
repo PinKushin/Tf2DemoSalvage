@@ -104,8 +104,53 @@ public sealed class ClientPhysicsConformanceTests
         }
 
         resumed.ShouldBe(seen);
+        again.Digest().ShouldBe(played.Digest(), string.Join(Environment.NewLine, GraphDifference.Of(played, again)));
         seen.Count(static one => one is (int, int, Vector3, Quaternion)).ShouldBeGreaterThan(100, "the control: three bodies of the corpse a frame");
         seen.OfType<PhysicsImpactSound>().Any().ShouldBe(at < Death + 100, "the control: they are heard to strike");
+    }
+
+    /// <summary>
+    /// **What the copier hands on is what it was handed, whole** (review 2, items 2 and 4): a host with a corpse on the move among loose props hashes as
+    /// its snapshot does, and as one resumed from that, and as another play of the demo to the same tick, which the machine's own clock took no part in.
+    /// The control: one frame on it hashes otherwise.
+    /// </summary>
+    [Test]
+    public void Checkpoint_WithACorpseAmongTheProps_HashesAsItsHost()
+    {
+        const int At = Death + 5;
+        List<string> hashes = [];
+        List<string> next = [];
+
+        for (int play = 0; play < 2; play++)
+        {
+            using DemoHost played = Played(
+                DemoOfADeath(6f, 600f),
+                now =>
+                {
+                    if (now.PlaybackTick == At)
+                    {
+                        ClientPhysics physics = ClientPhysics.Of(now)!;
+                        (physics.Corpses.Bodies.Values.Single().Ragdoll!.AnyAwake, physics.Props.Count).ShouldBe((true, 2), "the control");
+                        physics.SteppingTicks.ShouldBeGreaterThan(0, "the control: it was timed");
+                        DemoHost kept = now.Checkpoint();
+                        using DemoHost again = DemoHost.FromCheckpoint(kept);
+                        GraphDifference.Of(now, kept).ShouldBeEmpty();
+                        GraphDifference.Of(now, again).ShouldBeEmpty();
+                        hashes.AddRange([now.Digest(), kept.Digest(), again.Digest()]);
+                    }
+
+                    if (now.PlaybackTick == At + 1)
+                    {
+                        next.Add(now.Digest());
+                    }
+                },
+                JointedBodies(),
+                Spawn(40f, 10f), Spawn(60f, 10f));
+        }
+
+        hashes.Count.ShouldBe(6);
+        hashes.Distinct().ShouldHaveSingleItem();
+        next.Distinct().ShouldHaveSingleItem().ShouldNotBe(hashes[0]);
     }
 
     /// <summary>

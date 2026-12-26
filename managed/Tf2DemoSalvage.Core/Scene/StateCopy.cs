@@ -555,7 +555,12 @@ internal static class StateCopy
     {
         if (type.GetElementType() is { } element)
         {
-            return element.IsValueType ? Over(nameof(FillElements), element) : FillReferences;
+            return element switch
+            {
+                { IsValueType: true } => Over(nameof(FillElements), element),
+                { IsPointer: true } or { IsFunctionPointer: true } => throw new NotSupportedException($"{type} holds pointers; StateCopy cannot copy it."),
+                _ => FillReferences,
+            };
         }
 
         return type.IsValueType ? Over(nameof(FillBox), type) : Emit<Action<object, Walk>>(type, typeof(object));
@@ -619,6 +624,12 @@ internal static class StateCopy
             FieldPlan plan = PlanOf(level);
             foreach (FieldInfo field in plan.References)
             {
+                // Not an object, so `StandIn` cannot be handed it, and what it points at would be shared without a word.
+                if (field.FieldType.IsPointer || field.FieldType.IsFunctionPointer)
+                {
+                    throw new NotSupportedException($"{level}.{field.Name} is a pointer; StateCopy cannot copy it.");
+                }
+
                 write.Emit(OpCodes.Ldarg_0);
                 if (field.FieldType.IsValueType)
                 {
@@ -659,7 +670,7 @@ internal static class StateCopy
     private static FieldPlan PlanOf(Type type) => Plans.GetOrAdd(type, static type => new FieldPlan(
         [.. Fields(type).Where(field => Follows(field.FieldType))],
         [.. type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-            .Where(field => field.IsDefined(typeof(NotCopiedAttribute), inherit: false))]));
+            .Where(LeftOut)]));
 
     // `object.MemberwiseClone`, which is protected: the runtime's own shallow copy, a boxed struct included.
     private static readonly Func<object, object> Shallow = typeof(object)
@@ -674,13 +685,16 @@ internal static class StateCopy
     [AttributeUsage(AttributeTargets.Field)]
     internal sealed class NotCopiedAttribute : Attribute;
 
+    private static bool LeftOut(FieldInfo field) =>
+        field.IsDefined(typeof(NotCopiedAttribute), inherit: false) || field.IsDefined(typeof(LeftOutOfCopiesAttribute), inherit: false);
+
     private static readonly ConcurrentDictionary<Type, FieldInfo[]> FieldsByType = new();
 
     // Reaching private fields is the whole of a deep copy: it copies what each type keeps to itself.
 #pragma warning disable S3011
     private static FieldInfo[] Fields(Type type) => FieldsByType.GetOrAdd(type, static type =>
         [.. type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-            .Where(field => !field.IsDefined(typeof(NotCopiedAttribute), inherit: false))]);
+            .Where(static field => !LeftOut(field))]);
 #pragma warning restore S3011
 
     /// <summary>

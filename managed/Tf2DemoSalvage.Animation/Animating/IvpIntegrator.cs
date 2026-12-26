@@ -35,7 +35,10 @@ namespace Tf2DemoSalvage.Animation.Animating;
 /// </remarks>
 public sealed class IvpRigidBody
 {
-    private readonly int _hash = IvpHash.Next();
+    private readonly int _hash = IvpHash.Loose();
+
+    /// <summary>One of an environment's.</summary>
+    internal IvpRigidBody(IvpImpactEnvironment environment) => _hash = environment.Numbers.Next();
 
     /// <summary>Its own number, which a copy keeps (<see cref="IvpHash"/>); equality is identity's.</summary>
     /// <returns>It.</returns>

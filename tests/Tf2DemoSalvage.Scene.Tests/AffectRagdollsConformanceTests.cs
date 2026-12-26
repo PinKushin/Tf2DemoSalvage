@@ -154,6 +154,42 @@ public sealed class AffectRagdollsConformanceTests
         impacts[^1].MetRagdoll.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// Two of the dead on the shot's line, the farther first in the list: the nearer takes it, and the farther answers a later blow with the body it did
+    /// before (review 2, item 1).
+    /// </summary>
+    [Test]
+    public void Impact_ThroughTwoCorpses_LeavesTheFarthersBodyAsItWas()
+    {
+        const int Nearer = First + 500, Limb = 1;
+        CorpseBodies jointed = JointedBodies();
+        (int Farther, int Nearer) before = default;
+        (int Farther, int Nearer) after = default;
+        bool alone = false;
+        using DemoHost host = Played(DemoOfADeath(6f, 0f), jointed, now =>
+        {
+            ClientCorpses dead = ClientPhysics.Of(now)!.Corpses;
+            if (now.PlaybackTick == Death + 1)
+            {
+                SceneProp prop = Corpse(now).Prop!;
+                dead.Join(PhysicsFrame.Of(now), jointed, prop with { EntityIndex = Nearer, Pose = prop.Pose with { X = prop.Pose.X - 30f } }, -1, 0f);
+            }
+
+            if (now.PlaybackTick == Later)
+            {
+                dead.Bodies.Keys.ShouldBe([First, Nearer], "the control: the farther is asked first");
+                before = (dead.Bodies[First].Element, dead.Bodies[Nearer].Element);
+                Shoot(now, Places(Corpse(now))[Limb]);
+                after = (dead.Bodies[First].Element, dead.Bodies[Nearer].Element);
+                alone = !Moved(now);
+            }
+        });
+
+        before.ShouldBe((0, 0));
+        after.ShouldBe((0, Limb));
+        alone.ShouldBeTrue();
+    }
+
     /// <summary>A shot that is nowhere near one leaves the surface to throw off what it does.</summary>
     [Test]
     public void Impact_WideOfACorpse_MeetsNothing()

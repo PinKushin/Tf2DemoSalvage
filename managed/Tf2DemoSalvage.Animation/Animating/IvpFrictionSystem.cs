@@ -75,7 +75,7 @@ public sealed class IvpFrictionPair(IvpRigidBody firstCore, IvpRigidBody secondC
 [Core.Scene.CopiesItsDelegates]
 public sealed class IvpFrictionSystem(IvpImpactEnvironment environment)
 {
-    private readonly int _hash = IvpHash.Next();
+    private readonly int _hash = environment.Numbers.Next();
 
     /// <summary>Its own number, which a copy keeps (<see cref="IvpHash"/>); equality is identity's.</summary>
     /// <returns>It.</returns>

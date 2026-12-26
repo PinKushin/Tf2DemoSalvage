@@ -11,7 +11,13 @@ namespace Tf2DemoSalvage.Animation.Animating;
 /// </remarks>
 public sealed class IvpCollisionObject
 {
-    private readonly int _hash = IvpHash.Next();
+    private readonly int _hash;
+
+    /// <summary>One in no environment.</summary>
+    public IvpCollisionObject() => _hash = IvpHash.Loose();
+
+    /// <summary>One of an environment's.</summary>
+    internal IvpCollisionObject(IvpImpactEnvironment environment) => _hash = environment.Numbers.Next();
 
     /// <summary>Its own number, which a copy keeps (<see cref="IvpHash"/>); equality is identity's.</summary>
     /// <returns>It.</returns>

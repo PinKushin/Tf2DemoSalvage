@@ -134,7 +134,8 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
     /// <summary>How many frames it has simulated.</summary>
     public int Steps { get; private set; }
 
-    /// <summary>Stopwatch ticks spent simulating.</summary>
+    /// <summary>Stopwatch ticks this one, and none it was copied from, spent simulating: how fast the machine was, which is no part of the client.</summary>
+    [field: LeftOutOfCopies]
     public long SteppingTicks { get; private set; }
 
     /// <summary>What a host's client holds.</summary>

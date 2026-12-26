@@ -234,7 +234,7 @@ public sealed class IvpRagdollWorld
             ((double X, double Y, double Z) at, (float X, float Y, float Z) offset) =
                 IvpRagdoll.AtMassCentre(mesh.MassCenter, (0d, 0d, 0d, 1d), (0d, 0d, 0d));
 
-            IvpRigidBody core = new()
+            IvpRigidBody core = new(Simulation.Environment)
             {
                 Immovable = true,
                 Position = at,
@@ -284,7 +284,7 @@ public sealed class IvpRagdollWorld
         ((double X, double Y, double Z) at, (float X, float Y, float Z) offset) =
             IvpRagdoll.AtMassCentre((surface.MassCenter.X, surface.MassCenter.Y, surface.MassCenter.Z), rotation, (x, y, z));
 
-        IvpRigidBody core = new()
+        IvpRigidBody core = new(Simulation.Environment)
         {
             Immovable = true,
             Position = at,
@@ -1077,7 +1077,7 @@ public sealed class IvpRagdoll
             ((double X, double Y, double Z) core, (float X, float Y, float Z) offset) =
                 AtMassCentre((element.IvpMassCenter.X, element.IvpMassCenter.Y, element.IvpMassCenter.Z), rotation, (bx, by, bz));
 
-            IvpRigidBody body = new()
+            IvpRigidBody body = new(world.Simulation.Environment)
             {
                 Position = core,
                 ObjectOffset = offset,

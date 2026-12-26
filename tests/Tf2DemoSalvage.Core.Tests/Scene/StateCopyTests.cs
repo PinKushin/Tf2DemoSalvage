@@ -337,6 +337,20 @@ public sealed class StateCopyTests
     }
 
     /// <remarks>
+    /// **A pointer is no object** (B1037 review 2): handed to the copier as one it would be read as one. No field of the host's is a pointer; this says
+    /// so of the first that is. The runtime's own box for a pointer has one, `_ptr`.
+    /// </remarks>
+    [Test]
+    public void Of_AFieldThatIsAPointer_ThrowsAndNamesIt()
+    {
+        object pointer = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(System.Reflection.Pointer));
+        Array pointers = Array.CreateInstance(typeof(int).MakePointerType(), 1);
+
+        Should.Throw<NotSupportedException>(() => StateCopy.Of(pointer, new HashSet<object>())).Message.ShouldContain("Pointer._ptr");
+        Should.Throw<NotSupportedException>(() => StateCopy.Of(pointers, new HashSet<object>())).Message.ShouldContain("Int32*[]");
+    }
+
+    /// <remarks>
     /// **An immutable graph shared whole**: everything under a root the caller names as unchanging — the schema — is
     /// shared, including what is reached only through a struct, as a decoded property reaches its definition.
     /// </remarks>
