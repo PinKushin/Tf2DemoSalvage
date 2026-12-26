@@ -181,6 +181,7 @@ public readonly record struct RagdollElement(
 /// - The joints are ball joints with three independent angular limits and a friction torque per
 ///   axis. There is no spring, no motor and no soft constraint to reproduce.
 /// </remarks>
+[Core.Scene.SharedByCopies]
 public sealed class RagdollBody
 {
     /// <summary>Valve's cap on how many bodies one ragdoll may have.</summary>

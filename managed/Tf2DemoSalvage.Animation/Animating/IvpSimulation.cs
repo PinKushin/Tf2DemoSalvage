@@ -21,6 +21,7 @@ namespace Tf2DemoSalvage.Animation.Animating;
 /// are not restated here: <c>docs/findings/51-vphysics-is-ivp-and-it-is-readable.md</c> (from *Two bodies driven together, end
 /// to end*, through *One prop dropped through vphysics.dll and through the port*) and <c>docs/HANDOFF.md</c> item 3.
 /// </remarks>
+[Core.Scene.CopiesItsDelegates]
 public sealed class IvpSimulation
 {
     private readonly IvpUnitManager _units = new();

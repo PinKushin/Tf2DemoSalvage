@@ -55,7 +55,7 @@ internal static class StateCopy
 
         try
         {
-            return (T)Copy(source, share, copies, new Reuse(share, prior: null, created: null) { Freeze = freeze })!;
+            return (T)CopyWhole(source, share, copies, new Reuse(share, prior: null, created: null) { Freeze = freeze });
         }
         finally
         {
@@ -102,7 +102,7 @@ internal static class StateCopy
         copies = new(ReferenceEqualityComparer.Instance);
         Reuse reuse = new(share, prior, created) { Freeze = freeze };
 
-        T copy = (T)Copy(source, share, copies, reuse)!;
+        T copy = (T)CopyWhole(source, share, copies, reuse);
         reuse.MapReused(copies);
         return copy;
     }
@@ -120,6 +120,9 @@ internal static class StateCopy
 
         /// <summary>The shallowest open assumption the comparison in progress has leaned on.</summary>
         private int _leanedOn = int.MaxValue;
+
+        /// <summary>The copies made and not yet gone into, each with its original.</summary>
+        public Stack<(object From, object Into)> Unfilled { get; } = [];
 
         /// <summary>Whether the copy freezes every <see cref="PropertyBag"/> it reaches, in the ORIGINAL, before copying it.</summary>
         public bool Freeze { get; init; }
@@ -387,11 +390,71 @@ internal static class StateCopy
         }
     }
 
+    /// <summary>Copies a root and all it reaches, one object at a time.</summary>
+    /// <remarks>
+    /// **Not by recursion** (B1037): a copy made waits in <see cref="Reuse.Unfilled"/> to be gone into, so a chain of any length, as the pairs of a
+    /// physics environment are, needs no stack for it.
+    /// </remarks>
+    private static object CopyWhole(object source, IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
+    {
+        object copy = Copy(source, share, copies, reuse)!;
+        while (reuse.Unfilled.TryPop(out (object From, object Into) next))
+        {
+            if (next.Into is Array array)
+            {
+                CopyElements(array, share, copies, reuse);
+            }
+            else
+            {
+                CopyFields(next.From, next.Into, share, copies, reuse);
+            }
+        }
+
+        return copy;
+    }
+
+    /// <summary>
+    /// A delegate that is a copied object's own method, or a lambda of one (<see cref="CopiesItsDelegatesAttribute"/>), made the copy's; any other is
+    /// an input, and shared.
+    /// </summary>
+    private static Delegate Rebound(Delegate bound, IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
+    {
+        if (bound.Target is not { } target || !IsRebound(target.GetType()))
+        {
+            return bound;
+        }
+
+        return bound.HasSingleTarget
+            ? Delegate.CreateDelegate(bound.GetType(), Copy(target, share, copies, reuse), bound.Method)
+            : throw new NotSupportedException($"{bound.GetType()} has several targets; StateCopy cannot copy it.");
+    }
+
+    /// <summary>Whether a delegate's target is of a type that takes its delegates along: that type, or the class a lambda of it captures into.</summary>
+    private static bool IsRebound(Type target) => ReboundTypes.GetOrAdd(target, static type =>
+    {
+        for (Type? at = type; at is not null; at = at.DeclaringType)
+        {
+            if (at.IsDefined(typeof(CopiesItsDelegatesAttribute), inherit: false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    });
+
+    private static readonly ConcurrentDictionary<Type, bool> ReboundTypes = new();
+
     private static object? Copy(object? value, IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
     {
         if (value is null)
         {
             return null;
+        }
+
+        if (value is Delegate bound)
+        {
+            return Rebound(bound, share, copies, reuse);
         }
 
         Type type = value.GetType();
@@ -456,37 +519,9 @@ internal static class StateCopy
             reuse.Created(type, array.Length);
             copies[value] = copy;
 
-            if (!Follows(element))
+            if (Follows(element))
             {
-                return copy;
-            }
-
-            if (!element.IsValueType)
-            {
-                // A reference type's one-dimensional array is an object[] (array covariance), read and written without
-                // Array.SetValue, which was 30% of a playback checkpoint's own time (B933).
-                object?[] into = (object?[])copy;
-                for (int index = 0; index < into.Length; index++)
-                {
-                    object? item = into[index];
-                    object? copied = Copy(item, share, copies, reuse);
-                    if (!ReferenceEquals(copied, item))
-                    {
-                        into[index] = copied;
-                    }
-                }
-            }
-            else
-            {
-                for (int index = 0; index < array.Length; index++)
-                {
-                    object? item = array.GetValue(index);
-                    object? copied = Copy(item, share, copies, reuse);
-                    if (!ReferenceEquals(copied, item))
-                    {
-                        copy.SetValue(copied, index);
-                    }
-                }
+                reuse.Unfilled.Push((array, copy));
             }
 
             return copy;
@@ -495,9 +530,40 @@ internal static class StateCopy
         object instance = Shallow(value);
         reuse.Created(type, 1);
         copies[value] = instance;
-
-        CopyFields(value, instance, share, copies, reuse);
+        reuse.Unfilled.Push((value, instance));
         return instance;
+    }
+
+    /// <summary>Fills a clone of a one-dimensional array: each element is copied in turn.</summary>
+    private static void CopyElements(Array copy, IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
+    {
+        if (!copy.GetType().GetElementType()!.IsValueType)
+        {
+            // A reference type's one-dimensional array is an object[] (array covariance), read and written without
+            // Array.SetValue, which was 30% of a playback checkpoint's own time (B933).
+            object?[] into = (object?[])copy;
+            for (int index = 0; index < into.Length; index++)
+            {
+                object? item = into[index];
+                object? copied = Copy(item, share, copies, reuse);
+                if (!ReferenceEquals(copied, item))
+                {
+                    into[index] = copied;
+                }
+            }
+
+            return;
+        }
+
+        for (int index = 0; index < copy.Length; index++)
+        {
+            object? item = copy.GetValue(index);
+            object? copied = Copy(item, share, copies, reuse);
+            if (!ReferenceEquals(copied, item))
+            {
+                copy.SetValue(copied, index);
+            }
+        }
     }
 
     /// <summary>
@@ -881,7 +947,7 @@ internal static class StateCopy
     /// immutable class anyone may derive from is gone into still.
     /// </remarks>
     private static bool Follows(Type type) => Followed.GetOrAdd(type, static type =>
-        HasReferences(type) && !(Immutable(type) && type.IsSealed)
+        HasReferences(type) && (typeof(Delegate).IsAssignableFrom(type) || !(Immutable(type) && type.IsSealed))
         && (!type.IsValueType || PlanOf(type) is { } plan && (plan.References.Length > 0 || plan.NotCopied.Length > 0)));
 
     private static readonly ConcurrentDictionary<Type, bool> Followed = new();

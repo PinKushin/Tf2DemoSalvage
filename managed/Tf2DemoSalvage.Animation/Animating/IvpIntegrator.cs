@@ -35,6 +35,15 @@ namespace Tf2DemoSalvage.Animation.Animating;
 /// </remarks>
 public sealed class IvpRigidBody
 {
+    private readonly int _hash = IvpHash.Next();
+
+    /// <summary>Its own number, which a copy keeps (<see cref="IvpHash"/>); equality is identity's.</summary>
+    /// <returns>It.</returns>
+    public override int GetHashCode() => _hash;
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
     /// <summary>Where the body is — <c>core+0x150/0x158/0x160</c>, in doubles.</summary>
     public (double X, double Y, double Z) Position { get; set; }
 

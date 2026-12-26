@@ -11,6 +11,15 @@ namespace Tf2DemoSalvage.Animation.Animating;
 /// </remarks>
 public sealed class IvpCollisionObject
 {
+    private readonly int _hash = IvpHash.Next();
+
+    /// <summary>Its own number, which a copy keeps (<see cref="IvpHash"/>); equality is identity's.</summary>
+    /// <returns>It.</returns>
+    public override int GetHashCode() => _hash;
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
     /// <summary>The hull manager at <c>+0x80</c>.</summary>
     public IvpHullManager Hull { get; } = new();
 

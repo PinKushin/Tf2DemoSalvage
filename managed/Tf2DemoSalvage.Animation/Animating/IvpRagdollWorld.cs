@@ -20,6 +20,7 @@ namespace Tf2DemoSalvage.Animation.Animating;
 /// (`FUN_1800114f0`); the rest delay is the constructor's <c>env+0xc8 = 0.3f</c>. *The rest check countdown's starting value is not
 /// read*; fifteen, the value it is reset to, is used.
 /// </remarks>
+[Core.Scene.CopiesItsDelegates]
 public sealed class IvpRagdollWorld
 {
     /// <summary><c>CONTENTS_SOLID</c>, what ordinary brushwork and every prop is made of — <c>public/bspflags.h:22</c>.</summary>
@@ -724,6 +725,7 @@ public sealed record IvpStaticPropCollide(PhysicsLedgeTree Surface, string? Surf
 /// (<see cref="RagdollJointLimits"/>) — and the attached frame is conjugated by the axis change, `P·A·Pᵀ`, so its columns are the
 /// IVP slots' axes; the reference frame is the identity in either space.
 /// </remarks>
+[Core.Scene.CopiesItsDelegates]
 public sealed class IvpRagdoll
 {
     /// <summary><c>DAT_1800fcf98</c>: a mass centre nearer the origin than this, squared in metres, leaves the object at the core.</summary>

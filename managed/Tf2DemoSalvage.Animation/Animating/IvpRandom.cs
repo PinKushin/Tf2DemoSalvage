@@ -9,6 +9,7 @@ namespace Tf2DemoSalvage.Animation.Animating;
 /// its rest-test countdown from it (`FUN_180075c80`). This is an instance, so two simulations here do not share a phase — a
 /// replay can match the rule but not the binary's phase, which depends on every draw since the game started.
 /// </remarks>
+[Core.Scene.CopiesItsDelegates]
 public sealed class IvpRandom
 {
     /// <summary><c>DAT_1800fd2a0</c>: <c>1/65536f</c>.</summary>

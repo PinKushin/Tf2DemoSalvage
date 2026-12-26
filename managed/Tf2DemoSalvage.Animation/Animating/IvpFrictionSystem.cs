@@ -72,8 +72,18 @@ public sealed class IvpFrictionPair(IvpRigidBody firstCore, IvpRigidBody secondC
 /// `block[0x47]` or its record is outside (`FUN_180083e40`), and one moved to the head once its gap passes
 /// `block[0x46] + block[0x43]` with both friction cores flagged. *This said "not carried yet" after it had landed.*
 /// </remarks>
+[Core.Scene.CopiesItsDelegates]
 public sealed class IvpFrictionSystem(IvpImpactEnvironment environment)
 {
+    private readonly int _hash = IvpHash.Next();
+
+    /// <summary>Its own number, which a copy keeps (<see cref="IvpHash"/>); equality is identity's.</summary>
+    /// <returns>It.</returns>
+    public override int GetHashCode() => _hash;
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => ReferenceEquals(this, obj);
+
     /// <summary><c>CMP [+0x7a], 0x96</c>: past this many contacts the anomaly manager is asked whether to freeze the heap.</summary>
     private const int MostContacts = 150;
 
