@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 
 using Microsoft.Extensions.Logging;
 
@@ -164,7 +165,7 @@ public sealed partial class ViewerSession
         }
         catch (Exception failed) when (failed is IOException or UnauthorizedAccessException)
         {
-            _movieFailure ??= failed.Message;
+            MovieFailed(failed.Message);
         }
 
         string kept = string.Create(
@@ -219,14 +220,17 @@ public sealed partial class ViewerSession
         if (movie.Picture() is { } reader)
         {
             _movieView ??= Viewport;
-            _device?.CaptureNextFrame(reader, why => _movieFailure = why);
+            _device?.CaptureNextFrame(reader, MovieFailed);
         }
         else if (movie.Files.HasFlag(MovieFiles.Tga))
         {
             _movieView ??= Viewport;
-            _device?.CaptureNextFrame(movie.PicturePath, why => _movieFailure = why);
+            _device?.CaptureNextFrame(movie.PicturePath, MovieFailed);
         }
     }
+
+    /// <summary>Keeps the first reason: every write after it fails for having failed before. Called by whichever thread draws.</summary>
+    private void MovieFailed(string why) => Interlocked.CompareExchange(ref _movieFailure, why, null);
 
     /// <summary>Ends the movie's frame: the sound that belongs to it, and the next picture's number.</summary>
     private void EndMovieFrame()
@@ -251,7 +255,7 @@ public sealed partial class ViewerSession
             }
             catch (IOException failed)
             {
-                _movieFailure = failed.Message;
+                MovieFailed(failed.Message);
             }
         }
 

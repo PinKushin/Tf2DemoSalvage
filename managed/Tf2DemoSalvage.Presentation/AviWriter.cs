@@ -76,6 +76,9 @@ public sealed class AviWriter : IDisposable
 
     /// <summary>The end of what a reader can use, whatever comes after it.</summary>
     private long _whole;
+
+    /// <summary>Whether the front says there are pictures.</summary>
+    private bool _holdsPictures;
     private bool _broken;
     private bool _disposed;
 
@@ -259,7 +262,7 @@ public sealed class AviWriter : IDisposable
             {
                 _file.Dispose();
 
-                if (_pictures.Indexed == 0)
+                if (!_holdsPictures)
                 {
                     File.Delete(_path);
                 }
@@ -339,6 +342,12 @@ public sealed class AviWriter : IDisposable
         // By the file and not by its pictures: the last sound can come after the index its picture is in.
         if (_file.Position > _whole)
         {
+            // `Full` ends the movie long before; one entry more would be written over the next stream's header.
+            if (_parts >= _mostParts)
+            {
+                throw new IOException("the movie's index is full");
+            }
+
             foreach (Track track in (Track[])[_pictures, _sound])
             {
                 IndexTrack(track);
@@ -416,6 +425,9 @@ public sealed class AviWriter : IDisposable
             WriteAt(_piece + 16, (uint)(end - _piece - PieceHeader + 4));
         }
 
+        // The sizes reach here now, so a failure in what follows must not cut the file shorter than they say.
+        _whole = end;
+
         foreach (Track track in (Track[])[_pictures, _sound])
         {
             (long at, int bytes, int length) = track.Parts[_parts];
@@ -439,7 +451,7 @@ public sealed class AviWriter : IDisposable
 
         WriteAt(_totalAt, (uint)_pictures.Indexed);
         _file.Position = end;
-        _whole = end;
+        _holdsPictures = _pictures.Indexed > 0;
     }
 
     /// <summary>Ends the piece: the first has an index of its own, for old readers.</summary>

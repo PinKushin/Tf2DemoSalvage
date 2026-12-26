@@ -286,16 +286,22 @@ internal sealed class FakeRenderDevice : IRenderDevice
     private Action<string>? _failed;
 
     /// <inheritdoc/>
-    /// <remarks>A picture's failure is told late, as a render thread tells it: when the next is asked for, or this is.</remarks>
+    /// <remarks>
+    /// A picture's failure is told late, as a render thread tells it: when the next is asked for, or this is. That next one fails too, and says
+    /// only that the file failed before (`AviWriter`).
+    /// </remarks>
     public void FinishCapture()
     {
-        if (CaptureFailure is { } why)
+        if (CaptureFailure is { } why && _failed is { } failed)
         {
-            _failed?.Invoke(why);
+            failed(_toldOnce ? "the movie's file could not be written to before" : why);
+            _toldOnce = true;
         }
 
         _failed = null;
     }
+
+    private bool _toldOnce;
 
     /// <summary>Why no picture can be written, or null while they can.</summary>
     public string? CaptureFailure { get; set; }

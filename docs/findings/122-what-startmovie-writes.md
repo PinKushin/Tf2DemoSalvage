@@ -65,7 +65,7 @@ readable to its last second if the recording is cut off (`AviWriter`). The menu 
 frames, and `ffmpeg` reads the AVI's 300 pictures and 5 seconds of sound the same to the bit as the TGAs and the WAV. A second recording's viewer was killed
 at 4.7 GB: `ffmpeg` and Windows' Media Foundation both open what was left as 748 pictures, 12.47 seconds, of the 759 that had been written. `avifil32` reads a
 short one in a test. **No video editor has been tried.**
-Past 1,024 seconds a part of the file is indexed again each second until it ends, so the last second is still all a cut-off costs: `ffmpeg` read 1,700 pictures
+Past 1,024 parts (978 seconds of 1080p at 60 a second, *by arithmetic*) a part of the file is indexed again each second until it ends, so the last second is still all a cut-off costs: `ffmpeg` read 1,700 pictures
 of 1,700 from a file with an index small enough to have such parts, and 1,681 of 1,681 from a copy taken in the middle of one (*measured*, 64 by 48, a scratch run).
 **A device's name is no refusal in TF2**: `COM_IsValidPath` (`FUN_180176d10`) looks for five strings, none of them `CON` or `NUL`. Windows 11 build 26300 writes
 `CON.avi`, `AUX.avi`, `PRN.avi`, `COM1.avi` and `LPT9.avi` as files, and turns `nul` into the device, which is outside the folder and refused as such.

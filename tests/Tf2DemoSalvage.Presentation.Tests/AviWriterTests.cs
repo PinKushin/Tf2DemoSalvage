@@ -268,18 +268,59 @@ public sealed class AviWriterTests
         Should.Throw<IOException>(() => movie.Picture(2, 2, Plain(2, 2, 0), 8), "it takes nothing after a write that failed");
     }
 
-    /// <remarks>The formats of both streams, between the counts: a front rewritten whole would write over them each second, and a power cut in it lose all.</remarks>
+    /// <remarks>The count of the pictures' parts is written after the file's sizes and before its totals: a failure there is one half way.</remarks>
+    [TestCase(1, false)]
+    [TestCase(5, true)]
+    [Platform("Win")]
+    [SupportedOSPlatform("windows")]
+    public void Dispose_AfterAFailureHalfWayThroughTheFront_LeavesAFileAsLongAsItSaysOrNone(int pictures, bool left)
+    {
+        using (AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, 64))
+        {
+            for (int number = 0; number < pictures; number++)
+            {
+                movie.Picture(2, 2, Plain(2, 2, number), 8);
+                movie.Sound(Tone(number));
+            }
+
+            using FileStream other = new(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            other.Lock(PictureIndexCount, 4);
+            movie.Picture(2, 2, Plain(2, 2, pictures), 8);
+            Should.Throw<IOException>(() => movie.Sound(Tone(pictures)));
+        }
+
+        File.Exists(_path).ShouldBe(left);
+
+        if (left)
+        {
+            byte[] file = File.ReadAllBytes(_path);
+            AviFile read = AviFile.Read(file);
+            read.Pieces.Sum().ShouldBe(file.Length);
+            read.Pictures.Count.ShouldBe(read.Total);
+        }
+    }
+
+    /// <summary>Where the pictures' format is in front, and the count of their index's entries after it.</summary>
+    private const int PictureFormat = 88 + 12 + 64, PictureIndexCount = PictureFormat + 8 + 40 + 8 + 4;
+
+    /// <remarks>
+    /// Everything in front but the counts, the sizes and the first entries, of both streams: a front rewritten whole would write over them each
+    /// second, and a power cut in it lose all.
+    /// </remarks>
     [Test]
     [Platform("Win")]
     [SupportedOSPlatform("windows")]
     public void Sound_EndingASecond_WritesOverNothingInFrontButItsCounts()
     {
-        const int Format = 88 + 12 + 64, IndexCount = Format + 8 + 40 + 8 + 4;
+        const int Parts = 64, Entries = PictureIndexCount + 20, Audio = Entries + (Parts * 16), AudioLength = Audio + 12 + 8 + 32, AudioCount = Audio + 12 + 64 + 8 + 16 + 8 + 4;
         using AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, 64);
         movie.Picture(2, 2, Plain(2, 2, 0), 8);
         using FileStream other = new(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        other.Lock(Format, IndexCount - Format);
+        other.Lock(PictureFormat, PictureIndexCount - PictureFormat);
         other.Lock(8, 40);
+        other.Lock(Entries + (8 * 16), AudioLength - Entries - (8 * 16));
+        other.Lock(AudioLength + 4, AudioCount - AudioLength - 4);
+        other.Lock(AudioCount + 20 + (8 * 16), (Parts - 8) * 16);
 
         for (int number = 0; number < 9; number++)
         {
@@ -288,7 +329,7 @@ public sealed class AviWriterTests
         }
 
         other.Unlock(8, 40);
-        other.Lock(IndexCount, 4);
+        other.Lock(PictureIndexCount, 4);
         Should.Throw<IOException>(() => movie.Sound(Tone(9)), "the control: the count itself is written");
     }
 
@@ -377,6 +418,22 @@ public sealed class AviWriterTests
         pictures.ShouldBe((2 * (2 + 4 + 8)) + 1);
         AviFile.Read(File.ReadAllBytes(_path)).Pictures.Select(static picture => picture[0])
             .ShouldBe(Enumerable.Range(1, pictures).Select(static number => (byte)number), "each once, though a long part is indexed every second");
+    }
+
+    /// <remarks>Its next entry would be over the sound's own header.</remarks>
+    [Test]
+    public void Sound_PastAFullIndex_IsRefused()
+    {
+        using AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, 8);
+
+        Should.Throw<IOException>(() =>
+        {
+            for (int number = 0; number < 200; number++)
+            {
+                movie.Picture(2, 2, Plain(2, 2, number), 8);
+                movie.Sound(Tone(number));
+            }
+        }).Message.ShouldBe("the movie's index is full");
     }
 
     /// <remarks>NTSC's rates as people type them are a millionth from the ones an editor knows; one that is near none stays as it is.</remarks>
