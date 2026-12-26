@@ -59,8 +59,12 @@ public sealed class ItemLookAheadTests
             SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 4));
 
         ReadOnlyMemory<byte> file = demo;
-        IReadOnlySet<(string ClassName, int Item)> pairs =
+        CarriedItems pairs =
             ItemLookAhead.Collect(DemoCommandReader.Read(file[DemoHeader.SizeBytes..]), SyntheticDemo.DefaultProtocol);
+
+        // What says which TF2 wrote it (B380).
+        pairs.NetworkProtocol.ShouldBe(SyntheticDemo.DefaultProtocol);
+        pairs.ServerClasses.ShouldContain("CTFWearable");
 
         pairs.OrderBy(pair => pair.Item).ShouldBe([("CTFWearable", 133), ("CTFWrench", 329), ("CTFWearable", 5869)]);
     }

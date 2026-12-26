@@ -116,7 +116,7 @@ public sealed class ParticleDuplicateNamesDiagnostic
             .SelectMany(pair => pair.Value.Elements is { } children
                 ? [pair.Key, .. children.Where(at => at >= 0 && at < elements.Count).SelectMany(at =>
                     elements[at].Type == Definition ? [elements[at].Name] : Flat(elements[at]).Prepend(elements[at].Name))]
-                : new[] { $"{pair.Key}={pair.Value.Number.ToString("R", CultureInfo.InvariantCulture)}|{pair.Value.Text}|{pair.Value.Vector}|{string.Join(',', pair.Value.Numbers ?? [])}" });
+                : new[] { $"{pair.Key}={pair.Value.Number.ToString("R", CultureInfo.InvariantCulture)}|{pair.Value.Text}|{pair.Value.Vector}" });
 
         return string.Join(";", Flat(definition));
     }

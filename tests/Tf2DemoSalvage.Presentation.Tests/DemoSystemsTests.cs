@@ -53,7 +53,7 @@ public sealed class DemoSystemsTests
         PlaybackPresenter playback = new(new FakePlaybackView(), new StopwatchTime());
 
         Systems(spectator, moment, moments, appearances, sound, playback)
-            .Open(demo: null, protocol: 24, lastTick: 100, audio: null, autoPlay: false, autoPlayReason: "X");
+            .Open(demo: null, lastTick: 100, audio: null, autoPlay: false, autoPlayReason: "X");
 
         playback.HasDemo.ShouldBeFalse("there is no demo to run a clock over");
         spectator.Eyes.ShouldBeNull();
@@ -85,7 +85,7 @@ public sealed class DemoSystemsTests
         moment.Appearance = new GameAppearance(Classes: null, Roles: null);
 
         Systems(moment: moment)
-            .Open(demo: null, protocol: 24, lastTick: 0, audio: null, autoPlay: false, autoPlayReason: "X");
+            .Open(demo: null, lastTick: 0, audio: null, autoPlay: false, autoPlayReason: "X");
 
         moment.Appearance.ShouldBeSameAs(DemoAppearance.None);
     }
@@ -111,7 +111,7 @@ public sealed class DemoSystemsTests
         playback.HasDemo.ShouldBeTrue("the precondition: there is a demo to forget");
 
         Systems(playback: playback)
-            .Open(demo: null, protocol: 24, lastTick: 500, audio: null, autoPlay: false, autoPlayReason: "X");
+            .Open(demo: null, lastTick: 500, audio: null, autoPlay: false, autoPlayReason: "X");
 
         playback.HasDemo.ShouldBeFalse(
             "a demo that carried no schema must not leave the previous one's clock loaded");
@@ -128,7 +128,7 @@ public sealed class DemoSystemsTests
         FakePlaybackView view = new();
 
         Systems(playback: new PlaybackPresenter(view, new StopwatchTime()))
-            .Open(demo: null, protocol: 24, lastTick: 4242, audio: null, autoPlay: false, autoPlayReason: "X");
+            .Open(demo: null, lastTick: 4242, audio: null, autoPlay: false, autoPlayReason: "X");
 
         view.DemoLength.ShouldBe(4242);
     }
@@ -147,7 +147,7 @@ public sealed class DemoSystemsTests
             new SpectatorView(NullLogger.Instance), scene, Moments(scene), Appearances(), Sound(),
             new PlaybackPresenter(new FakePlaybackView(), new StopwatchTime()), new ActiveLoops(),
             new StubLoggerFactory(log))
-            .Open(demo: null, protocol: 24, lastTick: 0, audio: null, autoPlay: false, autoPlayReason: "X");
+            .Open(demo: null, lastTick: 0, audio: null, autoPlay: false, autoPlayReason: "X");
 
         log.Count("no audio device, so no sound will play").ShouldBe(1);
     }
@@ -194,7 +194,7 @@ public sealed class DemoSystemsTests
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
 
         Systems(moment: scene, moments: moments, playback: transport)
-            .Bind(scene, moments, Appearances(), Hosted.On(demo, playback), SyntheticDemo.DefaultProtocol);
+            .Bind(scene, moments, Appearances(), Hosted.On(demo, playback));
         transport.Seek(2);
         transport.Seek(3);
 
@@ -222,7 +222,7 @@ public sealed class DemoSystemsTests
                 SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
 
             Systems(moment: scene, moments: moments, appearances: appearances)
-                .Bind(scene, moments, appearances, Hosted.On(demo, playback), SyntheticDemo.DefaultProtocol);
+                .Bind(scene, moments, appearances, Hosted.On(demo, playback));
             Func<ItemSkin?> skins = ((DemoMoments)moments.Source!).Skins.ShouldNotBeNull();
 
             skins().ShouldBeNull("no install yet");

@@ -547,6 +547,32 @@ public sealed class MomentSceneTests
         scene.EconItems.ShouldHaveSingleItem().Dormant.ShouldBe(hatDormant);
     }
 
+    /// <remarks>B1041, through the moment that draws it: a hat whose file is gone is drawn from the file today's item list names, and one that is there as sent.</remarks>
+    [TestCase("models/player/items/gone.mdl", "models/player/items/today.mdl")]
+    [TestCase("models/props/crate.mdl", "models/props/crate.mdl")]
+    public void Build_AHatOfTheDemo_IsDrawnFromAFileThatIsThere(string sent, string drawn)
+    {
+        const string Moved = """ "items_game" { "items" { "300" { "name" "Moved hat" "model_player" "models/player/items/today.mdl" } } } """;
+        MomentScene scene = Scene();
+        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(Moved), new RecordingLogger())
+        {
+            Has = static path => path is "models/player/items/today.mdl" or "models/props/crate.mdl",
+        };
+        SceneProp hat = Prop(sent, entity: 42) with
+        {
+            AttachedTo = 3,
+            OwnedBy = 3,
+            BoneMerged = true,
+            ClassName = "CTFWearable",
+            TfWearable = true,
+            ItemDefinitionIndex = 300,
+        };
+
+        scene.Build([Soldier(entity: 3)], [hat], Info());
+
+        scene.Drawn.Single(static prop => prop.EntityIndex == 42).ModelPath.ShouldBe(drawn);
+    }
+
     /// <remarks>
     /// **A dormant owner's item is decided from the state he was last received in** (B69): the client keeps a dormant
     /// entity's last received state (econ_entity.cpp:1224-1262, :1249), read each frame, so a seek or a level load into his

@@ -371,6 +371,45 @@ public sealed class WeaponPropModelsTests
 
     private const string AWearable = "models/player/items/all_class/a_wearable.mdl";
 
+    /// <remarks>
+    /// B1041: a name of a file Valve has moved since. Asked with the wearer's class, which a corpse's copy carries itself: its wearer is on no list
+    /// by his corpse.
+    /// </remarks>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Resolve_AWornItemWhoseFileIsGone_DrawsWhatIsShippedForItsClass(bool corpse)
+    {
+        SceneProp hat = Weapon(model: AWearable, item: HotHand, owner: 3, state: null, className: "CTFWearable");
+        List<SceneProp> drawn = [corpse ? hat with { TfWearable = false, ItemDefinitionIndex = null, OwnedBy = 900, AttachedTo = 900, GibItem = (HotHand, null), WearerClass = 1 } : hat];
+        (string, int?, int?)? asked = null;
+
+        new WeaponPropModels().Resolve(drawn, [Player(3, playerClass: 1)], (_, _, _) => GlovePlayer, _ => GloveWorld, (wire, item, playerClass) =>
+        {
+            asked = (wire, item, playerClass);
+            return "models/today.mdl";
+        });
+
+        asked.ShouldBe((AWearable, HotHand, 1));
+        drawn[0].ModelPath.ShouldBe("models/today.mdl");
+    }
+
+    /// <remarks>A spy's disguise wears the hats of the class he is disguised as; his own he wears as a spy.</remarks>
+    [TestCase(true, 6)]
+    [TestCase(false, 8)]
+    public void Resolve_ASpysHatWhoseFileIsGone_IsAskedForTheClassThatWearsIt(bool ofDisguise, int expected)
+    {
+        List<SceneProp> drawn = [Weapon(model: AWearable, item: HotHand, owner: 3, state: null, className: "CTFWearable") with { OfDisguise = ofDisguise }];
+        int? asked = null;
+
+        new WeaponPropModels().Resolve(drawn, [Player(3, playerClass: 8) with { DisguiseClass = 6 }], (_, _, _) => GlovePlayer, _ => GloveWorld, (wire, _, playerClass) =>
+        {
+            asked = playerClass;
+            return wire;
+        });
+
+        asked.ShouldBe(expected);
+    }
+
     private static SceneProp Weapon(string model, int? item, int owner, int? state = null, string className = "CWeaponMedigun") =>
         new(
             EntityIndex: 40,

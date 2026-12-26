@@ -8392,6 +8392,10 @@ Why the paths matter more than the links, and how to fold without breaking them:
 
 ## D160 — an old demo's sequence numbers are translated into today's models by NAME, from the era's own sequence lists (2026-09-10)
 
+**Amended 2026-12-26 (B380), in the way and not in the aim.** The lists are as decided; what is done with them turned round: today's model is put in the
+demo's order where it is loaded, and no number is translated. A number translated at the draw had already been read by the host, and one the client's own
+prediction wrote was translated too. The assistant's choice, after three reviews found it; the owner was asleep.
+
 **The problem (B380).** A networked `m_nSequence` is an index into the model the recording client had
 loaded. Valve re-ordered some models' sequence tables after 2008: the sticky launcher gained a `ref` at
 index 0, so the 2008 demo's `draw` (2) plays as today's `fire`. The engine resolves the index against
@@ -12717,6 +12721,40 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
 - A drop that is not massive does not block a tag. This narrows D285's *nothing worse than the last release* for frame time alone;
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
+
+## D303 — an old demo's lost models: today's by default, and a user's own old TF2 folder if they ask for it (2026-12-26)
+
+**The question.** An old demo names models today's TF2 no longer has, and each is drawn as the red ERROR sign (B1041).
+
+**The owner**, 2026-12-25, first: *"id prefer to package the real ones, but would we get in trouble?"*, then *"we package them first, if i get a cease and
+desist ... we remove them, but until then we also put a toggle in that uses the newer models and converts"*. The assistant would not upload Valve's model
+files, whose copyright is Valve's, and offered a folder of the user's own instead. The owner: *"no one else is going to have the fucking old models so dont
+fucking use them if i have them"*, *"i dont have them all anyway i dont think"*, *"thats another reason to have the backup, but i did kinda want the viewer
+to have 100% visual parity for its time too"*. Asked on 2026-12-26 whether a setting that uses an old TF2 folder's models is wanted, off by default: *"yes off by
+default"*.
+
+**In force** (TF2 itself does neither: it draws the ERROR sign).
+1. By default today's files: the model today's item list names for the same item, and where a weapon's animations are numbered otherwise, their numbers translated (B380).
+   What a user sees without an old folder is what is tested and described, on the owner's machine too. *Built so far*: worn items (B1041), and the numbers of
+   every demo but the hands of 2009 and 2010 (B380). *To build*: the weapons' own models.
+2. *To build*: a setting, off by default, that names an old TF2 folder. Its models are used where today's TF2 lacks the name, for a demo's own look in its time.
+
+**Not the owner's decision, and not to be read as one**: the assistant will not upload Valve's model files, or build a download of them, since Valve has given no leave
+to pass them on. The owner holds the other view: *"i told you archive was ok, and that the fact the whole archives are up means we should be good"*. So nothing is
+hosted because nobody has done it, not because it was ruled out. To be looked at again with the list of what is still missing once 1 is built.
+
+## D302 — the program's own window: dark with a switch, and photographed by a test (2026-12-26)
+
+**The owner, 2026-12-26**, when the README's first pictures showed the window: on pictures of the whole program and not only of the
+game, *"we probably need desktop SSs for that"*; *"actually make the SS's part of a test too, so we keep them updated"*, and of what
+takes them, FlaUI rather than Appium: *"use flaui's its just better"*. On its looks: *"we can change font if it makes sense too, the
+themeing was not set lol"*, *"a monospace font for ticks would make sense wouldnt it?"*, *"I like the dark mode too, let the user toggle
+it though"*. And, the lead having said Dear ImGui would replace this window: *"imgui isnt a replacement its an option"*. The roadmap says
+so since 2026-12-02 ("Two front ends"); D223's "one front end for every platform" is older and gives way to it.
+
+**In force.** `View > Dark window` (`cl_dark_window`), dark unless chosen otherwise, which is the lead's reading of "I like"; it is seen from the
+next start, since WinForms colors a control as it is made. `DocumentPictureUiTests` takes the pictures every UI run, and a release puts them in
+`docs/images` with `TF2DEMOSALVAGE_UPDATE_PICTURES=1`. The owner sees a new picture before it goes up.
 
 ## D301 — every map version found is kept and hosted, whether or not a demo here needs it (2026-12-25)
 

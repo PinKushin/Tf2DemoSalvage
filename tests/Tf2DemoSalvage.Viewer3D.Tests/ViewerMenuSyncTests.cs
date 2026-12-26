@@ -25,7 +25,8 @@ public sealed class ViewerMenuSyncTests
         Phong: phong,
         Huds: new[] { (string?)null, "C:/custom/somehud" }.Select(path => new MenuChoice(path, path ?? "TF2 default", path == hud)).ToList(),
         Volumes: new[] { "0", "50", "100" }.Select(key => new MenuChoice(key, key + "%", key == volume)).ToList(),
-        MuteLoseFocus: mute);
+        MuteLoseFocus: mute,
+        DarkWindow: true);
 
     [Test]
     public void Sync_AfterABindChangedTheSettings_ShowsTheSettingsAndCallsNothing()
@@ -81,5 +82,19 @@ public sealed class ViewerMenuSyncTests
         SetChosenHud: _ => called.Add("hud"),
         ChooseGameFolder: () => called.Add("folder"),
         SetVolume: _ => called.Add("volume"),
-        SetMuteLoseFocus: _ => called.Add("mute"));
+        SetMuteLoseFocus: _ => called.Add("mute"),
+        SetDarkWindow: dark => called.Add("dark " + dark));
+
+    [Test]
+    public void DarkWindowItem_Clicked_AsksForALightOne()
+    {
+        List<string> called = [];
+        using ViewerMenu menu = new(Actions(called), State(showPosition: false, volume: "50", mute: true), new KeyBindings());
+        ToolStripMenuItem dark = menu.View.DropDownItems.OfType<ToolStripMenuItem>().Single(static item => item.Name == MainForm.DarkWindowItemId);
+        dark.Checked.ShouldBeTrue("the control: it opens as the settings are");
+
+        dark.PerformClick();
+
+        called.ShouldBe(["dark False"]);
+    }
 }
