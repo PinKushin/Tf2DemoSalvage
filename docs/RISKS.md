@@ -47852,13 +47852,14 @@ on screen.
 *Two ways*: the period's own files, hosted as old maps are (D299), which also brings the animations their numbers belong to (B380's open half); or today's model for the
 same item, which looks wrong for its year and needs its numbers translated. The owner's to choose.
 
-## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); `cp_snakewater_final1` done, the rest to be looked for
+## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); seven of `cp_snakewater_final1` hosted, the rest to be looked for
 
 *Measured* (finding 43's census, the `map-version` probe over lcor): of the 120 map versions our 871 demos recorded, 45 have a
 copy on the owner's machine in another version only, so those demos are drawn on the wrong one with B894's notice. Among them
 two of `cp_badlands` (165 demos), `cp_granary` (76) and `cp_process_final` (49), and January 2021's `cp_snakewater_final1`;
 summer 2021's, whose demos were not in lcor yet, makes 46.
-**All seven known versions of `cp_snakewater_final1` are hosted since 2026-12-25** (`ShippedMaps`), six of them from an archive a beta tester passed on.
+**Seven versions of `cp_snakewater_final1` are hosted since 2026-12-25** (`ShippedMaps`), six of them from an archive a beta tester passed on. An eighth,
+`88EFA6EC38367DE5EA00FBCCCE5052B8`, is not found: two demos of a tester's archive have it, one of 2016-04-09.
 *Measured* by the probe that day, eight demos in lcor get their own map by it: six on revision 2917 and two on 2363.
 **Nobody has looked for the others yet.** Where to look: period TF2 builds, old FastDL servers and their archived copies, and Steam by
 manifest (B894's note on D161). A file found goes on `ShippedMaps`' list after the owner approves it (D299).
