@@ -138,6 +138,19 @@ public sealed class StudioModelFacts(
         bool[] looping = LoopingFlags(table, groups);
         StudioRates rates = new(files, table, groups, pose, masterPose);
 
+        // An activity by the name the demo's TF2 had for it, where the animation in that place answers to another today (B1041): the recorder's own
+        // `SendWeaponAnim( ACT_VM_PRIMARYATTACK )` of a flamethrower that is read as today's hands, whose fire is `ACT_PRIMARY_VM_PRIMARYATTACK`.
+        string Named(string activity)
+        {
+            if (era is null || activity.Length == 0 || rates.ForActivity(activity) >= 0)
+            {
+                return activity;
+            }
+
+            int at = era.ToList().FindIndex(old => string.Equals(old.Activity, activity, StringComparison.OrdinalIgnoreCase));
+            return at >= 0 && rates.ActivityOf(at) is { Length: > 0 } today ? today : activity;
+        }
+
         // **The root header's controllers alone** (B876): `CStudioHdr::numbonecontrollers` and `pBonecontroller` read the
         // model's own `studiohdr_t`, not its includes.
         return new ModelFacts([.. pose.Select(parameter => parameter.Loop != 0f)], model.IsStaticProp, AsPlayed(looping))
@@ -152,9 +165,9 @@ public sealed class StudioModelFacts(
             PoseParameters = [.. pose.Select(parameter => new ModelPoseParameter(parameter.Name, parameter.Start, parameter.End, parameter.Loop))],
             SequenceCount = table.Count,
             SequenceActivity = rates.ActivityOf,
-            SelectWeightedSequence = rates.SelectWeightedSequence,
-            ActivityTotalWeight = rates.ActivityTotalWeight,
-            DeclaresActivity = activity => rates.ForActivity(activity) >= 0,
+            SelectWeightedSequence = (activity, playing, roll) => rates.SelectWeightedSequence(Named(activity), playing, roll),
+            ActivityTotalWeight = activity => rates.ActivityTotalWeight(Named(activity)),
+            DeclaresActivity = activity => rates.ForActivity(Named(activity)) >= 0,
             SequenceGroundSpeed = rates.GroundSpeed,
             LookupSequence = rates.Find,
             SequenceDuration = rates.SequenceDuration,
