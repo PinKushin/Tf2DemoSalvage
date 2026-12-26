@@ -49,7 +49,7 @@ public interface IAudioSink
     /// <param name="sample">The decoded samples.</param>
     /// <param name="leftPan">Left channel scale.</param>
     /// <param name="rightPan">Right channel scale.</param>
-    /// <param name="gain">Volume.</param>
+    /// <param name="gain">Volume, without the walls' share (<see cref="SoundPlace.Walls"/>).</param>
     /// <param name="pitch">Playback rate.</param>
     /// <param name="entity">Which entity it belongs to.</param>
     /// <param name="channel">Which channel of that entity.</param>
@@ -64,7 +64,7 @@ public interface IAudioSink
         int entity,
         int channel,
         SoundPlace place) =>
-        Play(sample, leftPan, rightPan, gain, pitch, entity, channel);
+        Play(sample, leftPan, rightPan, gain * (place.Walls ?? 1f), pitch, entity, channel);
 
     /// <summary>
     /// Starts a voice channel's sound, which streams: <c>VoiceSE_StartChannel</c> (engine.dll x64 FUN_18005a670) starts a

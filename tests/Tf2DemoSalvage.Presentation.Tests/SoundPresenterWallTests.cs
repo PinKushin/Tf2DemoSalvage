@@ -58,25 +58,71 @@ public sealed class SoundPresenterWallTests
     /// its channel, and the steal weighs it.
     /// </remarks>
     [Test]
-    public void Update_AShotOnlyTheWallMakesSilent_StillTakesItsChannel()
+    public void Update_AShotOnlyTheWallMakesSilent_StillStarts()
     {
-        static List<float> StartedFrom(WallTrace walls)
+        static bool Starts(float away, float open)
         {
-            Sink sink = new();
+            using AudioOutput output = AudioOutput.TryCreateLoopback(44100, NullLogger.Instance).ShouldNotBeNull();
             SoundPresenter presenter = Presenter(new ActiveLoops(), static () => 0d);
-            presenter.Walls = walls;
-            HostReads heard = new([.. Enumerable.Range(1, 60).Select(static at =>
-                new SceneSound(50, "weapons/shot.wav", 1, Other, 0, 1f, 60, 100, 0f, at * 200f, 0f, 0f))]);
-            presenter.Update(sink, 40, Ears, Right, now: 0.4, host: heard);
-            presenter.Update(sink, 60, Ears, Right, now: 0.6, host: heard);
-            return sink.Started;
+            presenter.Walls = (_, _) => (open, false);
+            HostReads heard = new([new SceneSound(50, "weapons/shot.wav", 1, Other, 0, 1f, 75, 100, 0f, away, 0f, 0f)]);
+            presenter.Update(output, 40, Ears, Right, now: 0.4, host: heard);
+            presenter.Update(output, 60, Ears, Right, now: 0.6, host: heard);
+            return output.Refusal == StartRefusal.None;
         }
 
-        List<float> open = StartedFrom(static (_, _) => (1f, false)), walled = StartedFrom(static (_, _) => (0.5f, false));
+        const float Edge = 4000f;
+        SpeakerVolume.Quantize(255f * SoundGain.AtDistance(75, Edge)).ShouldBeGreaterThan(0);
+        SpeakerVolume.Quantize(255f * SoundGain.AtDistance(75, Edge) * Behind).ShouldBe(0, "the wall would round it to nothing");
+        Starts(Edge, 0.5f).ShouldBeTrue();
+        Starts(5500f, 1f).ShouldBeFalse("the control: distance alone refuses it");
+    }
 
-        open.Count.ShouldBeInRange(2, 59, "the control: distance alone refuses the far ones");
-        walled.Count.ShouldBe(open.Count);
-        (255f * walled[^1]).ShouldBeLessThan(255f * open[^1] * 0.5f);
+    /// <remarks>
+    /// A loop that was only as loud as the wall silences has not moved on (`AudioOutput.ListChannels`, B1023); in the open it has.
+    /// </remarks>
+    [TestCase(1f, true)]
+    [TestCase(0.5f, false)]
+    public void Update_ASeekToALoopTooQuietThroughTheWall_LandsWhereItStood(float open, bool moved)
+    {
+        Sink sink = new();
+        SoundPresenter presenter = Presenter(new ActiveLoops(), static () => 0d);
+        presenter.Walls = (_, _) => (open, false);
+        ScriptWaveDraw draw = new("Weapon_FlameThrower.FireLoop", Emitted: false, default) { Kept = true };
+        long[] progress = new long[256];
+        progress[(int)(2.7f / SoundGain.AtDistance(75, 500f))] = 1000;
+        HostReads landed = new([], Loops: [new SceneSound(10, "weapons/flame_loop.wav", 1, Other, 0, 1f, 75, 100, 0f, 500f, 0f, 0f) { WaveDraw = draw }])
+        {
+            LoopProgress = new Dictionary<ScriptWaveDraw, long[]> { [draw] = progress },
+        };
+
+        presenter.Update(sink, 400, Ears, Right, now: 0.4, host: landed);
+
+        (sink.Delays.ShouldHaveSingleItem() < 0f).ShouldBe(moved);
+    }
+
+    /// <remarks>
+    /// Landing on a loop that has been going (D270): it is where playing would have it, so it has the wall's share at once.
+    /// The control, with no progress, is a sound started partway in.
+    /// </remarks>
+    [TestCase(true, Behind)]
+    [TestCase(false, 1f)]
+    public void Update_ASeekToALoopBehindAWall_LandsAtTheWallsShare(bool progress, float share)
+    {
+        Sink sink = new();
+        SoundPresenter presenter = Presenter(new ActiveLoops(), static () => 0d);
+        presenter.Walls = static (_, _) => (0.5f, false);
+        ScriptWaveDraw draw = new("Weapon_FlameThrower.FireLoop", Emitted: false, default) { Kept = true };
+        long[] heard = new long[256];
+        heard[255] = 1000;
+        HostReads landed = new([], Loops: [new SceneSound(10, "weapons/flame_loop.wav", 1, Other, 0, 1f, 75, 100, 0f, 500f, 0f, 0f) { WaveDraw = draw }])
+        {
+            LoopProgress = progress ? new Dictionary<ScriptWaveDraw, long[]> { [draw] = heard } : null,
+        };
+
+        presenter.Update(sink, 400, Ears, Right, now: 0.4, host: landed);
+
+        sink.Started.ShouldHaveSingleItem().ShouldBe(SoundGain.AtDistance(75, 500f) * share, 0.00001f);
     }
 
     /// <remarks>The step is the sound clock's, which is neither the demo's nor what a pass is told is now.</remarks>
@@ -114,6 +160,14 @@ public sealed class SoundPresenterWallTests
         public float MasterGain { get; set; } = 1f;
 
         public bool HandsOutVoices => true;
+
+        public List<float> Delays { get; } = [];
+
+        public int PlayAt(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel, SoundPlace place)
+        {
+            Delays.Add(place.Delay);
+            return Play(sample, leftPan, rightPan, gain * (place.Walls ?? 1f), pitch, entity, channel);
+        }
 
         public int Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel)
         {

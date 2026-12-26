@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Content.Tests.Bsp;
 using Tf2DemoSalvage.Core.Container;
@@ -1581,6 +1582,33 @@ public sealed class ViewerPresenterTests
         using (loader)
         {
             loader.MusicVolumes.ShouldBe((0.25f, 0.25f), "the first music sound must not play at 1 (B545)");
+        }
+    }
+
+    /// <remarks>A voice line talks on unheard because the engine's source has its sentence (B1023), which the game's cache holds and the faces read.</remarks>
+    [Test]
+    public void HasSentence_AskedOfTheSounds_IsTheFacesAnswer()
+    {
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.Sound.HasSentence("vo/a.mp3").ShouldBeFalse("the control: no faces, no sentences");
+
+            loader.Moment.Appearance = new GameAppearance(Classes: null, Roles: null)
+            {
+                Faces = new FaceSources(
+                    new FaceFeed(static _ => [], static () => null, 0.015),
+                    new Dictionary<string, Sentence>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        [SoundCacheFile.Normalise("sound/vo/a.mp3")] = new([], [], SampleCount: 44100, SampleRate: 44100),
+                    },
+                    static _ => null,
+                    null,
+                    static _ => 1f),
+            };
+
+            loader.Sound.HasSentence("vo/a.mp3").ShouldBeTrue();
         }
     }
 

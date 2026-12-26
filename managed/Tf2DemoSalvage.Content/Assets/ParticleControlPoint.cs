@@ -2,13 +2,14 @@ using System.Numerics;
 
 namespace Tf2DemoSalvage.Content.Assets;
 
-/// <summary>A control point's fields beside its place and axes, which only a parent's particles set (B984).</summary>
+/// <summary>A control point's fields beside its place and axes, which a parent's particles set (B984) and a flame's points do (B1023).</summary>
 /// <param name="Velocity">`m_flVelocity`-like, +0xb4 of the collection's point: units a second.</param>
 /// <param name="Radius">+0xc0.</param>
 /// <param name="Density">+0xc4.</param>
-internal readonly record struct CarriedPoint(Vector3 Velocity, float Radius, float Density)
+/// <param name="Duration">+0xc8, `SetControlPointDuration`: how long a particle born to it lives.</param>
+public readonly record struct CarriedPoint(Vector3 Velocity, float Radius, float Density, float Duration = 0f)
 {
-    /// <summary>What the constructor leaves: no speed, no radius, a density of 1.</summary>
+    /// <summary>What the constructor leaves: no speed, no radius, a density of 1, no duration.</summary>
     public static CarriedPoint Unset => new(Vector3.Zero, 0f, 1f);
 }
 

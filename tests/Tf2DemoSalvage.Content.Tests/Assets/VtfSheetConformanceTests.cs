@@ -56,6 +56,8 @@ public sealed class VtfSheetConformanceTests
         read[0].Frames[1].U0.ShouldBe(0.25f);
         read[0].Frames[1].U1.ShouldBe(0.5f);
         read[0].Frames[1].Duration.ShouldBe(2f);
+        read[0].Frames[1].Second.ShouldBe((10.25f, 10f, 10.5f, 10.5f), "the second image, which `$addbasetexture2` adds (B1023)");
+        VtfSheet.Whole.Second.ShouldBe((0f, 0f, 1f, 1f), "a frame that says no other is its own second");
 
         read[1].Id.ShouldBe(9);
         read[1].Clamp.ShouldBeFalse();
@@ -206,15 +208,16 @@ public sealed class VtfSheetConformanceTests
                 Real(duration);
 
                 // **Four coordinate sets per frame, which is what makes the stride 68 rather than
-                // 20** — `spritecard.cpp:271` gives the vertex format eight texcoords. Only the
-                // first is read, so the other three are written as values a reader that took the
+                // 20** — `spritecard.cpp:271` gives the vertex format eight texcoords. The second is the
+                // first ten further on; the other two, which nothing reads, are values a reader that took the
                 // wrong one would return.
                 for (int set = 0; set < 4; set++)
                 {
-                    Real(set == 0 ? u0 : -1f);
-                    Real(set == 0 ? v0 : -1f);
-                    Real(set == 0 ? u1 : -1f);
-                    Real(set == 0 ? v1 : -1f);
+                    float on = set == 1 ? 10f : 0f;
+                    Real(set < 2 ? u0 + on : -1f);
+                    Real(set < 2 ? v0 + on : -1f);
+                    Real(set < 2 ? u1 + on : -1f);
+                    Real(set < 2 ? v1 + on : -1f);
                 }
             }
         }

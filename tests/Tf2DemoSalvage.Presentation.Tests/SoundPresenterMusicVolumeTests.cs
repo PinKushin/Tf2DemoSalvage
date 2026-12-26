@@ -26,6 +26,9 @@ public sealed class SoundPresenterMusicVolumeTests
     private const int AutoChannel = 0;
     private const int WeaponChannel = 1;
 
+    /// <summary>A volume of one half as a channel holds it, in whole 255ths (<see cref="SpeakerVolume.Master"/>).</summary>
+    private const float Half = 127f / 255f;
+
     [Test]
     public void Update_AMusicOneShot_PlaysAtVolumeTimesMusicVolumeAndFollowsAChange()
     {
@@ -133,7 +136,7 @@ public sealed class SoundPresenterMusicVolumeTests
 
         Run(presenter, sink, 40, 51, 53);
 
-        sink.Started.ShouldBe([0.5f], "one start; the change is not a second");
+        sink.Started.ShouldBe([Half], "one start; the change is not a second");
         sink.GainedBy[^1].ShouldBe((1, 0.2f));
     }
 
@@ -480,7 +483,7 @@ public sealed class SoundPresenterMusicVolumeTests
         Run(presenter, sink, 59);
 
         // The pass re-gains every music voice first (2, 3, 4 at their volumes), then the change alters one.
-        sink.GainedBy.ShouldBe([(2, 0.6f), (3, 0.7f), (4, 0.8f), (2, 0.1f)], "the change reaches voice 2, the first still playing");
+        sink.GainedBy.ShouldBe([(2, 0.6f), (3, 178f / 255f), (4, 0.8f), (2, 25f / 255f)], "the change reaches voice 2, the first still playing");
     }
 
     [Test]
@@ -498,7 +501,7 @@ public sealed class SoundPresenterMusicVolumeTests
 
         Run(presenter, sink, 60);
 
-        sink.Started.ShouldBe([0.6f, 0.5f, 0.3f], "the loop's voice was replaced, so the change matched nothing and started it");
+        sink.Started.ShouldBe([0.6f, Half, 76f / 255f], "the loop's voice was replaced, so the change matched nothing and started it");
     }
 
     [Test]
@@ -515,7 +518,7 @@ public sealed class SoundPresenterMusicVolumeTests
         sink.GainsLeft = 1;
         Run(presenter, sink, 60);
 
-        sink.Started.ShouldBe([0.6f, 0.3f], "S_AlterChannel matched nothing, so the change starts the loop");
+        sink.Started.ShouldBe([0.6f, 76f / 255f], "S_AlterChannel matched nothing, so the change starts the loop");
     }
 
     [Test]
@@ -551,8 +554,8 @@ public sealed class SoundPresenterMusicVolumeTests
         sink.GainedBy.Clear();
         Run(presenter, sink, 60);
 
-        sink.Started.ShouldBe([0.5f, 0.6f], "a later match still plays, so nothing is started");
-        sink.GainedBy[^1].ShouldBe((2, 0.1f));
+        sink.Started.ShouldBe([Half, 0.6f], "a later match still plays, so nothing is started");
+        sink.GainedBy[^1].ShouldBe((2, 25f / 255f));
     }
 
     [Test]

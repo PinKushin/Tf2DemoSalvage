@@ -103,6 +103,7 @@ public sealed unsafe partial class AudioOutput
     {
         long painted = Painted;
         _nextVoice = next;
+        _listed = painted;
 
         foreach (MovingVoice moved in moving)
         {
@@ -171,10 +172,22 @@ public sealed unsafe partial class AudioOutput
             _al.SetSourceProperty(left, SourceInteger.SampleOffset, moved.Offset);
             _al.SetSourceProperty(right, SourceInteger.SampleOffset, moved.Offset);
 
-            if (moved.StartsIn is null)
+            if (moved.StartsIn is not null)
             {
-                StartBoth(left, right);
+                continue;
             }
+
+            // One that stood silent stands here too, until `ListChannels` finds it heard. Started and paused in one update, because
+            // OpenAL gives a source never started no place to read, which the next move would lose.
+            _alc.SuspendContext(_context);
+            StartBoth(left, right);
+
+            if (voice.Level.Stands)
+            {
+                PauseBoth(left, right);
+            }
+
+            _alc.ProcessContext(_context);
         }
     }
 }

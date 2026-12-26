@@ -47,6 +47,15 @@ public sealed class SpeakerVolume
     }
 
     /// <summary>
+    /// A channel's <c>master_vol</c>, a whole number of 255ths, cut down and at most 255: <c>cvttss2si( fvol * 255 )</c> as either start
+    /// begins and as <c>S_AlterChannel</c> is told (engine.dll of 2026-12-23, <c>0x18002eed6-0x18002ef04</c>,
+    /// <c>0x18002fc9d-0x18002fcc4</c>, B1023).
+    /// </summary>
+    /// <param name="volume">The volume sent.</param>
+    /// <returns>The volume it plays at, 1 at full.</returns>
+    public static float Master(float volume) => Minss(MathF.Truncate(volume * 255f), 255f) / 255f;
+
+    /// <summary>
     /// <c>maxss a, b</c>: <paramref name="a"/> when it is greater, else <paramref name="b"/> — so <paramref name="b"/> for a
     /// NaN, where <see cref="Math.Max(float, float)"/> answers NaN. The engine's clamps are these, which is what keeps a NaN
     /// frame time or volume from reaching the device.

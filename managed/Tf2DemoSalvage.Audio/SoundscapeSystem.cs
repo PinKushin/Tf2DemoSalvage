@@ -578,7 +578,7 @@ public sealed class SoundscapeSystem(
 
         if (voice.Position is not { } at)
         {
-            return voice.Volume * music;
+            return SpeakerVolume.Master(voice.Volume) * music;
         }
 
         float dx = at.X - listener.X;
@@ -587,6 +587,6 @@ public sealed class SoundscapeSystem(
 
         float distance = MathF.Sqrt((dx * dx) + (dy * dy) + (dz * dz));
 
-        return voice.Volume * SoundGain.AtDistance(voice.SoundLevel, distance) * music;
+        return SpeakerVolume.Master(voice.Volume) * SoundGain.AtDistance(voice.SoundLevel, distance) * music;
     }
 }

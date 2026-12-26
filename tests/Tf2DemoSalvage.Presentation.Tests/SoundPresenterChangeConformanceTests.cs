@@ -31,7 +31,19 @@ public sealed class SoundPresenterChangeConformanceTests
 
         sink.Played.ShouldBe([Loop]);
         sink.Pitched.ShouldBe([(Entity, Channel, 1.2f)]);
-        sink.Gained[^1].Gain.ShouldBe(0.5f * 0.99972051f, 1e-6f, "the listener stands on it: the new volume times the curve's start (SoundGainTests)");
+        sink.Gained[^1].Gain.ShouldBe(
+            127f / 255f * 0.99972051f, 1e-6f, "the listener stands on it: the new volume, in whole 255ths, times the curve's start (SoundGainTests)");
+    }
+
+    /// <remarks>"S_StartDynamicSound (%s) Ignored, called with pitch 0" (engine.dll x64); a channel already playing is altered before that is asked (B1023).</remarks>
+    [Test]
+    public void Update_APitchOfNothing_StartsNoneAndStandsTheOnePlaying()
+    {
+        Run(Sound(55, Loop, volume: 1f, pitch: 0)).Played.ShouldBeEmpty();
+
+        Recording sink = Run(Sound(50, Loop, volume: 1f), Sound(55, Loop, volume: 1f, pitch: 0) with { ChangesPitch = true });
+        sink.Played.ShouldBe([Loop]);
+        sink.Pitched.ShouldHaveSingleItem().Pitch.ShouldBeInRange(0.00001f, 0.001f, "all but stopped, and not at its usual rate");
     }
 
     [Test]
@@ -129,21 +141,25 @@ public sealed class SoundPresenterChangeConformanceTests
 
     /// <remarks>
     /// The distance curve ends at 0.001 and not at 0 (B1038), so what decides is the volume the mixer would hold, which the engine
-    /// frees a start for when it is 0 in every speaker (B1021). At soundlevel 75 that is about 5,000 units.
+    /// frees a start for when it is 0 in every speaker (B1021). At soundlevel 75 that is about 5,000 units. To the listener's right, −Y,
+    /// the left ear has nothing at all: one ear that hears it is enough. One with a sentence, by the game's cache, is kept however far.
     /// </remarks>
-    [TestCase(Shot, 4000f, true)]
-    [TestCase(Shot, 5500f, false)]
-    [TestCase(Loop, 5500f, true)]
-    public void Update_AStartTooFarToHear_IsKeptOnlyForALoop(string name, float away, bool starts)
+    [TestCase(Shot, 4000f, 0f, false, true)]
+    [TestCase(Shot, 0f, -1000f, false, true)]
+    [TestCase(Shot, 5500f, 0f, false, false)]
+    [TestCase(Shot, 5500f, 0f, true, true)]
+    [TestCase(Loop, 5500f, 0f, false, true)]
+    public void Update_AStartTooFarToHear_IsKeptOnlyForALoopOrASentence(string name, float x, float y, bool sentence, bool starts)
     {
-        PlayedWith([Sound(50, name, volume: 1f) with { OriginX = away }]).ShouldBe(starts ? [name] : []);
-    }
+        using AudioOutput output = AudioOutput.TryCreateLoopback(44100, NullLogger.Instance).ShouldNotBeNull();
+        SoundPresenter presenter = Presenter(asked => sentence && asked == name);
+        HostReads host = new([Sound(50, name, volume: 1f) with { OriginX = x, OriginY = y }]);
 
-    /// <remarks>To the listener's right, −Y, where the left ear has nothing at all: one ear that hears it is enough.</remarks>
-    [Test]
-    public void Update_AStartHeardInOneEarOnly_IsKept()
-    {
-        PlayedWith([Sound(50, Shot, volume: 1f) with { OriginY = -1000f }]).ShouldBe([Shot]);
+        presenter.Update(output, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0d, host: host);
+        presenter.Update(output, 50, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.15d, host: host);
+
+        output.Playing.ShouldBe(starts ? 1 : 0);
+        output.Refusal.ShouldBe(starts ? StartRefusal.None : StartRefusal.Silent);
     }
 
     /// <summary>
@@ -175,6 +191,33 @@ public sealed class SoundPresenterChangeConformanceTests
         sink.Stopped.ShouldBe([(30, Channel, Loop)]);
     }
 
+    /// <summary>
+    /// **A patch's ramp is the host's state** (B1023; `CSoundPatch::Update`, `soundenvelope.cpp:503-560`): each pass that finds a loop at another
+    /// volume or pitch changes it where it plays, and one that finds it as it was does nothing.
+    /// </summary>
+    [Test]
+    public void Update_ALoopThatRamps_IsChangedWhereItPlays()
+    {
+        SceneSound start = Sound(45, Loop, volume: 0f) with { WaveDraw = new ScriptWaveDraw("Weapon_FlameThrower.FireLoop", Emitted: false, default) { Kept = true } };
+        SceneSound half = start with { Volume = 0.5f, Pitch = 140, ChangesVolume = true, ChangesPitch = true };
+        Recording sink = new(NameOf);
+        SoundPresenter presenter = Presenter();
+        void Pass(int tick, params SceneSound[] loops) =>
+            presenter.Update(sink, tick, (0f, 0f, 0f), (0f, -1f, 0f), now: tick * 0.015d, host: new HostReads([], [start], loops));
+
+        Pass(40);
+        Pass(50, start);
+        sink.Played.ShouldBe([Loop], "the control: it starts, silent");
+        sink.Pitched.ShouldBeEmpty();
+
+        Pass(51, half);
+        Pass(52, half);
+
+        sink.Played.ShouldBe([Loop], "never started again");
+        sink.Pitched.ShouldHaveSingleItem().Pitch.ShouldBe(1.4f, 0.001f);
+        sink.Gained[^1].Gain.ShouldBeGreaterThan(0f);
+    }
+
     /// <summary>Frames at 40, 50, 60 and 60 again (a pause), with what the host heard and made handed to each.</summary>
     private static List<string> PlayedWith(IReadOnlyList<SceneSound>? heard, IReadOnlyList<SceneSound>? made = null)
     {
@@ -190,7 +233,7 @@ public sealed class SoundPresenterChangeConformanceTests
         return sink.Played;
     }
 
-    private static SoundPresenter Presenter()
+    private static SoundPresenter Presenter(Func<string, bool>? sentence = null)
     {
         Dictionary<string, SoundSample> samples = new(StringComparer.Ordinal)
         {
@@ -207,6 +250,7 @@ public sealed class SoundPresenterChangeConformanceTests
             NullLogger.Instance)
         {
             DemoOpen = true,
+            HasSentence = sentence ?? (static _ => false),
 
             // Everything these tests open stays held; a stop asks what is held and loads nothing.
             Held = name => samples.TryGetValue(name, out SoundSample sample) ? sample : null,

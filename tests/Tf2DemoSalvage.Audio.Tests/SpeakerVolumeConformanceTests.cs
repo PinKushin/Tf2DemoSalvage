@@ -46,6 +46,15 @@ public sealed class SpeakerVolumeConformanceTests
         SpeakerVolume.Quantize(volume).ShouldBe(expected);
     }
 
+    /// <remarks>`cvttss2si( fvol * 255 )`, and 255 at most (engine.dll of 2026-12-23, `0x18002eed6-0x18002ef04`, B1023).</remarks>
+    [TestCase(1f, 255)]
+    [TestCase(1.5f, 255)]
+    [TestCase(0.5f, 127)]
+    [TestCase(0.0095f, 2)]
+    [TestCase(0.0039f, 0)]
+    [TestCase(0f, 0)]
+    public void Master_AVolume_IsAWholeNumberOf255ths(float volume, int parts) => SpeakerVolume.Master(volume).ShouldBe(parts / 255f);
+
     [Test]
     public void Step_ANewChannel_StartsAtItsTarget()
     {

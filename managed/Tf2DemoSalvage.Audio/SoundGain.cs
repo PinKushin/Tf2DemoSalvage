@@ -159,8 +159,10 @@ public static class SoundGain
     /// <summary>Whether a soundlevel is one of compatibility mode's, which no wall turns down (<see cref="SoundObscurance"/>).</summary>
     internal static bool IsCompatible(int soundLevel) => soundLevel >= CompatibilityBase;
 
-    /// <summary>The walk both predicates share: a <c>'#'</c> before the first byte that is not a sound character.</summary>
-    private static bool HasDryCharacter(string name) => HasCharacter(name, '#');
+    /// <summary>Whether a name sets the channel's dry bit, whatever its soundlevel: a <c>'#'</c> before the first byte that is not a sound character.</summary>
+    /// <param name="name">The wave as played, sound characters included.</param>
+    /// <returns>True for a <c>'#'</c> name.</returns>
+    internal static bool HasDryCharacter(string name) => HasCharacter(name, '#');
 
     /// <summary>Whether a sound character is among those a name starts with; <c>'*'</c> is a stream's (<c>0x18002d190</c>).</summary>
     internal static bool HasCharacter(string name, char wanted)

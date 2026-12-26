@@ -1,0 +1,141 @@
+using System.Collections.Generic;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
+
+namespace Tf2DemoSalvage.Core.Tests.Scene;
+
+/// <summary>
+/// What the packets write of a minigun and a flamethrower over what their client halves wrote (B1023): a `RecvProp` writes when its update
+/// names the field, so the client's own `WeaponReset` (`tf_weapon_minigun.cpp:137-139`, `tf_weapon_flamethrower.cpp:461-463`) and
+/// `StopHitSound` (`:2439`) stand until the server sends another.
+/// </summary>
+public sealed class WeaponPacketsConformanceTests
+{
+    private const int Player = 3, Weapon = 70, Serial = 5;
+    private const int Firing = 2;
+
+    /// <summary>The server resets the weapon it says is firing: silent through updates that name no state, and heard at the next that does.</summary>
+    [TestCase("CTFMinigun", "DT_WeaponMinigun", "double_shot")]
+    [TestCase("CTFFlameThrower", "DT_WeaponFlameThrower", "special1")]
+    public void Apply_AfterAWeaponReset_KeepsItIdleUntilAStateIsSent(string className, string table, string loop)
+    {
+        Held held = new(className);
+        held.Update((table, "m_iWeaponState", Firing));
+        held.Playing.ShouldContain(loop, "the control: it fires");
+
+        held.Update(("DT_TFWeaponBase", "m_bResetParity", 1));
+        held.Playing.ShouldNotContain(loop);
+        held.Gun.Weapon.WeaponState.ShouldBe(0);
+        held.Update(("DT_BaseCombatWeapon", "m_iState", 2));
+        held.Playing.ShouldNotContain(loop, "the state is not this update's");
+
+        held.Update((table, "m_iWeaponState", Firing));
+        held.Playing.ShouldContain(loop);
+    }
+
+    /// <summary>The same of a crit: cleared with the reset, and not written again by an update that does not name it.</summary>
+    [TestCase("CTFMinigun", "DT_WeaponMinigun", "m_bCritShot", "burst", "double_shot")]
+    [TestCase("CTFFlameThrower", "DT_WeaponFlameThrower", "m_bCritFire", "burst", "special1")]
+    public void Apply_ACritAfterAWeaponReset_IsForgotten(string className, string table, string field, string crit, string plain)
+    {
+        Held held = new(className);
+        held.Update((table, "m_iWeaponState", Firing), (table, field, 1));
+        held.Playing.ShouldContain(crit, "the control");
+
+        held.Update(("DT_TFWeaponBase", "m_bResetParity", 1));
+        held.Update((table, "m_iWeaponState", Firing));
+
+        held.Playing.ShouldContain(plain);
+    }
+
+    /// <summary>A hit cleared with the flame is heard again only when the server sends it, unchanged or not.</summary>
+    [Test]
+    public void Apply_AHitTheClientCleared_IsWrittenAgainWhenItIsSent()
+    {
+        const string Table = "DT_WeaponFlameThrower", Hit = "Weapon_FlameThrower.FireHit";
+        Held held = new("CTFFlameThrower");
+        held.Update((Table, "m_iWeaponState", Firing), (Table, "m_bHitTarget", 1));
+        held.Playing.ShouldContain(Hit, "the control");
+
+        held.Update((Table, "m_iWeaponState", 0));
+        held.Update((Table, "m_iWeaponState", Firing));
+        held.Playing.ShouldNotContain(Hit);
+
+        held.Update((Table, "m_bHitTarget", 1));
+        held.Playing.ShouldContain(Hit);
+    }
+
+    /// <summary>
+    /// Out of the packet's sight (`SetDormant`): a flamethrower's sounds end (`tf_weapon_flamethrower.cpp:2291-2307`); a minigun's play on and
+    /// its effects stop (`tf_weapon_minigun.cpp:1168-1190`).
+    /// </summary>
+    [TestCase("CTFMinigun", "DT_WeaponMinigun", 1)]
+    [TestCase("CTFFlameThrower", "DT_WeaponFlameThrower", 0)]
+    public void Apply_AWeaponThatLeavesSight_IsMadeDormant(string className, string table, int playing)
+    {
+        Held held = new(className);
+        held.Update((table, "m_iWeaponState", Firing));
+        held.List.Particles.CreatedStops.ShouldNotBeEmpty();
+        held.List.Particles.CreatedStops.ShouldAllBe(static stop => stop == null);
+
+        held.Leave();
+
+        held.Playing.Count().ShouldBe(playing);
+        held.List.Particles.CreatedStops.ShouldAllBe(static stop => stop != null);
+    }
+
+    /// <summary>A weapon in another player's hands, as the packets leave it.</summary>
+    private sealed class Held
+    {
+        private readonly EntityStateTable _table = new(EntityBaselines.None);
+        private readonly ClientEntityPackets _packets;
+        private float _curtime = 1f;
+
+        public Held(string className)
+        {
+            _table.SetClassName(1, "CTFPlayer");
+            _table.SetClassName(2, className);
+            List = new ClientEntityList(static _ => false)
+            {
+                IntervalPerTick = 0.015f, Install = static () => new FixedFacts(new Dictionary<string, ModelFacts>()),
+            };
+            _packets = new ClientEntityPackets(
+                List, static _ => false, animating: static _ => true, player: static state => state.EntityIndex == Player,
+                tfWeapon: static state => state.EntityIndex == Weapon);
+            Apply(
+                new DecodedEntity(Player, 1, Serial, EntityUpdateType.Enter, [Property("DT_BasePlayer", "m_iHealth", 175)]),
+                new DecodedEntity(
+                    Weapon, 2, Serial, EntityUpdateType.Enter,
+                    [Property("DT_BaseCombatWeapon", "m_hOwner", Player | (Serial << 11)), Property("DT_BaseCombatWeapon", "m_iState", 2)]));
+        }
+
+        public ClientEntityList List { get; }
+
+        public ClientEntity Gun => List.Get(Weapon)!;
+
+        public IEnumerable<string?> Playing => List.WeaponSounds.Playing.Select(static patch => patch.Slot ?? patch.Script);
+
+        public void Update(params (string Table, string Name, int Value)[] fields) =>
+            Apply(new DecodedEntity(
+                Weapon, 2, Serial, EntityUpdateType.Delta, [.. fields.Select(static field => Property(field.Table, field.Name, field.Value))]));
+
+        public void Leave() => Apply(new DecodedEntity(Weapon, 2, Serial, EntityUpdateType.Leave, []));
+
+        private void Apply(params DecodedEntity[] entities)
+        {
+            foreach (DecodedEntity entity in entities)
+            {
+                _table.Apply(entity);
+            }
+
+            _curtime += 0.015f;
+            _packets.Apply(entities, _table, new ClientFrameClock(_curtime, 0.1f, _curtime));
+            List.ProcessOnDataChangedEvents(_curtime);
+        }
+
+        private static DecodedProperty Property(string table, string name, int value) =>
+            new(0, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), PropertyValue.FromInt(value));
+    }
+}

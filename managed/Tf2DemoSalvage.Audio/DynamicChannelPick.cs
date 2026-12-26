@@ -60,6 +60,9 @@ public readonly record struct SoundPlace(
     /// <summary>What decides its mix groups (<see cref="SoundMixer"/>, B1019); default for a start that is not mixed.</summary>
     public MixSource Mix { get; init; }
 
+    /// <summary>The share of the gain the walls leave (B1039), which whether it is worth starting is not asked of; null for none.</summary>
+    public float? Walls { get; init; }
+
     /// <summary>A point's squared distance from <see cref="Listener"/>; 0 for none.</summary>
     /// <param name="point">The point.</param>
     /// <returns>The squared distance, summed y, x, z as FUN_18002a480 does.</returns>

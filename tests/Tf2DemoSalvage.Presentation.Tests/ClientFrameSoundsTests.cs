@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
@@ -260,6 +262,151 @@ public sealed class ClientFrameSoundsTests
         SceneSound made = Made(host).Skip(before).ShouldHaveSingleItem();
         (made.Name, made.EntityIndex, made.FromAttachment, made.Order.Phase).ShouldBe(("Test.Reload.wav", Player, false, ClientSoundPhase.Prediction));
         asked.ShouldBe([(weapon.Item?.DefinitionIndex, "CTFRocketLauncher", weapon.Team, "burst")]);
+    }
+
+    /// <summary>
+    /// A weapon's own patch (B1023): its `GetShootSound` slot's script, from the weapon, at `Play`'s volume times the script's; its ramp is the
+    /// loop's as it stands, no sound of its own; its destruction stops the wave it started.
+    /// </summary>
+    [Test]
+    public void Frame_AWeaponsPatch_StartsRampsAsALoopAndStops()
+    {
+        List<string> asked = [];
+        ClientSoundWorld world = World with
+        {
+            WeaponSound = (_, _, _, _, slot) =>
+            {
+                asked.Add(slot);
+                return "Test.Reload";
+            },
+        };
+        using DemoHost host = Host(Walking(waterLevel: 0, weaponItem: 35), StudioEvent.FootstepId, world: world);
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        ClientFrameSounds sounds = list.ClientSounds.ShouldBeOfType<ClientFrameSounds>();
+        int weapon = list.Get(Player)?.ActiveWeapon ?? -1;
+        int before = Made(host).Count;
+        void Frame()
+        {
+            sounds.Frame(host);
+            list.WeaponSounds.ForgetActs();
+        }
+
+        SoundPatch? patch = list.WeaponSounds.Play(weapon, "special1", host.PlaybackTick, ClientSoundPhase.DataChanged, volume: 0.5f);
+        Frame();
+
+        SceneSound start = Made(host).Skip(before).ShouldHaveSingleItem();
+        (start.Name, start.EntityIndex, start.Pitch, start.IsStop).ShouldBe(("Test.Reload.wav", weapon, 100, false));
+        start.Volume.ShouldBe(0.45f, 0.001f, "half the script's 0.9");
+        asked.ShouldBe(["special1"]);
+
+        patch.ChangeVolume(1f, 0f);
+        patch.ChangePitch(140f, 0f);
+        Frame();
+        Made(host).Count.ShouldBe(before + 1, "a ramp makes no sound");
+        SceneSound loop = sounds.Loops.ShouldHaveSingleItem();
+        (loop.Pitch, loop.ChangesVolume, loop.Tick).ShouldBe((140, true, start.Tick));
+        loop.Volume.ShouldBe(0.9f, 0.001f);
+
+        list.WeaponSounds.Destroy(ref patch, ClientSoundPhase.DataChanged);
+        Frame();
+        SceneSound stop = Made(host)[^1];
+        (stop.Name, stop.EntityIndex, stop.IsStop).ShouldBe(("Test.Reload.wav", weapon, true));
+        sounds.Loops.ShouldBeEmpty();
+    }
+
+    /// <remarks>`StartSound` sends what `Play` was told (`soundenvelope.cpp:569-593`); what its maker changes after it in the frame is the next `Update`'s to send.</remarks>
+    [Test]
+    public void Frame_APatchChangedInTheFrameItStarts_StartsAtWhatPlayWasTold()
+    {
+        using DemoHost host = Host(
+            Walking(waterLevel: 0, weaponItem: 35), StudioEvent.FootstepId, world: World with { WeaponSound = static (_, _, _, _, _) => "Test.Reload" });
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        SoundPatch patch = list.WeaponSounds.Play(
+            list.Get(Player)?.ActiveWeapon ?? -1, "special1", host.PlaybackTick, ClientSoundPhase.DataChanged, volume: 0f);
+        patch.ChangeVolume(1f, 0f);
+
+        list.ClientSounds.ShouldNotBeNull().Frame(host);
+
+        patch.Volume.ShouldBe(1f, "the control: it was changed");
+        Made(host)[^1].Volume.ShouldBe(0f);
+    }
+
+    /// <summary>
+    /// **A landing in the middle of a burst is the playthrough** (D270, B1023): a loop that starts silent and is faded in and hurried is, when
+    /// landed on, at the volume, the pitch and the place in its wave that playing there brings it to. It stands on its first sample until it is
+    /// heard, so its age is not its place.
+    /// </summary>
+    /// <param name="frames">How far in: not heard yet, fading in, faded in.</param>
+    [TestCase(8)]
+    [TestCase(22)]
+    [TestCase(60)]
+    public void Landing_OnAWeaponsLoop_IsWherePlayingIs(int frames)
+    {
+        const int Silent = 10;
+        SoundSample tone = new(44100, 1, new float[44100 * 5], Loops: true) { Key = "test.reload.wav" };
+        using DemoHost host = Host(
+            Walking(waterLevel: 0, weaponItem: 35), StudioEvent.FootstepId, world: World with { WeaponSound = static (_, _, _, _, _) => "Test.Reload" });
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        ClientFrameSounds sounds = list.ClientSounds.ShouldBeOfType<ClientFrameSounds>();
+        int weapon = list.Get(Player)?.ActiveWeapon ?? -1;
+        float interval = host.IntervalPerTick;
+        int samples = (int)MathF.Round(interval * 44100f);
+
+        using AudioOutput played = Loopback();
+        SoundPresenter playing = Presenter();
+        Hear(playing, played);
+        SoundPatch patch = list.WeaponSounds.Play(weapon, "special1", host.PlaybackTick, ClientSoundPhase.DataChanged, volume: 0f);
+        sounds.Frame(host);
+
+        for (int frame = 0; frame < frames; frame++)
+        {
+            Hear(playing, played);
+            played.Update(default, interval);
+            _ = played.Render(samples);
+
+            if (frame == Silent)
+            {
+                patch.ChangeVolume(1f, 0.3f);
+                patch.ChangePitch(140f, 0.3f);
+            }
+
+            Play(host, host.PlaybackTick + 1);
+        }
+
+        Hear(playing, played);
+        using AudioOutput landed = Loopback();
+        Hear(Presenter(), landed);
+
+        int was = played.Voices.ShouldHaveSingleItem();
+        int now = landed.Voices.ShouldHaveSingleItem();
+        int place = played.OffsetOf(was).ShouldNotBeNull();
+        ((double)landed.OffsetOf(now).ShouldNotBeNull()).ShouldBe(place, 50d, "about a millisecond");
+        (place > samples).ShouldBe(frames > Silent, "the control: only a loop faded in has moved");
+        (landed.VolumesOf(now).Left.Target, landed.VolumesOf(now).Right.Target).ShouldBe((played.VolumesOf(was).Left.Target, played.VolumesOf(was).Right.Target));
+
+        int before = landed.OffsetOf(now) ?? 0;
+        played.Update(default, interval);
+        landed.Update(default, interval);
+        _ = played.Render(4096);
+        _ = landed.Render(4096);
+        (landed.OffsetOf(now) - before).ShouldBe(played.OffsetOf(was) - place, "at one pitch");
+        ((played.OffsetOf(was) - place) > 0).ShouldBe(frames > Silent, "the control: it is heard only once it is faded in");
+
+        SoundPresenter Presenter() => new(
+            new SoundscapeSystem(new ActiveLoops(), static _ => null, NullLogger.Instance), new ActiveLoops(), _ => tone, NullLogger.Instance)
+        {
+            DemoOpen = true,
+            Held = _ => tone,
+            SecondsPerTick = () => interval,
+        };
+
+        void Hear(SoundPresenter presenter, AudioOutput output) => presenter.Update(
+            output, host.PlaybackTick, (host.PlaybackTick * UnitsPerTick, 0f, 0f), (0f, -1f, 0f), host.PlaybackTick * interval, host: HostReads.Of(host));
+
+        static AudioOutput Loopback() => AudioOutput.TryCreateLoopback(44100, NullLogger.Instance).ShouldNotBeNull();
     }
 
     /// <summary>

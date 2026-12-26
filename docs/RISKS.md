@@ -31150,7 +31150,7 @@ flames at both of the soldier's feet mid-jump, where there were none. The smoke 
 established: a still frame after a seek shows the replayed clump, and only playback can show the
 trail. **Still divergent:**
 
-- `ALPHA2`, which `Remap Scalar` writes and the closed renderer reads, is not held.
+- `ALPHA2`, which `Remap Scalar` writes and the closed renderer reads, is not held (B1040).
 - No operator fade strength is computed; it is taken as 1.
 - `Movement Lock`'s per-frame random is a keyed table draw, not `RandSIMD`'s stream.
 
@@ -47827,6 +47827,14 @@ whose hash the demo recorded (`MapProvider.Installed(demo)`). So on a demo of a 
 or counts against the map answers for another map than the one drawn. `map-version` is the exception, and says which demos those
 are. **Fix shape**: `ProbeInstall` takes the demo and asks `Installed`; each probe that has a demo passes it.
 
+## B1043 — a damaged building does not smoke or burn (2026-12-25) — OPEN
+
+*Read*: each client starts the effect itself as the building's health crosses 85, 65, 45 and 25 in a hundred of its most (`C_BaseObject::OnDataChanged`,
+`c_baseobject.cpp:227-247`; `CalculateDamageLevel`, `:624-655`), and not while it is being built: `dispenserdamage_1` to `_4` and `tpdamage_1` to `_4` at its
+origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentrydamage_1` to `_4` following `build_point_0`, or `sentrydamage` at level 3
+(`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
+names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
+
 ## B1042 — a recorder's taunt is watched from inside his head: there is no taunt camera (2026-12-25) — OPEN
 
 *Read*: in a point-of-view demo TF2 plays the recorder's own client, whose `C_TFPlayer::HandleTaunting` (`c_tf_player.cpp:5677-5739`) turns his
@@ -50829,6 +50837,27 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1040 — a particle's second alpha, `ALPHA2`, is not kept, so 51 shipped effects are drawn as if it were full (2026-12-25) — OPEN
+
+*Read* (disassembly of the SDK's `particles.lib` x64, `s_GenerateData`): the renderers draw a particle at `ALPHA` (attribute 7, its pointer at +0x2348)
+times `ALPHA2` (16, `particles.h:109`, at +0x2390), as `particles.h:944` says of the byte they get ("combining alpha and alpha2 and vis"). `ParticleStore`
+holds no attribute 16, so what writes it is dropped.
+
+*Measured* (`particle-functions "output field=16" "oscillation field=16"`, 9,843 systems read): 37 remaps in 35 systems and 16 `Oscillate Scalar` in 16.
+Earlier counts said 26 remaps; they left out `Remap Scalar` and `Remap Initial Scalar`. By file:
+- `rocketjumptrail`: rocketjump_smoke, rocketjump_flame
+- `drg_pyro`: phlo_stream_glow, phlo_stream_noise_sharp, phlo_stream_glow_unlocked, and the first two's `_new_flame` and the third's; manmelter_projectile_trail
+- `drg_engineer`: wrenchmotron_teleport_glow_big, pomson_projectile_crit
+- `items_demo`: loose_cannon_smoke, loose_cannon_buildup_smoke1, 2, 3a and 3b
+- `teleported_fx`: teleported_mvm_bot_flash, _glowdust, _rings, _rings2, _rings3
+- `halloween`: merasmus_zap_beam01 and its backup, merasmus_ambient_body_noadd (three remaps), _body_add and _smoke_add, merasmus_spawn_flash2
+- taunts and kills: set_taunt_saharan_spy_whirlwind2, taunt_pyro_dosido_smoke_linger, utaunt_lightning_flash and _flash2, rps_scout_win, bl_killtaunt_lightning_flash
+- `water`: water_burning_steam; `burningplayer`: burningplayer_rainbow_OLD
+- the waves: turret_shield, unusual_storm_spooky_lightning, 2 and 3, and twelve `unusual_deepsmoke_lightning_*`
+
+*Expected to show* most in the Phlogistinator's stream, a rocket jump's smoke and the Loose Cannon's charge; no picture has been compared. *Fix to try*: one
+more attribute in `ParticleStore`, 1 by default, written by `ParticleRemaps` and the wave, and multiplied in where the cards and trails read the alpha.
+
 ## B1039 — a sound behind a wall is as loud as one in the open (2026-12-25) — FIXED
 
 *Read in disassembly* (engine.dll of 2026-12-23, x64): `SND_Spatialize` multiplies the distance gain by another (`0x18002a770`, the function at `0x180028470`).
@@ -50888,16 +50917,80 @@ gravity first (`:259`). A player's push, a bullet and a blast are later parts, a
 once the model's box and mass are known; not one with `SF_PHYSPROP_FORCE_SERVER_SIDE`; and none when `cl_phys_props_enable` is 0 (`:181`). The same pass reads
 `func_proprrespawnzone`, which puts lost ones back.
 
-## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — OPEN
+## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — FIXED
 
-*Read* (published source): each client makes these itself from the weapon's networked state, for every player's weapon, so no
-demo carries them. The minigun's wind-up, spin, fire, crit and wind-down sounds are `CTFMinigun::WeaponSoundUpdate`
-(`tf_weapon_minigun.cpp:1381-1515`, from `m_iWeaponState`, `m_bCritShot` and the barrel's speed). The flamethrower's start,
-fire, hit and end sounds and its pilot light are `CSoundEnvelopeController` sounds too
-(`tf_weapon_flamethrower.cpp:2339-2513`), beside its flame particles. *Read here:* nothing in Presentation, Audio or Scene names
-any of them. *Measured* for the recorder: 217 minigun shots on `Demo1_117000_HeavyKritz`, no firing sound. *Interpolated:* that
-other players' are missing too, from the same code; neither was listened to nor looked at. beta.71 was not checked. *Fix to
-try*: a step per weapon on the host's frame, as the medigun's loops have (B945 found this).
+Each client makes these itself from the weapon's networked state, so no demo carries them, and nothing here made them. The gap was every player's, not
+only the recorder's. It is not a regression: beta.71's source names none of the sounds or effects either. How TF2 makes them:
+`docs/findings/124-a-weapon-plays-its-own-sound.md`.
+
+What each weapon does now, on the host's frame for every player's weapon:
+- **Minigun** (`ClientMinigun`): wind-up, spin, fire, crit, empty and wind-down sounds, their pitch under a rune or an attribute, and the muzzle flash and
+  thrown brass while it fires.
+- **Flamethrower** (`ClientFlamethrower`): pilot light, start, loop, crit loop, hit, the recorder's accuracy sound and the end, the airblast's sound and
+  puff, and the recorder's full Mmmph glow.
+- **The flame** (`ClientFlameManager`): the points of `CTFFlameManager`, flown on the client, with the effect they drive.
+
+A seek lands with the loops at the volume and pitch playing there would have, and with the flame replayed over the ticks before it from the points each tick
+had. The sounds stop on a weapon switch, a death and the weapon's removal, each held by a test; out of view a flamethrower's stop, and a minigun plays on,
+as TF2's does (`tf_weapon_minigun.cpp:1168-1190`).
+
+*Measured* with the `weapon-patches` probe on `Demo1_117000_HeavyKritz` to tick 20,000: 30 bursts of the recorder's minigun, 5 of others', 51 flames and 17
+airblasts of others, each with its sounds and effects, and at the end only pilot lights still playing. *Looked at*: the recorder's muzzle flash, and another
+pyro's flame from the side at ticks 2285 to 2355, played and landed on by a seek, which show the same flame. Cost: none
+found, with the draw order below in it, on a machine that was never quiet, so one under a millisecond is not ruled out (`docs/measurements/2026-12-25-flame-and-minigun-cost.md`). What
+is left: B1033.
+
+**Compared with TF2 (2026-12-25)**, films of `b1023pyro.dem` and `b1023pyro2.dem` at 30 pictures a second from both, `viewmodel_fov 54`. What they showed
+wrong, and what each was; four of the five reached further than the flamethrower:
+- *The flame far too bright.* `$addself` materials (41 shipped) were blended as premultiplied while the shader never multiplied by alpha. And **no
+  effect's particles were sorted**: TF2 draws a collection from its farthest particle to its nearest, and drops those behind a camera inside it. *Measured*
+  over 38 pictures of ticks 580 to 1246: red, green and blue 218/200/181 and 4,137 white pixels before, 186/158/138 and 65 now, TF2 185/157/135 and 55.
+- *No airblast rings.* A particle whose material is a `Refract` drew nothing at all; `effects/conc_warp` is one. The rings are there now at the ticks
+  looked at (1076, 1080, 1135, 1189).
+- *An airblast fired while the flame is held was missing.* The recorder's prediction refused every trigger while the gun was lit.
+- *The flame's sound did not dip as its start fades into its loop.* TF2 does not advance a looping sound at zero volume, so the loop runs 3,072 samples
+  behind the start, two pictures of the film, as ours now does (finding 124), and the two no longer add up in step. Ours started both on one sample.
+- *The flame's blue root in the wrong place.* In the pyro's own eyes TF2 asks the model in the hands for its muzzle, not the gun on the body.
+
+*Still different*: our flame's middle is 6 pixels lower in 720 and its lit area a tenth larger, and not explained: the points' path, the particles'
+operators and the material each match what was read.
+
+*Heard from across the room*, SourceTV twins of the same demos from the map's origin, with B1038's curve, 16-bit RMS (*measured* on the merged build; `--movie`
+beside `startmovie`, both at 30 pictures a second):
+
+| | TF2 | ours |
+|---|---|---|
+| minigun, firing, left and right ear, half a second at a time | about 2,150 and 10,700 | about 2,100 and 10,600 |
+| flame, both ears' power less the hum, ticks 900 to 1280 | 11,527 | 11,260 |
+| two airblasts from tick 1770, the same | 9,677 | 9,142 |
+| the loudest 10 ms of those over the flame's loudest | 1.41 | 1.28 |
+
+In the pyro's own view an airblast that follows a flame is cut off 3 ticks on in both, by the pilot light that starts on its channel (tick 1073.5 in TF2's
+film, 1073.3 in ours).
+
+**Review 1 (2026-12-25)** fixed, beside those: a rage bonus read from the shooter and not from each gun; a gun's sounds, crit and hit flags kept over an entity
+that leaves and returns; the order of the accuracy and Mmmph sounds; a flame that lived on past its manager, or ended with the next one; flames that burned
+through solid props; a sound started at pitch 0, which TF2 ignores, and one changed to it, which TF2 holds silent.
+
+**Review 2 (2026-12-25)** fixed: who plays on unheard (finding 124; B1021 with it); a landed loop's place, which counted the time it stood silent; a loop that began
+to run when a movie was started; an airblast within the flame's first 0.2 seconds. And, wider than these weapons: "Sort particles" is a flag in the files and only
+numbers were read, so the 133 shipped systems that turn it off (*measured*) were sorted; and `$addbasetexture2`, which three materials set, was not drawn. That one
+does not explain the flame's larger area: no shipped particle system uses any of the three (*measured*, the `particle-functions` probe).
+
+## B1033 — what the minigun and flamethrower still do not do (2026-12-25) — OPEN
+
+*Read* (published source), found with B1023, none of it looked for in a demo:
+- a flamethrower with `mod_flamethrower_spinup_time` plays a rising sound before it fires, for the recorder alone (`tf_weapon_flamethrower.cpp:675-698`);
+- the recorder's own Phlogistinator sparks (`drg_bison_idle`) now and then while it holds any rage (`ClientEffectsThink`, `:2650`);
+- another player's Halloween flame is drawn as a plain one: his client flag is set on a `recalculate_holidays` event, which is not read here
+  (`:2133`, `:2170`);
+- a flame's point does not go out in a brush entity's water (`func_water_analog`), only in the map's own;
+- the recorder's minigun changes its sound as the frame's data arrives, where his TF2 changes it in prediction: the same frame, except one that read no
+  packet.
+
+A Phlogistinator's stream is also drawn without its second alpha, as many other effects are: B1040.
+
+*Fix to try*: the first two are one more patch and effect on `ClientFlamethrower`; the third needs the event.
 
 ## B1036 — a stopped trail is kept and offered for 660 ticks, where the engine removes it as its last particle dies (2026-12-25) — FIXED
 
@@ -51009,7 +51102,8 @@ pixels round the hit TF2's picture goes from (119, 106, 91) to (117, 105, 90), s
 ours goes from (94, 84, 72) to (134, 126, 115), a white puff. The flecks and the mark agree. Every bullet's impact takes the same path
 (`FX_DebrisFlecks`, `c_impact_effects.cpp:258-480`), unchanged since B415, so it is in the released versions, by the code.
 *Read here*: the puff takes `SurfaceColour.At`'s color, as the flecks do. *Not known*: which half is wrong, the color or how the puff is drawn
-with it. The floor is darker here as well, before the hit. *Next*: log the color at that hit, and work out what TF2's would be.
+with it. The floor is darker here as well, before the hit. *Not the cause of B1023's bright flame*: the puff's material is an `UnlitGeneric`, which has no
+`$addself`. *Next*: log the color at that hit, and work out what TF2's would be.
 
 ## B1027 — `--movie` could crash the viewer after its clip was written (2026-12-25) — FIXED
 
@@ -51112,7 +51206,12 @@ the mix at the next paint, until a soundscape starts, a freeze cam begins or end
 and passes over a set. A config's line is no difference: the local player's creation reverts it. *Next*: keep the watcher's set beside `SoundMixerChoice` with the choice it was typed under, and drop it when the choice
 is next written, a write of the same value included; a seek has to say whether it survives.
 
-## B1021 — a sound that starts too quiet to hear keeps its channel, where TF2 frees it (2026-12-25) — OPEN
+## B1021 — a sound that starts too quiet to hear keeps its channel, where TF2 frees it (2026-12-25) — FIXED
+
+`AudioOutput.Start` now refuses it after its channel is taken and its mix applied (`StartRefusal.Silent`), and `SoundPresenter` no longer decides it. +0x68 is
+`IsStreaming`: true for a `*` wave, a streamed MP3 and voice chat (*read*: the classes' tables in engine.dll of 2026-12-23, named by their type information).
+Music at `snd_musicvolume 0` is refused at its start like any other unless it loops or streams, and stands, to be turned up again, if it was heard first.
+Tests: `Play_Silent_TakesItsChannelWhetherOrNotItStarts`. As it was filed:
 
 *Decompiled*, `S_StartDynamicSound` (engine.dll x64 build 1007, `0x18002e6e0`): after its first spatialise a dynamic start whose speaker volumes are all 0 is freed at once, unless its
 wave loops, has a sentence, or answers its source's `+0x68` (not read). A static start is not asked. Here a start whose volume rounds to 0 by its own gain and
@@ -51553,7 +51652,7 @@ sequence's own color, where TF2 takes the shape from the first and the color fro
 answered with the local player and the doors where they are now; a building's `$contents` is taken as solid; a HUD panel's effect is
 told of no player, map or light. `Set Control Point Positions` moving point 0 by an offset from itself would add up between frames for an
 effect whose owner sets that point once, where ours is given it every step: about 60 systems do it, all worn, held or taunted, whose
-point the game sets every frame. `ALPHA2` (16), which 26 remaps and 16 waves write, is read by no renderer in the library.
+point the game sets every frame. `ALPHA2` (16), said here to be read by no renderer, is multiplied into what every renderer draws: B1040.
 
 The whole list as counted:
 
@@ -52175,6 +52274,7 @@ every side and holds the carried one; the frame count's hand-over is held by
 `DemoHostConformanceTests.RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`. The entities themselves still
 go, so prediction counters are carried without the slots they index. The local player is made again too, which reverts
 the carried `snd_soundmixer` (B1019, `c_baseplayer.cpp:836-839`) until the next soundscape; the engine's keeps it.
+A weapon's loop playing then (B1023) is told no stop, so it would play on: the patches that would end it went with the old list.
 Shells and syringes in the air go too (B1032): `ClientShells` is the list's, where the engine's `tempents` is a client global.
 
 The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
@@ -52380,7 +52480,7 @@ Machine's upgraded shot; the jar's second toss sound; the Scottish Resistance's 
 
 A weapon or state that B947 still refuses fires, sounds and flashes nothing for him; that is B947's to close.
 
-The minigun's and flamethrower's loops are B1023: they are missing for every player.
+The minigun's and flamethrower's loops were missing for every player, and are B1023.
 
 ## B944 — the timeline's own local player animates on the unturned `v_angle` (2026-12-14) — OPEN
 

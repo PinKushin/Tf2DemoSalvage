@@ -59,8 +59,8 @@ public sealed class SoundscapeSystemTests
         // distance" from "happened to be zero away".
         SoundscapeVoice voice = new(1, "ambient/indoors.wav", 0.5f, 100, Position: null, SoundLevel: 75);
 
-        SoundscapeSystem.GainOf(voice, (0f, 0f, 0f), 1f).ShouldBe(0.5f);
-        SoundscapeSystem.GainOf(voice, (4000f, 3000f, 500f), 1f).ShouldBe(0.5f);
+        SoundscapeSystem.GainOf(voice, (0f, 0f, 0f), 1f).ShouldBe(127f / 255f, "a channel's volume is in whole 255ths");
+        SoundscapeSystem.GainOf(voice, (4000f, 3000f, 500f), 1f).ShouldBe(127f / 255f);
     }
 
     [Test]

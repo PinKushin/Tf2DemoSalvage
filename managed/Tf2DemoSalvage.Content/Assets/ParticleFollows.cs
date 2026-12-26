@@ -89,32 +89,52 @@ internal static class ParticleFollows
         return (Unit(sum), paces / particles.Count);
     }
 
-    /// <summary>`C_OP_MovementFollowCP::Operate`: particles drawn to a point at the point's own speed.</summary>
+    /// <summary>`C_INIT_AssignTargetCP`'s name.</summary>
+    public const string AssignTarget = "Assign target CP";
+
+    /// <summary>
+    /// A control point within a function's "starting control point" and "maximum end control point", as `C_INIT_AssignTargetCP` and
+    /// `C_INIT_ControlPointLifeTime` hold it (`builtin_initializers.obj`): a maximum under the start is taken as it is.
+    /// </summary>
+    /// <param name="one">The function.</param>
+    /// <param name="number">The point.</param>
+    /// <returns>The point within the bounds.</returns>
+    public static int Within(ParticleFunction one, int number)
+    {
+        int start = (int)one.Number("starting control point", 0d), end = (int)one.Number("maximum end control point", 10d);
+
+        return end < start ? end : Math.Clamp(number, start, end);
+    }
+
+    /// <summary>`C_OP_MovementFollowCP::Operate`: particles drawn each to its own point at the point's own speed.</summary>
     /// <param name="particles">The live collection.</param>
     /// <param name="one">The declared function.</param>
-    /// <param name="point">Control point 0; see the remarks.</param>
-    /// <param name="carried">What a parent's particle gave that point.</param>
+    /// <param name="pointOf">A control point as it stands.</param>
+    /// <param name="carriedOf">What it carries beside its place.</param>
     /// <remarks>
     /// <code>
     /// speed = |cp velocity|, plus "catch up speed" when that velocity heads from the particle to the point
     /// PREV_XYZ = XYZ;   XYZ += unit( cp − XYZ ) · speed · dt · strength
     /// "lerp to CP radius speed" above 0:  RADIUS moves toward the point's by at most that · dt
-    /// "update particle life time":        LIFE_DURATION = the point's, which nothing sets and is 0
+    /// "update particle life time":        LIFE_DURATION = the point's
     /// </code>
-    /// **Each particle's own point is attribute 21, and it is always 0**: `Assign target CP` alone writes it, as the least of its
-    /// bounds and `m_nTargetCP`, which nothing in the library or the client sets.
+    /// **Each particle's own point is attribute 21**, which `Assign target CP` alone writes, from `m_nTargetCP`: the client sets it for a
+    /// flamethrower's flames (`CTFFlameManager::OnClientPointAdded`, `tf_flame.cpp:883`), and nothing else does (B1023). Its number is not
+    /// held to this function's own bounds.
     /// </remarks>
-    public static void Chase(ParticleStore particles, ParticleFunction one, ParticleControlPoint point, CarriedPoint carried)
+    public static void Chase(
+        ParticleStore particles, ParticleFunction one, Func<int, ParticleControlPoint> pointOf, Func<int, CarriedPoint> carriedOf)
     {
-        float pace = carried.Velocity.Length();
         float catching = (float)one.Number("catch up speed", 0d);
         float widening = (float)one.Number("lerp to CP radius speed", 0d) * particles.LastStep;
         bool ends = one.Number("update particle life time", 0d) != 0d;
 
         for (int index = 0; index < particles.Count; index++)
         {
+            CarriedPoint carried = carriedOf(particles.Target[index]);
             Vector3 at = particles.Position[index];
-            Vector3 to = point.At - at;
+            Vector3 to = pointOf(particles.Target[index]).At - at;
+            float pace = carried.Velocity.Length();
             float speed = Vector3.Dot(carried.Velocity, to) > 0f ? pace + catching : pace;
 
             particles.Previous[index] = at;
@@ -127,7 +147,7 @@ internal static class ParticleFollows
 
             if (ends)
             {
-                particles.Lifetime[index] = 0f;
+                particles.Lifetime[index] = carried.Duration;
             }
         }
     }
