@@ -79,7 +79,9 @@ public sealed class AviWriter : IDisposable
 
     /// <summary>Whether the front says there are pictures.</summary>
     private bool _holdsPictures;
-    private bool _broken;
+
+    /// <summary>Why a write failed, which every later one says again; null while all is well.</summary>
+    private string? _failure;
     private bool _disposed;
 
     /// <summary>One stream's chunks: this part's, and where every part's index is.</summary>
@@ -248,7 +250,7 @@ public sealed class AviWriter : IDisposable
 
             try
             {
-                if (_broken)
+                if (_failure is not null)
                 {
                     _file.SetLength(_whole);
                 }
@@ -276,18 +278,19 @@ public sealed class AviWriter : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
-            if (_broken)
+            // The other thread can be told this before the one that failed has said why.
+            if (_failure is not null)
             {
-                throw new IOException("the movie's file could not be written to before");
+                throw new IOException(_failure);
             }
 
             try
             {
                 write();
             }
-            catch
+            catch (Exception failed)
             {
-                _broken = true;
+                _failure = failed.Message;
                 throw;
             }
         }
@@ -412,7 +415,8 @@ public sealed class AviWriter : IDisposable
     /// <summary>Makes everything up to here readable: the piece's sizes, the open part's entry in front, and then the counts that reach it.</summary>
     private void Settle()
     {
-        long end = _file.Position;
+        // First, so a failure in what follows never cuts the file shorter than a size that was written: longer is harmless.
+        long end = _whole = _file.Position;
 
         WriteAt(_piece + 4, (uint)(end - _piece - ChunkHeader));
 
@@ -424,9 +428,6 @@ public sealed class AviWriter : IDisposable
         {
             WriteAt(_piece + 16, (uint)(end - _piece - PieceHeader + 4));
         }
-
-        // The sizes reach here now, so a failure in what follows must not cut the file shorter than they say.
-        _whole = end;
 
         foreach (Track track in (Track[])[_pictures, _sound])
         {
@@ -442,6 +443,9 @@ public sealed class AviWriter : IDisposable
 
             WriteAt(track.CountAt, (uint)track.Parts.Count);
             WriteAt(track.LengthAt, (uint)track.Indexed);
+
+            // The pictures come first, and are readable from here.
+            _holdsPictures = _pictures.Indexed > 0;
         }
 
         if (_pieces == 1)
@@ -451,7 +455,6 @@ public sealed class AviWriter : IDisposable
 
         WriteAt(_totalAt, (uint)_pictures.Indexed);
         _file.Position = end;
-        _holdsPictures = _pictures.Indexed > 0;
     }
 
     /// <summary>Ends the piece: the first has an index of its own, for old readers.</summary>

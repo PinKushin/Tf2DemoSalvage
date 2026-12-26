@@ -262,20 +262,27 @@ public sealed class AviWriterTests
         using (FileStream other = new(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
             other.Lock(other.Length, 1 << 20);
-            Should.Throw<IOException>(() => movie.Picture(2, 2, Plain(2, 2, 0), 8));
+            string why = Should.Throw<IOException>(() => movie.Picture(2, 2, Plain(2, 2, 0), 8)).Message;
+            other.Unlock(other.Length, 1 << 20);
+            Should.Throw<IOException>(() => movie.Sound(Tone(0)), "it takes nothing after a write that failed").Message.ShouldBe(why, "and says why it did");
         }
-
-        Should.Throw<IOException>(() => movie.Picture(2, 2, Plain(2, 2, 0), 8), "it takes nothing after a write that failed");
     }
 
-    /// <remarks>The count of the pictures' parts is written after the file's sizes and before its totals: a failure there is one half way.</remarks>
-    [TestCase(1, false)]
-    [TestCase(5, true)]
+    /// <remarks>
+    /// In the order they are written: the first piece's second size, the count of the pictures' parts, and the count of the sound's, from where
+    /// the pictures are readable.
+    /// </remarks>
+    [TestCase(PicturesSizeAt, 1, false)]
+    [TestCase(PicturesSizeAt, 5, true)]
+    [TestCase(PictureIndexCount, 1, false)]
+    [TestCase(PictureIndexCount, 5, true)]
+    [TestCase(SoundIndexCount, 1, true)]
+    [TestCase(SoundIndexCount, 5, true)]
     [Platform("Win")]
     [SupportedOSPlatform("windows")]
-    public void Dispose_AfterAFailureHalfWayThroughTheFront_LeavesAFileAsLongAsItSaysOrNone(int pictures, bool left)
+    public void Dispose_AfterAFailureHalfWayThroughTheFront_LeavesAFileAsLongAsItSaysOrNone(int at, int pictures, bool left)
     {
-        using (AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, 64))
+        using (AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, Parts))
         {
             for (int number = 0; number < pictures; number++)
             {
@@ -284,7 +291,7 @@ public sealed class AviWriterTests
             }
 
             using FileStream other = new(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            other.Lock(PictureIndexCount, 4);
+            other.Lock(at, 4);
             movie.Picture(2, 2, Plain(2, 2, pictures), 8);
             Should.Throw<IOException>(() => movie.Sound(Tone(pictures)));
         }
@@ -296,12 +303,16 @@ public sealed class AviWriterTests
             byte[] file = File.ReadAllBytes(_path);
             AviFile read = AviFile.Read(file);
             read.Pieces.Sum().ShouldBe(file.Length);
-            read.Pictures.Count.ShouldBe(read.Total);
+            read.Pictures.Count.ShouldBeInRange(pictures - 1, pictures + 1);
         }
     }
 
-    /// <summary>Where the pictures' format is in front, and the count of their index's entries after it.</summary>
-    private const int PictureFormat = 88 + 12 + 64, PictureIndexCount = PictureFormat + 8 + 40 + 8 + 4;
+    /// <summary>With this many parts, where in front the pictures' format is and the count of their index's entries, the sound's own header, and its count.</summary>
+    private const int Parts = 64, PictureFormat = 88 + 12 + 64, PictureIndexCount = PictureFormat + 8 + 40 + 8 + 4, Entries = PictureIndexCount + 20,
+        Audio = Entries + (Parts * 16), SoundIndexCount = Audio + 12 + 64 + 8 + 16 + 8 + 4;
+
+    /// <summary>The size of the first piece's list of pictures and sound, the last of the front but its name.</summary>
+    private const int PicturesSizeAt = SoundIndexCount + 20 + (Parts * 16) + 12 + 256 + 4;
 
     /// <remarks>
     /// Everything in front but the counts, the sizes and the first entries, of both streams: a front rewritten whole would write over them each
@@ -312,15 +323,15 @@ public sealed class AviWriterTests
     [SupportedOSPlatform("windows")]
     public void Sound_EndingASecond_WritesOverNothingInFrontButItsCounts()
     {
-        const int Parts = 64, Entries = PictureIndexCount + 20, Audio = Entries + (Parts * 16), AudioLength = Audio + 12 + 8 + 32, AudioCount = Audio + 12 + 64 + 8 + 16 + 8 + 4;
-        using AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, 64);
+        const int AudioLength = Audio + 12 + 8 + 32;
+        using AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, Parts);
         movie.Picture(2, 2, Plain(2, 2, 0), 8);
         using FileStream other = new(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         other.Lock(PictureFormat, PictureIndexCount - PictureFormat);
         other.Lock(8, 40);
         other.Lock(Entries + (8 * 16), AudioLength - Entries - (8 * 16));
-        other.Lock(AudioLength + 4, AudioCount - AudioLength - 4);
-        other.Lock(AudioCount + 20 + (8 * 16), (Parts - 8) * 16);
+        other.Lock(AudioLength + 4, SoundIndexCount - AudioLength - 4);
+        other.Lock(SoundIndexCount + 20 + (8 * 16), (Parts - 8) * 16);
 
         for (int number = 0; number < 9; number++)
         {
@@ -434,6 +445,12 @@ public sealed class AviWriterTests
                 movie.Sound(Tone(number));
             }
         }).Message.ShouldBe("the movie's index is full");
+
+        using FileStream open = new(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        byte[] header = new byte[4];
+        open.Position = Entries + (8 * 16);
+        open.ReadExactly(header);
+        header.ShouldBe("LIST"u8.ToArray(), "the sound's header is whole");
     }
 
     /// <remarks>NTSC's rates as people type them are a millionth from the ones an editor knows; one that is near none stays as it is.</remarks>

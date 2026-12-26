@@ -287,14 +287,14 @@ internal sealed class FakeRenderDevice : IRenderDevice
 
     /// <inheritdoc/>
     /// <remarks>
-    /// A picture's failure is told late, as a render thread tells it: when the next is asked for, or this is. That next one fails too, and says
-    /// only that the file failed before (`AviWriter`).
+    /// A picture's failure is told late, as a render thread tells it: when the next is asked for, or this is. That next one fails too, and may
+    /// say something else.
     /// </remarks>
     public void FinishCapture()
     {
         if (CaptureFailure is { } why && _failed is { } failed)
         {
-            failed(_toldOnce ? "the movie's file could not be written to before" : why);
+            failed(_toldOnce ? "another reason" : why);
             _toldOnce = true;
         }
 
