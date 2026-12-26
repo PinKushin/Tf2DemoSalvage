@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
-# The local merge gate: every test project, one at a time, with the count of each checked.
+# The local merge gate: every test project but the UI suite, with the count of each checked.
 #
-# **Why per project rather than one solution-wide `dotnet test`.** Two reasons, and the second is
-# the one that bites.
+# **Why a filter of the solution (`gate.slnf`) rather than all of it.** The first is why the UI suite is out; the second is
+# why each .trx carries its project's name (`run_all`).
 #
 #   - `dotnet test` on the solution runs test ASSEMBLIES concurrently, so Viewer3D.UiTests — which
 #     launches the viewer and drives a real window — competes with everything else. Measured
 #     2026-08-16: that suite passes in 2 seconds alone and failed one of eight at 10 seconds inside
 #     a single-invocation run.
 #   - A solution-wide run writes one .trx per project, all with the same file name, so a count check
-#     cannot tell them apart. Running one project at a time is what makes the floors below
-#     meaningful.
+#     cannot tell them apart.
 #
 # **The floors are the point.** "Passed!" is not the result; the COUNT is. Observed 2026-08-17
 # (B104): a solution-wide run reported
@@ -163,20 +162,40 @@ verify_guard() {
 # is relative to the repository root.
 ( verify_guard )
 
-run() {
-    local project=$1 name=$2 floor=$3
+# Each `run` line below names a project and its floor; `run_all`, at the foot, runs them together and then counts each.
+suites=()
+run() { suites+=("$1 $2 $3"); }
 
-    echo "=== $name"
+# **One build, and the assemblies side by side** (2026-12-26). One `dotnet test` a project built the shared projects' tail
+# eleven times over: of a 36 minute run, 16 were between one assembly's end and the next one's start. `gate.slnf` lists what
+# phase 1 runs and leaves out the UI suite, which is what made a solution-wide run wrong (the head of this file); the other
+# reason, one .trx name for all, is gone with GateTrx (tests/Directory.Build.props), which names each after its project.
+#
+# `-m` is how many assemblies run at once, and builds with as many: Rendering alone has ten workers and 8.5 GB.
+run_all() {
+    local suite project name floor status=0 red=0
+
+    # A host that dies writes no .trx, and the last run's would then answer for it.
+    for suite in "${suites[@]}"; do
+        read -r project name floor <<< "$suite"
+        rm -f "tests/$project/TestResults/$project.trx"
+    done
 
     # No --no-build, ever: without a compile step a compile error does not stop the run, and the
     # runner tests whatever DLL was last written.
-    dotnet test "tests/$project" --logger "trx;LogFileName=$name.trx" > "$logs/gate-$name.log" 2>&1 || {
-        echo "$name: the run itself failed; last lines follow" >&2
-        tail -25 "$logs/gate-$name.log" >&2
-        exit 1
-    }
+    dotnet test build/gate.slnf "-m:${TF2DEMOSALVAGE_GATE_JOBS:-3}" -p:GateTrx=true > "$logs/gate.log" 2>&1 || status=$?
 
-    "$here/assert-test-count.sh" "**/$name.trx" "$floor" "$name"
+    for suite in "${suites[@]}"; do
+        read -r project name floor <<< "$suite"
+        "$here/assert-test-count.sh" "**/$project.trx" "$floor" "$name" || red=1
+    done
+
+    if [[ $status -ne 0 || $red -ne 0 ]]; then
+        echo "the run failed (dotnet test: $status); its errors and last lines follow" >&2
+        grep -aE '^ +Failed |error [A-Z]+[0-9]+|aborted' "$logs/gate.log" | head -60 >&2 || true
+        tail -40 "$logs/gate.log" >&2
+        exit 1
+    fi
 }
 
 # One log directory per run: a shared /tmp/gate-*.log let two worktrees' gates overwrite and
@@ -1959,6 +1978,8 @@ run Tf2DemoSalvage.Rendering.Tests rendering 781
 # ThinViewConformanceTests (D214) would have passed. Measured: 135 locally and 135 in CI's viewer.trx (run
 # 38416241601). The same number is in .github/workflows/test.yml.
 run Tf2DemoSalvage.Viewer3D.Tests viewer    135
+
+run_all
 
 echo
 echo "Phase 2 is NOT run here: it takes over the desktop and belongs inside run-exclusive.ps1."
