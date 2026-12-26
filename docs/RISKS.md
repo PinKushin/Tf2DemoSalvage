@@ -50890,7 +50890,7 @@ it has, for every one but the local player's own. *Read here*: nothing in `manag
 
 ## B1032 — projectiles the client makes itself are not drawn at all: syringes, the Dragon's Fury's fireball, old demos' Bison and Pomson shots (2026-12-25) — FIXED
 
-**All are ported, and every kind today's TF2 can show was compared with it and matches by eye.** The reading, and what in it is odd: finding 125.
+**All are ported, and every kind today's TF2 can show was compared with it and matches by eye**, though not from every view (below). The reading, and what in it is odd: finding 125.
 beta.71 drew none of them (its code names none of the effects), so it is no regression.
 
 | | the demo carries | TF2's client makes | here |
@@ -50914,11 +50914,18 @@ mean of about 25 units a second up, 19 and 28 to the left of 1000, inside what t
 - a demo that carries an old Bison's or Pomson's ring: none here does, and the item cannot be had in an old client offline;
 - a client of the winter of 2011-12. Ten demos from 2011-12-28 to 2012-03-09 send no `m_fFlags`, a syringe's lifetime in seconds, where earlier and later ones send
   6, and by today's source it then lasts one frame;
-- TF2 on `20120909_1804_cp_gullywash_final1_red_fags`, where the syringe gun has no model here, by the reading of B873. Such a gun's syringe leaves the place sent, by
-  his eyes, where the engine uses the gun's own origin, his feet (`C_BaseAnimating::GetAttachment`, `c_baseanimating.cpp:2165-2180`). A gun whose model has no
-  `muzzle` would do the same; every syringe gun TF2 ships has one.
+- TF2 showing the recorder's own syringe from outside him. The films are from his eyes; from outside it was looked at here only (tick 10384 of the same demo).
 
 *Known and small*:
+- On `20120909_1804_cp_gullywash_final1_red_fags` the syringe gun has no model here, which is B873's gap. Such a gun's syringe leaves the place sent, by his eyes, where
+  the engine uses the gun's own origin, his feet (`C_BaseAnimating::GetAttachment`, `c_baseanimating.cpp:2165-2180`). A gun whose model has no `muzzle` would do
+  the same; every syringe gun TF2 ships has one.
+- **The viewer has no taunt camera**, so his own view stays in his eyes where TF2's goes outside him (*read*, `C_TFPlayer::HandleTaunting`, `c_tf_player.cpp:5677-5739`:
+  a taunt, a stun, a lost round, and the bomb head, giant, tiny, melee-only and swimming curse conditions; unless `tf_taunt_first_person`). The syringe drawn is then the
+  one from his eyes, as fits the view shown. A taunt itself fires none (`CanAttack`, `tf_player_shared.cpp:12246`), but he can fire as a giant, or in the half second the
+  camera takes to come back, and TF2's leaves the muzzle. The camera is what is missing, and the right syringe is already made.
+- `bRemoveInstantly` (`particle_property.cpp:255`) is not modeled for a dispatched effect: stopped in the very frame its owner comes into or goes out of sight, it
+  fades here where TF2 removes it at once.
 - The C library's `rand()`, which turns a syringe gun with `projectile_spread_angle`, is drawn from its unseeded start: where a client's stood is not recorded.
 - From outside him the recorder's syringe is put where the one from his muzzle stops, and the mark where the one from his eyes does: about as far apart as
   his muzzle is from them, more on a slanted wall. TF2 marks where the one it made stops.

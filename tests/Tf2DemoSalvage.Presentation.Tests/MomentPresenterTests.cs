@@ -617,6 +617,31 @@ public sealed class MomentPresenterTests
     }
 
     /// <summary>
+    /// What the client made for the recorder's views alone reaches the moment by the view it has (B1032): in his eyes his gun's casing goes with his
+    /// hands and the syringe from his eyes does not, and from outside there is only the one from his muzzle.
+    /// </summary>
+    [TestCase(true, false, new[] { SeenFrom.HisViewModel, SeenFrom.HisEyes })]
+    [TestCase(true, true, new[] { SeenFrom.HisEyes })]
+    [TestCase(false, false, new[] { SeenFrom.OutsideHim })]
+    public void Show_WhatWasMadeForTheRecordersViews_KeepsThisViewsAlone(bool firstPerson, bool zoomed, SeenFrom[] kept)
+    {
+        ScenePlayer recorder = new(1, 0f, 0f, 0f, 2, 125, 2) { Conditions = new PlayerConditions(zoomed ? 1 << PlayerConditions.Zoomed : 0, 0, 0, 0, 0) };
+        StubSource source = new()
+        {
+            Roster = [recorder],
+            Recorder = 1,
+            Props = [.. System.Enum.GetValues<SeenFrom>().Select(static seen =>
+                new SceneProp(ClientShells.FirstShellEntityIndex + (int)seen, "models/shell.mdl", SceneModelKind.Studio, new ScenePose(), OwnedBy: 1) { Seen = seen })],
+        };
+        MomentPresenter presenter = new(
+            new MomentScene(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance), new FrameLedger(), NullLogger.Instance) { Source = source };
+
+        presenter.Show(12d, View() with { FirstPerson = firstPerson, Followed = 1, DrawViewmodel = true });
+
+        source.Filled.ShouldNotBeNull().Select(static prop => prop.Seen).ShouldBe(kept);
+    }
+
+    /// <summary>
     /// A no-draw entity's prop reaches the moment from the source (B903): a holstered weapon is in
     /// no prop list, yet a crit glow on it reads its hitboxes (<c>particlesystemquery.cpp:392-462</c>).
     /// </summary>
@@ -768,9 +793,13 @@ public sealed class MomentPresenterTests
         /// <summary>Props this stub hands over at every tick, so a scene has something to filter.</summary>
         public IReadOnlyList<SceneProp> Props { get; init; } = [];
 
+        /// <summary>The presenter's own list, as it stands after what it filtered.</summary>
+        public IList<SceneProp>? Filled { get; private set; }
+
         public void PropsInto(IList<SceneProp> into)
         {
             PropCalls++;
+            Filled = into;
             into.Clear();
 
             foreach (SceneProp prop in Props)

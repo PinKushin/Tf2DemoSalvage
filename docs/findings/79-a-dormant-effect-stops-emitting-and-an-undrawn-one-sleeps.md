@@ -25,7 +25,7 @@ The functions keep their mangled symbols, so there was nothing to rename (D174).
   `StopEmission(false, false, false)`. Waking, it calls `StartEmission(false)`. That is the whole function.
 - **`CParticleCollection::Simulate(float, bool)`** (`0x000e62e0`) never reads `+0x68`. A dormant effect is
   simulated like any other. Its live particles age and die, and no new ones are born.
-- **`StopEmission`** (`0x000e7070`) sets `+0x69` and calls each emitter's `StopEmission`.
+- **`StopEmission`** (`0x000e7070`) clears `+0x68`, sets `+0x69` and calls each emitter's `StopEmission`.
   `C_OP_ContinuousEmitter::StopEmission` (`builtin_particle_emitters.obj`, `0x00067050`) sets a
   stopped flag in its context. **`StartEmission`** (`0x000e6fa0`) clears both flags. It calls each emitter's
   `StartEmission`, and the continuous emitter's version (`0x00067070`) calls a further virtual with

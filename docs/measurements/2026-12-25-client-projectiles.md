@@ -67,6 +67,8 @@ machine was at up to 98 % with another agent's builds, and one reading before a 
 
 ## Verdict
 
+*Measured before the recorder's own syringes were each flown twice (`7a1cb20a7`), which is not measured.*
+
 With syringes in flight and a like load, the base's two runs average 6.80 ms and the branch's two 6.86. Two runs a side, which differ among themselves by 0.2 and 0.6 ms,
 show no large cost and cannot show a small one: a few tenths of a millisecond would not be seen. The branch was never measured as undisturbed as the base's two
 best runs.

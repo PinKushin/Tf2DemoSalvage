@@ -48,5 +48,5 @@ it found a pan striking a wall that it had missed.
 ## Compared with TF2
 
 *Observed*, 2026-12-25, films of TF2 beside this viewer's, by eye: a recorder's own syringes in first person, another medic's in a SourceTV demo with their
-trails, crit trails and the ones left standing, and a fireball's burst, glow and puffs. All three match. The demos and ticks are in RISKS B1032. A ring, which today's TF2
+trails, crit trails and the ones left standing, and a fireball's burst, glow and puffs. All three match. The recorder's own from outside him, where it leaves the muzzle, is not compared. The demos and ticks are in RISKS B1032. A ring, which today's TF2
 makes only for a demo that carries one, is not compared.
