@@ -47842,7 +47842,7 @@ on screen.
 *Two ways*: the period's own files, hosted as old maps are (D299), which also brings the animations their numbers belong to (B380's open half); or today's model for the
 same item, which looks wrong for its year and needs its numbers translated. The owner's to choose.
 
-## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN
+## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); `cp_snakewater_final1` done, the rest to be looked for
 
 *Measured* (finding 43's census, the `map-version` probe over lcor): of the 120 map versions our 871 demos recorded, 45 have a
 copy on the owner's machine in another version only, so those demos are drawn on the wrong one with B894's notice. Among them
