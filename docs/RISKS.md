@@ -47880,6 +47880,13 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
+## B1068 — of a map's moving and switched solid pieces only doors stop a shot, a flame or the taunt camera (2026-12-26) — OPEN
+
+*Read* by all three reviewers of B1042: `SolidBrushEntities.From` takes `CBaseDoor` alone. `StandardFilterRules` (`util_shared.cpp:252-256`) lets a trace meet every entity with a brush model
+and `SOLID_BSP`, so a solid `func_brush`, `func_tracktrain`, `func_movelinear`, `func_physbox`, `func_breakable` or `func_button` stops TF2's and is passed here. Bullets, flames and the camera share the
+list, and it is older than the camera. A `func_door_rotating` is taken without its angles, so it is met as if shut. *Not established*: which of these classes the demos held network, how many a
+map has, and whether any of them overrides `ShouldCollide`. *Next*: count them over a handful of real matches, then take every solid brush entity by what it sends and not by its class's name.
+
 ## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
 
 *Read*: `C_TFPlayer::UpdateKillStreakEffects` (`c_tf_player.cpp`) puts a particle system at `eyeglow_R` and `eyeglow_L` of a player whose weapon has `killstreak_effect` and `killstreak_idleeffect` once his streak reaches
@@ -47891,12 +47898,6 @@ world does, in any version. Found in B1042's review, since the taunt camera call
 *Read*: `HandleTaunting` ends with `ResetGestureSlot( GESTURE_SLOT_VCD )` (`c_tf_player.cpp:5729`), and `TurnOffTauntCam_Finish` sets `m_bForceAimYaw` (`:5657`), which turns the feet to the eyes in one step
 (`multiplayer_animstate.cpp:1716-1720`). Neither is built. In his own eyes nobody sees his body from that frame on, which is all TF2 can show; from a camera the watcher places in such a demo, which TF2 has not, the gesture could run on for a
 moment. *Not looked at*: his shadow.
-
-## B1054 — the ball in 2fort's spawn room shines far more than in TF2 (2026-12-26) — OPEN
-
-*Seen* beside TF2's film (`docs/measurements/2026-12-26-taunt-camera-beside-tf2.md`, TF2's picture 200, ours 198): `models/props_gameplay/ball001.mdl`, entity 185 of `b1042_soldier_taunt_2fort_pov.dem` at (1931, 1368, 280), is green with orange spots in TF2 and
-nearly white here, its colors under a reflection. *Read* from the log: it is drawn with its third skin, `ball001_smissmas`, reflecting the nearest cubemap with tint (0.2, 0.2, 0.4) and mask 3. *Not established*: whether the mask, the tint or the
-cubemap is wrong. Found by B1042's pictures; not checked in an earlier version.
 
 ## B1042 — a recorder's taunt was watched from inside his head: there was no taunt camera (2026-12-25) — FIXED (branch `fix/b1042-taunt-camera`)
 

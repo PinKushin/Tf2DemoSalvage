@@ -170,7 +170,7 @@ public static class ViewerHelp
                                      text, case-sensitive, as TF2's. Default empty: everyone.
           tf_taunt_first_person 1    Stay in the recorder's eyes while he taunts, as TF2's. Default
                                      0: the view slides out behind him.
-          demo_retimeview 0         Pace a first-person demo's camera position by the packets'
+          demo_retimeview 0          Pace a first-person demo's camera position by the packets'
                                      arrival ticks, as TF2 does. Default 1 (ours, not TF2's): by
                                      the server's own tick, which removes the stutter a laggy
                                      connection records. The view angles are TF2's either way.
