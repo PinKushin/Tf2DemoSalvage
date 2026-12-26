@@ -12724,6 +12724,10 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
 
+## D304 — our own mixer paints every sound, and OpenAL only plays what it painted (2026-12-26)
+
+Written on B1020's branch, `fix/b1020-room-echo`, which is not merged yet. Its entry takes this one's place.
+
 ## D305 — the client's physics is part of the client, and a snapshot copies it: no corpse record, no replay (2026-12-26)
 
 **The lead's direction for B1037, not the owner's words:** *"TF2's client has one physics environment; so should ours … then put them in one
