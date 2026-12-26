@@ -372,6 +372,8 @@ public sealed class PakFile
 
         return entry.Method switch
         {
+            MethodStored when entry.Compressed != entry.Uncompressed =>
+                throw new InvalidDataException($"'{path}' is stored whole and declares two sizes."),
             MethodStored => payload.ToArray(),
             MethodDeflate => Inflate(payload, (int)entry.Uncompressed),
             MethodLzma => Unpack(payload, (int)entry.Uncompressed),
@@ -380,14 +382,19 @@ public sealed class PakFile
         };
     }
 
+    /// <remarks>No further than the size declared, which is what <see cref="MaximumEntryBytes"/> was asked of: a map is a stranger's file (D32, B1045).</remarks>
     private static byte[] Inflate(ReadOnlyMemory<byte> payload, int size)
     {
         using MemoryStream source = new(payload.ToArray(), writable: false);
         using DeflateStream stream = new(source, CompressionMode.Decompress);
-        using MemoryStream output = new(size);
+        byte[] output = new byte[size];
 
-        stream.CopyTo(output);
-        return output.ToArray();
+        if (stream.ReadAtLeast(output, size, throwOnEndOfStream: false) != size || stream.ReadByte() >= 0)
+        {
+            throw new InvalidDataException($"A deflated zip entry is not the {size.ToString("N0", CultureInfo.InvariantCulture)} bytes it declares.");
+        }
+
+        return output;
     }
 
     /// <summary>Decompresses a zip LZMA entry.</summary>

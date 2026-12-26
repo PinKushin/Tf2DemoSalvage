@@ -164,6 +164,19 @@ public sealed class DmxFileConformanceTests
         elements[0].Attributes.ShouldNotContainKey("radius");
     }
 
+    /// <remarks>The lists were made as long as the count said before anything was read: a file of a hundred bytes could take gigabytes (D32).</remarks>
+    [Test]
+    public void Read_MoreElementsThanTheFileCouldHold_IsRefusedWithoutRoomForThem()
+    {
+        byte[] file = Build(["DmeElement"], []);
+        BitConverter.GetBytes(10_000_000).CopyTo(file, file.Length - sizeof(int));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        DmxFile.Read(file).ShouldBeEmpty();
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(1_000_000);
+    }
+
     /// <summary>Writes a binary DMX file in the layout measured from TF2's own particle files.</summary>
     /// <remarks>
     /// **The fixture IS the specification here**, so it is written out in full rather than

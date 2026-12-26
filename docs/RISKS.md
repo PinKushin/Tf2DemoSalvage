@@ -47827,6 +47827,20 @@ whose hash the demo recorded (`MapProvider.Installed(demo)`). So on a demo of a 
 or counts against the map answers for another map than the one drawn. `map-version` is the exception, and says which demos those
 are. **Fix shape**: `ProbeInstall` takes the demo and asks `Installed`; each probe that has a demo passes it.
 
+## B1046 — a file larger than the memory, put in the TF2 or map folder, ends the viewer (2026-12-26) — OPEN
+
+*Read* (found by a reviewer): a map (`ViewerPresenter`, `MapHashes`), a mounted archive's directory (`VpkArchive.Open`), a loose or packed game file
+(`GameArchives.Read`) and `settings.cfg` are each read whole with no limit, and the callers catch what a broken file throws and not what a full memory does.
+A download is held to 256 MB, so it takes a file somebody put there themselves. *Fix to try*: a limit a kind, said as any other unreadable file.
+
+## B1045 — a map's own files could fill the memory from a few bytes (2026-12-26) — FIXED
+
+*Read and tested*: a map's zip holds the size of each file it packs, and the limit of 128 MB was asked of that size while a deflated one was unpacked to its end
+(`PakFile.Inflate`), so one that said 10 bytes could unpack to gigabytes. A particle file's count of elements made two lists that long before one was read
+(`DmxFile.Read`): 100 bytes, gigabytes. Both come with a map the viewer downloads (D32). Now a deflated or stored file that is not the size it says is refused,
+and a count the file has no room for. Valve's own reader unpacks no deflated entry at all (`zip_utils.cpp:1200`); ours does, above Valve.
+Tests: `ReadFile_AnEntryOfAnotherSizeThanItDeclares_IsRefused`, `Read_MoreElementsThanTheFileCouldHold_IsRefusedWithoutRoomForThem`. In every beta so far.
+
 ## B1043 — a damaged building does not smoke or burn (2026-12-25) — OPEN
 
 *Read*: each client starts the effect itself as the building's health crosses 85, 65, 45 and 25 in a hundred of its most (`C_BaseObject::OnDataChanged`,

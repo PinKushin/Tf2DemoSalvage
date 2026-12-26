@@ -135,6 +135,9 @@ public static class DmxFile
     /// <summary>The encodings this reads. Anything else is refused rather than guessed at.</summary>
     private const string SupportedHeader = "binary 2";
 
+    /// <summary>An element's type, an empty name's end and its id, in bytes.</summary>
+    private const int SmallestIdentity = 2 + 1 + 16;
+
     /// <summary>Reads a binary DMX file's elements.</summary>
     /// <param name="file">The whole file.</param>
     /// <returns>Its elements, in file order, or an empty list when it is not one this reads.</returns>
@@ -189,7 +192,8 @@ public static class DmxFile
         int count = BitConverter.ToInt32(file[at..]);
         at += 4;
 
-        if (count < 0)
+        // No more than the file has room for: the lists below are made this long before an element is read (D32, B1045).
+        if (count < 0 || count > (file.Length - at) / SmallestIdentity)
         {
             return [];
         }
