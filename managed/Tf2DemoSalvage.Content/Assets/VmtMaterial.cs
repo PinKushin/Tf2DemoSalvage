@@ -364,7 +364,7 @@ public sealed class VmtMaterial
     /// <remarks>
     /// **The branch order is the engine's**: `$addbasetexture2`, `$addself` and `$addoverblend` are tested before
     /// `$additive`, so a material setting both takes the first. The first was once measured as set by no material, under
-    /// the name of the C++ variable it is read into, `$additive2ndtexture`; two set it (B1023).
+    /// the name of the C++ variable it is read into, `$additive2ndtexture`; three set it (B1023).
     /// </remarks>
     public SpriteBlend SpriteBlending
     {

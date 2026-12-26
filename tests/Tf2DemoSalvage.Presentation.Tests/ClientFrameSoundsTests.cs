@@ -382,7 +382,8 @@ public sealed class ClientFrameSoundsTests
         int was = played.Voices.ShouldHaveSingleItem();
         int now = landed.Voices.ShouldHaveSingleItem();
         int place = played.OffsetOf(was).ShouldNotBeNull();
-        ((double)landed.OffsetOf(now).ShouldNotBeNull()).ShouldBe(place, 2 * 1.4 * samples, "within two frames of playing there");
+        ((double)landed.OffsetOf(now).ShouldNotBeNull()).ShouldBe(place, 50d, "about a millisecond");
+        (place > samples).ShouldBe(frames > Silent, "the control: only a loop faded in has moved");
         (landed.VolumesOf(now).Left.Target, landed.VolumesOf(now).Right.Target).ShouldBe((played.VolumesOf(was).Left.Target, played.VolumesOf(was).Right.Target));
 
         int before = landed.OffsetOf(now) ?? 0;

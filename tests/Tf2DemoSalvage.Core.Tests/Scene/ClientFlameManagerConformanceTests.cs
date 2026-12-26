@@ -49,7 +49,8 @@ public sealed class ClientFlameManagerConformanceTests
         client.Packet(100, Plain with { Next = 2 }, (0, 100), (1, 100));
         ClientEntity other = client.List.Create(Manager + 1);
         other.FlameManager = new ClientFlameManager(100 * Interval);
-        other.FlameManager.PostDataUpdate(client.List, Plain with { Next = 1 }, new int[30], 100 * Interval);
+        other.FlameManager.PostDataUpdate(client.List, Plain with { Next = 1 }, [100, .. new int[29]], 100 * Interval);
+        other.FlameManager.Points().ShouldHaveSingleItem("the control: both have a point to ask with");
         int built = 0;
 
         for (int tick = 101; tick <= 103; tick++)

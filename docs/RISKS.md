@@ -50922,6 +50922,11 @@ film, 1073.3 in ours).
 that leaves and returns; the order of the accuracy and Mmmph sounds; a flame that lived on past its manager, or ended with the next one; flames that burned
 through solid props; a sound started at pitch 0, which TF2 ignores, and one changed to it, which TF2 holds silent.
 
+**Review 2 (2026-12-25)** fixed: who plays on unheard (finding 124; B1021 with it); a landed loop's place, which counted the time it stood silent; a loop that began
+to run when a movie was started; an airblast within the flame's first 0.2 seconds. And, wider than these weapons: "Sort particles" is a flag in the files and only
+numbers were read, so the 133 shipped systems that turn it off (*measured*) were sorted; and `$addbasetexture2`, which three materials set, was not drawn. That one
+does not explain the flame's larger area: no shipped particle system uses any of the three (*measured*, the `particle-functions` probe).
+
 ## B1033 — what the minigun and flamethrower still do not do (2026-12-25) — OPEN
 
 *Read* (published source), found with B1023, none of it looked for in a demo:

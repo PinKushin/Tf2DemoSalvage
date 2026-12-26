@@ -67,12 +67,12 @@ the recorder the second is his own view, which the network has not rounded to 25
 ## What the flame showed about every particle effect
 
 - **Particles are drawn from the farthest to the nearest.** *Read* from `particles.lib`: `GetRenderList` keys each on its squared distance from the camera
-  and answers the list by its end, which the renderer walks backward. "Sort particles" is on unless a definition says not. This project drew them as they
+  and answers the list by its end, which the renderer walks backward. "Sort particles" is on unless a definition says not, as 133 of the 9,843 do. This project drew them as they
   were made, so in the pyro's own view the far yellow lay over the near blue and summed to white. No order of additive sparks shows, and most effects
   looked at until then were those. `particles.h:934` says the list includes the children; in the library it does not: `GetRenderList` (+0x1d5) passes one
   collection to `s_GenerateData`, which walks that one's own particles.
-- **`$addbasetexture2` adds a second picture from the same sheet.** Two materials set it. It was filed as set by none, after a count of the name of the
-  C++ variable it is read into, `$additive2ndtexture`.
+- **`$addbasetexture2` adds a second picture from the same sheet.** Three materials set it. It was filed as set by none, after a count of the name of the
+  C++ variable it is read into, `$additive2ndtexture`. No shipped particle system uses any of them (the control, `rocketrailsmoke`, is in 85), so nothing on screen changed.
 - **`$addself` adds to a multiply that must happen first.** `spritecard_ps2x.fxc:182-186` multiplies the color by its alpha, then adds the material's share of
   that again. Only the blend state had been ported, so a faint particle added its full light.
 - **A particle can have no picture of its own.** The airblast's rings are a `Refract` material: they bend what is behind them.
