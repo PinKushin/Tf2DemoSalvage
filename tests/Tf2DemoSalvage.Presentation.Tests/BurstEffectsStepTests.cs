@@ -924,6 +924,44 @@ public sealed class BurstEffectsStepTests
         left.History.ShouldNotBeNull()(101).At.At.ShouldBe(new Vector3(50f, 0f, 0f));
     }
 
+    /// <summary>
+    /// B1032: of the two trails of a syringe of the recorder's, his eyes draw the one that leaves them, and every other view, another player's eyes
+    /// among them, the one from his muzzle.
+    /// </summary>
+    [TestCase(true, Scout, 50f)]
+    [TestCase(true, Soldier, 70f)]
+    [TestCase(false, Scout, 70f)]
+    public void StepOver_TheTrailsOfTheRecordersOwnSyringe_AreEachForTheirOwnView(bool firstPerson, int followed, float x)
+    {
+        EffectFeeds feeds = new();
+        ClientShells shells = new(static () => null);
+        ClientEntityList entities = new(_ => true) { ClientTempModels = shells };
+
+        foreach ((int index, float at, SeenFrom seen) in new[] { (0, 50f, SeenFrom.HisEyes), (1, 70f, SeenFrom.OutsideHim) })
+        {
+            (float CurTime, float X, float Y, float Z) born = (1.5f, at, 0f, 0f);
+            ThrownShell syringe = new()
+            {
+                Index = index,
+                Owner = Scout,
+                Seen = seen,
+                Model = "models/syringe.mdl",
+                Tick = 100,
+                Die = 9f,
+                Origin = new Vector3(at, 0f, 0f),
+                Flight = new ProjectileFlight { Born = born, Shooter = Scout },
+            };
+            shells.Keep(syringe);
+            feeds.Dispatches.CreateOnTempEntity(syringe.Entity, "rocketjump_smoke", 100, born, player: Scout, fromHisEyes: seen == SeenFrom.HisEyes);
+        }
+
+        (BurstEffects bursts, _, _) = Presenter();
+
+        bursts.StepOver(Frame(Timeline(), 100, firstPerson: firstPerson, followed: followed) with { Effects = feeds, Entities = entities }, World());
+
+        bursts.Bursts.Where(static burst => !burst.Undrawn).ShouldHaveSingleItem().At.At.X.ShouldBe(x);
+    }
+
     /// <summary>B1025, D270: a seek replays a trail through each place its projectile was drawn, an arc's as a line's.</summary>
     [Test]
     public void StepOver_AProjectilesTrail_ReplaysThroughWhereItWasDrawn()

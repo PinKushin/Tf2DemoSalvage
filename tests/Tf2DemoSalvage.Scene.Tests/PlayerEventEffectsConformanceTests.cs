@@ -122,7 +122,7 @@ public sealed class PlayerEventEffectsConformanceTests
 
         List<SceneProp> props = [];
         shells.Fill(props, host.CurTime);
-        ClientShells.KeepOnly(props, inEyesOf: null);
+        ClientShells.KeepOnly(props, inEyesOf: null, hands: false);
         props.ShouldHaveSingleItem().Pose.Skin.ShouldBe(skin);
     }
 

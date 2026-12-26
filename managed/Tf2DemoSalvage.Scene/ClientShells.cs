@@ -82,8 +82,11 @@ public sealed class ThrownShell
     /// <summary>Its number among every shell thrown.</summary>
     public required int Index { get; init; }
 
-    /// <summary>The player whose first-person gun threw it, in whose eyes alone it is seen; null for one everyone sees.</summary>
+    /// <summary>The player it was made for, whose views are as <see cref="Seen"/> says; null for one every view sees.</summary>
     public required int? Owner { get; init; }
+
+    /// <summary>Which views see it: his view model's for a casing, and either of the two for a syringe of the recorder's (B1032).</summary>
+    public SeenFrom Seen { get; init; }
 
     /// <summary>`m_nSkin`.</summary>
     public int Skin { get; init; }
@@ -373,10 +376,13 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
         });
     }
 
-    /// <summary>Whether the pool has no room: it holds what one watcher sees, his own eyes' shells and what everyone does.</summary>
+    /// <summary>
+    /// Whether the pool has no room: it holds what one watcher sees, his own eyes' shells and what everyone does. The recorder's syringe as it is
+    /// from outside him is the same one as his eyes', and is not counted again.
+    /// </summary>
     private bool IsFull(int? owner)
     {
-        if (_shells.Count(shell => shell.Owner is null || shell.Owner == owner) < MostShells)
+        if (_shells.Count(shell => shell.Seen != SeenFrom.OutsideHim && (shell.Owner is null || shell.Owner == owner)) < MostShells)
         {
             return false;
         }
@@ -623,7 +629,10 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
                 },
                 OwnedBy: shell.Owner,
                 FirstTick: shell.Tick,
-                SerialNumber: shell.Index / Slots));
+                SerialNumber: shell.Index / Slots)
+            {
+                Seen = shell.Seen,
+            });
         }
 
         // Each a gib to the corpse physics, which flies a corpse's pieces from the same start (<see cref="RagdollProps"/>).
@@ -662,12 +671,14 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
     private const int TransTexture = 2;
 
     /// <summary>
-    /// Leaves only the shells of the player whose eyes the view is in, owned by nobody from here on: `UsingViewModel()` and
-    /// `ShouldDrawViewModel()` as they are thrown (`tf_weaponbase.cpp:4952-4956`).
+    /// Leaves only the shells the view sees, owned by nobody from here on: the casings of the player whose eyes it is in, `UsingViewModel()` and
+    /// `ShouldDrawViewModel()` as they are thrown (`tf_weaponbase.cpp:4952-4956`), and of each syringe of the recorder's the one made for
+    /// this view (B1032).
     /// </summary>
     /// <param name="props">The frame's props.</param>
-    /// <param name="inEyesOf">That player, or null for a view with no viewmodel.</param>
-    public static void KeepOnly(IList<SceneProp> props, int? inEyesOf)
+    /// <param name="inEyesOf">That player, or null for a view from outside everyone.</param>
+    /// <param name="hands">Whether it draws his view model.</param>
+    public static void KeepOnly(IList<SceneProp> props, int? inEyesOf, bool hands)
     {
         ArgumentNullException.ThrowIfNull(props);
 
@@ -678,7 +689,9 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
                 continue;
             }
 
-            if (props[at].OwnedBy == inEyesOf)
+            bool his = props[at].OwnedBy == inEyesOf;
+
+            if (props[at].Seen switch { SeenFrom.HisEyes => his, SeenFrom.OutsideHim => !his, _ => his && hands })
             {
                 props[at] = props[at] with { OwnedBy = null };
             }

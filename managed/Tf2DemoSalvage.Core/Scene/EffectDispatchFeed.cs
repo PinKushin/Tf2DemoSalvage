@@ -269,6 +269,7 @@ public sealed class EffectDispatchFeed
     /// <param name="bearer">The player an item is on, or null.</param>
     /// <param name="skip"><see cref="SceneEffectDispatch.Skip"/> for a map's own, which is then <see cref="SceneEffectDispatch.Standing"/>; else null.</param>
     /// <param name="points"><see cref="SceneEffectDispatch.Points"/>.</param>
+    /// <param name="inEyesOf"><see cref="SceneEffectDispatch.InEyesOf"/>.</param>
     /// <param name="whoeverWatches"><see cref="SceneEffectDispatch.WhoeverWatches"/>.</param>
     /// <param name="projectile"><see cref="SceneEffectDispatch.Projectile"/>.</param>
     /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null for neither.</param>
@@ -286,7 +287,8 @@ public sealed class EffectDispatchFeed
         IReadOnlyList<(int Point, int Entity)>? points = null,
         bool whoeverWatches = false,
         (float CurTime, float X, float Y, float Z)? projectile = null,
-        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null)
+        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null,
+        int? inEyesOf = null)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0,
@@ -300,6 +302,7 @@ public sealed class EffectDispatchFeed
             Skip = skip ?? 0f,
             Points = points,
             WhoeverWatches = whoeverWatches,
+            InEyesOf = inEyesOf,
         });
         int index = _created.Count - 1;
         Run(entity, created: true, index, system, tick);
@@ -316,13 +319,19 @@ public sealed class EffectDispatchFeed
     /// <param name="tick">The tick of the frame making it.</param>
     /// <param name="born"><see cref="SceneEffectDispatch.Projectile"/>.</param>
     /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null for neither.</param>
+    /// <param name="player">The player it was made for, whose eyes alone see it or every view but those; null for one every view sees.</param>
+    /// <param name="fromHisEyes">Which of the two.</param>
     public void CreateOnTempEntity(
         int entity,
         string system,
         int tick,
         (float CurTime, float X, float Y, float Z) born,
-        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null) =>
-        Create(entity, system, AbsOriginFollow, attachment: -1, tick, projectile: born, colours: colours);
+        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null,
+        int? player = null,
+        bool fromHisEyes = false) =>
+        Create(
+            entity, system, AbsOriginFollow, attachment: -1, tick, projectile: born, colours: colours, bearer: player,
+            inEyesOf: fromHisEyes ? player : null);
 
     /// <summary>`ParticleProp()->StopEmission( pEffect )`: stops one effect the entity still runs.</summary>
     /// <param name="entity">The entity's index.</param>

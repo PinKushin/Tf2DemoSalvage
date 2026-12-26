@@ -984,42 +984,35 @@ public sealed class ParticleBurstTests
     }
 
     /// <remarks>
-    /// **A stop that lands inside a dormant gap does not cancel the wake.** `CParticleCollection::SetDormant`
-    /// (`0x000e5c60`) checks emission-stopped (`+0x69`) only on entering dormancy. The wake branch calls `StartEmission`
-    /// whenever dormant (`+0x68`) is set, and `StartEmission` clears `+0x69`. So the effect, stopped mid-gap, wakes,
-    /// re-emits through `SkipToTime`, and emits again after.
+    /// **A stop that lands inside a dormant gap is for good.** `CParticleCollection::StopEmission` (`0x000e7070`) clears the
+    /// dormant flag (`+0x68`) as it sets the stop, so `SetDormant( false )` finds no change and starts nothing. The test said
+    /// the opposite until B1032's review 2: it had read `SetDormant` alone. The control is the same gap with the stop far off.
     /// </remarks>
     [Test]
-    public void Bursts_AStopInsideADormantGap_StillWakesAndEmits()
+    public void Bursts_AStopInsideADormantGap_DoesNotWake()
     {
-        ParticleBurst burst = new(1, Beam, Origin, 100, StopTick: 113) { DormantAt = static at => at is >= 112 and < 115 };
-        ParticleEffects effects = new();
-
-        for (int tick = 100; tick <= 114; tick++)
+        int Woken(int stop)
         {
-            effects.Bursts([burst], Interval, null, tick);
+            ParticleBurst gapped = new(1, Beam, Origin, 100, StopTick: stop) { DormantAt = static at => at is >= 112 and < 115 };
+            ParticleEffects stepped = new();
+
+            for (int tick = 100; tick <= 114; tick++)
+            {
+                stepped.Bursts([gapped], Interval, null, tick);
+            }
+
+            int asleep = stepped.BurstParticles(1)!.Count;
+            stepped.Bursts([gapped], Interval, null, tick: 115);
+            return stepped.BurstParticles(1)!.Count - asleep;
         }
 
-        int before = effects.BurstParticles(1)!.Count;
-
-        effects.Bursts([burst], Interval, null, tick: 115);
-        int woken = effects.BurstParticles(1)!.Count;
-
-        // At 0.21 s old, 66 a second: SkipToTime births 13 at once.
-        woken.ShouldBeGreaterThanOrEqualTo(before + 13, "the wake's SkipToTime");
-
-        for (int tick = 116; tick <= 120; tick++)
-        {
-            effects.Bursts([burst], Interval, null, tick);
-        }
-
-        effects.BurstParticles(1)!.Count.ShouldBeGreaterThan(woken, "StartEmission cleared the stop: it emits again");
+        Woken(stop: 900).ShouldBeGreaterThanOrEqualTo(13, "the control: at 0.21 s old, 66 a second, `SkipToTime` births 13 at once");
+        Woken(stop: 113).ShouldBeLessThanOrEqualTo(0);
     }
 
     /// <remarks>
-    /// **A wake before the stop does not cancel the stop.** `StartEmission` clears a stop that has already landed;
-    /// a `ParticleEffectStop` that arrives after the wake still stops the effect. Woken at 115 with its stop at 200, it
-    /// emits between them, and after 200 its half-second particles all die within 33 ticks with none born.
+    /// **A wake before the stop does not cancel the stop.** A `ParticleEffectStop` that arrives after the wake still stops the
+    /// effect. Woken at 115 with its stop at 200, it emits between them, and after 200 its half-second particles all die within 33 ticks with none born.
     /// </remarks>
     [Test]
     public void Bursts_AWakeBeforeTheStop_StillStopsAtTheStop()

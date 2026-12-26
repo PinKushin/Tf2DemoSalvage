@@ -146,11 +146,39 @@ public sealed partial class ParticleEffect
     public bool Dormant { get; set; }
 
     /// <summary>
-    /// Whether `StopEmission` stopped it for good: each emitter's `MayCreateMoreParticles` is then false whatever its duration (`0x00067430`,
-    /// context +0x10; finding 82, row 17), so it is finished once empty (B1036).
+    /// Whether `StopEmission( false, … )` stopped it and its children, as every stop of the game's is (`particle_property.cpp:251-351`): no
+    /// emitter's `MayCreateMoreParticles` is true then, so it is finished once empty (B1036).
     /// </summary>
-    /// <remarks>Set by whoever steps the effect, as <see cref="Dormant"/> is; a wake's `StartEmission` clears it.</remarks>
-    public bool Stopped { get; set; }
+    /// <remarks>
+    /// *Disassembled* (`builtin_particle_emitters.obj`, `particles.obj`), not infinite-only:
+    /// <code>
+    /// C_OP_ContinuousEmitter, C_OP_NoiseEmitter   stop: context +0x10 = 1;      may create: false while it is set
+    /// C_OP_InstantaneousEmitter                   stop: what it owes, [0], = 0; may create: [0] > 0, so a burst not yet fired never is
+    /// CParticleCollection::StopEmission           dormant +0x68 = 0, stopped +0x69 = 1, each emitter's stop, then each child's
+    /// CParticleCollection::IsFinished             each child asked in full: one still waiting on its delay has its first-frame flag, so is not
+    /// </code>
+    /// Set by whoever steps the effect, as <see cref="Dormant"/> is.
+    /// </remarks>
+    public bool Stopped
+    {
+        get => _stopped;
+        set
+        {
+            if (_stopped == value)
+            {
+                return;
+            }
+
+            _stopped = value;
+
+            foreach (ParticleEffect child in Children)
+            {
+                child.Stopped = value;
+            }
+        }
+    }
+
+    private bool _stopped;
 
     /// <summary>
     /// Whether its creator marked it a view-model effect, <c>SetIsViewModelEffect( true )</c> — beside the definition's own
@@ -193,22 +221,16 @@ public sealed partial class ParticleEffect
                 return false;
             }
 
-            // Its children stopped with it, and `Empty` asked them.
-            if (Stopped)
-            {
-                return true;
-            }
-
             // **A burst that has not fired yet is not finished**, which is the same rule as a steady emitter
-            // with a start time: both are empty and both will emit.
-            if (!BurstsSpent)
+            // with a start time: both are empty and both will emit. Stopped, neither will.
+            if (!Stopped && !BurstsSpent)
             {
                 return false;
             }
 
             foreach (ParticleFunction emitter in System.Emitters)
             {
-                if (emitter.Function is not (ContinuousEmitter or NoiseEmitter))
+                if (Stopped || emitter.Function is not (ContinuousEmitter or NoiseEmitter))
                 {
                     continue;
                 }

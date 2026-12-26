@@ -44,7 +44,10 @@ public sealed class ProjectileFlight
     /// <summary>`m_vecTempEntAcceleration`.</summary>
     public Vector3 Acceleration { get; set; }
 
-    /// <summary>`FTENT_COLLIDEALL` or `FTENT_COLLIDEPROPS`, which one stuck in the world loses.</summary>
+    /// <summary>
+    /// `FTENT_COLLIDEALL` or `FTENT_COLLIDEPROPS`. One stuck in the world loses the first (`:543`); one with the second never sticks, as it
+    /// also has `FTENT_COLLIDEKILL`.
+    /// </summary>
     public bool Collides { get; set; } = true;
 
     /// <summary>`m_iLastCollisionFrame`, 0 as `AllocZero` leaves it.</summary>
@@ -71,8 +74,10 @@ public sealed class ProjectileFlight
 /// **A syringe flies through a wall for up to four frames and is then put back on it**, as in TF2: the fast collisions look every fifth frame.
 /// So how soon depends on the frame rate, and where it ends does not.
 ///
-/// *Not here:* the syringe's `projectile_particle_name`, which no item TF2 ships has; and the local player's own from his gun's muzzle, which
-/// `ShouldDrawLocalPlayer` asks for in a third-person view: they leave his eyes in every view, so that a seek agrees with playing.
+/// **The local player's own is two**, one from his eyes for the view in them and one from his gun's muzzle for every other, as
+/// `ShouldDrawLocalPlayer()` picks when it is fired: the view can change since, and a seek has none (`docs/ABOVE-VALVE.md`).
+///
+/// *Not here:* the syringe's `projectile_particle_name`, which no item TF2 ships has.
 /// </remarks>
 public sealed partial class ClientShells
 {
@@ -141,9 +146,19 @@ public sealed partial class ClientShells
         {
             (Vector3 from, Vector3 velocity) = Aim(
                 own, lines.For(host, own.Shooter, own.Shooter, list.GameRules.UsesUpgrades ? own.Team : null, debris: false));
-            Shoot(
-                host, Syringe, from, velocity, own.CurTime + 6f, SyringeTrail(own.Team, own.Critical),
-                SyringeFlight(host, own.Shooter, own.Team, OwnImpacts + own.Tick, from), own.Team);
+            string trail = SyringeTrail(own.Team, own.Critical);
+
+            // His callback asks `ShouldDrawLocalPlayer()`, which is the view's and a seek does not know: one is made for each answer. His
+            // eyes' strikes and marks; the other, from his gun's muzzle, only flies and stops.
+            if (Shoot(
+                    host, Syringe, from, velocity, own.CurTime + 6f, trail,
+                    SyringeFlight(host, own.Shooter, own.Team, OwnImpacts + own.Tick, from), own.Team, seen: (own.Shooter, SeenFrom.HisEyes)))
+            {
+                Vector3 outside = list.Get(own.Shooter) is { } shooter ? Muzzle(host, at, shooter, ref poses) ?? from : from;
+                Shoot(
+                    host, Syringe, outside, velocity, own.CurTime + 6f, trail,
+                    SyringeFlight(host, own.Shooter, own.Team, number: null, outside), own.Team, seen: (own.Shooter, SeenFrom.OutsideHim));
+            }
         }
 
         foreach (ClientFireball fireball in list.Fireballs)
@@ -180,6 +195,21 @@ public sealed partial class ClientShells
         }
     }
 
+    /// <summary>`GetActiveWeapon()->GetAttachment( "muzzle" )`; null for a player with no weapon, or one with no model or no `muzzle` here.</summary>
+    /// <remarks>
+    /// ponytail: a gun with no `muzzle` gives its own origin, his feet; none is known, and one with no model here keeps the place sent.
+    /// </remarks>
+    private static Vector3? Muzzle(DemoHost host, ShellWorld at, ClientEntity player, ref ShotPoses? poses)
+    {
+        if (player.ActiveWeapon is not { } weapon)
+        {
+            return null;
+        }
+
+        poses ??= ShotPoses.Of(host, at.Appearance);
+        return at.Bodies.WeaponPoint(poses, player.Index, weapon, "muzzle")?.At;
+    }
+
     private void ShootSyringe(DemoHost host, ClientEntityList list, ShellWorld at, SceneEffectDispatch sent, int number, ref ShotPoses? poses)
     {
         if (list.Get(sent.Entity) is not { IsPlayer: true, IsDormant: false } player || host.ModelName(sent.Material) is not { } model)
@@ -190,12 +220,10 @@ public sealed partial class ClientShells
 
         Vector3 from = new(sent.Origin.X, sent.Origin.Y, sent.Origin.Z);
 
-        if (player.Index != list.LocalPlayer && player.ActiveWeapon is { } weapon)
+        // One sent of the local player's own is not known: the server leaves him out.
+        if (player.Index != list.LocalPlayer)
         {
-            poses ??= ShotPoses.Of(host, at.Appearance);
-
-            // ponytail: a gun with no `muzzle` gives its own origin, his feet; none is known, and one with no model here keeps the wire's place.
-            from = at.Bodies.WeaponPoint(poses, player.Index, weapon, "muzzle")?.At ?? from;
+            from = Muzzle(host, at, player, ref poses) ?? from;
         }
 
         Shoot(
@@ -235,8 +263,8 @@ public sealed partial class ClientShells
             colours: (sent.ColourOne, sent.ColourTwo));
     }
 
-    /// <summary>`TempEntAlloc` and what `ClientProjectile` sets on it, with its trail.</summary>
-    private void Shoot(
+    /// <summary>`TempEntAlloc` and what `ClientProjectile` sets on it, with its trail; false for a full pool.</summary>
+    private bool Shoot(
         DemoHost host,
         string model,
         Vector3 from,
@@ -245,17 +273,19 @@ public sealed partial class ClientShells
         string system,
         ProjectileFlight flight,
         int team = Red,
-        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null)
+        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null,
+        (int Player, SeenFrom From)? seen = null)
     {
-        if (IsFull(owner: null))
+        if (seen?.From != SeenFrom.OutsideHim && IsFull(seen?.Player))
         {
-            return;
+            return false;
         }
 
         ThrownShell shot = new()
         {
             Index = _thrown++,
-            Owner = null,
+            Owner = seen?.Player,
+            Seen = seen?.From ?? default,
             Skin = team == Red ? 0 : 1,
             Model = model,
             Tick = host.PlaybackTick,
@@ -266,13 +296,15 @@ public sealed partial class ClientShells
             Flight = flight,
         };
         Keep(shot);
-        host.Effects.Dispatches.CreateOnTempEntity(shot.Entity, system, host.PlaybackTick, flight.Born, colours);
+        host.Effects.Dispatches.CreateOnTempEntity(
+            shot.Entity, system, host.PlaybackTick, flight.Born, colours, seen?.Player, seen?.From == SeenFrom.HisEyes);
+        return true;
     }
 
     /// <summary>`m_TempEnts.AddToTail`.</summary>
     internal void Keep(ThrownShell shell) => _shells.Add(shell);
 
-    private static ProjectileFlight SyringeFlight(DemoHost host, int shooter, int team, int number, Vector3 from) => new()
+    private static ProjectileFlight SyringeFlight(DemoHost host, int shooter, int team, int? number, Vector3 from) => new()
     {
         Born = BornAt(host, from),
         Shooter = shooter,

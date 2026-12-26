@@ -49,7 +49,7 @@ trails are empty ones that were stopped and not yet let go (B1036).
 ### With syringes in flight, after review 1
 
 `20130518_0313_cp_granary_blu_blu --tick 33100`, the rest as above: 51 syringes in ten seconds from two medics, the most from two at once in the three demos
-counted by tick. The branch is `df62c6962`'s code, where a stopped trail ends as it empties (B1036). The processor's load was sampled each second *through* the run,
+counted by tick. The branch is the code of `63ee8efce`, where a stopped trail ends as it empties (B1036). The processor's load was sampled each second *through* the run,
 and what is not the viewer's own is given. A pair began only after ten seconds under 25 %, which did not last.
 
 | pair | base | branch |
@@ -67,6 +67,10 @@ machine was at up to 98 % with another agent's builds, and one reading before a 
 
 ## Verdict
 
-At a like load the two are 6.80 and 6.86 ms with syringes in flight, no difference in runs that spread by 0.6 ms. The branch was never measured as undisturbed as
-the base's two best runs, so a cost of a few tenths of a millisecond would not show here. The first two sittings' 4.5 to 14 ms was not seen again, and what the
-base does with load alone can account for it; that is a reading, not a test.
+With syringes in flight and a like load, the base's two runs average 6.80 ms and the branch's two 6.86. Two runs a side, which differ among themselves by 0.2 and 0.6 ms,
+show no large cost and cannot show a small one: a few tenths of a millisecond would not be seen. The branch was never measured as undisturbed as the base's two
+best runs.
+
+The first two sittings' 4.5 to 14 ms was seen once more, in the third's first pair: 4.9 ms, with a load of 37 % before the branch's run and 11 % before the base's.
+In the pairs with a like load it was not. The base alone moves with load, by 1.1 ms between 18 and 36 % in the last table; whether load made all of the
+earlier difference was not tested.

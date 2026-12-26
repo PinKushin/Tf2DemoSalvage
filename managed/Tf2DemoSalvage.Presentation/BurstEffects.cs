@@ -3035,18 +3035,19 @@ public sealed class BurstEffects
             return ViewModelPoint(held);
         }
 
-        if (dispatch.Projectile is { } born)
-        {
-            return ShotPoint(dispatch, born);
-        }
-
         // **What a player's animation makes is seen from outside him alone**: the view in his eyes takes his render handle, and
         // `DoAnimationEvents` returns for one with none (`c_baseanimating.cpp:3567-3572`). The one made for his eyes is the
-        // other way about. By where the view is now, as the shells are, since nothing says where it was before a seek.
-        if (dispatch is { System: not null, WhoeverWatches: false } &&
+        // other way about. By where the view is now, as the shells are, since nothing says where it was before a seek. A projectile's is
+        // every view's, but for the recorder's own syringe, made once for each (B1032).
+        if (dispatch is { System: not null, WhoeverWatches: false } && (dispatch.Projectile is null || dispatch.Bearer is not null) &&
             (_frame.FirstPerson && _frame.Followed == (dispatch.Bearer ?? dispatch.Entity)) != dispatch.InEyesOf is not null)
         {
             return null;
+        }
+
+        if (dispatch.Projectile is { } born)
+        {
+            return ShotPoint(dispatch, born);
         }
 
         // One made by the client that stays where it was made knows where: no pose is asked, so a seek past it agrees.

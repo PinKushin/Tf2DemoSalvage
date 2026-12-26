@@ -104,12 +104,27 @@ public sealed class ClientShellsConformanceTests
         SceneProp Prop(int entity, int? owner) => new(entity, "m.mdl", SceneModelKind.Studio, new ScenePose(), OwnedBy: owner);
         List<SceneProp> props = [Prop(9, 1), Prop(ClientShells.FirstShellEntityIndex, 1), Prop(ClientShells.FirstShellEntityIndex + 1, 2)];
 
-        ClientShells.KeepOnly(props, inEyesOf: 1);
+        ClientShells.KeepOnly(props, inEyesOf: 1, hands: true);
 
         props.Select(prop => (prop.EntityIndex, prop.OwnedBy)).ShouldBe([(9, 1), (ClientShells.FirstShellEntityIndex, null)]);
 
-        ClientShells.KeepOnly(props, inEyesOf: null);
+        ClientShells.KeepOnly(props, inEyesOf: null, hands: false);
         props.Count.ShouldBe(2, "already nobody's: a frame filters its own fill once");
+    }
+
+    /// <summary>A casing is seen with the view model it came from; of the recorder's syringe, one is seen from his eyes, hands or none, and one from outside.</summary>
+    [TestCase(1, true, new[] { SeenFrom.HisViewModel, SeenFrom.HisEyes })]
+    [TestCase(1, false, new[] { SeenFrom.HisEyes })]
+    [TestCase(2, true, new[] { SeenFrom.OutsideHim })]
+    [TestCase(null, false, new[] { SeenFrom.OutsideHim })]
+    public void KeepOnly_WhatWasMadeForOnePlayer_IsSeenFromItsOwnViews(int? eyes, bool hands, SeenFrom[] kept)
+    {
+        List<SceneProp> props = [.. Enum.GetValues<SeenFrom>().Select(static seen =>
+            new SceneProp(ClientShells.FirstShellEntityIndex + (int)seen, "m.mdl", SceneModelKind.Studio, new ScenePose(), OwnedBy: 1) { Seen = seen })];
+
+        ClientShells.KeepOnly(props, eyes, hands);
+
+        props.Select(static prop => prop.Seen).ShouldBe(kept);
     }
 
     [TestCase(null, "CTFScatterGun", "models/script.mdl")]

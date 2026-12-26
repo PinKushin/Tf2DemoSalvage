@@ -50861,9 +50861,16 @@ try*: a step per weapon on the host's frame, as the medigun's loops have (B945 f
 
 *Read* (the binary, finding 82, row 17): `IsFinished` asks each emitter's `MayCreateMoreParticles` (`0x00067430`), false once its emission is stopped. *Read
 here*: `ParticleEffect.Finished` answered by the emitter's duration alone, so an endless one stopped and empty was not finished, and was offered and stepped until
-660 ticks past its stop: 34 to 42 syringe trails at a time with few syringes in the air (`docs/measurements/2026-12-25-client-projectiles.md`), and every trail of B1025.
+660 ticks past its stop: 34 to 42 syringe trails at a time with few syringes in the air (`docs/measurements/2026-12-25-client-projectiles.md`). So was a trail of
+B1025 whose projectile had stopped it and was still there; one whose projectile had gone ended on `Empty` already.
 
-**Fixed with B1032**: `ParticleEffect.Stopped`, which its stepper sets, ends it as it empties; not while its owner is dormant, as `IsFinished` has it.
+**Fixed with B1032**: `ParticleEffect.Stopped`, which `ParticleEffects` sets as it steps one, ends it and its children as they empty. *Disassembled*
+(`builtin_particle_emitters.obj`): a stop also zeroes what a burst still owes, so one that has not fired never does; a child still waiting on its delay keeps the
+effect until it has been simulated once.
+
+**The same reading found a stopped effect waking.** `CParticleCollection::StopEmission` (`0x000e7070`) clears the dormant flag, so an effect stopped while its owner
+was out of sight does not start again when he returns. Ours did, and a test and finding 79 said that it should, from `SetDormant` read alone. Fixed with it.
+
 *Why B592's recorded fingerprint moved, measured frame by frame*: in 94 of its 3,000 made-up frames one `rocketjump_smoke`, stopped before its first particle, is
 finished where it was kept. No other effect changes, and as many are built. The two B1025 fixtures stopped the same smoke 5 ticks old, before the first of its
 ten particles a second; they stop it at 15 now.
@@ -50881,37 +50888,44 @@ impacts were taken with the old rig.** *Still so*: `ProbeInstall.Play`, `ShellPr
 *Read* (`tf_projectile_dragons_fury.cpp:532-536`): its think asks `UTIL_BPerformNearMiss( this, "Weapon_DragonsFury.Nearmiss", 200.f )` every 0.05 seconds until
 it has, for every one but the local player's own. *Read here*: nothing in `managed/` names the sound. Found with B1032; not listened to.
 
-## B1032 — projectiles the client makes itself are not drawn at all: syringes, the Dragon's Fury's fireball, old demos' Bison and Pomson shots (2026-12-25) — OPEN
+## B1032 — projectiles the client makes itself are not drawn at all: syringes, the Dragon's Fury's fireball, old demos' Bison and Pomson shots (2026-12-25) — FIXED
 
-**All three are ported; open until one of each is compared with TF2, and because no demo at hand carries a ring.** The reading, and what in it is odd: finding 125.
+**All are ported, and every kind today's TF2 can show was compared with it and matches by eye.** The reading, and what in it is odd: finding 125.
 beta.71 drew none of them (its code names none of the effects), so it is no regression.
 
 | | the demo carries | TF2's client makes | here |
 |---|---|---|---|
 | syringe, another player's | `ClientProjectile_Syringe`: 392 on `demostf-koth_product_final-2026-08-07` | one from the gun's `muzzle`, with its team's or crit's trail | the same: 349 of the 349 up to tick 45000, a median of 33 units from his eyes, crouched or not, and 46 at most |
-| syringe, the recorder's | nothing | one from his eyes as he predicts the shot | the same: 11, 8, 8 and 8 on four demos |
+| syringe, the recorder's | nothing | one as he predicts the shot, from his eyes, or from the muzzle in a view from outside him | both, each for its view (`docs/ABOVE-VALVE.md`): 11, 8, 8 and 8 shots on four demos |
 | Dragon's Fury | the entity, with a rocket's model that is not drawn | a fireball at 3000 units a second for 2 seconds | the same, 20 of 20 on `tf2-2026-pub-pov-clean` |
 | Bison, Pomson, old demos | `ClientProjectile_EnergyRing` and `…Pomson`, in none of the 74 demos whose dispatched effects were counted by name | a trail in the two colors sent, no model | the same, on a made-up demo only |
 
 *Measured*: the recorder's syringes beside the server's for the same session, from the SourceTV half of the pair (`tf2-live-build11138802-spec1`): 11 and 11, both a
 mean of about 25 units a second up, 19 and 28 to the left of 1000, inside what the random spread gives. Each one's own direction differs, as it does in TF2.
 *Observed*: a syringe with its trail and its puff (tick 1825 of the koth demo) and a fireball (tick 5837 of the pub demo), where the commit before draws neither.
-**The recorder's own match TF2 by eye** (*observed* by the lead, a TF2 film of `tf2-live-build11138802-spec1-pov-cp_granary` from tick 10250 beside this
-viewer's): the same size, the red trail, the orange puff at the muzzle, and syringes left standing in the door. Another player's and the fireball are not compared.
+*Observed* by the lead, TF2's films beside this viewer's:
+- **the recorder's own**, `tf2-live-build11138802-spec1-pov-cp_granary` from tick 10250, first person: the same size, the red trail, the orange puff at the muzzle,
+  and syringes left standing in the door;
+- **another player's**, `b1032medstv.dem`, a SourceTV demo of a medic with the stock gun on itemtest: every burst starts within 0.03 seconds, and size, trail, crit
+  trail and the stuck ones look the same;
+- **the fireball**, `tf2-2026-pub-pov-clean` from tick 5740: burst, glow and the row of puffs.
 
-*Left*:
-- **On 2011-12 to 2012-03 demos a syringe lasts one frame.** Ten of them send no `m_fFlags`, its lifetime in seconds, where earlier and later ones send 6. By the
-  source today's TF2 does the same. Not seen in TF2.
-- **A gun with no model here, or whose model has no `muzzle`, leaves the syringe at the place sent**, by his eyes, where the engine uses the gun's own origin, his
-  feet (`C_BaseAnimating::GetAttachment`, `c_baseanimating.cpp:2165-2180`). Every syringe gun TF2 ships has one. On `20120909_1804_cp_gullywash_final1_red_fags`
-  the gun has no model here, by the reading of B873. Not seen in TF2.
+*What would show this wrong*, each a question without a specimen:
+- a demo that carries an old Bison's or Pomson's ring: none here does, and the item cannot be had in an old client offline;
+- a client of the winter of 2011-12. Ten demos from 2011-12-28 to 2012-03-09 send no `m_fFlags`, a syringe's lifetime in seconds, where earlier and later ones send
+  6, and by today's source it then lasts one frame;
+- TF2 on `20120909_1804_cp_gullywash_final1_red_fags`, where the syringe gun has no model here, by the reading of B873. Such a gun's syringe leaves the place sent, by
+  his eyes, where the engine uses the gun's own origin, his feet (`C_BaseAnimating::GetAttachment`, `c_baseanimating.cpp:2165-2180`). A gun whose model has no
+  `muzzle` would do the same; every syringe gun TF2 ships has one.
+
+*Known and small*:
 - The C library's `rand()`, which turns a syringe gun with `projectile_spread_angle`, is drawn from its unseeded start: where a client's stood is not recorded.
-- The recorder's own leave his eyes in a third-person view too, where TF2 asks `ShouldDrawLocalPlayer` and uses the muzzle: the host does not know the view, and a
-  seek has to agree with playing.
+- From outside him the recorder's syringe is put where the one from his muzzle stops, and the mark where the one from his eyes does: about as far apart as
+  his muzzle is from them, more on a slanted wall. TF2 marks where the one it made stops.
 - `projectile_particle_name`, which could name a syringe's trail: no item TF2 ships has it (`items_game.txt` declares it once and uses it nowhere).
 - The passing whoosh of a fireball, B1034. Its light is only the recorder's own (`DynamicLights`).
-- **Cost**: none seen at a like load, with 51 syringes in ten seconds from two medics; a few tenths of a millisecond would not show in those runs.
-  `docs/measurements/2026-12-25-client-projectiles.md`.
+- **Cost**: none seen in the two pairs of runs at a like load, with 51 syringes in ten seconds from two medics; a few tenths of a millisecond would not show in
+  them. `docs/measurements/2026-12-25-client-projectiles.md`.
 
 ## B1031 — two of the sticky launcher's sounds the source does not account for (2026-12-25) — OPEN
 
@@ -52113,6 +52127,7 @@ every side and holds the carried one; the frame count's hand-over is held by
 `DemoHostConformanceTests.RunFrame_EveryList_TakesTheHostsUsercmdRingAndFrameCount`. The entities themselves still
 go, so prediction counters are carried without the slots they index. The local player is made again too, which reverts
 the carried `snd_soundmixer` (B1019, `c_baseplayer.cpp:836-839`) until the next soundscape; the engine's keeps it.
+Shells and syringes in the air go too (B1032): `ClientShells` is the list's, where the engine's `tempents` is a client global.
 
 The new list's first full packet zeroes those counters (`OnReceivedUncompressedPacket`, `prediction.cpp:276-283`), as
 the engine's does. A delta before it would restore slots that hold only the networked copy. *Interpolated*: no demo is

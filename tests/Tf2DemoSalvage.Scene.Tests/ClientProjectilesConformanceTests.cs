@@ -395,6 +395,9 @@ public sealed class ClientProjectilesConformanceTests
 
         public Func<string, PropModels.ModelFrames?> Models { get; init; } = static _ => null;
 
+        /// <summary>The watcher's own.</summary>
+        public Func<string, string?> ConVars { get; init; } = static _ => null;
+
         /// <summary>Whether the map is there, asked as a frame that has something to throw asks.</summary>
         public Func<bool> HasMap { get; init; } = static () => true;
 
@@ -442,6 +445,7 @@ public sealed class ClientProjectilesConformanceTests
                 ClientEntityList? list = null;
                 list = new ClientEntityList(_ => false)
                 {
+                    ClientConVars = stage.ConVars,
                     TempEntities = new ClientShots(() => shots, () => appearance),
                     ClientTempModels = new ClientShells(() =>
                     {
@@ -598,16 +602,6 @@ public sealed class ClientProjectilesConformanceTests
     {
         PropModels.ModelFrames gun = Boned("root") with { Attachments = [new StudioAttachment("muzzle", 0u, 0, [1f, 0f, 0f, 20f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 40f])] };
         List<float> seen = [];
-        SyntheticEffects.Placed held = new(
-            Gun,
-            SyntheticEffects.WeaponClass,
-            new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
-            {
-                ["m_nModelIndex"] = PropertyValue.FromInt(3),
-                ["m_hOwnerEntity"] = PropertyValue.FromInt(Handle(shooter)),
-                ["moveparent"] = PropertyValue.FromInt(Handle(shooter)),
-                ["m_fEffects"] = PropertyValue.FromInt(1),
-            });
         SyntheticEffects.Placed player = Standing(shooter, shooter == Other ? 300f : 0f, Red);
         Dictionary<string, PropertyValue> armed = new(player.Values, StringComparer.Ordinal) { ["m_hActiveWeapon"] = PropertyValue.FromInt(Handle(Gun)) };
 
@@ -615,7 +609,7 @@ public sealed class ClientProjectilesConformanceTests
             new Stage { Models = path => path == "models/other.mdl" ? gun : Boned("root") },
             [Syringe(shooter)],
             (shells, _) => seen.AddRange(shells.Shells.Select(static shell => shell.Origin.X)),
-            player with { Values = armed }, held);
+            player with { Values = armed }, Held(shooter));
 
         host.Entities!.LocalPlayer.ShouldBe(Medic, "the control");
         seen[0].ShouldBe(from + 15f, 0.01f, "moved in the frame it was made in");
@@ -664,8 +658,8 @@ public sealed class ClientProjectilesConformanceTests
             (shells, _) => seen.AddRange(shells.Shells.Select(static shell => shell.Origin)),
             entities);
 
-        SceneEffectDispatch made = host.Effects.Dispatches.Created.ShouldHaveSingleItem();
-        made.System.ShouldBe("nailtrails_medic_blue_crit");
+        host.Effects.Dispatches.Created.Select(static made => (made.System, made.Bearer, made.InEyesOf))
+            .ShouldBe([("nailtrails_medic_blue_crit", Medic, Medic), ("nailtrails_medic_blue_crit", Medic, null)], "one for his eyes, one for every other view");
         Vector3.Distance(seen[0], new Vector3(31f, -6f, 42f)).ShouldBeLessThan(0.6f, "one frame on from 16, 6 and -8 of his eye, and towards what he looks at");
         IReadOnlyList<ShotImpact> impacts = DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts;
 
@@ -677,10 +671,89 @@ public sealed class ClientProjectilesConformanceTests
         else
         {
             impacts.ShouldBeEmpty();
-            (host.Effects.Dispatches.CreatedStops.ShouldHaveSingleItem().ShouldNotBeNull() * SyntheticEffects.Interval)
-                .ShouldBe(7.5f, 0.05f, "`gpGlobals->curtime` of the command and 6 more");
+            host.Effects.Dispatches.CreatedStops.Count.ShouldBe(2);
+            host.Effects.Dispatches.CreatedStops.ShouldAllBe(
+                static stop => MathF.Abs((stop!.Value * SyntheticEffects.Interval) - 7.5f) < 0.05f, "`gpGlobals->curtime` of the command and 6 more");
         }
     }
+
+    /// <summary>
+    /// `pLocalPlayer != pEnt || ShouldDrawLocalPlayer()` for his own (`tf_projectile_base.cpp:323-331`): from beside his eyes in the view they are, hands
+    /// shown or not, and from his gun's `muzzle`, 20 before him in this one, in every other; the same way at the same speed. The eyes' alone marks.
+    /// </summary>
+    [TestCase(Medic, 16f)]
+    [TestCase(Other, 20f)]
+    [TestCase(null, 20f)]
+    public void Fill_ASyringeOfHisOwn_IsFromHisEyesInThemAndFromHisMuzzleElsewhere(int? eyes, float from)
+    {
+        PropModels.ModelFrames gun = Boned("root") with { Attachments = [new StudioAttachment("muzzle", 0u, 0, [1f, 0f, 0f, 20f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 40f])] };
+        SyntheticEffects.Placed medic = Standing(Medic, 0f, Red);
+        List<SceneProp> first = [];
+        List<Vector3> speeds = [];
+        bool given = false;
+        using DemoHost host = Played(
+            new Stage
+            {
+                Models = path => path == "models/other.mdl" ? gun : Boned("root"),
+                Asked = list =>
+                {
+                    if (!given)
+                    {
+                        given = true;
+                        list.AddOwnSyringe(new OwnSyringe(Medic, Red, 77, 1.5f, new Vector3(0f, 0f, 50f), Vector3.Zero, new Vector3(16f, 6f, -8f), default, false));
+                    }
+                },
+            },
+            [Syringe(effect: string.Empty)],
+            (shells, now) =>
+            {
+                if (speeds.Count == 0 && shells.Shells.Count > 0)
+                {
+                    speeds.AddRange(shells.Shells.Select(static shell => shell.Velocity));
+                    shells.Fill(first, now.CurTime);
+                }
+            },
+            medic with { Values = new Dictionary<string, PropertyValue>(medic.Values, StringComparer.Ordinal) { ["m_hActiveWeapon"] = PropertyValue.FromInt(Handle(Gun)) } },
+            Held(Medic),
+            Standing(Other, 400f, Blue));
+
+        speeds.ShouldBe([speeds[0], speeds[0]], "one velocity");
+        first.Count.ShouldBe(2, "the control: both are there before a view is asked");
+        ClientShells.KeepOnly(first, eyes, hands: false);
+        first.ShouldHaveSingleItem().Pose.X.ShouldBe(from + (1000f * FrameTime), 0.1f);
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldHaveSingleItem().Shot.ShouldBe((1 << 24) + 77);
+    }
+
+    /// <summary>`cl_fasttempentcollision` as the watcher has it, through the host: how far past a wall 250 behind him one is seen before it is put back.</summary>
+    [TestCase(null, -300f)]
+    [TestCase("5", -300f)]
+    [TestCase("3", -270f)]
+    [TestCase("0", -250f)]
+    [TestCase("-1", -250f)]
+    public void Frame_ASyringeAtAWall_LooksAsOftenAsTheWatchersConVarSays(string? set, float deepest)
+    {
+        List<float> seen = [];
+        using DemoHost host = Played(
+            new Stage { Map = Behind(-250f), Texinfo = [new BspTexinfo(SurfaceProperties.None, 0)], ConVars = name => name == "cl_fasttempentcollision" ? set : null },
+            [Syringe(speed: -1000f)],
+            (shells, _) => seen.AddRange(shells.Shells.Select(static shell => shell.Origin.X)),
+            Standing(Medic, 0f, Red));
+
+        seen.Min().ShouldBe(deepest, 0.1f);
+        seen[^1].ShouldBe(-250f, 0.1f, "the control: it ends on the face");
+    }
+
+    /// <summary>A gun a player holds, `models/other.mdl`.</summary>
+    private static SyntheticEffects.Placed Held(int holder) => new(
+        Gun,
+        SyntheticEffects.WeaponClass,
+        new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+        {
+            ["m_nModelIndex"] = PropertyValue.FromInt(3),
+            ["m_hOwnerEntity"] = PropertyValue.FromInt(Handle(holder)),
+            ["moveparent"] = PropertyValue.FromInt(Handle(holder)),
+            ["m_fEffects"] = PropertyValue.FromInt(1),
+        });
 
     /// <summary>
     /// `CTraceFilterIgnoreFriendlyCombatItems` in `GetProjectileFireSetup`: under Mann vs. Machine he aims past his own team's revive marker, at what is
@@ -716,13 +789,14 @@ public sealed class ClientProjectilesConformanceTests
 
     /// <summary>
     /// The Pomson's trace is given the gun (`ClientProjectile( …, pEnt, … )`), and `PassServerEntityFilter` passes what owns that, the shooter he
-    /// stands in, and what it owns: a dispenser of his own is neither. A syringe's is given him, and passes his dispenser.
+    /// stands in, and what it owns: what he owns himself is neither. A syringe's is given him, and passes what he owns, a medic's own projectile
+    /// shield (`tf_weapon_medigun.cpp:2870`). Not a building of his: that has an `m_hBuilder` and no owner, as the last case.
     /// </summary>
     [TestCase("ClientProjectile_EnergyRingPomson", Medic, 1)]
     [TestCase("ClientProjectile_EnergyRingPomson", Gun, 0)]
     [TestCase("ClientProjectile_Syringe", Medic, 0)]
     [TestCase("ClientProjectile_Syringe", 0, 1)]
-    public void Frame_AShotAtADispenser_PassesOnlyWhatItsTracesEntityOwns(string effect, int owner, int impacts)
+    public void Frame_AShotAtASolidEntity_PassesOnlyWhatItsTracesEntityOwns(string effect, int owner, int impacts)
     {
         int entity = effect == "ClientProjectile_Syringe" ? Medic : Gun;
         using DemoHost host = Played(
@@ -845,11 +919,11 @@ public sealed class ClientProjectilesConformanceTests
                 },
             },
             [Syringe(effect: string.Empty)],
-            (shells, _) => most = Math.Max(most, shells.Shells.Count),
+            (shells, _) => most = Math.Max(most, shells.Shells.Count(static shell => shell.Seen == SeenFrom.HisEyes)),
             Standing(Medic, 0f, Red));
 
         most.ShouldBe(500);
-        host.Effects.Dispatches.Created.Count.ShouldBe(500);
+        host.Effects.Dispatches.Created.Count.ShouldBe(1000, "each made for his eyes and for every other view, and counted once");
         ClientShells.Of(host).ShouldNotBeNull().Refusals.ShouldBe(new Dictionary<string, int> { ["the pool is full"] = 1 });
     }
 }

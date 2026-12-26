@@ -38,6 +38,19 @@ public enum SceneModelKind
     Studio,
 }
 
+/// <summary>Which views draw a model the client made for the player <see cref="SceneProp.OwnedBy"/> names (B963, B1032).</summary>
+public enum SeenFrom
+{
+    /// <summary>His own eyes while they show the view model it came from: a gun's casing.</summary>
+    HisViewModel = 0,
+
+    /// <summary>His own eyes, hands shown or not: `!ShouldDrawLocalPlayer()`.</summary>
+    HisEyes,
+
+    /// <summary>Every view but his eyes.</summary>
+    OutsideHim,
+}
+
 /// <summary>What an entity sprite says about itself — <c>DT_Sprite</c> (B378).</summary>
 /// <param name="Scale">
 /// <c>m_flSpriteScale</c>. A multiple of the material's own extents unless
@@ -830,6 +843,9 @@ public sealed record SceneProp(
 {
     /// <summary>Whether its model is refused at the draw: `kRenderNone` (`c_baseentity.cpp:1447`) or <see cref="DrawsNoModel"/>.</summary>
     public bool RefusesItsModel => DrawsNoModel || Pose.RenderMode == RenderModes.None;
+
+    /// <summary>For a model the client made for its owner alone, which views draw it.</summary>
+    public SeenFrom Seen { get; init; }
 }
 
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>

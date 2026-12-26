@@ -150,6 +150,7 @@ public sealed class OwnShotsCorpusTests
         OwnShotsRig rig = Rig("demostf-koth_product_final-2026-08-07");
         List<(float X, float Y, float Z)> sent = [];
         int read = 0;
+        bool asserted = false;
 
         foreach ((DemoHost host, HostFrame _) in rig.Frames().TakeWhile(static at => at.Host.PlaybackTick <= 1900))
         {
@@ -178,7 +179,10 @@ public sealed class OwnShotsCorpusTests
             away.Min().ShouldBeGreaterThan(1f, "not the place sent");
             away.Max().ShouldBeLessThan(60f);
             rig.Shots.Impacts.Count(static one => one.Shot >= 1 << 23).ShouldBeGreaterThan(sent.Count / 2);
+            asserted = true;
         }
+
+        asserted.ShouldBeTrue("a frame fell on the last tick");
 
         rig.Shells.Refusals.Keys.ShouldNotContain("no player or model for a syringe");
 

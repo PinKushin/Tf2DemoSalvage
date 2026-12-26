@@ -132,8 +132,9 @@ disassembly could not settle. Valve's own commented-out line names the cost, so 
 `SetDormant` checks emission-stopped (`+0x69`) only on entering dormancy. So the latch follows that rule:
 
 - An effect already stopped when its owner goes dormant never goes dormant, and does not wake.
-- A stop that lands inside the gap does not cancel the wake. `StartEmission` clears `+0x69`, so the effect
-  emits again afterwards.
+- A stop that lands inside the gap cancels the wake. `StopEmission` (`0x000e7070`) writes 0 to `+0x68` before it sets
+  `+0x69`, so the owner's return finds the dormant flag already clear and starts nothing. **This said the opposite until
+  2026-12-25** (B1036): it had read `SetDormant` and `StartEmission`, and of `StopEmission` only that it sets `+0x69`.
 
 Measured on synthetic systems, exact:
 
