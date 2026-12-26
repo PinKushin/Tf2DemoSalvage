@@ -12736,7 +12736,7 @@ default"*.
 **In force** (TF2 itself does neither: it draws the ERROR sign).
 1. By default today's files: the model today's item list names for the same item, and where a weapon's animations are numbered otherwise, their numbers translated (B380).
    What a user sees without an old folder is what is tested and described, on the owner's machine too. *Built so far*: worn items (B1041), and the numbers of
-   every demo but the hands of 2009 and 2010 (B380). *To build*: the weapons' own models.
+   every demo but the hands of 2009 and 2010 (B380), and the weapons of 2007 to 2010 that are gone (`GameArchives.StandIns`).
 2. A setting, off by default, that names an old TF2 folder. Its models are used where today's TF2 lacks the name, for a demo's own look in its time. *Built*:
    `cl_old_game_folder`, *File > Old TF2 folder for old demos* (`GameArchives.WithOldModels`; `docs/ABOVE-VALVE.md`). A model both have is still today's, so
    it is not yet the look of its time throughout. *Not built*: reading `.gcf` archives.

@@ -185,7 +185,9 @@ public sealed class StudioSequenceTable
         HashSet<(int Group, int Local)> named = [.. entries];
 
         // Another of an activity the old list has would be picked among them by chance (`SelectWeightedSequence`), and that TF2 had it not.
-        HashSet<string> acts = era.Select(static old => old.Activity).Where(static activity => activity.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // By today's name too, where the old animation answers to another now (B1041).
+        HashSet<string> acts = era.Select(static old => old.Activity).Concat(entries.Select(entry => Sequence(entry).Activity))
+            .Where(static activity => activity.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         entries.AddRange(_entries.Where(entry => !named.Contains(entry) && !acts.Contains(Sequence(entry).Activity)));
         return new StudioSequenceTable(entries);
 

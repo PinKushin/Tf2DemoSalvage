@@ -474,6 +474,8 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
         float height = player.EntityIndex == local && player.ViewOffsetZ is { } own ? own : PlayerEye.Spectated(player.IsCrouched);
         (float X, float Y, float Z) eye = (player.X, player.Y, player.Z + height);
         (float pitch, float yaw) = (player.EyePitch ?? 0f, player.EyeYaw ?? 0f);
+
+        // Not `HandsFor`: the two weapons read as the hands throw no shell.
         string? hands = player.PlayerClass is { } playerClass ? at.Weapons.Hands?.Invoke(playerClass) : null;
 
         SceneViewmodel shown = new(

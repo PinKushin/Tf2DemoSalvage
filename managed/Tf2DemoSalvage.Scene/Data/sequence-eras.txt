@@ -34,7 +34,14 @@ protocol 24 2013 until CTFSpellBook
 
 # June 2009 to December 2010, of which no install is held. These four stood as in June 2011: each number seen in seven demos is of that list. The other hands
 # did not (the soldier's shovel is drawn on 7 in April 2010, 10 in June 2011), and theirs is not known.
+#
+# The flamethrower and the machete, here and in the two lists below, are written by hand: the model is gone and the class's hands are read in its place
+# (GameArchives.StandInFor, B1041), so each label is today's in the old number's place, with the old activity for an old copy's own file. Both lists
+# read in the 2007 and the 2008 install; that they still stood in 2010 is taken, not seen. The airblast came in June 2008, after that install and before
+# protocol 15: its place, next after the three, is a guess; the hands of 2013 have the four in that order. June 2011's TF2 has neither model. `sequence-eras ... emit` does not write these lines: keep them.
 era 2010
+models/weapons/v_models/v_flamethrower_pyro.mdl	ft_idle:ACT_VM_IDLE	ft_fire:ACT_VM_PRIMARYATTACK	ft_draw:ACT_VM_DRAW	ft_alt_fire:ACT_VM_SECONDARYATTACK
+models/weapons/v_models/v_machete_sniper.mdl	m_idle:	m_idle:ACT_VM_IDLE	m_draw:ACT_VM_DRAW	m_swing_a:ACT_VM_HITCENTER	m_swing_b:ACT_VM_HITCENTER
 models/weapons/c_models/c_medic_arms.mdl	c_medic_arms:	bs_draw:ACT_MELEE_VM_DRAW	bs_idle:ACT_MELEE_VM_IDLE	bs_swing_a:ACT_MELEE_VM_HITCENTER	bs_swing_b:ACT_MELEE_VM_HITCENTER	bs_swing_c:ACT_MELEE_VM_SWINGHARD	sg_draw:ACT_PRIMARY_VM_DRAW	sg_idle:ACT_PRIMARY_VM_IDLE	sg_fire:ACT_PRIMARY_VM_PRIMARYATTACK	sg_reload:ACT_PRIMARY_VM_RELOAD	layer_idlenoise:	draw:ACT_SECONDARY_VM_DRAW	idle:ACT_SECONDARY_VM_IDLE	fire_on:ACT_SECONDARY_ATTACK_STAND_PREFIRE	fire_loop:ACT_SECONDARY_VM_PRIMARYATTACK	fire_off:ACT_SECONDARY_ATTACK_STAND_POSTFIRE	melee_allclass_draw:ACT_MELEE_ALLCLASS_VM_DRAW	melee_allclass_idle:ACT_MELEE_ALLCLASS_VM_IDLE	melee_allclass_swing:ACT_MELEE_ALLCLASS_VM_HITCENTER
 models/weapons/v_models/v_knife_spy.mdl	draw:ACT_VM_DRAW	idle:ACT_VM_IDLE	stab_a:ACT_VM_HITCENTER	stab_b:ACT_VM_HITCENTER	stab_c:ACT_VM_HITCENTER	backstab:ACT_VM_SWINGHARD	backstab_up:ACT_BACKSTAB_VM_UP	backstab_down:ACT_BACKSTAB_VM_DOWN	backstab_idle:ACT_BACKSTAB_VM_IDLE	stun:ACT_MELEE_VM_STUN
 models/weapons/v_models/v_scattergun_scout.mdl	draw:ACT_VM_DRAW	idle:ACT_VM_IDLE	fire:ACT_VM_PRIMARYATTACK	reload_start:ACT_RELOAD_START	reload_loop:ACT_VM_RELOAD	reload_end:ACT_RELOAD_FINISH
@@ -42,6 +49,8 @@ models/weapons/v_models/v_stickybomb_launcher_demo.mdl	idle:ACT_VM_IDLE	fire:ACT
 
 # TF2 build 3258, 9 October 2007 (tf2-2007-launch.zip).
 era 2007
+models/weapons/v_models/v_flamethrower_pyro.mdl	ft_idle:ACT_VM_IDLE	ft_fire:ACT_VM_PRIMARYATTACK	ft_draw:ACT_VM_DRAW
+models/weapons/v_models/v_machete_sniper.mdl	m_idle:	m_idle:ACT_VM_IDLE	m_draw:ACT_VM_DRAW	m_swing_a:ACT_VM_HITCENTER	m_swing_b:ACT_VM_HITCENTER
 models/buildables/teleporter_light.mdl	layer_direction:	running:ACT_OBJ_RUNNING
 models/weapons/v_models/v_bat_scout.mdl	idle:ACT_VM_IDLE	draw:ACT_VM_DRAW	swingMiss:ACT_VM_HITCENTER	holster_idle:ACT_VM_IDLE_LOWERED	holster:ACT_IDLE_TO_LOWERED	unholster:ACT_VM_LOWERED_TO_IDLE
 models/weapons/v_models/v_bonesaw_medic.mdl	draw:ACT_VM_DRAW	idle:ACT_VM_IDLE	swing:ACT_VM_HITCENTER
@@ -53,8 +62,10 @@ models/weapons/v_models/v_shovel_soldier.mdl	ref:	draw:ACT_VM_DRAW	idle:ACT_VM_I
 models/weapons/v_models/v_stickybomb_launcher_demo.mdl	idle:ACT_VM_IDLE	fire:ACT_VM_PRIMARYATTACK	draw:ACT_VM_DRAW	autofire:ACT_VM_PULLBACK	reload_start:ACT_RELOAD_START	reload_loop:ACT_VM_RELOAD	reload_end:ACT_RELOAD_FINISH
 models/weapons/v_models/v_wrench_engineer.mdl	idle_tap:ACT_VM_IDLE	draw:ACT_VM_DRAW	swing:ACT_VM_HITCENTER
 
-# TF2 build 3420, 19 March 2008 (tf2-retail-2008.zip). Identical to 2007.
+# TF2 build 3420, 19 March 2008 (tf2-retail-2008.zip). Identical to 2007, but for the airblast put in by hand (above).
 era 2008
+models/weapons/v_models/v_flamethrower_pyro.mdl	ft_idle:ACT_VM_IDLE	ft_fire:ACT_VM_PRIMARYATTACK	ft_draw:ACT_VM_DRAW	ft_alt_fire:ACT_VM_SECONDARYATTACK
+models/weapons/v_models/v_machete_sniper.mdl	m_idle:	m_idle:ACT_VM_IDLE	m_draw:ACT_VM_DRAW	m_swing_a:ACT_VM_HITCENTER	m_swing_b:ACT_VM_HITCENTER
 models/buildables/teleporter_light.mdl	layer_direction:	running:ACT_OBJ_RUNNING
 models/weapons/v_models/v_bat_scout.mdl	idle:ACT_VM_IDLE	draw:ACT_VM_DRAW	swingMiss:ACT_VM_HITCENTER	holster_idle:ACT_VM_IDLE_LOWERED	holster:ACT_IDLE_TO_LOWERED	unholster:ACT_VM_LOWERED_TO_IDLE
 models/weapons/v_models/v_bonesaw_medic.mdl	draw:ACT_VM_DRAW	idle:ACT_VM_IDLE	swing:ACT_VM_HITCENTER

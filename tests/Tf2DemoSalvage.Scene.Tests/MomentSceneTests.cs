@@ -248,6 +248,32 @@ public sealed class MomentSceneTests
         scene.UndrawnInstances[0].Matrix[12].ShouldBe(70f, 1e-4f);
     }
 
+    /// <remarks>
+    /// **A view model that is gone and read as the class's hands holds its weapon as a second model** (B1041), and one that is only gone is drawn alone,
+    /// which is the control.
+    /// </remarks>
+    [TestCase(true, 2)]
+    [TestCase(false, 1)]
+    public void Pose_AViewModelReadAsTheHands_DrawsTheWeaponInThem(bool standsIn, int drawn)
+    {
+        MomentScene scene = Posable();
+        scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(WeaponSchema), new RecordingLogger())
+        {
+            StandIn = path => standsIn ? "models/weapons/c_models/c_soldier_arms.mdl" : null,
+        };
+        scene.Viewmodels = new FakeViewmodels
+        {
+            MainHand = new SceneViewmodel(
+                "models/weapons/v_models/v_gone.mdl", Sequence: 0, PlaybackRate: 1f, OwnerEntityIndex: 3, Slot: SceneViewmodel.MainHand),
+        };
+        MomentInfo info = Info() with { FirstPerson = true, Followed = 3, EyeCamera = Eye(), DrawViewmodel = true };
+
+        scene.Build([Soldier(entity: 3) with { WeaponItem = 205 }], [], info);
+        scene.Pose(info);
+
+        scene.ViewmodelInstances.Count.ShouldBe(drawn);
+    }
+
     /// <remarks>The viewmodel list keeps its half the same way (B581 rung 3).</remarks>
     [Test]
     public void Pose_AfterAHandOff_WritesTheOtherViewmodelListAndLeavesTheHandedOneStanding()
