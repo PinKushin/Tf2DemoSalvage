@@ -311,9 +311,9 @@ prop's lighting at load, as TF2 does, so that none is built while the demo plays
 
 ## Export a clip for a video editor
 
-The viewer writes one AVI file with the pictures and the sound, uncompressed, so an editor can open it as it is, with
-nothing to convert and nothing lost. Files go to the screenshot folder. It was opened with `ffmpeg` and with Windows'
-own video readers; Premiere, Resolve and Vegas should open it, and nobody has tried them yet.
+The viewer writes one AVI file with the pictures and the sound, uncompressed, so nothing is lost. Files go to the
+screenshot folder. `ffmpeg` and Windows' own video readers open it. No video editor has been tried yet; if yours does
+not open it, `ffmpeg` can convert it, or record the pictures and the WAV as below.
 
 - **From the menu:** *View > Start or stop recording a movie*. Choose it once to start and again to stop. Each
   movie gets a folder of its own, 60 frames a second, and the status line says where.
@@ -329,8 +329,12 @@ own video readers; Premiere, Resolve and Vegas should open it, and nobody has tr
   slower or faster than real time while it records, and the speakers are silent.
 - **It needs disk space**, the same for one file as for pictures. A minute at 60 frames a second is about 22 GB at
   1920 by 1080 and 10 GB at 1280 by 720; at 30 it is half that. The status line and the log say what a movie will take
-  and what the disk has free as it begins. When the disk is nearly full the movie ends by itself, with a file that
-  still opens.
+  and what the disk has free as it begins, a network folder's too when it tells. When the disk is nearly full the movie
+  ends by itself, with a file that still opens.
+- **One AVI holds about 2.3 hours** of 1920 by 1080 at 60 frames a second, or 3.5 of 1280 by 720, by calculation. The
+  movie ends by itself there too, and says so. Pictures and a WAV have no such end.
+- **59.94, 29.97 and 23.976** frames a second are written as the broadcast rates they stand for (60000/1001 and so on),
+  so an editor can match them.
 - **If the viewer or the computer stops half way**, the AVI should still open and lack only its last second. After a
   power cut it may lack more.
 - A name already used is refused rather than written over. `volume` scales the sound in the file, as in TF2.

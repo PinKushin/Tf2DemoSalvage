@@ -55,6 +55,9 @@ public sealed class MovieRecorder : IDisposable
     /// Refused for a name `COM_IsValidPath` refuses (FUN_180176d10), which also keeps a movie inside its folder, and for a sound file
     /// already there. **Above Valve: a first picture already there is refused too.** The engine finds it a frame later, writes over it
     /// and ends the movie (FUN_180211db0), which costs the watcher a picture of the movie they meant to keep.
+    ///
+    /// Windows' device names (`CON`, `NUL`, `COM1`) are no refusal of `COM_IsValidPath`'s, and none is made of them here: a Windows that
+    /// still keeps them turns the path into the device's, which is outside the folder and refused as any other; one that does not writes the file.
     /// </remarks>
     public static MovieRecorder? Start(
         MovieRequest request, double frameRate, string folder, out string? refusal, Func<string, long?>? free = null)
@@ -90,13 +93,19 @@ public sealed class MovieRecorder : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(sound)!);
         refusal = null;
 
-        return new MovieRecorder(
-            request,
-            frameRate,
-            root,
-            free ?? MovieDisk.Free,
-            request.Files.HasFlag(MovieFiles.Wav) ? new WaveWriter(File.Create(sound), SoundRate, channels: 2) : null,
-            request.Files.HasFlag(MovieFiles.Avi) ? new AviWriter(movie, frameRate, SoundRate) : null);
+        // The AVI first: closed with nothing in it, it takes itself away, so a WAV that cannot be made leaves nothing behind either.
+        AviWriter? avi = request.Files.HasFlag(MovieFiles.Avi) ? new AviWriter(movie, frameRate, SoundRate) : null;
+
+        try
+        {
+            WaveWriter? wave = request.Files.HasFlag(MovieFiles.Wav) ? new WaveWriter(File.Create(sound), SoundRate, channels: 2) : null;
+            return new MovieRecorder(request, frameRate, root, free ?? MovieDisk.Free, wave, avi);
+        }
+        catch
+        {
+            avi?.Dispose();
+            throw;
+        }
     }
 
     /// <summary>What to tell of the disk before the first picture, and from here on what a second takes is known.</summary>

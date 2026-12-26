@@ -18,6 +18,7 @@ Exploratory: this record was written after the runs, and nothing was predicted b
 TF2 (build 1007, `volume 1`, `snd_surround_speakers 0`, `snd_mute_losefocus 0`, `dsp_enhance_stereo 0`): `playdemo`, `host_framerate 30`,
 `demo_gototick 2500 0 0`, `startmovie`; its first tick read from the demo panel in a later picture, 2.22 ticks a picture back. The viewer:
 `--movie ours 2494 3625 --first-person +host_framerate 30 -w 1280 -h 720`, Release, the owner's configs. Levels by `ffmpeg volumedetect`.
+To repeat it, add `raw` after the last tick: since 2026-12-25 `--movie` writes one AVI without it.
 
 ## Control
 

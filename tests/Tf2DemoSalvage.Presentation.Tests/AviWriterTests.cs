@@ -1,7 +1,9 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Text;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -186,18 +188,23 @@ public sealed class AviWriterTests
 
     /// <summary>
     /// **Cut anywhere, it holds every whole second before the cut** and says no more than it has. The writer's file is copied while it is
-    /// still open, which is what a crash leaves, and then cut again, as a copy that broke off would be.
+    /// still open, which is what a crash leaves.
     /// </summary>
-    [TestCase(2)]
-    [TestCase(3)]
-    [TestCase(20)]
-    [TestCase(37)]
-    public void Read_ARecordingThatNeverEnded_HasEveryWholeSecond(int pictures)
+    /// <param name="pictures">How many, two a second.</param>
+    /// <param name="parts">The index's room: at 160 each part here is a second; at 16 they are two past the 8th picture and four past the 24th.</param>
+    /// <param name="piece">A piece's bytes: 7000 ends in the middle of the longest of these.</param>
+    [TestCase(2, 160, 7000)]
+    [TestCase(3, 160, 7000)]
+    [TestCase(20, 160, 7000)]
+    [TestCase(37, 160, 7000)]
+    [TestCase(15, 16, 100000)]
+    [TestCase(31, 16, 100000)]
+    [TestCase(47, 16, 3000)]
+    public void Read_ARecordingThatNeverEnded_HasEveryWholeSecond(int pictures, int parts, int piece)
     {
         byte[] left;
 
-        // An index long enough that each part is a second, and a piece that ends in the middle of the longest of these.
-        using (AviWriter movie = new(_path, 2d, 4, 7000, 160))
+        using (AviWriter movie = new(_path, 2d, 4, piece, parts))
         {
             for (int number = 0; number < pictures; number++)
             {
@@ -217,9 +224,77 @@ public sealed class AviWriterTests
         read.Sound.Count.ShouldBe(read.Total * 2);
     }
 
-    /// <remarks>A file that can be written to no more: the stream is closed under it by a picture of another size, which it refuses.</remarks>
+    /// <remarks>Windows refuses a write over bytes another handle has locked, which stands in for a full disk.</remarks>
     [Test]
+    [Platform("Win")]
+    [SupportedOSPlatform("windows")]
     public void Dispose_AfterAWriteThatFailed_CutsBackToTheLastWholeSecond()
+    {
+        FailAfter(pictures: 5);
+
+        byte[] file = File.ReadAllBytes(_path);
+        AviFile read = AviFile.Read(file);
+        (read.Total, read.Pictures.Count).ShouldBe((4, 4));
+        read.Pieces.Sum().ShouldBe(file.Length, "nothing after what is whole");
+    }
+
+    [Test]
+    [Platform("Win")]
+    [SupportedOSPlatform("windows")]
+    public void Dispose_AfterAWriteThatFailedInTheFirstSecond_LeavesNoFile()
+    {
+        FailAfter(pictures: 1);
+
+        File.Exists(_path).ShouldBeFalse("a movie of no pictures would only keep its name");
+    }
+
+    [SupportedOSPlatform("windows")]
+    private void FailAfter(int pictures)
+    {
+        using AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, 64);
+
+        for (int number = 0; number < pictures; number++)
+        {
+            movie.Picture(2, 2, Plain(2, 2, number), 8);
+            movie.Sound(Tone(number));
+        }
+
+        using (FileStream other = new(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            other.Lock(other.Length, 1 << 20);
+            Should.Throw<IOException>(() => movie.Picture(2, 2, Plain(2, 2, 0), 8));
+        }
+
+        Should.Throw<IOException>(() => movie.Picture(2, 2, Plain(2, 2, 0), 8), "it takes nothing after a write that failed");
+    }
+
+    /// <remarks>The formats of both streams, between the counts: a front rewritten whole would write over them each second, and a power cut in it lose all.</remarks>
+    [Test]
+    [Platform("Win")]
+    [SupportedOSPlatform("windows")]
+    public void Sound_EndingASecond_WritesOverNothingInFrontButItsCounts()
+    {
+        const int Format = 88 + 12 + 64, IndexCount = Format + 8 + 40 + 8 + 4;
+        using AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, 64);
+        movie.Picture(2, 2, Plain(2, 2, 0), 8);
+        using FileStream other = new(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        other.Lock(Format, IndexCount - Format);
+        other.Lock(8, 40);
+
+        for (int number = 0; number < 9; number++)
+        {
+            movie.Sound(Tone(number));
+            movie.Picture(2, 2, Plain(2, 2, number + 1), 8);
+        }
+
+        other.Unlock(8, 40);
+        other.Lock(IndexCount, 4);
+        Should.Throw<IOException>(() => movie.Sound(Tone(9)), "the control: the count itself is written");
+    }
+
+    /// <remarks>Refused before anything is written: the movie takes the next right one, and keeps what it had.</remarks>
+    [Test]
+    public void Picture_OfAnotherSize_IsRefusedAndCostsNothing()
     {
         using (AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, 64))
         {
@@ -230,13 +305,55 @@ public sealed class AviWriterTests
             }
 
             Should.Throw<IOException>(() => movie.Picture(4, 4, Plain(4, 4, 0), 16)).Message.ShouldContain("4x4");
-            Should.Throw<IOException>(() => movie.Picture(2, 2, Plain(2, 2, 0), 8), "and takes nothing after it");
         }
 
-        byte[] file = File.ReadAllBytes(_path);
-        AviFile read = AviFile.Read(file);
-        (read.Total, read.Pictures.Count).ShouldBe((4, 4));
-        read.Pieces.Sum().ShouldBe(file.Length, "nothing after what is whole");
+        AviFile.Read(File.ReadAllBytes(_path)).Pictures.Count.ShouldBe(5);
+    }
+
+    [Test]
+    public void Dispose_BeforeTheFirstPicture_LeavesNoFile()
+    {
+        using (AviWriter movie = new(_path, 2d, 4))
+        {
+            movie.Sound(Tone(0));
+            File.Exists(_path).ShouldBeTrue("the control");
+        }
+
+        File.Exists(_path).ShouldBeFalse();
+    }
+
+    /// <remarks>Another thread draws, so the second's index can be written before its last picture's sound is here.</remarks>
+    [Test]
+    public void Dispose_WithASoundAfterTheLastIndex_KeepsIt()
+    {
+        using (AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, 64))
+        {
+            movie.Picture(2, 2, Plain(2, 2, 0), 8);
+            movie.Picture(2, 2, Plain(2, 2, 1), 8);
+            movie.Sound(Tone(0));
+            movie.Sound(Tone(1));
+        }
+
+        AviFile read = AviFile.Read(File.ReadAllBytes(_path));
+        (read.Pictures.Count, read.Total).ShouldBe((2, 2));
+        read.Sound.ShouldBe([.. Tone(0), .. Tone(1)]);
+    }
+
+    /// <remarks>The buffer is a rented one, with whatever was in it last: three pixels are 9 bytes of a row of 12.</remarks>
+    [Test]
+    public void Picture_InABufferUsedBefore_FillsItsRowsWithZeros()
+    {
+        byte[] used = ArrayPool<byte>.Shared.Rent(24);
+        used.AsSpan().Fill(0xAB);
+        ArrayPool<byte>.Shared.Return(used);
+
+        using (AviWriter movie = new(_path, 2d, 4, AviWriter.PieceBytes, 64))
+        {
+            movie.Picture(3, 2, Plain(3, 2, 0), 12);
+        }
+
+        AviFile.Read(File.ReadAllBytes(_path)).Pictures.ShouldHaveSingleItem()
+            .ShouldBe([1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0]);
     }
 
     /// <remarks>The index in front has room for eight parts: the first two of a second, then two each of two, four and eight.</remarks>
@@ -258,12 +375,18 @@ public sealed class AviWriterTests
         }
 
         pictures.ShouldBe((2 * (2 + 4 + 8)) + 1);
-        AviFile.Read(File.ReadAllBytes(_path)).Pictures.Count.ShouldBe(pictures);
+        AviFile.Read(File.ReadAllBytes(_path)).Pictures.Select(static picture => picture[0])
+            .ShouldBe(Enumerable.Range(1, pictures).Select(static number => (byte)number), "each once, though a long part is indexed every second");
     }
 
+    /// <remarks>NTSC's rates as people type them are a millionth from the ones an editor knows; one that is near none stays as it is.</remarks>
     [TestCase(60d, 60, 1)]
-    [TestCase(59.94d, 2997, 50)]
-    [TestCase(23.976d, 2997, 125)]
+    [TestCase(59.94d, 60000, 1001)]
+    [TestCase(59.94f, 60000, 1001)]
+    [TestCase(29.97d, 30000, 1001)]
+    [TestCase(23.976d, 24000, 1001)]
+    [TestCase(23.98d, 1199, 50)]
+    [TestCase(1000d, 1000, 1)]
     [TestCase(0.5d, 1, 2)]
     public void Rate_OfAFrameRate_IsInWholeNumbers(double frameRate, int rate, int scale)
     {
@@ -295,6 +418,12 @@ internal sealed record AviFile(
             Id(at + 8).ShouldBe(at == 0 ? "AVI " : "AVIX");
             (at + 8 + Size(at + 4)).ShouldBeLessThanOrEqualTo(file.Length, "a piece says no more than there is");
             pieces.Add(Size(at + 4) + 8);
+
+            if (at > 0)
+            {
+                (Id(at + 12), Id(at + 20)).ShouldBe(("LIST", "movi"));
+                Size(at + 16).ShouldBe(Size(at + 4) - 12, "a later piece is its movi and nothing else");
+            }
         }
 
         List<byte[]> pictures = [];

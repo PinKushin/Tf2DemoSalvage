@@ -1,26 +1,45 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>What a movie takes on its disk, beside what the disk has (D300 step 1).</summary>
 /// <remarks>Above Valve: `startmovie` says neither, and a full disk stops it where it happens to be.</remarks>
-public static class MovieDisk
+public static partial class MovieDisk
 {
-    /// <summary>What a movie leaves free, beside its next seconds: less than this and Windows itself begins to fail.</summary>
+    /// <summary>What a movie leaves free, beside its next seconds, for everything else that writes to the disk. A choice, not a measurement.</summary>
     internal const long Spare = 512L << 20;
 
     private const double Gigabyte = 1e9;
 
-    /// <summary>What is free where a folder is, or null when it cannot be asked, as of a network share.</summary>
+    /// <summary>What is free where a folder is, or null when it cannot be asked.</summary>
     /// <param name="folder">The folder, there or not.</param>
     /// <returns>Bytes, or null.</returns>
+    /// <remarks>
+    /// Windows is asked of the folder itself: a network share has no drive letter, and a disk mounted in a folder is not the one its letter
+    /// names, which is what `DriveInfo` would answer for.
+    /// </remarks>
     public static long? Free(string folder)
     {
         try
         {
-            return Path.GetPathRoot(Path.GetFullPath(folder)) is { Length: > 0 } root ? new DriveInfo(root).AvailableFreeSpace : null;
+            string there = Path.GetFullPath(folder);
+
+            while (!Directory.Exists(there) && Path.GetDirectoryName(there) is { } above)
+            {
+                there = above;
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                return new DriveInfo(there).AvailableFreeSpace;
+            }
+
+            // A share's own name has to end so; any other folder's may.
+            string asked = Path.EndsInDirectorySeparator(there) ? there : there + Path.DirectorySeparatorChar;
+            return GetDiskFreeSpaceEx(asked, out ulong free, 0, 0) ? (long)Math.Min(free, long.MaxValue) : null;
         }
         catch (Exception unknown) when (unknown is ArgumentException or IOException or UnauthorizedAccessException)
         {
@@ -28,6 +47,12 @@ public static class MovieDisk
             return null;
         }
     }
+
+    /// <remarks>The first number is what this user may still write, which a quota can make less than the disk has.</remarks>
+    [LibraryImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceExW", StringMarshalling = StringMarshalling.Utf16)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetDiskFreeSpaceEx(string folder, out ulong free, nint size, nint freeToAll);
 
     /// <summary>What a second of a movie takes.</summary>
     /// <param name="files">What is written.</param>
@@ -81,7 +106,7 @@ public static class MovieDisk
         }
 
         double room = Math.Max(0d, bytes - Spare);
-        said += $"; {Path.GetPathRoot(Path.GetFullPath(folder))} has {Size(bytes)} free";
+        said += $"; the disk of {folder} has {Size(bytes)} free";
 
         if (seconds is null)
         {

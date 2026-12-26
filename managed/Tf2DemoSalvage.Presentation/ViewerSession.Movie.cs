@@ -162,7 +162,7 @@ public sealed partial class ViewerSession
         {
             movie.Dispose();
         }
-        catch (IOException failed)
+        catch (Exception failed) when (failed is IOException or UnauthorizedAccessException)
         {
             _movieFailure ??= failed.Message;
         }

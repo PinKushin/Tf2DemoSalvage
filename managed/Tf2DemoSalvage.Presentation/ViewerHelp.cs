@@ -97,10 +97,11 @@ public static class ViewerHelp
                                      paused frame as long again (mean ms, phases, live particles).
           --movie <name> <from> <to> Record the demo between two ticks for a video editor, then
                                      exit: <name>.avi in the screenshot folder, pictures and
-                                     sound uncompressed, which an editor opens as it is. A
-                                     minute of 1080p at 60 a second is about 22 GB, and of 720p
-                                     10 GB. With "raw" after <to>: <name>0000.tga, <name>0001.tga
-                                     ... and <name>.WAV, as TF2's startmovie writes them.
+                                     sound uncompressed (opened with ffmpeg and by Windows; no
+                                     editor has been tried). A minute of 1080p at 60 a second is
+                                     about 22 GB, and of 720p 10 GB. With "raw" after <to>:
+                                     <name>0000.tga, <name>0001.tga ... and <name>.WAV, as
+                                     TF2's startmovie writes them.
                                      +host_framerate <n> sets the frames a second, 30 without
                                      it; -w and -h the size. Every frame is drawn, however long
                                      it takes. Exits 1, with the reason on stderr, if it cannot,

@@ -787,33 +787,50 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         bool read = ReadBackBuffer(
             (width, height, mapped) =>
             {
-                try
-                {
-                    if (_captureReader is { } reader)
+                WriteOrTell(
+                    () =>
                     {
-                        _captureReader = null;
-                        reader(width, height, new ReadOnlySpan<byte>(mapped.PData, (int)mapped.RowPitch * height), (int)mapped.RowPitch);
-                    }
-                    else if (path.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
-                    {
-                        WriteTga(path, width, height, mapped);
-                    }
-                    else
-                    {
-                        WritePngAndLog(path, width, height, mapped);
-                    }
-                }
-                catch (Exception failure) when (failed is not null && (failure is IOException or UnauthorizedAccessException))
-                {
-                    _render.LogError(failure, "{File} could not be written", path);
-                    failed(failure.Message);
-                }
+                        if (_captureReader is { } reader)
+                        {
+                            _captureReader = null;
+                            reader(width, height, new ReadOnlySpan<byte>(mapped.PData, (int)mapped.RowPitch * height), (int)mapped.RowPitch);
+                        }
+                        else if (path.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
+                        {
+                            WriteTga(path, width, height, mapped);
+                        }
+                        else
+                        {
+                            WritePngAndLog(path, width, height, mapped);
+                        }
+                    },
+                    failed,
+                    _render,
+                    path);
             },
             path);
 
         if (!read)
         {
             failed?.Invoke("the graphics device could not hand the picture back");
+        }
+    }
+
+    /// <summary>Writes a picture, and tells whoever asked for it of any failure at all.</summary>
+    /// <remarks>
+    /// Any, and not a disk's alone: the write is the asker's own code on the drawing thread, where what nobody catches ends the viewer, and a
+    /// movie that stops with its reason is the better end. It is logged whole, so a defect is not hidden. With nobody to tell, it is thrown.
+    /// </remarks>
+    internal static void WriteOrTell(Action write, Action<string>? failed, ILogger log, string what)
+    {
+        try
+        {
+            write();
+        }
+        catch (Exception failure) when (failed is not null)
+        {
+            log.LogError(failure, "{File} could not be written", what);
+            failed(failure.Message);
         }
     }
 

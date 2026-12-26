@@ -18,9 +18,10 @@ namespace Tf2DemoSalvage.Presentation;
 ///              idx1  the first piece's index again, as readers older than OpenDML want it
 /// RIFF AVIX    movi, the same, each piece at most <see cref="PieceBytes"/>
 /// </code>
-/// **A recording cut off is still a movie.** After every second of video the part's index is written and the sizes and counts in front are
-/// brought up to it, so what a crash leaves behind lacks at most the last second, and the first piece's `idx1`, which only old readers need.
-/// The file is not forced to the disk each second, so a power cut may cost more.
+/// **A recording cut off is still a movie.** After every second of video the part's index so far is written, and the sizes, the counts and
+/// that part's entry in front are brought up to it, so what a crash leaves behind lacks at most the last second, and the first piece's `idx1`,
+/// which only old readers need. A part longer than a second leaves its shorter indexes behind, which nothing points to. Only what changed is
+/// written over: the rest of the front is the one the file began with. The file is not forced to the disk each second, so a power cut may cost more.
 ///
 /// Pictures come from the drawing thread and sound from the frame's, so both take the lock; a picture's sound follows it.
 /// </remarks>
@@ -29,7 +30,11 @@ public sealed class AviWriter : IDisposable
     /// <summary>A piece's most bytes, as the format's makers advise for readers that know nothing past it.</summary>
     internal const long PieceBytes = 1L << 30;
 
-    /// <summary>How many parts the file can hold: 1,024 of a second, then as many of two, four and eight, so over four hours.</summary>
+    /// <summary>How many parts the file can hold: 1,024 of a second, then as many of two, four and eight.</summary>
+    /// <remarks>
+    /// A piece ends the part it is in, so big pictures fill the index sooner. By arithmetic: 2.3 hours at 1080p and 3.5 at 720p, both at 60 a
+    /// second, which are 3 TB and 2 TB.
+    /// </remarks>
     internal const int MostParts = 4096;
 
     private const int Channels = 2;
@@ -41,6 +46,7 @@ public sealed class AviWriter : IDisposable
     /// <summary>`AVIF_HASINDEX | AVIF_ISINTERLEAVED | AVIF_TRUSTCKTYPE`.</summary>
     private const int Flags = 0x910;
 
+    private readonly string _path;
     private readonly FileStream _file;
     private readonly int _soundRate;
     private readonly (int Rate, int Scale) _rate;
@@ -56,12 +62,16 @@ public sealed class AviWriter : IDisposable
     private int _width;
     private int _height;
     private long _piece;
-    private long _firstPieceBytes;
-    private long _firstMovieBytes;
-    private long _firstPiecePictures;
     private int _pieces = 1;
     private int _parts;
     private int _partPictures;
+
+    /// <summary>The pictures no index has yet.</summary>
+    private int _unindexed;
+
+    /// <summary>Where in front the counts of pictures are: the first piece's, and all of them.</summary>
+    private long _firstPicturesAt;
+    private long _totalAt;
     private long _soundsWritten;
 
     /// <summary>The end of what a reader can use, whatever comes after it.</summary>
@@ -79,7 +89,7 @@ public sealed class AviWriter : IDisposable
         /// <summary>This part's chunks: where their bytes begin, and how many.</summary>
         public List<(long At, int Bytes)> Part { get; } = [];
 
-        /// <summary>Each part's index: where, its whole size, and how much of the stream it is.</summary>
+        /// <summary>Each part's index, the open one's as far as it goes: where, its whole size, and how much of the stream it is.</summary>
         public List<(long At, int Bytes, int Length)> Parts { get; } = [];
 
         /// <summary>The stream's length, pictures or frames of sound: all of it, and what the indexes reach.</summary>
@@ -88,6 +98,11 @@ public sealed class AviWriter : IDisposable
         public long Indexed { get; set; }
 
         public int PartLength { get; set; }
+
+        /// <summary>Where in front this stream's length is, and the count of its parts, whose entries follow.</summary>
+        public long LengthAt { get; set; }
+
+        public long CountAt { get; set; }
     }
 
     /// <summary>Opens the file. Nothing is in it until the first picture says how big they are.</summary>
@@ -113,8 +128,10 @@ public sealed class AviWriter : IDisposable
         _pieceBytes = pieceBytes;
         _mostParts = mostParts;
 
-        // Shared, so the movie can be looked at while it is made.
-        _file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
+        _path = path;
+
+        // Shared, so the movie can be looked at while it is made. No buffer: what could not be written would be tried again as the file closes.
+        _file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read, bufferSize: 0);
     }
 
     /// <summary>Whether the movie has to end: the index in front has room for the parts its end writes and no more.</summary>
@@ -138,6 +155,12 @@ public sealed class AviWriter : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         ArgumentOutOfRangeException.ThrowIfLessThan(stride, width * 4);
         ArgumentOutOfRangeException.ThrowIfLessThan(bgra.Length, ((long)stride * (height - 1)) + (width * 4));
+
+        // Before anything is written, so the movie is whole up to here. The size is this thread's own to read.
+        if (_width != 0 && (_width, _height) != (width, height))
+        {
+            throw new IOException($"a picture of {width}x{height} in a movie of {_width}x{_height}");
+        }
 
         // Rented: a movie writes sixty of these a second, 6 MB each at 1080p.
         int row = (int)PictureBytes(width, 1);
@@ -171,20 +194,17 @@ public sealed class AviWriter : IDisposable
                     WriteFront(HeaderBytes);
                     _whole = HeaderBytes;
                 }
-                else if ((_width, _height) != (width, height))
-                {
-                    throw new IOException($"a picture of {width}x{height} in a movie of {_width}x{_height}");
-                }
 
                 if (_file.Position - _piece + bytes + PieceRoom > _pieceBytes)
                 {
-                    EndPart();
+                    Index(ends: true);
                     EndPiece();
                     BeginPiece();
                 }
 
                 Chunk(_pictures, picture.AsSpan(0, bytes), 1);
                 _partPictures++;
+                _unindexed++;
                 WriteSounds();
             });
         }
@@ -208,7 +228,10 @@ public sealed class AviWriter : IDisposable
         });
     }
 
-    /// <summary>Completes the file. After a write that failed, it is cut back to the last second that is whole.</summary>
+    /// <summary>
+    /// Completes the file. After a write that failed, it is cut back to the last second that is whole; one no picture got into is deleted, since
+    /// it would only keep its name from the next.
+    /// </summary>
     public void Dispose()
     {
         lock (_writing)
@@ -228,13 +251,18 @@ public sealed class AviWriter : IDisposable
                 }
                 else if (_width > 0)
                 {
-                    EndPart();
+                    Index(ends: true);
                     EndPiece();
                 }
             }
             finally
             {
                 _file.Dispose();
+
+                if (_pictures.Indexed == 0)
+                {
+                    File.Delete(_path);
+                }
             }
         }
     }
@@ -262,7 +290,7 @@ public sealed class AviWriter : IDisposable
         }
     }
 
-    /// <summary>The sound of each picture written: a second of both ends a part.</summary>
+    /// <summary>The sound of each picture written: after a second of both, the front is brought up to them.</summary>
     private void WriteSounds()
     {
         while (_sounds.Count > 0 && _soundsWritten < _pictures.Length)
@@ -271,10 +299,12 @@ public sealed class AviWriter : IDisposable
             Chunk(_sound, MemoryMarshal.AsBytes(samples.AsSpan()), samples.Length / Channels);
             _soundsWritten++;
 
-            // A second of pictures, and as a long movie fills its index, two, four and eight.
-            if (_partPictures >= Math.Max(1d, _frameRate) * (1 << (_parts * 4 / _mostParts)))
+            double second = Math.Max(1d, _frameRate);
+
+            if (_unindexed >= second)
             {
-                EndPart();
+                // A part is a second of pictures, and as a long movie fills its index, two, four and eight.
+                Index(ends: _partPictures >= second * (1 << (_parts * 4 / _mostParts)));
             }
         }
     }
@@ -302,67 +332,112 @@ public sealed class AviWriter : IDisposable
     private long PieceRoom =>
         (long)(_soundRate * SoundFrameBytes / Math.Min(1d, _frameRate)) + ((_pictures.Part.Count + _sound.Part.Count + 4) * 8L) + 256 + ((_firstPiece.Count + 2) * 16L);
 
-    /// <summary>Indexes the chunks since the last, and brings the front of the file up to here.</summary>
-    private void EndPart()
+    /// <summary>Indexes the part as far as it goes, and brings the front of the file up to here.</summary>
+    /// <param name="ends">Whether the next chunk begins another part, or this one goes on and is indexed again.</param>
+    private void Index(bool ends)
     {
-        if (_pictures.Part.Count + _sound.Part.Count == 0)
+        // By the file and not by its pictures: the last sound can come after the index its picture is in.
+        if (_file.Position > _whole)
+        {
+            foreach (Track track in (Track[])[_pictures, _sound])
+            {
+                IndexTrack(track);
+            }
+
+            _unindexed = 0;
+            Settle();
+        }
+
+        if (!ends || _pictures.Part.Count + _sound.Part.Count == 0)
         {
             return;
         }
 
         foreach (Track track in (Track[])[_pictures, _sound])
         {
-            long at = _file.Position;
-
-            WriteBlock(block =>
-            {
-                Name(block, track.IndexId);
-                block.Write(24 + (track.Part.Count * 8));
-                block.Write((short)2);
-                block.Write((byte)0);
-                block.Write((byte)1);
-                block.Write(track.Part.Count);
-                Name(block, track.Id);
-                block.Write(_piece);
-                block.Write(0);
-
-                foreach ((long chunk, int bytes) in track.Part)
-                {
-                    block.Write((uint)(chunk - _piece));
-                    block.Write(bytes);
-                }
-            });
-
-            track.Parts.Add((at, (int)(_file.Position - at), track.PartLength));
-            track.Indexed = track.Length;
             track.Part.Clear();
             track.PartLength = 0;
         }
 
         _parts++;
         _partPictures = 0;
-        Settle();
     }
 
-    /// <summary>Makes everything up to here readable: the piece's sizes, and the counts and the index in front.</summary>
+    private void IndexTrack(Track track)
+    {
+        long at = _file.Position;
+
+        WriteBlock(block =>
+        {
+            Name(block, track.IndexId);
+            block.Write(24 + (track.Part.Count * 8));
+            block.Write((short)2);
+            block.Write((byte)0);
+            block.Write((byte)1);
+            block.Write(track.Part.Count);
+            Name(block, track.Id);
+            block.Write(_piece);
+            block.Write(0);
+
+            foreach ((long chunk, int bytes) in track.Part)
+            {
+                block.Write((uint)(chunk - _piece));
+                block.Write(bytes);
+            }
+        });
+
+        (long, int, int) part = (at, (int)(_file.Position - at), track.PartLength);
+
+        if (track.Parts.Count > _parts)
+        {
+            track.Parts[_parts] = part;
+        }
+        else
+        {
+            track.Parts.Add(part);
+        }
+
+        track.Indexed = track.Length;
+    }
+
+    /// <summary>Makes everything up to here readable: the piece's sizes, the open part's entry in front, and then the counts that reach it.</summary>
     private void Settle()
     {
         long end = _file.Position;
 
+        WriteAt(_piece + 4, (uint)(end - _piece - ChunkHeader));
+
         if (_pieces == 1)
         {
-            _firstPieceBytes = end - ChunkHeader;
-            _firstMovieBytes = end - (HeaderBytes - 4);
-            _firstPiecePictures = _pictures.Indexed;
+            WriteAt(HeaderBytes - 8, (uint)(end - (HeaderBytes - 4)));
         }
         else
         {
-            WriteAt(_piece + 4, (uint)(end - _piece - ChunkHeader));
             WriteAt(_piece + 16, (uint)(end - _piece - PieceHeader + 4));
         }
 
-        _file.Position = 0;
-        WriteFront(HeaderBytes);
+        foreach (Track track in (Track[])[_pictures, _sound])
+        {
+            (long at, int bytes, int length) = track.Parts[_parts];
+            _file.Position = track.CountAt + 20 + (_parts * 16L);
+
+            WriteBlock(block =>
+            {
+                block.Write(at);
+                block.Write(bytes);
+                block.Write(length);
+            });
+
+            WriteAt(track.CountAt, (uint)track.Parts.Count);
+            WriteAt(track.LengthAt, (uint)track.Indexed);
+        }
+
+        if (_pieces == 1)
+        {
+            WriteAt(_firstPicturesAt, (uint)_pictures.Indexed);
+        }
+
+        WriteAt(_totalAt, (uint)_pictures.Indexed);
         _file.Position = end;
         _whole = end;
     }
@@ -392,9 +467,7 @@ public sealed class AviWriter : IDisposable
         });
 
         long end = _file.Position;
-        _firstPieceBytes = end - ChunkHeader;
-        _file.Position = 0;
-        WriteFront(HeaderBytes);
+        WriteAt(4, (uint)(end - ChunkHeader));
         _file.Position = end;
         _whole = end;
     }
@@ -420,6 +493,7 @@ public sealed class AviWriter : IDisposable
 
     private int StreamBytes(int format) => 12 + 64 + ChunkHeader + format + ChunkHeader + 24 + (_mostParts * 16);
 
+    /// <summary>Writes it for a movie of nothing yet, and keeps where its counts are.</summary>
     private void WriteFront(int size)
     {
         int bytes = (int)PictureBytes(_width, _height);
@@ -429,7 +503,7 @@ public sealed class AviWriter : IDisposable
             block =>
             {
                 Name(block, "RIFF");
-                block.Write((uint)Math.Max(_firstPieceBytes, size - ChunkHeader));
+                block.Write(size - ChunkHeader);
                 Name(block, "AVI ");
                 Name(block, "LIST");
                 block.Write(size - 12 - 12 - ChunkHeader);
@@ -441,7 +515,8 @@ public sealed class AviWriter : IDisposable
                 block.Write(perSecond);
                 block.Write(0);
                 block.Write(Flags);
-                block.Write((uint)_firstPiecePictures);
+                _firstPicturesAt = block.BaseStream.Position;
+                block.Write(0);
                 block.Write(0);
                 block.Write(2);
                 block.Write(bytes);
@@ -480,11 +555,11 @@ public sealed class AviWriter : IDisposable
                 Name(block, "odml");
                 Name(block, "dmlh");
                 block.Write(248);
-                block.Write((uint)_pictures.Indexed);
-                block.Write(new byte[244]);
+                _totalAt = block.BaseStream.Position;
+                block.Write(new byte[248]);
 
                 Name(block, "LIST");
-                block.Write((uint)Math.Max(_firstMovieBytes, 4));
+                block.Write(4);
                 Name(block, "movi");
             });
     }
@@ -506,7 +581,8 @@ public sealed class AviWriter : IDisposable
         block.Write(scale);
         block.Write(rate);
         block.Write(0);
-        block.Write((uint)track.Indexed);
+        track.LengthAt = block.BaseStream.Position;
+        block.Write(0);
         block.Write(largest);
         block.Write(-1);
         block.Write(sampleBytes);
@@ -522,19 +598,12 @@ public sealed class AviWriter : IDisposable
         block.Write(24 + (_mostParts * 16));
         block.Write((short)4);
         block.Write((short)0);
-        block.Write(track.Parts.Count);
+        track.CountAt = block.BaseStream.Position;
+        block.Write(0);
         Name(block, track.Id);
         block.Write(0L);
         block.Write(0);
-
-        foreach ((long at, int bytes, int length) in track.Parts)
-        {
-            block.Write(at);
-            block.Write(bytes);
-            block.Write(length);
-        }
-
-        block.Write(new byte[(_mostParts - track.Parts.Count) * 16]);
+        block.Write(new byte[_mostParts * 16]);
     }
 
     private void WriteBlock(Action<BinaryWriter> write)
@@ -554,9 +623,18 @@ public sealed class AviWriter : IDisposable
 
     private static void Name(BinaryWriter block, string four) => block.Write(Encoding.ASCII.GetBytes(four));
 
-    /// <summary>A rate as the whole numbers the file holds: 60 is 60 over 1, 59.94 is 2997 over 50.</summary>
+    /// <summary>A rate as the whole numbers the file holds: 60 is 60 over 1, and 59.94 is NTSC's 60,000 over 1,001, which it is a millionth from.</summary>
+    /// <remarks>A millionth is 8 ms over the longest movie there is here, so the sound, which goes by the rate asked for, stays with its picture.</remarks>
     private static (int Rate, int Scale) Ratio(double frameRate)
     {
+        const int Thousand = 1000, Ntsc = 1001;
+        double whole = Math.Round(frameRate * Ntsc / Thousand);
+
+        if (whole is > 0d and < int.MaxValue / Thousand && !double.IsInteger(frameRate) && Math.Abs((whole * Thousand / Ntsc / frameRate) - 1d) < 0.0000015)
+        {
+            return ((int)whole * Thousand, Ntsc);
+        }
+
         const int Parts = 1_000_000;
         long rate = (long)Math.Round(frameRate * Parts), by = Parts;
         long shared = (long)System.Numerics.BigInteger.GreatestCommonDivisor(rate, by);

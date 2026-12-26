@@ -208,8 +208,7 @@ public sealed class ViewerSessionMovieTests
 
         rig.Session.ToggleMovie();
 
-        string root = Path.GetPathRoot(_folder)!;
-        rig.Window.Status.ShouldNotBeNull().ShouldEndWith($"It takes about 10 GB a minute; {root} has 1000 GB free, room for 100.3 minutes.");
+        rig.Window.Status.ShouldNotBeNull().ShouldEndWith($"It takes about 10 GB a minute; the disk of {Movies} has 1000 GB free, room for 100.3 minutes.");
         _log.ShouldNotBeNull().Count("It takes about 10 GB a minute").ShouldBe(1);
     }
 

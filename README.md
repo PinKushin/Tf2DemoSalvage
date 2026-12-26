@@ -43,8 +43,8 @@ screenshot, F8 frame rate, F11 full screen. The full table is `KeyBindings.Defau
 `managed/Tf2DemoSalvage.Presentation/ViewerAction.cs`.
 
 **A clip for a video editor.** View > Start or stop recording a movie writes one uncompressed AVI, every frame
-and the sound, for an editor to open as it is. `tf2demoview <demo> --movie <name> <from tick> <to tick>` does the
-same without you watching. TF2's own numbered pictures and WAV are there too. See
+and the sound. `ffmpeg` and Windows' own readers open it; no editor has been tried yet.
+`tf2demoview <demo> --movie <name> <from tick> <to tick>` does the same without you watching. TF2's own numbered pictures and WAV are there too. See
 *Export a clip for a video editor* in `docs/USER-GUIDE.md`.
 
 **Assembly text.** File > Export assembly writes the open demo as text; File > Compile assembly
