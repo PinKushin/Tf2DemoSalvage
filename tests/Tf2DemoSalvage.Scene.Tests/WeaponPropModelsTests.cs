@@ -393,6 +393,23 @@ public sealed class WeaponPropModelsTests
         drawn[0].ModelPath.ShouldBe("models/today.mdl");
     }
 
+    /// <remarks>A spy's disguise wears the hats of the class he is disguised as; his own he wears as a spy.</remarks>
+    [TestCase(true, 6)]
+    [TestCase(false, 8)]
+    public void Resolve_ASpysHatWhoseFileIsGone_IsAskedForTheClassThatWearsIt(bool ofDisguise, int expected)
+    {
+        List<SceneProp> drawn = [Weapon(model: AWearable, item: HotHand, owner: 3, state: null, className: "CTFWearable") with { OfDisguise = ofDisguise }];
+        int? asked = null;
+
+        new WeaponPropModels().Resolve(drawn, [Player(3, playerClass: 8) with { DisguiseClass = 6 }], (_, _, _) => GlovePlayer, _ => GloveWorld, (wire, _, playerClass) =>
+        {
+            asked = playerClass;
+            return wire;
+        });
+
+        asked.ShouldBe(expected);
+    }
+
     private static SceneProp Weapon(string model, int? item, int owner, int? state = null, string className = "CWeaponMedigun") =>
         new(
             EntityIndex: 40,

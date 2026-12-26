@@ -385,6 +385,12 @@ public sealed class PakFile
     /// <remarks>No further than the size declared, which is what <see cref="MaximumEntryBytes"/> was asked of: a map is a stranger's file (D32, B1045).</remarks>
     private static byte[] Inflate(ReadOnlyMemory<byte> payload, int size)
     {
+        // Deflate makes at most 1,032 bytes of one, so a few bytes that declare a hundred million are refused before there is room made for them.
+        if (size > (payload.Length + 1L) * 1032)
+        {
+            throw new InvalidDataException($"A deflated zip entry of {payload.Length} bytes cannot hold the {size} it declares.");
+        }
+
         using MemoryStream source = new(payload.ToArray(), writable: false);
         using DeflateStream stream = new(source, CompressionMode.Decompress);
         byte[] output = new byte[size];

@@ -130,6 +130,9 @@ public static class ViewerHelp
                                      command line uses a folder for one run without saving it.
           cl_game_folder_ask 0       Stop asking for the tf folder at startup.
           cl_screenshot_folder <path> Where --shot and the screenshot key write.
+          cl_dark_window 0           Make the window light. Default 1; taken at the next start.
+          cl_playlist_width <pixels> How wide the list of demos is, 120 to 640. Dragging its
+                                     edge sets it. Default 280.
           mat_queue_mode <n>         Which thread draws, as TF2's: 0 the main thread, 2 a second
                                      render thread, -1 (the default) the engine's choice: 2 on a
                                      machine with two or more physical cores. Read at startup.

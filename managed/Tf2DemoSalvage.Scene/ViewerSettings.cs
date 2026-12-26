@@ -548,7 +548,7 @@ public sealed record ViewerSettings
     public int PlaylistWidth { get; init; } = 280;
 
     /// <summary>The narrowest the list may be, where a name can still be told, and the widest a file may ask for, which leaves the picture some room.</summary>
-    public const int NarrowestPlaylist = 120, WidestPlaylist = 1000;
+    public const int NarrowestPlaylist = 120, WidestPlaylist = 640;
 
     /// <summary>Whether to open the folder picker at startup.</summary>
     /// <param name="found">The <c>tf</c> folder found, or null.</param>

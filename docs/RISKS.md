@@ -47857,7 +47857,9 @@ A download is held to 256 MB, so it takes a file somebody put there themselves. 
 *Read and tested*: a map's zip holds the size of each file it packs, and the limit of 128 MB was asked of that size while a deflated one was unpacked to its end
 (`PakFile.Inflate`), so one that said 10 bytes could unpack to gigabytes. A particle file's count of elements made two lists that long before one was read
 (`DmxFile.Read`): 100 bytes, gigabytes. Both come with a map the viewer downloads (D32). Now a deflated or stored file that is not the size it says is refused,
-and a count the file has no room for. Valve's own reader unpacks no deflated entry at all (`zip_utils.cpp:1200`); ours does, above Valve.
+and a count the file has no room for. Found in review 1 and closed: a deflated entry that declares more than 1,032 bytes for each of its own is refused before room is
+made; an array of flags kept eight bytes for each byte of the file, for no reader, and keeps none; a blob's length near the largest int read before the file's start. An
+LZMA entry may still take the 128 MB it declares, once. Valve's own reader unpacks no deflated entry at all (`zip_utils.cpp:1200`); ours does, above Valve.
 Tests: `ReadFile_AnEntryOfAnotherSizeThanItDeclares_IsRefused`, `Read_MoreElementsThanTheFileCouldHold_IsRefusedWithoutRoomForThem`. In every beta so far.
 
 ## B1043 — a damaged building does not smoke or burn (2026-12-25) — OPEN
@@ -47878,7 +47880,7 @@ ghost, kart, melee-only and swimming curse conditions. `tf_taunt_first_person` t
 Here his view stays in his eyes through all of them. Noted as not built under B989 and B882, and found again in B1032's review.
 **Not established**: whether TF2's demo playback overrides it with the recorded view, which a film of TF2 on a point-of-view demo with a taunt settles.
 
-## B1041 — an old demo's weapon that today's TF2 no longer ships is drawn as Valve's ERROR sign (2026-12-25) — OPEN
+## B1041 — an old demo's weapon that today's TF2 no longer ships is drawn as Valve's ERROR sign (2026-12-25) — OPEN, gated parts merge (D278)
 
 *Observed*: `tf2-2009-build3862-spec-pov-cp_granary` at tick 3300, first person: the stock flamethrower is the red letters of `models/error.mdl`, over the
 top of the view. The demo names `models/weapons/v_models/v_flamethrower_pyro.mdl`, and no VPK or folder of today's TF2 has it. That is B157 doing
@@ -47893,8 +47895,9 @@ on screen.
 **A hat's file moved and is still shipped** (2026-12-26). *Seen* by the owner in `20130518_0313_cp_granary_blu_blu` at tick 25: the letters on a scout. *Read*
 (the `carried` probe, today's `items_game.txt` and VPKs): he wears item 920, the Crone's Dome, precached as `models/player/items/all_class/witchhat_scout.mdl`, which is
 gone; today's item 920 is `models/workshop/player/items/all_class/witchhat/witchhat_%s.mdl`, which is there. The soldier's beard beside him, item 647, moved the same way.
-So for an item whose name is gone, today's schema names its model: no old file and, for one merged to the player's bones, no animation to translate. *Next*: ask
-it of every item in the 13 demos' lists; what is left after that is what the two ways below are for.
+So for an item whose name is gone, today's schema names its model: no old file and, for one merged to the player's bones, no animation to translate. **Built for worn
+items** (`WeaponModels.Shipped`), on a player, on his corpse and on a spy's disguise; what it leaves out is in `docs/ABOVE-VALVE.md`. *Next*: ask it of every item in the
+13 demos' lists; what is left after that is what the two ways below are for.
 
 **Settled in D303**: today's model for the same item by default, with its numbers translated where they differ (B380's open half); and, off by default, an old TF2 folder of
 the user's own, which also brings the animations the numbers belong to.

@@ -18,8 +18,9 @@ namespace Tf2DemoSalvage.Viewer3D.UiTests;
 /// <c>TestResults/pictures</c>, and in <c>docs/images</c> too when <see cref="UpdateVariable"/> is 1, which a release does,
 /// so an everyday run changes no file of the repository.
 ///
-/// The pictures are the screen's, so an open menu is in them; the window is kept over the others for them. The moments are chosen: no
-/// player's name in them is one a README should not carry, and no path of this machine shows.
+/// The pictures are the screen's, so an open menu is in them; the window is kept over the others for them, and a picture with anything else
+/// over it is not taken. The moments are chosen: no player's name in them is one a README should not carry. The list shows the demo's folder,
+/// so the demo is opened from <c>\Demos</c>, not from a folder of this machine.
 /// </remarks>
 public sealed class DocumentPictureUiTests
 {
@@ -30,9 +31,29 @@ public sealed class DocumentPictureUiTests
     private const string DemoName = "66000_vocey_sollyAirshot_process.dem";
 
     /// <summary>A flat fill or an empty view has a handful; a drawn map has hundreds.</summary>
-    private const int DrawnColours = 150;
+    private const int DrawnColors = 150;
 
     private static string Repository => Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", ".."));
+
+    /// <summary>The folder the pictures show the demo in, made for the test and taken away after it when the test made it.</summary>
+    private static string Shown => Path.Combine(Path.GetPathRoot(Repository)!, "Demos");
+
+    private string? _copied;
+
+    [TearDown]
+    public void RemoveTheCopy()
+    {
+        if (_copied is not null)
+        {
+            File.Delete(_copied);
+            _copied = null;
+
+            if (Directory.GetFileSystemEntries(Shown).Length == 0)
+            {
+                Directory.Delete(Shown);
+            }
+        }
+    }
 
     [Test]
     public void Picture_OfARocketFight_ShowsTheWindowAndThenItsMenu()
@@ -52,14 +73,22 @@ public sealed class DocumentPictureUiTests
         Take(viewer, "viewer-free-camera", menu: false);
     }
 
-    private static ViewerApplication Open(string tick, string[] commands, params (string Name, string Value)[] environment)
+    private ViewerApplication Open(string tick, string[] commands, params (string Name, string Value)[] environment)
     {
         ViewerSession.RequireTheGame();
-        string demo = Path.Combine(Repository, "tools", "corpus", "local", DemoName);
+        string specimen = Path.Combine(Repository, "tools", "corpus", "local", DemoName);
+
+        if (!File.Exists(specimen))
+        {
+            Assert.Ignore($"The lcor specimen is not present at {specimen}.");
+        }
+
+        string demo = Path.Combine(Directory.CreateDirectory(Shown).FullName, DemoName);
 
         if (!File.Exists(demo))
         {
-            Assert.Ignore($"The lcor specimen is not present at {demo}.");
+            _copied = demo;
+            File.Copy(specimen, demo);
         }
 
         Dictionary<string, string?> variables = new()
@@ -74,11 +103,14 @@ public sealed class DocumentPictureUiTests
         }
 
         ViewerApplication viewer = ViewerApplication.Launch(variables, askForGameFolder: false, [demo, "--tick", tick, .. commands]);
-        Retry.WhileFalse(
-            () => viewer.Count(WindowThreadWatch.ReportLine) > 0,
-            TimeSpan.FromSeconds(300),
-            throwOnTimeout: true,
-            timeoutMessage: $"The viewer never reported its first frame on screen. Log: {viewer.LogPath ?? "NONE FOUND"}.");
+        bool drawn = Retry.WhileFalse(() => viewer.Count(WindowThreadWatch.ReportLine) > 0, TimeSpan.FromSeconds(300)).Result;
+
+        if (!drawn)
+        {
+            string log = viewer.LogPath ?? "NONE FOUND";
+            viewer.Dispose();
+            Assert.Fail($"The viewer never reported its first frame on screen. Log: {log}.");
+        }
 
         // Over every other window, and without the keyboard, which whoever is at the desk may be using.
         const uint NoMove = 0x2, NoSize = 0x1, NoActivate = 0x10;
@@ -91,7 +123,8 @@ public sealed class DocumentPictureUiTests
     {
         string picture = Path.Combine(
             Directory.CreateDirectory(Path.Combine(TestContext.CurrentContext.WorkDirectory, "TestResults", "pictures")).FullName, name + ".png");
-        int colours = 0;
+        int colors = 0;
+        string? over = null;
 
         // A jump holds the last picture until the demo is read that far (D292), and before the first there is none.
         bool taken = Retry.WhileFalse(
@@ -102,10 +135,13 @@ public sealed class DocumentPictureUiTests
                     viewer.OpenMenu(MainForm.ViewMenuName, MainForm.MovieItemName);
                 }
 
-                using CaptureImage window = Capture.Rectangle(Visible(viewer));
-                colours = FrameStructure.Colours(window.Bitmap);
+                Rectangle place = Visible(viewer);
+                over = Over(viewer, place);
+                using CaptureImage window = Capture.Rectangle(place);
+                over ??= Over(viewer, place);
+                colors = FrameStructure.Colours(window.Bitmap);
 
-                if (colours < DrawnColours)
+                if (colors < DrawnColors || over is not null)
                 {
                     return false;
                 }
@@ -115,7 +151,7 @@ public sealed class DocumentPictureUiTests
             },
             TimeSpan.FromSeconds(120)).Result;
 
-        taken.ShouldBeTrue($"the view was never drawn: {colours} colours");
+        taken.ShouldBeTrue($"the view was never drawn, or never alone: {colors} colors, over it {over ?? "nothing"}");
         TestContext.AddTestAttachment(picture);
 
         if (Environment.GetEnvironmentVariable(UpdateVariable) == "1")
@@ -124,6 +160,28 @@ public sealed class DocumentPictureUiTests
             using Bitmap kept = new(picture);
             kept.Save(Path.Combine(Directory.CreateDirectory(Path.Combine(Repository, "docs", "images")).FullName, name + ".jpg"), ImageFormat.Jpeg);
         }
+    }
+
+    /// <summary>Another program's window that shows in a part of the screen, or null: a message of Windows' own, another kept over the rest.</summary>
+    private static string? Over(ViewerApplication viewer, Rectangle place)
+    {
+        const int Step = 24;
+        int ours = viewer.Window.Properties.ProcessId.Value;
+
+        for (int y = place.Top; y < place.Bottom; y += Step)
+        {
+            for (int x = place.Left; x < place.Right; x += Step)
+            {
+                _ = GetWindowThreadProcessId(WindowFromPoint(new Point(x, y)), out int owner);
+
+                if (owner != ours)
+                {
+                    return $"process {owner} at {x},{y}";
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The window as it is seen: its own rectangle has an unseen border too, through which the desktop shows.</summary>
@@ -147,6 +205,14 @@ public sealed class DocumentPictureUiTests
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern IntPtr WindowFromPoint(Point at);
+
+    [DllImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
 
     [DllImport("dwmapi.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
