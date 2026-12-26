@@ -40,10 +40,15 @@ internal static class LoosePropFixture
 
     /// <summary>A demo of nine seconds with the red player far off.</summary>
     /// <param name="effects">What the server sends in it.</param>
-    public static byte[] Demo(params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+    public static byte[] Demo(params SyntheticEffects.Effect[] effects) => Demo(600, effects);
+
+    /// <summary>The same to a tick.</summary>
+    /// <param name="last">Its last.</param>
+    /// <param name="effects">What the server sends in it.</param>
+    public static byte[] Demo(int last, SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [new SyntheticEffects.Placed(Swinger, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9000f, 0f, Red))],
         [string.Empty, "Impact", "RagdollImpact"], [],
-        [new SyntheticEffects.Change(600, Swinger, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iHealth"] = PropertyValue.FromInt(1) })],
+        [new SyntheticEffects.Change(last, Swinger, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iHealth"] = PropertyValue.FromInt(1) })],
         effects));
 
     /// <summary>A surface of ordinary friction and no sounds.</summary>

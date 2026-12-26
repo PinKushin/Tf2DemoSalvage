@@ -350,6 +350,35 @@ public sealed class DemoMomentsPlaybackTests
         props.Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath.ShouldBe(expected);
     }
 
+    /// <summary>A map's loose prop is among what is drawn (B1037), and a jump to a tick, forward or back, finds it where playing there does (D270).</summary>
+    [TestCase(15)]
+    [TestCase(200)]
+    public void PropsInto_AMapsLooseProp_IsWherePlayingThereLeavesIt(int tick)
+    {
+        SceneProp played = Drawn(moments => Play(moments, 0, tick));
+
+        played.ModelPath.ShouldBe(LoosePropFixture.Can);
+        played.Pose.Z.ShouldBeInRange(0f, 59f, "it has fallen");
+        Drawn(moments => Show(moments, tick)).Pose.ShouldBe(played.Pose);
+        Drawn(moments =>
+        {
+            Play(moments, 0, 300);
+            Show(moments, tick);
+        }).Pose.ShouldBe(played.Pose);
+
+        static SceneProp Drawn(Action<DemoMoments> to)
+        {
+            ClientPropWorld world = LoosePropFixture.World(LoosePropFixture.Silent(), LoosePropFixture.Spawn(0f, 60f));
+            DemoMoments moments = OpenedDemo.Moments(
+                LoosePropFixture.Demo(), () => new ClientEntityList(_ => false) { LooseProps = new ClientProps(() => world) });
+            using DemoPlayback playback = moments.Playback;
+            to(moments);
+            List<SceneProp> props = [];
+            moments.PropsInto(props);
+            return props.Single(static prop => prop.EntityIndex == ClientProps.FirstEntityIndex);
+        }
+    }
+
     private static float? DrawnX(DemoMoments moments, double tick, bool playing = true)
     {
         List<SceneProp> props = [];

@@ -43,7 +43,9 @@ public sealed class ClientPropsPlayProbe : IProbe
         int moved = 0;
         int frames = 0;
         int struck = 0;
+        int heard = 0;
         IReadOnlyList<LooseProp> before = [];
+        IReadOnlyList<LooseProp> lately = [];
 
         foreach ((DemoHost host, HostFrame _) in rig.Frames().TakeWhile(at => at.Host.PlaybackTick <= last))
         {
@@ -58,6 +60,17 @@ public sealed class ClientPropsPlayProbe : IProbe
             }
 
             struck = rig.Shots.Impacts.Count;
+            heard += props.Impacts.Count;
+
+            // One that never lies still keeps the environment, and all that has happened in it.
+            if (props.Moving && host.PlaybackTick % 1000 == 0)
+            {
+                IReadOnlyList<LooseProp> was = lately;
+                lately = props.Props;
+                output.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"tick {host.PlaybackTick}: still moving {string.Join(' ', lately.Where(now => was.Any(then => then.Number == now.Number && (then.Origin != now.Origin || then.Orientation != now.Orientation))).Select(static one => $"{one.Number}@{one.Origin}"))}"));
+            }
 
             if (props.Moving == moving && frames > 1)
             {
@@ -79,7 +92,7 @@ public sealed class ClientPropsPlayProbe : IProbe
             moving = props.Moving;
         }
 
-        output.WriteLine($"{frames} frames, {moved} with something moving; still moving at the end: {moving}");
+        output.WriteLine($"{frames} frames, {moved} with something moving, {heard} knocks heard; still moving at the end: {moving}");
 
         foreach (LooseProp prop in arguments.Count > 2 ? rig.Loose.Props : [])
         {

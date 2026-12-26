@@ -50866,12 +50866,31 @@ demo carries them. *Read here*: the class is ported for gibs and thrown props (`
 `prop_physics_multiplayer`, so no map's own are read.
 
 *Exploratory* (a script over the entity lumps, not committed): 137 of the 244 maps installed here have at least one, 1,734 in all, most of them bottles, cans
-and cones. How many of those are the client's own is not counted. beta.71 was not checked.
+and cones. How many of those are the client's own is counted below. beta.71 names no `prop_physics_multiplayer` either, so it never drew them.
 
 *Fix to try*: make them at map load as the client does, with the body a thrown prop already has. One without `SF_PHYSPROP_START_ASLEEP` settles under
 gravity first (`:259`). A player's push, a bullet and a blast are later parts, and a seek has to land them where playing would. `Initialize` decides which stay (`:233-330`): the mode, asked
 once the model's box and mass are known; not one with `SF_PHYSPROP_FORCE_SERVER_SIDE`; and none when `cl_phys_props_enable` is 0 (`:181`). The same pass reads
 `func_proprrespawnzone`, which puts lost ones back.
+
+**Ported, 2026-12-25** (`ClientProps`, `MapClientProps`, `PropData`; what the engine does and the numbers are finding 126). Each host's client makes them once a map is there,
+and they stand, settle, are pushed by shots, swings and an `env_explosion`, break, fade as pieces, are drawn, stop bullets, and are heard to land and to
+scrape. A seek lands them where playing does. Reproduce: `client-props [map] [list]` counts what each installed map gives, and
+`client-props-play <demo> [last tick] [list]` plays one and says when all lie still.
+
+*Not carried, and why:*
+
+- **A corpse or a gib against one.** TF2 lets them collide (`gamerules.cpp:692-696`). Here corpses have an environment of their own, and a map's props another, so one passes
+  through the other. **Not filed under a number of its own yet.**
+- **`FX_AffectRagdolls`' first line** (`fx_impact.cpp:77-78`): with more than one corpse still moving, a server's shot leaves these be. The host does not know which corpses move, so
+  here it pushes one then too. It goes with the part above.
+- **`func_proprrespawnzone`** (`physpropclientside.cpp:812-1060`): on 0 of 244 installed maps. The log says so when a map has one.
+- **`PROPINTER_WORLD_BLOODSPLAT`**: 0 of 1,330 props have it. **`AlignBoxes`** (`props_shared.cpp:102`, `:1203`), which turns a generic piece by quarters: the one prop here
+  that would throw generic pieces has eight of its own.
+- **A player's push**: TF2 has none (finding 126), read from the published source and not from the shipped `client.dll`.
+
+*Found on the way*: the client makes a physics object of the world, its terrain and its static props, and of no brush entity but a door (`physics.cpp:163-187`,
+`c_props.cpp:157`). The props' environment does the same; the corpses' still has every `func_brush` in it. **Not filed under a number of its own yet.**
 
 ## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — OPEN
 

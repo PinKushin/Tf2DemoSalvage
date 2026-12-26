@@ -915,25 +915,35 @@ public sealed class IvpRagdoll
     /// <param name="prop">Its one body, from <see cref="RagdollBody.BuildProp"/>.</param>
     /// <param name="position">Where it stands, in Source space.</param>
     /// <param name="orientation">How.</param>
-    /// <param name="asleep">`VPhysicsInitNormal`'s <c>createAsleep</c>: it is not woken, and hangs where it was put until something wakes it.</param>
     /// <returns>The prop, in <c>COLLISION_GROUP_PUSHAWAY</c>.</returns>
-    /// <remarks>*Carried from <see cref="IvpSimulation.Add(IvpRigidBody)"/>*: a core is born asleep and its wake only lists it for the next PSI, so
-    /// one never woken is one taken off that list.</remarks>
-    public static IvpRagdoll CreateLoose(IvpRagdollWorld world, RagdollBody prop, Vector3 position, Quaternion orientation, bool asleep)
+    public static IvpRagdoll CreateLoose(IvpRagdollWorld world, RagdollBody prop, Vector3 position, Quaternion orientation)
     {
         IvpRagdoll made = Create(world, prop, [(position, orientation)]);
         made.IsPushaway = true;
-
-        if (asleep)
-        {
-            foreach (IvpRigidBody body in made._bodies)
-            {
-                world.Simulation.Environment.ReviveQueue.Remove(body);
-                body.ReviveQueued = false;
-            }
-        }
-
         return made;
+    }
+
+    /// <summary>`VPhysicsInitNormal`'s <c>createAsleep</c>, for one just built: it is not woken, and hangs where it was put until something wakes it.</summary>
+    /// <remarks>*Carried from <see cref="IvpSimulation.Add(IvpRigidBody)"/>*: a core is born asleep and its wake only lists it for the next PSI, so
+    /// one never woken is one taken off that list.</remarks>
+    public void LeaveAsleep()
+    {
+        foreach (IvpRigidBody body in _bodies)
+        {
+            _world.Simulation.Environment.ReviveQueue.Remove(body);
+            body.ReviveQueued = false;
+        }
+    }
+
+    /// <summary>The first body's velocity as <c>GetVelocity</c> gives it, inches a second.</summary>
+    public Vector3 Velocity
+    {
+        get
+        {
+            (float X, float Y, float Z) speed = _bodies[0].Velocity;
+            speed = IvpTransform.SourcePosition(speed.X, speed.Y, speed.Z);
+            return new Vector3(speed.X, speed.Y, speed.Z);
+        }
     }
 
     /// <summary>vphysics' <c>ApplyForceCenter</c> on the first body, which wakes it.</summary>

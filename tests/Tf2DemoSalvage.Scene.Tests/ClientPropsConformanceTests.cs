@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Numerics;
+
+using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Animation.Tests;
@@ -11,6 +14,7 @@ using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
+using Tf2DemoSalvage.SdkReference;
 
 using static Tf2DemoSalvage.Scene.Tests.LoosePropFixture;
 
@@ -154,6 +158,53 @@ public sealed class ClientPropsConformanceTests
         reheard.ShouldBe(heard);
         (at > 5 || heard.Count > 0).ShouldBeTrue("the control: they are heard to land");
         places.Select(static place => place.Origin).Distinct().Count().ShouldBeGreaterThan(20, "the control: they moved");
+    }
+
+    /// <summary>
+    /// One struck too often to lie still outlives its environment, which gives way to another after 30 seconds, 2000 ticks: it slides on through the
+    /// change as it was going, and a snapshot from after it plays on as the playthrough did.
+    /// </summary>
+    [Test]
+    public void Frame_AfterHalfAMinuteOfMoving_GoesOnInAFreshEnvironmentAsItWas()
+    {
+        static void Struck(ClientProps props, DemoHost now)
+        {
+            if (now.PlaybackTick % 40 == 30)
+            {
+                Swing(now, props.Props[0].Origin.Z, props.Props[0].Origin);
+            }
+        }
+
+        List<(int Tick, Vector3 Origin)> places = [];
+        DemoHost? kept = null;
+        using DemoHost played = Played(
+            (props, now) =>
+            {
+                Struck(props, now);
+                places.Add((now.PlaybackTick, props.Props[0].Origin));
+                kept ??= now.PlaybackTick == 2030 ? now.Checkpoint() : null;
+            },
+            Demo(2100, []), Spawn(0f, 4f));
+
+        // Struck at 1990, and so well under way.
+        Vector3[] slide = [.. places.Where(static one => one.Tick is >= 1993 and <= 2010).Select(static one => one.Origin)];
+        (slide[^1].X - slide[0].X).ShouldBeGreaterThan(40f, "the control: it is moving");
+        for (int index = 2; index < slide.Length; index++)
+        {
+            (slide[index] - slide[index - 1]).Length().ShouldBe((slide[index - 1] - slide[index - 2]).Length(), 1f);
+        }
+
+        using DemoHost again = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
+        List<(int Tick, Vector3 Origin)> resumed = [];
+        while (!again.Stopped)
+        {
+            again.RunFrame(again.IntervalPerTick);
+            ClientProps props = ClientProps.Of(again).ShouldNotBeNull();
+            Struck(props, again);
+            resumed.Add((again.PlaybackTick, props.Props[0].Origin));
+        }
+
+        resumed.ShouldBe(places.Where(static one => one.Tick > 2030));
     }
 
     /// <summary>`OnTakeDamage` and `Break`: a can of 60 stands one swing's 50 and not two, and its `break` pieces burst from it at 100.</summary>
@@ -325,7 +376,7 @@ public sealed class ClientPropsConformanceTests
                     before = props.Props[0].Origin;
                 }
             },
-            [effect], Spawn(40f, 10f));
+            Demo(effect), Spawn(40f, 10f));
 
         float went = ClientProps.Of(host).ShouldNotBeNull().Props[0].Origin.X - before.X;
         (went > 5f).ShouldBe(moved, string.Create(CultureInfo.InvariantCulture, $"it went {went}"));
@@ -364,6 +415,29 @@ public sealed class ClientPropsConformanceTests
         box.Maxs.X.ShouldBe(Half, 0.01f);
     }
 
+    /// <summary>
+    /// TF2's own map, archives and physics end to end: itemtest leaves one prop to the client, the cone by its exit, and it stands where the map puts it,
+    /// upright, on the floor, asleep within two seconds. TF2's pictures of the map have it standing there.
+    /// </summary>
+    [Test]
+    public void Frame_OnTf2sItemtest_StandsTheConeByTheExit()
+    {
+        byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/itemtest.bsp"));
+        GameContent game = GameContent.Open(GameInstall.Require(), NullLoggerFactory.Instance);
+        ClientPropWorld world = ClientPropWorld.Of(
+            map, IvpMapWorld.CollideOf(map, game, NullLogger.Instance), game.Archives.Read, game.Surfaces, conVar: null, NullLogger.Instance);
+        List<bool> moving = [];
+        using DemoHost host = SyntheticEffects.Played(
+            Demo(), now => moving.Add(ClientProps.Of(now)?.Moving ?? false),
+            () => new ClientEntityList(_ => false) { LooseProps = new ClientProps(() => world) });
+
+        LooseProp cone = ClientProps.Of(host).ShouldNotBeNull().Props.ShouldHaveSingleItem();
+        cone.Model.ShouldBe("models/props_gameplay/orange_cone001.mdl");
+        Vector3.Distance(cone.Origin, new Vector3(596.94f, -565.52f, -191.75f)).ShouldBeLessThan(0.5f);
+        Vector3.Transform(Vector3.UnitZ, cone.Orientation).Z.ShouldBeGreaterThan(0.999f);
+        moving.LastIndexOf(true).ShouldBeInRange(1, 133);
+    }
+
     /// <summary>`RecreateAll` runs once a level, with whatever map there is by then; before one there are none.</summary>
     [Test]
     public void Frame_BeforeAMap_MakesNoneUntilThereIsOne()
@@ -387,9 +461,9 @@ public sealed class ClientPropsConformanceTests
             host, new OwnSmack(Swinger, Red, Weapon: 30, new Vector3(toward.X - 30f, toward.Y, height), Vector3.UnitX, Range: 48f, HalfExtent: 18f));
     }
 
-    private static DemoHost Played(Action<ClientProps, DemoHost> eachFrame, params ClientPropSpawn[] spawns) => Played(eachFrame, [], spawns);
+    private static DemoHost Played(Action<ClientProps, DemoHost> eachFrame, params ClientPropSpawn[] spawns) => Played(eachFrame, Demo(), spawns);
 
-    private static DemoHost Played(Action<ClientProps, DemoHost> eachFrame, SyntheticEffects.Effect[] effects, params ClientPropSpawn[] spawns)
+    private static DemoHost Played(Action<ClientProps, DemoHost> eachFrame, byte[] demo, params ClientPropSpawn[] spawns)
     {
         ClientPropWorld world = World(Silent(), spawns);
         ShotWorld shots = new(
@@ -400,7 +474,7 @@ public sealed class ClientPropsConformanceTests
         };
 
         return SyntheticEffects.Played(
-            Demo(effects),
+            demo,
             host =>
             {
                 if (ClientProps.Of(host) is { } props)

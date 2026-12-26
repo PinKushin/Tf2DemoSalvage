@@ -125,6 +125,9 @@ public sealed record LooseProp
     /// <summary>`IsAsleep()`, as the environment it is next put in finds it.</summary>
     public bool Asleep { get; init; }
 
+    /// <summary>How fast it goes and turns as the environment it is next put in finds it (<see cref="ClientProps"/>).</summary>
+    public (Vector3 Velocity, Vector3 Spin) Going { get; init; }
+
     /// <summary>`EnableMotion( false )`: nothing moves it.</summary>
     public bool Fixed { get; init; }
 
@@ -155,10 +158,10 @@ public sealed record LooseProp
 /// </code>
 ///
 /// **What it holds is small and copied with the host; the physics environment is not.** An environment is the map and thousands of pair
-/// records, so a copy of the host carries where everything last lay still and every frame and blow since, and the first to need the
-/// environment plays those again. The environment is deterministic, so that lands where the playthrough's did, to the bit (D270). *Above
-/// Valve*: once all lie still the environment is let go and the next blow starts from a fresh one, which is what lets a seek start there too;
-/// TF2 keeps one for the level (`docs/ABOVE-VALVE.md`).
+/// records, so a copy of the host carries how everything was when the environment started and every frame and blow since, and the first to need
+/// the environment plays those again. The environment is deterministic, so that lands where the playthrough's did, to the bit (D270). *Above
+/// Valve*: once all lie still, or after <see cref="Longest"/>, the environment is let go and a fresh one takes them as they are, which is what
+/// lets a seek start there too; TF2 keeps one for the level (`docs/ABOVE-VALVE.md`).
 ///
 /// *Not here:* a corpse or a gib against one of these, which TF2 lets collide (`gamerules.cpp:692-696`): corpses live in an environment of their
 /// own (<see cref="CorpsePhysics"/>). `func_proprrespawnzone`, which none of the 244 maps installed has. The blood of
@@ -194,11 +197,23 @@ public sealed class ClientProps(Func<ClientPropWorld?> world) : IClientFrameStep
     /// <summary>Every one there is, oldest first, where it is now.</summary>
     private ImmutableArray<LooseProp> _props = [];
 
-    /// <summary>Those of them the environment started with, where they lay still then.</summary>
+    /// <summary>Those of them the environment started with, as they were then.</summary>
     private ImmutableArray<LooseProp> _rest = [];
 
-    /// <summary>What has happened since they lay still, in order; empty while they do.</summary>
-    private List<Happened> _since = [];
+    /// <summary>What has happened since it started, the newest first; null while they lie still.</summary>
+    private Since? _since;
+
+    /// <summary>How long it has run, in seconds.</summary>
+    private float _ran;
+
+    /// <summary>Whether it is another than the level's first.</summary>
+    private bool _again;
+
+    /// <summary>
+    /// How long one runs before the next takes over from it, in seconds: something wedged may never lie still, and a seek plays again all that has
+    /// happened since its start.
+    /// </summary>
+    private const float Longest = 30f;
 
     /// <summary>Whether anything may still move.</summary>
     private bool _moving;
@@ -244,6 +259,10 @@ public sealed class ClientProps(Func<ClientPropWorld?> world) : IClientFrameStep
         /// <summary>Whether it was taken away.</summary>
         public bool Gone { get; init; }
     }
+
+    /// <summary>What happened, and all before it: a chain, so a copy of the client shares it.</summary>
+    [SharedByCopies]
+    private sealed record Since(Since? Before, Happened What);
 
     /// <summary>An environment, and who is who in it.</summary>
     private sealed record Playing(IvpRagdollWorld World, Dictionary<int, IvpRagdoll> Bodies);
@@ -304,7 +323,8 @@ public sealed class ClientProps(Func<ClientPropWorld?> world) : IClientFrameStep
     {
         Playing playing = Play(level, step);
         Happened frame = new(seconds, -1, default, null);
-        _since.Add(frame);
+        _since = new Since(_since, frame);
+        _ran += seconds;
         Do(playing, level, frame);
         Hear(playing);
 
@@ -327,9 +347,10 @@ public sealed class ClientProps(Func<ClientPropWorld?> world) : IClientFrameStep
         }
 
         _props = moved.ToImmutable();
-        if (!moving)
+        _moving = moving;
+        if (!moving || _ran >= Longest)
         {
-            LieStill();
+            StartAgain(playing);
         }
     }
 
@@ -353,14 +374,25 @@ public sealed class ClientProps(Func<ClientPropWorld?> world) : IClientFrameStep
         }
     }
 
-    /// <summary>All asleep: the next blow starts from here.</summary>
-    private void LieStill()
+    /// <summary>Lets the environment go: the next, made when something next moves, takes them as they are now.</summary>
+    private void StartAgain(Playing playing)
     {
-        _moving = false;
-        _props = [.. _props.Select(static prop => prop with { Asleep = true })];
+        _props = [.. _props.Select(AsItGoes)];
         _rest = _props;
-        _since = [];
+        _since = null;
+        _ran = 0f;
+        _again = true;
         Environments.Remove(this);
+
+        LooseProp AsItGoes(LooseProp prop)
+        {
+            if (!playing.Bodies.TryGetValue(prop.Number, out IvpRagdoll? body))
+            {
+                return prop;
+            }
+
+            return body.AllAsleep ? prop with { Asleep = true, Going = default } : prop with { Asleep = false, Going = (body.Velocity, body.Spin) };
+        }
     }
 
     /// <summary>The environment as it stands now, played up to here when this copy of the client has none.</summary>
@@ -373,18 +405,27 @@ public sealed class ClientProps(Func<ClientPropWorld?> world) : IClientFrameStep
 
         playing = new Playing(level.Worlds.Take(step), []);
 
-        foreach (LooseProp prop in _rest)
-        {
-            Put(playing, level, prop);
-        }
-
         // An environment's first `Simulate` runs one step more than its time. TF2's ran that one at the level's start, long before a blow.
-        if (_rest.All(static prop => prop.Asleep || prop.Fixed))
+        if (_again || _rest.All(static prop => prop.Asleep || prop.Fixed))
         {
             playing.World.Simulate(step);
         }
 
-        foreach (Happened happened in _since)
+        foreach (LooseProp prop in _rest)
+        {
+            if (Put(playing, level, prop) is { } made && prop.Going != default)
+            {
+                made.AddVelocity(prop.Going.Velocity, prop.Going.Spin);
+            }
+        }
+
+        Stack<Happened> since = [];
+        for (Since? one = _since; one is not null; one = one.Before)
+        {
+            since.Push(one.What);
+        }
+
+        while (since.TryPop(out Happened happened))
         {
             Do(playing, level, happened);
         }
@@ -412,7 +453,12 @@ public sealed class ClientProps(Func<ClientPropWorld?> world) : IClientFrameStep
 
         IvpRagdoll made = prop.Debris
             ? IvpRagdoll.CreateProp(playing.World, body, [(prop.Origin, prop.Orientation)])
-            : IvpRagdoll.CreateLoose(playing.World, body, prop.Origin, prop.Orientation, prop.Asleep);
+            : IvpRagdoll.CreateLoose(playing.World, body, prop.Origin, prop.Orientation);
+        if (prop.Asleep)
+        {
+            made.LeaveAsleep();
+        }
+
         playing.Bodies[prop.Number] = made;
         return made;
     }
@@ -456,7 +502,7 @@ public sealed class ClientProps(Func<ClientPropWorld?> world) : IClientFrameStep
     private void Happen(ClientPropWorld level, float step, Happened happened)
     {
         Playing playing = Play(level, step);
-        _since.Add(happened);
+        _since = new Since(_since, happened);
         _moving = true;
         Do(playing, level, happened);
     }
