@@ -538,7 +538,6 @@ public sealed class ParticleEffects
 
             slot.NextSleep = running.NextSleep;
             slot.WasDormant = running.Dormant;
-            slot.StopCleared = running.StopCleared;
 
             // **Undrawn, it follows the points it last had** — the caller could not place it this frame.
             slot.Current = burst.Undrawn ? running.LastAt : burst.At;
@@ -853,7 +852,6 @@ public sealed class ParticleEffects
         double reachedTo = slot.ReachedTo;
         double nextSleep = slot.NextSleep;
         bool wasDormant = slot.WasDormant;
-        bool stopCleared = slot.StopCleared;
         ParticleControlPoint current = slot.Current;
         (IReadOnlyList<ModelHitbox> Boxes, Vector3 PosedAt)? posed = slot.Posed;
         bool sleptHere = false;
@@ -873,28 +871,25 @@ public sealed class ParticleEffects
             bool dormant = planStep.Dormant;
 
             // **Waking is `StartEmission`**: the emitters' `SkipToTime`, and the sleep time set to now plus the no-draw
-            // time. `SetDormant` (`0x000e5c60`) checks emission-stopped (`+0x69`) only on ENTERING dormancy, so an
-            // effect already stopped never goes dormant; once dormant, the wake calls `StartEmission` whatever stopped
-            // since, and that clears the stop.
-            bool stoppedHere = !stopCleared && reachedTo >= slot.StopAt;
+            // time. **What is stopped never wakes**: `SetDormant` (`0x000e5c60`) leaves an effect already stopped (`+0x69`)
+            // as it is on entering dormancy, and `StopEmission` (`0x000e7070`) clears the dormant flag (`+0x68`) of one stopped
+            // inside it, so the wake finds nothing changed. The stop is asked at the time the step starts from.
+            bool stoppedHere = reachedTo >= slot.StopAt;
 
-            if (wasDormant && !dormant)
+            if (wasDormant && !dormant && !stoppedHere)
             {
                 running.Effect.StartEmission();
 
                 // Stamped on curtime, as every `m_flNextSleepTime` is (B880 review 16, item 4).
                 nextSleep = CurAge(clock, running.Tick, reachedTo) + noDraw;
-                // Only a stop already landed is cleared; one still to come stops the effect when it arrives. Same basis
-                // as `stoppedHere`: the time the step starts from, which is where the wake runs.
-                stopCleared = reachedTo >= slot.StopAt;
-                stoppedHere = false;
             }
 
-            wasDormant = dormant && (wasDormant || !stoppedHere);
+            wasDormant = dormant && !stoppedHere;
 
             // **`SetDormant` writes the flag `IsFinished` reads** (`0xe5c60`, `0xe3c60`): a dormant effect is never
             // finished, so an empty one waits for its owner rather than being let go (finding 86, review item 1).
             running.Effect.Dormant = wasDormant;
+            running.Effect.Stopped = stoppedHere;
 
             // **Asleep, its clock stands**: `BuildParticleSimList` skips an effect at or past `m_flNextSleepTime` while
             // `m_nActiveParticles > 0` (particlemgr.cpp:1775-1776) — the root collection's own count; its children
@@ -946,7 +941,7 @@ public sealed class ParticleEffects
 
             // A stopped effect only fades: its particles live out their lives and no more are born. **Its points
             // still follow** — `StopEmission` leaves the effect in the property's list (particle_property.cpp:251).
-            if (dormant || (!stopCleared && reachedTo >= slot.StopAt))
+            if (dormant || stoppedHere)
             {
                 running.Effect.SetControlPoint(0, at);
                 running.Effect.Fade(step);
@@ -970,7 +965,6 @@ public sealed class ParticleEffects
         slot.ReachedTo = reachedTo;
         slot.NextSleep = nextSleep;
         slot.WasDormant = wasDormant;
-        slot.StopCleared = stopCleared;
         slot.SleptHere |= sleptHere;
         slot.Done = reachedTo >= wanted;
     }
@@ -1039,10 +1033,13 @@ public sealed class ParticleEffects
             stillRead = false;
         }
 
-        bool stopped = !slot.StopCleared && burst.StopTick is { } stopTick && _burstShown >= stopTick;
+        bool stopped = burst.StopTick is { } stopTick && _burstShown >= stopTick;
 
         // **A finished effect keeps only a marker**: its store is let go, its name and place in the census kept, so the
-        // owner's continued offer neither rebuilds it nor holds its buffers.
+        // owner's continued offer neither rebuilds it nor holds its buffers. A stop on this very tick is before the frame's `IsFinished`.
+        bool sleeping = slot.WasDormant && !stopped;
+        running.Effect.Dormant = sleeping;
+        running.Effect.Stopped = stopped;
         bool spent = running.Effect.Finished;
 
         _bursts[burst.Key] = running with
@@ -1050,7 +1047,7 @@ public sealed class ParticleEffects
             Effect = spent ? Spent : running.Effect,
             Stepped = taken, SimulatedTo = slot.ReachedTo, Stopped = stopped, StillRead = stillRead, Tick = burst.Tick,
             Name = burst.Definition.Name, Unoffered = false, CutShort = false,
-            NextSleep = nextSleep, Dormant = slot.WasDormant, LastAt = current, StopCleared = slot.StopCleared,
+            NextSleep = nextSleep, Dormant = sleeping, LastAt = current,
             RemovedWhenUnoffered = burst.RemovedWhenUnoffered,
         };
     }
@@ -1080,7 +1077,6 @@ public sealed class ParticleEffects
         public double ReachedTo;
         public double NextSleep;
         public bool WasDormant;
-        public bool StopCleared;
         public bool SleptHere;
         public long ReplayTicks;
         public ParticleControlPoint Current;
@@ -1392,9 +1388,6 @@ public sealed class ParticleEffects
 
         /// <summary>Whether the last step taken was on a dormant tick.</summary>
         public bool Dormant { get; init; }
-
-        /// <summary>Whether a wake's `StartEmission` has cleared the stop that landed while it was dormant.</summary>
-        public bool StopCleared { get; init; }
 
         /// <summary>The control point it was last placed at.</summary>
         public ParticleControlPoint LastAt { get; init; }

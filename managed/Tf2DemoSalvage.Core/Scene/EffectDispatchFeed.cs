@@ -278,6 +278,7 @@ public sealed class EffectDispatchFeed
     /// <param name="bearer">The player an item is on, or null.</param>
     /// <param name="skip"><see cref="SceneEffectDispatch.Skip"/> for a map's own, which is then <see cref="SceneEffectDispatch.Standing"/>; else null.</param>
     /// <param name="points"><see cref="SceneEffectDispatch.Points"/>.</param>
+    /// <param name="inEyesOf"><see cref="SceneEffectDispatch.InEyesOf"/>.</param>
     /// <param name="whoeverWatches"><see cref="SceneEffectDispatch.WhoeverWatches"/>.</param>
     /// <param name="projectile"><see cref="SceneEffectDispatch.Projectile"/>.</param>
     /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null for neither.</param>
@@ -299,7 +300,8 @@ public sealed class EffectDispatchFeed
         (float CurTime, float X, float Y, float Z)? projectile = null,
         ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null,
         string? named = null,
-        bool flame = false)
+        bool flame = false,
+        int? inEyesOf = null)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0,
@@ -315,12 +317,36 @@ public sealed class EffectDispatchFeed
             WhoeverWatches = whoeverWatches,
             AttachmentName = named,
             Flame = flame,
+            InEyesOf = inEyesOf,
         });
         int index = _created.Count - 1;
         Run(entity, created: true, index, system, tick);
 
         return index;
     }
+
+    /// <summary>
+    /// `C_LocalTempEntity::AddParticleEffect` (`c_te_legacytempents.cpp:630-649`): a system following a projectile the client made itself (B1032),
+    /// which <see cref="StopEmission"/> stops where it strikes or is freed.
+    /// </summary>
+    /// <param name="entity">The temporary entity's index, free of every networked one's.</param>
+    /// <param name="system">The system.</param>
+    /// <param name="tick">The tick of the frame making it.</param>
+    /// <param name="born"><see cref="SceneEffectDispatch.Projectile"/>.</param>
+    /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null for neither.</param>
+    /// <param name="player">The player it was made for, whose eyes alone see it or every view but those; null for one every view sees.</param>
+    /// <param name="fromHisEyes">Which of the two.</param>
+    public void CreateOnTempEntity(
+        int entity,
+        string system,
+        int tick,
+        (float CurTime, float X, float Y, float Z) born,
+        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null,
+        int? player = null,
+        bool fromHisEyes = false) =>
+        Create(
+            entity, system, AbsOriginFollow, attachment: -1, tick, projectile: born, colours: colours, bearer: player,
+            inEyesOf: fromHisEyes ? player : null);
 
     /// <summary>`ParticleProp()->StopEmission( pEffect )`: stops one effect the entity still runs.</summary>
     /// <param name="entity">The entity's index.</param>
@@ -347,8 +373,18 @@ public sealed class EffectDispatchFeed
     /// <summary>What <see cref="Orphan"/> was told of this frame and will be updated: one update, then it is over and gone.</summary>
     private readonly HashSet<(int Entity, string System)> _orphans = [];
 
-    /// <summary>The frame's update is done.</summary>
-    internal void ForgetOrphans() => _orphans.Clear();
+    /// <summary>A new host frame: the last one's update is done, and what fires from here is this one's.</summary>
+    internal void BeginFrame()
+    {
+        _orphans.Clear();
+        FrameStart = _effects.Count;
+    }
+
+    /// <summary>
+    /// The place in <see cref="All"/> of the frame's first dispatch, what is before it having fired in frames gone. The feed outlives an
+    /// entity list, which a second `dem_datatables` replaces, so the place is kept here and not by what reads it.
+    /// </summary>
+    public int FrameStart { get; private set; }
 
     /// <summary>
     /// A creation whose control point has no attachment to be at. `UpdateControlPoint` stops every effect of its name as it is
@@ -399,8 +435,8 @@ public sealed class EffectDispatchFeed
             InEyesOf = inHisEyes ? player : null,
         });
 
-    /// <summary>`PATTACH_ABSORIGIN` and `PATTACH_CUSTOMORIGIN`.</summary>
-    private const int AbsOrigin = 0, CustomOrigin = 2;
+    /// <summary>`PATTACH_ABSORIGIN`, `PATTACH_ABSORIGIN_FOLLOW` and `PATTACH_CUSTOMORIGIN`.</summary>
+    private const int AbsOrigin = 0, AbsOriginFollow = 1, CustomOrigin = 2;
 
     private void Create(SceneEffectDispatch created)
     {

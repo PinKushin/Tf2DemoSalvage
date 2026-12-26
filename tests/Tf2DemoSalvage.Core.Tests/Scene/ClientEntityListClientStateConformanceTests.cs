@@ -34,6 +34,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_observing",
         "_errorTickBase",
         "<RandomStream>k__BackingField",
+        "<RandState>k__BackingField", // the C library's `rand()`
         "<Input>k__BackingField",
         "<SoundMixer>k__BackingField", // `snd_soundmixer`, a ConVar (engine.dll `0x180001ea0`, B1019)
     ];
@@ -54,6 +55,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<WeaponSounds>k__BackingField", // the weapons' sound patches: `SystemReset` at `LevelShutdownPreEntity` ends them (`soundenvelope.cpp:752-755`)
         "_ownShots", // the last prediction pass's shots, traced as it ends
         "_ownSmacks", // and its melee landings, likewise
+        "_ownSyringes", // the frame's syringes of his, made by the shells the same frame (B1032)
+        "_fireballs", // and the fireballs whose think asked for theirs
         "<PredictionTickCount>k__BackingField", // that pass's own clock
         "_fired", // the frame's animation events, forgotten as the next frame begins
         "_brokenGuitars", // the same frame's broken guitars
@@ -144,6 +147,7 @@ public sealed class ClientEntityListClientStateConformanceTests
     {
         _ when type == typeof(bool) || type == typeof(bool?) => true,
         _ when type == typeof(int) || type == typeof(int?) => 41,
+        _ when type == typeof(uint) => 41u,
         _ when type == typeof((float, float, float)) => (1f, 2f, 3f),
         _ when type == typeof(RandomStreamPosition) => new RandomStreamPosition(7, 3),
         _ when type == typeof(CommandBuffer) => new CommandBuffer(),

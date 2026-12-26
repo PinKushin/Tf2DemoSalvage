@@ -97,8 +97,8 @@ public sealed class RocketTrailOutputTests
     /// particle lives longer would lose its far end.
     /// </summary>
     /// <remarks>
-    /// Two have no bound here, since `Remap Initial Scalar` writes their lives: the Air Strike's line, 4 s down to 2, and the Pomson's,
-    /// 0.7 at most (the files' own numbers, printed by `particle-system`). An orb's one particle lives 999,999 s and is locked to the orb.
+    /// Three have no bound here, since `Remap Initial Scalar` writes their lives: the Air Strike's line, 4 s down to 2, and the Pomson's and
+    /// its crit's (B1032), less than one. An orb's one particle lives 999,999 s and is locked to the orb.
     /// </remarks>
     [Test]
     public void Systems_TheLongestAnyTrailsParticleLives_IsKeptByASeek()
@@ -112,11 +112,19 @@ public sealed class RocketTrailOutputTests
         lives.Where(static one => one.Lives > Kept).Select(static one => one.Name).ShouldBe(
         [
             "rockettrail_airstrike_line", "drg_pomson_projectile", "dxhr_lightningball_parent_red", "dxhr_lightningball_parent_blue",
-            "spell_lightningball_parent_red", "spell_lightningball_parent_blue",
+            "spell_lightningball_parent_red", "spell_lightningball_parent_blue", "drg_pomson_projectile_crit",
         ]);
-        ParticleFunction line = declared["rockettrail_airstrike_line"].Initializers.Single(static one => one.Function == "Remap Initial Scalar");
-        Math.Max(line.Number("output minimum", 0d), line.Number("output maximum", 0d)).ShouldBe(4d);
+        Remapped("rockettrail_airstrike_line").ShouldBe(4d);
+        Remapped("drg_pomson_projectile").ShouldBe(0.7d, 0.0001d);
+        Remapped("drg_pomson_projectile_crit").ShouldBe(0.7d, 0.0001d);
         Kept.ShouldBeGreaterThan(4f);
+
+        // The longest life a remap writes, in the system or what it is the parent of.
+        double Remapped(string name) => Family(declared[name]).SelectMany(static system => system.Initializers)
+            .Where(static one => one.Function == "Remap Initial Scalar" && one.Number("output field", 3d) is 1d)
+            .Max(static one => Math.Max(one.Number("output minimum", 0d), one.Number("output maximum", 0d)));
+
+        IEnumerable<ParticleSystem> Family(ParticleSystem system) => system.Children.SelectMany(child => Family(declared[child.Name])).Prepend(system);
     }
 
     /// <summary>The rocket's own frame, as `MainForm` builds it for `PATTACH_POINT_FOLLOW`.</summary>

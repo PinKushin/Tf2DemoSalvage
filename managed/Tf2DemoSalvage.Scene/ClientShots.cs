@@ -135,10 +135,16 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         host.Entities?.AddOwnSound(new OwnSound(smack.Weapon, slot, script));
 
         // `DoMeleeDamage`'s `UTIL_ImpactTrace` (`:959-966`), whose test of his own team is the impact's readers', as a bullet's is.
+        _impacts.Add(ImpactOf(host, at, _shots++, smack.Shooter, smack.Team, DamageClub, smack.Start, hit));
+    }
+
+    /// <summary>The impact of a line that met a box, a solid entity or the world.</summary>
+    private static ShotImpact ImpactOf(DemoHost host, ShotWorld at, int shot, int shooter, int team, int damage, Vector3 start, MeleeHit hit)
+    {
         BspTrace surface = hit.World;
-        _impacts.Add(new ShotImpact(
-            _shots++, 0, host.PlaybackTick, smack.Shooter, smack.Team, Tuple(smack.Start), Tuple(hit.End), Tuple(hit.Reach),
-            hit.IsBrush ? surface.Texinfo : -1, Tuple(hit.Normal), DamageType: DamageClub)
+        return new ShotImpact(
+            shot, 0, host.PlaybackTick, shooter, team, Tuple(start), Tuple(hit.End), Tuple(hit.Reach),
+            hit.IsBrush ? surface.Texinfo : -1, Tuple(hit.Normal), DamageType: damage)
         {
             Struck = hit.Player,
             Solid = hit.Solid is { } solid ? new StruckSolid(solid.EntityIndex, solid.TeamNumber ?? 0, at.ModelSurface(solid.ModelPath)) : null,
@@ -149,8 +155,70 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             BrushEntity = surface.BrushEntity,
             Brush = surface.BrushEntity >= 0 ? DemoMoments.DoorsOf(host, at.Level.BrushModels).Of(surface.BrushEntity) : null,
             FrameTick = host.PlaybackTick,
-        });
+        };
     }
+
+    /// <summary>
+    /// The `"Impact"` a projectile the client made itself dispatches where it strikes (`C_LocalTempEntity::Frame`,
+    /// `c_te_legacytempents.cpp:491-522`, B1032): after every event of its frame, as `tempents->Update()` is.
+    /// </summary>
+    /// <param name="host">The host.</param>
+    /// <param name="number">Its number, past any shot's (<see cref="ClientShells"/>), which its decal and sound are drawn by.</param>
+    /// <param name="shooter">The player who fired it.</param>
+    /// <param name="team">`m_nDamageType`: his team, or 0 for one no player is the `clientIndex` of.</param>
+    /// <param name="start">`trace.startpos`.</param>
+    /// <param name="hit">What it struck.</param>
+    internal void Strike(DemoHost host, int number, int shooter, int team, Vector3 start, MeleeHit hit)
+    {
+        if (world() is { } at)
+        {
+            _impacts.Add(ImpactOf(host, at, number, shooter, team, team, start, hit) with { Place = host.Fired });
+        }
+    }
+
+    /// <summary>`UTIL_TraceLine( …, MASK_SOLID, shooter, group )` against the frame as the host left it, for what the client flies itself (B1032).</summary>
+    /// <param name="host">The host.</param>
+    /// <returns>
+    /// The entity the filter is given, the player it passes over with it, the team whose combat items it does too, and whether the group is
+    /// `COLLISION_GROUP_DEBRIS`, to a line's start and end to what it met; null before a map. The frame's doors and solids are read once, and
+    /// what each asker can meet once.
+    /// </returns>
+    /// <remarks>
+    /// `PassServerEntityFilter` (`util_shared.cpp:212-235`) passes over the entity given, what it owns and what owns it: a player given is both
+    /// of the first two; a gun given leaves its holder out as its owner, and what the holder owns in.
+    /// </remarks>
+    internal Func<int, int, int?, bool, Func<Vector3, Vector3, MeleeHit?>>? BoxLinesOf(DemoHost host)
+    {
+        if (world() is not { } at)
+        {
+            return null;
+        }
+
+        IReadOnlyList<SolidBrush> doors = DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing;
+        Stand stand = StandOf(host);
+
+        Dictionary<(int Passed, int Player, int? Spared, bool Debris), Func<Vector3, Vector3, MeleeHit?>> asked = [];
+
+        return (passed, player, spared, debris) =>
+        {
+            if (!asked.TryGetValue((passed, player, spared, debris), out Func<Vector3, Vector3, MeleeHit?>? line))
+            {
+                IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(stand.Solids, passed, spared);
+                Func<Vector3, Vector3, Vector3, MeleeHit?> boxes = BoxesOf(
+                    at, doors, debris ? [] : TargetsOf(stand, player), debris ? BulletSolids.MetByDebris(solids) : solids);
+                asked[(passed, player, spared, debris)] = line = (from, to) => boxes(from, to, Vector3.Zero);
+            }
+
+            return line;
+        };
+    }
+
+    /// <summary>`trace.surface.flags &amp; SURF_SKY`.</summary>
+    /// <param name="hit">What a line met.</param>
+    /// <returns>True for the sky.</returns>
+    internal bool IsSky(MeleeHit hit) =>
+        hit.IsBrush && world() is { } at && hit.World.Texinfo is >= 0 and int texinfo && texinfo < at.Texinfo.Count &&
+        (at.Texinfo[texinfo].Flags & SurfaceProperties.Sky) != 0;
 
     /// <summary>`DMG_CLUB`.</summary>
     private const int DamageClub = 1 << 7;

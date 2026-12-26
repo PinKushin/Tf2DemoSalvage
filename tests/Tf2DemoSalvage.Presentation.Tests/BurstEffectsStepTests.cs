@@ -862,18 +862,104 @@ public sealed class BurstEffectsStepTests
         bursts.StepOver(frame, World());
         bursts.Bursts.ShouldHaveSingleItem().At.At.X.ShouldBe(attach == 4 ? 40f : 50f, "not posed, its origin is the client's");
 
-        bursts.Drawn.Keep(104, [], []);
-        bursts.Drawn.KeepShot(104, Rocket, new DrawnShot(rocket.Created!.Value, ended, ended));
-        bursts.Drawn.Keep(105, [], []);
-        feeds.Dispatches.StopEmission(Rocket, 105);
+        // Long enough for a particle, ten a second, which it lives on for once stopped (B1036).
+        bursts.StepOver(frame with { Tick = 110, ShownTick = 110 }, World());
+        bursts.Drawn.Keep(114, [], []);
+        bursts.Drawn.KeepShot(114, Rocket, new DrawnShot(rocket.Created!.Value, ended, ended));
+        bursts.Drawn.Keep(115, [], []);
+        feeds.Dispatches.StopEmission(Rocket, 115);
         entities.Remove(Rocket);
-        bursts.StepOver(frame with { Tick = 106, ShownTick = 106 }, World());
+        bursts.StepOver(frame with { Tick = 116, ShownTick = 116 }, World());
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ended);
 
-        Projectile(entities, Rocket, born: 1.6f).Origin[0] = 900f;
+        Projectile(entities, Rocket, born: 1.8f).Origin[0] = 900f;
         models.Numbered[(Rocket, Tail)] = ParticleControlPoint.Unoriented(new Vector3(900f, 0f, 0f));
-        bursts.StepOver(frame with { Tick = 107, ShownTick = 107 }, World());
+        bursts.StepOver(frame with { Tick = 117, ShownTick = 117 }, World());
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ended, "the next projectile there is not it");
+    }
+
+    /// <summary>
+    /// B1032: the trail of a projectile the client flies itself, which is no entity of its list, is where that is now, kept by each tick for a
+    /// seek, and stays where it was last once it is gone.
+    /// </summary>
+    [Test]
+    public void StepOver_TheTrailOfAClientsOwnProjectile_FollowsItAndIsKept()
+    {
+        EffectFeeds feeds = new();
+        ClientShells shells = new(static () => null);
+        ClientEntityList entities = new(_ => true) { ClientTempModels = shells };
+        (float CurTime, float X, float Y, float Z) born = (1.5f, 0f, 0f, 0f);
+        ThrownShell syringe = new()
+        {
+            Index = 0,
+            Owner = null,
+            Model = "models/syringe.mdl",
+            Tick = 100,
+            Die = 9f,
+            Origin = new Vector3(50f, 0f, 0f),
+            Angles = new Vector3(0f, 90f, 0f),
+            Flight = new ProjectileFlight { Born = born, Shooter = 1 },
+        };
+        shells.Keep(syringe);
+        feeds.Dispatches.CreateOnTempEntity(syringe.Entity, "rocketjump_smoke", 100, born);
+        (BurstEffects bursts, _, _) = Presenter();
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities };
+
+        bursts.StepOver(frame, World());
+
+        ParticleBurst trail = bursts.Bursts.ShouldHaveSingleItem();
+        trail.At.At.ShouldBe(new Vector3(50f, 0f, 0f));
+        Vector3.Distance(trail.At.Forward, Vector3.UnitY).ShouldBeLessThan(1e-6f, "facing the way it goes");
+
+        bursts.Drawn.Keep(101, [], []);
+        bursts.KeepShotsOf(entities, 101, posed: false);
+        syringe.Origin = new Vector3(65f, 0f, 0f);
+        bursts.Drawn.Keep(102, [], []);
+        bursts.KeepShotsOf(entities, 102, posed: false);
+        ClientEntityList freed = new(_ => true) { ClientTempModels = new ClientShells(static () => null) };
+        bursts.StepOver(frame with { Tick = 103, ShownTick = 103, Seeked = true, Entities = freed }, World());
+
+        ParticleBurst left = bursts.Bursts.ShouldHaveSingleItem();
+        (left.At.At, left.Undrawn).ShouldBe((new Vector3(65f, 0f, 0f), false));
+        left.History.ShouldNotBeNull()(101).At.At.ShouldBe(new Vector3(50f, 0f, 0f));
+    }
+
+    /// <summary>
+    /// B1032: of the two trails of a syringe of the recorder's, his eyes draw the one that leaves them, and every other view, another player's eyes
+    /// among them, the one from his muzzle.
+    /// </summary>
+    [TestCase(true, Scout, 50f)]
+    [TestCase(true, Soldier, 70f)]
+    [TestCase(false, Scout, 70f)]
+    public void StepOver_TheTrailsOfTheRecordersOwnSyringe_AreEachForTheirOwnView(bool firstPerson, int followed, float x)
+    {
+        EffectFeeds feeds = new();
+        ClientShells shells = new(static () => null);
+        ClientEntityList entities = new(_ => true) { ClientTempModels = shells };
+
+        foreach ((int index, float at, SeenFrom seen) in new[] { (0, 50f, SeenFrom.HisEyes), (1, 70f, SeenFrom.OutsideHim) })
+        {
+            (float CurTime, float X, float Y, float Z) born = (1.5f, at, 0f, 0f);
+            ThrownShell syringe = new()
+            {
+                Index = index,
+                Owner = Scout,
+                Seen = seen,
+                Model = "models/syringe.mdl",
+                Tick = 100,
+                Die = 9f,
+                Origin = new Vector3(at, 0f, 0f),
+                Flight = new ProjectileFlight { Born = born, Shooter = Scout },
+            };
+            shells.Keep(syringe);
+            feeds.Dispatches.CreateOnTempEntity(syringe.Entity, "rocketjump_smoke", 100, born, player: Scout, fromHisEyes: seen == SeenFrom.HisEyes);
+        }
+
+        (BurstEffects bursts, _, _) = Presenter();
+
+        bursts.StepOver(Frame(Timeline(), 100, firstPerson: firstPerson, followed: followed) with { Effects = feeds, Entities = entities }, World());
+
+        bursts.Bursts.Where(static burst => !burst.Undrawn).ShouldHaveSingleItem().At.At.X.ShouldBe(x);
     }
 
     /// <summary>B1025, D270: a seek replays a trail through each place its projectile was drawn, an arc's as a line's.</summary>
@@ -1547,7 +1633,12 @@ public sealed class BurstEffectsStepTests
     private const int Viewmodel = 60;
 
     /// <summary>What the by-value walk produced over the B577 playback (B592); see its use.</summary>
-    private const ulong PlaybackFingerprint = 3714805257722811873ul;
+    /// <remarks>
+    /// Recorded again for B1036, which ends a stopped effect as it empties. *Measured*, frame by frame against the walk before it: the census
+    /// differs in 94 of the 3,000 frames, by `rocketjump_smoke` alone, stopped before its first particle; as many effects are built, 1,857,
+    /// and 2,621 fewer steps replayed and 38 fewer played. It was 3714805257722811873.
+    /// </remarks>
+    private const ulong PlaybackFingerprint = 7460578806261615718ul;
 
     /// <summary>
     /// A demo whose viewmodel, the scout's and holding his scattergun, raises its own muzzle flash parity at tick

@@ -125,7 +125,8 @@ public sealed class FlameBurstsConformanceTests
                 "new_flame",
                 [new ParticleFunction("emit_continuously", "emit", new Dictionary<string, DmxValue>(StringComparer.Ordinal)
                 {
-                    ["emission_rate"] = new DmxValue(DmxAttributeType.Real, 10f),
+                    // Several a tick: one stopped before its first particle is finished there and then (`IsFinished`, B1032).
+                    ["emission_rate"] = new DmxValue(DmxAttributeType.Real, 1000f),
                 })],
                 [], [], [], [], new Dictionary<string, DmxValue>(StringComparer.Ordinal)),
         };

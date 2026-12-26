@@ -166,6 +166,9 @@ public static class EngineConVars
         // The predicted airblast's cost (`tf_weapon_flamethrower.cpp:70`).
         new("tf_flamethrower_burstammo", "20", Replicated: true, Cheat: true),
 
+        // How many frames pass between two traces of a syringe the client flies (`c_te_legacytempents.cpp:73`, B1032); 0 or less traces each.
+        new("cl_fasttempentcollision", "5", Replicated: false, Cheat: false),
+
         // When a sticky arms, which its pulse shows (`tf_weapon_grenade_pipebomb.cpp:51`).
         new("tf_grenadelauncher_livetime", "0.8", Replicated: true, Cheat: true),
 
