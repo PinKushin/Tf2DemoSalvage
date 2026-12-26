@@ -71,6 +71,8 @@ public sealed class TauntCameraViewTests
     [TestCase("rb", 1, true, 0, 0, 2)]
     [TestCase("r", 1, true, 0, 0, 1)]
     [TestCase("n", 1, true, 0, 0, 1)]
+    [TestCase("rr", 1, true, 0, 0, 1)]
+    [TestCase("nn", 1, true, 0, 0, 2)]
     [TestCase("rrb", 1, true, 0, 0, 2)]
     [TestCase("", 1, true, 0, 0, 0)]
     [TestCase("rb", 1, true, 1, 0, 1)]
