@@ -476,10 +476,14 @@ public sealed partial class DemoHost : IDisposable
             weapons.DataChanged(queued.Index);
 
             // `C_BaseCombatWeapon::OnDataChanged` after the whole of `PostDataUpdate` (`c_basecombatweapon.cpp:134-164`).
-            if (Props.WeaponCalls.Remove(queued.Index, out WeaponCall call) && weapons.AfterUpdate(ref call) is { } world)
+            if (Props.WeaponCalls.Remove(queued.Index, out WeaponCall call))
             {
-                queued.ModelPath = world;
-                Entities.SetModelPointer(queued, CurTime);
+                call.FirstPerson = InFirstPerson(call.Owner);
+                if (weapons.AfterUpdate(ref call) is { } world)
+                {
+                    queued.ModelPath = world;
+                    Entities.SetModelPointer(queued, CurTime);
+                }
             }
         }
 

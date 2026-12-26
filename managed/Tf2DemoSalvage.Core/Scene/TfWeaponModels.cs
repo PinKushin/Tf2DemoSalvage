@@ -1288,8 +1288,8 @@ internal struct WeaponCall(EntityState state, ClientEntity track, int? owner, bo
     /// <summary>`GetOwner()`'s slot, resolved with its serial.</summary>
     public int? Owner { get; } = owner;
 
-    /// <summary>`!pOwner->ShouldDrawThisPlayer()`.</summary>
-    public bool FirstPerson { get; } = firstPerson;
+    /// <summary>`!pOwner->ShouldDrawThisPlayer()`, asked again at the data change: his camera can have left or returned since (B1042).</summary>
+    public bool FirstPerson { get; set; } = firstPerson;
 
     /// <summary>The recording.</summary>
     public WeaponContext Context { get; } = context;
