@@ -278,6 +278,8 @@ public sealed class VguiHud
     private void Reload(bool minMode)
     {
         _minMode = minMode;
+        _resetOwed |= _context is not null;
+        Reloads += _context is null ? 0 : 1;
         VguiContext context = _host.LoadScheme(SchemePath);
         _context = context;
         (Viewport.Wide, Viewport.Tall) = (_host.Wide, _host.Tall);
@@ -286,12 +288,15 @@ public sealed class VguiHud
         // The chat's own scheme, which `CBaseHudChat` loads and sets on itself and its history (hud_basechat.cpp:611).
         Chat.SchemeContext = _host.LoadScheme(ChatSchemePath);
 
-        // `CHud::Init` loads the icons once, so a font icon keeps the size it measured at the first screen.
+        // `CHud::Init` loads the icons once; each reload after it refreshes them, below.
+        HudTextures? held = Viewport.Icons;
         Viewport.Icons ??= HudTextures.Load(context);
 
         // `CBaseViewport::ReloadScheme`: the animation scripts, then the layout.
         Viewport.LoadHudAnimations(context);
         Viewport.LoadControlSettings(LayoutPath, context);
+        held?.Refresh(context);
+
         // `InvalidateLayout( true, true )` (baseviewport.cpp:750): the scheme and the layout at once.
         Viewport.InvalidateLayout(layoutNow: true, reloadScheme: true, context);
 
@@ -303,6 +308,38 @@ public sealed class VguiHud
         // pending, and the bar's own pass then ran after the panel had painted it, leaving it transparent (B709).
         VguiLayout.SolveTraverse(Viewport, context, forceApplySchemeSettings: true);
     }
+
+    /// <summary>
+    /// `CHud::ResetHUD` (hud_msg.cpp:29-45), the last thing `CBaseViewport::ReloadScheme` does (baseviewport.cpp:753): every animation dropped, the
+    /// elements' `Reset`, and what those began run to its end at once. The layout just read makes every panel visible that it names so, the freeze
+    /// panel's own among them. *Not here:* the elements RISKS B1060 names, whose `Reset` is not ported.
+    /// </summary>
+    private void ResetHud(HudState state)
+    {
+        Viewport.Animations.CancelAllAnimations();
+        PlayerStatus.PlayerClass.Reset(state.CurTime);
+        MatchStatus.Reset(state.CurTime);
+        KothTimeStatus.BluePanel.Reset(state.CurTime);
+        KothTimeStatus.RedPanel.Reset(state.CurTime);
+        ObjectiveStatus.Passtime.BallStatus.Reset();
+        ResetSeekToo(state);
+        Viewport.Animations.RunAllAnimationsToCompletion();
+    }
+
+    /// <summary>The resets a seek runs as they are: the flag panel, robot destruction (tf_hud_objectivestatus.cpp:114-144), training and the freeze panel.</summary>
+    private void ResetSeekToo(HudState state)
+    {
+        ObjectiveStatus.FlagPanel.Reset(state);
+        ObjectiveStatus.RobotDestruction?.Reset();
+        ObjectiveStatus.Training.Reset();
+        FreezePanel.Reset();
+    }
+
+    /// <summary>Whether a reload's `ResetHUD` is still to run: a level's load reloads with no state to reset by, and the next frame does it.</summary>
+    private bool _resetOwed;
+
+    /// <summary>How often the scheme was loaded again.</summary>
+    internal int Reloads { get; private set; }
 
     /// <summary>`cl_hud_minmode`, whose change reloads the scheme (clientmode_tf.cpp:284-287).</summary>
     private const string MinModeConVar = "cl_hud_minmode";
@@ -361,6 +398,12 @@ public sealed class VguiHud
             Reload(minMode);
         }
 
+        if (_resetOwed)
+        {
+            _resetOwed = false;
+            ResetHud(state);
+        }
+
         if (reset)
         {
             Viewport.ShiftClocks(curTimeStep, realTimeBefore, state.TickTime ?? state.RealTime);
@@ -404,10 +447,8 @@ public sealed class VguiHud
                 VoiceStatus.Replay(SpeakingAt, VoiceStatus.ReplayFrom(SpeakingAt, first, at, voices.Interval), at, voices.Interval, state.CurTime);
             }
 
-            // `CTFHudObjectiveStatus::Reset` (tf_hud_objectivestatus.cpp:114-144), in its order: the flag panel, robot
-            // destruction, then Pass Time, whose ball status guesses its state again. The training panel's own `Reset`
-            // (tf_hud_training.cpp:157) is `CHudElement`'s, reached from `CHud::ResetHUD`.
-            ObjectiveStatus.FlagPanel.Reset(state);
+            // As `ResetHUD` runs them, but for Pass Time, whose ball status guesses its state at once.
+            ResetSeekToo(state);
 
             // The countdowns' announcer lines: a seek spends the ones the skipped ticks would have played.
             ArenaCapPointCountdown.SeekLanded = true;
@@ -416,10 +457,8 @@ public sealed class VguiHud
             {
                 icon.Countdown.SeekLanded = true;
             }
-            ObjectiveStatus.RobotDestruction?.Reset();
+
             ObjectiveStatus.Passtime.BallStatus.SeekReset(state);
-            ObjectiveStatus.Training.Reset();
-            FreezePanel.Reset();
 
             // `ShowPanel` reads the viewport's state.
             Viewport.SetState(state);

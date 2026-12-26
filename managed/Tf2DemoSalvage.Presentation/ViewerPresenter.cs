@@ -351,6 +351,7 @@ public sealed partial class ViewerPresenter : IDisposable
             _moment, _models, _sounds, _soundscape, _sound, appearances, loggers)
         {
             Client = () => _client?.Host,
+            OldGameFolder = () => _settingsOwner.OldGameFolder,
         };
 
         _moments.Appearances = appearances;

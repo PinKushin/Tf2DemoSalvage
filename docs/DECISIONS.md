@@ -12736,8 +12736,10 @@ default"*.
 **In force** (TF2 itself does neither: it draws the ERROR sign).
 1. By default today's files: the model today's item list names for the same item, and where a weapon's animations are numbered otherwise, their numbers translated (B380).
    What a user sees without an old folder is what is tested and described, on the owner's machine too. *Built so far*: worn items (B1041), and the numbers of
-   every demo but the hands of 2009 and 2010 (B380). *To build*: the weapons' own models.
-2. *To build*: a setting, off by default, that names an old TF2 folder. Its models are used where today's TF2 lacks the name, for a demo's own look in its time.
+   every demo but the hands of 2009 and 2010 (B380), and the weapons of 2007 to 2010 that are gone (`GameArchives.StandIns`).
+2. A setting, off by default, that names an old TF2 folder. Its models are used where today's TF2 lacks the name, for a demo's own look in its time. *Built*:
+   `cl_old_game_folder`, *File > Old TF2 folder for old demos* (`GameArchives.WithOldModels`; `docs/ABOVE-VALVE.md`). A model both have is still today's, so
+   it is not yet the look of its time throughout. *Not built*: reading `.gcf` archives.
 
 **Not the owner's decision, and not to be read as one**: the assistant will not upload Valve's model files, or build a download of them, since Valve has given no leave
 to pass them on. The owner holds the other view: *"i told you archive was ok, and that the fact the whole archives are up means we should be good"*. So nothing is
@@ -12780,8 +12782,16 @@ integrates this"*. The lead put the order below to them as a question; the answe
    (the lead's choice, after a beta tester who makes frag videos asked for one file; the owner was not asked about the default).
 2. The moments worth recording found: airshots, killstreaks, medic picks, whole lives, listed and clickable.
 3. A queue: many clips chosen, recorded unattended.
-4. Layers in one pass: world, players, viewmodel, HUD and depth as matching files.
+4. Layers in one pass: world, players, viewmodel, HUD and depth as matching files. **And the sound in tracks of its own**, all starting at the clip's first
+   picture: the game's sounds, hitsounds, voice chat, the announcer, the map's ambience. The mixed sound stays in the AVI as it is. Added 2026-12-26, when the owner asked
+   whether sound inside the AVI makes *"it harder to level sounds"*. It does not, since an editor splits the file into a picture track and a sound track; but one mixed track cannot be
+   leveled by kind, in TF2's export either. The lead offered the tracks; the owner: *"yes"*. Above Valve: TF2 mixes one.
 5. Motion blur and smooth cameras.
+
+**What SparklyFX and ReShade do is built here, not hooked in** (2026-12-26). Asked whether such a program could be loaded into the viewer, the owner:
+*"doing the features of sparkle and reshade in our own program would work better and faster im pretty sure though. hooking always slows a small bit"*.
+SparklyFX carries no license, so its feature list is a checklist and its code is never copied. What is owed to somebody who loads ReShade anyway: *"we need
+to just make sure it doesnt crash us"*.
 
 **A small file for sharing, H.264 through Windows' Media Foundation, is left for later** as a second choice beside the AVI, never in its place. It needs no
 package, only COM calls written by hand, some 300 to 400 lines (*estimated*), and the file would be about a fiftieth of the size (*estimated*). What it costs

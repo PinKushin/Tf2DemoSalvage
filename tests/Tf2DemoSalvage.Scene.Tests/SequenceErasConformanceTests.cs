@@ -138,16 +138,17 @@ public sealed class SequenceErasConformanceTests
     }
 
     /// <remarks>
-    /// **Neither the name nor the activity exists today, so it plays the model's first**, as the engine plays one the model lacks
-    /// (<c>SetSequence( 0 )</c>, `c_baseanimating.cpp:1967-1970`). Keeping the old index would play some other
+    /// **Neither the name nor the activity exists today, so it plays the old list's number 0**, after what the engine does with a number past
+    /// the model's last (<c>SetSequence( 0 )</c>, `c_baseanimating.cpp:1967-1970`). Keeping the old index would play some other
     /// animation that nothing in the demo asked for.
     /// </remarks>
     [Test]
-    public void InOrderOf_WhenNothingTodayAnswers_IsTheModelsFirst()
+    public void InOrderOf_WhenNothingTodayAnswers_IsTheOldListsFirst()
     {
-        IReadOnlyList<EraSequence> old = [new("idle", "ACT_VM_IDLE"), new("gone", "ACT_GONE")];
+        IReadOnlyList<EraSequence> today = [new("ref", string.Empty), new("fire", "ACT_VM_PRIMARYATTACK"), new("idle", "ACT_VM_IDLE")];
 
-        Translate(old, 1, [new("ref", string.Empty), new("fire", "ACT_VM_PRIMARYATTACK"), new("idle", "ACT_VM_IDLE")]).ShouldBe(0);
+        Translate([new("idle", "ACT_VM_IDLE"), new("gone", "ACT_GONE")], 1, today).ShouldBe(2);
+        Translate([new("gone", "ACT_GONE"), new("idle", "ACT_VM_IDLE")], 0, today).ShouldBe(0, "the old list's first is gone itself");
     }
 
     /// <remarks>

@@ -399,6 +399,11 @@ viewer ships no game files.
 **I cancelled the folder picker, and now it does not ask.** That is `cl_game_folder_ask 0`. The demo still
 plays, without the game's maps and models. File > TF2 folder sets the folder.
 
+**An old demo shows a red ERROR sign.** The demo names a model that TF2 no longer has; TF2 shows the same sign.
+If you have an old copy of TF2, choose its `tf` folder with File > Old TF2 folder for old demos, then restart the
+viewer: such a model is then read from there. Choose the menu item again to stop using it. The copy must have a
+`models` folder or files ending in `_dir.vpk`; one with `.gcf` files has to be unpacked first. The viewer does not download one.
+
 **The map is missing.** If your install lacks the map, the viewer downloads it to
 `%LOCALAPPDATA%\Tf2DemoSalvage\maps`. It also downloads the older version of a map when your demo was recorded on
 one, and keeps the versions side by side. If that version cannot be found, the one you have is drawn and the status bar
