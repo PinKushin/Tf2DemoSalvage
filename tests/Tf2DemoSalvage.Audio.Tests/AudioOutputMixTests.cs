@@ -5,7 +5,11 @@ using Tf2DemoSalvage.Audio;
 namespace Tf2DemoSalvage.Audio.Tests;
 
 /// <summary>The speaker: the one test here that needs a real device (B178).</summary>
-/// <remarks>What is mixed for it is <see cref="AudioOutputPaintConformanceTests"/>'s, which needs none.</remarks>
+/// <remarks>
+/// What is mixed for it is <see cref="AudioOutputPaintConformanceTests"/>'s, which needs none. **Alone, as every test that opens the device
+/// is**: OpenAL's current context is the process's, so another's closing takes it from under this one, and has ended the test host.
+/// </remarks>
+[NonParallelizable]
 public sealed class AudioOutputMixTests
 {
     [Test]
@@ -33,7 +37,12 @@ public sealed class AudioOutputMixTests
         // A frame's paint queues blocks to the speaker, so if disposing the first unloaded the shared library or cleared the
         // process-wide current context, this is where it shows.
         second.Update(SpeechDucking.Engine, 0.01f);
-        second.Painted.ShouldBeGreaterThan(4410, "a tenth of a second ahead of the speaker");
+        long painted = second.Painted;
+        painted.ShouldBeGreaterThan(4410, "a tenth of a second ahead of the speaker");
+
+        // Its own source is still there to count what is queued: with none, each frame would paint a tenth of a second more.
+        second.Update(SpeechDucking.Engine, 0.01f);
+        (second.Painted - painted).ShouldBeLessThan(4410);
         second.StopAll();
         second.Dispose();
 

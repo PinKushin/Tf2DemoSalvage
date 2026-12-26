@@ -94,16 +94,16 @@ public sealed class SoundscapeCatalogTests
         {
             [Manifest] = Listing("scripts/soundscapes_test.txt"),
             ["scripts/soundscapes_test.txt"] =
-                "\"a\"\n{\n    \"DSP\" \"19\"\n    \"dsp_volume\" \"0.25\"\n}\n\"b\"\n{\n}\n\"c\"\n{\n    \"dsp\" \"0\"\n}\n",
+                "\"a\"\n{\n    \"DSP\" \"19\"\n    \"dsp_volume\" \"0.25\"\n    \"dsp_player\" \"35\"\n}\n\"b\"\n{\n}\n\"c\"\n{\n    \"dsp\" \"0\"\n}\n",
         }));
         using AudioOutput output = AudioOutput.InMemory(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
         SoundscapeSystem system = new(new ActiveLoops(), static _ => null, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
         {
             Catalog = catalog,
         };
-        system.Dsp.ShouldBe((null, 1f, 0));
+        system.Dsp.ShouldBe(new SoundscapeRoom(null, null, 1f, 0));
 
-        List<(int? Room, float Volume, int Started)> heard = [];
+        List<SoundscapeRoom> heard = [];
 
         for (int index = 0; index < 3; index++)
         {
@@ -113,7 +113,7 @@ public sealed class SoundscapeCatalogTests
             heard.Add(system.Dsp);
         }
 
-        heard.ShouldBe([(19, 0.25f, 1), (19, 1f, 2), (0, 1f, 3)]);
+        heard.ShouldBe([new(19, 35, 0.25f, 1), new(19, 35, 1f, 2), new(0, 35, 1f, 3)]);
     }
 
     [Test]

@@ -977,6 +977,12 @@ public sealed record ViewerSettings
     /// <summary>Command name for <see cref="RoomEffectSpatial"/>.</summary>
     public const string RoomEffectSpatialCommand = "dsp_spatial";
 
+    /// <summary>`dsp_player`, default 0: a preset for everything heard but music, until a soundscape or a recording sets it (B1020).</summary>
+    public int RoomEffectPlayer { get; init; } = (int)EngineConVars.ByName(RoomEffectPlayerCommand).Number;
+
+    /// <summary>Command name for <see cref="RoomEffectPlayer"/>.</summary>
+    public const string RoomEffectPlayerCommand = "dsp_player";
+
     /// <summary>Command name for <see cref="DisableMixerDuck"/>.</summary>
     public const string DisableMixerDuckCommand = "snd_disable_mixer_duck";
 
@@ -1470,6 +1476,7 @@ public sealed record ViewerSettings
             RoomEffectRoom = Read(values, RoomEffectRoomCommand) ?? settings.RoomEffectRoom,
             RoomEffectWater = Read(values, RoomEffectWaterCommand) ?? settings.RoomEffectWater,
             RoomEffectSpatial = Read(values, RoomEffectSpatialCommand) ?? settings.RoomEffectSpatial,
+            RoomEffectPlayer = Read(values, RoomEffectPlayerCommand) ?? settings.RoomEffectPlayer,
         };
 
         if (Read(values, FlipViewModelsCommand) is { } flip)
@@ -1933,6 +1940,7 @@ public sealed record ViewerSettings
         (RoomEffectRoomCommand, s => Int(s.RoomEffectRoom)),
         (RoomEffectWaterCommand, s => Int(s.RoomEffectWater)),
         (RoomEffectSpatialCommand, s => Int(s.RoomEffectSpatial)),
+        (RoomEffectPlayerCommand, s => Int(s.RoomEffectPlayer)),
         (FlipViewModelsCommand, s => Switch(s.FlipViewModels)),
         (UseMinViewmodelsCommand, s => Switch(s.UseMinViewmodels)),
         (HdrLevelCommand, s => Int(s.HdrLevel)),

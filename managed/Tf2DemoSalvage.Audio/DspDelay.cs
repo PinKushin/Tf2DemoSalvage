@@ -3,10 +3,6 @@ using System;
 namespace Tf2DemoSalvage.Audio;
 
 /// <summary>The kinds of delay line, by the number <c>dsp_presets.txt</c> gives them.</summary>
-/// <remarks>
-/// *Not built:* 5 and 6, the four-tap lines, which no preset TF2 ships asks for; they play as <see cref="LowPass"/> and
-/// <see cref="Plain"/>, the same lines without their taps.
-/// </remarks>
 internal enum DspDelayKind
 {
     /// <summary>The input, and the line fed back.</summary>
@@ -24,10 +20,10 @@ internal enum DspDelayKind
     /// <summary>The delay and a low pass, whose gain is the feedback asked.</summary>
     FilteredLinear = 4,
 
-    /// <summary>`LOWPASS_4TAP`.</summary>
+    /// <summary>`LOWPASS_4TAP`: as <see cref="LowPass"/>, but what is heard is the input and four places of the line.</summary>
     LowPassFourTap = 5,
 
-    /// <summary>`PLAIN_4TAP`.</summary>
+    /// <summary>`PLAIN_4TAP`: the same without the low pass.</summary>
     PlainFourTap = 6,
 }
 
@@ -39,6 +35,10 @@ internal sealed class DspDelay : IDspProcessor
     private readonly int _feedback;
     private readonly int _gain;
     private readonly DspFilter.DspFilterSection? _filter;
+
+    /// <summary>The three places of a four-tap line besides its end.</summary>
+    private readonly int[] _taps;
+
     private int _at;
 
     /// <summary>A silent line.</summary>
@@ -50,23 +50,29 @@ internal sealed class DspDelay : IDspProcessor
     /// <param name="cutoff">Its cutoff.</param>
     /// <param name="width">Its width.</param>
     /// <param name="quality">Its quality, of which the line keeps the first filter only.</param>
+    /// <param name="taps">For a four-tap kind, three places in samples, each at most its length.</param>
     public DspDelay(
-        DspDelayKind kind, int samples, int feedback, int gain, float filterType = 0f, float cutoff = 0f, float width = 0f, float quality = 0f)
+        DspDelayKind kind,
+        int samples,
+        int feedback,
+        int gain,
+        float filterType = 0f,
+        float cutoff = 0f,
+        float width = 0f,
+        float quality = 0f,
+        int[]? taps = null)
     {
-        _kind = kind switch
-        {
-            DspDelayKind.LowPassFourTap => DspDelayKind.LowPass,
-            DspDelayKind.PlainFourTap => DspDelayKind.Plain,
-            _ => kind,
-        };
-
+        _kind = kind;
         Length = samples;
         _line = new int[samples + 1];
+        _taps = Array.ConvertAll(taps ?? [0, 0, 0], tap => Math.Min(tap, samples));
         bool linear = _kind is DspDelayKind.Linear or DspDelayKind.FilteredLinear;
+        bool fourTap = _kind is DspDelayKind.LowPassFourTap or DspDelayKind.PlainFourTap;
         _feedback = linear ? 0 : Math.Min(feedback, DspMath.One - 1);
-        _gain = linear ? DspMath.One : StoredGain(feedback, gain);
+        int asked = fourTap ? DspMath.Trunc(gain * 0.25f) : gain;
+        _gain = linear ? DspMath.One : StoredGain(feedback, asked);
 
-        if (_kind is DspDelayKind.LowPass or DspDelayKind.FilteredLinear)
+        if (_kind is DspDelayKind.LowPass or DspDelayKind.FilteredLinear or DspDelayKind.LowPassFourTap)
         {
             _filter = DspFilter.Design(filterType, cutoff, width, quality, feedback * (1f / DspMath.One)).First;
         }
@@ -99,6 +105,8 @@ internal sealed class DspDelay : IDspProcessor
             DspDelayKind.LowPass => Loud(sample + _filter!.Next(delayed)),
             DspDelayKind.Linear => (sample, delayed),
             DspDelayKind.FilteredLinear => (sample, (_filter!.Next(delayed) * _gain) >> 12),
+            DspDelayKind.LowPassFourTap => (sample + _filter!.Next(delayed), Summed(sample, delayed)),
+            DspDelayKind.PlainFourTap => (sample + ((delayed * _feedback) >> 12), Summed(sample, delayed)),
             _ => Loud(sample + ((delayed * _feedback) >> 12)),
         };
 
@@ -106,6 +114,8 @@ internal sealed class DspDelay : IDspProcessor
         _at = _at + 1 == _line.Length ? 0 : _at + 1;
         return output;
     }
+
+    private int Summed(int sample, int delayed) => ((Tap(_taps[0]) + Tap(_taps[1]) + Tap(_taps[2]) + delayed + sample) * _gain) >> 12;
 
     private (int Stored, int Output) Loud(int stored) => (stored, (stored * _gain) >> 12);
 

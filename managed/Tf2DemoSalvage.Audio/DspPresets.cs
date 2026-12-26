@@ -9,10 +9,7 @@ using Tf2DemoSalvage.Core.Net;
 namespace Tf2DemoSalvage.Audio;
 
 /// <summary>The stages of a preset, by the number <c>dsp_presets.txt</c> gives them.</summary>
-/// <remarks>
-/// *Not built, passed through, and said once in the log:* 4 to 8 (chorus, pitch, envelope, LFO, envelope follower). No soundscape TF2 ships and no
-/// measured room asks for a preset that holds one; a map's own soundscape can (RISKS B1052).
-/// </remarks>
+/// <remarks>4 to 8 are in no preset that TF2's soundscapes or a measured room ask for; a map's own soundscape and a config can.</remarks>
 internal enum DspStageKind
 {
     /// <summary>Nothing.</summary>
@@ -26,6 +23,21 @@ internal enum DspStageKind
 
     /// <summary>`FLT`.</summary>
     Filter = 3,
+
+    /// <summary>`CRS`.</summary>
+    Chorus = 4,
+
+    /// <summary>`PTC`.</summary>
+    Pitch = 5,
+
+    /// <summary>`ENV`.</summary>
+    Envelope = 6,
+
+    /// <summary>`LFO`.</summary>
+    Wave = 7,
+
+    /// <summary>`EFO`.</summary>
+    Follower = 8,
 
     /// <summary>`MDY`.</summary>
     ModulatedDelay = 9,
@@ -53,6 +65,9 @@ internal sealed record DspPreset
 
     /// <summary>`mixrng`: that of a far one.</summary>
     public float MixMax { get; init; }
+
+    /// <summary>`duration`: the seconds it plays before the slot goes back to what it had, 0 for as long as it is asked for.</summary>
+    public float Duration { get; init; }
 
     /// <summary>`fadetime`: the seconds it takes to leave, 0 for the slot's own; below 0 fades by the square.</summary>
     public float Fade { get; init; }
@@ -101,11 +116,6 @@ internal sealed class DspPresets
 
     private readonly DspPreset[] _presets;
 
-    /// <summary>The presets whose missing stage has been reported.</summary>
-    private readonly HashSet<int> _reported = [];
-
-    private ILogger? _log;
-
     private DspPresets(DspPreset[] presets) => _presets = presets;
 
     /// <summary>How many there are; a number at or past it names none.</summary>
@@ -117,19 +127,6 @@ internal sealed class DspPresets
     {
         get => _presets[number];
         set => _presets[number] = value;
-    }
-
-    /// <summary>Says once of each preset that holds a stage this does not play that it does.</summary>
-    /// <param name="number">The preset about to play.</param>
-    public void ReportMissing(int number)
-    {
-        foreach (DspStage stage in _presets[number].Stages)
-        {
-            if (!Enum.IsDefined(stage.Kind) && _reported.Add(number))
-            {
-                _log?.LogWarning("{Message}", $"dsp preset {number}: its stage {(int)stage.Kind} is not played (B1052)");
-            }
-        }
     }
 
     /// <summary>Loads the script, or answers null, which leaves every room dry, and says so.</summary>
@@ -145,10 +142,6 @@ internal sealed class DspPresets
         if (presets is null)
         {
             log.LogWarning("{Message}", $"{ScriptPath} is missing or broken; rooms have no echo");
-        }
-        else
-        {
-            presets._log = log;
         }
 
         return presets;
@@ -211,6 +204,7 @@ internal sealed class DspPresets
                 {
                     MixMin = header[2],
                     MixMax = header[3],
+                    Duration = header[4],
                     Fade = header[5],
                     DecibelsMin = header[6],
                     MixDrop = header[7],

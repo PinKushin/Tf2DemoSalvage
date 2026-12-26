@@ -29,6 +29,9 @@ public sealed class MixerCostDiagnostic
     {
         StringBuilder report = new();
 
+        // Twice round first, so no case pays for the compiler's work.
+        _ = Cost(32, 2) + Cost(32, 0) + Cost(32, 2);
+
         foreach (int voices in (int[])[0, 1, 32, 128])
         {
             foreach (int room in (int[])[0, 2])

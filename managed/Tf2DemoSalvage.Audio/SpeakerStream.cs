@@ -140,13 +140,18 @@ internal sealed unsafe class SpeakerStream : IDisposable
         }
 
         _disposed = true;
-        Clear();
-        _al.DeleteSource(_source);
 
-        // Only while it is still current: a newer output that took the context since keeps it (B178).
-        if (_alc.GetCurrentContext() == _context && !_alc.MakeContextCurrent(null))
+        // Only while it is still current: a newer output that took the context since keeps it (B178), and a source named here would be that
+        // one's, which has the same number. This one's goes with its context, and its blocks with its device.
+        if (_alc.GetCurrentContext() == _context)
         {
-            _log.LogError("alcMakeContextCurrent could not let go of this output's context");
+            Clear();
+            _al.DeleteSource(_source);
+
+            if (!_alc.MakeContextCurrent(null))
+            {
+                _log.LogError("alcMakeContextCurrent could not let go of this output's context");
+            }
         }
 
         _alc.DestroyContext(_context);

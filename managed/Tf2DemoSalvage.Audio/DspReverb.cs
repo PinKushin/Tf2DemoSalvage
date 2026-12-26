@@ -5,7 +5,6 @@ using Tf2DemoSalvage.Core.Primitives;
 namespace Tf2DemoSalvage.Audio;
 
 /// <summary>`RVA`: up to twelve delay lines side by side, summed (B1020; <c>DspStagesConformanceTests</c>).</summary>
-/// <remarks>*Not built:* `ftaps`, which only template 101 asks for and nothing plays.</remarks>
 internal sealed class DspReverb : IDspProcessor
 {
     private const int MostLines = 12;
@@ -18,7 +17,7 @@ internal sealed class DspReverb : IDspProcessor
     /// <summary>A silent one.</summary>
     /// <param name="parameters">
     /// Longest and shortest in ms, lines, feedback, gain, cutoff, whether the lines filter, modulation in ms and its rate, the room's
-    /// width, depth and height in ms, and a feedback for each.
+    /// width, depth and height in ms, a feedback for each, and how far apart three more taps of each line are.
     /// </param>
     /// <param name="random">What moves modulated lines.</param>
     public DspReverb(ReadOnlySpan<float> parameters, UniformRandomStream random)
@@ -40,14 +39,20 @@ internal sealed class DspReverb : IDspProcessor
         for (int index = 0; index < lengths.Length; index++)
         {
             (int samples, int feedback) = lengths[index];
+            float apart = parameters[15];
             DspDelayKind kind = (filtered, feedback < 0) switch
             {
-                (false, _) => DspDelayKind.Plain,
+                (false, _) => apart > 0f ? DspDelayKind.PlainFourTap : DspDelayKind.Plain,
                 (true, true) => DspDelayKind.FilteredLinear,
-                (true, false) => DspDelayKind.LowPass,
+                (true, false) => apart > 0f ? DspDelayKind.LowPassFourTap : DspDelayKind.LowPass,
             };
+            int[] taps =
+            [
+                Earlier(samples, 0.96325f * apart, 441f), Earlier(samples, 1.697043f * apart, 308f), Earlier(samples, 3.141592f * apart, 220f),
+            ];
+
             // Not Math.Abs, which throws for the least int: what a file with no shortest length makes of a feedback.
-            DspDelay line = new(kind, samples, feedback < 0 ? -feedback : feedback, gain, cutoff: cutoff);
+            DspDelay line = new(kind, samples, feedback < 0 ? -feedback : feedback, gain, cutoff: cutoff, taps: taps);
             _lines[index] = parameters[7] > 0f ? Modulated(line, parameters[7], parameters[8], random) : line;
         }
     }
@@ -69,6 +74,9 @@ internal sealed class DspReverb : IDspProcessor
 
         return sum;
     }
+
+    /// <summary>A tap so much of the line before its end, and no less than some samples from its start.</summary>
+    private static int Earlier(int samples, float share, float least) => DspMath.Trunc(Math.Max(samples * (1f - share), least));
 
     private static int Lines(float count) => DspMath.Trunc(Math.Clamp(count, 1f, MostLines));
 

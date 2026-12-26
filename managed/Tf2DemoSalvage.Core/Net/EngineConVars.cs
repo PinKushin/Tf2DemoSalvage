@@ -229,6 +229,7 @@ public static class EngineConVars
         new("dsp_room", "0", Replicated: false, Cheat: false),
         new("dsp_water", "14", Replicated: false, Cheat: false),
         new("dsp_spatial", "40", Replicated: false, Cheat: false),
+        new("dsp_player", "0", Replicated: false, Cheat: false),
 
         // engine.dll FUN_180002180: "2", flags 0. How SND_PickDynamicChannel (FUN_18002a480) steals (B730).
         new("voice_steal", "2", Replicated: false, Cheat: false),

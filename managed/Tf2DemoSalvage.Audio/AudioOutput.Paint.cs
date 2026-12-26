@@ -274,7 +274,7 @@ public sealed partial class AudioOutput
         }
 
         // The '#' sounds are added after the water, and so miss it as they miss the room.
-        _roomEffect?.ProcessWater(room);
+        _roomEffect?.ProcessAll(room);
 
         for (int at = 0; at < room.Length; at++)
         {

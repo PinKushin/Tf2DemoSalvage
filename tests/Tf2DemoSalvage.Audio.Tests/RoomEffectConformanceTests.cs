@@ -35,7 +35,7 @@ public sealed class RoomEffectConformanceTests
         { 0 LINEAR 0.2 0.7 0 0 80 0.5 { 0 } } { 1 LINEAR 0.2 0.7 0 0 80 0.5 { 0 } }
         { 2 LINEAR 0.25 0.75 0 0.001 80 0.5 { DFR 1.0 1 0.0 } }
         { 3 LINEAR 0.5 1.0 0 0.001 60 0.25 { DFR 1.0 1 0.0 } }
-        { 4 LINEAR 0 0 0 0 0 0 { 0 } } { 5 LINEAR 0 0 0 0 0 0 { 0 } } { 6 LINEAR 0 0 0 0 0 0 { 0 } } { 7 LINEAR 0 0 0 0 0 0 { 0 } }
+        { 4 LINEAR 0 0 0 0 0 0 { 0 } } { 5 LINEAR 0 0 0.02 0 0 0 { DFR 1.0 1 0.0 } } { 6 LINEAR 0 0 0 0 0 0 { 0 } } { 7 LINEAR 0 0 0 0 0 0 { 0 } }
         { 8 LINEAR 0 0 0 0 0 0 { 0 } } { 9 LINEAR 0 0 0 0 0 0 { 0 } } { 10 LINEAR 0 0 0 0 0 0 { 0 } } { 11 LINEAR 0 0 0 0 0 0 { 0 } }
         { 12 LINEAR 0 0 0 0 0 0 { 0 } } { 13 LINEAR 0 0 0 0 0 0 { 0 } }
         { 14 LINEAR 0.2 0.7 0 0 80 0.5 { DFR 0.5 1 0.0 } }
@@ -200,43 +200,16 @@ public sealed class RoomEffectConformanceTests
     }
 
     /// <summary>
-    /// A landing starts a soundscape's loop again under the room it began in, and any other sound under the room of the landing (B1051). The
-    /// box at the origin becomes room 60 and the one far off 61, whose limits the file here has empty but for the second's; with no place
-    /// to measure they are the recording's. Once it has painted, all are the landing's.
+    /// A landing starts a soundscape's loop again under the room it began in, and any other sound under the room of the landing (B1051); with
+    /// no place to measure the loop's are the recording's. Once it has painted, all are the landing's.
     /// </summary>
     [TestCase(5000f, 0.5f)]
     [TestCase(null, 0.9f)]
     public void Land_InAnotherRoom_StartsTheLoopsUnderTheirOwn(float? from, float most)
     {
-        StringBuilder script = new();
-
-        for (int number = 0; number < 136; number++)
-        {
-            // A square of 2,000 is the second template of a room, 103, and one of 100 the first, 102.
-            script.Append("{ ").Append(number).Append(number == 103 ? " 1 0.1 0.5 0 0 80 1 {0} }" : " 1 0.1 0.7 0 0 80 1 {0} }");
-        }
-
-        RoomEffect effect = new(DspPresets.Read(Encoding.UTF8.GetBytes(script.ToString()))!)
-        {
-            Level = static (start, end, _) =>
-            {
-                float side = start.X > 2500f ? 1000f : 50f;
-                System.Numerics.Vector3 middle = new(start.X > 2500f ? 5000f : 0f, 0f, 100f);
-                float nearest = 1f;
-
-                for (int axis = 0; axis < 3; axis++)
-                {
-                    float along = end[axis] - start[axis];
-                    float wall = middle[axis] + (Math.Sign(along) * (axis == 2 ? 100f : side));
-                    float at = (wall - start[axis]) / along;
-                    nearest = at is >= 0f && at < nearest ? at : nearest;
-                }
-
-                return new RoomHit(nearest, Solid: false, Sky: false, 0.5f);
-            },
-            Began = (true, from is { } x ? (x, 0f, 64f) : null),
-        };
-        effect.Obey(new RoomSettings(false, false, false, 1f), new RecordedRoomConVars { MixMax = 0.9f }, (1, 1f, 1));
+        RoomEffect effect = Boxes();
+        effect.Began = (true, from is { } x ? (x, 0f, 64f) : null);
+        effect.Obey(new RoomSettings(false, false, false, 1f), new RecordedRoomConVars { MixMax = 0.9f }, Heard(1, 1));
 
         effect.Land((0f, 0f, 64f));
 
@@ -256,24 +229,109 @@ public sealed class RoomEffectConformanceTests
         RoomSettings slow = new(Off: false, SlowCpu: true, EnhanceStereo: false, Volume: 0.5f);
         RecordedRoomConVars recorded = new() { SlowCpu = false, Volume = 0.25f };
 
-        effect.Obey(slow, default, (0, 1f, 0));
+        effect.Obey(slow, default, default);
         (effect.SlowCpu, effect.Volume).ShouldBe((true, 0.5f));
-        effect.Obey(slow, recorded, (0, 1f, 0));
+        effect.Obey(slow, recorded, default);
         (effect.SlowCpu, effect.Volume).ShouldBe((false, 0.25f));
-        effect.Obey(slow, recorded, (1, 1f, 1));
+        effect.Obey(slow, recorded, Heard(1, 1));
         (effect.SlowCpu, effect.Volume, effect.Asked).ShouldBe((false, 1f, 1));
-        effect.Obey(slow with { Volume = 0.75f }, recorded, (1, 1f, 1));
+        effect.Obey(slow with { Volume = 0.75f }, recorded, Heard(1, 1));
         (effect.SlowCpu, effect.Volume).ShouldBe((false, 0.75f));
-        effect.Obey(slow with { Volume = 0.75f }, default, (1, 1f, 1));
+        effect.Obey(slow with { Volume = 0.75f }, default, Heard(1, 1));
         (effect.SlowCpu, effect.Volume).ShouldBe((true, 0.75f));
 
-        // The room: his own number, a soundscape's, one that asks for none, and his again.
-        effect.Obey(slow with { Volume = 0.75f, Room = 3 }, default, (1, 1f, 1));
-        effect.Asked.ShouldBe(3);
-        effect.Obey(slow with { Volume = 0.75f, Room = 3 }, default, (2, 1f, 2));
-        effect.Asked.ShouldBe(2);
-        effect.Obey(slow with { Volume = 0.75f, Room = 3 }, default, (null, 1f, 3));
-        effect.Asked.ShouldBe(2);
+        // The room and the player's: his own numbers, a soundscape's, and one that asks for none.
+        RoomSettings his = slow with { Volume = 0.75f, Room = 3, Player = 4 };
+        effect.Obey(his, default, Heard(1, 1));
+        (effect.Asked, effect.Player).ShouldBe((3, 4));
+        effect.Obey(his, default, Heard(2, 2) with { Player = 5 });
+        (effect.Asked, effect.Player).ShouldBe((2, 5));
+        effect.Obey(his, default, Heard(null, 3));
+        (effect.Asked, effect.Player).ShouldBe((2, 5));
+        effect.Obey(his, new RecordedRoomConVars { Player = 0 }, Heard(null, 3));
+        effect.Player.ShouldBe(0);
+    }
+
+    private static SoundscapeRoom Heard(int? room, int started) => new(room, Player: null, Volume: 1f, started);
+
+    /// <summary>
+    /// `dsp_player` is over everything but music, whatever the listener stands in: 573 samples late. Preset 5 ends by itself after 20 ms, but
+    /// waits for its own fade in, 0.1 s, and then the ConVar is what it was.
+    /// </summary>
+    [TestCase("shot.wav", 573)]
+    [TestCase("#shot.wav", 0)]
+    public void Render_WithAPresetForThePlayer_PutsAllButMusicThroughItUntilItEnds(string name, int at)
+    {
+        RoomEffect effect = new(Presets()) { Player = 5 };
+        using AudioOutput output = AudioOutput.InMemory(NullLogger.Instance);
+        output.HearIn(effect, default, viewEntity: null);
+
+        Impulse(output, 0f, 90, name)[at].ShouldBe((Loud * 255) >> 8);
+        _ = output.Render(4);
+        effect.Player.ShouldBe(0, "over, as nothing fades it in where it was made");
+
+        effect.Player = 5;
+        _ = output.Render(1024);
+        effect.Player.ShouldBe(5, "still fading in");
+        _ = output.Render(9000);
+        effect.Player.ShouldBe(0);
+        _ = output.Render(9000);
+        Impulse(output, 0f, 90, name)[0].ShouldBe((Loud * 255) >> 8, "as it was before");
+    }
+
+    /// <summary>
+    /// The same on the device, where a seek silences everything in the middle of its frame: half of the loop goes through the room it began in,
+    /// where 0.7 of any other sound goes through the landing's. In one ear, so the room gives it back halved.
+    /// </summary>
+    [TestCase(SoundscapeSystem.SoundscapeEntity, 12700 + 6350)]
+    [TestCase(9, 7500 + 8900)]
+    public void SilenceAll_ASeekToAnotherRoom_StartsEachSoundUnderItsOwn(int entity, int heard)
+    {
+        RoomEffect effect = Boxes();
+        effect.Obey(new RoomSettings(false, false, false, 1f), default, Heard(1, 1));
+        using AudioOutput output = AudioOutput.InMemory(NullLogger.Instance);
+        output.HearIn(effect, (0f, 0f, 64f), viewEntity: null);
+        _ = output.Render(9000);
+        effect.Began = (true, (5000f, 0f, 64f));
+
+        ((IAudioSink)output).SilenceAll();
+        output.Play(Sound("shot.wav", Loud), 1f, 0f, entity: entity, channel: 1, place: Place(9000f, 90)).ShouldNotBe(0);
+
+        Left(output.Render(4))[0].ShouldBe(heard);
+    }
+
+    /// <summary>
+    /// Two boxes, 100 across at the origin and 2,000 at x = 5,000, in a file whose rooms do nothing but take their share: 0.7 of a far sound in
+    /// the small one, made from template 102, and 0.5 in the large, from 103.
+    /// </summary>
+    private static RoomEffect Boxes()
+    {
+        StringBuilder script = new();
+
+        for (int number = 0; number < 136; number++)
+        {
+            script.Append("{ ").Append(number).Append(number == 103 ? " 1 0.1 0.5 0 0 80 1 {0} }" : " 1 0.1 0.7 0 0 80 1 {0} }");
+        }
+
+        return new RoomEffect(DspPresets.Read(Encoding.UTF8.GetBytes(script.ToString()))!)
+        {
+            Level = static (start, end, _) =>
+            {
+                float side = start.X > 2500f ? 1000f : 50f;
+                System.Numerics.Vector3 middle = new(start.X > 2500f ? 5000f : 0f, 0f, 100f);
+                float nearest = 1f;
+
+                for (int axis = 0; axis < 3; axis++)
+                {
+                    float along = end[axis] - start[axis];
+                    float wall = middle[axis] + (Math.Sign(along) * (axis == 2 ? 100f : side));
+                    float at = (wall - start[axis]) / along;
+                    nearest = at is >= 0f && at < nearest ? at : nearest;
+                }
+
+                return new RoomHit(nearest, Solid: false, Sky: false, 0.5f);
+            },
+        };
     }
 
     /// <summary>
@@ -286,7 +344,7 @@ public sealed class RoomEffectConformanceTests
     {
         RoomEffect effect = Effect(2);
         using AudioOutput output = In(effect, out _);
-        effect.Obey(new RoomSettings(false, false, false, 1f), new RecordedRoomConVars { MixMax = most, Water = 0 }, (2, 1f, 1));
+        effect.Obey(new RoomSettings(false, false, false, 1f), new RecordedRoomConVars { MixMax = most, Water = 0 }, Heard(2, 1));
         effect.Underwater = true;
         _ = output.Render(9000);
 

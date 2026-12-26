@@ -63,6 +63,10 @@ internal sealed class DspModulatedDelay(DspDelay line, int period, float depth, 
     /// <remarks>*Not built:* below -2, which turns the output over; nothing in the engine asks for it.</remarks>
     public void Turn(float by) => SlideTo(DspMath.Trunc((float)(-(by + 1.0) * 0.5) * line.Length) + line.Length);
 
+    /// <summary>Slides to so much less than its whole length, for a wave that sweeps it (<c>I:0x1800342f0</c>).</summary>
+    /// <param name="by">In 16,384ths of its length.</param>
+    public void SlideDown(int by) => SlideTo(line.Length - ((by * line.Length) >> 14));
+
     private void SlideTo(int length)
     {
         _next = Math.Min(length, line.Length);

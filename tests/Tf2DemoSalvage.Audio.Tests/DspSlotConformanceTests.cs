@@ -69,22 +69,34 @@ public sealed class DspSlotConformanceTests
         preset.Stages[1].Parameters[..9].ShouldBe([1, 0, -1, 2, 12, 0, 0, 0, 3]);
     }
 
-    /// <summary>A preset with a stage that is not built plays the rest, and says so once; a file that is absent says that.</summary>
     [Test]
-    public void Load_APresetWithAStageNotBuilt_IsReportedOnce()
+    public void Load_AFileThatIsAbsent_IsReported()
     {
         CapturingLogger log = new();
-        DspPresets presets = DspPresets.Load(
-            static path => path == "scripts/dsp_presets.txt" ? "{ 0 1 0 0 0 0 0 0 {0} } { 1 1 0 0 0 0 0 0 { PTC 1.1 100 20 } }"u8.ToArray() : null, log)!;
-        DspSlot slot = new(presets, 0f, new UniformRandomStream());
 
-        slot.SetPreset(1).ShouldBeTrue();
-        slot.SetPreset(0).ShouldBeTrue();
-        slot.SetPreset(1).ShouldBeTrue();
-
-        log.Lines.ShouldHaveSingleItem().ShouldContain("dsp preset 1: its stage 5");
+        DspPresets.Load(static path => path == "scripts/dsp_presets.txt" ? "{ 0 1 0 0 0 0 0 0 {0} }"u8.ToArray() : null, log).ShouldNotBeNull();
+        log.Lines.ShouldBeEmpty();
         DspPresets.Load(static _ => null, log).ShouldBeNull();
-        log.Lines[^1].ShouldContain("dsp_presets.txt");
+        log.Lines.ShouldHaveSingleItem().ShouldContain("dsp_presets.txt");
+    }
+
+    /// <summary>
+    /// The five stages no soundscape of TF2's asks for reach the chain by the file's own words, each with its numbers and their limits: what goes in
+    /// is 1,000 for 3,000 samples, and what comes out is not. A pitch slice of 5 ms is raised to 20.
+    /// </summary>
+    [TestCase("LFO SAW 86.1328125 0 1.0", 0, 31)]
+    [TestCase("CRS SIN 0 0.01 1.0", 43, 0)]
+    [TestCase("PTC 1.0 5 1", 881, 0)]
+    [TestCase("ENV LIN 1.0 1.0 1.0 1000 0 0 0 0", 3000, 67)]
+    [TestCase("EFO -20 0 0 0", 3000, 0)]
+    public void Next_AStageByItsWord_Plays(string stage, int at, int expected)
+    {
+        DspPresets presets = DspPresets.Read(Encoding.UTF8.GetBytes("{ 0 1 0 0 0 0 0 0 { " + stage + " } }"))!;
+        DspChain chain = new(presets[0], new UniformRandomStream());
+
+        int[] heard = [.. Enumerable.Range(0, 3001).Select(_ => chain.Next(1000))];
+
+        heard[at].ShouldBe(expected);
     }
 
     [TestCase("")]
@@ -121,7 +133,9 @@ public sealed class DspSlotConformanceTests
     /// <summary>
     /// **The whole effect against the measured spawn room**: TF2's film had each loop at 0.763 of ours and one echo of 0.330, 58 ms
     /// behind. A wet share of 0.24 (61 of 256) of 20,000 goes through the room. The four ints are those of a second program, written
-    /// apart from this port over the same reading (0.7564, and 0.3263 at sample 2,556, 58.0 ms).
+    /// apart from this port over the same reading and not kept (0.7564, and 0.3263 at sample 2,556, 58.0 ms). They are one part in a hundred
+    /// under the film's, which is how well the film tells a loop from its echo: played through the viewer the same room is within 0.1 dB of it
+    /// in every band (<c>docs/measurements/2026-12-26-room-echo-beside-tf2.md</c>).
     /// </summary>
     [Test]
     public void Process_TheSpawnRoomsImpulse_IsTheMeasuredEcho()

@@ -26,8 +26,23 @@ internal readonly record struct RoomLimits(float Near, float Far)
 /// <param name="Room">`dsp_room`.</param>
 /// <param name="Water">`dsp_water`.</param>
 /// <param name="Spatial">`dsp_spatial`.</param>
+/// <param name="Player">`dsp_player`.</param>
 public sealed record RoomSettings(
-    bool Off, bool SlowCpu, bool EnhanceStereo, float Volume, int Room = 0, int Water = RoomEffect.WaterPreset, int Spatial = RoomEffect.SpatialPreset);
+    bool Off,
+    bool SlowCpu,
+    bool EnhanceStereo,
+    float Volume,
+    int Room = 0,
+    int Water = RoomEffect.WaterPreset,
+    int Spatial = RoomEffect.SpatialPreset,
+    int Player = 0);
+
+/// <summary>What the soundscapes started so far have set (`c_soundscape.cpp:628-719`, B1020).</summary>
+/// <param name="Room">`dsp_room`, or null where none has a `dsp`.</param>
+/// <param name="Player">`dsp_player`, likewise.</param>
+/// <param name="Volume">`dsp_volume`, which each puts back to 1 but for its own.</param>
+/// <param name="Started">How many have started, so that each start is known.</param>
+public readonly record struct SoundscapeRoom(int? Room, int? Player, float Volume, int Started);
 
 /// <summary>
 /// TF2's room effect (B1020): which preset the room, the automatic room and the water play, and what of each sound goes through them.
@@ -35,7 +50,8 @@ public sealed record RoomSettings(
 /// <remarks>
 /// The rules with their addresses are in <c>RoomEffectConformanceTests</c>. One for every output, as <see cref="SoundMixer"/> is.
 ///
-/// *Not built* (RISKS B1052): `dsp_player`, `dsp_facingaway`, `dsp_speaker`, whose preset 50 is empty. The wet share is not halved for a device of 4 or more speakers (D304).
+/// *Not built* (RISKS B1052): `dsp_facingaway`, off by default, and `dsp_speaker`, whose preset 50 is empty. The wet share is not halved for a
+/// device of 4 or more speakers (D304).
 /// </remarks>
 public sealed class RoomEffect
 {
@@ -71,6 +87,7 @@ public sealed class RoomEffect
     private Asker _measured;
     private Asker _water;
     private Asker _spatial;
+    private Asker _player;
 
     /// <summary>Whether the slots are to be made anew at the next paint, silent and without a fade.</summary>
     private bool _cleared = true;
@@ -97,6 +114,7 @@ public sealed class RoomEffect
         _measured = New(RoomFade);
         _water = New(WaterFade);
         _spatial = New(SpatialFade, ears: 2);
+        _player = New(WaterFade);
     }
 
     /// <summary>The presets its numbers name.</summary>
@@ -113,7 +131,19 @@ public sealed class RoomEffect
     }
 
     /// <summary>The level the room is measured in, or null for none, when none is.</summary>
-    public RoomTrace? Level { get; set; }
+    public RoomTrace? Level
+    {
+        get => _level;
+        set
+        {
+            _level = value;
+
+            // A change of level stops every sound (`S_StopAllSounds`), and the first room there is a landing's.
+            Clear();
+        }
+    }
+
+    private RoomTrace? _level;
 
     /// <summary>`host_time`, which paces the walk alone.</summary>
     public double HostTime { get; set; }
@@ -143,6 +173,9 @@ public sealed class RoomEffect
     /// <summary>`dsp_enhance_stereo`: each ear hears the room later the farther the wall on its side is.</summary>
     public bool EnhanceStereo { get; set; }
 
+    /// <summary>`dsp_player`: what everything but music goes through last, wherever the listener is.</summary>
+    public int Player { get; set; }
+
     /// <summary>`dsp_water` and `dsp_spatial`.</summary>
     private (int Water, int Spatial) _presetsAsked = (WaterPreset, SpatialPreset);
 
@@ -154,12 +187,12 @@ public sealed class RoomEffect
 
     /// <summary>
     /// The ConVars as they were last written: by the watcher's config and console, by a point-of-view recording as it begins, and
-    /// `dsp_room` and `dsp_volume` by each soundscape that starts. Whichever changed last holds.
+    /// by each soundscape that starts. Whichever changed last holds.
     /// </summary>
     /// <param name="watcher">The watcher's.</param>
     /// <param name="recorded">The recording's, so far.</param>
-    /// <param name="soundscape">`dsp_room`, or null for none that asked, and `dsp_volume` as the last soundscape left them, and how many have started.</param>
-    public void Obey(RoomSettings watcher, RecordedRoomConVars recorded, (int? Room, float Volume, int Started) soundscape)
+    /// <param name="soundscape">The soundscapes'.</param>
+    public void Obey(RoomSettings watcher, RecordedRoomConVars recorded, SoundscapeRoom soundscape)
     {
         ArgumentNullException.ThrowIfNull(watcher);
         Off = watcher.Off;
@@ -171,6 +204,7 @@ public sealed class RoomEffect
             Last(watcher.Water, _watcher.Water, recorded.Water, _recorded.Water, _presetsAsked.Water),
             Last(watcher.Spatial, _watcher.Spatial, recorded.Spatial, _recorded.Spatial, _presetsAsked.Spatial));
         Asked = Last(watcher.Room, _watcher.Room, null, null, Asked);
+        Player = Last(watcher.Player, _watcher.Player, recorded.Player, _recorded.Player, Player);
 
         if (recorded != _recorded)
         {
@@ -181,6 +215,7 @@ public sealed class RoomEffect
         {
             Volume = soundscape.Volume;
             Asked = soundscape.Room ?? Asked;
+            Player = soundscape.Player ?? Player;
         }
 
         (_watcher, _recorded, _soundscapes) = (watcher, recorded, soundscape.Started);
@@ -281,12 +316,12 @@ public sealed class RoomEffect
     /// <param name="listener">Where the ears are.</param>
     internal void Land((float X, float Y, float Z) listener)
     {
-        if (!_cleared)
+        if (!_cleared || Level is not { } level)
         {
             return;
         }
 
-        (float Near, float Far, float Quiet, float Drop)? began = Began.Known && Level is { } level && !SlowCpu ? MixBegan(level) : null;
+        (float Near, float Far, float Quiet, float Drop)? began = Began.Known && !SlowCpu ? MixBegan(level) : null;
         Walk(listener);
         Poll();
         _began = began;
@@ -314,6 +349,10 @@ public sealed class RoomEffect
     /// <remarks>A slot still fading waits; a number that names no preset is applied once and changes nothing.</remarks>
     internal void Poll()
     {
+        // A preset that ends by itself sets its ConVar back to the one before (I:0x18003fa40), for these two alone.
+        Asked = !SlowCpu && Over(_room, Asked) ? _room.Slot.Before : Asked;
+        Player = Over(_player, Player) ? _player.Slot.Before : Player;
+
         int room = SlowCpu ? 0 : Asked;
         int measured = SlowCpu ? 0 : Automatic;
         int spatial = SlowCpu ? 0 : _presetsAsked.Spatial;
@@ -323,6 +362,7 @@ public sealed class RoomEffect
             _cleared = false;
             (_room, _measured, _water) = (New(RoomFade, room), New(RoomFade, measured), New(WaterFade, _presetsAsked.Water));
             _spatial = New(SpatialFade, spatial, ears: 2);
+            _player = New(WaterFade, Player);
             _landing?.Invoke(_spatial.Slot);
             _landing = null;
 
@@ -340,7 +380,10 @@ public sealed class RoomEffect
         Change(_measured, measured, sets: true);
         Change(_water, _presetsAsked.Water, sets: false);
         Change(_spatial, spatial, sets: false);
+        Change(_player, Player, sets: false);
     }
+
+    private static bool Over(Asker asker, int number) => number == asker.Applied && !asker.Slot.Fading && asker.Slot.Ended;
 
     /// <summary>The room's buffer through its preset, in place.</summary>
     /// <param name="buffer">Left and right in turn.</param>
@@ -359,14 +402,21 @@ public sealed class RoomEffect
         }
     }
 
-    /// <summary>The whole mix through the water, where the ears are in it.</summary>
+    /// <summary>The whole mix through the water, where the ears are in it, and through the player's own.</summary>
     /// <param name="paint">Left and right in turn.</param>
-    internal void ProcessWater(Span<int> paint)
+    internal void ProcessAll(Span<int> paint)
     {
-        if (!Off && Underwater)
+        if (Off)
+        {
+            return;
+        }
+
+        if (Underwater)
         {
             _water.Slot.Process(paint);
         }
+
+        _player.Slot.Process(paint);
     }
 
     /// <summary>

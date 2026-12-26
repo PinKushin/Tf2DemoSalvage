@@ -1379,6 +1379,9 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     {
         StopAll();
         Mixer?.Settle();
+
+        // What the landing starts next keeps the limits of a room (B1051), so the rooms are found now and not at the frame's end.
+        _roomEffect?.Land(_listener);
     }
 
     /// <inheritdoc/>

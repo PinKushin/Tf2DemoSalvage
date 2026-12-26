@@ -128,6 +128,9 @@ public sealed class SoundscapeMixer
     /// <summary>`dsp_room` as the last soundscape that has a `dsp` key left it, null before one (`c_soundscape.cpp:686-691`, B1020).</summary>
     public int? Dsp { get; private set; }
 
+    /// <summary>`dsp_player`, likewise.</summary>
+    public int? DspPlayer { get; private set; }
+
     /// <summary>How many times `StartNewSoundscape` has run, so a reader knows of each.</summary>
     public int Starts { get; private set; }
 
@@ -172,6 +175,7 @@ public sealed class SoundscapeMixer
         Started = soundscape;
         Starts++;
         Dsp = soundscape.Dsp ?? Dsp;
+        DspPlayer = soundscape.DspPlayer ?? DspPlayer;
 
         // Every existing loop starts fading out. They keep playing meanwhile, which is the whole
         // point of a crossfade — the new room's ambience rises as the old one falls.

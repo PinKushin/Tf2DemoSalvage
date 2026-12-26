@@ -11,7 +11,9 @@ namespace Tf2DemoSalvage.Audio.Tests;
 /// A movie records the mixer that is already playing (finding 122, D304): what sounds when it starts goes on into the file from
 /// where it had got to, and out of the speakers again when it ends.
 /// </summary>
+/// <remarks>Alone, since one opens the device (<see cref="AudioOutputMixTests"/>).</remarks>
 [TestFixture]
+[NonParallelizable]
 public sealed class AudioOutputMovieTests
 {
     [Test]

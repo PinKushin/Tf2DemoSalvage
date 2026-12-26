@@ -9,7 +9,6 @@ namespace Tf2DemoSalvage.Audio;
 /// <param name="fadeSeconds">How long a change takes, for a preset that does not say.</param>
 /// <param name="random">What moves modulated lines.</param>
 /// <param name="ears">2 for a slot in which each ear has the preset to itself, `dsp_spatial`'s; 1 for one that hears their mean.</param>
-/// <remarks>*Not built:* a preset that ends by itself (`duration`): the explosions' ringing, 32 to 39 (RISKS B1052).</remarks>
 internal sealed class DspSlot(DspPresets presets, float fadeSeconds, UniformRandomStream random, int ears = 1)
 {
     private DspChain[] _chain = [];
@@ -20,6 +19,14 @@ internal sealed class DspSlot(DspPresets presets, float fadeSeconds, UniformRand
 
     /// <summary>The preset playing; 0 for none.</summary>
     public int Number { get; private set; }
+
+    private int _remaining;
+
+    /// <summary>Whether its preset is one that ends by itself, and has.</summary>
+    public bool Ended => presets[Number].Duration > 0f && _remaining <= 0;
+
+    /// <summary>The last preset it had that does not end by itself, which it goes back to after one that does.</summary>
+    public int Before { get; private set; }
 
     /// <summary>Whether a change is under way, during which the next one waits.</summary>
     public bool Fading => _fade is { Done: false };
@@ -48,6 +55,7 @@ internal sealed class DspSlot(DspPresets presets, float fadeSeconds, UniformRand
         }
 
         float fade = presets[Number].Fade;
+        Before = presets[Number].Duration > 0f ? Before : Number;
 
         (_leaving, _left) = (_chain, Number);
         (_chain, Number) = (Made(number), number);
@@ -69,7 +77,8 @@ internal sealed class DspSlot(DspPresets presets, float fadeSeconds, UniformRand
 
     private DspChain[] Made(int number)
     {
-        presets.ReportMissing(number);
+        // The engine's `duration` is a count of samples, taken down as they are played.
+        _remaining = DspMath.Trunc(presets[number].Duration * SoundPaint.OutputRate);
         DspChain[] made = new DspChain[ears];
 
         for (int ear = 0; ear < ears; ear++)
@@ -94,6 +103,8 @@ internal sealed class DspSlot(DspPresets presets, float fadeSeconds, UniformRand
         {
             return;
         }
+
+        _remaining -= _remaining > 0 ? block.Length / 2 : 0;
 
         for (int index = 0; index < block.Length; index += 2)
         {

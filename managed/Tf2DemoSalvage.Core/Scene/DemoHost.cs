@@ -1359,7 +1359,7 @@ public sealed class DemoHost : IDisposable
 
     /// <summary>
     /// Where the recorder's view was in the packet before the one that changed his soundscape: the room its loops began in, which a seek
-    /// past that moment starts them under (B1051). Null before a change, or where the recording began in one.
+    /// past that moment starts them under (B1051). Null for his first soundscape, which begins before any room is measured.
     /// </summary>
     public (float X, float Y, float Z)? SoundscapeFrom { get; private set; }
 
@@ -1378,8 +1378,9 @@ public sealed class DemoHost : IDisposable
         if (TryLocal(out EntityState? local) && local!.SoundscapeIndex() is { } index and >= 0 && local.SoundscapeEntity() is { } entity and > 0 &&
             _soundscapeRead != (index, entity))
         {
+            // Nothing is measured before the first one: it is what asks for the measured room (`dsp_room 1`).
+            SoundscapeFrom = _soundscapeRead is null ? null : _viewRead;
             _soundscapeRead = (index, entity);
-            SoundscapeFrom = _viewRead;
         }
 
         _viewRead = (view.OriginX, view.OriginY, view.OriginZ);

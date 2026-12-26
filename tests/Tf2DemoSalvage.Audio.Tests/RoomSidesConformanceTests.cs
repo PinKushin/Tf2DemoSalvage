@@ -136,7 +136,7 @@ public sealed class RoomSidesConformanceTests
     public void Process_ARoomWithEnhancedStereo_IsLaterInTheFarEar(bool enhanced, int room, int? spatial, int left, int right)
     {
         RoomEffect effect = new(Presets(41)) { Level = Walls(60f, 300f), Right = (0f, -1f, 0f) };
-        effect.Obey(new RoomSettings(false, false, enhanced, 1f), new RecordedRoomConVars { Spatial = spatial }, (room, 1f, 1));
+        effect.Obey(new RoomSettings(false, false, enhanced, 1f), new RecordedRoomConVars { Spatial = spatial }, new SoundscapeRoom(room, null, 1f, 1));
         effect.Land(default);
         effect.Process(new int[6000]);
         int[] block = new int[8000];

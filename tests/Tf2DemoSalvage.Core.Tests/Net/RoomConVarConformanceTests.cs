@@ -12,7 +12,8 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 /// 0x180002841  ConVar "dsp_volume"                 default "1.0"           flags 0x10080
 /// 0x180002641  ConVar "dsp_room"                   default "0"             flags 0x10000 (FCVAR_DEMO)
 /// 0x180002881  ConVar "dsp_water"                  default "14"            flags 0x10000
-/// 0x180002701  ConVar "dsp_spatial"                default "40"            flags 0x10000
+/// 0x180002601  ConVar "dsp_player"                 default "0"             flags 0x10010000 (FCVAR_DEMO, and FCVAR_SERVER_CAN_EXECUTE)
+/// 0x180002701 ConVar "dsp_spatial"                default "40"            flags 0x10000
 /// 0x1800026c1  ConVar @1804c8380 "dsp_slow_cpu"  default @18035ee48 "0"  flags 0x10080 (FCVAR_ARCHIVE | FCVAR_DEMO)
 /// </code>
 /// </remarks>
@@ -25,6 +26,7 @@ public sealed class RoomConVarConformanceTests
     [TestCase("dsp_room", "0", false)]
     [TestCase("dsp_water", "14", false)]
     [TestCase("dsp_spatial", "40", false)]
+    [TestCase("dsp_player", "0", false)]
     public void Declaration_ForARoomConVar_MatchesTheRegistration(string name, string expected, bool cheat)
     {
         EngineConVar declared = EngineConVars.ByName(name);

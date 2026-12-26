@@ -19,6 +19,11 @@ internal sealed class DspChain : IDspProcessor
             (-1000, 1000), (-1000, 1000), (-1000, 1000), (-1, 1), (-1, 1), (-1, 1), (0, 0.333f),
         ],
         [DspStageKind.Filter] = [(0, 2), (10, 22050), (0, 11025), (0, 3), (0, 10)],
+        [DspStageKind.Chorus] = [(0, 8), (0, 1000), (0, 1), (0, 1)],
+        [DspStageKind.Pitch] = [(0.1f, 4), (20, 300), (1, 200)],
+        [DspStageKind.Envelope] = [(0, 1), (0, 1), (0, 1), (0, 1), (0, 20000), (0, 20000), (0, 20000), (0, 20000), (0, 1)],
+        [DspStageKind.Wave] = [(0, 8), (0, 16000), (0, 1), (0, 10)],
+        [DspStageKind.Follower] = [(-140, 0), (0, 20000), (0, 20000), (0, 1)],
         [DspStageKind.ModulatedDelay] =
         [
             (0, 6), (0, 1000), (0, 0.99f), (0, 1), (0, 2), (10, 22050), (100, 11025), (0, 3), (0.01f, 200), (0, 1), (0.01f, 100), (0, 1),
@@ -48,6 +53,21 @@ internal sealed class DspChain : IDspProcessor
                     break;
                 case DspStageKind.Filter:
                     _stages.Add(DspFilter.Design(p[0], p[1], p[2], p[3], p[4]));
+                    break;
+                case DspStageKind.Chorus:
+                    _stages.Add(new DspChorus(p[0], p[1], p[2], p[3], random));
+                    break;
+                case DspStageKind.Pitch:
+                    _stages.Add(new DspPitch(p[0], p[1], p[2]));
+                    break;
+                case DspStageKind.Envelope:
+                    _stages.Add(new DspEnvelope(p.AsSpan(1, 3), p.AsSpan(4, 4), p[8] > 0f));
+                    break;
+                case DspStageKind.Wave:
+                    _stages.Add(new DspWave(DspMath.Trunc(p[0]), p[1], p[2] > 0f, p[3], random));
+                    break;
+                case DspStageKind.Follower:
+                    _stages.Add(new DspFollower(p[0], p[1], p[2], p[3] > 0f));
                     break;
                 case DspStageKind.ModulatedDelay:
                     int period = p[8] == 0f ? 0 : DspMath.Period(p[8]);
@@ -94,7 +114,8 @@ internal sealed class DspChain : IDspProcessor
         p[4],
         p[5],
         p[6],
-        p[7]);
+        p[7],
+        [DspMath.Samples(Math.Abs(p[8])), DspMath.Samples(Math.Abs(p[9])), DspMath.Samples(Math.Abs(p[10]))]);
 
     private static float[] Limited(DspStage stage)
     {

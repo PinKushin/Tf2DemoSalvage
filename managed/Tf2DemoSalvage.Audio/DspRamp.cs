@@ -70,17 +70,27 @@ internal sealed class DspRamp
         _sign = to < from ? -1 : 1;
         _range = Math.Abs(to - from);
 
-        float step = (float)_range / DspMath.Trunc(seconds * SoundPaint.OutputRate);
+        _step = Step((float)_range / DspMath.Trunc(seconds * SoundPaint.OutputRate));
+        _last = from;
+    }
+
+    /// <summary>A step with 20 bits of fraction, as every counter of the effect's has it.</summary>
+    /// <param name="step">The step.</param>
+    /// <returns>It, or the least int for one of 2,048 or more, which ends a ramp at its start, as the engine's 32 bits do.</returns>
+    public static int Step(float step)
+    {
         int whole = DspMath.Trunc(step);
 
-        if (whole > 4095)
-        {
-            step = 4095f + (step - whole);
-        }
-
-        // A step of 2,048 or more is no int, and so the least one, which ends the ramp at its start, as the engine's 32 bits do.
-        _step = DspMath.Trunc(step * (1 << FractionBits));
+        return DspMath.Trunc((whole > 4095 ? 4095f + (step - whole) : step) * (1 << FractionBits));
     }
+
+    /// <summary>Whether what it gives goes toward its value by one a call at most, however long the ramp is.</summary>
+    public bool OneAtATime { get; init; }
+
+    private int _last;
+
+    /// <summary>Stops it where it is.</summary>
+    public void End() => Done = true;
 
     /// <summary>Whether it is over.</summary>
     public bool Done { get; private set; }
@@ -105,6 +115,15 @@ internal sealed class DspRamp
             }
         }
 
-        return _from + (_sign * _position);
+        int value = _from + (_sign * _position);
+
+        if (OneAtATime && value != _last)
+        {
+            value = _last + _sign;
+        }
+
+        _last = value;
+
+        return value;
     }
 }

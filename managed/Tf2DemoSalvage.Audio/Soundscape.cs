@@ -82,4 +82,7 @@ public sealed record Soundscape(
 
     /// <summary>Its `dsp_volume` key, or null for none, which puts it back to 1 (`c_soundscape.cpp:617-620`). No script TF2 ships has one.</summary>
     public float? DspVolume { get; init; }
+
+    /// <summary>Its `dsp_player` key, or null for none, which leaves the last one's (`c_soundscape.cpp:641-647`, `:697-702`). No script TF2 ships has one.</summary>
+    public int? DspPlayer { get; init; }
 }

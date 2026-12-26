@@ -35,6 +35,9 @@ public readonly record struct RecordedRoomConVars
     /// <summary>`dsp_spatial`.</summary>
     public int? Spatial { get; init; }
 
+    /// <summary>`dsp_player`.</summary>
+    public int? Player { get; init; }
+
     /// <summary>`dsp_slow_cpu`.</summary>
     public bool? SlowCpu { get; init; }
 
@@ -63,6 +66,7 @@ public readonly record struct RecordedRoomConVars
             "DSP_DB_MIXDROP" => this with { MixDrop = value },
             "DSP_WATER" => this with { Water = (int)value },
             "DSP_SPATIAL" => this with { Spatial = (int)value },
+            "DSP_PLAYER" => this with { Player = (int)value },
             "DSP_SLOW_CPU" => this with { SlowCpu = (int)value != 0 },
             "DSP_VOLUME" => this with { Volume = value },
             _ => this,
