@@ -54,6 +54,39 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// </remarks>
     public static WeaponModels None(ILogger render) => new(_ => null, render);
 
+    /// <summary>Whether the install has a file; by its first bytes, where <see cref="GameContent"/> can ask for so little.</summary>
+    public Func<string, bool> Has { get => field ?? (path => _read(path) is not null); init; }
+
+    /// <summary>What <see cref="Shipped"/> has answered, for any thread.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string, int, int), string> _shipped = [];
+
+    /// <summary>
+    /// The model a worn item draws where the demo's own name for it is of a file the install no longer has: what today's item list names for
+    /// the item and class, when that is there (B1041, D303).
+    /// </summary>
+    /// <param name="wire">The model the demo names.</param>
+    /// <param name="item">The item, or null.</param>
+    /// <param name="playerClass">Its wearer's class, or null.</param>
+    /// <returns>The model to draw; the demo's own when it is shipped, or when nothing better is.</returns>
+    /// <remarks>
+    /// Above the engine, whose client asks for the name it is given and draws `models/error.mdl`. Valve moves and renames files: the
+    /// Crone's Dome of a 2013 demo is `player/items/all_class/witchhat_scout.mdl`, and today's `workshop/…/witchhat/witchhat_scout.mdl`.
+    /// </remarks>
+    public string Shipped(string wire, int? item, int? playerClass)
+    {
+        ArgumentNullException.ThrowIfNull(wire);
+
+        return wire.Length == 0 || item is not { } definition
+            ? wire
+            : _shipped.GetOrAdd(
+                (wire, definition, playerClass ?? 0),
+                static (asked, self) =>
+                    !self.Has(asked.Item1) && self.Schema()?.ModelFor(asked.Item2, asked.Item3) is { Length: > 0 } today && self.Has(today)
+                        ? today
+                        : asked.Item1,
+                this);
+    }
+
     /// <summary>The model of the weapon a player is holding, or null.</summary>
     /// <param name="holder">The player, at whichever tick they were read.</param>
     /// <returns>The model path, or null when neither route answers.</returns>

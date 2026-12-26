@@ -44,7 +44,7 @@ public sealed class DecodedDemoTests
     public void Read_WithModelFacts_KeepsThem()
     {
         string path = Temporary(SchemalessDemo("cp_process_final"));
-        NoFacts models = new();
+        Tf2DemoSalvage.Content.Assets.StudioModelFacts models = new(_ => null);
 
         try
         {
@@ -80,20 +80,23 @@ public sealed class DecodedDemoTests
         }
     }
 
-    private sealed class NoFacts : Tf2DemoSalvage.Core.Scene.IModelFacts
+    /// <remarks>B380: the host reads a model by the demo's own numbers, so a demo of before Halloween 2013 gets facts of its own; the control is today's.</remarks>
+    [TestCase("CTFPlayer", false)]
+    [TestCase("CTFSpellBook", true)]
+    public void Read_ADemosServerClasses_SayWhetherItsModelsAreInTodaysOrder(string serverClass, bool today)
     {
-        public Tf2DemoSalvage.Core.Scene.ModelFacts? FactsOf(string modelPath) => null;
+        Core.Schema.DemoSchema schema = new([new("DT_Any", NeedsDecoder: true, [])], [new(0, serverClass, "DT_Any")]);
+        string path = Temporary(Demo("cp_process_final", [SyntheticDemo.DataTables(schema)]));
+        Tf2DemoSalvage.Content.Assets.StudioModelFacts models = new(_ => null);
 
-        public Tf2DemoSalvage.Core.Scene.WeaponModelAnswer? WeaponWorldModel(Tf2DemoSalvage.Core.Scene.WeaponModelQuestion question) => null;
-
-        public string? CreatedViewModel(Tf2DemoSalvage.Core.Scene.WeaponModelQuestion question) => null;
-
-        public string? TauntProp(int tauntItem, int playerClass) => null;
-
-        public float AttributeHook(
-            string attributeClass, float value, IReadOnlyList<Tf2DemoSalvage.Core.Scene.AttributeSource> sources) => value;
-
-        public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
+        try
+        {
+            ReferenceEquals(DecodedDemo.Read(path, NullLogger.Instance, models: models).Models, models).ShouldBe(today);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Test]

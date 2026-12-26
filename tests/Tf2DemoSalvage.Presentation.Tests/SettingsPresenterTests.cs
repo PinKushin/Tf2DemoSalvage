@@ -460,6 +460,36 @@ public sealed class SettingsPresenterTests
     }
 
     [Test]
+    public void SetDarkWindow_Off_IsSavedAndSaysWhenItIsSeen()
+    {
+        (SettingsPresenter settings, _) = Owner();
+        settings.DarkWindow.ShouldBeTrue("dark unless chosen otherwise (D302)");
+
+        settings.SetDarkWindow(false).ShouldBe("The window is light from the next start of the viewer.");
+
+        settings.Menu(null).DarkWindow.ShouldBeFalse();
+        ViewerSettings.Load(File_).DarkWindow.ShouldBeFalse();
+    }
+
+    [TestCase(431, 431)]
+    [TestCase(3, ViewerSettings.NarrowestPlaylist)]
+    [TestCase(100_000, ViewerSettings.WidestPlaylist)]
+    public void SetPlaylistWidth_AsTheEdgeIsDragged_IsSavedBetweenANameAndRoomForThePicture(int dragged, int kept)
+    {
+        // The same number written in the file by hand is held to the same.
+        File.WriteAllText(File_, $"cl_playlist_width {dragged}");
+        ViewerSettings.Load(File_).PlaylistWidth.ShouldBe(kept);
+        File.Delete(File_);
+
+        (SettingsPresenter settings, _) = Owner();
+
+        settings.SetPlaylistWidth(dragged).ShouldBeNull();
+
+        settings.PlaylistWidth.ShouldBe(kept);
+        ViewerSettings.Load(File_).PlaylistWidth.ShouldBe(kept);
+    }
+
+    [Test]
     public void SetMuteLoseFocus_Off_KeepsSoundUnfocusedAndIsSaved()
     {
         (SettingsPresenter settings, _) = Owner();

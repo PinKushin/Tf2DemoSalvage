@@ -2,6 +2,8 @@
 
 A standalone parser, text decompiler/compiler and 3D viewer for Team Fortress 2 `.dem` files — built to work on demos from any era of TF2's 18-year history, including ones Valve's own client updates have broken.
 
+![The viewer's window: a rocket fight on cp_process through a soldier's eyes, with the playback bar below and the list of demos at the right](docs/images/viewer.jpg)
+
 Independent project, not affiliated with Valve. Its goal is exact parity with the game, so it is
 written from Valve's published Source SDK 2013, the game's own shipped data, and disassembly of the
 shipped binaries — never leaked source — with the engine behavior it ports cited in the code. It is

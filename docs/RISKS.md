@@ -35252,7 +35252,22 @@ some point between the 2013 install and today, with no install in between to say
 league demo, whether its indices mean the 2013 table or today's cannot be told from the protocol. It
 needs either content snapshots from the years between or a dating signal inside the demo.
 
+### B380 2026-12-26: the same for 2009 to October 2013, except the hands of 2009 and 2010
+
+*Measured* (`docs/measurements/2026-12-26-hands-by-date.md`, 40 demos and two old installs): a demo from before Halloween 2013 gives the animations of the first-person hands
+by another list than today's, so a pistol taken out in May 2013 played the swing of a bat. `Data/sequence-eras-2011.txt` and `-2013.txt` hold those lists, and
+`SequenceEras.EraFor` picks by the protocol and, inside protocol 24, by whether the demo's schema has `CTFSpellBook`, which came with that Halloween.
+
+**The model is put in the demo's order, not the demo's numbers in the model's** (review 2, Gemini). `EntityModels.TranslateEraSequences`, below, ran at the draw, after the host had
+advanced the animation, asked whether it loops and fired its events by the untranslated number, and it translated a number the client's own prediction had written once too often. Now
+`StudioSequenceTable.InOrderOf` renumbers a model where it is loaded, for the host (`StudioModelFacts.NumberedAs`) and for the draw (`GameArchives.NumberedAs`), and nothing is
+translated. By the same code it holds for 2007 and 2008, whose animation events and pace were read by the wrong number until now; no 2007 or 2008 demo was looked at for that.
+**Still open**: the hands in demos of June 2009 to December 2010, whose lists no install we hold has; protocol 17, of which there is no demo.
+
 ### B380 FIXED 2026-09-11: an old demo's sequence numbers are translated into today's models, for 2007 and 2008
+
+*(How it is done was replaced on 2026-12-26, above: `EraSequenceTranslation`, `EntityModels.TranslateEraSequences` and `MomentScene.SequenceEra`, here and wherever this file names
+them, are gone.)*
 
 **The owner, looking at the result:** *"oooo seems good to be, the stick launcher isnt over the whole
 screen at least"*. That closes the symptom he reported, as he scoped it. Whether the 2008 launcher's
@@ -47827,6 +47842,34 @@ whose hash the demo recorded (`MapProvider.Installed(demo)`). So on a demo of a 
 or counts against the map answers for another map than the one drawn. `map-version` is the exception, and says which demos those
 are. **Fix shape**: `ProbeInstall` takes the demo and asks `Installed`; each probe that has a demo passes it.
 
+## B1048 — the list of demos beside the picture cannot be made wider or narrower (2026-12-26) — FIXED
+
+The owner, on the window's pictures: *"theres no way to resize the sidebar either, that needs filed as a bug"*. Its two columns were cut off at its fixed width,
+and so were the demos' names. Its left edge can be dragged now, the names take what the folders leave, and the width is kept (`cl_playlist_width`).
+Tests: `SetPlaylistWidth_AsTheEdgeIsDragged_IsSavedNoNarrowerThanAName`, `PlaylistEdge_Dragged_WidensTheListAndIsRemembered`.
+
+## B1047 — the tick counter's total was cut off until the window was resized (2026-12-26) — FIXED
+
+*Seen* in the first picture taken for the README: "tick 69650 /" and no total. The bar made room for the counter when the window changed size and not when the
+counter's text grew longer, as it does when a demo opens (`TransportBar`). It is also in Consolas now, the owner's idea, so every digit is as wide as another.
+Test: `SetDemoLength_OfALongDemo_KeepsTheWholeReadoutInTheBar`.
+
+## B1046 — a file larger than the memory, put in the TF2 or map folder, ends the viewer (2026-12-26) — OPEN
+
+*Read* (found by a reviewer): a map (`ViewerPresenter`, `MapHashes`), a mounted archive's directory (`VpkArchive.Open`), a loose or packed game file
+(`GameArchives.Read`) and `settings.cfg` are each read whole with no limit, and the callers catch what a broken file throws and not what a full memory does.
+A download is held to 256 MB, so it takes a file somebody put there themselves. *Fix to try*: a limit a kind, said as any other unreadable file.
+
+## B1045 — a map's own files could fill the memory from a few bytes (2026-12-26) — FIXED
+
+*Read and tested*: a map's zip holds the size of each file it packs, and the limit of 128 MB was asked of that size while a deflated one was unpacked to its end
+(`PakFile.Inflate`), so one that said 10 bytes could unpack to gigabytes. A particle file's count of elements made two lists that long before one was read
+(`DmxFile.Read`): 100 bytes, gigabytes. Both come with a map the viewer downloads (D32). Now a deflated or stored file that is not the size it says is refused,
+and a count the file has no room for. Found in review 1 and closed: a deflated entry that declares more than 1,032 bytes for each of its own is refused before room is
+made; an array of flags kept eight bytes for each byte of the file, for no reader, and keeps none; a blob's length near the largest int read before the file's start. An
+LZMA entry may still take the 128 MB it declares, once. Valve's own reader unpacks no deflated entry at all (`zip_utils.cpp:1200`); ours does, above Valve.
+Tests: `ReadFile_AnEntryOfAnotherSizeThanItDeclares_IsRefused`, `Read_MoreElementsThanTheFileCouldHold_IsRefusedWithoutRoomForThem`. In every beta so far.
+
 ## B1043 — a damaged building does not smoke or burn (2026-12-25) — OPEN
 
 *Read*: each client starts the effect itself as the building's health crosses 85, 65, 45 and 25 in a hundred of its most (`C_BaseObject::OnDataChanged`,
@@ -47845,7 +47888,7 @@ ghost, kart, melee-only and swimming curse conditions. `tf_taunt_first_person` t
 Here his view stays in his eyes through all of them. Noted as not built under B989 and B882, and found again in B1032's review.
 **Not established**: whether TF2's demo playback overrides it with the recorded view, which a film of TF2 on a point-of-view demo with a taunt settles.
 
-## B1041 — an old demo's weapon that today's TF2 no longer ships is drawn as Valve's ERROR sign (2026-12-25) — OPEN
+## B1041 — an old demo's weapon that today's TF2 no longer ships is drawn as Valve's ERROR sign (2026-12-25) — OPEN, gated parts merge (D278)
 
 *Observed*: `tf2-2009-build3862-spec-pov-cp_granary` at tick 3300, first person: the stock flamethrower is the red letters of `models/error.mdl`, over the
 top of the view. The demo names `models/weapons/v_models/v_flamethrower_pyro.mdl`, and no VPK or folder of today's TF2 has it. That is B157 doing
@@ -47857,8 +47900,15 @@ its own doubled slashes are taken out. Real ones: the flamethrower and the mache
 weapons (`xms_*_v`, `fob_*_v`), the Sticky Jumper, the Winger and Pretty Boy's in third person, the plate steak. A name in the precache is not yet a model
 on screen.
 
-*Two ways*: the period's own files, hosted as old maps are (D299), which also brings the animations their numbers belong to (B380's open half); or today's model for the
-same item, which looks wrong for its year and needs its numbers translated. The owner's to choose.
+**A hat's file moved and is still shipped** (2026-12-26). *Seen* by the owner in `20130518_0313_cp_granary_blu_blu` at tick 25: the letters on a scout. *Read*
+(the `carried` probe, today's `items_game.txt` and VPKs): he wears item 920, the Crone's Dome, precached as `models/player/items/all_class/witchhat_scout.mdl`, which is
+gone; today's item 920 is `models/workshop/player/items/all_class/witchhat/witchhat_%s.mdl`, which is there. The soldier's beard beside him, item 647, moved the same way.
+So for an item whose name is gone, today's schema names its model: no old file and, for one merged to the player's bones, no animation to translate. **Built for worn
+items** (`WeaponModels.Shipped`), on a player, on his corpse and on a spy's disguise; what it leaves out is in `docs/ABOVE-VALVE.md`. *Next*: ask it of every item in the
+13 demos' lists; what is left after that is what the two ways below are for.
+
+**Settled in D303**: today's model for the same item by default, with its numbers translated where they differ (B380's open half); and, off by default, an old TF2 folder of
+the user's own, which also brings the animations the numbers belong to.
 
 ## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); seven of `cp_snakewater_final1` hosted, the rest to be looked for
 

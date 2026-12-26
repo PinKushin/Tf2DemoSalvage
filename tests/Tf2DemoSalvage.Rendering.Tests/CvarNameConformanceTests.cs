@@ -85,6 +85,12 @@ public sealed class CvarNameConformanceTests
             "D210. Follows `cl_game_folder` above: whether the viewer asks for it at startup, which " +
             "the engine never does.",
 
+        ["cl_dark_window"] =
+            "D302. The colors of the window round the picture, which the engine does not have.",
+
+        ["cl_playlist_width"] =
+            "B1048. How wide the window's list of demos is, which the engine does not have.",
+
         ["demo_retimeview"] =
             "D238, an addition above `CDemoPlayer::InterpolateViewpoint`: the recorded origin on the packets' server " +
             "ticks rather than their arrival stamps (finding 106). The engine has no such step, so no name to adopt; " +

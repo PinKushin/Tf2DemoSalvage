@@ -217,12 +217,13 @@ public static class ProbeInstall
     /// <summary>The model facts the viewer decodes a demo with: its level's, the map's pakfile first (B873 part 2).</summary>
     /// <param name="file">The whole demo file, whose header names the map.</param>
     /// <param name="game">The install.</param>
-    /// <returns>`ViewerPresenter`'s `game.ModelFactsAt(map, log)`, with the map found by <see cref="Map"/>.</returns>
+    /// <returns>`ViewerPresenter`'s `game.ModelFactsAt(map, log)`, with the map found by <see cref="Map"/>, numbered as `DecodedDemo` has them.</returns>
     public static StudioModelFacts LevelFacts(ReadOnlyMemory<byte> file, GameContent game)
     {
         ArgumentNullException.ThrowIfNull(game);
 
-        return game.ModelFactsAt(Map(Core.Container.DemoHeader.Parse(file.Span).MapName), NullLogger.Instance);
+        return game.ModelFactsAt(Map(Core.Container.DemoHeader.Parse(file.Span).MapName), NullLogger.Instance)
+            .NumberedAs(SequenceEras.Shipped.OrderOf(ItemLookAhead.Collect(file)));
     }
 
     // Says NoInstall when no folder was found; whether it said so.

@@ -276,6 +276,7 @@ public sealed class LoadedMap
         BspLightSamples? lightSamples = null;
         HashSet<string> decalMaterials = new(StringComparer.OrdinalIgnoreCase);
         GameArchives content = game.Archives;
+        Func<string, IReadOnlyList<EraSequence>?>? order = SequenceEras.Shipped.OrderOf(items);
 
         if (precached is not null)
         {
@@ -339,7 +340,7 @@ public sealed class LoadedMap
                 // Loading during playback would grow that table and force a re-upload mid-match.
                 assets = MapAssets.Load(
                     bytes,
-                    content,
+                    content.NumberedAs(order),
                     textureQuality,
                     // The tables are the pre-read's (D283 group G 3c).
                     DemoModels.Needed(precached, items, game),

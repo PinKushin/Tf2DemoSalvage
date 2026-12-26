@@ -31,6 +31,14 @@ public sealed class StudioModelFacts(
     /// </summary>
     public Func<string, byte[]?> Reader => readFile;
 
+    /// <summary>These facts for a demo of an older TF2: the same files, their animations numbered as they were then (B380).</summary>
+    /// <param name="order">A model's list of that time by its path, null for one that did not differ; null for a demo of today's.</param>
+    /// <returns>Facts with a cache of their own; these ones for null.</returns>
+    public StudioModelFacts NumberedAs(Func<string, IReadOnlyList<EraSequence>?>? order) =>
+        order is null ? this : new StudioModelFacts(readFile, weapons) { SequenceOrder = order };
+
+    private Func<string, IReadOnlyList<EraSequence>?>? SequenceOrder { get; init; }
+
     /// <summary>The per-path header cache.</summary>
     private ConcurrentDictionary<string, ModelFacts?> Cache { get; } = new(StringComparer.Ordinal);
 
@@ -61,7 +69,7 @@ public sealed class StudioModelFacts(
 
         try
         {
-            return Cache.GetOrAdd(modelPath, readFile(modelPath) is { } root ? Read(root) : null);
+            return Cache.GetOrAdd(modelPath, readFile(modelPath) is { } root ? Read(root, SequenceOrder?.Invoke(modelPath)) : null);
         }
         catch (Exception failure) when (failure is InvalidDataException or IOException)
         {
@@ -114,7 +122,7 @@ public sealed class StudioModelFacts(
         return sequence => (uint)sequence < (uint)fades.Length ? fades[sequence] : default;
     }
 
-    private ModelFacts Read(byte[] root)
+    private ModelFacts Read(byte[] root, IReadOnlyList<EraSequence>? era)
     {
         StudioModelInfo model = StudioModel.Read(root);
 
@@ -122,7 +130,7 @@ public sealed class StudioModelFacts(
         List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups =
             [.. files.Select((file, group) => (group, StudioSequences.Read(file)))];
 
-        StudioSequenceTable table = StudioSequenceTable.Merge(groups);
+        StudioSequenceTable table = StudioSequenceTable.Merge(groups).InOrderOf(groups, era);
 
         (IReadOnlyList<StudioPoseParameter> pose, IReadOnlyList<IReadOnlyList<int>> masterPose) =
             StudioPoseParameterMerge.Merge([.. files.Select(file => StudioSequences.PoseParameters(file))]);

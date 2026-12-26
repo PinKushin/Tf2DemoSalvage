@@ -2,13 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Text;
+
+using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
-
-/// <summary>One sequence of an old install's model: its label and its activity.</summary>
-/// <param name="Label">The sequence's name, which is what it is matched to today by.</param>
-/// <param name="Activity">Its activity, or empty — the fallback key when the label is gone today.</param>
-public readonly record struct EraSequence(string Label, string Activity);
 
 /// <summary>
 /// The sequence lists older TF2 installs shipped, for the models whose lists differ from today's
@@ -22,21 +22,22 @@ public readonly record struct EraSequence(string Label, string Activity);
 /// what this carries: labels and activities, never Valve's meshes or animation data (D160).
 ///
 /// **Which era a demo belongs to comes from its network protocol**, by the table's own
-/// <c>protocol</c> lines. A protocol with no line — 24, which runs from 2013 to today — has no table
-/// yet, and its demos are read against today's files as before.
+/// <c>protocol</c> lines, and where one protocol spans a change, as 24 does from 2013 to today, from a
+/// server class its schema has only after it. A demo no line names is read against today's files.
 /// </remarks>
 public sealed class SequenceEras
 {
-    private const string ResourceName = "Tf2DemoSalvage.Scene.sequence-eras.txt";
+    /// <summary>What the name of every table under `Data` begins with: one with the protocols, and one for each era too long to stand in it.</summary>
+    private const string ResourcePrefix = "Tf2DemoSalvage.Scene.sequence-eras";
 
     private static readonly Lazy<SequenceEras> ShippedTable = new(LoadShipped);
 
-    private readonly Dictionary<int, string> _eraByProtocol;
+    private readonly Dictionary<int, (string Era, string? Until)> _eraByProtocol;
 
     private readonly Dictionary<string, Dictionary<string, IReadOnlyList<EraSequence>>> _models;
 
     private SequenceEras(
-        Dictionary<int, string> eraByProtocol,
+        Dictionary<int, (string Era, string? Until)> eraByProtocol,
         Dictionary<string, Dictionary<string, IReadOnlyList<EraSequence>>> models)
     {
         _eraByProtocol = eraByProtocol;
@@ -56,7 +57,7 @@ public sealed class SequenceEras
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        Dictionary<int, string> eraByProtocol = [];
+        Dictionary<int, (string Era, string? Until)> eraByProtocol = [];
         Dictionary<string, Dictionary<string, IReadOnlyList<EraSequence>>> models =
             new(StringComparer.OrdinalIgnoreCase);
 
@@ -80,15 +81,15 @@ public sealed class SequenceEras
                 // Stryker disable all : a mutant that empties the guard body leaves 'protocol'
                 // unassigned below (CS0165), and Safe Mode then drops every mutation in this
                 // method — B410.
-                if (words.Length != 3 ||
+                if (words is not [_, _, _] and not [_, _, _, "until", _] ||
                     !int.TryParse(words[1], NumberStyles.None, CultureInfo.InvariantCulture, out int protocol))
                 {
-                    throw new InvalidDataException($"Line {number} is not 'protocol <number> <era>': {line}");
+                    throw new InvalidDataException($"Line {number} is not 'protocol <number> <era> [until <class>]': {line}");
                 }
 
                 // Stryker restore all
 
-                eraByProtocol[protocol] = words[2];
+                eraByProtocol[protocol] = (words[2], words.Length > 3 ? words[4] : null);
                 continue;
             }
 
@@ -131,21 +132,37 @@ public sealed class SequenceEras
         return new SequenceEras(eraByProtocol, models);
     }
 
-    /// <summary>The era a demo's network protocol selects, or null when the table has none for it.</summary>
+    /// <summary>The era a demo was recorded in, or null when the table has none for it: today's.</summary>
     /// <param name="networkProtocol">The protocol the demo's header declares.</param>
+    /// <param name="serverClasses">The names of its schema's server classes (<c>dem_datatables</c>); none tells nothing, and is read as today's.</param>
     /// <returns>The era's name, or null.</returns>
-    public string? EraFor(int networkProtocol) =>
-        _eraByProtocol.TryGetValue(networkProtocol, out string? era) ? era : null;
+    /// <exception cref="ArgumentNullException"><paramref name="serverClasses"/> is null.</exception>
+    public string? EraFor(int networkProtocol, IReadOnlySet<string> serverClasses)
+    {
+        ArgumentNullException.ThrowIfNull(serverClasses);
+
+        return _eraByProtocol.TryGetValue(networkProtocol, out (string Era, string? Until) line) &&
+            (line.Until is null || (serverClasses.Count > 0 && !serverClasses.Contains(line.Until)))
+                ? line.Era
+                : null;
+    }
+
+    /// <summary>The order each model's animations stood in when a demo was recorded, for whoever loads the model.</summary>
+    /// <param name="demo">What the demo carries, its protocol and its server's classes among it.</param>
+    /// <returns>A model's old list by its path, null for one that did not differ; null altogether for a demo of today's order.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="demo"/> is null.</exception>
+    public Func<string, IReadOnlyList<EraSequence>?>? OrderOf(CarriedItems demo)
+    {
+        ArgumentNullException.ThrowIfNull(demo);
+
+        return EraFor(demo.NetworkProtocol, demo.ServerClasses) is { } era ? path => For(era, path) : null;
+    }
 
     /// <summary>A model's sequence list in an era, or null when it did not differ from today's.</summary>
     /// <param name="era">The era's name.</param>
     /// <param name="modelPath">The model, as the demo or the archives name it.</param>
     /// <returns>The old list, index by index, or null.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <remarks>
-    /// **Asked per prop per frame, so it allocates nothing on the common path**: a path with no
-    /// backslash is looked up as it is, and the dictionaries ignore case.
-    /// </remarks>
     public IReadOnlyList<EraSequence>? For(string era, string modelPath)
     {
         ArgumentNullException.ThrowIfNull(era);
@@ -161,65 +178,17 @@ public sealed class SequenceEras
 
     private static SequenceEras LoadShipped()
     {
-        using Stream stream = typeof(SequenceEras).Assembly.GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidOperationException(
-                $"{ResourceName} is not embedded in {typeof(SequenceEras).Assembly.GetName().Name}.");
+        StringBuilder text = new();
 
-        using StreamReader reader = new(stream);
-
-        return Parse(reader.ReadToEnd());
-    }
-}
-
-/// <summary>Takes an old demo's sequence number to today's model (B380, D160).</summary>
-public static class EraSequenceTranslation
-{
-    /// <summary>Translates one sequence number.</summary>
-    /// <param name="era">The model's sequence list in the demo's era.</param>
-    /// <param name="sequence">The number the demo networked.</param>
-    /// <param name="byLabel">Today's model: the index of the sequence with a label, or −1.</param>
-    /// <param name="byActivity">Today's model: the first index with an activity, or −1.</param>
-    /// <returns>Today's index for the same animation, or −1 when today's model has none.</returns>
-    /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <remarks>
-    /// **By label first**: the old index names a label, and today's model is asked for that label as
-    /// <c>LookupSequence</c> would. **Then by activity**, where the label is gone — the melee
-    /// <c>swing</c> became <c>swing_a</c> to <c>swing_c</c> — because the activity is what the server
-    /// asked for (<c>SendWeaponAnim( ACT_VM_HITCENTER )</c>). The engine picks among several sequences
-    /// of one activity by weighted random (<c>SelectWeightedSequence</c>); this takes the first, which
-    /// is a named divergence.
-    ///
-    /// **−1 rather than the old index when nothing answers.** An index past the old list named nothing
-    /// even then, and keeping a number whose meaning has changed would play an animation no part of the
-    /// demo asked for; −1 is what <c>StudioSequenceTable.At</c> answers null for.
-    /// </remarks>
-    public static int Translate(
-        IReadOnlyList<EraSequence> era,
-        int sequence,
-        Func<string, int> byLabel,
-        Func<string, int> byActivity)
-    {
-        ArgumentNullException.ThrowIfNull(era);
-        ArgumentNullException.ThrowIfNull(byLabel);
-        ArgumentNullException.ThrowIfNull(byActivity);
-
-        if (sequence < 0 || sequence >= era.Count)
+        foreach (string name in typeof(SequenceEras).Assembly.GetManifestResourceNames().Where(static name => name.StartsWith(ResourcePrefix, StringComparison.Ordinal)))
         {
-            return -1;
+            using Stream stream = typeof(SequenceEras).Assembly.GetManifestResourceStream(name)!;
+            using StreamReader reader = new(stream);
+            text.Append(reader.ReadToEnd()).Append('\n');
         }
 
-        EraSequence old = era[sequence];
-
-        if (old.Label.Length > 0 && byLabel(old.Label) is >= 0 and int named)
-        {
-            return named;
-        }
-
-        if (old.Activity.Length > 0 && byActivity(old.Activity) is >= 0 and int acted)
-        {
-            return acted;
-        }
-
-        return -1;
+        return text.Length > 0
+            ? Parse(text.ToString())
+            : throw new InvalidOperationException($"No {ResourcePrefix} table is embedded in {typeof(SequenceEras).Assembly.GetName().Name}.");
     }
 }

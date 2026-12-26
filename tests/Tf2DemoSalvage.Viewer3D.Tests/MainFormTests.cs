@@ -27,6 +27,29 @@ namespace Tf2DemoSalvage.Viewer3D.Tests;
 [NonParallelizable]
 public sealed class MainFormTests
 {
+    /// <remarks>B1048. The width goes back at the end: the settings file is the whole run's.</remarks>
+    [Test]
+    public void PlaylistEdge_Dragged_WidensTheListAndIsRemembered()
+    {
+        using MainForm form = new() { Width = 1280 };
+        Control playlist = Find(form, MainForm.PlaylistId).ShouldNotBeNull();
+        Splitter edge = Find(form, MainForm.PlaylistEdgeId).ShouldBeOfType<Splitter>();
+        int before = edge.SplitPosition;
+
+        try
+        {
+            edge.SplitPosition = before + 150;
+
+            playlist.Width.ShouldBe(before + 150);
+            using MainForm next = new() { Width = 1280 };
+            Find(next, MainForm.PlaylistId).ShouldNotBeNull().Width.ShouldBe(before + 150);
+        }
+        finally
+        {
+            edge.SplitPosition = before;
+        }
+    }
+
     [Test]
     public void MainForm_EveryAddressableControl_HasAnAutomationId()
     {

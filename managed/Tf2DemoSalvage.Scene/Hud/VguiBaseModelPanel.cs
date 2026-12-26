@@ -610,7 +610,7 @@ public class VguiBaseModelPanel : VguiMdlPanel
     /// </summary>
     /// <param name="animation">The animation to play.</param>
     /// <remarks>
-    /// **Activity is an EXACT scan, not the weighted selection <c>SequenceWithActivity</c> does.**
+    /// **Activity is an EXACT scan, not the weighted selection <c>SelectWeightedSequence</c> does.**
     /// <c>FindSequenceFromActivity</c> (:229-244) walks <c>pStudioHdr-&gt;pSeqdesc(i)</c> in order and returns the
     /// first whose <c>pszActivityName()</c> matches — no weight, no randomness — so this scans
     /// <see cref="StudioMergedModel.Groups"/>'s group 0 the same way rather than reusing the weighted lookup,
