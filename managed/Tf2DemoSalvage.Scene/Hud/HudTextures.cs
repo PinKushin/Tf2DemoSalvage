@@ -8,8 +8,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 
 /// <summary>`CHudTexture` (game/client/hud.h:37, hud.cpp:585): one icon — a sub-rectangle of a texture, or one character of a font.</summary>
 /// <remarks>
-/// A font icon's size is measured once, when <see cref="HudTextures"/> sets it up (`CHud::SetupNewHudTexture`,
-/// hud.cpp:708), and is never measured again — `RefreshHudTextures` updates only texture icons.
+/// A font icon's size is measured when <see cref="HudTextures"/> sets it up (`CHud::SetupNewHudTexture`, hud.cpp:708), and again at every reload of
+/// the HUD's scheme, a new screen size among them (<see cref="HudTextures.Refresh"/>).
 /// </remarks>
 public sealed class HudTexture
 {
@@ -17,7 +17,7 @@ public sealed class HudTexture
     public required string ShortName { get; init; }
 
     /// <summary>`szTextureFile`: the material, or the scheme font's name for a font icon.</summary>
-    public required string TextureFile { get; init; }
+    public required string TextureFile { get; set; }
 
     /// <summary>`bRenderUsingFont`.</summary>
     public bool RenderUsingFont { get; init; }
@@ -193,6 +193,43 @@ public sealed class HudTextures
         return textures;
     }
 
+    /// <summary>
+    /// `CHud::RefreshHudTextures` (hud.cpp:804-872), which `CBaseViewport::ReloadScheme` calls (baseviewport.cpp:748): each icon held takes its file and
+    /// rectangle from the scripts as they are now, a new name is not added, and every font icon, a weapon's too, is measured again.
+    /// </summary>
+    /// <param name="context">The HUD's scheme context, as reloaded.</param>
+    public void Refresh(VguiContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        Func<string, byte[]?> read = context.Read ?? (_ => null);
+        List<HudTexture> now = [.. Read(read, "scripts/hud_textures"), .. Read(read, "scripts/mod_textures")];
+
+        foreach (HudTexture texture in now)
+        {
+            if (GetIcon(texture.ShortName) is not { } icon)
+            {
+                continue;
+            }
+
+            icon.TextureFile = texture.TextureFile;
+
+            if (!icon.RenderUsingFont)
+            {
+                icon.Rc = texture.Rc;
+                SetUp(icon, context);
+            }
+        }
+
+        foreach (HudTexture icon in _icons.Values)
+        {
+            if (icon.RenderUsingFont)
+            {
+                SetUp(icon, context);
+            }
+        }
+    }
+
     /// <summary>`GetIcon`.</summary>
     /// <param name="name">The short name.</param>
     /// <returns>The icon, or null.</returns>
@@ -293,7 +330,7 @@ public sealed class HudTextures
         }
     }
 
-    /// <summary>`SetupNewHudTexture` (hud.cpp:708): a font icon's font and size measured now and never again; a texture icon's texture loaded now.</summary>
+    /// <summary>`SetupNewHudTexture` (hud.cpp:708): a font icon's font and size measured now; a texture icon's texture loaded now.</summary>
     private static void SetUp(HudTexture texture, VguiContext context)
     {
         if (!texture.RenderUsingFont)

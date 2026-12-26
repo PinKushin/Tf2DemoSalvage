@@ -103,7 +103,8 @@ public sealed class DocumentPictureUiTests
         }
 
         ViewerApplication viewer = ViewerApplication.Launch(variables, askForGameFolder: false, [demo, "--tick", tick, .. commands]);
-        bool drawn = Retry.WhileFalse(() => viewer.Count(WindowThreadWatch.ReportLine) > 0, TimeSpan.FromSeconds(300)).Result;
+        // 65,920 ticks are replayed for the first frame: 2 to 5 minutes, and once more than 5 with other work on the machine.
+        bool drawn = Retry.WhileFalse(() => viewer.Count(WindowThreadWatch.ReportLine) > 0, TimeSpan.FromMinutes(10)).Result;
 
         if (!drawn)
         {

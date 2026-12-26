@@ -2,6 +2,8 @@
 
 ## Changes after 0.1.0-beta.74, not released yet
 
+- **The viewer no longer closes by itself after its window was resized (B1060).** If the picture had changed size while a demo was open, the first voice heard after that could end the viewer without a word. Every version since beta.66 could do it. After a change of size the HUD's icons and cut-off texts are also measured again for the new size, as TF2 does, and the "You were killed by" panel no longer appears by itself.
+- **A HUD picked from the *Hud* menu is drawn at once (B1062).** It used to wait until the window changed size, and then came mixed with the old HUD's icons and fonts. The picture stands still for a moment while it changes, as after a jump, and the latest chat and kill feed lines stay on screen.
 - **The window is dark (D302).** The menus, buttons and the list of demos are dark now. *View > Dark window* changes that to light and back, from the next start.
 - **The list of demos can be made wider (B1048).** Drag its left edge; the viewer remembers the width, and a demo's name uses the room.
 - **The tick counter shows the demo's length again (B1047).** On a long demo it was cut off at the window's edge until you resized the window. Its digits are all as wide as each other now, so it stands still while a demo plays.

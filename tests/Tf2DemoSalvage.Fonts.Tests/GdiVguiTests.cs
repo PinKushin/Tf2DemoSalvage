@@ -33,6 +33,22 @@ public sealed partial class GdiVguiTests
         GdiObjects().ShouldBe(before);
     }
 
+    /// <summary>B1060: a font given back says so. Its bitmap is freed memory, whose reading ended the whole viewer.</summary>
+    [Test]
+    public void GetCharRgba_AFontThatWasGivenBack_ThrowsRatherThanReadsItsBitmap()
+    {
+        using GdiVgui gdi = new();
+        VguiWin32Font font = VguiWin32Font.Create(gdi, new VguiFont("Arial", 20, 400, 0, 0, 0, 1f, 1f)).ShouldNotBeNull();
+        byte[] cell = new byte[32 * 32 * 4];
+        font.GetCharRgba('A', 32, 32, cell);
+        cell.ShouldContain(static level => level != 0, "the control: it draws while it is held");
+
+        font.Release();
+
+        Should.Throw<ObjectDisposedException>(() => font.GetCharRgba('A', 32, 32, cell));
+        Should.NotThrow(font.Release, "giving it back twice is nothing");
+    }
+
     private static uint GdiObjects() => GetGuiResources(GetCurrentProcess(), GrGdiObjects);
 
     [LibraryImport("user32.dll")]
