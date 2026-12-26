@@ -1,5 +1,13 @@
 # Tf2DemoSalvage 0.1.0-beta.74
 
+## Unreleased
+
+**What was compared with TF2 and what was not.** One spawn room, one shot in a closed room and one fight were set beside TF2's own films of the same demos. Underwater sound, open places and the echoes a map asks for by name were not, and nobody has listened to any of it yet.
+
+- **Rooms echo as they do in TF2 (B1020).** TF2 measures the room you stand in and sends part of nearly every sound through an echo made for it, so a tunnel, a yard and a closet sound different, and everything is muffled under water. The viewer had none of that, and sounds indoors were louder and drier. It now does the same, in playback and in movies, with the echoes in your own TF2's files. In a spawn room every part of the sound, from the lowest hum to the highest hiss, is within 0.2 dB of TF2's and the echo comes at the same moment; a shot in a closed room echoes at TF2's time in each ear; and a fight is within 0.3 dB of TF2's in all but its first two seconds (docs/measurements/2026-12-26-room-echo-beside-tf2.md).
+- **TF2's settings for it work.** `dsp_enhance_stereo`, which mastercomfig turns on, `dsp_slow_cpu`, `dsp_volume` and the rest are read from your config; the user guide lists them. A demo a player recorded sets most of them itself, in TF2 and here, so it has no underwater effect.
+- **The viewer mixes its own sound now, as TF2 does (D304).** It prepares sound about a tenth of a second ahead, so a very slow frame can leave a short gap where the sound used to play on.
+
 ## Changes in 0.1.0-beta.74
 
 **What was compared with TF2 and what was not.** The loudness of a gunshot by distance and through a wall, the recorder's own shots, a pyro's own flame and airblast, a minigun, a flame and an airblast heard from across a room, a pipe's and a crit sticky's trail, and syringes and the fireball were set beside films TF2 made of the same demos. TF2's room echo is still missing, so a room sounds different here (B1020). Nobody has listened to a whole fight yet, and nobody has opened the new movie file in a video editor.
@@ -1392,8 +1400,9 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   51 effects are drawn as if one of their two fades were always full, most likely a Phlogistinator's stream, a rocket jump's smoke and the Loose Cannon's charge (B1040);
   the dust a bullet throws up is too bright (B1030);
   the loose bottles, cans and cones a map leaves to each player's own TF2 are not there (B1037).
-- **Sound (beta.73), open:**
-  the echo of the room is missing: TF2 plays nearly every sound through the reverb of the room you are in, so indoors the viewer is drier: 1.3 dB louder in one spawn room (docs/measurements/2026-12-25-spawn-room-mix.md), and a shot in a closed room comes straight at you more than twice as loud as in TF2, which sends the rest of it round the room (B1020, docs/measurements/2026-12-25-sound-behind-a-wall.md);
+- **Sound, open:**
+  after a jump, the map's hums take the echo of the room you land in, where playing there keeps that of the room they began in; in the recorder's own eyes this is right (B1051);
+  a few parts of TF2's room echo that none of its own files use are missing, so a custom `dsp_presets.txt` that does can sound different (B1052);
   `snd_soundmixer` typed or bound while a demo plays does nothing (B1022).
 - **Jumps and playback (beta.72), open:**
   a first jump into a part of the demo the viewer has not read yet freezes the last frame until it has read it, as TF2's does (D292); on `z1800` that is up to 30 to 34 seconds at the start of a 57,551-tick match, and TF2's own skip is faster (docs/measurements/2026-12-22-d292-jump-ahead.md);
