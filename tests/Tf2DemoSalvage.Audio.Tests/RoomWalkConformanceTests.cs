@@ -14,8 +14,8 @@ namespace Tf2DemoSalvage.Audio.Tests;
 ///
 /// <code>
 /// 0x1800229e0  a frame: nothing within 0.25 s of host_time of the last change; three rays; a finished walk is judged when all rooms were asked
-/// 0x1800241e0  a walk begins unless the floor is more than 72 below; its centre is set from the floor when that was struck and is no sky
-/// 0x180023fb0  the centre: floor + 129 under more than 128 units, + 113 under more than 112, else 1 under the ceiling
+/// 0x1800241e0  a walk begins unless the floor is more than 72 below; its center is set from the floor when that was struck and is no sky
+/// 0x180023fb0  the center: floor + 129 under more than 128 units, + 113 under more than 112, else 1 under the ceiling
 /// 0x180024500  a ray: world only; under 8 again with props where it met nothing or sky. Sky, or nothing past 2,400 up, is open
 /// 0x180023b90  a hit: its length, but for 8 to 18 the height of its higher end over the floor there
 /// 0x1800220a0  the reduction: the pair of spans with the larger area, or the longest span where the areas are within a quarter
@@ -252,6 +252,215 @@ public sealed class RoomWalkConformanceTests
         walk.Settle(new Vector3(0, 0, 64), 0.0, new Box(new Vector3(-150, -250, 0), new Vector3(150, 250, 200)).Trace);
 
         walk.Preset.ShouldBe(60);
+    }
+
+    /// <summary>
+    /// A jump that lands while a walk's rooms are still being asked, one having been seen: neither that nor how many were asked counts at the
+    /// landing. Here the room left was seen, and is 7,000 units away.
+    /// </summary>
+    [Test]
+    public void Settle_InTheMiddleOfAsking_JudgesByTheLandingAlone()
+    {
+        RoomWalk walk = new(Presets());
+        Vector3 here = new(0, 0, 64);
+        Walk(walk, here, 1.0, Small);
+
+        // The seventh frame sees the room it is in and stops there.
+        Walk(walk, here, 2.0, Small, frames: 7);
+        walk.Settle(new Vector3(5000, 5000, 64), 3.0, Large.Trace);
+
+        walk.Preset.ShouldBe(61);
+    }
+
+    /// <summary>
+    /// A clear forgets the preset and not the room it was: one much like it is it still, and has its preset again. TF2 leaves
+    /// `dsp_automatic` at 0 there (<c>I:0x180022f0f</c> writes nothing), dry until a room unlike it (docs/ABOVE-VALVE.md).
+    /// </summary>
+    [Test]
+    public void Settle_AfterAClearInARoomLikeTheLast_HasItsPresetAgain()
+    {
+        RoomWalk walk = new(Presets());
+        Walk(walk, new Vector3(0, 0, 64), 1.0, Small);
+        walk.Preset = 0;
+
+        walk.Settle(new Vector3(3000, 0, 64), 2.0, new Box(new Vector3(2850, -250, 0), new Vector3(3150, 250, 200)).Trace);
+
+        walk.Preset.ShouldBe(60);
+    }
+
+    /// <summary>A frame ends at a room it sees, so the walk that found one is judged a frame later than the walk that found none.</summary>
+    [Test]
+    public void Step_ARoomInSight_EndsTheFrame()
+    {
+        RoomWalk walk = new(Presets());
+        Vector3 here = new(0, 0, 64);
+        Walk(walk, here, 1.0, Small);
+        walk.Preset = 0;
+
+        Walk(walk, here, 2.0, Small, frames: 7);
+        walk.Preset.ShouldBe(0);
+        Walk(walk, here, 2.0, Small, frames: 1);
+
+        walk.Preset.ShouldBe(60);
+    }
+
+    /// <summary>Two rooms in sight, 200 units apart: the one with the larger floor, whichever was met first.</summary>
+    [TestCase(false, 61)]
+    [TestCase(true, 60)]
+    public void Step_TwoRoomsInSight_TakesTheLarger(bool largerFirst, int preset)
+    {
+        RoomWalk walk = new(Presets());
+        Box little = Small;
+        Box large = new(new Vector3(-900, -900, 0), new Vector3(900, 900, 200));
+        walk.Settle(new Vector3(0, 0, 64), 1.0, Unseen(largerFirst ? large : little));
+        walk.Settle(new Vector3(100, 0, 64), 2.0, Unseen(largerFirst ? little : large));
+        walk.Preset.ShouldBe(61);
+
+        walk.Settle(new Vector3(50, 0, 64), 3.0, little.Trace);
+
+        walk.Preset.ShouldBe(preset);
+    }
+
+    /// <summary>Forty are kept, and the next is written over the first.</summary>
+    [Test]
+    public void Settle_PastFortyRooms_WritesOverTheFirst()
+    {
+        RoomWalk walk = new(Presets());
+
+        for (int room = 0; room < 42; room++)
+        {
+            float side = room % 2 == 0 ? 150f : 900f;
+            Vector3 middle = new(room * 10000f, 0f, 0f);
+
+            walk.Settle(middle + new Vector3(0, 0, 64), room, new Box(middle + new Vector3(-side, -side, 0), middle + new Vector3(side, side, 200)).Trace);
+
+            walk.Preset.ShouldBe(60 + (room % 40));
+        }
+    }
+
+    /// <summary>A side the world leaves open and a prop closes: a horizontal ray that met nothing asks again, with the props.</summary>
+    [Test]
+    public void Step_AWallThatIsAProp_CountsForTheHorizontalRays() =>
+        Measured((from, to, props) => !props && to.X > from.X + 1f && IsLevel(from, to) ? Nothing : Small.Trace(from, to, props))
+            .ShouldBe((103, 25f, 500f / 12f, 200f / 12f, 2));
+
+    /// <summary>A ray that meets nothing is open where it went more than 2,400 up, and so out of doors, and is only long where it did not.</summary>
+    [TestCase(false, 103)]
+    [TestCase(true, 127)]
+    public void Step_NothingOverhead_IsOutOfDoors(bool open, int template) =>
+        Measured((from, to, props) => open && IsUp(from, to) ? Nothing : Small.Trace(from, to, props)).Template.ShouldBe(template);
+
+    /// <summary>
+    /// A side open to the sky is 1 away and reflects nothing: 1 and 150 wide, and one opening makes it an open courtyard.
+    /// </summary>
+    [Test]
+    public void Step_ASideOpenToTheSky_IsAsNearAsCanBe()
+    {
+        (int template, float width, float length, float _, int _) = Measured((from, to, props) =>
+        {
+            RoomHit met = Small.Trace(from, to, props);
+
+            return met with { Sky = IsUp(from, to) || (IsLevel(from, to) && Vector3.Lerp(from, to, met.Fraction).X > 149f) };
+        });
+
+        (template, width, length).ShouldBe((127, 151f / 12f, 500f / 12f));
+    }
+
+    /// <summary>
+    /// How high a ray that looks up came is taken over the floor under its end: 700 for one that meets the ceiling at 200 over a moat 500 deep,
+    /// and it is no matter how long the ray was.
+    /// </summary>
+    [Test]
+    public void Step_AMoatByTheWalls_MakesTheRoomHigher() =>
+        Measured((from, to, props) => to.Z < from.Z && Math.Abs(from.X) > 100f ? new RoomHit((from.Z + 500f) / (from.Z - to.Z), false, false, 0.7f) : Small.Trace(from, to, props))
+            .Height.ShouldBe(700f / 12f, 0.1f);
+
+    /// <summary>
+    /// One ray up that meets what reflects nothing makes the whole ceiling's 0: five sixths of 0.59 are 0.49, a class lower.
+    /// </summary>
+    [TestCase(false, 2)]
+    [TestCase(true, 1)]
+    public void Step_AHoleInTheCeiling_ReflectsNothing(bool hole, int reflects) =>
+        Measured((from, to, props) => Small.Trace(from, to, props) with { Reflectivity = hole && to.Y < from.Y - 1f && !IsLevel(from, to) ? 0f : 0.59f })
+            .Reflect.ShouldBe(reflects);
+
+    /// <summary>
+    /// The two pairs of spans: 400 by 400 straight, and 450 long turned. Turned by 300 its area is 0.84 of the other's, near enough for the longest
+    /// span to choose; by 200 it is 0.56, and the larger area does.
+    /// </summary>
+    [TestCase(300f, 300f, 450f)]
+    [TestCase(200f, 400f, 400f)]
+    public void Step_TwoPairsOfSpans_AreChosenByAreaOrLength(float turned, float width, float length)
+    {
+        (int _, float wide, float far, float _, int _) = Measured((from, to, props) =>
+        {
+            Vector3 along = to - from;
+
+            if (!IsLevel(from, to))
+            {
+                return Small.Trace(from, to, props);
+            }
+
+            // Along x times along y: none for a ray along one of them, and below 0 for the first pair of the turned.
+            float span = (along.X * along.Y) switch
+            {
+                < -1f => turned,
+                > 1f => 450f,
+                _ => 400f,
+            };
+
+            return new RoomHit(((span / 2f) + 0.5f) / along.Length(), false, false, 0.7f);
+        });
+
+        (wide, far).ShouldBe((width / 12f, length / 12f));
+    }
+
+    /// <summary>Under a ceiling of 100 where the room is higher, 0.8 of it is still the room and less is a ledge: nothing is found.</summary>
+    [TestCase(120f, 60)]
+    [TestCase(130f, 0)]
+    public void Step_UnderALowCeiling_FindsOnlyARoomNearlyAsLow(float height, int preset)
+    {
+        RoomWalk walk = new(Presets());
+        Box room = new(new Vector3(-150, -250, 0), new Vector3(150, 250, height));
+        Box ledge = room with { High = room.High with { Z = 100f } };
+
+        walk.Settle(new Vector3(0, 0, 64), 1.0, (from, to, props) => (IsUp(from, to) ? ledge : room).Trace(from, to, props));
+
+        walk.Preset.ShouldBe(preset);
+    }
+
+    private static readonly RoomHit Nothing = new(1f, Solid: false, Sky: false, 0f);
+
+    private static Box Small => new(new Vector3(-150, -250, 0), new Vector3(150, 250, 200));
+
+    private static Box Large => new(new Vector3(4000, 4000, 0), new Vector3(6000, 6000, 300));
+
+    private static bool IsUp(Vector3 from, Vector3 to) => to.Z > from.Z + 1f && new Vector2(to.X - from.X, to.Y - from.Y).Length() < 1f;
+
+    private static bool IsLevel(Vector3 from, Vector3 to) => Math.Abs(to.Z - from.Z) < 1f;
+
+    /// <summary>A box from which no room remembered is in sight: only those lines are so short.</summary>
+    private static RoomTrace Unseen(Box box) => (from, to, props) => Vector3.Distance(from, to) < 500f ? new RoomHit(0.5f, false, false, 0.7f) : box.Trace(from, to, props);
+
+    /// <summary>
+    /// What a walk from the middle of the small box makes of the lines it is given: the template its room was made from, its sides in feet, and the class
+    /// of its reflectivity. Every template here says its own number, asks for the room's own sides, and has a cutoff the class is read from.
+    /// </summary>
+    private static (int Template, float Width, float Length, float Height, int Reflect) Measured(RoomTrace trace)
+    {
+        StringBuilder script = new();
+
+        for (int number = 0; number < 136; number++)
+        {
+            script.Append("{ ").Append(number).Append(" LINEAR ").Append(number).Append(" 0 0 0 0 0 { RVA 0 0 1 0 1 ").Append(number % 2 == 0 ? 1400 : 1000)
+                .Append(" 1 0 0 -1 -1 -1 0 0 0 0 } }");
+        }
+
+        DspPresets presets = DspPresets.Read(Encoding.UTF8.GetBytes(script.ToString()))!;
+        new RoomWalk(presets).Settle(new Vector3(0, 0, 64), 1.0, trace);
+        float[] p = presets[60].Stages.ShouldHaveSingleItem().Parameters;
+
+        return ((int)presets[60].MixMin, p[9], p[10], p[11], (int)MathF.Round((p[5] - 1000f) / 100f));
     }
 
     /// <summary>A box seen from inside, or not at all: a line outside it goes on for ever, so one room is out of another's sight.</summary>

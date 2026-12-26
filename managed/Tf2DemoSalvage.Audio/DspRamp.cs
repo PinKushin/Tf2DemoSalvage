@@ -48,6 +48,7 @@ internal sealed class DspRamp
     private int _step;
     private int _fraction;
     private int _position;
+    private int _last;
 
     /// <summary>One that is over, at 0, for a stage to start as it needs it.</summary>
     public DspRamp() => Done = true;
@@ -86,8 +87,6 @@ internal sealed class DspRamp
 
     /// <summary>Whether what it gives goes toward its value by one a call at most, however long the ramp is.</summary>
     public bool OneAtATime { get; init; }
-
-    private int _last;
 
     /// <summary>Stops it where it is.</summary>
     public void End() => Done = true;

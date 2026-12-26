@@ -19,7 +19,7 @@ internal readonly record struct RoomShape(
         (Walls.A == 0f ? 1 : 0) + (Walls.B == 0f ? 1 : 0) + (Walls.C == 0f ? 1 : 0) + (Walls.D == 0f ? 1 : 0);
 }
 
-/// <summary>A room's preset, blended between the two its kind has in the user's file (B1020; <c>RoomPresetConformanceTests</c>).</summary>
+/// <summary>A room's preset, blended between the two its kind has in the user's file (B1020; <c>RoomWalkConformanceTests</c>).</summary>
 /// <remarks>
 /// The first of each pair is <c>adsp_room_min</c> and its like; the second is the next. The pairs for a cluttered room are never
 /// taken, as the engine sets the clutter it counts to 0 before it asks (<c>I:0x1800229e0</c>).

@@ -119,9 +119,17 @@ internal sealed unsafe class SpeakerStream : IDisposable
 
         if (state != (int)SourceState.Playing)
         {
+            Gaps += _playing ? 1 : 0;
+            _playing = true;
             _al.SourcePlay(_source);
         }
     }
+
+    /// <summary>How often it has been played dry: each is a silence, heard, until the block that ended it.</summary>
+    public int Gaps { get; private set; }
+
+    /// <summary>Whether it has been fed since it was last cleared, so that standing still is a gap.</summary>
+    private bool _playing;
 
     /// <summary>Stops at once and forgets what is queued: `S_ClearBuffer`.</summary>
     public void Clear()
@@ -129,6 +137,7 @@ internal sealed unsafe class SpeakerStream : IDisposable
         // A stopped source has played all it holds, as OpenAL counts.
         _al.SourceStop(_source);
         _ = Queued();
+        _playing = false;
     }
 
     /// <inheritdoc/>

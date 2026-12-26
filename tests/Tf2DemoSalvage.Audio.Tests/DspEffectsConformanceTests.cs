@@ -59,6 +59,21 @@ public sealed class DspEffectsConformanceTests
     }
 
     /// <summary>
+    /// The two waves of <c>LOG</c> go to twice the top, which asks a delay for less than none of its length: the engine reads past its line there, and
+    /// here it stays at the line's end.
+    /// </summary>
+    [TestCase(5)]
+    [TestCase(6)]
+    public void Next_AChorusSweptPastItsLength_StaysInItsLine(int wave)
+    {
+        DspChorus chorus = new(wave, AStep, 0.01f, 1f, new UniformRandomStream());
+
+        int[] heard = [.. Enumerable.Range(0, 2000).Select(_ => chorus.Next(1000))];
+
+        heard[^1].ShouldBe(1000);
+    }
+
+    /// <summary>
     /// 0.01 is 44 samples. A wave that stands at 0 leaves it there; a square one at its top takes it to 1, in 220 samples.
     /// </summary>
     [TestCase(3, 0f, 44)]

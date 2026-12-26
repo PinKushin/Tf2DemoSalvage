@@ -209,10 +209,7 @@ public sealed class RoomEffect
         Asked = Last(watcher.Room, _watcher.Room, null, null, Asked);
         Player = Last(watcher.Player, _watcher.Player, recorded.Player, _recorded.Player, Player);
 
-        if (recorded != _recorded)
-        {
-            _mix = (recorded.MixMin ?? _mix.Near, recorded.MixMax ?? _mix.Far, recorded.DecibelsMin ?? _mix.Quiet, recorded.MixDrop ?? _mix.Drop);
-        }
+        bool another = recorded != _recorded;
 
         if (soundscape.Started != _soundscapes)
         {
@@ -222,6 +219,22 @@ public sealed class RoomEffect
         }
 
         (_watcher, _recorded, _soundscapes) = (watcher, recorded, soundscape.Started);
+
+        if (another)
+        {
+            _mix = MixUnmeasured();
+        }
+    }
+
+    /// <summary>
+    /// The limits where no room has been measured: the recording's, and what it does not say from `dsp_room`'s own preset, or where that is none the
+    /// ConVars' defaults. So a recording's go with it, where TF2 keeps the last demo's until a room is found (docs/ABOVE-VALVE.md).
+    /// </summary>
+    private (float Near, float Far, float Quiet, float Drop) MixUnmeasured()
+    {
+        (float near, float far, float quiet, float drop) = Asked > 0 && Asked < Presets.Count ? MixOf(Asked) : (0.2f, 0.8f, 80f, 0.5f);
+
+        return (_recorded.MixMin ?? near, _recorded.MixMax ?? far, _recorded.DecibelsMin ?? quiet, _recorded.MixDrop ?? drop);
     }
 
     /// <summary>The value written last. A recording that says nothing is another recording, and the watcher's own holds again.</summary>
@@ -246,7 +259,7 @@ public sealed class RoomEffect
     /// <summary>What the room's buffer goes through: the measured room's while `dsp_room` is 1.</summary>
     private DspSlot Current => (Asked == AutomaticRoom && !SlowCpu ? _measured : _room).Slot;
 
-    /// <summary>Whether no sound has a share: off, or no room playing or leaving (<c>G:0x180038860</c>).</summary>
+    /// <summary>Whether no sound has a share: off, or no room playing or leaving (<c>I:0x180039100</c>).</summary>
     internal bool Dry => Off || Current.Empty;
 
     /// <summary>The limits a sound that starts now keeps for good.</summary>
@@ -336,10 +349,20 @@ public sealed class RoomEffect
             Walk(listener);
             Poll();
         }
-        else if (Asked == AutomaticRoom && !SlowCpu)
+        else
         {
-            // Nothing was cleared: the slot fades to the landing's room as it would on foot.
-            _walk.Settle(new Vector3(listener.X, listener.Y, listener.Z), HostTime, level);
+            // Nothing was cleared: the slot fades to the landing's room, and the ears' two slide to its walls, as they would on foot.
+            Vector3 ears = new(listener.X, listener.Y, listener.Z);
+
+            if (_presetsAsked.Spatial != 0)
+            {
+                _sides.Settle(ears, new Vector3(Right.X, Right.Y, Right.Z), level, _spatial.Slot.Turn);
+            }
+
+            if (Asked == AutomaticRoom && !SlowCpu)
+            {
+                _walk.Settle(ears, HostTime, level);
+            }
         }
 
         _began = began;
@@ -360,14 +383,7 @@ public sealed class RoomEffect
         int there = Automatic;
         Automatic = here;
 
-        if (there > 0 && there < Presets.Count)
-        {
-            return MixOf(there);
-        }
-
-        (float near, float far, float quiet, float drop) = Asked > 0 && Asked < Presets.Count ? MixOf(Asked) : (0.2f, 0.8f, 80f, 0.5f);
-
-        return (_recorded.MixMin ?? near, _recorded.MixMax ?? far, _recorded.DecibelsMin ?? quiet, _recorded.MixDrop ?? drop);
+        return there > 0 && there < Presets.Count ? MixOf(there) : MixUnmeasured();
     }
 
     /// <summary>`CheckNewDspPresets`, as each paint begins: each slot is changed whose number is not the one last applied.</summary>
@@ -385,17 +401,19 @@ public sealed class RoomEffect
         if (_cleared)
         {
             _cleared = false;
+
+            // The engine's is vstdlib's own, which the whole process draws from: no two runs of TF2 move a line alike. Begun again here, so that a seek,
+            // and a second take of a movie, has the sound the first had (D270).
+            _random.SetSeed(0);
             (_room, _measured, _water) = (New(RoomFade, room), New(RoomFade, measured), New(WaterFade, _presetsAsked.Water));
             _spatial = New(SpatialFade, spatial, ears: 2);
             _player = New(WaterFade, Player);
             _landing?.Invoke(_spatial.Slot);
             _landing = null;
 
-            // The ConVars hold what the room before the clear set; a room found as it ends is a change, which sets its own.
-            if (measured > 0 && measured < Presets.Count)
-            {
-                TakeMix(measured);
-            }
+            // A room found as the clear ends is a change, which sets its own. Without one it is as the demo's opening leaves it, which a seek back
+            // plays again.
+            _mix = measured > 0 && measured < Presets.Count ? MixOf(measured) : MixUnmeasured();
 
             return;
         }
@@ -465,11 +483,9 @@ public sealed class RoomEffect
 
         if (asker.Slot.SetPreset(number) && sets)
         {
-            TakeMix(number);
+            _mix = MixOf(number);
         }
     }
-
-    private void TakeMix(int number) => _mix = MixOf(number);
 
     private (float Near, float Far, float Quiet, float Drop) MixOf(int number)
     {

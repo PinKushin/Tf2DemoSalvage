@@ -38,6 +38,8 @@ public sealed class RecordedRoomConVarsTests
     [TestCase("")]
     [TestCase("dsp_water")]
     [TestCase("say dsp_water 2")]
+    [TestCase("dsp_mix_max \"nan\"")]
+    [TestCase("dsp_volume inf")]
     public void After_AnyOtherCommand_ChangesNothing(string command) =>
         default(RecordedRoomConVars).After(Encoding.UTF8.GetBytes(command)).ShouldBe(default);
 }

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Audio;
 
@@ -93,6 +94,9 @@ internal sealed class DspPresets
 {
     private const string ScriptPath = "scripts/dsp_presets.txt";
 
+    /// <summary>TF2's is 46,419 bytes; the engine takes any length, and a file here can be anyone's.</summary>
+    private const int MostBytes = 1 << 20;
+
     private const int MostStages = 5;
 
     private const int StageParameters = 16;
@@ -137,11 +141,11 @@ internal sealed class DspPresets
     {
         ArgumentNullException.ThrowIfNull(read);
 
-        DspPresets? presets = read(ScriptPath) is { } script ? Read(script) : null;
+        DspPresets? presets = read(ScriptPath) is { Length: <= MostBytes } script ? Read(script, log) : null;
 
         if (presets is null)
         {
-            log.LogWarning("{Message}", $"{ScriptPath} is missing or broken; rooms have no echo");
+            log.LogWarning("{Message}", $"{ScriptPath} is missing, broken or over {MostBytes:N0} bytes; rooms have no echo");
         }
 
         return presets;
@@ -149,11 +153,12 @@ internal sealed class DspPresets
 
     /// <summary>Reads the script; null for one that ends inside a preset, or holds none.</summary>
     /// <param name="script">The file.</param>
+    /// <param name="log">Where a preset left out for its number is reported.</param>
     /// <returns>The presets, or null.</returns>
-    internal static DspPresets? Read(ReadOnlySpan<byte> script)
+    internal static DspPresets? Read(ReadOnlySpan<byte> script, ILogger? log = null)
     {
         KeyValuesTokens tokens = new(KeyValuesTokens.Decode(script));
-        List<(float Number, DspPreset Preset)> read = [];
+        List<(int Number, DspPreset Preset)> read = [];
 
         // Between presets anything may stand: the shipped file has a heading there that is not commented out.
         while (tokens.Next() is { } token)
@@ -179,19 +184,34 @@ internal sealed class DspPresets
         DspPreset[] presets = new DspPreset[read.Count];
         Array.Fill(presets, DspPreset.Empty);
 
-        foreach ((float number, DspPreset preset) in read)
+        List<int> without = [];
+
+        foreach ((int number, DspPreset preset) in read)
         {
-            if (number >= 0f && number < presets.Length)
+            if (number >= 0 && number < presets.Length)
             {
-                presets[(int)number] = preset;
+                presets[number] = preset;
             }
+            else
+            {
+                without.Add(number);
+            }
+        }
+
+        if (without.Count > 0)
+        {
+            // The table is as long as the file has presets (I:0x180036ff6), so a number left out makes the highest one too high.
+            log?.LogWarning(
+                "{Message}",
+                $"{ScriptPath}: {without.Count} of its {presets.Length} presets are left out, {without[0]} the first, for they are numbered from 0 without a gap");
         }
 
         return new DspPresets(presets);
     }
 
-    private static (float Number, DspPreset Preset)? ReadPreset(KeyValuesTokens tokens)
+    private static (int Number, DspPreset Preset)? ReadPreset(KeyValuesTokens tokens)
     {
+        int number = 0;
         float[] header = new float[HeaderNumbers];
         List<DspStage> stages = [];
         int at = 0;
@@ -200,7 +220,7 @@ internal sealed class DspPresets
         {
             if (token.Closes)
             {
-                return (header[0], new DspPreset
+                return (number, new DspPreset
                 {
                     MixMin = header[2],
                     MixMax = header[3],
@@ -214,6 +234,9 @@ internal sealed class DspPresets
 
             if (!token.Opens)
             {
+                // The number is `atoi`'s, the rest `atof`'s (I:0x1800370b6).
+                number = at == 0 ? CStdlib.Atoi(token.Text) : number;
+
                 if (at < header.Length)
                 {
                     // The second is how the stages are chained, a word, which is read over; the engine asks its table for that one alone.

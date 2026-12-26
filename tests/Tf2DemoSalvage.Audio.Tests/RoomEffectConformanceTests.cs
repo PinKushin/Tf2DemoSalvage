@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
@@ -250,6 +251,68 @@ public sealed class RoomEffectConformanceTests
         (effect.Asked, effect.Player).ShouldBe((2, 5));
         effect.Obey(his, new RecordedRoomConVars { Player = 0 }, Heard(null, 3));
         effect.Player.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// A recording's limits hold while it plays: gone with the next demo, which says none, and there again after a seek back, for which TF2 plays the
+    /// demo's opening commands again.
+    /// </summary>
+    [Test]
+    public void Obey_ARecordingsLimits_HoldForItAlone()
+    {
+        RoomSettings his = new(false, false, false, 1f);
+        RecordedRoomConVars recorded = new() { MixMax = 0.9f };
+        RoomEffect effect = new(Presets());
+
+        effect.Obey(his, recorded, default);
+        effect.Poll();
+        effect.Limits(90).Far.ShouldBe(0.9f);
+
+        effect.Asked = 3;
+        effect.Poll();
+        effect.Limits(90).Far.ShouldBe(1f, "the control: a change of room sets its own");
+        effect.Clear();
+        effect.Poll();
+        effect.Limits(90).Far.ShouldBe(0.9f, "after a seek");
+
+        effect.Obey(his, default, default);
+        effect.Limits(90).Far.ShouldBe(1f, "the room's own, with no recording");
+        effect.Asked = 0;
+        effect.Clear();
+        effect.Poll();
+        effect.Limits(90).Far.ShouldBe(0.8f, "dsp_mix_max's default, with no room either");
+    }
+
+    /// <summary>A room whose line moves by chance moves the same way after each clear, so a seek and a second take of a movie give the same sound (D270).</summary>
+    [Test]
+    public void Clear_ARoomThatMovesByChance_MovesTheSameAgain()
+    {
+        RoomEffect effect = new(DspPresets.Read("{ 0 1 0 0 0 0 0 0 {0} } { 1 1 0 0 0 0 0 0 {0} } { 2 1 0 1 0 0 0 1 { MDY DLINEAR 20 0 1 0 0 0 0 100 0.9 1 1 } }"u8)!) { Asked = 2 };
+        List<int[]> takes = [];
+
+        for (int take = 0; take < 2; take++)
+        {
+            effect.Clear();
+            effect.Poll();
+            int[] block = [.. Enumerable.Range(0, 8000).Select(static at => at * 7919 % 20011)];
+            effect.Process(block);
+            takes.Add(block);
+        }
+
+        takes[1].ShouldBe(takes[0]);
+    }
+
+    /// <summary>An output closed takes nothing from the room, which the next one shares.</summary>
+    [Test]
+    public void Dispose_AnOutput_LeavesTheRoomAlone()
+    {
+        RoomEffect effect = Effect(1);
+        AudioOutput output = In(effect, out _);
+        effect.Automatic = 2;
+
+        output.Dispose();
+
+        effect.Automatic.ShouldBe(2);
     }
 
     private static SoundscapeRoom Heard(int? room, int started) => new(room, Player: null, Volume: 1f, started);

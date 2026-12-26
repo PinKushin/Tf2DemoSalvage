@@ -35,7 +35,7 @@ internal sealed class RoomWalk
 
     private const float Reach = 4800f;
 
-    /// <summary>Rays below this are the horizontal ones, from the room's centre.</summary>
+    /// <summary>Rays below this are the horizontal ones, from the room's center.</summary>
     private const int Horizontal = 8;
 
     private const int Up = 18;
@@ -56,13 +56,13 @@ internal sealed class RoomWalk
     /// <summary>A room remembered.</summary>
     private sealed class Node
     {
-        public required Vector3 Centre { get; init; }
+        public required Vector3 Center { get; init; }
 
         public required RoomShape Shape { get; init; }
 
         public required int Preset { get; init; }
 
-        /// <summary>How far from its centre it is still asked.</summary>
+        /// <summary>How far from its center it is still asked.</summary>
         public required int Near { get; init; }
 
         public bool Seen { get; set; }
@@ -87,7 +87,7 @@ internal sealed class RoomWalk
     private bool _walked;
     private RoomShape _shape;
     private Vector3 _listener;
-    private Vector3 _centre;
+    private Vector3 _center;
 
     /// <summary>A ceiling under 108 units, whole; 0 for a higher one.</summary>
     private int _low;
@@ -102,7 +102,10 @@ internal sealed class RoomWalk
     /// <summary>`dsp_automatic`: the preset of the room last found, 0 for none.</summary>
     public int Preset { get; set; }
 
-    /// <summary>Forgets the rays cast so far, and not the rooms.</summary>
+    /// <summary>
+    /// Forgets the rays cast so far, and not the rooms. How many of those were asked, and which were seen, stand too, as the engine leaves them:
+    /// it zeroes the walk's own record alone (<c>I:0x180022ad1</c>), and both are outside it.
+    /// </summary>
     public void Restart()
     {
         _ray = 0;
@@ -142,6 +145,7 @@ internal sealed class RoomWalk
     public void Settle(Vector3 listener, double hostTime, RoomTrace trace)
     {
         Restart();
+        ForgetSeen();
 
         for (int cast = 0; cast < Rays.Length; cast++)
         {
@@ -169,7 +173,7 @@ internal sealed class RoomWalk
             return;
         }
 
-        Vector3 from = _ray < Horizontal ? _centre : _listener;
+        Vector3 from = _ray < Horizontal ? _center : _listener;
         Vector3 to = from + Rays[_ray];
         RoomHit met = trace(from, to, props: false);
 
@@ -216,12 +220,13 @@ internal sealed class RoomWalk
     }
 
     /// <summary>
-    /// Starts a walk, unless the floor is more than 72 units below. **The rays go out from where the floor says, whatever is above**: the
-    /// engine asks its trace down a second time where it means the one up (<c>I:0x1800244b6</c>).
+    /// Starts a walk, unless the floor is more than 72 units below. **Whether the horizontal rays leave the ears for a height of their own is asked of
+    /// the floor**, struck and no sky, and not of the ceiling: the engine asks its trace down a second time where it means the one up
+    /// (<c>I:0x1800244b6</c>). How high is the two traces' together, 4,800 for a ceiling that is not there (<c>I:0x180023fb0</c>).
     /// </summary>
     private bool Begin(Vector3 listener, RoomTrace trace)
     {
-        _listener = _centre = listener;
+        _listener = _center = listener;
         _low = 0;
         RoomHit down = trace(listener, listener + Rays[Down], props: true);
         float floor = Reach * down.Fraction;
@@ -235,14 +240,14 @@ internal sealed class RoomWalk
 
         if (down.Hit && !down.Sky)
         {
-            _centre.Z = CentreHeight(listener.Z - floor, (int)(Reach * up.Fraction) + (int)floor);
+            _center.Z = CenterHeight(listener.Z - floor, (int)(Reach * up.Fraction) + (int)floor);
         }
 
         return true;
     }
 
     /// <summary>How high the horizontal rays go (<c>I:0x180023fb0</c>): over a man, over a door, or just under a lower ceiling.</summary>
-    private float CentreHeight(float floor, int height)
+    private float CenterHeight(float floor, int height)
     {
         const int Wall = 128;
         const int Door = 112;
@@ -323,9 +328,9 @@ internal sealed class RoomWalk
             _asked = (_asked + 1) % Rooms;
             _visited++;
 
-            if (node is not null && Vector3.Distance(_centre, node.Centre) is float away && away <= node.Near)
+            if (node is not null && Vector3.Distance(_center, node.Center) is float away && away <= node.Near)
             {
-                node.Seen = away <= 480f && !trace(_centre, node.Centre, props: true).Hit;
+                node.Seen = away <= 480f && !trace(_center, node.Center, props: true).Hit;
 
                 if (node.Seen)
                 {
@@ -346,12 +351,24 @@ internal sealed class RoomWalk
             Preset = known.Preset;
             _last = known;
         }
-        else if (!StillTheLast() && (_low == 0 || _shape.Height <= _low || (float)_low / _shape.Height >= 0.8f))
+        else if (_last is { } last && StillTheLast(last))
+        {
+            // Its preset still, but after a clear, which forgets the number: above the engine, which writes none here (docs/ABOVE-VALVE.md).
+            Preset = last.Preset;
+        }
+        else if (_low == 0 || _shape.Height <= _low || (float)_low / _shape.Height >= 0.8f)
         {
             Remember();
             _changed = hostTime;
         }
 
+        ForgetSeen();
+        _walked = false;
+    }
+
+    /// <summary>No room is in sight and none was asked: how each round of asking begins.</summary>
+    private void ForgetSeen()
+    {
         foreach (Node? node in _nodes)
         {
             if (node is not null)
@@ -361,7 +378,6 @@ internal sealed class RoomWalk
         }
 
         _visited = 0;
-        _walked = false;
     }
 
     private Node? Largest()
@@ -381,14 +397,9 @@ internal sealed class RoomWalk
         return largest;
     }
 
-    private bool StillTheLast()
+    private bool StillTheLast(Node last)
     {
-        if (_last is not { } last)
-        {
-            return false;
-        }
-
-        if (new Vector2(_centre.X - last.Centre.X, _centre.Y - last.Centre.Y).Length() <= 48f)
+        if (new Vector2(_center.X - last.Center.X, _center.Y - last.Center.Y).Length() <= 48f)
         {
             return true;
         }
@@ -422,7 +433,7 @@ internal sealed class RoomWalk
         Preset = preset;
         _last = _nodes[_nextNode] = new Node
         {
-            Centre = _centre,
+            Center = _center,
             Shape = _shape,
             Preset = preset,
             Near = _shape.Outside ? 1200 : Math.Min(Math.Min(_shape.Length, _shape.Width * 5), 480),

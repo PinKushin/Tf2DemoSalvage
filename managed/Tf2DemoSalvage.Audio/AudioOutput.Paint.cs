@@ -124,7 +124,16 @@ public sealed partial class AudioOutput
             Paint(SoundPaint.BufferSamples);
             speaker.Queue(_block);
         }
+
+        if (speaker.Gaps != _gaps)
+        {
+            _gaps = speaker.Gaps;
+            _log.LogInformation("{Message}", $"sound: played dry before this frame, {_gaps} times so far; the last frame took {frameTime * 1000f:0} ms");
+        }
     }
+
+    /// <summary><see cref="SpeakerStream.Gaps"/> as last reported.</summary>
+    private int _gaps;
 
     /// <summary>`S_ClearBuffer`: nothing painted is left to hear, and the next paint starts from silence.</summary>
     private void ClearPaint()
@@ -161,7 +170,10 @@ public sealed partial class AudioOutput
         Mix();
     }
 
-    /// <summary>Doubles every buffer. The engine leaves the <c>'#'</c> sounds' alone; one below 44,100 would play at a multiple of its pitch.</summary>
+    /// <summary>
+    /// Doubles every buffer, the <c>'#'</c> sounds' too: the engine mixes those before the rest, in passes of their own, each doubled likewise
+    /// (<c>I:0x1800426e0</c>).
+    /// </summary>
     private void DoubleAll(int frames, int pass)
     {
         _room.Double(frames, pass);

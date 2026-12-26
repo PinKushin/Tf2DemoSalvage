@@ -1068,7 +1068,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <remarks>
     /// **One found ended is freed here** (B935): `S_StartStaticSound` (FUN_18002f4c0) takes the first channel from 0x40
     /// whose sfx is null, and a channel whose sound has played out is null by then — *interpolated*: the paint's free of a
-    /// finished channel is not read at an address here, only its delayed free (`Mix`, FUN_180040ae0).
+    /// finished channel is not read at an address here, only its delayed free (`Mix`, `0x180040ae0`).
     /// </remarks>
     private bool StaticChannelsFull()
     {
@@ -1395,6 +1395,8 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
             return;
         }
 
+        // The room is not this output's: the next one plays in it, and a movie's own is closed beside the speakers'.
+        _roomEffect = null;
         StopAll();
         _speaker?.Dispose();
         _disposed = true;

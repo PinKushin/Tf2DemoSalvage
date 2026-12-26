@@ -147,6 +147,27 @@ public sealed class RoomSidesConformanceTests
         (Heard(block, 0).ShouldHaveSingleItem().At, Heard(block, 1).ShouldHaveSingleItem().At).ShouldBe((left, right));
     }
 
+    /// <summary>A skip ahead clears nothing, and the ears still have the walls it lands between: 300 and 60 where they were 60 and 300.</summary>
+    [Test]
+    public void Land_AfterASkipAhead_TurnsTheEarsToTheWallsThere()
+    {
+        RoomTrace walls = Walls(60f, 300f);
+        RoomEffect effect = new(Presets(41)) { Level = (from, to, props) => walls(from, to, props), Right = (0f, -1f, 0f) };
+        effect.Obey(new RoomSettings(false, false, true, 1f), default, new SoundscapeRoom(2, null, 1f, 1));
+        effect.Land(default);
+        effect.Process(new int[6000]);
+        walls = Walls(300f, 60f);
+
+        effect.Landing = true;
+        effect.Land(default);
+        effect.Process(new int[6000]);
+        int[] block = new int[8000];
+        block[0] = block[1] = 4096;
+        effect.Process(block);
+
+        (Heard(block, 0).ShouldHaveSingleItem().At, Heard(block, 1).ShouldHaveSingleItem().At).ShouldBe((573 + 1189, 573 + 238));
+    }
+
     private static DspSlot Slot()
     {
         DspSlot slot = new(Presets(4), 0f, new UniformRandomStream(), ears: 2);

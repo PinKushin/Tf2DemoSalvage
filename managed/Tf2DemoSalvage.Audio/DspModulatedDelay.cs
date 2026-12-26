@@ -67,9 +67,10 @@ internal sealed class DspModulatedDelay(DspDelay line, int period, float depth, 
     /// <param name="by">In 16,384ths of its length.</param>
     public void SlideDown(int by) => SlideTo(line.Length - ((by * line.Length) >> 14));
 
+    /// <summary>Slides to a length, its own at most (<c>I:0x18003c210</c>) and, where the engine reads past its line, none at least.</summary>
     private void SlideTo(int length)
     {
-        _next = Math.Min(length, line.Length);
+        _next = Math.Clamp(length, 0, line.Length);
         _slide.Start(glide, 0, DspMath.One);
         _slid = 0;
         _sliding = true;

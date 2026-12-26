@@ -114,6 +114,36 @@ public sealed class DspSlotConformanceTests
         (presets.Count, presets[0].MixMin, presets[1], presets[2]).ShouldBe((3, 0.1f, DspPreset.Empty, DspPreset.Empty));
     }
 
+    /// <summary>A preset's number is `atoi`'s (<c>I:0x1800370b6</c>), whole digits alone: 1e1 is 1, where every other number is `atof`'s.</summary>
+    [Test]
+    public void Read_APresetsNumber_IsItsWholeDigits() =>
+        DspPresets.Read("{ 0 1 0.1 0 0 0 0 0 } { 1e1 1 2e-1 0 0 0 0 0 }"u8)![1].MixMin.ShouldBe(0.2f);
+
+    /// <summary>What is dropped for its number is said, with how many there are: the engine writes it past the end of its table.</summary>
+    [Test]
+    public void Load_ANumberPastTheLast_IsReported()
+    {
+        CapturingLogger log = new();
+
+        DspPresets.Load(static _ => "{ 0 1 0 0 0 0 0 0 } { 900 1 0 0 0 0 0 0 }"u8.ToArray(), log).ShouldNotBeNull();
+
+        log.Lines.ShouldHaveSingleItem().ShouldContain("900");
+    }
+
+    /// <summary>A file of over a megabyte, 22 of TF2's, is no presets' file, and is not read.</summary>
+    [Test]
+    public void Load_AHugeFile_IsRefused()
+    {
+        CapturingLogger log = new();
+        byte[] script = new byte[(1 << 20) + 1];
+        Array.Fill(script, (byte)' ');
+        "{ 0 1 0 0 0 0 0 0 {0} }"u8.CopyTo(script);
+
+        DspPresets.Load(_ => script[..^1], log).ShouldNotBeNull();
+        DspPresets.Load(_ => script, log).ShouldBeNull();
+        log.Lines.ShouldHaveSingleItem().ShouldContain("dsp_presets.txt");
+    }
+
     /// <summary>Nine lines asked, four allowed: 573 + 837 + 1146 + 926 samples.</summary>
     [Test]
     public void Next_ANumberPastItsLimit_IsTheLimit()

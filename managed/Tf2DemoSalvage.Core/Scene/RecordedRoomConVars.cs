@@ -58,6 +58,12 @@ public readonly record struct RecordedRoomConVars
 
         float value = ConVarNumber.GetFloat(words[1].Trim(' ', '"'));
 
+        // A demo is anyone's file: `nan` is a number to `atof`, and one in a volume silences all there is.
+        if (!float.IsFinite(value))
+        {
+            return this;
+        }
+
         return words[0].ToUpperInvariant() switch
         {
             "DSP_MIX_MIN" => this with { MixMin = value },

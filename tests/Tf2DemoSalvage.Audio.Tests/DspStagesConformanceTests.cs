@@ -219,6 +219,21 @@ public sealed class DspStagesConformanceTests
         (heard[4411], heard[4413] < Impulse, heard[8100], heard[20000], heard[44099]).ShouldBe((4096, true, 1640, 1640, 1640));
     }
 
+    /// <summary>
+    /// A turn each 441 samples and one: the 442nd starts it, the next moves it, and the one after is heard at it. It picks by chance here, since one that
+    /// alternates rests where it is after the first.
+    /// </summary>
+    [Test]
+    public void Next_AnAmplifierThatTurns_WaitsItsPeriodAndOne()
+    {
+        DspAmplifier amplifier = new(Parameters(1, 0, 0, 0, 100, 0.5f, 1, 1), new UniformRandomStream());
+
+        int[] heard = [.. Enumerable.Range(0, 1000).Select(_ => amplifier.Next(Impulse))];
+
+        int first = Array.FindIndex(heard, static value => value != Impulse);
+        (first, Array.FindIndex(heard, 600, value => value != heard[600])).ShouldBe((443, 443 + 442));
+    }
+
     [Test]
     public void Next_AnAmplifierWithAThreshold_ClipsAndMixes()
     {
