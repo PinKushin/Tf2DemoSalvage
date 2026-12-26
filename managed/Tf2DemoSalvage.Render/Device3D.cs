@@ -754,8 +754,23 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         Lock();
 
         _captureTo = path;
+        _captureReader = null;
         _captureFailed = failed;
     }
+
+    /// <inheritdoc/>
+    public void CaptureNextFrame(PictureReader read, Action<string> failed)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        Lock();
+
+        _captureTo = "a movie's picture";
+        _captureReader = read;
+        _captureFailed = failed;
+    }
+
+    /// <summary>Who takes the picture <see cref="_captureTo"/> names, or null for a file of that name.</summary>
+    private PictureReader? _captureReader;
 
     /// <summary>Waits until the picture last asked for is written, or its failure told: the frame drawing it is done.</summary>
     public void FinishCapture() => Lock();
@@ -774,7 +789,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             {
                 try
                 {
-                    if (path.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
+                    if (_captureReader is { } reader)
+                    {
+                        _captureReader = null;
+                        reader(width, height, new ReadOnlySpan<byte>(mapped.PData, (int)mapped.RowPitch * height), (int)mapped.RowPitch);
+                    }
+                    else if (path.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
                     {
                         WriteTga(path, width, height, mapped);
                     }

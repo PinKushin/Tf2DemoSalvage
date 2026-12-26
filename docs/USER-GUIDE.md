@@ -311,26 +311,33 @@ prop's lighting at load, as TF2 does, so that none is built while the demo plays
 
 ## Export a clip for a video editor
 
-The viewer writes what TF2's `startmovie` writes: one uncompressed picture per frame and one sound file, which
-video editors open as an image sequence and an audio track. Files go to the screenshot folder.
+The viewer writes one AVI file with the pictures and the sound, uncompressed, so an editor can open it as it is, with
+nothing to convert and nothing lost. Files go to the screenshot folder. It was opened with `ffmpeg` and with Windows'
+own video readers; Premiere, Resolve and Vegas should open it, and nobody has tried them yet.
 
 - **From the menu:** *View > Start or stop recording a movie*. Choose it once to start and again to stop. Each
   movie gets a folder of its own, 60 frames a second, and the status line says where.
 - **From the command line:** `tf2demoview <demo> --movie clip 61000 61600 +host_framerate 60 -w 1920 -h 1080`
-  records from tick 61000 to tick 61600 at 60 frames a second and exits. A demo runs at about 66.7 ticks a
-  second. Add `--first-person --spectate <name>` for a player's view.
-- **From a key:** bind `startmovie` and `endmovie`, for example `bind F6 "startmovie clip"` and
+  records from tick 61000 to tick 61600 at 60 frames a second to `clip.avi` and exits. A demo runs at about 66.7
+  ticks a second. Add `--first-person --spectate <name>` for a player's view.
+- **From a key:** bind `startmovie` and `endmovie`, for example `bind F6 "startmovie clip avi"` and
   `bind F7 endmovie`. `host_framerate` is the frames a second; at 0, its default, a movie has 30.
-- You get `clip0000.tga`, `clip0001.tga` and so on, and `clip.WAV`. In your editor, import the first picture as
-  an image sequence at the same frame rate and lay the sound under it from the same start.
+- **As TF2 writes it:** `startmovie clip` with no `avi`, or `raw` after `--movie`'s last tick, gives one picture per
+  frame, `clip0000.tga`, `clip0001.tga` and so on, and `clip.WAV`. In your editor, import the first picture as an
+  image sequence at the same frame rate and lay the sound under it from the same start.
 - **Every frame is drawn, however long it takes**, so a slow computer still makes a smooth clip. The demo looks
   slower or faster than real time while it records, and the speakers are silent.
-- **It needs disk space.** A 1920 by 1080 picture is 6 MB, so a minute at 60 frames a second is about 22 GB.
+- **It needs disk space**, the same for one file as for pictures. A minute at 60 frames a second is about 22 GB at
+  1920 by 1080 and 10 GB at 1280 by 720; at 30 it is half that. The status line and the log say what a movie will take
+  and what the disk has free as it begins. When the disk is nearly full the movie ends by itself, with a file that
+  still opens.
+- **If the viewer or the computer stops half way**, the AVI should still open and lack only its last second. After a
+  power cut it may lack more.
 - A name already used is refused rather than written over. `volume` scales the sound in the file, as in TF2.
 - While a movie records, its pictures keep the size they began at however you resize the window, and the screenshot
   key takes nothing, since every frame is saved already.
 - `--movie` runs alone: `--shot`, `--measure` and `--tick` beside it are ignored, with a warning. It exits with 1 and
-  the reason when it cannot record what you asked, or when the demo ends before your last tick.
+  the reason when it cannot record what you asked, or when the demo or the disk ends before your last tick.
 - A `startmovie` in a config the viewer reads as it starts, such as `autoexec.cfg`, is not run, so a config from
   somebody else cannot fill your disk. Put it on a key or on the command line.
 

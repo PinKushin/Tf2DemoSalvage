@@ -58,6 +58,13 @@ message means by *after console is cleared*, and it does not raise the count.
 
 `ViewerSession.Movie.cs` runs both commands and `--movie`. Every clock a frame moves by reads one `FrameTime`, and what is playing
 moves with its place, volume and channel to an OpenAL device that renders into memory, since the engine's one mixer goes on.
+**`avi` is written here and refused by TF2** ("AVI is no longer supported!", still so in the engine.dll of 2026-12-23). What it wrote is left in
+the SDK's `public/avi/iavi.h`: a rate over a scale, 24-bit pictures blue first, PCM. Ours is that with OpenDML's index, so it passes 4 GB and is
+readable to its last second if the recording is cut off (`AviWriter`). The menu and `--movie` write it unless told `raw`; `startmovie` alone does not.
+*Measured* (2026-12-25, `Demo1_117000_HeavyKritz` from tick 1500, 1920 by 1080 at 60 a second): `--movie clip 1500 1834 avi raw` writes both from the same
+frames, and `ffmpeg` reads the AVI's 300 pictures and 5 seconds of sound the same to the bit as the TGAs and the WAV. A second recording's viewer was killed
+at 4.7 GB: `ffmpeg` and Windows' Media Foundation both open what was left as 748 pictures, 12.47 seconds, of the 759 that had been written. `avifil32` reads a
+short one in a test. **No video editor has been tried.**
 Not written: JPEG, and `h264`, which needs QuickTime. `host_framerate` itself is left as it was while a movie runs, where the
 engine sets it and puts it back: the step is the same, and only asking for its value would tell.
 

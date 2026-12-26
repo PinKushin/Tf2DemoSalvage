@@ -266,6 +266,23 @@ internal sealed class FakeRenderDevice : IRenderDevice
         _failed = failed;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>A movie's picture is two pixels by two, handed over at once, each a shade on from the last.</remarks>
+    public void CaptureNextFrame(PictureReader read, Action<string> failed)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        FinishCapture();
+        Captured.Add("picture");
+        _failed = failed;
+
+        if (CaptureFailure is null)
+        {
+            byte[] picture = new byte[16];
+            Array.Fill(picture, (byte)Captured.Count);
+            read(2, 2, picture, 8);
+        }
+    }
+
     private Action<string>? _failed;
 
     /// <inheritdoc/>

@@ -42,9 +42,9 @@ O play/pause, Home normal speed, Tab scoreboard (held), W/A/S/D with `'` and `/`
 screenshot, F8 frame rate, F11 full screen. The full table is `KeyBindings.Defaults` in
 `managed/Tf2DemoSalvage.Presentation/ViewerAction.cs`.
 
-**A clip for a video editor.** View > Start or stop recording a movie writes every frame as an
-uncompressed picture, with the sound as one WAV beside them, as TF2's `startmovie` does.
-`tf2demoview <demo> --movie <name> <from tick> <to tick>` does the same without you watching. See
+**A clip for a video editor.** View > Start or stop recording a movie writes one uncompressed AVI, every frame
+and the sound, for an editor to open as it is. `tf2demoview <demo> --movie <name> <from tick> <to tick>` does the
+same without you watching. TF2's own numbered pictures and WAV are there too. See
 *Export a clip for a video editor* in `docs/USER-GUIDE.md`.
 
 **Assembly text.** File > Export assembly writes the open demo as text; File > Compile assembly
