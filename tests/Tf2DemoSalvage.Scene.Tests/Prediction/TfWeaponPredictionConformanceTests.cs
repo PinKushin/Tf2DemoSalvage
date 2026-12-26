@@ -1347,8 +1347,8 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// An airblast is tried before the flame (`:557-561`, `:589`), so one fired with the flame lit and attack held blasts, is heard, and
-    /// marks both attacks (`:582-585`). The control: not yet due, the frame is the flame's, which refuses.
+    /// An airblast is tried before the flame (`:557-561`, `:595`), so one fired with the flame lit and attack held blasts, is heard, and
+    /// marks both attacks (`:586-589`). The control: not yet due, the frame is the flame's, which refuses.
     /// </summary>
     [TestCase(0f, FlameSecondary, true, 1)]
     [TestCase(10.5f, FlameFiring, false, 0)]
@@ -1362,6 +1362,23 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
         (weapon.Weapon.WeaponState, weapon.WeaponUnpredicted.FiredBothAttacks).ShouldBe((state, both));
         list.OwnSounds.Count(static own => own is { Slot: "double_shot", FromWeapon: true }).ShouldBe(heard);
+    }
+
+    /// <summary>
+    /// The burst's end outlives the airblast that puts its flame out (`m_flMinPrimaryAttackBurstTime`, `:591-593`, `:757-760`): lit at 9.9, the
+    /// flamethrower that has blasted does not idle at 10 with no button held (`:630`), and does once 10.1 is past.
+    /// </summary>
+    [TestCase(10f, FlameSecondary, 0)]
+    [TestCase(10.2f, FlameIdle, Idle)]
+    public void Run_AFlamethrowerAirblastWithinTheMinimumBurst_IdlesOnlyAfterIt(float now, int state, int sequence)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildFlamethrower(FlameIdle);
+        Prediction().Run(list, Command(9.9f, InAttack), firstTime: true);
+        weapon.Weapon = weapon.Weapon with { WeaponState = FlameSecondary, NextPrimaryAttack = 11f, NextSecondaryAttack = 11f };
+
+        Prediction().Run(list, Command(now, 0), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.Sequence).ShouldBe((state, sequence));
     }
 
     /// <summary>`CTFMinigun::SharedAttack` keeps whether his rage drains (`tf_weapon_minigun.cpp:238-240`), which nothing else writes.</summary>

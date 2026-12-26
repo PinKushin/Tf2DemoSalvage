@@ -50,6 +50,9 @@ public readonly record struct HostReads(
     IReadOnlyCollection<SceneSound>? Loops = null,
     int? Through = null)
 {
+    /// <summary>How far each of <see cref="Loops"/> has come at each volume (<see cref="ClientFrameSounds.LoopProgress"/>); null for unsaid.</summary>
+    public IReadOnlyDictionary<ScriptWaveDraw, long[]>? LoopProgress { get; init; }
+
     /// <summary>A host's reads, or null with no host: the client has read nothing, so nothing of it sounds.</summary>
     /// <param name="host">The host, or null.</param>
     /// <returns>Its reads, or null.</returns>
@@ -57,7 +60,10 @@ public readonly record struct HostReads(
         host is null
             ? null
             : new HostReads(
-                host.Sounds, host.Entities?.ClientSounds?.Made, (host.Entities?.ClientSounds as ClientFrameSounds)?.Loops, host.PlaybackTick);
+                host.Sounds, host.Entities?.ClientSounds?.Made, (host.Entities?.ClientSounds as ClientFrameSounds)?.Loops, host.PlaybackTick)
+            {
+                LoopProgress = (host.Entities?.ClientSounds as ClientFrameSounds)?.LoopProgress,
+            };
 
     /// <summary>The last tick heard of a frame at <paramref name="tick"/>: the tick, or the host's own where it stands short.</summary>
     /// <param name="host">The reads, or null.</param>
@@ -141,6 +147,9 @@ public sealed partial class SoundPresenter(
     /// <summary>An entity's client class name, which some mix groups ask for (B1019), or null for none; none by default.</summary>
     /// <remarks>`GetClientEntity( soundsource )->GetClientNetworkable()->GetClientClass()->GetName()` (engine.dll FUN_180025e40).</remarks>
     public Func<int, string?> ClassOf { get; init; } = static _ => null;
+
+    /// <summary>Whether the game's sound cache holds a sentence for a sound, by name (<see cref="SoundSample.HasSentence"/>); none by default.</summary>
+    public Func<string, bool> HasSentence { get; init; } = static _ => false;
 
     /// <summary>The view entity, whose own sounds play ahead of the listener and in both ears (<see cref="SpeakerPan.Spatialize"/>).</summary>
     /// <remarks>A demo views from its recorder: `svc_ServerInfo`'s player slot + 1.</remarks>
@@ -875,7 +884,7 @@ public sealed partial class SoundPresenter(
     /// </summary>
     /// <remarks>
     /// Each starts as far in as it has played since its own start, wrapped when its wave loops, so one that has run out starts nothing
-    /// (`DelaySeconds` below 0, `AudioOutput.PlayAt`).
+    /// (`DelaySeconds` below 0, `AudioOutput.PlayAt`): its age here, which <see cref="Start"/> makes its place (<see cref="LandedDelay"/>).
     /// </remarks>
     private List<SceneSound> LandingLoops(HostReads? host, int tick, bool reloads)
     {
@@ -886,6 +895,7 @@ public sealed partial class SoundPresenter(
 
         IReadOnlyList<SceneSound> heard = reloads ? [] : _loopsHeard;
         float interval = SecondsPerTick();
+        _landedProgress = host?.LoopProgress;
 
         return
         [
@@ -899,6 +909,37 @@ public sealed partial class SoundPresenter(
             }),
             .. TurnedLoops(host, tick, started: false),
         ];
+    }
+
+    /// <summary>How far the loops of the host last landed on have come, by the volume they were at.</summary>
+    private IReadOnlyDictionary<ScriptWaveDraw, long[]>? _landedProgress;
+
+    /// <summary>
+    /// A start's delay; for a landed loop, how far into its wave a playthrough is, below 0: it has not moved while it was too quiet to hear
+    /// (`AudioOutput.ListChannels`, B1023), and has moved by its pitch while it was not.
+    /// </summary>
+    /// <param name="sound">The sound.</param>
+    /// <param name="full">The louder ear's volume of the sound at a volume of 1, 1 at full.</param>
+    /// <returns>The delay in seconds.</returns>
+    /// <remarks>
+    /// *By the listener's place now*: a seek does not walk the way there, so a loop that was out of earshot for part of it is further on here
+    /// than in a playthrough.
+    /// </remarks>
+    private float LandedDelay(SceneSound sound, float full)
+    {
+        if (sound.DelaySeconds >= 0f || sound.WaveDraw is not { Kept: true } draw || _landedProgress is null || !_landedProgress.TryGetValue(draw, out long[]? progress))
+        {
+            return sound.DelaySeconds;
+        }
+
+        long heard = 0;
+
+        for (int volume = progress.Length - 1; volume >= 0 && SpeakerVolume.Quantize(volume * full) > 0; volume--)
+        {
+            heard += progress[volume];
+        }
+
+        return -heard / 100f * SecondsPerTick();
     }
 
     private static bool Holds(IEnumerable<SceneSound> loops, SceneSound loop) => loops.Any(other => SamePatch(other, loop));
@@ -1374,8 +1415,8 @@ public sealed partial class SoundPresenter(
         // The general lesson is D80's, one layer up: a special case that makes something audible is
         // indistinguishable from a working feature until somebody listens.
         // One formula with every later pass's re-gain (`ActiveLoops`), so a start and its first re-gain cannot differ.
-        float gain = SoundGain.OfChannel(
-            SpeakerVolume.Master(sound.Volume), sound.SoundLevel, distance, local, sound.Channel, music, MusicVolume());
+        float full = SoundGain.OfChannel(1f, sound.SoundLevel, distance, local, sound.Channel, music, MusicVolume());
+        float gain = SpeakerVolume.Master(sound.Volume) * full;
 
         (_, float left, float rightGain) = SpeakerPan.Spatialize(
             source,
@@ -1386,48 +1427,9 @@ public sealed partial class SoundPresenter(
             spatial.Radius,
             loops.Headphones);
 
-        // **A loop is started even when it is currently inaudible, and a one-shot is not**, as the engine frees a start whose
-        // speaker volumes are all 0 (B1021). A loop that is out of range at the moment it starts is the ordinary case — the
-        // map's ambience begins on the first tick, wherever the camera happens to be — and refusing it would mean the
-        // sound never exists to be turned up when the listener walks over.
-        // Music is not dropped for being silent: `snd_musicvolume 0` mutes a playing channel, and raising it again
-        // brings that channel back (B545).
-        // The curve never reaches 0 (B1038), so the question is asked of the rounded volumes, before the master and the mix group.
-        bool unheard = SpeakerVolume.Quantize(255f * gain * left) == 0 && SpeakerVolume.Quantize(255f * gain * rightGain) == 0;
-
-        if (unheard && !opened.Loops && !music)
-        {
-            // **The audio subsystem had no output-level instrument at all**, which is why "we lost
-            // sound at some point in the past 2 days" could not be placed. Every audio line in a run
-            // is setup — output opened, N sounds in the demo, N precached — and all of those are
-            // CAPABILITIES. None of them says a sound was ever submitted, so total silence and a
-            // healthy subsystem produce identical logs. See
-            // `docs/memory/measure-the-output-not-the-capability.md`, which this is a textbook case
-            // of and which was written about a different subsystem.
-            //
-            // This is the drop that can silence everything: a one-shot whose volume rounds to zero is
-            // discarded here, so a wrong gain curve removes nearly all sound and reports nothing.
-            _silenced++;
-            _outcome = StartOutcome.Silenced;
-            ReportAudioOutput();
-
-            if (audio.IsEnabled(LogLevel.Debug))
-            {
-                audio.LogDebug(
-                    "{Message}",
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"sound silenced tick {sound.Tick} {sound.Name} : src {sound.EntityIndex} : {distance:0} away at soundlevel {sound.SoundLevel}"));
-            }
-
-            return;
-        }
-
         // **Pan and gain go separately**, each ear's volume their product (B724); every followed channel
         // is re-gained and re-panned every pass (Attenuate), as the engine re-spatialises every frame.
-        _submitted++;
-        ReportAudioOutput();
-
+        //
         // **`snd_showstart`, the engine's own instrument** — one line per sound started, so a stretch of a demo can be
         // compared with the same stretch in TF2 (`snd_showstart 1` with `developer 1` prints each start to the console).
         if (audio.IsEnabled(LogLevel.Debug))
@@ -1439,8 +1441,9 @@ public sealed partial class SoundPresenter(
                     $"sound start tick {sound.Tick} {sound.Name} : src {sound.EntityIndex} : channel {sound.Channel} : gain {gain:0.###} : ears {left:0.###} {rightGain:0.###} : {traits} {distance:0} of radius {spatial.Radius:0}"));
         }
 
+        // Whether it is too quiet to start is the sink's to say, which knows the mix and takes the channel first (B1021).
         int started = output.PlayAt(
-            opened,
+            opened with { HasSentence = opened.HasSentence || HasSentence(sound.Name) },
             left,
             rightGain,
             gain,
@@ -1463,7 +1466,7 @@ public sealed partial class SoundPresenter(
                 listener,
                 LocalPlayer is { } player && sound.EntityIndex == player,
                 VoiceSteal?.Invoke(),
-                sound.DelaySeconds,
+                LandedDelay(sound, full * MathF.Max(left, rightGain)),
                 sound.FromServer)
             {
                 // `SND_SPEAKER`: the sink plays nothing when the wave loops, after its channel is taken (B724).
@@ -1477,9 +1480,17 @@ public sealed partial class SoundPresenter(
         // that overlaps it on CHAN_AUTO is another voice, so nothing else here needs to forget it.
         // A sink that hands out voices and answered 0 played nothing, and says why (`IAudioSink.Refusal`): an unplayable
         // sample, no channel, the same loop kept playing, a skip past the end. This line names it, and the sound beside it.
+        //
+        // **The silent ones are counted apart**, as the drop that can silence everything: a wrong gain curve would remove nearly
+        // all sound and report nothing, where every other audio line in a run is setup (`docs/memory/measure-the-output-not-the-capability.md`).
+        bool silent = started == 0 && output.Refusal == StartRefusal.Silent;
+        _silenced += silent ? 1 : 0;
+        _submitted += silent ? 0 : 1;
+        ReportAudioOutput();
+
         if (started == 0 && output.HandsOutVoices)
         {
-            _outcome = StartOutcome.Refused;
+            _outcome = silent ? StartOutcome.Silenced : StartOutcome.Refused;
 
             if (audio.IsEnabled(LogLevel.Debug))
             {
@@ -1487,7 +1498,7 @@ public sealed partial class SoundPresenter(
                     "{Message}",
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"sound started no voice ({output.Refusal}) tick {sound.Tick} {sound.Name} : {opened.SampleCount} samples, {opened.SampleRate} Hz, {opened.Channels} channels"));
+                        $"sound started no voice ({output.Refusal}) tick {sound.Tick} {sound.Name} : {distance:0} away at soundlevel {sound.SoundLevel} : {opened.SampleCount} samples, {opened.SampleRate} Hz, {opened.Channels} channels"));
             }
         }
 

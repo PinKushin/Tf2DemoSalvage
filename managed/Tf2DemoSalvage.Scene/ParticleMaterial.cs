@@ -61,20 +61,10 @@ public readonly record struct ParticleMaterial(
     public float Overbright { get; init; } = 1f;
 
     /// <summary>
-    /// <c>SpriteCard</c>'s <c>$addself</c>: the texel by its own alpha, and that again this many times over by the vertex's
-    /// (`spritecard_ps2x.fxc:179-184`), blended as premultiplied; 0 for a material that states none and for every other shader (B1023).
+    /// What <c>SpriteCard</c> adds to its texel (B1023), blended as premultiplied; none for a material that states none and for every other
+    /// shader.
     /// </summary>
-    public float AddSelf { get; init; }
-
-    /// <summary>What a material states of <c>$addself</c>.</summary>
-    /// <param name="shader">The material's shader name, or null when it did not resolve.</param>
-    /// <param name="stated">Its <c>$addself</c> as text, or null.</param>
-    /// <returns>The weight, 0 for none.</returns>
-    public static float AddSelfOf(string? shader, string? stated) =>
-        TintIsGammaOf(shader) &&
-        float.TryParse(stated, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float weight)
-            ? weight
-            : 0f;
+    public SpriteAdds Adds { get; init; }
 
     /// <summary>SpriteCard's size clamps and fades by distance (B529); the shader's defaults, which touch nothing, unless stated.</summary>
     public SpriteCardSize Size { get; init; } = SpriteCardSize.Default;
@@ -132,6 +122,27 @@ public readonly record struct ParticleMaterial(
             out float factor)
             ? factor
             : 1f;
+
+    /// <summary>A material with its own texture, as its VMT states it: one builder for every effect's, whoever loads it.</summary>
+    /// <param name="vmt">The material, or null when it did not resolve.</param>
+    /// <param name="sheet">Its texture.</param>
+    /// <param name="sequences">What the texture declares.</param>
+    /// <param name="blend">How it blends.</param>
+    /// <returns>The material.</returns>
+    public static ParticleMaterial Of(VmtMaterial? vmt, MapTexture? sheet, IReadOnlyList<SheetSequence> sequences, SpriteBlend blend) =>
+        new(sheet, sequences, blend)
+        {
+            // The `srgb?` form first, as TF2 on the PC does; the medigun's beam states 3 (B523).
+            Overbright = OverbrightOf(vmt?.Shader, vmt?.Value("srgb?$overbrightfactor") ?? vmt?.Value("$overbrightfactor")),
+            Adds = SpriteAdds.Of(vmt),
+            Size = vmt is null ? SpriteCardSize.Default : SpriteCardSize.Of(vmt.Shader, vmt.Value),
+            TintIsGamma = TintIsGammaOf(vmt?.Shader),
+            SecondSequenceZoom = vmt is null ? null : SecondSequenceZoomOf(vmt.Shader, vmt.Value),
+            Shader = vmt?.Shader,
+
+            // Whether an effect on it is a translucent renderable (B734).
+            IsTranslucent = IsTranslucentOf(vmt, sheet?.IsTransparent ?? false),
+        };
 
     /// <summary>The material's shader name, or null when its VMT did not resolve.</summary>
     public string? Shader { get; init; }
@@ -218,6 +229,30 @@ public readonly record struct ParticleMaterial(
 
     /// <summary>A material that did not resolve, which draws nothing.</summary>
     public static ParticleMaterial None => new(null, [], SpriteBlend.Translucent);
+}
+
+/// <summary>The light a <c>SpriteCard</c> material adds to its texel, each a weight, 0 for none (B1023).</summary>
+/// <param name="Self"><c>$addself</c>: the texel by its own alpha, and that again by this and the vertex's alpha (`spritecard_ps2x.fxc:182-186`).</param>
+/// <param name="Second">
+/// <c>$addbasetexture2</c>: the frame's second image from the same texture (<see cref="SheetFrame.Second"/>), by this and the vertex's alpha
+/// (`:157-178`). It has the pixel before <paramref name="Self"/> does.
+/// </param>
+public readonly record struct SpriteAdds(float Self, float Second = 0f)
+{
+    /// <summary>What a material states.</summary>
+    /// <param name="vmt">The material, or null when it did not resolve.</param>
+    /// <returns>Its weights.</returns>
+    public static SpriteAdds Of(VmtMaterial? vmt)
+    {
+        return vmt is not null && ParticleMaterial.TintIsGammaOf(vmt.Shader)
+            ? new SpriteAdds(Stated(vmt.Value("$addself")), Stated(vmt.Value("$addbasetexture2")))
+            : default;
+
+        static float Stated(string? text) =>
+            float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float weight)
+                ? weight
+                : 0f;
+    }
 }
 
 /// <summary>How a sprite pass uses the depth buffer — the <c>Sprite</c> shader's per-mode state (B391).</summary>

@@ -114,6 +114,26 @@ public sealed class WeaponSoundsConformanceTests
         client.List.WeaponSounds.Playing[0].Pitch.ShouldBe(pitch);
     }
 
+    /// <remarks>`OnDataChanged` (`:1124-1145`) asks nothing but the state: not whether he lives, nor whether it is in his hands. The server's idle ends it.</remarks>
+    [TestCase(0, 2)]
+    [TestCase(125, 1)]
+    public void Minigun_ItsHolderDeadOrItHolstered_SoundsOnUntilItsStateIsIdle(int health, int held)
+    {
+        Client client = new(minigun: true);
+        client.Frame(Firing);
+        client.Owner.Health = health;
+        client.Gun.Weapon.State = held;
+
+        client.Frame(Firing);
+        client.Heard.ShouldBeEmpty();
+        client.List.WeaponSounds.Playing.ShouldHaveSingleItem();
+        client.Effects.ShouldAllBe(static one => !one.Stopped);
+
+        client.Frame(Idle);
+        client.Heard.ShouldBe(["-double_shot"]);
+        client.Effects.ShouldAllBe(static one => one.Stopped);
+    }
+
     /// <remarks>`SetDormant` (`:1168-1190`) stops the effects and asks for the sound again, which plays on: no holster or death ends it but the state.</remarks>
     [Test]
     public void Minigun_OutOfSight_FlashesNoMoreAndSoundsOn()
@@ -239,6 +259,18 @@ public sealed class WeaponSoundsConformanceTests
         client.Frame(FlameSecondary);
 
         client.Heard.ShouldBe(heard is null ? [] : [heard]);
+    }
+
+    /// <remarks>`IsCarrierAlive` is his health (`c_basecombatweapon.cpp:187-193`), so one who has died by his flags alone burns on.</remarks>
+    [Test]
+    public void Flamethrower_ItsHolderDeadByHisFlagsAlone_BurnsOn()
+    {
+        Client client = new(minigun: false);
+        client.Owner.DeadFlag = true;
+
+        client.Frame(FlameFiring);
+
+        client.List.WeaponSounds.Playing.Count.ShouldBe(2);
     }
 
     /// <remarks>`IsCarrierAlive()` and `WeaponState() == WEAPON_IS_ACTIVE` (`:2198`), and `SetDormant` (`:2291-2307`).</remarks>

@@ -33,7 +33,10 @@ The start and the loop are nearly the same recording (their second second correl
 TF2's film the loop runs 3,072 samples behind the start, and two halves out of step add up to 0.7 of it.
 
 *Read* from engine.dll x64 of 2026-12-23: each paint makes a list of channels to mix (`0x180040fb5-0x180041007`). A looping channel whose every speaker
-volume is 0 is left out, so it does not advance; any other silent channel but a voice is freed. And a channel's volume is a whole number of 255ths, cut down
+volume is 0 is left out, so it does not advance, and so is one whose name has a `#`; any other silent channel is freed unless its source has a sentence, the
+lip sync of a voice line. *What was believed first*: that the exemption is for voices. The function asked is `GetSentence` (+0x88 in the source's table,
+named by the classes' own type information), which answers null for a player's voice chat, so that is freed too. +0x58 is `IsLooped`, and +0x68, which only
+the start asks, is `IsStreaming`: a dynamic start that is silent is freed unless it loops, streams or has a sentence (B1021). And a channel's volume is a whole number of 255ths, cut down
 (`0x18002eed6`). So a loop fading in from nothing waits on its first sample until its volume is loud enough to be one: two pictures, in a 30-picture film.
 Every loop in the game goes by this rule, a map's own among them, and a one-shot out of earshot is gone for good.
 
@@ -66,8 +69,11 @@ the recorder the second is his own view, which the network has not rounded to 25
 - **Particles are drawn from the farthest to the nearest.** *Read* from `particles.lib`: `GetRenderList` keys each on its squared distance from the camera
   and answers the list by its end, which the renderer walks backward. "Sort particles" is on unless a definition says not. This project drew them as they
   were made, so in the pyro's own view the far yellow lay over the near blue and summed to white. No order of additive sparks shows, and most effects
-  looked at until then were those.
-- **`$addself` adds to a multiply that must happen first.** `spritecard_ps2x.fxc:179-184` multiplies the color by its alpha, then adds the material's share of
+  looked at until then were those. `particles.h:934` says the list includes the children; in the library it does not: `GetRenderList` (+0x1d5) passes one
+  collection to `s_GenerateData`, which walks that one's own particles.
+- **`$addbasetexture2` adds a second picture from the same sheet.** Two materials set it. It was filed as set by none, after a count of the name of the
+  C++ variable it is read into, `$additive2ndtexture`.
+- **`$addself` adds to a multiply that must happen first.** `spritecard_ps2x.fxc:182-186` multiplies the color by its alpha, then adds the material's share of
   that again. Only the blend state had been ported, so a faint particle added its full light.
 - **A particle can have no picture of its own.** The airblast's rings are a `Refract` material: they bend what is behind them.
 - `Assign target CP`, `Movement Follow CP` and `Lifetime From Control Point Life Time` are used by 17, 17 and 15 of the 9,843 systems read (*measured*, the

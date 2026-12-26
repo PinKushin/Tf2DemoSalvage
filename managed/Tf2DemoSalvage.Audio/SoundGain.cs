@@ -153,8 +153,10 @@ public static class SoundGain
     /// </summary>
     private const int CompatibilityBase = 256;
 
-    /// <summary>The walk both predicates share: a <c>'#'</c> before the first byte that is not a sound character.</summary>
-    private static bool HasDryCharacter(string name)
+    /// <summary>Whether a name sets the channel's dry bit, whatever its soundlevel: a <c>'#'</c> before the first byte that is not a sound character.</summary>
+    /// <param name="name">The wave as played, sound characters included.</param>
+    /// <returns>True for a <c>'#'</c> name.</returns>
+    internal static bool HasDryCharacter(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
 

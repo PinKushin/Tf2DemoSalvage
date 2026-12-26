@@ -41,6 +41,29 @@ public sealed class ClientFlameManagerConformanceTests
         client.Points.ShouldBeEmpty("0.615 s is past its life");
     }
 
+    /// <remarks>What the flames fly through costs a walk of everything solid, so a frame builds it for the first point that asks and no other.</remarks>
+    [Test]
+    public void PerformThinkFunctions_TwoFlamesOfTwoPoints_BuildTheWorldOnceAFrame()
+    {
+        Client client = new();
+        client.Packet(100, Plain with { Next = 2 }, (0, 100), (1, 100));
+        ClientEntity other = client.List.Create(Manager + 1);
+        other.FlameManager = new ClientFlameManager(100 * Interval);
+        other.FlameManager.PostDataUpdate(client.List, Plain with { Next = 1 }, new int[30], 100 * Interval);
+        int built = 0;
+
+        for (int tick = 101; tick <= 103; tick++)
+        {
+            client.List.PerformThinkFunctions(tick * Interval, flames: () =>
+            {
+                built++;
+                return static (_, _, _) => null;
+            });
+        }
+
+        built.ShouldBe(3);
+    }
+
     /// <remarks>
     /// `UpdatePoint` (`tf_point_manager.cpp:309-380`) in 0.15 s with every term: gravity −100 and an upward 50, the holder's 200 along the
     /// flame's own way (`GetAdditionalVelocity`), and a drag of 2, which takes 0.3 of the point's speed and, where the manager ignores the

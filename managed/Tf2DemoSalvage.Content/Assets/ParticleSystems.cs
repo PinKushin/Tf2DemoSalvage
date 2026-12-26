@@ -996,10 +996,10 @@ public static class ParticleSystems
     /// <summary>A number the definition itself declares, or <paramref name="otherwise"/> when it does not.</summary>
     internal static double Declared(ParticleSystem system, string named, double otherwise) => Number(system, named, otherwise);
 
-    /// <summary>A number the definition declares, or a default when it does not.</summary>
+    /// <summary>A number or a flag the definition declares, or a default when it does not.</summary>
     private static double Number(ParticleSystem system, string named, double otherwise) =>
         system.Parameters.TryGetValue(named, out DmxValue value) &&
-        value.Type is DmxAttributeType.Real or DmxAttributeType.Whole
+        value.Type is DmxAttributeType.Real or DmxAttributeType.Whole or DmxAttributeType.Boolean
             ? value.Number
             : otherwise;
 

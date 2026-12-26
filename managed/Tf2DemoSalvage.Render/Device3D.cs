@@ -4162,31 +4162,31 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     {
         public List<(TranslucentPlacement Placement, List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend,
             SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump,
-            bool GammaSpace, float Overbright, float AddSelf, bool ToneMapped)> Batches)> Items { get; } = [];
+            bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> Batches)> Items { get; } = [];
 
         public int Used { get; set; }
 
         /// <summary>The view's depth-ignoring renderables, drawn after its walk in the walk's order (B734); the first <see cref="IgnoringDepthUsed"/>.</summary>
         public List<(TranslucentPlacement Placement, List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend,
             SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump,
-            bool GammaSpace, float Overbright, float AddSelf, bool ToneMapped)> Batches)> IgnoringDepth { get; } = [];
+            bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> Batches)> IgnoringDepth { get; } = [];
 
         public int IgnoringDepthUsed { get; set; }
 
         /// <summary>The view's opaque renderables and rope cache, drawn after its opaque models (B734).</summary>
         public List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth,
             IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace,
-            float Overbright, float AddSelf, bool ToneMapped)> Opaque { get; } = [];
+            float Overbright, SpriteAdds Adds, bool ToneMapped)> Opaque { get; } = [];
 
         /// <summary>The main view's view-model effects, drawn after its viewmodels (B734); no other view draws them.</summary>
         public List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth,
             IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace,
-            float Overbright, float AddSelf, bool ToneMapped)> ViewModel { get; } = [];
+            float Overbright, SpriteAdds Adds, bool ToneMapped)> ViewModel { get; } = [];
 
         /// <summary>The view's simple-singleton particles, drawn at the start of its translucent pass (B734).</summary>
         public List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth,
             IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace,
-            float Overbright, float AddSelf, bool ToneMapped)> Singletons { get; } = [];
+            float Overbright, SpriteAdds Adds, bool ToneMapped)> Singletons { get; } = [];
 
         /// <summary>Forgets the frame's, keeping the lists.</summary>
         public void Reset()
@@ -4208,7 +4208,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     private void FillPlaced(
         IReadOnlyList<ParticleBatch> batches,
         PlacedEffects placed,
-        List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, float AddSelf, bool ToneMapped)> unplaced)
+        List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> unplaced)
     {
         placed.Reset();
         int last = -1;
@@ -4255,7 +4255,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     private int AddPlaced(
         List<(TranslucentPlacement Placement, List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend,
             SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump,
-            bool GammaSpace, float Overbright, float AddSelf, bool ToneMapped)> Batches)> items,
+            bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> Batches)> items,
         int used,
         ref int last,
         TranslucentPlacement placement,
@@ -4380,7 +4380,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>Each water view's particle batches, as <see cref="_particleBatches"/> is the main view's (B711).</summary>
     private readonly List<List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth,
         IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace,
-        float Overbright, float AddSelf, bool ToneMapped)>> _waterParticleBatches = [];
+        float Overbright, SpriteAdds Adds, bool ToneMapped)>> _waterParticleBatches = [];
 
     /// <inheritdoc/>
     public void SetPlayerSprites(IReadOnlyList<ParticleBatch> batches)
@@ -4395,7 +4395,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>The main view's player sprites (<see cref="SetPlayerSprites"/>), as <see cref="_particleBatches"/> are its particles.</summary>
     private readonly List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth,
         IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace,
-        float Overbright, float AddSelf, bool ToneMapped)> _playerSpriteBatches = [];
+        float Overbright, SpriteAdds Adds, bool ToneMapped)> _playerSpriteBatches = [];
 
     /// <inheritdoc/>
     public void SetSkyParticles(IReadOnlyList<ParticleBatch> batches)
@@ -4444,12 +4444,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>Each collated monitor view's particle batches, in the scene's order, drawn in its monitor pass (B711, B715).</summary>
     private readonly List<List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth,
         IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace,
-        float Overbright, float AddSelf, bool ToneMapped)>> _monitorParticleBatches = [];
+        float Overbright, SpriteAdds Adds, bool ToneMapped)>> _monitorParticleBatches = [];
 
     /// <summary>The 3D skybox view's particle batches, drawn in the sky pass (B711).</summary>
     private readonly List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth,
         IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace,
-        float Overbright, float AddSelf, bool ToneMapped)> _skyParticleBatches = [];
+        float Overbright, SpriteAdds Adds, bool ToneMapped)> _skyParticleBatches = [];
 
     /// <summary>This frame's render-to-texture shadows, drawn by the next frame draw (B702).</summary>
     private Scene.ProjectedShadows.ShadowFrame _shadows = Scene.ProjectedShadows.ShadowFrame.None;
@@ -4678,7 +4678,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>Each batch with corners and a sheet, its sheet uploaded once, into <paramref name="into"/>.</summary>
     private void Drawable(
         IReadOnlyList<ParticleBatch> batches,
-        List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, float AddSelf, bool ToneMapped)> into)
+        List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> into)
     {
         foreach (ParticleBatch batch in batches)
         {
@@ -4689,9 +4689,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>Adds a batch list's blends, depth states and corners to a frame hash.</summary>
     private static void HashParticles(
         ref StableHash into,
-        List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, float AddSelf, bool ToneMapped)> batches)
+        List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> batches)
     {
-        foreach ((ComPtr<ID3D11ShaderResourceView> _, SpriteBlend blend, SpriteDepth depth, IReadOnlyList<DetailSpriteVertex> corners, RefractMaterial? _, MapTexture? _, bool _, float _, float _, bool _) in batches)
+        foreach ((ComPtr<ID3D11ShaderResourceView> _, SpriteBlend blend, SpriteDepth depth, IReadOnlyList<DetailSpriteVertex> corners, RefractMaterial? _, MapTexture? _, bool _, float _, SpriteAdds _, bool _) in batches)
         {
             into.Value((int)blend);
             into.Value((int)depth);
@@ -4708,7 +4708,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         ref StableHash into,
         List<(TranslucentPlacement Placement, List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend,
             SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump,
-            bool GammaSpace, float Overbright, float AddSelf, bool ToneMapped)> Batches)> items,
+            bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> Batches)> items,
         int used)
     {
         for (int at = 0; at < used; at++)
@@ -4726,7 +4726,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>One batch made drawable, its sheet uploaded once; an empty or sheetless one is dropped.</summary>
     private void AddDrawable(
         ParticleBatch batch,
-        List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, float AddSelf, bool ToneMapped)> into)
+        List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> into)
     {
         if (batch.Corners.Count == 0 || batch.Material.Sheet is not { } sheet)
         {
@@ -4735,7 +4735,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         bool gamma = batch.Material.GammaSpace;
 
-        into.Add((Sheet(gamma ? _storedSheets : _particleSheets, sheet, srgb: !gamma), batch.Material.Blend, batch.Material.Depth, batch.Corners, batch.Material.Refract, batch.Material.CableBump, gamma, batch.Material.Overbright, batch.Material.AddSelf, batch.Material.ScalesByToneMap));
+        into.Add((Sheet(gamma ? _storedSheets : _particleSheets, sheet, srgb: !gamma), batch.Material.Blend, batch.Material.Depth, batch.Corners, batch.Material.Refract, batch.Material.CableBump, gamma, batch.Material.Overbright, batch.Material.Adds, batch.Material.ScalesByToneMap));
     }
 
     /// <summary>A particle texture on the device, uploaded the first time it is asked for.</summary>
@@ -4807,7 +4807,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// whose <c>DrawOneMonitor</c> sets the camera's own fog and origin (`viewrender.cpp:3185-3214`); null for the main view's.
     /// </param>
     private void DrawParticleBatches(
-        List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, float AddSelf, bool ToneMapped)> batches,
+        List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> batches,
         float[] viewProjection,
         WaterFrameTarget? frame = null,
         (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? refractView = null)
@@ -4827,7 +4827,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                   MapTexture? cableBump,
                   bool gammaSpace,
                   float overbright,
-                  float addSelf,
+                  SpriteAdds adds,
                   bool toneMapped) in batches)
         {
             // A `Cable` material's normal map, raw like the refract one (B478); none for everything else.
@@ -4866,8 +4866,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             }
 
             _particleSprites.SetSheet(sheet);
-            _particleSprites.SetBlend(blend);
-            _particleSprites.SetAddSelf(addSelf, overbright);
+            _particleSprites.SetBlend(blend, adds, overbright);
             _particleSprites.SetDepth(depth);
             _particleSprites.Upload(_device, _context, corners);
 
@@ -4958,7 +4957,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         MapTexture? CableBump,
         bool GammaSpace,
         float Overbright,
-        float AddSelf,
+        SpriteAdds Adds,
         bool ToneMapped)> _panelParticles = [];
 
     /// <summary>This frame's batches, reused so a frame costs no allocation.</summary>
@@ -4971,7 +4970,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         MapTexture? CableBump,
         bool GammaSpace,
         float Overbright,
-        float AddSelf,
+        SpriteAdds Adds,
         bool ToneMapped)> _particleBatches = [];
 
     /// <summary>

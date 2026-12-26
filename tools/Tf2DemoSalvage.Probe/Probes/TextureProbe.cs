@@ -88,6 +88,11 @@ public sealed class TextureProbe : IProbe
             $"{path}: {first.Width}x{first.Height}, {first.Format}, {first.MipCount} mips, " +
             $"{first.FrameCount} frames"));
 
+        foreach (SheetSequence sequence in VtfSheet.Read(bytes))
+        {
+            output.WriteLine($"  sheet sequence {sequence.Id}, clamp {sequence.Clamp}: {string.Join("; ", sequence.Frames)}");
+        }
+
         // **Colourfulness, because a MEAN cannot tell grey from rainbow.** A texture of saturated
         // noise averages to a near-grey mean, so "mean RGBA (78 68 68 47)" was read as evidence that
         // `smokelit` is grey smoke while the viewer drew it as a rainbow. The per-pixel spread

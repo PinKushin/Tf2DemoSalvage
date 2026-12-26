@@ -300,6 +300,7 @@ public sealed partial class ViewerPresenter : IDisposable
             VoiceSteal = () => _settingsOwner.VoiceSteal,
             DelaySoundShift = () => _settingsOwner.DelaySoundShift,
             ClassOf = ClassOf,
+            HasSentence = name => _moment?.Appearance.Faces?.HasSentence(name) ?? false,
         };
 
         // A proximity voice is followed with every other channel (B731).

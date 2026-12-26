@@ -88,6 +88,30 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     /// </summary>
     public IReadOnlyCollection<SceneSound> Loops => _loops.Values;
 
+    /// <summary>
+    /// How far each of <see cref="Loops"/> has come at each `master_vol`, 0 to 255, by its draw, in hundredths of a tick of its wave (ticks
+    /// times pitch): a loop too quiet to hear stands on its sample (`AudioOutput.ListChannels`, B1023) and a pitch hurries it, so its age
+    /// does not say where in its wave it is.
+    /// </summary>
+    public IReadOnlyDictionary<ScriptWaveDraw, long[]> LoopProgress => _progress;
+
+    private readonly Dictionary<ScriptWaveDraw, long[]> _progress = [];
+
+    /// <summary>The tick <see cref="_progress"/> counts to.</summary>
+    private int _countedTo;
+
+    /// <summary>The ticks since the last frame, each loop at the volume and pitch it was left at.</summary>
+    private void CountProgress(int tick)
+    {
+        int passed = Math.Max(0, tick - _countedTo);
+        _countedTo = tick;
+
+        foreach ((ScriptWaveDraw draw, SceneSound loop) in _loops)
+        {
+            _progress[draw][Math.Clamp((int)MathF.Round(SpeakerVolume.Master(loop.Volume) * 255f), 0, 255)] += (long)passed * loop.Pitch;
+        }
+    }
+
     /// <summary>Every script's wave flags as this client's sounds left them.</summary>
     public ScriptWaveDeck Deck { get; } = new();
 
@@ -115,6 +139,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
         // A silent frame, the usual one, asks nothing and allocates nothing.
         SoundPatches weapons = list.WeaponSounds;
+        CountProgress(host.PlaybackTick);
         Ramp(weapons);
         bool silent = weapons.Acts.Count == 0 && spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
             list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0;
@@ -155,10 +180,12 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
                 if (made.IsStop)
                 {
                     _loops.Remove(patch);
+                    _progress.Remove(patch);
                 }
                 else
                 {
                     _loops[patch] = made;
+                    _progress[patch] = new long[256];
                 }
             }
         }

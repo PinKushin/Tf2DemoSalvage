@@ -166,6 +166,7 @@ public sealed class ClientFlamethrower
         bool local = owner is not null && owner.Index == list.LocalPlayer;
 
         // `Deploy` (`:2148-2168`), which only his own client's prediction runs, as he takes it in hand.
+        // One first seen in his hand passes here too, where TF2 ran none, to no effect: its ratio is new and its effect not begun.
         bool active = gun.Weapon.State == Active;
         if (active && !_active && local)
         {

@@ -31150,7 +31150,7 @@ flames at both of the soldier's feet mid-jump, where there were none. The smoke 
 established: a still frame after a seek shows the replayed clump, and only playback can show the
 trail. **Still divergent:**
 
-- `ALPHA2`, which `Remap Scalar` writes and the closed renderer reads, is not held.
+- `ALPHA2`, which `Remap Scalar` writes and the closed renderer reads, is not held (B1040).
 - No operator fade strength is computed; it is taken as 1.
 - `Movement Lock`'s per-frame random is a keyed table draw, not `RandSIMD`'s stream.
 
@@ -50801,6 +50801,27 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1040 — a particle's second alpha, `ALPHA2`, is not kept, so 51 shipped effects are drawn as if it were full (2026-12-25) — OPEN
+
+*Read* (disassembly of the SDK's `particles.lib` x64, `s_GenerateData`): the renderers draw a particle at `ALPHA` (attribute 7, its pointer at +0x2348)
+times `ALPHA2` (16, `particles.h:109`, at +0x2390), as `particles.h:944` says of the byte they get ("combining alpha and alpha2 and vis"). `ParticleStore`
+holds no attribute 16, so what writes it is dropped.
+
+*Measured* (`particle-functions "output field=16" "oscillation field=16"`, 9,843 systems read): 37 remaps in 35 systems and 16 `Oscillate Scalar` in 16.
+Earlier counts said 26 remaps; they left out `Remap Scalar` and `Remap Initial Scalar`. By file:
+- `rocketjumptrail`: rocketjump_smoke, rocketjump_flame
+- `drg_pyro`: phlo_stream_glow, phlo_stream_noise_sharp, phlo_stream_glow_unlocked, and the first two's `_new_flame` and the third's; manmelter_projectile_trail
+- `drg_engineer`: wrenchmotron_teleport_glow_big, pomson_projectile_crit
+- `items_demo`: loose_cannon_smoke, loose_cannon_buildup_smoke1, 2, 3a and 3b
+- `teleported_fx`: teleported_mvm_bot_flash, _glowdust, _rings, _rings2, _rings3
+- `halloween`: merasmus_zap_beam01 and its backup, merasmus_ambient_body_noadd (three remaps), _body_add and _smoke_add, merasmus_spawn_flash2
+- taunts and kills: set_taunt_saharan_spy_whirlwind2, taunt_pyro_dosido_smoke_linger, utaunt_lightning_flash and _flash2, rps_scout_win, bl_killtaunt_lightning_flash
+- `water`: water_burning_steam; `burningplayer`: burningplayer_rainbow_OLD
+- the waves: turret_shield, unusual_storm_spooky_lightning, 2 and 3, and twelve `unusual_deepsmoke_lightning_*`
+
+*Expected to show* most in the Phlogistinator's stream, a rocket jump's smoke and the Loose Cannon's charge; no picture has been compared. *Fix to try*: one
+more attribute in `ParticleStore`, 1 by default, written by `ParticleRemaps` and the wave, and multiplied in where the cards and trails read the alpha.
+
 ## B1039 — a sound behind a wall is as loud as one in the open (2026-12-25) — OPEN
 
 *Decompiled* (engine.dll of 2026-12-23, x64): `SND_Spatialize` multiplies the distance gain by another, from traces between the listener and the source
@@ -50912,11 +50933,9 @@ through solid props; a sound started at pitch 0, which TF2 ignores, and one chan
 - the recorder's minigun changes its sound as the frame's data arrives, where his TF2 changes it in prediction: the same frame, except one that read no
   packet.
 
-*Read* (disassembly of the SDK's `particles.lib`, `s_GenerateData`), and wider than these weapons: a particle is drawn at its `ALPHA` times its `ALPHA2`
-(attribute 16), which nothing here holds. 26 shipped functions write it (B984's count).
+A Phlogistinator's stream is also drawn without its second alpha, as many other effects are: B1040.
 
-*Fix to try*: the first two are one more patch and effect on `ClientFlamethrower`; the third needs the event; `ALPHA2` needs one more attribute in
-`ParticleStore`, written by `ParticleRemaps` and read as the cards are built.
+*Fix to try*: the first two are one more patch and effect on `ClientFlamethrower`; the third needs the event.
 
 ## B1032 — projectiles the client makes itself are not drawn at all: syringes, the Dragon's Fury's fireball, old demos' Bison and Pomson shots (2026-12-25) — OPEN
 
@@ -51069,7 +51088,12 @@ the mix at the next paint, until a soundscape starts, a freeze cam begins or end
 and passes over a set. A config's line is no difference: the local player's creation reverts it. *Next*: keep the watcher's set beside `SoundMixerChoice` with the choice it was typed under, and drop it when the choice
 is next written, a write of the same value included; a seek has to say whether it survives.
 
-## B1021 — a sound that starts too quiet to hear keeps its channel, where TF2 frees it (2026-12-25) — OPEN
+## B1021 — a sound that starts too quiet to hear keeps its channel, where TF2 frees it (2026-12-25) — FIXED
+
+`AudioOutput.Start` now refuses it after its channel is taken and its mix applied (`StartRefusal.Silent`), and `SoundPresenter` no longer decides it. +0x68 is
+`IsStreaming`: true for a `*` wave, a streamed MP3 and voice chat (*read*: the classes' tables in engine.dll of 2026-12-23, named by their type information).
+Music at `snd_musicvolume 0` is refused at its start like any other unless it loops or streams, and stands, to be turned up again, if it was heard first.
+Tests: `Play_Silent_TakesItsChannelWhetherOrNotItStarts`. As it was filed:
 
 *Decompiled*, `S_StartDynamicSound` (engine.dll x64 build 1007, `0x18002e6e0`): after its first spatialise a dynamic start whose speaker volumes are all 0 is freed at once, unless its
 wave loops, has a sentence, or answers its source's `+0x68` (not read). A static start is not asked. Here a start whose volume rounds to 0 by its own gain and
@@ -51510,7 +51534,7 @@ sequence's own color, where TF2 takes the shape from the first and the color fro
 answered with the local player and the doors where they are now; a building's `$contents` is taken as solid; a HUD panel's effect is
 told of no player, map or light. `Set Control Point Positions` moving point 0 by an offset from itself would add up between frames for an
 effect whose owner sets that point once, where ours is given it every step: about 60 systems do it, all worn, held or taunted, whose
-point the game sets every frame. `ALPHA2` (16), which 26 remaps and 16 waves write, is read by no renderer in the library.
+point the game sets every frame. `ALPHA2` (16), said here to be read by no renderer, is multiplied into what every renderer draws: B1040.
 
 The whole list as counted:
 

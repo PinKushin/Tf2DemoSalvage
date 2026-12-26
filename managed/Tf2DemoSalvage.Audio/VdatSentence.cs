@@ -29,7 +29,7 @@ internal static class VdatSentence
     {
         Tokens tokens = new(text);
 
-        if (!Ascii.EqualsIgnoreCase(tokens.Next(), "VERSION"u8) || Atof(tokens.Next()) is not 1.0)
+        if (!Versioned(ref tokens))
         {
             return false;
         }
@@ -51,6 +51,19 @@ internal static class VdatSentence
             }
         }
     }
+
+    /// <summary>Whether the chunk is a sentence the engine keeps, <c>m_bIsValid</c>: it opens with <c>VERSION 1.0</c> (<c>:1049-1072</c>).</summary>
+    /// <param name="text">The chunk's bytes.</param>
+    /// <returns>True for a sentence.</returns>
+    public static bool IsValid(ReadOnlySpan<byte> text)
+    {
+        Tokens tokens = new(text);
+
+        return Versioned(ref tokens);
+    }
+
+    private static bool Versioned(ref Tokens tokens) =>
+        Ascii.EqualsIgnoreCase(tokens.Next(), "VERSION"u8) && Atof(tokens.Next()) is 1.0;
 
     /// <summary>One section's own parser, by name; true when it reached the end. An unknown name parses nothing (<c>:693-714</c>).</summary>
     private static bool Section(ReadOnlySpan<byte> name, ref Tokens tokens, ref bool duck)

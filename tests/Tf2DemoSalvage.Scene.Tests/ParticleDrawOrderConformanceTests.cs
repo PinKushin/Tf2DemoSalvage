@@ -57,6 +57,59 @@ public sealed class ParticleDrawOrderConformanceTests
         Drawn(At(-10f, 50f), camera: 60f, sorted: true).ShouldBe([-10f, 50f], "behind it, and outside");
     }
 
+    /// <summary>The definition's own say, by both renderers that ask: "Sort particles", 1 by default.</summary>
+    [TestCase(null, true)]
+    [TestCase(0d, false)]
+    public void Build_AnEffect_SortsAsItsDefinitionSays(double? stated, bool sorted)
+    {
+        Dictionary<string, DmxValue> parameters = new(System.StringComparer.Ordinal);
+
+        if (stated is { } says)
+        {
+            parameters["Sort particles"] = new DmxValue(DmxAttributeType.Boolean, says);
+        }
+
+        ParticleSystem system = new(
+            Name: "spread",
+            Emitters: [Function("emit_instantaneously", ("num_to_emit", 40d))],
+            Initializers:
+            [
+                Function("Lifetime Random", ("lifetime_min", 10d), ("lifetime_max", 10d)),
+                Function("Position Within Sphere Random", ("distance_min", 1d), ("distance_max", 100d)),
+            ],
+            Operators: [],
+            Renderers: [Function("render_animated_sprites")],
+            Children: [],
+            Parameters: parameters);
+        Dictionary<string, ParticleMaterial> materials = new(System.StringComparer.OrdinalIgnoreCase)
+        {
+            [ParticleEffects.MaterialOf(system)] = new ParticleMaterial(null, [], SpriteBlend.Translucent),
+        };
+        ParticleEffects effects = new();
+        ParticleBurst burst = new(1, system, new ParticleControlPoint(new Vector3(500f, 0f, 0f), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ), 100);
+        effects.Bursts([burst], 0.015f, null, 101);
+
+        IReadOnlyList<DetailSpriteVertex> corners = effects.Build(Vector3.Zero, -Vector3.UnitY, Vector3.UnitZ, materials).ShouldHaveSingleItem().Corners;
+        List<float> away = [.. corners.Chunk(ParticleSprites.CornersPerParticle).Select(static card =>
+            new Vector3(card.Average(static one => one.X), card.Average(static one => one.Y), card.Average(static one => one.Z)).Length())];
+
+        away.Count.ShouldBe(40);
+        away.SequenceEqual(away.OrderByDescending(static one => one)).ShouldBe(sorted);
+
+        static ParticleFunction Function(string named, params (string Name, double Value)[] numbers) => new(
+            named, named, numbers.ToDictionary(static one => one.Name, static one => new DmxValue(DmxAttributeType.Real, one.Value), System.StringComparer.Ordinal));
+    }
+
+    /// <remarks>The world's origin is inside these, with one behind it: it is nobody's eye.</remarks>
+    [Test]
+    public void Build_WithNoEye_DrawsThemAllUnsorted()
+    {
+        List<DetailSpriteVertex> corners = [];
+        ParticleSprites.Build(At(-10f, 200f, 50f), -Vector3.UnitY, Vector3.UnitZ, corners, [], 0f, false, false);
+
+        corners.Where(static (_, at) => at % ParticleSprites.CornersPerParticle == 0).Select(static corner => corner.X).ShouldBe([50f, 200f, -10f]);
+    }
+
     [Test]
     public void Build_SortedTrails_AreDrawnFarthestFirst()
     {

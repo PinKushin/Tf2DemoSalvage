@@ -74,14 +74,41 @@ public sealed class SpriteCardOverbrightConformanceTests
         (thrice / once).ShouldBe(3f, 0.25f);
     }
 
-    [TestCase("SpriteCard", "0.5", 0.5f)]
-    [TestCase("SpriteCard", null, 0f)]
-    [TestCase("UnlitGeneric", "0.5", 0f)]
-    public void AddSelfOf_AShaderAndItsStatedWeight_IsSpriteCardsOrNone(string? shader, string? stated, float expected) =>
-        ParticleMaterial.AddSelfOf(shader, stated).ShouldBe(expected);
+    [TestCase("\"SpriteCard\" { \"$addself\" \"0.5\" \"$ADDBASETEXTURE2\" \"2.5\" }", 0.5f, 2.5f)]
+    [TestCase("\"SpriteCard\" { }", 0f, 0f)]
+    [TestCase("\"UnlitGeneric\" { \"$addself\" \"0.5\" \"$addbasetexture2\" \"2.5\" }", 0f, 0f)]
+    public void SpriteAddsOf_AMaterial_IsWhatASpriteCardStates(string vmt, float self, float second) =>
+        ParticleMaterial.Of(VmtMaterial.Parse(System.Text.Encoding.UTF8.GetBytes(vmt)), null, [], SpriteBlend.AddOver).Adds.ShouldBe(new SpriteAdds(self, second));
 
     /// <remarks>
-    /// `spritecard_ps2x.fxc:179-184` with `$addself` (B1023): `rgb = tex · overbright · a · ( 1 + overbright · addself · vertex alpha ) ·
+    /// `spritecard_ps2x.fxc:157-178` with `$addbasetexture2` (B1023): `rgb = tex · overbright · a + overbright · weight · vertex alpha · second
+    /// image`, by the color; here both images are one. At 0.5 the light is half as much again, all of it once over at an overbright of 2, and at a
+    /// vertex alpha of a half it is half. `$addself` beside it is passed over.
+    /// </remarks>
+    [Test]
+    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
+    public void DrawSprites_AMaterialThatAddsItsSecondImage_AddsItsShare()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(32, 32);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        MapAssets assets = MapCache.Effects();
+        ParticleMaterial glow = assets.SpriteMaterials["sprites/light_glow03.vmt"].Material with { Blend = SpriteBlend.AddOver, GammaSpace = false };
+        float barely = Light(target, assets, glow with { Adds = new SpriteAdds(0.0001f) });
+
+        (Light(target, assets, glow with { Adds = new SpriteAdds(3f, 0.5f) }) / barely).ShouldBe(1.5f, 0.15f);
+        (Light(target, assets, glow with { Adds = new SpriteAdds(3f, 0.5f), Overbright = 2f }) / barely).ShouldBe(3f, 0.3f);
+        (Light(target, assets, glow with { Adds = new SpriteAdds(3f, 0.5f) }, alpha: 0.5f) / barely).ShouldBe(0.75f, 0.08f);
+        (Light(target, assets, glow with { Adds = new SpriteAdds(3f, 0.5f) }, elsewhere: true) / barely).ShouldBe(1f, 0.1f, "the second image's own corner is dark");
+    }
+
+    /// <remarks>
+    /// `spritecard_ps2x.fxc:182-186` with `$addself` (B1023): `rgb = tex · overbright · a · ( 1 + overbright · addself · vertex alpha ) ·
     /// color`, `a` the texel's alpha by the vertex's. So at a weight of 0.5 the light is half as much again, twice over at an overbright of 2
     /// (2 × 2 against 1 × 1.5), and a vertex at half alpha gives half of 1.25. Blended as premultiplied without the shader's own multiply, the
     /// flame drew at full light however faint its particles were.
@@ -101,12 +128,23 @@ public sealed class SpriteCardOverbrightConformanceTests
         MapAssets assets = MapCache.Effects();
         ParticleMaterial glow = assets.SpriteMaterials["sprites/light_glow03.vmt"].Material with { Blend = SpriteBlend.AddOver, GammaSpace = false };
 
-        float barely = Light(target, assets, glow with { AddSelf = 0.0001f });
+        float barely = Light(target, assets, glow with { Adds = new SpriteAdds(0.0001f) });
 
         barely.ShouldBeGreaterThan(0.001f, "the control: the quad must draw at all");
-        (Light(target, assets, glow with { AddSelf = 0.5f }) / barely).ShouldBe(1.5f, 0.15f);
-        (Light(target, assets, glow with { AddSelf = 0.5f, Overbright = 2f }) / barely).ShouldBe(4f, 0.4f);
-        (Light(target, assets, glow with { AddSelf = 0.5f }, alpha: 0.5f) / barely).ShouldBe(0.625f, 0.08f);
+        (Light(target, assets, glow with { Adds = new SpriteAdds(0.5f) }) / barely).ShouldBe(1.5f, 0.15f);
+        (Light(target, assets, glow with { Adds = new SpriteAdds(0.5f), Overbright = 2f }) / barely).ShouldBe(4f, 0.4f);
+        (Light(target, assets, glow with { Adds = new SpriteAdds(0.5f) }, alpha: 0.5f) / barely).ShouldBe(0.625f, 0.08f);
+    }
+
+    /// <remarks>B1023: the flame's own materials state `$addself`, and the load has to carry it to the draw. The control: a rocket's trail states none.</remarks>
+    [Test]
+    [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
+    public void ParticleMaterials_AFlames_CarryWhatTheyAdd()
+    {
+        IReadOnlyDictionary<string, ParticleMaterial> loaded = MapCache.Effects().ParticleMaterials;
+
+        loaded.Values.ShouldContain(static material => material.Adds.Self > 0f && material.Blend == SpriteBlend.AddOver);
+        loaded.Values.ShouldContain(static material => material.Adds == default && material.Sheet != null);
     }
 
     /// <remarks>
@@ -122,28 +160,52 @@ public sealed class SpriteCardOverbrightConformanceTests
 
         rings.Refract.ShouldNotBeNull();
         rings.Sheet.ShouldNotBeNull("its normal map");
+
+        // And drawn over a glow it moves the glow's light about.
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(32, 32);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        MapAssets assets = MapCache.Effects();
+        ParticleBatch glow = new(Quad(1f, 1f), assets.SpriteMaterials["sprites/light_glow03.vmt"].Material);
+        StripPicture.Draw(target, Identity, assets, [glow]);
+        int[] plain = Reds(target);
+        StripPicture.Draw(target, Identity, assets, [glow, new ParticleBatch(Quad(1f, 1f), rings)]);
+        int[] warped = Reds(target);
+
+        plain.Max().ShouldBeGreaterThan(50, "the control: there is a glow to bend");
+        plain.Zip(warped, static (was, now) => System.Math.Abs(was - now)).Max().ShouldBeGreaterThan(20);
+
+        static int[] Reds(OffscreenTarget target) =>
+            [.. Enumerable.Range(0, 32 * 32).Select(at => target.PixelAt(at % 32, at / 32).Red)];
     }
 
     /// <summary>The centre pixel's red as linear light, after one dim quad is added to black.</summary>
-    private static float Light(OffscreenTarget target, MapAssets assets, ParticleMaterial material, float alpha = 1f)
+    private static float Light(OffscreenTarget target, MapAssets assets, ParticleMaterial material, float alpha = 1f, bool elsewhere = false)
     {
-        const float Dim = 0.05f;
-
-        List<DetailSpriteVertex> quad =
-        [
-            Corner(-1f, -1f, 0f, 1f), Corner(1f, 1f, 1f, 0f), Corner(1f, -1f, 1f, 1f),
-            Corner(-1f, -1f, 0f, 1f), Corner(-1f, 1f, 0f, 0f), Corner(1f, 1f, 1f, 0f),
-        ];
-
-        StripPicture.Draw(target, Identity, assets, [new ParticleBatch(quad, material)]);
+        StripPicture.Draw(target, Identity, assets, [new ParticleBatch(Quad(0.05f, alpha, elsewhere), material)]);
 
         // The target stores sRGB; the light is what the blend added.
         float stored = target.PixelAt(16, 16).Red / 255f;
 
         return stored <= 0.04045f ? stored / 12.92f : System.MathF.Pow((stored + 0.055f) / 1.055f, 2.4f);
+    }
+
+    /// <summary>A quad over the whole target, its second image its first or, elsewhere, one corner of it.</summary>
+    private static List<DetailSpriteVertex> Quad(float light, float alpha, bool elsewhere = false)
+    {
+        return
+        [
+            Corner(-1f, -1f, 0f, 1f), Corner(1f, 1f, 1f, 0f), Corner(1f, -1f, 1f, 1f),
+            Corner(-1f, -1f, 0f, 1f), Corner(-1f, 1f, 0f, 0f), Corner(1f, 1f, 1f, 0f),
+        ];
 
         DetailSpriteVertex Corner(float x, float y, float u, float v) =>
-            new(x, y, 0.5f, u, v, Dim, Dim, Dim, alpha, u, v, 0f);
+            new(x, y, 0.5f, u, v, light, light, light, alpha, u, v, 0f, elsewhere ? 0.01f : u, elsewhere ? 0.01f : v);
     }
 
     private static float[] Identity =>

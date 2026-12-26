@@ -2136,14 +2136,10 @@ public sealed class MapAssets
                 ? stated
                 : 1f;
 
-            allParticleMaterials[name] = new ParticleMaterial(
-                Resolve(assets, name, pak, archives, maximumTextureSize, textures: textures).Texture, frames, how, alpha)
+            allParticleMaterials[name] = ParticleMaterial.Of(
+                vmt, Resolve(assets, name, pak, archives, maximumTextureSize, textures: textures).Texture, frames, how) with
             {
-                Overbright = OverbrightOf(vmt),
-                AddSelf = ParticleMaterial.AddSelfOf(vmt?.Shader, vmt?.Value("$addself")),
-                Size = SizeOf(vmt),
-                TintIsGamma = ParticleMaterial.TintIsGammaOf(vmt?.Shader),
-                Shader = vmt?.Shader,
+                Alpha = alpha,
             };
         }
 
@@ -3180,19 +3176,7 @@ public sealed class MapAssets
 
             MapTexture? sheet = Resolve(assets, named, pak, archives, maximumTextureSize, textures: textures).Texture;
 
-            materials[named] = new ParticleMaterial(sheet, frames, how)
-            {
-                // SpriteCard's own multiplier, which the medigun's beam states as 3 (B523).
-                Overbright = OverbrightOf(stated),
-                AddSelf = ParticleMaterial.AddSelfOf(stated?.Shader, stated?.Value("$addself")),
-                Size = SizeOf(stated),
-                TintIsGamma = ParticleMaterial.TintIsGammaOf(stated?.Shader),
-                SecondSequenceZoom = stated is null ? null : ParticleMaterial.SecondSequenceZoomOf(stated.Shader, stated.Value),
-                Shader = stated?.Shader,
-
-                // Whether an effect on it is a translucent renderable (B734).
-                IsTranslucent = ParticleMaterial.IsTranslucentOf(stated, sheet?.IsTransparent ?? false),
-            };
+            materials[named] = ParticleMaterial.Of(stated, sheet, frames, how);
         }
 
         // Stryker disable all : the String mutator wraps the interpolated literal in a
@@ -3263,14 +3247,6 @@ public sealed class MapAssets
             return;
         }
     }
-
-    /// <summary>A particle material's <c>$overbrightfactor</c> as its shader takes it — the <c>srgb?</c> form first, as TF2 on the PC does.</summary>
-    private static SpriteCardSize SizeOf(VmtMaterial? vmt) =>
-        vmt is null ? SpriteCardSize.Default : SpriteCardSize.Of(vmt.Shader, vmt.Value);
-
-    /// <summary>A particle material's <c>$overbrightfactor</c> as its shader takes it — the <c>srgb?</c> form first, as TF2 on the PC does.</summary>
-    private static float OverbrightOf(VmtMaterial? vmt) =>
-        ParticleMaterial.OverbrightOf(vmt?.Shader, vmt?.Value("srgb?$overbrightfactor") ?? vmt?.Value("$overbrightfactor"));
 
     /// <summary>What a machine with no TF2 gets: no systems and no materials.</summary>
     private static readonly IReadOnlyDictionary<string, ParticleSystem> EmptySystems =

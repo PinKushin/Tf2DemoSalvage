@@ -362,17 +362,15 @@ public sealed class VmtMaterial
     /// <summary>The material's second texture, without extension, or null.</summary>
     /// <summary>How a <c>SpriteCard</c> blends — <c>spritecard.cpp:255-270</c>.</summary>
     /// <remarks>
-    /// **The branch order is the engine's**: `$addself` and `$addoverblend` are tested before
-    /// `$additive`, so a material setting both takes the first. `$additive2ndtexture` joins them in
-    /// the engine and is not read here because no shipped material sets it — measured as 0 of 697
-    /// with `particles materials`, which is the same shape as `$modblend`
-    /// (`docs/findings/12-shader-parity.md`).
+    /// **The branch order is the engine's**: `$addbasetexture2`, `$addself` and `$addoverblend` are tested before
+    /// `$additive`, so a material setting both takes the first. The first was once measured as set by no material, under
+    /// the name of the C++ variable it is read into, `$additive2ndtexture`; two set it (B1023).
     /// </remarks>
     public SpriteBlend SpriteBlending
     {
         get
         {
-            if (Truthy("$addself") || Truthy("$addoverblend"))
+            if (Truthy("$addbasetexture2") || Truthy("$addself") || Truthy("$addoverblend"))
             {
                 return SpriteBlend.AddOver;
             }
