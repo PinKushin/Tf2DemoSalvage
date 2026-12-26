@@ -51,8 +51,13 @@ foreach ($tree in $trees | Select-Object -Skip 1) {
     })
     $last = [DateTime]::MinValue
     $bytes = 0
-    foreach ($file in @("$gitDir/HEAD", "$gitDir/index", "$gitDir/logs/HEAD" | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { [IO.FileInfo]::new($_) }) +
-        @($made | ForEach-Object { [IO.DirectoryInfo]::new($_).GetFiles('*', 'AllDirectories') })) {
+    try {
+        $files = @("$gitDir/HEAD", "$gitDir/index", "$gitDir/logs/HEAD", "$gitDir/last-built" | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { [IO.FileInfo]::new($_) }) +
+            @($made | ForEach-Object { [IO.DirectoryInfo]::new($_).GetFiles('*', 'AllDirectories') })
+    }
+    catch { "left, it changed while it was read  $path"; continue }
+
+    foreach ($file in $files) {
         if ($file.LastWriteTime -gt $last) { $last = $file.LastWriteTime }
         if ($file.FullName -match '\\(bin|obj)\\') { $bytes += $file.Length }
     }
@@ -66,6 +71,9 @@ foreach ($tree in $trees | Select-Object -Skip 1) {
         '{0} {1,6:n2} GB of build output, still for {2:n1} days  {3}' -f ($Go ? 'wiped' : 'would wipe'), ($bytes / 1GB), $idle.TotalDays, $path
         # Renamed first, which Windows refuses while a program runs from it or holds a file in it: then it is in use after all, and whole.
         if ($Go) {
+            # What says when it was last built goes with the output, so git's folder for this tree keeps the time.
+            [IO.File]::WriteAllText("$gitDir/last-built", '')
+            [IO.File]::SetLastWriteTime("$gitDir/last-built", $last)
             $inUse = $false
             foreach ($folder in $output) {
                 try { [IO.Directory]::Move($folder, "$folder.going"); [IO.Directory]::Delete("$folder.going", $true) } catch { "left $folder : $($_.Exception.Message)"; $inUse = $true; break }

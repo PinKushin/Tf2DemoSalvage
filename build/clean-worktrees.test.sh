@@ -35,6 +35,7 @@ tree finished; old "$R/finished"; cmd //c "mklink /J $(win "$R/finished/tools/co
 tree owndemos; mkdir "$R/owndemos/tools/corpus/local"; echo only > "$R/owndemos/tools/corpus/local/b.dem"; old "$R/owndemos"
 tree dirty; echo new > "$R/dirty/managed/P/deep.cs"; old "$R/dirty"
 tree fresh; old "$R/fresh"; echo y > "$R/fresh/managed/P/bin/Debug/a.dll"
+tree yesterday; old "$R/yesterday"; touch -d '30 hours ago' "$R/yesterday/managed/P/bin/Debug/a.dll"
 tree inuse; old "$R/inuse"
 tree unmerged; (cd "$R/unmerged"; echo z > z; commit second); old "$R/unmerged"
 tree locked; git worktree lock "$R/locked"; old "$R/locked"
@@ -43,6 +44,10 @@ exec 9< "$R/inuse/managed/P/bin/Debug/a.dll"
 pwsh -NoProfile -File build/clean-worktrees.ps1 -Go
 exec 9<&-
 
+# Again, but for the one in use: a tree built 30 hours ago lost its output just now, and is not three days still for that.
+git worktree lock "$R/inuse"
+pwsh -NoProfile -File build/clean-worktrees.ps1 -Go
+
 wrong=0
 expect() { [[ -e $R/$2 ]] && is=there || is=gone; [[ $is == "$1" ]] || { echo "WRONG: $2 is $is" >&2; wrong=1; }; }
 expect gone finished
@@ -50,7 +55,8 @@ expect there demos/a.dem
 expect there owndemos/tools/corpus/local/b.dem
 expect there dirty/managed/P/deep.cs
 expect there unmerged/z
-for name in dirty owndemos unmerged; do expect gone "$name/managed/P/bin"; done
+expect there yesterday/managed/P/P.csproj
+for name in dirty owndemos unmerged yesterday; do expect gone "$name/managed/P/bin"; done
 for name in fresh inuse locked; do expect there "$name/managed/P/bin/Debug/a.dll"; done
 
 cd /
