@@ -12781,6 +12781,11 @@ integrates this"*. The lead put the order below to them as a question; the answe
    leveled by kind, in TF2's export either. The lead offered the tracks; the owner: *"yes"*. Above Valve: TF2 mixes one.
 5. Motion blur and smooth cameras.
 
+**What SparklyFX and ReShade do is built here, not hooked in** (2026-12-26). Asked whether such a program could be loaded into the viewer, the owner:
+*"doing the features of sparkle and reshade in our own program would work better and faster im pretty sure though. hooking always slows a small bit"*.
+SparklyFX carries no license, so its feature list is a checklist and its code is never copied. What is owed to somebody who loads ReShade anyway: *"we need
+to just make sure it doesnt crash us"*.
+
 **A small file for sharing, H.264 through Windows' Media Foundation, is left for later** as a second choice beside the AVI, never in its place. It needs no
 package, only COM calls written by hand, some 300 to 400 lines (*estimated*), and the file would be about a fiftieth of the size (*estimated*). What it costs
 an editor: the picture is lossy, color is kept at half size each way, and most pictures depend on others, so scrubbing is slower. Windows N lacks
