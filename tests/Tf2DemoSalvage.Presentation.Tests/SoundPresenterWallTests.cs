@@ -128,6 +128,25 @@ public sealed class SoundPresenterWallTests
         sink.Regained[^1].ShouldBe(at, 0.00001f, "followed from there");
     }
 
+    /// <remarks>What one landing said of a loop's place is not the next's: a start partway in after it is one like any other.</remarks>
+    [Test]
+    public void Update_AStartAfterALandingWithNoLoops_IsNoLandedOne()
+    {
+        Sink sink = new();
+        SoundPresenter presenter = Presenter(new ActiveLoops(), static () => 0d);
+        presenter.Walls = static (_, _) => (0.5f, false);
+        ScriptWaveDraw draw = new("Weapon_FlameThrower.FireLoop", Emitted: false, default) { Kept = true };
+        SceneSound loop = new(10, "weapons/flame_loop.wav", 1, Other, 0, 1f, 75, 100, 0f, 500f, 0f, 0f) { WaveDraw = draw };
+        presenter.Update(sink, 400, Ears, Right, now: 0.4, host: new HostReads([], Loops: [loop]) { LoopProgress = new Dictionary<ScriptWaveDraw, long[]> { [draw] = new long[256] } });
+        presenter.Update(sink, 900, Ears, Right, now: 0.5, host: new HostReads([]));
+        HostReads heard = new([loop with { Tick = 905, EntityIndex = Other + 1, DelaySeconds = -0.05f }]);
+
+        presenter.Update(sink, 910, Ears, Right, now: 0.6, host: heard);
+
+        sink.Started.Count.ShouldBe(2);
+        sink.Started[^1].ShouldBe(SoundGain.AtDistance(75, 500f), 0.00001f);
+    }
+
     /// <remarks>The step is the sound clock's, which is neither the demo's nor what a pass is told is now.</remarks>
     [Test]
     public void Update_ALoopAWallComesBetween_EasesByTheSoundClock()
