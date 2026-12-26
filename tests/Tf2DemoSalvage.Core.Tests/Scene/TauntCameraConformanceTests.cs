@@ -215,6 +215,8 @@ public sealed class TauntCameraConformanceTests
     {
         TauntCamera camera = Out(frames: 5);
         TauntCameraInput input = Input() with { Conditions = Taunting, ShowMatchSummary = true };
+        camera.ReceiveMatchSummary(input with { ShowMatchSummary = false });
+        camera.IsThirdPerson.ShouldBeTrue("the control: no summary yet");
 
         camera.ReceiveMatchSummary(input);
         bool arrived = camera.IsThirdPerson;
