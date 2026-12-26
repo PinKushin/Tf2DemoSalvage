@@ -24,6 +24,25 @@ the runs of one side differ among themselves.
 
 ## Environment
 
+The development machine with other agents building and testing on it: the processor at 100% before the runs and 94% after. Viewport 984x551 for question 1, 1004x691 for question 2. Release builds of
+`78682c7a1` and `230089ffd`.
+
 ## Result
 
+1. Four runs a side in turn, means over 15 seconds of playback:
+
+| run | before: frame, `hud`, a frame's bytes | after |
+|---|---|---|
+| 1 | 38.67 ms, 0.38 ms, 1.11 MB | 11.52 ms, 0.23 ms, 1.21 MB |
+| 2 | 25.79 ms, 0.45 ms, 1.16 MB | 11.79 ms, 0.24 ms, 1.26 MB |
+| 3 | 12.12 ms, 0.24 ms, 1.22 MB | 17.51 ms, 0.35 ms, 1.21 MB |
+| 4 | 16.17 ms, 0.31 ms, 1.20 MB | 12.79 ms, 0.36 ms, 1.23 MB |
+
+The best `hud` of each side is 0.24 ms before and 0.23 ms after.
+
+2. One pick at tick 2982: 5,280 ms, of which the HUD's pre-roll, 667 ticks, 4,288 ms. The same log's opening seek took 5,013 ms for as many ticks.
+
 ## Verdict
+
+1. No cost shows: the two sides overlap, and one side's runs differ by 0.2 ms in `hud`, so anything under that would not be seen here. The whole frame's means say nothing, on a machine this busy.
+2. Another HUD takes a seek's time, in one frame: the picture stands still for it. Under a second is the HUD's own beginning. On a machine at rest it was not timed.

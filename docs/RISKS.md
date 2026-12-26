@@ -50957,6 +50957,9 @@ first HUD had on the device (`_vguiResolverDevice`), which needs one; the play b
 *Observed* 2026-12-26 on a snakewater match: the stock HUD, then another picked from the menu, whole in the picture ten seconds later with the kill still in its feed; then the window enlarged, where its
 fonts, icons, chat and control points have the new size. The stock HUD enlarged alike is right too. Not seen: a kill's weapon icon after a resize, none fell in the pictures.
 
+**What it takes**: the picture stands still for as long as a seek there does, since the pre-roll runs in that one frame: 5.3 seconds once on a fully loaded machine, 4.3 of them the pre-roll
+(`docs/measurements/2026-12-26-hud-text-measured-again.md`).
+
 ## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
 
 *Observed*: an orange cone by itemtest's exit stands in every picture TF2 makes of `b1023heavy` and `b1023pyro2`, and in none of ours. *Read* (the map): it is a
