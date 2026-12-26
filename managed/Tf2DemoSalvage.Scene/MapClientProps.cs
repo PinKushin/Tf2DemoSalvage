@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 
 using Microsoft.Extensions.Logging;
@@ -134,11 +135,6 @@ public sealed record ClientPropSpawn
     public ClientPropRefusal Refusal { get; init; }
 }
 
-/// <summary>A `func_proprrespawnzone`: the brush whose loose props are put back (`physpropclientside.cpp:846-1031`).</summary>
-/// <param name="Model">The brush model's number.</param>
-/// <param name="Origin">Where it stands.</param>
-public readonly record struct PropRespawnZone(int Model, Vector3 Origin);
-
 /// <summary>
 /// `C_PhysPropClientside::RecreateAll` (`physpropclientside.cpp:178-186`, `:603-705`): the props a map leaves to each client, which no server sends and
 /// no demo carries (B1037).
@@ -196,27 +192,11 @@ public static class MapClientProps
         return props.ToImmutable();
     }
 
-    /// <summary>The map's respawn zones, in the order it lists them.</summary>
+    /// <summary>How many `func_proprrespawnzone` a map has, which would put its lost props back (`physpropclientside.cpp:846-1031`).</summary>
     /// <param name="entities">The map's entities.</param>
-    /// <returns>Them; one with no brush model of its own is not made (`InitializeAsClientEntity`).</returns>
-    public static ImmutableArray<PropRespawnZone> Zones(IReadOnlyList<BspEntity> entities)
-    {
-        ArgumentNullException.ThrowIfNull(entities);
-
-        ImmutableArray<PropRespawnZone>.Builder zones = ImmutableArray.CreateBuilder<PropRespawnZone>();
-
-        foreach (BspEntity entity in entities)
-        {
-            if (string.Equals(entity.ClassName, ZoneClass, StringComparison.Ordinal) &&
-                entity.TryGetValue("model", out string brush) && brush.StartsWith('*'))
-            {
-                zones.Add(new PropRespawnZone(
-                    CStdlib.Atoi(brush.AsSpan(1)), entity.TryGetValue("origin", out string origin) ? Vector(origin) : default));
-            }
-        }
-
-        return zones.ToImmutable();
-    }
+    /// <returns>The count.</returns>
+    public static int Zones(IReadOnlyList<BspEntity> entities) =>
+        entities.Count(static entity => string.Equals(entity.ClassName, ZoneClass, StringComparison.Ordinal));
 
     /// <summary>A cvar as the client has it, else as it is registered.</summary>
     internal static float Number(string name, Func<string, string?>? conVar) =>

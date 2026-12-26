@@ -48,6 +48,9 @@ public sealed class OwnShotsRig
             : null;
         Bodies = thrown?.Bodies;
         Shells = new ClientShells(() => thrown);
+        LooseWorld = ClientPropWorld.Of(
+            map, IvpMapWorld.CollideOf(map, game, NullLogger.Instance), game.Archives.Read, game.Surfaces, conVar: null, NullLogger.Instance);
+        Loose = new ClientProps(() => LooseWorld);
         _prediction = new OwnPrediction(
             new RecorderPrediction(() => level.Level)
             {
@@ -65,6 +68,12 @@ public sealed class OwnShotsRig
 
     /// <summary>The client's own models: its shells, and the projectiles it flies itself.</summary>
     public ClientShells Shells { get; }
+
+    /// <summary>The props the map leaves to the client.</summary>
+    public ClientProps Loose { get; }
+
+    /// <summary>What they are made of and lie on.</summary>
+    public ClientPropWorld LooseWorld { get; }
 
     /// <summary>The map's models as a trace poses them; null for a map with none.</summary>
     public HostBodies? Bodies { get; }
@@ -94,5 +103,5 @@ public sealed class OwnShotsRig
     /// <returns>The walk, as <see cref="HostTicks"/> plays it.</returns>
     public IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(Func<int, float>? ticksPerFrame = null) => HostTicks.Frames(
         _file, ProbeInstall.LevelFacts(_file, _game), ProbeInstall.Interp(), Shots, sounds: Sounds,
-        players: (_game, _appearance), thrown: Shells, prediction: _prediction, ticksPerFrame: ticksPerFrame);
+        players: (_game, _appearance), thrown: Shells, prediction: _prediction, ticksPerFrame: ticksPerFrame, loose: Loose);
 }

@@ -92,6 +92,11 @@ public static class BulletSolids
     {
         ArgumentNullException.ThrowIfNull(host);
 
+        if (ClientProps.Is(entity))
+        {
+            return ClientProps.Of(host)?.PropAt(entity);
+        }
+
         if (host.PropAt(entity) is not { } prop)
         {
             return null;
@@ -155,6 +160,8 @@ public static class BulletSolids
             }
         }
 
+        // The client's own are in the same partition (`InitializeAsClientEntityByIndex`, `c_baseentity.cpp:1172-1173`).
+        ClientProps.Of(host)?.SolidsInto(placed);
         return placed;
     }
 

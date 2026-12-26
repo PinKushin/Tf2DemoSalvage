@@ -127,6 +127,23 @@ public sealed class IvpRagdollWorld
     public IvpCollisionObject AddStatic(PhysicsLedgeTree surface, Vector3 origin, IIvpMaterial material, int contents) =>
         AddStatic(surface, origin, Quaternion.Identity, material, contents);
 
+    /// <summary>Adds a prop whose motion is off — <c>EnableMotion( false )</c>, which leaves it a thing others strike and nothing moves (B1037).</summary>
+    /// <param name="prop">Its one body, from <see cref="RagdollBody.BuildProp"/>.</param>
+    /// <param name="origin">Where it stands, in Source units.</param>
+    /// <param name="angles">How.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="prop"/> is null.</exception>
+    /// <remarks>*Interpolated:* made as a static object is; vphysics pins the object it made.</remarks>
+    public void AddFixed(RagdollBody prop, Vector3 origin, Quaternion angles)
+    {
+        ArgumentNullException.ThrowIfNull(prop);
+
+        RagdollElement element = prop.Elements[0];
+        if (element.Surface is { } surface && Surfaces.ObjectMaterial(element.SurfaceProp) is { } material)
+        {
+            AddStatic(surface, origin, angles, material, ContentsSolid);
+        }
+    }
+
     /// <summary>Adds every solid static prop — <c>CStaticPropMgr::CreateVPhysicsRepresentations</c>.</summary>
     /// <param name="props">The map's static props, in lump order.</param>
     /// <param name="collide">A model's first solid and that solid's surface property, or null when it has no collide.</param>
@@ -616,6 +633,13 @@ public sealed class IvpRagdollWorld
                 return mine.Ragdoll.Body.ShouldCollide(mine.Element, theirs.Element);
             }
 
+            // "let debris and multiplayer objects collide" (`gamerules.cpp:692-696`), and nothing below refuses `COLLISION_GROUP_PUSHAWAY`, its own
+            // kind included; one is no part of a ragdoll (B1037).
+            if (mine.Ragdoll.IsPushaway || theirs.Ragdoll.IsPushaway)
+            {
+                return true;
+            }
+
             // **The game rules by collision group, then `cl_ragdoll_collide`** (B409): debris against debris never collides
             // (`gamerules.cpp:713-717`); a gib against a corpse — `COLLISION_GROUP_NONE` — does, and `cl_ragdoll_collide` (`"0"`)
             // stops only a pair whose BOTH objects are part of a ragdoll (`physics.cpp:241`).
@@ -881,6 +905,96 @@ public sealed class IvpRagdoll
         IvpRagdoll made = Create(world, prop, start);
         made.IsDebris = true;
         return made;
+    }
+
+    /// <summary>Whether this is a loose prop of the map's, in <c>COLLISION_GROUP_PUSHAWAY</c> (B1037).</summary>
+    public bool IsPushaway { get; private set; }
+
+    /// <summary>Builds a loose prop of the map's — <c>C_PhysPropClientside::Initialize</c>'s (`physpropclientside.cpp:252-316`, B1037).</summary>
+    /// <param name="world">The environment.</param>
+    /// <param name="prop">Its one body, from <see cref="RagdollBody.BuildProp"/>.</param>
+    /// <param name="position">Where it stands, in Source space.</param>
+    /// <param name="orientation">How.</param>
+    /// <param name="asleep">`VPhysicsInitNormal`'s <c>createAsleep</c>: it is not woken, and hangs where it was put until something wakes it.</param>
+    /// <returns>The prop, in <c>COLLISION_GROUP_PUSHAWAY</c>.</returns>
+    /// <remarks>*Carried from <see cref="IvpSimulation.Add(IvpRigidBody)"/>*: a core is born asleep and its wake only lists it for the next PSI, so
+    /// one never woken is one taken off that list.</remarks>
+    public static IvpRagdoll CreateLoose(IvpRagdollWorld world, RagdollBody prop, Vector3 position, Quaternion orientation, bool asleep)
+    {
+        IvpRagdoll made = Create(world, prop, [(position, orientation)]);
+        made.IsPushaway = true;
+
+        if (asleep)
+        {
+            foreach (IvpRigidBody body in made._bodies)
+            {
+                world.Simulation.Environment.ReviveQueue.Remove(body);
+                body.ReviveQueued = false;
+            }
+        }
+
+        return made;
+    }
+
+    /// <summary>vphysics' <c>ApplyForceCenter</c> on the first body, which wakes it.</summary>
+    /// <param name="force">"Direction &amp; magnitude of impulse kg in / s" (`vphysics_interface.h:803`), Source axes.</param>
+    public void ApplyForceCenter(Vector3 force)
+    {
+        WakeUp();
+        IvpPush.ApplyForceCenter(_bodies[0], IvpTransform.Position(force.X, force.Y, force.Z));
+        Hold(_bodies[0]);
+    }
+
+    /// <summary>vphysics' <c>ApplyForceOffset</c> on the first body, which wakes it.</summary>
+    /// <param name="force">The impulse.</param>
+    /// <param name="at">Where, in the world, Source inches.</param>
+    public void ApplyForceOffset(Vector3 force, Vector3 at)
+    {
+        WakeUp();
+        (float x, float y, float z) = IvpTransform.Position(at.X, at.Y, at.Z);
+        IvpPush.ApplyForceOffset(_bodies[0], IvpTransform.Position(force.X, force.Y, force.Z), (x, y, z));
+        Hold(_bodies[0]);
+    }
+
+    /// <summary><c>GetVelocityAtPoint</c> of the first body, inches a second.</summary>
+    /// <param name="at">Where, in the world, Source inches.</param>
+    /// <returns>It, what is staged for the next step left out.</returns>
+    /// <remarks>*Interpolated:* the rigid body's own arithmetic; the binary's is not read, nor whether it adds what is staged.</remarks>
+    public Vector3 VelocityAt(Vector3 at)
+    {
+        IvpRigidBody body = _bodies[0];
+        (float x, float y, float z) = IvpTransform.Position(at.X, at.Y, at.Z);
+        (double X, double Y, double Z) center = body.CoreMatrix.Translation;
+        (double X, double Y, double Z) turning = body.CoreMatrix.Rotate(body.AngularVelocity);
+        (double rx, double ry, double rz) = (x - center.X, y - center.Y, z - center.Z);
+
+        (float X, float Y, float Z) speed = IvpTransform.SourcePosition(
+            (float)(body.Velocity.X + (turning.Y * rz) - (turning.Z * ry)),
+            (float)(body.Velocity.Y + (turning.Z * rx) - (turning.X * rz)),
+            (float)(body.Velocity.Z + (turning.X * ry) - (turning.Y * rx)));
+        return new Vector3(speed.X, speed.Y, speed.Z);
+    }
+
+    /// <summary>The first body's spin as <c>GetVelocity</c> gives it: degrees a second about its own axes, what <see cref="AddVelocity"/> takes.</summary>
+    public Vector3 Spin
+    {
+        get
+        {
+            (float X, float Y, float Z) turning = _bodies[0].AngularVelocity;
+            return new Vector3(turning.X, turning.Z, -turning.Y) / DegreesToRadians;
+        }
+    }
+
+    /// <summary><c>IPhysicsObject::Wake</c>: for one asleep, a place on the list the next PSI revives; for one awake, its rest clocks set to now.</summary>
+    private void WakeUp()
+    {
+        foreach (IvpRigidBody body in _bodies)
+        {
+            foreach (IvpCollisionObject collisionObject in body.Objects)
+            {
+                IvpUnitManager.WakeObject(collisionObject, body, _world.Simulation.Environment);
+            }
+        }
     }
 
     /// <summary>Adds a velocity and a spin to every body — vphysics' <c>CPhysicsObject::AddVelocity</c>, <c>18001a6c0</c>.</summary>

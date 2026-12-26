@@ -70,7 +70,7 @@ public sealed class ClientPropsProbe : IProbe
                 return known;
             }
 
-            int zones = MapClientProps.Zones(entities).Length;
+            int zones = MapClientProps.Zones(entities);
 
             sum.Maps++;
             sum.Zones += zones;

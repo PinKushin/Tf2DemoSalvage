@@ -835,6 +835,9 @@ public sealed class DemoHost : IDisposable
             _fog.Update(handle, controller, frame.CurTime);
         }
 
+        // `PhysicsSimulate()` (`cdll_client_int.cpp:2208`): what the frame's shots strike is where this left it.
+        Entities?.LooseProps?.Frame(this);
+
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
         // simulation. Only the player animation event has a receiver here yet.
         _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect, tick) => host.Fire(effect, tick));

@@ -53,6 +53,10 @@ internal static class SyntheticEffects
             Float("m_vecOrigin[0]"), Float("m_vecOrigin[1]"), Float("m_vecOrigin[2]"), Vector("m_vecNormal"),
             Int("m_iWeaponID"), Int("entindex"), Int("m_iCustomParticleIndex"),
         ])),
+        ("CTEExplosion", new SendTable("DT_TEExplosion", NeedsDecoder: true,
+        [
+            Float("m_vecOrigin[0]"), Float("m_vecOrigin[1]"), Float("m_vecOrigin[2]"), Int("m_nRadius"), Int("m_nMagnitude"),
+        ])),
         ("CTETFBlood", new SendTable("DT_TETFBlood", NeedsDecoder: true,
         [
             Float("m_vecOrigin[0]"), Float("m_vecOrigin[1]"), Float("m_vecOrigin[2]"), Vector("m_vecNormal"),

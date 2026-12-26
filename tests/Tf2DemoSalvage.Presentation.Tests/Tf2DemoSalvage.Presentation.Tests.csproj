@@ -59,6 +59,10 @@
     <!-- The one wall decals are placed on, and an appearance to give the client that places them (D283 group G). -->
     <Compile Include="..\Tf2DemoSalvage.Scene.Tests\DecalWall.cs" Link="DecalWall.cs" />
     <Compile Include="..\Tf2DemoSalvage.Scene.Tests\StubAppearance.cs" Link="StubAppearance.cs" />
+    <!-- A map's loose props over a floor, for the sounds of their landing (B1037). -->
+    <Compile Include="..\Tf2DemoSalvage.Scene.Tests\LoosePropFixture.cs" Link="LoosePropFixture.cs" />
+    <Compile Include="..\Tf2DemoSalvage.Animation.Tests\IvpTestSurface.cs" Link="IvpTestSurface.cs" />
+    <Compile Include="..\..\tools\Tf2DemoSalvage.Probe\Oracle\IvpTestCube.cs" Link="IvpTestCube.cs" />
   </ItemGroup>
 
 </Project>

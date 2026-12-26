@@ -291,6 +291,7 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
         }
 
         ClientShells.Of(host)?.Fill(into, host.CurTime, _shown, Playback.Walked?.Thrown as ClientShells);
+        ClientProps.Of(host)?.Fill(into, host.CurTime);
 
         if (ClassModels?.Invoke() is { } classes)
         {

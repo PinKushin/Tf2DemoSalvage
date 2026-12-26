@@ -1,0 +1,94 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
+using Tf2DemoSalvage.Scene;
+
+namespace Tf2DemoSalvage.Probe.Probes;
+
+/// <summary>A demo played with its map's loose props: when they lie still, what strikes them, how far they go and what a frame of it costs (B1037).</summary>
+public sealed class ClientPropsPlayProbe : IProbe
+{
+    /// <inheritdoc/>
+    public string Name => "client-props-play";
+
+    /// <inheritdoc/>
+    public string Summary => "a demo's loose props as they settle and are struck: client-props-play <demo> [last tick] [list]";
+
+    /// <inheritdoc/>
+    public void Run(TextWriter output, IReadOnlyList<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentNullException.ThrowIfNull(arguments);
+
+        if (arguments.Count == 0 || DemoCorpus.Find(arguments[0], output) is not { } path || OwnShotsRig.Open(File.ReadAllBytes(path), output) is not { } rig)
+        {
+            output.WriteLine(Summary);
+            return;
+        }
+
+        int last = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : int.MaxValue;
+        Stopwatch making = Stopwatch.StartNew();
+        _ = rig.LooseWorld.Worlds.Take((float)SceneMath.Tf2TickInterval);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{rig.LooseWorld.Spawns.Length} kept; an environment takes {making.Elapsed.TotalMilliseconds:F1} ms to make"));
+
+        bool moving = false;
+        int since = 0;
+        int moved = 0;
+        int frames = 0;
+        int struck = 0;
+        IReadOnlyList<LooseProp> before = [];
+
+        foreach ((DemoHost host, HostFrame _) in rig.Frames().TakeWhile(at => at.Host.PlaybackTick <= last))
+        {
+            ClientProps props = ClientProps.Of(host)!;
+            frames++;
+            moved += props.Moving ? 1 : 0;
+
+            foreach (ShotImpact impact in rig.Shots.Impacts.Skip(struck).Where(static impact => impact.Solid is { } solid && ClientProps.Is(solid.Entity)))
+            {
+                output.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture, $"tick {host.PlaybackTick}: prop {impact.Solid!.Value.Entity - ClientProps.FirstEntityIndex} struck by {impact.Shooter}, damage type 0x{impact.DamageType:x}, at {impact.End}"));
+            }
+
+            struck = rig.Shots.Impacts.Count;
+
+            if (props.Moving == moving && frames > 1)
+            {
+                continue;
+            }
+
+            if (props.Moving)
+            {
+                since = host.PlaybackTick;
+                before = [.. props.Props];
+            }
+            else
+            {
+                output.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"ticks {since}..{host.PlaybackTick}: moved, then all still; farthest {Farthest(before, props.Props):F1} units; lowest {props.Props.Min(static prop => prop.Origin.Z):F0}"));
+            }
+
+            moving = props.Moving;
+        }
+
+        output.WriteLine($"{frames} frames, {moved} with something moving; still moving at the end: {moving}");
+
+        foreach (LooseProp prop in arguments.Count > 2 ? rig.Loose.Props : [])
+        {
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture, $"  {prop.Number} {prop.Model} from {prop.Spawn.Origin} to {prop.Origin}, {Vector3.Distance(prop.Spawn.Origin, prop.Origin):F1} away"));
+        }
+    }
+
+    private static float Farthest(IReadOnlyList<LooseProp> before, IReadOnlyList<LooseProp> after) =>
+        after.Select(prop => before.FirstOrDefault(one => one.Number == prop.Number) is { } was ? Vector3.Distance(was.Origin, prop.Origin) : 0f)
+            .DefaultIfEmpty(0f).Max();
+}

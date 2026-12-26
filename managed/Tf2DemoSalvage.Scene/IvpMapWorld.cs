@@ -138,19 +138,32 @@ public static class IvpMapWorld
         ArgumentNullException.ThrowIfNull(surfaces);
         ArgumentNullException.ThrowIfNull(log);
 
-        PakFile pak = PakFile.ReadFrom(map);
-
         // **Read once, at level init, built per world**: a backward seek rebuilds the environment (D179), and reading the lumps and
         // every prop's model was 1,207 ms of a 1,298 ms rebuild on cp_process_f12. The engine reads the collide at `PhysicsLevelInit`,
         // so the read belongs to the map load and a seek pays only for making the objects, which are the environment's own.
-        Collide collide = Parse(map, file => Read(pak, game, file, log), log);
+        return Factory(CollideOf(map, game, log), surfaces);
+    }
 
-        return interval =>
-        {
-            IvpRagdollWorld world = new(interval, new System.Numerics.Vector3(0f, 0f, -PhysicsEnvironment.DefaultGravity), surfaces);
-            Load(world, collide);
-            return world;
-        };
+    /// <summary>The same of a collide already read.</summary>
+    /// <param name="collide">The map's collide.</param>
+    /// <param name="surfaces">The game's surfaces.</param>
+    /// <returns>The factory.</returns>
+    public static Func<float, IvpRagdollWorld> Factory(Collide collide, VphysicsSurfaceProps surfaces) => interval =>
+    {
+        IvpRagdollWorld world = new(interval, new System.Numerics.Vector3(0f, 0f, -PhysicsEnvironment.DefaultGravity), surfaces);
+        Load(world, collide);
+        return world;
+    };
+
+    /// <summary>A map's collide, its pakfile's models before the install's.</summary>
+    /// <param name="map">The map's bytes.</param>
+    /// <param name="game">The install, or null for none.</param>
+    /// <param name="log">Where what will not read is reported.</param>
+    /// <returns>It.</returns>
+    public static Collide CollideOf(ReadOnlyMemory<byte> map, GameContent? game, ILogger log)
+    {
+        PakFile pak = PakFile.ReadFrom(map);
+        return Parse(map, file => Read(pak, game, file, log), log);
     }
 
     /// <summary>The map's solid static props as a line trace meets them (<see cref="StaticPropCollision"/>).</summary>

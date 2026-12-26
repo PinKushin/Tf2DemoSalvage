@@ -117,12 +117,11 @@ public sealed class MapClientPropsConformanceTests
         Read("\"physicsmode\" \"3\"", Model()).Length.ShouldBe(1, "the control");
     }
 
-    /// <summary>`func_proprrespawnzone` (`:631-645`), a brush of the map's.</summary>
+    /// <summary>`func_proprrespawnzone` (`:631-645`), counted so that a map with one is reported.</summary>
     [Test]
-    public void Zones_OfAMap_AreItsBrushesAndWhereTheyStand()
+    public void Zones_OfAMap_AreCounted()
     {
-        MapClientProps.Zones(Entities("\"classname\" \"func_proprrespawnzone\" \"model\" \"*12\" \"origin\" \"4 5 6\""))
-            .ShouldBe([new PropRespawnZone(12, new Vector3(4f, 5f, 6f))]);
-        MapClientProps.Zones(Entities("\"classname\" \"func_proprrespawnzone\"")).ShouldBeEmpty();
+        MapClientProps.Zones(Entities("\"classname\" \"func_proprrespawnzone\" \"model\" \"*12\"")).ShouldBe(1);
+        MapClientProps.Zones(Entities("\"classname\" \"func_brush\" \"model\" \"*12\"")).ShouldBe(0);
     }
 }

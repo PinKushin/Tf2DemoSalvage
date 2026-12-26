@@ -65,6 +65,9 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     /// <summary>The shot whose pellets are landing now, and the impact sounds it has played.</summary>
     private readonly ShotSoundGroup _shotSounds = new();
 
+    /// <summary>The loose props' scrape loops (`friction_t`).</summary>
+    private readonly PhysicsFrictionSounds _scrapes = new();
+
     /// <summary>The frame's sounds before they are dealt; empty between frames.</summary>
     private readonly List<SceneSound> _frame = [];
 
@@ -115,7 +118,8 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
         // A silent frame, the usual one, asks nothing and allocates nothing.
         bool silent = spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
-            list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0;
+            list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0 &&
+            _scrapes.Playing == 0 && ClientProps.Of(host) is null or { Impacts.Count: 0, Frictions.Count: 0 };
         if (silent || world() is not { } at)
         {
             return;
@@ -129,6 +133,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         _frame.AddRange(MedigunSounds.For(acts, at.Scripts, at.MedigunMode, act));
         _frame.AddRange(DecapitationSounds.For(corpses, at.Scripts, corpse));
         Simulated(host, list, at);
+        Tumbled(host, at);
         Landed(host, list, at, impacts, impact, dispatches, dispatch);
         _frame.AddRange(ImpactSounds.OfRicochets(sparks, spark, at.Scripts));
 
@@ -161,6 +166,30 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         _frame.Clear();
+    }
+
+    /// <summary>
+    /// `PlayImpactSounds` for the map's loose props, from the back of the frame's list (`vphysics_sound.h:40`), then their scrapes
+    /// (`UpdateFrictionSounds`, `physics.cpp:465-466`) (B1037).
+    /// </summary>
+    /// <remarks>Corpses' are the sound presenter's, so a corpse and a prop do not merge, nor share the eight scrape slots.</remarks>
+    private void Tumbled(DemoHost host, ClientSoundWorld at)
+    {
+        if (at.Surfaces is not { } surfaces || ClientProps.Of(host) is not { } props)
+        {
+            return;
+        }
+
+        IReadOnlyList<PhysicsImpactSound> struck = props.Impacts;
+        _frame.AddRange(_scrapes.Step(host.PlaybackTick, host.CurTime, props.Frictions, props.PlaceOf, surfaces, at.Scripts));
+
+        for (int index = struck.Count - 1; index >= 0; index--)
+        {
+            if (PhysicsImpactSounds.For(host.PlaybackTick, struck[index], surfaces, at.Scripts) is { } sound)
+            {
+                _frame.Add(sound);
+            }
+        }
     }
 
     /// <summary>What the frame's prediction and `Simulate`s played.</summary>

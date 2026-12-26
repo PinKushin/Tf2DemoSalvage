@@ -57,6 +57,12 @@ public readonly record struct PhysicsBreakPiece(string Model, float Health, floa
 
     /// <summary><c>offset</c>: where it starts from its maker's place, in the model's space.</summary>
     public (float X, float Y, float Z) Offset { get; init; }
+
+    /// <summary><c>burst</c>: how fast it leaves its maker's place, over what it takes from it; null for its maker's own word.</summary>
+    public float? Burst { get; init; }
+
+    /// <summary><c>multiplayer_break</c> of <c>server</c>: no client makes it.</summary>
+    public bool ServersOwn { get; init; }
 }
 
 /// <summary>One ragdoll joint, limiting how two solids may turn relative to each other.</summary>
@@ -720,6 +726,8 @@ public sealed class PhysicsModel
         {
             Velocity = Vector(fields, "velocity"),
             Offset = Vector(fields, "offset"),
+            Burst = fields.ContainsKey("burst") ? Number(fields, "burst") : null,
+            ServersOwn = string.Equals(Text(fields, "multiplayer_break"), "server", StringComparison.OrdinalIgnoreCase),
         };
 
     private static (float X, float Y, float Z) Vector(Dictionary<string, string> fields, string key) =>

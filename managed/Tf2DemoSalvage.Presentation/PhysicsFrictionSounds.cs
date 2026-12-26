@@ -59,7 +59,7 @@ public sealed class PhysicsFrictionSounds
     /// <summary>Forgets every loop without stopping it — a seek, after which nothing the old frames started is playing.</summary>
     public void Clear() => Array.Clear(_slots);
 
-    /// <summary>How many slots hold a playing loop — read by tests only.</summary>
+    /// <summary>How many slots hold a playing loop.</summary>
     internal int Playing
     {
         get

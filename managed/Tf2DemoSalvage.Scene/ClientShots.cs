@@ -101,6 +101,58 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         {
             Dispatch(host, effect, place, _dispatches++);
         }
+        else if (string.Equals(className, ExplosionClassName, StringComparison.Ordinal))
+        {
+            Blast(host, effect);
+        }
+    }
+
+    /// <summary>The effect of a shot that struck nothing it marks, for what only a client has in its way.</summary>
+    private const string RagdollImpactEffect = "RagdollImpact";
+
+    /// <summary>`CTEExplosion`: an `env_explosion`'s, and no rocket's.</summary>
+    private const string ExplosionClassName = "CTEExplosion";
+
+    /// <summary>`C_TEExplosion::PostDataUpdate`'s `AffectRagdolls`, for the map's loose props (<see cref="ClientProps.Blast"/>, B1037).</summary>
+    /// <remarks>*Not here:* the corpses it throws, and its own fireball.</remarks>
+    private void Blast(DemoHost host, DecodedTempEntity effect)
+    {
+        if (ClientProps.Of(host) is not { Props.Count: > 0 } props || world() is not { } at)
+        {
+            return;
+        }
+
+        Vector3 center = default;
+        (int radius, int magnitude) = (0, 0);
+
+        foreach (DecodedProperty property in effect.State)
+        {
+            switch (property.Definition.Property.Name)
+            {
+                case "m_vecOrigin[0]": center.X = property.Value.AsFloat; break;
+                case "m_vecOrigin[1]": center.Y = property.Value.AsFloat; break;
+                case "m_vecOrigin[2]": center.Z = property.Value.AsFloat; break;
+                case "m_nRadius": radius = (int)property.Value.AsInt; break;
+                case "m_nMagnitude": magnitude = (int)property.Value.AsInt; break;
+                default: break;
+            }
+        }
+
+        // `UTIL_TraceLine( …, MASK_SHOT_HULL, NULL, … )`: the world, every player's box and every solid entity.
+        const int Nobody = -1;
+        Stand stand = StandOf(host);
+        Func<Vector3, Vector3, Vector3, MeleeHit?> boxes = BoxesOf(
+            at, DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing, TargetsOf(stand, Nobody), BulletSolids.Of(stand.Solids, Nobody, spared: null, debris: true));
+
+        props.Blast(host, center, radius, magnitude, (from, to, entity) =>
+            boxes(from, to, Vector3.Zero) is not { } hit || hit.Solid?.EntityIndex == entity);
+    }
+
+    /// <summary>Keeps an impact, and has the loose prop it struck take it (`C_PhysPropClientside::ImpactTrace`, B1037).</summary>
+    private void Impact(DemoHost host, ShotImpact impact)
+    {
+        _impacts.Add(impact);
+        ClientProps.Of(host)?.Struck(host, impact);
     }
 
     /// <inheritdoc />
@@ -135,7 +187,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         host.Entities?.AddOwnSound(new OwnSound(smack.Weapon, slot, script));
 
         // `DoMeleeDamage`'s `UTIL_ImpactTrace` (`:959-966`), whose test of his own team is the impact's readers', as a bullet's is.
-        _impacts.Add(ImpactOf(host, at, _shots++, smack.Shooter, smack.Team, DamageClub, smack.Start, hit));
+        Impact(host, ImpactOf(host, at, _shots++, smack.Shooter, smack.Team, DamageClub, smack.Start, hit));
     }
 
     /// <summary>The impact of a line that met a box, a solid entity or the world.</summary>
@@ -160,7 +212,8 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
 
     /// <summary>
     /// The `"Impact"` a projectile the client made itself dispatches where it strikes (`C_LocalTempEntity::Frame`,
-    /// `c_te_legacytempents.cpp:491-522`, B1032): after every event of its frame, as `tempents->Update()` is.
+    /// `c_te_legacytempents.cpp:491-522`, B1032): after every event of its frame, as `tempents->Update()` is. It does not move a loose prop it
+    /// strikes: `Impact` sweeps for one only when what was struck is not the client's own (`fx_impact.cpp:127-130`).
     /// </summary>
     /// <param name="host">The host.</param>
     /// <param name="number">Its number, past any shot's (<see cref="ClientShells"/>), which its decal and sound are drawn by.</param>
@@ -363,7 +416,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         foreach (ShotImpact impact in stopped)
         {
             // A door's decal is shot into its model where the door stood at the fire (`R_DecalShoot`, model space).
-            _impacts.Add(BulletWater.Mark(
+            Impact(host, BulletWater.Mark(
                 impact with
                 {
                     Brush = impact.BrushEntity >= 0 ? doors.Of(impact.BrushEntity) : null,
@@ -543,12 +596,47 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         if ((ServerImpacts.Impact(index, dispatch, name, (from, to) => level.Trace(from, to, 0f)) ??
              BoltImpacts.Impact(index, dispatch, name, (from, to) => level.Trace(from, to, 0f))) is { } impact)
         {
-            _impacts.Add(impact with { FrameTick = host.PlaybackTick });
+            Impact(host, impact with { FrameTick = host.PlaybackTick });
+        }
+
+        if (string.Equals(name, RagdollImpactEffect, StringComparison.Ordinal) ||
+            (string.Equals(name, ServerImpacts.ImpactEffect, StringComparison.Ordinal) &&
+             (dispatch.Entity == 0 || ServerImpacts.Impacts(dispatch with { Struck = StruckEntity.Of(host.Entities?.Get(dispatch.Entity)) }))))
+        {
+            Sweep(host, at, dispatch);
         }
 
         if (BoltImpacts.Arrow(index, dispatch, name, (from, to) => HitsSky(at, from, to)) is { } arrow)
         {
             _arrows.Add(arrow);
+        }
+    }
+
+    /// <summary>
+    /// `FX_AffectRagdolls` (`fx_impact.cpp:74-97`, from `Impact`, `:109-132`, whatever the shot struck, or alone for one lost in water,
+    /// `baseentity_shared.cpp:1919-1928`): a server's shot met no loose prop because the server has none, and strikes the one between its muzzle and
+    /// its end (B1037). A client's own bullet has stopped at it already.
+    /// </summary>
+    /// <remarks>*Not here:* its first line, which leaves them be while two corpses or more still move: the host does not know which do.</remarks>
+    private void Sweep(DemoHost host, ShotWorld at, SceneEffectDispatch shot)
+    {
+        if (ClientProps.Of(host) is not { Props.Count: > 0 } props)
+        {
+            return;
+        }
+
+        List<SceneProp> loose = [];
+        props.SolidsInto(loose);
+        const int Nobody = -1;
+        (Vector3 from, Vector3 to) = (new(shot.Start.X, shot.Start.Y, shot.Start.Z), new(shot.Origin.X, shot.Origin.Y, shot.Origin.Z));
+
+        if (BulletSolids.First(
+                BulletSolids.Of(loose, Nobody, spared: null, debris: true), from, to, worldFraction: 1f, static (_, _, _) => null,
+                (prop, start, end) => Against(at, prop, start, end)) is { } met)
+        {
+            Impact(host, ImpactOf(
+                host, at, _shots++, Nobody, 0, shot.DamageType, from,
+                new MeleeHit(from + ((to - from) * met.Fraction), to, null, met.Prop, Nothing, met.Normal)));
         }
     }
 

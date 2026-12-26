@@ -965,7 +965,13 @@ public sealed partial class ViewerPresenter : IDisposable
             Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps surfaces =
                 _game?.Surfaces ?? new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]);
             _models.Corpses.Surfaces = surfaces;
-            _models.Corpses.CreateWorld = IvpMapWorld.Factory(bytes, _game, surfaces, _mapLog);
+            IvpMapWorld.Collide collide = IvpMapWorld.CollideOf(bytes, _game, _mapLog);
+            _models.Corpses.CreateWorld = IvpMapWorld.Factory(collide, surfaces);
+
+            // `CHLClient::LevelInitPostEntity` (`cdll_client_int.cpp:1682-1687`): the loose props after the environment (B1037).
+            _looseProps = _game is { } content
+                ? ClientPropWorld.Of(bytes, collide, content.Archives.Read, surfaces, name => _demoSystems.ClientConVars?.Invoke(name), _mapLog)
+                : null;
 
             // **The map's detail models are packed inside `LevelSystems.Load`** (B363), beside the
             // geometry loader that reads them — a call here instead ran after something else had
@@ -1688,6 +1694,9 @@ public sealed partial class ViewerPresenter : IDisposable
         return built.Machine;
     }
 
+    /// <summary>What the loaded map leaves to each client (B1037); null before a map.</summary>
+    private ClientPropWorld? _looseProps;
+
     /// <summary>Lets go of the open demo's player.</summary>
     private void ClosePlayback()
     {
@@ -1798,6 +1807,9 @@ public sealed partial class ViewerPresenter : IDisposable
                             Items = _game?.Weapons.Items,
                         }
                         : null),
+
+                    // The props the map leaves to each client (B1037). Read as they are made and as one is struck.
+                    LooseProps = new ClientProps(() => _looseProps),
 
                     // The shells of the first-person guns (B963). Read per frame, as the decals are.
                     ClientTempModels = new ClientShells(() => _loaded?.Shots is { Bodies: { } bodies } thrown && _game is { } install
