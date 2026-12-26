@@ -50952,6 +50952,23 @@ function. As the curve never reaches 0, whether a one-shot is too quiet to start
 *Tested*: values worked out from the disassembly in a separate program. *Measured* against TF2's own film of a flare gun across a room: within 7 percent, where
 before a shot could not be told from the room's hum (`docs/measurements/2026-12-25-sound-distance.md`). Nobody has listened to it. Sounds in a room lack its reverb (B1020).
 
+## B1054 — a highlight that takes its material's own color was white: the ball in 2fort's spawn room, and most hats that ask for it (2026-12-26) — FIXED (branch `fix/b1054-shiny-ball`)
+
+*Seen* beside TF2's film of a taunt: `models/props_gameplay/ball001.mdl`, with its third skin `ball001_smissmas`, is green with orange spots in TF2 and was nearly white here. It is not the reflection, which TF2 draws with the same tint and mask.
+Its material has a highlight 30 times as bright as the light (`$phongboost`), `$phongalbedotint 1`, an exponent map whose green is full, and no `$phongtint`.
+
+*Read*: `$phongalbedotint` counts where `$phongtint` is all zeros (`skin_dx9_helper.cpp:863-874`: "If it's all zeros, there was no constant tint in the vmt"). Here a `$phongtint` the material leaves out was taken as white, and only one written `[0 0 0]`
+as zeros. *Disassembled*: after a shader's own init, `CShaderSystem::InitShaderParameters` gives every float and vector still undefined a zero (`materialsystem.dll` of 2026-12-16, loop `0x1800504ae`, jump table `0x1800505d4`; the older build's
+is in B521), and `InitParamsSkin_DX9` sets no phong parameter. The declared defaults are strings for tools.
+
+*Counted* over TF2's 26,416 materials, a script over the VPKs, not committed: 396 ask for the material's color with an exponent map, and 371 of them write no `$phongtint`, nearly all of them hats and clothes. So their highlights were white.
+
+**The same mistake in the other phong parameters**, which read their declarations' numbers where unset: `$phongboost` was 1 and is 0 (10 materials), `$phongfresnelranges` was `[0 .5 1]` and is zeros (4), either of which leaves no
+highlight at all; `$rimlightexponent` was 4 and is 1 (28); `$rimlightboost` was 1 and is 0 (47), so those take no light from around them on their edge. Among them are three of the spy's coats, the candy cane, the tank and the robot soldier.
+`PhongConformanceTests` had asserted the declared numbers.
+
+Before beta.71 too: B334 built the map's tint in September. *Not compared with TF2*: the hats, and the materials that lost a highlight.
+
 ## B1060 — the viewer dies at the first voice after its window has changed size: a panel draws with a font that was given back (2026-12-26) — FIXED
 
 *Observed*, once, 2026-12-26 at 03:32:55, 12 seconds into the play of a `cp_granary` match: `AccessViolationException` in `GdiVgui.DrawGlyph` under `TfHudVoiceStatus.Paint`, exit 139. The run's log has

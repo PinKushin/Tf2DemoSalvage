@@ -2,6 +2,7 @@
 
 ## Changes after 0.1.0-beta.74, not released yet
 
+- **Highlights have their material's color again where TF2 gives them that (B1054).** The ball in 2fort's spawn room was nearly white and is green and orange, and so are the highlights of about 370 hats and clothes, which were white too. A few materials lose a highlight or a bright edge that TF2 never gave them, three of the Spy's coats among them.
 - **The viewer no longer closes by itself after its window was resized (B1060).** If the picture had changed size while a demo was open, the first voice heard after that could end the viewer without a word. Every version since beta.66 could do it. After a change of size the HUD's icons and cut-off texts are also measured again for the new size, as TF2 does, and the "You were killed by" panel no longer appears by itself.
 - **A HUD picked from the *Hud* menu is drawn at once (B1062).** It used to wait until the window changed size, and then came mixed with the old HUD's icons and fonts. The picture stands still for a moment while it changes, as after a jump, and the latest chat and kill feed lines stay on screen.
 - **The window is dark (D302).** The menus, buttons and the list of demos are dark now. *View > Dark window* changes that to light and back, from the next start.
