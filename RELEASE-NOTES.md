@@ -4,6 +4,7 @@
 
 - **The bottles, cans and cones a map leaves lying about are there (B1037).** TF2 gives these to each player's own game, so no demo holds them and the viewer showed none. They now stand and lie where the map puts them, fall over and clatter when shot, hit or fallen on by a body, and are in the same place after a jump as after playing. A cone was compared with TF2's own film and matches; nobody has listened to the clatter yet.
 - **Dead bodies fall the same after a jump as after playing, everywhere (B1037, B1044).** They are part of what the viewer saves as it plays, so a jump no longer has to work them out again. A body no longer lies on a brush that TF2's own game lets it fall through.
+- **Shots push the dead (B1061).** A bullet, a melee swing or a syringe that crosses a body, one of its pieces or a loose bottle pushes it, and marks the wall behind it without throwing up dust, as in TF2. Nobody has compared it with TF2 on screen yet.
 
 ## Changes in 0.1.0-beta.74
 

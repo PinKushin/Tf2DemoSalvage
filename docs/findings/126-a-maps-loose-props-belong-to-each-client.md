@@ -19,8 +19,7 @@ most on one map is 61, on `cppl_gavle`.
 ## What moves one
 
 - **A shot or a swing**, by 4000 along its line where it struck, whatever the gun (`:537-601`). Then a guess at the damage: 30 for a bullet alone, 50 for all else.
-- **A shot the server fires** meets none, for the server has none. The client sweeps the shot's line again when its impact arrives and pushes what is on it
-  (`fx_impact.cpp:74-132`).
+  It does not stop there: see the next section.
 - **An `env_explosion`** (`c_te_explosion.cpp:56-90, 166-174`). A rocket or a pipe does not: its explosion is another effect, `C_TETFExplosion`, which never looks.
 - **Not a player.** The code to push them aside is there (`PerformObstaclePushaway`, `obstacle_pushaway.cpp:283-334`), but TF2 calls it nowhere, and
   their collision group does not meet a player's (`gamerules.cpp:685-689`). A player walks through one. *Checked in the shipped*
@@ -30,6 +29,25 @@ most on one map is 61, on `cppl_gavle`.
   (`gamerules.cpp:692-717`).
 
 `func_proprrespawnzone`, which puts lost ones back, is on none of the 244 maps. The code for a prop to leave blood where it strikes is used by none of the 1,330.
+
+## A shot goes through a prop, and through the dead
+
+B1061, 2026-12-26. A bullet fired at a bottle marks the wall behind it. No trace of a client's meets a loose prop, a corpse or a gib. *Read* (engine.dll of 2026-12-23, by
+disassembly): `CEngineTrace::TraceRay` (`0x180192780`) asks for one list of entities, and the client's trace names it as `PARTITION_CLIENT_SOLID_EDICTS`
+(`CEngineTraceClient::SpatialPartitionMask`, `0x1800185b0`). *Read* (published source): all three kinds are on the other list, `PARTITION_CLIENT_RESPONSIVE_EDICTS`
+(`physpropclientside.h:32`, `c_baseanimating.cpp:1804-1809`).
+
+They are looked for afterward. Every impact, whoever fired, sweeps its own line from start to end over the responsive list (`Impact`, `fx_impact.cpp:122-130`):
+
+- The first one hit is pushed, and nothing past it (`:36-69`). A corpse is hit by its hitboxes on the ragdoll's bones, and the push goes to the body whose hitbox it was
+  (`c_baseanimating.cpp:5206-5251`): 4000 along the line, as for a prop (`C_TFRagdoll::ImpactTrace`, `c_tf_player.cpp:646-676`). A blast throws a corpse by 4000 times its trace
+  where a prop or a gib takes 500.
+- A corpse made on this very tick is left alone: "the forces were already applied on the server" (`fx_impact.cpp:49-51`).
+- The wall behind keeps its mark and its sound, and throws off no dust and no ricochet, since the hit makes `Impact` return false (`:181-184`).
+
+*The wrong turn*: the first version of this had a client's own bullet stop at a bottle, and swept only for the shots the server sent. It followed from `C_PhysPropClientside` having a
+solid and a collision group, and from the name `ImpactTrace`, which reads as the trace that hit it. What settled it was asking which list the trace looks in; the SDK
+declares the mask and the engine alone holds its value.
 
 ## A world that could be copied after all
 
@@ -46,7 +64,7 @@ Three things stood in the way, and each was small:
 - **Who calls whom.** The environment's parts call one another through delegates, and a copy's called the original. A type now says that its own are to be
   the copy's. The dictionaries keyed by such parts keep their order, because a part carries its hash with it.
 
-One environment for all, copied with the client, and the replay, the record and the fresh environment every 30 seconds are gone (D302).
+One environment for all, copied with the client, and the replay, the record and the fresh environment every 30 seconds are gone (D305).
 
 *Found by it*: the environment must run while it is empty. A first `Simulate` takes two steps and every other one, so a corpse made in an environment that had waited for it fell
 three times as far in its first frame. TF2's has run since the level began (`physics.cpp:427-447`).

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
@@ -40,6 +42,31 @@ public sealed class CorpseBody
 
     /// <summary>How long its death animation lasts, for one that waits for it.</summary>
     internal float? DeathSeconds { get; set; }
+
+    /// <summary>Itself, as it began.</summary>
+    internal SceneProp? Prop { get; set; }
+
+    /// <summary>The frame its ragdoll was made in (`NoteRagdollCreationTick`).</summary>
+    internal int Made { get; set; }
+
+    /// <summary>
+    /// `VPhysicsGetObject()`: the body it answers with. Its first, until a trace finds another, whose it stays (`TestHitboxes`,
+    /// `c_baseanimating.cpp:5236-5246`).
+    /// </summary>
+    internal int Element { get; set; }
+
+    /// <summary>A piece as it is now: its physics object's place.</summary>
+    internal SceneProp? Standing()
+    {
+        if (Prop is not { } prop || Ragdoll is not { } ragdoll)
+        {
+            return null;
+        }
+
+        (Vector3 at, Quaternion turn) = ragdoll.State()[0];
+        (float pitch, float yaw, float roll) = ValveMatrix.MatrixAngles(StudioBones.FromQuaternion((turn.X, turn.Y, turn.Z, turn.W), (at.X, at.Y, at.Z)));
+        return prop with { Pose = prop.Pose with { X = at.X, Y = at.Y, Z = at.Z, Pitch = pitch, Yaw = yaw, Roll = roll } };
+    }
 
     /// <summary>Its bodies; null while its death animation plays.</summary>
     public IvpRagdoll? Ragdoll { get; internal set; }
@@ -200,6 +227,8 @@ public sealed class ClientCorpses
             return;
         }
 
+        body.Prop = waiting;
+        body.Made = frame.Tick;
         body.Shape = seed.Shape;
         body.Gib = seed.Gib;
         body.Born = begins;
@@ -275,6 +304,63 @@ public sealed class ClientCorpses
         foreach (int entity in _leaving)
         {
             Remove(entity);
+        }
+    }
+
+    /// <summary>
+    /// Those a shot or a blast may move, `PARTITION_CLIENT_RESPONSIVE_EDICTS`: a ragdoll (`C_BaseAnimating::GetCollideType`,
+    /// `c_baseanimating.cpp:1804-1809`), so none in its death animation, and a piece (`physpropclientside.h:32`). "If the ragdoll was created on this
+    /// tick, then the forces were already applied on the server" (`fx_impact.cpp:49-51`), which is noted of a ragdoll and not of a piece.
+    /// </summary>
+    /// <param name="tick">The frame's.</param>
+    internal IEnumerable<CorpseBody> Responsive(int tick)
+    {
+        foreach (CorpseBody body in _bodies.Values)
+        {
+            if (body.Ragdoll is not null && (body.Gib || body.Made != tick))
+            {
+                yield return body;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A shot that struck one: `C_TFRagdoll::ImpactTrace` (`c_tf_player.cpp:646-676`), 4000 along its line where it struck, on the body the trace
+    /// found, and it is moving now; a piece's is `C_PhysPropClientside`'s (`physpropclientside.cpp:537-601`), the same push.
+    /// </summary>
+    /// <param name="body">Which.</param>
+    /// <param name="start">`pTrace->startpos`.</param>
+    /// <param name="end">`pTrace->endpos`.</param>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    /// <remarks>*Not here:* the damage a piece takes, which only one whose own model gives it health would, and the mark on it.</remarks>
+    internal static void Struck(CorpseBody body, Vector3 start, Vector3 end, float curTime)
+    {
+        if (body.Ragdoll is { } ragdoll && end != start)
+        {
+            ragdoll.ApplyForceOffset(Vector3.Normalize(end - start) * 4000f, end, body.Element);
+            StillMoving(body, ragdoll, curTime);
+        }
+    }
+
+    /// <summary>A blast's: through the middle, 4000 times its trace for a ragdoll and 500 for a piece.</summary>
+    /// <param name="body">Which.</param>
+    /// <param name="thrown">`endpos − startpos`.</param>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    internal static void Blown(CorpseBody body, Vector3 thrown, float curTime)
+    {
+        if (body.Ragdoll is { } ragdoll)
+        {
+            ragdoll.ApplyForceCenter(thrown * (body.Gib ? 500f : 4000f), body.Element);
+            StillMoving(body, ragdoll, curTime);
+        }
+    }
+
+    /// <summary>`ResetRagdollSleepAfterTime` (`ragdoll.cpp:300-303`), a ragdoll's.</summary>
+    private static void StillMoving(CorpseBody body, IvpRagdoll ragdoll, float curTime)
+    {
+        if (!body.Gib)
+        {
+            ragdoll.LastOriginChange = curTime;
         }
     }
 

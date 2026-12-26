@@ -160,8 +160,8 @@ public static class BulletSolids
             }
         }
 
-        // The client's own are in the same partition (`InitializeAsClientEntityByIndex`, `c_baseentity.cpp:1172-1173`).
-        ClientProps.Of(host)?.SolidsInto(placed);
+        // Not the client's own props, corpses and gibs: a client's trace asks for `PARTITION_CLIENT_SOLID_EDICTS` alone
+        // (`CEngineTraceClient::SpatialPartitionMask`, engine.dll 0x1800185b0, asked at 0x180192780), and those are on the responsive list.
         return placed;
     }
 

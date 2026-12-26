@@ -72,11 +72,11 @@ public sealed class ClientPropsConformanceTests
     }
 
     /// <summary>
-    /// A swing at one that lies still, through the shots' own trace: the mark is on it, the push 4000 kg·in/s along the swing, so 400 a second for ten
-    /// kilograms, and it lies still again elsewhere.
+    /// A shot into the wall past one that lies still: the mark is on it and then on the wall, which throws off nothing (`fx_impact.cpp:181-184`); the push
+    /// is 4000 kg·in/s along the shot, so 400 a second for ten kilograms, and it lies still again elsewhere.
     /// </summary>
     [Test]
-    public void Smack_AtAPropThatLiesStill_MarksItAndSendsItAlongTheSwing()
+    public void Impact_PastAPropThatLiesStill_MarksItAndSendsItAlongTheShot()
     {
         Vector3 struck = default;
         List<Vector3> places = [];
@@ -87,7 +87,7 @@ public sealed class ClientPropsConformanceTests
                 {
                     props.Moving.ShouldBeFalse("the control: it lies still");
                     struck = props.Props[0].Origin;
-                    Swing(now, struck.Z);
+                    Shoot(now, struck);
                 }
 
                 if (now.PlaybackTick > 250)
@@ -97,7 +97,9 @@ public sealed class ClientPropsConformanceTests
             },
             Spawn(40f, 10f));
 
-        ShotImpact impact = DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldHaveSingleItem();
+        IReadOnlyList<ShotImpact> impacts = DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts;
+        impacts.Select(static one => one.MetRagdoll).ShouldBe([false, true]);
+        ShotImpact impact = impacts[0];
         impact.Solid.ShouldNotBeNull().Entity.ShouldBe(ClientProps.FirstEntityIndex);
         impact.End.X.ShouldBeInRange(struck.X - (Half * 1.5f), struck.X - (Half / 2f), "its near side, however it came to lie");
 
@@ -126,7 +128,7 @@ public sealed class ClientPropsConformanceTests
         {
             if (now.PlaybackTick is 250 or 400)
             {
-                Swing(now, props.Props[0].Origin.Z, props.Props[0].Origin);
+                Shoot(now, props.Props[0].Origin);
             }
         }
 
@@ -162,10 +164,10 @@ public sealed class ClientPropsConformanceTests
         places.Select(static place => place.Origin).Distinct().Count().ShouldBeGreaterThan(20, "the control: they moved");
     }
 
-    /// <summary>`OnTakeDamage` and `Break`: a can of 60 stands one swing's 50 and not two, and its `break` pieces burst from it at 100.</summary>
+    /// <summary>`OnTakeDamage` and `Break`: a can of 60 stands one shot's 50 and not two, and its `break` pieces burst from it at 100.</summary>
     [TestCase(1, 1)]
     [TestCase(2, 2)]
-    public void Smack_AtAPropWithHealth_BreaksItAtNone(int swings, int left)
+    public void Impact_PastAPropWithHealth_BreaksItAtNone(int swings, int left)
     {
         IReadOnlyList<LooseProp> after = [];
         using DemoHost host = Played(
@@ -173,7 +175,7 @@ public sealed class ClientPropsConformanceTests
             {
                 if (now.PlaybackTick >= 250 && now.PlaybackTick < 250 + swings && props.Props[0].Model == Can)
                 {
-                    Swing(now, props.Props[0].Origin.Z, props.Props[0].Origin);
+                    Shoot(now, props.Props[0].Origin);
                     after = [.. props.Props];
                 }
             },
@@ -186,20 +188,20 @@ public sealed class ClientPropsConformanceTests
 
     /// <summary>`m_iHealth == 0` is `DAMAGE_NO` (`:358-361`): what has none never breaks.</summary>
     [Test]
-    public void Smack_AtAPropWithNoHealth_NeverBreaksIt()
+    public void Impact_PastAPropWithNoHealth_NeverBreaksIt()
     {
         using DemoHost host = Played(
             (props, now) =>
             {
                 if (now.PlaybackTick is >= 250 and < 255)
                 {
-                    Swing(now, props.Props[0].Origin.Z, props.Props[0].Origin);
+                    Shoot(now, props.Props[0].Origin);
                 }
             },
             Spawn(40f, 10f));
 
         ClientProps.Of(host).ShouldNotBeNull().Props.ShouldHaveSingleItem().Model.ShouldBe(Can);
-        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.Count.ShouldBe(5, "the control");
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.Count.ShouldBe(10, "the control: five on it and five on the wall");
     }
 
     /// <summary>
@@ -214,7 +216,7 @@ public sealed class ClientPropsConformanceTests
             {
                 if (now.PlaybackTick == 250)
                 {
-                    Swing(now, props.Props[0].Origin.Z, props.Props[0].Origin);
+                    Shoot(now, props.Props[0].Origin);
                 }
 
                 List<SceneProp> drawn = [];
@@ -233,7 +235,7 @@ public sealed class ClientPropsConformanceTests
 
     /// <summary>With no `break` block, `breakable_count` of the section its `prop_data` names (`props_shared.cpp:1096-1200`).</summary>
     [Test]
-    public void Smack_AtAPropWithNoPiecesOfItsOwn_BreaksItIntoItsKindsPieces()
+    public void Impact_PastAPropWithNoPiecesOfItsOwn_BreaksItIntoItsKindsPieces()
     {
         int most = 0;
         using DemoHost host = Played(
@@ -241,7 +243,7 @@ public sealed class ClientPropsConformanceTests
             {
                 if (now.PlaybackTick == 250)
                 {
-                    Swing(now, props.Props[0].Origin.Z, props.Props[0].Origin);
+                    Shoot(now, props.Props[0].Origin);
                     most = props.Props.Count(static prop => prop.Model == Sliver);
                 }
             },
@@ -271,7 +273,7 @@ public sealed class ClientPropsConformanceTests
                 if (now.PlaybackTick == 250)
                 {
                     before = props.Props[0].Origin;
-                    props.Blast(now, before - new Vector3(away, 0f, 0f), 400, 200, (_, _, _) => sees);
+                    props.Blast(now, before - new Vector3(away, 0f, 0f), 400, 200, (_, _) => sees);
                 }
 
                 if (now.PlaybackTick == 252)
@@ -339,7 +341,7 @@ public sealed class ClientPropsConformanceTests
 
     /// <summary>Two that lie apart: the struck one wakes the one it runs into.</summary>
     [Test]
-    public void Smack_AtOneThatRunsIntoAnother_WakesAndMovesThatToo()
+    public void Impact_OnOneThatRunsIntoAnother_WakesAndMovesThatToo()
     {
         Vector3 before = default;
         using DemoHost host = Played(
@@ -348,7 +350,7 @@ public sealed class ClientPropsConformanceTests
                 if (now.PlaybackTick == 250)
                 {
                     before = props.Props[1].Origin;
-                    Swing(now, props.Props[0].Origin.Z, props.Props[0].Origin);
+                    Shoot(now, props.Props[0].Origin);
                 }
             },
             Spawn(40f, 10f), Spawn(55f, 10f));
@@ -408,12 +410,35 @@ public sealed class ClientPropsConformanceTests
         counts[^1].ShouldBe(1);
     }
 
-    /// <summary>A swing of the red player's along x from 30 short of a place.</summary>
-    private static void Swing(DemoHost host, float height, Vector3? at = null)
+    /// <summary>A trace of this client's along x through a place, from 30 short of it into a wall 30 past.</summary>
+    private static void Shoot(DemoHost host, Vector3 through)
     {
-        Vector3 toward = at ?? new Vector3(40f, 0f, height);
-        host.Entities!.TempEntities!.Smack(
-            host, new OwnSmack(Swinger, Red, Weapon: 30, new Vector3(toward.X - 30f, toward.Y, height), Vector3.UnitX, Range: 48f, HalfExtent: 18f));
+        Vector3 end = through + new Vector3(30f, 0f, 0f);
+        host.Entities!.TempEntities.ShouldBeOfType<ClientShots>().Strike(
+            host, 1, 0, 0, through - new Vector3(30f, 0f, 0f), new MeleeHit(end, end, null, null, new BspTrace(1f, -1, default, false), -Vector3.UnitX));
+    }
+
+    /// <summary>
+    /// A swing whose hull goes right through one, with nothing behind it: a client's trace meets what is on `PARTITION_CLIENT_SOLID_EDICTS` alone
+    /// (engine.dll 0x180192780, 0x1800185b0), so it struck nothing, and there is no impact to push the prop (*until review 1 it stopped there*).
+    /// </summary>
+    [Test]
+    public void Smack_ThroughAPropWithNothingBehindIt_LeavesIt()
+    {
+        using DemoHost host = Played(
+            (props, now) =>
+            {
+                if (now.PlaybackTick == 250)
+                {
+                    Vector3 at = props.Props[0].Origin;
+                    now.Entities!.TempEntities!.Smack(
+                        now, new OwnSmack(Swinger, Red, Weapon: 30, new Vector3(at.X - 30f, at.Y, at.Z), Vector3.UnitX, Range: 48f, HalfExtent: 18f));
+                    props.Moving.ShouldBeFalse();
+                }
+            },
+            Spawn(40f, 10f));
+
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldBeEmpty();
     }
 
     private static DemoHost Played(Action<ClientProps, DemoHost> eachFrame, params ClientPropSpawn[] spawns) => Played(eachFrame, Demo(), spawns);

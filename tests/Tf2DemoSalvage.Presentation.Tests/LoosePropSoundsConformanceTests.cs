@@ -164,7 +164,7 @@ public sealed class LoosePropSoundsConformanceTests
     {
         if (host.PlaybackTick == Pushed && ClientProps.Of(host) is { } props)
         {
-            props.Blast(host, props.Props[0].Origin - new Vector3(100f, 0f, 0f), 400, 200, static (_, _, _) => true);
+            props.Blast(host, props.Props[0].Origin - new Vector3(100f, 0f, 0f), 400, 200, static (_, _) => true);
         }
     }
 

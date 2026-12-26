@@ -522,7 +522,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         _frame.AddRange(ImpactSounds.For(
-            landing with { Order = BulletStrikes.ShotOrder(bullet.Place, bullet.Bullet) },
+            landing with { Order = BulletStrikes.ShotOrder(bullet.Place, bullet.Bullet), Refused = bullet.MetRagdoll },
             ImpactSounds.SeedFor((bullet.Shot * 32) + bullet.Bullet),
             at.Scripts));
     }

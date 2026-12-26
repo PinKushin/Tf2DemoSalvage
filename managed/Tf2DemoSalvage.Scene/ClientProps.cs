@@ -183,16 +183,16 @@ public sealed class ClientProps
         _props = moved?.ToImmutable() ?? _props;
     }
 
-    /// <summary>`UTIL_ImpactTrace`, for a shot or a swing that struck one of these: `C_PhysPropClientside::ImpactTrace` for all but a blast.</summary>
+    /// <summary>A shot or a swing that struck one: `C_PhysPropClientside::ImpactTrace` for all but a blast.</summary>
     /// <param name="host">The host firing it.</param>
-    /// <param name="impact">The impact, whose effect `ImpactTrace` dispatches and is made already.</param>
+    /// <param name="impact">The impact on it, whose effect `ImpactTrace` dispatches and is made already.</param>
     /// <remarks>
     /// The engine puts the force where `VectorMA( startpos, fraction, endpos - startpos )` says, short of what was struck: a point of the same
-    /// line, so the same push and the same turn as the struck point's. A bullet that splashes makes no impact (`tf_player_shared.cpp:10513`).
+    /// line, so the same push and the same turn as the struck point's.
     /// </remarks>
     internal void Struck(DemoHost host, ShotImpact impact)
     {
-        if (impact is { Solid: { } solid, WaterEntry: null } && Is(solid.Entity) && Find(solid.Entity) is { } prop)
+        if (impact.Solid is { } solid && Is(solid.Entity) && Find(solid.Entity) is { } prop)
         {
             Vector3 end = Vector(impact.End);
             Vector3 along = end - Vector(impact.Start);
@@ -206,43 +206,53 @@ public sealed class ClientProps
         }
     }
 
-    /// <summary>
-    /// `C_TEExplosion::AffectRagdolls` (`c_te_explosion.cpp:166-174`, `:56-90`): each within the radius that the blast can see is thrown from it,
-    /// from 32 below. A rocket's or a pipe's is another temp entity, `C_TETFExplosion`, which moves none.
-    /// </summary>
+    /// <summary>Throws each a blast reaches (<see cref="Thrown"/>), 500 times its trace.</summary>
     /// <param name="host">The host firing it.</param>
     /// <param name="center">`m_vecOrigin`.</param>
     /// <param name="radius">`m_nRadius`.</param>
     /// <param name="magnitude">`m_nMagnitude`.</param>
-    /// <param name="sees">Whether nothing stops a line from the first point to the second but the entity named.</param>
-    internal void Blast(DemoHost host, Vector3 center, int radius, int magnitude, Func<Vector3, Vector3, int, bool> sees)
+    /// <param name="sees">Whether nothing stops a line from the first point to the second.</param>
+    internal void Blast(DemoHost host, Vector3 center, int radius, int magnitude, Func<Vector3, Vector3, bool> sees)
     {
-        if (radius == 0 || magnitude == 0)
+        // The enumerator gathers, and its destructor throws: one broken by an earlier throw is gone by its own turn, and its pieces are not thrown.
+        foreach (LooseProp prop in _props)
         {
-            return;
-        }
-
-        // The enumerator gathers, and its destructor throws: one broken by an earlier throw is gone by its own turn.
-        foreach (LooseProp prop in _props.Where(prop => Vector3.Distance(prop.Origin, center) <= radius + Reach(prop)))
-        {
-            Vector3 away = prop.Origin - center;
-            float distance = away.Length();
-            float force = magnitude - ((float)magnitude / radius * distance);
-
-            if (force <= 1f || !sees(center, prop.Origin, prop.Entity))
+            if (Thrown(center, radius, magnitude, prop.Origin, sees) is { } thrown)
             {
-                continue;
+                _bodies.GetValueOrDefault(prop.Number)?.ApplyForceCenter(thrown * 500f);
+                TakeDamage(host, prop, (int)thrown.Length());
             }
-
-            Vector3 thrown = ((distance > 0f ? away / distance : Vector3.Zero) * force) + new Vector3(0f, 0f, 32f);
-            _bodies.GetValueOrDefault(prop.Number)?.ApplyForceCenter(thrown * 500f);
-            TakeDamage(host, prop, (int)thrown.Length());
         }
     }
 
-    /// <summary>How far one's box reaches from its origin: the partition finds it by its box.</summary>
-    private float Reach(LooseProp prop) =>
-        _level?.Model(prop.Model) is { } model ? Vector3.Max(Vector3.Abs(model.Mins), Vector3.Abs(model.Maxs)).Length() : 0f;
+    /// <summary>
+    /// `C_TEExplosion::AffectRagdolls` (`c_te_explosion.cpp:166-174`, `:56-90`): what the blast's trace is for something at a place, `endpos` less
+    /// `startpos`. Away from the blast by what is left of its force there, and from 32 below. A rocket's or a pipe's is another temp entity,
+    /// `C_TETFExplosion`, which moves none.
+    /// </summary>
+    /// <param name="center">`m_vecOrigin`.</param>
+    /// <param name="radius">`m_nRadius`.</param>
+    /// <param name="magnitude">`m_nMagnitude`.</param>
+    /// <param name="at">Where it stands.</param>
+    /// <param name="sees">Whether nothing stops a line from the first point to the second.</param>
+    /// <returns>It; null for one out of reach, or out of sight. Past the radius the force is below 0, so no box needs asking.</returns>
+    internal static Vector3? Thrown(Vector3 center, int radius, int magnitude, Vector3 at, Func<Vector3, Vector3, bool> sees)
+    {
+        if (radius == 0 || magnitude == 0)
+        {
+            return null;
+        }
+
+        Vector3 away = at - center;
+        float distance = away.Length();
+        float force = magnitude - ((float)magnitude / radius * distance);
+        if (force <= 1f || !sees(center, at))
+        {
+            return null;
+        }
+
+        return ((distance > 0f ? away / distance : Vector3.Zero) * force) + new Vector3(0f, 0f, 32f);
+    }
 
     /// <summary>`OnTakeDamage`: "very simple version" (`physpropclientside.cpp:368-379`).</summary>
     private void TakeDamage(DemoHost host, LooseProp prop, int damage)

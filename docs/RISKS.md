@@ -50919,11 +50919,11 @@ once the model's box and mass are known; not one with `SF_PHYSPROP_FORCE_SERVER_
 `func_proprrespawnzone`, which puts lost ones back.
 
 **Ported, 2026-12-25** (`ClientProps`, `MapClientProps`, `PropData`; what the engine does and the numbers are finding 126). Each host's client makes them once a map is there,
-and they stand, settle, are pushed by shots, swings and an `env_explosion`, break, fade as pieces, are drawn, stop bullets, and are heard to land and to
+and they stand, settle, are pushed by shots, swings and an `env_explosion`, break, fade as pieces, are drawn, and are heard to land and to
 scrape. A seek lands them where playing does. Reproduce: `client-props [map] [list]` counts what each installed map gives, and
 `client-props-play <demo> [last tick] [list]` plays one and says when all lie still.
 
-**One world with the dead, 2026-12-26** (`ClientPhysics`, D302). A corpse and a gib meet a loose prop as in TF2, whose client has one `physenv` for all three
+**One world with the dead, 2026-12-26** (`ClientPhysics`, D305). A corpse and a gib meet a loose prop as in TF2, whose client has one `physenv` for all three
 (`gamerules.cpp:692-717`, `ragdoll_shared.cpp:189`). The view's own corpse world, its replay after a seek and the background corpse record are gone: the environment is
 copied with the client. Tests: `ClientPhysicsConformanceTests`, `CorpsePhysicsConformanceTests`, `PhysicsWorldCopyTests`. Reproduce the cost of a copy: `physics-copy <map>`.
 
@@ -50943,8 +50943,19 @@ viewer before this: the same fall and all but the same rest. Not compared with T
   that would throw generic pieces has eight of its own.
 - **A player's push**: TF2 has none, in the published source and in the shipped `client.dll` (stamp `6b243606`, finding 126).
 
-*Found on the way, not looked into*: `C_TFRagdoll::ImpactTrace` (`c_tf_player.cpp:646`), by which a shot moves a corpse. Whether ours does is not checked. **Not filed under a number
-of its own yet.**
+*Found on the way*: a shot moves a corpse, and goes through a prop: B1061.
+
+## B1061 — a shot stops at a loose prop and leaves a corpse where it lies (2026-12-26) — FIXED
+
+*Read* (engine.dll and published source, finding 126, "A shot goes through a prop, and through the dead"): a client's trace meets no loose prop, corpse or gib. Each impact then looks along its own
+line for the first of them and pushes it, and the surface behind throws off no dust. *Read here*: a client's own bullets and swings stopped at a prop, which B1037 brought in and no release had. Nothing
+looked for a corpse or a gib on a shot's line, so none moved it.
+
+**Fixed** (`ClientShots.AffectRagdolls`, `ClientCorpses.Struck` and `Blown`, `HostBodies.StrikeDead`). Tests: `AffectRagdollsConformanceTests`, and `ClientPropsConformanceTests` for a
+prop. *Not verified by looking.*
+
+*Not here*: the damage a piece takes from a shot, which only one whose own model gives it health would feel, and the mark left on it; and a crossbow bolt that sticks in a corpse, which looks along
+the same list for itself (`c_stickybolt.cpp:162`).
 
 ## B1044 — a corpse lies on a `func_brush` that TF2's client has no physics for (2026-12-26) — FIXED
 

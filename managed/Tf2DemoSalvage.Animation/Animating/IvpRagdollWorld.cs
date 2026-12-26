@@ -937,24 +937,26 @@ public sealed class IvpRagdoll
         }
     }
 
-    /// <summary>vphysics' <c>ApplyForceCenter</c> on the first body, which wakes it.</summary>
+    /// <summary>vphysics' <c>ApplyForceCenter</c> on one body, which wakes it.</summary>
     /// <param name="force">"Direction &amp; magnitude of impulse kg in / s" (`vphysics_interface.h:803`), Source axes.</param>
-    public void ApplyForceCenter(Vector3 force)
+    /// <param name="element">Which body.</param>
+    public void ApplyForceCenter(Vector3 force, int element = 0)
     {
         WakeUp();
-        IvpPush.ApplyForceCenter(_bodies[0], IvpTransform.Position(force.X, force.Y, force.Z));
-        Hold(_bodies[0]);
+        IvpPush.ApplyForceCenter(_bodies[element], IvpTransform.Position(force.X, force.Y, force.Z));
+        Hold(_bodies[element]);
     }
 
-    /// <summary>vphysics' <c>ApplyForceOffset</c> on the first body, which wakes it.</summary>
+    /// <summary>vphysics' <c>ApplyForceOffset</c> on one body, which wakes it.</summary>
     /// <param name="force">The impulse.</param>
     /// <param name="at">Where, in the world, Source inches.</param>
-    public void ApplyForceOffset(Vector3 force, Vector3 at)
+    /// <param name="element">Which body.</param>
+    public void ApplyForceOffset(Vector3 force, Vector3 at, int element = 0)
     {
         WakeUp();
         (float x, float y, float z) = IvpTransform.Position(at.X, at.Y, at.Z);
-        IvpPush.ApplyForceOffset(_bodies[0], IvpTransform.Position(force.X, force.Y, force.Z), (x, y, z));
-        Hold(_bodies[0]);
+        IvpPush.ApplyForceOffset(_bodies[element], IvpTransform.Position(force.X, force.Y, force.Z), (x, y, z));
+        Hold(_bodies[element]);
     }
 
     /// <summary><c>GetVelocityAtPoint</c> of the first body, inches a second.</summary>

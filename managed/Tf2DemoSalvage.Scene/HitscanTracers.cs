@@ -130,6 +130,12 @@ public readonly record struct ShotImpact(
     /// frame it lands in, a tick after <see cref="Tick"/> when it was due inside the tick before. Null off the host.
     /// </summary>
     public int? FrameTick { get; init; }
+
+    /// <summary>
+    /// Whether a corpse, a piece or a loose prop lay in its way: then `Impact` marks the surface and answers false (`fx_impact.cpp:181-184`), and
+    /// the surface throws off nothing and does not ring.
+    /// </summary>
+    public bool MetRagdoll { get; init; }
 }
 
 /// <summary>Which bullets of a demo's shots draw a tracer, and where each ends (B415).</summary>
