@@ -50910,8 +50910,8 @@ viewer's): the same size, the red trail, the orange puff at the muzzle, and syri
   seek has to agree with playing.
 - `projectile_particle_name`, which could name a syringe's trail: no item TF2 ships has it (`items_game.txt` declares it once and uses it nowhere).
 - The passing whoosh of a fireball, B1034. Its light is only the recorder's own (`DynamicLights`).
-- **Cost**: none seen with the final code on a quiet machine; earlier runs beside another agent's builds were slower on the branch, and why is not settled. A
-  window full of syringes in flight is not measured. `docs/measurements/2026-12-25-client-projectiles.md`.
+- **Cost**: none seen at a like load, with 51 syringes in ten seconds from two medics; a few tenths of a millisecond would not show in those runs.
+  `docs/measurements/2026-12-25-client-projectiles.md`.
 
 ## B1031 — two of the sticky launcher's sounds the source does not account for (2026-12-25) — OPEN
 

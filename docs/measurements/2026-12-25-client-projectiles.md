@@ -46,8 +46,27 @@ and 1.18 to 1.40 ms on the branch.
 **The window is a poor one for flight.** It has 34 to 42 syringe trails alive nearly all through, but few syringes flying; none at tick 9741. Most of those
 trails are empty ones that were stopped and not yet let go (B1036).
 
+### With syringes in flight, after review 1
+
+`20130518_0313_cp_granary_blu_blu --tick 33100`, the rest as above: 51 syringes in ten seconds from two medics, the most from two at once in the three demos
+counted by tick. The branch is `df62c6962`'s code, where a stopped trail ends as it empties (B1036). The processor's load was sampled each second *through* the run,
+and what is not the viewer's own is given. A pair began only after ten seconds under 25 %, which did not last.
+
+| pair | base | branch |
+|---|---|---|
+| 1, base first | 6.89 ms, others 36 % | 6.57 ms, others 35 % |
+| 2, branch first | 5.66 ms, others 17 % | 7.14 ms, others 34 % |
+| 3, base first | 6.71 ms, others 37 % | 7.74 ms, others 51 % |
+| 4, branch first | 5.72 ms, others 20 % | 8.14 ms, others 46 % |
+
+The base alone goes from 5.7 ms at 17 to 20 % to 6.8 ms at 36 to 37 %. At a like load, 34 to 37 %, the base is 6.89 and 6.71 ms and the branch 6.57 and
+7.14 ms. Effects alive a frame are 35 against 36, and steps 16.6 against 17.5: the idle trails are gone.
+
+Six runs before these, with one load reading taken before each, ranged from 10.50 to 14.73 ms on the base and 12.77 to 25.13 ms on the branch, and are not used: the
+machine was at up to 98 % with another agent's builds, and one reading before a run does not say what it ran beside.
+
 ## Verdict
 
-With the final code on a quiet machine no cost is seen, inside a spread of about 4 ms. The branch was slower in all four pairs of the first two sittings, by 4.5
-to 14 ms. The load was uneven or not recorded there and the code was the one before, and these runs do not say which of the two made it. A window full of
-syringes in flight has not been measured.
+At a like load the two are 6.80 and 6.86 ms with syringes in flight, no difference in runs that spread by 0.6 ms. The branch was never measured as undisturbed as
+the base's two best runs, so a cost of a few tenths of a millisecond would not show here. The first two sittings' 4.5 to 14 ms was not seen again, and what the
+base does with load alone can account for it; that is a reading, not a test.
