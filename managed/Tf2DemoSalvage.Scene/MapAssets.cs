@@ -4214,13 +4214,9 @@ public sealed class MapAssets
                 material.PhongBoost,
                 material.PhongFresnelRanges,
 
-                // **An all-zero `$phongtint` is a REQUEST rather than a colour** when there is an
-                // exponent map to read it from, so it must not travel as black. The helper's own
-                // `else` is white (`skin_dx9_helper.cpp:869-873`), and `TintFromAlbedo` beside it
-                // says which of the two happened.
-                material.PhongTintFromAlbedo
-                    ? (1f, 1f, 1f)
-                    : material.PhongTint ?? (1f, 1f, 1f),
+                // White where there is none (`skin_dx9_helper.cpp:869-873`), unless `TintFromAlbedo` beside it says it is the
+                // albedo's.
+                material.PhongTint ?? (1f, 1f, 1f),
                 material.UsesBaseMapAlphaAsPhongMask,
 
                 // **Only reachable through phong**, which is the engine's dispatch: the rim lives in
