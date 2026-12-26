@@ -50828,7 +50828,7 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
-## B1039 — a sound behind a wall is as loud as one in the open (2026-12-25) — OPEN
+## B1039 — a sound behind a wall is as loud as one in the open (2026-12-25) — FIXED
 
 *Read in disassembly* (engine.dll of 2026-12-23, x64): `SND_Spatialize` multiplies the distance gain by another (`0x18002a770`, the function at `0x180028470`).
 The rules with their addresses are in `SoundObscuranceConformanceTests`, and what is odd in them in finding 31:
@@ -50843,6 +50843,9 @@ The rules with their addresses are in `SoundObscuranceConformanceTests`, and wha
 
 **Ported** (`SoundObscurance`), for every channel: the demo's sounds, what the client makes, a close speaker's voice and a soundscape's placed loops.
 beta.71 had nothing of it, so it is no regression.
+
+*Measured* (`docs/measurements/2026-12-25-sound-behind-a-wall.md`): in TF2, from a closed room, a shot is 0.392 of itself with the effect turned off; the rule gives
+0.394. The easing and what is asked again are read, not measured. In a small room TF2 is quieter still, by its reverb (B1020).
 
 ## B1038 — every sound fell off with distance far too fast (2026-12-25) — FIXED
 
