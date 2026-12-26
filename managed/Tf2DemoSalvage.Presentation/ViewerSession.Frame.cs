@@ -1009,14 +1009,15 @@ public sealed partial class ViewerSession
         // reaching the cull together.
         _presenter.PoseNow();
 
-        if (!_presenter.WorldNeedsProjecting)
+        if (_presenter.WorldNeedsProjecting)
         {
-            return;
+            _presenter.WorldProjected();
+            ProjectMap();
+            ReprojectScene();
         }
 
-        _presenter.WorldProjected();
-        ProjectMap();
-        ReprojectScene();
+        // After the world, which brings the map's own sky up with it.
+        _presenter.FollowSky();
     }
 
     /// <summary>Take a screenshot if one was asked for.</summary>

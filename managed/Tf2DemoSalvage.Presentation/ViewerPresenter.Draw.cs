@@ -45,6 +45,35 @@ public sealed partial class ViewerPresenter
     /// <summary>The world is about to be projected: it no longer asks.</summary>
     public void WorldProjected() => _world.Projected();
 
+    /// <summary>The skies the menu offers, once an install is open; only the map's own before that (D307).</summary>
+    public IReadOnlyList<MenuChoice> Skies() => _settingsOwner.Skies(_game is { } game ? SkySwitch.Installed(game.Archives) : []);
+
+    /// <summary>`R_LoadSkys` before the frame is drawn: another sky is loaded when the watcher or the demo asks for one (B1066, D307).</summary>
+    public void FollowSky()
+    {
+        // The read hands its own sky over with its world, and reads `_loaded` on its worker meanwhile.
+        if (_readingMap)
+        {
+            return;
+        }
+
+        _readSky ??= ReadSky;
+
+        if (_world.FollowSky(_loaded, _device, _settings.Skybox, ServerConVars?.Value("sv_skyname"), _readSky) is { } said)
+        {
+            _view.Status = said;
+        }
+    }
+
+    /// <summary><see cref="ReadSky"/> as one delegate made once: it is handed over every frame.</summary>
+    private Func<string, IReadOnlyList<MapTexture?>>? _readSky;
+
+    private IReadOnlyList<MapTexture?> ReadSky(string name) =>
+        _game is { } game && _loaded?.Assets is { } assets
+            ? MapAssets.ReadSky(
+                _loggers.CreateLogger("assets"), game.Archives, _loadedFrom, (int)_settings.TextureQuality, name, assets.Hdr)
+            : [];
+
     /// <summary>Projects the map through a camera fitted to its own bounds.</summary>
     /// <remarks>
     /// Fitted to the MAP rather than to the players. A camera that reframes itself around wherever

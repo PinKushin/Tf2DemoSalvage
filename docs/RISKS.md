@@ -50993,6 +50993,16 @@ robot destruction begins the animation the flag panel begins too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
 
+## B1066 — the sky is the map's own word, where TF2 draws what the server says (2026-12-26) — FIXED
+
+*Read* (engine.dll of 2025-12-23, by disassembly): TF2 draws the sky `sv_skyname` names. `R_DrawSkyBox` compares it with the name last loaded each time a sky is drawn (`0x1800ea690`, with `R_LoadSkys`, `0x1800eb180`,
+inlined) and loads another there and then. All six faces or none (`R_LoadNamedSkys`, `0x1800eaf00`): with one missing the sky that is up stays, and `sky_urb01` is tried. A name is tried once, missing or not.
+*Read* (published source): worldspawn's `skyname` sets that ConVar on the server (`server/world.cpp:417`), and so do the `skybox_swapper` entity and the `SetSkyboxTexture` script function in the middle of a match
+(`server/skyboxswapper.cpp:75`, `server/vscript_server.cpp:2182`). The ConVar is replicated, so a demo carries it. *Read here*: the viewer read the map's key at its load and never the ConVar, and drew no sky where TF2 falls back.
+
+**Fixed** (`SkySwitch`, `WorldPresenter.FollowSky`, `MapAssets.ReadSky`): asked before each frame is drawn. A demo that sent no `sv_skyname` keeps the map's own. *Interpolated:* TF2's client would then have its own default,
+or the last map's. Tests: `SkySwitchConformanceTests`, `FollowSky_AChoiceThenTheServersThenTheMaps_ShowsEachOnce`. Reproduce: `skies <demo>...` prints both names.
+
 ## B1062 — a HUD chosen from the menu is not drawn until the window changes size (2026-12-26) — FIXED
 
 *Read here*: `VguiHud.Stale` loads the HUD again for a new screen size and for `cl_hud_minmode`, and for nothing else, so a choice changed the files the HUD would read and no frame read them. After a

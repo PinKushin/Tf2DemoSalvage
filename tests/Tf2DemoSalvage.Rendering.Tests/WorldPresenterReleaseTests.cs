@@ -48,6 +48,48 @@ public sealed class WorldPresenterReleaseTests
             () => assets.Released.ShouldBeTrue("the release follows the tail"));
     }
 
+    /// <summary>
+    /// B1066, D307: a level goes up with its own sky; the watcher's choice of one the install has replaces it there and then, the server's `sv_skyname`
+    /// does once the choice is dropped, and each only when it changes. Each is the sky of its name, read from the game.
+    /// </summary>
+    [Test]
+    [Category(TestCategories.MutationHeavy)]
+    public void FollowSky_AChoiceThenTheServersThenTheMaps_ShowsEachOnce()
+    {
+        string file = GameInstall.RequireFile("maps/ctf_2fort.bsp");
+        LoadedMap map = LoadedMap.Read(
+            File.ReadAllBytes(file), SharedGame.Content, null, [], textureQuality: 0, NullLoggerFactory.Instance, "ctf_2fort");
+        MapAssets assets = map.Assets.ShouldNotBeNull();
+        TailUpload device = new(assets);
+        WorldPresenter world = new(NullLogger.Instance);
+        world.Project(map, device, new float[16], surfaceColours: false, (8, 8), NullLoggerFactory.Instance).Uploaded.ShouldBeTrue();
+        device.Skies.ShouldHaveSingleItem().ShouldBeSameAs(assets.SkyFaces);
+
+        string[] others = [.. SkySwitch.Installed(SharedGame.Content.Archives).Where(sky => sky != assets.SkyName)];
+        others.ShouldContain("sky_dustbowl_01", "the control: the game's own are listed");
+        List<string> read = [];
+        void Follow(string? chosen, string? server) =>
+            world.FollowSky(map, device, chosen, server, name =>
+            {
+                read.Add(name);
+                return MapAssets.ReadSky(NullLogger.Instance, SharedGame.Content.Archives, file, 0, name, assets.Hdr);
+            }).ShouldBeNull();
+
+        Follow(null, null);
+        Follow("sky_dustbowl_01", null);
+        Follow("sky_dustbowl_01", null);
+        Follow(null, "sky_upward");
+        Follow(null, null);
+
+        read.ShouldBe(["sky_dustbowl_01", "sky_upward", assets.SkyName]);
+        device.Skies.Count.ShouldBe(4);
+        device.Skies.ShouldAllBe(static faces => faces.Count == 6);
+        byte[][] sides = [.. device.Skies.Select(static faces => faces[0]!.Value.Image.Levels[0].ToArray())];
+        sides[3].ShouldBe(sides[0], "the map's own again");
+        sides[1].SequenceEqual(sides[0]).ShouldBeFalse();
+        sides[2].SequenceEqual(sides[1]).ShouldBeFalse();
+    }
+
     /// <summary>A device that uploads nothing, loads a late model between the level's textures and its geometry, and
     /// records what the tail upload was handed, starting a second load on another thread while it is.</summary>
     /// <param name="level">The level's assets, which the late models append to.</param>
@@ -95,9 +137,9 @@ public sealed class WorldPresenterReleaseTests
         {
         }
 
-        public void SetSkyFaces(IReadOnlyList<MapTexture?> faces)
-        {
-        }
+        public List<IReadOnlyList<MapTexture?>> Skies { get; } = [];
+
+        public void SetSkyFaces(IReadOnlyList<MapTexture?> faces) => Skies.Add(faces);
 
         public void SetDetailProps(
             IReadOnlyList<Content.Bsp.BspDetailProp> props,

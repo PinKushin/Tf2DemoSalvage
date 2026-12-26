@@ -12745,6 +12745,20 @@ default"*.
 to pass them on. The owner holds the other view: *"i told you archive was ok, and that the fact the whole archives are up means we should be good"*. So nothing is
 hosted because nobody has done it, not because it was ruled out. To be looked at again with the list of what is still missing once 1 is built.
 
+## D307 — the watcher's own sky, on every map (2026-12-26)
+
+**The lead's direction, from what the people who make frag videos use** (Lawena swaps the sky's files): *"a choice in the View menu from the skies the install has, a ConVar of our own if none of Valve's is honest, saved, applied at
+once if the engine's way allows, off by default (the map's own sky), above Valve and listed. The 3D skybox stays as it is … Movies must take it too."*
+
+**In force.** `View > Sky`, and `cl_skybox <name>`; empty is the map's own. It goes ahead of `sv_skyname` where the engine reads that (B1066), so it is on the next frame. A name the install lacks is said once, and the demo's
+own is drawn.
+
+**Not `sv_skyname` itself.** The demo sets that one, so a watcher's value would last until the server's next word. It is also archived (`movevars_shared.cpp:105`), so every player's `config.cfg` holds the sky he saw last, and
+reading it from there would change the sky for people who chose none.
+
+**What it does not change.** The 3D skybox, the hills beyond the walls, is the map's. Its fog is the player's `m_skybox3d.fog` (`viewrender.cpp:1727-1879`) and not the sky's, and a sky is never fogged
+(`sky_dx9.cpp:28`). So hills that fade into the map's own sky may stand out against another. The light, and what is mirrored in water or metal from the map's cubemaps, was made with the map's sky and stays.
+
 ## D302 — the program's own window: dark with a switch, and photographed by a test (2026-12-26)
 
 **The owner, 2026-12-26**, when the README's first pictures showed the window: on pictures of the whole program and not only of the

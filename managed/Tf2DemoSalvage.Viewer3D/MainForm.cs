@@ -201,6 +201,9 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     /// <summary>The View menu's Volume submenu.</summary>
     public const string VolumeMenuId = "VolumeMenu";
 
+    /// <summary>The View menu's Sky submenu.</summary>
+    public const string SkyMenuId = "SkyMenu";
+
     /// <summary>The scene's surface. Disposed by <c>base.Dispose</c>, not by us (B402).</summary>
     /// <remarks>
     /// **Every child control here carries this suppression, and the reason is measured.** Each sits
@@ -765,7 +768,9 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
                 SwitchOldGameFolder: () => BeginInvoke(SwitchOldGameFolder),
                 SetVolume: _session.SetVolume,
                 SetMuteLoseFocus: _session.SetMuteLoseFocus,
-                SetDarkWindow: _session.SetDarkWindow),
+                SetDarkWindow: _session.SetDarkWindow,
+                Skies: _session.Skies,
+                SetSkybox: _session.SetSkybox),
 
             // **Our OWN custom/ folder, never `tf/custom`** (D193) — the picker lists what a player
             // imported into the program, not what is in their TF2 install.

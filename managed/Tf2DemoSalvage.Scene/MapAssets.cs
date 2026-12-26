@@ -2513,6 +2513,14 @@ public sealed class MapAssets
 
         // The HDR type the engine runs this map under (B62), which the water and the sky branch on.
         Content.Bsp.HdrType hdr = Content.Bsp.BspHdr.ForTf2(map.Span);
+        string skyName = BspEntities.SkyName(entities);
+        MapTexture?[] skyFaces = LoadSky(assets, archives, pak, maximumTextureSize, skyName, hdr);
+
+        // One that is not to be had is followed by `sky_urb01`, as `R_LoadSkys` does (B1066).
+        if (skyFaces.Length == 0 && skyName != BspEntities.DefaultSkyName)
+        {
+            skyFaces = LoadSky(assets, archives, pak, maximumTextureSize, BspEntities.DefaultSkyName, hdr);
+        }
 
         return new MapAssets(
             table.Textures,
@@ -2580,15 +2588,11 @@ public sealed class MapAssets
             AnimatedDetails = animatedDetails,
             DevGrid = LoadDevGrid(assets, archives, maximumTextureSize),
 
+            SkyName = skyName,
+
             // The 2D skybox, from worldspawn's `skyname` — every map has one, because `sv_skyname`
             // carries a default and a map silent on the key inherits it (B303).
-            SkyFaces = LoadSky(
-                assets,
-                archives,
-                pak,
-                maximumTextureSize,
-                BspEntities.SkyName(entities),
-                hdr),
+            SkyFaces = skyFaces,
 
             // Valve's own luxel grid, for mat_luxels. Same loader, different candidates — it ships
             // only in the Half-Life 2 archives, which TF2's gameinfo.txt mounts after its own.
@@ -2627,6 +2631,41 @@ public sealed class MapAssets
     /// that appended the suffix to a texture path would miss every one of them.
     /// </remarks>
     public IReadOnlyList<MapTexture?> SkyFaces { get; private init; } = [];
+
+    /// <summary>The sky the map names, whether or not it was to be had: what <see cref="SkySwitch"/> starts from.</summary>
+    public string SkyName { get; private init; } = BspEntities.DefaultSkyName;
+
+    /// <summary>Reads another sky for a map that is up, as `R_LoadNamedSkys` does when `sv_skyname` changes (B1066).</summary>
+    /// <param name="assets">Where a sky that will not load is said.</param>
+    /// <param name="archives">The install's files.</param>
+    /// <param name="mapFile">The map's file, whose own pakfile is searched first; null for none.</param>
+    /// <param name="maximumTextureSize">The texture quality, as the map was loaded with.</param>
+    /// <param name="skyName">The sky.</param>
+    /// <param name="hdr">The lighting the map was loaded with.</param>
+    /// <returns>Six faces in <c>SkyboxGeometry</c>'s order, or none.</returns>
+    /// <remarks>Only the pakfile's directory and these faces are read: the map's bytes went when its load ended.</remarks>
+    public static IReadOnlyList<MapTexture?> ReadSky(
+        ILogger assets, GameArchives archives, string? mapFile, int maximumTextureSize, string skyName, Content.Bsp.HdrType hdr)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        ArgumentNullException.ThrowIfNull(archives);
+        PakFile pak = PakFile.Read(ReadOnlyMemory<byte>.Empty);
+
+        try
+        {
+            if (mapFile is not null)
+            {
+                pak = PakFile.ReadDirectory(mapFile);
+            }
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // The map's file went after it was read: its packed skies are out of reach and the install's are not.
+            assets.LogWarning(failure, "reading {Map} for a sky", mapFile);
+        }
+
+        return LoadSky(assets, archives, pak, maximumTextureSize, skyName, hdr);
+    }
 
     /// <summary>Reads the six sky faces, or an empty list when the map's sky will not load.</summary>
     /// <remarks>

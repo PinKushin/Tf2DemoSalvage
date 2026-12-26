@@ -203,6 +203,38 @@ public sealed class SettingsPresenter
             OldGameFolder is not null);
     }
 
+    /// <summary>The skies the menu offers: the map's own, then each the install has (D307).</summary>
+    /// <param name="installed">The install's, by name (`SkySwitch.Installed`).</param>
+    /// <returns>The choices; one in force that the install lacks is still among them, so the check mark is somewhere.</returns>
+    public IReadOnlyList<MenuChoice> Skies(IReadOnlyList<string> installed)
+    {
+        ArgumentNullException.ThrowIfNull(installed);
+
+        string? chosen = _settings.Skybox;
+        List<MenuChoice> skies = [new MenuChoice(null, "The map's own", chosen is null)];
+        bool found = chosen is null;
+
+        foreach (string sky in installed)
+        {
+            bool here = string.Equals(sky, chosen, StringComparison.OrdinalIgnoreCase);
+
+            found |= here;
+            skies.Add(new MenuChoice(sky, sky, here));
+        }
+
+        if (!found)
+        {
+            skies.Add(new MenuChoice(chosen, chosen!, Chosen: true));
+        }
+
+        return skies;
+    }
+
+    /// <summary>Chooses the sky drawn on every map, and remembers it; the next frame drawn has it.</summary>
+    /// <param name="sky">Its name, or null for the map's own.</param>
+    /// <returns>What to say on the status line, or null for nothing.</returns>
+    public string? SetSkybox(string? sky) => Remember(s => s with { Skybox = sky });
+
     /// <summary>Whether the window is dark.</summary>
     public bool DarkWindow => _settings.DarkWindow;
 

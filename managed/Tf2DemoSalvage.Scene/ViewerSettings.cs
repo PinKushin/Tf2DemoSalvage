@@ -306,6 +306,14 @@ public sealed record ViewerSettings
     /// <summary>Command name for <see cref="OldGameFolder"/>. Ours: the engine has one install.</summary>
     public const string OldGameFolderCommand = "cl_old_game_folder";
 
+    /// <summary>Command name for <see cref="Skybox"/> (D307).</summary>
+    /// <remarks>
+    /// **Not `sv_skyname`, which is the server's**: the demo sets it (`FCVAR_REPLICATED`), so a watcher's value would be
+    /// overwritten by the recording. It is `FCVAR_ARCHIVE` too (`movevars_shared.cpp:105`), so every player's `config.cfg`
+    /// holds the last sky he saw, and reading it from there would change the sky for people who chose none.
+    /// </remarks>
+    public const string SkyboxCommand = "cl_skybox";
+
     /// <summary>Command name for <see cref="DarkWindow"/>. Ours: the engine draws no window of controls.</summary>
     public const string DarkWindowCommand = "cl_dark_window";
 
@@ -546,6 +554,9 @@ public sealed record ViewerSettings
 
     /// <summary>Whether a missing install opens the folder picker at startup (D210).</summary>
     public bool AskForGameFolder { get; init; } = true;
+
+    /// <summary>The sky drawn in place of every map's own, by its name in `materials/skybox`; null, the default, for the map's (D307).</summary>
+    public string? Skybox { get; init; }
 
     /// <summary>Whether the window round the picture is dark (the owner's choice of default, D302).</summary>
     public bool DarkWindow { get; init; } = true;
@@ -1579,6 +1590,12 @@ public sealed record ViewerSettings
             settings = settings with { AskForGameFolder = ask != 0 };
         }
 
+        // An empty one goes back to the map's own, so a console can undo what it set.
+        if (values.TryGetValue(SkyboxCommand, out string? skybox))
+        {
+            settings = settings with { Skybox = string.IsNullOrWhiteSpace(skybox) ? null : skybox.Trim() };
+        }
+
         if (Read(values, DarkWindowCommand) is { } dark)
         {
             settings = settings with { DarkWindow = dark != 0 };
@@ -2204,6 +2221,9 @@ public sealed record ViewerSettings
             AskForGameFolderCommand,
             (AskForGameFolder ? 1 : 0).ToString(CultureInfo.InvariantCulture),
             AskForGameFolder == Defaults.AskForGameFolder);
+        text.AppendLine();
+        text.AppendLine("// The sky to draw on every map, such as sky_dustbowl_01. View > Sky. Empty draws the map's own.");
+        Setting(text, SkyboxCommand, Skybox is { Length: > 0 } sky ? $"\"{sky}\"" : string.Empty, Skybox is null);
         text.AppendLine();
         text.AppendLine("// The window round the picture: 1 is dark, 0 is light. View > Dark window.");
         Setting(

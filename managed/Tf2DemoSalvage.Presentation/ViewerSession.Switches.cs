@@ -110,6 +110,19 @@ public sealed partial class ViewerSession
         }
     }
 
+    /// <summary>The skies the menu offers, asked each time it opens (D307).</summary>
+    public IReadOnlyList<MenuChoice> Skies() => _presenter.Skies();
+
+    /// <summary>Chooses the sky drawn on every map, and remembers it; the next frame has it.</summary>
+    /// <param name="sky">Its name, or null for the map's own.</param>
+    public void SetSkybox(string? sky)
+    {
+        if (_settingsOwner.SetSkybox(sky) is { } status)
+        {
+            _window.Status = status;
+        }
+    }
+
     /// <summary>Whether the window is to be dark, asked before it makes its controls.</summary>
     public bool DarkWindow => _settingsOwner.DarkWindow;
 

@@ -34,6 +34,11 @@ If the file is not a demo, `--shot` and `--measure` exit with code 1 and print t
 
 The window is dark. **View > Dark window** changes it to light and back, from the next start of the viewer.
 
+**View > Sky** draws one sky on every map, for a video for example. It lists the skies of your TF2, those in its
+`custom` folder too, once a demo is open. The choice is seen at once, is remembered, and is in pictures and movies.
+**The map's own** goes back. On the command line it is `+cl_skybox sky_dustbowl_01`. The hills beyond the walls, the
+light and the reflections stay the map's, so some skies fit a map better than others.
+
 ## Play, pause and seek
 
 - **O** plays and pauses. **Home** returns to normal speed.

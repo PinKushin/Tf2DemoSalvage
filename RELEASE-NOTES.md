@@ -2,6 +2,8 @@
 
 ## Changes after 0.1.0-beta.74, not released yet
 
+- **You can choose the sky (D307).** *View > Sky* lists the skies of your TF2, your own `custom` ones too, and draws the one you pick on every map, at once and in movies as well. *The map's own* goes back, and is what you get until you choose. The hills beyond the walls, the light and the reflections stay the map's.
+- **The sky is the one the demo's server set (B1066).** Usually that is the map's own, but a server or a map can change it, also in the middle of a match. The viewer only looked at the map. A sky that cannot be found is replaced with TF2's default one, as TF2 does, instead of none.
 - **The viewer no longer closes by itself after its window was resized (B1060).** If the picture had changed size while a demo was open, the first voice heard after that could end the viewer without a word. Every version since beta.66 could do it. After a change of size the HUD's icons and cut-off texts are also measured again for the new size, as TF2 does, and the "You were killed by" panel no longer appears by itself.
 - **A HUD picked from the *Hud* menu is drawn at once (B1062).** It used to wait until the window changed size, and then came mixed with the old HUD's icons and fonts. The picture stands still for a moment while it changes, as after a jump, and the latest chat and kill feed lines stay on screen.
 - **The window is dark (D302).** The menus, buttons and the list of demos are dark now. *View > Dark window* changes that to light and back, from the next start.
