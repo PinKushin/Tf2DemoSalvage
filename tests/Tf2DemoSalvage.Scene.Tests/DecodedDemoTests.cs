@@ -80,6 +80,25 @@ public sealed class DecodedDemoTests
         }
     }
 
+    /// <remarks>B380: the host reads a model by the demo's own numbers, so a demo of before Halloween 2013 gets facts of its own; the control is today's.</remarks>
+    [TestCase("CTFPlayer", false)]
+    [TestCase("CTFSpellBook", true)]
+    public void Read_ADemosServerClasses_SayWhetherItsModelsAreInTodaysOrder(string serverClass, bool today)
+    {
+        Core.Schema.DemoSchema schema = new([new("DT_Any", NeedsDecoder: true, [])], [new(0, serverClass, "DT_Any")]);
+        string path = Temporary(Demo("cp_process_final", [SyntheticDemo.DataTables(schema)]));
+        Tf2DemoSalvage.Content.Assets.StudioModelFacts models = new(_ => null);
+
+        try
+        {
+            ReferenceEquals(DecodedDemo.Read(path, NullLogger.Instance, models: models).Models, models).ShouldBe(today);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Test]
     public void Read_OnADemoWithNoSchema_KeepsTheHeaderAndThePreRead()
     {

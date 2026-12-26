@@ -1,4 +1,4 @@
-# Sequence lists from older TF2 installs, for translating an old demo's m_nSequence (B380, D160).
+# Sequence lists from older TF2 installs, the order an old demo's m_nSequence counts in (B380, D160).
 #
 # A networked sequence number is an index into the model the RECORDING client loaded, merged with
 # its included models (virtualmodel_t::AppendSequences, studio_virtualmodel.cpp:142). Valve later

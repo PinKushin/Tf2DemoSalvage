@@ -156,7 +156,7 @@ public sealed class StudioSequenceTable
     /// <summary>The same sequences, numbered as an older TF2 numbered them (B380, D160).</summary>
     /// <param name="groups">The groups this table was merged from.</param>
     /// <param name="era">The model's list in that TF2, number by number; null for one that did not differ, which is this table.</param>
-    /// <returns>The table: the old list's numbers first, then what today's model has beside.</returns>
+    /// <returns>The table: the old list's numbers first, then what today's model has beside, of activities the old list has not.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="groups"/> is null.</exception>
     /// <remarks>
     /// **A demo's number is an index into the model the recording client loaded**, and the engine resolves it against whatever model it has. So the
@@ -166,21 +166,25 @@ public sealed class StudioSequenceTable
     ///
     /// **By label, then by activity** where the label is gone: the melee `swing` became `swing_a` to `swing_c`, and the activity is what the server
     /// asked for (`SendWeaponAnim( ACT_VM_HITCENTER )`). The engine picks among several of one activity by weighted random; this takes the first. A
-    /// number whose animation is gone names nothing (<see cref="At"/>).
+    /// number whose animation is gone plays the model's first sequence, as the engine does with one the model lacks (`SetSequence( 0 )`,
+    /// `c_baseanimating.cpp:1967-1970`).
     /// </remarks>
     public StudioSequenceTable InOrderOf(
         IReadOnlyList<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups, IReadOnlyList<EraSequence>? era)
     {
         ArgumentNullException.ThrowIfNull(groups);
 
-        if (era is null)
+        if (era is null || _entries.Count == 0)
         {
             return this;
         }
 
         List<(int Group, int Local)> entries = [.. era.Select(Today)];
         HashSet<(int Group, int Local)> named = [.. entries];
-        entries.AddRange(_entries.Where(entry => !named.Contains(entry)));
+
+        // Another of an activity the old list has would be picked among them by chance (`SelectWeightedSequence`), and that TF2 had it not.
+        HashSet<string> acts = era.Select(static old => old.Activity).Where(static activity => activity.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        entries.AddRange(_entries.Where(entry => !named.Contains(entry) && !acts.Contains(Sequence(entry).Activity)));
         return new StudioSequenceTable(entries);
 
         (int Group, int Local) Today(EraSequence old)
@@ -192,14 +196,11 @@ public sealed class StudioSequenceTable
                 found = _entries.FindIndex(entry => old.Activity.Length > 0 && string.Equals(Sequence(entry).Activity, old.Activity, StringComparison.OrdinalIgnoreCase));
             }
 
-            return found < 0 ? Gone : _entries[found];
+            return _entries[Math.Max(found, 0)];
         }
 
         StudioSequence Sequence((int Group, int Local) entry) => groups[entry.Group].Sequences[entry.Local];
     }
-
-    /// <summary>The place of a number whose animation today's model has not.</summary>
-    private static readonly (int Group, int Local) Gone = (-1, -1);
 
     /// <summary>Which model and which of its own sequences a virtual sequence number means.</summary>
     /// <param name="sequence">The number a demo networked.</param>
@@ -209,7 +210,7 @@ public sealed class StudioSequenceTable
     /// answering with some other animation would play convincing motion that never happened.
     /// </remarks>
     public (int Group, int Local)? At(int sequence) =>
-        sequence >= 0 && sequence < _entries.Count && _entries[sequence] != Gone ? _entries[sequence] : null;
+        sequence >= 0 && sequence < _entries.Count ? _entries[sequence] : null;
 }
 
 /// <summary>One sequence of an older TF2's model: its label and its activity (B380).</summary>

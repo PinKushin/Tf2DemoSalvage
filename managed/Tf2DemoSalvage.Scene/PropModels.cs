@@ -1435,7 +1435,9 @@ public static class PropModels
                     // **Valve's own render bounds, per sequence** — see ModelFrames. One pass over
                     // the sequence list while the file is open, rather than the vertex extent that
                     // was nearly substituted for it.
-                    ReadBoundsBySequence(modelFile, sequenceAnimation.Count),
+                    archives.SequenceOrder?.Invoke(path) is null
+                        ? ReadBoundsBySequence(modelFile, Enumerable.Range(0, sequenceAnimation.Count))
+                        : ReadBoundsBySequence(modelFile, Enumerable.Range(0, table.Count).Select(number => table.At(number) is (0, int own) ? own : -1)),
                     StudioBounds.RenderBounds(modelFile, sequence: -1),
 
                     // **The one thing that entitles a model to be drawn twice.** Without it a model
@@ -1630,22 +1632,8 @@ public static class PropModels
     /// `seqdesc.bbmin`/`bbmax` into the header's box for whichever sequence is playing.
     /// </remarks>
     private static StudioBox[] ReadBoundsBySequence(
-        ReadOnlyMemory<byte> file, int sequences)
-    {
-        if (sequences <= 0)
-        {
-            return [];
-        }
-
-        StudioBox[] boxes = new StudioBox[sequences];
-
-        for (int sequence = 0; sequence < sequences; sequence++)
-        {
-            boxes[sequence] = StudioBounds.RenderBounds(file, sequence);
-        }
-
-        return boxes;
-    }
+        ReadOnlyMemory<byte> file, IEnumerable<int> sequences) =>
+        [.. sequences.Select(sequence => StudioBounds.RenderBounds(file, sequence))];
 
     /// <summary>Where a model wants its light sampled, in its own space.</summary>
     /// <remarks>
@@ -2480,44 +2468,6 @@ public static class PropModels
                 // Stryker restore all
                 if (Groups[at.Group].Sequences[at.Local].Activity
                     .Contains(fragment, StringComparison.OrdinalIgnoreCase))
-                {
-                    return index;
-                }
-            }
-
-            return -1;
-        }
-
-        /// <summary>The first merged sequence whose activity is exactly this one.</summary>
-        /// <param name="activity">An activity name, such as <c>ACT_VM_HITCENTER</c>.</param>
-        /// <returns>The merged sequence number, or −1 when no sequence has it.</returns>
-        /// <remarks>
-        /// **Exact, where <see cref="SequenceByActivity"/> matches a fragment.** This is the key an old
-        /// demo's sequence falls back to when its label is gone today (B380, D160), and a fragment would
-        /// let <c>ACT_VM_HITCENTER</c> match <c>ACT_VM_HITCENTER2</c>. Case-insensitive, as activity names
-        /// are looked up by name through the engine's activity list.
-        /// </remarks>
-        public int SequenceWithActivity(string activity)
-        {
-            ArgumentNullException.ThrowIfNull(activity);
-
-            for (int index = 0; index < Sequences.Count; index++)
-            {
-                // Stryker disable all : a mutant that empties the guard body leaves 'at'
-                // unassigned below (CS0170 on its 'Group'/'Local' fields), and Safe Mode then
-                // drops every mutation in this method — B410.
-                if (Sequences.At(index) is not { } at ||
-                    at.Group >= Groups.Count ||
-                    at.Local >= Groups[at.Group].Sequences.Count)
-                {
-                    continue;
-                }
-
-                // Stryker restore all
-                if (string.Equals(
-                    Groups[at.Group].Sequences[at.Local].Activity,
-                    activity,
-                    StringComparison.OrdinalIgnoreCase))
                 {
                     return index;
                 }

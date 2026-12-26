@@ -234,9 +234,9 @@ public sealed class StudioModelFactsTests
 
         then.SequenceActivity.ShouldNotBeNull()(1).ShouldBe("ACT_MP_STAND_PRIMARY");
         then.SequenceActivity(2).ShouldBe("ACT_MP_RUN");
-        then.SelectWeightedSequence.ShouldNotBeNull()("ACT_MP_RUN", -1, 0UL).ShouldBe(2);
+        then.SelectWeightedSequence.ShouldNotBeNull()("ACT_MP_STAND_PRIMARY", -1, 0UL).ShouldBe(1);
         then.SequenceGroundSpeed.ShouldNotBeNull()(2, [0f, 0f]).ShouldBe(200f);
-        then.SequenceActivity(0).ShouldBe(string.Empty, "an animation today's file has not");
+        then.SequenceActivity(0).ShouldBe("ACT_MP_RUN", "an animation today's file has not is its first");
         today.FactsOf(Sentry)!.SequenceActivity!(0).ShouldBe("ACT_MP_RUN");
         today.NumberedAs(null).ShouldBeSameAs(today);
     }

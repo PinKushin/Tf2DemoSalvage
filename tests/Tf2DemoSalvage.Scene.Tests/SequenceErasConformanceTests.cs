@@ -57,7 +57,7 @@ public sealed class SequenceErasConformanceTests
     /// last frame — the launcher thrust forward with no hand.
     /// </remarks>
     [Test]
-    public void Translate_The2008StickyLaunchersSequence2_IsTodaysDraw()
+    public void InOrderOf_The2008StickyLaunchersSequence2_IsTodaysDraw()
     {
         Translate(StickyLauncher2008, 2, StickyLauncherToday).ShouldBe(3);
     }
@@ -67,7 +67,7 @@ public sealed class SequenceErasConformanceTests
     /// <c>fire</c> is 1 and today's <c>fire</c> is 2, so even an unshifted-looking name moves.
     /// </remarks>
     [Test]
-    public void Translate_AnyOldSequence_IsFoundByItsLabel()
+    public void InOrderOf_AnyOldSequence_IsFoundByItsLabel()
     {
         Translate(StickyLauncher2008, 1, StickyLauncherToday).ShouldBe(2);
     }
@@ -79,7 +79,7 @@ public sealed class SequenceErasConformanceTests
     /// activity-first — their activities are unique — and this one can.
     /// </remarks>
     [Test]
-    public void Translate_ASequenceWhoseActivityIsShared_IsFoundByLabelNotActivity()
+    public void InOrderOf_ASequenceWhoseActivityIsShared_IsFoundByLabelNotActivity()
     {
         IReadOnlyList<EraSequence> knife2008 =
         [
@@ -109,7 +109,7 @@ public sealed class SequenceErasConformanceTests
     /// kept the index — or matched anything but the activity — lands on the wrong one.
     /// </remarks>
     [Test]
-    public void Translate_ALabelGoneToday_TakesTheFirstSequenceWithItsActivity()
+    public void InOrderOf_ALabelGoneToday_TakesTheFirstSequenceWithItsActivity()
     {
         IReadOnlyList<EraSequence> shovel2008 =
         [
@@ -130,19 +130,24 @@ public sealed class SequenceErasConformanceTests
         ];
 
         Translate(shovel2008, 3, shovelToday).ShouldBe(4);
+
+        // Its `swing_b` is not there to be picked by chance, which 2008 had not; the inspection, an activity 2008 had not, stands last.
+        StudioSequenceTable table = InOrder(shovel2008, shovelToday);
+        table.Count.ShouldBe(5);
+        table.At(4).ShouldBe((0, 3));
     }
 
     /// <remarks>
-    /// **Neither the name nor the activity exists today, so there is no such sequence** — −1, which is
-    /// what <c>StudioSequenceTable.At</c> answers null for. Keeping the old index would play some other
+    /// **Neither the name nor the activity exists today, so it plays the model's first**, as the engine plays one the model lacks
+    /// (<c>SetSequence( 0 )</c>, `c_baseanimating.cpp:1967-1970`). Keeping the old index would play some other
     /// animation that nothing in the demo asked for.
     /// </remarks>
     [Test]
-    public void Translate_WhenNothingTodayAnswers_IsNoSequence()
+    public void InOrderOf_WhenNothingTodayAnswers_IsTheModelsFirst()
     {
         IReadOnlyList<EraSequence> old = [new("idle", "ACT_VM_IDLE"), new("gone", "ACT_GONE")];
 
-        Translate(old, 1, [new("idle", "ACT_VM_IDLE")]).ShouldBe(-1);
+        Translate(old, 1, [new("ref", string.Empty), new("fire", "ACT_VM_PRIMARYATTACK"), new("idle", "ACT_VM_IDLE")]).ShouldBe(0);
     }
 
     /// <remarks>

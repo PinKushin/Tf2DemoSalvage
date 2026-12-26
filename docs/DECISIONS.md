@@ -8392,6 +8392,10 @@ Why the paths matter more than the links, and how to fold without breaking them:
 
 ## D160 — an old demo's sequence numbers are translated into today's models by NAME, from the era's own sequence lists (2026-09-10)
 
+**Amended 2026-12-26 (B380), in the way and not in the aim.** The lists are as decided; what is done with them turned round: today's model is put in the
+demo's order where it is loaded, and no number is translated. A number translated at the draw had already been read by the host, and one the client's own
+prediction wrote was translated too. The assistant's choice, after three reviews found it; the owner was asleep.
+
 **The problem (B380).** A networked `m_nSequence` is an index into the model the recording client had
 loaded. Valve re-ordered some models' sequence tables after 2008: the sticky launcher gained a `ref` at
 index 0, so the 2008 demo's `draw` (2) plays as today's `fire`. The engine resolves the index against
