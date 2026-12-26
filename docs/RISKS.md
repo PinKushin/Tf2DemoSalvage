@@ -51343,6 +51343,16 @@ wave loops, has a sentence, or answers its source's `+0x68` (not read). A static
 distance is dropped since B1038 (`SoundPresenter.Start`), but not one that the mix groups (B1019) take there: at a freeze cam's 0.01 a sound below about 0.6 of full rounds to 0 (by arithmetic, `SpeakerVolume.Quantize`), holds its channel, and a long one is heard when the
 freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it in `AudioOutput.Start` after the channel is taken; music at `snd_musicvolume 0` (B545) is the case to settle.
 
+## B1069 — with other programs on every processor the viewer stood still for up to 2.5 s at a time: its two background threads ran below normal priority (2026-12-26) — FIXED (branch `fix/b1020-room-echo`)
+
+*Observed* first as gaps in the sound (B1020), then *traced* with the runtime's own events (`docs/measurements/2026-12-26-collector-stops.md`), in beta.74 too: .NET's collector stops every thread before it collects, and has to wait until each has come to a point where it can stop. The walk
+ahead of playback (D284) and the recorder (B940) ran below normal priority, so with every processor taken by other programs they got none to come there with, and the picture and the sound waited for them. B1000 had met the same from the side of a jump, and raised the walk only while one waited.
+
+*Fix*: both run at normal priority, always. While the walk is under way on a machine with no processor to spare, the frame gets less of it than before, which the measurement gives.
+
+**And the stops themselves were long in play**, up to 250 ms on a quiet machine: about 1 ms for each MB kept, and the young generation took 200 MB a heap between two (2026-12-24, `docs/measurements/2026-12-24-collector-budget.md`). It takes 32 now. *Not the cause*: the memory in use, 68 to 87 percent
+throughout, below where the runtime turns to full collections. No full collection came in play but the two the viewer asks for as a demo loads (D199).
+
 ## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — OPEN
 
 *Read* in our own code (B1020 review 4), not heard: with the paint's own thread a voice starts five blocks of 512 behind the paint, since its reader and the thread go by two clocks, and one block without it. A movie starts a voice with no such wait, as it paints

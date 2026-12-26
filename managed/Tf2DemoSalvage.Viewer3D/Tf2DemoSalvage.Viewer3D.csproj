@@ -43,6 +43,10 @@
          The workstation collector caps the young generation near 6 MB while collection is concurrent, so playing beside the
          read-ahead collected about 20 times a second, each pausing the frame. These are the settings a runtimeconfig may carry
          that raise it. No heap is tied to a core: a core held by another program would stall every collection. -->
+    <!-- **At most 32 MB a heap between two collections** (B1069, docs/measurements/2026-12-26-collector-stops.md). A stop takes about 1 ms for each MB that
+         is kept, and with the default 200 MB a heap that was up to 250 ms in play: a hitch, and a gap in the sound, which is painted a tenth
+         of a second ahead. -->
+    <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="33554432" />
     <RuntimeHostConfigurationOption Include="System.GC.HeapCount" Value="2" />
     <RuntimeHostConfigurationOption Include="System.GC.NoAffinitize" Value="true" />
   </ItemGroup>

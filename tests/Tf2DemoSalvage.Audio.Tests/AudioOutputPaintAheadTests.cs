@@ -14,6 +14,7 @@ namespace Tf2DemoSalvage.Audio.Tests;
 /// from the first by a longer `snd_mixahead`, so that no test waits for the device to have played some of it.
 /// </remarks>
 [TestFixture]
+[NonParallelizable]
 public sealed class AudioOutputPaintAheadTests
 {
     /// <summary>`S_ExtraUpdate` paints once nine tenths of `snd_mixahead` are over, up to `snd_mixahead`, and then waits as long again.</summary>
@@ -118,13 +119,20 @@ public sealed class AudioOutputPaintAheadTests
         log.Of("a paint failed").ShouldBe(1, "the first alone");
     }
 
-    /// <summary>A gap is counted and said with the part of the frame that was longest.</summary>
-    [Test]
-    public void Update_AfterTheSpeakerRanDry_SaysSoAndWhichPartWasLong()
+    /// <summary>A gap is counted and said with the part of the frame that was longest. In silence, as while a demo loads, there is none to hear.</summary>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void Update_AfterTheSpeakerRanDry_SaysSoAndWhichPartWasLong(bool sounding, int gaps)
     {
         Lines log = new();
         HeldClock clock = new();
         using AudioOutput output = Open(clock, log);
+
+        if (sounding)
+        {
+            output.Play(AudioOutputDeviceTests.Tone(44100) with { Loops = true }, 1f, 1f, entity: 1, channel: 1).ShouldNotBe(0);
+        }
+
         output.Update(default, 0f);
         clock.Seconds = 0.01;
         output.ExtraUpdate("the seek");
@@ -138,11 +146,11 @@ public sealed class AudioOutputPaintAheadTests
 
         output.Update(default, 0.2f);
 
-        log.Of("the last frame took 200 ms, its longest part the pose, 70 ms; the paint is the frame's").ShouldBe(1);
+        log.Of("the last frame took 200 ms, its longest part the pose, 70 ms; the paint is the frame's").ShouldBe(gaps);
 
-        // By its number, so that a machine slow enough for a second gap here does not matter.
+        // By its number, as a slow machine can leave a second gap here.
         output.Update(default, 0f);
-        log.Of("played dry before this frame, 1 times so far").ShouldBe(1, "said once");
+        log.All("played dry").ShouldBeUnique("a gap is said once");
     }
 
     private static void Frame(AudioOutput output) => output.Update(default, 0f);
@@ -180,6 +188,15 @@ public sealed class AudioOutputPaintAheadTests
             lock (_lines)
             {
                 return _lines.FindAll(line => line.Contains(part, StringComparison.Ordinal)).Count;
+            }
+        }
+
+        /// <summary>The lines with a text, each up to its count of gaps.</summary>
+        public List<string> All(string part)
+        {
+            lock (_lines)
+            {
+                return _lines.FindAll(line => line.Contains(part, StringComparison.Ordinal)).ConvertAll(static line => line.Split(" times so far")[0]);
             }
         }
 

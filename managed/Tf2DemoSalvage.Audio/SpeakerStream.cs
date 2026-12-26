@@ -119,14 +119,20 @@ internal sealed unsafe class SpeakerStream : IDisposable
 
         if (state != (int)SourceState.Playing)
         {
-            Gaps += _playing ? 1 : 0;
+            Gaps += _playing && _sounding ? 1 : 0;
             _playing = true;
             _al.SourcePlay(_source);
         }
+
+        _sounding = block.ContainsAnyExcept((short)0);
     }
 
-    /// <summary>How often it has been played dry: each is a silence, heard, until the block that ended it.</summary>
+    /// <summary>How often it has been played dry in the middle of a sound: each is a silence, heard, until the block that ended it.</summary>
+    /// <remarks>After a silent block it is no gap: a demo that is still loading has nothing to hear, and stands still for longer than any queue.</remarks>
     public int Gaps { get; private set; }
+
+    /// <summary>Whether the last block queued held any sound.</summary>
+    private bool _sounding;
 
     /// <summary>Whether it has been fed since it was last cleared, so that standing still is a gap.</summary>
     private bool _playing;
