@@ -628,11 +628,16 @@ public sealed class VoicePresenter : IDisposable
         int channel = VoiceChannels.EngineChannel(slot, PaintsOld);
         bool local = proximity ? Loops?.ViewEntity == entity : entity == viewEntity;
         int soundLevel = proximity ? 80 : 60;
+        float mono = SpeakerPan.Mono(soundLevel, string.Empty, stereo: false, local);
+
+        // Any other voice is the view entity's own, which no wall turns down (B1039).
+        bool walled = proximity && SoundObscurance.Applies(soundLevel, mono, local);
+        WallGain? walls = Loops?.Walls.First(walled, partway: false, new WallQuestion(source, listener, soundLevel, spatial.Radius));
         (float distance, float left, float rightGain) = SpeakerPan.Spatialize(
             source,
             listener,
             right,
-            SpeakerPan.Mono(soundLevel, string.Empty, stereo: false, local),
+            mono,
 
             // An unnamed wave at soundlevel 80 or 60 is never dry, and a voice channel carries no `SND_SPEAKER`.
             SpeakerPan.Traits(entity, proximity ? Loops?.ViewEntity : viewEntity, dry: false, speaker: false),
@@ -649,7 +654,7 @@ public sealed class VoicePresenter : IDisposable
             first,
             left,
             rightGain,
-            SoundGain.AtDistance(soundLevel, distance),
+            SoundGain.AtDistance(soundLevel, distance) * (walled ? walls?.Gain ?? 1f : 1f),
             entity,
             channel,
             new SoundPlace(source, listener, LocalPlayer is { } player && entity == player, VoiceSteal)
@@ -674,7 +679,8 @@ public sealed class VoicePresenter : IDisposable
                 new SceneSound(0, string.Empty, 0, entity, channel, 1f, soundLevel, 100, 0f, source.X, source.Y, source.Z),
                 voice,
                 stereo: false,
-                spatial.Radius);
+                spatial.Radius,
+                walls);
         }
 
         _sounds[slot] = new Sounding(voice, entity, channel, first, mixer);

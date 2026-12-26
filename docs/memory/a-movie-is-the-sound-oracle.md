@@ -16,7 +16,7 @@ gain table; a tone of its own points at an extra sound.
 - TF2: `playdemo`, `host_framerate 30`, `demo_gototick`, `startmovie x`, `endmovie`. `snd_mute_losefocus 0` BEFORE `playdemo` (refused
   during one; archived, put it back) or the WAV is silent. A short demo ends while you wait: chain it all at once.
 - First tick: `demoui` open, read it in a later picture, count back 66.67/rate a picture.
-- Ours: `--movie x <from> <to> +host_framerate 30`. Pictures repeat to the byte; the WAV does not (random picks).
+- Ours: `--movie x <from> <to> raw +host_framerate 30`; without `raw` it is one AVI (D300). Pictures repeat to the byte; the WAV does not (random picks).
 - Compare with `ffmpeg volumedetect` and `showspectrumpic`; then find each known loop in the recording by cross-correlation and solve for
   its gain. A second copy of a loop a few hundredths of a second behind is an echo. Control: our own gains are known.
 - Review rounds on the recorder found what tests with a stand-in window and device could not: `+startmovie` before the window exists, a

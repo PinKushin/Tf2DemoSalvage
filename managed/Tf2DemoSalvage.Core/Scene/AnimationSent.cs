@@ -54,6 +54,18 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
     public bool ConsecutiveShots { get; init; }
 
     /// <summary>
+    /// Whether a minigun's or flamethrower's <c>m_iWeaponState</c> was carried: the client's <c>WeaponReset</c> writes it idle, which survives an
+    /// update without it (B1023).
+    /// </summary>
+    public bool WeaponState { get; init; }
+
+    /// <summary>The same of <c>m_bCritShot</c> or <c>m_bCritFire</c>, which <c>WeaponReset</c> clears.</summary>
+    public bool WeaponCrit { get; init; }
+
+    /// <summary>The same of a flamethrower's <c>m_bHitTarget</c>, which <c>StopHitSound</c> clears too.</summary>
+    public bool HitTarget { get; init; }
+
+    /// <summary>
     /// Whether <c>m_nSequence</c> was carried: only then is it written, so the <c>SetSequence( 0 )</c> a TF weapon's
     /// <c>UpdateModelIndex</c> made (<c>tf_weaponbase.cpp:3480</c>) survives an update without it (B873 review 3, item 10).
     /// </summary>
@@ -74,7 +86,7 @@ public readonly record struct AnimationSent(int Controllers, UInt128 Layers)
         {
             PoseParameters = ~0, Cycle = true, AnimationTime = true, Effects = true, NewSequenceParity = true, NextMeleeCrit = true,
             Sequence = true, ResetEventsParity = true, AllowMoveDuringTaunt = true, Body = true,
-            ConsecutiveShots = true,
+            ConsecutiveShots = true, WeaponState = true, WeaponCrit = true, HitTarget = true,
         };
 
     /// <summary>Whether controller <paramref name="element"/> was carried.</summary>

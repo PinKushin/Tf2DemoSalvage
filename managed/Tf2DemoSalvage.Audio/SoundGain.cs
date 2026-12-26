@@ -62,6 +62,9 @@ public static class SoundGain
         ? 0
         : (int)(Math.Log10(Math.Pow(10.0, ReferenceDecibels / 20f) / (multiplier * ReferenceDistance)) * 20.0);
 
+    /// <summary>A soundlevel as it comes back out of its channel, which sizes a sound with no model (<see cref="SoundObscurance"/>).</summary>
+    internal static int EncodedLevel(int soundLevel) => LevelOf(DistanceMultiplier(soundLevel));
+
     /// <summary><c>SND_GetGainFromMult</c> (<c>0x1801ff790</c>), step for step.</summary>
     /// <remarks>
     /// The plain inverse of the distance, up to ten times over close by. Anything above 0.5 is then squeezed under 1, so a sound
@@ -153,14 +156,22 @@ public static class SoundGain
     /// </summary>
     private const int CompatibilityBase = 256;
 
-    /// <summary>The walk both predicates share: a <c>'#'</c> before the first byte that is not a sound character.</summary>
-    private static bool HasDryCharacter(string name)
+    /// <summary>Whether a soundlevel is one of compatibility mode's, which no wall turns down (<see cref="SoundObscurance"/>).</summary>
+    internal static bool IsCompatible(int soundLevel) => soundLevel >= CompatibilityBase;
+
+    /// <summary>Whether a name sets the channel's dry bit, whatever its soundlevel: a <c>'#'</c> before the first byte that is not a sound character.</summary>
+    /// <param name="name">The wave as played, sound characters included.</param>
+    /// <returns>True for a <c>'#'</c> name.</returns>
+    internal static bool HasDryCharacter(string name) => HasCharacter(name, '#');
+
+    /// <summary>Whether a sound character is among those a name starts with; <c>'*'</c> is a stream's (<c>0x18002d190</c>).</summary>
+    internal static bool HasCharacter(string name, char wanted)
     {
         ArgumentNullException.ThrowIfNull(name);
 
         foreach (char character in name)
         {
-            if (character == '#')
+            if (character == wanted)
             {
                 return true;
             }

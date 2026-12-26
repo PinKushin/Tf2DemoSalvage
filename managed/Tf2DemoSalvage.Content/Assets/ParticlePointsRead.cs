@@ -63,7 +63,7 @@ internal static class ParticlePointsRead
         "Position Along Path Random" or ParticlePaths.Maintain => Range(one, PathConstraint.StartPoint, PathConstraint.EndPoint, 0),
         ParticlePaths.Lock => Range(one, PathConstraint.StartPoint, PathConstraint.EndPoint, 1) |
             (Pairs(one) ? ~(Bit(one, PathConstraint.StartPoint) - 1) : 0),
-        "Assign target CP" or "Lifetime From Control Point Life Time" or ParticleFollows.Follow =>
+        ParticleFollows.AssignTarget or "Lifetime From Control Point Life Time" or ParticleFollows.Follow =>
             Range(one, "starting control point", "maximum end control point", 10),
         "Random position within a curved cylinder" =>
             Range(one, "starting control point for cylinder", "maximum end control point for cylinder", 10),

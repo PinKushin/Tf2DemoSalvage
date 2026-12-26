@@ -18,6 +18,9 @@ public enum MovieFiles
     /// <summary>One WAV.</summary>
     Wav = 4,
 
+    /// <summary>One AVI with its sound (<see cref="AviWriter"/>); the engine's one file, `h264`, is this bit and 8.</summary>
+    Avi = 2,
+
     /// <summary>A numbered JPEG a frame.</summary>
     Jpeg = 0x10,
 }
@@ -30,6 +33,7 @@ public sealed record MovieRequest(string Name, MovieFiles Files)
     private const string Usage =
         "startmovie <filename> [types]\n" +
         " (default = TGAs + .wav file)\n" +
+        " avi = one .avi file, pictures and sound, uncompressed\n" +
         " raw = TGAs + .wav file, same as default\n" +
         " tga = TGAs\n" +
         " jpg/jpeg = JPegs\n" +
@@ -40,7 +44,10 @@ public sealed record MovieRequest(string Name, MovieFiles Files)
     /// <param name="words">The words.</param>
     /// <param name="refusal">What to say when nothing is recorded; null otherwise.</param>
     /// <returns>The request, or null when refused.</returns>
-    /// <remarks>TF2's `h264` needs QuickTime installed, which nobody has now, so it is refused like its `avi`.</remarks>
+    /// <remarks>
+    /// **`avi` writes one, above Valve**: TF2's says "AVI is no longer supported!". Its `h264` needs QuickTime installed, which nobody has
+    /// now, so that is refused.
+    /// </remarks>
     public static MovieRequest? Parse(IReadOnlyList<string> words, out string? refusal)
     {
         ArgumentNullException.ThrowIfNull(words);
@@ -66,9 +73,9 @@ public sealed record MovieRequest(string Name, MovieFiles Files)
 
             switch (word.ToUpperInvariant())
             {
-                case "AVI":
-                    refusal = "AVI is no longer supported!";
-                    return null;
+                case AviWord:
+                    files |= MovieFiles.Avi;
+                    break;
                 case "WEBM":
                     refusal = "WebM is not supported on this platform!";
                     return null;
@@ -97,12 +104,27 @@ public sealed record MovieRequest(string Name, MovieFiles Files)
 
         if (files == MovieFiles.None)
         {
-            refusal = "Missing or unknown recording types, must specify 'raw', 'tga', 'jpg' or 'wav'";
+            refusal = "Missing or unknown recording types, must specify 'avi', 'raw', 'tga', 'jpg' or 'wav'";
             return null;
         }
 
         return new MovieRequest(words[0], files);
     }
+
+    /// <summary>The word for one file, which the menu and `--movie` say unless told otherwise.</summary>
+    public const string AviWord = "AVI";
+
+    /// <summary>Whether a word is one of the types, for a line with more on it after them.</summary>
+    /// <param name="word">The word.</param>
+    /// <returns>True for a type `startmovie` knows, whether or not this viewer writes it.</returns>
+    public static bool IsType(string word)
+    {
+        ArgumentNullException.ThrowIfNull(word);
+        return word.ToUpperInvariant() is AviWord or "RAW" or "TGA" or "WAV" or "JPG" or "JPEG" or "WEBM" or "H264";
+    }
+
+    /// <summary>The one file, `%s.avi`.</summary>
+    public string Avi => Name + ".avi";
 
     /// <summary>A frame's picture, `%s%04d` and its extension (FUN_180212010); the first is 0.</summary>
     /// <param name="number">The frame's number.</param>

@@ -1590,7 +1590,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         /// <summary>
         /// `CTFMinigun::SharedAttack` (`tf_weapon_minigun.cpp:226-469`), whose `m_iWeaponMode` is attack's over attack2's;
-        /// one of them is always held here. `m_bRageDraining` is read by sounds. `m_flStartedFiringAt` and
+        /// one of them is always held here. `m_bRageDraining` is kept for the sounds, even by a frame refused later. `m_flStartedFiringAt` and
         /// `m_flStartedWindUpAt` are read by the shot's spread and damage alone, and `m_bCritShot` by the muzzle effect
         /// (`:1413`); none is held. The ring of fire and the ammo drain were refused before the frame ran.
         /// </summary>
@@ -1602,6 +1602,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 MinigunWeaponIdle();
                 return;
             }
+
+            _weapon.FiresOnRage = _player.RageDraining;
 
             bool secondaryMode = (_buttons.Buttons & InAttack) == 0;
             switch (_sent.WeaponState)
@@ -1700,11 +1702,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// `DoAnimationEvent`, the flame manager and the sounds are the flame drawn. The spin-up was refused before the frame.
         /// </summary>
         /// <remarks>
-        /// A frame that starts with the flame lit refuses: `m_flMinPrimaryAttackBurstTime` forces fire for a fifth of a second
-        /// (`:591-593`), and only the lighting frame sets it (`:757-760`), after the wall trace this port refuses at. Every
-        /// other state reads it as 0: going idle clears it (`:1083`), and the airblast state is entered here only from idle
-        /// or itself. So the burst window is not held, and the post-fire branch (`:604-611`), which needs a lit flame, is
-        /// never reached.
+        /// A frame that starts with the flame lit and fires no airblast refuses, so the post-fire branch (`:604-611`), which needs a lit flame, is
+        /// never reached. `m_flMinPrimaryAttackBurstTime` forces fire for a fifth of a second from the lighting (`:591-593`, `:757-760`), and an
+        /// airblast in it leaves it set: until it is over the frame tries the flame and neither reloads nor idles (`:630`). The lighting frame
+        /// refuses at its wall trace, so it is marked there; going idle clears it (`:1083`), and a frame that starts idle has none.
         /// </remarks>
         private void FlamePostFrame()
         {
@@ -1713,10 +1714,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            if (_sent.WeaponState is FlameStartFiring or FlameFiring)
+            bool lit = _sent.WeaponState is FlameStartFiring or FlameFiring;
+
+            if (_sent.WeaponState == FlameIdle)
             {
-                Refuse();
-                return;
+                _unpredicted = _unpredicted with { MinBurstUntil = null };
             }
 
             // `m_bFiredSecondary` is false at every frame's start, so it is this frame's alone.
@@ -1724,6 +1726,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             bool firedSecondary = (_buttons.Buttons & InAttack2) != 0 && FlameSecondaryAttack();
             if (_refused)
             {
+                return;
+            }
+
+            // An airblast puts out a flame held and passes over what is left of the frame (`:595`); any other lit frame is the flame's.
+            if (lit && !firedSecondary)
+            {
+                Refuse();
                 return;
             }
 
@@ -1743,7 +1752,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 _unpredicted = _unpredicted with { FiredBothAttacks = true };
             }
 
-            if (!firedSecondary && (_buttons.Buttons & InAttack) != 0 && ammo > 0)
+            bool forced = _now < _unpredicted.MinBurstUntil;
+
+            if (!firedSecondary && ((_buttons.Buttons & InAttack) != 0 || forced) && ammo > 0)
             {
                 FlamePrimaryAttack();
                 if (_refused)
@@ -1752,7 +1763,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 }
             }
 
-            if ((_buttons.Buttons & (InAttack | InReload | InAttack2)) == 0 && !firedSecondary
+            if ((_buttons.Buttons & (InAttack | InReload | InAttack2)) == 0 && !firedSecondary && !forced
                 && !ReloadOrSwitchWeapons() && !_local.InReload && _unpredicted.SecondaryAnimTime < _now)
             {
                 // `CTFFlameThrower::WeaponIdle` (`:480-485`).
@@ -1768,7 +1779,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         /// <summary>
         /// `CTFFlameThrower::PrimaryAttack` (`:662-945`) up to its wall trace from the eye to the muzzle (`:723-741`), against
-        /// the world and its entities, which this machine does not run: a due flame refuses.
+        /// the world and its entities, which this machine does not run: a due flame refuses, its burst's end (`:757-760`) kept past the refusal.
         /// </summary>
         private void FlamePrimaryAttack()
         {
@@ -1781,6 +1792,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 SetFlameState(FlameIdle);
                 return;
+            }
+
+            if (_sent.WeaponState == FlameIdle)
+            {
+                _weapon.WeaponUnpredicted = _weapon.WeaponUnpredicted with { MinBurstUntil = _now + 0.2f };
             }
 
             Refuse();
@@ -1846,6 +1862,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             SetFlameState(FlameSecondary);
             SendWeaponAnim("ACT_VM_SECONDARYATTACK");
             _unpredicted = _unpredicted with { SecondaryAnimTime = _now + SequenceDuration() };
+            _sounds.Add(new OwnSound(_weapon.Index, "double_shot") { FromWeapon = true });
 
             float refire = OnWeapon("mult_airblast_refire_time", 1f);
             if (refire <= 0f)

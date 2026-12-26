@@ -119,6 +119,44 @@ public sealed class LoosePropSoundsConformanceTests
         host.Entities!.ClientSounds.ShouldBeOfType<ClientFrameSounds>().Deck.Fingerprint().ShouldBe(untouched.Fingerprint(), "only the scrape was dealt");
     }
 
+    /// <summary>
+    /// `PhysFrictionSound` turns a scrape's volume every half second (`physics.cpp:976-1022`) and does not start it again, so a landing (B1023) finds
+    /// the loop as far in as it has played since it started, at the volume it has now.
+    /// </summary>
+    [Test]
+    public void Loops_AScrapeWhoseVolumeChanges_IsTheSameLoopAsFarInAsItWas()
+    {
+        VphysicsSurfaceProps surfaces = new([]);
+        surfaces.ParseSurfaceData(Encoding.Latin1.GetBytes(
+            "\"default\" { \"friction\" \"0.8\" \"elasticity\" \"0\" } \"flesh\" { \"friction\" \"0.8\" \"elasticity\" \"0\" \"scraperough\" \"Flesh.Scrape\" }"));
+        ClientSoundWorld sounding = new(
+            new Dictionary<string, SoundScriptEntry>(StringComparer.OrdinalIgnoreCase) { ["Flesh.Scrape"] = Entry("Flesh.Scrape", "slide.wav") }, null, null, surfaces);
+        ClientPhysicsLevel level = LoosePropFixture.World(surfaces) with { Corpses = LoosePropFixture.Bodies() };
+        bool turned = false;
+
+        using DemoHost host = SyntheticEffects.Played(
+            LoosePropFixture.DemoOfADeath(4.1f, 1900f),
+            now =>
+            {
+                ClientFrameSounds sounds = now.Entities!.ClientSounds.ShouldBeOfType<ClientFrameSounds>();
+                foreach (SceneSound playing in sounds.Loops)
+                {
+                    SceneSound start = sounds.Made.Last(static sound => sound is { IsStop: false, ChangesVolume: false });
+                    SceneSound last = sounds.Made[^1];
+                    turned |= last.ChangesVolume;
+                    (playing.Tick, playing.Volume).ShouldBe((start.Tick, last.Volume));
+                    sounds.LoopProgress[playing.WaveDraw!].Sum().ShouldBe((long)(now.PlaybackTick - start.Tick) * playing.Pitch);
+                }
+            },
+            () => new ClientEntityList(static _ => false)
+            {
+                Physics = new ClientPhysics(() => level),
+                ClientSounds = new ClientFrameSounds(() => sounding),
+            });
+
+        turned.ShouldBeTrue("the control: its volume was changed as it slid");
+    }
+
     private static IReadOnlyList<SceneSound> Made(DemoHost host) => host.Entities!.ClientSounds.ShouldBeOfType<ClientFrameSounds>().Made;
 
     /// <summary>A blast at its side.</summary>

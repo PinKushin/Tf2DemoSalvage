@@ -9,7 +9,7 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// </summary>
 /// <remarks>
 /// Each is <see cref="RemapScalar.Target"/>'s clamped line, with an alpha's output bounds clamped to 0..1, and each skips a field the
-/// store does not hold: 16, `ALPHA2`, is one, which 26 of these name and **no renderer in the library reads**.
+/// store does not hold: 16, `ALPHA2`, is one, which 26 of these name. A renderer draws `ALPHA` × `ALPHA2` (`s_GenerateData`), so those are drawn without it here: B1033.
 ///
 /// *Not built*: "ensure line of sight" and a "local space CP", which no shipped system sets.
 /// </remarks>

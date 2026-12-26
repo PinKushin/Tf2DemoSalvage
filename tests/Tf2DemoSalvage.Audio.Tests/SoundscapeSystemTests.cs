@@ -59,8 +59,8 @@ public sealed class SoundscapeSystemTests
         // distance" from "happened to be zero away".
         SoundscapeVoice voice = new(1, "ambient/indoors.wav", 0.5f, 100, Position: null, SoundLevel: 75);
 
-        SoundscapeSystem.GainOf(voice, (0f, 0f, 0f), 1f).ShouldBe(0.5f);
-        SoundscapeSystem.GainOf(voice, (4000f, 3000f, 500f), 1f).ShouldBe(0.5f);
+        SoundscapeSystem.GainOf(voice, (0f, 0f, 0f), 1f).ShouldBe(127f / 255f, "a channel's volume is in whole 255ths");
+        SoundscapeSystem.GainOf(voice, (4000f, 3000f, 500f), 1f).ShouldBe(127f / 255f);
     }
 
     [Test]
@@ -156,6 +156,32 @@ public sealed class SoundscapeSystemTests
         (int voice, float left, float right) = sink.Repanned.ShouldHaveSingleItem();
         voice.ShouldBe(1);
         (left, right).ShouldBe((startedRight, startedLeft), "turned round, the ears swap");
+    }
+
+    /// <remarks>
+    /// A loop the map puts somewhere is behind its walls as any sound is, and is asked again as it plays (B1039). Room tone is nowhere, and a
+    /// wave that does not loop is asked once, whatever the script calls it.
+    /// </remarks>
+    [TestCase(true, true, 0.3935489f)]
+    [TestCase(false, true, 1f)]
+    [TestCase(true, false, 1f)]
+    public void Update_ALoopAWallComesBetween_IsTurnedDownWhereItHasAPlace(bool positioned, bool repeats, float share)
+    {
+        Sink sink = new();
+        ActiveLoops loops = new();
+        bool walled = false;
+        loops.Walls.Trace = (_, _) => (walled ? 0.5f : 1f, false);
+        SoundscapeSystem system = Playing(opens: true, positioned: positioned, loops: loops, repeats: repeats);
+        system.Update(sink, Origin, Right, now: 1d);
+        system.Update(sink, Origin, Right, now: 100d);
+        float whole = sink.Gains[^1];
+        whole.ShouldBeGreaterThan(0.4f, "the control: it is faded in and near");
+
+        walled = true;
+        loops.Walls.BeginFrame(1f);
+        system.Update(sink, Origin, Right, now: 101d);
+
+        sink.Gains[^1].ShouldBe(whole * share, 0.00001f);
     }
 
     /// <remarks>A loop ends only when told to (B731): one the sink no longer has is forgotten at its re-pan and started again.</remarks>
@@ -355,8 +381,11 @@ public sealed class SoundscapeSystemTests
     /// <param name="onAsk">Called each time the wave is asked for.</param>
     /// <param name="positioned">Whether the loop plays at `position0`, an `info_target` 100 units along +X.</param>
     /// <param name="wave">The loop's wave, sound characters included.</param>
+    /// <param name="loops">The channels it shares, a test's own to reach their walls.</param>
+    /// <param name="repeats">Whether the wave itself loops.</param>
     private static SoundscapeSystem Playing(
-        bool opens, global::System.Action? onAsk = null, bool positioned = false, string wave = "ambient/room.wav")
+        bool opens, global::System.Action? onAsk = null, bool positioned = false, string wave = "ambient/room.wav", ActiveLoops? loops = null,
+        bool repeats = true)
     {
         string position = positioned ? "        \"position\"    \"0\"\n" : string.Empty;
         SoundscapeCatalog catalog = SoundscapeCatalog.Load(path => path switch
@@ -377,11 +406,11 @@ public sealed class SoundscapeSystemTests
             catalog);
 
         return new SoundscapeSystem(
-            new ActiveLoops(),
+            loops ?? new ActiveLoops(),
             _ =>
             {
                 onAsk?.Invoke();
-                return opens ? new SoundSample(44100, 1, new float[441]) : null;
+                return opens ? new SoundSample(44100, 1, new float[441], Loops: repeats) : null;
             },
             NullLogger.Instance)
         {
@@ -441,11 +470,13 @@ public sealed class SoundscapeSystemTests
 
         public bool SetVoicePitch(int voice, float pitch) => false;
 
-        public int Regained { get; private set; }
+        public int Regained => Gains.Count;
+
+        public List<float> Gains { get; } = [];
 
         public bool SetGain(int entity, int channel, float gain)
         {
-            Regained++;
+            Gains.Add(gain);
             return true;
         }
 

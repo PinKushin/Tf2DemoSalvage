@@ -87,6 +87,22 @@ public sealed class SoundPresenterSkipConformanceTests
         sink.Played.ShouldBe([Shot, Hum, Hum], "the reload's skip starts the hum again and drops the shot");
     }
 
+    /// <remarks>
+    /// Above Valve (D270): a landing starts each loop the host holds, a weapon's or a medigun's alike, as far in as playing there from its
+    /// start would be. TF2's own seek runs the client over the ticks between and starts it as it is met.
+    /// </remarks>
+    [Test]
+    public void Update_ALandingInTheMiddleOfALoop_StartsItPartway()
+    {
+        (SoundPresenter presenter, Recording sink) = Presenter([]);
+        HostReads made = new([]) { Loops = [Sound(400, Door, 30, Body)] };
+
+        presenter.Update(sink, 500, (0f, 0f, 0f), (0f, -1f, 0f), 0d, host: made);
+
+        sink.Played.ShouldBe([Door]);
+        sink.Delays.ShouldHaveSingleItem().ShouldBe(-1.5f, 0.001f, "a hundred ticks ago");
+    }
+
     /// <remarks>The reloads are counted where they are decided, for what plays across them (B903): the open and the skip back.</remarks>
     [Test]
     public void Update_ASkipAheadThenOneBack_CountsTwoReloads()
@@ -190,6 +206,17 @@ public sealed class SoundPresenterSkipConformanceTests
             on.Add(name);
 
             return 0;
+        }
+
+        /// <summary>The delay of each start given a place.</summary>
+        public List<float> Delays { get; } = [];
+
+        public int PlayAt(
+            SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel, SoundPlace place)
+        {
+            Delays.Add(place.Delay);
+
+            return Play(sample, leftPan, rightPan, gain, pitch, entity, channel);
         }
 
         public bool SetVoiceGain(int voice, float gain) => false;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Tf2DemoSalvage.Core.Net;
 
@@ -57,6 +58,11 @@ public readonly record struct SoundName(string Path, IReadOnlyList<char> Charact
     /// <returns><c>true</c> when it is one of Valve's ten.</returns>
     public static bool IsSoundChar(char character) =>
         All.Contains(character);
+
+    /// <summary>Whether a name asks for its wave to be streamed: <c>CHAR_STREAM</c> among its leading characters.</summary>
+    /// <param name="name">The name as played, sound characters included.</param>
+    /// <returns>True for a <c>'*'</c> name.</returns>
+    public static bool Streams(string name) => Parse(name).Characters.Contains('*');
 
     /// <summary>Splits a precached name into its path and its leading characters.</summary>
     /// <param name="precached">The name exactly as the <c>soundprecache</c> table carries it.</param>

@@ -9,7 +9,11 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// <param name="V0">Top edge, 0..1.</param>
 /// <param name="U1">Right edge.</param>
 /// <param name="V1">Bottom edge.</param>
-public readonly record struct SheetFrame(float Duration, float U0, float V0, float U1, float V1);
+public readonly record struct SheetFrame(float Duration, float U0, float V0, float U1, float V1)
+{
+    /// <summary>The frame's second image, which `$addbasetexture2` adds (B1023); its own again where nothing says another.</summary>
+    public (float U0, float V0, float U1, float V1) Second { get => field == default ? (U0, V0, U1, V1) : field; init; }
+}
 
 /// <summary>One sequence of frames a particle can play.</summary>
 /// <param name="Id">Which sequence this is — what <c>sequence_number</c> selects.</param>
@@ -55,8 +59,7 @@ public sealed record SheetSequence(
 ///
 /// **Four UV sets per frame, not one**, which is what makes the stride 68 bytes: `spritecard.cpp:271`
 /// gives the vertex format eight texcoords — frame 0's bounds, frame 1's, a second texture's, and a
-/// second sequence's. Only the first set is read here, and that is a stated limit rather than a
-/// finished job (B373).
+/// second sequence's. The first set is the frame and the second the second texture's (B1023); no shader reads the other two.
 ///
 /// **The wrong turn worth keeping:** the probe that measured this printed `Math.Min(frames, 4)`
 /// while the header said `frames 5`, and that mismatch was written down as an open question about
@@ -259,7 +262,12 @@ public static class VtfSheet
                     BitConverter.ToSingle(vtf[(cursor + 4)..]),
                     BitConverter.ToSingle(vtf[(cursor + 8)..]),
                     BitConverter.ToSingle(vtf[(cursor + 12)..]),
-                    BitConverter.ToSingle(vtf[(cursor + 16)..])));
+                    BitConverter.ToSingle(vtf[(cursor + 16)..]))
+                {
+                    Second = (
+                        BitConverter.ToSingle(vtf[(cursor + 20)..]), BitConverter.ToSingle(vtf[(cursor + 24)..]),
+                        BitConverter.ToSingle(vtf[(cursor + 28)..]), BitConverter.ToSingle(vtf[(cursor + 32)..])),
+                });
 
                 cursor += FrameStride;
             }

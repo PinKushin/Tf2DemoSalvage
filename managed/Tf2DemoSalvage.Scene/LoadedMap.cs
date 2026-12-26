@@ -184,6 +184,9 @@ public sealed class LoadedMap
 
                 // Every projectile's trail, likewise (B1025).
                 .. ProjectileTrails.Systems,
+
+                // And what a minigun and a flamethrower make on themselves (B1023).
+                .. WeaponEffect.Systems,
             ];
 
     /// <summary>Every distinct name one precache table's callback fired on.</summary>

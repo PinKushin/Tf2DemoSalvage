@@ -52,6 +52,24 @@ public sealed class ParticleSpritesTests
         }
     }
 
+    /// <remarks>`texCoord2` (`spritecard_vsxx.fxc:282-283`), what `$addbasetexture2` adds (B1023): the frame's second image, corner for corner.</remarks>
+    [Test]
+    public void Build_AFrameWithASecondImage_CarriesItsCorners()
+    {
+        ParticleStore particles = new();
+        particles.Add(Vector3.Zero, lives: 1f);
+        SheetFrame frame = new(1f, 0f, 0f, 0.5f, 0.5f) { Second = (0.5f, 0.25f, 1f, 0.75f) };
+        List<DetailSpriteVertex> corners = [];
+
+        ParticleSprites.Build(
+            particles, Vector3.UnitX, Vector3.UnitY, corners, [new SheetSequence(0, false, 1f, [frame])], 1f, asFramesPerSecond: true, fitLifetime: false);
+
+        foreach (DetailSpriteVertex corner in corners)
+        {
+            (corner.SecondU, corner.SecondV).ShouldBe((0.5f + corner.U, 0.25f + corner.V));
+        }
+    }
+
     /// <remarks>
     /// `spritecard_vsxx.fxc`'s `ZOOM_ANIMATE_SEQ2` at a zoom of 2, half way between the second sequence's two frames: the one going out
     /// is between 3/4 and 1/2 of its window, the one coming in between all of it and 3/4 (B984). The blend is the first sequence's, past 2.
@@ -306,8 +324,8 @@ public sealed class ParticleSpritesTests
 
         corners.Count.ShouldBe(2 * ParticleSprites.CornersPerParticle);
 
-        Spread(corners.GetRange(0, 6), one => one.U).ShouldBe((0f, 0.5f));
-        Spread(corners.GetRange(6, 6), one => one.U).ShouldBe((0.5f, 1f));
+        Spread(corners.GetRange(0, 6), one => one.U).ShouldBe((0.5f, 1f), "unsorted, the last made is drawn first");
+        Spread(corners.GetRange(6, 6), one => one.U).ShouldBe((0f, 0.5f));
     }
 
     /// <summary>The smallest and largest of one coordinate across a quad's corners.</summary>

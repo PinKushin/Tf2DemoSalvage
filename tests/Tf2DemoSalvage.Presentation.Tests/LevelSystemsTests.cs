@@ -139,6 +139,21 @@ public sealed class LevelSystemsTests
         models.Geometry.ShouldBeSameAs(EntityModelSet.NoGeometry);
     }
 
+    /// <remarks>A demo whose map is not found is opened with no level: kept, the last map's walls would turn its sounds down (B1039).</remarks>
+    [Test]
+    public void Shutdown_TheSoundsWalls_GoWithTheLevel()
+    {
+        SoundscapeSystem soundscape = Soundscape();
+        SoundPresenter sound = new(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance) { Walls = static (_, _) => (0.5f, false) };
+
+        new LevelSystems(
+            Scene(), new EntityModelSet(), new SoundCache(NullLogger.Instance),
+            soundscape, sound, Appearances(), NullLoggerFactory.Instance) { Client = static () => null }
+            .Shutdown();
+
+        sound.Walls.ShouldBeNull();
+    }
+
     [Test]
     public void Construct_WithoutASystem_Refuses()
     {
@@ -356,24 +371,30 @@ public sealed class LevelSystemsTests
     /// </remarks>
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
-    public void Load_PlVenice_HandsTheSoundCacheTheLevelsPakfile()
+    public void Load_PlVenice_HandsTheSoundCacheItsPakfileAndTheSoundsItsWalls()
     {
         const string Gust = "ambient/venice_wind_gust_01.mp3";
         byte[] bsp = System.IO.File.ReadAllBytes(Tf2DemoSalvage.SdkReference.GameInstall.RequireFile("maps/pl_venice.bsp"));
         SoundCache sounds = new(NullLogger.Instance);
         SoundscapeSystem soundscape = Soundscape();
+        SoundPresenter presenter = new(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance);
         LevelSystems systems = new(
-            Scene(), new EntityModelSet(), sounds, soundscape,
-            new SoundPresenter(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance),
+            Scene(), new EntityModelSet(), sounds, soundscape, presenter,
             Appearances(), NullLoggerFactory.Instance) { Client = static () => null };
         GameContent game = systems.Install(() => Tf2DemoSalvage.SdkReference.GameInstall.Require());
 
         new SoundCache(NullLogger.Instance) { Read = game.Archives.Read }.Sample(Gust)
             .ShouldBeNull("the control: the install alone does not ship it");
 
-        systems.Load(bsp, game, precached: null, items: [], textureQuality: 64, "pl_venice");
+        LoadedMap map = systems.Load(bsp, game, precached: null, items: [], textureQuality: 64, "pl_venice");
 
         sounds.Sample(Gust).ShouldNotBeNull("the level's pakfile is read ahead of the install").FrameCount.ShouldBeGreaterThan(0);
+
+        // Every map is sealed, so a line from inside it to far under it meets the ground (B1039).
+        float[] at = [.. map.Level.Entities.First(static entity => entity.ClassName == "info_player_teamspawn")["origin"]
+            .Split(' ').Select(static part => float.Parse(part, System.Globalization.CultureInfo.InvariantCulture))];
+        (float x, float y, float z) = (at[0], at[1], at[2]);
+        presenter.Walls.ShouldNotBeNull()((x, y, z + 40f), (x, y, z - 30000f)).Fraction.ShouldBeInRange(0.0001f, 0.1f);
     }
 
     /// <remarks>

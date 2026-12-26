@@ -36,8 +36,6 @@ namespace Tf2DemoSalvage.Scene;
 ///
 /// **What is NOT reproduced, stated so a green test does not imply it:**
 ///
-/// - The engine walks a back-to-front SORTED render list; this walks the store's order, as `ParticleSprites` does.
-///   Additive glows — every explosion child that uses this renderer — are order-independent; a translucent one is not.
 /// - Colour is quantised to bytes in the engine (<c>tint·255 + 2²³</c>, low byte) and the render list's alpha likewise;
 ///   the vertex here takes floats, so the difference is under half a step of 8-bit output.
 /// - The render list's radius and alpha include the VISIBILITY scale (`Visibility Proxy …`), which no renderer in
@@ -60,6 +58,8 @@ public static class ParticleSpriteTrails
     /// <param name="minLength">Its <c>min length</c> (<c>this+0x64</c>).</param>
     /// <param name="maxLength">Its <c>max length</c> (<c>this+0x60</c>).</param>
     /// <param name="lengthFadeIn">Its <c>length fade in time</c> (<c>this+0x5c</c>), in seconds.</param>
+    /// <param name="forward">Which way the view looks; none culls nothing (<see cref="ParticleDrawOrder"/>).</param>
+    /// <param name="sorted">The definition's "Sort particles".</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static void Build(
         ParticleStore particles,
@@ -69,7 +69,9 @@ public static class ParticleSpriteTrails
         float rate,
         float minLength,
         float maxLength,
-        float lengthFadeIn)
+        float lengthFadeIn,
+        Vector3 forward = default,
+        bool sorted = true)
     {
         ArgumentNullException.ThrowIfNull(particles);
         ArgumentNullException.ThrowIfNull(into);
@@ -81,7 +83,7 @@ public static class ParticleSpriteTrails
         float perSecond = particles.LastStep == 0f ? 1f : 1f / particles.LastStep;
 #pragma warning restore S1244
 
-        for (int index = 0; index < particles.Count; index++)
+        foreach (int index in ParticleDrawOrder.Of(particles, camera, forward, sorted))
         {
             float alpha = particles.AlphaOf(index);
 

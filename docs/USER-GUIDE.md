@@ -263,6 +263,10 @@ map's ambience down; `snd_disable_mixer_duck 1` stops that. The viewer chooses t
 config that is no difference, since TF2 resets it as a demo starts; typed or bound while a demo plays, it changes TF2's mix for a while
 and not the viewer's.
 
+Sounds fall off with distance as TF2's do, and a wall between you and a sound turns it down, by up to 8 dB. TF2 also plays nearly
+every sound through the echo of the room you stand in, which the viewer does not do yet (B1020), so a room sounds drier here and
+a sound close to you is louder than in TF2.
+
 Dead bodies and gibs cast shadows. An entity the server marks as casting or receiving no shadow (`EF_NOSHADOW`,
 `EF_NORECEIVESHADOW`) does neither. Shadows fade with an entity's fade or cloak, sentries and other animated props are
 redrawn as they animate, and the Halloween bosses switch between the blob and a full shadow by distance, as in TF2.
@@ -311,26 +315,37 @@ prop's lighting at load, as TF2 does, so that none is built while the demo plays
 
 ## Export a clip for a video editor
 
-The viewer writes what TF2's `startmovie` writes: one uncompressed picture per frame and one sound file, which
-video editors open as an image sequence and an audio track. Files go to the screenshot folder.
+The viewer writes one AVI file with the pictures and the sound, uncompressed, so nothing is lost. Files go to the
+screenshot folder. `ffmpeg` and Windows' own video readers open it. No video editor has been tried yet; if yours does
+not open it, `ffmpeg` can convert it, or record the pictures and the WAV as below.
 
 - **From the menu:** *View > Start or stop recording a movie*. Choose it once to start and again to stop. Each
   movie gets a folder of its own, 60 frames a second, and the status line says where.
 - **From the command line:** `tf2demoview <demo> --movie clip 61000 61600 +host_framerate 60 -w 1920 -h 1080`
-  records from tick 61000 to tick 61600 at 60 frames a second and exits. A demo runs at about 66.7 ticks a
-  second. Add `--first-person --spectate <name>` for a player's view.
-- **From a key:** bind `startmovie` and `endmovie`, for example `bind F6 "startmovie clip"` and
+  records from tick 61000 to tick 61600 at 60 frames a second to `clip.avi` and exits. A demo runs at about 66.7
+  ticks a second. Add `--first-person --spectate <name>` for a player's view.
+- **From a key:** bind `startmovie` and `endmovie`, for example `bind F6 "startmovie clip avi"` and
   `bind F7 endmovie`. `host_framerate` is the frames a second; at 0, its default, a movie has 30.
-- You get `clip0000.tga`, `clip0001.tga` and so on, and `clip.WAV`. In your editor, import the first picture as
-  an image sequence at the same frame rate and lay the sound under it from the same start.
+- **As TF2 writes it:** `startmovie clip` with no `avi`, or `raw` after `--movie`'s last tick, gives one picture per
+  frame, `clip0000.tga`, `clip0001.tga` and so on, and `clip.WAV`. In your editor, import the first picture as an
+  image sequence at the same frame rate and lay the sound under it from the same start.
 - **Every frame is drawn, however long it takes**, so a slow computer still makes a smooth clip. The demo looks
   slower or faster than real time while it records, and the speakers are silent.
-- **It needs disk space.** A 1920 by 1080 picture is 6 MB, so a minute at 60 frames a second is about 22 GB.
+- **It needs disk space**, the same for one file as for pictures. A minute at 60 frames a second is about 22 GB at
+  1920 by 1080 and 10 GB at 1280 by 720; at 30 it is half that. The status line and the log say what a movie will take
+  and what the disk has free as it begins, a network folder's too when it tells. When the disk is nearly full the movie
+  ends by itself, with a file that still opens.
+- **One AVI holds about 2.3 hours** of 1920 by 1080 at 60 frames a second, or 3.5 of 1280 by 720, by calculation. The
+  movie ends by itself there too, and says so. Pictures and a WAV have no such end.
+- **59.94, 29.97 and 23.976** frames a second are written as the broadcast rates they stand for (60000/1001 and so on),
+  so an editor can match them.
+- **If the viewer or the computer stops half way**, the AVI should still open and lack only its last second. After a
+  power cut it may lack more.
 - A name already used is refused rather than written over. `volume` scales the sound in the file, as in TF2.
 - While a movie records, its pictures keep the size they began at however you resize the window, and the screenshot
   key takes nothing, since every frame is saved already.
 - `--movie` runs alone: `--shot`, `--measure` and `--tick` beside it are ignored, with a warning. It exits with 1 and
-  the reason when it cannot record what you asked, or when the demo ends before your last tick.
+  the reason when it cannot record what you asked, or when the demo or the disk ends before your last tick.
 - A `startmovie` in a config the viewer reads as it starts, such as `autoexec.cfg`, is not run, so a config from
   somebody else cannot fill your disk. Put it on a key or on the command line.
 

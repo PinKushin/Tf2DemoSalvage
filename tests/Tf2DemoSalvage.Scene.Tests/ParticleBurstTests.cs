@@ -1386,6 +1386,54 @@ public sealed class ParticleBurstTests
     }
 
     /// <remarks>
+    /// What its maker sets each frame is set on each step, a replayed tick's with that tick's (`UpdateFlameParticleControlPoint`,
+    /// `tf_flame.cpp:924-953`, B1023), and left as it was where nothing is answered; point 0's place stays the burst's.
+    /// </remarks>
+    [TestCase(2)]
+    [TestCase(0)]
+    public void Bursts_WhoseMakerMovesItsPoints_StepEachPastTickWithThatTicks(int bornAt)
+    {
+        ParticleEffects effects = new();
+        ParticleBurst emitting = Emitting(key: 1, tick: 100, stop: null);
+        List<int?> asked = [];
+        ParticleBurst burst = emitting with
+        {
+            Definition = emitting.Definition with
+            {
+                Initializers =
+                [
+                    new ParticleFunction(
+                        "Position Within Sphere Random",
+                        "at a point",
+                        new Dictionary<string, DmxValue>(StringComparer.Ordinal) { ["control_point_number"] = new(DmxAttributeType.Whole, bornAt) }),
+                ],
+            },
+            PointsAt = then =>
+            {
+                asked.Add(then);
+
+                return then == 105
+                    ? null
+                    : new ParticlePoints(2, [(0, new Vector3(9f, 9f, 9f), default), (2, new Vector3(then ?? 110, 0f, 0f), new CarriedPoint(Vector3.UnitX, 3f, 1f, 0.5f))]);
+            },
+        };
+
+        effects.Bursts([burst], Interval, null, tick: 110);
+
+        asked[^1].ShouldBeNull("the moment itself is the maker's now");
+        (float Least, float Most) = Span(effects.BurstParticles(1)!);
+
+        if (bornAt == 0)
+        {
+            (Least, Most).ShouldBe((burst.At.At.X, burst.At.At.X), "point 0's place is the burst's");
+            return;
+        }
+
+        Least.ShouldBeLessThanOrEqualTo(101f, "the first tick's particles were born where the point was on tick 101");
+        Most.ShouldBe(110f);
+    }
+
+    /// <remarks>
     /// **`StopEmission` stops the emitters and nothing else.** `CParticleProperty::StopEmission` (particle_property.cpp:
     /// 251-263) leaves the effect in `m_ParticleEffects`, so `UpdateControlPoint` goes on reading its followed points
     /// every frame while the last particles live out their second. A medigun beam let go of keeps bending between the

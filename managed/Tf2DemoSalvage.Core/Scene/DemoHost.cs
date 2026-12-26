@@ -329,6 +329,9 @@ public sealed class DemoHost : IDisposable
         weapons.Packet(applied, WeaponContextFor(install), Props.PredictsForOwner, Props.CombatWeapons);
     }
 
+    /// <summary>What a flame's points fly through now (<see cref="ClientEntityList.FlameTrace"/>).</summary>
+    private Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>? Flames() => Entities?.FlameTrace?.Invoke(this);
+
     /// <summary>The recording as a weapon update on the host finds it: its model state is the host entity's (D295).</summary>
     private WeaponContext WeaponContextFor(IModelFacts install) => new(
         _table!, _precache, _state.NetworkProtocol, _playerSlot, _isSourceTv, _conVars.Lookup(), install, Props!.Weapons, Entities);
@@ -822,7 +825,8 @@ public sealed class DemoHost : IDisposable
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
-        Entities?.PerformThinkFunctions(frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation);
+        Entities?.PerformThinkFunctions(
+            frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames);
         Entities?.Simulate(frame, FrameTime);
         if (Entities is { } flashing)
         {
@@ -1692,7 +1696,7 @@ public sealed class DemoHost : IDisposable
         // changetime and its prune are the server tick's, not the client tick's.
         // The packet's vision inputs first, as the decode leaves them, then each weapon's `PostDataUpdate` reads them.
         ProvisionReceived(applied);
-        _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp), WeaponModel);
+        _packets.Apply(applied, _table, new ClientFrameClock(LastTimeStamp, _interpolation, LastTimeStamp), WeaponModel, Flames);
         _entityUpdates++;
         ValidateModels(applied);
         // On the client's stamp axis (`StampAt`).

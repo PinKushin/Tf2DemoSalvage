@@ -69,6 +69,16 @@ public readonly record struct SoundSample(
     /// </summary>
     public bool IsVoiceSource { get; init; }
 
+    /// <summary>
+    /// Whether the engine's source answers <c>GetSentence()</c> (vtable +0x88 in engine.dll of 2026-12-23): its lip sync, which keeps a
+    /// sound playing on while nobody hears it (B1023).
+    /// </summary>
+    /// <remarks>
+    /// A wave's own <c>VDAT</c>, when it is <c>VERSION 1.0</c> (<c>m_bIsValid</c>), or the one the game's sound cache holds for the file,
+    /// which is where an MP3's is (B513).
+    /// </remarks>
+    public bool HasSentence { get; init; }
+
     /// <summary>How many samples there are, across channels, whichever form holds them.</summary>
     public int SampleCount => Pcm16.IsEmpty ? Samples.Length : Pcm16.Length;
 
@@ -185,12 +195,14 @@ public static class SoundSampleReader
                 {
                     Pcm16 = Sixteen(wave.Data.Span),
                     IsVoiceSource = wave.VoiceDuck,
+                    HasSentence = wave.HasSentence,
                 }),
             8 => SoundSampleResult.Decoded(
                 new SoundSample(wave.SampleRate, wave.Channels, ReadOnlyMemory<float>.Empty, wave.Loops)
                 {
                     Pcm16 = Eight(wave.Data.Span),
                     IsVoiceSource = wave.VoiceDuck,
+                    HasSentence = wave.HasSentence,
                 }),
             _ => SoundSampleResult.Refused($"unsupported bit depth {wave.BitsPerSample}"),
         };

@@ -12756,11 +12756,17 @@ integrates this"*. The lead put the order below to them as a question; the answe
 
 **In force, in this order:**
 1. A clip exported: a file a video editor opens as it is, and TF2's own `startmovie` output, numbered pictures with a WAV
-   (finding 122).
+   (finding 122). **Both are written since 2026-12-25**: one uncompressed AVI is what the menu and `--movie` make, and `raw` asks for TF2's
+   (the lead's choice, after a beta tester who makes frag videos asked for one file; the owner was not asked about the default).
 2. The moments worth recording found: airshots, killstreaks, medic picks, whole lives, listed and clickable.
 3. A queue: many clips chosen, recorded unattended.
 4. Layers in one pass: world, players, viewmodel, HUD and depth as matching files.
 5. Motion blur and smooth cameras.
+
+**A small file for sharing, H.264 through Windows' Media Foundation, is left for later** as a second choice beside the AVI, never in its place. It needs no
+package, only COM calls written by hand, some 300 to 400 lines (*estimated*), and the file would be about a fiftieth of the size (*estimated*). What it costs
+an editor: the picture is lossy, color is kept at half size each way, and most pictures depend on others, so scrubbing is slower. Windows N lacks
+the encoder, and an MP4 cut off half way normally does not open.
 
 Opening the clip lists people already have (TF2's own bookmarks, Méliès's) is an extra to step 2, not a dependency: the owner
 does not know Méliès beyond what was posted to them. Its code is MIT licensed, so what is learned from it is credited.

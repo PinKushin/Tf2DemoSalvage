@@ -135,6 +135,7 @@ public sealed class ClientEntityPackets(
     /// the model it wants, null when nothing can name one, and whether it is the world model, which `SetSequence( 0 )`s.
     /// Handed per packet by the host, so a copy of the host runs its own (D295). Null leaves the wire's model.
     /// </param>
+    /// <param name="flames">What a flame's late point flies through (<see cref="ClientEntityList.FlameTrace"/>), handed the same way.</param>
     /// <remarks>
     /// A `Leave` runs no `PreDataUpdate` (`NotifyShouldTransmit( SHOULDTRANSMIT_END )` only, `c_baseentity.cpp:2073-2134`),
     /// so it writes nothing here; a `Delete` destroys the entity. A new object is the table's
@@ -145,8 +146,10 @@ public sealed class ClientEntityPackets(
         IReadOnlyList<DecodedEntity> applied,
         EntityStateTable table,
         ClientFrameClock clock,
-        Func<ClientEntity, EntityState, IReadOnlyList<DecodedProperty>, (string? Model, bool World)>? weaponModel = null)
+        Func<ClientEntity, EntityState, IReadOnlyList<DecodedProperty>, (string? Model, bool World)>? weaponModel = null,
+        Func<Func<Vector3, Vector3, float, FlameHit?>?>? flames = null)
     {
+        FlameWorld? world = null;
         ArgumentNullException.ThrowIfNull(applied);
         ArgumentNullException.ThrowIfNull(table);
         _written.Clear();
@@ -216,6 +219,13 @@ public sealed class ClientEntityPackets(
                     entity.Medigun = new ClientMedigun(index);
                 }
 
+                entity.Minigun = entity.IsMinigun ? new ClientMinigun() : null;
+                entity.Flamethrower = string.Equals(state.ClassName, "CTFFlameThrower", StringComparison.Ordinal) ? new ClientFlamethrower() : null;
+
+                entity.FlameManager = string.Equals(state.ClassName, ClientFlameManager.ClassName, StringComparison.Ordinal)
+                    ? new ClientFlameManager(clock.CurTime)
+                    : null;
+
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -280,6 +290,11 @@ public sealed class ClientEntityPackets(
             }
 
             list.PostDataUpdate(entity, created, clock);
+
+            if (entity.FlameManager is { } flame)
+            {
+                flame.PostDataUpdate(list, FlameOf(state, table), SpawnTimes(state), clock.CurTime, world ??= new FlameWorld(flames));
+            }
         }
 
         // Then the walk over the entity list (engine.dll `CL_ProcessPacketEntities`, `0x180089550`, after every
@@ -291,6 +306,11 @@ public sealed class ClientEntityPackets(
             if (held == entity.IsDormant)
             {
                 ClientEntityList.NotifyShouldTransmit(entity, transmit: held);
+                if (!held)
+                {
+                    entity.Minigun?.Dormant(list, entity);
+                    entity.Flamethrower?.Dormant(list, entity);
+                }
             }
         }
     }
@@ -465,9 +485,38 @@ public sealed class ClientEntityPackets(
         if (entity.IsTfWeapon)
         {
             entity.WeaponOwner = table.Resolve(state.WeaponOwnerHandle());
+            int weaponState = entity.Weapon.WeaponState;
             ReceiveWeapon(ref entity.Weapon, state, table);
             entity.ResetParity = state.Integer(DemoHost.ResetParityKey) is > 0;
             entity.MedigunResistType = state.Integer("DT_WeaponMedigun.m_nChargeResistType") ?? entity.MedigunResistType;
+
+            // What the client's `WeaponReset` wrote stands until the server sends another; prediction restores its own first.
+            if (!sent.WeaponState && !entity.Predictable)
+            {
+                entity.Weapon.WeaponState = weaponState;
+            }
+
+            if (entity.IsMinigun && sent.WeaponCrit)
+            {
+                entity.CritShot = state.Integer("DT_WeaponMinigun.m_bCritShot") is > 0;
+            }
+            else if (entity.Flamethrower is not null)
+            {
+                if (sent.WeaponCrit || entity.Predictable)
+                {
+                    entity.CritFire = state.Integer("DT_WeaponFlameThrower.m_bCritFire") is > 0;
+                }
+
+                if (sent.HitTarget)
+                {
+                    entity.HitTarget = state.Integer("DT_WeaponFlameThrower.m_bHitTarget") is > 0;
+                }
+
+                entity.HalloweenFlame = state.Integer("DT_LocalFlameThrower.m_bHasHalloweenSpell") is > 0;
+                entity.Flames = (
+                    state.Integer("DT_LocalFlameThrower.m_iActiveFlames") ?? 0, state.Integer("DT_LocalFlameThrower.m_iDamagingFlames") ?? 0);
+            }
+
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
             entity.MuzzleFlashParity = state.Integer(MuzzleFlashFeed.ParityKey) ?? 0;
@@ -567,6 +616,48 @@ public sealed class ClientEntityPackets(
         weapon.LastFireTime = state.Number("DT_LocalTFWeaponData.m_flLastFireTime") ?? weapon.LastFireTime;
     }
 
+    /// <summary>`DT_TFFlameManager`, a field never sent being the constructor's (`tf_flame.cpp:130-155`).</summary>
+    private static FlameSent FlameOf(EntityState state, EntityStateTable table)
+    {
+        float Number(string name, float otherwise = 0f) => state.Number("DT_TFFlameManager." + name) ?? otherwise;
+        int Whole(string name) => state.Integer("DT_TFFlameManager." + name) ?? 0;
+
+        return new FlameSent(
+            table.Resolve(state.Integer("DT_TFFlameManager.m_hWeapon")),
+            table.Resolve(state.Integer("DT_TFFlameManager.m_hAttacker")),
+            Whole("m_bIsFiring") != 0,
+            state.Integer("DT_TFPointManager.m_nRandomSeed") ?? 0,
+            state.Integer("DT_TFPointManager.m_unNextPointIndex") ?? 0,
+            Number("m_flSpreadDegree"),
+            Number("m_flRedirectedFlameSizeMult", 1f),
+            Number("m_flFlameStartSizeMult", 1f),
+            Number("m_flFlameEndSizeMult", 1f),
+            Number("m_flFlameIgnorePlayerVelocity"),
+            Number("m_flFlameReflectionAdditionalLifeTime"),
+            Whole("m_iMaxFlameReflectionCount"),
+            Whole("m_nShouldReflect"),
+            Number("m_flFlameSpeed"),
+            Number("m_flFlameLifeTime"),
+            Number("m_flRandomLifeTimeOffset"),
+            Number("m_flFlameGravity"),
+            Number("m_flFlameDrag"),
+            Number("m_flFlameUp"));
+    }
+
+    private static int[] SpawnTimes(EntityState state)
+    {
+        int[] ticks = new int[ClientFlameManager.MaxPoints];
+
+        for (int index = 0; index < ticks.Length; index++)
+        {
+            ticks[index] = state.Integer(SpawnTimeKeys[index]) ?? 0;
+        }
+
+        return ticks;
+    }
+
+    private static readonly ElementKeys SpawnTimeKeys = new("m_nSpawnTime", ClientFlameManager.MaxPoints);
+
     private static readonly ElementKeys AmmoKeys = new("m_iAmmo", ClientEntity.MaxAmmoSlots);
 
     /// <summary>The player's predicted networked fields the weapons read (B862), each kept where never sent, as for a weapon's.</summary>
@@ -619,6 +710,8 @@ public sealed class ClientEntityPackets(
         entity.EyeAngles[1] = eyeYaw;
         entity.Flags = state.Flags() ?? 0;
         entity.WaterLevel = state.WaterLevel() ?? 0;
+        entity.RageMeter = state.Number("DT_TFPlayerSharedLocal.m_flRageMeter") ?? 0f;
+        entity.RageDraining = state.Integer("DT_TFPlayerSharedLocal.m_bRageDraining") is > 0;
         entity.ModelScale = state.ModelScale() ?? 1f;
         entity.TeleporterTeam = state.Integer("DT_TFPlayerShared.m_nTeamTeleporterUsed") ?? 0;
         entity.EnergyDrinkMeter = state.Number("DT_TFPlayerShared.m_flEnergyDrinkMeter") ?? 0f;
@@ -627,6 +720,7 @@ public sealed class ClientEntityPackets(
         entity.ActiveWeapon = table.Resolve(state.ActiveWeaponHandle());
         entity.Conditions = state.Conditions();
         entity.DeadFlag = state.Integer("DT_PlayerState.deadflag") is > 0;
+        entity.Health = state.Integer("DT_BasePlayer.m_iHealth") ?? 0;
         entity.StunFlags = state.StunFlags() ?? 0;
         entity.StunIndex = state.StunIndex() ?? -1;
         entity.InFreezeCam = state.ObserverMode() == ObserverModes.FreezeCam;

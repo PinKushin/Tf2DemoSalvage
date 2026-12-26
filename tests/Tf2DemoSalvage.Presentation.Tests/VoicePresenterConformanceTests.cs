@@ -901,6 +901,23 @@ public sealed class VoicePresenterConformanceTests
         played.Right.ShouldBeGreaterThan(played.Left, "the speaker stands to the listener's right");
     }
 
+    /// <remarks>A close speaker's voice is a channel in the world as any other, so a wall turns it down (B1039); the followed channel holds the same.</remarks>
+    [Test]
+    public void Update_AProximityChannelBehindAWall_StartsAndIsFollowedAtTheWallsShare()
+    {
+        Recording sink = new();
+        ActiveLoops loops = new();
+        loops.Walls.Trace = static (_, _) => (0.5f, false);
+        VoicePresenter presenter = Presenter();
+        presenter.Loops = loops;
+
+        Run(presenter, sink, Speech(proximity: true), 9, 16, speakerAt: entity => entity == Speaker ? (0f, -1000f, 0f, 0f) : null);
+
+        float expected = SoundGain.AtDistance(80, 1000f) * 0.3935489f;
+        sink.Played.ShouldHaveSingleItem().Gain.ShouldBe(expected, 0.00001f);
+        loops.GainsAt(0f, 0f, 0f, 1f).ShouldHaveSingleItem().Gain.ShouldBe(expected, 0.00001f);
+    }
+
     /// <remarks>
     /// A voice channel pans by the device's law as any channel does (B724): a speaker 45° to the front right is 0.35/0.875
     /// on headphones and the right speaker alone on two.

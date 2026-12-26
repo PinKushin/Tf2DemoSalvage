@@ -888,6 +888,25 @@ The general lesson is `docs/memory/nothing-is-closed.md#binaries-answer-what-the
 side: **an empty result from a decompiler's database is a fact about the analysis, not about the
 binary.** Scan the bytes.
 
+## What a wall does to a sound (B1039, 2026-12-25)
+
+*Read in disassembly*, engine.dll of 2026-12-23 (x64), the installed file: Ghidra's copy is an older build. The rules with their addresses are in
+`SoundObscuranceConformanceTests`. What they do not say of themselves:
+
+- **A sound is treated as a thing with a size.** Four lines go to its edges, so a sound half round a corner loses less than one well behind it. Its size
+  is its model's radius, or with no model a figure from its loudness: 24 units at 60 dB, 240 at 140.
+- **The first blocked edge is free**, by `if ( ++count > 1 )`. So a wall that hides the source and one edge does nothing at all.
+- **A sound far overhead has its edges put in odd places.** For a source more than 120 over the listener the code turns "up" to point down, but it has
+  already made the first pair's sum by then. One side is asked above the source and the other below.
+- **A new sound's first check waits for the end of its frame** (`snd_defer_trace`, 1). `0x18002aa90` weighs the start with the wall's gain held at 1, and
+  only then marks it as new. So a sound is refused for being too quiet by its distance alone, though the wall is in it before a sample is mixed.
+- **A watched player's own shot goes silent if the view leaves him while it plays.** The start writes 0 to both of the wall's gains, and a sound that is
+  the view entity's own never sets them. Once it is another's, a sound that is not asked again eases to the 0 it holds. Kept, with a test.
+- **One cycle, no list.** Two channels are asked a frame, each marked as done. The marks are cleared by a frame in which nobody was asked, so with one
+  hum playing it is asked every other frame, and with twenty each waits eleven.
+- **The game's own list of settings cuts fractions off**: `cvarlist.log` says -2 for this one's -2.70. That is also why it says 0 for `snd_gain_min`, which
+  was taken in August for a value something had changed (`SoundConVarConformanceTests`).
+
 ## A soundscape restart reuses the loops that did not change
 
 Reading `UpdateAudioParams` alone gives the wrong answer here, and it is worth recording because the
