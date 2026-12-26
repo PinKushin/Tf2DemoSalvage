@@ -10,6 +10,7 @@ using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.GameSystems;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
 
@@ -143,6 +144,20 @@ public sealed partial class SoundPresenter(
     {
         get => loops.Walls.Trace;
         set => loops.Walls.Trace = value;
+    }
+
+    /// <summary>A level's walls as the engine's own line meets them: the world alone, no prop, door or player (B1039).</summary>
+    /// <param name="level">The level.</param>
+    /// <returns>The trace.</returns>
+    public static WallTrace WallsOf(MapLevel level)
+    {
+        ArgumentNullException.ThrowIfNull(level);
+
+        return (from, to) =>
+        {
+            Content.Bsp.BspTrace met = level.TraceBrushOnly(from, to, 0f, SoundObscurance.Mask);
+            return (met.Fraction, met.StartSolid);
+        };
     }
 
     /// <summary>The sound clock now, whose steps ease a sound behind a wall: real time, or a movie's (<see cref="SoundObscurance.BeginFrame"/>).</summary>

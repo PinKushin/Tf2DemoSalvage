@@ -7,6 +7,7 @@ using System.Linq;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
@@ -47,14 +48,10 @@ public sealed class SoundWallProbe : IProbe
         (float X, float Y, float Z) source = (Number(1, 0f), Number(2, 0f), Number(3, 0f));
         float radius = Number(4, 80f), height = Number(6, source.Z + 64f), step = Number(7, 128f);
         int soundLevel = (int)Number(5, 94f);
-        SoundObscurance walls = new()
-        {
-            Trace = (from, to) =>
-            {
-                Content.Bsp.BspTrace met = level.TraceBrushOnly(from, to, 0f, SoundObscurance.Mask);
-                return (met.Fraction, met.StartSolid);
-            },
-        };
+        SoundObscurance walls = new() { Trace = SoundPresenter.WallsOf(level) };
+
+        // A mono sound with a distance, not the view entity's: what an omni or a compatibility-mode sound is not.
+        bool applies = SoundObscurance.Applies(soundLevel, mono: 0f, local: false);
         List<(float Gain, float X, float Y, float Distance)> places = [];
 
         for (float x = source.X - Reach; x <= source.X + Reach; x += step)
@@ -68,9 +65,12 @@ public sealed class SoundWallProbe : IProbe
                 }
 
                 float distance = MathF.Sqrt(((x - source.X) * (x - source.X)) + ((y - source.Y) * (y - source.Y)) + ((height - source.Z) * (height - source.Z)));
-                places.Add((walls.First(applies: true, partway: false, new WallQuestion(source, (x, y, height), soundLevel, radius)).Gain, x, y, distance));
+                places.Add((applies ? walls.First(applies, partway: false, new WallQuestion(source, (x, y, height), soundLevel, radius)).Gain : 1f, x, y, distance));
             }
         }
+
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture, $"{places.Count} places at height {height:0.#} for a mono sound of level {soundLevel}, radius {radius:0.#}"));
 
         foreach (IGrouping<float, (float Gain, float X, float Y, float Distance)> share in places.GroupBy(static place => place.Gain).OrderBy(static share => share.Key))
         {

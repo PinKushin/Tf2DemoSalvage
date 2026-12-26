@@ -1,41 +1,53 @@
 # What a wall takes off a sound, in TF2 and here
 
-B1039, 2026-12-25. `b1023pyrostv.dem`, a SourceTV demo of itemtest: one pyro at (224, -528, -192) who fires a flare gun every two seconds. The probe
-`sound-wall` names the places around him by what the ported rule gives.
+B1039, 2026-12-25. `b1023pyrostv.dem`, a SourceTV demo of itemtest: one pyro at (224, -528, -192) who fires a flare gun (94 dB) at ticks 3457, 3593, 3725 and 3862, and again later. The
+probe `sound-wall` names the places around him by what the ported rule gives (radius 80).
+
+Each figure is an ear's gain: the least squares fit of the dry wave to that ear's recording. The wave is the viewer's own copy of the shot from a quiet place, both ears summed,
+so 1 is that copy's level and only figures of this file compare. "Both" is the root of the two squares added.
+
+**The device matters.** TF2 here plays to two speakers (`snd_surround_speakers 2`), the viewer to headphones unless told; the two share a sound between the ears by different laws. The
+viewer's figures below are with `+snd_surround_speakers 2`.
+
+## One place, TF2 and here
+
+The closed side room at (748.5, -177.5, -146.9), looking at yaw -3.7: all four edges hidden, 0.394 by the rule. TF2 with `dsp_off 1`, by `startmovie` at `host_framerate 30`; here by
+`--movie` over ticks 3400 to 4000.
+
+| | left | right | both |
+|---|---|---|---|
+| TF2, shots 1 to 4 | 0.085, 0.096, 0.062, 0.056 | 0.448, 0.485, 0.433, 0.462 | 0.456, 0.494, 0.437, 0.465 |
+| TF2, their mean | 0.075 | 0.457 | 0.463 |
+| here, three shots | 0.073, 0.075, 0.076 | 0.459, 0.460, 0.460 | 0.466 |
+
+TF2's shots scatter by 6 percent about their mean, since its recording has the room's hum at the shot's own level and the viewer's does not.
 
 ## The rule itself, in TF2 alone
 
-TF2's `snd_obscured_gain_dB` turns the effect off at 0, so one place and one demo answer the question with nothing of ours in it. The camera stood in the
-closed side room at (748.5, -177.5, -146.9), where the rule gives 0.394: all four edges hidden. `dsp_off 1`, `startmovie` at `host_framerate 30`. Each shot's
-own part of the recording is a least squares fit of the dry wave, left and right ear:
+The same place with `snd_obscured_gain_dB 0`, which turns the effect off:
 
-| `snd_obscured_gain_dB` | left | right | both |
+| | left | right | both |
 |---|---|---|---|
-| -2.70 (default), shot 1 | 0.085 | 0.448 | 0.456 |
-| shot 2 | 0.096 | 0.485 | 0.494 |
-| shot 3 | 0.062 | 0.433 | 0.437 |
-| shot 4 | 0.056 | 0.462 | 0.465 |
-| 0, shot 5 | 0.193 | 1.167 | 1.183 |
+| shot 5, same view | 0.193 | 1.167 | 1.183 |
+| shots 6 to 8, the view turned to yaw 12.8 | 0.717, 0.681, 0.635 | 1.027, 1.042, 1.028 | 1.253, 1.245, 1.208 |
 
-**The four average 0.463, which is 0.392 of 1.183; the ported rule gives 0.394.** The view turned after shot 5, which moves a sound between the ears, so the three shots after it are not used:
-their both-ear figures are 1.25, 1.24 and 1.21.
+**0.463 of 1.183 is 0.39; of the turned ones' mean 1.235, 0.375.** The rule gives 0.394. One shot has the same view, so this alone is good to about 6 percent; the table above is
+the closer check.
 
-## Here
+## Three places here, by the rule
 
-`--movie` over ticks 3400 to 4000, the shot's power over the hum in the 0.4 s after it, 16-bit samples, build `e734b2c7f`:
+The shot's root mean square over the hum in the 0.4 s after it, headphones, build `e734b2c7f`:
 
-| place | the rule | shot | of the open one |
-|---|---|---|---|
-| (224, -272, -90), in the open, 273 away | 1 | 5795 | |
-| (-416, -336, -90), two edges hidden, 676 away | 0.733 | 4143 | 0.715 |
-| (736, -144, -90), all four, 648 away | 0.394 | 2335 | 0.403 |
+| place | the rule | the rule and the distance | shot | of the open one |
+|---|---|---|---|---|
+| (224, -272, -90), in the open, 273 away | 1 | 1 | 5795 | |
+| (-416, -336, -90), two edges hidden, 676 away | 0.733 | 0.720 | 4143 | 0.715 |
+| (736, -144, -90), all four, 648 away | 0.394 | 0.388 | 2335 | 0.403 |
 
-By the rule and the distance the last column would be 0.720 and 0.388.
+## With TF2's reverb on
 
-## Beside each other, and what is left
+At (788.1, -267.7, -137), yaw 0, `dsp_off 0`, TF2's direct sound is 0.084 and 0.187 an ear, and copies as strong or stronger come after it: 0.22 in the right ear 63 ms behind and
+0.22 in the left 86 ms behind. The viewer's direct sound there is 0.200 and 0.416. With the reverb off the two agree (first table), so the reverb is what turns the direct sound down and puts the
+rest in its place. The viewer has none (B1020), and a sound in a small room is louder and drier here than in TF2.
 
-At the map's origin TF2's shot is 6000 and ours 5871. In the closed room at (788.1, -267.7, -137), with TF2's reverb on, TF2's is 1422 and ours 2219. The dry wave is in TF2's
-recording at 0.21 there, and later copies of it, 69 and 80 ms behind, are as loud: that is the room's reverb, which mixes the dry sound down and which this viewer has not got (B1020). So
-a sound in a small room is louder and drier here than in TF2.
-
-**Not measured:** the easing, a loop or a stream asked again, and a proximity voice; they are held by the disassembly and its tests.
+**Not measured:** the easing, a loop or a stream asked again, and a proximity voice; they are held by the disassembly and its tests. The shots that were compared are one sound on one map.

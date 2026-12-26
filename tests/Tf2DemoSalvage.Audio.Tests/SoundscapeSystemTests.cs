@@ -158,16 +158,20 @@ public sealed class SoundscapeSystemTests
         (left, right).ShouldBe((startedRight, startedLeft), "turned round, the ears swap");
     }
 
-    /// <remarks>A loop the map puts somewhere is behind its walls as any sound is, and is asked again as it plays (B1039); room tone is nowhere.</remarks>
-    [TestCase(true, 0.3935489f)]
-    [TestCase(false, 1f)]
-    public void Update_ALoopAWallComesBetween_IsTurnedDownWhereItHasAPlace(bool positioned, float share)
+    /// <remarks>
+    /// A loop the map puts somewhere is behind its walls as any sound is, and is asked again as it plays (B1039). Room tone is nowhere, and a
+    /// wave that does not loop is asked once, whatever the script calls it.
+    /// </remarks>
+    [TestCase(true, true, 0.3935489f)]
+    [TestCase(false, true, 1f)]
+    [TestCase(true, false, 1f)]
+    public void Update_ALoopAWallComesBetween_IsTurnedDownWhereItHasAPlace(bool positioned, bool repeats, float share)
     {
         Sink sink = new();
         ActiveLoops loops = new();
         bool walled = false;
         loops.Walls.Trace = (_, _) => (walled ? 0.5f : 1f, false);
-        SoundscapeSystem system = Playing(opens: true, positioned: positioned, loops: loops);
+        SoundscapeSystem system = Playing(opens: true, positioned: positioned, loops: loops, repeats: repeats);
         system.Update(sink, Origin, Right, now: 1d);
         system.Update(sink, Origin, Right, now: 100d);
         float whole = sink.Gains[^1];
@@ -378,8 +382,10 @@ public sealed class SoundscapeSystemTests
     /// <param name="positioned">Whether the loop plays at `position0`, an `info_target` 100 units along +X.</param>
     /// <param name="wave">The loop's wave, sound characters included.</param>
     /// <param name="loops">The channels it shares, a test's own to reach their walls.</param>
+    /// <param name="repeats">Whether the wave itself loops.</param>
     private static SoundscapeSystem Playing(
-        bool opens, global::System.Action? onAsk = null, bool positioned = false, string wave = "ambient/room.wav", ActiveLoops? loops = null)
+        bool opens, global::System.Action? onAsk = null, bool positioned = false, string wave = "ambient/room.wav", ActiveLoops? loops = null,
+        bool repeats = true)
     {
         string position = positioned ? "        \"position\"    \"0\"\n" : string.Empty;
         SoundscapeCatalog catalog = SoundscapeCatalog.Load(path => path switch
@@ -404,7 +410,7 @@ public sealed class SoundscapeSystemTests
             _ =>
             {
                 onAsk?.Invoke();
-                return opens ? new SoundSample(44100, 1, new float[441], Loops: true) : null;
+                return opens ? new SoundSample(44100, 1, new float[441], Loops: repeats) : null;
             },
             NullLogger.Instance)
         {

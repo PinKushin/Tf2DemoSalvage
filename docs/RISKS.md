@@ -50845,8 +50845,9 @@ The rules with their addresses are in `SoundObscuranceConformanceTests`, and wha
 **Ported** (`SoundObscurance`), for every channel: the demo's sounds, what the client makes, a close speaker's voice and a soundscape's placed loops.
 beta.71 had nothing of it, so it is no regression.
 
-*Measured* (`docs/measurements/2026-12-25-sound-behind-a-wall.md`): in TF2, from a closed room, a shot is 0.392 of itself with the effect turned off; the rule gives
-0.394. The easing and what is asked again are read, not measured. In a small room TF2 is quieter still, by its reverb (B1020).
+*Measured* (`docs/measurements/2026-12-25-sound-behind-a-wall.md`): from a closed room, TF2's reverb off and both on two speakers, a shot is 0.075 and 0.457 an ear in
+TF2 and 0.075 and 0.460 here. In TF2 alone it is 0.38 to 0.39 of itself with the effect turned off, where the rule gives 0.394. The easing and what is asked again are read, not measured.
+With its reverb on TF2's direct sound is under half of ours in that room (B1020).
 
 ## B1038 — every sound fell off with distance far too fast (2026-12-25) — FIXED
 
@@ -50868,7 +50869,7 @@ goldsrc's straight line instead (`0x18002a63b`), which was not ported either and
 function. As the curve never reaches 0, a one-shot too quiet to hear is now refused by its rounded volumes, which is most of B1021.
 
 *Tested*: values worked out from the disassembly in a separate program. *Measured* against TF2's own film of a flare gun across a room: within 7 percent, where
-before a shot could not be told from the room's hum (`docs/measurements/2026-12-25-sound-distance.md`). Nobody has listened to it. Sounds behind walls are still a little loud (B1039), and sounds in a room lack its reverb (B1020).
+before a shot could not be told from the room's hum (`docs/measurements/2026-12-25-sound-distance.md`). Nobody has listened to it. Sounds in a room lack its reverb (B1020).
 
 ## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
 

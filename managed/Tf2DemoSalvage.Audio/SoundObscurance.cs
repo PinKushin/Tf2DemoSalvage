@@ -79,7 +79,7 @@ public sealed class SoundObscurance
 
     /// <summary>A frame's channels are about to be asked (`S_Update`); the last frame's end is settled here.</summary>
     /// <param name="frameSeconds">
-    /// The sound frame's length, which `SetSoundFrametime` (<c>0x180018eb0</c>) sets and <c>0x180018fa0</c> answers: real time, a paused
+    /// The sound frame's length, which `SetSoundFrametime` (<c>0x180018f40</c>) sets and <c>0x180018fa0</c> answers: real time, a paused
     /// demo's too, or a movie's own while one records.
     /// </param>
     public void BeginFrame(float frameSeconds)

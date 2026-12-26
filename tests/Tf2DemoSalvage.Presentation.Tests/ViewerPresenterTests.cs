@@ -1558,6 +1558,21 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>`SetSoundFrametime` is real time, or a movie's own (B1039): a presenter not told of it never eases a sound, and says nothing.</remarks>
+    [Test]
+    public void SoundTime_WhateverTheDemosClock_IsTheFramesOwn()
+    {
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.Time.BeginFrame(1000d);
+
+            loader.Sound.SoundTime().ShouldBe(loader.Time.Now);
+            loader.Time.Now.ShouldBeGreaterThanOrEqualTo(1000d, "the control: the frame was a long one");
+        }
+    }
+
     [Test]
     public void MusicVolumes_FromAConfigBeforeAnyFrame_AreTheConfigsForEverySoundSystem()
     {
