@@ -242,7 +242,9 @@ logs=$(mktemp -d)
 # the compiler server down under a build that is running right now would break it; an orphan, by
 # contrast, has no living parent to break. The full shutdown stays at exit, where it always was, with
 # the old command as the fallback if pwsh is missing.
-trap 'pwsh -NoProfile -File "$here/reap-dotnet.ps1" >/dev/null 2>&1 || dotnet build-server shutdown >/dev/null 2>&1 || true' EXIT
+# And the cleaner's words, on a red run too: a script that deletes has them read.
+trap 'pwsh -NoProfile -File "$here/reap-dotnet.ps1" >/dev/null 2>&1 || dotnet build-server shutdown >/dev/null 2>&1 || true
+      wait; cat "$logs/clean-worktrees.log" 2>/dev/null || true' EXIT
 
 pwsh -NoProfile -File "$here/reap-dotnet.ps1" -SkipBuildServers || echo "reap-dotnet: could not run at start; continuing" >&2
 
@@ -2001,10 +2003,6 @@ run Tf2DemoSalvage.Viewer3D.Tests viewer    238
 pwsh -NoProfile -File "$here/clean-worktrees.ps1" -Go > "$logs/clean-worktrees.log" 2>&1 &
 
 run_all
-
-# A script that deletes has its words read.
-wait
-cat "$logs/clean-worktrees.log"
 
 echo
 echo "Phase 2 is NOT run here: it takes over the desktop and belongs inside run-exclusive.ps1."

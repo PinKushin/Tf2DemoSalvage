@@ -14,8 +14,8 @@
 # A tree kept on purpose, to compare with, is locked: `git worktree lock <path>`.
 #
 # Never: the main checkout, the one it runs from, T3's own (t3-*, a thread may sit in one), a locked one, one that a running process names, one in
-# the middle of a rebase, merge or bisect. tools/corpus/local is a junction to the only copy of the demos: the link is taken off first, and a worktree
-# where it is a real folder is left, since what is in it is nowhere else.
+# the middle of a rebase, merge or bisect. tools/corpus/local is a junction to the only copy of the demos: the link comes off before a worktree is
+# removed, and one where it is a real folder is never removed, since what is in it is nowhere else.
 param([switch] $Go, [double] $BuildHours = 24, [double] $RemoveDays = 3)
 
 $known = '(^|/)(bin|obj|TestResults)/$|^tools/native-audio/(speex|silk|celt)\.dll$|^\.claude/settings\.local\.json$|^tools/corpus/local/?$'
@@ -95,7 +95,7 @@ foreach ($tree in $trees | Select-Object -Skip 1) {
 
     try { $links = Get-ChildItem -LiteralPath $path -Recurse -Directory -Force -Attributes ReparsePoint -ErrorAction Stop } catch { "left, not all of it could be read  $path"; continue }
     if ($links | Where-Object { $_.FullName -ne $demos.FullName }) { "left, a link inside  $path"; continue }
-    if ($demos) { [IO.Directory]::Delete($demos.FullName, $false) }
+    try { if ($demos) { [IO.Directory]::Delete($demos.FullName, $false) } } catch { "left, the link to the demos would not come off  $path"; continue }
     $said = git -C $main worktree remove $path 2>&1
     if ($LASTEXITCODE -eq 0) { $removed++; "removed  $path" } else { "left, $said  $path" }
 }
