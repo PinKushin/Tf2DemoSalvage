@@ -970,7 +970,7 @@ public sealed partial class ViewerSession
     }
 
     /// <inheritdoc/>
-    public void MoreSound() => _presenter.MoreSound();
+    public void MoreSound(string part) => _presenter.MoreSound(part);
 
     /// <summary>Rebuild the projected world, if anything invalidated it.</summary>
     /// <remarks>

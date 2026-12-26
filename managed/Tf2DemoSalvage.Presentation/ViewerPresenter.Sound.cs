@@ -89,7 +89,11 @@ public sealed partial class ViewerPresenter
     }
 
     /// <summary>Paints the sound on where a frame runs long (<see cref="AudioOutput.ExtraUpdate"/>): cheap, and nothing on most calls.</summary>
-    public void MoreSound() => _audio?.ExtraUpdate();
+    /// <param name="part">The part of the frame that has just ended, for the log of a gap.</param>
+    public void MoreSound(string part) => _audio?.ExtraUpdate(part);
+
+    /// <summary>The speakers' output, for a test of what reaches it.</summary>
+    internal AudioOutput? Speakers => _audio;
 
     /// <summary>Steps the sound for this frame, with the ears wherever the camera is and in whoever's eyes it is (B483).</summary>
     /// <param name="tick">The transport's tick.</param>
@@ -135,8 +139,22 @@ public sealed partial class ViewerPresenter
     }
 
     /// <summary><see cref="PlaySounds(int, bool)"/> over a sink a test can read.</summary>
+    /// <remarks>
+    /// Under the paint's mutex from end to end, the room's settings with it. ponytail: a step longer than what is painted ahead would leave a gap,
+    /// where the engine lets go between two calls; the longest measured is a landing's, 93 ms, which begins from silence anyway.
+    /// </remarks>
     internal void PlaySoundsOver(IAudioSink output, Func<FreeCamera?> listener, Func<int?> listenerEyes, int tick, bool focused = true)
     {
+        lock (AudioOutput.Mutex)
+        {
+            PlaySoundsHeld(output, listener, listenerEyes, tick, focused);
+        }
+    }
+
+    private void PlaySoundsHeld(IAudioSink output, Func<FreeCamera?> listener, Func<int?> listenerEyes, int tick, bool focused)
+    {
+        output.PaintBy(_settingsOwner.SoundPainting);
+
         // The master gain first, so a change reaches what is already playing and a lost focus silences even a paused frame.
         output.MasterGain = _settingsOwner.MasterGain(focused);
 
@@ -319,6 +337,7 @@ public sealed partial class ViewerPresenter
         // A paused frame is frozen (D279): who is drawn speaking holds, though the voice plays on.
         // A sound-only caller has no window, and so no pause.
         _voice.Frozen = _viewerWindow is { } window && window.Frame().ViewerPaused;
+        _voice.MixAhead = _settingsOwner.SoundPainting.MixAhead;
         _voice.Scale = _settingsOwner.VoiceScale;
         _voice.Headphones = _settingsOwner.Headphones;
         _voice.LocalPlayer = client.Recorder;

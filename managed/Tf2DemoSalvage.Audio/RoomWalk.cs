@@ -353,8 +353,9 @@ internal sealed class RoomWalk
         }
         else if (_last is { } last && StillTheLast(last))
         {
-            // Its preset still, but after a clear, which forgets the number: above the engine, which writes none here (docs/ABOVE-VALVE.md).
-            Preset = last.Preset;
+            // Its preset still. After a clear, which forgets the number, it is given back: above the engine, which writes none here
+            // (docs/ABOVE-VALVE.md).
+            Preset = Preset == 0 ? last.Preset : Preset;
         }
         else if (_low == 0 || _shape.Height <= _low || (float)_low / _shape.Height >= 0.8f)
         {

@@ -203,6 +203,39 @@ public sealed class ViewerSessionTests
             name,
             repeat);
 
+    /// <summary>What the frame calls between its stages reaches the speakers' output (B1020 review 3), on OpenAL's null device.</summary>
+    [Test]
+    public void MoreSound_FromTheSession_ReachesTheSpeakers()
+    {
+        // Before the library is first opened: nothing else in this assembly opens it.
+        Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", "null");
+        using Rig rig = Build();
+        rig.Session.Presenter.OpenAudio();
+
+        if (rig.Session.Presenter.Speakers is not { } speakers)
+        {
+            Assert.Ignore("no OpenAL device could be opened, not even the null one");
+            return;
+        }
+
+        rig.Session.MoreSound("the first");
+        rig.Session.MoreSound("the second");
+
+        speakers.LongestPart.ShouldBe("the second");
+    }
+
+    /// <summary>The frame's sounds hand the output the watcher's `snd_mixahead` and `snd_mix_async`.</summary>
+    [Test]
+    public void PlaySoundsOver_TheWatchersPaint_IsHandedOver()
+    {
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, MixAhead = 0.05f, MixAsync = false });
+        using AudioOutput output = AudioOutput.InMemory(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        rig.Session.Presenter.PlaySoundsOver(output, static () => null, static () => null, tick: 0);
+
+        output.Painting.ShouldBe(new SoundPainting(0.05f, Apart: false));
+    }
+
     // ---- the render switches ----
 
     [Test]

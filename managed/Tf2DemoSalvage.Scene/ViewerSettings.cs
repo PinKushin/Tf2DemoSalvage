@@ -950,6 +950,18 @@ public sealed record ViewerSettings
     /// <summary>`snd_disable_mixer_duck`, default 0: on, a voice line does not turn the map's ambience down (B1019).</summary>
     public bool DisableMixerDuck { get; init; } = (int)EngineConVars.ByName(DisableMixerDuckCommand).Number != 0;
 
+    /// <summary>`snd_mixahead`, default 0.1: how many seconds of sound are painted ahead of the speaker (D304).</summary>
+    public float MixAhead { get; init; } = EngineConVars.ByName(MixAheadCommand).Number;
+
+    /// <summary>Command name for <see cref="MixAhead"/>.</summary>
+    public const string MixAheadCommand = "snd_mixahead";
+
+    /// <summary>`snd_mix_async`: the sound is painted on a thread of its own. On, where TF2's default is 0 (D304, docs/ABOVE-VALVE.md).</summary>
+    public bool MixAsync { get; init; } = true;
+
+    /// <summary>Command name for <see cref="MixAsync"/>.</summary>
+    public const string MixAsyncCommand = "snd_mix_async";
+
     /// <summary>`dsp_off`, default 0: on, no room has an echo and the water does not muffle (B1020).</summary>
     public bool RoomEffectOff { get; init; } = (int)EngineConVars.ByName(RoomEffectOffCommand).Number != 0;
 
@@ -1469,6 +1481,16 @@ public sealed record ViewerSettings
             settings = settings with { DisableMixerDuck = mixerDuckOff != 0 };
         }
 
+        if (ReadNumber(values, MixAheadCommand) is { } mixAhead)
+        {
+            settings = settings with { MixAhead = mixAhead };
+        }
+
+        if (Read(values, MixAsyncCommand) is { } mixAsync)
+        {
+            settings = settings with { MixAsync = mixAsync != 0 };
+        }
+
         if (Read(values, RoomEffectOffCommand) is { } roomOff)
         {
             settings = settings with { RoomEffectOff = roomOff != 0 };
@@ -1961,6 +1983,8 @@ public sealed record ViewerSettings
         (DuckerReleaseTimeCommand, s => EngineFloat(s.DuckerReleaseTime)),
         (DuckerThresholdCommand, s => EngineFloat(s.DuckerThreshold)),
         (DisableMixerDuckCommand, s => Switch(s.DisableMixerDuck)),
+        (MixAheadCommand, s => EngineFloat(s.MixAhead)),
+        (MixAsyncCommand, s => Switch(s.MixAsync)),
         (RoomEffectOffCommand, s => Switch(s.RoomEffectOff)),
         (RoomEffectSlowCpuCommand, s => Switch(s.RoomEffectSlowCpu)),
         (RoomEffectStereoCommand, s => Switch(s.RoomEffectStereo)),

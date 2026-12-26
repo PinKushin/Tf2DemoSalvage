@@ -435,7 +435,7 @@ public sealed class VoicePresenter : IDisposable
     private int _handedOn;
 
     /// <summary>`snd_mixahead`, which `S_Update` paints ahead of the device.</summary>
-    private static float MixAhead => EngineConVars.ByName("snd_mixahead").Number;
+    public float MixAhead { get; set; } = EngineConVars.ByName("snd_mixahead").Number;
 
     /// <summary>
     /// One `S_Update`: the frame's paints (<see cref="SoundPaint"/>), each read from every channel whose sound plays

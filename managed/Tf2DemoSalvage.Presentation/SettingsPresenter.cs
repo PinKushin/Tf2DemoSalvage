@@ -348,6 +348,9 @@ public sealed class SettingsPresenter
     /// <summary>`snd_disable_mixer_duck`: no mix group ducks another (B1019).</summary>
     public bool DisableMixerDuck => _settings.DisableMixerDuck;
 
+    /// <summary>`snd_mixahead` and `snd_mix_async` (D304).</summary>
+    public SoundPainting SoundPainting => new(_settings.MixAhead, _settings.MixAsync);
+
     /// <summary>The room effect's ConVars (B1020).</summary>
     public RoomSettings RoomEffect => new(
         _settings.RoomEffectOff, _settings.RoomEffectSlowCpu, _settings.RoomEffectStereo, _settings.RoomEffectVolume,

@@ -358,7 +358,7 @@ public sealed class FrameSequenceTests
         /// <summary>The stage each <see cref="MoreSound"/> came after.</summary>
         public List<string> SoundAfter { get; } = [];
 
-        public void MoreSound() => SoundAfter.Add(Ran[^1]);
+        public void MoreSound(string part) => SoundAfter.Add(Ran[^1]);
 
         public void HostFrame(bool open) => Ran.Add(open ? "HostFrame open" : "HostFrame close");
 

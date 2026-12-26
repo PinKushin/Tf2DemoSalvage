@@ -1,9 +1,8 @@
 using System;
 using System.Diagnostics;
+using System.Threading;
 
 using Microsoft.Extensions.Logging;
-
-using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Audio;
 
@@ -35,8 +34,6 @@ public sealed partial class AudioOutput
     /// <summary>The mean frame time a paint runs ahead by, besides `snd_mixahead`.</summary>
     private float _estimate;
 
-    private static float MixAhead => EngineConVars.ByName("snd_mixahead").Number;
-
     /// <summary>Whether a movie takes the paint in the speaker's place (<see cref="OpenMovie"/>).</summary>
     private bool Recording { get; set; }
 
@@ -51,8 +48,12 @@ public sealed partial class AudioOutput
     public static AudioOutput OpenMovie(AudioOutput? playing, ILogger log)
     {
         AudioOutput movie = playing ?? InMemory(log);
-        movie.Recording = true;
-        movie._speaker?.Clear();
+
+        lock (Mutex)
+        {
+            movie.Recording = true;
+            movie._speaker?.Clear();
+        }
 
         return movie;
     }
@@ -114,42 +115,133 @@ public sealed partial class AudioOutput
     private void PaintAhead(float frameTime)
     {
         _estimate = (_estimate * 0.9f) + (frameTime * 0.1f);
-        _paintedAt = Stopwatch.GetTimestamp();
+        _paintedAt = Clock.GetTimestamp();
 
         if (_speaker is not { } speaker || Recording)
         {
             return;
         }
 
-        Fill(speaker, _estimate + MixAhead);
+        if (Painting.Apart)
+        {
+            _painter ??= new SoundPainter(PaintApart, _log);
+
+            // What a clear left silent begins with this frame's sounds, not at the thread's next turn.
+            if (speaker.Silent)
+            {
+                Fill(speaker, _estimate + Painting.MixAhead);
+            }
+        }
+        else
+        {
+            StopPainter();
+            Fill(speaker, _estimate + Painting.MixAhead);
+        }
+
+        PartDone("the sound");
 
         if (speaker.Gaps != _gaps)
         {
             _gaps = speaker.Gaps;
-            _log.LogInformation("{Message}", $"sound: played dry before this frame, {_gaps} times so far; the last frame took {frameTime * 1000f:0} ms");
+            _log.LogInformation(
+                "{Message}",
+                $"sound: played dry before this frame, {_gaps} times so far; the last frame took {frameTime * 1000f:0} ms, its longest part {_longest.Part}, " +
+                $"{_longest.Milliseconds:0} ms; the paint {(_painter is { } apart ? $"has a thread, whose longest turn was {apart.LongestTurn():0} ms" : "is the frame's")}");
         }
+
+        _longest = default;
+    }
+
+    /// <summary>The engine's sound mutex (<c>I:0x1804a4850</c>), one for every output: whoever reads or writes what the paint does holds it.</summary>
+    /// <remarks>
+    /// The engine takes it a call at a time. Here a frame takes it once for all its sounds (`ViewerPresenter.PlaySoundsOver`), so no paint falls
+    /// between two that start together; the methods that are called outside that take it themselves.
+    /// </remarks>
+    public static Lock Mutex { get; } = new();
+
+    /// <summary>The watcher's settings of the paint.</summary>
+    public SoundPainting Painting { get; set; } = SoundPainting.Default;
+
+    /// <inheritdoc/>
+    void IAudioSink.PaintBy(SoundPainting painting) => Painting = painting;
+
+    /// <summary>`snd_mix_async`'s thread, or null while the frame paints.</summary>
+    private SoundPainter? _painter;
+
+    /// <summary>One turn of the thread's.</summary>
+    /// <param name="ahead">The seconds it is to be ahead by, besides `snd_mixahead`: as long as its last turn took.</param>
+    private void PaintApart(float ahead)
+    {
+        lock (Mutex)
+        {
+            // Nothing before the first `S_Update`, nor between a clear and the next, whose sounds are then painted from their start.
+            if (_disposed || _painter is null || _paintedAt == 0 || Recording || _speaker is not { } speaker)
+            {
+                return;
+            }
+
+            Fill(speaker, ahead + Painting.MixAhead);
+        }
+    }
+
+    /// <summary>Ends the thread: what it had still to paint it does not.</summary>
+    private void StopPainter()
+    {
+        _painter?.End();
+        _painter = null;
     }
 
     /// <summary>
     /// `S_ExtraUpdate` (<c>I:0x18002ba60</c>), which TF2 calls between the parts of a frame ("Make sure sound doesn't stutter",
     /// `viewrender.cpp:5135`): paints on, over what plays as the last `S_Update` left it, once most of what that painted has been heard. A movie's
-    /// paint is its own.
+    /// paint is its own, and so is the thread's.
     /// </summary>
-    /// <remarks>So a long frame leaves a gap only where one part of it is itself longer than what is painted ahead.</remarks>
-    public void ExtraUpdate()
+    /// <param name="part">The part of the frame that has just ended, for the log of a gap.</param>
+    /// <remarks>
+    /// By `snd_mixahead` alone, without the mean frame `S_Update` adds (<c>0x18002bbbd</c>). So without the thread a long frame leaves a gap only
+    /// where one part of it is itself longer than what is painted ahead.
+    /// </remarks>
+    public void ExtraUpdate(string part = "")
     {
+        PartDone(part);
+
         // No `S_Update` yet: the engine's listener is still at 0, and it returns.
-        if (_disposed || _paintedAt == 0 || _speaker is not { } speaker || Recording ||
-            !SoundPaint.ExtraDue((float)Stopwatch.GetElapsedTime(_paintedAt).TotalSeconds, MixAhead))
+        if (_disposed || _paintedAt == 0 || _painter is not null || _speaker is not { } speaker || Recording ||
+            !SoundPaint.ExtraDue((float)Clock.GetElapsedTime(_paintedAt).TotalSeconds, Painting.MixAhead))
         {
             return;
         }
 
-        _paintedAt = Stopwatch.GetTimestamp();
-        Fill(speaker, MixAhead);
+        _paintedAt = Clock.GetTimestamp();
+        Fill(speaker, Painting.MixAhead);
     }
 
-    /// <summary>When the last `S_Update` or <see cref="ExtraUpdate"/> painted (<c>I:0x1804a65e0</c>), or 0 before one.</summary>
+    /// <summary>Notes how long a part of the frame took, since the last one ended.</summary>
+    private void PartDone(string part)
+    {
+        long now = Stopwatch.GetTimestamp();
+        double took = _partAt == 0 ? 0d : Stopwatch.GetElapsedTime(_partAt, now).TotalMilliseconds;
+        _longest = took > _longest.Milliseconds ? (part, took) : _longest;
+        _partAt = now;
+    }
+
+    private long _partAt;
+
+    /// <summary>The longest part since the last frame's sounds.</summary>
+    private (string? Part, double Milliseconds) _longest;
+
+    /// <summary>For a test: <see cref="_longest"/>'s name.</summary>
+    internal string? LongestPart => _longest.Part;
+
+    /// <summary>For a test: how many blocks wait at the speaker.</summary>
+    internal int Queued => _speaker?.Queued() ?? 0;
+
+    /// <summary>The clock <see cref="ExtraUpdate"/> goes by, a test's own where it has one.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>
+    /// When the last `S_Update` or <see cref="ExtraUpdate"/> painted (<c>I:0x1804a65e0</c>), or 0 before one and from a clear to the next.
+    /// </summary>
     private long _paintedAt;
 
     /// <summary>`S_Update_Guts`: paints until so many seconds are queued.</summary>
@@ -168,6 +260,7 @@ public sealed partial class AudioOutput
     /// <summary>`S_ClearBuffer`: nothing painted is left to hear, and the next paint starts from silence.</summary>
     private void ClearPaint()
     {
+        _paintedAt = 0;
         _speaker?.Clear();
         _room.Reset();
         _facing.Reset();

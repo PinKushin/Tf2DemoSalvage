@@ -200,6 +200,13 @@ public interface IAudioSink
         // A sink that mixes nothing has no channel to mix.
     }
 
+    /// <summary>Hands over the watcher's settings of the paint, before each frame's starts.</summary>
+    /// <param name="painting">The settings.</param>
+    public void PaintBy(SoundPainting painting)
+    {
+        // A sink that mixes nothing paints nothing.
+    }
+
     /// <summary>Hands over TF2's room effect (B1020), before each frame's starts: one for every output.</summary>
     /// <param name="room">The effect, or null for none.</param>
     /// <param name="listener">Where the ears are, which decides how much of each sound goes through it.</param>

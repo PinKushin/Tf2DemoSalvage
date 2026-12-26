@@ -288,6 +288,19 @@ public sealed class RoomWalkConformanceTests
         walk.Preset.ShouldBe(60);
     }
 
+    /// <summary>A walk still in the last room writes no preset over the one there is, as the engine's does not (<c>0x180022f0f</c>): only a cleared one is given back.</summary>
+    [Test]
+    public void Settle_InARoomLikeTheLast_LeavesThePresetThereIs()
+    {
+        RoomWalk walk = new(Presets());
+        Walk(walk, new Vector3(0, 0, 64), 1.0, Small);
+        walk.Preset = 77;
+
+        walk.Settle(new Vector3(3000, 0, 64), 2.0, new Box(new Vector3(2850, -250, 0), new Vector3(3150, 250, 200)).Trace);
+
+        walk.Preset.ShouldBe(77);
+    }
+
     /// <summary>A frame ends at a room it sees, so the walk that found one is judged a frame later than the walk that found none.</summary>
     [Test]
     public void Step_ARoomInSight_EndsTheFrame()

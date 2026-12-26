@@ -131,6 +131,9 @@ internal sealed unsafe class SpeakerStream : IDisposable
     /// <summary>Whether it has been fed since it was last cleared, so that standing still is a gap.</summary>
     private bool _playing;
 
+    /// <summary>Whether nothing has been queued since it was opened or last cleared.</summary>
+    public bool Silent => !_playing;
+
     /// <summary>Stops at once and forgets what is queued: `S_ClearBuffer`.</summary>
     public void Clear()
     {

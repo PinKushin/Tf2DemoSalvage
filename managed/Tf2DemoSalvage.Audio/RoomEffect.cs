@@ -139,10 +139,14 @@ public sealed class RoomEffect
         get => _level;
         set
         {
-            _level = value;
+            // Set as a level loads, outside any frame's sounds, while the paint's thread can be in here.
+            lock (AudioOutput.Mutex)
+            {
+                _level = value;
 
-            // A change of level stops every sound (`S_StopAllSounds`), and the first room there is a landing's.
-            Clear();
+                // A change of level stops every sound (`S_StopAllSounds`), and the first room there is a landing's.
+                Clear();
+            }
         }
     }
 
@@ -209,7 +213,7 @@ public sealed class RoomEffect
         Asked = Last(watcher.Room, _watcher.Room, null, null, Asked);
         Player = Last(watcher.Player, _watcher.Player, recorded.Player, _recorded.Player, Player);
 
-        bool another = recorded != _recorded;
+        RecordedRoomConVars was = _recorded;
 
         if (soundscape.Started != _soundscapes)
         {
@@ -220,9 +224,15 @@ public sealed class RoomEffect
 
         (_watcher, _recorded, _soundscapes) = (watcher, recorded, soundscape.Started);
 
-        if (another)
+        // Each ConVar that is set changes its own limit, and the room's others stand.
+        if (recorded != was)
         {
-            _mix = MixUnmeasured();
+            (float near, float far, float quiet, float drop) = MixUnmeasured();
+            _mix = (
+                Nullable.Equals(recorded.MixMin, was.MixMin) ? _mix.Near : near,
+                Nullable.Equals(recorded.MixMax, was.MixMax) ? _mix.Far : far,
+                Nullable.Equals(recorded.DecibelsMin, was.DecibelsMin) ? _mix.Quiet : quiet,
+                Nullable.Equals(recorded.MixDrop, was.MixDrop) ? _mix.Drop : drop);
         }
     }
 
@@ -362,6 +372,14 @@ public sealed class RoomEffect
             if (Asked == AutomaticRoom && !SlowCpu)
             {
                 _walk.Settle(ears, HostTime, level);
+            }
+
+            // Its limits now, for what starts this frame: the change itself, which sets them, is the paint's, after the starts.
+            int landing = Asked == AutomaticRoom ? Automatic : Asked;
+
+            if (!SlowCpu && landing > 0 && landing < Presets.Count)
+            {
+                _mix = MixOf(landing);
             }
         }
 

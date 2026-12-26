@@ -574,6 +574,12 @@ public sealed class ViewerSettingsTests
         set.DuckerThreshold.ShouldBe(0.5f);
         set.DisableMixerDuck.ShouldBeTrue();
 
+        // The paint's thread is on, where TF2's `snd_mix_async` is 0 (D304).
+        (defaults.MixAhead, defaults.MixAsync).ShouldBe((0.1f, true));
+        File.WriteAllText(file, "snd_mixahead 0.05\nsnd_mix_async 0\n");
+        ViewerSettings paint = ViewerSettings.Load(file);
+        (paint.MixAhead, paint.MixAsync).ShouldBe((0.05f, false));
+
         File.WriteAllText(file, "dsp_off 1\n");
         ViewerSettings off = ViewerSettings.Load(file);
         (off.RoomEffectOff, off.RoomEffectSlowCpu).ShouldBe((true, false));

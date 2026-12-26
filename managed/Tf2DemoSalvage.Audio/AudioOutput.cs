@@ -549,7 +549,8 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
         {
             // ponytail: a block behind, because its reader steps by the wall clock and this paint by the device's, and a reader a block
             // short would leave a gap. One clock for both would need the voice presenter to ask this sink what it is about to paint.
-            _startAt[id] = Painted + SoundPaint.BufferSamples;
+            // With the paint's own thread, four more: it can have the queue full, thirteen blocks, where the reader keeps nine ahead.
+            _startAt[id] = Painted + (SoundPaint.BufferSamples * (Painting.Apart ? 5 : 1));
         }
         else
         {
@@ -1217,8 +1218,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <summary>Frees anything that has finished playing.</summary>
     /// <returns>How many sounds were reclaimed.</returns>
     /// <remarks>
-    /// **Called by the owner rather than on a timer**, because this type has no thread of its own.
-    /// A viewer already has a frame loop and that is the natural place; a sound that finishes
+    /// **Called by the owner rather than on a timer.** A viewer already has a frame loop and that is the natural place; a sound that finishes
     /// between calls simply stays allocated until the next one, which costs a handle and not a
     /// glitch.
     /// </remarks>
@@ -1255,12 +1255,16 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        _playing.Clear();
-        _byId.Clear();
-        _startAt.Clear();
-        _freeAt.Clear();
-        Array.Clear(_slots);
-        ClearPaint();
+        // A demo that opens or closes calls it outside a frame's sounds.
+        lock (Mutex)
+        {
+            _playing.Clear();
+            _byId.Clear();
+            _startAt.Clear();
+            _freeAt.Clear();
+            Array.Clear(_slots);
+            ClearPaint();
+        }
     }
 
     /// <inheritdoc/>
@@ -1395,10 +1399,15 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
             return;
         }
 
-        // The room is not this output's: the next one plays in it, and a movie's own is closed beside the speakers'.
-        _roomEffect = null;
-        StopAll();
-        _speaker?.Dispose();
-        _disposed = true;
+        lock (Mutex)
+        {
+            StopPainter();
+
+            // The room is not this output's: the next one plays in it, and a movie's own is closed beside the speakers'.
+            _roomEffect = null;
+            StopAll();
+            _speaker?.Dispose();
+            _disposed = true;
+        }
     }
 }

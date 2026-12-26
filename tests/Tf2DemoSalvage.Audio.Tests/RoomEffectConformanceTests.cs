@@ -368,6 +368,51 @@ public sealed class RoomEffectConformanceTests
     }
 
     /// <summary>
+    /// What a jump's landing starts has the limits of the room it lands in, whichever way it went (B1020 review 3), from the first start on: the
+    /// paint that fades the room itself in comes after the frame's starts. From the small room, 0.7, to the large, 0.5, and the other way.
+    /// </summary>
+    [TestCase(false, 5000f, 0.5f)]
+    [TestCase(true, 5000f, 0.5f)]
+    [TestCase(false, 0f, 0.7f)]
+    [TestCase(true, 0f, 0.7f)]
+    public void Land_InAnotherRoomThanTheLast_StartsWithTheLandingsLimits(bool back, float to, float most)
+    {
+        RoomEffect effect = Boxes();
+        effect.Obey(new RoomSettings(false, false, false, 1f), default, Heard(1, 1));
+        float from = to > 0f ? 0f : 5000f;
+        effect.Land((from, 0f, 64f));
+        effect.Poll();
+        effect.Limits(90).Far.ShouldNotBe(most, "the control: the room left");
+
+        if (back)
+        {
+            effect.Clear();
+        }
+        else
+        {
+            effect.Landing = true;
+        }
+
+        effect.Land((to, 0f, 64f));
+
+        effect.Limits(90).Far.ShouldBe(most);
+    }
+
+    /// <summary>One ConVar a recording sets changes one: the others stay as the measured room left them.</summary>
+    [Test]
+    public void Obey_OneRecordedLimitInAMeasuredRoom_LeavesTheOthers()
+    {
+        RoomEffect effect = Boxes();
+        effect.Obey(new RoomSettings(false, false, false, 1f), default, Heard(1, 1));
+        effect.Land((5000f, 0f, 64f));
+        (effect.Limits(90).Near, effect.Limits(90).Far).ShouldBe((0.1f, 0.5f), "the control: the large room's own");
+
+        effect.Obey(new RoomSettings(false, false, false, 1f), new RecordedRoomConVars { MixMin = 0.3f }, Heard(1, 1));
+
+        (effect.Limits(90).Near, effect.Limits(90).Far).ShouldBe((0.3f, 0.5f));
+    }
+
+    /// <summary>
     /// The same on the device, where a seek silences everything in the middle of its frame: half of the loop goes through the room it began in,
     /// where 0.7 of any other sound goes through the landing's. In one ear, so the room gives it back halved.
     /// </summary>

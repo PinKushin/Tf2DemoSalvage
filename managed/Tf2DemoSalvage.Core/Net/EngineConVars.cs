@@ -242,6 +242,9 @@ public static class EngineConVars
         // engine.dll FUN_180001bf0: "0.1", flags 0x80. How far `S_Update` paints ahead of the device (SoundPaint).
         new("snd_mixahead", "0.1", Replicated: false, Cheat: false),
 
+        // engine.dll 0x180001bb0: "0", flags 0. A thread for the paint; the viewer's own default is 1 (`ViewerSettings.MixAsync`, D304).
+        new("snd_mix_async", "0", Replicated: false, Cheat: false),
+
         // **The client voice path's own** (`VoiceChannels` and `VoicePresenter`), read from engine.dll's registrations (VoiceConVarConformanceTests).
         new("voice_enable", "1", Replicated: false, Cheat: false),
         new("voice_maxgain", "10", Replicated: false, Cheat: false),

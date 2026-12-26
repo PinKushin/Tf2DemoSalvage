@@ -77,8 +77,12 @@ public interface IFrameSteps
     public void Draw(FrameOverlay overlay);
 
     /// <summary>Paint the sound on if this frame is running long, between its stages.</summary>
-    /// <remarks>Valve: `engine->Sound_ExtraUpdate()`, seven times in a frame's render (`viewrender.cpp:1456` to `:5613`). Nothing where there is no sound.</remarks>
-    public void MoreSound()
+    /// <param name="part">The stage that has just ended, for the log of a gap.</param>
+    /// <remarks>
+    /// Valve: `engine->Sound_ExtraUpdate()`, called from seven places inside its render (`viewrender.cpp:1456` to `:5613`). These are between the
+    /// frame's stages instead, so a long stage is not broken up as TF2's render is. Nothing where the paint has its own thread, or there is no sound.
+    /// </remarks>
+    public void MoreSound(string part)
     {
         // No sound to paint on.
     }
@@ -154,23 +158,23 @@ public static class FrameSequence
         // A capture it asks for is still of THIS frame's draw: `CaptureNextFrame` fires on present.
         // Between the stages `MoreSound`, but before the listener, whose own step paints.
         long capture = Time(steps.TakeShot);
-        steps.MoreSound();
+        steps.MoreSound("the seek or the shot");
         long advance = Time(steps.Simulate);
-        steps.MoreSound();
+        steps.MoreSound("the demo's step");
 
         // A queued draw's wait is inside the camera stage, at its pose, and has its own `camera wait` part (B581 rung 2).
         long camera = Time(steps.PlaceCamera);
         long sound = Time(steps.UpdateListener);
         long project = Time(steps.ProjectWorld);
-        steps.MoreSound();
+        steps.MoreSound("the world");
 
         long hudAt = Stopwatch.GetTimestamp();
         FrameOverlay overlay = steps.BuildOverlay();
         long hud = Stopwatch.GetTimestamp() - hudAt;
-        steps.MoreSound();
+        steps.MoreSound("the HUD");
 
         long draw = Time(() => steps.Draw(overlay));
-        steps.MoreSound();
+        steps.MoreSound("the draw");
 
         return new FramePhases(
             Sound: sound,
