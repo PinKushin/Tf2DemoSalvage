@@ -227,6 +227,7 @@ public static class EngineConVars
         new("dsp_enhance_stereo", "0", Replicated: false, Cheat: false),
         new("dsp_volume", "1.0", Replicated: false, Cheat: false),
         new("dsp_room", "0", Replicated: false, Cheat: false),
+        new("room_type", "0", Replicated: false, Cheat: false),
         new("dsp_water", "14", Replicated: false, Cheat: false),
         new("dsp_spatial", "40", Replicated: false, Cheat: false),
         new("dsp_player", "0", Replicated: false, Cheat: false),

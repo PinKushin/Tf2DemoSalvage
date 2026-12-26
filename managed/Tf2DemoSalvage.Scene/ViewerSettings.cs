@@ -980,6 +980,9 @@ public sealed record ViewerSettings
     /// <summary>Command name for <see cref="RoomEffectRoom"/>.</summary>
     public const string RoomEffectRoomCommand = "dsp_room";
 
+    /// <summary>`room_type`, an older name of `dsp_room` (engine.dll `0x18003fa74`, B1020). Where a config has both, TF2 obeys the later and this `dsp_room`.</summary>
+    public const string RoomTypeCommand = "room_type";
+
     /// <summary>`dsp_water`, default 14: the preset of everything heard under water (B1020).</summary>
     public int RoomEffectWater { get; init; } = (int)EngineConVars.ByName(RoomEffectWaterCommand).Number;
 
@@ -1488,7 +1491,7 @@ public sealed record ViewerSettings
 
         settings = settings with
         {
-            RoomEffectRoom = Read(values, RoomEffectRoomCommand) ?? settings.RoomEffectRoom,
+            RoomEffectRoom = Read(values, RoomEffectRoomCommand) ?? Read(values, RoomTypeCommand) ?? settings.RoomEffectRoom,
             RoomEffectWater = Read(values, RoomEffectWaterCommand) ?? settings.RoomEffectWater,
             RoomEffectSpatial = Read(values, RoomEffectSpatialCommand) ?? settings.RoomEffectSpatial,
             RoomEffectPlayer = Read(values, RoomEffectPlayerCommand) ?? settings.RoomEffectPlayer,

@@ -66,6 +66,18 @@ public sealed class ViewerSettingsTests
         ViewerSettings.Load(file).FullScreenMode.ShouldBe(FullScreenMode.Exclusive);
     }
 
+    /// <summary>`room_type` is another name of `dsp_room`, which has the last word where a file has both (B1020).</summary>
+    [TestCase("room_type 14", 14)]
+    [TestCase("room_type 14\ndsp_room 1", 1)]
+    [TestCase("", 0)]
+    public void Load_ARoomByItsOlderName_IsTheRoom(string config, int room)
+    {
+        string file = Path.Combine(_folder, "settings.cfg");
+        File.WriteAllText(file, config);
+
+        ViewerSettings.Load(file).RoomEffectRoom.ShouldBe(room);
+    }
+
     [Test]
     public void Save_IntoAMissingNestedFolder_CreatesTheFolder()
     {

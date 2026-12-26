@@ -51269,18 +51269,22 @@ wave loops, has a sentence, or answers its source's `+0x68` (not read). A static
 distance is dropped since B1038 (`SoundPresenter.Start`), but not one that the mix groups (B1019) take there: at a freeze cam's 0.01 a sound below about 0.6 of full rounds to 0 (by arithmetic, `SpeakerVolume.Quantize`), holds its channel, and a long one is heard when the
 freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it in `AudioOutput.Start` after the channel is taken; music at `snd_musicvolume 0` (B545) is the case to settle.
 
-## B1052 — five parts of TF2's room effect are not built, none of which TF2 itself reaches (2026-12-26) — OPEN
+## B1052 — parts of TF2's room effect are not built, none of which TF2 itself reaches (2026-12-26) — OPEN
 
 Every stage a preset can hold is built, with `duration`, and so is each preset of TF2's file (B1020). **Not built**:
 
 - **A chain that is not `LINEAR`**: stages side by side, fed back or moving one another (nine ways; `PSET_GetNext`, `G:0x18003c630`). No preset in TF2's file asks for one, and one in a user's own file plays in a row.
 - **`dsp_facingaway`**, off by default: a second effect for sounds that face away. No sound TF2 is known to send has the character it needs beside it.
 - **`dsp_speaker`**: its preset, 50, is empty in TF2's file, so a sound from a speaker only misses two volumes, 0.7 dry and 0.43 into the room.
-- **`room_type`**, another name of `dsp_room`; and a four-tap line inside a moving one, whose taps the engine moves differently (`I:0x180035720`), in no preset either.
+- **A four-tap line inside a moving one**, whose taps the engine moves differently (`I:0x180035720`), in no preset either.
+- **`room_type` where a config has `dsp_room` too**: TF2 obeys whichever came last, the viewer `dsp_room`. Alone it is `dsp_room`.
+- **`dsp_dist_min` and `dsp_dist_max`**, 0 and 1,440: cheats, and a recording that says others is not obeyed. Nor are its `dsp_vol_2ch`, `dsp_facingaway` and `dsp_speaker`.
+- **A measured room's chorus, pitch slice, envelope, wave and gate** are the template's own; the engine blends those too, by the room's size. No template of TF2's has one.
 - **`COM_Parse`'s breaks**: the engine's reader of the presets' file also ends a word at `( ) ' :` and takes a quoted brace for a word; ours reads it as every other script. TF2's file has neither.
 
 What `dsp_room`, `dsp_player` or a map's own soundscape can name (32 to 37, 39, 44 to 48, 101, 134, 135) is held by hand arithmetic from the disassembly (`DspEffectsConformanceTests`) and was not compared with a
-film. TF2's own code sets `dsp_player` to 0 alone (*read*, `D:/ghidra-proj/b1020/b1020-engine.md` 3.3 to 3.5).
+film. **Voice chat** needs nothing: the engine plays it from the view entity at 60 dB (finding 31, `VoiceSE_StartChannel`), so it has that entity's 12 units and a quiet sound's share, and here
+by the same rule. TF2's own code sets `dsp_player` to 0 alone (*read*, `D:/ghidra-proj/b1020/b1020-engine.md` 3.3 to 3.5).
 
 ## B1051 — after a seek, the loops of a soundscape take the echo of the room they land in, not of the one they began in (2026-12-26) — FIXED for the recorder's own eyes (branch `fix/b1020-room-echo`), OPEN for any other view
 
