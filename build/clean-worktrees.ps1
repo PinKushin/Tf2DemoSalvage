@@ -8,8 +8,8 @@
 #    but what is known to be copied or made again. `git worktree remove` without --force. No branch is touched.
 #
 # **Still** is the newest FILE of its build output and test results, and git's own index and HEAD log. A folder's time does not do: it moves only
-# when something directly in it comes or goes, so a tree rebuilt a second ago read as weeks old (review of 2026-12-26). A gate or a test run writes
-# one of these, so a tree somebody works in is never still for a day, whatever its command line says.
+# when something directly in it comes or goes, so a tree rebuilt a second ago read as weeks old (review of 2026-12-26). A build of something new, a
+# test run and a commit each write one of these. A build that is up to date writes none, so a folder is renamed before it goes, which fails in use.
 #
 # A tree kept on purpose, to compare with, is locked: `git worktree lock <path>`.
 #
@@ -19,6 +19,8 @@
 param([switch] $Go, [double] $BuildHours = 24, [double] $RemoveDays = 3)
 
 $known = '(^|/)(bin|obj|TestResults)/$|^tools/native-audio/(speex|silk|celt)\.dll$|^\.claude/settings\.local\.json$|^tools/corpus/local/?$'
+$one = [Threading.Mutex]::new($false, 'Local\tf2-clean-worktrees')
+try { if (-not $one.WaitOne(0)) { 'clean-worktrees: another one is at it'; exit 0 } } catch [Threading.AbandonedMutexException] { 'clean-worktrees: the last one was ended half way' }
 $here = (git -C $PSScriptRoot rev-parse --show-toplevel)
 if (-not $here) { 'clean-worktrees: not in a repository'; exit 1 }
 $processes = (Get-CimInstance Win32_Process | ForEach-Object { "$($_.CommandLine) $($_.ExecutablePath)" }) -replace '\\', '/'
@@ -62,7 +64,15 @@ foreach ($tree in $trees | Select-Object -Skip 1) {
         if ($LASTEXITCODE -ne 0 -or $tracked) { "left, git holds files in its build folders or did not answer  $path"; continue }
         $freed += $bytes
         '{0} {1,6:n2} GB of build output, still for {2:n1} days  {3}' -f ($Go ? 'wiped' : 'would wipe'), ($bytes / 1GB), $idle.TotalDays, $path
-        if ($Go) { foreach ($folder in $output) { try { [IO.Directory]::Delete($folder, $true) } catch { "left $folder : $($_.Exception.Message)" } } }
+        # Renamed first, which Windows refuses while a program runs from it or holds a file in it: then it is in use after all, and whole.
+        if ($Go) {
+            $inUse = $false
+            foreach ($folder in $output) {
+                try { [IO.Directory]::Move($folder, "$folder.going"); [IO.Directory]::Delete("$folder.going", $true) } catch { "left $folder : $($_.Exception.Message)"; $inUse = $true; break }
+            }
+
+            if ($inUse) { continue }
+        }
     }
 
     if ($idle.TotalDays -lt $RemoveDays) { continue }

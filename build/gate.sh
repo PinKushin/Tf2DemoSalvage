@@ -2003,6 +2003,7 @@ pwsh -NoProfile -File "$here/clean-worktrees.ps1" -Go > "$logs/clean-worktrees.l
 run_all
 
 # A script that deletes has its words read.
+wait
 cat "$logs/clean-worktrees.log"
 
 echo
