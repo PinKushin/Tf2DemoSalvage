@@ -47911,6 +47911,15 @@ items** (`WeaponModels.Shipped`), on a player, on his corpse and on a spy's disg
 the user's own (built: D303 point 2), which also brings the animations the numbers belong to. *Seen* 2026-12-26: the 2009 demo above at tick 3300 draws the
 flamethrower in the pyro's hands with the 2008 TF2's `tf` folder set, and the red letters without it.
 
+**The weapons that are gone, and what is read for them** (2026-12-26). *Measured*, every model of the 2007 and the 2008 install against today's VPKs: five weapon models are gone, the
+flamethrower and the machete in the hand and in the world and the broken bottle in the world (and a camera and a piece of track, of no use in a demo). Each has a counterpart with the same
+bones; `GameArchives.StandIns` names them, and the file reader gives today's file for the old name, so the host, the drawing and the first-person scene agree. The two hand models had hands of their
+own, so the class's hands are read for them, numbered as they were (`sequence-eras.txt`: idle, fire, draw; and ref, idle, draw, two swings), and hold today's weapon as a second model.
+*Seen*: the 2009 demo at ticks 3180 and 3300 with no old folder, beside the same with the 2008 folder: the same grip and place, today's metal. The machete, the bottle and the world models have
+not been looked at. *Not known*: whether the 2009 and 2010 files still had the lists of 2008. With an old folder set, the machete's second swing plays as its first, since its list is written for today's hands.
+*Measured* for later years: June 2011's TF2 has two weapon models more than today's and October 2013's four, all of items, which draw what today's item list names; their hats, 87 in 2013, go by the paragraph above.
+*Left*: what else the 13 demos' lists name that nothing answers.
+
 ## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); seven of `cp_snakewater_final1` hosted, the rest to be looked for
 
 *Measured* (finding 43's census, the `map-version` probe over lcor): of the 120 map versions our 871 demos recorded, 45 have a

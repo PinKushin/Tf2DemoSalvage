@@ -41,6 +41,25 @@ public sealed class LoadedMapSequenceOrderTests
         boxes.Distinct().Count().ShouldBeGreaterThan(1);
     }
 
+    /// <remarks>
+    /// **The flamethrower and the machete of 2007 to 2010 are gone, and the class's hands are read for them** (B1041), numbered as those were: the old
+    /// flamethrower's own list was idle, fire, draw, and the machete's ref, idle, draw and two swings (both read in the 2007 and 2008 files).
+    /// The control is the same name in a demo of today's, which has the hands' own numbers.
+    /// </remarks>
+    [TestCase("models/weapons/v_models/v_flamethrower_pyro.mdl", new[] { "ft_idle", "ft_fire", "ft_draw" }, new[] { 0, 1, 2 })]
+    [TestCase("models/weapons/v_models/v_machete_sniper.mdl", new[] { "m_draw", "m_swing_a", "m_swing_b" }, new[] { 2, 3, 4 })]
+    public void Read_AWeaponGoneSince2010_IsTheHandsOnTheDemosNumbers(string model, string[] labels, int[] numbers)
+    {
+        int[] Numbers(int protocol, string serverClass) => [.. labels.Select(Loaded(model, protocol, serverClass).Skinned.ShouldNotBeNull().SequenceByLabel)];
+
+        foreach (int protocol in new[] { 11, 14, 15 })
+        {
+            Numbers(protocol, "CTFPlayer").ShouldBe(numbers, $"protocol {protocol}");
+        }
+
+        Numbers(24, "CTFSpellBook").ShouldNotBe(numbers);
+    }
+
     private static PropModels.ModelFrames Loaded(string model, int protocol, string serverClass)
     {
         GameContent game = GameContent.Open(GameInstall.Require(), NullLoggerFactory.Instance);
