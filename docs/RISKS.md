@@ -11910,7 +11910,10 @@ neither "we follow the rule" nor "we violate it" is a supportable claim.
 Related: D56 for the rule and its reasoning, D2 for the native-C deferral the performance bet rests
 on.
 
-## B142 — the distance falloff curve is this project's, not Valve's — CLOSED 2026-08-24
+## B142 — the distance falloff curve is this project's, not Valve's — CLOSED 2026-08-24, WRONGLY, and fixed by B1038
+
+**The reading below was mistaken** and stood for four months: the engine's distance term is not the attenuation, and the squeeze over
+0.5 was missed. B1038 has the curve.
 
 **Closed by reading `engine.dll`.** `SND_GetGain` is at `101cbb00` in the live x86 build:
 
@@ -11963,7 +11966,10 @@ lead to the ConVar registration block; the code that reads them reaches the ConV
 steps are to recover each object's address from the constructors, scan `.text` for references, and
 force disassembly there — Ghidra's existing analysis covers none of that region.
 
-## B143 — `SNDLVL_NONE` is taken as unattenuated, and Valve's macros disagree at zero — LARGELY CLOSED
+## B143 — `SNDLVL_NONE` is taken as unattenuated, and Valve's macros disagree at zero — CLOSED
+
+**Settled in the binary with B1038**: a start leaves the distance multiplier 0 for soundlevel 0 alone, and the gain then skips the curve
+(engine.dll of 2026-12-23, x64, `0x18002f183`, `0x18002a720`). What was guessed below is right.
 
 `soundflags.h` publishes both directions and they are not inverses at zero:
 
@@ -50795,6 +50801,51 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
+## B1039 — a sound behind a wall is as loud as one in the open (2026-12-25) — OPEN
+
+*Decompiled* (engine.dll of 2026-12-23, x64): `SND_Spatialize` multiplies the distance gain by another, from traces between the listener and the source
+(`0x18002a770`, the function at `0x180028470`): one straight at it, then around its edges when that is blocked. `snd_obscured_gain_dB` is -2.70, about
+0.73. *Read here*: nothing asks it. The exact mix of the traces, how many channels are asked a frame and how the gain eases are not read through. Found with B1023.
+
+## B1038 — every sound fell off with distance far too fast (2026-12-25) — FIXED
+
+**A 94 dB sound 800 units away played at 0.10 where TF2 plays it at 0.97**; a 75 dB one at 400 units at 0.11 for 0.43. Close by the two agree,
+which is why the recordings of B1019 and B945, taken beside the source, did not show it. It was there in beta.71 too, whose `SoundGain` has the same line.
+
+*Decompiled* (engine.dll of 2026-12-23, x64, `SND_GetGainFromMult` at `0x1801ff790`, called at `0x18002a732`), for a level and a distance:
+
+```c
+mult     = 10^((snd_refdb - level) / 20) / snd_refdist;             // 60, 36
+relative = distance * mult * 10^(distance / 1200 * snd_foliage_db_loss / 20);   // 4
+gain     = snd_gain * (relative > 0.1 ? 1 / relative : 10);
+if ( gain > 0.5 ) gain = snd_gain_max * (1 - 1 / (Y * gain^p));     // p = 2.5, less 1.7 for every 50 dB over 90; Y = 2^(p + 1)
+if ( gain < snd_gain_min ) gain = snd_gain_min * (2 - relative * snd_gain_min), or 0.001 at 0 and under;   // 0.01
+```
+
+Ours had `distance * attenuation / 36`, from a reading of the x86 file (B142), with no squeeze, no loss by distance and an end at 0. Soundlevels of 256 and up take
+goldsrc's straight line instead (`0x18002a63b`), which was not ported either and now is. The voice of a player and a soundscape's placed loops use the same
+function. As the curve never reaches 0, a one-shot too quiet to hear is now refused by its rounded volumes, which is most of B1021.
+
+*Tested*: values worked out from the disassembly in a separate program. *Measured* against TF2's own film of a flare gun across a room: within 7 percent, where
+before a shot could not be told from the room's hum (`docs/measurements/2026-12-25-sound-distance.md`). Nobody has listened to it. Sounds behind walls are still a little loud (B1039), and sounds in a room lack its reverb (B1020).
+
+## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
+
+*Observed*: an orange cone by itemtest's exit stands in every picture TF2 makes of `b1023heavy` and `b1023pyro2`, and in none of ours. *Read* (the map): it is a
+`prop_physics_multiplayer` with `physicsmode` 3. *Read* (published source): at a level's start the client reads the map's own entities and makes these
+itself (`C_PhysPropClientside::RecreateAll`, `physpropclientside.cpp:178-186`, `:603-629`; called from `cdll_client_int.cpp:1685`). It keeps one whose mode is
+client-side, and one that names no mode, in the map or in its model's `prop_data`, is client-side when its box is smaller than `sv_pushaway_clientside_size` cubed (`props_shared.cpp:666-682`). No
+demo carries them. *Read here*: the class is ported for gibs and thrown props (`ClientShells`, `IvpRagdollWorld`), and nothing in `managed/` names
+`prop_physics_multiplayer`, so no map's own are read.
+
+*Exploratory* (a script over the entity lumps, not committed): 137 of the 244 maps installed here have at least one, 1,734 in all, most of them bottles, cans
+and cones. How many of those are the client's own is not counted. beta.71 was not checked.
+
+*Fix to try*: make them at map load as the client does, with the body a thrown prop already has. One without `SF_PHYSPROP_START_ASLEEP` settles under
+gravity first (`:259`). A player's push, a bullet and a blast are later parts, and a seek has to land them where playing would. `Initialize` decides which stay (`:233-330`): the mode, asked
+once the model's box and mass are known; not one with `SF_PHYSPROP_FORCE_SERVER_SIDE`; and none when `cl_phys_props_enable` is 0 (`:181`). The same pass reads
+`func_proprrespawnzone`, which puts lost ones back.
+
 ## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — OPEN
 
 *Read* (published source): each client makes these itself from the weapon's networked state, for every player's weapon, so no
@@ -50959,8 +51010,8 @@ is next written, a write of the same value included; a seek has to say whether i
 ## B1021 — a sound that starts too quiet to hear keeps its channel, where TF2 frees it (2026-12-25) — OPEN
 
 *Decompiled*, `S_StartDynamicSound` (engine.dll x64 build 1007, `0x18002e6e0`): after its first spatialise a dynamic start whose speaker volumes are all 0 is freed at once, unless its
-wave loops, has a sentence, or answers its source's `+0x68` (not read). A static start is not asked. Here only a start whose gain is exactly 0 is dropped (`SoundPresenter.Start`), not one
-whose volume rounds to 0, which the mix groups (B1019) made common: at a freeze cam's 0.01 a sound below about 0.6 of full rounds to 0 (by arithmetic, `SpeakerVolume.Quantize`), holds its channel, and a long one is heard when the
+wave loops, has a sentence, or answers its source's `+0x68` (not read). A static start is not asked. Here a start whose volume rounds to 0 by its own gain and
+distance is dropped since B1038 (`SoundPresenter.Start`), but not one that the mix groups (B1019) take there: at a freeze cam's 0.01 a sound below about 0.6 of full rounds to 0 (by arithmetic, `SpeakerVolume.Quantize`), holds its channel, and a long one is heard when the
 freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it in `AudioOutput.Start` after the channel is taken; music at `snd_musicvolume 0` (B545) is the case to settle.
 
 ## B1020 — TF2 plays nearly every sound through the reverb of the room, and the viewer plays none (2026-12-25) — OPEN
