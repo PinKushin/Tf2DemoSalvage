@@ -138,6 +138,19 @@ public sealed partial class SoundPresenter(
     /// </remarks>
     public Func<int, double, (float X, float Y, float Z, float Radius)?> EntityOrigin { get; set; } = static (_, _) => null;
 
+    /// <summary>The level's walls, which a sound behind them is turned down by (<see cref="SoundObscurance"/>, B1039); null for none.</summary>
+    public WallTrace? Walls
+    {
+        get => loops.Walls.Trace;
+        set => loops.Walls.Trace = value;
+    }
+
+    /// <summary>`host_time` now, whose steps ease a sound behind a wall: it stands still while playback is paused.</summary>
+    public Func<float> HostTime { get; init; } = static () => 0f;
+
+    /// <summary><see cref="HostTime"/> at the last pass, or null before one.</summary>
+    private float? _wallsAt;
+
     /// <summary>An entity's client class name, which some mix groups ask for (B1019), or null for none; none by default.</summary>
     /// <remarks>`GetClientEntity( soundsource )->GetClientNetworkable()->GetClientClass()->GetName()` (engine.dll FUN_180025e40).</remarks>
     public Func<int, string?> ClassOf { get; init; } = static _ => null;
@@ -1003,6 +1016,11 @@ public sealed partial class SoundPresenter(
 
         loops.Follow(_originNow ??= entity => EntityOrigin(entity, _originTick));
 
+        float time = HostTime();
+        loops.Walls.BeginFrame(time - (_wallsAt ?? time));
+        _wallsAt = time;
+        loops.Obscure(listener);
+
         // Where each channel now is, which the next start's channel steal measures (B730).
         foreach ((int voice, (float X, float Y, float Z) origin) in loops.Origins())
         {
@@ -1315,11 +1333,12 @@ public sealed partial class SoundPresenter(
         // One formula with every later pass's re-gain (`ActiveLoops`), so a start and its first re-gain cannot differ.
         float gain = SoundGain.OfChannel(sound.Volume, sound.SoundLevel, distance, local, sound.Channel, music, MusicVolume());
 
+        float mono = SpeakerPan.Mono(sound.SoundLevel, sound.Name, opened.Channels == 2, sound.EntityIndex == loops.ViewEntity);
         (_, float left, float rightGain) = SpeakerPan.Spatialize(
             source,
             listener,
             right,
-            SpeakerPan.Mono(sound.SoundLevel, sound.Name, opened.Channels == 2, sound.EntityIndex == loops.ViewEntity),
+            mono,
             traits,
             spatial.Radius,
             loops.Headphones);
@@ -1360,6 +1379,12 @@ public sealed partial class SoundPresenter(
 
             return;
         }
+
+        // What stands between, asked after the start is worth a channel, as the engine defers it (B1039).
+        bool walled = SoundObscurance.Applies(sound.SoundLevel, mono, local);
+        WallGain walls = loops.Walls.First(
+            walled, sound.DelaySeconds < 0f, new WallQuestion(source, listener, sound.SoundLevel, spatial.Radius));
+        gain *= walled ? walls.Gain : 1f;
 
         // **Pan and gain go separately**, each ear's volume their product (B724); every followed channel
         // is re-gained and re-panned every pass (Attenuate), as the engine re-spatialises every frame.
@@ -1438,7 +1463,7 @@ public sealed partial class SoundPresenter(
 
         if (started != 0)
         {
-            loops.Track(placed, started, opened.Channels == 2, spatial.Radius);
+            loops.Track(placed, started, opened.Channels == 2, spatial.Radius, walls, opened.Loops);
         }
 
         if (!opened.Loops)
@@ -1466,7 +1491,7 @@ public sealed partial class SoundPresenter(
         // CHAN_AUTO loops on the entity (B545 review).
         if (started == 0 && !output.HandsOutVoices)
         {
-            loops.Track(placed, 0, opened.Channels == 2, spatial.Radius);
+            loops.Track(placed, 0, opened.Channels == 2, spatial.Radius, walls);
         }
     }
 }

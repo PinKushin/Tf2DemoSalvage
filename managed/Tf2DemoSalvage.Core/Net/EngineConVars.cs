@@ -188,6 +188,9 @@ public static class EngineConVars
         new("snd_gain_min", "0.01", Replicated: false, Cheat: true),
         new("snd_foliage_db_loss", "4", Replicated: false, Cheat: true),
 
+        // What each blocked line around a wall costs (`SoundObscurance`, B1039); registered at 0x180001d2a.
+        new("snd_obscured_gain_dB", "-2.70", Replicated: false, Cheat: true),
+
         // **The watcher's spectator Pyrovision** (B873 review 5, item 6): `c_tf_player.cpp:218`, "0", `FCVAR_ARCHIVE`, a
         // client cvar the decode reads (`GetVisionFilterFlags`, `:8083`). Undeclared, a config's set of it was refused as no
         // client ConVar and never reached the decode.

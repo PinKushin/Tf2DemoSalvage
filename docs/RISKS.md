@@ -50830,9 +50830,18 @@ into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindow
 
 ## B1039 — a sound behind a wall is as loud as one in the open (2026-12-25) — OPEN
 
-*Decompiled* (engine.dll of 2026-12-23, x64): `SND_Spatialize` multiplies the distance gain by another, from traces between the listener and the source
-(`0x18002a770`, the function at `0x180028470`): one straight at it, then around its edges when that is blocked. `snd_obscured_gain_dB` is -2.70, about
-0.73. *Read here*: nothing asks it. The exact mix of the traces, how many channels are asked a frame and how the gain eases are not read through. Found with B1023.
+*Read in disassembly* (engine.dll of 2026-12-23, x64): `SND_Spatialize` multiplies the distance gain by another (`0x18002a770`, the function at `0x180028470`).
+The rules with their addresses are in `SoundObscuranceConformanceTests`, and what is odd in them in finding 31:
+
+- One line from the ears to the source, through the world's brushes and terrain alone. No prop, door or player is in its way.
+- Blocked, four more, to the source moved up and to each side by half its size and by its size. **The first blocked one is free and each after it costs
+  2.7 dB**, so all four are 8.1 dB, 0.39 of the sound.
+- A sound is asked about as it starts. Only a loop or a streamed sound (`*`) is asked again: two channels a frame, each once before any is asked twice.
+- A new answer is eased to, a quarter of a second to 63 percent of the way.
+- Never the view entity's own, one with no distance, an omni one (every stereo wave with a distance is one), or one in compatibility mode.
+
+**Ported** (`SoundObscurance`), for every channel: the demo's sounds, what the client makes, a close speaker's voice and a soundscape's placed loops.
+beta.71 had nothing of it, so it is no regression.
 
 ## B1038 — every sound fell off with distance far too fast (2026-12-25) — FIXED
 

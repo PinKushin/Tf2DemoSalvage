@@ -28,3 +28,9 @@ gate for 30 min and `run-exclusive` timed out. Do not set it again.
 to swap the hud, but make sure it gets put back"*). Move the HUD folder in `tf/custom` aside for a stock-HUD task and
 restore it before the turn ends, before quitting the client, and after any failure; verify by listing `tf/custom`. An
 archived cvar changed by a launch option (`+mat_hdr_level 2`) is set back before `host_writeconfig`, and read back.
+
+**Back up `tf/cfg/config.cfg` before a session and put it back after** (2026-12-25). A POV demo replays its recorder's console commands,
+settings included, into the owner's client, and a clean quit rewrote the file without 436 lines. After quitting: move TF2's file aside,
+`cp -n` the backup in, `cmp`. A dialog a demo opens (`opentf2options`) goes away by blanking that command's first letter in a COPY of the
+demo, same length. To fire a stock weapon the loadout lacks: `mp_tournament 1`, a whitelist with `"unlisted_items_default_to" "0"`, reload
+the map. Bots do not join itemtest.

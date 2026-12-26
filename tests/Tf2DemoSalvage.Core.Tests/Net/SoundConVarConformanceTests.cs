@@ -8,8 +8,7 @@ using Tf2DemoSalvage.SdkReference;
 namespace Tf2DemoSalvage.Core.Tests.Net;
 
 /// <summary>
-/// The four sound ConVars, read from <c>engine.dll</c>'s own registrations — and the one place
-/// <c>cvarlist.log</c> disagrees with them.
+/// The sound ConVars, read from <c>engine.dll</c>'s own registrations, and what <c>cvarlist.log</c> makes of them.
 /// </summary>
 /// <remarks>
 /// **These are absent from the SDK entirely**, so unlike the movement set there is no published
@@ -23,12 +22,9 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 /// push &lt;name&gt;     ; "snd_gain_min"
 /// </code>
 ///
-/// **`snd_gain_min` is the one that matters, because the game's own dump is WRONG about it.**
-/// `tf/cvarlist.log` prints `snd_gain_min : 0`; the registration's default pointer resolves to the
-/// literal `"0.01"`. The dump reports the value in force at the moment it was written, which is the
-/// default only when nothing has changed it — and engine code may set a ConVar at startup whatever
-/// its flags say. `snd_gain_min` is not archived and is cheat-protected, so "the user cannot have
-/// changed it" was the reasoning that made the dump look authoritative, and it is not sufficient.
+/// **The game's own dump cuts the fraction off.** `tf/cvarlist.log` prints `snd_gain_min : 0` for `"0.01"` and
+/// `snd_obscured_gain_dB : -2` for `"-2.70"`, as it prints 0 for `snd_mixahead`'s 0.1. Read until B1039 as the dump
+/// reporting some value in force; it is the same value, as a whole number. So a whole number in it settles nothing.
 ///
 /// **This corrects a memory written the same morning**, which said the dump "beats scanning PE
 /// strings by a wide margin". It beats the *adjacency* trick, which this session also disproved —
@@ -43,16 +39,16 @@ public sealed class SoundConVarConformanceTests
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
 
     /// <summary>Read from the registrations in <c>engine.dll</c>, 2026-08-27.</summary>
-    private static readonly (string Name, string Default, bool InDumpToo)[] Declared =
+    /// <remarks>`snd_obscured_gain_dB`'s (B1039) from the build of 2026-12-23: name at `0x180001d31`, default at `0x180001d2a`.</remarks>
+    private static readonly (string Name, string Default, string Dumped)[] Declared =
     [
-        ("snd_refdist", "36", true),
-        ("snd_refdb", "60", true),
-        ("snd_gain", "1", true),
-        ("snd_gain_max", "1", true),
-        ("snd_foliage_db_loss", "4", true),
-
-        // The dump says 0 here. The registration says 0.01, and the registration is the default.
-        ("snd_gain_min", "0.01", false),
+        ("snd_refdist", "36", "36"),
+        ("snd_refdb", "60", "60"),
+        ("snd_gain", "1", "1"),
+        ("snd_gain_max", "1", "1"),
+        ("snd_foliage_db_loss", "4", "4"),
+        ("snd_gain_min", "0.01", "0"),
+        ("snd_obscured_gain_dB", "-2.70", "-2"),
     ];
 
     [Test]
@@ -76,19 +72,14 @@ public sealed class SoundConVarConformanceTests
         }
     }
 
-    /// <summary>That the shipped dump agrees where it agrees, and still disagrees where it did.</summary>
-    /// <remarks>
-    /// **The disagreement is asserted rather than worked around**, so it cannot quietly heal or
-    /// quietly spread. If a TF2 update makes the dump print `0.01`, this test fails and the note
-    /// above gets deleted; if the dump starts disagreeing about a second ConVar, the first half
-    /// fails and that is a finding too.
-    /// </remarks>
+    /// <summary>That the shipped dump is each default with its fraction cut off.</summary>
+    /// <remarks>If a TF2 update makes the dump print `0.01`, this test fails and the note above goes.</remarks>
     [Test]
-    public void ShippedCvarList_ForTheSoundConVars_AgreesExceptOnMinimumGain()
+    public void ShippedCvarList_ForTheSoundConVars_IsTheWholePartOfEachDefault()
     {
         string listing = File.ReadAllText(GameInstall.RequireFile("cvarlist.log"));
 
-        foreach ((string name, string expected, bool agrees) in Declared)
+        foreach ((string name, _, string dumped) in Declared)
         {
             Match row = Regex.Match(
                 listing,
@@ -98,16 +89,7 @@ public sealed class SoundConVarConformanceTests
 
             row.Success.ShouldBeTrue($"{name} appears in the game's own dump");
 
-            if (agrees)
-            {
-                row.Groups[1].Value.ShouldBe(expected);
-            }
-            else
-            {
-                row.Groups[1].Value.ShouldBe(
-                    "0",
-                    "the dump reports the value in force, not the registered default");
-            }
+            row.Groups[1].Value.ShouldBe(dumped, name);
         }
     }
 

@@ -373,6 +373,10 @@ public sealed class LevelSystems
         // Each channel follows its entity every frame, a brush model from its centre (B724, `SoundOrigins`).
         _sound.EntityOrigin = SoundOrigins.For(() => Client(), map.Level.BrushModels, levelRead);
 
+        // The world alone, as the engine's own line has it: no prop, no door, no player (B1039).
+        MapLevel walls = map.Level;
+        _sound.Walls = (from, to) => walls.TraceBrushOnly(from, to, 0f, SoundObscurance.Mask) is { } met ? (met.Fraction, met.StartSolid) : default;
+
         _soundscape.Placements = _soundscape.Catalog is { } loaded
             ? SoundscapePlacements.From(map.Level.Entities, loaded, map.Level.Leaves, map.Level.BrushModels)
             : null;
