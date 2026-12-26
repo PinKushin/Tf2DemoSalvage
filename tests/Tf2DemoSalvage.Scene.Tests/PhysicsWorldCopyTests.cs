@@ -58,6 +58,56 @@ public sealed class PhysicsWorldCopyTests
         reheard.ShouldBe(heard);
     }
 
+    /// <summary>
+    /// A ragdoll of three jointed bodies over a can, copied before it falls, in its fall, as it lands with its limbs at their limits, and as it lies;
+    /// struck as it goes on. The hook that poses it, which it keeps, poses the copy from the copy's own bodies.
+    /// </summary>
+    [TestCase(0)]
+    [TestCase(15)]
+    [TestCase(24)]
+    [TestCase(30)]
+    [TestCase(60)]
+    public void Of_ARagdollInMidFall_GoesOnAsTheOriginalDoes(int copiedAt)
+    {
+        ClientPhysicsLevel map = LoosePropFixture.World(LoosePropFixture.Silent());
+        IvpRagdollWorld world = map.Environment(Step);
+        (RagdollBody shape, (Vector3, Quaternion)[] start) = LoosePropFixture.JointedAt(new Vector3(3f, 2f, 60f));
+        IvpRagdoll fallen = IvpRagdoll.Create(world, shape, start);
+        fallen.Kill(new Vector3(9000f, 2000f, 3000f), 1);
+        (IvpRagdollWorld World, IvpRagdoll[] Bodies) original =
+            (world, [fallen, IvpRagdoll.CreateLoose(world, map.Model(LoosePropFixture.Can)!.Body!, new Vector3(20f, 5f, 8f), Quaternion.Identity)]);
+        _ = fallen.PoseHook;
+
+        for (int tick = 0; tick < copiedAt; tick++)
+        {
+            world.Simulate(Step);
+        }
+
+        (IvpRagdollWorld World, IvpRagdoll[] Bodies) copy = StateCopy.Of(new[] { original }, new HashSet<object>())[0];
+        copy.Bodies[0].PoseHook.Target.ShouldBeSameAs(copy.Bodies[0]);
+        (Vector3, Quaternion)[] from = All(original.Bodies);
+        bool bent = false;
+
+        for (int tick = 0; tick < 300; tick++)
+        {
+            if (tick == 100)
+            {
+                original.Bodies[0].ApplyForceOffset(new Vector3(-4000f, 0f, 500f), original.Bodies[0].State()[1].Position);
+                copy.Bodies[0].ApplyForceOffset(new Vector3(-4000f, 0f, 500f), copy.Bodies[0].State()[1].Position);
+            }
+
+            original.World.Simulate(Step);
+            copy.World.Simulate(Step);
+            All(copy.Bodies).ShouldBe(All(original.Bodies), $"{tick} ticks on");
+            bent |= Quaternion.Dot(original.Bodies[0].State()[0].Orientation, original.Bodies[0].State()[1].Orientation) is > -0.99f and < 0.99f;
+        }
+
+        All(original.Bodies).ShouldNotBe(from, "the control: they move");
+        bent.ShouldBeTrue("the control: a joint bends");
+    }
+
+    private static (Vector3, Quaternion)[] All(IvpRagdoll[] bodies) => [.. bodies.SelectMany(static body => body.State())];
+
     /// <summary>What one does the other does not see: run alone, the copy leaves the original where it was, and holds nothing of its.</summary>
     [Test]
     public void Of_AnEnvironmentInUse_SharesOnlyWhatIsNeverWritten()

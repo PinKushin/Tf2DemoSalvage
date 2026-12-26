@@ -58,7 +58,8 @@ internal static class LoosePropFixture
     /// <summary>The same nine seconds, in which a red soldier's corpse is made in the air at the origin.</summary>
     /// <param name="height">How high.</param>
     /// <param name="speed">How fast it goes along x.</param>
-    public static byte[] DemoOfADeath(float height, float speed) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+    /// <param name="effects">What the server sends in it.</param>
+    public static byte[] DemoOfADeath(float height, float speed, params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [
             new SyntheticEffects.Placed(Swinger, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9000f, 0f, Red)),
             new SyntheticEffects.Placed(
@@ -77,7 +78,8 @@ internal static class LoosePropFixture
         [
             new SyntheticEffects.Change(Gone, Corpse, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Delete),
             new SyntheticEffects.Change(600, Swinger, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iHealth"] = PropertyValue.FromInt(1) }),
-        ]));
+        ],
+        effects));
 
     /// <summary>What every corpse is made of: the same box of flesh, on one bone.</summary>
     public static CorpseBodies Bodies()
@@ -85,9 +87,49 @@ internal static class LoosePropFixture
         PropModels.ModelFrames frames = CorpseFixture.Frames();
         PropModels.ModelFrames boxed = frames with
         {
-            Ragdoll = RagdollBody.Build(PhysicsModel.Read(Collide("bip_pelvis", "flesh", string.Empty)), frames.Skinned!.Bones).ShouldNotBeNull(),
+            Ragdoll = RagdollBody.Build(PhysicsModel.Read(Collide("flesh", string.Empty, "bip_pelvis")), frames.Skinned!.Bones).ShouldNotBeNull(),
         };
         return new CorpseBodies { Geometry = _ => boxed, ClassModels = static () => static _ => "models/player/soldier.mdl" };
+    }
+
+    /// <summary>What every corpse is made of when it is a real ragdoll: three such boxes end to end, the middle one the pelvis, on limited joints.</summary>
+    public static CorpseBodies JointedBodies()
+    {
+        PropModels.ModelFrames frames = CorpseFixture.Frames();
+        PropModels.SkinnedModel skinned = SyntheticSkinnedModel.WithBones("bip_pelvis", "bip_spine_1", "bip_hip_r");
+        PropModels.SkinnedModel standing = skinned with { Bones = [skinned.Bones[0], At(skinned.Bones[1], 10f), At(skinned.Bones[2], -10f)] };
+        PropModels.ModelFrames jointed = frames with
+        {
+            Skinned = standing,
+            Ragdoll = Jointed(standing.Bones),
+
+            // Each box its own body's.
+            Hitboxes = [[.. Enumerable.Range(0, 3).Select(static bone => new StudioHitbox(bone, 0, new Vector3(-Half), new Vector3(Half), 0x40000000))]],
+        };
+        return new CorpseBodies { Geometry = _ => jointed, ClassModels = static () => static _ => "models/player/soldier.mdl" };
+
+        // Its bone stands so far over the pelvis.
+        static StudioBone At(StudioBone bone, float up) =>
+            bone with { Position = (0f, 0f, up), PoseToBone = new float[] { 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, -up } };
+    }
+
+    private static RagdollBody Jointed(IReadOnlyList<StudioBone> bones)
+    {
+        const string joints = """
+            ragdollconstraint { "parent" "0" "child" "1" "xmin" "-30" "xmax" "30" "xfriction" "2" "ymin" "-20" "ymax" "20" "yfriction" "2" "zmin" "-10" "zmax" "40" "zfriction" "2" }
+            ragdollconstraint { "parent" "0" "child" "2" "xmin" "-15" "xmax" "15" "xfriction" "2" "ymin" "-60" "ymax" "5" "yfriction" "2" "zmin" "0" "zmax" "0" "zfriction" "2" }
+            """;
+        RagdollBody made = RagdollBody.Build(PhysicsModel.Read(Collide("flesh", joints, "bip_pelvis", "bip_spine_1", "bip_hip_r")), bones).ShouldNotBeNull();
+        made.Elements.Select(static element => element.ParentIndex).ShouldBe([-1, 0, 0]);
+        return made;
+    }
+
+    /// <summary>That ragdoll and where its three bodies start, its pelvis here.</summary>
+    /// <param name="at">Where.</param>
+    public static (RagdollBody Shape, (Vector3 Position, Quaternion Orientation)[] Start) JointedAt(Vector3 at)
+    {
+        PropModels.ModelFrames frames = JointedBodies().Geometry(string.Empty)!;
+        return (frames.Ragdoll!, [.. new[] { 0f, 10f, -10f }.Select(up => (at + new Vector3(0f, 0f, up), Quaternion.Identity))]);
     }
 
     /// <summary>Two surfaces of ordinary friction and no sounds: the map's and its props', and a corpse's.</summary>
@@ -121,13 +163,13 @@ internal static class LoosePropFixture
     /// <summary>A box of ten kilograms, 0.2 metres a side, as its two files hold it.</summary>
     private static ClientPropModel Model(string pieces)
     {
-        byte[] collide = Collide("can", "default", pieces);
+        byte[] collide = Collide("default", pieces, "can");
         return ClientPropModel.Read(
             Can, path => path.EndsWith(".phy", StringComparison.Ordinal) ? collide : new byte[420], NullLogger.Instance).ShouldNotBeNull();
     }
 
-    /// <summary>That box's `.phy`.</summary>
-    private static byte[] Collide(string name, string surfaceProp, string pieces)
+    /// <summary>The `.phy` of such a box for each name.</summary>
+    private static byte[] Collide(string surfaceProp, string more, params string[] names)
     {
         byte[] surface = IvpTestSurface.Bytes((Vector3.Zero, new Vector3(0.1f)));
 
@@ -141,13 +183,13 @@ internal static class LoosePropFixture
         // none IVP takes a turning one for a ball at its middle, and its corners sink.
         surface[0x1C] = byte.MaxValue;
 
-        byte[] text = Encoding.ASCII.GetBytes($"solid {{ \"index\" \"0\" \"name\" \"{name}\" \"mass\" \"{Mass}\" \"surfaceprop\" \"{surfaceProp}\" }} {pieces}\0");
-        byte[] collide = new byte[20 + surface.Length + text.Length];
-        BinaryPrimitives.WriteInt32LittleEndian(collide, 16);
-        BinaryPrimitives.WriteInt32LittleEndian(collide.AsSpan(8), 1);
-        BinaryPrimitives.WriteInt32LittleEndian(collide.AsSpan(16), surface.Length);
-        surface.CopyTo(collide, 20);
-        text.CopyTo(collide, 20 + surface.Length);
-        return collide;
+        string solids = string.Concat(names.Select((name, index) =>
+            $"solid {{ \"index\" \"{index}\" \"name\" \"{name}\" \"mass\" \"{Mass}\" \"surfaceprop\" \"{surfaceProp}\" }} "));
+        return
+        [
+            .. BitConverter.GetBytes(16), .. BitConverter.GetBytes(0), .. BitConverter.GetBytes(names.Length), .. BitConverter.GetBytes(0),
+            .. names.SelectMany(_ => (byte[])[.. BitConverter.GetBytes(surface.Length), .. surface]),
+            .. Encoding.ASCII.GetBytes(solids + more + "\0"),
+        ];
     }
 }

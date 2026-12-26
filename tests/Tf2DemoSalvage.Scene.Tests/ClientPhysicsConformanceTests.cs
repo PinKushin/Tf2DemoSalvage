@@ -92,6 +92,7 @@ public sealed class ClientPhysicsConformanceTests
 
                 kept ??= now.PlaybackTick == at ? now.Checkpoint() : null;
             },
+            JointedBodies(),
             Spawn(40f, 10f), Spawn(60f, 10f));
 
         using DemoHost again = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
@@ -103,6 +104,7 @@ public sealed class ClientPhysicsConformanceTests
         }
 
         resumed.ShouldBe(seen);
+        seen.Count(static one => one is (int, int, Vector3, Quaternion)).ShouldBeGreaterThan(100, "the control: three bodies of the corpse a frame");
         seen.OfType<PhysicsImpactSound>().Any().ShouldBe(at < Death + 100, "the control: they are heard to strike");
     }
 
@@ -152,15 +154,19 @@ public sealed class ClientPhysicsConformanceTests
         return
         [
             .. physics.Props.Props.Select(static prop => (object)(prop.Entity, prop.Origin, prop.Orientation)),
-            .. physics.Corpses.Bodies.Values.Select(static body => (object)(body.Entity, body.Ragdoll!.State()[0], body.Ragdoll.AnyAwake, body.Update?.Count)),
+            .. physics.Corpses.Bodies.Values.Select(static body => (object)(body.Entity, body.Ragdoll!.AnyAwake, body.Update?.Count)),
+            .. physics.Corpses.Bodies.Values.SelectMany(static body =>
+                body.Ragdoll!.State().Select((at, bone) => (object)(body.Entity, bone, at.Position, at.Orientation))),
             .. physics.Impacts.Cast<object>(),
             .. physics.Frictions.Cast<object>(),
         ];
     }
 
-    private DemoHost Played(byte[] demo, Action<DemoHost>? eachFrame, params ClientPropSpawn[] spawns)
+    private DemoHost Played(byte[] demo, Action<DemoHost>? eachFrame, params ClientPropSpawn[] spawns) => Played(demo, eachFrame, Bodies(), spawns);
+
+    private DemoHost Played(byte[] demo, Action<DemoHost>? eachFrame, CorpseBodies corpses, params ClientPropSpawn[] spawns)
     {
-        ClientPhysicsLevel level = World(Silent(), spawns) with { Corpses = Bodies() };
+        ClientPhysicsLevel level = World(Silent(), spawns) with { Corpses = corpses };
         float farthest = float.MinValue;
         DemoHost host = SyntheticEffects.Played(
             demo,
