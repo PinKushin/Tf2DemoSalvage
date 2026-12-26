@@ -47827,6 +47827,21 @@ whose hash the demo recorded (`MapProvider.Installed(demo)`). So on a demo of a 
 or counts against the map answers for another map than the one drawn. `map-version` is the exception, and says which demos those
 are. **Fix shape**: `ProbeInstall` takes the demo and asks `Installed`; each probe that has a demo passes it.
 
+## B1041 — an old demo's weapon that today's TF2 no longer ships is drawn as Valve's ERROR sign (2026-12-25) — OPEN
+
+*Observed*: `tf2-2009-build3862-spec-pov-cp_granary` at tick 3300, first person: the stock flamethrower is the red letters of `models/error.mdl`, over the
+top of the view. The demo names `models/weapons/v_models/v_flamethrower_pyro.mdl`, and no VPK or folder of today's TF2 has it. That is B157 doing
+as asked, and what today's TF2 would draw; the 2009 game drew the flamethrower, which is the parity target (B380). A beta tester who films old demos in TF2
+named the same signs.
+
+*Exploratory* (a script over 13 demos' model precache, 2009 to 2026, not committed): each asks for 4 to 32 models by names today's TF2 has not, before
+its own doubled slashes are taken out. Real ones: the flamethrower and the machete in the hand and in the world (2009, 2010), the festive and botkiller parts of
+weapons (`xms_*_v`, `fob_*_v`), the Sticky Jumper, the Winger and Pretty Boy's in third person, the plate steak. A name in the precache is not yet a model
+on screen.
+
+*Two ways*: the period's own files, hosted as old maps are (D299), which also brings the animations their numbers belong to (B380's open half); or today's model for the
+same item, which looks wrong for its year and needs its numbers translated. The owner's to choose.
+
 ## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN
 
 *Measured* (finding 43's census, the `map-version` probe over lcor): of the 120 map versions our 871 demos recorded, 45 have a

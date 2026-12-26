@@ -12724,8 +12724,10 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
 recorded: *"we need them all, just because we dont have a demo on one, doesnt mean we dont need it"*. Shown the six files by name,
 size and date: *"and yes to upload"*.
 
-**In force.** Our demos are a sample; a user's demo can be on any version. So a version found is hosted (D299), the one TF2 ships today too,
-because Valve replaces it without keeping it. The owner still approves each upload by name.
+**In force.** Every version found is hosted (D299). The owner still approves each upload by name.
+
+*The lead's reading, not the owner's words*: "them all" was said of this one archive and is taken for every map. The version TF2 ships today goes
+up too, since Valve replaces a map without keeping the old one.
 
 ## D300 — the export feeds a video editor and is not one; its five steps (2026-12-24)
 
