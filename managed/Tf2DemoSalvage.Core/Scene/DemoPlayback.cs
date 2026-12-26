@@ -562,7 +562,7 @@ public sealed class DemoPlayback : IDisposable
     {
         long before = GC.GetAllocatedBytesForCurrentThread();
         DemoHost copy = host.Checkpoint();
-        _spacing.Copied(GC.GetAllocatedBytesForCurrentThread() - before - StateCopy.MapGrowth);
+        _spacing.Copied(GC.GetAllocatedBytesForCurrentThread() - before - StateCopy.MapGrowth, host.CheckpointIsWhole);
         return copy;
     }
 

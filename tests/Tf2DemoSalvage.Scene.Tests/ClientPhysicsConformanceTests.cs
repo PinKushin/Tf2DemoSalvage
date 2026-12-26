@@ -154,6 +154,38 @@ public sealed class ClientPhysicsConformanceTests
     }
 
     /// <summary>
+    /// **Every snapshot of a play holds its own moment to the end** (B1064), though all but a few keep only what changed since a whole one: each hashes as the
+    /// host did when it was taken, and so does a host resumed from it after the last. The control: the map's own objects are in the whole ones alone.
+    /// </summary>
+    [Test]
+    public void Checkpoint_ManyOfOnePlay_HoldEachItsMoment()
+    {
+        List<(string Hash, DemoHost Kept, bool Whole)> taken = [];
+        using DemoHost played = Played(
+            DemoOfADeath(6f, 600f),
+            now =>
+            {
+                if (now.PlaybackTick % 9 == 0)
+                {
+                    string hash = now.Digest();
+                    taken.Add((hash, now.Checkpoint(), now.CheckpointIsWhole));
+                }
+            },
+            JointedBodies(),
+            Spawn(40f, 10f), Spawn(60f, 10f));
+
+        taken.Count.ShouldBeGreaterThan(50);
+        taken.Count(static one => one.Whole).ShouldBeInRange(1, taken.Count / 4, "the control");
+
+        foreach ((string hash, DemoHost kept, _) in taken)
+        {
+            kept.Digest().ShouldBe(hash);
+            using DemoHost again = DemoHost.FromCheckpoint(kept);
+            again.Digest().ShouldBe(hash, string.Join(Environment.NewLine, GraphDifference.Of(kept, again)));
+        }
+    }
+
+    /// <summary>
     /// **A corpse leaves the environment with its entity** (`ClearRagdoll`), after the last tick it is drawn, that of the packet that deletes it.
     /// </summary>
     [Test]

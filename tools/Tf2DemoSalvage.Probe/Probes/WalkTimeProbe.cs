@@ -139,7 +139,18 @@ public sealed class WalkTimeProbe : IProbe
         allocated /= 40;
         Dictionary<Type, long> byType = [];
         HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
-        long bytes = StateCopy.Footprint(host.Checkpoint(), host.Shared(), seen, byType);
+        // Against the one before it, five seconds on: what each more of them keeps (B1064).
+        long before5 = host.Checkpoint().Footprint(seen);
+        for (double played = 0; played < 5; played += host.IntervalPerTick)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        seen.TrimExcess();
+        HashSet<object> earlier = new(seen, ReferenceEqualityComparer.Instance);
+        long bytes = host.Checkpoint().Footprint(seen, byType);
+        seen.ExceptWith(earlier);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"the snapshot before it, with the whole one it is taken against: {before5 / 1048576d:F1} MB"));
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,

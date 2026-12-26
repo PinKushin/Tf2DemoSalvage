@@ -336,6 +336,134 @@ public sealed class StateCopyTests
             StateCopy.Of(new Viewer { Grid = Array.CreateInstance(typeof(object), 1, 1) }, new HashSet<object>()));
     }
 
+    private sealed class Clock
+    {
+        public int Now { get; set; }
+    }
+
+    private sealed class Stone(Clock clock)
+    {
+        public Clock Clock { get; } = clock;
+
+        public float Weight { get; set; }
+
+        public Stone? Next { get; set; }
+
+        public Stone?[] Near { get; set; } = [];
+
+        public (int Many, Stone? Which) Leaning { get; set; }
+    }
+
+    private sealed class Quarry
+    {
+        public Clock Clock { get; } = new();
+
+        public List<Stone> Stones { get; } = [];
+
+        public Dictionary<int, (Stone Stone, double At)> Marked { get; } = [];
+    }
+
+    private static readonly HashSet<object> None = [];
+
+    /// <remarks>
+    /// B1064: everything in a physics environment names its clock, which each step moves. What names it and is itself unchanged is the whole snapshot's in
+    /// every later one, and each still resumes to its own time. The control is the stone that did change.
+    /// </remarks>
+    [Test]
+    public void Since_AStoneWhoseClockAloneMoved_IsTheWholeOnesAndResumesToItsOwnTime()
+    {
+        Quarry quarry = new();
+        quarry.Stones.AddRange([new Stone(quarry.Clock) { Weight = 1f }, new Stone(quarry.Clock) { Weight = 2f }]);
+        StateCopy.Whole? whole = null;
+        Quarry first = StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? none);
+        quarry.Clock.Now = 7;
+        quarry.Stones[1].Weight = 3f;
+
+        Quarry second = StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? changes);
+
+        none.ShouldBeNull("the first is whole");
+        second.ShouldNotBeSameAs(first);
+        second.Stones.ShouldBeSameAs(first.Stones);
+        changes.ShouldNotBeNull().Instead.Keys.ShouldBe([first, first.Clock, first.Stones[1]], ignoreOrder: true);
+        (Quarry then, Quarry now) = (StateCopy.Resume(first, None, none), StateCopy.Resume(second, None, changes));
+        (then.Clock.Now, now.Clock.Now).ShouldBe((0, 7));
+        then.Stones.Select(static stone => stone.Weight).ShouldBe([1f, 2f]);
+        now.Stones.Select(static stone => stone.Weight).ShouldBe([1f, 3f]);
+        now.Stones.ShouldAllBe(stone => ReferenceEquals(stone.Clock, now.Clock));
+        now.Stones[0].ShouldNotBeSameAs(quarry.Stones[0]);
+    }
+
+    /// <remarks>
+    /// The oracle, over whatever happens to a graph: three hundred rounds of changes at random, a snapshot after each. Every one hashes as the graph it was
+    /// taken of did, and so does what is resumed from it, then and at the end, when all the others have been taken. The controls: most are not whole, more
+    /// than one is, and the graph's hash changes from round to round.
+    /// </remarks>
+    [Test]
+    public void Since_AGraphChangedAtRandom_HoldsEachMomentToTheEnd()
+    {
+        Random random = new(1064);
+        Quarry quarry = new();
+        quarry.Stones.AddRange(Enumerable.Range(0, 60).Select(_ => new Stone(quarry.Clock)));
+        StateCopy.Whole? whole = null;
+        List<(string Hash, Quarry Snapshot, StateCopy.Changes? Changes)> taken = [];
+
+        for (int round = 0; round < 300; round++)
+        {
+            quarry.Clock.Now++;
+            for (int change = random.Next(5); change > 0; change--)
+            {
+                Change(quarry, random);
+            }
+
+            string hash = StateCopy.Digest(quarry, None);
+            Quarry snapshot = StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? changes);
+            taken.Add((hash, snapshot, changes));
+            StateCopy.Digest(StateCopy.Resume(snapshot, None, changes), None).ShouldBe(hash, $"round {round}");
+        }
+
+        foreach ((string hash, Quarry snapshot, StateCopy.Changes? changes) in taken)
+        {
+            StateCopy.Digest(snapshot, None, changes: changes).ShouldBe(hash);
+            StateCopy.Digest(StateCopy.Resume(snapshot, None, changes), None).ShouldBe(hash);
+        }
+
+        taken.Count(static one => one.Changes is null).ShouldBeInRange(2, 100, "the control: a new whole one when the old is worn, and seldom");
+        taken.Select(static one => one.Hash).Distinct().Count().ShouldBe(300, "the control");
+    }
+
+    private static void Change(Quarry quarry, Random random)
+    {
+        Stone Any() => quarry.Stones[random.Next(quarry.Stones.Count)];
+
+        switch (random.Next(8))
+        {
+            case 0:
+                Any().Weight = random.NextSingle();
+                break;
+            case 1:
+                Any().Next = random.Next(3) == 0 ? null : Any();
+                break;
+            case 2:
+                Any().Near = [.. Enumerable.Range(0, random.Next(4)).Select(_ => Any())];
+                break;
+            case 3 when Any() is { Near.Length: > 0 } stone:
+                stone.Near[^1] = random.Next(3) == 0 ? null : Any();
+                break;
+            case 4:
+                Any().Leaning = (random.Next(3), Any());
+                break;
+            case 5:
+                quarry.Stones.Add(new Stone(quarry.Clock) { Next = Any() });
+                break;
+            case 6:
+                quarry.Stones.RemoveAt(random.Next(quarry.Stones.Count));
+                break;
+            default:
+                quarry.Marked[random.Next(6)] = (Any(), random.NextDouble());
+                break;
+        }
+    }
+
     /// <remarks>
     /// **A pointer is no object** (B1037 review 2): handed to the copier as one it would be read as one. No field of the host's is a pointer; this says
     /// so of the first that is. The runtime's own box for a pointer has one, `_ptr`.

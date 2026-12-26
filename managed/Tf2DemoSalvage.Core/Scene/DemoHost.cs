@@ -1267,8 +1267,45 @@ public sealed class DemoHost : IDisposable
     /// Freezes this host's property bags first, so the copy, the next one and every resume share what no write touches
     /// between them (D217 step 4). Lost in the move to the host (<c>f48af040d</c>) until D292: every snapshot of a full
     /// match copied all 689 bags.
+    ///
+    /// **Only what changed since this host's last whole one is in it** (B1064, <see cref="StateCopy.Since"/>): a map's unmoving physics objects are 5 MB on
+    /// `cppl_gavle`, and were in every snapshot. So a snapshot is not to be read past its own fields, but resumed or hashed.
     /// </remarks>
-    public DemoHost Checkpoint() => StateCopy.Of(this, Shared(), freeze: true);
+    public DemoHost Checkpoint()
+    {
+        CheckpointIsWhole = _whole is null;
+        DemoHost copy = StateCopy.Since(this, Shared(), ref _whole, out StateCopy.Changes? changes);
+        copy._changes = changes;
+        return copy;
+    }
+
+    /// <summary>Whether the last <see cref="Checkpoint"/> was a whole one, which later ones are taken against.</summary>
+    [field: StateCopy.NotCopied]
+    internal bool CheckpointIsWhole { get; private set; }
+
+    /// <summary>This host's last whole checkpoint, by what it copied; null before one, and when the next is to be.</summary>
+    [StateCopy.NotCopied]
+    private StateCopy.Whole? _whole;
+
+    /// <summary>What a checkpoint has of its own in place of the whole one's; null for a whole one, and for a host that plays.</summary>
+    [StateCopy.NotCopied]
+    private StateCopy.Changes? _changes;
+
+    /// <summary>What a checkpoint has for something its objects name (<see cref="StateCopy.Changes.Now"/>); for a host that plays, that.</summary>
+    internal object? InPlace(object? named) => _changes is { } changes ? changes.Now(named) : named;
+
+    /// <summary>What this checkpoint keeps that nothing counted before it does (<see cref="StateCopy.Footprint"/>).</summary>
+    internal long Footprint(HashSet<object> seen, Dictionary<Type, long>? byType = null)
+    {
+        HashSet<object> share = Shared();
+        long bytes = StateCopy.Footprint(this, share, seen, byType);
+        foreach (object own in _changes?.Instead.Values ?? Enumerable.Empty<object>())
+        {
+            bytes += StateCopy.Footprint(own, share, seen, byType);
+        }
+
+        return bytes;
+    }
 
     /// <summary>A host resumed from a checkpoint, which stays untouched for the next resume.</summary>
     /// <param name="checkpoint">The checkpoint.</param>
@@ -1276,15 +1313,19 @@ public sealed class DemoHost : IDisposable
     public static DemoHost FromCheckpoint(DemoHost checkpoint)
     {
         ArgumentNullException.ThrowIfNull(checkpoint);
-        return StateCopy.Of(checkpoint, checkpoint.Shared());
+        return StateCopy.Resume(checkpoint, checkpoint.Shared(), checkpoint._changes);
     }
 
     /// <summary>A hash of everything a copy copies: two hosts in the same state agree (<see cref="StateCopy.Digest"/>).</summary>
     /// <returns>The hash, as hex.</returns>
-    internal string Digest() => StateCopy.Digest(this, Shared(), bagValues: true);
+    internal string Digest() => StateCopy.Digest(this, Shared(), bagValues: true, _changes);
 
     /// <inheritdoc/>
-    public void Dispose() => _reader.Dispose();
+    public void Dispose()
+    {
+        _whole = null;
+        _reader.Dispose();
+    }
 
     /// <summary>What a copy shares: the schema's graph once read, the commands, the callbacks' owners, and the view's inputs.</summary>
     /// <remarks>

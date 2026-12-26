@@ -30,7 +30,7 @@ public static class GraphDifference
 
         while (found.Count < Enough && waiting.TryDequeue(out (object? Left, object? Right, string Path) next))
         {
-            (object? a, object? b, string path) = next;
+            (object? a, object? b, string path) = (left.InPlace(next.Left), right.InPlace(next.Right), next.Path);
             if (a is null || b is null || a.GetType() != b.GetType())
             {
                 if (a is not null || b is not null)
@@ -103,7 +103,7 @@ public static class GraphDifference
                 foreach (FieldInfo field in level.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
 #pragma warning restore S3011
                 {
-                    if (!field.IsDefined(typeof(LeftOutOfCopiesAttribute), inherit: false) &&
+                    if (!StateCopy.LeftOut(field) &&
                         (field.Name != "_version" || field.DeclaringType?.Namespace != "System.Collections.Generic"))
                     {
                         waiting.Enqueue((field.GetValue(a), field.GetValue(b), $"{path}.{field.Name.Split('>')[0].TrimStart('<')}"));
