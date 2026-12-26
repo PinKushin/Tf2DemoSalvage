@@ -47908,7 +47908,8 @@ items** (`WeaponModels.Shipped`), on a player, on his corpse and on a spy's disg
 13 demos' lists; what is left after that is what the two ways below are for.
 
 **Settled in D303**: today's model for the same item by default, with its numbers translated where they differ (B380's open half); and, off by default, an old TF2 folder of
-the user's own, which also brings the animations the numbers belong to.
+the user's own (built: D303 point 2), which also brings the animations the numbers belong to. *Seen* 2026-12-26: the 2009 demo above at tick 3300 draws the
+flamethrower in the pyro's hands with the 2008 TF2's `tf` folder set, and the red letters without it.
 
 ## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); seven of `cp_snakewater_final1` hosted, the rest to be looked for
 

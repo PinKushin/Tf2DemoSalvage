@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Microsoft.Win32;
 
 namespace Tf2DemoSalvage.Scene;
@@ -107,6 +108,13 @@ public sealed class SteamInstall(
 
         return null;
     }
+
+    /// <summary>The <c>tf</c> folder of an old TF2 a user picked, or null when it holds no models a file can be read from (D303).</summary>
+    /// <param name="chosen">The folder picked: <c>tf</c> itself or the one above it.</param>
+    /// <returns>The folder with today's kind of archive or a loose <c>models</c> folder, or null; the `.gcf` files of 2011 are neither.</returns>
+    public static string? AsOldGameFolder(string chosen) =>
+        AsGameFolder(chosen) ??
+        ((string[])[chosen, Path.Combine(chosen, "tf")]).FirstOrDefault(static folder => Directory.Exists(Path.Combine(folder, "models")));
 
     private readonly Func<string, bool> _fileExists = fileExists ?? File.Exists;
 

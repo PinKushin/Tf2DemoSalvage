@@ -245,6 +245,28 @@ public sealed class SettingsPresenterTests
             .ShouldBe($"{SettingsPresenter.GameFolderSet}{tf}. It takes effect the next time the viewer starts.");
     }
 
+    /// <remarks>A 2007 or 2008 TF2 has loose files and no archive; one of 2011 has `.gcf` files, which nothing here reads.</remarks>
+    [Test]
+    public void SetOldGameFolder_AFolderWithModelsThenNone_IsSavedAndThenIsNot()
+    {
+        string tf = Path.Combine(_folder, "tf");
+        (SettingsPresenter settings, _) = Owner();
+
+        settings.SetOldGameFolder(_folder)
+            .ShouldBe($"Not an old TF2 folder: {_folder} holds no models folder and no {SteamInstall.Recogniser}.");
+        settings.OldGameFolder.ShouldBeNull();
+
+        Directory.CreateDirectory(Path.Combine(tf, "models"));
+
+        settings.SetOldGameFolder(_folder).ShouldBe($"Models today's TF2 lacks come from {tf} from the next start of the viewer.");
+        settings.OldGameFolder.ShouldBe(tf);
+        settings.GameFolder.ShouldBeNull("the control: the game's own folder is another setting");
+        ViewerSettings.Parse(File.ReadAllText(File_)).OldGameFolder.ShouldBe(tf);
+
+        settings.SetOldGameFolder(null).ShouldBe("No old TF2 folder is used from the next start of the viewer.");
+        ViewerSettings.Parse(File.ReadAllText(File_)).OldGameFolder.ShouldBeNull();
+    }
+
     [Test]
     public void ApplyTo_ANewDevice_AssignsEverySettingInTheWindowsOrderWithTheMenusTwoBetween()
     {

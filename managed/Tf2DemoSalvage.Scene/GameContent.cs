@@ -333,9 +333,10 @@ public sealed class GameContent
     /// <summary>Opens the install, reporting whatever it could not find.</summary>
     /// <param name="folder">The <c>tf</c> folder, or null when none was located.</param>
     /// <param name="loggers">Where each piece reports itself, by category (D83).</param>
+    /// <param name="oldFolder">A user's own old <c>tf</c> folder, for models <paramref name="folder"/> lacks (D303); null for none.</param>
     /// <returns>The install, which is never null and answers "cannot say" when empty.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="loggers"/> is null.</exception>
-    public static GameContent Open(string? folder, ILoggerFactory loggers)
+    public static GameContent Open(string? folder, ILoggerFactory loggers, string? oldFolder = null)
     {
         ArgumentNullException.ThrowIfNull(loggers);
 
@@ -344,7 +345,12 @@ public sealed class GameContent
 
         assets.LogInformation("{Message}", $"game folder: {folder ?? "not found"}");
 
-        GameArchives archives = GameArchives.Open(folder);
+        GameArchives archives = GameArchives.Open(folder).WithOldModels(oldFolder);
+
+        if (oldFolder is not null)
+        {
+            assets.LogInformation("{Message}", $"old game folder: {oldFolder}{(System.IO.Directory.Exists(oldFolder) ? string.Empty : " (not there)")}");
+        }
 
         assets.LogInformation(
             "{Message}",

@@ -81,6 +81,9 @@ public sealed class CvarNameConformanceTests
             "D210. The engine is told its game directory by `-game` on its own command line, never " +
             "by a convar, so there is no name of Valve's for a config to carry.",
 
+        ["cl_old_game_folder"] =
+            "D303. A second, older TF2 for models the first lacks; the engine has one install.",
+
         ["cl_game_folder_ask"] =
             "D210. Follows `cl_game_folder` above: whether the viewer asks for it at startup, which " +
             "the engine never does.",

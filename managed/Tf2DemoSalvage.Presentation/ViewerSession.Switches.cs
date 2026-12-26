@@ -117,6 +117,13 @@ public sealed partial class ViewerSession
     /// <param name="dark">Dark; light otherwise.</param>
     public void SetDarkWindow(bool dark) => _window.Status = _settingsOwner.SetDarkWindow(dark);
 
+    /// <summary>Whether an old TF2's folder is in use (D303).</summary>
+    public bool UsesOldGameFolder => _settingsOwner.OldGameFolder is not null;
+
+    /// <summary>Uses an old TF2's folder for the models today's TF2 lacks, from the next start on (D303).</summary>
+    /// <param name="selected">The folder picked, or null to use none.</param>
+    public void SetOldGameFolder(string? selected) => _window.Status = _settingsOwner.SetOldGameFolder(selected);
+
     /// <summary>How wide the list of demos is (B1048).</summary>
     public int PlaylistWidth => _settingsOwner.PlaylistWidth;
 

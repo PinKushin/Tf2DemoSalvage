@@ -27,6 +27,7 @@ namespace Tf2DemoSalvage.Viewer3D;
 /// <param name="ToggleMovie">Begin recording a movie, or end the one being recorded.</param>
 /// <param name="SetChosenHud">Choose a HUD from the picker — a folder or <c>.vpk</c>, or null for TF2's stock HUD (D193).</param>
 /// <param name="ChooseGameFolder">Pick the TF2 <c>tf</c> folder and save it to the cfg (D210).</param>
+/// <param name="SwitchOldGameFolder">Pick an old TF2's folder, or stop using the one in use (D303).</param>
 /// <param name="SetVolume">Set `volume`, by the percentage the item carries.</param>
 /// <param name="SetMuteLoseFocus">Set `snd_mute_losefocus`.</param>
 /// <param name="SetDarkWindow">Make the window dark, or light, from its next start on.</param>
@@ -63,6 +64,7 @@ internal readonly record struct ViewerMenuActions(
     Action ToggleMovie,
     Action<string?> SetChosenHud,
     Action ChooseGameFolder,
+    Action SwitchOldGameFolder,
     Action<string> SetVolume,
     Action<bool> SetMuteLoseFocus,
     Action<bool> SetDarkWindow);
@@ -199,6 +201,9 @@ internal sealed class ViewerMenu : IDisposable
     /// <summary>The strip to dock on the form.</summary>
     public ViewerMenuStrip Strip { get; }
 
+    /// <summary>Whether an old TF2's folder is in use (D303).</summary>
+    public ToolStripMenuItem OldGameFolder { get; }
+
     /// <summary>Whether the viewport fills the screen. Checked state is read by the form.</summary>
     public ToolStripMenuItem FullScreen { get; }
 
@@ -318,6 +323,16 @@ internal sealed class ViewerMenu : IDisposable
             AccessibleDescription = "Choose the Team Fortress 2 tf folder maps, models and configs are read from.",
         };
         gameFolder.Click += (_, _) => actions.ChooseGameFolder();
+
+        // Checked while a folder is in use; read again as the menu opens, since the picker may be cancelled.
+        OldGameFolder = new ToolStripMenuItem("O&ld TF2 folder for old demos...")
+        {
+            Name = MainForm.OldGameFolderItemId,
+            AccessibleName = MainForm.OldGameFolderItemName,
+            AccessibleDescription = "Choose an old TF2 of your own for models today's TF2 no longer has, or stop using it.",
+            Checked = state.OldGameFolder,
+        };
+        OldGameFolder.Click += (_, _) => actions.SwitchOldGameFolder();
 
         FullScreen = new ToolStripMenuItem("&Full screen")
         {
@@ -765,6 +780,7 @@ internal sealed class ViewerMenu : IDisposable
         file.DropDownItems.Add(compile);
         file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add(gameFolder);
+        file.DropDownItems.Add(OldGameFolder);
         file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add(exit);
 
@@ -994,6 +1010,7 @@ internal sealed class ViewerMenu : IDisposable
             FrameRate.Checked = state.ShowFrameRate;
             PositionReadout.Checked = state.ShowPosition;
             Phong.Checked = state.Phong;
+            OldGameFolder.Checked = state.OldGameFolder;
 
             foreach (MenuChoice choice in state.TextureQualities)
             {
@@ -1059,6 +1076,7 @@ internal sealed class ViewerMenu : IDisposable
         DebugMenu.Dispose();
         SurfaceColours.Dispose();
         FullScreen.Dispose();
+        OldGameFolder.Dispose();
 
         foreach (ToolStripMenuItem item in HudItems.Values)
         {

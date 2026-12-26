@@ -1,0 +1,88 @@
+using System;
+using System.IO;
+using System.Text;
+
+using Tf2DemoSalvage.Content.Assets;
+
+namespace Tf2DemoSalvage.Content.Tests.Assets;
+
+/// <summary><see cref="GameArchives.WithOldModels"/>: an old TF2 folder behind today's files, for models today's TF2 lacks (B1041, D303).</summary>
+/// <remarks>Today's folder holds `kept.mdl`; the old one holds `kept.*` of its own, `gone.*`, a material of each and a script.</remarks>
+public sealed class GameArchivesWithOldModelsTests
+{
+    private string _root = string.Empty;
+
+    private string Today => Path.Combine(_root, "today");
+
+    private string Old => Path.Combine(_root, "old");
+
+    [SetUp]
+    public void CreateFolders()
+    {
+        _root = Path.Combine(Path.GetTempPath(), "gamearchives-old-" + Guid.NewGuid().ToString("N"));
+
+        Write(Today, "models/w/kept.mdl", "today");
+        Write(Today, "materials/models/w/kept.vmt", "today");
+
+        foreach (string path in (string[])
+                 [
+                     "models/w/kept.mdl", "models/w/kept.phy", "models/w/kept.dx90.vtx",
+                     "models/w/gone.mdl", "models/w/gone.phy", "models/w/gone.dx90.vtx",
+                     "materials/models/w/kept.vmt", "materials/models/w/gone.vmt",
+                     "materials/hud/gone.vmt", "scripts/gone.txt",
+                 ])
+        {
+            Write(Old, path, "old");
+        }
+    }
+
+    [TearDown]
+    public void DeleteFolders() => Directory.Delete(_root, recursive: true);
+
+    [TestCase("models/w/gone.mdl", "old")]
+    [TestCase("models/w/gone.phy", "old")]
+    [TestCase("models\\w\\gone.dx90.vtx", "old")]
+    [TestCase("materials/models/w/gone.vmt", "old")]
+    [TestCase("models/w/kept.mdl", "today")]
+    [TestCase("materials/models/w/kept.vmt", "today")]
+    public void Read_AModelOrItsMaterial_IsTodaysWhereTodayHasIt(string path, string expected) =>
+        Text(GameArchives.Open(Today).WithOldModels(Old), path).ShouldBe(expected);
+
+    /// <remarks>A hull or a strip file of another build does not belong to today's model, which goes without as it did before.</remarks>
+    [TestCase("models/w/kept.phy")]
+    [TestCase("models/w/kept.dx90.vtx")]
+    [TestCase("materials/hud/gone.vmt")]
+    [TestCase("scripts/gone.txt")]
+    public void Read_APartOfTodaysModelOrAnythingElse_IsNotTakenFromTheOldFolder(string path) =>
+        Text(GameArchives.Open(Today).WithOldModels(Old), path).ShouldBeNull();
+
+    [Test]
+    public void Read_WithNoOldFolder_LacksTheOldModel()
+    {
+        Text(GameArchives.Open(Today).WithOldModels(null), "models/w/gone.mdl").ShouldBeNull();
+        Text(GameArchives.Open(Today).WithOldModels(Path.Combine(_root, "absent")), "models/w/gone.mdl").ShouldBeNull();
+    }
+
+    /// <remarks>A demo's numbering, a player's spray and the program's own folder each make a view, and each once dropped what the last had.</remarks>
+    [Test]
+    public void Read_ThroughEveryViewALevelMakes_StillFindsTheOldModel()
+    {
+        GameArchives archives = GameArchives.Open(Today).WithOldModels(Old);
+        string own = Path.Combine(_root, "own");
+        Directory.CreateDirectory(own);
+
+        Text(archives.NumberedAs(static _ => null), "models/w/gone.mdl").ShouldBe("old");
+        Text(archives.With(new System.Collections.Generic.Dictionary<string, byte[]>()), "models/w/gone.mdl").ShouldBe("old");
+        Text(archives.WithOwnCustom(own), "models/w/gone.mdl").ShouldBe("old");
+    }
+
+    private static void Write(string folder, string path, string text)
+    {
+        string full = Path.Combine(folder, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, text);
+    }
+
+    private static string? Text(GameArchives archives, string path) =>
+        archives.Read(path) is { } bytes ? Encoding.UTF8.GetString(bytes) : null;
+}

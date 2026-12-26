@@ -240,7 +240,7 @@ public sealed class LevelSystems
                 return already;
             }
 
-            _prepared ??= Opened.Of(GameContent.Open(locate(), _loggers), _audio);
+            _prepared ??= Opened.Of(GameContent.Open(locate(), _loggers, OldGameFolder()), _audio);
 
             return _prepared.Game;
         }
@@ -288,7 +288,7 @@ public sealed class LevelSystems
                 return already;
             }
 
-            Opened opened = _prepared ?? Opened.Of(GameContent.Open(locate(), _loggers), _audio);
+            Opened opened = _prepared ?? Opened.Of(GameContent.Open(locate(), _loggers, OldGameFolder()), _audio);
 
             Publish(opened);
 
@@ -298,6 +298,9 @@ public sealed class LevelSystems
             return opened.Game;
         }
     }
+
+    /// <summary>`cl_old_game_folder`, read when the install is opened (D303); none unless the viewer gives it.</summary>
+    public Func<string?> OldGameFolder { get; init; } = static () => null;
 
     /// <summary>Serialises <see cref="Install"/>'s first open.</summary>
     private readonly System.Threading.Lock _installGate = new();

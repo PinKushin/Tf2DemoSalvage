@@ -1296,6 +1296,26 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <remarks>The user's old TF2 folder reaches the install the viewer opens (D303); what a file read from it does is `GameArchivesWithOldModelsTests`.</remarks>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void LoadMap_WithAnOldGameFolderSet_OpensTheInstallWithIt(bool set, int lines)
+    {
+        WriteMap();
+        using RecordingLoggers log = new();
+        (ViewerPresenter loader, _, _) = Loader(
+            new SettingsPresenter(
+                NullLoggerFactory.Instance, new ViewerSettings { OldGameFolder = set ? _folder : null }, Path.Combine(_folder, "settings.cfg")),
+            loggers: log);
+
+        using (loader)
+        {
+            loader.LoadMap(Map);
+
+            log.Count("old game folder: " + _folder).ShouldBe(lines);
+        }
+    }
+
     /// <remarks>
     /// **A synchronous load lets its fixed HUD view go** (B779 review 24 item 4): `LoadMap` and `LoadDemo` each end the load
     /// they began, so afterwards the lists read the HUD as it is now. HUD A chosen, the load, HUD B chosen during its map
