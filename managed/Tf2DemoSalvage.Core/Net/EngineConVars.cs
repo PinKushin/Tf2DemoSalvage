@@ -169,6 +169,14 @@ public static class EngineConVars
         // How many frames pass between two traces of a syringe the client flies (`c_te_legacytempents.cpp:73`, B1032); 0 or less traces each.
         new("cl_fasttempentcollision", "5", Replicated: false, Cheat: false),
 
+        // The props a map leaves to each client (`physpropclientside.cpp:23-28`, `props_shared.cpp:24`, B1037).
+        new("cl_phys_props_max", "300", Replicated: false, Cheat: false),
+        new("cl_phys_props_enable", "1", Replicated: false, Cheat: false),
+        new("cl_phys_props_respawndist", "1500", Replicated: false, Cheat: false),
+        new("cl_phys_props_respawnrate", "60", Replicated: false, Cheat: false),
+        new("r_propsmaxdist", "1200", Replicated: false, Cheat: false),
+        new("sv_pushaway_clientside_size", "15", Replicated: true, Cheat: false),
+
         // When a sticky arms, which its pulse shows (`tf_weapon_grenade_pipebomb.cpp:51`).
         new("tf_grenadelauncher_livetime", "0.8", Replicated: true, Cheat: true),
 

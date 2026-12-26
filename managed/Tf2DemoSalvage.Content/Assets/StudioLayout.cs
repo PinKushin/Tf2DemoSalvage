@@ -112,6 +112,12 @@ internal static class StudioLayout
     /// <summary>Byte offset of <c>localposeparamindex</c>.</summary>
     public const int HeaderPoseParameterIndexOffset = 304;
 
+    /// <summary>Byte offset of <c>keyvalueindex</c>: the text a modeler's <c>$keyvalues</c> left.</summary>
+    public const int HeaderKeyValueIndexOffset = 312;
+
+    /// <summary>Byte offset of <c>keyvaluesize</c>.</summary>
+    public const int HeaderKeyValueSizeOffset = 316;
+
     /// <summary>Byte offset of <c>numincludemodels</c>: the shared animation MDLs.</summary>
     public const int HeaderIncludeCountOffset = 336;
 

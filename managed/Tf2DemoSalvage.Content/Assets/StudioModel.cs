@@ -715,6 +715,28 @@ public static class StudioModel
         return (int)start;
     }
 
+    /// <summary>`studiohdr_t::KeyValueText()` (`studio.h:2310`): the text a modeler's `$keyvalues` left in the model.</summary>
+    /// <param name="file">The <c>.mdl</c> bytes.</param>
+    /// <returns>It, to its terminator; empty for a model with none, or one that puts it outside itself.</returns>
+    public static ReadOnlyMemory<byte> KeyValueText(ReadOnlyMemory<byte> file)
+    {
+        ReadOnlySpan<byte> bytes = file.Span;
+        if (bytes.Length < HeaderKeyValueSizeOffset + 4)
+        {
+            return default;
+        }
+
+        int at = BinaryPrimitives.ReadInt32LittleEndian(bytes[HeaderKeyValueIndexOffset..]);
+        int size = BinaryPrimitives.ReadInt32LittleEndian(bytes[HeaderKeyValueSizeOffset..]);
+        if (size <= 0 || at <= 0 || (long)at + size > bytes.Length)
+        {
+            return default;
+        }
+
+        int end = bytes.Slice(at, size).IndexOf((byte)0);
+        return file.Slice(at, end < 0 ? size : end);
+    }
+
     /// <summary>A null-terminated string somewhere in the file.</summary>
     private static string ReadStringAt(ReadOnlySpan<byte> file, int at)
     {
