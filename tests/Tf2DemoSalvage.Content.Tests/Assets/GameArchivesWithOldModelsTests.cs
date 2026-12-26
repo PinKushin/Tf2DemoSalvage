@@ -56,6 +56,24 @@ public sealed class GameArchivesWithOldModelsTests
     public void Read_APartOfTodaysModelOrAnythingElse_IsNotTakenFromTheOldFolder(string path) =>
         Text(GameArchives.Open(Today).WithOldModels(Old), path).ShouldBeNull();
 
+    /// <remarks>An old copy sits anywhere, under any name, and a typed path may end in a separator; a model may be in the `hl2` beside it.</remarks>
+    [Test]
+    public void Read_ACopyUnderAnotherNameInACustomFolder_IsFoundWithItsHl2()
+    {
+        string copy = Path.Combine(_root, "custom", "tf_2008");
+        Write(copy, "gameinfo.txt", "\"GameInfo\" { \"FileSystem\" { \"SearchPaths\" { \"Game\" \"tf\" } } }");
+        Write(copy, "models/w/moved.mdl", "old");
+        Write(Path.Combine(_root, "custom", "hl2"), "models/w/shared.mdl", "old hl2");
+        GameArchives archives = GameArchives.Open(Today).WithOldModels(copy + Path.DirectorySeparatorChar);
+
+        Text(archives, "models/w/moved.mdl").ShouldBe("old");
+        Text(archives, "models/w/shared.mdl").ShouldBe("old hl2");
+    }
+
+    [Test]
+    public void WithHud_OfAViewWithAnOldFolder_HasNoneOfIt() =>
+        Text(GameArchives.Open(Today).WithOldModels(Old).WithHud(null), "models/w/gone.mdl").ShouldBeNull();
+
     [Test]
     public void Read_WithNoOldFolder_LacksTheOldModel()
     {

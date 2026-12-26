@@ -345,11 +345,17 @@ public sealed class GameContent
 
         assets.LogInformation("{Message}", $"game folder: {folder ?? "not found"}");
 
-        GameArchives archives = GameArchives.Open(folder).WithOldModels(oldFolder);
+        // Asked of a config's own words too, so the folder above `tf` does there what it does in the menu.
+        string? old = oldFolder is null ? null : SteamInstall.AsOldGameFolder(oldFolder);
+        GameArchives archives = GameArchives.Open(folder).WithOldModels(old);
 
-        if (oldFolder is not null)
+        if (old is not null)
         {
-            assets.LogInformation("{Message}", $"old game folder: {oldFolder}{(System.IO.Directory.Exists(oldFolder) ? string.Empty : " (not there)")}");
+            assets.LogInformation("{Message}", $"old game folder: {old}");
+        }
+        else if (oldFolder is not null)
+        {
+            assets.LogWarning("{Message}", $"old game folder not used: {oldFolder} holds no models folder and no .vpk files");
         }
 
         assets.LogInformation(

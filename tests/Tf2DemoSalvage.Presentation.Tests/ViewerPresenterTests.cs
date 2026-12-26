@@ -1302,6 +1302,7 @@ public sealed class ViewerPresenterTests
     public void LoadMap_WithAnOldGameFolderSet_OpensTheInstallWithIt(bool set, int lines)
     {
         WriteMap();
+        Directory.CreateDirectory(Path.Combine(_folder, "models"));
         using RecordingLoggers log = new();
         (ViewerPresenter loader, _, _) = Loader(
             new SettingsPresenter(

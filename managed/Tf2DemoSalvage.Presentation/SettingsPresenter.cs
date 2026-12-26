@@ -465,18 +465,26 @@ public sealed class SettingsPresenter
 
     /// <summary>An old TF2's folder was picked, or the one in use is turned off (D303).</summary>
     /// <param name="selected">The folder picked, or null for none.</param>
-    /// <returns>What to say on the status line.</returns>
-    public string SetOldGameFolder(string? selected)
+    /// <param name="installOpen">Whether an install is already open, so the change waits for the next start.</param>
+    /// <returns>What to say on the status line, which is logged too.</returns>
+    public string SetOldGameFolder(string? selected, bool installOpen)
     {
         string? old = selected is null ? null : SteamInstall.AsOldGameFolder(selected);
 
         if (selected is not null && old is null)
         {
-            return $"Not an old TF2 folder: {selected} holds no models folder and no {SteamInstall.Recogniser}.";
+            string refused = $"Not an old TF2 folder: {selected} holds no models folder and no .vpk files.";
+            _log.LogWarning("{Message}", refused);
+
+            return refused;
         }
 
-        return Remember(s => s with { OldGameFolder = old }) ??
-            (old is null ? "No old TF2 folder is used" : $"Models today's TF2 lacks come from {old}") + " from the next start of the viewer.";
+        string outcome = Remember(s => s with { OldGameFolder = old }) ??
+            (old is null ? "No old TF2 folder is used" : $"Models today's TF2 lacks come from {old}") +
+            (installOpen ? " from the next start of the viewer." : ".");
+        _log.LogInformation("{Message}", outcome);
+
+        return outcome;
     }
 
     /// <summary>Whether `mat_specular` is on.</summary>

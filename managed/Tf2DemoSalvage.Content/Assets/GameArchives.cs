@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 
+using Tf2DemoSalvage.Core.Diagnostics;
+
 namespace Tf2DemoSalvage.Content.Assets;
 
 /// <summary>
@@ -245,15 +247,46 @@ public sealed class GameArchives
     /// <returns>The view; unchanged when there is no such folder.</returns>
     /// <remarks>
     /// Above the engine, which has one install. Under `models/` and `materials/models/` alone, so nothing else that is meant to be absent
-    /// appears; and never a part of a model today's TF2 has, whose hull or strips of another build would not fit it. The old game's own
-    /// `custom/` is not searched. A HUD's view (<see cref="WithHud"/>) has none of it.
+    /// appears; and never a part of a model today's TF2 has, whose hull or strips of another build would not fit it. A HUD's view
+    /// (<see cref="WithHud"/>) has none of it. The archives and loose files of the folder and of the `hl2` beside it, whatever the folder
+    /// is called: the copy's own gameinfo.txt would name its places by the `tf` it once was in, and could name any folder.
     /// </remarks>
-    public GameArchives WithOldModels(string? folder) =>
-        folder is null || !Directory.Exists(folder)
-            ? this
-            : new(_sources) { _held = _held, SequenceOrder = SequenceOrder, _old = Open(folder).WithoutCustom()._sources };
+    public GameArchives WithOldModels(string? folder)
+    {
+        if (folder is null)
+        {
+            return this;
+        }
 
-    /// <summary>The old game's places, in its own order; empty with none.</summary>
+        List<(string Path, VpkArchive? Archive)> old = [];
+
+        foreach (string root in (string[])[folder, Path.Join(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder)), "hl2")])
+        {
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            foreach (string archive in Directory.GetFiles(root, "*_dir.vpk"))
+            {
+                try
+                {
+                    old.Add((archive, VpkArchive.Open(archive)));
+                }
+                catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    // A damaged archive costs its content, not the viewer — as in Open.
+                    DecodeLog.Lost("assets", $"opening {archive} of the old TF2", failure);
+                }
+            }
+
+            old.Add((root, null));
+        }
+
+        return new(_sources) { _held = _held, SequenceOrder = SequenceOrder, _old = old };
+    }
+
+    /// <summary>The old game's places; empty with none.</summary>
     private List<(string Path, VpkArchive? Archive)> _old = [];
 
     /// <summary>Whether a file today's TF2 lacks may come from the old folder; <paramref name="path"/> has forward slashes.</summary>

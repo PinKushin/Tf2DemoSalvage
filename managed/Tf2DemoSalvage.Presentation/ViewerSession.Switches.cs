@@ -120,9 +120,9 @@ public sealed partial class ViewerSession
     /// <summary>Whether an old TF2's folder is in use (D303).</summary>
     public bool UsesOldGameFolder => _settingsOwner.OldGameFolder is not null;
 
-    /// <summary>Uses an old TF2's folder for the models today's TF2 lacks, from the next start on (D303).</summary>
+    /// <summary>Uses an old TF2's folder for the models today's TF2 lacks (D303).</summary>
     /// <param name="selected">The folder picked, or null to use none.</param>
-    public void SetOldGameFolder(string? selected) => _window.Status = _settingsOwner.SetOldGameFolder(selected);
+    public void SetOldGameFolder(string? selected) => _window.Status = _settingsOwner.SetOldGameFolder(selected, _presenter.HasInstall);
 
     /// <summary>How wide the list of demos is (B1048).</summary>
     public int PlaylistWidth => _settingsOwner.PlaylistWidth;
