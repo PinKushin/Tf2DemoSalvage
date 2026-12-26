@@ -100,6 +100,35 @@ public sealed class GameContentTests
     }
 
     /// <remarks>
+    /// The old folder's file is what the level's readers get, and a hat it has is drawn as the demo names it rather than as today's
+    /// (D303). Named by the folder above `tf`, as a config may. The control: no old folder, no file.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Open_WithAnOldGameFolder_ReadsAModelTodayLacks(bool with)
+    {
+        const string gone = "models/player/items/gone.mdl";
+        string root = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        string today = Path.Combine(root, "today", "tf"), old = Path.Combine(root, "old");
+        Directory.CreateDirectory(today);
+        Directory.CreateDirectory(Path.Combine(old, "tf", "models", "player", "items"));
+
+        try
+        {
+            File.WriteAllText(Path.Combine(old, "tf", gone), "IDST");
+
+            GameContent install = GameContent.Open(today, new RecordingLoggerFactory(), with ? old : null);
+
+            (install.Archives.Read(gone) is not null).ShouldBe(with);
+            install.Weapons.Has(gone).ShouldBe(with);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <remarks>
     /// **A level's model facts read the map's pakfile first** (B873 part 2): the engine has the level's pakfile mounted
     /// before the first entity packet, so a model only the map packs has its facts at the update that sets it. The control
     /// is the same install with no map, the decode's answer before this fix, which has none.
