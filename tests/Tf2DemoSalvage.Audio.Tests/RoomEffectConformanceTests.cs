@@ -280,6 +280,31 @@ public sealed class RoomEffectConformanceTests
     }
 
     /// <summary>
+    /// A skip ahead clears nothing, and has measured the room it lands in on its way: its landing's loops start under the room they began in all
+    /// the same, and the room itself stays the landing's.
+    /// </summary>
+    [TestCase(5000f, 0.5f)]
+    [TestCase(null, 0.7f)]
+    public void Land_AfterASkipAhead_StartsTheLoopsUnderTheirOwnToo(float? from, float most)
+    {
+        RoomEffect effect = Boxes();
+        effect.Obey(new RoomSettings(false, false, false, 1f), default, Heard(1, 1));
+        effect.Land((0f, 0f, 64f));
+        int here = effect.Automatic;
+        effect.Poll();
+        effect.Began = (true, from is { } x ? (x, 0f, 64f) : null);
+
+        effect.Land((0f, 0f, 64f));
+        effect.Limits(90, soundscape: true).Far.ShouldBe(0.7f, "the control: no landing");
+
+        effect.Landing = true;
+        effect.Land((0f, 0f, 64f));
+
+        (effect.Limits(90, soundscape: true).Far, effect.Limits(90).Far, effect.Automatic).ShouldBe((most, 0.7f, here));
+        effect.Landing.ShouldBeFalse();
+    }
+
+    /// <summary>
     /// The same on the device, where a seek silences everything in the middle of its frame: half of the loop goes through the room it began in,
     /// where 0.7 of any other sound goes through the landing's. In one ear, so the room gives it back halved.
     /// </summary>

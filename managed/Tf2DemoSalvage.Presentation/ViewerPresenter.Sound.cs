@@ -212,7 +212,13 @@ public sealed partial class ViewerPresenter
         // hears a POV demo from. Outside its eyes they come from where it stands, as any other entity's do.
         _sound.ViewEntity = eyes is { } viewer && viewer == _client?.Recorder ? viewer : null;
 
-        // Before the frame's starts, which keep the limits of the room they start in (B1020).
+        // Before the frame's starts, which keep the limits of the room they start in (B1020). A skip ahead stops nothing, but the loops of
+        // a soundscape it lands in start as a skip back's do, some time after they began (B1051).
+        if (_levels.Room is { } room)
+        {
+            room.Landing = _effects.Skip?.Take(ref _roomMoves) ?? false;
+        }
+
         HearRoom(output, ears, _sound.ViewEntity);
 
         // What was heard is what the host read, through the tick it stands at: what it has yet to read is the next frame's.
@@ -238,6 +244,9 @@ public sealed partial class ViewerPresenter
 
         StallReport.Sounds(phases with { Voice = voiced - voiceAt }, voiced - soundAt, _audioLog);
     }
+
+    /// <summary>The last <see cref="FrameSkip"/> the room took.</summary>
+    private (int Generation, int Skips) _roomMoves;
 
     /// <summary>Hands the output the room the ears are in, with what the client and the settings say of it now (B1020).</summary>
     private void HearRoom(IAudioSink output, Ears ears, int? viewEntity)

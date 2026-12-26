@@ -104,6 +104,9 @@ public sealed class RoomEffect
     /// </summary>
     public (bool Known, (float X, float Y, float Z)? From) Began { get; set; }
 
+    /// <summary>Whether this frame is a skip's landing, ahead or back. One ahead clears nothing, so only this tells it.</summary>
+    public bool Landing { get; set; }
+
     /// <summary>One with every slot empty.</summary>
     /// <param name="presets">The user's presets.</param>
     internal RoomEffect(DspPresets presets)
@@ -316,28 +319,50 @@ public sealed class RoomEffect
     /// <param name="listener">Where the ears are.</param>
     internal void Land((float X, float Y, float Z) listener)
     {
-        if (!_cleared || Level is not { } level)
+        if (!(_cleared || Landing) || Level is not { } level)
         {
             return;
         }
 
-        (float Near, float Far, float Quiet, float Drop)? began = Began.Known && !SlowCpu ? MixBegan(level) : null;
-        Walk(listener);
-        Poll();
+        (float Near, float Far, float Quiet, float Drop)? began = null;
+
+        if (Began.Known && !SlowCpu)
+        {
+            began = MixBegan(level);
+        }
+
+        if (_cleared)
+        {
+            Walk(listener);
+            Poll();
+        }
+        else if (Asked == AutomaticRoom && !SlowCpu)
+        {
+            // Nothing was cleared: the slot fades to the landing's room as it would on foot.
+            _walk.Settle(new Vector3(listener.X, listener.Y, listener.Z), HostTime, level);
+        }
+
         _began = began;
+        Landing = false;
     }
 
     /// <summary>The limits current where the soundscape began: its room's, or where none is found those of `dsp_room`'s own preset and the recording.</summary>
     private (float Near, float Far, float Quiet, float Drop) MixBegan(RoomTrace level)
     {
+        int here = Automatic;
+        Automatic = 0;
+
         if (Began.From is { } from)
         {
             _walk.Settle(new Vector3(from.X, from.Y, from.Z), HostTime, level);
         }
 
-        if (Automatic > 0 && Automatic < Presets.Count)
+        int there = Automatic;
+        Automatic = here;
+
+        if (there > 0 && there < Presets.Count)
         {
-            return MixOf(Automatic);
+            return MixOf(there);
         }
 
         (float near, float far, float quiet, float drop) = Asked > 0 && Asked < Presets.Count ? MixOf(Asked) : (0.2f, 0.8f, 80f, 0.5f);

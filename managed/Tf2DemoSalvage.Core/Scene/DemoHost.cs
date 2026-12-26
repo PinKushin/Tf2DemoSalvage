@@ -1358,14 +1358,15 @@ public sealed class DemoHost : IDisposable
     }
 
     /// <summary>
-    /// Where the recorder's view was in the packet before the one that changed his soundscape: the room its loops began in, which a seek
-    /// past that moment starts them under (B1051). Null for his first soundscape, which begins before any room is measured.
+    /// Where the recorder's view was a quarter second before his soundscape changed: the room its loops began in, which a seek past that
+    /// moment starts them under (B1051). Null for his first soundscape, which begins before any room is measured.
     /// </summary>
     public (float X, float Y, float Z)? SoundscapeFrom { get; private set; }
 
     private (int Index, int Entity)? _soundscapeRead;
 
-    private (float X, float Y, float Z)? _viewRead;
+    /// <summary>The recorded view of each packet of the last quarter second, and the one before.</summary>
+    private readonly Queue<(int Tick, (float X, float Y, float Z) Origin)> _viewsRead = new();
 
     /// <summary>Keeps <see cref="SoundscapeFrom"/> as each packet is read, for a skip reads many between two frames.</summary>
     private void NoteSoundscape(DemoCommand command)
@@ -1379,12 +1380,24 @@ public sealed class DemoHost : IDisposable
             _soundscapeRead != (index, entity))
         {
             // Nothing is measured before the first one: it is what asks for the measured room (`dsp_room 1`).
-            SoundscapeFrom = _soundscapeRead is null ? null : _viewRead;
+            SoundscapeFrom = _soundscapeRead is null ? null : _viewsRead.Peek().Origin;
             _soundscapeRead = (index, entity);
         }
 
-        _viewRead = (view.OriginX, view.OriginY, view.OriginZ);
+        _viewsRead.Enqueue((command.Tick, (view.OriginX, view.OriginY, view.OriginZ)));
+
+        // Kept to the one that is old enough for the next packet and what came after it.
+        while (_viewsRead.Count > 1 && _viewsRead.ElementAt(1).Tick <= command.Tick + 1 - (WalkLag / IntervalPerTick))
+        {
+            _viewsRead.Dequeue();
+        }
     }
+
+    /// <summary>
+    /// How long TF2 takes to notice another room (<c>RoomWalk</c>): a walk of seven frames begun after he is there, and no change within a
+    /// quarter second of the last. So the room he spawns in is not yet the current one as its soundscape begins.
+    /// </summary>
+    private const float WalkLag = 0.25f;
 
     /// <summary>The room effect's ConVars as the recording has set them so far (B1020).</summary>
     public RecordedRoomConVars RoomConVars { get; private set; }

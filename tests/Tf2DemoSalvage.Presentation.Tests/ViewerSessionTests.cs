@@ -4142,6 +4142,9 @@ public sealed class ViewerSessionTests
             rig.Transport.Scrub(tick);
             rig.Session.Presenter.FinishSkip();
             Asked().ShouldBe(expected, $"landed on {tick}");
+            sink.Room.ShouldNotBeNull().Landing.ShouldBeTrue($"a skip, ahead or back, to {tick}");
+            _ = Asked();
+            sink.Room.Landing.ShouldBeFalse("once");
         }
 
         // A soundscape simulated here sets the mix in his eyes only where the demo carries none of his.

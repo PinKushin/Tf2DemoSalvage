@@ -263,9 +263,21 @@ map's ambience down; `snd_disable_mixer_duck 1` stops that. The viewer chooses t
 config that is no difference, since TF2 resets it as a demo starts; typed or bound while a demo plays, it changes TF2's mix for a while
 and not the viewer's.
 
-Sounds fall off with distance as TF2's do, and a wall between you and a sound turns it down, by up to 8 dB. TF2 also plays nearly
-every sound through the echo of the room you stand in, which the viewer does not do yet (B1020), so a room sounds drier here and
-a sound close to you is louder than in TF2.
+Sounds fall off with distance as TF2's do, and a wall between you and a sound turns it down, by up to 8 dB.
+
+Nearly every sound also goes through the echo of the room you stand in, as in TF2. The viewer measures the room around you and
+builds its echo from the presets in your own TF2 (`scripts/dsp_presets.txt`, a `custom` folder's first), so a tunnel, a yard and
+a closet sound different. Under water everything is muffled. These settings are read from your config, under TF2's names:
+
+- `dsp_enhance_stereo 1` (default `0`; mastercomfig turns it on) delays the echo in each ear by how far the wall on that side is.
+- `dsp_slow_cpu 1` turns the echo of rooms off and keeps the water; `dsp_off 1` turns off both, and is a cheat (above).
+- `dsp_volume` (default `1`) is how loud the echo is, and `dsp_room` which one you hear, until the map's next soundscape sets both.
+- `dsp_water` (default `14`) and `dsp_spatial` (default `40`) choose the presets used under water and by `dsp_enhance_stereo`.
+  `dsp_player` (default `0`, none) puts one over everything but music.
+
+A demo a player recorded sets most of these itself as it begins, to what that player had, and TF2 obeys it. The viewer does the
+same: such a demo has no underwater effect and ignores `dsp_enhance_stereo`, in TF2 and here. What you type while it plays still
+counts. The viewer prepares sound about a tenth of a second ahead, as TF2 does, so a very slow frame can leave a short gap.
 
 Dead bodies and gibs cast shadows. An entity the server marks as casting or receiving no shadow (`EF_NOSHADOW`,
 `EF_NORECEIVESHADOW`) does neither. Shadows fade with an entity's fade or cloak, sentries and other animated props are

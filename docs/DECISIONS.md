@@ -12742,6 +12742,8 @@ through its effect; the three are summed and clipped. Whole numbers throughout, 
 - **`snd_surround_speakers`** goes on choosing between the headphone and the two-speaker pan. The engine halves the wet share for a device of 4 or
   more speakers; ours is always two, so it is not halved, whatever the setting.
 - **Kept above the engine**: a sound at another rate than the three plays, resampled, where the engine warns and leaves it silent.
+- **What it costs** (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): 9 ms of the frame's thread for each second of sound with 32 voices and a room, 14.5 ms with 128 asked for; the room is about 3.5 ms of either. So
+  under 1.5 percent of one core. A frame that paints one block of 512 pays about 0.17 ms at the most, and at 300 frames a second most frames paint none.
 
 **Not chosen**: playing each voice dry through OpenAL and mixing it a second time here for the wet share alone. It keeps more of the old code,
 but the two would have to agree to a sample or two for the room's image to hold, and it is two builders of one mix (D293). OpenAL's

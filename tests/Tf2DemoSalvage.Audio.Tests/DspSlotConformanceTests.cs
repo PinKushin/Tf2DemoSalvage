@@ -134,7 +134,7 @@ public sealed class DspSlotConformanceTests
     /// **The whole effect against the measured spawn room**: TF2's film had each loop at 0.763 of ours and one echo of 0.330, 58 ms
     /// behind. A wet share of 0.24 (61 of 256) of 20,000 goes through the room. The four ints are those of a second program, written
     /// apart from this port over the same reading and not kept (0.7564, and 0.3263 at sample 2,556, 58.0 ms). They are one part in a hundred
-    /// under the film's, which is how well the film tells a loop from its echo: played through the viewer the same room is within 0.1 dB of it
+    /// under the film's, which is how well the film tells a loop from its echo: played through the viewer the same room is within 0.2 dB of it
     /// in every band (<c>docs/measurements/2026-12-26-room-echo-beside-tf2.md</c>).
     /// </summary>
     [Test]

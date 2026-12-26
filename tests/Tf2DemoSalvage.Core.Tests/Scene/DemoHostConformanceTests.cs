@@ -62,17 +62,18 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
-    /// Where the recorder's view was before his soundscape changed, read packet by packet so a skip that reads many at once finds it too
-    /// (B1051). He is at 10 x his tick; his first soundscape has none, since no room is measured before it asks for one; 7 begins at tick 20.
+    /// Where the recorder's view was a quarter second before his soundscape changed, 17 ticks, read packet by packet so a skip that reads many
+    /// at once finds it too (B1051). He is at 10 x his tick; his first soundscape has none, since no room is measured before it asks for one;
+    /// 7 begins at tick 40.
     /// </summary>
     [TestCase(10, null)]
-    [TestCase(20, 190f)]
-    [TestCase(60, 190f)]
-    [TestCase(80, 190f)]
+    [TestCase(40, 230f)]
+    [TestCase(60, 230f)]
+    [TestCase(80, 230f)]
     public void SoundscapeFrom_AfterAChange_IsWhereHisViewWasBefore(int tick, float? from)
     {
         const int End = 80;
-        byte[] demo = SyntheticPlayer.DemoOfSoundMixers([.. Enumerable.Range(1, 80).Select(static at => ((int?)(at < 20 ? 3 : 7), 5, 0))]);
+        byte[] demo = SyntheticPlayer.DemoOfSoundMixers([.. Enumerable.Range(1, 80).Select(static at => ((int?)(at < 40 ? 3 : 7), 5, 0))]);
         using DemoHost host = new(
             [.. SyntheticDemo.Synced(demo).Select(static command => command.Type == DemoCommandType.Packet
                 ? command with { View = new ViewInfo(0, command.Tick * 10f, 0f, 64f, 0f, 0f, 0f) }
