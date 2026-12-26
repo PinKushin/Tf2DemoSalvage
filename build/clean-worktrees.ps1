@@ -1,19 +1,28 @@
 # clean-worktrees.ps1 [-Go] [-BuildHours 24] [-RemoveDays 3]: gives back the disk that finished worktrees hold. Without -Go it only lists.
 #
 # Owner, 2026-12-26: "tell it [to] clean itself up and make sure they start cleaning themselves up, especially if they are working on c". C: had
-# 6.5 GB left of 931 then: 170 worktrees on it held 120 GB of bin and obj. The gate runs this at its start, so nobody has to remember.
+# 6.5 GB left of 931 then: 170 worktrees on it held 120 GB of bin and obj (D306). The gate starts this, so nobody has to remember.
 #
-# 1. Build output: the bin and obj folders beside a .csproj of a worktree where nothing was built for -BuildHours.
-# 2. The worktree itself, once nothing was built or committed in it for -RemoveDays, its commit is in main, and it holds nothing uncommitted,
-#    untracked or ignored but what is known to be copied or made again. `git worktree remove` without --force. No branch is touched.
+# 1. Build output: the bin and obj folders beside a .csproj of a worktree that has been still for -BuildHours.
+# 2. The worktree itself, once it has been still for -RemoveDays, its commit is in main, and it holds nothing uncommitted, untracked, or ignored
+#    but what is known to be copied or made again. `git worktree remove` without --force. No branch is touched.
 #
-# Never: the main checkout, the one it runs from, T3's own (t3-*, a thread may sit in one), a locked one, one that a running process names.
-# Links are taken off before anything is removed: tools/corpus/local is a junction to the only copy of the demos.
+# **Still** is the newest FILE of its build output and test results, and git's own index and HEAD log. A folder's time does not do: it moves only
+# when something directly in it comes or goes, so a tree rebuilt a second ago read as weeks old (review of 2026-12-26). A gate or a test run writes
+# one of these, so a tree somebody works in is never still for a day, whatever its command line says.
+#
+# A tree kept on purpose, to compare with, is locked: `git worktree lock <path>`.
+#
+# Never: the main checkout, the one it runs from, T3's own (t3-*, a thread may sit in one), a locked one, one that a running process names, one in
+# the middle of a rebase, merge or bisect. tools/corpus/local is a junction to the only copy of the demos: the link is taken off first, and a worktree
+# where it is a real folder is left, since what is in it is nowhere else.
 param([switch] $Go, [double] $BuildHours = 24, [double] $RemoveDays = 3)
 
 $known = '(^|/)(bin|obj|TestResults)/$|^tools/native-audio/(speex|silk|celt)\.dll$|^\.claude/settings\.local\.json$|^tools/corpus/local/?$'
 $here = (git -C $PSScriptRoot rev-parse --show-toplevel)
+if (-not $here) { 'clean-worktrees: not in a repository'; exit 1 }
 $processes = (Get-CimInstance Win32_Process | ForEach-Object { "$($_.CommandLine) $($_.ExecutablePath)" }) -replace '\\', '/'
+if (-not $processes) { 'clean-worktrees: the running processes could not be read, so nothing is touched'; exit 1 }
 
 $trees = @()
 foreach ($block in ((git -C $here worktree list --porcelain) -join "`n") -split "`n`n") {
@@ -27,26 +36,38 @@ $freed = 0
 $removed = 0
 foreach ($tree in $trees | Select-Object -Skip 1) {
     $path = $tree.Path
-    if ($tree.Locked -or $path -eq $here -or (Split-Path $path -Leaf) -like 't3-*' -or -not (Test-Path $path)) { continue }
+    if ($tree.Locked -or $path -eq $here -or (Split-Path $path -Leaf) -like 't3-*' -or -not (Test-Path -LiteralPath $path)) { continue }
     if ($processes -match ([regex]::Escape($path) + '($|[^\w.-])')) { continue }
 
-    $output = @(foreach ($root in 'managed', 'tests', 'tools', 'benchmarks') {
-        Get-ChildItem "$path/$root" -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path "$($_.FullName)/*.csproj" } |
-            ForEach-Object { "$($_.FullName)\bin", "$($_.FullName)\obj" } | Where-Object { Test-Path $_ }
-    })
     $gitDir = git -C $path rev-parse --absolute-git-dir
-    $last = @($output) + "$gitDir/HEAD", "$gitDir/index", "$gitDir/logs/HEAD", $path | Where-Object { Test-Path $_ } |
-        ForEach-Object { (Get-Item $_ -Force).LastWriteTime } | Sort-Object | Select-Object -Last 1
-    $idle = (Get-Date) - $last
+    if ($LASTEXITCODE -ne 0) { continue }
+    if ('rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'BISECT_LOG' | Where-Object { Test-Path -LiteralPath "$gitDir/$_" }) { continue }
 
-    if ($output -and $idle.TotalHours -ge $BuildHours -and -not (git -C $path ls-files -- $output)) {
-        $bytes = ($output | ForEach-Object { [IO.DirectoryInfo]::new($_).EnumerateFiles('*', 'AllDirectories') } | Measure-Object Length -Sum).Sum
+    $made = @(foreach ($root in 'managed', 'tests', 'tools', 'benchmarks') {
+        Get-ChildItem -LiteralPath "$path/$root" -Directory -ErrorAction SilentlyContinue | Where-Object { [IO.Directory]::GetFiles($_.FullName, '*.csproj') } |
+            ForEach-Object { "$($_.FullName)\bin", "$($_.FullName)\obj", "$($_.FullName)\TestResults" } | Where-Object { Test-Path -LiteralPath $_ }
+    })
+    $last = [DateTime]::MinValue
+    $bytes = 0
+    foreach ($file in @("$gitDir/HEAD", "$gitDir/index", "$gitDir/logs/HEAD" | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { [IO.FileInfo]::new($_) }) +
+        @($made | ForEach-Object { [IO.DirectoryInfo]::new($_).GetFiles('*', 'AllDirectories') })) {
+        if ($file.LastWriteTime -gt $last) { $last = $file.LastWriteTime }
+        if ($file.FullName -match '\\(bin|obj)\\') { $bytes += $file.Length }
+    }
+
+    $idle = (Get-Date) - $last
+    $output = @($made | Where-Object { $_ -notlike '*\TestResults' })
+    if ($output -and $idle.TotalHours -ge $BuildHours) {
+        $tracked = git -C $path ls-files -- $output
+        if ($LASTEXITCODE -ne 0 -or $tracked) { "left, git holds files in its build folders or did not answer  $path"; continue }
         $freed += $bytes
-        '{0} {1,6:n2} GB of build output  {2}' -f ($Go ? 'wiped' : 'would wipe'), ($bytes / 1GB), $path
-        if ($Go) { $output | ForEach-Object { try { [IO.Directory]::Delete($_, $true) } catch { "left $_ : $($_.Exception.Message)" } } }
+        '{0} {1,6:n2} GB of build output, still for {2:n1} days  {3}' -f ($Go ? 'wiped' : 'would wipe'), ($bytes / 1GB), $idle.TotalDays, $path
+        if ($Go) { foreach ($folder in $output) { try { [IO.Directory]::Delete($folder, $true) } catch { "left $folder : $($_.Exception.Message)" } } }
     }
 
     if ($idle.TotalDays -lt $RemoveDays) { continue }
+    $demos = Get-Item -LiteralPath "$path/tools/corpus/local" -Force -ErrorAction SilentlyContinue
+    if ($demos -and -not $demos.LinkType) { "left, its demos are its own and not a link  $path"; continue }
     $head = git -C $path rev-parse HEAD
     git -C $main merge-base --is-ancestor $head main
     if ($LASTEXITCODE -ne 0) { continue }
@@ -54,12 +75,11 @@ foreach ($tree in $trees | Select-Object -Skip 1) {
     if ($LASTEXITCODE -ne 0 -or ($state | Where-Object { $_ -notlike '!! *' -or $_.Substring(3).Trim('"') -notmatch $known })) { continue }
     if (-not $Go) { "would remove  $path"; continue }
 
-    $demos = Get-Item -LiteralPath "$path/tools/corpus/local" -Force -ErrorAction SilentlyContinue
-    if ($demos.LinkType) { [IO.Directory]::Delete($demos.FullName, $false) }
-    if (Get-ChildItem -LiteralPath $path -Recurse -Directory -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue) { "left, a link inside  $path"; continue }
+    try { $links = Get-ChildItem -LiteralPath $path -Recurse -Directory -Force -Attributes ReparsePoint -ErrorAction Stop } catch { "left, not all of it could be read  $path"; continue }
+    if ($links | Where-Object { $_.FullName -ne $demos.FullName }) { "left, a link inside  $path"; continue }
+    if ($demos) { [IO.Directory]::Delete($demos.FullName, $false) }
     $said = git -C $main worktree remove $path 2>&1
     if ($LASTEXITCODE -eq 0) { $removed++; "removed  $path" } else { "left, $said  $path" }
 }
 
-if ($Go) { git -C $main worktree prune }
 'clean-worktrees: {0} {1:n1} GB of build output, {2} worktrees removed' -f ($Go ? 'wiped' : 'would wipe'), ($freed / 1GB), $removed

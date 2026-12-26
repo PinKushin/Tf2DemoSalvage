@@ -207,7 +207,7 @@ run_all() {
 
     if [[ $status -ne 0 || $red -ne 0 ]]; then
         echo "the run failed (dotnet test: $status); its errors and last lines follow; all of it: $logs/gate.log" >&2
-        grep -aE '^ +Failed |error (TESTERROR|[A-Z]+[0-9]+)|aborted' "$logs/gate.log" | head -60 >&2 || true
+        grep -aE '^ +Failed |error (TESTERROR|[A-Z]+[0-9]+)|[Aa]borted' "$logs/gate.log" | head -60 >&2 || true
         tail -40 "$logs/gate.log" >&2
         exit 1
     fi
@@ -1997,10 +1997,13 @@ run Tf2DemoSalvage.Rendering.Tests rendering 2088
 # 38416241601). The same number is in .github/workflows/test.yml.
 run Tf2DemoSalvage.Viewer3D.Tests viewer    238
 
-# What finished worktrees left on the disk, in the background: it touches none that is in use, and not this one.
+# What finished worktrees left on the disk, in the background: none that anything was built or tested in for a day, and not this one.
 pwsh -NoProfile -File "$here/clean-worktrees.ps1" -Go > "$logs/clean-worktrees.log" 2>&1 &
 
 run_all
+
+# A script that deletes has its words read.
+cat "$logs/clean-worktrees.log"
 
 echo
 echo "Phase 2 is NOT run here: it takes over the desktop and belongs inside run-exclusive.ps1."
