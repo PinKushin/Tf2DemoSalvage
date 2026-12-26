@@ -1,0 +1,359 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Scene;
+
+/// <summary>A host frame as its physics takes it.</summary>
+/// <param name="Tick">The playback tick.</param>
+/// <param name="CurTime">`gpGlobals->curtime`.</param>
+/// <param name="FrameTime">`gpGlobals->frametime`, 0 while paused.</param>
+/// <param name="Interval">`gpGlobals->interval_per_tick`.</param>
+/// <param name="Clock">The client's clock at each tick.</param>
+internal readonly record struct PhysicsFrame(int Tick, float CurTime, float FrameTime, float Interval, ClientClock Clock)
+{
+    /// <summary>A host's, now.</summary>
+    public static PhysicsFrame Of(DemoHost host) =>
+        new(host.PlaybackTick, host.CurTime, host.FrameTime, host.IntervalPerTick, host.Table?.Clock ?? ClientClock.None);
+}
+
+/// <summary>One of the dead, a piece of one, or a prop an animation threw, in the client's physics.</summary>
+public sealed class CorpseBody
+{
+    /// <summary>The index it is drawn under.</summary>
+    public required int Entity { get; init; }
+
+    /// <summary>The tick it was made at.</summary>
+    public required int Died { get; init; }
+
+    /// <summary>Its corpse's place in the host's list; −1 for a prop an animation threw.</summary>
+    public required int Corpse { get; init; }
+
+    /// <summary>A piece's `fadetime`, seconds; 0 for one that stays, and for a corpse.</summary>
+    public required float FadeTime { get; init; }
+
+    /// <summary>What it will be, until it is.</summary>
+    internal SceneProp? Waiting { get; set; }
+
+    /// <summary>How long its death animation lasts, for one that waits for it.</summary>
+    internal float? DeathSeconds { get; set; }
+
+    /// <summary>Its bodies; null while its death animation plays.</summary>
+    public IvpRagdoll? Ragdoll { get; internal set; }
+
+    /// <summary>What they are.</summary>
+    public RagdollBody? Shape { get; internal set; }
+
+    /// <summary>Whether it is a physics prop and no ragdoll.</summary>
+    public bool Gib { get; internal set; }
+
+    /// <summary>The tick its physics began: its death, or the end of its death animation.</summary>
+    public int Born { get; internal set; }
+
+    /// <summary>Where its root was put.</summary>
+    public Vector3 Seeded { get; internal set; }
+
+    /// <summary>The blow that killed it, as it was given.</summary>
+    public (float X, float Y, float Z)? Blow { get; internal set; }
+
+    /// <summary>Its last `CRagdoll::VPhysicsUpdate`; null before its first, and for a piece.</summary>
+    public CorpseUpdate? Update { get; internal set; }
+
+    /// <summary>How many frames have found it awake: its pose has not changed while this has not.</summary>
+    public int Moves { get; internal set; }
+
+    /// <summary>The highest place it has touched.</summary>
+    internal Vector3? Touched { get; set; }
+
+    internal bool WasAwake { get; set; }
+}
+
+/// <summary>
+/// The dead in the client's physics (B1037): `C_TFRagdoll`'s ragdolls, the gibs of a gibbed one and what an animation throws, from the pose each man
+/// died in (B58, D146, D172).
+/// </summary>
+/// <remarks>
+/// <code>
+/// C_TFRagdoll::CreateTFRagdoll (c_tf_player.cpp:719-1027)   from OnDataChanged, before the frame's PhysicsSimulate; the bones are the player's
+/// FrameAdvance (:1035-1058)                                 one with a death animation is a ragdoll when it is over, from its last frame, at rest
+/// CreateGibsFromList, BreakModelCreateSingle (physpropclientside.cpp:707-805)   each piece thrown with AddVelocity
+/// CRagdoll::VPhysicsUpdate (ragdoll.cpp:189-225)            the bounds, then CheckSettleStationaryRagdoll, for one the active list has
+/// </code>
+/// *Interpolated*: one leaves the environment when its entity does. TF2 takes it out as it finishes fading, which depends on where the watcher looks
+/// (`c_tf_player.cpp:1350`), so another watcher of the demo would have other corpses to stumble on.
+/// </remarks>
+public sealed class ClientCorpses
+{
+    private readonly Dictionary<int, CorpseBody> _bodies = [];
+    private readonly List<int> _leaving = [];
+    private int _corpses;
+    private int _thrown;
+
+    /// <summary>
+    /// How far below the highest place it touched a corpse's root must be to have left the world, in Source units: relative to what it stood on, not a
+    /// height of the map's (B306). A body sixty-four units below the highest surface it touched has passed through it and is not coming back.
+    /// </summary>
+    private const float FallenThrough = -64f;
+
+    /// <summary>Those that left the world: when, with how many contacts, and the highest place each touched.</summary>
+    public IReadOnlyDictionary<int, (int Tick, int Contacts, Vector3 At)> Fell => _fell;
+
+    private readonly Dictionary<int, (int Tick, int Contacts, Vector3 At)> _fell = [];
+
+    /// <summary>How many are there, those still in their death animation too.</summary>
+    public int Count => _bodies.Count;
+
+    /// <summary>Each, by the index it is drawn under.</summary>
+    public IReadOnlyDictionary<int, CorpseBody> Bodies => _bodies;
+
+    /// <summary>Forgets all, for a new environment: those there now are made again.</summary>
+    internal void Clear()
+    {
+        _bodies.Clear();
+        _fell.Clear();
+        _corpses = 0;
+        _thrown = 0;
+    }
+
+    /// <summary>Makes what the frame's packets killed and the last frame's animations threw, and those whose death animation is over.</summary>
+    internal void Arrive(DemoHost host, CorpseBodies? bodies, IvpRagdollWorld world)
+    {
+        if (bodies is null)
+        {
+            return;
+        }
+
+        PhysicsFrame frame = PhysicsFrame.Of(host);
+        IReadOnlyList<SceneRagdoll> dead = host.Corpses.All;
+
+        for (; _corpses < dead.Count; _corpses++)
+        {
+            // One released before its event ran was never built, and one gone before a level's first frame has no part in it.
+            if (dead[_corpses].LastTick < Math.Max(dead[_corpses].FirstTick, host.PlaybackTick))
+            {
+                continue;
+            }
+
+            foreach ((SceneProp body, float fade) in bodies.Of(host, _corpses, frame.Clock))
+            {
+                Join(frame, bodies, body, _corpses, fade);
+            }
+        }
+
+        if (ClientShells.Of(host) is { } shells)
+        {
+            for (; _thrown < shells.Props.Count; _thrown++)
+            {
+                Join(frame, bodies, ClientShells.BodyOf(shells.Props[_thrown]), -1, shells.Props[_thrown].FadeTime);
+            }
+        }
+
+        Begin(frame, bodies, world);
+    }
+
+    /// <summary>Takes one in, to be put in the environment by <see cref="Begin(PhysicsFrame, CorpseBodies, IvpRagdollWorld)"/>.</summary>
+    internal void Join(PhysicsFrame frame, CorpseBodies bodies, SceneProp body, int corpse, float fade)
+    {
+        Remove(body.EntityIndex);
+        _bodies[body.EntityIndex] = new CorpseBody
+        {
+            Entity = body.EntityIndex,
+            Died = body.FirstTick ?? frame.Tick,
+            Corpse = corpse,
+            FadeTime = fade,
+            Waiting = body,
+            DeathSeconds = bodies.DeathSeconds(body),
+        };
+    }
+
+    /// <summary>Puts each that waits in the environment, but those whose death animation still plays.</summary>
+    internal void Begin(PhysicsFrame frame, CorpseBodies bodies, IvpRagdollWorld world)
+    {
+        foreach (CorpseBody body in _bodies.Values)
+        {
+            if (body.Waiting is { } waiting)
+            {
+                Begin(frame, bodies, world, body, waiting);
+            }
+        }
+    }
+
+    private static void Begin(PhysicsFrame frame, CorpseBodies bodies, IvpRagdollWorld world, CorpseBody body, SceneProp waiting)
+    {
+        int begins = body.Died;
+        if (body.DeathSeconds is { } lasts)
+        {
+            if (RagdollDeath.EndsAt(body.Died, lasts, frame.Interval, frame.Clock, frame.Tick) is not { } ends)
+            {
+                return;
+            }
+
+            begins = ends;
+        }
+
+        body.Waiting = null;
+        if (bodies.Seed(waiting, begins, frame.Interval, frame.Clock) is not { } seed)
+        {
+            return;
+        }
+
+        body.Shape = seed.Shape;
+        body.Gib = seed.Gib;
+        body.Born = begins;
+        body.Seeded = seed.Start.Length > 0 ? seed.Start[0].Position : Vector3.Zero;
+        body.Ragdoll = seed.Gib ? Thrown(world, seed) : Fallen(world, seed, body);
+
+        // `CRagdoll::Init`: "It's moving now..." — the clock at creation (`ragdoll.cpp:124-125`).
+        body.Ragdoll.LastOriginChange = frame.Clock.CurTickAt(begins) * (double)frame.Interval;
+    }
+
+    /// <summary>
+    /// A physics prop, thrown with `AddVelocity( rndVel, angVelocity )` (`BreakModelCreateSingle`, `physpropclientside.cpp:787-796`, B409): no ragdoll,
+    /// and no killing blow.
+    /// </summary>
+    private static IvpRagdoll Thrown(IvpRagdollWorld world, CorpseSeed seed)
+    {
+        IvpRagdoll made = IvpRagdoll.CreateProp(world, seed.Shape, seed.Start);
+        made.AddVelocity(Vector(seed.Velocity), Vector(seed.Spin));
+
+        // A decapitated head's "rotational damping so it doesn't roll so much" (`CreatePlayerGibs`, :7492-7499), B746.
+        if (seed.RotationDampingScale.CompareTo(1f) != 0)
+        {
+            made.ScaleRotationDamping(seed.RotationDampingScale);
+        }
+
+        return made;
+    }
+
+    /// <summary>
+    /// A ragdoll, and the killing blow applied at creation as `RagdollCreate` does (B58), staged so it lands on the first step — and before the inherited
+    /// velocity, `CRagdoll::Init`'s order (`ragdoll.cpp:115`, `:121`): each push ends in a limit.
+    /// </summary>
+    private static IvpRagdoll Fallen(IvpRagdollWorld world, CorpseSeed seed, CorpseBody body)
+    {
+        IvpRagdoll made = IvpRagdoll.Create(world, seed.Shape, seed.Start);
+        body.Blow = seed.Force;
+        if (seed.Force is not null)
+        {
+            made.Kill(Vector(seed.Force), seed.ForceBone ?? -1);
+        }
+
+        if (seed.Velocity is not null)
+        {
+            made.Inherit(Vector(seed.Velocity));
+        }
+
+        return made;
+    }
+
+    private static Vector3 Vector((float X, float Y, float Z)? of) => of is { } at ? new Vector3(at.X, at.Y, at.Z) : Vector3.Zero;
+
+    /// <summary>Takes out a corpse whose entity is gone, and a piece the first frame curtime reaches its death (`physpropclientside.cpp:412-415`).</summary>
+    /// <param name="frame">The frame.</param>
+    /// <param name="corpses">The host's.</param>
+    internal void Leave(PhysicsFrame frame, IReadOnlyList<SceneRagdoll> corpses)
+    {
+        _leaving.Clear();
+
+        foreach (CorpseBody body in _bodies.Values)
+        {
+            // A piece is its own client entity and outlives its corpse (B746).
+            bool gone = body.FadeTime > 0f
+                ? RagdollProps.Fading(
+                    body.FadeTime,
+                    (frame.Clock.HighestCurTickBetween(body.Died, frame.Tick) - frame.Clock.CurTickAt(body.Died)) * (double)frame.Interval) <= 0f
+                : body.Corpse >= 0 && corpses[body.Corpse].LastTick < frame.Tick;
+            if (gone)
+            {
+                _leaving.Add(body.Entity);
+            }
+        }
+
+        foreach (int entity in _leaving)
+        {
+            Remove(entity);
+        }
+    }
+
+    /// <summary>Takes one out of the environment.</summary>
+    internal void Remove(int entity)
+    {
+        if (_bodies.Remove(entity, out CorpseBody? gone))
+        {
+            gone.Ragdoll?.Destroy();
+        }
+    }
+
+    /// <summary>Before `Simulate( frametime )`: who is on the active list.</summary>
+    internal void BeforeStep()
+    {
+        foreach (CorpseBody body in _bodies.Values)
+        {
+            body.WasAwake = body.Ragdoll is { AnyAwake: true };
+        }
+    }
+
+    /// <summary>After it: each one's `VPhysicsUpdate`.</summary>
+    internal void AfterStep(PhysicsFrame frame)
+    {
+        foreach (CorpseBody body in _bodies.Values)
+        {
+            if (body.Ragdoll is not { } ragdoll || !(body.WasAwake || ragdoll.AnyAwake))
+            {
+                continue;
+            }
+
+            body.Moves++;
+
+            // `CRagdoll::VPhysicsUpdate` is a corpse's (a gib is a prop, and IVP's own rest check sleeps it), for a corpse the client's active-list
+            // walk reaches (`physics.cpp:449-466`): its bounds first (`ragdoll.cpp:194-215`), then the settle check (`:218`), on curtime.
+            if (!body.Gib)
+            {
+                body.Update = new CorpseUpdate((body.Update?.Count ?? 0) + 1, ragdoll.AllAsleep ? ragdoll.ExactBounds() : null);
+                ragdoll.CheckSettle(frame.CurTime);
+            }
+
+            WatchForAFall(frame.Tick, body, ragdoll);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the tick a corpse first drops out of the world (B58, B306). By the highest place it touched and not the last: a body sinking through a
+    /// surface keeps finding contacts the whole way down, so the last would follow it and the gap never grow.
+    /// </summary>
+    private void WatchForAFall(int tick, CorpseBody body, IvpRagdoll ragdoll)
+    {
+        Vector3 root = ragdoll.State()[0].Position;
+        if (ragdoll.Contacts > 0 && (body.Touched is not { } highest || root.Z > highest.Z))
+        {
+            body.Touched = root;
+        }
+
+        if (body.Touched is { } touched && root.Z - touched.Z < FallenThrough)
+        {
+            _fell.TryAdd(body.Entity, (tick, ragdoll.Contacts, touched));
+        }
+    }
+
+    /// <summary>The index a ragdoll is drawn under: the game data `Friction` reaches the entity through.</summary>
+    internal int? EntityOf(IvpRagdoll ragdoll)
+    {
+        foreach (CorpseBody body in _bodies.Values)
+        {
+            if (ReferenceEquals(body.Ragdoll, ragdoll))
+            {
+                return body.Entity;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Where one's root body is; null for one that has none.</summary>
+    /// <param name="entity">The index it is drawn under.</param>
+    /// <returns>It.</returns>
+    public Vector3? Root(int entity) => _bodies.GetValueOrDefault(entity)?.Ragdoll?.State()[0].Position;
+}

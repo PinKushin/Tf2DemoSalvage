@@ -48,9 +48,12 @@ public sealed class OwnShotsRig
             : null;
         Bodies = thrown?.Bodies;
         Shells = new ClientShells(() => thrown);
-        LooseWorld = ClientPropWorld.Of(
-            map, IvpMapWorld.CollideOf(map, game, NullLogger.Instance), game.Archives.Read, game.Surfaces, conVar: null, NullLogger.Instance);
-        Loose = new ClientProps(() => LooseWorld);
+        Collide = IvpMapWorld.CollideOf(map, game, NullLogger.Instance);
+        PhysicsLevel = ClientPhysicsLevel.Of(map, Collide, game.Archives.Read, game.Surfaces, conVar: null, NullLogger.Instance) with
+        {
+            Corpses = level.Assets is { } assets ? CorpseBodies.Of(game, assets.Geometry) : null,
+        };
+        Physics = new ClientPhysics(() => PhysicsLevel);
         _prediction = new OwnPrediction(
             new RecorderPrediction(() => level.Level)
             {
@@ -69,11 +72,14 @@ public sealed class OwnShotsRig
     /// <summary>The client's own models: its shells, and the projectiles it flies itself.</summary>
     public ClientShells Shells { get; }
 
-    /// <summary>The props the map leaves to the client.</summary>
-    public ClientProps Loose { get; }
+    /// <summary>The client's physics: its dead, and the props the map leaves to it.</summary>
+    public ClientPhysics Physics { get; }
 
     /// <summary>What they are made of and lie on.</summary>
-    public ClientPropWorld LooseWorld { get; }
+    public ClientPhysicsLevel PhysicsLevel { get; }
+
+    /// <summary>The map's collide, which every environment of its shares.</summary>
+    internal IvpMapWorld.Collide Collide { get; }
 
     /// <summary>The map's models as a trace poses them; null for a map with none.</summary>
     public HostBodies? Bodies { get; }
@@ -103,5 +109,5 @@ public sealed class OwnShotsRig
     /// <returns>The walk, as <see cref="HostTicks"/> plays it.</returns>
     public IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(Func<int, float>? ticksPerFrame = null) => HostTicks.Frames(
         _file, ProbeInstall.LevelFacts(_file, _game), ProbeInstall.Interp(), Shots, sounds: Sounds,
-        players: (_game, _appearance), thrown: Shells, prediction: _prediction, ticksPerFrame: ticksPerFrame, loose: Loose);
+        players: (_game, _appearance), thrown: Shells, prediction: _prediction, ticksPerFrame: ticksPerFrame, physics: Physics);
 }

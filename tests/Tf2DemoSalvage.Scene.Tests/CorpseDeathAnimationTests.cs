@@ -1,6 +1,4 @@
 using System.Collections.Generic;
-using System.Numerics;
-using System.Threading;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
@@ -54,51 +52,38 @@ public sealed class CorpseDeathAnimationTests
         };
     }
 
-    private static List<ModelInstance> Draw(EntityModelSet models, int tick)
-    {
-        List<SceneProp> drawn = [Corpse()];
-        List<ModelInstance> instances = [];
-        models.Add(drawn, Frames);
-        models.CurrentTick = tick;
-        models.Occupy(drawn);
-        models.Instances(drawn, instances, seconds: tick * (double)models.IntervalPerTick);
-
-        return instances;
-    }
-
     [Test]
-    public void Instances_ACorpseInItsDeathAnimation_IsARagdollOnlyOnceItEnds()
+    public void Show_ACorpseInItsDeathAnimation_IsARagdollOnlyOnceItEnds()
     {
-        EntityModelSet models = new() { Geometry = Frames };
+        CorpseStage stage = new(Frames, Corpse());
 
-        Draw(models, Death);
-        Draw(models, Limp - 1);
-        models.Corpses.Count.ShouldBe(0, "it is animated still");
+        stage.Show(Limp - 1);
+        stage.HeldUnits.ShouldBe(0, "it is animated still");
+        stage.Body.Ragdoll.ShouldBeNull();
 
-        Draw(models, Limp);
-        models.Corpses.Count.ShouldBe(1);
-        models.Corpses.Born[9].ShouldBe(Limp);
+        stage.Show(Limp);
+        stage.HeldUnits.ShouldBeGreaterThan(0);
+        stage.Body.Born.ShouldBe(Limp);
 
         // The blow of 90000 and the velocity of 900 up were zeroed when the animation was chosen (:847-848), so it only falls.
-        Draw(models, Limp + 10);
-        models.Corpses.Roots[9].Z.ShouldBeInRange(-20f, -1f);
+        stage.Show(Limp + 10);
+        stage.Models.Corpses.Roots[9].Z.ShouldBeInRange(-20f, -1f);
     }
 
     /// <remarks>D270: a rewind into the animation draws the animation again, and nothing of the ragdoll it had become.</remarks>
     [Test]
-    public void Instances_ARewindIntoTheDeathAnimation_GivesTheBodyBackToIt()
+    public void Show_ARewindIntoTheDeathAnimation_GivesTheBodyBackToIt()
     {
-        EntityModelSet models = new() { Geometry = Frames };
+        CorpseStage stage = new(Frames, Corpse());
 
-        Draw(models, Limp + 10);
-        models.Corpses.Roots.ShouldContainKey(9, "the control: it had become a ragdoll");
+        stage.Show(Limp + 10);
+        stage.Models.Corpses.Roots.ShouldContainKey(9, "the control: it had become a ragdoll");
 
-        float[] limp = [.. Draw(models, Limp + 40)[0].Bones![0]];
-        float[] rewound = [.. Draw(models, Limp - 10)[0].Bones![0]];
-        models.Corpses.Count.ShouldBe(0);
-        models.Corpses.Roots.ShouldNotContainKey(9);
+        float[] limp = [.. stage.Show(Limp + 40)[0].Bones![0]];
+        float[] rewound = [.. stage.Show(Limp - 10)[0].Bones![0]];
+        stage.Models.Corpses.Roots.ShouldNotContainKey(9);
 
-        rewound.ShouldBe(Draw(new EntityModelSet { Geometry = Frames }, Limp - 10)[0].Bones![0], "the bones playing to here gives");
+        rewound.ShouldBe(new CorpseStage(Frames, Corpse()).Show(Limp - 10)[0].Bones![0], "the bones playing to here gives");
         rewound.ShouldNotBe(limp, "the control: the ragdoll's were elsewhere");
     }
 
@@ -151,24 +136,6 @@ public sealed class CorpseDeathAnimationTests
 
         drawn[0].Pose.Sequence.ShouldBe(1);
         drawn[0].Pose.Cycle.ShouldBe(cycle, 1e-4f);
-    }
-
-    /// <remarks>The background pass keeps a body under its death, and has nothing for it until it is a ragdoll.</remarks>
-    [Test]
-    public void Run_ACorpseWithADeathAnimation_IsRecordedFromItsEndAndShownFromTheRecord()
-    {
-        CorpseRecord record = new([new RecordedCorpse(Corpse(), Limp + 66)]);
-        record.Run(Frames, null, new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]), 1f / 66f, CancellationToken.None);
-
-        record.TryGet(9, Death, Limp - 1, out _).ShouldBeFalse();
-        record.TryGet(9, Death, Limp + 10, out (Vector3 Position, Quaternion Orientation)[]? state).ShouldBeTrue();
-
-        EntityModelSet models = new() { Geometry = Frames };
-        models.Corpses.Record = record;
-        Draw(models, Limp + 10);
-
-        models.Corpses.Steps.ShouldBe(0, "read from the record");
-        models.Corpses.Roots[9].ShouldBe(state![0].Position);
     }
 
     [TestCase(65d, null)]

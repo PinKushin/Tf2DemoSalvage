@@ -4079,7 +4079,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(assets);
 
-        // Under the late load's gate, so a model the corpse record loads on its own thread (D181) appends to no list mid-read
+        // Under the late load's gate, so a model the walk ahead's client loads for a corpse on its own thread appends to no list mid-read
         // (review 4, Fable F3, Gemini).
         assets.UnderLateGate(() => Sharing(() => UploadTextures(device, context, assets, from: 0)));
     }
@@ -4133,8 +4133,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(assets);
 
-        // **Under the late load's gate** (D283 group D review 3, Sonnet, Gemini, Fable): the corpse record loads models on
-        // its own thread (D181) and appends to these lists, so a read outside it could see them torn, and a release after it
+        // **Under the late load's gate** (D283 group D review 3, Sonnet, Gemini, Fable): the walk ahead's client loads corpses' models on
+        // its own thread (B1037) and appends to these lists, so a read outside it could see them torn, and a release after it
         // would bare a tail appended between the upload and the release, never to be uploaded.
         // Only over a level already up: with none, a tail from 0 would be the whole upload, which is the level's to make.
         // Asked outside the gate, so a model upload's frame with no tail never waits on a late model's whole read (review 4,

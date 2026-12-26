@@ -319,8 +319,7 @@ public sealed class ParticleEffects
     /// explosion must see: half-finished, not beginning.
     ///
     /// **And a backward seek rebuilds, because stepping is one-way.** An effect that has run forty ticks cannot be
-    /// asked for its state at ten; it is thrown away and replayed from its own tick. `CorpsePhysics` does exactly
-    /// this with the physics world (D179) and for the same reason. The cost is bounded by the caller's window:
+    /// asked for its state at ten; it is thrown away and replayed from its own tick. The cost is bounded by the caller's window:
     /// nothing is replayed further than the oldest burst it still offers.
     ///
     /// **A burst no longer offered keeps running until it is empty.** Cutting an explosion off because the

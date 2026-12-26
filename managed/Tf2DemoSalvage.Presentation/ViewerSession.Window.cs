@@ -850,12 +850,11 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
     public void Wheel(bool forward) => _camera.Wheel(forward);
 
 
-    /// <summary>Shutdown's first step: tells background work to stop, and releases the corpse pass's source.</summary>
+    /// <summary>Shutdown's first step: tells background work to stop.</summary>
     /// <remarks>
     /// **First, before anything it might touch is released** (B402). A map fetch in flight resumes on the UI thread
     /// to set the status and build geometry; cancelling here is what makes its continuation return instead of writing
-    /// into a disposed window. The corpse pass is linked to the same token and has just been told to stop; its source
-    /// is ours to release (D181).
+    /// into a disposed window.
     /// </remarks>
     public void StopBackgroundWork()
     {
@@ -866,7 +865,6 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
 
         _stopped = true;
         _shutdown.Cancel();
-        _presenter.ReleaseCorpseRecord();
     }
 
     /// <summary>Shutdown's second step, once nothing can ask for a frame: the device, then what drew through it.</summary>

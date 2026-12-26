@@ -91,8 +91,8 @@ public sealed class PhysicsWorldCopyTests
 
     private static (IvpRagdollWorld World, IvpRagdoll[] Bodies) Made()
     {
-        ClientPropWorld map = LoosePropFixture.World(LoosePropFixture.Silent());
-        IvpRagdollWorld world = map.Worlds.Take(Step);
+        ClientPhysicsLevel map = LoosePropFixture.World(LoosePropFixture.Silent());
+        IvpRagdollWorld world = map.Environment(Step);
         RagdollBody can = map.Model(LoosePropFixture.Can)!.Body!;
         return (world,
         [

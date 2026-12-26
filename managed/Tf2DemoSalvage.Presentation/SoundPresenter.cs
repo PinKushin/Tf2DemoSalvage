@@ -400,15 +400,13 @@ public sealed partial class SoundPresenter(
     /// ragdolls' destructors free their slots (`C_TFRagdoll::~C_TFRagdoll` → `PhysCleanupFrictionSounds` →
     /// `ShutdownFriction`, `c_tf_player.cpp:590-593`, `physics.cpp:711-717, 1024-1031`; that `Release` reaches the
     /// destructor is inferred, B782 review round 3): the deck forgets them, so nothing
-    /// names one again, and the scrape slots go with their patches, so no change names a patch nothing holds. The wave
-    /// flags stay (B504).
+    /// names one again; the scrape slots are the host's and go with it. The wave flags stay (B504).
     /// </summary>
     /// <param name="ended">Where to add each forgotten patch's entity, channel and wave when the caller has not already
     /// silenced everything; null after `SilenceAll`.</param>
     private void ForgetPatches(List<(int Entity, int Channel, string Wave)>? ended = null)
     {
         _deck.ForgetPlaying(ended);
-        _frictionSounds.Clear();
     }
 
     /// <summary>The patches a level change ended, stopped at the next pass — the first that reaches the sink.</summary>
@@ -510,7 +508,7 @@ public sealed partial class SoundPresenter(
 
             // `AE_CL_PLAYSOUND`: "GetAttachment( 1, attachOrigin, attachAngles )" when the model has any
             // (`c_baseanimating.cpp:3989-3999`), else the entity's own origin.
-            if (sound.FromAttachment && _models?.AttachmentPoint(sound.EntityIndex, 1) is { } at)
+            if (sound.FromAttachment && PosedEntities?.AttachmentPoint(sound.EntityIndex, 1) is { } at)
             {
                 sound = sound with { OriginX = at.At.X, OriginY = at.At.Y, OriginZ = at.At.Z };
             }

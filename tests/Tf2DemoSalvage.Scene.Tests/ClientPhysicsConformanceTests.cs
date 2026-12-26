@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+
+using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
+
+using static Tf2DemoSalvage.Scene.Tests.LoosePropFixture;
+
+namespace Tf2DemoSalvage.Scene.Tests;
+
+/// <summary>
+/// The client's one physics environment, through a host (B1037): its dead and the map's loose props in the same `physenv`, meeting one another.
+/// </summary>
+/// <remarks>
+/// <code>
+/// ragdoll_shared.cpp:189        physenv->CreatePolyObject, for a ragdoll's bodies; physpropclientside.cpp:259 the same `physenv` for a loose prop
+/// physics_shared.cpp:263        PhysModelCreate, for both
+/// gamerules.cpp:692-717         ShouldCollide: PUSHAWAY against anything but itself and the players' own groups collides, so a corpse
+///                               (COLLISION_GROUP_NONE) and a gib (DEBRIS) both meet a prop
+/// cdll_client_int.cpp:2194-2208 a corpse is made by OnDataChanged, before the frame's PhysicsSimulate
+/// </code>
+/// </remarks>
+public sealed class ClientPhysicsConformanceTests
+{
+    /// <summary>A corpse that comes along the floor at a can that lies still wakes it and drives it on; the can takes some of the corpse's way from it.</summary>
+    [Test]
+    public void Frame_ACorpseThatRunsIntoALooseProp_ShovesItAndIsHeldUpByIt()
+    {
+        float before = 0f;
+        using DemoHost struck = Played(DemoOfADeath(6f, 600f), now => before = now.PlaybackTick == Death - 1 ? CanOf(now) : before, Spawn(40f, 10f));
+        using DemoHost alone = Played(DemoOfADeath(6f, 600f), null);
+        using DemoHost still = Played(Demo(), null, Spawn(40f, 10f));
+
+        before.ShouldBe(40f, 1f, "the control: it lies where it fell");
+        CanOf(still).ShouldBe(before, "the control: with no corpse it lies there to the end");
+        CanOf(struck).ShouldBeGreaterThan(before + 10f);
+        _farthest[struck].ShouldBeLessThan(_farthest[alone] - 5f, "the corpse gave it some of its way");
+        ClientPhysics.Of(struck)!.Corpses.Fell.ShouldBeEmpty();
+    }
+
+    /// <summary>A gib is `COLLISION_GROUP_DEBRIS` and meets a loose prop too, as another gib it does not.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Simulate_AGibThatFallsOnSomething_MovesALoosePropAndNoGib(bool loose)
+    {
+        ClientPhysicsLevel level = World(Silent());
+        IvpRagdollWorld world = level.Environment(SyntheticEffects.Interval);
+        RagdollBody shape = level.Model(LoosePropFixture.Can)!.Body!;
+        IvpRagdoll below = loose
+            ? IvpRagdoll.CreateLoose(world, shape, new Vector3(0f, 0f, LoosePropFixture.Half), Quaternion.Identity)
+            : IvpRagdoll.CreateProp(world, shape, [(new Vector3(0f, 0f, LoosePropFixture.Half), Quaternion.Identity)]);
+        for (int tick = 0; tick < 100; tick++)
+        {
+            world.Simulate(SyntheticEffects.Interval);
+        }
+
+        Vector3 lay = below.State()[0].Position;
+        IvpRagdoll gib = IvpRagdoll.CreateProp(world, shape, [(new Vector3(5f, 0f, 60f), Quaternion.Identity)]);
+        for (int tick = 0; tick < 100; tick++)
+        {
+            world.Simulate(SyntheticEffects.Interval);
+        }
+
+        gib.State()[0].Position.Z.ShouldBeLessThan(40f, "the control: it fell");
+        (below.State()[0].Position != lay).ShouldBe(loose);
+    }
+
+    /// <summary>
+    /// D270: a snapshot from before the death, as the corpse strikes, as both slide on and as they lie carries both, and plays on through the
+    /// playthrough's places, impacts and scrapes to the bit.
+    /// </summary>
+    [TestCase(Death - 5)]
+    [TestCase(Death + 2)]
+    [TestCase(Death + 5)]
+    [TestCase(Death + 12)]
+    [TestCase(Death + 200)]
+    public void FromCheckpoint_WithACorpseAmongTheProps_MovesAllAsThePlaythroughDid(int at)
+    {
+        List<object> seen = [];
+        DemoHost? kept = null;
+        using DemoHost played = Played(
+            DemoOfADeath(6f, 600f),
+            now =>
+            {
+                if (kept is not null)
+                {
+                    seen.AddRange(Seen(now));
+                }
+
+                kept ??= now.PlaybackTick == at ? now.Checkpoint() : null;
+            },
+            Spawn(40f, 10f), Spawn(60f, 10f));
+
+        using DemoHost again = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
+        List<object> resumed = [];
+        while (!again.Stopped)
+        {
+            again.RunFrame(again.IntervalPerTick);
+            resumed.AddRange(Seen(again));
+        }
+
+        resumed.ShouldBe(seen);
+        seen.OfType<PhysicsImpactSound>().Any().ShouldBe(at < Death + 100, "the control: they are heard to strike");
+    }
+
+    /// <summary>
+    /// **A corpse leaves the environment with its entity** (`ClearRagdoll`), after the last tick it is drawn, that of the packet that deletes it.
+    /// </summary>
+    [Test]
+    public void Frame_AfterACorpsesEntityIsGone_HoldsNothingOfIt()
+    {
+        List<(int Tick, int Units)> held = [];
+        using DemoHost host = Played(DemoOfADeath(6f, 0f), now => held.Add((now.PlaybackTick, ClientPhysics.Of(now)!.World!.Simulation.HeldUnits)));
+
+        held.First(static one => one.Units > 0).Tick.ShouldBe(Death);
+        held.Last(static one => one.Units > 0).Tick.ShouldBe(Gone);
+        ClientPhysics.Of(host)!.Corpses.Count.ShouldBe(0);
+    }
+
+    /// <summary>
+    /// A corpse made in a frame is simulated in it (`cdll_client_int.cpp:2194-2208`), one step: `PhysicsSimulate` has run the environment since the
+    /// level began, whoever is in it, and only a fresh one takes two steps in its first (as its first frame does for the props of the level).
+    /// </summary>
+    [Test]
+    public void Frame_TheFrameACorpseIsMade_AlreadyMovesIt()
+    {
+        List<float> heights = [];
+        using DemoHost host = Played(
+            DemoOfADeath(200f, 0f),
+            now =>
+            {
+                if (now.PlaybackTick >= Death && ClientPhysics.Of(now)!.Corpses.Root(RagdollProps.FirstCorpseEntityIndex) is { } root)
+                {
+                    heights.Add(root.Z);
+                }
+            });
+
+        (200f - heights[0]).ShouldBe(800f * SyntheticEffects.Interval * SyntheticEffects.Interval, 0.02f);
+    }
+
+    private readonly Dictionary<DemoHost, float> _farthest = [];
+
+    private static float CanOf(DemoHost host) => ClientProps.Of(host)!.Props[0].Origin.X;
+
+    /// <summary>All a frame's physics leaves for others: places, impacts, scrapes, and who is asleep.</summary>
+    private static IEnumerable<object> Seen(DemoHost host)
+    {
+        ClientPhysics physics = ClientPhysics.Of(host).ShouldNotBeNull();
+        return
+        [
+            .. physics.Props.Props.Select(static prop => (object)(prop.Entity, prop.Origin, prop.Orientation)),
+            .. physics.Corpses.Bodies.Values.Select(static body => (object)(body.Entity, body.Ragdoll!.State()[0], body.Ragdoll.AnyAwake, body.Update?.Count)),
+            .. physics.Impacts.Cast<object>(),
+            .. physics.Frictions.Cast<object>(),
+        ];
+    }
+
+    private DemoHost Played(byte[] demo, Action<DemoHost>? eachFrame, params ClientPropSpawn[] spawns)
+    {
+        ClientPhysicsLevel level = World(Silent(), spawns) with { Corpses = Bodies() };
+        float farthest = float.MinValue;
+        DemoHost host = SyntheticEffects.Played(
+            demo,
+            now =>
+            {
+                if (ClientPhysics.Of(now) is { } physics)
+                {
+                    farthest = MathF.Max(farthest, physics.Corpses.Root(RagdollProps.FirstCorpseEntityIndex)?.X ?? farthest);
+                    eachFrame?.Invoke(now);
+                }
+            },
+            () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
+        _farthest[host] = farthest;
+        return host;
+    }
+}

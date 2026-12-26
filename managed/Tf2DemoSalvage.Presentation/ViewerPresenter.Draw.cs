@@ -202,7 +202,9 @@ public sealed partial class ViewerPresenter
         // The client stands at this tick now (`RunClient`), so a name asked for can be looked up in its roster, before the camera
         // reads whom it follows.
         _camera.FindSpectated();
-        StepCorpseRecord();
+
+        // A death animation plays on the client's clock (B880 review 14), whose object a landing replaces.
+        _models.Corpses.Clock = _client?.Clock ?? Tf2DemoSalvage.Core.Scene.ClientClock.None;
         _moments.Show(
             tick,
             new MomentView(

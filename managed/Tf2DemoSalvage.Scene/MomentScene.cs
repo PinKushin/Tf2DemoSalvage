@@ -96,7 +96,7 @@ public readonly record struct MomentPhases(
     /// <summary>The part of <see cref="Pose"/> no timer covers, by subtraction — the one formula every report reads.</summary>
     /// <remarks>
     /// **`Animation` is not subtracted**: it is time inside `Setup`, and an earlier version that took it out read `rest -0.4`.
-    /// `Advance` holds `Corpses` (the step) and is subtracted in its place, for the same reason. One formula, read by both
+    /// `Corpses` is not either: the client's physics runs in the host's frame, before this (B1037). One formula, read by both
     /// `MomentCostLog` and `StallReport.Moment`, which each carried a copy until the copies had to change together.
     /// </remarks>
     public long PoseRest =>
@@ -243,6 +243,8 @@ public sealed class MomentScene : IGameSystemPerFrame
 
     private readonly ViewmodelScene _viewmodels;
     private readonly ILogger _render;
+
+    private static readonly ClientCorpses NoneDead = new();
 
     /// <summary>The corpse falls already reported, so each is logged once rather than every rebuild.</summary>
     private readonly HashSet<(int Entity, int Tick)> _reportedFalls = [];
@@ -1453,8 +1455,9 @@ public sealed class MomentScene : IGameSystemPerFrame
         // two warnings hundreds of times a second, and the log's per-line flush (`FileLogWriter`,
         // B191; off the caller since D230) then held the render thread for 131-396 ms at a time — the mid-playback hitches,
         // measured as pose "rest" landing exactly in the gap between two of these lines.
-        foreach ((int entity, (int tick, int contacts, (double X, double Y, double Z) at))
-            in _models.Corpses.Fell)
+        ClientCorpses dead = _models.Corpses.Source?.Invoke()?.Corpses ?? NoneDead;
+
+        foreach ((int entity, (int tick, int contacts, System.Numerics.Vector3 at)) in dead.Fell)
         {
             if (!_reportedFalls.Add((entity, tick)))
             {
@@ -1472,34 +1475,26 @@ public sealed class MomentScene : IGameSystemPerFrame
                 at.Z);
         }
 
-        if (_models.Corpses.Count > 0 && _render.IsEnabled(LogLevel.Debug))
+        if (dead.Count > 0 && _render.IsEnabled(LogLevel.Debug))
         {
-            _render.LogDebug(
-                "corpses stepped {Steps} ticks in {Seconds} ms, {Rebuilds} rebuilds in {Building} ms, {Impacts} impacts, {Mindists} mindists",
-                _models.Corpses.Steps,
-                (_models.Corpses.SteppingSeconds * 1000d).ToString("0", CultureInfo.InvariantCulture),
-                _models.Corpses.Rebuilds,
-                (_models.Corpses.BuildingTicks * 1000d / System.Diagnostics.Stopwatch.Frequency).ToString("0", CultureInfo.InvariantCulture),
-                _models.Corpses.Physics?.Simulation.Environment.Impacts ?? 0,
-                _models.Corpses.Physics?.Simulation.Mindists ?? 0);
-
-            foreach ((int entity, System.Numerics.Vector3 root) in _models.Corpses.Roots)
+            foreach (CorpseBody body in dead.Bodies.Values)
             {
+                if (body.Ragdoll is not { } ragdoll)
+                {
+                    continue;
+                }
+
+                System.Numerics.Vector3 root = ragdoll.State()[0].Position;
                 _render.LogDebug(
                     "corpse {Entity} settled at {X} {Y} {Z} contacts {Contacts} born {Born} seeded {Seeded} blow {Blow}",
-                    entity,
+                    body.Entity,
                     root.X.ToString("0.#", CultureInfo.InvariantCulture),
                     root.Y.ToString("0.#", CultureInfo.InvariantCulture),
                     root.Z.ToString("0.#", CultureInfo.InvariantCulture),
-                    _models.Corpses.Contacts.TryGetValue(entity, out int touching) ? touching : -1,
-                    _models.Corpses.Born.TryGetValue(entity, out int born) ? born : -1,
-                    _models.Corpses.Seeded.TryGetValue(entity, out System.Numerics.Vector3 seed)
-                        ? $"{seed.X:0.#} {seed.Y:0.#} {seed.Z:0.#}"
-                        : "none",
-                    _models.Corpses.Blows.TryGetValue(
-                        entity, out (float X, float Y, float Z) blow)
-                        ? $"{blow.X:0.#} {blow.Y:0.#} {blow.Z:0.#}"
-                        : "none");
+                    ragdoll.Contacts,
+                    body.Born,
+                    string.Create(CultureInfo.InvariantCulture, $"{body.Seeded.X:0.#} {body.Seeded.Y:0.#} {body.Seeded.Z:0.#}"),
+                    body.Blow is { } blow ? string.Create(CultureInfo.InvariantCulture, $"{blow.X:0.#} {blow.Y:0.#} {blow.Z:0.#}") : "none");
             }
         }
 

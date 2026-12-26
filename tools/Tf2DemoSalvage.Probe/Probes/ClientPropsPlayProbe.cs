@@ -35,8 +35,8 @@ public sealed class ClientPropsPlayProbe : IProbe
 
         int last = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : int.MaxValue;
         Stopwatch making = Stopwatch.StartNew();
-        _ = rig.LooseWorld.Worlds.Take((float)SceneMath.Tf2TickInterval);
-        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{rig.LooseWorld.Spawns.Length} kept; an environment takes {making.Elapsed.TotalMilliseconds:F1} ms to make"));
+        _ = rig.PhysicsLevel.Environment((float)SceneMath.Tf2TickInterval);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{rig.PhysicsLevel.Spawns.Length} kept; an environment takes {making.Elapsed.TotalMilliseconds:F1} ms to make"));
 
         bool moving = false;
         int since = 0;
@@ -60,9 +60,8 @@ public sealed class ClientPropsPlayProbe : IProbe
             }
 
             struck = rig.Shots.Impacts.Count;
-            heard += props.Impacts.Count;
+            heard += rig.Physics.Impacts.Count;
 
-            // One that never lies still keeps the environment, and all that has happened in it.
             if (props.Moving && host.PlaybackTick % 1000 == 0)
             {
                 IReadOnlyList<LooseProp> was = lately;
@@ -94,7 +93,11 @@ public sealed class ClientPropsPlayProbe : IProbe
 
         output.WriteLine($"{frames} frames, {moved} with something moving, {heard} knocks heard; still moving at the end: {moving}");
 
-        foreach (LooseProp prop in arguments.Count > 2 ? rig.Loose.Props : [])
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"physics: {rig.Physics.Steps} steps of {rig.Physics.SteppingTicks * 1000d / Stopwatch.Frequency / Math.Max(1, rig.Physics.Steps):F2} ms, {rig.Physics.Corpses.Count} dead and their pieces at the end"));
+
+        foreach (LooseProp prop in arguments.Count > 2 ? rig.Physics.Props.Props : [])
         {
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture, $"  {prop.Number} {prop.Model} from {prop.Spawn.Origin} to {prop.Origin}, {Vector3.Distance(prop.Spawn.Origin, prop.Origin):F1} away"));

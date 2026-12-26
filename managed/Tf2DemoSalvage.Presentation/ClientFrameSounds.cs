@@ -51,7 +51,7 @@ public sealed record ClientSoundWorld(
 ///
 /// **And so is the deck** (B503, D270): a script's `available` flags are what every wave dealt since the level loaded left, so
 /// no window before a seek rebuilds them, and a sound's wave is settled here, as `EmitSoundByHandle` settles it before the
-/// engine asks who hears it. What only a view decides (a tracer's whiz, a corpse's impacts, a HUD line) is the sound
+/// engine asks who hears it. What only a view decides (a tracer's whiz, a HUD line) is the sound
 /// presenter's.
 ///
 /// *Not here:* an event that is no sound, which the entity list and <see cref="ClientDecals"/> take (B963).
@@ -65,7 +65,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     /// <summary>The shot whose pellets are landing now, and the impact sounds it has played.</summary>
     private readonly ShotSoundGroup _shotSounds = new();
 
-    /// <summary>The loose props' scrape loops (`friction_t`).</summary>
+    /// <summary>The scrape loops of the client's physics (`friction_t`).</summary>
     private readonly PhysicsFrictionSounds _scrapes = new();
 
     /// <summary>The frame's sounds before they are dealt; empty between frames.</summary>
@@ -119,7 +119,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         // A silent frame, the usual one, asks nothing and allocates nothing.
         bool silent = spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
             list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0 &&
-            _scrapes.Playing == 0 && ClientProps.Of(host) is null or { Impacts.Count: 0, Frictions.Count: 0 };
+            _scrapes.Playing == 0 && ClientPhysics.Of(host) is null or { Impacts.Count: 0, Frictions.Count: 0 };
         if (silent || world() is not { } at)
         {
             return;
@@ -169,19 +169,18 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
     }
 
     /// <summary>
-    /// `PlayImpactSounds` for the map's loose props, from the back of the frame's list (`vphysics_sound.h:40`), then their scrapes
-    /// (`UpdateFrictionSounds`, `physics.cpp:465-466`) (B1037).
+    /// `UpdateFrictionSounds`, then `PlayImpactSounds` from the back of the frame's list (`physics.cpp:465-476`, `vphysics_sound.h:40`): what the
+    /// corpses, the gibs and the map's loose props are heard to do (B172, B1037).
     /// </summary>
-    /// <remarks>Corpses' are the sound presenter's, so a corpse and a prop do not merge, nor share the eight scrape slots.</remarks>
     private void Tumbled(DemoHost host, ClientSoundWorld at)
     {
-        if (at.Surfaces is not { } surfaces || ClientProps.Of(host) is not { } props)
+        if (at.Surfaces is not { } surfaces || ClientPhysics.Of(host) is not { } physics)
         {
             return;
         }
 
-        IReadOnlyList<PhysicsImpactSound> struck = props.Impacts;
-        _frame.AddRange(_scrapes.Step(host.PlaybackTick, host.CurTime, props.Frictions, props.PlaceOf, surfaces, at.Scripts));
+        IReadOnlyList<PhysicsImpactSound> struck = physics.Impacts;
+        _frame.AddRange(_scrapes.Step(host.PlaybackTick, host.CurTime, physics.Frictions, physics.PlaceOf, surfaces, at.Scripts));
 
         for (int index = struck.Count - 1; index >= 0; index--)
         {

@@ -184,8 +184,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>The models the client throws, `tempents` (B963), copied with the list; null keeps none.</summary>
     public IClientFrameStep? ClientTempModels { get; init; }
 
-    /// <summary>The props a map leaves to each client, `C_PhysPropClientside`'s (B1037), copied with the list; null keeps none.</summary>
-    public IClientFrameStep? LooseProps { get; init; }
+    /// <summary>
+    /// The client's physics, `physenv`: its corpses and gibs, and the props a map leaves to each client (B1037). Copied with the list; null keeps none.
+    /// </summary>
+    public IClientFrameStep? Physics { get; init; }
 
     /// <summary>
     /// The install's model facts as the client has them loaded: what the attribute provision and vision step reads (D283

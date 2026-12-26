@@ -70,4 +70,34 @@ public static class CorpseFixture
             RagdollRadius = 30f,
         };
     }
+
+    /// <summary><see cref="Frames"/> with a hull on its one body, so it strikes things and its exact box has extent.</summary>
+    public static PropModels.ModelFrames HulledFrames()
+    {
+        PropModels.ModelFrames frames = Frames();
+        return frames with { Ragdoll = RagdollBody.Build(OneSolid("bip_pelvis", 10f, 0f, Vector3.Zero), frames.Skinned!.Bones)! };
+    }
+
+    /// <summary>A <c>.phy</c> of one solid with one hull, a tenth-of-a-metre tetrahedron; its mass centre in IVP metres.</summary>
+    public static PhysicsModel OneSolid(string name, float mass, float rotationDamping, Vector3 massCenter) =>
+        PhysicsModel.From(
+            [new PhysicsSolid(0, name, "", "flesh", mass, 1f, 0f, rotationDamping, mass * 10f, 0f)],
+            [],
+            1,
+            checksum: 0,
+            collisionRules: null,
+            hulls:
+            [
+                [
+                    new PhysicsLedge(
+                        [new Vector3(0f, 0f, 0f), new Vector3(0.1f, 0f, 0f), new Vector3(0f, 0.1f, 0f), new Vector3(0f, 0f, 0.1f)],
+                        [(0, 1, 2), (0, 3, 1), (0, 2, 3), (1, 3, 2)],
+                        [(0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)],
+                        [0, 0, 0, 0],
+                        [0, 0, 0, 0],
+                        Vector3.Zero,
+                        0.1f),
+                ],
+            ],
+            massProperties: [new PhysicsMassProperties(massCenter, Vector3.One / (IvpTransform.InchesPerMetre * IvpTransform.InchesPerMetre))]);
 }

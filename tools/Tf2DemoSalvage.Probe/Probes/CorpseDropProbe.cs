@@ -93,8 +93,7 @@ public sealed class CorpseDropProbe : IProbe
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"{mapName}, {model} ({ragdoll.Elements.Count} bodies) from ({at.X:0.#}, {at.Y:0.#}, {at.Z:0.#}); ported world: " +
-            $"{loaded.World.Count} world objects, {loaded.Terrain.Count} displacements, {loaded.Props.Count} props, " +
-            $"{loaded.BrushEntities.Count} brush entity objects"));
+            $"{loaded.World.Count} world objects, {loaded.Terrain.Count} displacements, {loaded.Props.Count} props"));
 
         if (blow.LengthSquared() > 0f)
         {
@@ -124,7 +123,7 @@ public sealed class CorpseDropProbe : IProbe
 
         for (int tick = 1; tick <= Ticks; tick++)
         {
-            // **What the step itself costs**, bytes and time around the one call — the seek replays exactly this per tick (D179).
+            // **What the step itself costs**, bytes and time around the one call — a host runs exactly this per tick.
             long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
             long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
             bool wasAsleep = ported.Asleep;

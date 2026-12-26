@@ -195,27 +195,6 @@ public sealed class MoveChildPlacementConformanceTests
         scene.Instances.Single(model => model.ModelPath == ChildModel).Matrix[12].ShouldBe(201f, 1e-3f);
     }
 
-    /// <summary>
-    /// **A seek's corpse replay does not touch the frame.** `AdvanceCorpsesAlone` simulates at the corpses' own tick
-    /// between `PlaceFrame` and the frame's first pass; the parent handed over must still carry its child.
-    /// </summary>
-    [Test]
-    public void Instances_AfterACorpseReplayAtAnotherTick_KeepsTheFramesParent()
-    {
-        SceneProp parent = new(1, ParentModel, SceneModelKind.Studio, new ScenePose { X = 199f });
-        SceneProp child = new(2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: 1);
-
-        EntityModelSet models = new();
-        models.Add([parent, child], _ => Baked());
-        models.PlaceFrame([parent, child]);
-        models.AdvanceCorpsesAlone([], 5d);
-
-        List<ModelInstance> world = [];
-        models.Instances([child], world, seconds: 1d);
-
-        world.Single(model => model.ModelPath == ChildModel).Matrix[12].ShouldBe(201f, 1e-3f);
-    }
-
     /// <summary>A parent posed only in the UNDRAWN pass still carries a child the world pass draws.</summary>
     [Test]
     public void Instances_ParentOnlyInTheUndrawnPass_CarriesAVisibleChild()

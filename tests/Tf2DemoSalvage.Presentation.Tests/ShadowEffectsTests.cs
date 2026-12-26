@@ -479,25 +479,22 @@ public sealed class ShadowEffectsTests
 
     /// <remarks>
     /// **The step asks the corpse physics where a corpse is** (B702, finding 107): a corpse stepped a second in an empty world
-    /// casts from its simulated root, well below its death spot at the origin, as a ragdoll with its 66 physics updates.
+    /// casts from its simulated root, well below its death spot at the origin, as a ragdoll with its 67 physics updates.
     /// </remarks>
     [Test]
     public void Gather_OverASteppedCorpse_CastsFromItsSimulatedRoot()
     {
         Core.Scene.SceneProp corpse = Tf2DemoSalvage.Scene.Tests.CorpseFixture.Corpse() with { FirstTick = 66 };
         PropModels.ModelFrames frames = Tf2DemoSalvage.Scene.Tests.CorpseFixture.Frames();
-        EntityModelSet models = new() { Geometry = _ => frames };
-        Core.Scene.SceneProp[] drawn = [corpse];
-        models.Add(drawn, _ => frames);
-        models.CurrentTick = 132d;
-        models.Instances(drawn, [], seconds: 2d);
+        Tf2DemoSalvage.Scene.Tests.CorpseStage stage = new(_ => frames, corpse);
+        stage.Show(132);
 
-        System.Numerics.Vector3 root = models.Corpses.Roots[corpse.EntityIndex];
+        System.Numerics.Vector3 root = stage.Models.Corpses.Roots[corpse.EntityIndex];
         root.Z.ShouldBeLessThan(-100f, "the control: the root fell from the death spot");
 
-        ShadowEntity entity = new ShadowEffects(models).Gather(drawn, null).Single();
+        ShadowEntity entity = new ShadowEffects(stage.Models).Gather(stage.Drawn, null).Single();
 
-        (entity.RenderOrigin, entity.Ragdoll, entity.PhysicsUpdates).ShouldBe((root, true, 66));
+        (entity.RenderOrigin, entity.Ragdoll, entity.PhysicsUpdates).ShouldBe((root, true, 67));
     }
 
     /// <remarks>

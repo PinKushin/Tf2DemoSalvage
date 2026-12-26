@@ -184,22 +184,11 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
 
     private int _propsThrown;
 
-    /// <summary>Every physics prop thrown so far, oldest first, a faded one too, which the corpse record needs.</summary>
+    /// <summary>Every physics prop thrown so far, oldest first, a faded one too.</summary>
     public IReadOnlyList<ThrownProp> Props => _props;
 
-    /// <summary>
-    /// The props as bodies for the corpse record, since they strike the corpses and share their environment
-    /// (`CollisionEvent::ShouldCollide`, B409): one the record did not know would send every corpse back to the live world.
-    /// </summary>
-    /// <param name="intervalPerTick">Seconds per tick.</param>
-    /// <param name="clock">The client's clock, which a pause holds and a fade with it.</param>
-    /// <returns>Each at its throw, with the last tick it is there.</returns>
-    public IEnumerable<RecordedCorpse> Recorded(float intervalPerTick, ClientClock clock) =>
-        _props.Select(prop => new RecordedCorpse(
-            SceneProp(prop, fading: 1f),
-            prop.FadeTime > 0f && float.IsFinite(prop.FadeTime) && intervalPerTick > 0f
-                ? RagdollProps.LastTickOf(prop.Tick, prop.FadeTime, intervalPerTick, clock)
-                : int.MaxValue));
+    /// <summary>A prop as the client's physics takes it at its throw (<see cref="ClientCorpses"/>).</summary>
+    internal static SceneProp BodyOf(ThrownProp prop) => SceneProp(prop, fading: 1f);
 
     /// <summary>`random`, the client's own stream.</summary>
     private readonly UniformRandomStream _random = new();
@@ -595,12 +584,7 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
     /// <summary>Adds the shells and the thrown props to a frame's props.</summary>
     /// <param name="into">The props.</param>
     /// <param name="seconds">The frame's `gpGlobals->curtime`, which a thrown prop fades on.</param>
-    /// <param name="tick">The tick shown.</param>
-    /// <param name="walked">
-    /// The finished walk's, whose throws the corpse record holds, or null. The same throw a frame of another length earlier or
-    /// later is another tick, which the record would not know: the props shown are the walk's, each from its own tick on.
-    /// </param>
-    public void Fill(ICollection<SceneProp> into, float seconds, double tick = double.MaxValue, ClientShells? walked = null)
+    public void Fill(ICollection<SceneProp> into, float seconds)
     {
         ArgumentNullException.ThrowIfNull(into);
 
@@ -635,11 +619,11 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
             });
         }
 
-        // Each a gib to the corpse physics, which flies a corpse's pieces from the same start (<see cref="RagdollProps"/>).
-        foreach (ThrownProp thrown in (walked ?? this)._props)
+        // Each a gib to the client's physics, which flies it from the same start (<see cref="ClientCorpses"/>).
+        foreach (ThrownProp thrown in _props)
         {
             float fading = thrown.FadeTime > 0f ? RagdollProps.Fading(thrown.FadeTime, seconds - thrown.Born) : 1f;
-            if (fading > 0f && thrown.Tick <= tick)
+            if (fading > 0f)
             {
                 into.Add(SceneProp(thrown, fading));
             }

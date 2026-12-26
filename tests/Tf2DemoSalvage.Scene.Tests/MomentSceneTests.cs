@@ -1667,9 +1667,8 @@ public sealed class MomentSceneTests
     /// pause's floor, and the next frame, at 9.91 and still inside the server pause, still draws the light.
     /// </remarks>
     /// <remarks>
-    /// **The live corpses age on the frame's clock** (B876 session 5m): `CorpsePhysics` stamps a corpse's settle and its seed
-    /// on curtime, which after a seek runs on the clock the skip left. A moment handed a clock hands it to the corpses; one
-    /// handed none leaves the clock the corpse record's start set.
+    /// **The corpses age on the frame's clock** (B876 session 5m): a death animation plays on curtime, which after a seek runs on the clock the
+    /// skip left. A moment handed a clock hands it to the corpses; one handed none leaves the one there was.
     /// </remarks>
     [TestCase(true)]
     [TestCase(false)]

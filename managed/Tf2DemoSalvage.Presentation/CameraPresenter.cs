@@ -745,7 +745,7 @@ public sealed class CameraPresenter
         }
 
         // Not in the game yet. Whoever joins later is found then; whom the whole file never names is a mistyped name.
-        bool nobody = client.Playback.Walked is { } walked && Core.Net.PlayerLookup.Resolve(walked.Roster.Values, who) is null;
+        bool nobody = client.Playback.WalkedRoster is { } roster && Core.Net.PlayerLookup.Resolve(roster.Values, who) is null;
         if (nobody)
         {
             // Not silent: spectating somebody else because a name was mistyped is a recording

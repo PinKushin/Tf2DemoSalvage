@@ -33,7 +33,7 @@ public sealed class LoosePropSoundsConformanceTests
         Dictionary<string, SoundScriptEntry> scripts = new[] { Entry("Can.Hit", "hit.wav"), Entry("Can.Scrape", "scrape.wav") }
             .ToDictionary(static entry => entry.Name, StringComparer.OrdinalIgnoreCase);
         ClientSoundWorld sounding = new(scripts, null, null, surfaces);
-        ClientPropWorld world = LoosePropFixture.World(surfaces, LoosePropFixture.Spawn(0f, 60f));
+        ClientPhysicsLevel level = LoosePropFixture.World(surfaces, LoosePropFixture.Spawn(0f, 60f));
         DemoHost? kept = null;
 
         using DemoHost host = SyntheticEffects.Played(
@@ -45,7 +45,7 @@ public sealed class LoosePropSoundsConformanceTests
             },
             () => new ClientEntityList(static _ => false)
             {
-                LooseProps = new ClientProps(() => world),
+                Physics = new ClientPhysics(() => level),
                 ClientSounds = new ClientFrameSounds(() => sounding),
             });
 
@@ -68,6 +68,55 @@ public sealed class LoosePropSoundsConformanceTests
         }
 
         Made(again).ShouldBe(made);
+    }
+
+    /// <summary>
+    /// A corpse lands and slides through the same two paths (B172): its own surface's impact, from the world, and its scrape from its root body. The
+    /// impact is played as `physicssound::PlayImpactSounds` plays one (`vphysics_sound.h:61-77`), by the wave its script named, so it deals nothing.
+    /// </summary>
+    [Test]
+    public void Frame_ACorpseThatLandsAndSlides_SoundsItsSurfacesImpactAndScrape()
+    {
+        VphysicsSurfaceProps surfaces = new([]);
+        surfaces.ParseSurfaceData(Encoding.Latin1.GetBytes(
+            "\"default\" { \"friction\" \"0.8\" \"elasticity\" \"0.25\" } " +
+            "\"flesh\" { \"friction\" \"0.8\" \"elasticity\" \"0.25\" \"impacthard\" \"Flesh.Hit\" \"scraperough\" \"Flesh.Scrape\" }"));
+        SoundScriptEntry hit = new("Flesh.Hit", 1, new SoundRange(1f, 1f), new SoundRange(100f, 100f), new SoundRange(75f, 75f), ["a.wav", "b.wav", "c.wav"]);
+        Dictionary<string, SoundScriptEntry> scripts = new(StringComparer.OrdinalIgnoreCase) { [hit.Name] = hit, ["Flesh.Scrape"] = Entry("Flesh.Scrape", "slide.wav") };
+        ClientSoundWorld sounding = new(scripts, null, null, surfaces);
+        ClientPhysicsLevel level = LoosePropFixture.World(surfaces) with { Corpses = LoosePropFixture.Bodies() };
+        Vector3 root = default;
+        SceneSound? slid = null;
+
+        using DemoHost host = SyntheticEffects.Played(
+            LoosePropFixture.DemoOfADeath(60f, 1500f),
+            now =>
+            {
+                if (slid is null && Made(now).Cast<SceneSound?>().FirstOrDefault(static sound => sound!.Value.Name == "slide.wav") is { } first)
+                {
+                    slid = first;
+                    root = ClientPhysics.Of(now)!.Corpses.Root(RagdollProps.FirstCorpseEntityIndex)!.Value;
+                }
+            },
+            () => new ClientEntityList(static _ => false)
+            {
+                Physics = new ClientPhysics(() => level),
+                ClientSounds = new ClientFrameSounds(() => sounding),
+            });
+
+        SceneSound landed = Made(host)[0];
+        hit.Waves.ShouldContain(landed.Name);
+        (landed.EntityIndex, landed.Channel).ShouldBe((0, SoundScript.StaticChannel));
+        landed.Tick.ShouldBeInRange(LoosePropFixture.Death + 5, LoosePropFixture.Death + 60);
+
+        SceneSound loop = slid.ShouldNotBeNull();
+        loop.EntityIndex.ShouldBe(RagdollProps.FirstCorpseEntityIndex);
+        (loop.OriginX, loop.OriginY, loop.OriginZ).ShouldBe((root.X, root.Y, root.Z));
+        Made(host).Last(static sound => sound.Name == "slide.wav").IsStop.ShouldBeTrue();
+
+        ScriptWaveDeck untouched = new();
+        untouched.Dealt(loop, scripts);
+        host.Entities!.ClientSounds.ShouldBeOfType<ClientFrameSounds>().Deck.Fingerprint().ShouldBe(untouched.Fingerprint(), "only the scrape was dealt");
     }
 
     private static IReadOnlyList<SceneSound> Made(DemoHost host) => host.Entities!.ClientSounds.ShouldBeOfType<ClientFrameSounds>().Made;

@@ -1888,7 +1888,7 @@ public static class PropModels
         /// Building it costs a bone read and a name-keyed remap of the included model, which is far
         /// too much for a draw path and exactly nothing after the first ask.
         /// </remarks>
-        // **Every lazy cache on a model is concurrent**: the corpse record poses on its own thread from the same loaded
+        // **Every lazy cache on a model is concurrent**: the walk ahead's client poses its corpses on its own thread from the same loaded
         // models, so filling one of these while the render thread reads it corrupted the Dictionary (IkFor, f12).
         private readonly ConcurrentDictionary<int, float[]> _boneWeights = new();
 

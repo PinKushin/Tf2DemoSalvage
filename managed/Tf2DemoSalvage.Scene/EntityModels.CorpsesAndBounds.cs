@@ -14,139 +14,84 @@ public sealed partial class EntityModelSet
     /// <summary>`rotdamping *= 6.f` on a decapitated head (`c_tf_player.cpp:7498`).</summary>
     private const float HeadRotationDamping = 6f;
 
-    /// <summary>Brings every corpse's simulation up to the tick, seen or not (B58).</summary>
+    /// <summary>Poses every corpse as the client's physics has it, seen or not (B58).</summary>
     /// <param name="props">Every prop this moment carries, before any cull.</param>
-    /// <param name="seconds">The demo clock, for a seed pose.</param>
+    /// <param name="seconds">The demo clock.</param>
     /// <remarks>
-    /// **Before the cull, because the engine's physics does not look at the view.** A client ragdoll
-    /// lives in `physenv`, which `PhysicsSimulate` steps every frame for every object in it
-    /// (`physics.cpp:447`); visibility decides only what is drawn. This advance sat inside the draw
-    /// loop, so a corpse behind the camera stopped dead and, on coming back into view, replayed every
-    /// tick it had missed in one frame — 135, 151 and 551 ms frames on f12.
-    ///
-    /// **Before `SetupBones` as well**, because `Advance` attaches the hook that call runs — the
-    /// engine's order, where `m_pRagdoll` is set by the time `BuildTransformations` tests it.
-    ///
-    /// **The tick is the demo's, not a count of calls**, so drawing one moment twice steps nothing.
-    /// Only a corpse whose model declares joints; `entry.Ragdoll` is null for all but 37 models.
+    /// **Before `SetupBones`**, because `Advance` attaches the hook that call runs — the engine's order, where `m_pRagdoll` is set by the time
+    /// `BuildTransformations` tests it. The host stepped them, whatever is in view (<see cref="ClientPhysics"/>).
     /// </remarks>
     private void AdvanceCorpses(IReadOnlyList<SceneProp> props, double seconds)
     {
-        if (HoldsCorpses)
-        {
-            return;
-        }
         _corpseRequests.Clear();
 
         for (int index = 0; index < props.Count; index++)
         {
             SceneProp prop = props[index];
 
-            bool gib = RagdollProps.IsGib(prop.ClassName);
-
-            // Stryker disable all : a mutant that empties the guard body leaves 'entry' and
-            // 'corpse' unassigned below (CS0165), and Safe Mode then drops every mutation in
-            // this method — B410.
-            if ((prop.ClassName != RagdollProps.RagdollClassName && !gib) ||
-                !_frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? entry) ||
-                entry.Ragdoll is not { } corpse)
+            // Only one whose model declares joints; `Ragdoll` is null for all but 37 models.
+            if ((prop.ClassName == RagdollProps.RagdollClassName || RagdollProps.IsGib(prop.ClassName)) &&
+                _frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? entry) && entry.Ragdoll is not null)
             {
-                continue;
+                _corpseRequests.Add(new CorpseRequest(prop.EntityIndex, _entities.GetValueOrDefault(prop.EntityIndex)));
             }
-
-            // Stryker restore all
-
-            _entities.TryGetValue(prop.EntityIndex, out AnimatingEntity? animating);
-
-            if (gib)
-            {
-                // **A gib carries its throw in `Force` and its spin in `RagdollVelocity`** (`RagdollProps.Gibs`), the two arguments of the
-                // `AddVelocity` that makes it fly, and it is created at its own pose. **It needs no animating entity**: every TF2 gib
-                // model is BAKED, drawn by its entity transform, which the simulation places (B409).
-                _corpseRequests.Add(new CorpseRequest(
-                    prop.EntityIndex, corpse, animating, prop.FirstTick, null, null, prop.Force,
-                    Gib: true, Spin: prop.RagdollVelocity, Spawn: (new Vector3(prop.Pose.X, prop.Pose.Y, prop.Pose.Z), prop.Pose.Yaw),
-
-                    // A decapitated head's rotational damping, six times its own (`CreatePlayerGibs`, :7492-7499), B746.
-                    RotationDampingScale: prop.ClassName == RagdollProps.HeadGibClassName ? HeadRotationDamping : 1f));
-
-                continue;
-            }
-
-            if (entry.Skinned is null || animating is null)
-            {
-                continue;
-            }
-
-            if (DeathOf(prop) is { } death)
-            {
-                // **No ragdoll until the death animation is over, and then one from its last frame, at rest**
-                // (`C_TFRagdoll::FrameAdvance`, `c_tf_player.cpp:1035-1058`, B978): the killing blow and the velocity were
-                // zeroed when the animation was chosen (`:847-848`). The animation gives the limbs no motion
-                // either: `GetRagdollInitBoneArrays` poses the corpse twice at one `m_flCycle`, which a client-animated entity
-                // leaves out of interpolation (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:892-896`). Its origin and angles
-                // are interpolated, and stand still by then. Not checked: IK, which takes the time too (`:2981-2997`).
-                if (DeathEnds(prop, death.Seconds) is not { } ends)
-                {
-                    Unhook(animating);
-                    continue;
-                }
-
-                _corpseRequests.Add(new CorpseRequest(prop.EntityIndex, corpse, animating, ends, null, null, null, Died: prop.FirstTick));
-                continue;
-            }
-
-            _corpseRequests.Add(new CorpseRequest(
-                prop.EntityIndex, corpse, animating, prop.FirstTick, prop.Force, prop.ForceBone, prop.RagdollVelocity));
         }
 
-        // **One environment for every corpse, stepped once** (D179): each corpse joins it at its death tick as it steps forward.
-        Corpses.Advance(_corpseRequests, (int)CurrentTick, IntervalPerTick, seconds);
+        Corpses.Advance(_corpseRequests, seconds);
     }
 
-    /// <summary>Gives a corpse back to its animation, one a rewind took from its ragdoll into its death animation.</summary>
-    private static void Unhook(AnimatingEntity corpse)
-    {
-        if (corpse.Ragdoll is null)
-        {
-            return;
-        }
-
-        corpse.Ragdoll = null;
-        corpse.RagdollOrigin = null;
-        corpse.LastBoneChangedTime = double.MaxValue;
-        corpse.InvalidateBoneCache();
-    }
-
-    /// <summary>Runs the corpse path alone over these corpses at a moment — what <see cref="CorpseRecord"/> drives in the background (D181).</summary>
-    /// <param name="corpses">The corpses alive at <see cref="CurrentTick"/>; their sequences are resolved in place.</param>
-    /// <param name="seconds">Demo time.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="corpses"/> is null.</exception>
+    /// <summary>What a corpse or a gib starts its physics as (<see cref="CorpseBodies"/>), on a set of its own at the tick it starts.</summary>
+    /// <param name="corpse">It, at its death.</param>
+    /// <param name="seconds">Curtime at <see cref="CurrentTick"/>.</param>
+    /// <returns>It; null for one whose model has no ragdoll, or a corpse with no pose.</returns>
     /// <remarks>
-    /// **The same three steps a live frame runs for a corpse, in the same order** — <see cref="Occupy(IList{SceneProp})"/>, then
-    /// the bone clock and <c>Simulate</c>, then <c>AdvanceCorpses</c> — and nothing else, so the record's corpses are seeded and
-    /// stepped by the production path rather than by a copy of it.
+    /// **The steps a drawn frame runs for a corpse, in the same order**: <see cref="Occupy(IList{SceneProp})"/>, then the bone clock and
+    /// <c>Simulate</c>, then its bones.
     /// </remarks>
-    internal void AdvanceCorpsesAlone(List<SceneProp> corpses, double seconds)
+    internal CorpseSeed? SeedCorpse(SceneProp corpse, double seconds)
     {
-        ArgumentNullException.ThrowIfNull(corpses);
+        ArgumentNullException.ThrowIfNull(corpse);
 
-        Occupy(corpses);
+        if (!_frames.TryGetValue(corpse.ModelPath, out PropModels.ModelFrames? entry) || entry.Ragdoll is not { } shape)
+        {
+            return null;
+        }
+
+        if (RagdollProps.IsGib(corpse.ClassName))
+        {
+            // **A gib is created at its spawn transform, not from a pose**: `CreateGibsFromList` hands `BreakModelCreateSingle` a position and
+            // `params.angles`, the player's render angles, and a gib's one body is its model's own transform. It carries its throw in `Force` and
+            // its spin in `RagdollVelocity` (`RagdollProps.Gibs`), the two arguments of the `AddVelocity` that makes it fly (B409).
+            (float x, float y, float z, float w) = StudioBones.FromAngles(0f, corpse.Pose.Yaw, 0f);
+            (Vector3, Quaternion) at = (new Vector3(corpse.Pose.X, corpse.Pose.Y, corpse.Pose.Z), new Quaternion(x, y, z, w));
+
+            // A decapitated head's rotational damping, six times its own (`CreatePlayerGibs`, :7492-7499), B746.
+            return new CorpseSeed(
+                shape, [.. Enumerable.Repeat(at, shape.Elements.Count)], null, null, corpse.Force, Gib: true, corpse.RagdollVelocity,
+                corpse.ClassName == RagdollProps.HeadGibClassName ? HeadRotationDamping : 1f);
+        }
+
+        List<SceneProp> alone = [corpse];
+        Occupy(alone);
         _boneFrames.Advance();
-
-        // This set's frame has no world collation to sweep its resolutions, and a corpse whose sequence changes is a new object
-        // (finding 82; the record hands each corpse back as it was resolved since finding 91, so an unchanged one is the same
-        // object): without this the record's set held every object of the demo, 0.7 GB on f12, and the pause rose with it.
         SweepResolved();
-        Simulate(corpses, seconds);
-        AdvanceCorpses(corpses, seconds);
-    }
+        Simulate(alone, seconds);
 
-    /// <summary>
-    /// While true, passes step no corpse — for a seek's pre-roll, whose ticks would otherwise make the corpse environment
-    /// catch up across the jump (15.7 of 17.8 s on f12); the frame at the target steps them as a seek always has.
-    /// </summary>
-    public bool HoldsCorpses { get; set; }
+        if (entry.Skinned is null || !_entities.TryGetValue(corpse.EntityIndex, out AnimatingEntity? animating) ||
+            CorpsePhysics.Seed(shape, animating, seconds) is not { } start)
+        {
+            return null;
+        }
+
+        // **One whose death animation is over starts from its last frame, at rest** (`C_TFRagdoll::FrameAdvance`, `c_tf_player.cpp:1035-1058`,
+        // B978): the killing blow and the velocity were zeroed when the animation was chosen (`:847-848`). The animation gives the limbs no motion
+        // either: `GetRagdollInitBoneArrays` poses the corpse twice at one `m_flCycle`, which a client-animated entity leaves out of interpolation
+        // (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:892-896`). Its origin and angles are interpolated, and stand still by then. Not checked:
+        // IK, which takes the time too (`:2981-2997`).
+        return DeathOf(corpse) is null
+            ? new CorpseSeed(shape, start, corpse.Force, corpse.ForceBone, corpse.RagdollVelocity, Gib: false, null, 1f)
+            : new CorpseSeed(shape, start, null, null, null, Gib: false, null, 1f);
+    }
 
     /// <summary>The moment's corpses, gathered for one advance — kept to be reused rather than allocated per frame.</summary>
     private readonly List<CorpseRequest> _corpseRequests = [];

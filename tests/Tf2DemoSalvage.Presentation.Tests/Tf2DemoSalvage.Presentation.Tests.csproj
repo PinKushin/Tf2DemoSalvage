@@ -50,6 +50,8 @@
     <Compile Include="..\Tf2DemoSalvage.Scene.Tests\ModelFramesFixture.cs" Link="ModelFramesFixture.cs" />
     <!-- Scene.Tests' one-body corpse, for the gather's hop to the corpse physics (B702). -->
     <Compile Include="..\Tf2DemoSalvage.Scene.Tests\CorpseFixture.cs" Link="CorpseFixture.cs" />
+    <!-- And the stage that runs its physics, for the shadow it casts (B1037). -->
+    <Compile Include="..\Tf2DemoSalvage.Scene.Tests\CorpseStage.cs" Link="CorpseStage.cs" />
     <Compile Include="..\Tf2DemoSalvage.Scene.Tests\SyntheticSkinnedModel.cs" Link="SyntheticSkinnedModel.cs" />
     <!-- The one-second animation `ModelFramesFixture.OneSecondLoop` skins, for a client-animated caster (B723). -->
     <Compile Include="..\Tf2DemoSalvage.Scene.Tests\AnimatedStudioBytes.cs" Link="AnimatedStudioBytes.cs" />

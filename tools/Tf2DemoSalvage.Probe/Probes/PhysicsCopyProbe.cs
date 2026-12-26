@@ -47,8 +47,8 @@ public sealed class PhysicsCopyProbe : IProbe
         byte[] map = File.ReadAllBytes(Path.Combine(folder, "maps", name + ".bsp"));
         GameContent game = GameContent.Open(folder, NullLoggerFactory.Instance);
         IvpMapWorld.Collide collide = IvpMapWorld.CollideOf(map, game, NullLogger.Instance);
-        ClientPropWorld loose = ClientPropWorld.Of(map, collide, game.Archives.Read, game.Surfaces, conVar: null, NullLogger.Instance);
-        IvpRagdollWorld world = loose.Worlds.Take((float)SceneMath.Tf2TickInterval);
+        ClientPhysicsLevel loose = ClientPhysicsLevel.Of(map, collide, game.Archives.Read, game.Surfaces, conVar: null, NullLogger.Instance);
+        IvpRagdollWorld world = loose.Environment((float)SceneMath.Tf2TickInterval);
 
         foreach (ClientPropSpawn spawn in loose.Spawns)
         {

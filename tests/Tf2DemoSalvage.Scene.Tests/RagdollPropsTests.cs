@@ -367,89 +367,52 @@ public sealed class RagdollPropsTests
     }
 
     /// <remarks>
-    /// **The background pass simulates bodies, not what they wear** (D181). A dressed corpse is one body, drawn under the same index
-    /// <see cref="RagdollProps.Fill"/> gives it, recorded to the end of its entity's window — the fade shortens what is drawn, not
-    /// what is simulated.
+    /// **The physics has bodies, not what they wear** (D181). A dressed corpse is one body, drawn under the same index
+    /// <see cref="RagdollProps.Fill"/> gives it.
     /// </remarks>
     [Test]
-    public void Recorded_ACorpseWearingThings_IsOneBodyToItsLastTick()
+    public void BodiesOf_ACorpseWearingThings_IsOneBody()
     {
         SceneRagdoll dressed = Corpse(team: SceneTeams.Blu) with
         {
             Worn = [new SceneWornItem("models/player/items/all/beard.mdl", ItemDefinitionIndex: null)],
         };
 
-        IReadOnlyList<RecordedCorpse> recorded = RagdollProps.Recorded([dressed], Classes);
+        SceneProp body = RagdollProps.BodiesOf([dressed], 0, Classes).ShouldHaveSingleItem().Body;
 
-        recorded.Count.ShouldBe(1);
-        recorded[0].Corpse.ClassName.ShouldBe(RagdollProps.RagdollClassName);
-        recorded[0].Corpse.EntityIndex.ShouldBe(RagdollProps.FirstCorpseEntityIndex);
-        recorded[0].Corpse.FirstTick.ShouldBe(100);
-        recorded[0].LastTick.ShouldBe(200);
+        body.ClassName.ShouldBe(RagdollProps.RagdollClassName);
+        body.EntityIndex.ShouldBe(RagdollProps.FirstCorpseEntityIndex);
+        body.FirstTick.ShouldBe(100);
     }
 
-    /// <remarks>
-    /// **A piece's window closes where <see cref="RagdollProps.Fill"/> stops emitting it**, at its own ten-second <c>fadetime</c>
-    /// plus the one-second fade (B409): 11 / 0.015 is 733.3 ticks, so 833 is its last. Kept in the world past that, it would collide with corpses that straight-through
-    /// play no longer has beside it. Fill itself is the oracle: it draws the piece at the recorded end and not one tick after.
-    /// </remarks>
+    /// <summary>A gibbed corpse is its pieces, each with its own ten-second `fadetime` (B409).</summary>
     [Test]
-    public void Recorded_AGibbedCorpse_EndsEachPieceWhereFillStopsEmittingIt()
+    public void BodiesOf_AGibbedCorpse_AreItsPiecesWithTheirFadeTimes()
     {
         SceneRagdoll gibbed = Corpse(SceneTeams.Blu) with { Gib = true, LastTick = 100000 };
 
-        IReadOnlyList<RecordedCorpse> recorded = RagdollProps.Recorded([gibbed], Classes, gibsOf: Gibs, intervalPerTick: 0.015f);
+        IReadOnlyList<(SceneProp Body, float FadeTime)> bodies = RagdollProps.BodiesOf([gibbed], 0, Classes, gibsOf: Gibs, intervalPerTick: 0.015f);
 
-        recorded.Count.ShouldBe(3);
-        recorded.ShouldAllBe(piece => piece.Corpse.ClassName == RagdollProps.GibClassName && piece.LastTick == 833);
-
-        List<SceneProp> scene = [];
-        RagdollProps.Fill([gibbed], 833d, Classes, scene, gibsOf: Gibs, intervalPerTick: 0.015f).ShouldBe(3);
-        RagdollProps.Fill([gibbed], 834d, Classes, scene, gibsOf: Gibs, intervalPerTick: 0.015f).ShouldBe(0);
+        bodies.Count.ShouldBe(3);
+        bodies.ShouldAllBe(piece => piece.Body.ClassName == RagdollProps.GibClassName);
+        bodies.Select(static piece => piece.FadeTime).ShouldBe([10f, 10f, 10f]);
     }
 
     /// <remarks>
     /// **The pieces' and the cloak's clocks are the client's** (B880 review 14, item 1): `gpGlobals->curtime` and
-    /// `frametime` (c_gib.cpp:85-120, c_tf_player.cpp:1394), which a server pause from 200 to 300 holds — so a piece lasts
-    /// 100 demo ticks longer, 933 against 833, and Fill agrees on both sides. The control is the same corpse with no pause.
+    /// `frametime` (c_gib.cpp:85-120, c_tf_player.cpp:1394), which a server pause from 200 to 300 holds — so a piece, of ten seconds and one
+    /// of fade, 733.3 ticks, lasts 100 demo ticks longer, 933 against 833. The control is the same corpse with no pause.
     /// </remarks>
     [TestCase(true, 933)]
     [TestCase(false, 833)]
-    public void Recorded_AGibbedCorpseAcrossAServerPause_EndsEachPieceOnTheClientsClock(bool paused, int last)
+    public void Fill_AGibbedCorpseAcrossAServerPause_EndsEachPieceOnTheClientsClock(bool paused, int last)
     {
         SceneRagdoll gibbed = Corpse(SceneTeams.Blu) with { Gib = true, LastTick = 100000 };
         ClientClock? clock = paused ? PausedClock.From(200, 300) : null;
 
-        IReadOnlyList<RecordedCorpse> recorded =
-            RagdollProps.Recorded([gibbed], Classes, gibsOf: Gibs, intervalPerTick: 0.015f, clock: clock);
-
-        recorded.ShouldAllBe(piece => piece.LastTick == last);
-
         List<SceneProp> scene = [];
         RagdollProps.Fill([gibbed], last, Classes, scene, gibsOf: Gibs, intervalPerTick: 0.015f, clock: clock).ShouldBe(3);
         RagdollProps.Fill([gibbed], last + 1, Classes, scene, gibsOf: Gibs, intervalPerTick: 0.015f, clock: clock).ShouldBe(0);
-    }
-
-    /// <remarks>
-    /// **A pause the recording never lifts holds curtime for good** (B880 review 15, item 1): the walk to a piece's last
-    /// tick ran to the end of the integers and wrapped, so a demo ending paused with a gib still fading never opened. The
-    /// piece outlives the recording. The control: the same pause lifted at 600 ends the piece at 933.
-    /// </remarks>
-    [TestCase(false, int.MaxValue)]
-    [TestCase(true, 933)]
-    public void Recorded_AGibStillFadingWhenAPauseNeverEnds_OutlivesTheRecording(bool lifted, int last)
-    {
-        SceneRagdoll gibbed = Corpse(SceneTeams.Blu) with { Gib = true, LastTick = 100000 };
-        ClientClock clock = new();
-        clock.Pause(500, true);
-
-        if (lifted)
-        {
-            clock.Pause(600, false);
-        }
-
-        RagdollProps.Recorded([gibbed], Classes, gibsOf: Gibs, intervalPerTick: 0.015f, clock: clock)
-            .ShouldAllBe(piece => piece.LastTick == last);
     }
 
     /// <remarks>
@@ -492,17 +455,15 @@ public sealed class RagdollPropsTests
     /// from the body's list, the fourth piece indexed past its end. Fill is the oracle, as above.
     /// </remarks>
     [Test]
-    public void Recorded_ACorpseGibbedAsTheDispenser_EndsEachPieceAtTheDispensersFade()
+    public void BodiesOf_ACorpseGibbedAsTheDispenser_HaveTheDispensersFade()
     {
         SceneRagdoll gibbed = Corpse(SceneTeams.Blu) with { Gib = true, GibDispenser = true, LastTick = 100000 };
         IReadOnlyList<PhysicsBreakPiece> DispenserGibs(string model) => model == Disguise.DispenserModel
             ? [.. Enumerable.Range(1, 5).Select(piece => new PhysicsBreakPiece($@"buildables\gibs\dispenser_gib{piece}", 0f, 5f))]
             : Gibs(model);
 
-        IReadOnlyList<RecordedCorpse> recorded =
-            RagdollProps.Recorded([gibbed], Classes, gibsOf: DispenserGibs, intervalPerTick: 0.015f);
-
-        recorded.Select(piece => piece.LastTick).ShouldBe([500, 500, 500, 500, 500]);
+        RagdollProps.BodiesOf([gibbed], 0, Classes, gibsOf: DispenserGibs, intervalPerTick: 0.015f)
+            .Select(static piece => piece.FadeTime).ShouldBe([5f, 5f, 5f, 5f, 5f]);
 
         List<SceneProp> scene = [];
         RagdollProps.Fill([gibbed], 500d, Classes, scene, gibsOf: DispenserGibs, intervalPerTick: 0.015f).ShouldBe(5);

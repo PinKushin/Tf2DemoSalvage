@@ -115,33 +115,32 @@ public sealed class MomentCostLogTests
     }
 
     /// <remarks>
-    /// **Ragdoll stepping runs inside `pose` with no column of its own**, so on `cp_process_f12` it
-    /// read as `rest 44` of a 50 ms pose. Named, a 50 ms pose with 40 ms of stepping must read
-    /// `corpses 40` and leave `rest 10`.
+    /// **The client's physics runs in the host's frame, before the pose** (B1037), and its cost is named beside the pose's: a 50 ms pose with 10
+    /// of advance after 45 ms of stepping reads `physics 45` and `rest 40`, of which the stepping took nothing.
     /// </remarks>
     [Test]
-    public void Report_WithCorpseStepping_NamesItAndTakesItOutOfRest()
+    public void Report_WithPhysicsStepping_NamesItAndLeavesThePoseWhole()
     {
         MomentCostLog log = new(every: 1);
 
         MomentPhases phases = Posing(50) with
         {
             Counters = new EntityModelSet.PoseCounters(
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, Corpses: 40 * Millisecond, CorpseSteps: 8, Advance: 40 * Millisecond),
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, Corpses: 45 * Millisecond, CorpseSteps: 9, CorpsesHeld: 3, Advance: 10 * Millisecond),
         };
 
         string? line = log.Report(phases, sampleTicks: 0);
 
-        // 40 ms over 8 steps is 5 ms a step, the number that separates many corpses from a slow one.
-        Assert.That(line, Does.Contain("corpses 40 over 8 steps"));
-        Assert.That(line, Does.Contain("rest 10"));
+        // 45 ms over 9 steps is 5 ms a step, the number that separates many corpses from a slow one.
+        Assert.That(line, Does.Contain("(physics 45 over 9 steps, 3 corpses held)"));
+        Assert.That(line, Does.Contain("rest 40"));
     }
 
     /// <remarks>
     /// **The columns that split `rest` on `cp_process_f12`, where it was 6–20 ms untimed.** Each is
     /// given a distinct width so a column printing another's value cannot pass: 60 ms of pose less
-    /// collate 1, baked 2, place 3, advance 9 and undrawn 6 leaves rest 39. The corpse step (5) sits
-    /// INSIDE advance, so taking it out as well would read 34.
+    /// collate 1, baked 2, place 3, advance 9 and undrawn 6 leaves rest 39. The physics (5) ran
+    /// before the pose, so taking it out as well would read 34.
     /// </remarks>
     [Test]
     public void Report_WithEveryPoseColumn_NamesEachAndLeavesTheResidual()
@@ -370,11 +369,11 @@ public sealed class MomentCostLogTests
     }
 
     /// <remarks>
-    /// **The step is inside `advance`, so it is taken out once.** 50 ms of pose, 30 of advance holding 20 of stepping: the
-    /// formula reads 20. Subtracting both would read 0, `corpses` alone 30, and neither 50 — four candidates, four answers.
+    /// **The physics is no part of the pose.** 50 ms of pose, 30 of advance, after 20 of physics: the formula reads 20. Subtracting both would
+    /// read 0, the physics alone 30, and neither 50 — four candidates, four answers.
     /// </remarks>
     [Test]
-    public void PoseRest_WithTheStepInsideAdvance_TakesItOutOnce()
+    public void PoseRest_AfterPhysics_TakesOutTheAdvanceAlone()
     {
         MomentPhases phases = Posing(50) with
         {
@@ -383,23 +382,5 @@ public sealed class MomentCostLogTests
         };
 
         Assert.That(phases.PoseRest, Is.EqualTo(20 * Millisecond));
-    }
-
-    /// <remarks>
-    /// **A rebuild replays every tick since the earliest death, so it is the number that says whether `corpses` is the
-    /// engine's per-tick step or our catch-up** — a count summed over the window (3 across two rebuilds), not averaged.
-    /// </remarks>
-    [Test]
-    public void Report_WithCorpseRebuilds_SumsTheCountAndMeansTheTime()
-    {
-        MomentCostLog log = new(every: 2);
-
-        _ = log.Report(Posing(10) with { Counters = new EntityModelSet.PoseCounters(
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, CorpseRebuilds: 1, CorpseBuilding: 2 * Millisecond) }, sampleTicks: 0);
-
-        string? line = log.Report(Posing(10) with { Counters = new EntityModelSet.PoseCounters(
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, CorpseRebuilds: 2, CorpseBuilding: 6 * Millisecond) }, sampleTicks: 0);
-
-        Assert.That(line, Does.Contain("3 rebuilt in 4"));
     }
 }

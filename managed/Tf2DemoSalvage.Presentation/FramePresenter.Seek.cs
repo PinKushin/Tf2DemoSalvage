@@ -229,13 +229,6 @@ public sealed partial class FramePresenter
     /// <summary>Forgets a seek under way, unlanded: its demo or its map is going, and nothing of it belongs to what comes next.</summary>
     public void DropSkip() => DropRebuild();
 
-    /// <summary>What holds from the start of a pre-roll to its landing, on its batches and the frames drawn between them (B708).</summary>
-    /// <remarks>
-    /// **Corpses**: a corpse is seeded at its death and stepped from there whatever tick first meets it (`SeekCorpseOracleTests`),
-    /// so a pre-roll steps none.
-    /// </remarks>
-    private void HoldSkip() => _models.HoldsCorpses = true;
-
     private void ShowOnly(double tick) => _frame = _show(tick);
 
     /// <summary>
@@ -417,8 +410,8 @@ public sealed partial class FramePresenter
 
         public int Frames { get; set; }
 
-        /// <summary>The flags as they were before the rewind, which its landing puts back (not a default: `Land` has its own).</summary>
-        public (bool Corpses, bool EntitiesOnly) Was { get; init; }
+        /// <summary><see cref="MomentScene.EntitiesOnly"/> as it was before the rewind, which its landing puts back (not a default: `Land` has its own).</summary>
+        public bool WereEntitiesOnly { get; init; }
     }
 
     /// <summary>The rewind whose pre-roll is under way, or null.</summary>
@@ -510,12 +503,9 @@ public sealed partial class FramePresenter
         {
             HudReach = hudReach,
             // A seek that replaces one under way gives back what was there before that one held it.
-            Was = _rebuild?.Was ?? (_models.HoldsCorpses, _moment.EntitiesOnly),
+            WereEntitiesOnly = _rebuild?.WereEntitiesOnly ?? _moment.EntitiesOnly,
         };
         _rebuild.End = EndOf(_rebuild);
-
-        // Held between batches as a skip holds its frames (B708): no corpse made.
-        HoldSkip();
 
         // The engine's way back is a reload and a skip, whose frames are not paused (`CDemoPlayer::IsPlaybackPaused` false while
         // skipping, FUN_1800729f0): each pre-roll frame and the landing read on from the last, never their own tick (B873 review
@@ -723,7 +713,7 @@ public sealed partial class FramePresenter
         finally
         {
             _posingBatch = false;
-            _moment.EntitiesOnly = rebuild.Was.EntitiesOnly;
+            _moment.EntitiesOnly = rebuild.WereEntitiesOnly;
             _moments.PreRolls = false;
             rebuild.PosingTicks += Stopwatch.GetTimestamp() - began;
 
@@ -754,7 +744,6 @@ public sealed partial class FramePresenter
         // The landing is the paused frame after the playthrough's last, so it reads paused; one with no window takes the jump.
         _moments.PlaysThrough = false;
         HoldHost(false);
-        _models.HoldsCorpses = rebuild.Was.Corpses;
 
         // Carried from the batches (B243): what the rebuild cost, which a rewind waits on.
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
@@ -795,13 +784,12 @@ public sealed partial class FramePresenter
         _heldSeek = null;
         HoldHost(false);
 
-        if (_rebuild is not { } rebuild)
+        if (_rebuild is null)
         {
             return;
         }
 
         _rebuild = null;
-        _models.HoldsCorpses = rebuild.Was.Corpses;
         _moments.ShowsSkipFrames = false;
     }
 

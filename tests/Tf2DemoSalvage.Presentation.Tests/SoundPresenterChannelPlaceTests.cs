@@ -68,7 +68,7 @@ public sealed class SoundPresenterChannelPlaceTests
             models.Numbered[(Other, 1)] = Content.Assets.ParticleControlPoint.Unoriented(new System.Numerics.Vector3(1f, 2f, 3f));
         }
 
-        presenter.StepClientSoundsOver(40, 0.015d, new CorpseSoundWorld(new Animation.Animating.VphysicsSurfaceProps([]), new Dictionary<int, System.Numerics.Vector3>()), models);
+        presenter.PosedEntities = models;
         presenter.Scripts = SoundScriptCatalog.Load(static _ => null);
         presenter.Update(sink, 40, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: new HostReads([], Made: [made]));
         presenter.Update(sink, 60, (0f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: new HostReads([], Made: [made]));

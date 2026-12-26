@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>What a demo's level load costs on the CPU side: its model list, the time, and the managed heap it leaves (D283 group D).</summary>
 /// <remarks>
-/// **The production path**, as <c>CorpseRecordProbe</c> runs it: <c>LoadedMap.Read</c> with the demo's pre-read and D287's
+/// **The production path**: <c>LoadedMap.Read</c> with the demo's pre-read and D287's
 /// pairs, <c>LevelSystems.Bind</c>, then <c>DemoModels.Precache</c>. The demo is built before the clock starts, so the
 /// time is the level load alone. The heap is read after full collections, with the map and the packed models alive.
 ///

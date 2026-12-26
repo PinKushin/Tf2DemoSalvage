@@ -294,7 +294,6 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             Loading = _sounds.Loading,
             Held = _sounds.HeldSample,
-            ClientSoundLog = _renderLog,
             MusicVolume = () => _settingsOwner.MusicVolume,
             Headphones = () => _settingsOwner.Headphones,
             VoiceSteal = () => _settingsOwner.VoiceSteal,
@@ -410,6 +409,9 @@ public sealed partial class ViewerPresenter : IDisposable
         // into an index needs the loaded `.mdl` — which is this set. Without it every corpse draws
         // at body 0 and wears its hats on top of the stock geometry they replace.
         _demoSystems.Bodygroups = _models;
+
+        // The client's dead, whose poses its host's physics holds (B1037).
+        _models.Corpses.Source = () => ClientPhysics.Of(_client?.Host);
     }
 
     /// <summary>The model set, for the window's frame reporter and its map projection.</summary>
@@ -581,22 +583,9 @@ public sealed partial class ViewerPresenter : IDisposable
     private (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? ObjectOf(int entity, int tick) =>
         ObserverRagdolls.BuildingOf(_client?.Host, entity);
 
-    /// <summary>Lets go of the background corpse pass. The window cancels its shutdown token first, which the pass is linked to.</summary>
-    public void ReleaseCorpseRecord()
-    {
-        _corpseRecording?.Dispose();
-        _corpseRecording = null;
-    }
-
-    /// <summary>Closes the sound device, and the corpse pass if the window has not already let go of it.</summary>
-    /// <remarks>
-    /// **Two calls from a closing window, in the order it made them**: the corpse pass goes first, before the idle loop
-    /// stops, and the sound device after the display device.
-    /// </remarks>
+    /// <summary>Closes the sound device, which a closing window does after the display device.</summary>
     public void Dispose()
     {
-        ReleaseCorpseRecord();
-
         // A ticket taken, not only the wait ended: a load still waiting then finds itself overtaken and says so, whether or not
         // the shutdown token went first. Its cancellation while it was still the newest load would escape to whoever opened it.
         TakeLoad();
@@ -642,8 +631,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     // The load's own catch (`Apply`), here on the frame's path (B814 review 3, Sonnet): a malformed file
                     // ends the precache, not the frame; one the archives cannot read answers null per source (B933). Not from the packing: the loader it binds looks up
                     // models the map read and cannot throw one (B814 review 5, Fable). What the precache had not reached
-                    // packs on sight; the sound precache and the corpse record after a throw are skipped, so sounds
-                    // decode at first play and seeks replay corpses (D179) until the next load.
+                    // packs on sight; the sound precache after a throw is skipped, so sounds decode at first play until the next load.
                     _log.LogWarning(failure, "{Message}", $"precaching the demo again on {mapName} after the lost device");
                 }
             }
@@ -660,15 +648,14 @@ public sealed partial class ViewerPresenter : IDisposable
     internal bool SoundDemoOpen => _sound.DemoOpen;
 
     /// <summary>
-    /// What the open demo asks of the level once its map is read: its models packed, its sounds precached, and its corpses
-    /// recorded.
+    /// What the open demo asks of the level once its map is read: its models packed and its sounds precached.
     /// </summary>
     /// <param name="precached">The open demo's precache table arrivals (<see cref="DemoPreRead.Precached"/>); null with none open.</param>
     /// <param name="items">The open demo's look-ahead (<see cref="DecodedDemo.Items"/>).</param>
     /// <remarks>
     /// **Run by every load and by the reload after a lost world** (B814): the reload's `ClearMap` shuts the level's
     /// systems down, which resets the packed models (`EntityModelSet` at level shutdown); its map read resets the sound
-    /// cache's list (`LevelSystems.Load` calls `SoundCache.Level`) and drops the corpse record (`ReadMap`); the read
+    /// cache's list (`LevelSystems.Load` calls `SoundCache.Level`); the read
     /// restores only the map's own. **The open demo is the demo's and survives** (B228: `DemoSystems.Open` owns
     /// `DemoOpen`), so the demo is opened by the load alone, before this, and never here: opening it again would restart
     /// every sound in flight mid-playback (B814 review 1, Fable, Gemini, Sonnet). Not the engine's shape: a reload that re-reads
@@ -689,10 +676,6 @@ public sealed partial class ViewerPresenter : IDisposable
         // Cheap to call twice: `SoundCache.Precache` skips every name an earlier precache of this level listed, evicted or
         // not, so on the async path this decodes only the emitted ones, which the worker could not know yet (B570).
         DemoSounds.Precache(_sounds, precached is null ? null : items.PlayedSounds, _game, _soundscape, _audioLog, _demoSystems.ClientScripts, _sound.Scripts?.Entries, _models.AnimationEvents());
-
-        // **After the map and the models, because the pass reads both** (D181): the environment is the map's, and a corpse's
-        // bones come from its model.
-        AskForCorpseRecord();
     }
 
 
@@ -953,25 +936,20 @@ public sealed partial class ViewerPresenter : IDisposable
             // **And the corpses get the map's BAKED physics collision, which is a different thing**
             // (B58). `Sweep` above answers a camera's question about brush faces; this is
             // `LUMP_PHYSCOLLIDE`, the hulls the compiler baked and the engine feeds to
-            // `CreatePolyObjectStatic`. Set before any corpse is seeded — a simulation created
-            // without a world falls through the map for its whole life, and `Clear` on a map change
-            // is what stops one outliving its geometry.
-            StopCorpseRecord();
+            // `CreatePolyObjectStatic`. Each client makes its own from it (<see cref="ClientPhysics"/>).
             _models.Corpses.Clear();
 
-            // **The corpses' environment is the ported driver's, with the map's collide in it** (D172, D179): the world, the
-            // static solids, the virtual terrain and the static props, as `PhysicsLevelInit` builds `physenv`. The game's surfaces
-            // are what stop a corpse sliding; a viewer with no game folder gives every body the no-install friction.
-            Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps surfaces =
-                _game?.Surfaces ?? new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]);
-            _models.Corpses.Surfaces = surfaces;
-            IvpMapWorld.Collide collide = IvpMapWorld.CollideOf(bytes, _game, _mapLog);
-            _models.Corpses.CreateWorld = IvpMapWorld.Factory(collide, surfaces);
-
-            // `CHLClient::LevelInitPostEntity` (`cdll_client_int.cpp:1682-1687`): the loose props after the environment (B1037).
-            _looseProps = _game is { } content
-                ? ClientPropWorld.Of(bytes, collide, content.Archives.Read, surfaces, name => _demoSystems.ClientConVars?.Invoke(name), _mapLog)
-                : null;
+            // **The ported driver's environment, with the map's collide in it** (D172): the world, the static solids, the virtual terrain and the
+            // static props, as `PhysicsLevelInit` builds `physenv`, then the loose props (`CHLClient::LevelInitPostEntity`,
+            // `cdll_client_int.cpp:1682-1687`, B1037). The game's surfaces are what stop a corpse sliding; a viewer with no game folder gives
+            // every body the no-install friction. Set once whole: a client makes its environment the frame it first finds this.
+            Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps surfaces = SurfacesOf(_game);
+            _physics = ClientPhysicsLevel.Of(
+                bytes, IvpMapWorld.CollideOf(bytes, _game, _mapLog), _game is { } content ? content.Archives.Read : static _ => null, surfaces,
+                name => _demoSystems.ClientConVars?.Invoke(name), _mapLog) with
+            {
+                Corpses = CorpseBodiesOf(_game),
+            };
 
             // **The map's detail models are packed inside `LevelSystems.Load`** (B363), beside the
             // geometry loader that reads them — a call here instead ran after something else had
@@ -1426,111 +1404,6 @@ public sealed partial class ViewerPresenter : IDisposable
         });
     }
 
-    /// <summary>Stops the background corpse pass for the demo and map being closed (D181).</summary>
-    private void StopCorpseRecord()
-    {
-        _corpseRecordDue = false;
-        _corpseRecording?.Cancel();
-        _corpseRecording?.Dispose();
-        _corpseRecording = null;
-    }
-
-    /// <summary>Whether the open demo's corpse record has yet to start: it waits on the walk, which finds the last corpse.</summary>
-    private bool _corpseRecordDue;
-
-    /// <summary>Asks for the open demo's corpse record: <see cref="StepCorpseRecord"/> starts it once the walk has read the file.</summary>
-    private void AskForCorpseRecord()
-    {
-        StopCorpseRecord();
-
-        // **The corpse pass says what it heard, whichever path posed the corpse** — f12's 26990 death played none after a seek to
-        // 26960, when only the record was read.
-        _sound.ForgetCorpseSounds();
-        _models.Corpses.FrictionHeard = _sound.CorpseFrictionHeard;
-        _models.Corpses.ImpactHeard = _sound.CorpseImpactHeard;
-        _corpseRecordDue = _client is not null;
-    }
-
-    /// <summary>
-    /// Starts simulating every corpse in the open demo in the background, straight through, for seeks to read (D181), once the
-    /// demo has been read to its end.
-    /// </summary>
-    /// <remarks>
-    /// **The live viewer reads the record the moment it reaches a tick, and D179's replay covers the rest**, so a seek ahead of the
-    /// pass still works — it is only slower. The pass has its own environment and entities and shares nothing writable with the
-    /// render thread: the map's model frames are fixed once the map is read, and the record publishes a tick only after writing it.
-    /// </remarks>
-    private void StepCorpseRecord()
-    {
-        // The live corpses step on the client's clock (`CorpsePhysics.Clock`, B880 review 14), whose object a landing replaces.
-        _models.Corpses.Clock = _client?.Clock ?? Tf2DemoSalvage.Core.Scene.ClientClock.None;
-
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (!_corpseRecordDue || _client is not { Playback.Walked: { } walked } source)
-        {
-            return;
-        }
-
-        _corpseRecordDue = false;
-        IReadOnlyList<RecordedCorpse> corpses = source.RecordedCorpses();
-        if (corpses.Count == 0)
-        {
-            return;
-        }
-
-        CorpseRecord record = new(corpses);
-        _models.Corpses.Record = record;
-
-        _corpseRecording = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
-
-        Func<string, PropModels.ModelFrames?> geometry = _models.Geometry;
-        Func<float, Tf2DemoSalvage.Animation.Animating.IvpRagdollWorld>? createWorld = _models.Corpses.CreateWorld;
-        Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps surfaces = _models.Corpses.Surfaces;
-        float interval = source.IntervalPerTick;
-        CancellationToken token = _corpseRecording.Token;
-        Tf2DemoSalvage.Core.Scene.ClientClock clock = walked.Clock;
-        ILogger log = _renderLog;
-
-        Stopwatch taken = Stopwatch.StartNew();
-
-        // **Whatever ended it is said** (B876 review 9, Fable L5): a cancelled or failed record was silent, and a seek past
-        // where it stopped then steps its corpses again.
-        CorpseRecording = record.Start(geometry, createWorld, surfaces, interval, token, clock).ContinueWith(
-            ended =>
-            {
-                // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
-                string line = string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"{CorpseRecordLine}: {corpses.Count} bodies to tick {record.Reached} in {taken.Elapsed.TotalSeconds:F1} s");
-
-                if (ended.Exception?.InnerException is OperationCanceledException && token.IsCancellationRequested)
-                {
-                    log.LogInformation("{Message}", $"{line} (cancelled)");
-                }
-                else if (ended.IsFaulted)
-                {
-                    log.LogError(ended.Exception, "{Message}", $"{line}; failed, corpses past it are simulated again");
-                    ended.GetAwaiter().GetResult();
-                }
-                else
-                {
-                    log.LogInformation("{Message}", line);
-                }
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.None,
-            TaskScheduler.Default);
-    }
-
-    /// <summary>The start of the line the corpse record writes when it ends, finished, cancelled or failed.</summary>
-    public const string CorpseRecordLine = "corpse record";
-
-    /// <summary>Cancels the pass on a demo or map change, and on shutdown through <see cref="_shutdown"/>.</summary>
-    private CancellationTokenSource? _corpseRecording;
-
-    /// <summary>The background corpse pass, held so its outcome is observed — a test awaits it, and a fault is not lost (D181).</summary>
-    public Task CorpseRecording { get; private set; } = Task.CompletedTask;
-
     /// <summary>The overlay's words for the decode, which the decode's log lines use too (B613).</summary>
     private const string LoadingDecode = DecodeProgressLog.Stage;
 
@@ -1694,8 +1567,14 @@ public sealed partial class ViewerPresenter : IDisposable
         return built.Machine;
     }
 
-    /// <summary>What the loaded map leaves to each client (B1037); null before a map.</summary>
-    private ClientPropWorld? _looseProps;
+    /// <summary>What the loaded map gives each client's physics (B1037); null before a map or a demo with none.</summary>
+    private volatile ClientPhysicsLevel? _physics;
+
+    private static Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps SurfacesOf(GameContent? game) =>
+        game?.Surfaces ?? new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]);
+
+    /// <summary>What the dead are made of, by the install; null with none. Read by the walk's host too, off this thread.</summary>
+    private CorpseBodies? CorpseBodiesOf(GameContent? game) => game is null ? null : CorpseBodies.Of(game, path => _models.Geometry(path));
 
     /// <summary>Lets go of the open demo's player.</summary>
     private void ClosePlayback()
@@ -1808,8 +1687,8 @@ public sealed partial class ViewerPresenter : IDisposable
                         }
                         : null),
 
-                    // The props the map leaves to each client (B1037). Read as they are made and as one is struck.
-                    LooseProps = new ClientProps(() => _looseProps),
+                    // The client's physics: its corpses, and the props the map leaves to it (B1037). Asked each frame: made when there is a level.
+                    Physics = new ClientPhysics(() => _physics),
 
                     // The shells of the first-person guns (B963). Read per frame, as the decals are.
                     ClientTempModels = new ClientShells(() => _loaded?.Shots is { Bodies: { } bodies } thrown && _game is { } install
@@ -1880,6 +1759,9 @@ public sealed partial class ViewerPresenter : IDisposable
         // **And after the scripts of every sound the client emits and no demo carries** (B415), set here by the load alone (B814
         // review 1): the map read opens the install whose scripts name them, and the walk's host sounds each as it fires.
         _demoSystems.AddEffectSounds(_game, _items.Carried);
+
+        // With no map the dead fall for ever, as they fell before there was one.
+        _physics ??= ClientPhysicsLevel.Bare(SurfacesOf(_game)) with { Corpses = CorpseBodiesOf(_game) };
         _playback?.WalkAhead().ContinueWith(
             ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
             CancellationToken.None,

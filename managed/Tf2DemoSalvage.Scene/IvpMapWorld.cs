@@ -15,7 +15,10 @@ namespace Tf2DemoSalvage.Scene;
 /// <remarks>
 /// **`PhysicsLevelInit`** (`game/client/physics.cpp:184-186`) builds the world and then the static props. The world is
 /// <c>PhysCreateWorld_Shared</c> (`game/shared/physics_shared.cpp:588-690`): solid 0, the static solids, and — at its end, when the
-/// collide carries a `virtualterrain` block — <c>PhysCreateVirtualTerrain</c>. Brush entities come after, when their entities spawn.
+/// collide carries a `virtualterrain` block — <c>PhysCreateVirtualTerrain</c>.
+///
+/// **No brush entity is in it** (B1044): the client makes a physics object of none, so a corpse falls through a `func_brush` that a player stands
+/// on. *Until 2026-12-26* every one was here. *Not here:* a `prop_door_rotating`'s shadow (`C_BasePropDoor`, `c_props.cpp:157`), a model's.
 /// </remarks>
 public static class IvpMapWorld
 {
@@ -29,25 +32,19 @@ public static class IvpMapWorld
     /// <param name="World">The world model's objects.</param>
     /// <param name="Terrain">The displacements'.</param>
     /// <param name="Props">The static props'.</param>
-    /// <param name="BrushEntities">The brush entities' models'.</param>
     public sealed record Objects(
         IReadOnlyList<IvpCollisionObject> World,
         IReadOnlyList<IvpCollisionObject> Terrain,
-        IReadOnlyList<IvpCollisionObject> Props,
-        IReadOnlyList<IvpCollisionObject> BrushEntities);
+        IReadOnlyList<IvpCollisionObject> Props);
 
     /// <summary>A map's collide as read from its lumps and its props' models — read once, loaded into as many worlds as need it.</summary>
     /// <param name="World">The world model.</param>
-    /// <param name="BrushEntities">Every other brush model.</param>
-    /// <param name="Origins">Each brush model's entity origin, by model index.</param>
     /// <param name="Terrain">Each displacement's tree and flag, or null when the world carries no virtual terrain.</param>
     /// <param name="Hulls">Each displacement's <c>LUMP_PHYSDISP</c> blob.</param>
     /// <param name="Props">The static props, in lump order.</param>
     /// <param name="Collides">Each prop model's first solid, or null when it has none.</param>
     public sealed record Collide(
         IReadOnlyList<MapPhysicsModel> World,
-        IReadOnlyList<MapPhysicsModel> BrushEntities,
-        IReadOnlyDictionary<int, System.Numerics.Vector3> Origins,
         IReadOnlyList<(DisplacementCollisionTree Tree, bool NoPhysics)?>? Terrain,
         IReadOnlyList<byte[]?> Hulls,
         IReadOnlyList<BspStaticProp> Props,
@@ -82,8 +79,6 @@ public static class IvpMapWorld
 
         return new Collide(
             worldModel,
-            [.. models.Where(model => model.ModelIndex != 0)],
-            MapLevel.BrushModelOrigins(BspEntities.ReadFrom(map)),
             terrain ? Displacements(map) : null,
             terrain ? BspPhysicsDisplacements.Read(BspLumpData.Read(map, header.Lump(PhysDispLump)), BspTerrain.Create(map).Count) : [],
             props,
@@ -100,15 +95,14 @@ public static class IvpMapWorld
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(collide);
 
-        IReadOnlyList<IvpCollisionObject> worldObjects = world.AddMap(collide.World, collide.Origins);
+        IReadOnlyList<IvpCollisionObject> worldObjects = world.AddMap(collide.World, new Dictionary<int, System.Numerics.Vector3>());
         IReadOnlyList<IvpCollisionObject> terrain = collide.Terrain is { } displacements
             ? world.AddVirtualTerrain(displacements, collide.Hulls)
             : [];
         IReadOnlyList<IvpCollisionObject> props = world.AddStaticProps(
             collide.Props, model => collide.Collides.TryGetValue(model, out IvpStaticPropCollide? found) ? found : null);
-        IReadOnlyList<IvpCollisionObject> brushEntities = world.AddMap(collide.BrushEntities, collide.Origins);
 
-        return new Objects(worldObjects, terrain, props, brushEntities);
+        return new Objects(worldObjects, terrain, props);
     }
 
     /// <summary>Loads a map into a world.</summary>
@@ -127,7 +121,7 @@ public static class IvpMapWorld
     /// <param name="game">The install, for the static props' models, or null for none.</param>
     /// <param name="surfaces">The game's surfaces.</param>
     /// <param name="log">Where a lump or model that will not read is reported.</param>
-    /// <returns>The factory <see cref="CorpsePhysics.CreateWorld"/> takes.</returns>
+    /// <returns>The factory <see cref="ClientPhysicsLevel.Environment"/> is.</returns>
     /// <remarks>
     /// **`PhysicsLevelInit`'s environment** (`game/client/physics.cpp:163-187`): gravity at <c>sv_gravity</c>'s default and the
     /// demo's tick as the step. A model is read from the map's pakfile first, then the install, as the engine's search path orders them.
@@ -138,9 +132,7 @@ public static class IvpMapWorld
         ArgumentNullException.ThrowIfNull(surfaces);
         ArgumentNullException.ThrowIfNull(log);
 
-        // **Read once, at level init, built per world**: a backward seek rebuilds the environment (D179), and reading the lumps and
-        // every prop's model was 1,207 ms of a 1,298 ms rebuild on cp_process_f12. The engine reads the collide at `PhysicsLevelInit`,
-        // so the read belongs to the map load and a seek pays only for making the objects, which are the environment's own.
+        // **Read once, at level init, built per client**: reading the lumps and every prop's model was 1,207 ms of 1,298 ms on cp_process_f12.
         return Factory(CollideOf(map, game, log), surfaces);
     }
 

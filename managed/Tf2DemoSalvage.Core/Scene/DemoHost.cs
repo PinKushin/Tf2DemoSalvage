@@ -836,7 +836,7 @@ public sealed class DemoHost : IDisposable
         }
 
         // `PhysicsSimulate()` (`cdll_client_int.cpp:2208`): what the frame's shots strike is where this left it.
-        Entities?.LooseProps?.Frame(this);
+        Entities?.Physics?.Frame(this);
 
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
         // simulation. Only the player animation event has a receiver here yet.

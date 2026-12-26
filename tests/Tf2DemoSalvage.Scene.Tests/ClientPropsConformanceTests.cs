@@ -55,7 +55,7 @@ public sealed class ClientPropsConformanceTests
         after.Props[2].Origin.Z.ShouldBe(40f);
 
         moving[0].ShouldBeTrue("the control");
-        moving[^1].ShouldBeFalse("and the physics is let go");
+        moving[^1].ShouldBeFalse();
         moving.LastIndexOf(true).ShouldBeLessThan(200, "IVP's rest check puts it to sleep");
     }
 
@@ -109,7 +109,7 @@ public sealed class ClientPropsConformanceTests
     }
 
     /// <summary>
-    /// D270: a snapshot taken as one falls, or as it tumbles from a blow, or while all lie still, carries no environment, and plays on through the
+    /// D270: a snapshot taken as one falls, or as it tumbles from a blow, or while all lie still, carries the environment, and plays on through the
     /// playthrough's places to the bit.
     /// </summary>
     [TestCase(5, 0)]
@@ -137,7 +137,7 @@ public sealed class ClientPropsConformanceTests
                 if (kept is not null)
                 {
                     places.AddRange(props.Props.Select(prop => (now.PlaybackTick, prop.Origin, prop.Orientation)));
-                    heard.AddRange(props.Impacts.Select(sound => (now.PlaybackTick, sound)));
+                    heard.AddRange(ClientPhysics.Of(now)!.Impacts.Select(sound => (now.PlaybackTick, sound)));
                 }
 
                 kept ??= now.PlaybackTick == at ? now.Checkpoint() : null;
@@ -153,62 +153,13 @@ public sealed class ClientPropsConformanceTests
             ClientProps props = ClientProps.Of(again).ShouldNotBeNull();
             Struck(props, again);
             resumed.AddRange(props.Props.Select(prop => (again.PlaybackTick, prop.Origin, prop.Orientation)));
-            reheard.AddRange(props.Impacts.Select(sound => (again.PlaybackTick, sound)));
+            reheard.AddRange(ClientPhysics.Of(again)!.Impacts.Select(sound => (again.PlaybackTick, sound)));
         }
 
         resumed.ShouldBe(places);
         reheard.ShouldBe(heard);
         (at > 5 || heard.Count > 0).ShouldBeTrue("the control: they are heard to land");
         places.Select(static place => place.Origin).Distinct().Count().ShouldBeGreaterThan(20, "the control: they moved");
-    }
-
-    /// <summary>
-    /// One struck too often to lie still outlives its environment, which gives way to another after 30 seconds, 2000 ticks: it slides on through the
-    /// change as it was going, and a snapshot from after it plays on as the playthrough did.
-    /// </summary>
-    [Test]
-    public void Frame_AfterHalfAMinuteOfMoving_GoesOnInAFreshEnvironmentAsItWas()
-    {
-        static void Struck(ClientProps props, DemoHost now)
-        {
-            // As often as it comes to a stop, and too soon for it to sleep.
-            if (now.PlaybackTick % 55 == 10)
-            {
-                Swing(now, props.Props[0].Origin.Z, props.Props[0].Origin);
-            }
-        }
-
-        List<(int Tick, Vector3 Origin)> places = [];
-        DemoHost? kept = null;
-        using DemoHost played = Played(
-            (props, now) =>
-            {
-                props.Moving.ShouldBeTrue("the control: it never lies still");
-                Struck(props, now);
-                places.Add((now.PlaybackTick, props.Props[0].Origin));
-                kept ??= now.PlaybackTick == 2030 ? now.Checkpoint() : null;
-            },
-            Demo(2060, []), Spawn(-3000f, 4f));
-
-        // Struck at 1990, and so well under way.
-        Vector3[] slide = [.. places.Where(static one => one.Tick is >= 1993 and <= 2010).Select(static one => one.Origin)];
-        (slide[^1].X - slide[0].X).ShouldBeGreaterThan(40f, "the control: it is moving");
-        for (int index = 2; index < slide.Length; index++)
-        {
-            (slide[index] - slide[index - 1]).Length().ShouldBe((slide[index - 1] - slide[index - 2]).Length(), 1f);
-        }
-
-        using DemoHost again = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
-        List<(int Tick, Vector3 Origin)> resumed = [];
-        while (!again.Stopped)
-        {
-            again.RunFrame(again.IntervalPerTick);
-            ClientProps props = ClientProps.Of(again).ShouldNotBeNull();
-            Struck(props, again);
-            resumed.Add((again.PlaybackTick, props.Props[0].Origin));
-        }
-
-        resumed.ShouldBe(places.Where(static one => one.Tick > 2030));
     }
 
     /// <summary>`OnTakeDamage` and `Break`: a can of 60 stands one swing's 50 and not two, and its `break` pieces burst from it at 100.</summary>
@@ -428,12 +379,12 @@ public sealed class ClientPropsConformanceTests
     {
         byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/itemtest.bsp"));
         GameContent game = GameContent.Open(GameInstall.Require(), NullLoggerFactory.Instance);
-        ClientPropWorld world = ClientPropWorld.Of(
+        ClientPhysicsLevel level = ClientPhysicsLevel.Of(
             map, IvpMapWorld.CollideOf(map, game, NullLogger.Instance), game.Archives.Read, game.Surfaces, conVar: null, NullLogger.Instance);
         List<bool> moving = [];
         using DemoHost host = SyntheticEffects.Played(
             Demo(), now => moving.Add(ClientProps.Of(now)?.Moving ?? false),
-            () => new ClientEntityList(_ => false) { LooseProps = new ClientProps(() => world) });
+            () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
 
         LooseProp cone = ClientProps.Of(host).ShouldNotBeNull().Props.ShouldHaveSingleItem();
         cone.Model.ShouldBe("models/props_gameplay/orange_cone001.mdl");
@@ -446,12 +397,12 @@ public sealed class ClientPropsConformanceTests
     [Test]
     public void Frame_BeforeAMap_MakesNoneUntilThereIsOne()
     {
-        ClientPropWorld world = World(Silent(), Spawn(0f, 10f));
+        ClientPhysicsLevel level = World(Silent(), Spawn(0f, 10f));
         int asked = 0;
         List<int> counts = [];
         using DemoHost host = SyntheticEffects.Played(
             Demo(), now => counts.Add(ClientProps.Of(now)?.Props.Count ?? -1),
-            () => new ClientEntityList(_ => false) { LooseProps = new ClientProps(() => asked++ < 3 ? null : world) });
+            () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => asked++ < 3 ? null : level) });
 
         counts.Take(3).ShouldAllBe(static count => count == 0);
         counts[^1].ShouldBe(1);
@@ -469,7 +420,7 @@ public sealed class ClientPropsConformanceTests
 
     private static DemoHost Played(Action<ClientProps, DemoHost> eachFrame, byte[] demo, params ClientPropSpawn[] spawns)
     {
-        ClientPropWorld world = World(Silent(), spawns);
+        ClientPhysicsLevel level = World(Silent(), spawns);
         ShotWorld shots = new(
             new MapLevel(null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], [])),
             new HitscanTracers(static _ => null), [])
@@ -489,7 +440,7 @@ public sealed class ClientPropsConformanceTests
             () => new ClientEntityList(_ => false)
             {
                 TempEntities = new ClientShots(() => shots, static () => DemoAppearance.None),
-                LooseProps = new ClientProps(() => world),
+                Physics = new ClientPhysics(() => level),
             });
     }
 

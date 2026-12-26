@@ -368,9 +368,9 @@ public sealed class DemoMomentsPlaybackTests
 
         static SceneProp Drawn(Action<DemoMoments> to)
         {
-            ClientPropWorld world = LoosePropFixture.World(LoosePropFixture.Silent(), LoosePropFixture.Spawn(0f, 60f));
+            ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent(), LoosePropFixture.Spawn(0f, 60f));
             DemoMoments moments = OpenedDemo.Moments(
-                LoosePropFixture.Demo(), () => new ClientEntityList(_ => false) { LooseProps = new ClientProps(() => world) });
+                LoosePropFixture.Demo(), () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
             using DemoPlayback playback = moments.Playback;
             to(moments);
             List<SceneProp> props = [];
@@ -385,27 +385,6 @@ public sealed class DemoMomentsPlaybackTests
         moments.Run(tick, playing);
         moments.PropsInto(props);
         return props.SingleOrDefault(prop => prop.EntityIndex == Prop)?.Pose.X;
-    }
-
-    /// <summary>
-    /// A corpse still there when the demo stops is recorded to its last tick. The client never learns when it would have
-    /// gone (<see cref="CorpseFeed.Open"/>), and a record sized to that is two thousand million ticks: 32 GB, at once.
-    /// </summary>
-    [Test]
-    public void RecordedCorpses_ACorpseThereWhenTheDemoStops_EndsWithTheDemo()
-    {
-        DemoMoments moments = OpenedDemo.Moments(SyntheticPlayer.DemoOfACorpse(5, string.Empty));
-        using DemoPlayback playback = moments.Playback;
-        moments.ClassModels = () => _ => "models/player/medic.mdl";
-
-        while (playback.Walked is null)
-        {
-            playback.WalkFrame();
-        }
-
-        playback.Walked.Value.Corpses.ShouldHaveSingleItem().LastTick.ShouldBe(CorpseFeed.Open, "the control: nothing ended it");
-        moments.StopTick.ShouldBeGreaterThan(0);
-        moments.RecordedCorpses().ShouldHaveSingleItem().LastTick.ShouldBe(moments.StopTick);
     }
 
     /// <summary>
@@ -429,7 +408,7 @@ public sealed class DemoMomentsPlaybackTests
 
         TeamAt(12d).ShouldBeNull("the control: nothing walked");
 
-        while (playback.Walked is null)
+        while (playback.WalkedRoster is null)
         {
             playback.WalkFrame();
         }
@@ -460,7 +439,7 @@ public sealed class DemoMomentsPlaybackTests
 
         playback.Host.PlayersBuilds.ShouldBe(builds, "the same frame is built once");
 
-        while (playback.Walked is null)
+        while (playback.WalkedRoster is null)
         {
             playback.WalkFrame();
         }

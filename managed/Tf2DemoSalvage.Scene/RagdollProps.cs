@@ -130,126 +130,67 @@ public static class RagdollProps
         return drawn;
     }
 
-    /// <summary>Every corpse and gib the demo describes, as the simulation sees each at its death — what D181's background pass runs.</summary>
+    /// <summary>One corpse as the client's physics takes it at its death (<see cref="ClientCorpses"/>): its own body, or each of its pieces.</summary>
     /// <param name="corpses">Every corpse the demo described.</param>
+    /// <param name="at">Its place among them.</param>
     /// <param name="modelForClass">The class table.</param>
     /// <param name="items">The econ schema, or null.</param>
     /// <param name="gibsOf">A class model's break list, or null.</param>
-    /// <param name="intervalPerTick">Seconds per tick; a gib's window ends at its own <c>fadetime</c>.</param>
-    /// <param name="appearance">What each worn item hides, or null.</param>
-    /// <param name="bodygroups">The class model's part table, or null.</param>
-    /// <param name="clock">The client's clock a gib's fade is counted on (<see cref="Fill"/>); null for one that never pauses.</param>
-    /// <returns>One entry per simulated body — a corpse, or each of a gibbed corpse's pieces — with the last tick it is emitted.</returns>
+    /// <param name="intervalPerTick">Seconds per tick.</param>
+    /// <param name="clock">The client's clock; null for one that never pauses.</param>
+    /// <returns>Each body, with a piece's `fadetime`; 0 for one that lasts as long as its corpse.</returns>
     /// <remarks>
     /// **The props are <see cref="Fill"/>'s own, emitted at the death tick with no fade**: the fade shortens what is DRAWN, not what
-    /// is simulated (D181). Wearables are not bodies and are left out. A gib's window closes where <see cref="Fill"/> stops emitting
-    /// it — past its <c>fadetime</c> — because a piece still in the world would collide with corpses straight-through play no longer
-    /// has beside it.
+    /// is simulated (D181). Wearables are not bodies and are left out.
     /// </remarks>
-    public static IReadOnlyList<RecordedCorpse> Recorded(
+    public static IReadOnlyList<(SceneProp Body, float FadeTime)> BodiesOf(
         IReadOnlyList<SceneRagdoll> corpses,
+        int at,
         Func<int, string?> modelForClass,
         ItemSchema? items = null,
         Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf = null,
         float intervalPerTick = 0f,
-        IPlayerAppearance? appearance = null,
-        IModelBodygroups? bodygroups = null,
         ClientClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(corpses);
         ArgumentNullException.ThrowIfNull(modelForClass);
 
-        clock ??= ClientClock.None;
-        List<RecordedCorpse> recorded = [];
+        SceneRagdoll corpse = corpses[at];
         List<SceneProp> emitted = [];
+        Emit(
+            corpses, at, corpse.FirstTick, modelForClass, emitted, fade: null, visible: null, items, gibsOf, intervalPerTick, appearance: null,
+            bodygroups: null, recorder: null, clock ?? ClientClock.None);
 
-        for (int at = 0; at < corpses.Count; at++)
+        List<(SceneProp, float)> bodies = [];
+        foreach (SceneProp prop in emitted)
         {
-            SceneRagdoll corpse = corpses[at];
-
-            emitted.Clear();
-            Emit(
-                corpses, at, corpse.FirstTick, modelForClass, emitted, null, null, items, gibsOf, intervalPerTick, appearance, bodygroups,
-                recorder: null, clock);
-
-            foreach (SceneProp prop in emitted)
+            if (prop.ClassName == RagdollClassName)
             {
-                if (prop.ClassName == RagdollClassName)
-                {
-                    recorded.Add(new RecordedCorpse(prop, corpse.LastTick));
-                }
-                else if (IsGib(prop.ClassName))
-                {
-                    recorded.Add(new RecordedCorpse(prop, GibLastTick(corpse, at, prop, modelForClass, gibsOf, intervalPerTick, clock)));
-                }
+                bodies.Add((prop, 0f));
+            }
+            else if (IsGib(prop.ClassName))
+            {
+                bodies.Add((prop, FadeTimeOf(corpse, at, prop, modelForClass, gibsOf)));
             }
         }
 
-        return recorded;
+        return bodies;
     }
 
-    /// <summary>The last tick <see cref="Gibs"/> emits a piece: where its <c>fadetime</c> runs out, or with no clock its corpse's end.</summary>
-    private static int GibLastTick(
-        SceneRagdoll corpse,
-        int at,
-        SceneProp gib,
-        Func<int, string?> modelForClass,
-        Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf,
-        float intervalPerTick,
-        ClientClock clock)
+    /// <summary>A piece's own `fadetime`, seconds; 0 for one that lasts as long as its corpse.</summary>
+    private static float FadeTimeOf(
+        SceneRagdoll corpse, int at, SceneProp gib, Func<int, string?> modelForClass, Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf)
     {
-        // `Gibs` emits a piece with a fade of zero seconds for ever — no clock, no fade. The piece is indexed in the list it
-        // was thrown from, the model he was drawn as (`Broken`, B766), not the body's.
-        if (intervalPerTick <= 0f || gibsOf is null || RagdollAppearance.Of(corpse, modelForClass).Model is not { } model ||
+        // The piece is indexed in the list it was thrown from, the model he was drawn as (`Broken`, B766), not the body's.
+        if (gibsOf is null || RagdollAppearance.Of(corpse, modelForClass).Model is not { } model ||
             Broken(corpse, model, modelForClass) is not { } broken)
         {
-            return corpse.LastTick;
+            return 0f;
         }
 
+        // A fade that is no number lasts the entity.
         float fadeTime = gibsOf(broken)[gib.EntityIndex - GibEntityIndex(at, 0)].FadeTime;
-
-        // `Gibs`' own test, <see cref="Fading"/>, walked to its last passing tick — so a boundary the float arithmetic rounds
-        // either way lands where the emission does, through the second of fade as well (B409). Not bounded by the ragdoll
-        // entity's end: a piece is its own client entity and outlives it (B746). The walk starts two ticks short of the
-        // arithmetic end, so a long fade is a few steps; a fade that is no number lasts the entity, as no clock does.
-        return float.IsFinite(fadeTime) ? LastTickOf(corpse.FirstTick, fadeTime, intervalPerTick, clock) : corpse.LastTick;
-    }
-
-    /// <summary>The last tick a client-side prop is there: where its fade runs out on the client's clock.</summary>
-    /// <param name="made">The tick it was made at.</param>
-    /// <param name="fadeTime">Its fade time, a number.</param>
-    /// <param name="intervalPerTick">Seconds per tick, above 0.</param>
-    /// <param name="clock">The client's clock.</param>
-    /// <returns>The tick; the largest for one held by a pause never lifted.</returns>
-    internal static int LastTickOf(int made, float fadeTime, float intervalPerTick, ClientClock clock)
-    {
-        // Walked in client ticks since the death, then carried to the last demo tick at that age: a server pause holds the
-        // fade's clock (B880 review 14, item 1), so the piece stays as many more demo ticks as the pause held.
-        double ends = Math.Floor((fadeTime + FadeOutSeconds) / intervalPerTick) - 2d;
-        int age = (int)Math.Clamp(ends, 0d, int.MaxValue - (double)made - 1d);
-
-        while (Fading(fadeTime, (double)(age + 1) * intervalPerTick) > 0f)
-        {
-            age++;
-        }
-
-        // Released the first frame curtime reaches its death time (`physpropclientside.cpp:412-415`) and never back: a slam's
-        // back-step after the death holds the piece longer, a fall ends it sooner (B880 review 14, item 5).
-        double born = clock.CurTickAt(made);
-        int last = made;
-
-        while (clock.CurTickAt(last + 1) - born < age + 1)
-        {
-            // A pause the recording never lifts holds curtime for good (B880 review 15, item 1): the piece outlives it.
-            if (clock.UnendedPauseFrom is { } held && last + 1 > held)
-            {
-                return int.MaxValue;
-            }
-
-            last++;
-        }
-
-        return last;
+        return float.IsFinite(fadeTime) ? fadeTime : 0f;
     }
 
     /// <summary>One corpse's props at a tick — its body and wearables, or its gibs — appended to <paramref name="into"/>.</summary>
@@ -1217,7 +1158,7 @@ public static class RagdollProps
     public const string HeadGibClassName = "CTFPlayerHeadGib";
 
     /// <summary>How much of a gib is left: 1 before its <c>fadetime</c>, falling to 0 over the second after — gone at or below 0.</summary>
-    /// <remarks>The one rule both <see cref="Gibs"/> and <see cref="Recorded"/> read, so what is drawn and what is simulated end together.</remarks>
+    /// <remarks>The one rule both <see cref="Gibs"/> and <see cref="ClientCorpses"/> read, so what is drawn and what is simulated end together.</remarks>
     internal static float Fading(float fadeTime, double since) =>
         since > fadeTime ? (float)(fadeTime + FadeOutSeconds - since) : 1f;
 
