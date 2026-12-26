@@ -263,6 +263,10 @@ map's ambience down; `snd_disable_mixer_duck 1` stops that. The viewer chooses t
 config that is no difference, since TF2 resets it as a demo starts; typed or bound while a demo plays, it changes TF2's mix for a while
 and not the viewer's.
 
+Sounds fall off with distance as TF2's do, and a wall between you and a sound turns it down, by up to 8 dB. TF2 also plays nearly
+every sound through the echo of the room you stand in, which the viewer does not do yet (B1020), so a room sounds drier here and
+a sound close to you is louder than in TF2.
+
 Dead bodies and gibs cast shadows. An entity the server marks as casting or receiving no shadow (`EF_NOSHADOW`,
 `EF_NORECEIVESHADOW`) does neither. Shadows fade with an entity's fade or cloak, sentries and other animated props are
 redrawn as they animate, and the Halloween bosses switch between the blob and a full shadow by distance, as in TF2.
