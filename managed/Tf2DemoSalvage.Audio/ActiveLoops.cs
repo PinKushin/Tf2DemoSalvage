@@ -63,7 +63,17 @@ public sealed class ActiveLoops
         float Mono,
         float Radius = 0f,
         bool Speaker = false,
-        bool Dry = false);
+        bool Dry = false)
+    {
+        /// <summary>What the walls between it and the listener do to it (B1039).</summary>
+        public WallGain Walls { get; init; }
+
+        /// <summary>Whether they are asked again as it plays: a loop's, or a streamed sound's.</summary>
+        public bool AsksAgain { get; init; }
+    }
+
+    /// <summary>What stands between a sound and the listener, one for every channel (B1039).</summary>
+    public SoundObscurance Walls { get; } = new();
 
     private readonly List<Loop> _loops = [];
 
@@ -89,7 +99,9 @@ public sealed class ActiveLoops
     /// the one before it either, so it replaces too.
     /// </remarks>
     /// <param name="radius">Its entity's model radius as the start found it, 0 for none yet.</param>
-    public void Track(SceneSound sound, int voice, bool stereo = false, float radius = 0f)
+    /// <param name="walls">Its first pass's answer from <see cref="Walls"/>, or null for one nothing obscures.</param>
+    /// <param name="loops">Whether its wave loops, which the walls are asked of again as it plays.</param>
+    public void Track(SceneSound sound, int voice, bool stereo = false, float radius = 0f, WallGain? walls = null, bool loops = true)
     {
         if (voice == 0 || (sound.Channel != AutoChannel && sound.Channel != StaticChannel))
         {
@@ -110,7 +122,11 @@ public sealed class ActiveLoops
             SpeakerPan.Mono(sound.SoundLevel, sound.Name, stereo, sound.EntityIndex == ViewEntity),
             radius,
             sound.ThroughSpeaker,
-            SoundGain.IsDry(sound.Name, sound.SoundLevel)));
+            SoundGain.IsDry(sound.Name, sound.SoundLevel))
+        {
+            Walls = walls ?? SoundObscurance.StartedPartway,
+            AsksAgain = SoundObscurance.AsksAgain(sound.Name, loops),
+        });
     }
 
     /// <summary>`S_AlterChannel`: finds the first loop playing a sound on its entity's channel, and takes its new volume if it changes one.</summary>
@@ -172,13 +188,31 @@ public sealed class ActiveLoops
         bool local = TraitsOf(loop).HasFlag(ChannelTraits.Local);
 
         return SoundGain.OfChannel(
-            loop.Volume,
+            SpeakerVolume.Master(loop.Volume),
             loop.SoundLevel,
             SpeakerPan.Distance((loop.X, loop.Y, loop.Z), listener, local),
             local,
             loop.Channel,
             loop.IsMusic,
-            musicVolume);
+            musicVolume) * (SoundObscurance.Applies(loop.SoundLevel, loop.Mono, local) ? loop.Walls.Gain : 1f);
+    }
+
+    /// <summary>Asks the walls about every channel once: each pass, after <see cref="Follow"/> and before the gains (B1039).</summary>
+    /// <param name="listener">The listener, in world units.</param>
+    public void Obscure((float X, float Y, float Z) listener)
+    {
+        for (int index = 0; index < _loops.Count; index++)
+        {
+            Loop loop = _loops[index];
+
+            if (SoundObscurance.Applies(loop.SoundLevel, loop.Mono, TraitsOf(loop).HasFlag(ChannelTraits.Local)))
+            {
+                _loops[index] = loop with
+                {
+                    Walls = Walls.Step(loop.Walls, loop.AsksAgain, new WallQuestion((loop.X, loop.Y, loop.Z), listener, loop.SoundLevel, loop.Radius)),
+                };
+            }
+        }
     }
 
     /// <summary>One loop's <see cref="SpeakerPan.Spatialize"/>.</summary>

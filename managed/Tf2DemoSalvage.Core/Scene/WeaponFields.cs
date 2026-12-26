@@ -225,13 +225,15 @@ public record struct WeaponHeld(
 /// <param name="StartedWindUpAt">A minigun's `m_flStartedWindUpAt`, likewise.</param>
 /// <param name="LastDenySoundTime">A sticky launcher's `m_flLastDenySoundTime` (`tf_weapon_pipebomblauncher.cpp:449-452`), 0 at construction.</param>
 /// <param name="TossTick">The tick a thrown jar's `TossJarThink` waits for (`tf_weapon_jar.cpp:136`), or null for none.</param>
+/// <param name="MinBurstUntil">A flamethrower's `m_flMinPrimaryAttackBurstTime` (`tf_weapon_flamethrower.cpp:591-593`, `:757-760`), its 0 as null.</param>
 /// <remarks>
 /// Not kept, as nothing here reads them (D180): `m_iReloadStartClipAmount`, read only to pick the player's reload animation
 /// event, and `m_nIdealSequence`, read only by `MaintainIdealActivity`, whose transition refuses (B947).
 /// </remarks>
 public readonly record struct WeaponUnpredicted(
     int IdealActivity, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false,
-    bool WasTaunting = false, float? StartedFiringAt = null, float? StartedWindUpAt = null, float LastDenySoundTime = 0f, int? TossTick = null);
+    bool WasTaunting = false, float? StartedFiringAt = null, float? StartedWindUpAt = null, float LastDenySoundTime = 0f, int? TossTick = null,
+    float? MinBurstUntil = null);
 
 /// <summary>The game rules the weapons read (B862).</summary>
 /// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>

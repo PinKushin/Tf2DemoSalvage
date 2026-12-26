@@ -794,6 +794,7 @@ public sealed class BurstEffects
         if (playing || !_drawn.Holds(tick))
         {
             _drawn.Keep(tick, players, dormant);
+            _flames.Begin(tick);
             KeepShotsOf((source as DemoMoments)?.Host?.Entities, tick, posed: true);
         }
     }
@@ -815,10 +816,11 @@ public sealed class BurstEffects
         {
             _drawnOf = source;
             _drawn.Forget();
+            _flames.Forget();
         }
     }
 
-    /// <summary>The same of every projectile, for the trails (B1025); undrawn, by its place alone.</summary>
+    /// <summary>The same of every projectile, for the trails (B1025); undrawn, by its place alone. And of every flame drawn (B1023).</summary>
     internal void KeepShotsOf(ClientEntityList? entities, int tick, bool posed)
     {
         if (entities is null)
@@ -837,6 +839,10 @@ public sealed class BurstEffects
                     (posed ? _models.AbsOrigin(entity.Index) : null) ?? StandsAt(entity),
                     posed && entity.Projectile == ProjectileKind.Rocket ? _models.AttachmentPoint(entity.Index, tail) : null));
             }
+            else if (posed && entity.FlameManager is { Effect: { } effect } flame)
+            {
+                _flames.Keep(tick, effect, flame, MuzzleOf(flame, entities));
+            }
         }
 
         // And of those the client flies itself (B1032), which no list of entities has.
@@ -850,6 +856,65 @@ public sealed class BurstEffects
                     _drawn.KeepShot(tick, shell.Entity, new DrawnShot(flight.Born, StandsAt(shell), null));
                 }
             }
+        }
+    }
+
+    /// <summary>Every flame's points, tick by tick (B1023).</summary>
+    private readonly FlameHistory _flames = new();
+
+    /// <summary>
+    /// `m_hWeapon->GetAttachment( "muzzle" )` (`tf_flame.cpp:893-918`), which in its holder's eyes is the model on his hands'
+    /// (`CEconEntity::GetAttachment`, `econ_entity.cpp:1967-2006`), as a medigun's is (<see cref="WeaponMuzzle"/>).
+    /// </summary>
+    private ParticleControlPoint? MuzzleOf(ClientFlameManager flame, ClientEntityList entities)
+    {
+        if (flame.Weapon is not { } weapon)
+        {
+            return null;
+        }
+
+        return WeaponMuzzle(weapon, _frame.FirstPerson && _frame.Followed is { } eyes && entities.Get(eyes)?.ActiveWeapon == weapon);
+    }
+
+    /// <summary>
+    /// A flamethrower's flame (<see cref="SceneEffectDispatch.Flame"/>), until its manager destroys it; one its manager has let go of, by another
+    /// or by its own removal, lives out its particles with its points where they last were.
+    /// </summary>
+    private void AddFlame(long key, SceneEffectDispatch dispatch, ParticleSystem? definition, int? stop, OwnerAsked? owner)
+    {
+        // Not offered, it goes at once, as `RemoveAllParticles` has it (`tf_flame.cpp:991-999`, `:1030-1038`).
+        if (definition is null || dispatch.Removed || _frame.Entities is not { } entities)
+        {
+            return;
+        }
+
+        int effect = (int)(key - CreatedKeys);
+        ClientFlameManager? holder = entities.Get(dispatch.Entity)?.FlameManager;
+        if (holder?.Effect != effect)
+        {
+            holder = null;
+        }
+
+        ParticleControlPoint? muzzle = holder is null ? _flames.LastMuzzle(_frame.Tick, effect) : MuzzleOf(holder, entities);
+        ParticleControlPoint here = muzzle ?? ParticleControlPoint.Unoriented(Vector3.Zero);
+
+        _burstsNow.Add(new ParticleBurst(key, definition, here, dispatch.Tick, StopTick: stop)
+        {
+            DormantAt = owner?.DormantAt,
+            Undrawn = muzzle is null,
+            RemovedWhenUnoffered = true,
+            History = then => (_flames.At(then, effect)?.Muzzle ?? here, null),
+            PointsAt = Moved,
+        });
+
+        ParticlePoints? Moved(int? then)
+        {
+            if (then is { } tick)
+            {
+                return _flames.At(tick, effect)?.Points;
+            }
+
+            return holder is null ? null : FlameHistory.PointsOf(holder);
         }
     }
 
@@ -1392,10 +1457,13 @@ public sealed class BurstEffects
     /// the viewmodel itself. The two differ because the engine's two calls do.
     /// </remarks>
     private ParticleControlPoint? MedigunMuzzle(SceneHealBeam beam, int? inEyesOf, Func<SceneHealBeam, bool>? handsHold) =>
-        (inEyesOf is { } eyes && beam.Owner == eyes && handsHold is not null && handsHold(beam)
-            ? _models.AttachmentPoint(ViewmodelScene.WeaponEntityIndex, "muzzle")
-            : null) ??
-        _models.AttachmentPoint(beam.Medigun, "muzzle");
+        WeaponMuzzle(beam.Medigun, inEyesOf is { } eyes && beam.Owner == eyes && handsHold is not null && handsHold(beam));
+
+    /// <summary>A weapon's `muzzle` as `CEconEntity::GetAttachment` answers it (`econ_entity.cpp:1967-2006`).</summary>
+    /// <param name="weapon">The weapon.</param>
+    /// <param name="inHands">Whether the view is in its holder's eyes and his hands hold it.</param>
+    private ParticleControlPoint? WeaponMuzzle(int weapon, bool inHands) =>
+        (inHands ? _models.AttachmentPoint(ViewmodelScene.WeaponEntityIndex, "muzzle") : null) ?? _models.AttachmentPoint(weapon, "muzzle");
 
     /// <summary>
     /// Where a beam's two ends were drawn by a playing frame at a tick — <see cref="FollowedPoint"/>, the muzzle carried
@@ -2818,6 +2886,13 @@ public sealed class BurstEffects
     {
         string? name = dispatch.System is null ? particleNames.Name(dispatch.HitBox) : CreatedSystem(dispatch);
         ParticleSystem? definition = name is null ? null : systems.GetValueOrDefault(name);
+
+        if (dispatch.Flame)
+        {
+            AddFlame(key, dispatch, definition, stop, owner);
+            return;
+        }
+
         ParticleControlPoint? point = definition is null ? null : DispatchedPoint(key, dispatch);
 
         if (dispatch.OnViewModel?.Attachment is not null)
@@ -3059,7 +3134,9 @@ public sealed class BurstEffects
         switch (fromEntity ? dispatch.DamageType : AttachCustomOrigin)
         {
             case AttachPointFollow:
-                return _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment);
+                return dispatch.AttachmentName is { } named
+                    ? _models.AttachmentPoint(dispatch.Entity, named)
+                    : _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment);
 
             // An event's `follow_rootbone` is this too: `GetAttachTypeFromString`'s list skips `PATTACH_WORLDORIGIN`, so the
             // name gives its number (`particle_parse.cpp:43-51`), whose point is the switch's `default` and is kept up.

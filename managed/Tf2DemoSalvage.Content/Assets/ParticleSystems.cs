@@ -576,9 +576,14 @@ public static class ParticleSystems
                     ParticleNoise.Age(one, into, index);
                     break;
 
-                // `C_INIT_ControlPointLifeTime`: the point's own life (+0xc8), which nothing in the library or the client sets, so 0.
+                // `C_INIT_AssignTargetCP`: attribute 21 is `m_nTargetCP` within the bounds (`builtin_initializers.obj`, B1023).
+                case ParticleFollows.AssignTarget:
+                    into.Target[index] = ParticleFollows.Within(one, sources.Target);
+                    break;
+
+                // `C_INIT_ControlPointLifeTime`: the life (+0xc8) of the particle's own point, within these bounds.
                 case "Lifetime From Control Point Life Time":
-                    into.Lifetime[index] = 0f;
+                    into.Lifetime[index] = sources.Carried(ParticleFollows.Within(one, into.Target[index])).Duration;
                     break;
 
                 case "Position Along Path Random":
@@ -991,10 +996,10 @@ public static class ParticleSystems
     /// <summary>A number the definition itself declares, or <paramref name="otherwise"/> when it does not.</summary>
     internal static double Declared(ParticleSystem system, string named, double otherwise) => Number(system, named, otherwise);
 
-    /// <summary>A number the definition declares, or a default when it does not.</summary>
+    /// <summary>A number or a flag the definition declares, or a default when it does not.</summary>
     private static double Number(ParticleSystem system, string named, double otherwise) =>
         system.Parameters.TryGetValue(named, out DmxValue value) &&
-        value.Type is DmxAttributeType.Real or DmxAttributeType.Whole
+        value.Type is DmxAttributeType.Real or DmxAttributeType.Whole or DmxAttributeType.Boolean
             ? value.Number
             : otherwise;
 

@@ -299,7 +299,9 @@ public sealed partial class ViewerPresenter : IDisposable
             Headphones = () => _settingsOwner.Headphones,
             VoiceSteal = () => _settingsOwner.VoiceSteal,
             DelaySoundShift = () => _settingsOwner.DelaySoundShift,
+            SoundTime = () => Time.Now,
             ClassOf = ClassOf,
+            HasSentence = name => _moment?.Appearance.Faces?.HasSentence(name) ?? false,
         };
 
         // A proximity voice is followed with every other channel (B731).
@@ -1753,6 +1755,8 @@ public sealed partial class ViewerPresenter : IDisposable
                     ScenePlans = scene => _moment.Appearance.TauntForScene(scene),
                     ItemDefinitionAttribute = (definition, name) =>
                         _game?.Weapons.Items is { } items ? new AttributeHooks(items).DefinitionAttribute(definition, name) : null,
+
+                    FlameTrace = host => _loaded?.Shots is { } shots ? FlameTraces.Through(shots, host) : null,
 
                     // What a projectile's trail is chosen by as it is made (B1025). Read per projectile: the install and the map can
                     // arrive after the demo.

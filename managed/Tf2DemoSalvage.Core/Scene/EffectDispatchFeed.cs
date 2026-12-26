@@ -94,6 +94,15 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>For one an item's animation event created, the player it is on, whose eyes it is not drawn from either; else null.</summary>
     public int? Bearer { get; init; }
 
+    /// <summary>For one a weapon keeps on itself, its attachment by name, asked of the model drawn; null where <see cref="Attachment"/> says it.</summary>
+    public string? AttachmentName { get; init; }
+
+    /// <summary>Whether it is a flamethrower's flame, drawn along the points of the manager at <see cref="Entity"/> while that one holds it.</summary>
+    public bool Flame { get; init; }
+
+    /// <summary>Whether `StopEmissionAndDestroyImmediately` has taken it, particles and all.</summary>
+    public bool Removed { get; init; }
+
     /// <summary>
     /// For one a projectile's class made on it (<see cref="ProjectileTrails"/>), when the client made the projectile
     /// (<see cref="ClientEntity.Created"/>), which tells it from a later entity in its place; else null.
@@ -273,6 +282,8 @@ public sealed class EffectDispatchFeed
     /// <param name="whoeverWatches"><see cref="SceneEffectDispatch.WhoeverWatches"/>.</param>
     /// <param name="projectile"><see cref="SceneEffectDispatch.Projectile"/>.</param>
     /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null for neither.</param>
+    /// <param name="named"><see cref="SceneEffectDispatch.AttachmentName"/>.</param>
+    /// <param name="flame"><see cref="SceneEffectDispatch.Flame"/>.</param>
     /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
     internal int Create(
         int entity,
@@ -288,6 +299,8 @@ public sealed class EffectDispatchFeed
         bool whoeverWatches = false,
         (float CurTime, float X, float Y, float Z)? projectile = null,
         ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null,
+        string? named = null,
+        bool flame = false,
         int? inEyesOf = null)
     {
         Create(new SceneEffectDispatch(
@@ -302,6 +315,8 @@ public sealed class EffectDispatchFeed
             Skip = skip ?? 0f,
             Points = points,
             WhoeverWatches = whoeverWatches,
+            AttachmentName = named,
+            Flame = flame,
             InEyesOf = inEyesOf,
         });
         int index = _created.Count - 1;
@@ -343,6 +358,16 @@ public sealed class EffectDispatchFeed
         {
             Stop((true, index), tick);
         }
+    }
+
+    /// <summary>`ParticleProp()->StopEmissionAndDestroyImmediately( pEffect )`.</summary>
+    /// <param name="entity">The entity's index.</param>
+    /// <param name="index">Its place in <see cref="Created"/>.</param>
+    /// <param name="tick">The tick.</param>
+    internal void DestroyCreated(int entity, int index, int tick)
+    {
+        StopCreated(entity, index, tick);
+        _created[index] = _created[index] with { Removed = true };
     }
 
     /// <summary>What <see cref="Orphan"/> was told of this frame and will be updated: one update, then it is over and gone.</summary>

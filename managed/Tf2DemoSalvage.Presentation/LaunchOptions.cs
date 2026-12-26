@@ -80,7 +80,14 @@ public readonly record struct LaunchOptions(
 /// <param name="Name">Its files' name, as `startmovie` takes it.</param>
 /// <param name="From">The first tick.</param>
 /// <param name="To">The tick it ends at.</param>
-public sealed record LaunchMovie(string Name, int From, int To);
+public sealed record LaunchMovie(string Name, int From, int To)
+{
+    /// <summary>`startmovie`'s types, as words: one AVI unless the line says others.</summary>
+    public IReadOnlyList<string> Types { get; init; } = Avi;
+
+    /// <summary>One list, so two clips of one kind are equal.</summary>
+    private static readonly IReadOnlyList<string> Avi = [MovieRequest.AviWord];
+}
 
 /// <summary>Reads the viewer's launch options.</summary>
 /// <remarks>
@@ -339,7 +346,15 @@ public static class LaunchOptionsReader
                 if (name is not null && int.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out int from) &&
                     int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out int until) && until > from)
                 {
-                    read = read with { Movie = new LaunchMovie(name, from, until) };
+                    LaunchMovie clipAsked = new(name, from, until);
+                    List<string> types = [];
+
+                    while (pending.TryPeek(out string? type) && MovieRequest.IsType(type))
+                    {
+                        types.Add(pending.Dequeue());
+                    }
+
+                    read = read with { Movie = types.Count > 0 ? clipAsked with { Types = types } : clipAsked };
                 }
                 else
                 {

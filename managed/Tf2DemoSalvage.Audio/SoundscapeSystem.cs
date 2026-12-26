@@ -93,7 +93,10 @@ public sealed class SoundscapeSystem(
     private readonly HashSet<int> _voices = [];
 
     /// <summary>Each started loop's voice, mono weight and traits, by key, so it is re-panned every pass (B731).</summary>
-    private readonly Dictionary<int, (int Voice, float Mono, ChannelTraits Traits)> _panned = [];
+    private readonly Dictionary<int, Placed> _panned = [];
+
+    /// <summary>What a started loop was decided to be, and what the walls make of it (B1039), asked again where its wave loops.</summary>
+    private readonly record struct Placed(int Voice, float Mono, ChannelTraits Traits, WallGain Walls, bool AsksAgain);
 
     private double _chosenAt;
     private double _advancedAt;
@@ -421,12 +424,12 @@ public sealed class SoundscapeSystem(
         if (_voices.Contains(voice.Key))
         {
             // Already playing: the fade is a gain change, not a restart.
-            output.SetGain(SoundscapeEntity, voice.Key, GainOf(voice, listener, MusicVolume()));
+            output.SetGain(SoundscapeEntity, voice.Key, GainOf(voice, listener, MusicVolume()) * Walled(voice, listener));
 
             // **And re-panned, as `SND_Spatialize` re-pans every channel every frame** (B731), by the device's law now.
             // A positioned loop is SOUND_FROM_WORLD, source 0, which is asked for no model radius (`soundsource != 0`
             // gates it in FUN_180029440), so its mono weight stays the one it started with.
-            if (_panned.TryGetValue(voice.Key, out (int Voice, float Mono, ChannelTraits Traits) panned))
+            if (_panned.TryGetValue(voice.Key, out Placed panned))
             {
                 (float leftNow, float rightNow) = PanOf(voice, panned.Mono, panned.Traits, listener, right);
 
@@ -488,11 +491,13 @@ public sealed class SoundscapeSystem(
         // Gained by key, not handle: the key is a channel on the reserved soundscape entity that the mixer never hands
         // out twice while it sounds, so a key names exactly one voice.
         // Mixed by its wave at the soundlevel it is started with, from the world or no entity: no class (B1019).
+        bool walled = SoundObscurance.Applies(voice.SoundLevel, mono, local: false);
+        WallGain walls = loops.Walls.First(walled, partway: false, BehindOf(voice, listener));
         int started = output.PlayAt(
             opened,
             left,
             rightGain,
-            GainOf(voice, listener, MusicVolume()),
+            GainOf(voice, listener, MusicVolume()) * (walled ? walls.Gain : 1f),
             SoundScript.Rate(voice.Pitch),
             SoundscapeEntity,
             voice.Key,
@@ -508,11 +513,29 @@ public sealed class SoundscapeSystem(
         }
         else
         {
-            _panned[voice.Key] = (started, mono, traits);
+            _panned[voice.Key] = new Placed(started, mono, traits, walls, SoundObscurance.AsksAgain(voice.Wave, opened.Loops));
         }
 
         _voices.Add(voice.Key);
     }
+
+    /// <summary>What the walls make of a playing loop this pass (B1039).</summary>
+    private float Walled(SoundscapeVoice voice, (float X, float Y, float Z) listener)
+    {
+        if (!_panned.TryGetValue(voice.Key, out Placed held) ||
+            !SoundObscurance.Applies(voice.SoundLevel, held.Mono, local: false))
+        {
+            return 1f;
+        }
+
+        WallGain now = loops.Walls.Step(held.Walls, held.AsksAgain, BehindOf(voice, listener));
+        _panned[voice.Key] = held with { Walls = now };
+        return now.Gain;
+    }
+
+    /// <summary>A loop as the walls are asked of it; the world, whose it is, has no model radius.</summary>
+    private static WallQuestion BehindOf(SoundscapeVoice voice, (float X, float Y, float Z) listener) =>
+        new(voice.Position ?? listener, listener, voice.SoundLevel, Radius: 0f);
 
     /// <summary>A loop's pan by the device's law: a positioned one from where it stands, an ambient one at the listener.</summary>
     private (float Left, float Right) PanOf(
@@ -555,7 +578,7 @@ public sealed class SoundscapeSystem(
 
         if (voice.Position is not { } at)
         {
-            return voice.Volume * music;
+            return SpeakerVolume.Master(voice.Volume) * music;
         }
 
         float dx = at.X - listener.X;
@@ -564,6 +587,6 @@ public sealed class SoundscapeSystem(
 
         float distance = MathF.Sqrt((dx * dx) + (dy * dy) + (dz * dz));
 
-        return voice.Volume * SoundGain.AtDistance(voice.SoundLevel, distance) * music;
+        return SpeakerVolume.Master(voice.Volume) * SoundGain.AtDistance(voice.SoundLevel, distance) * music;
     }
 }

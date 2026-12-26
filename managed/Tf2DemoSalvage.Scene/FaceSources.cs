@@ -453,6 +453,17 @@ public sealed class FaceSources
     /// <returns>The file, or null.</returns>
     public FlexSettings? Expression(string name) => _expressions(name);
 
+    /// <summary>Whether the game's sound cache holds a sentence for a sound: what the engine's source answers `GetSentence()` with (B1023).</summary>
+    /// <param name="name">The sound as played, sound characters included; a .wav name may be served by its .mp3.</param>
+    /// <returns>True for one with lip sync.</returns>
+    public bool HasSentence(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        string path = SoundPath(name);
+
+        return _sentences.ContainsKey(path) || _sentences.ContainsKey(System.IO.Path.ChangeExtension(path, ".mp3"));
+    }
+
     /// <summary>A sound name as the cache keys it: the mixer's prefix characters dropped, under <c>sound\</c>.</summary>
     private static string SoundPath(string name)
     {

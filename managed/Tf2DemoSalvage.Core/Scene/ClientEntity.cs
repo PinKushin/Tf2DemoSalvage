@@ -795,6 +795,9 @@ public sealed class ClientEntity
     /// <summary>A player's `pl.deadflag`, what `C_BasePlayer::IsPlayerDead` answers (`c_baseplayer.cpp:765-768`).</summary>
     public bool DeadFlag { get; set; }
 
+    /// <summary>A player's own `m_iHealth`, what `GetHealth` answers; 0 until sent.</summary>
+    public int Health { get; internal set; }
+
     /// <summary>`m_Collision`'s solidity and `m_CollisionGroup`, which a movement trace meets (B450); null when unsent.</summary>
     public SceneCollision? Collision { get; set; }
 
@@ -1022,6 +1025,39 @@ public sealed class ClientEntity
 
     /// <summary>A `C_WeaponMedigun`'s sound half, set on creation; null for every other class.</summary>
     public ClientMedigun? Medigun { get; internal set; }
+
+    /// <summary>A `CTFMinigun`'s sounds, set on creation; null for every other class (B1023).</summary>
+    public ClientMinigun? Minigun { get; internal set; }
+
+    /// <summary>A `CTFFlameThrower`'s sounds, set on creation; null for every other class (B1023).</summary>
+    public ClientFlamethrower? Flamethrower { get; internal set; }
+
+    /// <summary>A `CTFFlameManager`'s points and effect, set on creation; null for every other class (B1023).</summary>
+    public ClientFlameManager? FlameManager { get; internal set; }
+
+    /// <summary>A minigun's `m_bCritShot`.</summary>
+    public bool CritShot { get; internal set; }
+
+    /// <summary>A minigun's `m_bRageDraining`, which its holder's own `SharedAttack` alone keeps (`tf_weapon_minigun.cpp:239`).</summary>
+    public bool FiresOnRage { get; set; }
+
+    /// <summary>A flamethrower's `m_bCritFire`.</summary>
+    public bool CritFire { get; internal set; }
+
+    /// <summary>A flamethrower's `m_bHitTarget`, which the client writes too (`StopHitSound`).</summary>
+    public bool HitTarget { get; internal set; }
+
+    /// <summary>A flamethrower's `m_iActiveFlames` and `m_iDamagingFlames`, sent to its owner alone.</summary>
+    public (int Active, int Damaging) Flames { get; internal set; }
+
+    /// <summary>A flamethrower's `m_bHasHalloweenSpell`, sent to its owner alone.</summary>
+    public bool HalloweenFlame { get; internal set; }
+
+    /// <summary>A player's `m_Shared.m_flRageMeter`, 0 to 100, sent to him alone.</summary>
+    public float RageMeter { get; internal set; }
+
+    /// <summary>A player's `m_Shared.m_bRageDraining`, sent to him alone.</summary>
+    public bool RageDraining { get; internal set; }
 
     /// <summary>What a `C_ParticleSystem` starts and stops, set on creation; null for every other class (B986).</summary>
     public ClientParticleSystem? ParticleSystem { get; internal set; }

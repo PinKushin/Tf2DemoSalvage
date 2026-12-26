@@ -203,7 +203,8 @@ public sealed partial class ParticleEffect
                     child.Carry(first + step, new CarriedPoint(
                         velocity ? moved * perSecond : was.Velocity,
                         radius ? Particles.Radius[from + step] : was.Radius,
-                        density ? Particles.Alpha[from + step] : was.Density));
+                        density ? Particles.Alpha[from + step] : was.Density,
+                        was.Duration));
                 }
 
                 if (turns && moved != Vector3.Zero)
@@ -217,7 +218,27 @@ public sealed partial class ParticleEffect
         }
     }
 
-    private void Carry(int number, CarriedPoint what)
+    /// <summary>`SetControlPointIndex` (`particles.h:1584-1592`): the point `Assign target CP` gives a new particle, here and below.</summary>
+    /// <param name="number">The point.</param>
+    public void SetTargetPoint(int number)
+    {
+        _target = number;
+
+        foreach (ParticleEffect child in Children)
+        {
+            child.SetTargetPoint(number);
+        }
+    }
+
+    /// <summary>`m_nTargetCP`.</summary>
+    private int _target;
+
+    /// <summary>
+    /// `SetControlPointVelocity`, `Radius`, `Density` and `Duration` together (`particles.h:1706-1764`), here and in every child.
+    /// </summary>
+    /// <param name="number">The point.</param>
+    /// <param name="what">Its fields.</param>
+    public void Carry(int number, CarriedPoint what)
     {
         _carried[number] = what;
 

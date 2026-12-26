@@ -59,9 +59,9 @@ parameter names (`docs/findings/31-game-audio.md` has several plausible dB-fallo
 the same two constants and disagree by several dB).
 
 **Cheaper cross-check, never the authority:** `tf/cvarlist.log` ships a plain-text dump of 3,668
-convars with values/flags/help ([[nothing-is-closed]]). **It prints the value IN FORCE, not always
-the default** — `snd_gain_min` dumps as `0`, but the registration's default is `"0.01"`; it's
-`FCVAR_CHEAT`, not archived, yet engine code set it at startup regardless of flags. So: **registration
+convars with values/flags/help ([[nothing-is-closed]]). **It prints whole numbers only** —
+`snd_gain_min` dumps as `0` for `"0.01"`, `snd_obscured_gain_dB` as `-2` for `"-2.70"`, `snd_mixahead` as `0` for 0.1
+(B1039, 2026-12-25; before that this note said engine code had changed the value, which was a guess). So: **registration
 first, dump as cross-check, adjacency never.** The dump did agree with the registration on
 `snd_refdist`, `snd_refdb`, `snd_gain`, `cl_updaterate`, and all eight movement convars.
 

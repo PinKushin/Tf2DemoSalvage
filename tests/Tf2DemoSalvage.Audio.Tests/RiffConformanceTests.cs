@@ -167,6 +167,21 @@ public sealed class RiffConformanceTests
         SoundSampleReader.Read(wave).Sample.ShouldNotBeNull().IsVoiceSource.ShouldBe(expected);
     }
 
+    /// <summary>`CAudioSourceWave::GetSentence` (vtable +0x88) answers for any sentence its file holds, voice or not (B1023).</summary>
+    [TestCase("VERSION 1.0\nPLAINTEXT\n{\nBoom!\n}\n", 16, true)]
+    [TestCase("VERSION 1.0\nPLAINTEXT\n{\nBoom!\n}\n", 8, true)]
+    [TestCase("VERSION 2.0\nPLAINTEXT\n{\nBoom!\n}\n", 16, false)]
+    [TestCase(null, 16, false)]
+    public void Read_AWaveWithAValidSentence_HasOne(string? sentence, int bits, bool expected)
+    {
+        byte[] wave = Wave(
+            format: (int)WaveFormat.Pcm, channels: 1, rate: 22050, bits: bits,
+            data: [0, 0],
+            leading: sentence is null ? null : ("VDAT"u8.ToArray(), System.Text.Encoding.ASCII.GetBytes(sentence)));
+
+        SoundSampleReader.Read(wave).Sample.ShouldNotBeNull().HasSentence.ShouldBe(expected);
+    }
+
     [Test]
     public void VoiceDuck_A64MbVdat_IsScannedWithoutAllocating()
     {

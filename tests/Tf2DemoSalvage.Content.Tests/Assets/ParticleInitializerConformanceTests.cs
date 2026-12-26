@@ -593,6 +593,9 @@ public sealed class ParticleInitializerConformanceTests
         Material("\"SpriteCard\" { \"$additive\" \"1\" }")
             .SpriteBlending.ShouldBe(SpriteBlend.Additive);
 
+        Material("\"SpriteCard\" { \"$additive\" \"1\" \"$addbasetexture2\" \"2.5\" }")
+            .SpriteBlending.ShouldBe(SpriteBlend.AddOver);
+
         Material("\"SpriteCard\" { \"$addoverblend\" \"1\" }")
             .SpriteBlending.ShouldBe(SpriteBlend.AddOver);
     }

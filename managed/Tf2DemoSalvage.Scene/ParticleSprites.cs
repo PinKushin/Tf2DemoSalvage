@@ -54,6 +54,7 @@ public static class ParticleSprites
     /// <param name="gammaTint">Whether the material's shader converts the tint from gamma to linear, as SpriteCard's does.</param>
     /// <param name="facing">Which way the cards are turned (B984); null for sprite cards that face the view.</param>
     /// <param name="second">A `$dualsequence` card's second sequence: its `second sequence animation rate` and `$zoomanimateseq2` (B984); null for none.</param>
+    /// <param name="sorted">The definition's "Sort particles" (<see cref="ParticleDrawOrder"/>); nothing sorts with no <paramref name="eye"/>.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// **Two triangles rather than a quad**, because the existing pass draws a triangle list. The
@@ -77,7 +78,8 @@ public static class ParticleSprites
         SpriteCardSize? size = null,
         bool gammaTint = false,
         SpriteFacing? facing = null,
-        (float Rate, float Zoom)? second = null)
+        (float Rate, float Zoom)? second = null,
+        bool sorted = true)
     {
         SpriteFacing faces = facing ?? SpriteFacing.View;
 
@@ -85,7 +87,7 @@ public static class ParticleSprites
         ArgumentNullException.ThrowIfNull(into);
         ArgumentNullException.ThrowIfNull(sheet);
 
-        for (int index = 0; index < particles.Count; index++)
+        foreach (int index in ParticleDrawOrder.Of(particles, eye, Vector3.Cross(up, right), sorted))
         {
             float radius = particles.RadiusOf(index);
             Vector3 centre = particles.PositionOf(index);
@@ -162,6 +164,8 @@ public static class ParticleSprites
                     particles.LifetimeOf(index),
                     fitLifetime && second is null);
 
+            (float U0, float V0, float U1, float V1) image = frame.Second;
+
             // `RenderTwoSequenceSpriteCard`: `SEQUENCE_NUMBER1` at its own rate. It reads neither of the flags the one-sequence card has.
             (SheetFrame other, SheetFrame later, float along) = second is not { } two || sheet.Count == 0
                 ? (VtfSheet.Whole, VtfSheet.Whole, 0f)
@@ -207,7 +211,11 @@ public static class ParticleSprites
                     alpha,
                     Mix(next.U0, next.U1, across0),
                     Mix(next.V0, next.V1, down0),
-                    blend);
+                    blend,
+
+                    // `texCoord2`, the frame's second image, for `$addbasetexture2` (`spritecard_vsxx.fxc:282-283`, B1023).
+                    Mix(image.U0, image.U1, across0),
+                    Mix(image.V0, image.V1, down0));
 
             DetailSpriteVertex topLeft = Corner(centre - across + above, 0f, 0f);
             DetailSpriteVertex topRight = Corner(centre + across + above, 1f, 0f);

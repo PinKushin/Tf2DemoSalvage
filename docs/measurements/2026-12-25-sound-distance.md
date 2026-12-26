@@ -4,6 +4,7 @@ B1038, 2026-12-25. `b1023pyrostv.dem`, a SourceTV demo recorded on itemtest for 
 map's origin, some 570 units away. TF2's film is `startmovie` at `host_framerate 30`; its camera had turned a little by then, so the two ears are taken
 together. Ours is `--movie` over ticks 3400 to 4000 with `TF2VIEW_CAMERA="0 0 0 0 0" +host_framerate 30 +cl_interp 0 +cl_interp_ratio 1 +cl_updaterate 66`.
 The build with the fix is `e40cf0e97`; the one before is `47d61459b`, which has the old curve and is otherwise the same for a flare gun.
+To repeat it, add `raw` after the last tick: since 2026-12-25 `--movie` writes one AVI without it.
 
 RMS of both ears together, a quarter of a second at a time, from 0.75 s before the first shot heard, 16-bit samples:
 

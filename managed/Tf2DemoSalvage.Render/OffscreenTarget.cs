@@ -787,7 +787,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             : default;
         _sprites.SetCableBump(_cableBump);
 
-        _sprites.SetBlend(batch.Material.Blend);
+        _sprites.SetBlend(batch.Material.Blend, batch.Material.Adds, batch.Material.Overbright);
         _sprites.SetDepth(batch.Material.Depth);
 
         // The world's tone-map scale, one until a world pass sets one, through the same rule `Device3D` draws by (B378);

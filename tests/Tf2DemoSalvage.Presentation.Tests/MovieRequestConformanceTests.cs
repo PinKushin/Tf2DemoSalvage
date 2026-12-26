@@ -9,6 +9,8 @@ public sealed class MovieRequestConformanceTests
     [TestCase("a raw", MovieFiles.Tga | MovieFiles.Wav, TestName = "Parse_Raw_IsPicturesAndSound")]
     [TestCase("a TGA", MovieFiles.Tga, TestName = "Parse_Tga_IsPicturesAlone")]
     [TestCase("a wav", MovieFiles.Wav, TestName = "Parse_Wav_IsSoundAlone")]
+    [TestCase("a avi", MovieFiles.Avi, TestName = "Parse_Avi_IsOneFileWhereTf2RefusesIt")]
+    [TestCase("a avi raw", MovieFiles.Avi | MovieFiles.Tga | MovieFiles.Wav, TestName = "Parse_AviAndRaw_WritesBoth")]
     [TestCase("a jpg wav", MovieFiles.Jpeg | MovieFiles.Wav, TestName = "Parse_JpgAndWav_IsJpegsAndSound")]
     [TestCase("a raw jpeg", MovieFiles.Jpeg | MovieFiles.Wav, TestName = "Parse_JpegAfterRaw_TakesTheTgasOff")]
     [TestCase("a jpeg raw", MovieFiles.Jpeg | MovieFiles.Tga | MovieFiles.Wav, TestName = "Parse_RawAfterJpeg_WritesBoth")]
@@ -30,7 +32,6 @@ public sealed class MovieRequestConformanceTests
     private static string[] Words(string? line) => (line ?? string.Empty).Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
 
     [TestCase("a nonsense", "Missing or unknown recording types")]
-    [TestCase("a avi", "AVI is no longer supported")]
     [TestCase("a tga webm", "WebM is not supported")]
     [TestCase("a h264", "h264")]
     [TestCase("", "startmovie <filename>")]

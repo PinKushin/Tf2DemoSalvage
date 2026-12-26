@@ -373,6 +373,8 @@ public sealed class LevelSystems
         // Each channel follows its entity every frame, a brush model from its centre (B724, `SoundOrigins`).
         _sound.EntityOrigin = SoundOrigins.For(() => Client(), map.Level.BrushModels, levelRead);
 
+        _sound.Walls = SoundPresenter.WallsOf(map.Level);
+
         _soundscape.Placements = _soundscape.Catalog is { } loaded
             ? SoundscapePlacements.From(map.Level.Entities, loaded, map.Level.Leaves, map.Level.BrushModels)
             : null;
@@ -507,6 +509,9 @@ public sealed class LevelSystems
 
         // And the lookup it was, which holds the level's assets: a level gone keeps no loader over them (D283 group D).
         _moment.Loader = null;
+
+        // Nor its walls, which a demo with no map would be heard through (B1039).
+        _sound.Walls = null;
     }
 
     /// <summary>Says what the level gave the ambience system to work with.</summary>

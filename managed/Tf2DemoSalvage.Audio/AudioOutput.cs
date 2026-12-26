@@ -141,6 +141,15 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         /// </summary>
         public float LastVolume => Gain * Mix;
 
+        /// <summary>Every speaker's volume and its target at 0: `FUN_180021480( ch, 0 )` (B1023).</summary>
+        public bool Silent => Left.Current <= 0f && Right.Current <= 0f && Left.Target <= 0 && Right.Target <= 0;
+
+        /// <summary>Whether its channel, silent, keeps its sample rather than being freed: its wave loops, or its name has a `#`.</summary>
+        public bool Standable { get; init; }
+
+        /// <summary>Whether it stands on its sample, silent (<see cref="ListChannels"/>).</summary>
+        public bool Stands { get; set; }
+
         /// <summary>Aims both ears at the gain and pan held: at once before the first frame, ramped after.</summary>
         public void Aim()
         {
@@ -629,17 +638,9 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
             }
         }
 
-        // **Into a buffer this output keeps** (finding 80): OpenAL copies on `BufferData`, so the interleaved samples are
-        // scratch, and a new array per sound started was 90 MB of short[] per 20 s of f12. Grown, never shrunk; `Play`
-        // is not reentrant, as the voices list beside it already requires.
         // **Before a channel is taken** (a dynamic pick, or a soundscape's own stopped), so a sound with nothing to play
         // steals no one's channel.
-        if (_stereo.Length < sample.FrameCount * 2)
-        {
-            _stereo = new short[sample.FrameCount * 2];
-        }
-
-        if (ToStereo16(sample, 1f, 0f, _stereo) == 0 && !stream)
+        if (sample.FrameCount <= 0 && !stream)
         {
             return Refuse(StartRefusal.Unplayable);
         }
@@ -733,10 +734,37 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
             Pan = (leftPan, rightPan),
             Origin = place.Origin,
             Mixed = (place.Mix, dynamic ? channel : StaticChannel),
+            Standable = sample.Loops || SoundGain.HasDryCharacter(sample.Key ?? string.Empty),
         };
         level.Group(Mixer);
         level.Aim();
 
+        // **A dynamic start nobody would hear is freed, and the channel it took is lost all the same** (B1021):
+        // `S_StartDynamicSound` (engine.dll x64 of 2026-12-23, 0x18002f663-0x18002f6bf) after its first spatialise, unless the
+        // source loops, has a sentence (vtable +0x88) or streams (+0x68), or the game is a tool's (0x18002f677), which it never is here.
+        // A static start is not asked. What falls silent later is
+        // `ListChannels`'s, by the paint's rule, which is another: it lets a `#` sound stand and asks nobody whether he streams.
+        if (dynamic && level.Silent && !sample.Loops && !sample.HasSentence && !stream && !SoundName.Streams(sample.Key ?? string.Empty))
+        {
+            return Refuse(StartRefusal.Silent);
+        }
+
+        // What stands between, which the start is not weighed by (`snd_defer_trace`, B1039). Held at once: no frame has passed.
+        if (place.Walls is { } walls)
+        {
+            level.Gain = gain * walls;
+            level.Aim();
+        }
+
+        // **Into a buffer this output keeps** (finding 80): OpenAL copies on `BufferData`, so the interleaved samples are
+        // scratch, and a new array per sound started was 90 MB of short[] per 20 s of f12. Grown, never shrunk; `Play`
+        // is not reentrant, as the voices list beside it already requires.
+        if (_stereo.Length < sample.FrameCount * 2)
+        {
+            _stereo = new short[sample.FrameCount * 2];
+        }
+
+        _ = ToStereo16(sample, 1f, 0f, _stereo);
         uint left = Source(sample, pitch, Heard(sample, level.Left, level), stream, out uint leftBuffer);
         short[] first = stream ? new short[sample.FrameCount] : [];
 
@@ -773,6 +801,10 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         if (delaySamples > 0)
         {
             _startAt[id] = Painted + ((long)delaySamples * MixRate / sample.SampleRate);
+        }
+        else if (level.Standable && level.Silent)
+        {
+            level.Stands = true;
         }
         else
         {
@@ -873,7 +905,14 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         {
             if (at <= painted && _byId.TryGetValue(voice, out Voice due))
             {
-                StartBoth(due.Left, due.Right);
+                // Silent, no paint lists it, so it stands on its first sample.
+                due.Level.Stands = due.Level.Standable && due.Level.Silent;
+
+                if (!due.Level.Stands)
+                {
+                    StartBoth(due.Left, due.Right);
+                }
+
                 _startAt.Remove(voice);
             }
         }
@@ -1169,6 +1208,7 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         float duck = DuckGain;
         _ducker.Update(ducking, speech, loudest, frameTime);
         RehearDucked(duck);
+        ListChannels();
 
         // `S_Update_Guts` (0x180031510) last: its paint chooses the mix and steps the groups' ducking, for the next frame's
         // spatialise to hear (B1019).
@@ -1188,6 +1228,76 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         }
 
         mixer.Paint(ducking, _ducker.Duck, CollectionsMarshal.AsSpan(_mixed));
+    }
+
+    /// <summary>
+    /// The paint's channel list for what is silent (engine.dll of 2026-12-23, `0x180040fb5-0x180041007`, B1023): a loop, or a sound whose
+    /// name has a `#`, is left out and so stands on its sample until it is heard; one with a sentence is mixed; any other is freed.
+    /// </summary>
+    /// <remarks>
+    /// So a loop faded in from 0 lags one started with it: the flame's by 3,072 samples in TF2's film, which is what makes its crossfade dip.
+    /// The sentence is `GetSentence()`, vtable +0x88. A player's voice chat has none and is freed, and nobody is asked whether he streams.
+    /// A channel waiting out its delay is asked too, and left out it waits longer, as it is the mixer that counts a delay down. What is
+    /// silent when it starts is `Start`'s, by `S_StartDynamicSound`'s rule, which is another (B1021).
+    /// </remarks>
+    private void ListChannels()
+    {
+        long painted = Painted;
+        long since = painted - _listed;
+        _listed = painted;
+
+        for (int index = _playing.Count - 1; index >= 0; index--)
+        {
+            Voice voice = _playing[index];
+
+            bool silent = voice.Level.Silent;
+
+            if (!voice.Level.Standable)
+            {
+                if (silent && !voice.Sound.HasSentence)
+                {
+                    Free(index);
+                }
+
+                continue;
+            }
+
+            if (_startAt.TryGetValue(voice.Id, out long starts))
+            {
+                if (silent)
+                {
+                    _startAt[voice.Id] = starts + since;
+                }
+
+                continue;
+            }
+
+            if (silent == voice.Level.Stands)
+            {
+                continue;
+            }
+
+            voice.Level.Stands = silent;
+
+            if (silent)
+            {
+                PauseBoth(voice.Left, voice.Right);
+            }
+            else
+            {
+                StartBoth(voice.Left, voice.Right);
+            }
+        }
+    }
+
+    /// <summary>The painted time <see cref="ListChannels"/> last ran at.</summary>
+    private long _listed;
+
+    /// <summary>Stands a voice's two ears on their sample, as <see cref="StartBoth"/> starts them.</summary>
+    private void PauseBoth(uint left, uint right)
+    {
+        uint* both = stackalloc uint[] { left, right };
+        _al.SourcePause(2, both);
     }
 
     /// <summary>Each channel's groups and its gain as last spatialised, for the frame's paint; reused.</summary>

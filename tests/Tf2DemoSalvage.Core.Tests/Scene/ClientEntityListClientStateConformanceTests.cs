@@ -52,6 +52,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_landings", // the landing sounds this frame's prediction played, read the frame they were made
         "_landingsFrame",
         "_ownSounds", // the same frame's sounds of his weapons (B945)
+        "<WeaponSounds>k__BackingField", // the weapons' sound patches: `SystemReset` at `LevelShutdownPreEntity` ends them (`soundenvelope.cpp:752-755`)
         "_ownShots", // the last prediction pass's shots, traced as it ends
         "_ownSmacks", // and its melee landings, likewise
         "_ownSyringes", // the frame's syringes of his, made by the shells the same frame (B1032)
@@ -72,6 +73,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<WeaponPoseParameters>k__BackingField",
         "<TempEntities>k__BackingField",
         "<ClientSounds>k__BackingField",
+        "<FlameTrace>k__BackingField",
         "<ClientDecals>k__BackingField",
         "<ClientTempModels>k__BackingField",
         "<LocalPrediction>k__BackingField",

@@ -84,7 +84,7 @@ public sealed class SpeechDucker
     }
 
     /// <summary><c>Approach</c> (<c>FUN_1802780b0</c>): <paramref name="value"/> moved toward <paramref name="target"/> by at most <paramref name="speed"/>.</summary>
-    private static float Approach(float target, float value, float speed)
+    internal static float Approach(float target, float value, float speed)
     {
         float delta = target - value;
 

@@ -41,6 +41,7 @@ public enum WaveFormat
 /// with a <c>cue </c> chunk (<c>tier2/riff.h:187</c>), so its presence IS the loop.
 /// </param>
 /// <param name="VoiceDuck">Whether a <c>VDAT</c> sentence says <c>voice_duck</c> (<see cref="VdatSentence"/>, B719).</param>
+/// <param name="HasSentence">Whether it has a <c>VDAT</c> sentence at all (<see cref="VdatSentence.IsValid"/>, B1023).</param>
 /// <remarks>
 /// **The chunks are WALKED, never assumed.** A reader that takes the format at offset 20 works on
 /// most files and produces a plausible wrong answer on the rest: Valve ships its own <c>VDAT</c>
@@ -64,7 +65,8 @@ public readonly record struct RiffWave(
     int BitsPerSample,
     ReadOnlyMemory<byte> Data,
     int LoopStart = -1,
-    bool VoiceDuck = false)
+    bool VoiceDuck = false,
+    bool HasSentence = false)
 {
     /// <summary>Whether the file is marked as looping.</summary>
     /// <remarks>
@@ -100,6 +102,7 @@ public readonly record struct RiffWave(
         ReadOnlyMemory<byte> data = default;
         int loopStart = -1;
         bool voiceDuck = false;
+        bool sentence = false;
         bool sawFormat = false;
         bool sawData = false;
 
@@ -170,6 +173,7 @@ public readonly record struct RiffWave(
             {
                 // Valve's sentence chunk (`WAVE_VALVEDATA`, `tier2/riff.h`): lip-sync, and whether it ducks (B719).
                 voiceDuck = VdatSentence.VoiceDuck(bytes.Slice(body, size));
+                sentence = VdatSentence.IsValid(bytes.Slice(body, size));
             }
 
             // **The pad byte.** RIFF aligns chunks to even offsets and the size excludes the pad,
@@ -182,6 +186,6 @@ public readonly record struct RiffWave(
             return null;
         }
 
-        return new RiffWave(format, channels, rate, bits, data, loopStart, voiceDuck);
+        return new RiffWave(format, channels, rate, bits, data, loopStart, voiceDuck, sentence);
     }
 }

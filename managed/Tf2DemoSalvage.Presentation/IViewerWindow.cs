@@ -140,6 +140,9 @@ public sealed record ViewerHost(
     /// <summary>The names of every process variable set, for a sidecar's <c>env</c> (D226); none unless given.</summary>
     public Func<IEnumerable<string>> VariableNames { get; init; } = static () => [];
 
+    /// <summary>What the disk of a folder has free, or null for unknown: a movie asks it before it begins and once a second of it.</summary>
+    public Func<string, long?> FreeSpace { get; init; } = MovieDisk.Free;
+
     /// <summary>Whether the build's working tree holds uncommitted changes, for a sidecar's <c>gitSha</c>; false unless given.</summary>
     public Func<bool> TreeDirty { get; init; } = static () => false;
 

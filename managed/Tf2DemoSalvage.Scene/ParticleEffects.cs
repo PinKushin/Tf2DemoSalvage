@@ -792,7 +792,10 @@ public sealed class ParticleEffects
             (ParticleControlPoint at, ParticleControlPoint? second) =
                 past ? burst.History!(DemoOf(slot, next)) : (default, null);
 
-            slot.Ends.Add(new PlannedStep(next, dormant, past, at, second));
+            // The points its maker sets each frame, a replayed tick's its own (B1023).
+            ParticlePoints? set = burst.PointsAt?.Invoke(next < slot.Wanted ? DemoOf(slot, next) : null);
+
+            slot.Ends.Add(new PlannedStep(next, dormant, past, at, second, set));
             reachedTo = next;
         }
 
@@ -808,8 +811,9 @@ public sealed class ParticleEffects
     /// <param name="Past">Whether the step is a replayed tick before the moment, on <paramref name="At"/>.</param>
     /// <param name="At">Control point 0 at that tick, for a past step.</param>
     /// <param name="Second">Control point 1 at that tick, if the history gives one.</param>
+    /// <param name="Set">Its maker's further points at that tick (<see cref="ParticleBurst.PointsAt"/>), or null to leave them.</param>
     private readonly record struct PlannedStep(
-        double Next, bool Dormant, bool Past, ParticleControlPoint At, ParticleControlPoint? Second);
+        double Next, bool Dormant, bool Past, ParticleControlPoint At, ParticleControlPoint? Second, ParticlePoints? Set);
 
     /// <summary>Where the step from <paramref name="reachedTo"/> ends.</summary>
     private static double NextEnd(BurstSlot slot, in ParticleBurst burst, double reachedTo)
@@ -923,6 +927,8 @@ public sealed class ParticleEffects
             {
                 running.Effect.SetControlPoint(1, then);
             }
+
+            planStep.Set?.On(running.Effect);
 
             // The entity's hitboxes, where control point 0 is on this step (B538).
             if (posed is { } model)
@@ -2056,6 +2062,7 @@ public sealed class ParticleEffects
         }
 
         List<DetailSpriteVertex> corners = into.Next(named);
+        bool sorted = ParticleSystems.Declared(effect.System, "Sort particles", 1d) != 0d;
 
         // **EVERY renderer the system declares runs, in its own order** — the engine walks the definition's
         // renderer list and calls each one's `Render`. `Explosion_FlyingEmbers` declares two, a sprite trail and an
@@ -2088,7 +2095,8 @@ public sealed class ParticleEffects
                         SpriteFacing.Of(renderer, string.Equals(material.Shader, SpriteCard, StringComparison.OrdinalIgnoreCase), effect.ControlPoint),
                         material.SecondSequenceZoom is { } zoom
                             ? ((float)renderer.Number("second sequence animation rate", 0d), zoom)
-                            : null);
+                            : null,
+                        sorted);
                     break;
 
                 // `C_OP_RenderSpriteTrail`, read out of `client.dll` — see `ParticleSpriteTrails`. Its defaults are
@@ -2103,7 +2111,9 @@ public sealed class ParticleEffects
                         (float)renderer.Number("animation rate", 0.1d),
                         (float)renderer.Number("min length", 0d),
                         (float)renderer.Number("max length", 2000d),
-                        (float)renderer.Number("length fade in time", 0d));
+                        (float)renderer.Number("length fade in time", 0d),
+                        Vector3.Cross(up, right),
+                        sorted);
                     break;
 
                 case Rope:
@@ -2260,6 +2270,12 @@ public readonly record struct ParticleBurst(
     /// </summary>
     /// <remarks>*Interpolated:* a replay's earlier ticks take these as they are now; <see cref="History"/> carries only 0 and 1.</remarks>
     public IReadOnlyList<(int Point, ParticleControlPoint At)>? Points { get; init; }
+
+    /// <summary>
+    /// What its maker sets on it besides, at a replayed tick, or now for null; it answers null to leave them as they are, and is null for an
+    /// effect without (B1023).
+    /// </summary>
+    public Func<int?, ParticlePoints?>? PointsAt { get; init; }
 
     /// <summary>Whether a map's `info_particle_system` made it, which moves it on by <see cref="Skip"/> as it does (B986).</summary>
     public bool Standing { get; init; }

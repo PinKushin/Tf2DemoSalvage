@@ -653,7 +653,9 @@ side, *measured on the shipped files* on the other, and they agree with each oth
 - **`Color Light From Control Point` adds to the present color**, every step, where "initial" is in its own parameter's name.
 - **`Assign target CP` reads a field nothing writes**, `m_nTargetCP`, so its particles all follow point 0; and
   `Lifetime From Control Point Life Time` reads another, so the seventeen systems made for the pair give their particles no life.
-- **`ALPHA2` is written by 42 functions and read by no renderer.**
+  *Wrong*, B1023: `CTFFlameManager` writes both, and the seventeen are its flames (finding 124).
+- **`ALPHA2` is written by 53 functions**, and every renderer multiplies by it. *What was believed first*: that none reads it, from the renderers alone; the
+  list each asks for has it multiplied in already (`s_GenerateData`; `particles.h:944`; B1040).
 
 *Not checked*: TF2's own `client.dll` for these routines. The library is the SDK's; `color cp override`, stated by 914 functions, is in
 the files and not in the library, so the client's is newer in at least that.

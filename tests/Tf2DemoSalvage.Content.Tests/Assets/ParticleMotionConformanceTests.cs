@@ -403,6 +403,58 @@ public sealed class ParticleMotionConformanceTests
         return effect;
     }
 
+    /// <summary>
+    /// `C_INIT_AssignTargetCP` and `C_INIT_ControlPointLifeTime` (`builtin_initializers.obj`, B1023): a new particle's point is the active one
+    /// held to the function's bounds, a maximum under the start taken as it is, and its life that point's duration.
+    /// </summary>
+    [TestCase(3, 0, 30, 3)]
+    [TestCase(40, 0, 30, 30)]
+    [TestCase(1, 2, 30, 2)]
+    [TestCase(3, 5, 4, 4)]
+    public void AssignTargetCP_ThenItsLifeTime_IsTheActivePointsWithinTheBounds(int active, int start, int maximum, int expected)
+    {
+        BirthSources sources = new(static _ => Vector3.Zero, null, 0f, [])
+        {
+            Target = active,
+            Carried = static number => new CarriedPoint(Vector3.Zero, 0f, 1f, Duration: number / 10f),
+        };
+        Dictionary<string, DmxValue> bounds = Stated(("starting control point", Of(start)), ("maximum end control point", Of(maximum)));
+        ParticleFunction Named(string name) => new(name, name, bounds);
+        ParticleStore store = new() { Seed = Seed };
+        store.Add(Turned.At, 3f);
+
+        ParticleSystems.Initialize(
+            new ParticleSystem("flame", [], [Named("Assign target CP"), Named("Lifetime From Control Point Life Time")], [], [], [], Stated()),
+            store, 0, 1, static _ => (Turned, null), Tick, null, sources: sources);
+
+        (store.Target[0], store.Lifetime[0]).ShouldBe((expected, expected / 10f));
+    }
+
+    /// <summary>
+    /// `C_OP_MovementFollowCP` (`builtin_particle_ops.obj`): each particle goes to its own point at that point's speed, faster by the
+    /// catch-up while the point moves away from it.
+    /// </summary>
+    [Test]
+    public void MovementFollowCP_TwoParticlesOfTwoPoints_EachGoesToItsOwn()
+    {
+        ParticleStore store = new();
+        store.Add(Vector3.Zero, 10f);
+        store.Add(Vector3.Zero, 10f);
+        (store.Target[0], store.Target[1]) = (1, 2);
+        store.Tick(0.1f);
+
+        ParticleFollows.Chase(
+            store,
+            new ParticleFunction("Movement Follow CP", "f", Stated(("catch up speed", Of(100d)))),
+            static number => ParticleControlPoint.Unoriented(number == 1 ? new Vector3(1000f, 0f, 0f) : new Vector3(0f, 1000f, 0f)),
+            static number => new CarriedPoint(number == 1 ? new Vector3(50f, 0f, 0f) : new Vector3(0f, -50f, 0f), 0f, 1f));
+
+        float step = store.LastStep;
+        Near(store.Position[0], new Vector3(150f * step, 0f, 0f));
+        Near(store.Position[1], new Vector3(0f, 50f * step, 0f));
+        step.ShouldBeGreaterThan(0f, "the control: time passed");
+    }
+
     private static void Run(string named, ParticleStore store, float seconds, params (string Key, DmxValue Value)[] stated) =>
         ParticleOperators.All()[named].Operate(store, new ParticleFunction(named, named, Stated(stated)), seconds);
 

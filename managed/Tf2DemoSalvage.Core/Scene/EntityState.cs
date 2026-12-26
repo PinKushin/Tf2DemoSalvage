@@ -1064,6 +1064,18 @@ public sealed partial class EntityState
             return sent with { ConsecutiveShots = true };
         }
 
+        switch (key)
+        {
+            case "DT_WeaponMinigun.m_iWeaponState" or "DT_WeaponFlameThrower.m_iWeaponState":
+                return sent with { WeaponState = true };
+            case "DT_WeaponMinigun.m_bCritShot" or "DT_WeaponFlameThrower.m_bCritFire":
+                return sent with { WeaponCrit = true };
+            case "DT_WeaponFlameThrower.m_bHitTarget":
+                return sent with { HitTarget = true };
+            default:
+                break;
+        }
+
         if (key.Equals(AllowMoveDuringTauntKey, StringComparison.Ordinal))
         {
             return sent with { AllowMoveDuringTaunt = true };

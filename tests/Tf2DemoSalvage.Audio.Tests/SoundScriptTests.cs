@@ -67,7 +67,7 @@ public sealed class SoundScriptTests
         // The one conversion every sink caller shares (B462): a soundscape loop at pitch 50 plays at half rate.
         SoundScript.Rate(50).ShouldBe(0.5f);
         SoundScript.Rate(150).ShouldBe(1.5f);
-        SoundScript.Rate(0).ShouldBe(1f, "no sink can play at rate zero, so it is unshifted");
+        SoundScript.Rate(0).ShouldBe(1f / 4096f, "the engine's mixer steps by 0, and a source takes no pitch of 0 (B1023)");
     }
 
     [Test]

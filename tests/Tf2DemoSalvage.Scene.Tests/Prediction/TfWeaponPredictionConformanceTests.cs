@@ -1347,6 +1347,72 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// An airblast is tried before the flame (`:557-561`, `:595`), so one fired with the flame lit and attack held blasts, is heard, and
+    /// marks both attacks (`:586-589`). The control: not yet due, the frame is the flame's, which refuses.
+    /// </summary>
+    [TestCase(0f, FlameSecondary, true, 1)]
+    [TestCase(10.5f, FlameFiring, false, 0)]
+    public void Run_AnAirblastWhileTheFlameIsHeld_BlastsAllTheSame(float nextSecondary, int state, bool both, int heard)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildFlamethrower(FlameFiring);
+        weapon.Weapon = weapon.Weapon with { NextSecondaryAttack = nextSecondary };
+        list.ConVars = new Tf2DemoSalvage.Core.Net.ServerConVars();
+
+        Prediction().Run(list, Command(10f, InAttack | InAttack2), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.WeaponUnpredicted.FiredBothAttacks).ShouldBe((state, both));
+        list.OwnSounds.Count(static own => own is { Slot: "double_shot", FromWeapon: true }).ShouldBe(heard);
+    }
+
+    /// <summary>
+    /// The burst's end outlives the airblast that puts its flame out (`m_flMinPrimaryAttackBurstTime`, `:591-593`, `:757-760`): lit at 9.9, the
+    /// flamethrower that has blasted does not idle at 10 with no button held (`:630`), and does once 10.1 is past.
+    /// </summary>
+    [TestCase(10f, FlameSecondary, 0)]
+    [TestCase(10.2f, FlameIdle, Idle)]
+    public void Run_AFlamethrowerAirblastWithinTheMinimumBurst_IdlesOnlyAfterIt(float now, int state, int sequence)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildFlamethrower(FlameIdle);
+        Prediction().Run(list, Command(9.9f, InAttack), firstTime: true);
+        weapon.Weapon = weapon.Weapon with { WeaponState = FlameSecondary, NextPrimaryAttack = 11f, NextSecondaryAttack = 11f };
+
+        Prediction().Run(list, Command(now, 0), firstTime: true);
+
+        (weapon.Weapon.WeaponState, weapon.Sequence).ShouldBe((state, sequence));
+    }
+
+    /// <summary>
+    /// `bForceFire` fires with no button held (`:593`, `:599`): after an airblast in the minimum burst a due flame is tried, and refuses at its wall
+    /// trace, so the frame commits nothing, its cleared mark of both attacks among it. With the burst over the frame is an idle one and commits.
+    /// </summary>
+    [TestCase(10f, true)]
+    [TestCase(10.2f, false)]
+    public void Run_AFlamethrowerInItsMinimumBurstWithNoButton_IsForcedToFire(float now, bool refused)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildFlamethrower(FlameIdle);
+        Prediction().Run(list, Command(9.9f, InAttack), firstTime: true);
+        weapon.Weapon = weapon.Weapon with { WeaponState = FlameSecondary, NextPrimaryAttack = 0f };
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { FiredBothAttacks = true };
+
+        Prediction().Run(list, Command(now, 0), firstTime: true);
+
+        weapon.WeaponUnpredicted.FiredBothAttacks.ShouldBe(refused);
+    }
+
+    /// <summary>`CTFMinigun::SharedAttack` keeps whether his rage drains (`tf_weapon_minigun.cpp:238-240`), which nothing else writes.</summary>
+    [TestCase(InAttack, true)]
+    [TestCase(0, false)]
+    public void Run_AMinigunFiredWhileRageDrains_KeepsThatItDoes(int buttons, bool kept)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMinigun(MinigunFiring);
+        player.RageDraining = true;
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        weapon.FiresOnRage.ShouldBe(kept);
+    }
+
+    /// <summary>
     /// An airblast waits for `m_flNextSecondaryAttack` (`:1164-1173`; the state's reset there is the server's). The
     /// control is due.
     /// </summary>
