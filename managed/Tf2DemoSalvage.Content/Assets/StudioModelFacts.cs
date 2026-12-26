@@ -140,16 +140,17 @@ public sealed class StudioModelFacts(
 
         // An activity by the name the demo's TF2 had for it, where the animation in that place answers to another today (B1041): the recorder's own
         // `SendWeaponAnim( ACT_VM_PRIMARYATTACK )` of a flamethrower that is read as today's hands, whose fire is `ACT_PRIMARY_VM_PRIMARYATTACK`.
-        string Named(string activity)
+        // One whose animation is gone altogether is number 0's, as its number is (`InOrderOf`).
+        Dictionary<string, string> renamed = new(StringComparer.OrdinalIgnoreCase);
+        for (int at = 0; at < (era?.Count ?? 0); at++)
         {
-            if (era is null || activity.Length == 0 || rates.ForActivity(activity) >= 0)
+            if (era![at].Activity is { Length: > 0 } old && rates.ForActivity(old) < 0 && rates.ActivityOf(at) is { Length: > 0 } today)
             {
-                return activity;
+                renamed.TryAdd(old, today);
             }
-
-            int at = era.ToList().FindIndex(old => string.Equals(old.Activity, activity, StringComparison.OrdinalIgnoreCase));
-            return at >= 0 && rates.ActivityOf(at) is { Length: > 0 } today ? today : activity;
         }
+
+        string Named(string activity) => renamed.GetValueOrDefault(activity, activity);
 
         // **The root header's controllers alone** (B876): `CStudioHdr::numbonecontrollers` and `pBonecontroller` read the
         // model's own `studiohdr_t`, not its includes.

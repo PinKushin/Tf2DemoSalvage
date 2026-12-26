@@ -37,8 +37,8 @@ protocol 24 2013 until CTFSpellBook
 #
 # The flamethrower and the machete, here and in the two lists below, are written by hand: the model is gone and the class's hands are read in its place
 # (GameArchives.StandInFor, B1041), so each label is today's in the old number's place, with the old activity for an old copy's own file. Both lists
-# read in the 2007 and the 2008 install; that they still stood in 2010 is taken, not seen. The airblast came in June 2008, after that install: its place,
-# next after the three, is a guess. June 2011's TF2 has neither model. `sequence-eras ... emit` does not write these lines: keep them.
+# read in the 2007 and the 2008 install; that they still stood in 2010 is taken, not seen. The airblast came in June 2008, after that install and before
+# protocol 15: its place, next after the three, is a guess; the hands of 2013 have the four in that order. June 2011's TF2 has neither model. `sequence-eras ... emit` does not write these lines: keep them.
 era 2010
 models/weapons/v_models/v_flamethrower_pyro.mdl	ft_idle:ACT_VM_IDLE	ft_fire:ACT_VM_PRIMARYATTACK	ft_draw:ACT_VM_DRAW	ft_alt_fire:ACT_VM_SECONDARYATTACK
 models/weapons/v_models/v_machete_sniper.mdl	m_idle:	m_idle:ACT_VM_IDLE	m_draw:ACT_VM_DRAW	m_swing_a:ACT_VM_HITCENTER	m_swing_b:ACT_VM_HITCENTER
@@ -64,7 +64,7 @@ models/weapons/v_models/v_wrench_engineer.mdl	idle_tap:ACT_VM_IDLE	draw:ACT_VM_D
 
 # TF2 build 3420, 19 March 2008 (tf2-retail-2008.zip). Identical to 2007.
 era 2008
-models/weapons/v_models/v_flamethrower_pyro.mdl	ft_idle:ACT_VM_IDLE	ft_fire:ACT_VM_PRIMARYATTACK	ft_draw:ACT_VM_DRAW
+models/weapons/v_models/v_flamethrower_pyro.mdl	ft_idle:ACT_VM_IDLE	ft_fire:ACT_VM_PRIMARYATTACK	ft_draw:ACT_VM_DRAW	ft_alt_fire:ACT_VM_SECONDARYATTACK
 models/weapons/v_models/v_machete_sniper.mdl	m_idle:	m_idle:ACT_VM_IDLE	m_draw:ACT_VM_DRAW	m_swing_a:ACT_VM_HITCENTER	m_swing_b:ACT_VM_HITCENTER
 models/buildables/teleporter_light.mdl	layer_direction:	running:ACT_OBJ_RUNNING
 models/weapons/v_models/v_bat_scout.mdl	idle:ACT_VM_IDLE	draw:ACT_VM_DRAW	swingMiss:ACT_VM_HITCENTER	holster_idle:ACT_VM_IDLE_LOWERED	holster:ACT_IDLE_TO_LOWERED	unholster:ACT_VM_LOWERED_TO_IDLE

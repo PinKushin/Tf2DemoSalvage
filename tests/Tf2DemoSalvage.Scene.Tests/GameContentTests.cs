@@ -146,9 +146,15 @@ public sealed class GameContentTests
         Asked(then, Flamethrower, "ACT_VM_DRAW").ShouldBe(2);
         Asked(then, Machete, "ACT_VM_DRAW").ShouldBe(2);
 
-        // Its two swings and no third, whatever is rolled.
-        long swings = then.FactsOf(Machete).ShouldNotBeNull().ActivityTotalWeight.ShouldNotBeNull()("ACT_VM_HITCENTER");
-        Enumerable.Range(0, (int)swings).Select(roll => Asked(then, Machete, "ACT_VM_HITCENTER", (ulong)roll)).Distinct().Order().ShouldBe([3, 4]);
+        // Whatever is rolled: the machete's two swings, and the flamethrower's own idle, never the Dragon's Fury's, which is of the same activity today.
+        int[] Rolled(string model, string activity) =>
+        [
+            .. Enumerable.Range(0, (int)then.FactsOf(model).ShouldNotBeNull().ActivityTotalWeight.ShouldNotBeNull()(activity))
+                .Select(roll => Asked(then, model, activity, (ulong)roll)).Distinct().Order(),
+        ];
+
+        Rolled(Machete, "ACT_VM_HITCENTER").ShouldBe([3, 4]);
+        Rolled(Flamethrower, "ACT_VM_IDLE").ShouldBe([0]);
 
         Asked(install.ModelFacts, Flamethrower, "ACT_VM_PRIMARYATTACK").ShouldBe(-1);
     }

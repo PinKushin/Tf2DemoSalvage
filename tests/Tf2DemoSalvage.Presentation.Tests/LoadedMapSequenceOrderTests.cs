@@ -60,6 +60,17 @@ public sealed class LoadedMapSequenceOrderTests
         Numbers(24, "CTFSpellBook").ShouldNotBe(numbers);
     }
 
+    /// <remarks>The airblast came in June 2008, in the time of protocols 14 and 15; its number is a guess (`sequence-eras.txt`). The control: 2007 had none.</remarks>
+    [TestCase(14, 3)]
+    [TestCase(15, 3)]
+    [TestCase(11, null)]
+    public void Read_TheFlamethrowersAirblast_FollowsItsThreeSince2008(int protocol, int? number)
+    {
+        int found = Loaded("models/weapons/v_models/v_flamethrower_pyro.mdl", protocol, "CTFPlayer").Skinned.ShouldNotBeNull().SequenceByLabel("ft_alt_fire");
+
+        (found == 3 ? found : (int?)null).ShouldBe(number);
+    }
+
     private static PropModels.ModelFrames Loaded(string model, int protocol, string serverClass)
     {
         GameContent game = GameContent.Open(GameInstall.Require(), NullLoggerFactory.Instance);

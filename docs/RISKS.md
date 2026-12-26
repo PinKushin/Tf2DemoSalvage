@@ -47918,7 +47918,8 @@ own, so the class's hands are read for them, numbered as they were (`sequence-er
 found by the old model's name for it as well as by today's (`StudioModelFacts.Read`), since a recorder who sends no item has his own moves asked for as `ACT_VM_PRIMARYATTACK`.
 *Seen*: the 2009 demo at ticks 3180 and 3300 with no old folder, beside the same with the 2008 folder: the same grip and place, today's metal; and the 2008 demo, whose weapons send no item, at tick 2200, the same. The machete and the broken bottle have
 not been looked at: in the nine point-of-view demos held of 2008 to 2010 the sniper keeps his rifle out, and no bottle is broken at the ticks looked at. *Not known*: whether the 2009 and 2010 files
-still had the lists of 2008, and the number of the airblast, which came in June 2008: it is put after the three. A Backburner of 2008, which sends no item, is drawn as the stock flamethrower.
+still had the lists of 2008, and the number of the airblast, which came in June 2008: it is put after the three for protocols 14 and 15. Among several animations of one activity the
+pick is weighed by today's hands and not by the old file. A Backburner of 2008, which sends no item, is drawn as the stock flamethrower.
 With an old folder set, the machete's second swing plays as its first, since its list is written for today's hands.
 *Measured* for later years: June 2011's TF2 has two weapon models more than today's and October 2013's four, all of items, which draw what today's item list names; their hats, 87 in 2013, go by the paragraph above.
 *Left*: what else the 13 demos' lists name that nothing answers.
