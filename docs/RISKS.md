@@ -47827,13 +47827,40 @@ whose hash the demo recorded (`MapProvider.Installed(demo)`). So on a demo of a 
 or counts against the map answers for another map than the one drawn. `map-version` is the exception, and says which demos those
 are. **Fix shape**: `ProbeInstall` takes the demo and asks `Installed`; each probe that has a demo passes it.
 
-## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN
+## B1042 — a recorder's taunt is watched from inside his head: there is no taunt camera (2026-12-25) — OPEN
+
+*Read*: in a point-of-view demo TF2 plays the recorder's own client, whose `C_TFPlayer::HandleTaunting` (`c_tf_player.cpp:5677-5739`) turns his
+camera to outside him with `TurnOnTauntCam`, and back with `TurnOffTauntCam`, `TauntCamInterpolation` moving it between the two. It is on while he
+taunts, is stunned under control, has lost the round, waits for a high five or has `m_nForceTauntCam`, and under the bomb head, giant, tiny,
+ghost, kart, melee-only and swimming curse conditions. `tf_taunt_first_person` turns it off.
+
+Here his view stays in his eyes through all of them. Noted as not built under B989 and B882, and found again in B1032's review.
+**Not established**: whether TF2's demo playback overrides it with the recorded view, which a film of TF2 on a point-of-view demo with a taunt settles.
+
+## B1041 — an old demo's weapon that today's TF2 no longer ships is drawn as Valve's ERROR sign (2026-12-25) — OPEN
+
+*Observed*: `tf2-2009-build3862-spec-pov-cp_granary` at tick 3300, first person: the stock flamethrower is the red letters of `models/error.mdl`, over the
+top of the view. The demo names `models/weapons/v_models/v_flamethrower_pyro.mdl`, and no VPK or folder of today's TF2 has it. That is B157 doing
+as asked, and what today's TF2 would draw; the 2009 game drew the flamethrower, which is the parity target (B380). A beta tester who films old demos in TF2
+named the same signs.
+
+*Exploratory* (a script over 13 demos' model precache, 2009 to 2026, not committed): each asks for 4 to 32 models by names today's TF2 has not, before
+its own doubled slashes are taken out. Real ones: the flamethrower and the machete in the hand and in the world (2009, 2010), the festive and botkiller parts of
+weapons (`xms_*_v`, `fob_*_v`), the Sticky Jumper, the Winger and Pretty Boy's in third person, the plate steak. A name in the precache is not yet a model
+on screen.
+
+*Two ways*: the period's own files, hosted as old maps are (D299), which also brings the animations their numbers belong to (B380's open half); or today's model for the
+same item, which looks wrong for its year and needs its numbers translated. The owner's to choose.
+
+## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); `cp_snakewater_final1` done, the rest to be looked for
 
 *Measured* (finding 43's census, the `map-version` probe over lcor): of the 120 map versions our 871 demos recorded, 45 have a
 copy on the owner's machine in another version only, so those demos are drawn on the wrong one with B894's notice. Among them
 two of `cp_badlands` (165 demos), `cp_granary` (76) and `cp_process_final` (49), and January 2021's `cp_snakewater_final1`;
 summer 2021's, whose demos were not in lcor yet, makes 46.
-**Nobody has looked for them yet.** Where to look: period TF2 builds, old FastDL servers and their archived copies, and Steam by
+**All seven known versions of `cp_snakewater_final1` are hosted since 2026-12-25** (`ShippedMaps`), six of them from an archive a beta tester passed on.
+*Measured* by the probe that day, eight demos in lcor get their own map by it: six on revision 2917 and two on 2363.
+**Nobody has looked for the others yet.** Where to look: period TF2 builds, old FastDL servers and their archived copies, and Steam by
 manifest (B894's note on D161). A file found goes on `ShippedMaps`' list after the owner approves it (D299).
 
 ## B893 — the `res`, `scheme` and `hud` probes do not read the viewer's chosen HUD (2026-11-27) — OPEN
@@ -50920,10 +50947,9 @@ mean of about 25 units a second up, 19 and 28 to the left of 1000, inside what t
 - On `20120909_1804_cp_gullywash_final1_red_fags` the syringe gun has no model here, which is B873's gap. Such a gun's syringe leaves the place sent, by his eyes, where
   the engine uses the gun's own origin, his feet (`C_BaseAnimating::GetAttachment`, `c_baseanimating.cpp:2165-2180`). A gun whose model has no `muzzle` would do
   the same; every syringe gun TF2 ships has one.
-- **The viewer has no taunt camera**, so his own view stays in his eyes where TF2's goes outside him (*read*, `C_TFPlayer::HandleTaunting`, `c_tf_player.cpp:5677-5739`:
-  a taunt, a stun, a lost round, and the bomb head, giant, tiny, melee-only and swimming curse conditions; unless `tf_taunt_first_person`). The syringe drawn is then the
-  one from his eyes, as fits the view shown. A taunt itself fires none (`CanAttack`, `tf_player_shared.cpp:12246`), but he can fire as a giant, or in the half second the
-  camera takes to come back, and TF2's leaves the muzzle. The camera is what is missing, and the right syringe is already made.
+- **The viewer has no taunt camera** (B1042), so in a taunt the syringe drawn is the one from his eyes, as fits the view shown. A taunt itself fires none (`CanAttack`,
+  `tf_player_shared.cpp:12246`), but he can fire as a giant, or in the half second the camera takes to come back, and TF2's leaves the muzzle. That one is already
+  made, and B1042's camera will show it.
 - `bRemoveInstantly` (`particle_property.cpp:255`) is not modeled for a dispatched effect: stopped in the very frame its owner comes into or goes out of sight, it
   fades here where TF2 removes it at once.
 - The C library's `rand()`, which turns a syringe gun with `projectile_spread_angle`, is drawn from its unseeded start: where a client's stood is not recorded.
