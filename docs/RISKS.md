@@ -50923,10 +50923,18 @@ memory read. Tests, both seen to fail without the fix: `Frame_TheFirstVoiceAfter
 
 **What is measured again after a new size**, and was not (each a divergence older than this bug): a font icon's rectangle, and every icon's file and rectangle from the scripts
 (`CHud::RefreshHudTextures`, `hud.cpp:804-872`, from `CBaseViewport::ReloadScheme`); a text's line breaks and dots whenever its font is set, the same handle too (`TextImage::SetFont`, `TextImage.cpp:289-293`).
-And `gHUD.ResetHUD()` ends the reload (`baseviewport.cpp:753`), of the elements whose `Reset` is ported: without it the freeze panel stood on the screen after a resize, over a living player,
-since the layout names it visible. *Observed* 2026-12-26 on a snakewater match with a custom HUD, "YOU WERE KILLED BY %KILLERNAME%"; gone in the same play after. *Not here*: the resets of the win panels, the
-timers' deltas, the control points' pulse and the player panels. Tests: `Frame_AfterAResize_LeavesTheFreezePanelDown`, `BeginFrame_TwoSchemes_FillsTheFontsOfBothAgain`, `BeginFrame_AHundredSizes_MakesNoMoreHandles`,
-`Frame_AfterAResize_MeasuresTheFontIconsAgain`, `Refresh_OtherScriptsAndABiggerFont_UpdatesWhatIsHeldAndAddsNothing`, `SetFont_TheSameHandleWithABiggerFont_MeasuresTheTextAgain`; each seen to fail.
+And `gHUD.ResetHUD()` ends the reload (`baseviewport.cpp:753`; `hud_msg.cpp:29-45`): every animation dropped, the elements reset, what they began run to its end. Without it the freeze panel stood on the
+screen after a resize, over a living player, since the layout names it visible. *Observed* 2026-12-26 on a snakewater match with a custom HUD, "YOU WERE KILLED BY %KILLERNAME%"; gone in the same play after.
+*Here*: the class panel, the match status with its timer and team bar, the KOTH timers, the flag panel, robot destruction, Pass Time's ball, training and the freeze panel. *Not here*, as a `Reset` of
+theirs is not ported: `CHudMessage` (`message.cpp:232`), the escort panels and the capture bar (`tf_hud_objectivestatus.cpp:121-134`), the control point icons, target ID, damage indicator, health, ammo,
+weapon selection, menu, close caption, hints, the stat panel, annotations, the win panels and the spectator's glows. The spectator bar's `Reset` is a viewport panel's, which `ResetHUD` does not reach.
+
+**While paused** a new size, or `cl_hud_minmode` turned, ends in the HUD's own pre-roll instead (D279, D275): the picture stays what it was, made for the new size. A movie's pictures keep the size of the first
+(`ViewerSession.Movie.cs`), so a window resized while one records reloads nothing; a HUD picked then is in the next picture whole, which only takes longer to make (*read here*, not tried).
+
+Tests: `Frame_AfterAResize_LeavesTheFreezePanelDown`, `Frame_AfterAResize_RunsWhatTheResetsBeginToItsEnd`, `Overlay_ANewSizeWhilePaused_KeepsWhatTheHudShowed`, `BeginFrame_TwoSchemes_FillsTheFontsOfBothAgain`, `BeginFrame_AHundredSizes_MakesNoMoreHandles`,
+`Frame_AfterAResize_MeasuresTheFontIconsAgain`, `Refresh_OtherScriptsAndABiggerFont_UpdatesWhatIsHeldAndAddsNothing`, `SetFont_TheSameHandleWithABiggerFont_MeasuresTheTextAgain`; each seen to fail. No test can show three of the resets missing: Pass Time's and the KOTH timers' index are reset by the scheme just applied, and
+robot destruction begins the animation the flag panel begins too.
 
 **No frame uses the fonts while a map read loads the HUD on its worker**: every HUD frame is built in `ViewerSession.RenderFrame`, which returns while `ReadingMap`, and a scrub's in
 `ViewerPresenter.ShowMoment`, which does too.
@@ -50942,8 +50950,10 @@ resize it was half the new HUD: the new layout over the old panels, the first HU
 refills its glyphs. Only `ReloadSchemes` (`0x18000f460`) reads the files, a developer's key (`Frame.cpp:2164-2173`), and no reload adds an icon (`hud.cpp:825`).
 
 **Fixed**: the frame after a choice starts the HUD anew, as a restart would: surface, fonts, icons, layout, scripts and textures. The first HUD's fonts and font files are given back to Windows, since two HUDs may
-have one face in two files. What was on it, the chat and the kill feed, is heard again by the HUD's own pre-roll (D275). A choice made during a seek waits for its landing.
-Test: `Overlay_AfterAnotherHudIsChosen_IsWhollyThatHudWithTheSameChat`, seen to fail in each of its three parts.
+have one face in two files. What was on it, the chat and the kill feed, is heard again by the HUD's own pre-roll (D275), as far back as that reaches. A choice made during a seek waits for its landing, and
+until then the first HUD reads its own files.
+Tests: `Overlay_AfterAnotherHudIsChosen_IsWhollyThatHudWithTheSameChatAndFeed`, `Overlay_AHudChosenDuringASeek_WaitsForTheLanding`, seen to fail in each of their parts. No test reaches the textures the
+first HUD had on the device (`_vguiResolverDevice`), which needs one; the play below did.
 *Observed* 2026-12-26 on a snakewater match: the stock HUD, then another picked from the menu, whole in the picture ten seconds later with the kill still in its feed; then the window enlarged, where its
 fonts, icons, chat and control points have the new size. The stock HUD enlarged alike is right too. Not seen: a kill's weapon icon after a resize, none fell in the pictures.
 

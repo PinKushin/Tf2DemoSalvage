@@ -330,6 +330,17 @@ public sealed class TfTeamStatus : VguiEditablePanel
     /// <summary>`m_PlayerPanels`.</summary>
     public IReadOnlyList<TfTeamStatusPlayerPanel> PlayerPanels => _panels;
 
+    /// <summary>`Reset` (:499): each player's panel, and a layout.</summary>
+    public void Reset()
+    {
+        foreach (TfTeamStatusPlayerPanel panel in _panels)
+        {
+            panel.Reset();
+        }
+
+        InvalidateLayout();
+    }
+
     /// <summary>`ShouldDraw` (:512): a local player on a game team, with the match HUD.</summary>
     /// <param name="state">The game state.</param>
     /// <returns>Whether it draws.</returns>

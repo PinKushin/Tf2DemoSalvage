@@ -145,6 +145,14 @@ public sealed class TfHudMatchStatus : VguiEditablePanel, IHudElement
     /// <returns>Whether it draws.</returns>
     public bool ShouldDraw(HudState state) => state.Rules.ShowMatchSummary || !HudVisibility.IsHidden(state, HiddenBits);
 
+    /// <summary>`Reset` (:323): the timer's and the teams'. Its `SetPanelsVisible` is run by the scheme just applied.</summary>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    public void Reset(float curTime)
+    {
+        TimePanel.Reset(curTime);
+        TeamStatus.Reset();
+    }
+
     /// <inheritdoc/>
     public override void ApplySchemeSettings(VguiContext context)
     {
@@ -626,6 +634,19 @@ public sealed class TfHudTimeStatus : VguiEditablePanel
         SetExtraTimePanels(HudViewport.Of(this)?.State ?? default);
     }
 
+    /// <summary>How many deltas are kept, for a test.</summary>
+    internal int Added => Array.FindAll(_deltas, static delta => delta.DieTime > 0f).Length;
+
+    /// <summary>`Reset` (tf_time_panel.cpp:607): no timer and no delta, and a think in 0.05 s.</summary>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    public void Reset(float curTime)
+    {
+        _nextThink = curTime + 0.05f;
+        TimerIndex = 0;
+        _deltaHead = 0;
+        Array.Clear(_deltas);
+    }
+
     /// <summary>`ShouldUseMatchHUD()`, as the parent decided it.</summary>
     public bool UseMatchHud { get; set; } = true;
 
@@ -812,7 +833,7 @@ public sealed class TfHudTimeStatus : VguiEditablePanel
     public void RefreshExtraTimePanels() => SetExtraTimePanels(HudViewport.Of(this)?.State ?? default);
 
     /// <summary>`SetTimeAdded` (:390): a delta for the timer shown, while there is a local player.</summary>
-    private void SetTimeAdded(int timer, int seconds, float curTime, bool hasLocalPlayer)
+    internal void SetTimeAdded(int timer, int seconds, float curTime, bool hasLocalPlayer)
     {
         if (TimerIndex != timer || seconds == 0 || !hasLocalPlayer)
         {

@@ -76,9 +76,12 @@ public sealed class VguiSurfaceHost(
     /// <summary>Starts a frame: the fonts made again and a new list when the screen changed size, and the list emptied.</summary>
     /// <param name="wide">The screen's width.</param>
     /// <param name="tall">Its height.</param>
-    public void BeginFrame(int wide, int tall)
+    /// <returns>Whether the screen had another size before.</returns>
+    public bool BeginFrame(int wide, int tall)
     {
-        if (_list is null || (Wide, Tall) != (wide, tall))
+        bool resized = _list is not null && (Wide, Tall) != (wide, tall);
+
+        if (_list is null || resized)
         {
             (Wide, Tall) = (wide, tall);
             _fonts.ClearAllFonts();
@@ -92,6 +95,7 @@ public sealed class VguiSurfaceHost(
         }
 
         _list.Clear();
+        return resized;
     }
 
     /// <summary>Gives back every font and font file. The surface is of one HUD's files, and ends with it.</summary>

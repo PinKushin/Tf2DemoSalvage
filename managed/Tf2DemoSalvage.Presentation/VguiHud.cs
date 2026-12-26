@@ -278,6 +278,8 @@ public sealed class VguiHud
     private void Reload(bool minMode)
     {
         _minMode = minMode;
+        _resetOwed |= _context is not null;
+        Reloads += _context is null ? 0 : 1;
         VguiContext context = _host.LoadScheme(SchemePath);
         _context = context;
         (Viewport.Wide, Viewport.Tall) = (_host.Wide, _host.Tall);
@@ -308,18 +310,36 @@ public sealed class VguiHud
     }
 
     /// <summary>
-    /// `gHUD.ResetHUD()`, the last thing `CBaseViewport::ReloadScheme` does (baseviewport.cpp:753), of the elements whose `Reset` is here: the layout
-    /// it has just read makes every panel visible that it names so, the freeze panel's own among them.
+    /// `CHud::ResetHUD` (hud_msg.cpp:29-45), the last thing `CBaseViewport::ReloadScheme` does (baseviewport.cpp:753): every animation dropped, the
+    /// elements' `Reset`, and what those began run to its end at once. The layout just read makes every panel visible that it names so, the freeze
+    /// panel's own among them. *Not here:* the elements RISKS B1060 names, whose `Reset` is not ported.
     /// </summary>
     private void ResetHud(HudState state)
     {
+        Viewport.Animations.CancelAllAnimations();
         PlayerStatus.PlayerClass.Reset(state.CurTime);
+        MatchStatus.Reset(state.CurTime);
+        KothTimeStatus.BluePanel.Reset(state.CurTime);
+        KothTimeStatus.RedPanel.Reset(state.CurTime);
+        ObjectiveStatus.Passtime.BallStatus.Reset();
+        ResetSeekToo(state);
+        Viewport.Animations.RunAllAnimationsToCompletion();
+    }
+
+    /// <summary>The resets a seek runs as they are: the flag panel, robot destruction (tf_hud_objectivestatus.cpp:114-144), training and the freeze panel.</summary>
+    private void ResetSeekToo(HudState state)
+    {
         ObjectiveStatus.FlagPanel.Reset(state);
         ObjectiveStatus.RobotDestruction?.Reset();
-        ObjectiveStatus.Passtime.BallStatus.Reset();
         ObjectiveStatus.Training.Reset();
         FreezePanel.Reset();
     }
+
+    /// <summary>Whether a reload's `ResetHUD` is still to run: a level's load reloads with no state to reset by, and the next frame does it.</summary>
+    private bool _resetOwed;
+
+    /// <summary>How often the scheme was loaded again.</summary>
+    internal int Reloads { get; private set; }
 
     /// <summary>`cl_hud_minmode`, whose change reloads the scheme (clientmode_tf.cpp:284-287).</summary>
     private const string MinModeConVar = "cl_hud_minmode";
@@ -375,13 +395,13 @@ public sealed class VguiHud
 
         if (Stale(minMode))
         {
-            bool again = _context is not null;
             Reload(minMode);
+        }
 
-            if (again)
-            {
-                ResetHud(state);
-            }
+        if (_resetOwed)
+        {
+            _resetOwed = false;
+            ResetHud(state);
         }
 
         if (reset)
@@ -427,10 +447,8 @@ public sealed class VguiHud
                 VoiceStatus.Replay(SpeakingAt, VoiceStatus.ReplayFrom(SpeakingAt, first, at, voices.Interval), at, voices.Interval, state.CurTime);
             }
 
-            // `CTFHudObjectiveStatus::Reset` (tf_hud_objectivestatus.cpp:114-144), in its order: the flag panel, robot
-            // destruction, then Pass Time, whose ball status guesses its state again. The training panel's own `Reset`
-            // (tf_hud_training.cpp:157) is `CHudElement`'s, reached from `CHud::ResetHUD`.
-            ObjectiveStatus.FlagPanel.Reset(state);
+            // As `ResetHUD` runs them, but for Pass Time, whose ball status guesses its state at once.
+            ResetSeekToo(state);
 
             // The countdowns' announcer lines: a seek spends the ones the skipped ticks would have played.
             ArenaCapPointCountdown.SeekLanded = true;
@@ -439,10 +457,8 @@ public sealed class VguiHud
             {
                 icon.Countdown.SeekLanded = true;
             }
-            ObjectiveStatus.RobotDestruction?.Reset();
+
             ObjectiveStatus.Passtime.BallStatus.SeekReset(state);
-            ObjectiveStatus.Training.Reset();
-            FreezePanel.Reset();
 
             // `ShowPanel` reads the viewport's state.
             Viewport.SetState(state);

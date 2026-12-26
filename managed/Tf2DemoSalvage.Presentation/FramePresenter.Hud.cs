@@ -430,8 +430,13 @@ public sealed partial class FramePresenter
         host.Shutdown();
         (_vguiHost, _vguiHud, _vguiTools) = (null, null, null);
         (_hudScripts, _hudHooks, _vguiResolverDevice) = (null, null, null);
+        _hudDrawn = false;
         _hudApproximate = true;
+        _hudAnewAt = System.Diagnostics.Stopwatch.GetTimestamp();
     }
+
+    /// <summary>When another HUD was begun, for the line that says what it took; 0 once said.</summary>
+    private long _hudAnewAt;
 
     /// <summary>The HUD, its host and its material loads, made once per window and chosen HUD.</summary>
     private (VguiMaterialLoads<MapTexture> Loads, VguiSurfaceHost Host, VguiHud Hud) HudOf(HudWindow window)
@@ -445,14 +450,16 @@ public sealed partial class FramePresenter
 
         // TF2's stock HUD by default (D193): a HUD in `custom/` is the user's to choose, not one the viewer picks up.
         // One decode per sheet: the load-time size query keeps the texture and the renderer's first draw takes it (B595 part 6).
-        VguiMaterialLoads<MapTexture> loads = _vguiLoads ?? new VguiMaterialLoads<MapTexture>(ResolveVguiMaterial, HudArchives);
+        // All of the files this HUD was made from: one chosen while a seek runs waits, and this one draws on until then.
+        GameArchives? files = _hudFiles;
+        VguiMaterialLoads<MapTexture> loads = _vguiLoads ?? new VguiMaterialLoads<MapTexture>(ResolveVguiMaterial, () => _hudFiles);
         VguiSurfaceHost host = _vguiHost ?? new VguiSurfaceHost(
-            path => HudArchives()?.Read(path),
-            path => HudArchives()?.FullPathOnDisk(path),
+            path => files?.Read(path),
+            path => files?.FullPathOnDisk(path),
             window.Gdi,
             new VguiTextureSizes(
                 material => loads.Load(material) is { } texture ? (texture.MappingWidth, texture.MappingHeight) : (0, 0),
-                HudArchives).Size);
+                () => files).Size);
         VguiHud hud = _vguiHud ?? new VguiHud(host, _models) { CarryBefore = CarryBefore, Spectating = window.Spectating };
 
         return (loads, host, hud);
@@ -509,7 +516,8 @@ public sealed partial class FramePresenter
     /// <param name="game">The open install.</param>
     private void WireHud(VguiHud hud, GameContent game)
     {
-        _hudScripts ??= new TfWeaponData(path => HudArchives()?.Read(path));
+        GameArchives? files = _hudFiles;
+        _hudScripts ??= new TfWeaponData(path => files?.Read(path));
 
         if (_hudHooks is null && game.Weapons.Items is { } items)
         {
@@ -596,7 +604,7 @@ public sealed partial class FramePresenter
             return _vguiHost.List;
         }
 
-        _vguiHost.BeginFrame(_overlay.ViewportWidth, _overlay.ViewportHeight);
+        bool resized = _vguiHost.BeginFrame(_overlay.ViewportWidth, _overlay.ViewportHeight);
         WireHud(_vguiHud, game);
         partAt = Part("hud setup", partAt);
         _vguiHud.Viewport.ParticleSystems = _overlay.Loaded?.Assets?.ParticleSystemsByName;
@@ -626,6 +634,10 @@ public sealed partial class FramePresenter
             // reverse play is running under D276's policy, whose frames take the cheap reset; the first frame after it runs the
             // pre-roll once, reset or not.
             bool exact = (_overlay.ReverseHud ?? ExactWhenStopped.Instance).PreRolls(_overlay.Reversing);
+
+            // **A paused frame stays the picture it was** (D279), and a new size's `ResetHUD` empties what only playing on fills again: the HUD is
+            // then what a seek to its own tick draws. Playing, it resets as TF2's does.
+            _hudApproximate |= _animationHeld && resized;
 
             if (_hudEvents.Resets(hudTick, HudEventFeed.Interval(demo.IntervalPerTick)) || (_hudApproximate && exact))
             {
@@ -657,6 +669,8 @@ public sealed partial class FramePresenter
             _vguiHud.Chat.History.SetText(null);
         }
 
+        int reloads = _vguiHud.Reloads;
+
         try
         {
             _vguiHud.Frame(
@@ -670,6 +684,9 @@ public sealed partial class FramePresenter
         {
             _hudReplaying = false;
         }
+
+        // `cl_hud_minmode` turned while paused is known only once the frame has read it: the next one owes what a new size's does.
+        _hudApproximate |= _animationHeld && _vguiHud.Reloads != reloads;
 
         partAt = Part("hud frame", partAt);
         _vguiTools.Frame(
@@ -692,6 +709,13 @@ public sealed partial class FramePresenter
         Parts?.Add("hud forkable", _forkableLast);
         _hudDrawn = true;
 
+        if (_hudAnewAt != 0)
+        {
+            _renderLog.LogInformation(
+                "{Message}", $"another hud begun and drawn in {System.Diagnostics.Stopwatch.GetElapsedTime(_hudAnewAt).TotalMilliseconds:0} ms, its pre-roll included");
+            _hudAnewAt = 0;
+        }
+
         return _vguiHost.List;
     }
 
@@ -712,7 +736,7 @@ public sealed partial class FramePresenter
 
     /// <summary>A VGUI material's texture, from the install — `DrawSetTextureFile`.</summary>
     private MapTexture? ResolveVguiMaterial(string material) =>
-        HudArchives() is { } archives
+        _hudFiles is { } archives
             ? MapAssets.ResolveVguiMaterial(_renderLog, material, PakFile.Read(ReadOnlyMemory<byte>.Empty), archives, MaximumVguiTextureSize)
             : null;
 

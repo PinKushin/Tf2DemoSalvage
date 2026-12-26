@@ -136,6 +136,31 @@ public sealed class VguiHudResizeConformanceTests
         hud.FreezePanel.Visible.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// `CHud::ResetHUD` (hud_msg.cpp:29-45) at the end of the reload: the class panel's reset begins `HudSpyDisguiseHide` and the flag panel's
+    /// `FlagOutlineHide`, five seconds long in these scripts, and both are over in the same frame (`RunAllAnimationsToCompletion`); training's goal is
+    /// emptied, and the timer's added seconds are gone.
+    /// </summary>
+    [Test]
+    public void Frame_AfterAResize_RunsWhatTheResetsBeginToItsEnd()
+    {
+        VguiSurfaceHost host = Host(new OwnedGdi());
+        VguiHud hud = new(host, new EntityModelSet());
+        host.BeginFrame(640, 480);
+        hud.Frame(Speaking("Ab"));
+        hud.VoiceStatus.GetFloat("alpha").ShouldBe(255f, "the control: nothing has begun them");
+        hud.Crosshair.GetFloat("alpha").ShouldBe(255f);
+        hud.ObjectiveStatus.Training.SetDialogVariable("goal", "win");
+        hud.MatchStatus.TimePanel.SetTimeAdded(0, 30, curTime: 0f, hasLocalPlayer: true);
+        hud.MatchStatus.TimePanel.Added.ShouldBe(1);
+
+        host.BeginFrame(1280, 960);
+        hud.Frame(Speaking("Ab"));
+
+        (hud.VoiceStatus.GetFloat("alpha"), hud.Crosshair.GetFloat("alpha"), hud.ObjectiveStatus.Training.DialogVariable("goal"), hud.MatchStatus.TimePanel.Added)
+            .ShouldBe((40f, 60f, string.Empty, 0));
+    }
+
     private static HudState Speaking(string name) =>
         new(true, true, 0, 100, true, 100, 150, 1f, 2, LocalIndex: 1, Players: [])
         {
@@ -156,6 +181,11 @@ public sealed class VguiHudResizeConformanceTests
             [ClientScheme] = Scheme(12),
             [ChatScheme] = Scheme(20),
             ["scripts/HudLayout.res"] = """ x { HudVoiceStatus { "fieldName" "HudVoiceStatus" "visible" "1" "enabled" "1" "wide" "145" "tall" "400" } FreezePanel { "fieldName" "FreezePanel" "visible" "1" "enabled" "1" } } """,
+            ["scripts/hudanimations_manifest.txt"] = "x { file scripts/a.txt }",
+            ["scripts/a.txt"] = """
+                event HudSpyDisguiseHide { Animate HudVoiceStatus Alpha "40" Linear 0.0 5.0 }
+                event FlagOutlineHide { Animate HudCrosshair Alpha "60" Linear 0.0 5.0 }
+                """,
             ["scripts/hud_textures.txt"] =
                 """ "sprites/640_hud" { TextureData { "voice_player" { "file" "voice/icntlk_pl" "x" "0" "y" "0" "width" "32" "height" "32" } "plus" { "font" "Default" "character" "+" } } } """,
         };

@@ -19,7 +19,8 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | Export a demo to text and compile it back | none found | `ExportThenCompile_OpenDemo_RebuildsItsBytes` |
 | A demo decompiled to a text trace | ROADMAP Phase 1 | `Main_WithTraceAndAnOutputPath_WritesTheTraceFormatToTheGivenFile` |
 | A chosen HUD is kept | D91 | `SaveThenLoad_ACustomHudPath_KeepsTheChosenHud` |
-| Another HUD is drawn as soon as it is picked, the chat and the kill feed with it; TF2 needs a restart | D193, B1062 | `Overlay_AfterAnotherHudIsChosen_IsWhollyThatHudWithTheSameChat` |
+| Another HUD is drawn as soon as it is picked, with the chat and the kill feed as far back as the HUD's reach; TF2 needs a restart | D193, B1062 | `Overlay_AfterAnotherHudIsChosen_IsWhollyThatHudWithTheSameChatAndFeed` |
+| A paused HUD stays what it was when the window changes size or `cl_hud_minmode` turns; TF2 resets it | D279, B1060 | `Overlay_ANewSizeWhilePaused_KeepsWhatTheHudShowed` |
 | A rewind during a forward seek | D246 | `Rewind_DuringAForwardSeek_ShowsItsTick` |
 | Reverse play | D246 | `Advance_ANegativeTimeScale_PlaysBackwards` |
 | Scrubbing | D217 | `Scrub_ToATick_SeeksTheClockAndReportsTheMomentWithoutPlaying` |
