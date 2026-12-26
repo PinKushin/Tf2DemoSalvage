@@ -36,6 +36,7 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// <param name="VirtualEdges">
 /// **Each edge word's bit 31, per triangle and slot** (B369), read the same way by `FUN_1800b2460` for an edge feature. Null likewise.
 /// </param>
+[Core.Scene.SharedByCopies]
 public readonly record struct PhysicsLedge(
     IReadOnlyList<Vector3> Points,
     IReadOnlyList<(int A, int B, int C)> Triangles,

@@ -221,8 +221,7 @@ public sealed partial class EntityModelSet
     /// composes a child onto its parent with no reference to whether the parent is drawn (`c_baseentity.cpp:4393`).
     /// A parent missing from the child's pass gave it its LOCAL pose, which is B551 again.
     ///
-    /// **They live until the next call, and nothing else ends them.** `MomentScene` calls this every frame; a seek's
-    /// corpse replay (`AdvanceCorpsesAlone`) simulates at its own tick in between and neither claims nor clears them.
+    /// **They live until the next call, and nothing else ends them.** `MomentScene` calls this every frame.
     /// </remarks>
     public void PlaceFrame(IEnumerable<SceneProp> props)
     {

@@ -23,7 +23,7 @@ public static class HostTicks
     /// <param name="path">The demo, read once.</param>
     /// <param name="game">The install, for the level's model facts.</param>
     /// <param name="clientConVars">The watcher's own cvars, as the viewer's list reads them; null for defaults.</param>
-    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?, Func{string, string?}?, IClientSounds?, ValueTuple{GameContent, IPlayerAppearance}?, IClientFrameStep?, OwnPrediction?, Func{int, float}?, Func{string, SceneTaunt?}?)"/>.</returns>
+    /// <returns>As <see cref="Frames(byte[], IModelFacts?, ClientInterp, ITempEntityReceiver?, Func{string, string?}?, IClientSounds?, ValueTuple{GameContent, IPlayerAppearance}?, IClientFrameStep?, OwnPrediction?, Func{int, float}?, Func{string, SceneTaunt?}?, IClientFrameStep?)"/>.</returns>
     public static IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(string path, GameContent game, Func<string, string?>? clientConVars = null)
     {
         byte[] file = File.ReadAllBytes(path);
@@ -48,6 +48,7 @@ public static class HostTicks
     /// <param name="prediction">The recorder's prediction, as the viewer's list has it; null for none.</param>
     /// <param name="ticksPerFrame">How many ticks long a numbered frame is, as a viewer's frames are not one; null for one.</param>
     /// <param name="scenes">What each scene file holds, which a taunt is played from; null plays none.</param>
+    /// <param name="physics">The client's physics (`ClientEntityList.Physics`); null for none.</param>
     /// <returns>The host and its frame state. The host is disposed when the walk ends.</returns>
     /// <exception cref="InvalidOperationException">
     /// A frame's tick is neither the one after the last nor the 0 a <c>dem_synctick</c> restarts at, so the walk skipped.
@@ -69,7 +70,8 @@ public static class HostTicks
         IClientFrameStep? thrown = null,
         OwnPrediction? prediction = null,
         Func<int, float>? ticksPerFrame = null,
-        Func<string, SceneTaunt?>? scenes = null)
+        Func<string, SceneTaunt?>? scenes = null,
+        IClientFrameStep? physics = null)
     {
         DemoHeader header = DemoHeader.Parse(file);
 
@@ -81,6 +83,7 @@ public static class HostTicks
                 TempEntities = effects,
                 ClientSounds = sounds,
                 ClientTempModels = thrown,
+                Physics = physics,
                 Install = () => facts,
                 ClientConVars = clientConVars,
                 ClassModel = playerClass => players?.Game.Classes?.Model(playerClass),

@@ -187,6 +187,126 @@ public sealed class StateCopyTests
         copy.First.ShouldNotBeSameAs(shared);
     }
 
+    private class Rooted(List<int> kept)
+    {
+        private readonly List<int> _kept = kept;
+
+        public List<int> Kept => _kept;
+    }
+
+    private sealed class Branched(List<int> kept, (int At, List<int>? Of)? maybe, IReadOnlyList<int> read) : Rooted(kept)
+    {
+        public (int At, List<int>? Of)? Maybe { get; } = maybe;
+
+        public IReadOnlyList<int> Read { get; } = read;
+    }
+
+    /// <summary>What a type hides is followed too: a base's private field, one only its constructor writes, a struct that may be absent and an interface.</summary>
+    [Test]
+    public void Of_FieldsOfEveryKind_AreEachTheCopys()
+    {
+        List<int> list = [1];
+        Branched original = new(list, (2, list), list);
+
+        Branched copy = StateCopy.Of(original, new HashSet<object>());
+        Branched without = StateCopy.Of(new Branched(list, null, list), new HashSet<object>());
+
+        copy.Kept.ShouldNotBeSameAs(list);
+        copy.Kept.ShouldBe([1]);
+        (copy.Maybe!.Value.At, ReferenceEquals(copy.Maybe.Value.Of, copy.Kept), ReferenceEquals(copy.Read, copy.Kept)).ShouldBe((2, true, true));
+        without.Maybe.ShouldBeNull();
+
+        (int, List<int>)?[] slots = StateCopy.Of(new (int, List<int>)?[] { null, (3, list) }, new HashSet<object>());
+        (slots[0] is null, slots[1]!.Value.Item1, ReferenceEquals(slots[1]!.Value.Item2, list)).ShouldBe((true, 3, false));
+    }
+
+    /// <summary>
+    /// B1064: the snapshots' spacing takes what a copy allocates for what it holds, so ten thousand entries of a table are their 240 KB and the list they all name,
+    /// and no box for any.
+    /// </summary>
+    [Test]
+    public void Of_AnArrayOfStructsThatNameSomething_AllocatesWhatItHolds()
+    {
+        List<int> named = [1];
+        (long, List<int>, long)[] table = [.. Enumerable.Repeat((1L, named, 2L), 10_000)];
+        HashSet<object> none = [];
+        StateCopy.Of(table, none);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        (long, List<int>, long)[] copy = StateCopy.Of(table, none);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        copy[9_999].Item2.ShouldBeSameAs(copy[0].Item2);
+        copy[0].Item2.ShouldNotBeSameAs(named);
+        allocated.ShouldBeInRange(240_000, 245_000);
+    }
+
+    private sealed class Link
+    {
+        public Link? Next { get; set; }
+
+        public int At { get; init; }
+    }
+
+    /// <remarks>
+    /// **A chain is copied however long it is** (B1037): a physics environment's pairs lead from one to the next, and a copier that called itself for
+    /// each ran out of stack.
+    /// </remarks>
+    [Test]
+    public void Of_AChainOfTwoHundredThousand_CopiesItToTheEnd()
+    {
+        Link first = new() { At = 0 };
+        for (Link last = first; last.At < 200_000; last = last.Next)
+        {
+            last.Next = new Link { At = last.At + 1 };
+        }
+
+        Link end = StateCopy.Of(first, new HashSet<object>());
+        while (end.Next is { } next)
+        {
+            next.At.ShouldBe(end.At + 1);
+            end = next;
+        }
+
+        end.At.ShouldBe(200_000);
+    }
+
+    [CopiesItsDelegates]
+    private sealed class Teller
+    {
+        public int Told { get; set; }
+
+        public Action? Ask { get; set; }
+
+        public void Tell() => Told++;
+    }
+
+    private sealed class Outsider
+    {
+        public int Told { get; set; }
+
+        public void Tell() => Told++;
+    }
+
+    /// <remarks>
+    /// **A copy's delegate calls the copy where its type says so, and the original's owner where it does not** (B1037): one handed in from outside,
+    /// as a presenter hands one in, is an input.
+    /// </remarks>
+    [Test]
+    public void Of_ADelegateToAPartOfTheCopy_CallsTheCopysPart()
+    {
+        Outsider outsider = new();
+        Teller first = new();
+        Teller second = new() { Ask = first.Tell };
+        first.Ask = outsider.Tell;
+
+        Teller[] copy = StateCopy.Of(new[] { first, second }, new HashSet<object>());
+        copy[1].Ask!();
+        copy[0].Ask!();
+
+        (first.Told, copy[0].Told, outsider.Told).ShouldBe((0, 1, 1));
+    }
+
     private sealed class Viewer
     {
         public ReadOnlyMemory<byte> Slice { get; set; }
@@ -214,6 +334,187 @@ public sealed class StateCopyTests
     {
         Should.Throw<NotSupportedException>(() =>
             StateCopy.Of(new Viewer { Grid = Array.CreateInstance(typeof(object), 1, 1) }, new HashSet<object>()));
+    }
+
+    private sealed class Clock
+    {
+        public int Now { get; set; }
+    }
+
+    private sealed class Stone(Clock clock)
+    {
+        public Clock Clock { get; } = clock;
+
+        public float Weight { get; set; }
+
+        public Stone? Next { get; set; }
+
+        public Stone?[] Near { get; set; } = [];
+
+        public (int Many, Stone? Which) Leaning { get; set; }
+    }
+
+    private sealed class Quarry
+    {
+        public Clock Clock { get; } = new();
+
+        public List<Stone> Stones { get; } = [];
+
+        public Dictionary<int, (Stone Stone, double At)> Marked { get; } = [];
+    }
+
+    private static readonly HashSet<object> None = [];
+
+    /// <remarks>
+    /// B1064: everything in a physics environment names its clock, which each step moves. What names it and is itself unchanged is the whole snapshot's in
+    /// every later one, and each still resumes to its own time. The control is the stone that did change.
+    /// </remarks>
+    [Test]
+    public void Since_AStoneWhoseClockAloneMoved_IsTheWholeOnesAndResumesToItsOwnTime()
+    {
+        Quarry quarry = new();
+        quarry.Stones.AddRange([new Stone(quarry.Clock) { Weight = 1f }, new Stone(quarry.Clock) { Weight = 2f }]);
+        StateCopy.Whole? whole = null;
+        Quarry first = StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? none);
+        quarry.Clock.Now = 7;
+        quarry.Stones[1].Weight = 3f;
+
+        Quarry second = StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? changes);
+
+        none.ShouldBeNull("the first is whole");
+        second.ShouldNotBeSameAs(first);
+        second.Stones.ShouldBeSameAs(first.Stones);
+        changes.ShouldNotBeNull().Instead.Keys.ShouldBe([first, first.Clock, first.Stones[1]], ignoreOrder: true);
+        (Quarry then, Quarry now) = (StateCopy.Resume(first, None, none), StateCopy.Resume(second, None, changes));
+        (then.Clock.Now, now.Clock.Now).ShouldBe((0, 7));
+        then.Stones.Select(static stone => stone.Weight).ShouldBe([1f, 2f]);
+        now.Stones.Select(static stone => stone.Weight).ShouldBe([1f, 3f]);
+        now.Stones.ShouldAllBe(stone => ReferenceEquals(stone.Clock, now.Clock));
+        now.Stones[0].ShouldNotBeSameAs(quarry.Stones[0]);
+    }
+
+    /// <remarks>
+    /// The oracle, over whatever happens to a graph: three hundred rounds of changes at random, a snapshot after each. Every one hashes as the graph it was
+    /// taken of did, and so does what is resumed from it, then and at the end, when all the others have been taken. The controls: most are not whole, more
+    /// than one is, and the graph's hash changes from round to round.
+    /// </remarks>
+    [Test]
+    public void Since_AGraphChangedAtRandom_HoldsEachMomentToTheEnd()
+    {
+        Random random = new(1064);
+        Quarry quarry = new();
+        quarry.Stones.AddRange(Enumerable.Range(0, 60).Select(_ => new Stone(quarry.Clock)));
+        StateCopy.Whole? whole = null;
+        List<(string Hash, Quarry Snapshot, StateCopy.Changes? Changes)> taken = [];
+
+        for (int round = 0; round < 300; round++)
+        {
+            quarry.Clock.Now++;
+            for (int change = random.Next(5); change > 0; change--)
+            {
+                Change(quarry, random);
+            }
+
+            string hash = StateCopy.Digest(quarry, None);
+            Quarry snapshot = StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? changes);
+            taken.Add((hash, snapshot, changes));
+            StateCopy.Digest(StateCopy.Resume(snapshot, None, changes), None).ShouldBe(hash, $"round {round}");
+        }
+
+        foreach ((string hash, Quarry snapshot, StateCopy.Changes? changes) in taken)
+        {
+            StateCopy.Digest(snapshot, None, changes: changes).ShouldBe(hash);
+            StateCopy.Digest(StateCopy.Resume(snapshot, None, changes), None).ShouldBe(hash);
+        }
+
+        taken.Count(static one => one.Changes is null).ShouldBeInRange(2, 100, "the control: a new whole one when the old is worn, and seldom");
+        taken.Select(static one => one.Hash).Distinct().Count().ShouldBe(300, "the control");
+    }
+
+    /// <remarks>
+    /// B1037 review 3: all of it changes right after a whole one, as when a round starts again. The next is whole, and those after it small once more,
+    /// where that first large one was taken for what always changes and was paid again each time. The control: a small first one leaves the whole one be.
+    /// </remarks>
+    [TestCase(1, false)]
+    [TestCase(60, true)]
+    public void Since_MostOfItChangedAtOnce_TakesTheNextWhole(int changed, bool renewed)
+    {
+        Quarry quarry = new();
+        quarry.Stones.AddRange(Enumerable.Range(0, 60).Select(_ => new Stone(quarry.Clock)));
+        StateCopy.Whole? whole = null;
+        StateCopy.Since(quarry, None, ref whole, out _);
+        quarry.Stones.Take(changed).ToList().ForEach(static stone => stone.Weight = 5f);
+
+        StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? large);
+        large.ShouldNotBeNull("the control: this one is a part").Instead.Count.ShouldBe(changed + 1);
+        StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? next);
+        (next is null).ShouldBe(renewed);
+        StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? after);
+        after.ShouldNotBeNull().Instead.Count.ShouldBeLessThan(3);
+    }
+
+    /// <remarks>An `[InlineArray]` shows reflection its first element alone, so the digest saw one of a player's 32 ammo counts (B1037 review 3).</remarks>
+    [Test]
+    public void Digest_OfAnInlineArray_SeesEverySlot()
+    {
+        AmmoCounts none = default;
+        HashSet<string> seen = [StateCopy.Digest(new object[] { none }, None)];
+
+        for (int slot = 0; slot < ClientEntity.MaxAmmoSlots; slot++)
+        {
+            AmmoCounts one = default;
+            one[slot] = 1;
+            object[] held = [one];
+            seen.Add(StateCopy.Digest(held, None)).ShouldBeTrue($"slot {slot}");
+            StateCopy.Digest(StateCopy.Of(held, None), None).ShouldBe(StateCopy.Digest(held, None));
+        }
+    }
+
+    private static void Change(Quarry quarry, Random random)
+    {
+        Stone Any() => quarry.Stones[random.Next(quarry.Stones.Count)];
+
+        switch (random.Next(8))
+        {
+            case 0:
+                Any().Weight = random.NextSingle();
+                break;
+            case 1:
+                Any().Next = random.Next(3) == 0 ? null : Any();
+                break;
+            case 2:
+                Any().Near = [.. Enumerable.Range(0, random.Next(4)).Select(_ => Any())];
+                break;
+            case 3 when Any() is { Near.Length: > 0 } stone:
+                stone.Near[^1] = random.Next(3) == 0 ? null : Any();
+                break;
+            case 4:
+                Any().Leaning = (random.Next(3), Any());
+                break;
+            case 5:
+                quarry.Stones.Add(new Stone(quarry.Clock) { Next = Any() });
+                break;
+            case 6:
+                quarry.Stones.RemoveAt(random.Next(quarry.Stones.Count));
+                break;
+            default:
+                quarry.Marked[random.Next(6)] = (Any(), random.NextDouble());
+                break;
+        }
+    }
+
+    /// <remarks>
+    /// **A pointer is no object** (B1037 review 2): handed to the copier as one it would be read as one. No field of the host's is a pointer; this says
+    /// so of the first that is. The runtime's own box for a pointer has one, `_ptr`.
+    /// </remarks>
+    [Test]
+    public void Of_AFieldThatIsAPointer_ThrowsAndNamesIt()
+    {
+        object pointer = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(System.Reflection.Pointer));
+        Array pointers = Array.CreateInstance(typeof(int).MakePointerType(), 1);
+
+        Should.Throw<NotSupportedException>(() => StateCopy.Of(pointer, new HashSet<object>())).Message.ShouldContain("Pointer._ptr");
+        Should.Throw<NotSupportedException>(() => StateCopy.Of(pointers, new HashSet<object>())).Message.ShouldContain("Int32*[]");
     }
 
     /// <remarks>

@@ -25,7 +25,8 @@ public sealed class IvpMinList<T>
 
     private const int None = -1;
 
-    private readonly List<Entry> _entries = [];
+    // Room for one: a map's object has its broad-phase node's entry in its hull manager's, and no more (B1037).
+    private readonly List<Entry> _entries = new(1);
 
     private int _head = None;
     private int _free = None;

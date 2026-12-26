@@ -1190,7 +1190,7 @@ public sealed class MapAssets
     }
 
     /// <summary>
-    /// Concurrent because the corpse record (D181) reads and loads models over these assets on its own thread while the
+    /// Concurrent because the walk ahead's client (<see cref="CorpseBodies"/>) reads and loads models over these assets on its own thread while the
     /// window's frame does (D283 group D); its lookups read here unlocked.
     /// </summary>
     private readonly ConcurrentDictionary<string, PropModels.ModelFrames> _entityModels = new(StringComparer.OrdinalIgnoreCase);

@@ -9053,6 +9053,8 @@ Related: D172, D179.
 
 ## D181 — every corpse is simulated once, in the background, straight through; a seek is a lookup (2026-09-18)
 
+**Reversed by D305 (2026-12-26).**
+
 **Provenance: picked from offered options** (D183) — and all three missed that the corpse fade bounds a seek; see D183.
 
 **Supersedes D179's backward-seek replay** (its one-environment rule stands). Offered three ways to make a seek instant — precompute
@@ -12721,6 +12723,25 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
 - A drop that is not massive does not block a tag. This narrows D285's *nothing worse than the last release* for frame time alone;
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
+
+## D305 — the client's physics is part of the client, and a snapshot copies it: no corpse record, no replay (2026-12-26)
+
+**The lead's direction for B1037, not the owner's words:** *"TF2's client has one physics environment; so should ours … then put them in one
+world."* It follows from D283, state lives where Valve keeps it, and D270, a seek lands on what the playthrough had.
+
+**Reverses D181** (every corpse simulated once in the background, and a seek reads the record), which was *picked from offered options* and marked in question by
+D183, **and D179's backward-seek replay**. D179's one environment for every corpse stands, and now holds a map's loose props too (`ClientPhysics`).
+
+**What changed the answer:** both decisions took it that an environment cannot be copied. It can. The copier goes into each object in turn, a map's shapes are
+shared, and a copy's own delegates call the copy (finding 126). A record made ahead also cannot know a prop that this playback's shots have
+moved, so with loose props it would have been wrong and not only slow.
+
+**What it costs:** with no dead 1.4 MB a snapshot on `cp_snakewater_final1` and 5.6 MB on `cppl_gavle`, the map with the most props, and 4.1 MB on granary with 25 dead, beside about 7 MB for the rest of a
+client (*measured*, `docs/measurements/2026-12-26-one-physics-environment.md` and `2026-12-26-loose-props-heap-and-frame.md`). It first put a match's snapshots 17 seconds apart in place of 10; since the
+copier stopped boxing it was 11.5. Since a snapshot keeps only what changed since a whole one (B1064), it adds a few hundred kilobytes to one that holds a part, and 5 MB to each of the few whole ones: on `cppl_gavle` 1.1 MB
+in the mean. All but the whole ones are smaller than before it.
+The spacing of snapshots takes it into account by itself (D283 Q6). **What it gives back:** the background pass, 53 seconds of a core
+after an f12 load (D181), and the fallback for a seek past what it had reached.
 
 ## D303 — an old demo's lost models: today's by default, and a user's own old TF2 folder if they ask for it (2026-12-26)
 

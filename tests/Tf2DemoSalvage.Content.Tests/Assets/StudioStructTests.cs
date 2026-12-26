@@ -86,6 +86,8 @@ public sealed class StudioStructTests
             .ShouldBe(StudioLayout.HeaderPoseParameterCountOffset);
         header.Offset("localposeparamindex")
             .ShouldBe(StudioLayout.HeaderPoseParameterIndexOffset);
+        header.Offset("keyvalueindex").ShouldBe(StudioLayout.HeaderKeyValueIndexOffset);
+        header.Offset("keyvaluesize").ShouldBe(StudioLayout.HeaderKeyValueSizeOffset);
         header.Offset("numincludemodels").ShouldBe(StudioLayout.HeaderIncludeCountOffset);
         header.Offset("includemodelindex").ShouldBe(StudioLayout.HeaderIncludeIndexOffset);
     }

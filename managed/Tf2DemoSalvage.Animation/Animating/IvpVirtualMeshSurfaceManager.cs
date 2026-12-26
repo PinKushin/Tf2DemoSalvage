@@ -24,6 +24,7 @@ namespace Tf2DemoSalvage.Animation.Animating;
 /// *The handler's bounds are INFERRED to be the tree's bloated `m_mins`/`m_maxs`*: its slot 1 reads a 48-byte-stride engine array
 /// whose writer is not traced.
 /// </remarks>
+[Core.Scene.SharedByCopies]
 public sealed record IvpVirtualMeshSurfaceManager(PhysicsVirtualMesh Mesh, DisplacementCollisionTree Tree) : IIvpSurfaceManager
 {
     /// <summary><c>DAT_18011f000</c>, inches to metres.</summary>

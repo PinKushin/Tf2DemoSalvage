@@ -51101,7 +51101,7 @@ fonts, icons, chat and control points have the new size. The stock HUD enlarged 
 **What it takes**: the picture stands still for as long as a seek there does, since the pre-roll runs in that one frame: 5.3 seconds once on a fully loaded machine, 4.3 of them the pre-roll
 (`docs/measurements/2026-12-26-hud-text-measured-again.md`).
 
-## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
+## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — FIXED
 
 *Observed*: an orange cone by itemtest's exit stands in every picture TF2 makes of `b1023heavy` and `b1023pyro2`, and in none of ours. *Read* (the map): it is a
 `prop_physics_multiplayer` with `physicsmode` 3. *Read* (published source): at a level's start the client reads the map's own entities and makes these
@@ -51111,12 +51111,131 @@ demo carries them. *Read here*: the class is ported for gibs and thrown props (`
 `prop_physics_multiplayer`, so no map's own are read.
 
 *Exploratory* (a script over the entity lumps, not committed): 137 of the 244 maps installed here have at least one, 1,734 in all, most of them bottles, cans
-and cones. How many of those are the client's own is not counted. beta.71 was not checked.
+and cones. How many of those are the client's own is counted below. beta.71 names no `prop_physics_multiplayer` either, so it never drew them.
 
 *Fix to try*: make them at map load as the client does, with the body a thrown prop already has. One without `SF_PHYSPROP_START_ASLEEP` settles under
 gravity first (`:259`). A player's push, a bullet and a blast are later parts, and a seek has to land them where playing would. `Initialize` decides which stay (`:233-330`): the mode, asked
 once the model's box and mass are known; not one with `SF_PHYSPROP_FORCE_SERVER_SIDE`; and none when `cl_phys_props_enable` is 0 (`:181`). The same pass reads
 `func_proprrespawnzone`, which puts lost ones back.
+
+**Ported, 2026-12-25** (`ClientProps`, `MapClientProps`, `PropData`; what the engine does and the numbers are finding 126). Each host's client makes them once a map is there,
+and they stand, settle, are pushed by shots, swings and an `env_explosion`, break, fade as pieces, are drawn, and are heard to land and to
+scrape. A seek lands them where playing does. Reproduce: `client-props [map] [list]` counts what each installed map gives, and
+`client-props-play <demo> [last tick] [list]` plays one and says when all lie still.
+
+**One world with the dead, 2026-12-26** (`ClientPhysics`, D305). A corpse and a gib meet a loose prop as in TF2, whose client has one `physenv` for all three
+(`gamerules.cpp:692-717`, `ragdoll_shared.cpp:189`). The view's own corpse world, its replay after a seek and the background corpse record are gone: the environment is
+copied with the client. Tests: `ClientPhysicsConformanceTests`, `CorpsePhysicsConformanceTests`, `PhysicsWorldCopyTests`. Reproduce the cost of a copy: `physics-copy <map>`.
+
+*Observed*, 2026-12-25: `b1023heavy` at tick 3000 in his eyes beside TF2's film of the demo. The cone stands at the same place, turned the same way, with the same shine.
+A bottle and two cans stand on a crate of `cp_snakewater_final1` and a bottle lies on a floor of `cp_gullywash_final1`; those two are not compared with TF2. *Not listened to*: the knocks and
+scrapes. *Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): the 61 of `cppl_gavle` do not show in a frame, nor does a granary match's physics in six pairs of runs; in the host alone it is
+0.024 ms a frame. The first pairs, before the copier's change, had said 0.3 to 1.1. *Observed*, 2026-12-26: a medic's corpse on `cp_snakewater_final1`, falling at tick 2130 and lying at 2300, beside the
+viewer before this: the same fall and all but the same rest. Not compared with TF2.
+
+*Not carried, and why:*
+
+- **`FX_AffectRagdolls`' first line** (`fx_impact.cpp:77-78`), which leaves these be while more than one ragdoll moves: it counts `s_RagdollLRU`, which only a
+  `C_ClientRagdoll` joins (`c_baseanimating.cpp:371, 4836`). A dead player's `C_TFRagdoll` does not, so no number of them makes it hold.
+- **A corpse leaves the world with its entity** (*interpolated*). TF2 takes it out as it finishes fading, which depends on where the watcher looks (`c_tf_player.cpp:1350`).
+- **`func_proprrespawnzone`** (`physpropclientside.cpp:812-1060`): on 0 of 244 installed maps. The log says so when a map has one.
+- **`PROPINTER_WORLD_BLOODSPLAT`**: 0 of 1,330 props have it.
+- **`placementbone` and `motiondisabled` of a piece** (`props_shared.cpp:1033-1049`, `:1082-1090`). Of the models TF2 installs, 19 pieces of Half-Life 2's gunship, strider and antlion name a
+  bone, and one piece of `shelf_props01` is to stand still (*measured*: the text of every `.phy` in the archives). No map has the client make one of those. A map prop whose motion is off and which
+  breaks would leave what others strike behind: 24 have their motion off and none of them can break.
+- **`physdamagescale` and `inertiaScale`** are read by TF2's client and used by nothing in it. **`angle`** cannot be there: `CBaseEntity::KeyValue` answers it by calling itself with the same key, for ever
+  (`baseentity_shared.cpp:392-412`).
+- **One random stream.** TF2's client draws a piece's speed and fade from the `random` that everything else on the client draws from. Here `ClientProps` has a stream of its own, as `ClientShells`
+  has, so a piece is thrown by other numbers than in TF2, whose own depend on all it has drawn since it started.
+- **A player's push**: TF2 has none, in the published source and in the shipped `client.dll` (stamp `6b243606`, finding 126).
+
+*Not the engine's, for a stranger's map* (`MapClientProps.HasAPlace`, `RagdollBody.BuildProp`, `ClientProps.Scatter`): a prop whose place or angles are no number, or past 16,384, is not made; nor is a
+solid with no size; and a `breakable_count` past `cl_phys_props_max` ends there. TF2 would put the first two into its physics and go through all of the third. Tests: `Read_APropWithNoPlaceInTheWorld_IsNotMade`,
+`Frame_APropOfNoSize_LeavesTheOthersAlone`, `Break_WithMorePiecesThanAnyoneCouldCount_Ends`.
+
+**Review 1, 2026-12-26.** *Fixed*: a piece takes its maker's fade; `cl_phys_props_max` counts a dead player's pieces and what an animation throws, and one there is no room for is neither simulated nor drawn;
+`props_break_max_pieces` and its per-frame one; a model the server never precached is not made; `sv_pushaway_clientside_size` and `sv_gravity` are the server's and `cl_phys_timescale` the watcher's; a class key with a `#`;
+a piece's skin, its half a health, its `placementOrigin`; `AlignBoxes`. Tests: `ClientPropsBreakConformanceTests`, `MapClientPropsConformanceTests`.
+
+*A prop on a door or a `func_brush` falls*, as in TF2, whose client has no physics for either (B1044). *Measured* (`client-props-fall`, 109 maps with one that can move, 1,306 props, 400 ticks each): 41 fall by more
+than 24 units, the farthest by 663, and none leaves the world. The control, one more put far under each map, fell out on 108 of 109. *Not looked into*: which of the 41 stood on such a brush and which rolled off a shelf.
+14 still move by then.
+
+*Many of them*: 5,000 asleep cost 0.69 ms a step, 2.1 ms to hand to the scene and 114 ms and 19 MB to copy (*measured*, `docs/measurements/2026-12-26-loose-props-heap-and-frame.md`). No installed map has more than 61.
+
+*A death animation whose rate is below 0* keeps its corpse standing here, where TF2 would have it limp at once (`c_baseanimating.cpp:5533-5544`): `StudioAnimation.CyclesPerSecond` reads such a rate as 0, for every
+animation. Whether any model has one was not looked for. Test: `Show_ADeathAtARateThatIsNoRate_StaysAnimated`.
+
+*An index comes round again* after 16,384 props made by one client. Two that are there at once under one index are struck as the older. A map would need that many.
+
+*The order at `cl_phys_props_max`*, *read* (`cdll_client_int.cpp:2194-2215`): a man is blown to pieces in `ProcessOnDataChangedEvents` (`c_tf_player.cpp:1233-1264`), which comes before
+`SimulateEntities`, where a piece whose time is up goes, and that before `PhysicsSimulate`. So a piece that goes in this frame still takes up room when the new ones are made, here as there. What an
+animation threw was made as the last frame ended, so it comes first; ours had it last. Tests: `Arrive_AtTheCapWithAThrownPropAndADeath_MakesTheThrownOne`, `Frame_APieceThatFadesAsItSlides_IsNotHeardWhereItIsGone`.
+
+*Found on the way*: a shot moves a corpse, and goes through a prop: B1061.
+
+## B1061 — a shot stops at a loose prop and leaves a corpse where it lies (2026-12-26) — FIXED
+
+*Read* (engine.dll and published source, finding 126, "A shot goes through a prop, and through the dead"): a client's trace meets no loose prop, corpse or gib. Each impact then looks along its own
+line for the first of them and pushes it, and the surface behind throws off no dust. *Read here*: a client's own bullets and swings stopped at a prop, which B1037 brought in and no release had. Nothing
+looked for a corpse or a gib on a shot's line, so none moved it.
+
+**Fixed** (`ClientShots.AffectRagdolls`, `ClientCorpses.Struck` and `Blown`, `HostBodies.StrikeDead`). Tests: `AffectRagdollsConformanceTests`, and `ClientPropsConformanceTests` for a
+prop. *Not verified by looking.*
+
+*Interpolated: the nearest is the first.* The engine pushes the first its partition hands over whose trace meets the line, and stops there (`fx_impact.cpp:36-69`). In what order the partition
+hands them over is in the engine and not read. Ours takes the nearest. The two differ only where a line crosses two of them.
+
+**Review 2, 2026-12-26.** *Fixed*: every corpse that was the nearest so far kept the body the line had met, so one a nearer corpse then beat answered a later blast with the wrong body. A prop's own
+"Impact" (`physpropclientside.cpp:578-595`) was judged as a shot of team 0 on something of team 0, so it left no mark, puff or sound; and a piece of a corpse, the same class, had none. Both have them now.
+
+*Not here*: the damage a piece takes from a shot, which only one whose own model gives it health would feel; and a crossbow bolt that sticks in a corpse, which looks along
+the same list for itself (`c_stickybolt.cpp:162`).
+
+## B1063 — a thrown piece moves in a paused frame, once, seconds after the pause (2026-12-26) — FIXED by D305
+
+*Observed*, 2026-12-26, on main at `d8b4cd649`, by the window test `Screenshot_TwiceWhilePausedSecondsApart_IsTheSamePicture`: `z1800` played from tick 20000, paused and stepped to 20349. In the first paused capture a medic's
+Archimedes dove, thrown off as a physics piece near (840, −1126, 75), is about 5 pixels short of where the capture 3 seconds later has it, and the play after the pause has it where the second did. 1,107 pixels changed,
+157 of them by more than 40 of 255. The log counts the same 654 corpse steps before and after, so nothing simulated it in between. The test had passed over 20 times.
+
+*Read, not proven*: a corpse's place came from the live simulation until the background pass reached the tick, and from that pass's record after it (D181, and its fallback D179). The two could differ, and the pass can arrive while
+the viewer is paused.
+
+**Closed by D305**, which removes both: a piece's place is the host's own physics, the only answer there is. *Read*: a paused show returns before it runs or replaces the host (`DemoMoments.Run`), and the client's physics is
+changed by a host's frame alone. Test: `PropsInto_APauseAsPiecesFall_HoldsEachWhereItWasWhateverTheWalkReaches`. *Still to look at*: that window test's own count of changed pixels in the UI run before the merge.
+
+## B1064 — a snapshot copies a map's unmoving physics objects, so a map of many holds hundreds of megabytes of them (2026-12-26) — FIXED
+
+*Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): 5.0 MB of each snapshot on `cppl_gavle` is its physics, 368 MB in the 74 of a 73-second demo; 4.1 MB on granary with 25 dead, 1.8 with none.
+About two of gavle's five are the cores of the map's own objects. The spacing rule keeps all snapshots under a quarter of the free memory, so more of it means snapshots farther apart, and a longer jump, not a full memory.
+
+*Fixed with it*: the copier boxed every struct it went into, near a third of what a physics copy allocated and of what the rest of the client did, and the spacing counts what is allocated. `StateCopy.FillOf` writes code
+for each type. A granary snapshot is 9.8 MB from 15.0 in the probe. In the viewer it is 12.7 from 18 to 20, against main's 11.3, and the snapshots
+stand 11.5 seconds apart, from 16 to 18, against main's 9 to 10. Test: `Of_AnArrayOfStructsThatNameSomething_AllocatesWhatItHolds`.
+
+**Fixed** (`StateCopy.Since`): a snapshot keeps what changed since its host's last whole one, and nothing else, the whole client over and not only its physics. Each object is judged by its own fields. One that is as it
+was is the whole snapshot's; what is behind it is gone through all the same, and what did change there is copied and noted beside the object it stands in for. A resume looks there first. So a rock that names the
+environment is shared, though each snapshot has the environment at another time. The reuse there was before (`StateCopy.Of` with an earlier copy, D217 step 3) asked that all an object reaches be unchanged too, and in an
+environment all of it reaches the clock. A new whole one is taken once the parts since the last have cost, for its age, as many objects as one would, or at once after a part of half as many.
+
+*Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): the walk's 74 snapshots of gavle keep 135 MB with the physics, from 645, and 55 without, from 277. The viewer's heap there is 2,287 MB against main's
+2,316. One more granary snapshot allocates 2.6 MB with the physics and 2.2 without. Tests: `Since_AGraphChangedAtRandom_HoldsEachMomentToTheEnd`, `Since_AStoneWhoseClockAloneMoved_IsTheWholeOnesAndResumesToItsOwnTime`,
+`Checkpoint_ManyOfOnePlay_HoldEachItsMoment`, `Checkpoint_WithACorpseAmongTheProps_HashesAsItsHost`.
+
+*A snapshot is therefore not to be read past its own fields*, but resumed (`DemoHost.FromCheckpoint`) or hashed: what it names may be the whole one's, of another time.
+
+*Read* (vphysics.dll, `FUN_180072c70`, called for every object made): IVP makes a core of `0x280` bytes for each object, an unmoving one too. The port has one for each as well, so there was no shared one to carry over.
+
+*What a landing costs*: a seek copies one snapshot on the thread that draws, once. Playing copies nothing there but the one at the start, before anything is (the walk and the recorder have threads of their own, B940). *Measured*, Release (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): 17 ms on granary against 11
+with no physics, and 18 on gavle against 2.
+
+## B1044 — a corpse lies on a `func_brush` that TF2's client has no physics for (2026-12-26) — FIXED
+
+*Read* (published source): the client's environment is given the world's model, its terrain and the static props, and nothing else (`PhysicsLevelInit`, `physics.cpp:163-187`). No
+client class makes a physics object of a brush entity; a `prop_door_rotating` has a shadow, of a model (`c_props.cpp:157`). *Read here*: `IvpMapWorld` added every brush entity's collide,
+so a corpse came to rest on what it falls through in TF2, and against doors that were not where they stood.
+
+**Fixed with B1037**: they are left out. Test: `CollideOf_AMapWithBrushEntities_HasTheWorldsCollideAlone`, on `cp_granary`. *Not verified by looking.* beta.71 had them.
 
 ## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — FIXED
 

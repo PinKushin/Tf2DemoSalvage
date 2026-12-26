@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -23,7 +24,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// **Held by a test of the whole thing, not by inspection:** a host snapshotted mid-demo and resumed must reach
 /// what a straight play reaches (<c>DemoPlaybackConformanceTests</c>).
 /// </remarks>
-internal static class StateCopy
+internal static partial class StateCopy
 {
     /// <summary>
     /// The last copy's map from original to copy, emptied, for this thread's next: grown anew for each, it was half of what a
@@ -55,7 +56,7 @@ internal static class StateCopy
 
         try
         {
-            return (T)Copy(source, share, copies, new Reuse(share, prior: null, created: null) { Freeze = freeze })!;
+            return (T)CopyWhole(source, share, copies, new Reuse(share, prior: null, created: null) { Freeze = freeze });
         }
         finally
         {
@@ -102,7 +103,7 @@ internal static class StateCopy
         copies = new(ReferenceEqualityComparer.Instance);
         Reuse reuse = new(share, prior, created) { Freeze = freeze };
 
-        T copy = (T)Copy(source, share, copies, reuse)!;
+        T copy = (T)CopyWhole(source, share, copies, reuse);
         reuse.MapReused(copies);
         return copy;
     }
@@ -121,12 +122,34 @@ internal static class StateCopy
         /// <summary>The shallowest open assumption the comparison in progress has leaned on.</summary>
         private int _leanedOn = int.MaxValue;
 
+        /// <summary>
+        /// The clones made and not yet gone into, each still naming what its original does; and the originals an earlier copy's object stands for, which are
+        /// gone through and not written.
+        /// </summary>
+        public Stack<(object Of, bool Writes)> Unfilled { get; } = [];
+
+        /// <summary>The graph's last whole copy, which this one is taken against (<see cref="Since"/>).</summary>
+        public Whole? Last { get; init; }
+
+        /// <summary>The graph's root, which is copied whether it changed or not: the copy is told of <see cref="Into"/> by it.</summary>
+        public object? Root { get; init; }
+
+        /// <summary>How many objects the copy made.</summary>
+        public int Own { get; private set; }
+
+        /// <summary>Where what changed since <see cref="Last"/> is noted.</summary>
+        public Changes? Into { get; init; }
+
+        /// <summary>What the snapshot being copied has in place of its whole one's objects (<see cref="Resume"/>).</summary>
+        public Changes? From { get; init; }
+
         /// <summary>Whether the copy freezes every <see cref="PropertyBag"/> it reaches, in the ORIGINAL, before copying it.</summary>
         public bool Freeze { get; init; }
 
         /// <summary>Counts a NEW object (an array counts its elements), when the caller asked what a copy creates.</summary>
         public void Created(Type type, long elements)
         {
+            Own++;
             if (created is not null)
             {
                 (long objects, long count) = created.GetValueOrDefault(type);
@@ -304,6 +327,11 @@ internal static class StateCopy
                 return ReferenceEquals(original, earlier) || (type.IsValueType && original.Equals(earlier));
             }
 
+            if (IsInline(type))
+            {
+                return InlineBytes(original).AsSpan().SequenceEqual(InlineBytes(earlier));
+            }
+
             if (type.IsValueType)
             {
                 return SameFields(original, earlier, type);
@@ -387,11 +415,65 @@ internal static class StateCopy
         }
     }
 
+    /// <summary>Copies a root and all it reaches, one object at a time.</summary>
+    /// <remarks>
+    /// **Not by recursion** (B1037): a copy made waits in <see cref="Reuse.Unfilled"/> to be gone into, so a chain of any length, as the pairs of a
+    /// physics environment are, needs no stack for it.
+    /// </remarks>
+    private static object CopyWhole(object source, IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
+    {
+        object copy = Copy(source, share, copies, reuse)!;
+        Walk walk = new(share, copies, reuse);
+        while (reuse.Unfilled.TryPop(out (object Of, bool Writes) next))
+        {
+            (next.Writes ? FillOf(next.Of.GetType()) : VisitOf(next.Of.GetType()))(next.Of, walk);
+        }
+
+        return copy;
+    }
+
+    /// <summary>
+    /// A delegate that is a copied object's own method, or a lambda of one (<see cref="CopiesItsDelegatesAttribute"/>), made the copy's; any other is
+    /// an input, and shared.
+    /// </summary>
+    private static Delegate Rebound(Delegate bound, IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
+    {
+        if (bound.Target is not { } target || !IsRebound(target.GetType()))
+        {
+            return bound;
+        }
+
+        return bound.HasSingleTarget
+            ? Delegate.CreateDelegate(bound.GetType(), Copy(target, share, copies, reuse), bound.Method)
+            : throw new NotSupportedException($"{bound.GetType()} has several targets; StateCopy cannot copy it.");
+    }
+
+    /// <summary>Whether a delegate's target is of a type that takes its delegates along: that type, or the class a lambda of it captures into.</summary>
+    private static bool IsRebound(Type target) => ReboundTypes.GetOrAdd(target, static type =>
+    {
+        for (Type? at = type; at is not null; at = at.DeclaringType)
+        {
+            if (at.IsDefined(typeof(CopiesItsDelegatesAttribute), inherit: false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    });
+
+    private static readonly ConcurrentDictionary<Type, bool> ReboundTypes = new();
+
     private static object? Copy(object? value, IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
     {
         if (value is null)
         {
             return null;
+        }
+
+        if (value is Delegate bound)
+        {
+            return Rebound(bound, share, copies, reuse);
         }
 
         Type type = value.GetType();
@@ -411,7 +493,8 @@ internal static class StateCopy
             }
 
             object box = Shallow(value);
-            return CopyFields(value, box, share, copies, reuse) ? box : value;
+            FillOf(type)(box, new Walk(share, copies, reuse));
+            return box;
         }
 
         // Nothing can be written into an empty array, and an empty List holds the runtime's one: a copy of it would make
@@ -420,6 +503,11 @@ internal static class StateCopy
         {
             copies[value] = value;
             return value;
+        }
+
+        if (reuse.From is { } from && from.Instead.TryGetValue(value, out object? instead))
+        {
+            value = instead;
         }
 
         if (copies.TryGetValue(value, out object? done))
@@ -442,6 +530,30 @@ internal static class StateCopy
             return earlier;
         }
 
+        object? kept = null;
+        if (reuse.Last?.Copies.TryGetValue(value, out kept) == true && !ReferenceEquals(value, reuse.Root) && IsAsKept(value, kept, reuse.Last.Copies))
+        {
+            copies[value] = kept;
+            if (value is not Array { } still || Follows(still.GetType().GetElementType()!))
+            {
+                reuse.Unfilled.Push((value, Writes: false));
+            }
+
+            return kept;
+        }
+
+        object made = Cloned(value, type, copies, reuse);
+        if (kept is not null)
+        {
+            reuse.Into!.Instead[kept] = made;
+        }
+
+        return made;
+    }
+
+    /// <summary>A shallow copy, put by to be gone into.</summary>
+    private static object Cloned(object value, Type type, Dictionary<object, object> copies, Reuse reuse)
+    {
         if (value is Array array)
         {
             Type element = type.GetElementType()!;
@@ -456,37 +568,9 @@ internal static class StateCopy
             reuse.Created(type, array.Length);
             copies[value] = copy;
 
-            if (!Follows(element))
+            if (Follows(element))
             {
-                return copy;
-            }
-
-            if (!element.IsValueType)
-            {
-                // A reference type's one-dimensional array is an object[] (array covariance), read and written without
-                // Array.SetValue, which was 30% of a playback checkpoint's own time (B933).
-                object?[] into = (object?[])copy;
-                for (int index = 0; index < into.Length; index++)
-                {
-                    object? item = into[index];
-                    object? copied = Copy(item, share, copies, reuse);
-                    if (!ReferenceEquals(copied, item))
-                    {
-                        into[index] = copied;
-                    }
-                }
-            }
-            else
-            {
-                for (int index = 0; index < array.Length; index++)
-                {
-                    object? item = array.GetValue(index);
-                    object? copied = Copy(item, share, copies, reuse);
-                    if (!ReferenceEquals(copied, item))
-                    {
-                        copy.SetValue(copied, index);
-                    }
-                }
+                reuse.Unfilled.Push((copy, Writes: true));
             }
 
             return copy;
@@ -495,53 +579,159 @@ internal static class StateCopy
         object instance = Shallow(value);
         reuse.Created(type, 1);
         copies[value] = instance;
-
-        CopyFields(value, instance, share, copies, reuse);
+        reuse.Unfilled.Push((instance, Writes: true));
         return instance;
     }
 
+    /// <summary>One copy under way, as a fill hands it each reference it meets.</summary>
+    private sealed class Walk(IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
+    {
+        /// <summary>What stands in the copy for something the original names.</summary>
+        public object? StandIn(object? value) => Copy(value, share, copies, reuse);
+    }
+
+    private delegate void StructFill<T>(ref T value, Walk walk);
+
     /// <summary>
-    /// Fills a shallow clone of <paramref name="from"/>: each field holding a reference is copied in turn, and each
-    /// <see cref="NotCopiedAttribute"/> field goes back to its default.
+    /// What fills a shallow clone of a type: each field holding a reference is copied in turn, and each <see cref="NotCopiedAttribute"/> field goes back
+    /// to its default. An array's is that of each element.
     /// </summary>
     /// <remarks>
     /// **Why a clone first (B933).** Read and written one field at a time through reflection, every primitive field was
     /// boxed to be read: a playback snapshot took 258 to 334 ms and 23 to 28 generation 0 collections. A clone carries
-    /// every field without references over in one copy, so reflection is left only the fields that need following, and
-    /// writes only those whose copy is another object: a shared or immutable reference is in the clone already.
+    /// every field without references over in one copy, so only the fields that need following are left.
+    ///
+    /// **Why those are written by code made for the type** (B1064). Reflection boxes a struct to read it and again to write it, a dictionary's every entry
+    /// among them. The boxes were near a third of what a physics copy allocated, and the snapshots' spacing counts what a copy allocates.
     /// </remarks>
-    /// <returns>Whether any field of the clone was written.</returns>
-    private static bool CopyFields(object from, object into, IReadOnlySet<object> share, Dictionary<object, object> copies, Reuse reuse)
+    private static Action<object, Walk> FillOf(Type type) => Fills.GetOrAdd(type, static type =>
     {
-        bool written = false;
-        for (Type? type = from.GetType(); type is not null; type = type.BaseType)
+        if (type.GetElementType() is { } element)
         {
-            FieldPlan plan = PlanOf(type);
+            return element switch
+            {
+                { IsValueType: true } => Over(nameof(FillElements), element),
+                { IsPointer: true } or { IsFunctionPointer: true } => throw new NotSupportedException($"{type} holds pointers; StateCopy cannot copy it."),
+                _ => FillReferences,
+            };
+        }
+
+        return type.IsValueType ? Over(nameof(FillBox), type) : Emit<Action<object, Walk>>(type, typeof(object), writes: true);
+    });
+
+    private static readonly ConcurrentDictionary<Type, Action<object, Walk>> Fills = new();
+
+    // A reference type's one-dimensional array is an object[] (array covariance), read and written without
+    // Array.SetValue, which was 30% of a playback checkpoint's own time (B933).
+    private static void FillReferences(object array, Walk walk)
+    {
+        object?[] into = (object?[])array;
+        for (int index = 0; index < into.Length; index++)
+        {
+            object? item = into[index];
+            object? copied = walk.StandIn(item);
+            if (!ReferenceEquals(copied, item))
+            {
+                into[index] = copied;
+            }
+        }
+    }
+
+    // Any value type, a `Nullable` too, which a `struct` constraint would refuse.
+    private static void FillElements<T>(object array, Walk walk)
+    {
+        foreach (ref T element in ((T[])array).AsSpan())
+        {
+            StructPlan<T>.Fill(ref element, walk);
+        }
+    }
+
+    private static void FillBox<T>(object box, Walk walk)
+        where T : struct => StructPlan<T>.Fill(ref Unsafe.Unbox<T>(box), walk);
+
+    private static void FillStruct<T>(ref T value, Walk walk) => StructPlan<T>.Fill(ref value, walk);
+
+    private static class StructPlan<T>
+    {
+        public static readonly StructFill<T> Fill = Emit<StructFill<T>>(typeof(T), typeof(T).MakeByRefType(), writes: true);
+
+        public static readonly StructFill<T> GoThrough = Emit<StructFill<T>>(typeof(T), typeof(T).MakeByRefType(), writes: false);
+    }
+
+#pragma warning disable S3011 // A deep copy reaches private fields by design.
+    private static Action<object, Walk> Over(string fill, Type of) =>
+        typeof(StateCopy).GetMethod(fill, BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(of).CreateDelegate<Action<object, Walk>>();
+
+    /// <summary>Writes the code that fills one type, its bases' fields too.</summary>
+    /// <typeparam name="TFill">The delegate.</typeparam>
+    /// <param name="type">The type.</param>
+    /// <param name="handed">What the code is handed it as: the object, or a struct by reference.</param>
+    /// <param name="writes">Whether it writes what comes back; else it only goes through.</param>
+    private static TFill Emit<TFill>(Type type, Type handed, bool writes)
+        where TFill : Delegate
+    {
+        if (IsInline(type))
+        {
+            throw new NotSupportedException($"{type} is an inline array of references; StateCopy cannot follow it.");
+        }
+
+        DynamicMethod code = new($"Fill {type}", null, [handed, typeof(Walk)], typeof(StateCopy).Module, skipVisibility: true);
+        ILGenerator write = code.GetILGenerator();
+        MethodInfo copy = typeof(Walk).GetMethod(nameof(Walk.StandIn))!;
+        MethodInfo inside = typeof(StateCopy).GetMethod(writes ? nameof(FillStruct) : nameof(VisitStruct), BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        for (Type? level = type; level is not null; level = level.BaseType)
+        {
+            FieldPlan plan = PlanOf(level);
             foreach (FieldInfo field in plan.References)
             {
-                object? original = field.GetValue(from);
-                object? copied = Copy(original, share, copies, reuse);
-                if (!ReferenceEquals(copied, original))
+                RefusePointer(level, field);
+                if (field.FieldType.IsValueType)
                 {
-                    field.SetValue(into, copied);
-                    written = true;
+                    write.Emit(OpCodes.Ldarg_0);
+                    write.Emit(OpCodes.Ldflda, field);
+                    write.Emit(OpCodes.Ldarg_1);
+                    write.Emit(OpCodes.Call, inside.MakeGenericMethod(field.FieldType));
+                    continue;
+                }
+
+                if (writes)
+                {
+                    write.Emit(OpCodes.Ldarg_0);
+                }
+
+                write.Emit(OpCodes.Ldarg_1);
+                write.Emit(OpCodes.Ldarg_0);
+                write.Emit(OpCodes.Ldfld, field);
+                write.Emit(OpCodes.Call, copy);
+
+                if (writes)
+                {
+                    write.Emit(OpCodes.Stfld, field);
+                }
+                else
+                {
+                    write.Emit(OpCodes.Pop);
                 }
             }
 
-            foreach ((FieldInfo field, object? empty) in plan.NotCopied)
+            foreach (FieldInfo field in writes ? plan.NotCopied : [])
             {
-                field.SetValue(into, empty);
-                written = true;
+                write.Emit(OpCodes.Ldarg_0);
+                write.Emit(OpCodes.Ldflda, field);
+                write.Emit(OpCodes.Initobj, field.FieldType);
             }
         }
 
-        return written;
+        write.Emit(OpCodes.Ret);
+        return code.CreateDelegate<TFill>();
     }
+#pragma warning restore S3011
 
     /// <summary>One type's own fields that a copy must follow, and those it must reset.</summary>
     /// <param name="References">The copied fields that hold references (every reference type does).</param>
-    /// <param name="NotCopied">The <see cref="NotCopiedAttribute"/> fields, each with its default.</param>
-    private sealed record FieldPlan(FieldInfo[] References, (FieldInfo Field, object? Empty)[] NotCopied);
+    /// <param name="NotCopied">The <see cref="NotCopiedAttribute"/> fields.</param>
+    private sealed record FieldPlan(FieldInfo[] References, FieldInfo[] NotCopied);
 
     private static readonly ConcurrentDictionary<Type, FieldPlan> Plans = new();
 
@@ -549,12 +739,7 @@ internal static class StateCopy
     private static FieldPlan PlanOf(Type type) => Plans.GetOrAdd(type, static type => new FieldPlan(
         [.. Fields(type).Where(field => Follows(field.FieldType))],
         [.. type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-            .Where(field => field.IsDefined(typeof(NotCopiedAttribute), inherit: false))
-            .Select(field => (field, ResetValue(field.FieldType)))]));
-
-    // A field's default, boxed: null for a reference or a `Nullable<T>`, whose uninitialized box is a `T` and would set it.
-    private static object? ResetValue(Type type) =>
-        type.IsValueType && Nullable.GetUnderlyingType(type) is null ? RuntimeHelpers.GetUninitializedObject(type) : null;
+            .Where(LeftOut)]));
 
     // `object.MemberwiseClone`, which is protected: the runtime's own shallow copy, a boxed struct included.
     private static readonly Func<object, object> Shallow = typeof(object)
@@ -569,13 +754,17 @@ internal static class StateCopy
     [AttributeUsage(AttributeTargets.Field)]
     internal sealed class NotCopiedAttribute : Attribute;
 
+    /// <summary>Whether a copy leaves a field at its default, and a comparison looks past it.</summary>
+    internal static bool LeftOut(FieldInfo field) =>
+        field.IsDefined(typeof(NotCopiedAttribute), inherit: false) || field.IsDefined(typeof(LeftOutOfCopiesAttribute), inherit: false);
+
     private static readonly ConcurrentDictionary<Type, FieldInfo[]> FieldsByType = new();
 
     // Reaching private fields is the whole of a deep copy: it copies what each type keeps to itself.
 #pragma warning disable S3011
     private static FieldInfo[] Fields(Type type) => FieldsByType.GetOrAdd(type, static type =>
         [.. type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-            .Where(field => !field.IsDefined(typeof(NotCopiedAttribute), inherit: false))]);
+            .Where(static field => !LeftOut(field))]);
 #pragma warning restore S3011
 
     /// <summary>
@@ -711,14 +900,15 @@ internal static class StateCopy
     /// Whether a <see cref="PropertyBag"/> is hashed by its keys, values and sequences in order rather than by its
     /// chunks: two runs to one state agree though a copy thaws its bags into chunks of its own (D283 step 4's seek).
     /// </param>
-    public static string Digest(object root, IReadOnlySet<object> share, bool bagValues = false)
+    /// <param name="changes">For a snapshot, what it has in place of its whole one's (<see cref="Since"/>).</param>
+    public static string Digest(object root, IReadOnlySet<object> share, bool bagValues = false, Changes? changes = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(share);
 
         using System.Security.Cryptography.IncrementalHash hash =
             System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
-        Hash(root, new Hashing(share, new Dictionary<object, int>(ReferenceEqualityComparer.Instance), hash, bagValues));
+        Hash(root, new Hashing(share, new Dictionary<object, int>(ReferenceEqualityComparer.Instance), hash, bagValues) { Changes = changes });
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
@@ -735,11 +925,15 @@ internal static class StateCopy
     {
         /// <summary>The hash of each object copies share, taken by itself.</summary>
         public Dictionary<object, byte[]> Held { get; } = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>What a snapshot has in place of its whole one's objects.</summary>
+        public Changes? Changes { get; init; }
     }
 
     private static void Hash(object? value, Hashing hashing)
     {
         (IReadOnlySet<object> share, Dictionary<object, int> seen, System.Security.Cryptography.IncrementalHash hash, _) = hashing;
+        value = hashing.Changes is { } changes ? changes.Now(value) : value;
         if (value is null)
         {
             hash.AppendData("n"u8);
@@ -826,6 +1020,12 @@ internal static class StateCopy
     {
         System.Security.Cryptography.IncrementalHash hash = hashing.Sha;
 
+        if (IsInline(type))
+        {
+            hash.AppendData(InlineBytes(value));
+            return;
+        }
+
         if (hashing.BagValues && value is PropertyBag bag)
         {
             // Each value on its own: whether two values share an array is how they were decoded, not what they are.
@@ -881,7 +1081,7 @@ internal static class StateCopy
     /// immutable class anyone may derive from is gone into still.
     /// </remarks>
     private static bool Follows(Type type) => Followed.GetOrAdd(type, static type =>
-        HasReferences(type) && !(Immutable(type) && type.IsSealed)
+        HasReferences(type) && (typeof(Delegate).IsAssignableFrom(type) || !(Immutable(type) && type.IsSealed))
         && (!type.IsValueType || PlanOf(type) is { } plan && (plan.References.Length > 0 || plan.NotCopied.Length > 0)));
 
     private static readonly ConcurrentDictionary<Type, bool> Followed = new();
