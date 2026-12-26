@@ -50911,7 +50911,7 @@ every font and made **new handles**, so such a panel kept one to a deleted font,
 the next voice read the bitmap. Whether it crashed depended on whether that memory was still mapped. `TextFont` of the kill feed, `delta_item_font` and `player_name_font` are the same kind.
 
 *Read in the binary* (`vguimatsurface.dll` of 2026-12, x64): an `HFont` is an index into the manager's amalgams (`0x180091420`). `ClearAllFonts` (`0x180091090`) deletes every font and
-empties every amalgam (`0x180096ec0`: no fonts, no greatest size), **and leaves their number**, and its callers (`0x1800126b0`, `0x1800139c0`) clear the glyph pages first and have every scheme reload its fonts straight
+empties every amalgam (`0x180096ec0`, disassembled: the count of fonts at `+0x10` and both greatest sizes at `+0x40` to 0), **and leaves their number**, and its callers (`0x1800126b0`, `0x1800139c0`) clear the glyph pages first and have every scheme reload its fonts straight
 after, which fills the same handles (`ReloadFontGlyphs`). B428 had this down as interpolated from the shape of the DLL, and took the handles to go too.
 
 **Fixed**: one font manager for the surface's life, and a new screen size fills every scheme's handles again. A font that was given back now throws an exception that says so, instead of having its
@@ -50919,7 +50919,26 @@ memory read. Tests, both seen to fail without the fix: `Frame_TheFirstVoiceAfter
 *Observed in play*: the same demo from tick 640, where player 4 speaks, its window's size changed every two seconds. With the old handles and the new exception the viewer ends in
 `TfHudVoiceStatus.Paint`, the crash's own stack; with the fix it plays on to the end. TF2's `HudLayout.res` gives `HudVoiceStatus` no font.
 
-**In every release since B428 and B549: beta.71 to beta.74, by the code.** Not B1027, which had the same last two frames of stack and a window that was closing.
+**Another HUD chosen while a demo is open** (review 1) must have its own fonts. *Read in the binary* (`vgui2.dll` of 2026-12, x64): `LoadSchemeFromFileEx` (`0x18000e6e0`) never reads a loaded
+scheme again, `hud_reloadscheme` included; it refills its glyphs. Only `ReloadSchemes` (`0x18000f460`) reads the files, a developer's key (`Frame.cpp:2164-2173`), and it throws the schemes away and
+makes new handles. TF2 changes its HUD by a restart. Ours reads the scheme at every load, colors and borders before and now fonts too: a name that was there keeps its handle, a new one gets one, and one
+that is gone draws nothing.
+
+**What is measured again after a new size**, and was not (each a divergence older than this bug): a font icon's rectangle, and every icon's file and rectangle from the scripts
+(`CHud::RefreshHudTextures`, `hud.cpp:804-872`, from `CBaseViewport::ReloadScheme`); a text's line breaks and dots whenever its font is set, the same handle too (`TextImage::SetFont`, `TextImage.cpp:289-293`).
+Tests: `LoadScheme_AnotherHudsFile_HasThatHudsFonts`, `BeginFrame_TwoSchemes_FillsTheFontsOfBothAgain`, `BeginFrame_AHundredSizes_MakesNoMoreHandles`,
+`Frame_AfterAResize_MeasuresTheFontIconsAgain`, `Refresh_OtherScriptsAndABiggerFont_UpdatesWhatIsHeldAndAddsNothing`, `SetFont_TheSameHandleWithABiggerFont_MeasuresTheTextAgain`; each seen to fail.
+
+**No frame uses the fonts while a map read loads the HUD on its worker**: every HUD frame is built in `ViewerSession.RenderFrame`, which returns while `ReadingMap`, and a scrub's in
+`ViewerPresenter.ShowMoment`, which does too.
+
+**In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
+
+## B1062 — a HUD chosen from the menu is not drawn until the window changes size (2026-12-26) — OPEN
+
+*Read here, not looked at*: `VguiHud.Stale` loads the HUD again for a new screen size and for `cl_hud_minmode`, and for nothing else, so the choice changes the files the HUD would read and no frame reads
+them. `ViewerSession.SetChosenHud` and `GameContent.ChosenHud` both say the next frame does. Older than B1060, found answering its review. The fix is one more reason to be stale, the archives' own identity,
+as `VguiTextureSizes` has it; the icons a new HUD adds are not loaded either (`HudTextures.Refresh` adds none, as TF2's does not, which starts anew).
 
 ## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
 

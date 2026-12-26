@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
 
@@ -24,8 +25,11 @@ public sealed class VguiSchemeFonts
     private readonly Dictionary<(string Name, bool Proportional), VguiFontAmalgam> _handles = new(Comparer.Instance);
     private readonly Dictionary<string, (int Min, int Max)> _ranges = new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly KeyValuesTree _block;
+    /// <summary>The font files given to Windows, once each.</summary>
+    private readonly HashSet<string> _files = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly string _language;
+    private KeyValuesTree _block;
 
     private VguiSchemeFonts(KeyValuesTree block, string language)
     {
@@ -43,30 +47,61 @@ public sealed class VguiSchemeFonts
     public static VguiSchemeFonts Load(KeyValuesTree root, VguiFontManager manager, Func<string, string?> fullPath, string language, int screenTall)
     {
         ArgumentNullException.ThrowIfNull(root);
+
+        VguiSchemeFonts fonts = new(root.FindOrCreate("Fonts"), language);
+        fonts.Reload(root, manager, fullPath, screenTall);
+
+        return fonts;
+    }
+
+    /// <summary>The scheme file read again, which may be another HUD's by now (D193): its fonts as it has them, a name it had before keeping its handle.</summary>
+    /// <param name="root">The scheme file's root.</param>
+    /// <param name="manager">The font manager the handles are of.</param>
+    /// <param name="fullPath">A game path to the file on disk, or null when there is none.</param>
+    /// <param name="screenTall">The screen tall.</param>
+    /// <remarks>
+    /// *Read in the binary* (`vgui2.dll` of 2026-12, x64): `LoadSchemeFromFileEx` (0x18000e6e0) reads a loaded scheme no more, it refills its glyphs;
+    /// only `ReloadSchemes` (0x18000f460), a developer's key, does, and it throws every scheme away and makes new handles. TF2 changes its HUD by a
+    /// restart. With new handles here a panel that asked for its font once would draw nothing in the new HUD, so the names keep theirs.
+    /// </remarks>
+    public void Reload(KeyValuesTree root, VguiFontManager manager, Func<string, string?> fullPath, int screenTall)
+    {
+        ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(manager);
         ArgumentNullException.ThrowIfNull(fullPath);
 
-        KeyValuesTree block = root.FindOrCreate("Fonts");
-        VguiSchemeFonts fonts = new(block, language);
+        _block = root.FindOrCreate("Fonts");
+        _ranges.Clear();
 
         foreach (KeyValuesTree entry in root.FindOrCreate("CustomFontFiles").Children)
         {
-            fonts.AddCustomFontFile(entry, manager, fullPath, language);
+            AddCustomFontFile(entry, manager, fullPath, _language);
         }
 
-        foreach (KeyValuesTree font in block.Children)
+        HashSet<(string, bool)> named = new(Comparer.Instance);
+
+        foreach (KeyValuesTree font in _block.Children)
         {
             if (!string.Equals(font.Find("isproportional")?.Value, "only", StringComparison.Ordinal))
             {
-                fonts._handles[(font.Name, false)] = manager.CreateFont();
+                named.Add((font.Name, false));
             }
 
-            fonts._handles[(font.Name, true)] = manager.CreateFont();
+            named.Add((font.Name, true));
         }
 
-        fonts.ReloadFontGlyphs(manager, screenTall);
+        foreach ((string, bool) gone in _handles.Keys.Where(one => !named.Contains(one)).ToList())
+        {
+            manager.Forget(_handles[gone]);
+            _handles.Remove(gone);
+        }
 
-        return fonts;
+        foreach ((string, bool) name in named.Where(one => !_handles.ContainsKey(one)))
+        {
+            _handles[name] = manager.CreateFont();
+        }
+
+        ReloadFontGlyphs(manager, screenTall);
     }
 
     /// <summary>`ReloadFontGlyphs`: every handle filled for a screen, the same handles however often (B1060).</summary>
@@ -80,6 +115,7 @@ public sealed class VguiSchemeFonts
         {
             if (VguiFonts.Resolve(_block, name, proportional, screenTall, _language) is not { } glyphSet)
             {
+                handle.Clear();
                 continue;
             }
 
@@ -140,7 +176,7 @@ public sealed class VguiSchemeFonts
 
         void Add(string path)
         {
-            if (fullPath(path) is { } onDisk)
+            if (fullPath(path) is { } onDisk && _files.Add(onDisk))
             {
                 manager.AddCustomFontFile(onDisk);
             }

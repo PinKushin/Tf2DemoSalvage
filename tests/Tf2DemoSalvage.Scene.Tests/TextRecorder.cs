@@ -121,9 +121,12 @@ internal sealed class TextRecorder : IVguiSurface
         }
     }
 
-    public int GetFontTall(VguiFontAmalgam font) => 12;
+    /// <summary>Every glyph's b width and the font's tall: set, the fonts are another screen size's under the same handles.</summary>
+    public (int Wide, int Tall) Glyph { get; set; } = (8, 12);
 
-    public (int A, int B, int C) GetCharAbcWide(VguiFontAmalgam font, char character) => character == '.' ? (0, 4, 0) : (1, 8, 1);
+    public int GetFontTall(VguiFontAmalgam font) => Glyph.Tall;
+
+    public (int A, int B, int C) GetCharAbcWide(VguiFontAmalgam font, char character) => character == '.' ? (0, 4, 0) : (1, Glyph.Wide, 1);
 
     public int GetCharacterWidth(VguiFontAmalgam font, char character)
     {

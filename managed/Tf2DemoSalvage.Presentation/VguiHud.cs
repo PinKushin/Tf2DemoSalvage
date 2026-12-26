@@ -286,12 +286,15 @@ public sealed class VguiHud
         // The chat's own scheme, which `CBaseHudChat` loads and sets on itself and its history (hud_basechat.cpp:611).
         Chat.SchemeContext = _host.LoadScheme(ChatSchemePath);
 
-        // `CHud::Init` loads the icons once, so a font icon keeps the size it measured at the first screen.
+        // `CHud::Init` loads the icons once; each reload after it refreshes them, below.
+        HudTextures? held = Viewport.Icons;
         Viewport.Icons ??= HudTextures.Load(context);
 
         // `CBaseViewport::ReloadScheme`: the animation scripts, then the layout.
         Viewport.LoadHudAnimations(context);
         Viewport.LoadControlSettings(LayoutPath, context);
+        held?.Refresh(context);
+
         // `InvalidateLayout( true, true )` (baseviewport.cpp:750): the scheme and the layout at once.
         Viewport.InvalidateLayout(layoutNow: true, reloadScheme: true, context);
 

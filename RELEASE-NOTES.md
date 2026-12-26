@@ -2,7 +2,7 @@
 
 ## Changes after 0.1.0-beta.74, not released yet
 
-- **The viewer no longer closes by itself after its window was resized (B1060).** If the picture had changed size while a demo was open, the first voice heard after that could end the viewer without a word. Every version since beta.71 could do it, and perhaps earlier ones.
+- **The viewer no longer closes by itself after its window was resized (B1060).** If the picture had changed size while a demo was open, the first voice heard after that could end the viewer without a word. Every version since beta.66 could do it. After a change of size the HUD's icons and cut-off texts are also measured again for the new size, as TF2 does.
 
 ## Changes in 0.1.0-beta.74
 

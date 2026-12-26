@@ -33,12 +33,97 @@ public sealed class VguiHudResizeConformanceTests
         hud.Frame(Speaking("Ab"));
         gdi.Drawn.ShouldBe(['A', 'b'], "the control: a voice is drawn at the first size");
         gdi.Drawn.Clear();
+        int made = gdi.Made;
+        gdi.Freed.ShouldBe(0);
 
         host.BeginFrame(800, 600);
         hud.Frame(Speaking("Cd"));
 
         gdi.Drawn.ShouldBe(['C', 'd']);
-        gdi.Freed.ShouldBeGreaterThan(0, "the control: the first size's fonts are given back (B428)");
+        gdi.Freed.ShouldBe(made, "every font of the first size is given back (B428)");
+        made.ShouldBeGreaterThan(0);
+    }
+
+    /// <summary>Every scheme's fonts are filled again, not the first's alone (`ReloadFonts`, vgui2.dll 0x18000f410).</summary>
+    [Test]
+    public void BeginFrame_TwoSchemes_FillsTheFontsOfBothAgain()
+    {
+        VguiSurfaceHost host = Host(new OwnedGdi(), out _);
+        host.BeginFrame(640, 480);
+        VguiFontAmalgam[] fonts =
+            [.. new[] { ClientScheme, ChatScheme }.Select(scheme => host.LoadScheme(scheme).GetFont("Default", proportional: true).ShouldNotBeNull())];
+        int[] heights = [.. fonts.Select(static font => font.Height)];
+        heights.ShouldBe([12, 20], "the control: each has its own");
+
+        host.BeginFrame(1280, 960);
+
+        fonts.Select(static font => font.Height).ShouldBe([24, 40]);
+    }
+
+    /// <summary>Another HUD is chosen while a demo is open (D193), whose scheme has other fonts: they are its fonts from the scheme's next load on.</summary>
+    [Test]
+    public void LoadScheme_AnotherHudsFile_HasThatHudsFonts()
+    {
+        VguiSurfaceHost host = Host(new OwnedGdi(), out Dictionary<string, string> files);
+        host.BeginFrame(640, 480);
+        VguiContext stock = host.LoadScheme(ClientScheme);
+        VguiFontAmalgam before = stock.GetFont("Default", proportional: true).ShouldNotBeNull();
+        VguiFontAmalgam dropped = stock.GetFont("Stock", proportional: true).ShouldNotBeNull();
+        before.Height.ShouldBe(12);
+        dropped.Height.ShouldBe(9);
+
+        host.BeginFrame(800, 480);
+        files[ClientScheme] = Scheme(("Default", 30), ("Added", 40));
+        VguiContext chosen = host.LoadScheme(ClientScheme);
+
+        chosen.GetFont("Added", proportional: true).ShouldNotBeNull().Height.ShouldBe(40);
+        chosen.GetFont("Stock", proportional: true).ShouldBeNull();
+        dropped.First.ShouldBeNull("what it no longer names draws nothing");
+        chosen.GetFont("Default", proportional: true).ShouldBeSameAs(before, "what a panel asked for once is good in the new HUD too");
+        before.Height.ShouldBe(30);
+
+        host.BeginFrame(1280, 960);
+        before.Height.ShouldBe(60, "and at the next size it is still the new HUD's");
+    }
+
+    /// <summary>A hundred sizes and a hundred loads make no handle more, and hold no Windows font more.</summary>
+    [Test]
+    public void BeginFrame_AHundredSizes_MakesNoMoreHandles()
+    {
+        OwnedGdi gdi = new();
+        VguiSurfaceHost host = Host(gdi, out _);
+        VguiHud hud = new(host, new EntityModelSet());
+        host.BeginFrame(640, 480);
+        hud.Frame(Speaking("Ab"));
+        (int handles, int held) = (host.FontHandles, gdi.Made - gdi.Freed);
+        handles.ShouldBeGreaterThan(0);
+
+        for (int turn = 1; turn <= 100; turn++)
+        {
+            host.BeginFrame(640 + turn, 480);
+            hud.Frame(Speaking("Ab"));
+        }
+
+        host.FontHandles.ShouldBe(handles);
+        (gdi.Made - gdi.Freed).ShouldBe(held);
+        gdi.Freed.ShouldBeGreaterThanOrEqualTo(100, "the control: each size made its own");
+    }
+
+    /// <summary>A font icon is as big as its font at the new size (`RefreshHudTextures`, which `CBaseViewport::ReloadScheme` calls, baseviewport.cpp:748).</summary>
+    [Test]
+    public void Frame_AfterAResize_MeasuresTheFontIconsAgain()
+    {
+        VguiSurfaceHost host = Host(new OwnedGdi(), out _);
+        VguiHud hud = new(host, new EntityModelSet());
+        host.BeginFrame(640, 480);
+        hud.Frame(Speaking("Ab"));
+        HudTexture icon = hud.Viewport.Icons!.GetIcon("plus").ShouldNotBeNull();
+        icon.Height.ShouldBe(12);
+
+        host.BeginFrame(1280, 960);
+        hud.Frame(Speaking("Ab"));
+
+        icon.Height.ShouldBe(24);
     }
 
     /// <summary>The handle a scheme gave before a resize is the one it gives after, measured at the new size, whichever root asks.</summary>
@@ -64,14 +149,24 @@ public sealed class VguiHudResizeConformanceTests
             ScoreboardPlayers = [new SceneScoreboardPlayer(3) { Connected = true, Valid = true, Alive = true, Team = 2 }],
         };
 
-    private static VguiSurfaceHost Host(IVguiGdi gdi)
+    private const string ClientScheme = "resource/ClientScheme.res", ChatScheme = "resource/ChatScheme.res";
+
+    /// <summary>A scheme file of these proportional fonts, each so tall on a screen of 480.</summary>
+    private static string Scheme(params (string Name, int Tall)[] fonts) =>
+        "Scheme { Colors { } Borders { } Fonts { " +
+        string.Concat(fonts.Select(static font => $"\"{font.Name}\" {{ \"1\" {{ \"name\" \"Tahoma\" \"tall\" \"{font.Tall}\" }} }} ")) + "} }";
+
+    private static VguiSurfaceHost Host(IVguiGdi gdi) => Host(gdi, out _);
+
+    private static VguiSurfaceHost Host(IVguiGdi gdi, out Dictionary<string, string> read)
     {
-        Dictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase)
+        Dictionary<string, string> files = read = new(StringComparer.OrdinalIgnoreCase)
         {
-            ["resource/ClientScheme.res"] = """ Scheme { Colors { } Borders { } Fonts { "Default" { "1" { "name" "Tahoma" "tall" "12" } } } } """,
+            [ClientScheme] = Scheme(("Default", 12), ("Stock", 9)),
+            [ChatScheme] = Scheme(("Default", 20)),
             ["scripts/HudLayout.res"] = """ x { HudVoiceStatus { "fieldName" "HudVoiceStatus" "visible" "1" "enabled" "1" "wide" "145" "tall" "400" } } """,
             ["scripts/hud_textures.txt"] =
-                """ "sprites/640_hud" { TextureData { "voice_player" { "file" "voice/icntlk_pl" "x" "0" "y" "0" "width" "32" "height" "32" } } } """,
+                """ "sprites/640_hud" { TextureData { "voice_player" { "file" "voice/icntlk_pl" "x" "0" "y" "0" "width" "32" "height" "32" } "plus" { "font" "Default" "character" "+" } } } """,
         };
         return new VguiSurfaceHost(path => files.TryGetValue(path, out string? text) ? Encoding.UTF8.GetBytes(text) : null, _ => null, gdi, _ => (32, 32));
     }
@@ -85,6 +180,8 @@ public sealed class VguiHudResizeConformanceTests
         /// <summary>Every character drawn, in order.</summary>
         public List<char> Drawn { get; } = [];
 
+        public int Made { get; private set; }
+
         public int Freed { get; private set; }
 
         public bool AddFontResource(string path) => true;
@@ -95,6 +192,7 @@ public sealed class VguiHudResizeConformanceTests
         {
             object handle = new();
             _held.Add(handle);
+            Made++;
             return new VguiGdiFont(handle, tall, tall - 2, 6);
         }
 

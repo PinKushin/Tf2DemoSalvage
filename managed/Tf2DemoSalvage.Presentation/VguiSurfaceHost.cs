@@ -42,6 +42,9 @@ public sealed class VguiSurfaceHost(
 
     private VguiDrawList? _list;
 
+    /// <summary>How many font handles there are.</summary>
+    internal int FontHandles => _fonts.Handles;
+
     /// <summary>The screen's width.</summary>
     public int Wide { get; private set; }
 
@@ -100,7 +103,12 @@ public sealed class VguiSurfaceHost(
         KeyValuesTree root = KeyValuesTree.Load(read(path) ?? [], path, read);
         VguiScheme scheme = VguiScheme.Load(root);
 
-        if (!_schemeFonts.TryGetValue(path, out VguiSchemeFonts? schemeFonts))
+        // The file may be another HUD's by now: its fonts are read again with its colors and borders.
+        if (_schemeFonts.TryGetValue(path, out VguiSchemeFonts? schemeFonts))
+        {
+            schemeFonts.Reload(root, _fonts, fullPath, Tall);
+        }
+        else
         {
             schemeFonts = VguiSchemeFonts.Load(root, _fonts, fullPath, language, Tall);
             _schemeFonts[path] = schemeFonts;

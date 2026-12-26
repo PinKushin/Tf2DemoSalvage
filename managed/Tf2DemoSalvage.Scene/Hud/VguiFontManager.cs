@@ -105,6 +105,17 @@ public sealed class VguiFontManager(IVguiGdi gdi)
         return handle;
     }
 
+    /// <summary>How many handles there are, for the test that reloads make no more of them.</summary>
+    public int Handles => _handles.Count;
+
+    /// <summary>Lets go of a handle whose scheme no longer has it: it draws nothing.</summary>
+    /// <param name="handle">The handle.</param>
+    internal void Forget(VguiFontAmalgam handle)
+    {
+        handle.Clear();
+        _handles.Remove(handle);
+    }
+
     /// <summary>`ClearAllFonts`: every `CWin32Font` deleted and every handle emptied, as a font reload does before it fills the same handles again.</summary>
     /// <remarks>
     /// Without it a screen-size change made a whole new font set and kept the old one's GDI objects, three per font, until

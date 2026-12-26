@@ -63,8 +63,18 @@ public sealed class VguiTextImage : VguiImage
     /// <summary>The text, localised.</summary>
     public string Text { get; private set; } = string.Empty;
 
-    /// <summary>`GetFont`.</summary>
-    public VguiFontAmalgam? Font { get; set; }
+    /// <summary>`GetFont` and `SetFont` (TextImage.cpp:289): set, it is measured again even with the same handle, which a new screen size refills.</summary>
+    public VguiFontAmalgam? Font
+    {
+        get => _font;
+        set
+        {
+            _font = value;
+            _recalculate = true;
+        }
+    }
+
+    private VguiFontAmalgam? _font;
 
     /// <summary>`SetWrap`.</summary>
     public bool Wrap { get; set; }
