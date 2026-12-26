@@ -48,7 +48,7 @@ public sealed class VguiHudResizeConformanceTests
     [Test]
     public void BeginFrame_TwoSchemes_FillsTheFontsOfBothAgain()
     {
-        VguiSurfaceHost host = Host(new OwnedGdi(), out _);
+        VguiSurfaceHost host = Host(new OwnedGdi());
         host.BeginFrame(640, 480);
         VguiFontAmalgam[] fonts =
             [.. new[] { ClientScheme, ChatScheme }.Select(scheme => host.LoadScheme(scheme).GetFont("Default", proportional: true).ShouldNotBeNull())];
@@ -60,38 +60,12 @@ public sealed class VguiHudResizeConformanceTests
         fonts.Select(static font => font.Height).ShouldBe([24, 40]);
     }
 
-    /// <summary>Another HUD is chosen while a demo is open (D193), whose scheme has other fonts: they are its fonts from the scheme's next load on.</summary>
-    [Test]
-    public void LoadScheme_AnotherHudsFile_HasThatHudsFonts()
-    {
-        VguiSurfaceHost host = Host(new OwnedGdi(), out Dictionary<string, string> files);
-        host.BeginFrame(640, 480);
-        VguiContext stock = host.LoadScheme(ClientScheme);
-        VguiFontAmalgam before = stock.GetFont("Default", proportional: true).ShouldNotBeNull();
-        VguiFontAmalgam dropped = stock.GetFont("Stock", proportional: true).ShouldNotBeNull();
-        before.Height.ShouldBe(12);
-        dropped.Height.ShouldBe(9);
-
-        host.BeginFrame(800, 480);
-        files[ClientScheme] = Scheme(("Default", 30), ("Added", 40));
-        VguiContext chosen = host.LoadScheme(ClientScheme);
-
-        chosen.GetFont("Added", proportional: true).ShouldNotBeNull().Height.ShouldBe(40);
-        chosen.GetFont("Stock", proportional: true).ShouldBeNull();
-        dropped.First.ShouldBeNull("what it no longer names draws nothing");
-        chosen.GetFont("Default", proportional: true).ShouldBeSameAs(before, "what a panel asked for once is good in the new HUD too");
-        before.Height.ShouldBe(30);
-
-        host.BeginFrame(1280, 960);
-        before.Height.ShouldBe(60, "and at the next size it is still the new HUD's");
-    }
-
     /// <summary>A hundred sizes and a hundred loads make no handle more, and hold no Windows font more.</summary>
     [Test]
     public void BeginFrame_AHundredSizes_MakesNoMoreHandles()
     {
         OwnedGdi gdi = new();
-        VguiSurfaceHost host = Host(gdi, out _);
+        VguiSurfaceHost host = Host(gdi);
         VguiHud hud = new(host, new EntityModelSet());
         host.BeginFrame(640, 480);
         hud.Frame(Speaking("Ab"));
@@ -113,7 +87,7 @@ public sealed class VguiHudResizeConformanceTests
     [Test]
     public void Frame_AfterAResize_MeasuresTheFontIconsAgain()
     {
-        VguiSurfaceHost host = Host(new OwnedGdi(), out _);
+        VguiSurfaceHost host = Host(new OwnedGdi());
         VguiHud hud = new(host, new EntityModelSet());
         host.BeginFrame(640, 480);
         hud.Frame(Speaking("Ab"));
@@ -141,6 +115,27 @@ public sealed class VguiHudResizeConformanceTests
         host.LoadScheme("resource/ClientScheme.res").GetFont("Default", proportional: true).ShouldBeSameAs(before);
     }
 
+    /// <summary>
+    /// The freeze panel, which the layout names visible, is down after a resize: `CBaseViewport::ReloadScheme` ends in `gHUD.ResetHUD()`
+    /// (baseviewport.cpp:753), and its `Reset` hides it (tf_hud_freezepanel.cpp:123). Seen in play: "YOU WERE KILLED BY %KILLERNAME%" over a living player.
+    /// </summary>
+    [Test]
+    public void Frame_AfterAResize_LeavesTheFreezePanelDown()
+    {
+        VguiSurfaceHost host = Host(new OwnedGdi());
+        VguiHud hud = new(host, new EntityModelSet());
+        host.BeginFrame(640, 480);
+        hud.Frame(Speaking("Ab"));
+        hud.FreezePanel.Visible.ShouldBeTrue("the control: the layout shows it, and no first frame's reset has hidden it");
+        hud.Frame(Speaking("Ab"), reset: true);
+        hud.FreezePanel.Visible.ShouldBeFalse();
+
+        host.BeginFrame(1280, 960);
+        hud.Frame(Speaking("Ab"));
+
+        hud.FreezePanel.Visible.ShouldBeFalse();
+    }
+
     private static HudState Speaking(string name) =>
         new(true, true, 0, 100, true, 100, 150, 1f, 2, LocalIndex: 1, Players: [])
         {
@@ -151,20 +146,16 @@ public sealed class VguiHudResizeConformanceTests
 
     private const string ClientScheme = "resource/ClientScheme.res", ChatScheme = "resource/ChatScheme.res";
 
-    /// <summary>A scheme file of these proportional fonts, each so tall on a screen of 480.</summary>
-    private static string Scheme(params (string Name, int Tall)[] fonts) =>
-        "Scheme { Colors { } Borders { } Fonts { " +
-        string.Concat(fonts.Select(static font => $"\"{font.Name}\" {{ \"1\" {{ \"name\" \"Tahoma\" \"tall\" \"{font.Tall}\" }} }} ")) + "} }";
+    /// <summary>A scheme file of one font, so tall on a screen of 480.</summary>
+    private static string Scheme(int tall) => $$""" Scheme { Colors { } Borders { } Fonts { "Default" { "1" { "name" "Tahoma" "tall" "{{tall}}" } } } } """;
 
-    private static VguiSurfaceHost Host(IVguiGdi gdi) => Host(gdi, out _);
-
-    private static VguiSurfaceHost Host(IVguiGdi gdi, out Dictionary<string, string> read)
+    private static VguiSurfaceHost Host(IVguiGdi gdi)
     {
-        Dictionary<string, string> files = read = new(StringComparer.OrdinalIgnoreCase)
+        Dictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase)
         {
-            [ClientScheme] = Scheme(("Default", 12), ("Stock", 9)),
-            [ChatScheme] = Scheme(("Default", 20)),
-            ["scripts/HudLayout.res"] = """ x { HudVoiceStatus { "fieldName" "HudVoiceStatus" "visible" "1" "enabled" "1" "wide" "145" "tall" "400" } } """,
+            [ClientScheme] = Scheme(12),
+            [ChatScheme] = Scheme(20),
+            ["scripts/HudLayout.res"] = """ x { HudVoiceStatus { "fieldName" "HudVoiceStatus" "visible" "1" "enabled" "1" "wide" "145" "tall" "400" } FreezePanel { "fieldName" "FreezePanel" "visible" "1" "enabled" "1" } } """,
             ["scripts/hud_textures.txt"] =
                 """ "sprites/640_hud" { TextureData { "voice_player" { "file" "voice/icntlk_pl" "x" "0" "y" "0" "width" "32" "height" "32" } "plus" { "font" "Default" "character" "+" } } } """,
         };
@@ -185,6 +176,10 @@ public sealed class VguiHudResizeConformanceTests
         public int Freed { get; private set; }
 
         public bool AddFontResource(string path) => true;
+
+        public void RemoveFontResource(string path)
+        {
+        }
 
         public bool FamilyExists(string family) => true;
 

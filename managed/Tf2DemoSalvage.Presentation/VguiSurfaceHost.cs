@@ -94,6 +94,9 @@ public sealed class VguiSurfaceHost(
         _list.Clear();
     }
 
+    /// <summary>Gives back every font and font file. The surface is of one HUD's files, and ends with it.</summary>
+    public void Shutdown() => _fonts.Shutdown();
+
     /// <summary>`LoadSchemeFromFile`: a scheme's colours, borders and fonts, at this screen size.</summary>
     /// <param name="path">The scheme file.</param>
     /// <returns>The context panels under that scheme are laid out and painted with.</returns>
@@ -103,12 +106,7 @@ public sealed class VguiSurfaceHost(
         KeyValuesTree root = KeyValuesTree.Load(read(path) ?? [], path, read);
         VguiScheme scheme = VguiScheme.Load(root);
 
-        // The file may be another HUD's by now: its fonts are read again with its colors and borders.
-        if (_schemeFonts.TryGetValue(path, out VguiSchemeFonts? schemeFonts))
-        {
-            schemeFonts.Reload(root, _fonts, fullPath, Tall);
-        }
-        else
+        if (!_schemeFonts.TryGetValue(path, out VguiSchemeFonts? schemeFonts))
         {
             schemeFonts = VguiSchemeFonts.Load(root, _fonts, fullPath, language, Tall);
             _schemeFonts[path] = schemeFonts;

@@ -50919,14 +50919,13 @@ memory read. Tests, both seen to fail without the fix: `Frame_TheFirstVoiceAfter
 *Observed in play*: the same demo from tick 640, where player 4 speaks, its window's size changed every two seconds. With the old handles and the new exception the viewer ends in
 `TfHudVoiceStatus.Paint`, the crash's own stack; with the fix it plays on to the end. TF2's `HudLayout.res` gives `HudVoiceStatus` no font.
 
-**Another HUD chosen while a demo is open** (review 1) must have its own fonts. *Read in the binary* (`vgui2.dll` of 2026-12, x64): `LoadSchemeFromFileEx` (`0x18000e6e0`) never reads a loaded
-scheme again, `hud_reloadscheme` included; it refills its glyphs. Only `ReloadSchemes` (`0x18000f460`) reads the files, a developer's key (`Frame.cpp:2164-2173`), and it throws the schemes away and
-makes new handles. TF2 changes its HUD by a restart. Ours reads the scheme at every load, colors and borders before and now fonts too: a name that was there keeps its handle, a new one gets one, and one
-that is gone draws nothing.
+**A scheme's fonts are kept by its file, so another HUD must not come to the same surface** (review 1): it does not, B1062.
 
 **What is measured again after a new size**, and was not (each a divergence older than this bug): a font icon's rectangle, and every icon's file and rectangle from the scripts
 (`CHud::RefreshHudTextures`, `hud.cpp:804-872`, from `CBaseViewport::ReloadScheme`); a text's line breaks and dots whenever its font is set, the same handle too (`TextImage::SetFont`, `TextImage.cpp:289-293`).
-Tests: `LoadScheme_AnotherHudsFile_HasThatHudsFonts`, `BeginFrame_TwoSchemes_FillsTheFontsOfBothAgain`, `BeginFrame_AHundredSizes_MakesNoMoreHandles`,
+And `gHUD.ResetHUD()` ends the reload (`baseviewport.cpp:753`), of the elements whose `Reset` is ported: without it the freeze panel stood on the screen after a resize, over a living player,
+since the layout names it visible. *Observed* 2026-12-26 on a snakewater match with a custom HUD, "YOU WERE KILLED BY %KILLERNAME%"; gone in the same play after. *Not here*: the resets of the win panels, the
+timers' deltas, the control points' pulse and the player panels. Tests: `Frame_AfterAResize_LeavesTheFreezePanelDown`, `BeginFrame_TwoSchemes_FillsTheFontsOfBothAgain`, `BeginFrame_AHundredSizes_MakesNoMoreHandles`,
 `Frame_AfterAResize_MeasuresTheFontIconsAgain`, `Refresh_OtherScriptsAndABiggerFont_UpdatesWhatIsHeldAndAddsNothing`, `SetFont_TheSameHandleWithABiggerFont_MeasuresTheTextAgain`; each seen to fail.
 
 **No frame uses the fonts while a map read loads the HUD on its worker**: every HUD frame is built in `ViewerSession.RenderFrame`, which returns while `ReadingMap`, and a scrub's in
@@ -50934,11 +50933,19 @@ Tests: `LoadScheme_AnotherHudsFile_HasThatHudsFonts`, `BeginFrame_TwoSchemes_Fil
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
 
-## B1062 — a HUD chosen from the menu is not drawn until the window changes size (2026-12-26) — OPEN
+## B1062 — a HUD chosen from the menu is not drawn until the window changes size (2026-12-26) — FIXED
 
-*Read here, not looked at*: `VguiHud.Stale` loads the HUD again for a new screen size and for `cl_hud_minmode`, and for nothing else, so the choice changes the files the HUD would read and no frame reads
-them. `ViewerSession.SetChosenHud` and `GameContent.ChosenHud` both say the next frame does. Older than B1060, found answering its review. The fix is one more reason to be stale, the archives' own identity,
-as `VguiTextureSizes` has it; the icons a new HUD adds are not loaded either (`HudTextures.Refresh` adds none, as TF2's does not, which starts anew).
+*Read here*: `VguiHud.Stale` loads the HUD again for a new screen size and for `cl_hud_minmode`, and for nothing else, so a choice changed the files the HUD would read and no frame read them. After a
+resize it was half the new HUD: the new layout over the old panels, the first HUD's icons, its uploaded textures and its font files.
+
+*Read in the binary* (`vgui2.dll` of 2026-12, x64): TF2 has no way to change its HUD but a restart. `LoadSchemeFromFileEx` (`0x18000e6e0`) never reads a loaded scheme again, `hud_reloadscheme` included; it
+refills its glyphs. Only `ReloadSchemes` (`0x18000f460`) reads the files, a developer's key (`Frame.cpp:2164-2173`), and no reload adds an icon (`hud.cpp:825`).
+
+**Fixed**: the frame after a choice starts the HUD anew, as a restart would: surface, fonts, icons, layout, scripts and textures. The first HUD's fonts and font files are given back to Windows, since two HUDs may
+have one face in two files. What was on it, the chat and the kill feed, is heard again by the HUD's own pre-roll (D275). A choice made during a seek waits for its landing.
+Test: `Overlay_AfterAnotherHudIsChosen_IsWhollyThatHudWithTheSameChat`, seen to fail in each of its three parts.
+*Observed* 2026-12-26 on a snakewater match: the stock HUD, then another picked from the menu, whole in the picture ten seconds later with the kill still in its feed; then the window enlarged, where its
+fonts, icons, chat and control points have the new size. The stock HUD enlarged alike is right too. Not seen: a kill's weapon icon after a resize, none fell in the pictures.
 
 ## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
 

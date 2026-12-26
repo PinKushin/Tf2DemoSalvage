@@ -39,6 +39,15 @@ public sealed partial class GdiVgui : IVguiGdi, IDisposable
     }
 
     /// <inheritdoc/>
+    public void RemoveFontResource(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+
+        // False when Windows holds no such file any more, which is what was wanted.
+        _ = RemoveFontResourceExA(path, FrPrivate, 0);
+    }
+
+    /// <inheritdoc/>
     public unsafe bool FamilyExists(string family)
     {
         ArgumentNullException.ThrowIfNull(family);
@@ -344,6 +353,10 @@ public sealed partial class GdiVgui : IVguiGdi, IDisposable
 
     [LibraryImport("gdi32.dll", StringMarshalling = StringMarshalling.Custom, StringMarshallingCustomType = typeof(System.Runtime.InteropServices.Marshalling.AnsiStringMarshaller))]
     private static partial int AddFontResourceExA(string name, int flags, nint reserved);
+
+    [LibraryImport("gdi32.dll", StringMarshalling = StringMarshalling.Custom, StringMarshallingCustomType = typeof(System.Runtime.InteropServices.Marshalling.AnsiStringMarshaller))]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RemoveFontResourceExA(string name, int flags, nint reserved);
 
     [LibraryImport("gdi32.dll")]
     private static partial nint CreateCompatibleDC(nint dc);

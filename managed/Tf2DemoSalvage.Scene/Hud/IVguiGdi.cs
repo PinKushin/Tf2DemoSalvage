@@ -22,6 +22,10 @@ public interface IVguiGdi
     /// <returns>Whether GDI added any font from it.</returns>
     public bool AddFontResource(string path);
 
+    /// <summary>`RemoveFontResourceExA( path, FR_PRIVATE )`, once for each <see cref="AddFontResource"/> that added it. Ours: TF2's process ends with its HUD.</summary>
+    /// <param name="path">The path it was added by.</param>
+    public void RemoveFontResource(string path);
+
     /// <summary>`EnumFontFamiliesExA` with `DEFAULT_CHARSET`: whether the family is installed or privately added.</summary>
     /// <param name="family">The face name.</param>
     /// <returns>Whether it was enumerated.</returns>

@@ -90,7 +90,7 @@ public sealed class FramePresenterHudTests
 
             Frames = new FramePresenter(models, moment, Moments, sound, NullLogger.Instance, NullLogger.Instance);
             Frames.AttachHud(new HudWindow(
-                new FpsPanelTests.SolidGdi(),
+                Gdi,
                 () => Game,
                 static () => "cp_test",
                 tick =>
@@ -115,6 +115,9 @@ public sealed class FramePresenterHudTests
                 static () => null,
                 () => Spectating));
         }
+
+        /// <summary>What the HUD's fonts are made through.</summary>
+        public FpsPanelTests.SolidGdi Gdi { get; } = new();
 
         /// <summary>The install the window hands the HUD: one with no archives, or none once a test clears it.</summary>
         public GameContent? Game { get; set; }
@@ -1552,6 +1555,75 @@ public sealed class FramePresenterHudTests
 
         static List<(string Text, int Alpha)> Drawn(Window window) =>
             [.. window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns().Where(run => run.Alpha > 0)];
+    }
+
+    /// <summary>
+    /// **A HUD chosen while a demo plays is the HUD of the next frame** (B1062), wholly: its scheme's fonts, its icons and none of the first one's, and
+    /// what the first one had on it, a chat line in its fade. TF2 starts anew for it. The first one's font files are given back to Windows.
+    /// </summary>
+    [Test]
+    public void Overlay_AfterAnotherHudIsChosen_IsWhollyThatHudWithTheSameChat()
+    {
+        int target = Timeline.FirstTick + 800;
+        DemoMoments whole = WithAChatLineAt(target - 700);
+        Window window = new(whole, hud: NamedHud("first")) { PlaysFrames = true };
+
+        for (int tick = whole.FirstTick; tick <= target; tick++)
+        {
+            window.Wall = (tick - whole.FirstTick) * (double)whole.IntervalPerTick;
+            window.Play(tick);
+            window.Overlay(tick);
+        }
+
+        VguiHud before = window.Frames.Hud.ShouldNotBeNull();
+        Has(before).ShouldBe(["font first", "icon first"], "the control");
+        List<(string Text, int Alpha)> chat = Drawn(before);
+        chat.ShouldHaveSingleItem().Text.ShouldContain("hi");
+        window.Gdi.Files.ShouldHaveSingleItem().ShouldContain("first");
+        window.Overlay(target);
+        window.Frames.Hud.ShouldBeSameAs(before, "the control: with the same choice it is the same HUD");
+
+        window.Game!.ChosenHud = NamedHud("second");
+        window.Overlay(target);
+
+        VguiHud after = window.Frames.Hud.ShouldNotBeNull();
+        Has(after).ShouldBe(["font second", "icon second"]);
+        Drawn(after).ShouldBe(chat);
+        window.Gdi.Files.ShouldHaveSingleItem().ShouldContain("second");
+        int preRolls = window.Frames.HudPreRolls;
+        window.Overlay(target);
+        window.Frames.Hud.ShouldBeSameAs(after);
+        window.Frames.HudPreRolls.ShouldBe(preRolls, "once");
+
+        static string[] Has(VguiHud hud) =>
+        [
+            .. new[] { "first", "second" }.Where(name => hud.Viewport.Context!.GetFont(name, proportional: true) is not null).Select(static name => "font " + name),
+            .. new[] { "first", "second" }.Where(name => hud.Viewport.Icons!.GetIcon(name) is not null).Select(static name => "icon " + name),
+        ];
+
+        static List<(string Text, int Alpha)> Drawn(VguiHud hud) => [.. hud.Chat.History.FadedRuns().Where(run => run.Alpha > 0)];
+    }
+
+    /// <summary>A HUD with a font, a font file and an icon of its name.</summary>
+    private static string NamedHud(string name)
+    {
+        string folder = SchemeHud("named-" + name);
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "scripts"));
+        System.IO.File.WriteAllText(
+            System.IO.Path.Combine(folder, "resource", "ClientScheme.res"),
+            $$"""
+            Scheme
+            {
+                Colors { } Borders { }
+                Fonts { "{{name}}" { "1" { "name" "Tahoma" "tall" "12" } } }
+                CustomFontFiles { "1" "resource/{{name}}.ttf" }
+            }
+            """);
+        System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "resource", name + ".ttf"), []);
+        System.IO.File.WriteAllText(
+            System.IO.Path.Combine(folder, "scripts", "hud_textures.txt"),
+            $$""" "sprites/640_hud" { TextureData { "{{name}}" { "font" "{{name}}" "character" "a" } } } """);
+        return folder;
     }
 
     /// <summary>

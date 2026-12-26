@@ -42,6 +42,8 @@ internal sealed class FakeGdi : IVguiGdi
         return true;
     }
 
+    public void RemoveFontResource(string path) => Added.Remove(path);
+
     public bool FamilyExists(string family) => Known && (Families is null || Families.Contains(family));
 
     public VguiGdiFont? CreateFont(string face, int tall, int weight, bool italic, bool underline, bool strikeout, int charset, int quality)

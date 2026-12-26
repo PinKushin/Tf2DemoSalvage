@@ -108,12 +108,20 @@ public sealed class VguiFontManager(IVguiGdi gdi)
     /// <summary>How many handles there are, for the test that reloads make no more of them.</summary>
     public int Handles => _handles.Count;
 
-    /// <summary>Lets go of a handle whose scheme no longer has it: it draws nothing.</summary>
-    /// <param name="handle">The handle.</param>
-    internal void Forget(VguiFontAmalgam handle)
+    /// <summary>The font files given to Windows.</summary>
+    private readonly List<string> _files = [];
+
+    /// <summary>Gives back everything Windows holds for it, the font files too: another HUD's may have the same face in another file.</summary>
+    public void Shutdown()
     {
-        handle.Clear();
-        _handles.Remove(handle);
+        ClearAllFonts();
+
+        foreach (string file in _files)
+        {
+            gdi.RemoveFontResource(file);
+        }
+
+        _files.Clear();
     }
 
     /// <summary>`ClearAllFonts`: every `CWin32Font` deleted and every handle emptied, as a font reload does before it fills the same handles again.</summary>
@@ -140,7 +148,16 @@ public sealed class VguiFontManager(IVguiGdi gdi)
     /// <summary>`AddCustomFontFile`'s Windows half.</summary>
     /// <param name="fullPath">The font file on disk.</param>
     /// <returns>Whether GDI added it.</returns>
-    public bool AddCustomFontFile(string fullPath) => gdi.AddFontResource(fullPath);
+    public bool AddCustomFontFile(string fullPath)
+    {
+        if (!gdi.AddFontResource(fullPath))
+        {
+            return false;
+        }
+
+        _files.Add(fullPath);
+        return true;
+    }
 
     /// <summary>`SetFontGlyphSet`.</summary>
     /// <param name="font">The handle, emptied first.</param>

@@ -411,9 +411,38 @@ public sealed partial class FramePresenter
     /// </summary>
     private GameArchives? HudArchives() => _game?.HudArchives;
 
-    /// <summary>The HUD, its host and its material loads, made once per window.</summary>
+    /// <summary>The files the HUD was made from (<see cref="HudArchives"/>).</summary>
+    private GameArchives? _hudFiles;
+
+    /// <summary>
+    /// **Another HUD chosen starts one anew** (B1062): surface, fonts, icons, layout and all, as TF2's restart does; there is no other way to change
+    /// it there, since `hud_reloadscheme` reads no scheme file again (`LoadSchemeFromFileEx`, vgui2.dll 0x18000e6e0) and adds no icon
+    /// (`RefreshHudTextures`, hud.cpp:825). What was on it, the chat and the kill feed, is heard again by the pre-roll the new one owes. Not under a
+    /// seek, whose pre-roll is this HUD's; it waits for the landing.
+    /// </summary>
+    private void DropAnotherHuds()
+    {
+        if (_vguiHost is not { } host || ReferenceEquals(HudArchives(), _hudFiles) || _rebuild is not null || _heldSeek is not null)
+        {
+            return;
+        }
+
+        host.Shutdown();
+        (_vguiHost, _vguiHud, _vguiTools) = (null, null, null);
+        (_hudScripts, _hudHooks, _vguiResolverDevice) = (null, null, null);
+        _hudApproximate = true;
+    }
+
+    /// <summary>The HUD, its host and its material loads, made once per window and chosen HUD.</summary>
     private (VguiMaterialLoads<MapTexture> Loads, VguiSurfaceHost Host, VguiHud Hud) HudOf(HudWindow window)
     {
+        DropAnotherHuds();
+
+        if (_vguiHost is null)
+        {
+            _hudFiles = HudArchives();
+        }
+
         // TF2's stock HUD by default (D193): a HUD in `custom/` is the user's to choose, not one the viewer picks up.
         // One decode per sheet: the load-time size query keeps the texture and the renderer's first draw takes it (B595 part 6).
         VguiMaterialLoads<MapTexture> loads = _vguiLoads ?? new VguiMaterialLoads<MapTexture>(ResolveVguiMaterial, HudArchives);

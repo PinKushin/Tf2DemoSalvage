@@ -307,6 +307,20 @@ public sealed class VguiHud
         VguiLayout.SolveTraverse(Viewport, context, forceApplySchemeSettings: true);
     }
 
+    /// <summary>
+    /// `gHUD.ResetHUD()`, the last thing `CBaseViewport::ReloadScheme` does (baseviewport.cpp:753), of the elements whose `Reset` is here: the layout
+    /// it has just read makes every panel visible that it names so, the freeze panel's own among them.
+    /// </summary>
+    private void ResetHud(HudState state)
+    {
+        PlayerStatus.PlayerClass.Reset(state.CurTime);
+        ObjectiveStatus.FlagPanel.Reset(state);
+        ObjectiveStatus.RobotDestruction?.Reset();
+        ObjectiveStatus.Passtime.BallStatus.Reset();
+        ObjectiveStatus.Training.Reset();
+        FreezePanel.Reset();
+    }
+
     /// <summary>`cl_hud_minmode`, whose change reloads the scheme (clientmode_tf.cpp:284-287).</summary>
     private const string MinModeConVar = "cl_hud_minmode";
 
@@ -361,7 +375,13 @@ public sealed class VguiHud
 
         if (Stale(minMode))
         {
+            bool again = _context is not null;
             Reload(minMode);
+
+            if (again)
+            {
+                ResetHud(state);
+            }
         }
 
         if (reset)

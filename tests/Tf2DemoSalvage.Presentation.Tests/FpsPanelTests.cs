@@ -133,7 +133,16 @@ public sealed class FpsPanelTests
     {
         private (int Wide, int Tall) _bitmap;
 
-        public bool AddFontResource(string path) => true;
+        /// <summary>The font files held now.</summary>
+        public System.Collections.Generic.List<string> Files { get; } = [];
+
+        public bool AddFontResource(string path)
+        {
+            Files.Add(path);
+            return true;
+        }
+
+        public void RemoveFontResource(string path) => Files.Remove(path).ShouldBeTrue();
 
         public bool FamilyExists(string family) => true;
 
