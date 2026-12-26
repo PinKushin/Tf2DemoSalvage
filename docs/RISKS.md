@@ -47889,8 +47889,8 @@ gone; today's item 920 is `models/workshop/player/items/all_class/witchhat/witch
 So for an item whose name is gone, today's schema names its model: no old file and, for one merged to the player's bones, no animation to translate. *Next*: ask
 it of every item in the 13 demos' lists; what is left after that is what the two ways below are for.
 
-*Two ways*: the period's own files, hosted as old maps are (D299), which also brings the animations their numbers belong to (B380's open half); or today's model for the
-same item, which looks wrong for its year and needs its numbers translated. The owner's to choose.
+**Settled in D303**: today's model for the same item by default, with its numbers translated where they differ (B380's open half); and, off by default, an old TF2 folder of
+the user's own, which also brings the animations the numbers belong to.
 
 ## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); seven of `cp_snakewater_final1` hosted, the rest to be looked for
 

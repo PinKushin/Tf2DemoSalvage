@@ -984,7 +984,7 @@ internal sealed partial class ViewerApplication : IDisposable
     /// while it runs. The caller still verifies afterwards and refuses to send the keystroke if it
     /// did not work, so a failure here costs a failed test and never a key in someone's window.
     /// </remarks>
-    public void TakeForeground() =>
+    private void TakeForeground() =>
         TakeForeground(new IntPtr(Window.Properties.NativeWindowHandle.Value.ToInt64()));
 
     /// <summary>Takes the foreground for any window handle, by the means described above.</summary>

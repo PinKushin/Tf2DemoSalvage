@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 
@@ -17,7 +18,7 @@ namespace Tf2DemoSalvage.Viewer3D.UiTests;
 /// <c>TestResults/pictures</c>, and in <c>docs/images</c> too when <see cref="UpdateVariable"/> is 1, which a release does,
 /// so an everyday run changes no file of the repository.
 ///
-/// The pictures are the screen's, so an open menu is in them; the window is brought forward for each. The moments are chosen: no
+/// The pictures are the screen's, so an open menu is in them; the window is kept over the others for them. The moments are chosen: no
 /// player's name in them is one a README should not carry, and no path of this machine shows.
 /// </remarks>
 public sealed class DocumentPictureUiTests
@@ -79,6 +80,10 @@ public sealed class DocumentPictureUiTests
             throwOnTimeout: true,
             timeoutMessage: $"The viewer never reported its first frame on screen. Log: {viewer.LogPath ?? "NONE FOUND"}.");
 
+        // Over every other window, and without the keyboard, which whoever is at the desk may be using.
+        const uint NoMove = 0x2, NoSize = 0x1, NoActivate = 0x10;
+        SetWindowPos(viewer.Window.Properties.NativeWindowHandle.Value, Topmost, 0, 0, 0, 0, NoMove | NoSize | NoActivate).ShouldBeTrue();
+
         return viewer;
     }
 
@@ -92,12 +97,6 @@ public sealed class DocumentPictureUiTests
         bool taken = Retry.WhileFalse(
             () =>
             {
-                if (!viewer.HasFocus())
-                {
-                    viewer.TakeForeground();
-                }
-
-                // Last: bringing the window forward closes an open menu.
                 if (menu)
                 {
                     viewer.OpenMenu(MainForm.ViewMenuName, MainForm.MovieItemName);
@@ -106,7 +105,7 @@ public sealed class DocumentPictureUiTests
                 using CaptureImage window = Capture.Rectangle(Visible(viewer));
                 colours = FrameStructure.Colours(window.Bitmap);
 
-                if (colours < DrawnColours || !viewer.HasFocus())
+                if (colours < DrawnColours)
                 {
                     return false;
                 }
@@ -116,12 +115,14 @@ public sealed class DocumentPictureUiTests
             },
             TimeSpan.FromSeconds(120)).Result;
 
-        taken.ShouldBeTrue($"never drawn with the window in front: {colours} colours, in front {viewer.HasFocus()}");
+        taken.ShouldBeTrue($"the view was never drawn: {colours} colours");
         TestContext.AddTestAttachment(picture);
 
         if (Environment.GetEnvironmentVariable(UpdateVariable) == "1")
         {
-            File.Copy(picture, Path.Combine(Directory.CreateDirectory(Path.Combine(Repository, "docs", "images")).FullName, name + ".png"), overwrite: true);
+            // JPEG, a seventh of the size: each release's stay in the repository's history.
+            using Bitmap kept = new(picture);
+            kept.Save(Path.Combine(Directory.CreateDirectory(Path.Combine(Repository, "docs", "images")).FullName, name + ".jpg"), ImageFormat.Jpeg);
         }
     }
 
@@ -138,6 +139,14 @@ public sealed class DocumentPictureUiTests
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Edges(int Left, int Top, int Right, int Bottom);
+
+    /// <summary><c>HWND_TOPMOST</c>.</summary>
+    private static readonly IntPtr Topmost = new(-1);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
     [DllImport("dwmapi.dll")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

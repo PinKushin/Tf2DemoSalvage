@@ -25,9 +25,14 @@ The viewer is a beta. What is known to differ from the game is listed in `RELEAS
   load it. Type in the search box above the list to narrow it by demo name or folder. A folder that cannot be
   read is skipped and written to the log. Folders named like the game's asset folders (`materials`, `models`,
   `sound`, `maps`, `cfg`, `custom`, `download`, `replay` and similar) are not searched, so you can point it at
-  a TF2 install without it walking the game's files.
+  a TF2 install without it walking the game's files. Drag the list's left edge to make it wider or narrower; the
+  viewer remembers the width.
 
 If the file is not a demo, `--shot` and `--measure` exit with code 1 and print the reason on standard error.
+
+![The View menu open over a demo](images/viewer-menu.jpg)
+
+The window is dark. **View > Dark window** changes it to light and back, from the next start of the viewer.
 
 ## Play, pause and seek
 
@@ -59,6 +64,8 @@ While paused, nothing drawn moves: jiggle bones, the HUD's clock, the bloom and 
 screenshot taken seconds later is the same picture.
 
 ## Cameras
+
+![The free camera over the middle of cp_process](images/viewer-free-camera.jpg)
 
 - **Space** switches camera mode.
 - **Mouse1** and **Mouse2** select the next and previous player. As in TF2, this is any key whose whole binding is

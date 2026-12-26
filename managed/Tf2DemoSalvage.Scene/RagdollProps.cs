@@ -733,6 +733,7 @@ public static class RagdollProps
                 ClassName: WearableClassName,
                 TeamNumber: corpse.Team,
                 GibItem: wearing.Item is { } own ? (own.DefinitionIndex, own.Wire) : null,
+                WearerClass: corpse.PlayerClass,
 
                 // The corpse's own gold or ice, applied again here — `SetMaterialOverride` on each
                 // followed econ entity, quoted above. Null for every ordinary corpse.

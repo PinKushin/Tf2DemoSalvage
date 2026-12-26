@@ -658,7 +658,7 @@ public sealed class MomentScene : IGameSystemPerFrame
         //
         // **A held weapon asks the item's `model_world` first** (`CTFWeaponBase::GetWorldModel`,
         // `tf_weaponbase.cpp:686-687`); the Hot Hand's is not its first-person glove (B105).
-        _weaponModels.Resolve(_drawn, players, Weapons.For, Weapons.WorldDisplayModel);
+        _weaponModels.Resolve(_drawn, players, Weapons.For, Weapons.WorldDisplayModel, Weapons.Shipped);
 
         // The no-draw weapons, which the props leave out, with their item's model (B903, `_holstered`).
         NoDrawWeapons(players, info);

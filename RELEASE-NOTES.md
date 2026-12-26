@@ -1,5 +1,13 @@
 # Tf2DemoSalvage 0.1.0-beta.74
 
+## Changes after 0.1.0-beta.74, not released yet
+
+- **The window is dark (D302).** The menus, buttons and the list of demos are dark now. *View > Dark window* changes that to light and back, from the next start.
+- **The list of demos can be made wider (B1048).** Drag its left edge; the viewer remembers the width, and a demo's name uses the room.
+- **The tick counter shows the demo's length again (B1047).** On a long demo it was cut off at the window's edge until you resized the window. Its digits are all as wide as each other now, so it stands still while a demo plays.
+- **An old demo's hats are drawn where TF2 has moved their files (B1041).** Valve has moved and renamed many hats since 2013, and a demo from before that drew the red ERROR sign in their place, on a player and on his corpse. The viewer now asks TF2's own item list what the item's file is called today. Weapons and parts that TF2 no longer has at all are still being looked at.
+- **A damaged or hostile map can no longer fill the memory (B1045).** A file packed in a map that unpacked to more than it said, or an effects file that claimed millions of parts, could end the viewer. Both are refused now. Every version so far had this.
+
 ## Changes in 0.1.0-beta.74
 
 **What was compared with TF2 and what was not.** The loudness of a gunshot by distance and through a wall, the recorder's own shots, a pyro's own flame and airblast, a minigun, a flame and an airblast heard from across a room, a pipe's and a crit sticky's trail, and syringes and the fireball were set beside films TF2 made of the same demos. TF2's room echo is still missing, so a room sounds different here (B1020). The sound of twelve seconds of a match's opening fight, through one player's eyes, was within 1 dB of TF2's own film of it in every second but the first (`docs/measurements/2026-12-26-a-whole-fight.md`). Nobody has opened the new movie file in a video editor.

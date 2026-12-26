@@ -78,12 +78,17 @@ public sealed class WeaponPropModels
     /// The item's `model_world`, which a WEAPON draws before the answer above.
     /// <see cref="WeaponModels.WorldDisplayModel(int)"/> in production.
     /// </param>
+    /// <param name="shipped">
+    /// What a worn item draws when the install lacks the model the demo names, by name, item and class.
+    /// <see cref="WeaponModels.Shipped"/> in production; null keeps every name.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public void Resolve(
         IList<SceneProp> drawn,
         IReadOnlyList<ScenePlayer> players,
         Func<int?, string?, int?, string?> model,
-        Func<int, string?> worldModel)
+        Func<int, string?> worldModel,
+        Func<string, int?, int?, string>? shipped = null)
     {
         ArgumentNullException.ThrowIfNull(drawn);
         ArgumentNullException.ThrowIfNull(players);
@@ -100,7 +105,23 @@ public sealed class WeaponPropModels
             // result. `CTFWearable::GetWorldModelIndex` draws `m_nWorldModelIndex`, the creating update's `m_nModelIndex`
             // (tf_item_wearable.cpp:453-509, :800-805), which the host already latched; when that is 0 it returns
             // `m_nModelIndex` (:455), and a wire naming no model draws nothing.
-            if (prop.ItemDefinitionIndex is null || prop.TfWearable)
+            // The one exception is ours: a name of a file no longer shipped (B1041). A corpse's copy of a hat has its item apart.
+            if (prop.TfWearable || prop.GibItem is not null)
+            {
+                string draws = shipped?.Invoke(
+                    prop.ModelPath,
+                    prop.ItemDefinitionIndex ?? prop.GibItem?.DefinitionIndex,
+                    prop.WearerClass ?? ClassOf(players, prop.AttachedTo ?? prop.OwnedBy)) ?? prop.ModelPath;
+
+                if (!ReferenceEquals(draws, prop.ModelPath))
+                {
+                    drawn[index] = prop with { ModelPath = draws };
+                }
+
+                continue;
+            }
+
+            if (prop.ItemDefinitionIndex is null)
             {
                 continue;
             }

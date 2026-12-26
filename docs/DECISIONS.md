@@ -12718,6 +12718,26 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
 
+## D303 — an old demo's lost models: today's by default, and a user's own old TF2 folder if they ask for it (2026-12-26)
+
+**The question.** An old demo names models today's TF2 no longer has, and each is drawn as the red ERROR sign (B1041).
+
+**The owner**, 2026-12-25, first: *"id prefer to package the real ones, but would we get in trouble?"*, then *"we package them first, if i get a cease and
+desist ... we remove them, but until then we also put a toggle in that uses the newer models and converts"*. The assistant would not upload Valve's model
+files, whose copyright is Valve's, and offered a folder of the user's own instead. The owner: *"no one else is going to have the fucking old models so dont
+fucking use them if i have them"*, *"i dont have them all anyway i dont think"*, *"thats another reason to have the backup, but i did kinda want the viewer
+to have 100% visual parity for its time too"*. Asked on 2026-12-26 whether a setting that uses an old TF2 folder's models is wanted, off by default: *"yes off by
+default"*.
+
+**In force.**
+1. By default today's files: the model today's item list names for the same item, and where a weapon's animations are numbered otherwise, their numbers translated (B380).
+   What a user sees without an old folder is what is tested and described, on the owner's machine too.
+2. A setting, off by default, that names an old TF2 folder. Its models are used where today's TF2 lacks the name, for a demo's own look in its time.
+
+**Not the owner's decision, and not to be read as one**: the assistant will not upload Valve's model files, or build a download of them, since Valve has given no leave
+to pass them on. The owner holds the other view: *"i told you archive was ok, and that the fact the whole archives are up means we should be good"*. So nothing is
+hosted because nobody has done it, not because it was ruled out. To be looked at again with the list of what is still missing once 1 is built.
+
 ## D302 — the program's own window: dark with a switch, and photographed by a test (2026-12-26)
 
 **The owner, 2026-12-26**, when the README's first pictures showed the window: on pictures of the whole program and not only of the
