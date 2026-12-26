@@ -992,7 +992,7 @@ public sealed record ViewerSettings
     /// <summary>Command name for <see cref="RoomEffectRoom"/>.</summary>
     public const string RoomEffectRoomCommand = "dsp_room";
 
-    /// <summary>`room_type`, an older name of `dsp_room` (engine.dll `0x18003fa74`, B1020). Where a config has both, TF2 obeys the later and this `dsp_room`.</summary>
+    /// <summary>`room_type`, an older name of `dsp_room` (engine.dll `0x18003fa74`, B1020). Where a config has both, TF2 obeys whichever came last; the viewer obeys `dsp_room`.</summary>
     public const string RoomTypeCommand = "room_type";
 
     /// <summary>`dsp_water`, default 14: the preset of everything heard under water (B1020).</summary>

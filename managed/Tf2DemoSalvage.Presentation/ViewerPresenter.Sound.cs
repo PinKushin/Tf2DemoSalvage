@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Numerics;
+using System.Threading;
 
 using Microsoft.Extensions.Logging;
 
@@ -140,18 +141,10 @@ public sealed partial class ViewerPresenter
 
     /// <summary><see cref="PlaySounds(int, bool)"/> over a sink a test can read.</summary>
     /// <remarks>
-    /// Under the paint's mutex from end to end, the room's settings with it. ponytail: a step longer than what is painted ahead would leave a gap,
-    /// where the engine lets go between two calls; the longest measured is a landing's, 93 ms, which begins from silence anyway.
+    /// Not under the paint's mutex as a whole, which each call to the output takes for itself: a sound decoded in here, for 172 ms once
+    /// (docs/measurements/2026-12-26-room-echo-beside-tf2.md), would keep the paint waiting and the speaker dry.
     /// </remarks>
     internal void PlaySoundsOver(IAudioSink output, Func<FreeCamera?> listener, Func<int?> listenerEyes, int tick, bool focused = true)
-    {
-        lock (AudioOutput.Mutex)
-        {
-            PlaySoundsHeld(output, listener, listenerEyes, tick, focused);
-        }
-    }
-
-    private void PlaySoundsHeld(IAudioSink output, Func<FreeCamera?> listener, Func<int?> listenerEyes, int tick, bool focused)
     {
         output.PaintBy(_settingsOwner.SoundPainting);
 
@@ -272,6 +265,9 @@ public sealed partial class ViewerPresenter
     /// <summary>Hands the output the room the ears are in, with what the client and the settings say of it now (B1020).</summary>
     private void HearRoom(IAudioSink output, Ears ears, int? viewEntity)
     {
+        // The room is the paint's too.
+        using Lock.Scope held = AudioOutput.Mutex.EnterScope();
+
         if (_levels.Room is { } room)
         {
             DemoHost? host = _client?.Host;
@@ -288,8 +284,11 @@ public sealed partial class ViewerPresenter
     }
 
     /// <summary>The room's ConVars as the watcher, the recording and the soundscapes have left them.</summary>
-    private void AskRoom() =>
+    private void AskRoom()
+    {
+        using Lock.Scope held = AudioOutput.Mutex.EnterScope();
         _levels.Room?.Obey(_settingsOwner.RoomEffect, _client?.Host?.RoomConVars ?? default, _soundscape.Dsp);
+    }
 
     /// <summary>The demo's voice, through the engine's voice channels (<see cref="VoicePresenter"/>).</summary>
     private readonly VoicePresenter _voice;

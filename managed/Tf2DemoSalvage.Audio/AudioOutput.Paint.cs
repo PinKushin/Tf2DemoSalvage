@@ -139,6 +139,7 @@ public sealed partial class AudioOutput
         }
 
         PartDone("the sound");
+        TimeSpan stopped = GC.GetTotalPauseDuration();
 
         if (speaker.Gaps != _gaps)
         {
@@ -146,16 +147,21 @@ public sealed partial class AudioOutput
             _log.LogInformation(
                 "{Message}",
                 $"sound: played dry before this frame, {_gaps} times so far; the last frame took {frameTime * 1000f:0} ms, its longest part {_longest.Part}, " +
-                $"{_longest.Milliseconds:0} ms; the paint {(_painter is { } apart ? $"has a thread, whose longest turn was {apart.LongestTurn():0} ms" : "is the frame's")}");
+                $"{_longest.Milliseconds:0} ms; the paint {(_painter is { } apart ? $"has a thread, whose longest turn was {apart.LongestTurn():0} ms" : "is the frame's")}; " +
+                $"the collector stopped every thread for {(stopped - _stopped).TotalMilliseconds:0} ms of it");
         }
 
+        _stopped = stopped;
         _longest = default;
     }
 
+    /// <summary>How long the collector had stopped every thread for by the last frame's sounds, the paint's own among them.</summary>
+    private TimeSpan _stopped;
+
     /// <summary>The engine's sound mutex (<c>I:0x1804a4850</c>), one for every output: whoever reads or writes what the paint does holds it.</summary>
     /// <remarks>
-    /// The engine takes it a call at a time. Here a frame takes it once for all its sounds (`ViewerPresenter.PlaySoundsOver`), so no paint falls
-    /// between two that start together; the methods that are called outside that take it themselves.
+    /// Taken a call at a time, as the engine takes it, and never across the decoding of a sound. Whoever sets the room, which the paint reads,
+    /// takes it too.
     /// </remarks>
     public static Lock Mutex { get; } = new();
 
@@ -219,8 +225,8 @@ public sealed partial class AudioOutput
     /// <summary>Notes how long a part of the frame took, since the last one ended.</summary>
     private void PartDone(string part)
     {
-        long now = Stopwatch.GetTimestamp();
-        double took = _partAt == 0 ? 0d : Stopwatch.GetElapsedTime(_partAt, now).TotalMilliseconds;
+        long now = Clock.GetTimestamp();
+        double took = _partAt == 0 ? 0d : Clock.GetElapsedTime(_partAt, now).TotalMilliseconds;
         _longest = took > _longest.Milliseconds ? (part, took) : _longest;
         _partAt = now;
     }
@@ -236,7 +242,7 @@ public sealed partial class AudioOutput
     /// <summary>For a test: how many blocks wait at the speaker.</summary>
     internal int Queued => _speaker?.Queued() ?? 0;
 
-    /// <summary>The clock <see cref="ExtraUpdate"/> goes by, a test's own where it has one.</summary>
+    /// <summary>The clock <see cref="ExtraUpdate"/> and the log's parts go by, a test's own where it has one.</summary>
     internal TimeProvider Clock { get; set; } = TimeProvider.System;
 
     /// <summary>
@@ -383,6 +389,7 @@ public sealed partial class AudioOutput
     /// <inheritdoc cref="IAudioSink.HearIn"/>
     public void HearIn(RoomEffect? room, (float X, float Y, float Z) listener, int? viewEntity)
     {
+        using Lock.Scope held = Mutex.EnterScope();
         _roomEffect = room;
         _listener = listener;
         _viewEntity = viewEntity;

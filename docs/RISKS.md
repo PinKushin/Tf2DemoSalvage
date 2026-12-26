@@ -51275,7 +51275,7 @@ freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it i
 four shots; the shot itself is the same, 0.176 and 0.177. So the room's share of a sound, or the preset's gain, is 4 percent low, in that room. A spawn room's hum, which goes through the same effect, is within 0.2 dB. *Not established*:
 which of the two it is, and whether another room has it. *To try*: the walls TF2 measured there and here, since a preset's gain follows the room's size.
 
-## B1052 — parts of TF2's room effect are not built, none of which TF2 itself reaches (2026-12-26) — OPEN
+## B1052 — parts of TF2's room effect are not built: TF2's own files reach none of them, a user's config or a recording can (`room_type`, `dsp_dist_*`) (2026-12-26) — OPEN
 
 Every stage a preset can hold is built, with `duration`, and so is each preset of TF2's file (B1020). **Not built**:
 

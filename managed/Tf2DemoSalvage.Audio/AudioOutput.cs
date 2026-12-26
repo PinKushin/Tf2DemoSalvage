@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 using Microsoft.Extensions.Logging;
 
@@ -180,6 +181,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
             }
 
             field = value;
+            using Lock.Scope held = Mutex.EnterScope();
 
             foreach (Voice voice in _playing)
             {
@@ -338,6 +340,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <inheritdoc cref="IAudioSink.Feed"/>
     public bool Feed(int voice, ReadOnlyMemory<short> samples)
     {
+        using Lock.Scope held = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (!_byId.TryGetValue(voice, out Voice found) || !found.Stream)
@@ -378,6 +381,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
         SoundPlace place,
         bool stream)
     {
+        using Lock.Scope paint = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (!Startable(sample, stream))
@@ -675,6 +679,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// </remarks>
     public float DelayFor(ServerSoundTime time)
     {
+        using Lock.Scope held = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         float delay = _serverClock.Delay(time, Painted, MixRate);
@@ -760,6 +765,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <param name="origin">Where its entity is.</param>
     public void MoveVoice(int voice, (float X, float Y, float Z) origin)
     {
+        using Lock.Scope held = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (_byId.TryGetValue(voice, out Voice found))
@@ -796,6 +802,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// </remarks>
     public void Update(SpeechDucking ducking, float frameTime)
     {
+        using Lock.Scope held = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         int speech = 0;
@@ -921,6 +928,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <exception cref="ObjectDisposedException">The output has been disposed.</exception>
     public void VoiceIdle(VoiceOverdriving overdriving, int assigned, float frameTime, bool enabled = true)
     {
+        using Lock.Scope held = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (enabled)
@@ -946,6 +954,8 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// </remarks>
     public bool SetVoiceFade(int voice, float fade)
     {
+        using Lock.Scope held = Mutex.EnterScope();
+
         if (Find(voice) is not { } found)
         {
             return false;
@@ -967,6 +977,8 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <exception cref="ObjectDisposedException">The output has been disposed.</exception>
     public bool SetVoicePan(int voice, float leftPan, float rightPan)
     {
+        using Lock.Scope held = Mutex.EnterScope();
+
         if (Find(voice) is not { } found)
         {
             return false;
@@ -1004,8 +1016,12 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <param name="gain">The gain.</param>
     /// <returns>Whether that voice is still playing.</returns>
     /// <exception cref="ObjectDisposedException">The output has been disposed.</exception>
-    public bool SetVoiceGain(int voice, float gain) =>
-        Find(voice) is { } found && Regain(found, gain);
+    public bool SetVoiceGain(int voice, float gain)
+    {
+        using Lock.Scope held = Mutex.EnterScope();
+
+        return Find(voice) is { } found && Regain(found, gain);
+    }
 
     /// <summary>Changes one voice's rate, as `S_AlterChannel` changes one channel's pitch.</summary>
     /// <param name="voice">The handle <see cref="Play"/> returned.</param>
@@ -1014,6 +1030,8 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <exception cref="ObjectDisposedException">The output has been disposed.</exception>
     public bool SetVoicePitch(int voice, float pitch)
     {
+        using Lock.Scope held = Mutex.EnterScope();
+
         if (Find(voice) is not { } found)
         {
             return false;
@@ -1133,6 +1151,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// </remarks>
     public bool SetGain(int entity, int channel, float gain)
     {
+        using Lock.Scope held = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         bool found = false;
@@ -1159,6 +1178,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <exception cref="ObjectDisposedException">The output has been disposed.</exception>
     public bool SetPitch(int entity, int channel, float pitch)
     {
+        using Lock.Scope held = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         bool found = false;
@@ -1195,6 +1215,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// </remarks>
     public void Stop(int entity, int channel)
     {
+        using Lock.Scope held = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (channel == AutoChannel)
@@ -1224,6 +1245,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// </remarks>
     public int Reclaim()
     {
+        using Lock.Scope held = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         Mix();
@@ -1324,6 +1346,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <inheritdoc/>
     int IAudioSink.Silence(int entity, int channel, SoundSample sample)
     {
+        using Lock.Scope held = Mutex.EnterScope();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         // The first match in start order, and only it — `S_AlterChannel` returns after acting on one channel
@@ -1381,6 +1404,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     /// <inheritdoc/>
     void IAudioSink.SilenceAll()
     {
+        using Lock.Scope held = Mutex.EnterScope();
         StopAll();
         Mixer?.Settle();
 

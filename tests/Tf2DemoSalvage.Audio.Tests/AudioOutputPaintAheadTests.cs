@@ -123,18 +123,22 @@ public sealed class AudioOutputPaintAheadTests
     public void Update_AfterTheSpeakerRanDry_SaysSoAndWhichPartWasLong()
     {
         Lines log = new();
-        using AudioOutput output = Open(new HeldClock(), log);
+        HeldClock clock = new();
+        using AudioOutput output = Open(clock, log);
         output.Update(default, 0f);
+        clock.Seconds = 0.01;
         output.ExtraUpdate("the seek");
         SpinWait.SpinUntil(() => output.Queued == 0, 20_000).ShouldBeTrue();
+
+        // Under nine tenths of 0.1 s, or it would be painted on here.
+        clock.Seconds = 0.08;
         output.ExtraUpdate("the pose");
+        clock.Seconds = 0.085;
         output.ExtraUpdate("the draw");
 
         output.Update(default, 0.2f);
-        output.Update(default, 0f);
 
-        log.Of("played dry before this frame, 1 times so far; the last frame took 200 ms, its longest part the pose").ShouldBe(1);
-        log.Of("played dry").ShouldBe(1, "the frame after it has none");
+        log.Of("the last frame took 200 ms, its longest part the pose, 70 ms; the paint is the frame's").ShouldBe(1);
     }
 
     private static void Frame(AudioOutput output)

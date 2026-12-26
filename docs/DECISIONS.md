@@ -12741,10 +12741,12 @@ through its effect; the three are summed and clipped. Whole numbers throughout, 
   and the hand-over of playing voices between the two are deleted. A machine without OpenAL has sound in its movies.
 - **Latency** is TF2's own: a block of 512 samples at a time, painted ahead of the speaker by `snd_mixahead` (0.1 s) and the mean frame
   time, by `SoundPaint`'s rule and at most 13 blocks. Before, a sound reached OpenAL at once.
-- **A frame longer than what is painted ahead leaves a gap**, as in TF2. OpenAL used to play on by itself. The paint stays on the frame's
-  thread, where the engine has it: `snd_mix_async`, which gives it a thread, is 0 by default (`I:0x180001bbe`). Between the parts of a frame
-  the sound is painted on where nine tenths of `snd_mixahead` have passed, TF2's `S_ExtraUpdate` (`I:0x18002ba60`, called from seven places of its render), so
-  the gap is where one part of a frame is that long, not the frame.
+- **The paint has a thread of its own, TF2's `snd_mix_async`, on by default here and off in TF2** (`I:0x180001bbe`; the lead's rule, 2026-12-26). In the
+  frame a long frame leaves a gap, which no release had, since OpenAL used to play on by itself, and nothing gets worse than what is released (D285); our
+  frames can be longer than TF2's. Every 33 ms the thread paints up to `snd_mixahead` more than its last turn took (`I:0x1800320f0`), under the lock a frame's sounds hold. A gap is left only where the thread itself is
+  late: a frame's sounds taking that long, the collector stopping every thread, or no processor free.
+- **`snd_mix_async 0` gives TF2's own way**: the frame paints, and between its parts paints on where nine tenths of `snd_mixahead` have passed, as
+  `S_ExtraUpdate` does (`I:0x18002ba60`). TF2 calls that from seven places inside its render, ours is called between the frame's stages, so here a gap is left where one stage is longer than what is painted ahead.
 - **`snd_surround_speakers`** goes on choosing between the headphone and the two-speaker pan. The engine halves the wet share for a device of 4 or
   more speakers; ours is always two, so it is not halved, whatever the setting.
 - **Kept above the engine**: a sound at another rate than the three plays, resampled, where the engine warns and leaves it silent.

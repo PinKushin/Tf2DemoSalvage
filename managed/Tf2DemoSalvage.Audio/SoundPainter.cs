@@ -10,7 +10,7 @@ namespace Tf2DemoSalvage.Audio;
 
 /// <summary>The watcher's settings of the paint (D304).</summary>
 /// <param name="MixAhead">`snd_mixahead`: how far ahead of the speaker it is, in seconds.</param>
-/// <param name="Apart">`snd_mix_async`: whether it has a thread of its own. Whoever calls the output then holds <see cref="AudioOutput.Mutex"/>.</param>
+/// <param name="Apart">`snd_mix_async`: whether it has a thread of its own.</param>
 public readonly record struct SoundPainting(float MixAhead, bool Apart)
 {
     /// <summary>TF2's own: 0.1 s, in the frame. The viewer asks for the thread (`ViewerSettings.MixAsync`).</summary>
