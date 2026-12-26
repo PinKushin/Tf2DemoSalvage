@@ -96,7 +96,7 @@ public sealed class ClientPropsPlayProbe : IProbe
                 _ = host.Checkpoint();
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"tick {host.PlaybackTick}: {props.Count} there of {rig.PhysicsLevel.Spawns.Length}; handed to the scene in {fill:F3} ms; the client copied in {taken.Elapsed.TotalMilliseconds:F1} ms, {(GC.GetAllocatedBytesForCurrentThread() - allocated) / 1e6:F1} MB"));
+                    $"tick {host.PlaybackTick}: {props.Count} there of {rig.PhysicsLevel.Spawns.Length}; handed to the scene in {fill:F3} ms; a second snapshot with nothing between in {taken.Elapsed.TotalMilliseconds:F1} ms, {(GC.GetAllocatedBytesForCurrentThread() - allocated) / 1e6:F1} MB"));
             }
 
             if (props.Moving && host.PlaybackTick % 1000 == 0)
@@ -130,19 +130,20 @@ public sealed class ClientPropsPlayProbe : IProbe
 
         if (played is not null)
         {
-            _ = played.Checkpoint();
+            // A host resumed has taken none, so its first is a whole one (B1064).
+            using DemoHost resumed = DemoHost.FromCheckpoint(played.Checkpoint());
             long whole = GC.GetAllocatedBytesForCurrentThread();
-            _ = played.Checkpoint();
+            DemoHost first = resumed.Checkpoint();
             whole = GC.GetAllocatedBytesForCurrentThread() - whole;
             long alone = GC.GetAllocatedBytesForCurrentThread();
             _ = StateCopy.Of(rig.Physics, played.Shared());
             alone = GC.GetAllocatedBytesForCurrentThread() - alone;
             Dictionary<Type, long> kinds = [];
             HashSet<object> kept = new(ReferenceEqualityComparer.Instance);
-            long keeps = StateCopy.Footprint(played.Checkpoint(), StateCopy.Reachable(played), kept, kinds);
+            long keeps = first.Footprint(kept, kinds);
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"the client's copy allocates {whole / 1e6:F2} MB and keeps {keeps / 1e6:F2} in {kept.Count} objects; that of its physics alone allocates {alone / 1e6:F2}"));
+                $"a whole copy of the client allocates {whole / 1e6:F2} MB and keeps {keeps / 1e6:F2} in {kept.Count} objects; that of its physics alone allocates {alone / 1e6:F2}"));
             foreach ((Type type, long bytes) in kinds.OrderByDescending(static pair => pair.Value).Take(14))
             {
                 output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"    {bytes / 1e3,8:F0} kB {type}"));

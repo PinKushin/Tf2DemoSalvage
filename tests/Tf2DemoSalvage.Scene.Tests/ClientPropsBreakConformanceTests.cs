@@ -262,11 +262,11 @@ public sealed class ClientPropsBreakConformanceTests
     }
 
     /// <summary>A watcher's scale that is no number, or more than a second a frame, steps nothing, as `CPhysicsEnvironment::Simulate` refuses it: the can hangs.</summary>
-    [TestCase("nan")]
-    [TestCase("inf")]
-    [TestCase("1000000000")]
-    [TestCase("-1")]
-    public void Frame_AScaleThatIsNoStep_LeavesThePropWhereItIs(string scale)
+    [TestCase("nan", false)]
+    [TestCase("inf", false)]
+    [TestCase("1000000000", true)]
+    [TestCase("-1", false)]
+    public void Frame_AScaleThatIsNoStep_LeavesThePropWhereItIs(string scale, bool counted)
     {
         ClientPhysicsLevel level = World(Silent(), Spawn(0f, 400f));
         using DemoHost host = SyntheticEffects.Played(Demo(60, []), null, () => new ClientEntityList(static _ => false)
@@ -276,6 +276,7 @@ public sealed class ClientPropsBreakConformanceTests
         });
 
         ClientProps.Of(host)!.Props.ShouldHaveSingleItem().Origin.Z.ShouldBe(400f);
+        (ClientPhysics.Of(host)!.Steps > 0).ShouldBe(counted, "what is no number is no step");
     }
 
     /// <summary>With no install there is no surface to make anything of, and a prop falls like any other.</summary>

@@ -51087,6 +51087,9 @@ than 24 units, the farthest by 663, and none leaves the world. The control, one 
 
 *Many of them*: 5,000 asleep cost 0.69 ms a step, 2.1 ms to hand to the scene and 114 ms and 19 MB to copy (*measured*, `docs/measurements/2026-12-26-loose-props-heap-and-frame.md`). No installed map has more than 61.
 
+*A death animation whose rate is below 0* keeps its corpse standing here, where TF2 would have it limp at once (`c_baseanimating.cpp:5533-5544`): `StudioAnimation.CyclesPerSecond` reads such a rate as 0, for every
+animation. Whether any model has one was not looked for. Test: `Show_ADeathAtARateThatIsNoRate_StaysAnimated`.
+
 *An index comes round again* after 16,384 props made by one client. Two that are there at once under one index are struck as the older. A map would need that many.
 
 *The order at `cl_phys_props_max`*, *read* (`cdll_client_int.cpp:2194-2215`): a man is blown to pieces in `ProcessOnDataChangedEvents` (`c_tf_player.cpp:1233-1264`), which comes before
@@ -51137,17 +51140,17 @@ stand 11.5 seconds apart, from 16 to 18, against main's 9 to 10. Test: `Of_AnArr
 **Fixed** (`StateCopy.Since`): a snapshot keeps what changed since its host's last whole one, and nothing else, the whole client over and not only its physics. Each object is judged by its own fields. One that is as it
 was is the whole snapshot's; what is behind it is gone through all the same, and what did change there is copied and noted beside the object it stands in for. A resume looks there first. So a rock that names the
 environment is shared, though each snapshot has the environment at another time. The reuse there was before (`StateCopy.Of` with an earlier copy, D217 step 3) asked that all an object reaches be unchanged too, and in an
-environment all of it reaches the clock. A new whole one is taken once the parts since the last have cost, for its age, as many objects as one would.
+environment all of it reaches the clock. A new whole one is taken once the parts since the last have cost, for its age, as many objects as one would, or at once after a part of half as many.
 
 *Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): the walk's 74 snapshots of gavle keep 135 MB with the physics, from 645, and 55 without, from 277. The viewer's heap there is 2,287 MB against main's
-2,316. One more granary snapshot keeps 2.2 MB. Tests: `Since_AGraphChangedAtRandom_HoldsEachMomentToTheEnd`, `Since_AStoneWhoseClockAloneMoved_IsTheWholeOnesAndResumesToItsOwnTime`,
+2,316. One more granary snapshot allocates 2.6 MB with the physics and 2.2 without. Tests: `Since_AGraphChangedAtRandom_HoldsEachMomentToTheEnd`, `Since_AStoneWhoseClockAloneMoved_IsTheWholeOnesAndResumesToItsOwnTime`,
 `Checkpoint_ManyOfOnePlay_HoldEachItsMoment`, `Checkpoint_WithACorpseAmongTheProps_HashesAsItsHost`.
 
 *A snapshot is therefore not to be read past its own fields*, but resumed (`DemoHost.FromCheckpoint`) or hashed: what it names may be the whole one's, of another time.
 
 *Read* (vphysics.dll, `FUN_180072c70`, called for every object made): IVP makes a core of `0x280` bytes for each object, an unmoving one too. The port has one for each as well, so there was no shared one to carry over.
 
-*What a landing costs*: a seek copies one snapshot on the thread that draws, once. Playing copies nothing there (the walk and the recorder have threads of their own, B940). *Measured*, Release (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): 17 ms on granary against 11
+*What a landing costs*: a seek copies one snapshot on the thread that draws, once. Playing copies nothing there but the one at the start, before anything is (the walk and the recorder have threads of their own, B940). *Measured*, Release (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): 17 ms on granary against 11
 with no physics, and 18 on gavle against 2.
 
 ## B1044 — a corpse lies on a `func_brush` that TF2's client has no physics for (2026-12-26) — FIXED

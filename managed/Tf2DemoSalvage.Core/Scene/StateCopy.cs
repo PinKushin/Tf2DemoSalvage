@@ -327,6 +327,11 @@ internal static partial class StateCopy
                 return ReferenceEquals(original, earlier) || (type.IsValueType && original.Equals(earlier));
             }
 
+            if (IsInline(type))
+            {
+                return InlineBytes(original).AsSpan().SequenceEqual(InlineBytes(earlier));
+            }
+
             if (type.IsValueType)
             {
                 return SameFields(original, earlier, type);
@@ -665,6 +670,11 @@ internal static partial class StateCopy
     private static TFill Emit<TFill>(Type type, Type handed, bool writes)
         where TFill : Delegate
     {
+        if (IsInline(type))
+        {
+            throw new NotSupportedException($"{type} is an inline array of references; StateCopy cannot follow it.");
+        }
+
         DynamicMethod code = new($"Fill {type}", null, [handed, typeof(Walk)], typeof(StateCopy).Module, skipVisibility: true);
         ILGenerator write = code.GetILGenerator();
         MethodInfo copy = typeof(Walk).GetMethod(nameof(Walk.StandIn))!;
@@ -1009,6 +1019,12 @@ internal static partial class StateCopy
     private static void HashContents(object value, Type type, Hashing hashing)
     {
         System.Security.Cryptography.IncrementalHash hash = hashing.Sha;
+
+        if (IsInline(type))
+        {
+            hash.AppendData(InlineBytes(value));
+            return;
+        }
 
         if (hashing.BagValues && value is PropertyBag bag)
         {

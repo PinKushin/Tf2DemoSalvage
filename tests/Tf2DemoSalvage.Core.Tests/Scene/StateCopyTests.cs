@@ -431,6 +431,45 @@ public sealed class StateCopyTests
         taken.Select(static one => one.Hash).Distinct().Count().ShouldBe(300, "the control");
     }
 
+    /// <remarks>
+    /// B1037 review 3: all of it changes right after a whole one, as when a round starts again. The next is whole, and those after it small once more,
+    /// where that first large one was taken for what always changes and was paid again each time. The control: a small first one leaves the whole one be.
+    /// </remarks>
+    [TestCase(1, false)]
+    [TestCase(60, true)]
+    public void Since_MostOfItChangedAtOnce_TakesTheNextWhole(int changed, bool renewed)
+    {
+        Quarry quarry = new();
+        quarry.Stones.AddRange(Enumerable.Range(0, 60).Select(_ => new Stone(quarry.Clock)));
+        StateCopy.Whole? whole = null;
+        StateCopy.Since(quarry, None, ref whole, out _);
+        quarry.Stones.Take(changed).ToList().ForEach(static stone => stone.Weight = 5f);
+
+        StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? large);
+        large.ShouldNotBeNull("the control: this one is a part").Instead.Count.ShouldBe(changed + 1);
+        StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? next);
+        (next is null).ShouldBe(renewed);
+        StateCopy.Since(quarry, None, ref whole, out StateCopy.Changes? after);
+        after.ShouldNotBeNull().Instead.Count.ShouldBeLessThan(3);
+    }
+
+    /// <remarks>An `[InlineArray]` shows reflection its first element alone, so the digest saw one of a player's 32 ammo counts (B1037 review 3).</remarks>
+    [Test]
+    public void Digest_OfAnInlineArray_SeesEverySlot()
+    {
+        AmmoCounts none = default;
+        HashSet<string> seen = [StateCopy.Digest(new object[] { none }, None)];
+
+        for (int slot = 0; slot < ClientEntity.MaxAmmoSlots; slot++)
+        {
+            AmmoCounts one = default;
+            one[slot] = 1;
+            object[] held = [one];
+            seen.Add(StateCopy.Digest(held, None)).ShouldBeTrue($"slot {slot}");
+            StateCopy.Digest(StateCopy.Of(held, None), None).ShouldBe(StateCopy.Digest(held, None));
+        }
+    }
+
     private static void Change(Quarry quarry, Random random)
     {
         Stone Any() => quarry.Stones[random.Next(quarry.Stones.Count)];

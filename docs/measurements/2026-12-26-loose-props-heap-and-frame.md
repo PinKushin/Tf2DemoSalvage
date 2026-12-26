@@ -79,11 +79,16 @@ Branch `99b55fcd7`, base `f4034ddd7`, the same commands. `walk-time` in Release:
 |---|---|---|
 | gavle, the walk's 74 snapshots keep | 135 MB, from 645 | 55 MB, from 277 |
 | gavle, a snapshot five seconds after another allocates | 0.6 MB | 0.4 MB |
+| gavle, one is made in, the mean of forty | 19.0 ms | 4.0 ms |
 | gavle, a resume from one, the middle of twenty | 18.0 ms | 2.1 ms |
 | granary at tick 20000, a snapshot allocates | 2.6 MB | 2.2 MB |
+| granary, one is made in | 17.6 ms | 20.3 ms, and 8.4 in a run before |
 | granary, a resume | 17.0 ms | 11.4 ms |
 
-The viewer, every run, in the order made. The side that goes first changes with each pair.
+They are made on the walk's and the recorder's threads, and resumed on the one that draws. The two times of granary without the physics say how far one run is to be trusted.
+
+The viewer, every run, in the order made. The side that goes first changes with each pair. On the branch the "largest copy" is what the spacing goes by: the largest snapshot that holds a part, or the mean of all if that is
+more, the whole ones among them.
 
 | scene | side | load | mean frame, ms | GC heap, MB | largest copy, MB | spacing, s | replay, demo s a s |
 |---|---|---|---|---|---|---|---|

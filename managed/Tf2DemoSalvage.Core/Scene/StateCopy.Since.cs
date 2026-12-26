@@ -48,15 +48,15 @@ internal static partial class StateCopy
         private long _spent;
 
         /// <summary>
-        /// Whether the next should be whole: once the snapshots against this one have cost, for its age, as many objects as a new one would. So the two
-        /// together never come to twice what the best choice would have.
+        /// Whether the next should be whole: once the snapshots against this one have cost, for its age, as many objects as a new one would, or at once when one
+        /// has half as many of its own, as after a round starts again. *A judgement*: a first one large for its age but under half is taken for what always changes.
         /// </summary>
         /// <param name="own">How many the last had of its own.</param>
         public bool WornBy(int own)
         {
             _first = _first < 0 ? own : _first;
             _spent += Math.Max(0, own - _first);
-            return _spent > Copies.Count;
+            return own > Copies.Count / 2 || _spent > Copies.Count;
         }
     }
 
@@ -223,6 +223,23 @@ internal static partial class StateCopy
     /// <summary>A value without references as its bytes. Padding is among them: one that differs there alone is copied, and nothing is lost.</summary>
     private static ReadOnlySpan<byte> Bits<T>(ref T first, int count) =>
         MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<T, byte>(ref first), checked(count * Unsafe.SizeOf<T>()));
+
+    /// <summary>Whether a struct is an `[InlineArray]`, whose one field is only the first of its elements.</summary>
+    private static bool IsInline(Type type) => type.IsValueType && type.IsDefined(typeof(InlineArrayAttribute), inherit: false);
+
+    /// <summary>A boxed `[InlineArray]`'s every element, as bytes. One of references is refused: its fields would show the first alone.</summary>
+    private static byte[] InlineBytes(object box) => InlineReads.GetOrAdd(box.GetType(), static type =>
+        HasReferences(type)
+            ? throw new NotSupportedException($"{type} is an inline array of references; StateCopy cannot follow it.")
+#pragma warning disable S3011 // Its own method.
+            : typeof(StateCopy).GetMethod(nameof(BoxBytes), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(type)
+                .CreateDelegate<Func<object, byte[]>>())(box);
+#pragma warning restore S3011
+
+    private static readonly ConcurrentDictionary<Type, Func<object, byte[]>> InlineReads = new();
+
+    private static byte[] BoxBytes<T>(object box)
+        where T : struct => Bits(ref Unsafe.Unbox<T>(box), 1).ToArray();
 
     private static bool SameBits<T>(ref T live, ref T kept) => Bits(ref live, 1).SequenceEqual(Bits(ref kept, 1));
 

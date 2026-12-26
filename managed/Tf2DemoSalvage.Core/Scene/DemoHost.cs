@@ -1268,8 +1268,8 @@ public sealed class DemoHost : IDisposable
     /// between them (D217 step 4). Lost in the move to the host (<c>f48af040d</c>) until D292: every snapshot of a full
     /// match copied all 689 bags.
     ///
-    /// **Only what changed since this host's last whole one is in it** (B1064, <see cref="StateCopy.Since"/>): a map's unmoving physics objects are 5 MB on
-    /// `cppl_gavle`, and were in every snapshot. So a snapshot is not to be read past its own fields, but resumed or hashed.
+    /// **Only what changed since this host's last whole one is in it** (B1064, <see cref="StateCopy.Since"/>): the physics are 5 MB on `cppl_gavle`,
+    /// two of them the cores of what never moves, and were in every snapshot. So a snapshot is not to be read past its own fields, but resumed or hashed.
     /// </remarks>
     public DemoHost Checkpoint()
     {

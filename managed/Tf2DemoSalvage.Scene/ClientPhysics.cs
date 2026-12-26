@@ -222,7 +222,8 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
     internal void Simulate(PhysicsFrame frame, IvpRagdollWorld world)
     {
         // `Simulate( frametime )`, 0 while paused; with nothing in it but the map too, so that its clock is where the engine's is when one comes.
-        if (frame.FrameTime <= 0f)
+        // A scale that is no number makes no step either: the environment refuses it, so nothing of a step is done round it.
+        if (!float.IsFinite(frame.FrameTime) || frame.FrameTime <= 0f)
         {
             return;
         }

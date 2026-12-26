@@ -42,7 +42,9 @@ public static class GraphDifference
             }
 
             Type type = a.GetType();
-            if (type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal))
+            // An inline array's one field is its first element alone.
+            if (type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal) ||
+                type.IsDefined(typeof(System.Runtime.CompilerServices.InlineArrayAttribute), inherit: false))
             {
                 if (!a.Equals(b))
                 {

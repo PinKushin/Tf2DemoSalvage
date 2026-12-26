@@ -70,6 +70,28 @@ public sealed class CorpseDeathAnimationTests
         stage.Models.Corpses.Roots[9].Z.ShouldBeInRange(-20f, -1f);
     }
 
+    /// <summary>
+    /// A stranger's model whose death runs at a rate of 0, or at none that is a number, never passes an end of its cycle and stays animated
+    /// (`GetSequenceCycleRate`, `c_baseanimating.cpp:5258-5267`). *Not the engine's:* so does one that runs backward, as `StudioAnimation.CyclesPerSecond`
+    /// reads every rate below 0 as 0. TF2's would pass the first end as it starts, and be limp (`FrameAdvance`, `:5533-5544`).
+    /// </summary>
+    [TestCase(0f)]
+    [TestCase(float.NaN)]
+    [TestCase(-30f)]
+    public void Show_ADeathAtARateThatIsNoRate_StaysAnimated(float framesASecond)
+    {
+        byte[] file = AnimatedStudioBytes.OneSecondLoop();
+        const int FirstAnimation = 256, Rate = 8;
+        System.BitConverter.ToSingle(file, FirstAnimation + Rate).ShouldBeGreaterThan(0f, "the control: its rate is there");
+        System.BitConverter.TryWriteBytes(System.MemoryExtensions.AsSpan(file, FirstAnimation + Rate), framesASecond);
+        CorpseStage stage = new(path => Frames(path) is { Skinned: { } skinned } frames ? frames with { Skinned = skinned with { Models = [file] } } : null, Corpse());
+
+        stage.Show(Limp + 200);
+
+        stage.Body.Ragdoll.ShouldBeNull();
+        stage.HeldUnits.ShouldBe(0);
+    }
+
     /// <remarks>D270: a rewind into the animation draws the animation again, and nothing of the ragdoll it had become.</remarks>
     [Test]
     public void Show_ARewindIntoTheDeathAnimation_GivesTheBodyBackToIt()
