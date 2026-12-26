@@ -1,5 +1,9 @@
 # Tf2DemoSalvage 0.1.0-beta.74
 
+## Changes after 0.1.0-beta.74, not released yet
+
+- **The viewer no longer closes by itself after its window was resized (B1060).** If the picture had changed size while a demo was open, the first voice heard after that could end the viewer without a word. Every version since beta.71 could do it, and perhaps earlier ones.
+
 ## Changes in 0.1.0-beta.74
 
 **What was compared with TF2 and what was not.** The loudness of a gunshot by distance and through a wall, the recorder's own shots, a pyro's own flame and airblast, a minigun, a flame and an airblast heard from across a room, a pipe's and a crit sticky's trail, and syringes and the fireball were set beside films TF2 made of the same demos. TF2's room echo is still missing, so a room sounds different here (B1020). Nobody has listened to a whole fight yet, and nobody has opened the new movie file in a video editor.

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Scene.Hud;
@@ -9,7 +10,8 @@ namespace Tf2DemoSalvage.Presentation;
 /// <remarks>
 /// vguimatsurface.dll has one `CFontManager` and one surface, so the client's HUD and the engine's tools panel draw
 /// through the same glyph cache into the same frame; each root has only its own scheme. A new screen size makes a new
-/// manager and draw list, and each root loads its scheme again, as the engine reloads every scheme on a resolution change.
+/// draw list and fills every scheme's font handles again, the same handles (B1060), and each root loads its scheme again, as the engine reloads every
+/// scheme on a resolution change.
 /// The strings are the files the engine, GameUI and client add at start (`resource/%s_%%language%%.txt` with the game's
 /// directory, then `gameui_`, `platform_`, `vgui_` and `chat_`); their relative order is not read from the binaries — a
 /// token defined twice across them would take whichever this order loads last. `closecaption_` waits for captions.
@@ -33,7 +35,11 @@ public sealed class VguiSurfaceHost(
     ];
 
     private VguiLocalize? _localize;
-    private VguiFontManager? _fonts;
+    private readonly VguiFontManager _fonts = new(gdi);
+
+    /// <summary>Each scheme's fonts, by its file: made once, so a handle a panel keeps is good for as long as the panel.</summary>
+    private readonly Dictionary<string, VguiSchemeFonts> _schemeFonts = new(StringComparer.OrdinalIgnoreCase);
+
     private VguiDrawList? _list;
 
     /// <summary>The screen's width.</summary>
@@ -64,7 +70,7 @@ public sealed class VguiSurfaceHost(
         }
     }
 
-    /// <summary>Starts a frame: a new manager and list when the screen changed size, and the list emptied.</summary>
+    /// <summary>Starts a frame: the fonts made again and a new list when the screen changed size, and the list emptied.</summary>
     /// <param name="wide">The screen's width.</param>
     /// <param name="tall">Its height.</param>
     public void BeginFrame(int wide, int tall)
@@ -72,8 +78,13 @@ public sealed class VguiSurfaceHost(
         if (_list is null || (Wide, Tall) != (wide, tall))
         {
             (Wide, Tall) = (wide, tall);
-            _fonts?.ClearAllFonts();
-            _fonts = new VguiFontManager(gdi);
+            _fonts.ClearAllFonts();
+
+            foreach (VguiSchemeFonts scheme in _schemeFonts.Values)
+            {
+                scheme.ReloadFontGlyphs(_fonts, tall);
+            }
+
             _list = new VguiDrawList(textureSize, _fonts);
         }
 
@@ -85,14 +96,19 @@ public sealed class VguiSurfaceHost(
     /// <returns>The context panels under that scheme are laid out and painted with.</returns>
     public VguiContext LoadScheme(string path)
     {
-        VguiFontManager fonts = _fonts ?? throw new InvalidOperationException("BeginFrame makes the font manager.");
+        VguiDrawList list = List;
         KeyValuesTree root = KeyValuesTree.Load(read(path) ?? [], path, read);
         VguiScheme scheme = VguiScheme.Load(root);
-        VguiSchemeFonts schemeFonts = VguiSchemeFonts.Load(root, fonts, fullPath, language, Tall);
+
+        if (!_schemeFonts.TryGetValue(path, out VguiSchemeFonts? schemeFonts))
+        {
+            schemeFonts = VguiSchemeFonts.Load(root, _fonts, fullPath, language, Tall);
+            _schemeFonts[path] = schemeFonts;
+        }
 
         return new VguiContext(scheme, VguiBorders.Load(root, scheme, Tall), root.FindOrCreate("Fonts"), Wide, Tall, language, schemeFonts)
         {
-            Surface = List,
+            Surface = list,
             Localize = Localize.Find,
             Read = read,
         };

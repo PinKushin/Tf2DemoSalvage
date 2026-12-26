@@ -24,8 +24,13 @@ public sealed class VguiSchemeFonts
     private readonly Dictionary<(string Name, bool Proportional), VguiFontAmalgam> _handles = new(Comparer.Instance);
     private readonly Dictionary<string, (int Min, int Max)> _ranges = new(StringComparer.OrdinalIgnoreCase);
 
-    private VguiSchemeFonts()
+    private readonly KeyValuesTree _block;
+    private readonly string _language;
+
+    private VguiSchemeFonts(KeyValuesTree block, string language)
     {
+        _block = block;
+        _language = language;
     }
 
     /// <summary>Loads the fonts of a scheme file.</summary>
@@ -41,14 +46,13 @@ public sealed class VguiSchemeFonts
         ArgumentNullException.ThrowIfNull(manager);
         ArgumentNullException.ThrowIfNull(fullPath);
 
-        VguiSchemeFonts fonts = new();
+        KeyValuesTree block = root.FindOrCreate("Fonts");
+        VguiSchemeFonts fonts = new(block, language);
 
         foreach (KeyValuesTree entry in root.FindOrCreate("CustomFontFiles").Children)
         {
             fonts.AddCustomFontFile(entry, manager, fullPath, language);
         }
-
-        KeyValuesTree block = root.FindOrCreate("Fonts");
 
         foreach (KeyValuesTree font in block.Children)
         {
@@ -60,19 +64,29 @@ public sealed class VguiSchemeFonts
             fonts._handles[(font.Name, true)] = manager.CreateFont();
         }
 
-        foreach (((string name, bool proportional), VguiFontAmalgam handle) in fonts._handles)
+        fonts.ReloadFontGlyphs(manager, screenTall);
+
+        return fonts;
+    }
+
+    /// <summary>`ReloadFontGlyphs`: every handle filled for a screen, the same handles however often (B1060).</summary>
+    /// <param name="manager">The font manager that made them, its fonts cleared (<see cref="VguiFontManager.ClearAllFonts"/>).</param>
+    /// <param name="screenTall">The screen tall.</param>
+    public void ReloadFontGlyphs(VguiFontManager manager, int screenTall)
+    {
+        ArgumentNullException.ThrowIfNull(manager);
+
+        foreach (((string name, bool proportional), VguiFontAmalgam handle) in _handles)
         {
-            if (VguiFonts.Resolve(block, name, proportional, screenTall, language) is not { } glyphSet)
+            if (VguiFonts.Resolve(_block, name, proportional, screenTall, _language) is not { } glyphSet)
             {
                 continue;
             }
 
-            (int min, int max) = fonts._ranges.TryGetValue(glyphSet.Name, out (int, int) range) ? range : (0, 0);
+            (int min, int max) = _ranges.TryGetValue(glyphSet.Name, out (int, int) range) ? range : (0, 0);
 
             manager.SetFontGlyphSet(handle, glyphSet, min, max);
         }
-
-        return fonts;
     }
 
     /// <summary>`GetFont`.</summary>

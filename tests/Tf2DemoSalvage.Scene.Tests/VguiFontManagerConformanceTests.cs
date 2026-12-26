@@ -149,21 +149,24 @@ public sealed class VguiFontManagerConformanceTests
         other.GetFontTall(foreign).ShouldBe(20, "control: its own manager answers");
     }
 
-    // **Ours, not the engine's:** an engine handle is an index, so a stale one below the new count would name a NEW font.
-    // This port's handles are objects and a stale one names nothing; kept as it was, and pinned so a faster check keeps it.
+    // An engine handle is an index, and a reload fills the same ones again (B1060): empty between, and good after.
     [Test]
-    public void HandleCheck_AHandleFromBeforeClearAllFonts_AnswersZeros()
+    public void ClearAllFonts_AHandleFromBefore_IsEmptyUntilItIsFilledAgain()
     {
         VguiFontManager manager = new(new FakeGdi());
-        VguiFontAmalgam stale = manager.CreateFont();
+        VguiFontAmalgam handle = manager.CreateFont();
 
-        manager.SetFontGlyphSet(stale, Set("Tahoma"), 0, 0);
-        manager.GetFontTall(stale).ShouldBe(20, "control: answers before the clear");
+        manager.SetFontGlyphSet(handle, Set("Tahoma"), 0, 0);
+        manager.GetFontTall(handle).ShouldBe(20, "control: answers before the clear");
 
         manager.ClearAllFonts();
 
-        manager.GetFontTall(stale).ShouldBe(0);
-        manager.GetCharacterWidth(stale, 'A').ShouldBe(0);
+        manager.GetFontTall(handle).ShouldBe(0);
+        manager.GetCharacterWidth(handle, 'A').ShouldBe(0);
+        handle.GetFontForChar('A').ShouldBeNull("nothing left to draw with a deleted font");
+
+        manager.SetFontGlyphSet(handle, Set("Tahoma"), 0, 0);
+        manager.GetFontTall(handle).ShouldBe(20);
     }
 
     private static VguiFont Set(string face, int flags = 0) => new(face, 20, 400, 0, 0, flags, 1f, 1f);

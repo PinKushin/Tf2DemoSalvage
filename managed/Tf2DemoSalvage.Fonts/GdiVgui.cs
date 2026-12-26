@@ -182,9 +182,9 @@ public sealed partial class GdiVgui : IVguiGdi, IDisposable
     /// <inheritdoc/>
     public void DeleteFont(VguiGdiFont font)
     {
-        FontState state = State(font);
+        ArgumentNullException.ThrowIfNull(font);
 
-        if (_fonts.Remove(state))
+        if (font.Handle is FontState state && _fonts.Remove(state))
         {
             Delete(state);
         }
@@ -207,13 +207,17 @@ public sealed partial class GdiVgui : IVguiGdi, IDisposable
         DeleteDC(state.Dc);
         DeleteObject(state.Bitmap);
         DeleteObject(state.Font);
+        state.Deleted = true;
     }
 
+    /// <summary>A font's GDI objects; an exception that names the fault for one given back, whose bitmap is freed memory (B1060).</summary>
     private static FontState State(VguiGdiFont font)
     {
         ArgumentNullException.ThrowIfNull(font);
+        FontState state = (FontState)font.Handle;
+        ObjectDisposedException.ThrowIf(state.Deleted, typeof(VguiGdiFont));
 
-        return (FontState)font.Handle;
+        return state;
     }
 
     private sealed class FontState(nint dc, nint font)
@@ -221,6 +225,9 @@ public sealed partial class GdiVgui : IVguiGdi, IDisposable
         public nint Dc { get; } = dc;
 
         public nint Font { get; } = font;
+
+        /// <summary>Whether all of it was given back.</summary>
+        public bool Deleted { get; set; }
 
         public nint Bitmap { get; set; }
 

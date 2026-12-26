@@ -10289,8 +10289,8 @@ full-screen checks. That X is WinForms' own mark for a control whose paint threw
 **Cause:** `VguiSurfaceHost.BeginFrame` made a new `VguiFontManager` on every screen-size change, and the shared
 `GdiVgui` freed a font's DC, font and DIB (three objects) only on `Dispose`, so every resize kept a whole HUD font set.
 **Fix:** `VguiFontManager.ClearAllFonts` releases each `CWin32Font` (`IVguiGdi.DeleteFont`, the destructor's
-`DeleteDC`/`DeleteObject`) before the new set is made. Interpolated: `~CWin32Font` and a font reload that clears
-the old set are read from the shape of `vguimatsurface.dll`, not disassembled. **After:** peak 1,376, zero paint errors.
+`DeleteDC`/`DeleteObject`) before the new set is made. Interpolated then, read since: the reload keeps the handles, and
+taking them away too was B1060's crash. **After:** peak 1,376, zero paint errors.
 The crash log now carries the stack (`Program.cs`); the file logger keeps only type and message.
 
 ---
@@ -50900,6 +50900,26 @@ function. As the curve never reaches 0, whether a one-shot is too quiet to start
 
 *Tested*: values worked out from the disassembly in a separate program. *Measured* against TF2's own film of a flare gun across a room: within 7 percent, where
 before a shot could not be told from the room's hum (`docs/measurements/2026-12-25-sound-distance.md`). Nobody has listened to it. Sounds in a room lack its reverb (B1020).
+
+## B1060 — the viewer dies at the first voice after its window has changed size: a panel draws with a font that was given back (2026-12-26) — FIXED
+
+*Observed*, once, 2026-12-26 at 03:32:55, 12 seconds into the play of a `cp_granary` match: `AccessViolationException` in `GdiVgui.DrawGlyph` under `TfHudVoiceStatus.Paint`, exit 139. The run's log has
+its picture at 984, 1243, 1640 and 1243 wide before it, and the last thing it says is the first voice of the demo. The process ends; nothing is asked or saved.
+
+*Read here*: a font variable of a panel is set from its default once in the panel's life (`InternalInitDefaultValues`), and again only by a layout that names it. Our reload on a new screen size deleted
+every font and made **new handles**, so such a panel kept one to a deleted font, whose bitmap is freed memory. Letters already in the glyph cache hid it; the cache is new after a resize, so
+the next voice read the bitmap. Whether it crashed depended on whether that memory was still mapped. `TextFont` of the kill feed, `delta_item_font` and `player_name_font` are the same kind.
+
+*Read in the binary* (`vguimatsurface.dll` of 2026-12, x64): an `HFont` is an index into the manager's amalgams (`0x180091420`). `ClearAllFonts` (`0x180091090`) deletes every font and
+empties every amalgam (`0x180096ec0`: no fonts, no greatest size), **and leaves their number**, and its callers (`0x1800126b0`, `0x1800139c0`) clear the glyph pages first and have every scheme reload its fonts straight
+after, which fills the same handles (`ReloadFontGlyphs`). B428 had this down as interpolated from the shape of the DLL, and took the handles to go too.
+
+**Fixed**: one font manager for the surface's life, and a new screen size fills every scheme's handles again. A font that was given back now throws an exception that says so, instead of having its
+memory read. Tests, both seen to fail without the fix: `Frame_TheFirstVoiceAfterAResize_DrawsWithAFontThatStillIs`, `LoadScheme_AfterAResize_GivesTheSameHandlesAtTheNewSize`.
+*Observed in play*: the same demo from tick 640, where player 4 speaks, its window's size changed every two seconds. With the old handles and the new exception the viewer ends in
+`TfHudVoiceStatus.Paint`, the crash's own stack; with the fix it plays on to the end. TF2's `HudLayout.res` gives `HudVoiceStatus` no font.
+
+**In every release since B428 and B549: beta.71 to beta.74, by the code.** Not B1027, which had the same last two frames of stack and a window that was closing.
 
 ## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
 
