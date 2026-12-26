@@ -42,8 +42,13 @@ public sealed class VguiFontAmalgam
         return _fonts.Count == 0 ? null : _fonts[0].Font;
     }
 
-    /// <summary>`RemoveAll`.</summary>
-    internal void Clear() => _fonts.Clear();
+    /// <summary>`RemoveAll`: no font, and no size.</summary>
+    internal void Clear()
+    {
+        _fonts.Clear();
+        MaxHeight = 0;
+        MaxWidth = 0;
+    }
 
     /// <summary>`AddFont`.</summary>
     internal void Add(VguiWin32Font font, int low, int high)
@@ -100,10 +105,30 @@ public sealed class VguiFontManager(IVguiGdi gdi)
         return handle;
     }
 
-    /// <summary>`ClearAllFonts`: every `CWin32Font` deleted, as a font reload does before fonts are made again.</summary>
+    /// <summary>How many handles there are, for the test that reloads make no more of them.</summary>
+    public int Handles => _handles.Count;
+
+    /// <summary>The font files given to Windows.</summary>
+    private readonly List<string> _files = [];
+
+    /// <summary>Gives back everything Windows holds for it, the font files too: another HUD's may have the same face in another file.</summary>
+    public void Shutdown()
+    {
+        ClearAllFonts();
+
+        foreach (string file in _files)
+        {
+            gdi.RemoveFontResource(file);
+        }
+
+        _files.Clear();
+    }
+
+    /// <summary>`ClearAllFonts`: every `CWin32Font` deleted and every handle emptied, as a font reload does before it fills the same handles again.</summary>
     /// <remarks>
     /// Without it a screen-size change made a whole new font set and kept the old one's GDI objects, three per font, until
-    /// the process hit Windows' 10,000-object cap and every WinForms paint failed with a red X.
+    /// the process hit Windows' 10,000-object cap and every WinForms paint failed with a red X. **The handles stay** (B1060): panels keep them, and one
+    /// still leading to a deleted font read freed memory.
     /// </remarks>
     public void ClearAllFonts()
     {
@@ -113,13 +138,26 @@ public sealed class VguiFontManager(IVguiGdi gdi)
         }
 
         _fonts.Clear();
-        _handles.Clear();
+
+        foreach (VguiFontAmalgam handle in _handles)
+        {
+            handle.Clear();
+        }
     }
 
     /// <summary>`AddCustomFontFile`'s Windows half.</summary>
     /// <param name="fullPath">The font file on disk.</param>
     /// <returns>Whether GDI added it.</returns>
-    public bool AddCustomFontFile(string fullPath) => gdi.AddFontResource(fullPath);
+    public bool AddCustomFontFile(string fullPath)
+    {
+        if (!gdi.AddFontResource(fullPath))
+        {
+            return false;
+        }
+
+        _files.Add(fullPath);
+        return true;
+    }
 
     /// <summary>`SetFontGlyphSet`.</summary>
     /// <param name="font">The handle, emptied first.</param>

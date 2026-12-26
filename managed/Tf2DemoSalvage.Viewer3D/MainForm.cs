@@ -62,6 +62,9 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     /// <summary>Accessible name of the File &gt; TF2 folder item, which is how UIA reaches a menu item.</summary>
     public const string GameFolderItemName = "TF2 folder";
 
+    /// <summary>The File &gt; Old TF2 folder item (D303).</summary>
+    public const string OldGameFolderItemName = "Old TF2 folder for old demos", OldGameFolderItemId = "OldGameFolderMenuItem";
+
     /// <summary>How a refused folder choice begins, in the status bar and the log.</summary>
     public const string NotAGameFolder = SettingsPresenter.NotAGameFolder;
 
@@ -759,6 +762,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
                 SetChosenHud: _session.SetChosenHud,
                 // Posted for the same reason as Export: the menu closes before the dialog opens.
                 ChooseGameFolder: () => BeginInvoke(ChooseGameFolder),
+                SwitchOldGameFolder: () => BeginInvoke(SwitchOldGameFolder),
                 SetVolume: _session.SetVolume,
                 SetMuteLoseFocus: _session.SetMuteLoseFocus,
                 SetDarkWindow: _session.SetDarkWindow),
@@ -2168,6 +2172,27 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         // Whether it is a TF2 folder, remembering it, the words for both outcomes and reading its configs are the
         // session's (`ViewerSession.GameFolderChosen`); this window shows what it says.
         _session.GameFolderChosen(dialog.SelectedPath);
+    }
+
+    /// <summary>File &gt; Old TF2 folder: stops using the one in use, or picks one (D303).</summary>
+    private void SwitchOldGameFolder()
+    {
+        if (_session.UsesOldGameFolder)
+        {
+            _session.SetOldGameFolder(null);
+            return;
+        }
+
+        using FolderBrowserDialog dialog = new()
+        {
+            Description = "Choose the tf folder of an old TF2 of your own.",
+            UseDescriptionForTitle = true,
+        };
+
+        if (ShowModal(dialog) == DialogResult.OK)
+        {
+            _session.SetOldGameFolder(dialog.SelectedPath);
+        }
     }
 
     /// <summary>

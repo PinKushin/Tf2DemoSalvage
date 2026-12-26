@@ -26,6 +26,7 @@ public readonly record struct MenuChoice(string? Key, string Label, bool Chosen)
 /// <param name="Volumes">The `volume` levels, in menu order; the nearest is chosen.</param>
 /// <param name="MuteLoseFocus">Whether `snd_mute_losefocus` is on.</param>
 /// <param name="DarkWindow">Whether the window is dark, from its next start on.</param>
+/// <param name="OldGameFolder">Whether an old TF2's folder is in use, from the next start on.</param>
 public sealed record MenuState(
     bool FullScreenExclusive,
     IReadOnlyList<MenuChoice> TextureQualities,
@@ -35,7 +36,8 @@ public sealed record MenuState(
     IReadOnlyList<MenuChoice> Huds,
     IReadOnlyList<MenuChoice> Volumes,
     bool MuteLoseFocus,
-    bool DarkWindow);
+    bool DarkWindow,
+    bool OldGameFolder);
 
 /// <summary>What choosing a game folder came to.</summary>
 /// <param name="Accepted">Whether the folder is a TF2 `tf` folder and is now the setting.</param>
@@ -140,6 +142,9 @@ public sealed class SettingsPresenter
     /// <summary>`cl_game_folder`, or null when none is set.</summary>
     public string? GameFolder => _settings.GameFolder;
 
+    /// <summary>`cl_old_game_folder`, or null when none is set (D303).</summary>
+    public string? OldGameFolder => _settings.OldGameFolder;
+
     /// <summary>The watcher's own value for a ConVar this viewer keeps no setting for, or null where unset.</summary>
     /// <param name="name">The ConVar's name.</param>
     public string? ConVar(string name) => _settings.ConVars.TryGetValue(name, out string? value) ? value : null;
@@ -194,7 +199,8 @@ public sealed class SettingsPresenter
             huds,
             volumes,
             _settings.MuteLoseFocus,
-            DarkWindow);
+            DarkWindow,
+            OldGameFolder is not null);
     }
 
     /// <summary>Whether the window is dark.</summary>
@@ -455,6 +461,30 @@ public sealed class SettingsPresenter
         _log.LogInformation("{Message}", outcome);
 
         return new GameFolderChoice(true, outcome);
+    }
+
+    /// <summary>An old TF2's folder was picked, or the one in use is turned off (D303).</summary>
+    /// <param name="selected">The folder picked, or null for none.</param>
+    /// <param name="installOpen">Whether an install is already open, so the change waits for the next start.</param>
+    /// <returns>What to say on the status line, which is logged too.</returns>
+    public string SetOldGameFolder(string? selected, bool installOpen)
+    {
+        string? old = selected is null ? null : SteamInstall.AsOldGameFolder(selected);
+
+        if (selected is not null && old is null)
+        {
+            string refused = $"Not an old TF2 folder: {selected} holds no models folder and no _dir.vpk file.";
+            _log.LogWarning("{Message}", refused);
+
+            return refused;
+        }
+
+        string outcome = Remember(s => s with { OldGameFolder = old }) ??
+            (old is null ? "No old TF2 folder is used" : $"Models today's TF2 lacks come from {old}") +
+            (installOpen ? " from the next start of the viewer." : ".");
+        _log.LogInformation("{Message}", outcome);
+
+        return outcome;
     }
 
     /// <summary>Whether `mat_specular` is on.</summary>

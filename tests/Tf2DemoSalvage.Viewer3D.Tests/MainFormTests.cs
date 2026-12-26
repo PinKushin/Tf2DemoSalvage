@@ -72,7 +72,7 @@ public sealed class MainFormTests
             .Select(item => item.Name)
             .ShouldBe([
                 MainForm.OpenDemoItemId, MainForm.ExportItemId, MainForm.CompileItemId, MainForm.GameFolderItemId,
-                MainForm.ExitItemId]);
+                MainForm.OldGameFolderItemId, MainForm.ExitItemId]);
     }
 
     [Test]
