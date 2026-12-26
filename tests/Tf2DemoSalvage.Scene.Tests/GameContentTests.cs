@@ -144,6 +144,7 @@ public sealed class GameContentTests
         Asked(then, Flamethrower, "ACT_VM_PRIMARYATTACK").ShouldBe(1);
         Asked(then, Flamethrower, "ACT_PRIMARY_VM_PRIMARYATTACK").ShouldBe(1);
         Asked(then, Flamethrower, "ACT_VM_DRAW").ShouldBe(2);
+        Asked(then, Flamethrower, "ACT_VM_SECONDARYATTACK").ShouldBe(3);
         Asked(then, Machete, "ACT_VM_DRAW").ShouldBe(2);
 
         // Whatever is rolled: the machete's two swings, and the flamethrower's own idle, never the Dragon's Fury's, which is of the same activity today.

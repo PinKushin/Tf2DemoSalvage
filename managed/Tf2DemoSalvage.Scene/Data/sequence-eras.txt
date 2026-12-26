@@ -62,7 +62,7 @@ models/weapons/v_models/v_shovel_soldier.mdl	ref:	draw:ACT_VM_DRAW	idle:ACT_VM_I
 models/weapons/v_models/v_stickybomb_launcher_demo.mdl	idle:ACT_VM_IDLE	fire:ACT_VM_PRIMARYATTACK	draw:ACT_VM_DRAW	autofire:ACT_VM_PULLBACK	reload_start:ACT_RELOAD_START	reload_loop:ACT_VM_RELOAD	reload_end:ACT_RELOAD_FINISH
 models/weapons/v_models/v_wrench_engineer.mdl	idle_tap:ACT_VM_IDLE	draw:ACT_VM_DRAW	swing:ACT_VM_HITCENTER
 
-# TF2 build 3420, 19 March 2008 (tf2-retail-2008.zip). Identical to 2007.
+# TF2 build 3420, 19 March 2008 (tf2-retail-2008.zip). Identical to 2007, but for the airblast put in by hand (above).
 era 2008
 models/weapons/v_models/v_flamethrower_pyro.mdl	ft_idle:ACT_VM_IDLE	ft_fire:ACT_VM_PRIMARYATTACK	ft_draw:ACT_VM_DRAW	ft_alt_fire:ACT_VM_SECONDARYATTACK
 models/weapons/v_models/v_machete_sniper.mdl	m_idle:	m_idle:ACT_VM_IDLE	m_draw:ACT_VM_DRAW	m_swing_a:ACT_VM_HITCENTER	m_swing_b:ACT_VM_HITCENTER
