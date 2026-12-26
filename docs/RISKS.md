@@ -50868,6 +50868,7 @@ The rules with their addresses are in `SoundObscuranceConformanceTests`, and wha
   2.7 dB**, so all four are 8.1 dB, 0.39 of the sound.
 - A sound is asked about once, in the frame it starts. Only a loop, a streamed sound (`*`) or a sentence (`!`) is asked again: two channels a frame, each
   once before any is asked twice.
+- A start is weighed as if nothing were between (`snd_defer_trace`), so a wall alone never refuses one (B1021); what plays has the wall's share at once.
 - A new answer is eased to, a quarter of a second to 63 percent of the way, by real time: a paused demo's sounds go on easing.
 - Never the view entity's own, one with no distance, an omni one (most stereo waves are, `SpeakerPan.Mono`), or one in compatibility mode.
 
@@ -50895,7 +50896,7 @@ if ( gain < snd_gain_min ) gain = snd_gain_min * (2 - relative * snd_gain_min), 
 
 Ours had `distance * attenuation / 36`, from a reading of the x86 file (B142), with no squeeze, no loss by distance and an end at 0. Soundlevels of 256 and up take
 goldsrc's straight line instead (`0x18002a63b`), which was not ported either and now is. The voice of a player and a soundscape's placed loops use the same
-function. As the curve never reaches 0, a one-shot too quiet to hear is now refused by its rounded volumes, which is most of B1021.
+function. As the curve never reaches 0, whether a one-shot is too quiet to start is asked of its rounded volumes (B1021).
 
 *Tested*: values worked out from the disassembly in a separate program. *Measured* against TF2's own film of a flare gun across a room: within 7 percent, where
 before a shot could not be told from the room's hum (`docs/measurements/2026-12-25-sound-distance.md`). Nobody has listened to it. Sounds in a room lack its reverb (B1020).

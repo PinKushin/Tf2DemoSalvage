@@ -916,6 +916,8 @@ public sealed partial class SoundPresenter(
     /// </remarks>
     private List<SceneSound> LandingLoops(HostReads? host, int tick, bool reloads)
     {
+        _landedProgress = host?.LoopProgress;
+
         if (host is not { Loops: { } playing })
         {
             return [];
@@ -923,7 +925,6 @@ public sealed partial class SoundPresenter(
 
         IReadOnlyList<SceneSound> heard = reloads ? [] : _loopsHeard;
         float interval = SecondsPerTick();
-        _landedProgress = host?.LoopProgress;
 
         return
         [
@@ -1576,7 +1577,7 @@ public sealed partial class SoundPresenter(
             $"{sound.Tick.ToString(CultureInfo.InvariantCulture)}: " +
             $"{distance.ToString("0", CultureInfo.InvariantCulture)} units away, " +
             $"sndlvl {sound.SoundLevel.ToString(CultureInfo.InvariantCulture)}, " +
-            $"gain {gain.ToString("0.###", CultureInfo.InvariantCulture)}");
+            $"gain {(gain * share).ToString("0.###", CultureInfo.InvariantCulture)}");
 
         // A sink without handles follows a loop by its key. A refused start on a sink with handles plays nothing, so
         // there is nothing to follow; tracking it would add a key-addressed entry whose replacement rule drops the live

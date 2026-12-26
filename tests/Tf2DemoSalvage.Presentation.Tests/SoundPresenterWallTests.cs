@@ -68,7 +68,7 @@ public sealed class SoundPresenterWallTests
             HostReads heard = new([new SceneSound(50, "weapons/shot.wav", 1, Other, 0, 1f, 75, 100, 0f, away, 0f, 0f)]);
             presenter.Update(output, 40, Ears, Right, now: 0.4, host: heard);
             presenter.Update(output, 60, Ears, Right, now: 0.6, host: heard);
-            return output.Refusal == StartRefusal.None;
+            return output.Playing == 1;
         }
 
         const float Edge = 4000f;
@@ -122,7 +122,10 @@ public sealed class SoundPresenterWallTests
 
         presenter.Update(sink, 400, Ears, Right, now: 0.4, host: landed);
 
-        sink.Started.ShouldHaveSingleItem().ShouldBe(SoundGain.AtDistance(75, 500f) * share, 0.00001f);
+        float at = SoundGain.AtDistance(75, 500f) * share;
+        sink.Started.ShouldHaveSingleItem().ShouldBe(at, 0.00001f);
+        presenter.Update(sink, 401, Ears, Right, now: 0.41, host: landed);
+        sink.Regained[^1].ShouldBe(at, 0.00001f, "followed from there");
     }
 
     /// <remarks>The step is the sound clock's, which is neither the demo's nor what a pass is told is now.</remarks>

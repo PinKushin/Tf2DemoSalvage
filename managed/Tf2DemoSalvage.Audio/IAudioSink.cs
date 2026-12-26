@@ -49,7 +49,7 @@ public interface IAudioSink
     /// <param name="sample">The decoded samples.</param>
     /// <param name="leftPan">Left channel scale.</param>
     /// <param name="rightPan">Right channel scale.</param>
-    /// <param name="gain">Volume, without the walls' share (<see cref="SoundPlace.Walls"/>).</param>
+    /// <param name="gain">Volume, without the walls' share where <see cref="SoundPlace.Walls"/> says it.</param>
     /// <param name="pitch">Playback rate.</param>
     /// <param name="entity">Which entity it belongs to.</param>
     /// <param name="channel">Which channel of that entity.</param>
