@@ -338,9 +338,10 @@ public sealed class ClientFrameSoundsTests
     /// landed on, at the volume, the pitch and the place in its wave that playing there brings it to. It stands on its first sample until it is
     /// heard, so its age is not its place.
     /// </summary>
-    [TestCase(8, TestName = "Landing_OnALoopNotHeardYet_IsWherePlayingIs")]
-    [TestCase(22, TestName = "Landing_OnALoopFadingIn_IsWherePlayingIs")]
-    [TestCase(60, TestName = "Landing_OnALoopFadedIn_IsWherePlayingIs")]
+    /// <param name="frames">How far in: not heard yet, fading in, faded in.</param>
+    [TestCase(8)]
+    [TestCase(22)]
+    [TestCase(60)]
     public void Landing_OnAWeaponsLoop_IsWherePlayingIs(int frames)
     {
         const int Silent = 10;

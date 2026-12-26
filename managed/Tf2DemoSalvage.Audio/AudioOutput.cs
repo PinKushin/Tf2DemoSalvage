@@ -740,8 +740,9 @@ public sealed unsafe partial class AudioOutput : IAudioSink, IDisposable
         level.Aim();
 
         // **A dynamic start nobody would hear is freed, and the channel it took is lost all the same** (B1021):
-        // `S_StartDynamicSound` (engine.dll x64 build 1007, 0x18002e6e0) after its first spatialise, unless the source loops,
-        // has a sentence (vtable +0x88) or streams (+0x68). A static start is not asked. What falls silent later is
+        // `S_StartDynamicSound` (engine.dll x64 of 2026-12-23, 0x18002f663-0x18002f6bf) after its first spatialise, unless the
+        // source loops, has a sentence (vtable +0x88) or streams (+0x68), or the game is a tool's (0x18002f677), which it never is here.
+        // A static start is not asked. What falls silent later is
         // `ListChannels`'s, by the paint's rule, which is another: it lets a `#` sound stand and asks nobody whether he streams.
         if (dynamic && level.Silent && !sample.Loops && !sample.HasSentence && !stream && !SoundName.Streams(sample.Key ?? string.Empty))
         {

@@ -1381,6 +1381,24 @@ public sealed partial class TfWeaponPredictionConformanceTests
         (weapon.Weapon.WeaponState, weapon.Sequence).ShouldBe((state, sequence));
     }
 
+    /// <summary>
+    /// `bForceFire` fires with no button held (`:593`, `:599`): after an airblast in the minimum burst a due flame is tried, and refuses at its wall
+    /// trace, so the frame commits nothing, its cleared mark of both attacks among it. With the burst over the frame is an idle one and commits.
+    /// </summary>
+    [TestCase(10f, true)]
+    [TestCase(10.2f, false)]
+    public void Run_AFlamethrowerInItsMinimumBurstWithNoButton_IsForcedToFire(float now, bool refused)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildFlamethrower(FlameIdle);
+        Prediction().Run(list, Command(9.9f, InAttack), firstTime: true);
+        weapon.Weapon = weapon.Weapon with { WeaponState = FlameSecondary, NextPrimaryAttack = 0f };
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { FiredBothAttacks = true };
+
+        Prediction().Run(list, Command(now, 0), firstTime: true);
+
+        weapon.WeaponUnpredicted.FiredBothAttacks.ShouldBe(refused);
+    }
+
     /// <summary>`CTFMinigun::SharedAttack` keeps whether his rage drains (`tf_weapon_minigun.cpp:238-240`), which nothing else writes.</summary>
     [TestCase(InAttack, true)]
     [TestCase(0, false)]

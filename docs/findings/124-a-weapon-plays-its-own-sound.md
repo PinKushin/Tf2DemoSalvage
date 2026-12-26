@@ -37,7 +37,8 @@ volume is 0 is left out, so it does not advance, and so is one whose name has a 
 lip sync of a voice line. *What was believed first*: that the exemption is for voices. The function asked is `GetSentence` (+0x88 in the source's table,
 named by the classes' own type information), which answers null for a player's voice chat, so that is freed too. +0x58 is `IsLooped`, and +0x68, which only
 the start asks, is `IsStreaming`: a dynamic start that is silent is freed unless it loops, streams or has a sentence (B1021). And a channel's volume is a whole number of 255ths, cut down
-(`0x18002eed6`). So a loop fading in from nothing waits on its first sample until its volume is loud enough to be one: two pictures, in a 30-picture film.
+(`0x18002eed6`), with the mix group's and `snd_musicvolume`'s share already in it (`0x18002f410`; `0x180029e61`, the one reader of the music volume), so music at volume 0 is silent
+to both rules. So a loop fading in from nothing waits on its first sample until its volume is loud enough to be one: two pictures, in a 30-picture film.
 Every loop in the game goes by this rule, a map's own among them, and a one-shot out of earshot is gone for good.
 
 ## The flame is thirty points that every client flies itself

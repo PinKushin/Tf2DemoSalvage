@@ -48,6 +48,14 @@ public sealed class FaceSourcesLengthPrecacheTests
         }
     }
 
+    /// <remarks>What `GetSentence()` answers of a sound by its name (B1023): sound characters aside, and a .wav name's .mp3 for it.</remarks>
+    [TestCase("vo/a.mp3", true)]
+    [TestCase(")vo/a.mp3", true)]
+    [TestCase("vo/a.wav", true)]
+    [TestCase("vo/c.mp3", false)]
+    public void HasSentence_BySoundName_IsTheGamesCachesAnswer(string name, bool expected) =>
+        Sources(static _ => 1f).HasSentence(name).ShouldBe(expected);
+
     private static FaceSources Sources(Func<string, float?> readLength)
     {
         Sentence line = new([], [], SampleCount: 44100, SampleRate: 44100);

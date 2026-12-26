@@ -122,11 +122,35 @@ public sealed class AudioOutputSilentChannelConformanceTests
         output.OffsetOf(line).ShouldBe(2048);
     }
 
-    [TestCase("tone", false, false, 0, TestName = "Play_ASilentOneShot_StartsNothing")]
-    [TestCase("#tone", false, false, 0, TestName = "Play_ASilentDrySound_StartsNothing")]
-    [TestCase("*tone", false, false, 1, TestName = "Play_ASilentStreamedSound_Starts")]
-    [TestCase("tone", true, false, 1, TestName = "Play_ASilentLoop_Starts")]
-    [TestCase("tone", false, true, 1, TestName = "Play_ASilentSoundWithASentence_Starts")]
+    [Test]
+    public void PlayStream_Silent_Starts()
+    {
+        using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
+
+        output.PlayStream(Tone(), 1f, 1f, 0f, Weapon, SoundScript.VoiceChannel, default).ShouldNotBe(0, "a voice's source streams, whatever its name");
+    }
+
+    /// <remarks>The start is weighed with its mix applied (0x18002f410 before 0x18002f663): a freeze cam's 1% of a fifth rounds to nothing.</remarks>
+    [TestCase("FreezeCam_Only", StartRefusal.Silent)]
+    [TestCase("Default_Mix", StartRefusal.None)]
+    public void Play_AShotItsMixAloneSilences_IsRefused(string mix, StartRefusal expected)
+    {
+        using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
+        output.Mixer = SoundMixerConformanceTests.Mixer();
+        output.Mixer.Choose(mix);
+
+        output.Play(
+            Tone(key: "doors/a.wav"), 1f, 1f, gain: 0.2f, entity: Weapon, channel: Weapon,
+            place: new SoundPlace(null, default, FromLocalPlayer: false) { Mix = new MixSource("doors/a.wav", null, 75) });
+
+        output.Refusal.ShouldBe(expected);
+    }
+
+    [TestCase("tone", false, false, 0)]
+    [TestCase("#tone", false, false, 0)]
+    [TestCase("*tone", false, false, 1)]
+    [TestCase("tone", true, false, 1)]
+    [TestCase("tone", false, true, 1)]
     public void Play_Silent_TakesItsChannelWhetherOrNotItStarts(string key, bool loops, bool sentence, int playing)
     {
         using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();

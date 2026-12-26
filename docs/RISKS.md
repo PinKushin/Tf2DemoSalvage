@@ -50923,8 +50923,8 @@ as TF2's does (`tf_weapon_minigun.cpp:1168-1190`).
 *Measured* with the `weapon-patches` probe on `Demo1_117000_HeavyKritz` to tick 20,000: 30 bursts of the recorder's minigun, 5 of others', 51 flames and 17
 airblasts of others, each with its sounds and effects, and at the end only pilot lights still playing. *Looked at*: the recorder's muzzle flash, and another
 pyro's flame from the side at ticks 2285 to 2355, played and landed on by a seek, which show the same flame. Cost: none
-found, and no limit on it either (`docs/measurements/2026-12-25-flame-and-minigun-cost.md`), measured before the draw order below was added. What is left:
-B1033.
+found, with the draw order below in it, on a machine that was never quiet, so one under a millisecond is not ruled out (`docs/measurements/2026-12-25-flame-and-minigun-cost.md`). What
+is left: B1033.
 
 **Compared with TF2 (2026-12-25)**, films of `b1023pyro.dem` and `b1023pyro2.dem` at 30 pictures a second from both, `viewmodel_fov 54`. What they showed
 wrong, and what each was; four of the five reached further than the flamethrower:
