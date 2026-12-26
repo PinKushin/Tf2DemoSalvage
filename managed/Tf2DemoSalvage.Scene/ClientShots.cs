@@ -173,7 +173,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// Whether such a trace's impact comes to `Impact` at all: no bullet that splashed (`tf_player_shared.cpp:10513`), none into the sky or a side
     /// that is not drawn, and none on the shooter's own team (`tf_fx_impacts.cpp:36-51`).
     /// </summary>
-    private static bool Dispatches(DemoHost host, ShotWorld at, ShotImpact impact)
+    internal static bool Dispatches(DemoHost host, ShotWorld at, ShotImpact impact)
     {
         if (impact.WaterEntry is not null)
         {
@@ -674,7 +674,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         (Vector3 from, Vector3 to) = (new(start.X, start.Y, start.Z), new(end.X, end.Y, end.Z));
         const int Nobody = -1;
         List<SceneProp> loose = [];
-        physics.Props.SolidsInto(loose);
+        physics.Props.SolidsAlong(from, to, loose);
         ShotPoses poses = new([], appearance(), host.CurTime) { Entity = index => BulletSolids.Placed(host, index) };
         SolidStrike? prop = BulletSolids.First(
             BulletSolids.Of(loose, Nobody, spared: null, debris: true), from, to, worldFraction: 1f,
@@ -682,12 +682,12 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
 
         float nearest = prop?.Fraction ?? 1f;
         CorpseBody? struck = null;
-        int element = 0;
+        (float Fraction, Vector3 Normal, string? SurfaceProp, int Element) where = default;
         foreach (CorpseBody body in physics.Corpses.Responsive(host.PlaybackTick))
         {
-            if (at.Bodies?.StrikeDead(body, from, to - from, host.CurTime) is { } hit && hit.Fraction < nearest)
+            if ((at.Bodies?.StrikeDead(body, from, to - from, host.CurTime) ?? ByItsCollide(body)) is { } hit && hit.Fraction < nearest)
             {
-                (nearest, struck, element) = (hit.Fraction, body, hit.Element);
+                (nearest, struck, where) = (hit.Fraction, body, hit);
             }
         }
 
@@ -695,8 +695,15 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         if (struck is not null)
         {
             // The one struck alone: one a nearer body then beat still answers with the body it did.
-            struck.Element = element;
+            struck.Element = where.Element;
             ClientCorpses.Struck(struck, from, reached, host.CurTime);
+
+            // `C_PhysPropClientside::ImpactTrace` dispatches "Impact" on itself (`physpropclientside.cpp:578-595`); a `C_TFRagdoll`'s does not.
+            if (struck.Gib && struck.Standing() is { } piece)
+            {
+                Mark(piece, where.Normal, where.SurfaceProp);
+            }
+
             return true;
         }
 
@@ -705,11 +712,24 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             return false;
         }
 
-        ShotImpact impact = ImpactOf(
-            host, at, _shots++, Nobody, 0, damageType, from, new MeleeHit(reached, to, null, met.Prop, Nothing, met.Normal));
-        _impacts.Add(impact);
-        physics.Props.Struck(host, impact);
+        physics.Props.Struck(host, Mark(met.Prop, met.Normal, met.SurfaceProp));
         return true;
+
+        // One without a hitbox is met by its collide, as any solid is.
+        (float Fraction, Vector3 Normal, string? SurfaceProp, int Element)? ByItsCollide(CorpseBody body) =>
+            body.Gib && body.Standing() is { } whole && Against(at, whole, from, to) is { } face ? (face.Fraction, face.Normal, null, 0) : null;
+
+        // The one struck answers `Impact` like any entity, and nobody's team: only `ImpactCallback`'s own gate is asked (`tf_fx_impacts.cpp:36`).
+        ShotImpact Mark(SceneProp on, Vector3 normal, string? surface)
+        {
+            ShotImpact impact = ImpactOf(host, at, _shots++, Nobody, Nobody, damageType, from, new MeleeHit(reached, to, null, on, Nothing, normal));
+            impact = impact with
+            {
+                Solid = new StruckSolid(on.EntityIndex, 0, surface is null ? at.ModelSurface(on.ModelPath) : at.SurfaceIndex(surface)),
+            };
+            _impacts.Add(impact);
+            return impact;
+        }
     }
 
     private static bool HitsSky(ShotWorld at, (float X, float Y, float Z) from, (float X, float Y, float Z) to) =>

@@ -243,6 +243,194 @@ public sealed class AffectRagdollsConformanceTests
         (after - before).Z.ShouldBe(2000f * SyntheticEffects.Interval, 1f);
     }
 
+    /// <summary>
+    /// A shot whose own impact is never dispatched strikes nothing on its way (<see cref="ClientShots.Dispatches"/>): none into the sky or a side that is not
+    /// drawn, and none stopped by a building of the shooter's team (`tf_player_shared.cpp:10510-10527`, `tf_fx_impacts.cpp:36-51`). The controls: the same
+    /// shot into a plain side, and into the other team's.
+    /// </summary>
+    [TestCase(SurfaceProperties.None, 0, true)]
+    [TestCase(SurfaceProperties.Sky, 0, false)]
+    [TestCase(SurfaceProperties.NoDraw, 0, false)]
+    [TestCase(SurfaceProperties.None, Red, false)]
+    [TestCase(SurfaceProperties.None, 3, true)]
+    public void Impact_OfAShotThatMarksNothing_LeavesTheCorpseOnItsWay(SurfaceProperties side, int buildingsTeam, bool moved)
+    {
+        bool did = !moved;
+        using DemoHost host = Played(
+            DemoOfADeath(6f, 0f), JointedBodies(),
+            now =>
+            {
+                if (now.PlaybackTick == Later)
+                {
+                    SceneProp? building = buildingsTeam == 0 ? null : CorpseFixture.Corpse() with { ClassName = "CObjectDispenser", TeamNumber = buildingsTeam };
+                    Shoot(now, Places(Corpse(now))[1], Red, building, side: 0);
+                    did = Moved(now);
+                }
+            },
+            [new BspTexinfo(side, 0)]);
+
+        did.ShouldBe(moved);
+    }
+
+    /// <summary>A bullet that splashed does nothing else (`tf_player_shared.cpp:10513`). The control: the same one dry.</summary>
+    [Test]
+    public void Dispatches_ABulletThatSplashed_IsFalse()
+    {
+        using DemoHost host = Played(DemoOfADeath(6f, 0f), static _ => { });
+        ShotWorld nothing = new(NoMap, new HitscanTracers(static _ => null), []);
+        ShotImpact dry = new(0, 0, 0, 0, Red, default, (1f, 0f, 0f), (1f, 0f, 0f), -1, (-1f, 0f, 0f));
+
+        ClientShots.Dispatches(host, nothing, dry).ShouldBeTrue();
+        ClientShots.Dispatches(host, nothing, dry with { WaterEntry = (0.5f, 0f, 0f) }).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// A piece of one is a `C_PhysPropClientside`: a shot past it pushes it by 4000 along its line, and it answers with an "Impact" of its own
+    /// (`physpropclientside.cpp:567-595`), which is nobody's team and so marks, sounds and throws up what its surface does. The wall's has none of that.
+    /// </summary>
+    [Test]
+    public void Impact_PastAPieceOfOne_PushesItAndMarksIt()
+    {
+        ShotImpact[] impacts = [];
+        int piece = -1;
+        Vector3 pushed = default;
+        using DemoHost host = Played(DemoOfADeath(60f, 0f, gib: true), Gibbed(), now =>
+        {
+            if (now.PlaybackTick == Later)
+            {
+                CorpseBody body = ClientPhysics.Of(now)!.Corpses.Bodies.Values.First();
+                body.Gib.ShouldBeTrue("the control");
+                piece = body.Entity;
+                pushed = Places(body)[0];
+                impacts = Shoot(now, pushed);
+            }
+
+            if (now.PlaybackTick == Later + 2)
+            {
+                pushed = Places(ClientPhysics.Of(now)!.Corpses.Bodies[piece])[0] - pushed;
+            }
+        });
+
+        // 4000 over its ten kilograms, less what the floor it lay on takes, for the second step: a push is staged for the first.
+        pushed.X.ShouldBeInRange(200f * SyntheticEffects.Interval, 800f * SyntheticEffects.Interval);
+        impacts.Length.ShouldBe(2);
+        impacts[0].Solid.ShouldNotBeNull().Entity.ShouldBe(piece);
+        impacts[0].Solid!.Value.Takes(impacts[0]).ShouldBeTrue("it is marked and heard");
+        impacts[0].MetRagdoll.ShouldBeFalse("and throws up what its surface does");
+        impacts[0].Normal.X.ShouldBeLessThan(-0.5f, "the side the shot came from");
+        impacts[1].MetRagdoll.ShouldBeTrue();
+        BulletSolids.Placed(host, piece).ShouldNotBeNull("its mark is placed on it").ModelPath.ShouldBe(Shard);
+    }
+
+    /// <summary>A loose prop's own is marked and heard too.</summary>
+    [Test]
+    public void Impact_PastAProp_IsTakenByIt()
+    {
+        ShotImpact[] impacts = [];
+        using DemoHost host = Played(
+            DemoOfADeath(6f, 0f),
+            now => impacts = now.PlaybackTick == Later ? Shoot(now, ClientProps.Of(now)!.Props[0].Origin) : impacts,
+            Spawn(200f, 10f));
+
+        impacts.Length.ShouldBe(2);
+        impacts[0].Solid.ShouldNotBeNull().Takes(impacts[0]).ShouldBeTrue();
+    }
+
+    /// <summary>A blast throws a piece by 500 times its trace, a corpse by 4000 (`physpropclientside.cpp:552-556`, `c_tf_player.cpp:660-665`).</summary>
+    [TestCase(true, 50f)]
+    [TestCase(false, 400f)]
+    public void Blown_APieceOrAMan_GoesByItsOwnShare(bool gib, float speed)
+    {
+        List<float> heights = [];
+        using DemoHost host = Played(DemoOfADeath(600f, 0f, gib), gib ? Gibbed() : Bodies(), now =>
+        {
+            if (now.PlaybackTick < Death + 5 || now.PlaybackTick > Death + 8)
+            {
+                return;
+            }
+
+            CorpseBody body = ClientPhysics.Of(now)!.Corpses.Bodies.Values.First();
+            body.Gib.ShouldBe(gib, "the control");
+            heights.Add(Places(body)[0].Z);
+            if (now.PlaybackTick == Death + 6)
+            {
+                ClientCorpses.Blown(body, new Vector3(0f, 0f, 1f), now.CurTime);
+            }
+        });
+
+        // The step after the one it is staged for.
+        float before = heights[1] - heights[0], after = heights[3] - heights[2];
+        float falls = 2f * 800f * SyntheticEffects.Interval * SyntheticEffects.Interval;
+        (after - before + falls).ShouldBe(speed * SyntheticEffects.Interval, 0.1f * speed * SyntheticEffects.Interval);
+    }
+
+    /// <summary>
+    /// A piece whose second is up goes in `SimulateEntities`, before `PhysicsSimulate` (`cdll_client_int.cpp:2207-2208`): it scrapes along the floor to its last
+    /// frame and is not heard in the one it is gone in.
+    /// </summary>
+    [Test]
+    public void Frame_APieceThatFadesAsItSlides_IsNotHeardWhereItIsGone()
+    {
+        List<(int Tick, bool There, bool Heard)> seen = [];
+        using DemoHost host = Played(
+            Demo(500, []),
+            now =>
+            {
+                ClientProps props = ClientProps.Of(now)!;
+                if (now.PlaybackTick == Death)
+                {
+                    Shoot(now, props.Props[0].Origin);
+                }
+
+                if (now.PlaybackTick < Death)
+                {
+                    return;
+                }
+
+                int[] heard = [.. ClientPhysics.Of(now)!.Frictions.Select(static one => one.Entity)];
+                seen.Add((now.PlaybackTick, props.Count > 0, heard.Length > 0));
+                heard.ShouldAllBe(entity => props.Props.Any(prop => prop.Entity == entity), $"tick {now.PlaybackTick}");
+
+                // Each goes 400 a second, and slides on for most of one.
+                foreach (LooseProp piece in now.PlaybackTick % 25 == 0 ? props.Props : [])
+                {
+                    Shoot(now, piece.Origin);
+                }
+            },
+            Spawn(-290f, 10f) with { Settings = new PropSettings { Health = 1, PhysicsMode = 3 } });
+
+        int last = seen.Last(static one => one.There).Tick;
+        last.ShouldBeLessThan(499, "the control: they faded");
+        seen.Count(one => one.Heard && one.Tick > last - 20).ShouldBeGreaterThan(5, "the control: they scraped to the end");
+    }
+
+    /// <summary>
+    /// At the cap what an animation threw last frame was there before the man who dies in this one: `FireEvents` ends a frame, and
+    /// `ProcessOnDataChangedEvents` comes at the next one's start (`cdll_client_int.cpp:2194, 2215`).
+    /// </summary>
+    [Test]
+    public void Arrive_AtTheCapWithAThrownPropAndADeath_MakesTheThrownOne()
+    {
+        string[] made = [];
+        using DemoHost host = Played(
+            DemoOfADeath(60f, 0f, gib: true), Gibbed(),
+            now =>
+            {
+                if (now.PlaybackTick == Death - 1)
+                {
+                    ClientShells.Of(now)!.Add(now, Shard, 10f, new Vector3(50f, 0f, 60f), 0f, default, default, 0);
+                }
+
+                if (now.PlaybackTick == Death)
+                {
+                    made = [.. ClientPhysics.Of(now)!.Corpses.Bodies.Values.Select(static body => body.Corpse < 0 ? "thrown" : "piece")];
+                }
+            },
+            conVar: static name => name == "cl_phys_props_max" ? "1" : null);
+
+        made.ShouldBe(["thrown"]);
+    }
+
     /// <summary>`ResetRagdollSleepAfterTime`: whether a shot of this frame has told the corpse it is moving.</summary>
     private static bool Moved(DemoHost host) => Corpse(host).Ragdoll!.LastOriginChange.CompareTo(host.CurTime) == 0;
 
@@ -251,23 +439,33 @@ public sealed class AffectRagdollsConformanceTests
     private static Vector3[] Places(CorpseBody body) => [.. body.Ragdoll!.State().Select(static at => at.Position)];
 
     /// <summary>A trace of this client's along x through a place, from 50 short of it into a wall 50 past; what it left on the list.</summary>
-    private static ShotImpact[] Shoot(DemoHost host, Vector3 through)
+    private static ShotImpact[] Shoot(DemoHost host, Vector3 through, int team = 0, SceneProp? building = null, int side = -1)
     {
         ClientShots shots = host.Entities!.TempEntities.ShouldBeOfType<ClientShots>();
         int before = shots.Impacts.Count;
         Vector3 end = through + new Vector3(50f, 0f, 0f);
-        shots.Strike(host, 1, 0, 0, through - new Vector3(50f, 0f, 0f), new MeleeHit(end, end, null, null, new BspTrace(1f, -1, default, false), -Vector3.UnitX));
+        shots.Strike(host, 1, 0, team, through - new Vector3(50f, 0f, 0f), new MeleeHit(end, end, null, building, new BspTrace(1f, side, default, false), -Vector3.UnitX));
         return [.. shots.Impacts.Skip(before)];
     }
 
-    private static DemoHost Played(byte[] demo, Action<DemoHost> eachFrame, params ClientPropSpawn[] spawns) => Played(demo, JointedBodies(), eachFrame, spawns);
+    /// <summary>What a man is blown into: one shard.</summary>
+    private static CorpseBodies Gibbed()
+    {
+        CorpseBodies whole = Bodies();
+        PhysicsBreakPiece[] broken = [new("shard", 0f, 10f)];
+        return new CorpseBodies { Geometry = whole.Geometry, ClassModels = whole.ClassModels, Gibs = _ => broken };
+    }
 
-    private static DemoHost Played(byte[] demo, CorpseBodies corpses, Action<DemoHost> eachFrame, params ClientPropSpawn[] spawns)
+    private static readonly MapLevel NoMap =
+        new(null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
+
+    private static DemoHost Played(byte[] demo, Action<DemoHost> eachFrame, params ClientPropSpawn[] spawns) => Played(demo, JointedBodies(), eachFrame, null, null, spawns);
+
+    private static DemoHost Played(
+        byte[] demo, CorpseBodies corpses, Action<DemoHost> eachFrame, BspTexinfo[]? texinfo = null, Func<string, string?>? conVar = null, params ClientPropSpawn[] spawns)
     {
         ClientPhysicsLevel level = World(Silent(), spawns) with { Corpses = corpses };
-        ShotWorld shots = new(
-            new MapLevel(null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], [])),
-            new HitscanTracers(static _ => null), [])
+        ShotWorld shots = new(NoMap, new HitscanTracers(static _ => null), texinfo ?? [])
         {
             Collide = static _ => new IvpStaticPropCollide(IvpTestSurface.Boxes((Vector3.Zero, new Vector3(0.1f))), "default"),
             Bodies = new HostBodies(path => path == Can ? null : corpses.Geometry(path)),
@@ -284,6 +482,8 @@ public sealed class AffectRagdollsConformanceTests
             },
             () => new ClientEntityList(static _ => false)
             {
+                ClientConVars = conVar,
+                ClientTempModels = new ClientShells(static () => null),
                 TempEntities = new ClientShots(() => shots, static () => DemoAppearance.None),
                 Physics = new ClientPhysics(() => level),
             });

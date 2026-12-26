@@ -565,6 +565,26 @@ public sealed class ClientProps
     /// <param name="into">The solids of the frame.</param>
     public void SolidsInto(ICollection<SceneProp> into) => Fill(into, float.NegativeInfinity);
 
+    /// <summary>What a line can meet of them: those whose box, however it is turned, comes near it.</summary>
+    /// <param name="from">The line's start.</param>
+    /// <param name="to">Its end.</param>
+    /// <param name="into">The solids.</param>
+    internal void SolidsAlong(Vector3 from, Vector3 to, ICollection<SceneProp> into)
+    {
+        Vector3 along = to - from;
+        float length = along.LengthSquared();
+
+        foreach (LooseProp prop in _props)
+        {
+            float share = length > 0f ? Math.Clamp(Vector3.Dot(prop.Origin - from, along) / length, 0f, 1f) : 0f;
+            if (_level?.Model(prop.Model) is { } model &&
+                Vector3.DistanceSquared(prop.Origin, from + (along * share)) <= Vector3.Max(Vector3.Abs(model.Mins), Vector3.Abs(model.Maxs)).LengthSquared())
+            {
+                into.Add(Drawn(prop, float.NegativeInfinity));
+            }
+        }
+    }
+
     /// <summary>`kRenderTransTexture`.</summary>
     private const int TransTexture = 2;
 

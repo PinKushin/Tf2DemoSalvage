@@ -387,6 +387,10 @@ public sealed class DemoMomentsPlaybackTests
         Show(moments, Paused + 1);
         Pieces(playing: true, Paused + 1).Intersect(held).Select(static one => one.Item1).ShouldBe([-1], "the control: the pieces were falling, beside a can that lay still");
 
+        // A step back is a seek of one tick: the snapshot before it, played on to it.
+        Show(moments, Paused);
+        Pieces(playing: true).ShouldBe(held);
+
         (int, System.Numerics.Vector3, float, float)[] Pieces(bool playing, double tick = Paused)
         {
             moments.Run(tick, playing);

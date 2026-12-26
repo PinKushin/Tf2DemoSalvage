@@ -261,6 +261,34 @@ public sealed class ClientPropsBreakConformanceTests
         (heights[0] - heights[30]).ShouldBe((gravity / 2f * seconds * seconds) + (gravity * seconds * SyntheticEffects.Interval), 12f);
     }
 
+    /// <summary>A watcher's scale that is no number, or more than a second a frame, steps nothing, as `CPhysicsEnvironment::Simulate` refuses it: the can hangs.</summary>
+    [TestCase("nan")]
+    [TestCase("inf")]
+    [TestCase("1000000000")]
+    [TestCase("-1")]
+    public void Frame_AScaleThatIsNoStep_LeavesThePropWhereItIs(string scale)
+    {
+        ClientPhysicsLevel level = World(Silent(), Spawn(0f, 400f));
+        using DemoHost host = SyntheticEffects.Played(Demo(60, []), null, () => new ClientEntityList(static _ => false)
+        {
+            ClientConVars = name => name == "cl_phys_timescale" ? scale : null,
+            Physics = new ClientPhysics(() => level),
+        });
+
+        ClientProps.Of(host)!.Props.ShouldHaveSingleItem().Origin.Z.ShouldBe(400f);
+    }
+
+    /// <summary>With no install there is no surface to make anything of, and a prop falls like any other.</summary>
+    [Test]
+    public void Frame_APropWithNoSurfaces_Falls()
+    {
+        ClientPhysicsLevel fixture = World(Silent(), Spawn(0f, 400f));
+        ClientPhysicsLevel level = ClientPhysicsLevel.Bare(new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([])) with { Spawns = fixture.Spawns, Model = fixture.Model };
+        using DemoHost host = SyntheticEffects.Played(Demo(60, []), null, () => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level) });
+
+        ClientProps.Of(host)!.Props.ShouldHaveSingleItem().Origin.Z.ShouldBeLessThan(200f);
+    }
+
     /// <summary>A model whose solid has no size, beside a can, is no physics object, and the can falls and lies as if it were not there.</summary>
     [Test]
     public void Frame_APropOfNoSize_LeavesTheOthersAlone()

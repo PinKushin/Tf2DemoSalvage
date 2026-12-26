@@ -159,9 +159,26 @@ public sealed class ClientCorpses
             return;
         }
 
-        int room = physics.RoomFor(host);
         PhysicsFrame frame = PhysicsFrame.Of(host);
         IReadOnlyList<SceneRagdoll> dead = host.Corpses.All;
+        IReadOnlyList<ThrownProp> thrown = ClientShells.Of(host)?.Props ?? [];
+
+        // Counted only for a frame that brings something, and before `Leave`: `ProcessOnDataChangedEvents`, where a man is blown to pieces, comes before
+        // `SimulateEntities`, where a piece whose time is up goes (`cdll_client_int.cpp:2194-2207`), so one that goes this frame still takes up room.
+        int room = _corpses < dead.Count || _thrown < thrown.Count ? physics.RoomFor(host) : 0;
+
+        // The last frame's `FireEvents` threw these, so they were there first.
+        for (; _thrown < thrown.Count; _thrown++)
+        {
+            SceneProp body = ClientShells.BodyOf(thrown[_thrown]);
+            if (room-- <= 0)
+            {
+                Refuse(body.EntityIndex);
+                continue;
+            }
+
+            Join(frame, bodies, body, -1, thrown[_thrown].FadeTime);
+        }
 
         for (; _corpses < dead.Count; _corpses++)
         {
@@ -181,21 +198,6 @@ public sealed class ClientCorpses
                 }
 
                 Join(frame, bodies, body, _corpses, fade);
-            }
-        }
-
-        if (ClientShells.Of(host) is { } shells)
-        {
-            for (; _thrown < shells.Props.Count; _thrown++)
-            {
-                SceneProp thrown = ClientShells.BodyOf(shells.Props[_thrown]);
-                if (room-- <= 0)
-                {
-                    Refuse(thrown.EntityIndex);
-                    continue;
-                }
-
-                Join(frame, bodies, thrown, -1, shells.Props[_thrown].FadeTime);
             }
         }
 

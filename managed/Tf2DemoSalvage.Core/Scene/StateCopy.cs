@@ -650,7 +650,7 @@ internal static partial class StateCopy
     {
         public static readonly StructFill<T> Fill = Emit<StructFill<T>>(typeof(T), typeof(T).MakeByRefType(), writes: true);
 
-        public static readonly StructFill<T> Visit = Emit<StructFill<T>>(typeof(T), typeof(T).MakeByRefType(), writes: false);
+        public static readonly StructFill<T> GoThrough = Emit<StructFill<T>>(typeof(T), typeof(T).MakeByRefType(), writes: false);
     }
 
 #pragma warning disable S3011 // A deep copy reaches private fields by design.

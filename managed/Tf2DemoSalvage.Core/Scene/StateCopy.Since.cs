@@ -145,20 +145,20 @@ internal static partial class StateCopy
     {
         foreach (ref T element in ((T[])array).AsSpan())
         {
-            StructPlan<T>.Visit(ref element, walk);
+            StructPlan<T>.GoThrough(ref element, walk);
         }
     }
 
     private static void VisitBox<T>(object box, Walk walk)
-        where T : struct => StructPlan<T>.Visit(ref Unsafe.Unbox<T>(box), walk);
+        where T : struct => StructPlan<T>.GoThrough(ref Unsafe.Unbox<T>(box), walk);
 
-    private static void VisitStruct<T>(ref T value, Walk walk) => StructPlan<T>.Visit(ref value, walk);
+    private static void VisitStruct<T>(ref T value, Walk walk) => StructPlan<T>.GoThrough(ref value, walk);
 
     private delegate bool StructSame<T>(ref T live, ref T kept, Dictionary<object, object> copies);
 
     private static class SameStructPlan<T>
     {
-        public static readonly StructSame<T> Ask = EmitSame<StructSame<T>>(typeof(T), typeof(T).MakeByRefType());
+        public static readonly StructSame<T> AreSame = EmitSame<StructSame<T>>(typeof(T), typeof(T).MakeByRefType());
     }
 
     /// <summary>Whether a live object is, itself, as its copy was made: every field bit for bit, and each reference to the live object whose copy the copy's names.</summary>
@@ -211,7 +211,7 @@ internal static partial class StateCopy
 
         for (int index = 0; index < now.Length; index++)
         {
-            if (!SameStructPlan<T>.Ask(ref now[index], ref then[index], copies))
+            if (!SameStructPlan<T>.AreSame(ref now[index], ref then[index], copies))
             {
                 return false;
             }
@@ -226,7 +226,7 @@ internal static partial class StateCopy
 
     private static bool SameBits<T>(ref T live, ref T kept) => Bits(ref live, 1).SequenceEqual(Bits(ref kept, 1));
 
-    private static bool SameStruct<T>(ref T live, ref T kept, Dictionary<object, object> copies) => SameStructPlan<T>.Ask(ref live, ref kept, copies);
+    private static bool SameStruct<T>(ref T live, ref T kept, Dictionary<object, object> copies) => SameStructPlan<T>.AreSame(ref live, ref kept, copies);
 
     [SuppressMessage("Major Code Smell", "S1067", Justification = "One question, asked of a delegate.")]
     private static bool SameReference(object? live, object? kept, Dictionary<object, object> copies)

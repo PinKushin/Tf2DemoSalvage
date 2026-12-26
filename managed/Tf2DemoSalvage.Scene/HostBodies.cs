@@ -114,8 +114,8 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
     /// <param name="from">The ray's start.</param>
     /// <param name="delta">Its extent.</param>
     /// <param name="seconds">`gpGlobals->curtime`.</param>
-    /// <returns>The fraction, 1 for a miss, and the body; null for one whose hitboxes cannot be tested.</returns>
-    internal (float Fraction, int Element)? StrikeDead(CorpseBody body, Vector3 from, Vector3 delta, double seconds)
+    /// <returns>The fraction, 1 for a miss, the side struck and its surface, and the body; null for one whose hitboxes cannot be tested.</returns>
+    internal (float Fraction, Vector3 Normal, string? SurfaceProp, int Element)? StrikeDead(CorpseBody body, Vector3 from, Vector3 delta, double seconds)
     {
         if (body is not { Prop.ModelPath: { } model, Ragdoll: { } ragdoll } || models(model) is not { } frames)
         {
@@ -128,7 +128,7 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
         if ((frames.RagdollRadius > 0f && PlayerBulletTrace.SegmentHitsBox(from, from + delta, root - reach, root + reach) is null) ||
             body.Standing() is not { } prop)
         {
-            return (1f, 0);
+            return (1f, default, null, 0);
         }
 
         lock (_gate)
@@ -145,10 +145,10 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
 
             if (_bodies.HitboxHit(prop.EntityIndex, from, delta, BulletStrikes.BulletMask) is { } hit)
             {
-                return (hit.Fraction, ElementOf(body.Shape, frames.Skinned?.Bones, hit.Box.Bone));
+                return (hit.Fraction, hit.Normal, hit.Box.SurfaceProp, ElementOf(body.Shape, frames.Skinned?.Bones, hit.Box.Bone));
             }
 
-            return _bodies.TestsHitboxes(prop.EntityIndex) ? (1f, 0) : null;
+            return _bodies.TestsHitboxes(prop.EntityIndex) ? (1f, default, null, 0) : null;
         }
     }
 

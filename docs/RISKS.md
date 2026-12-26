@@ -51076,7 +51076,9 @@ than 24 units, the farthest by 663, and none leaves the world. The control, one 
 
 *An index comes round again* after 16,384 props made by one client. Two that are there at once under one index are struck as the older. A map would need that many.
 
-*Not held by a test*: that a piece whose time is up is gone before the frame's physics and not after. It shows only if it strikes something in the one step between.
+*The order at `cl_phys_props_max`*, *read* (`cdll_client_int.cpp:2194-2215`): a man is blown to pieces in `ProcessOnDataChangedEvents` (`c_tf_player.cpp:1233-1264`), which comes before
+`SimulateEntities`, where a piece whose time is up goes, and that before `PhysicsSimulate`. So a piece that goes in this frame still takes up room when the new ones are made, here as there. What an
+animation threw was made as the last frame ended, so it comes first; ours had it last. Tests: `Arrive_AtTheCapWithAThrownPropAndADeath_MakesTheThrownOne`, `Frame_APieceThatFadesAsItSlides_IsNotHeardWhereItIsGone`.
 
 *Found on the way*: a shot moves a corpse, and goes through a prop: B1061.
 
@@ -51089,7 +51091,13 @@ looked for a corpse or a gib on a shot's line, so none moved it.
 **Fixed** (`ClientShots.AffectRagdolls`, `ClientCorpses.Struck` and `Blown`, `HostBodies.StrikeDead`). Tests: `AffectRagdollsConformanceTests`, and `ClientPropsConformanceTests` for a
 prop. *Not verified by looking.*
 
-*Not here*: the damage a piece takes from a shot, which only one whose own model gives it health would feel, and the mark left on it; and a crossbow bolt that sticks in a corpse, which looks along
+*Interpolated: the nearest is the first.* The engine pushes the first its partition hands over whose trace meets the line, and stops there (`fx_impact.cpp:36-69`). In what order the partition
+hands them over is in the engine and not read. Ours takes the nearest. The two differ only where a line crosses two of them.
+
+**Review 2, 2026-12-26.** *Fixed*: every corpse that was the nearest so far kept the body the line had met, so one a nearer corpse then beat answered a later blast with the wrong body. A prop's own
+"Impact" (`physpropclientside.cpp:578-595`) was judged as a shot of team 0 on something of team 0, so it left no mark, puff or sound; and a piece of a corpse, the same class, had none. Both have them now.
+
+*Not here*: the damage a piece takes from a shot, which only one whose own model gives it health would feel; and a crossbow bolt that sticks in a corpse, which looks along
 the same list for itself (`c_stickybolt.cpp:162`).
 
 ## B1063 — a thrown piece moves in a paused frame, once, seconds after the pause (2026-12-26) — FIXED by D305

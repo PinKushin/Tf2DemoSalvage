@@ -133,7 +133,7 @@ public readonly record struct ShotImpact(
 
     /// <summary>
     /// Whether a corpse, a piece or a loose prop lay in its way: then `Impact` marks the surface and answers false (`fx_impact.cpp:181-184`), and
-    /// the surface throws off nothing and does not ring.
+    /// the surface throws off nothing and nothing ricochets. Its sound plays (`tf_fx_impacts.cpp:73-90`).
     /// </summary>
     public bool MetRagdoll { get; init; }
 }

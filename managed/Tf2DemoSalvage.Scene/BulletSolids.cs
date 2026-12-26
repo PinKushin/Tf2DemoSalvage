@@ -97,6 +97,11 @@ public static class BulletSolids
             return ClientProps.Of(host)?.PropAt(entity);
         }
 
+        if (ClientPhysics.Of(host)?.Corpses.Bodies.GetValueOrDefault(entity) is { Gib: true } piece)
+        {
+            return piece.Standing();
+        }
+
         if (host.PropAt(entity) is not { } prop)
         {
             return null;
