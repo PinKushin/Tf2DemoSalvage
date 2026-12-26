@@ -27,16 +27,17 @@ public sealed class IvpCollisionObject
     public int MovementState { get; set; }
 
     /// <summary>The exact synapse records at <c>+0x40</c>, the latest first.</summary>
-    public LinkedList<IvpMindistHullRecord> Synapses { get; } = new();
+    /// <remarks>Made when first asked for, as the two below: most objects are the map's and nothing comes near them, and each is copied with a client (B1037).</remarks>
+    public LinkedList<IvpMindistHullRecord> Synapses => field ??= new();
 
     /// <summary>The invalid synapse records at <c>+0x48</c>, the latest first.</summary>
-    public LinkedList<IvpMindistHullRecord> InvalidSynapses { get; } = new();
+    public LinkedList<IvpMindistHullRecord> InvalidSynapses => field ??= new();
 
     /// <summary>
     /// The contact points it takes part in, the latest first — the friction synapses <c>FUN_180082ed0</c> links at the head of
     /// the list at <c>+0x50</c>, each leading back to its contact point.
     /// </summary>
-    public LinkedList<IvpContactPoint> ContactPoints { get; } = new();
+    public LinkedList<IvpContactPoint> ContactPoints => field ??= new();
 
     /// <summary>The object's own material, <c>+0xd0</c> — what a triangle whose material index is zero takes.</summary>
     public IIvpMaterial? Material { get; set; }

@@ -71,7 +71,7 @@ run, should one ever turn up again, looks like phases summing to ~10 ms under a 
 ```
 frame rate 235 fps, 6.1 ms; sound, camera, project, advance, capture, hud, draw
 moment cost 2.9 ms = sample, drawlist, models, pose; pose = lighting, simulate, setup, skin, anim,
-                     reports, collate, baked, place, undrawn, advance (corpses …), rest
+                     reports, collate, baked, place, undrawn, advance (physics …), rest
                      posed N of M selected, K hidden by pvs
 ```
 
@@ -80,8 +80,8 @@ moment cost 2.9 ms = sample, drawlist, models, pose; pose = lighting, simulate, 
 - `advance` is the scene rebuild; `project` carries the pose since it moved after the view.
 - `collate` is the leaf/frustum cull, `baked` a static prop's colour mesh and lighting state,
   `place` everything after the skin up to the instance, `undrawn` the first-person player's own
-  pass, `advance` the corpse environment whole — `corpses` is the stepping inside it, so it is not
-  added to the sum. `anim` sits inside `setup`.
+  pass, `advance` handing the corpses their poses. `physics` beside it is the client's environment stepping in the
+  host's frame, before the pose (B1037), so it is no part of the sum. `anim` sits inside `setup`.
 - `rest` is a residual (`MomentPhases.PoseRest`, the one formula both lines read). **Every direct column small with `rest` large means the cost is somewhere no
   timer covers yet** — that pattern found 129 ms hiding in a 133 ms pose.
 - `posed N of M` is the cull. `N` counts WORLD-pass props that reached bone setup, not `M − culled`. Before

@@ -56,7 +56,13 @@ public sealed record ClientPhysicsLevel(
             log.LogWarning("{Message}", string.Create(CultureInfo.InvariantCulture, $"{zones} func_proprrespawnzone: props they would put back stay where they are"));
         }
 
-        return new ClientPhysicsLevel(kept, Model, data, IvpMapWorld.Factory(collide, surfaces));
+        // One made for the level and a copy for each client, the walk's and a seek's to the start among them: made afresh it is some 350 ms and 90 MB on
+        // cppl_gavle (docs/measurements/2026-12-26-one-physics-environment.md), nearly all of it shapes that copies share.
+        Func<float, IvpRagdollWorld> make = IvpMapWorld.Factory(collide, surfaces);
+        ConcurrentDictionary<float, Prototype<IvpRagdollWorld>> made = [];
+
+        return new ClientPhysicsLevel(
+            kept, Model, data, step => made.GetOrAdd(step, asked => new Prototype<IvpRagdollWorld>(() => make(asked))).Copy());
 
         ClientPropModel? Model(string path) => models.GetOrAdd(path, asked => ClientPropModel.Read(asked, open, log));
     }

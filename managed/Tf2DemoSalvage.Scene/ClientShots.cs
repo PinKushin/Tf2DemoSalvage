@@ -617,7 +617,10 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// `baseentity_shared.cpp:1919-1928`): a server's shot met no loose prop because the server has none, and strikes the one between its muzzle and
     /// its end (B1037). A client's own bullet has stopped at it already.
     /// </summary>
-    /// <remarks>*Not here:* its first line, which leaves them be while two corpses or more still move: the host does not know which do.</remarks>
+    /// <remarks>
+    /// Its first line, which leaves them be while two ragdolls or more still move, asks `s_RagdollLRU`: only a `C_ClientRagdoll` is on it
+    /// (`c_baseanimating.cpp:371, 4836`), and a player's corpse is a `C_TFRagdoll`, so no number of dead players makes it hold.
+    /// </remarks>
     private void Sweep(DemoHost host, ShotWorld at, SceneEffectDispatch shot)
     {
         if (ClientProps.Of(host) is not { Props.Count: > 0 } props)

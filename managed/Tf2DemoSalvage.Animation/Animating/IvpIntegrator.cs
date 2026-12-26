@@ -331,7 +331,7 @@ public sealed class IvpRigidBody
         float First,
         float Second,
         (float X, float Y, float Z) Local,
-        int Point)> Sliding { get; } = [];
+        int Point)> Sliding => field ??= [];
 
 
     private IReadOnlyList<(float X, float Y, float Z)> _hull = [];
@@ -486,7 +486,8 @@ public sealed class IvpRigidBody
     internal IvpRigidBody? UnionParent { get; set; }
 
     /// <summary>An immovable core's share of each friction system it is in — the hash at <c>core+0x60</c>, keyed by system.</summary>
-    public Dictionary<IvpFrictionSystem, IvpFrictionInfo> FrictionInfos { get; } = [];
+    /// <remarks>Made when first asked for, as <see cref="Controllers"/>: a map's thousands of cores are copied with a client (B1037).</remarks>
+    public Dictionary<IvpFrictionSystem, IvpFrictionInfo> FrictionInfos => field ??= [];
 
     /// <summary>This core's share of a friction system, or none — <c>FUN_180077f00(core, system)</c>.</summary>
     /// <param name="system">The system.</param>
@@ -585,11 +586,11 @@ public sealed class IvpRigidBody
     }
 
     /// <summary>The core's objects — the vector at <c>+0x68</c>, count <c>+0x6a</c>, elements <c>+0x70</c>.</summary>
-    internal List<IvpCollisionObject> Objects { get; } = [];
+    internal List<IvpCollisionObject> Objects { get; } = new(1);
 
     /// <summary>The controllers this core is driven by — the vector at <c>+0x1e8</c>, count <c>+0x1e2</c>.</summary>
     /// <remarks>**What a unit's entries are rebuilt from** (<see cref="IvpSimulationUnit.RebuildEntries"/>).</remarks>
-    internal List<IIvpUnitController> Controllers { get; } = [];
+    internal List<IIvpUnitController> Controllers => field ??= [];
 
     /// <summary>The unit this core is simulated in — <c>core+0x1f8</c>, which the merge rewrites.</summary>
     internal IvpSimulationUnit? Unit { get; set; }

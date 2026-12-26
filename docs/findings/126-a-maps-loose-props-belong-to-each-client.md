@@ -23,19 +23,36 @@ most on one map is 61, on `cppl_gavle`.
   (`fx_impact.cpp:74-132`).
 - **An `env_explosion`** (`c_te_explosion.cpp:56-90, 166-174`). A rocket or a pipe does not: its explosion is another effect, `C_TETFExplosion`, which never looks.
 - **Not a player.** The code to push them aside is there (`PerformObstaclePushaway`, `obstacle_pushaway.cpp:283-334`), but TF2 calls it nowhere, and
-  their collision group does not meet a player's (`gamerules.cpp:685-689`). A player walks through one. *Not checked* in the shipped `client.dll`.
+  their collision group does not meet a player's (`gamerules.cpp:685-689`). A player walks through one. *Checked in the shipped*
+  `client.dll` (PE stamp `6b243606`): nothing but their constructors reads `sv_pushaway_clientside`, `sv_pushaway_force`, `sv_pushaway_max_force` or
+  `sv_pushaway_min_player_speed`. The control: `cl_phys_props_max` and `sv_pushaway_clientside_size` each have a reader (rva `0x2f3517`, `0x2fdc63`).
+- **A corpse or a gib that falls on it**, and it them. All are made in the client's one environment, `physenv`, and the game rules let them meet
+  (`gamerules.cpp:692-717`).
 
 `func_proprrespawnzone`, which puts lost ones back, is on none of the 244 maps. The code for a prop to leave blood where it strikes is used by none of the 1,330.
 
-## A world that cannot be copied
+## A world that could be copied after all
 
-A seek here lands on a copy of the client made earlier. A physics environment is too large and too tangled to copy. So a copy holds how each prop was when the
-environment started, and every frame and blow since; the first to need the environment makes one and plays those again. It is deterministic, so it ends in the
-same place to the last bit, the knocks heard on the way included. Once all lie still the environment is let go, and the list with it.
+A seek here lands on a copy of the client made earlier. A physics environment was thought too large and too tangled to copy. So the corpses had one of the view's own,
+replayed or read from a record made in the background (D179, D181), and the first version of these props another: a copy held how each prop was when its environment started,
+and every frame and blow since, and played those again. It was exact, and it kept a corpse and a bottle in two worlds, where they could not touch.
 
-*Measured*: on `cp_snakewater_final1` all 12 lie still after 120 ticks, on `cp_granary` all 44 after 150. On `cp_gullywash_final1` one of 17 never does: a can
-wedged at (61, 2109, 272) turns by less than can be seen, for as long as the demo was played. Whether TF2's own rests there is not known. Its list would have grown for the whole
-match, so an environment gives way to a fresh one after 30 seconds, the props going on as they were.
+Three things stood in the way, and each was small:
+
+- **Depth.** The copier called itself for every object it met, and a pair leads to a pair leads to a pair. It keeps a list of what is left to fill now.
+- **Size.** 45 MB on `cp_snakewater_final1`, nearly all of it the map's shapes, which nothing writes. Shared, they are out of it; and the lists a map's object may one day
+  need are made when it does. What is left is 1.4 MB, and 5.6 MB on `cppl_gavle`
+  (`docs/measurements/2026-12-26-one-physics-environment.md`).
+- **Who calls whom.** The environment's parts call one another through delegates, and a copy's called the original. A type now says that its own are to be
+  the copy's. The dictionaries keyed by such parts keep their order, because a part carries its hash with it.
+
+One environment for all, copied with the client, and the replay, the record and the fresh environment every 30 seconds are gone (D302).
+
+*Found by it*: the environment must run while it is empty. A first `Simulate` takes two steps and every other one, so a corpse made in an environment that had waited for it fell
+three times as far in its first frame. TF2's has run since the level began (`physics.cpp:427-447`).
+
+*Measured*: on `cp_snakewater_final1` all 12 lie still after 100 ticks, on `cp_granary` all 44 after 187. On `cp_gullywash_final1` one of 17 never does: a can
+wedged at (61, 2109, 272) turns by less than can be seen, for as long as the demo was played. Whether TF2's own rests there is not known.
 
 ## Two wrong turns, both the test's
 

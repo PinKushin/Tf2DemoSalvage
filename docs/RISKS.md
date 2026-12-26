@@ -50879,23 +50879,36 @@ and they stand, settle, are pushed by shots, swings and an `env_explosion`, brea
 scrape. A seek lands them where playing does. Reproduce: `client-props [map] [list]` counts what each installed map gives, and
 `client-props-play <demo> [last tick] [list]` plays one and says when all lie still.
 
+**One world with the dead, 2026-12-26** (`ClientPhysics`, D302). A corpse and a gib meet a loose prop as in TF2, whose client has one `physenv` for all three
+(`gamerules.cpp:692-717`, `ragdoll_shared.cpp:189`). The view's own corpse world, its replay after a seek and the background corpse record are gone: the environment is
+copied with the client. Tests: `ClientPhysicsConformanceTests`, `CorpsePhysicsConformanceTests`, `PhysicsWorldCopyTests`. Reproduce the cost of a copy: `physics-copy <map>`.
+
 *Observed*, 2026-12-25: `b1023heavy` at tick 3000 in his eyes beside TF2's film of the demo. The cone stands at the same place, turned the same way, with the same shine.
 A bottle and two cans stand on a crate of `cp_snakewater_final1` and a bottle lies on a floor of `cp_gullywash_final1`; those two are not compared with TF2. *Not listened to*: the knocks and
-scrapes. *Not measured*: what a frame of `cppl_gavle`'s 61 costs.
+scrapes. *Measured*: the 61 of `cppl_gavle` do not show in a frame; on a granary match whether the branch costs up to a millisecond or nothing is not settled
+(`docs/measurements/2026-12-26-one-physics-environment.md`). *Observed*, 2026-12-26: a medic's corpse on `cp_snakewater_final1`, falling at tick 2130 and lying at 2300, beside the
+viewer before this: the same fall and all but the same rest. Not compared with TF2.
 
 *Not carried, and why:*
 
-- **A corpse or a gib against one.** TF2 lets them collide (`gamerules.cpp:692-696`). Here corpses have an environment of their own, and a map's props another, so one passes
-  through the other. **Not filed under a number of its own yet.**
-- **`FX_AffectRagdolls`' first line** (`fx_impact.cpp:77-78`): with more than one corpse still moving, a server's shot leaves these be. The host does not know which corpses move, so
-  here it pushes one then too. It goes with the part above.
+- **`FX_AffectRagdolls`' first line** (`fx_impact.cpp:77-78`), which leaves these be while more than one ragdoll moves: it counts `s_RagdollLRU`, which only a
+  `C_ClientRagdoll` joins (`c_baseanimating.cpp:371, 4836`). A dead player's `C_TFRagdoll` does not, so no number of them makes it hold.
+- **A corpse leaves the world with its entity** (*interpolated*). TF2 takes it out as it finishes fading, which depends on where the watcher looks (`c_tf_player.cpp:1350`).
 - **`func_proprrespawnzone`** (`physpropclientside.cpp:812-1060`): on 0 of 244 installed maps. The log says so when a map has one.
 - **`PROPINTER_WORLD_BLOODSPLAT`**: 0 of 1,330 props have it. **`AlignBoxes`** (`props_shared.cpp:102`, `:1203`), which turns a generic piece by quarters: the one prop here
   that would throw generic pieces has eight of its own.
-- **A player's push**: TF2 has none (finding 126), read from the published source and not from the shipped `client.dll`.
+- **A player's push**: TF2 has none, in the published source and in the shipped `client.dll` (stamp `6b243606`, finding 126).
 
-*Found on the way*: the client makes a physics object of the world, its terrain and its static props, and of no brush entity but a door (`physics.cpp:163-187`,
-`c_props.cpp:157`). The props' environment does the same; the corpses' still has every `func_brush` in it. **Not filed under a number of its own yet.**
+*Found on the way, not looked into*: `C_TFRagdoll::ImpactTrace` (`c_tf_player.cpp:646`), by which a shot moves a corpse. Whether ours does is not checked. **Not filed under a number
+of its own yet.**
+
+## B1044 — a corpse lies on a `func_brush` that TF2's client has no physics for (2026-12-26) — FIXED
+
+*Read* (published source): the client's environment is given the world's model, its terrain and the static props, and nothing else (`PhysicsLevelInit`, `physics.cpp:163-187`). No
+client class makes a physics object of a brush entity; a `prop_door_rotating` has a shadow, of a model (`c_props.cpp:157`). *Read here*: `IvpMapWorld` added every brush entity's collide,
+so a corpse came to rest on what it falls through in TF2, and against doors that were not where they stood.
+
+**Fixed with B1037**: they are left out. Test: `CollideOf_AMapWithBrushEntities_HasTheWorldsCollideAlone`, on `cp_granary`. *Not verified by looking.* beta.71 had them.
 
 ## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — OPEN
 
