@@ -275,7 +275,7 @@ public sealed class ActiveLoops
     /// one-shot spatialised at <c>Play</c> agree by construction rather than by two implementations
     /// happening to match.
     ///
-    /// Returns a gain of zero rather than dropping the entry when a loop is out of range. The sound
+    /// Returns the curve's 0.001 rather than dropping the entry when a loop is out of range. The sound
     /// is still playing and still needs to be told it is inaudible; omitting it would leave the sink
     /// holding the last audible value, which is the bug this type exists to fix.
     /// </remarks>

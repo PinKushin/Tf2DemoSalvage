@@ -24,11 +24,14 @@ namespace Tf2DemoSalvage.Core.Net;
 /// **The default is a string because Valve's is a string.** `ConVar( "sv_maxspeed", "320", … )`
 /// takes a literal, and the engine parses it on demand — so a declaration that stored `320f` would
 /// have made a decision the engine leaves open, and would be unable to carry `sv_downloadurl`.
-/// <see cref="Number"/> is the parse, at the point of use.
+/// <see cref="Number"/> is the parse.
 /// </remarks>
 public sealed record EngineConVar(
     string Name, string Default, bool Replicated, bool Cheat, bool UserInfo = false, float? Min = null, float? Max = null)
 {
+    /// <summary>The text it is declared with. Not settable by <c>with</c>, which would copy the old <see cref="Number"/> beside it.</summary>
+    public string Default { get; } = Default;
+
     /// <summary>The default as a number, for the ones that are numbers.</summary>
     /// <exception cref="InvalidOperationException">The default is not numeric, so a caller asked wrongly.</exception>
     /// <remarks>
@@ -40,11 +43,14 @@ public sealed record EngineConVar(
     /// **Read as the engine reads it, `atof`** (B823 review 3, Fable; <see cref="ConVarNumber"/>): `"0.1f"`, which
     /// `tf_rd_points_approach_interval` declares, is 0.1 where `float.Parse` threw. Still a throw when no number starts
     /// the default at all.
+    ///
+    /// **Parsed once, when it is declared**: the sound curve reads six of these for every channel of every frame (B1038).
     /// </remarks>
-    public float Number =>
-        ConVarNumber.ReadsANumber(Default)
-            ? ConVarNumber.GetFloat(Default)
-            : throw new InvalidOperationException($"{Name}'s default \"{Default}\" is not a number.");
+    public float Number => float.IsNaN(_number)
+        ? throw new InvalidOperationException($"{Name}'s default \"{Default}\" is not a number.")
+        : _number;
+
+    private readonly float _number = ConVarNumber.ReadsANumber(Default) ? ConVarNumber.GetFloat(Default) : float.NaN;
 }
 
 /// <summary>
@@ -169,13 +175,15 @@ public static class EngineConVars
         // The bumper car's boost meter (`tf_player_shared.cpp:110`).
         new("tf_halloween_kart_boost_recharge", "5.0f", Replicated: true, Cheat: true),
 
-        // **The sound curve's parameters** (`SoundGain`). All four read out of `engine.dll`'s own
+        // **The sound curve's parameters** (`SoundGain`). All read out of `engine.dll`'s own
         // ConVar registrations, which is the only source that has them: the engine-side sound
         // cvars are absent from the whole SDK checkout.
         new("snd_refdist", "36", Replicated: false, Cheat: true),
         new("snd_refdb", "60", Replicated: false, Cheat: true),
         new("snd_gain", "1", Replicated: false, Cheat: true),
+        new("snd_gain_max", "1", Replicated: false, Cheat: true),
         new("snd_gain_min", "0.01", Replicated: false, Cheat: true),
+        new("snd_foliage_db_loss", "4", Replicated: false, Cheat: true),
 
         // **The watcher's spectator Pyrovision** (B873 review 5, item 6): `c_tf_player.cpp:218`, "0", `FCVAR_ARCHIVE`, a
         // client cvar the decode reads (`GetVisionFilterFlags`, `:8083`). Undeclared, a config's set of it was refused as no

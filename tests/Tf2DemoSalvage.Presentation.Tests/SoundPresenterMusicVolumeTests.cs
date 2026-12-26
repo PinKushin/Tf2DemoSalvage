@@ -163,7 +163,7 @@ public sealed class SoundPresenterMusicVolumeTests
 
     /// <remarks>
     /// The view entity's own sound is 12 units ahead and, inside half its model's radius, in both ears at 0.9 + 0.9
-    /// (SpeakerPan.Spatialize, B724), however far to the side its origin is: soundlevel 75 at 12 units is full gain.
+    /// (SpeakerPan.Spatialize, B724), however far to the side its origin is.
     /// </remarks>
     [Test]
     public void Update_TheViewEntitysOwnSound_PlaysAheadInBothEars()
@@ -176,7 +176,7 @@ public sealed class SoundPresenterMusicVolumeTests
 
         Run(presenter, sink, 40, 60);
 
-        sink.Started.ShouldBe([1f]);
+        sink.Started.ShouldHaveSingleItem().ShouldBe(AtTwelveUnits, 1e-6f);
         sink.Pans.ShouldHaveSingleItem().Left.ShouldBe(1.8f, 1e-6f);
         sink.Pans[0].Right.ShouldBe(1.8f, 1e-6f);
     }
@@ -196,7 +196,7 @@ public sealed class SoundPresenterMusicVolumeTests
 
         Run(presenter, sink, 40, 60);
 
-        sink.Started.ShouldBe([1f]);
+        sink.Started.ShouldHaveSingleItem().ShouldBe(AtTwelveUnits, 1e-6f);
         sink.Pans.ShouldBe([(0.9f, 0.9f)]);
     }
 
@@ -204,11 +204,12 @@ public sealed class SoundPresenterMusicVolumeTests
     /// A local channel on CHAN_WEAPON is 2 dB up: `SND_Spatialize` multiplies its gain by 1.2589254 (the float at
     /// 0x18036137c, the test at 0x18002a095), in the branch a soundlevel of 256 or more does not take (bit 3 of +0x13d).
     /// Another entity's weapon, the view entity's other channels and a compatibility-mode soundlevel are not raised.
+    /// That one is goldsrc's straight line, 1 − 12 × 0.8 / 1000 (B1038).
     /// </remarks>
-    [TestCase(WeaponChannel, true, 75, 1.2589254f)]
-    [TestCase(AutoChannel, true, 75, 1f)]
-    [TestCase(WeaponChannel, false, 75, 1f)]
-    [TestCase(WeaponChannel, true, 331, 1f)]
+    [TestCase(WeaponChannel, true, 75, AtTwelveUnits * 1.2589254f)]
+    [TestCase(AutoChannel, true, 75, AtTwelveUnits)]
+    [TestCase(WeaponChannel, false, 75, AtTwelveUnits)]
+    [TestCase(WeaponChannel, true, 331, 0.9904f)]
     public void Update_ASoundOnChanWeapon_IsTwoDecibelsUpOnlyForTheViewEntityBelowCompatibilityMode(
         int channel, bool own, int soundLevel, float gain)
     {
@@ -219,8 +220,11 @@ public sealed class SoundPresenterMusicVolumeTests
 
         Run(presenter, sink, 40, 60);
 
-        sink.Started.ShouldBe([gain]);
+        sink.Started.ShouldHaveSingleItem().ShouldBe(gain, 1e-6f);
     }
+
+    /// <summary>Soundlevel 75's gain over the curve's flat start, to 20 units (`SoundGainTests`, B1038).</summary>
+    private const float AtTwelveUnits = 0.99972051f;
 
     /// <remarks>
     /// A `#` sound with no distance multiplier is dry (mask 4 of +0x13c, FUN_18002dc10; soundlevel 0, or 256, which is

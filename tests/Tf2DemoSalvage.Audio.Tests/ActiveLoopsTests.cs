@@ -66,9 +66,9 @@ public sealed class ActiveLoopsTests
         // **Present and silent, not absent.** The sound is still playing; the sink has to be told it
         // is now inaudible. Dropping the entry would leave the source holding its last audible gain
         // for ever, which is the exact failure this type was written to fix — so "no entry" and
-        // "gain zero" are opposite outcomes here, not equivalent ones.
+        // "silent" are opposite outcomes here, not equivalent ones. The curve ends at 0.001, which the volume rounds to 0.
         gains.Length.ShouldBe(1, "an out-of-range loop is still playing and still needs updating");
-        gains[0].Gain.ShouldBe(0f);
+        SpeakerVolume.Quantize(255f * gains[0].Gain).ShouldBe(0);
     }
 
     [Test]

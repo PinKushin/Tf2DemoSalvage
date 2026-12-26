@@ -89,11 +89,11 @@ public sealed class SoundMusicVolumeConformanceTests
     /// positioned one is `EmitSound` with `ep.m_SoundLevel = soundlevel` (`:1173`), so at 75 it is not.
     /// </remarks>
     [TestCase(false, 0.4f)]
-    [TestCase(true, 0.8f)]
+    [TestCase(true, 0.8f * 0.99972051f)]
     public void GainOf_AMusicSoundscapeLoopAtTheScriptsLevel_IsMusicOnlyWhenAmbient(bool positioned, float expected)
     {
         SoundscapeVoice voice = new(1, "#music/room.wav", 0.8f, 100, positioned ? (0f, 0f, 0f) : null, SoundLevel: 75);
 
-        SoundscapeSystem.GainOf(voice, (0f, 0f, 0f), 0.5f).ShouldBe(expected);
+        SoundscapeSystem.GainOf(voice, (0f, 0f, 0f), 0.5f).ShouldBe(expected, 1e-6f);
     }
 }
