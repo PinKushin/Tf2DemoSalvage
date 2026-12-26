@@ -47,11 +47,11 @@ public sealed class ClientPropsConformanceTests
         List<bool> moving = [];
         using DemoHost host = Played(
             (props, _) => moving.Add(props.Moving),
-            Spawn(0f, 40f), Spawn(100f, 40f, MapClientProps.StartAsleep), Spawn(200f, 40f, MapClientProps.MotionDisabled));
+            Spawn(0f, 40f), Spawn(100.1f, 40.3f, MapClientProps.StartAsleep), Spawn(200f, 40f, MapClientProps.MotionDisabled));
 
         ClientProps after = ClientProps.Of(host).ShouldNotBeNull();
         after.Props[0].Origin.Z.ShouldBeInRange(Half, Half + 0.6f, "on the floor, by the gap IVP leaves two things at rest");
-        after.Props[1].Origin.Z.ShouldBe(40f, "asleep, and nothing has touched it");
+        after.Props[1].Origin.ShouldBe(new Vector3(100.1f, 0f, 40.3f), "asleep, and nothing has touched it: to the bit, for no `VPhysicsUpdate` has moved it");
         after.Props[2].Origin.Z.ShouldBe(40f);
 
         moving[0].ShouldBeTrue("the control");

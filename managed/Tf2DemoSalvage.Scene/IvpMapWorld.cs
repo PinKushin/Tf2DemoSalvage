@@ -123,11 +123,11 @@ public static class IvpMapWorld
     /// <param name="log">Where a lump or model that will not read is reported.</param>
     /// <returns>The factory <see cref="ClientPhysicsLevel.Environment"/> is.</returns>
     /// <remarks>
-    /// **`PhysicsLevelInit`'s environment** (`game/client/physics.cpp:163-187`): gravity at <c>sv_gravity</c>'s default and the
+    /// **`PhysicsLevelInit`'s environment** (`game/client/physics.cpp:163-187`): the server's <c>sv_gravity</c> and the
     /// demo's tick as the step. A model is read from the map's pakfile first, then the install, as the engine's search path orders them.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="surfaces"/> or <paramref name="log"/> is null.</exception>
-    public static Func<float, IvpRagdollWorld> Factory(ReadOnlyMemory<byte> map, GameContent? game, VphysicsSurfaceProps surfaces, ILogger log)
+    public static PhysicsEnvironmentMaker Factory(ReadOnlyMemory<byte> map, GameContent? game, VphysicsSurfaceProps surfaces, ILogger log)
     {
         ArgumentNullException.ThrowIfNull(surfaces);
         ArgumentNullException.ThrowIfNull(log);
@@ -140,9 +140,9 @@ public static class IvpMapWorld
     /// <param name="collide">The map's collide.</param>
     /// <param name="surfaces">The game's surfaces.</param>
     /// <returns>The factory.</returns>
-    public static Func<float, IvpRagdollWorld> Factory(Collide collide, VphysicsSurfaceProps surfaces) => interval =>
+    public static PhysicsEnvironmentMaker Factory(Collide collide, VphysicsSurfaceProps surfaces) => (interval, gravity) =>
     {
-        IvpRagdollWorld world = new(interval, new System.Numerics.Vector3(0f, 0f, -PhysicsEnvironment.DefaultGravity), surfaces);
+        IvpRagdollWorld world = new(interval, new System.Numerics.Vector3(0f, 0f, -gravity), surfaces);
         Load(world, collide);
         return world;
     };

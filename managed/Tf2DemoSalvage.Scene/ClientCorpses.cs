@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
@@ -141,18 +142,24 @@ public sealed class ClientCorpses
     {
         _bodies.Clear();
         _fell.Clear();
+        _refused.Clear();
         _corpses = 0;
         _thrown = 0;
     }
 
     /// <summary>Makes what the frame's packets killed and the last frame's animations threw, and those whose death animation is over.</summary>
-    internal void Arrive(DemoHost host, CorpseBodies? bodies, IvpRagdollWorld world)
+    /// <param name="host">The host.</param>
+    /// <param name="bodies">What they are made of.</param>
+    /// <param name="world">The environment.</param>
+    /// <param name="physics">Whose they are, which counts what it makes.</param>
+    internal void Arrive(DemoHost host, CorpseBodies? bodies, IvpRagdollWorld world, ClientPhysics physics)
     {
         if (bodies is null)
         {
             return;
         }
 
+        int room = physics.RoomFor(host);
         PhysicsFrame frame = PhysicsFrame.Of(host);
         IReadOnlyList<SceneRagdoll> dead = host.Corpses.All;
 
@@ -164,8 +171,15 @@ public sealed class ClientCorpses
                 continue;
             }
 
+            ClientPhysics.PieceCount pieces = physics.Breaks(host);
             foreach ((SceneProp body, float fade) in bodies.Of(host, _corpses, frame.Clock))
             {
+                if (RagdollProps.IsGib(body.ClassName) && (!pieces.Next() || room-- <= 0))
+                {
+                    Refuse(body.EntityIndex);
+                    continue;
+                }
+
                 Join(frame, bodies, body, _corpses, fade);
             }
         }
@@ -174,17 +188,52 @@ public sealed class ClientCorpses
         {
             for (; _thrown < shells.Props.Count; _thrown++)
             {
-                Join(frame, bodies, ClientShells.BodyOf(shells.Props[_thrown]), -1, shells.Props[_thrown].FadeTime);
+                SceneProp thrown = ClientShells.BodyOf(shells.Props[_thrown]);
+                if (room-- <= 0)
+                {
+                    Refuse(thrown.EntityIndex);
+                    continue;
+                }
+
+                Join(frame, bodies, thrown, -1, shells.Props[_thrown].FadeTime);
             }
         }
 
         Begin(frame, bodies, world);
     }
 
+    /// <summary>The pieces and thrown props `CreateNew` had no room for, which there are none of and nothing draws.</summary>
+    private readonly HashSet<int> _refused = [];
+
+    private void Refuse(int entity)
+    {
+        Remove(entity);
+        _refused.Add(entity);
+    }
+
+    /// <summary>Takes out of a frame's props the pieces that were never made, for there were too many.</summary>
+    /// <param name="props">The props.</param>
+    public void LeaveOutRefused(IList<SceneProp> props)
+    {
+        ArgumentNullException.ThrowIfNull(props);
+
+        for (int at = _refused.Count > 0 ? props.Count - 1 : -1; at >= 0; at--)
+        {
+            if (_refused.Contains(props[at].EntityIndex))
+            {
+                props.RemoveAt(at);
+            }
+        }
+    }
+
+    /// <summary>How many of them are a `C_PhysPropClientside`: the pieces and what an animation threw.</summary>
+    internal int Pieces => _bodies.Values.Count(static body => body.Gib);
+
     /// <summary>Takes one in, to be put in the environment by <see cref="Begin(PhysicsFrame, CorpseBodies, IvpRagdollWorld)"/>.</summary>
     internal void Join(PhysicsFrame frame, CorpseBodies bodies, SceneProp body, int corpse, float fade)
     {
         Remove(body.EntityIndex);
+        _refused.Remove(body.EntityIndex);
         _bodies[body.EntityIndex] = new CorpseBody
         {
             Entity = body.EntityIndex,

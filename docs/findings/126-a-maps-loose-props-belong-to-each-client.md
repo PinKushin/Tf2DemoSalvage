@@ -9,8 +9,13 @@ from `cdll_client_int.cpp:1682-1687`). No two players' bottles need lie the same
 ## Which are the client's
 
 `Initialize` decides (`physpropclientside.cpp:233-332`). A `prop_physics_multiplayer` is the client's when its mode is 3, set on the map or in the model's own
-`prop_data`; one that names no mode is, when its box is smaller than `sv_pushaway_clientside_size` cubed (`props_shared.cpp:666-682`). One marked for the server
-stays the server's, and one with no solid is refused.
+`prop_data`; one that names no mode is, when its box is smaller than `sv_pushaway_clientside_size` cubed (`props_shared.cpp:666-682`). That number is the server's, so
+the same map can leave a prop to the client on one server and not on another. One marked for the server stays the server's, one with no solid is refused, and so is
+one whose model the server never precached (`c_baseentity.cpp:1130-1143`).
+
+A map's keys are read twice over. The class compares a key as it is written and hands what it does not know to its base, and only the base cuts off the `#` that
+Hammer puts on a key it has twice (`baseentity_shared.cpp:320-329`). So `rendercolor#2` colors a prop and `skin#2` does nothing. A map that leaves `fademindist` out has given 0, and the prop never
+fades; −1 is what makes it fade by the watcher's `r_propsmaxdist`.
 
 *Measured* over the 244 maps installed here (`client-props`): 137 have such a prop, 114 have one the client keeps. Of 1,734, the client keeps 1,330; 396 are the
 server's by mode, 3 by flag, and 5 have no solid. Of those kept, 627 are one bottle and 277 one crushed can; 206 start asleep and 24 never move; 3 can break. The
@@ -29,6 +34,17 @@ most on one map is 61, on `cppl_gavle`.
   (`gamerules.cpp:692-717`).
 
 `func_proprrespawnzone`, which puts lost ones back, is on none of the 244 maps. The code for a prop to leave blood where it strikes is used by none of the 1,330.
+
+## What one breaks into, and how many there can be
+
+Its own model's `break` pieces, or as many of a kind of generic ones as its `prop_data` says (`props_shared.cpp:899-1220`). A piece fades with distance as its maker does unless it has a
+range of its own, wears its maker's skin if it has that many, and leaves at 100 a second away from the middle. A generic one is turned by quarters until its longest side lies
+along what it came from (`AlignBoxes`, `:102-139`).
+
+A gibbed player's pieces, what an animation throws, these pieces and the map's props are one class, `C_PhysPropClientside`, and one count: `cl_phys_props_max`, 300. The map's own are made whatever the
+count says; nothing else is made once it is reached (`physpropclientside.cpp:44-53`). So a map with 300 bottles on it has no gibs. What breaks is still counted while its pieces are made, for it is released
+after them. Two more limits are of the pieces alone: the watcher's `props_break_max_pieces` for one thing that breaks, and the server's `props_break_max_pieces_perframe`, which lets one more be made than it
+says.
 
 ## A shot goes through a prop, and through the dead
 

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Numerics;
 
 using Microsoft.Extensions.Logging;
@@ -15,14 +16,22 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
+/// <summary>Makes `physenv` with the map in it (`PhysicsLevelInit`, `physics.cpp:163-187`).</summary>
+/// <param name="step">`interval_per_tick`, seconds.</param>
+/// <param name="gravity">`GetCurrentGravity()`: `sv_gravity` as the server had it when the level began.</param>
+/// <returns>It.</returns>
+public delegate IvpRagdollWorld PhysicsEnvironmentMaker(float step, float gravity = PhysicsEnvironment.DefaultGravity);
+
 /// <summary>What a level gives its clients' physics: the environment, the loose props the map leaves to each, and what a corpse is made of.</summary>
-/// <param name="Spawns">The props kept (<see cref="MapClientProps.Read"/>), in the map's order.</param>
+/// <param name="Spawns">
+/// The props the client's own by anything but the server's word on their size (<see cref="MapClientProps.Read"/>), in the map's order.
+/// </param>
 /// <param name="Model">A loose prop's model by its path.</param>
 /// <param name="Data">`scripts/propdata.txt`.</param>
-/// <param name="Environment">Makes `physenv` with the map in it, for a step in seconds (`PhysicsLevelInit`, `physics.cpp:163-187`).</param>
+/// <param name="Environment">Makes the environment.</param>
 [SharedByCopies]
 public sealed record ClientPhysicsLevel(
-    ImmutableArray<ClientPropSpawn> Spawns, Func<string, ClientPropModel?> Model, PropData Data, Func<float, IvpRagdollWorld> Environment)
+    ImmutableArray<ClientPropSpawn> Spawns, Func<string, ClientPropModel?> Model, PropData Data, PhysicsEnvironmentMaker Environment)
 {
     /// <summary>What the bodies of the dead are made of; null where none can be, with no install.</summary>
     public CorpseBodies? Corpses { get; init; }
@@ -47,10 +56,16 @@ public sealed record ClientPhysicsLevel(
         PropData data = PropData.Read(open);
         IReadOnlyList<BspEntity> entities = BspEntities.ReadFrom(map);
         ImmutableArray<ClientPropSpawn> all = MapClientProps.Read(entities, Model, data, conVar);
-        ImmutableArray<ClientPropSpawn> kept = all.RemoveAll(static prop => prop.Refusal != ClientPropRefusal.None);
+        ImmutableArray<ClientPropSpawn> kept = all.RemoveAll(static prop => prop.Refusal != ClientPropRefusal.None && !prop.SortedByItsBox);
         int zones = MapClientProps.Zones(entities);
+        int own = kept.Count(static prop => prop.Refusal == ClientPropRefusal.None);
 
-        log.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"{kept.Length} of the map's {all.Length} loose props are the client's"));
+        log.LogInformation("{Message}", string.Create(CultureInfo.InvariantCulture, $"{own} of the map's {all.Length} loose props are the client's"));
+        if (all.Count(static prop => prop.Refusal == ClientPropRefusal.Unplaceable) is > 0 and int nowhere)
+        {
+            log.LogWarning("{Message}", string.Create(CultureInfo.InvariantCulture, $"{nowhere} loose props have no place in the world and are not made"));
+        }
+
         if (zones > 0)
         {
             log.LogWarning("{Message}", string.Create(CultureInfo.InvariantCulture, $"{zones} func_proprrespawnzone: props they would put back stay where they are"));
@@ -58,11 +73,12 @@ public sealed record ClientPhysicsLevel(
 
         // One made for the level and a copy for each client, the walk's and a seek's to the start among them: made afresh it is some 350 ms and 90 MB on
         // cppl_gavle (docs/measurements/2026-12-26-one-physics-environment.md), nearly all of it shapes that copies share.
-        Func<float, IvpRagdollWorld> make = IvpMapWorld.Factory(collide, surfaces);
-        ConcurrentDictionary<float, Prototype<IvpRagdollWorld>> made = [];
+        PhysicsEnvironmentMaker make = IvpMapWorld.Factory(collide, surfaces);
+        ConcurrentDictionary<(float Step, float Gravity), Prototype<IvpRagdollWorld>> made = [];
 
         return new ClientPhysicsLevel(
-            kept, Model, data, step => made.GetOrAdd(step, asked => new Prototype<IvpRagdollWorld>(() => make(asked))).Copy());
+            kept, Model, data,
+            (step, gravity) => made.GetOrAdd((step, gravity), asked => new Prototype<IvpRagdollWorld>(() => make(asked.Step, asked.Gravity))).Copy());
 
         ClientPropModel? Model(string path) => models.GetOrAdd(path, asked => ClientPropModel.Read(asked, open, log));
     }
@@ -72,7 +88,7 @@ public sealed record ClientPhysicsLevel(
     /// <returns>It.</returns>
     public static ClientPhysicsLevel Bare(VphysicsSurfaceProps surfaces) => new(
         [], static _ => null, PropData.Read(static _ => null),
-        step => new IvpRagdollWorld(step, new Vector3(0f, 0f, -PhysicsEnvironment.DefaultGravity), surfaces));
+        (step, gravity) => new IvpRagdollWorld(step, new Vector3(0f, 0f, -gravity), surfaces));
 }
 
 /// <summary>
@@ -141,16 +157,64 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         if (!ReferenceEquals(now, Level) || World is not { } world)
         {
             Level = now;
-            World = world = now.Environment(host.IntervalPerTick);
+            float gravity = host.ConVars.Number("sv_gravity");
+            World = world = now.Environment(host.IntervalPerTick, float.IsFinite(gravity) ? gravity : PhysicsEnvironment.DefaultGravity);
             Props.RecreateAll(host, now, world);
             Corpses.Clear();
         }
 
         PhysicsFrame frame = PhysicsFrame.Of(host);
-        Corpses.Arrive(host, now.Corpses, world);
+        _broken = 0;
+        Corpses.Arrive(host, now.Corpses, world, this);
         Corpses.Leave(frame, host.Corpses.All);
         Props.Fade(host);
-        Simulate(frame, world);
+
+        // `Simulate( frametime * cl_phys_timescale.GetFloat() )`.
+        Simulate(frame with { FrameTime = frame.FrameTime * MapClientProps.Number("cl_phys_timescale", host.Entities?.ClientConVars) }, world);
+    }
+
+    /// <summary>
+    /// How many more `C_PhysPropClientside::CreateNew` makes (`physpropclientside.cpp:44-53`): `cl_phys_props_max` less every one there is, the map's own,
+    /// which it did not ask, and the pieces of the dead.
+    /// </summary>
+    /// <param name="host">The host.</param>
+    internal int RoomFor(DemoHost host) =>
+        (int)MapClientProps.Number(ClientProps.MostCVar, host.Entities?.ClientConVars) - Props.Count - Corpses.Pieces;
+
+    /// <summary>`nPropBreakablesPerFrameCount`: the pieces of this frame, a corpse's and a prop's.</summary>
+    private int _broken;
+
+    /// <summary>One more thing's pieces, counted against what the watcher and the server allow.</summary>
+    internal PieceCount Breaks(DemoHost host) => new(
+        this, host.ConVars.GetInt("props_break_max_pieces_perframe"),
+        (int)MapClientProps.Number("props_break_max_pieces", host.Entities?.ClientConVars));
+
+    /// <summary>
+    /// The two limits of `PropBreakableCreateAll` and `CreateGibsFromList` (`props_shared.cpp:908-934`, `:1013-1017`, `:1301-1330`, `:1403-1407`):
+    /// `props_break_max_pieces_perframe`, which stops one short of beginning and lets one past it finish, and `props_break_max_pieces`; −1 is none.
+    /// </summary>
+    internal struct PieceCount(ClientPhysics physics, int inAFrame, int inAll)
+    {
+        private readonly bool _begins = inAFrame == -1 || physics._broken < inAFrame;
+        private int _next;
+
+        /// <summary>Whether the next piece of the list is made, and counts it.</summary>
+        public bool Next()
+        {
+            if (!_begins || (inAFrame != -1 && physics._broken > inAFrame) || !InAll())
+            {
+                return false;
+            }
+
+            physics._broken++;
+            return true;
+        }
+
+        /// <summary>The second limit alone, which is all a generic piece is held to (`:1106-1107`).</summary>
+        public bool InAll() => inAll == -1 || _next++ < inAll;
+
+        /// <summary>Whether the whole list may begin.</summary>
+        public readonly bool Begins => _begins;
     }
 
     /// <summary>`PhysicsSimulate` itself.</summary>

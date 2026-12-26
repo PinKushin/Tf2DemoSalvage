@@ -50989,9 +50989,27 @@ viewer before this: the same fall and all but the same rest. Not compared with T
   `C_ClientRagdoll` joins (`c_baseanimating.cpp:371, 4836`). A dead player's `C_TFRagdoll` does not, so no number of them makes it hold.
 - **A corpse leaves the world with its entity** (*interpolated*). TF2 takes it out as it finishes fading, which depends on where the watcher looks (`c_tf_player.cpp:1350`).
 - **`func_proprrespawnzone`** (`physpropclientside.cpp:812-1060`): on 0 of 244 installed maps. The log says so when a map has one.
-- **`PROPINTER_WORLD_BLOODSPLAT`**: 0 of 1,330 props have it. **`AlignBoxes`** (`props_shared.cpp:102`, `:1203`), which turns a generic piece by quarters: the one prop here
-  that would throw generic pieces has eight of its own.
+- **`PROPINTER_WORLD_BLOODSPLAT`**: 0 of 1,330 props have it.
+- **`placementbone` and `motiondisabled` of a piece** (`props_shared.cpp:1033-1049`, `:1082-1090`). Of the models TF2 installs, 19 pieces of Half-Life 2's gunship, strider and antlion name a
+  bone, and one piece of `shelf_props01` is to stand still (*measured*: the text of every `.phy` in the archives). No map has the client make one of those. A map prop whose motion is off and which
+  breaks would leave what others strike behind: 24 have their motion off and none of them can break.
+- **`physdamagescale` and `inertiaScale`** are read by TF2's client and used by nothing in it. **`angle`** cannot be there: `CBaseEntity::KeyValue` answers it by calling itself with the same key, for ever
+  (`baseentity_shared.cpp:392-412`).
+- **One random stream.** TF2's client draws a piece's speed and fade from the `random` that everything else on the client draws from. Here `ClientProps` has a stream of its own, as `ClientShells`
+  has, so a piece is thrown by other numbers than in TF2, whose own depend on all it has drawn since it started.
 - **A player's push**: TF2 has none, in the published source and in the shipped `client.dll` (stamp `6b243606`, finding 126).
+
+*Not the engine's, for a stranger's map* (`MapClientProps.HasAPlace`, `RagdollBody.BuildProp`, `ClientProps.Scatter`): a prop whose place or angles are no number, or past 16,384, is not made; nor is a
+solid with no size; and a `breakable_count` past `cl_phys_props_max` ends there. TF2 would put the first two into its physics and go through all of the third. Tests: `Read_APropWithNoPlaceInTheWorld_IsNotMade`,
+`Frame_APropOfNoSize_LeavesTheOthersAlone`, `Break_WithMorePiecesThanAnyoneCouldCount_Ends`.
+
+**Review 1, 2026-12-26.** *Fixed*: a piece takes its maker's fade; `cl_phys_props_max` counts a dead player's pieces and what an animation throws, and one there is no room for is neither simulated nor drawn;
+`props_break_max_pieces` and its per-frame one; a model the server never precached is not made; `sv_pushaway_clientside_size` and `sv_gravity` are the server's and `cl_phys_timescale` the watcher's; a class key with a `#`;
+a piece's skin, its half a health, its `placementOrigin`; `AlignBoxes`. Tests: `ClientPropsBreakConformanceTests`, `MapClientPropsConformanceTests`.
+
+*An index comes round again* after 16,384 props made by one client. Two that are there at once under one index are struck as the older. A map would need that many.
+
+*Not held by a test*: that a piece whose time is up is gone before the frame's physics and not after. It shows only if it strikes something in the one step between.
 
 *Found on the way*: a shot moves a corpse, and goes through a prop: B1061.
 

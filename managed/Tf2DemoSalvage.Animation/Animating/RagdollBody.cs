@@ -642,6 +642,14 @@ public sealed class RagdollBody
             return null;
         }
 
+        // Not the engine's, which makes it: a solid with no size turns by a division by nothing, and a stranger's file can say `nan`. It would be no
+        // number in the one environment everything else falls in.
+        if (!(float.IsFinite(solid.Mass) && float.IsFinite(massCenter.Length()) && float.IsFinite(hullInertia.Length()) &&
+            hullInertia is { X: > 0f, Y: > 0f, Z: > 0f }))
+        {
+            return null;
+        }
+
         return new RagdollBody(
             [
                 new RagdollElement(

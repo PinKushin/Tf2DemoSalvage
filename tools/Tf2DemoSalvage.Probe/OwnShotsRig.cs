@@ -76,7 +76,7 @@ public sealed class OwnShotsRig
     public ClientPhysics Physics { get; }
 
     /// <summary>What they are made of and lie on.</summary>
-    public ClientPhysicsLevel PhysicsLevel { get; }
+    public ClientPhysicsLevel PhysicsLevel { get; set; }
 
     /// <summary>The map's collide, which every environment of its shares.</summary>
     internal IvpMapWorld.Collide Collide { get; }

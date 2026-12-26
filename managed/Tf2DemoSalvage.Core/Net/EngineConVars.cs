@@ -176,6 +176,9 @@ public static class EngineConVars
         new("cl_phys_props_respawnrate", "60", Replicated: false, Cheat: false),
         new("r_propsmaxdist", "1200", Replicated: false, Cheat: false),
         new("sv_pushaway_clientside_size", "15", Replicated: true, Cheat: false),
+        new("props_break_max_pieces", "-1", Replicated: false, Cheat: false),
+        new("props_break_max_pieces_perframe", "-1", Replicated: true, Cheat: false),
+        new("cl_phys_timescale", "1.0", Replicated: false, Cheat: true),
 
         // When a sticky arms, which its pulse shows (`tf_weapon_grenade_pipebomb.cpp:51`).
         new("tf_grenadelauncher_livetime", "0.8", Replicated: true, Cheat: true),

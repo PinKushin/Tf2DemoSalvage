@@ -27,6 +27,12 @@ public sealed record ClientPropModel(
     /// <summary>`OBBSize()`.</summary>
     public Vector3 Size => Maxs - Mins;
 
+    /// <summary>Where its `placementOrigin` attachment is in the model's space, which a piece is set down by; null for one with none.</summary>
+    public Vector3? PlacementOrigin { get; init; }
+
+    /// <summary>`numskinfamilies()`.</summary>
+    public int SkinFamilies { get; init; } = 1;
+
     /// <summary>`GetMass()`.</summary>
     public float Mass => Body?.Elements[0].Mass ?? 0f;
 
@@ -69,7 +75,25 @@ public sealed record ClientPropModel(
             new Vector3(box.MaxX, box.MaxY, box.MaxZ),
             StudioModel.KeyValueText(model),
             physics is null ? null : RagdollBody.BuildProp(physics),
-            physics?.BreakPieces ?? []);
+            physics?.BreakPieces ?? [])
+        {
+            PlacementOrigin = PlacementOf(model),
+            SkinFamilies = StudioSkins.Families(model),
+        };
+    }
+
+    /// <summary>`Studio_FindAttachment( …, "placementOrigin" )` and `GetAttachmentLocalSpace`'s place (`props_shared.cpp:966-977`).</summary>
+    private static Vector3? PlacementOf(byte[] model)
+    {
+        foreach (StudioAttachment attachment in StudioAttachment.Read(model))
+        {
+            if (string.Equals(attachment.Name, "placementOrigin", StringComparison.OrdinalIgnoreCase))
+            {
+                return new Vector3(attachment.Local[3], attachment.Local[7], attachment.Local[11]);
+            }
+        }
+
+        return null;
     }
 }
 
@@ -90,13 +114,25 @@ public enum ClientPropRefusal
 
     /// <summary>A mode that is not `PHYSICS_MULTIPLAYER_CLIENTSIDE`: the server's own, which the demo carries.</summary>
     ServersOwn,
+
+    /// <summary>Not the engine's: no place in the world, a coordinate or an angle that is no number or past `MAX_COORD_FLOAT` (<see cref="MapClientProps"/>).</summary>
+    Unplaceable,
 }
 
 /// <summary>A `prop_physics_multiplayer` of the map as the client reads it.</summary>
 public sealed record ClientPropSpawn
 {
-    /// <summary>`GetModelName()`.</summary>
+    /// <summary>`GetModelName()`, as a path to open.</summary>
     public required string Model { get; init; }
+
+    /// <summary>`GetModelName()` as the map writes it, which the server precached it under; null for <see cref="Model"/>.</summary>
+    public string? ModelName { get; init; }
+
+    /// <summary>
+    /// `GetAutoMultiplayerPhysicsMode`'s answer hangs on `sv_pushaway_clientside_size`, which is the server's: nobody named a mode, and this is whose
+    /// it is by the default. <see cref="MapClientProps.Stays"/> asks again once the demo has said.
+    /// </summary>
+    public bool SortedByItsBox { get; init; }
 
     /// <summary>`GetAbsOrigin()`.</summary>
     public Vector3 Origin { get; init; }
@@ -113,7 +149,10 @@ public sealed record ClientPropSpawn
     /// <summary>What its `prop_data` left it with.</summary>
     public PropSettings Settings { get; init; }
 
-    /// <summary>`m_fadeMinDist`, −1 where the map gives none a fade of its own.</summary>
+    /// <summary>
+    /// `m_fadeMinDist`. A map that leaves the key out gives 0, no fade: nothing sets it before the keys, and an entity's memory starts at 0. −1, which
+    /// Hammer writes, is the watcher's `r_propsmaxdist`.
+    /// </summary>
     public float FadeMinDist { get; init; }
 
     /// <summary>`m_fadeMaxDist`.</summary>
@@ -148,6 +187,10 @@ public sealed record ClientPropSpawn
 /// GetAutoMultiplayerPhysicsMode (props_shared.cpp:666-682)   the client's under sv_pushaway_clientside_size cubed
 /// </code>
 /// ponytail: a key met twice is read twice there, so its last stands, and <see cref="BspEntity"/> keeps its first; none is known to matter.
+///
+/// *Not read, for nothing in the client asks*: `physdamagescale`, which only `Break` hands on and no piece takes, and `inertiaScale`, which only the
+/// server's prop applies (`server/props.cpp:2557`). *Nor `angle`*: the base answers it by calling `KeyValue` with the same key again
+/// (`baseentity_shared.cpp:392-412`), which never ends, so no map TF2 can load has one on such a prop.
 /// </remarks>
 public static class MapClientProps
 {
@@ -164,7 +207,7 @@ public static class MapClientProps
     /// <param name="model">A model by its path; null for one that is not there.</param>
     /// <param name="data">`scripts/propdata.txt`.</param>
     /// <param name="conVar">The client's own cvars; null for their defaults.</param>
-    /// <returns>Them.</returns>
+    /// <returns>Them, one nobody named a mode for as the default of the server's cvar has it.</returns>
     public static ImmutableArray<ClientPropSpawn> Read(
         IReadOnlyList<BspEntity> entities, Func<string, ClientPropModel?> model, PropData data, Func<string, string?>? conVar = null)
     {
@@ -209,29 +252,61 @@ public static class MapClientProps
 
         foreach ((string key, string value) in entity.Values)
         {
-            int again = key.IndexOf('#', StringComparison.Ordinal);
-            prop = (again < 0 ? key : key[..again]).ToUpperInvariant() switch
+            prop = key.ToUpperInvariant() switch
             {
                 "HEALTH" => prop with { Settings = prop.Settings with { Health = CStdlib.Atoi(value) } },
                 "SPAWNFLAGS" => prop with { SpawnFlags = CStdlib.Atoi(value) },
-                "MODEL" => prop with { Model = value.Replace('\\', '/') },
+                "MODEL" => prop with { Model = value.Replace('\\', '/'), ModelName = value },
                 "FADEMAXDIST" => prop with { FadeMaxDist = (float)CStdlib.Atof(value) },
                 "FADEMINDIST" => prop with { FadeMinDist = (float)CStdlib.Atof(value) },
                 "FADESCALE" => prop with { FadeScale = (float)CStdlib.Atof(value) },
                 "SKIN" => prop with { Skin = CStdlib.Atoi(value) },
                 "PHYSICSMODE" => prop with { Settings = prop.Settings with { PhysicsMode = CStdlib.Atoi(value) } },
-                "RENDERCOLOR" or "RENDERCOLOR32" => prop with { Color = Color(value, prop.Color.A) },
-                "RENDERAMT" => prop with { Color = prop.Color with { A = unchecked((byte)CStdlib.Atoi(value)) } },
-                "DISABLESHADOWS" => prop with { CastsNoShadow = prop.CastsNoShadow || CStdlib.Atoi(value) != 0 },
-                "DISABLERECEIVESHADOWS" => prop with { TakesNoShadow = prop.TakesNoShadow || CStdlib.Atoi(value) != 0 },
-                "ANGLES" => prop with { Angles = Vector(value) },
-                "ORIGIN" => prop with { Origin = Vector(value) },
-                _ => prop,
+                string other => BaseKey(prop, other, value),
             };
         }
 
         return prop;
     }
+
+    /// <summary>The base's keys, which it alone meets with what follows a `#` cut off ("temp hack, until worldcraft is fixed").</summary>
+    private static ClientPropSpawn BaseKey(ClientPropSpawn prop, string key, string value)
+    {
+        int again = key.IndexOf('#', StringComparison.Ordinal);
+        return (again < 0 ? key : key[..again]) switch
+        {
+            "RENDERCOLOR" or "RENDERCOLOR32" => prop with { Color = Color(value, prop.Color.A) },
+            "RENDERAMT" => prop with { Color = prop.Color with { A = unchecked((byte)CStdlib.Atoi(value)) } },
+            "DISABLESHADOWS" => prop with { CastsNoShadow = prop.CastsNoShadow || CStdlib.Atoi(value) != 0 },
+            "DISABLERECEIVESHADOWS" => prop with { TakesNoShadow = prop.TakesNoShadow || CStdlib.Atoi(value) != 0 },
+            "ANGLES" => prop with { Angles = Vector(value) },
+            "ORIGIN" => prop with { Origin = Vector(value) },
+            _ => prop,
+        };
+    }
+
+    /// <summary>
+    /// Whether a prop has a place: each coordinate and angle a number within `MAX_COORD_FLOAT` (`worldsize.h:24`), which no world reaches past. *Not
+    /// the engine's:* it would make the prop and hand vphysics what `atof` read, `nan` and `inf` among it; here one such would be in the one
+    /// environment every corpse falls in.
+    /// </summary>
+    private static bool HasAPlace(ClientPropSpawn prop) => Within(prop.Origin) && Within(prop.Angles);
+
+    private static bool Within(Vector3 at) => MathF.Abs(at.X) <= Farthest && MathF.Abs(at.Y) <= Farthest && MathF.Abs(at.Z) <= Farthest;
+
+    private const float Farthest = 16384f;
+
+    /// <summary>Whether one that was not refused outright stays, on the demo's own server.</summary>
+    /// <param name="prop">It.</param>
+    /// <param name="model">Its model.</param>
+    /// <param name="server">The server's cvars, which had all come before the client made these.</param>
+    /// <returns>True for one of the client's.</returns>
+    internal static bool Stays(ClientPropSpawn prop, ClientPropModel model, ServerConVars server) =>
+        prop.SortedByItsBox
+            ? AutoMode(model.Size, model.Mass, server.Number(SmallestCVar)) == Clientside
+            : prop.Refusal == ClientPropRefusal.None;
+
+    private const string SmallestCVar = "sv_pushaway_clientside_size";
 
     /// <summary>`C_PhysPropClientside::Initialize` (`physpropclientside.cpp:233-332`), up to whether it stays.</summary>
     private static ClientPropSpawn Initialize(
@@ -247,21 +322,23 @@ public static class MapClientProps
             return prop with { Refusal = ClientPropRefusal.NoSolid };
         }
 
+        if (!HasAPlace(prop))
+        {
+            return prop with { Refusal = ClientPropRefusal.Unplaceable };
+        }
+
         // `Spawn`: "loads breakable & prop data".
         PropSettings settings = prop.Settings;
         _ = data.Parse(loaded.KeyValues.Span, ref settings, loaded.Size);
 
-        if (settings.PhysicsMode == 0)
+        bool forced = (prop.SpawnFlags & ForceServerSide) != 0, sorted = settings.PhysicsMode == 0;
+        if (sorted)
         {
-            settings = settings with { PhysicsMode = AutoMode(loaded.Size, loaded.Mass, Number("sv_pushaway_clientside_size", conVar)) };
+            settings = settings with { PhysicsMode = AutoMode(loaded.Size, loaded.Mass, EngineConVars.ByName(SmallestCVar).Number) };
         }
 
         ClientPropRefusal stays = settings.PhysicsMode == Clientside ? ClientPropRefusal.None : ClientPropRefusal.ServersOwn;
-        prop = prop with
-        {
-            Settings = settings,
-            Refusal = (prop.SpawnFlags & ForceServerSide) != 0 ? ClientPropRefusal.ForcedServerSide : stays,
-        };
+        prop = prop with { Settings = settings, SortedByItsBox = sorted && !forced, Refusal = forced ? ClientPropRefusal.ForcedServerSide : stays };
 
         // "start fading out at 75% of r_propsmaxdist".
         float farthest = Number("r_propsmaxdist", conVar);

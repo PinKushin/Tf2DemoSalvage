@@ -278,6 +278,14 @@ public sealed class DemoHost : IDisposable
     /// <summary>The server's replicated convars as read: every `net_SetConVar` so far, Valve's defaults before any.</summary>
     public ServerConVars ConVars { get; private set; } = new();
 
+    /// <summary>
+    /// `modelinfo->GetModelIndex( name ) != -1` (<see cref="ModelPrecache.Names"/>): the client makes no entity of its own of a model the server has
+    /// not precached (`C_BaseEntity::InitializeAsClientEntity`, `c_baseentity.cpp:1130-1143`).
+    /// </summary>
+    /// <param name="name">The model, its slashes as the game wrote them.</param>
+    /// <returns>True for one precached, and for any before the demo has named one.</returns>
+    public bool Precached(string name) => _precache.IsEmpty || _precache.Names(name);
+
     /// <summary>Whether the server has the spectator GUI open: the last `specgui` `VGUIMenu` read (B516).</summary>
     public bool SpectatorGuiShown { get; private set; }
 

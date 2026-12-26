@@ -157,6 +157,79 @@ public sealed class LoosePropSoundsConformanceTests
         turned.ShouldBeTrue("the control: its volume was changed as it slid");
     }
 
+    /// <summary>
+    /// A seek lands on a copy of the client: one made while a corpse scrapes holds the scrape, which goes on as it was and stops when it did. One made
+    /// before it, where a step back lands, holds none, and starts it again with the playthrough.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void FromCheckpoint_AroundAScrape_GoesOnAsThePlaythroughDid(bool during)
+    {
+        VphysicsSurfaceProps surfaces = Scraping();
+        ClientSoundWorld sounding = SoundingScrapes(surfaces);
+        ClientPhysicsLevel level = LoosePropFixture.World(surfaces) with { Corpses = LoosePropFixture.Bodies() };
+        DemoHost? kept = null;
+        int scraping = 0;
+
+        using DemoHost host = SyntheticEffects.Played(
+            LoosePropFixture.DemoOfADeath(4.1f, 1900f),
+            now =>
+            {
+                scraping += Sounds(now).Loops.Count;
+                bool here = during ? scraping == 5 : now.PlaybackTick == LoosePropFixture.Death - 5;
+                kept ??= here ? now.Checkpoint() : null;
+            },
+            () => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level), ClientSounds = new ClientFrameSounds(() => sounding) });
+
+        using DemoHost again = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
+        Sounds(again).Loops.Count.ShouldBe(during ? 1 : 0);
+        while (!again.Stopped)
+        {
+            again.RunFrame(again.IntervalPerTick);
+        }
+
+        Made(again).ShouldBe(Made(host));
+        Made(again).Count(static sound => sound.IsStop).ShouldBe(1, "the control: it scraped, and stopped once");
+        Sounds(again).Loops.ShouldBeEmpty();
+    }
+
+    /// <summary>Another level takes the corpse and its environment away as it scrapes, and the loop with them.</summary>
+    [Test]
+    public void Frame_AnotherLevelWhileACorpseScrapes_EndsTheLoop()
+    {
+        VphysicsSurfaceProps surfaces = Scraping();
+        ClientSoundWorld sounding = SoundingScrapes(surfaces);
+        ClientPhysicsLevel level = LoosePropFixture.World(surfaces) with { Corpses = LoosePropFixture.Bodies() };
+        ClientPhysicsLevel next = LoosePropFixture.World(surfaces);
+        bool scraped = false;
+
+        using DemoHost host = SyntheticEffects.Played(
+            LoosePropFixture.DemoOfADeath(4.1f, 1900f),
+            now =>
+            {
+                scraped |= Sounds(now).Loops.Count > 0;
+                level = scraped ? next : level;
+            },
+            () => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level), ClientSounds = new ClientFrameSounds(() => sounding) });
+
+        scraped.ShouldBeTrue("the control");
+        Made(host)[^1].IsStop.ShouldBeTrue();
+        Sounds(host).Loops.ShouldBeEmpty();
+    }
+
+    private static VphysicsSurfaceProps Scraping()
+    {
+        VphysicsSurfaceProps surfaces = new([]);
+        surfaces.ParseSurfaceData(Encoding.Latin1.GetBytes(
+            "\"default\" { \"friction\" \"0.8\" \"elasticity\" \"0\" } \"flesh\" { \"friction\" \"0.8\" \"elasticity\" \"0\" \"scraperough\" \"Flesh.Scrape\" }"));
+        return surfaces;
+    }
+
+    private static ClientSoundWorld SoundingScrapes(VphysicsSurfaceProps surfaces) => new(
+        new Dictionary<string, SoundScriptEntry>(StringComparer.OrdinalIgnoreCase) { ["Flesh.Scrape"] = Entry("Flesh.Scrape", "slide.wav") }, null, null, surfaces);
+
+    private static ClientFrameSounds Sounds(DemoHost host) => host.Entities!.ClientSounds.ShouldBeOfType<ClientFrameSounds>();
+
     private static IReadOnlyList<SceneSound> Made(DemoHost host) => host.Entities!.ClientSounds.ShouldBeOfType<ClientFrameSounds>().Made;
 
     /// <summary>A blast at its side.</summary>

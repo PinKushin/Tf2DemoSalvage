@@ -84,7 +84,7 @@ public sealed class ClientProps
     /// <summary>`FADEOUT_TIME`.</summary>
     private const float FadeOut = 1f;
 
-    /// <summary>`random`, the client's own stream.</summary>
+    /// <summary>`random`: in TF2 the one stream everything on the client draws from, here this class's own, as <see cref="ClientShells"/> has one.</summary>
     private readonly UniformRandomStream _random = new();
 
     /// <summary>Each one's physics object, by its number; none for one whose motion is off.</summary>
@@ -121,9 +121,11 @@ public sealed class ClientProps
     {
         (_level, _world) = (level, world);
         _bodies.Clear();
+        _awake.Clear();
         _props =
         [
-            .. level.Spawns.Select(spawn => new LooseProp
+            .. level.Spawns.Where(spawn => level.Model(spawn.Model) is { } model && MapClientProps.Stays(spawn, model, host.ConVars) &&
+                host.Precached(spawn.ModelName ?? spawn.Model)).Select(spawn => new LooseProp
             {
                 Number = _numbered++,
                 Model = spawn.Model,
@@ -159,7 +161,13 @@ public sealed class ClientProps
         }
     }
 
-    /// <summary>Each moved one's `VPhysicsUpdate`: its place is its object's.</summary>
+    /// <summary>Those the last step left awake, by number.</summary>
+    private readonly HashSet<int> _awake = [];
+
+    /// <summary>
+    /// Each active one's `VPhysicsUpdate` (`physics.cpp:449-468`): its place is its object's. One that lies still is where it was, so one a map puts to sleep
+    /// is where the map says, and one that fell asleep in this step is asked once more.
+    /// </summary>
     internal void AfterStep()
     {
         ImmutableArray<LooseProp>.Builder? moved = null;
@@ -168,6 +176,15 @@ public sealed class ClientProps
         {
             LooseProp prop = _props[index];
             if (!_bodies.TryGetValue(prop.Number, out IvpRagdoll? body))
+            {
+                continue;
+            }
+
+            if (body.AnyAwake)
+            {
+                _awake.Add(prop.Number);
+            }
+            else if (!_awake.Remove(prop.Number))
             {
                 continue;
             }
@@ -279,66 +296,142 @@ public sealed class ClientProps
             return;
         }
 
-        ClientPropModel? model = level.Model(prop.Model);
-        IvpRagdoll? body = _bodies.GetValueOrDefault(prop.Number);
-        Release(prop);
-
-        foreach (PhysicsBreakPiece piece in model?.Pieces ?? [])
+        if (level.Model(prop.Model) is { } model && ClientPhysics.Of(host) is { } physics && physics.Breaks(host) is { Begins: true } count)
         {
-            // "Skip multiplayer pieces that should be spawning on the other dll".
-            if (piece.ServersOwn)
+            if (model.Pieces.Count > 0)
             {
-                continue;
+                Burst(host, level, prop, model, count);
             }
-
-            Vector3 position = prop.Origin + Vector3.Transform(new Vector3(piece.Offset.X, piece.Offset.Y, piece.Offset.Z), prop.Orientation);
-            Throw(
-                host, level, prop, PhysicsModel.GibPath(piece.Model), piece.Health, piece.FadeTime, position, prop.Skin,
-                body?.VelocityAt(position) ?? Vector3.Zero, body?.Spin ?? Vector3.Zero, piece.Burst ?? DefaultBurst);
+            else if (prop.Spawn.Settings is { BreakableModel: { } section } settings)
+            {
+                Scatter(host, level, prop, model, level.Data.Pieces(section, settings.MaxBreakableSize), count);
+            }
         }
 
-        if (model is { Pieces.Count: 0 } && prop.Spawn.Settings is { BreakableModel: { } section, BreakableCount: > 0 and int count } settings)
-        {
-            Scatter(host, level, prop, model, level.Data.Pieces(section, settings.MaxBreakableSize), count);
-        }
+        // Last, so that it is counted while its pieces are made.
+        Release(prop);
     }
 
     /// <summary>`params.defBurstScale`: "set a burst of 100 for some movement".</summary>
     private const float DefaultBurst = 100f;
 
-    /// <summary>"Then see if the propdata specifies any breakable pieces" (`props_shared.cpp:1096-1200`).</summary>
-    /// <remarks>*Not here:* `AlignBoxes`, which turns each by quarters until its longest side lies along the prop's.</remarks>
-    private void Scatter(DemoHost host, ClientPhysicsLevel level, LooseProp prop, ClientPropModel model, IReadOnlyList<string> pieces, int count)
+    /// <summary>The pieces its own model names (`props_shared.cpp:989-1094`).</summary>
+    /// <remarks>
+    /// *Not here:* `placementbone` and `motiondisabled`. Of the models TF2 installs, only Half-Life 2's gunship, strider and antlion name a bone, and
+    /// only `shelf_props01`'s pieces are to stand still; no map has the client make one of those.
+    /// </remarks>
+    private void Burst(DemoHost host, ClientPhysicsLevel level, LooseProp prop, ClientPropModel model, ClientPhysics.PieceCount count)
     {
-        for (int index = 0; index < count && pieces.Count > 0; index++)
+        IvpRagdoll? body = _bodies.GetValueOrDefault(prop.Number);
+        Vector3 ours = model.PlacementOrigin ?? Vector3.Zero;
+
+        foreach (PhysicsBreakPiece piece in model.Pieces)
+        {
+            string path = PhysicsModel.GibPath(piece.Model);
+
+            // "Skip multiplayer pieces that should be spawning on the other dll", after those the server has not precached.
+            if (piece.ServersOwn || !host.Precached(PhysicsModel.GibName(piece.Model)) || level.Model(path) is not { } made)
+            {
+                count.InAll();
+                continue;
+            }
+
+            if (!count.Next())
+            {
+                break;
+            }
+
+            // A piece with a `placementOrigin` of its own is set down by the two together, and one with none by its maker's.
+            Vector3 placed = made.PlacementOrigin is { } own ? own - ours : ours;
+            Vector3 position = prop.Origin + Vector3.Transform(new Vector3(piece.Offset.X, piece.Offset.Y, piece.Offset.Z) - placed, prop.Orientation);
+            Throw(
+                host, prop, path, made, piece, position, prop.Orientation, prop.Skin > made.SkinFamilies ? 0 : prop.Skin,
+                body?.VelocityAt(position) ?? Vector3.Zero, body?.Spin ?? Vector3.Zero, piece.Burst ?? DefaultBurst);
+        }
+    }
+
+    /// <summary>"Then see if the propdata specifies any breakable pieces" (`props_shared.cpp:1096-1217`).</summary>
+    /// <remarks>
+    /// *Not the engine's:* no more turns than `cl_phys_props_max`, past which every one is refused. A stranger's `breakable_count` can be two thousand
+    /// million, and TF2 would go through them all.
+    /// </remarks>
+    private void Scatter(
+        DemoHost host, ClientPhysicsLevel level, LooseProp prop, ClientPropModel model, IReadOnlyList<string> pieces, ClientPhysics.PieceCount count)
+    {
+        int turns = Math.Min(prop.Spawn.Settings.BreakableCount, (int)MapClientProps.Number(MostCVar, host.Entities?.ClientConVars));
+        for (int index = 0; index < turns && pieces.Count > 0 && count.InAll(); index++)
         {
             string piece = pieces[_random.RandomInt(0, pieces.Count - 1)];
             float fade = _random.RandomFloat(5f, 10f);
 
-            // "Find a random point on the plane of the original's two largest axis".
+            // "Find a random point on the plane of the original's two largest axis"; the third is drawn too, between a half and a half.
             int flat = PropData.SmallestAxis(model.Size);
             Vector3 share = default;
             for (int axis = 0; axis < 3; axis++)
             {
-                share[axis] = axis == flat ? 0.5f : _random.RandomFloat(0f, 1f);
+                (float from, float to) = axis == flat ? (0.5f, 0.5f) : (0f, 1f);
+                share[axis] = _random.RandomFloat(from, to);
             }
 
             Vector3 position = prop.Origin + Vector3.Transform(model.Mins + (share * model.Size), prop.Orientation);
             Vector3 away = position - prop.Origin;
-            Throw(
-                host, level, prop, piece, health: 1f, fade, position, prop.Spawn.Settings.BreakableSkin,
-                away == Vector3.Zero ? away : Vector3.Normalize(away) * DefaultBurst, Vector3.Zero, burst: 0f);
+            if (host.Precached(piece) && level.Model(piece) is { } made)
+            {
+                Throw(
+                    host, prop, piece, made, new PhysicsBreakPiece(piece, Health: 1f, fade), position,
+                    AlignBoxes(prop.Orientation, model.Size, made.Size), prop.Spawn.Settings.BreakableSkin,
+                    away == Vector3.Zero ? away : Vector3.Normalize(away) * DefaultBurst, Vector3.Zero, burst: 0f);
+            }
+        }
+    }
+
+    internal const string MostCVar = "cl_phys_props_max";
+
+    /// <summary>`AlignBoxes` (`props_shared.cpp:102-139`): a piece turned by quarters so that its longest sides lie along what it came from.</summary>
+    /// <param name="turn">How that stands.</param>
+    /// <param name="whole">Its box.</param>
+    /// <param name="piece">The piece's.</param>
+    /// <returns>How the piece does.</returns>
+    internal static Quaternion AlignBoxes(Quaternion turn, Vector3 whole, Vector3 piece)
+    {
+        (int, int)? first = Quarter(ref whole, ref piece), second = Quarter(ref whole, ref piece);
+        return Rotated(Rotated(turn, second), first);
+
+        static (int, int)? Quarter(ref Vector3 whole, ref Vector3 piece)
+        {
+            (int along, int own) = (GreatestAxis(whole), GreatestAxis(piece));
+            piece[own] = piece[along];
+            whole[along] = piece[along] = 0f;
+            return along == own ? null : (along, own);
+        }
+
+        // `MatrixRot90`: the second axis takes the first's place, and the first the second's the other way round.
+        static Quaternion Rotated(Quaternion turn, (int To, int From)? quarter)
+        {
+            if (quarter is not { } by)
+            {
+                return turn;
+            }
+
+            Vector3[] axes = [Vector3.Transform(Vector3.UnitX, turn), Vector3.Transform(Vector3.UnitY, turn), Vector3.Transform(Vector3.UnitZ, turn)];
+            (axes[by.To], axes[by.From]) = (axes[by.From], -axes[by.To]);
+            return Quaternion.CreateFromRotationMatrix(new Matrix4x4(
+                axes[0].X, axes[0].Y, axes[0].Z, 0f, axes[1].X, axes[1].Y, axes[1].Z, 0f, axes[2].X, axes[2].Y, axes[2].Z, 0f, 0f, 0f, 0f, 1f));
+        }
+
+        static int GreatestAxis(Vector3 of)
+        {
+            int greater = of.X > of.Y ? 0 : 1;
+            return of[greater] > of.Z ? greater : 2;
         }
     }
 
     /// <summary>`BreakModelCreateSingle` (`physpropclientside.cpp:707-805`), and the burst its caller adds.</summary>
     private void Throw(
-        DemoHost host, ClientPhysicsLevel level, LooseProp from, string model, float health, float fade, Vector3 position, int skin,
+        DemoHost host, LooseProp from, string model, ClientPropModel made, PhysicsBreakPiece declared, Vector3 position, Quaternion turn, int skin,
         Vector3 velocity, Vector3 spin, float burst)
     {
-        // `CreateNew`, whose pool only the map's own overrun.
-        if (_world is not { } world || _props.Length >= (int)MapClientProps.Number("cl_phys_props_max", host.Entities?.ClientConVars) ||
-            level.Model(model) is not { Body: { } shape } made)
+        if (_level is not { } level || _world is not { } world || made.Body is not { } shape || ClientPhysics.Of(host)?.RoomFor(host) is not > 0)
         {
             return;
         }
@@ -347,18 +440,27 @@ public sealed class ClientProps
         PropSettings own = new() { PhysicsMode = MapClientProps.Clientside };
         _ = level.Data.Parse(made.KeyValues.Span, ref own, made.Size);
 
+        // `CopyFadeFrom`, then the piece's own where it is a range (`:734-746`, `:776-779`).
+        (float Min, float Max) fades = declared.FadeDistances is (> 0f, _) && declared.FadeDistances.Max >= declared.FadeDistances.Min
+            ? declared.FadeDistances
+            : (from.Spawn.FadeMinDist, from.Spawn.FadeMaxDist);
+
         LooseProp piece = new()
         {
             Number = _numbered++,
             Model = model,
             Origin = position,
-            Orientation = from.Orientation,
-            Spawn = from.Spawn with { Settings = own, FadeMinDist = 0f, FadeMaxDist = 0f, Color = (255, 255, 255, 255) },
+            Orientation = turn,
+
+            // Its maker's effects too, and not its color.
+            Spawn = from.Spawn with { Settings = own, FadeMinDist = fades.Min, FadeMaxDist = fades.Max, Color = (255, 255, 255, 255) },
             Skin = skin,
-            Health = (int)health,
-            TakesDamage = own.Health != 0 && (int)health != 0,
+
+            // The health it has is a whole number, and whether it has one is asked of the file's (`:748-764`): one of a half is broken by the first blow.
+            Health = (int)declared.Health,
+            TakesDamage = own.Health != 0 && declared.Health.CompareTo(0f) != 0,
             Debris = true,
-            Dies = fade > 0f ? host.CurTime + fade + FadeOut : null,
+            Dies = declared.FadeTime > 0f ? host.CurTime + declared.FadeTime + FadeOut : null,
             Tick = host.PlaybackTick,
         };
 
@@ -367,7 +469,7 @@ public sealed class ClientProps
         Vector3 away = position - from.Origin;
         if (away == Vector3.Zero)
         {
-            away = Vector3.Transform((made.Mins + made.Maxs) / 2f, from.Orientation);
+            away = Vector3.Transform((made.Mins + made.Maxs) / 2f, turn);
         }
 
         if (burst.CompareTo(0f) != 0 && away != Vector3.Zero)
@@ -375,7 +477,7 @@ public sealed class ClientProps
             thrown += Vector3.Normalize(away) * burst;
         }
 
-        IvpRagdoll body = IvpRagdoll.CreateProp(world, shape, [(position, from.Orientation)]);
+        IvpRagdoll body = IvpRagdoll.CreateProp(world, shape, [(position, turn)]);
         body.AddVelocity(thrown, spin);
         _bodies[piece.Number] = body;
         _props = _props.Add(piece);
@@ -396,6 +498,7 @@ public sealed class ClientProps
     private void Release(LooseProp prop)
     {
         _props = _props.RemoveAll(one => one.Number == prop.Number);
+        _awake.Remove(prop.Number);
         if (_bodies.Remove(prop.Number, out IvpRagdoll? body))
         {
             body.Destroy();

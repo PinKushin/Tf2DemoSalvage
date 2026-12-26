@@ -301,6 +301,8 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
                 host.Corpses.All, _shown, classes, into, _fade, InView?.Invoke(), Items?.Invoke(), Gibs, IntervalPerTick,
                 Appearance?.Invoke(), Bodygroups?.Invoke(), Recorder, Clock, CorpseGearVision, Skins?.Invoke());
         }
+
+        ClientPhysics.Of(host)?.Corpses.LeaveOutRefused(into);
     }
 
     /// <summary>The flags a corpse took its gear's models with, baked at its creation by the render before (B873).</summary>

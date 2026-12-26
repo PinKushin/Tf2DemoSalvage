@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// </summary>
 internal sealed class CorpseStage
 {
-    private readonly Func<float, IvpRagdollWorld> _environment;
+    private readonly PhysicsEnvironmentMaker _environment;
     private readonly CorpseBodies _bodies;
     private IvpRagdollWorld? _world;
     private int _at;

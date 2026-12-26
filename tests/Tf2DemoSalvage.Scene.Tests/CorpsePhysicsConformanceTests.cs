@@ -172,6 +172,37 @@ public sealed class CorpsePhysicsConformanceTests
         stage.HeldUnits.ShouldBe(0);
     }
 
+    /// <summary>A thrown prop's index comes round again (`ClientShells.Slots`): the one before it leaves the environment as the next takes its place.</summary>
+    [Test]
+    public void Join_AnIndexThatComesRoundAgain_TakesTheOneBeforeOut()
+    {
+        CorpseStage stage = new(_ => GibFrames(), Gib() with { FirstTick = 100 }) { Weightless = true };
+        stage.Show(109);
+        CorpseBody before = stage.Body;
+        stage.Drawn = [Gib() with { FirstTick = 110 }];
+
+        stage.Show(111);
+
+        stage.Body.ShouldNotBeSameAs(before);
+        stage.HeldUnits.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// `m_flLastOriginChangeTime = gpGlobals->curtime` as a ragdoll is made (`ragdoll.cpp:124-125`): the client's clock, which a server pause from 20 to 50
+    /// holds 30 ticks behind the demo's.
+    /// </summary>
+    [Test]
+    public void Begin_ACorpseMadeAfterAServerPause_IsStampedWithTheClientsClock()
+    {
+        ClientClock clock = PausedClock.From(20, 50);
+        CorpseStage stage = new(_ => CorpseFixture.Frames(), CorpseFixture.Corpse() with { FirstTick = Death }) { Clock = clock, Weightless = true };
+
+        stage.Show(Death);
+
+        clock.CurTickAt(Death).ShouldBe(Death - 30, 1d, "the control");
+        stage.Body.Ragdoll!.LastOriginChange.ShouldBe(clock.CurTickAt(Death) * (double)stage.Models.IntervalPerTick, 1e-6);
+    }
+
     /// <remarks>
     /// **A server pause steps no corpse** (B880 reviews 13d and 14): `PhysicsSimulate` steps by `gpGlobals->frametime`
     /// (`physics.cpp:435-446`), 0 on the frames that run paused. Pause read at 100, unpause at 120.

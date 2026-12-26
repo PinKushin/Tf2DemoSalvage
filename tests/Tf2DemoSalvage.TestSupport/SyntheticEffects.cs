@@ -185,7 +185,7 @@ internal static class SyntheticEffects
             new("DT_TFGameRules", NeedsDecoder: true, [Int("m_bPlayingMannVsMachine"), Int("m_bTruceActive")]),
             new("DT_TFPlayerShared", NeedsDecoder: true, [Int("m_nPlayerCond"), Int("m_nDisguiseClass"), Int("m_nDisguiseTeam")]),
             new("DT_TFRagdoll", NeedsDecoder: true,
-                [Int("m_iClass"), Int("m_iTeam"), Int("m_iPlayerIndex"), Vector("m_vecRagdollOrigin"), Vector("m_vecRagdollVelocity")]),
+                [Int("m_iClass"), Int("m_iTeam"), Int("m_iPlayerIndex"), Vector("m_vecRagdollOrigin"), Vector("m_vecRagdollVelocity"), Int("m_bGib")]),
             new("DT_TFGameRulesProxy", NeedsDecoder: true, [Table("tf_gamerules_data", "DT_TFGameRules")]),
             new("DT_BaseDoor", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin")]),
             new("DT_CollisionProperty", NeedsDecoder: true,
@@ -297,6 +297,19 @@ internal static class SyntheticEffects
         }
 
         return host;
+    }
+
+    /// <summary>A demo of <see cref="Demo"/>'s whose server says more in its signon.</summary>
+    /// <param name="demo">The demo's bytes.</param>
+    /// <param name="signon">What it says, after its string tables.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Saying(byte[] demo, params INetMessage[] signon)
+    {
+        ArgumentNullException.ThrowIfNull(demo);
+
+        List<DemoCommand> read = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        read.Insert(1, SyntheticDemo.PacketAfter(ServerInfo(Schema().ServerClasses.Count, sourceTv: false), 0, signon));
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
     }
 
     /// <summary>A demo with an empty packet at every tick its own packets leave out, up to its last.</summary>

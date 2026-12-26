@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Animation.Tests;
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
@@ -52,14 +53,21 @@ internal static class LoosePropFixture
         [new SyntheticEffects.Change(last, Swinger, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iHealth"] = PropertyValue.FromInt(1) })],
         effects));
 
-    /// <summary>The entity a corpse of <see cref="DemoOfADeath"/> is, the tick it dies at, and the tick it is gone.</summary>
+    /// <summary>The entity a corpse of <see cref="DemoOfADeath(float, float, SyntheticEffects.Effect[])"/> is, the tick it dies at, and the tick it is gone.</summary>
     public const int Corpse = 40, Death = 250, Gone = 500;
 
     /// <summary>The same nine seconds, in which a red soldier's corpse is made in the air at the origin.</summary>
     /// <param name="height">How high.</param>
     /// <param name="speed">How fast it goes along x.</param>
     /// <param name="effects">What the server sends in it.</param>
-    public static byte[] DemoOfADeath(float height, float speed, params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+    public static byte[] DemoOfADeath(float height, float speed, params SyntheticEffects.Effect[] effects) => DemoOfADeath(height, speed, gib: false, effects);
+
+    /// <summary>The same, blown to pieces or whole.</summary>
+    /// <param name="height">How high.</param>
+    /// <param name="speed">How fast it goes along x.</param>
+    /// <param name="gib">`m_bGib`.</param>
+    /// <param name="effects">What the server sends in it.</param>
+    public static byte[] DemoOfADeath(float height, float speed, bool gib, params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [
             new SyntheticEffects.Placed(Swinger, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9000f, 0f, Red)),
             new SyntheticEffects.Placed(
@@ -71,6 +79,7 @@ internal static class LoosePropFixture
                     ["m_iPlayerIndex"] = PropertyValue.FromInt(Swinger),
                     ["m_vecRagdollOrigin"] = PropertyValue.FromVector(0f, 0f, height),
                     ["m_vecRagdollVelocity"] = PropertyValue.FromVector(speed, 0f, 0f),
+                    ["m_bGib"] = PropertyValue.FromInt(gib ? 1 : 0),
                 },
                 EntersAt: Death),
         ],
@@ -151,32 +160,39 @@ internal static class LoosePropFixture
             [.. spawns],
             path => path switch { Can => can, Shard or Sliver => plain, _ => null },
             data,
-            step =>
+            (step, gravity) =>
             {
-                IvpRagdollWorld made = new(step, new Vector3(0f, 0f, -800f), surfaces);
+                IvpRagdollWorld made = new(step, new Vector3(0f, 0f, -gravity), surfaces);
                 made.AddStatic(
                     IvpTestSurface.Boxes((Vector3.Zero, new Vector3(300f, 1f, 300f))), new Vector3(0f, 0f, -39.37f), surfaces.ObjectMaterial("default")!);
                 return made;
             });
     }
 
+    /// <summary>The server's word for one cvar.</summary>
+    public static INetMessage Sets(string name, string value) => new SetConVarMessage([new KeyValuePair<string, string>(name, value)]);
+
     /// <summary>A box of ten kilograms, 0.2 metres a side, as its two files hold it.</summary>
-    private static ClientPropModel Model(string pieces)
+    /// <param name="pieces">Its `break` blocks.</param>
+    /// <param name="half">Half its side, in metres.</param>
+    public static ClientPropModel Model(string pieces, float half = 0.1f)
     {
-        byte[] collide = Collide("default", pieces, "can");
+        byte[] collide = Collide("default", pieces, half, "can");
         return ClientPropModel.Read(
             Can, path => path.EndsWith(".phy", StringComparison.Ordinal) ? collide : new byte[420], NullLogger.Instance).ShouldNotBeNull();
     }
 
     /// <summary>The `.phy` of such a box for each name.</summary>
-    private static byte[] Collide(string surfaceProp, string more, params string[] names)
+    private static byte[] Collide(string surfaceProp, string more, params string[] names) => Collide(surfaceProp, more, 0.1f, names);
+
+    private static byte[] Collide(string surfaceProp, string more, float half, params string[] names)
     {
-        byte[] surface = IvpTestSurface.Bytes((Vector3.Zero, new Vector3(0.1f)));
+        byte[] surface = IvpTestSurface.Bytes((Vector3.Zero, new Vector3(half)));
 
         // A cube's own inertia for a kilogram, two thirds of half its side squared.
         for (int axis = 0; axis < 3; axis++)
         {
-            BinaryPrimitives.WriteSingleLittleEndian(surface.AsSpan(0x0C + (4 * axis)), 0.02f / 3f);
+            BinaryPrimitives.WriteSingleLittleEndian(surface.AsSpan(0x0C + (4 * axis)), 2f * half * half / 3f);
         }
 
         // `max_factor_surface_deviation`, how far its surface can turn toward another in 256ths of its radius: a box's corners go all the way. With

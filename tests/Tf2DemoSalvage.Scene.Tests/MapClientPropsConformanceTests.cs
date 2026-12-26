@@ -7,6 +7,7 @@ using System.Text;
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -63,15 +64,53 @@ public sealed class MapClientPropsConformanceTests
         Read("\"physicsmode\" \"3\"", Model(solid: false)).ShouldHaveSingleItem().Refusal.ShouldBe(ClientPropRefusal.NoSolid);
     }
 
-    /// <summary>`GetAutoMultiplayerPhysicsMode`: under 15 cubed the client's, then under 8 not solid, else solid.</summary>
-    [TestCase(14.9f, 50f, "15", 3)]
-    [TestCase(15f, 50f, "15", 1)]
-    [TestCase(15f, 7.9f, "15", 2)]
-    [TestCase(15f, 8f, "15", 1)]
-    [TestCase(15f, 50f, "16", 3)]
-    public void Read_APropWithNoMode_IsSortedByItsBoxAndMass(float side, float mass, string smallest, int expected) =>
-        Read(string.Empty, Model(side, mass), name => name == "sv_pushaway_clientside_size" ? smallest : null)
-            .ShouldHaveSingleItem().Settings.PhysicsMode.ShouldBe(expected);
+    /// <summary>`GetAutoMultiplayerPhysicsMode`: under 15 cubed the client's, then under 8 not solid, else solid; and 15 is the server's to change.</summary>
+    [TestCase(14.9f, 50f, null, 3)]
+    [TestCase(15f, 50f, null, 1)]
+    [TestCase(15f, 7.9f, null, 2)]
+    [TestCase(15f, 8f, null, 1)]
+    [TestCase(15f, 50f, "16", 1)]
+    [TestCase(14.9f, 50f, "14", 3)]
+    public void Read_APropWithNoMode_IsSortedByItsBoxAndMass(float side, float mass, string? smallest, int expected)
+    {
+        ServerConVars server = new();
+        if (smallest is not null)
+        {
+            server.Apply(new SetConVarMessage([new KeyValuePair<string, string>("sv_pushaway_clientside_size", smallest)]));
+        }
+
+        // The watcher's own value is nothing to it: the cvar is replicated.
+        ClientPropSpawn prop = Read(string.Empty, Model(side, mass), static name => name == "sv_pushaway_clientside_size" ? "100" : null).ShouldHaveSingleItem();
+        prop.Settings.PhysicsMode.ShouldBe(expected);
+        MapClientProps.Stays(prop, Model(side, mass), server).ShouldBe(smallest is null ? expected == 3 : smallest == "16");
+    }
+
+    /// <summary>
+    /// `C_PhysPropClientside::KeyValue` compares the whole key and hands on what it does not know, and only `CBaseEntity::KeyValue` cuts a `#` off
+    /// (`physpropclientside.cpp:90-140`, `baseentity_shared.cpp:320-329`).
+    /// </summary>
+    [Test]
+    public void Read_AKeyNumberedByHammer_IsTheBasesAndNotTheClasss()
+    {
+        ClientPropSpawn prop = Read(
+            "\"physicsmode\" \"3\" \"skin#2\" \"4\" \"health#2\" \"9\" \"rendercolor#2\" \"1 2 3\" \"origin#3\" \"4 5 6\"", Model()).ShouldHaveSingleItem();
+
+        (prop.Skin, prop.Settings.Health).ShouldBe((0, 0));
+        (prop.Color.R, prop.Color.G, prop.Color.B, prop.Origin).ShouldBe(((byte)1, (byte)2, (byte)3, new Vector3(4f, 5f, 6f)));
+    }
+
+    /// <summary>A stranger's map can name a place `atof` reads as no number: such a prop is left out of the one environment all the dead fall in.</summary>
+    [TestCase("\"origin\" \"nan 0 0\"")]
+    [TestCase("\"origin\" \"0 -inf 0\"")]
+    [TestCase("\"origin\" \"0 0 1e9\"")]
+    [TestCase("\"angles\" \"0 nan 0\"")]
+    [TestCase("\"angles\" \"1e39 0 0\"")]
+    public void Read_APropWithNoPlaceInTheWorld_IsNotMade(string keys)
+    {
+        ClientPropSpawn prop = Read("\"physicsmode\" \"3\" " + keys, Model()).ShouldHaveSingleItem();
+        prop.Refusal.ShouldBe(ClientPropRefusal.Unplaceable);
+        MapClientProps.Stays(prop, Model(), new ServerConVars()).ShouldBeFalse();
+    }
 
     /// <summary>`Spawn` reads the model's `prop_data` before a mode is worked out (`:278-284`), and after the map's own keys.</summary>
     [TestCase("", 1, 40)]
@@ -101,6 +140,7 @@ public sealed class MapClientPropsConformanceTests
     [TestCase("\"fademindist\" \"-1\" \"fademaxdist\" \"0\"", null, 900f, 1200f)]
     [TestCase("\"fademindist\" \"-1\" \"fademaxdist\" \"0\"", "400", 300f, 400f)]
     [TestCase("\"fademindist\" \"0\" \"fademaxdist\" \"0\"", null, 0f, 0f)]
+    [TestCase("", null, 0f, 0f, TestName = "Read_APropWhoseMapLeavesItsFadeOut_NeverFades")]
     public void Read_APropWithNoFadeOfItsOwn_TakesTheWatchers(string keys, string? farthest, float min, float max)
     {
         ClientPropSpawn prop = Read(keys, Model(), name => name == "r_propsmaxdist" ? farthest : null).ShouldHaveSingleItem();

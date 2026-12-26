@@ -19,7 +19,7 @@ public sealed class ClientPropsPlayProbe : IProbe
     public string Name => "client-props-play";
 
     /// <inheritdoc/>
-    public string Summary => "a demo's loose props as they settle and are struck: client-props-play <demo> [last tick] [list]";
+    public string Summary => "a demo's loose props as they settle and are struck: client-props-play <demo> [last tick] [list | x<count>, that many of the map's first, asleep in the air]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -34,6 +34,23 @@ public sealed class ClientPropsPlayProbe : IProbe
         }
 
         int last = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : int.MaxValue;
+        if (arguments.Count > 2 && arguments[2].StartsWith('x'))
+        {
+            int count = int.Parse(arguments[2][1..], CultureInfo.InvariantCulture);
+            ClientPropSpawn first = rig.PhysicsLevel.Spawns[0];
+            rig.PhysicsLevel = rig.PhysicsLevel with
+            {
+                Spawns =
+                [
+                    .. Enumerable.Range(0, count).Select(at => first with
+                    {
+                        SpawnFlags = first.SpawnFlags | MapClientProps.StartAsleep,
+                        Origin = new Vector3((40f * (at % 100)) - 2000f, (40f * (at / 100)) - 2000f, 2000f),
+                    }),
+                ],
+            };
+        }
+
         Stopwatch making = Stopwatch.StartNew();
         _ = rig.PhysicsLevel.Environment((float)SceneMath.Tf2TickInterval);
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{rig.PhysicsLevel.Spawns.Length} kept; an environment takes {making.Elapsed.TotalMilliseconds:F1} ms to make"));
@@ -61,6 +78,24 @@ public sealed class ClientPropsPlayProbe : IProbe
 
             struck = rig.Shots.Impacts.Count;
             heard += rig.Physics.Impacts.Count;
+
+            if (frames == 100)
+            {
+                Stopwatch taken = Stopwatch.StartNew();
+                List<SceneProp> scene = [];
+                props.Fill(scene, host.CurTime);
+                scene.Clear();
+                taken.Restart();
+                props.Fill(scene, host.CurTime);
+                double fill = taken.Elapsed.TotalMilliseconds;
+                _ = host.Checkpoint();
+                taken.Restart();
+                long allocated = GC.GetAllocatedBytesForCurrentThread();
+                _ = host.Checkpoint();
+                output.WriteLine(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"tick {host.PlaybackTick}: {props.Count} there of {rig.PhysicsLevel.Spawns.Length}; handed to the scene in {fill:F3} ms; the client copied in {taken.Elapsed.TotalMilliseconds:F1} ms, {(GC.GetAllocatedBytesForCurrentThread() - allocated) / 1e6:F1} MB"));
+            }
 
             if (props.Moving && host.PlaybackTick % 1000 == 0)
             {
@@ -97,7 +132,7 @@ public sealed class ClientPropsPlayProbe : IProbe
             CultureInfo.InvariantCulture,
             $"physics: {rig.Physics.Steps} steps of {rig.Physics.SteppingTicks * 1000d / Stopwatch.Frequency / Math.Max(1, rig.Physics.Steps):F2} ms, {rig.Physics.Corpses.Count} dead and their pieces at the end"));
 
-        foreach (LooseProp prop in arguments.Count > 2 ? rig.Physics.Props.Props : [])
+        foreach (LooseProp prop in arguments.Count > 2 && !arguments[2].StartsWith('x') ? rig.Physics.Props.Props : [])
         {
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture, $"  {prop.Number} {prop.Model} from {prop.Spawn.Origin} to {prop.Origin}, {Vector3.Distance(prop.Spawn.Origin, prop.Origin):F1} away"));
