@@ -289,7 +289,7 @@ put a TF2 under water in such a demo to check. What you type while it plays stil
 settings back. Without a TF2 to read `dsp_presets.txt` from, there is no echo.
 
 The viewer prepares sound about a tenth of a second ahead, as TF2 does (`snd_mixahead`, default `0.1`), but on a thread of its own, so a
-picture that takes longer leaves no gap in it. TF2 has that thread too and leaves it off; `snd_mix_async 0` does the same here, and a long
+picture that takes longer does not interrupt it. Only where the whole program stands still for longer is there a short gap. TF2 has that thread too and leaves it off; `snd_mix_async 0` does the same here, and a long
 frame can then leave a short gap. A demo goes on playing, and sounding, while you drag or resize the window, open the menu of its title bar
 or have a file dialog open.
 

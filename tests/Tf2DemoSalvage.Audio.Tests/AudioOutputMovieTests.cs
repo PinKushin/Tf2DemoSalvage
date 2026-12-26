@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -60,6 +62,44 @@ public sealed class AudioOutputMovieTests
             movie.EndMovie();
             speakers.Update(SpeechDucking.Engine, 0.01f);
             speakers.Painted.ShouldBeGreaterThan(painted + 1000, "the speaker's again");
+        }
+    }
+
+    /// <summary>A movie's sound is the same with the paint's thread running as without: the thread leaves the paint to it (D304).</summary>
+    [Test]
+    public void Render_WhileTheThreadRuns_IsTheSameSound()
+    {
+        Filmed(apart: true).ShouldBe(Filmed(apart: false));
+
+        static float[] Filmed(bool apart)
+        {
+            if (AudioOutput.TryCreate(NullLogger.Instance) is not { } speakers)
+            {
+                Assert.Ignore("no audio device on this machine");
+                throw new InvalidOperationException("unreachable: Assert.Ignore throws");
+            }
+
+            using (speakers)
+            {
+                speakers.MasterGain = 0.5f;
+                speakers.Painting = new SoundPainting(0.1f, apart);
+                speakers.Update(SpeechDucking.Engine, 0.01f);
+                AudioOutput movie = AudioOutput.OpenMovie(speakers, NullLogger.Instance);
+                movie.Play(AudioOutputDeviceTests.Tone(44100) with { Loops = true }, 1f, 0.5f, entity: 1, channel: 1);
+                List<float> sound = [];
+
+                for (int frame = 0; frame < 8; frame++)
+                {
+                    movie.Update(SpeechDucking.Engine, 1f / 60f);
+                    sound.AddRange(movie.Render(735));
+                    long painted = movie.Painted;
+
+                    // Some turns of the thread's, 33 ms each: any paint of its own would be missing from the file.
+                    SpinWait.SpinUntil(() => movie.Painted != painted, 50).ShouldBeFalse();
+                }
+
+                return [.. sound];
+            }
         }
     }
 

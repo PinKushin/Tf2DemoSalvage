@@ -105,17 +105,17 @@ public sealed class AudioOutputPaintAheadTests
         SoundPainter painter = new(
             _ =>
             {
-                if (Interlocked.Increment(ref turns) == 1)
+                if (Interlocked.Increment(ref turns) <= 3)
                 {
                     throw new InvalidOperationException("no");
                 }
             },
             log);
 
-        SpinWait.SpinUntil(() => Volatile.Read(ref turns) > 1, 20_000).ShouldBeTrue();
+        SpinWait.SpinUntil(() => log.Of("it paints again, after 3 that failed") == 1, 20_000).ShouldBeTrue();
         painter.End();
 
-        log.Of("a paint failed").ShouldBe(1);
+        log.Of("a paint failed").ShouldBe(1, "the first alone");
     }
 
     /// <summary>A gap is counted and said with the part of the frame that was longest.</summary>
@@ -139,15 +139,13 @@ public sealed class AudioOutputPaintAheadTests
         output.Update(default, 0.2f);
 
         log.Of("the last frame took 200 ms, its longest part the pose, 70 ms; the paint is the frame's").ShouldBe(1);
+
+        // By its number, so that a machine slow enough for a second gap here does not matter.
+        output.Update(default, 0f);
+        log.Of("played dry before this frame, 1 times so far").ShouldBe(1, "said once");
     }
 
-    private static void Frame(AudioOutput output)
-    {
-        lock (AudioOutput.Mutex)
-        {
-            output.Update(default, 0f);
-        }
-    }
+    private static void Frame(AudioOutput output) => output.Update(default, 0f);
 
     private static AudioOutput Open(HeldClock clock, Lines log, bool apart = false)
     {

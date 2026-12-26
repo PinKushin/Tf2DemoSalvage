@@ -202,7 +202,7 @@ public sealed class RoomEffectConformanceTests
 
     /// <summary>
     /// A landing starts a soundscape's loop again under the room it began in, and any other sound under the room of the landing (B1051); with
-    /// no place to measure the loop's are the recording's. Once it has painted, all are the landing's.
+    /// no place to measure the loop's are the recording's. Once the frame's starts are over, all are the landing's.
     /// </summary>
     [TestCase(5000f, 0.5f)]
     [TestCase(null, 0.9f)]
@@ -216,7 +216,9 @@ public sealed class RoomEffectConformanceTests
 
         (effect.Limits(90, soundscape: true).Far, effect.Limits(90).Far).ShouldBe((most, 0.7f));
         effect.Poll();
-        effect.Limits(90, soundscape: true).Far.ShouldBe(0.7f);
+        effect.Limits(90, soundscape: true).Far.ShouldBe(most, "the paint's thread can come before the starts");
+        effect.Walk((0f, 0f, 64f));
+        effect.Limits(90, soundscape: true).Far.ShouldBe(0.7f, "the frame's end, after them");
     }
 
     /// <summary>
@@ -365,6 +367,26 @@ public sealed class RoomEffectConformanceTests
 
         (effect.Limits(90, soundscape: true).Far, effect.Limits(90).Far, effect.Automatic).ShouldBe((most, 0.7f, here));
         effect.Landing.ShouldBeFalse();
+        effect.Poll();
+        effect.Limits(90, soundscape: true).Far.ShouldBe(most, "the paint's thread can come before the starts");
+    }
+
+    /// <summary>A skip ahead that lands in the room it left changes no room, so what a recording set over its limits stands, as in playing there (D270).</summary>
+    [Test]
+    public void Land_AfterASkipAheadInTheSameRoom_KeepsTheRecordedLimit()
+    {
+        RoomEffect effect = Boxes();
+        effect.Obey(new RoomSettings(false, false, false, 1f), default, Heard(1, 1));
+        effect.Land((0f, 0f, 64f));
+        effect.Obey(new RoomSettings(false, false, false, 1f), new RecordedRoomConVars { MixMax = 0.9f }, Heard(1, 1));
+        effect.Walk((10f, 0f, 64f));
+        effect.Poll();
+        effect.Limits(90).Far.ShouldBe(0.9f, "the control: playing on");
+
+        effect.Landing = true;
+        effect.Land((10f, 0f, 64f));
+
+        effect.Limits(90).Far.ShouldBe(0.9f);
     }
 
     /// <summary>

@@ -291,6 +291,8 @@ public sealed class RoomEffect
     /// <param name="listener">Where the ears are.</param>
     internal void Walk((float X, float Y, float Z) listener)
     {
+        // A landing's soundscape has started by now: this is the frame's own thread, after its starts, where the paint's can come before them.
+        _began = null;
         Look(listener);
 
         if (Level is not { } level || SlowCpu || Asked != AutomaticRoom)
@@ -375,9 +377,10 @@ public sealed class RoomEffect
             }
 
             // Its limits now, for what starts this frame: the change itself, which sets them, is the paint's, after the starts.
-            int landing = Asked == AutomaticRoom ? Automatic : Asked;
+            // The room it already has is no change, and what a recording set over its limits stands, as in playing there.
+            (int landing, Asker asker) = Asked == AutomaticRoom ? (Automatic, _measured) : (Asked, _room);
 
-            if (!SlowCpu && landing > 0 && landing < Presets.Count)
+            if (!SlowCpu && landing != asker.Applied && landing > 0 && landing < Presets.Count)
             {
                 _mix = MixOf(landing);
             }
@@ -436,7 +439,6 @@ public sealed class RoomEffect
             return;
         }
 
-        _began = null;
         Change(_room, room, sets: true);
         Change(_measured, measured, sets: true);
         Change(_water, _presetsAsked.Water, sets: false);

@@ -12743,7 +12743,7 @@ through its effect; the three are summed and clipped. Whole numbers throughout, 
   time, by `SoundPaint`'s rule and at most 13 blocks. Before, a sound reached OpenAL at once.
 - **The paint has a thread of its own, TF2's `snd_mix_async`, on by default here and off in TF2** (`I:0x180001bbe`; the lead's rule, 2026-12-26). In the
   frame a long frame leaves a gap, which no release had, since OpenAL used to play on by itself, and nothing gets worse than what is released (D285); our
-  frames can be longer than TF2's. Every 33 ms the thread paints up to `snd_mixahead` more than its last turn took (`I:0x1800320f0`), under the lock a frame's sounds hold. A gap is left only where the thread itself is
+  frames can be longer than TF2's. Every 33 ms the thread paints up to `snd_mixahead` more than its last turn took (`I:0x1800320f0`), under a lock each call into the mixer takes for itself, as the engine's do. A gap is left only where the thread itself is
   late: a frame's sounds taking that long, the collector stopping every thread, or no processor free.
 - **`snd_mix_async 0` gives TF2's own way**: the frame paints, and between its parts paints on where nine tenths of `snd_mixahead` have passed, as
   `S_ExtraUpdate` does (`I:0x18002ba60`). TF2 calls that from seven places inside its render, ours is called between the frame's stages, so here a gap is left where one stage is longer than what is painted ahead.

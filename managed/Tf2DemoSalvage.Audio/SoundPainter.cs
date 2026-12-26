@@ -71,6 +71,7 @@ internal sealed class SoundPainter
     {
         float ahead = Turn / 1000f;
         long last = Stopwatch.GetTimestamp();
+        int failed = 0;
 
         while (true)
         {
@@ -79,11 +80,22 @@ internal sealed class SoundPainter
             try
             {
                 _paint(ahead);
+
+                if (failed > 1)
+                {
+                    _log.LogWarning("{Message}", $"sound: it paints again, after {failed} that failed");
+                }
+
+                failed = 0;
             }
             catch (Exception failure) when (failure is not OutOfMemoryException)
             {
-                // Unhandled here it would end the viewer. Said each time, and the next turn tries again.
-                _log.LogError(failure, "{Message}", "sound: a paint failed; it is tried again");
+                // Unhandled here it would end the viewer, which only a lack of memory is meant to. The next turn tries again, thirty times a second: the
+                // first is said, and how many there were once one succeeds.
+                if (failed++ == 0)
+                {
+                    _log.LogError(failure, "{Message}", "sound: a paint failed; it is tried again");
+                }
             }
 
             lock (_sleep)

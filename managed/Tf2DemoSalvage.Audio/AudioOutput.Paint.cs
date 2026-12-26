@@ -61,7 +61,10 @@ public sealed partial class AudioOutput
     /// <summary>Ends a movie: what it was playing goes on out of the speakers, and an output made for it alone is closed.</summary>
     public void EndMovie()
     {
-        Recording = false;
+        lock (Mutex)
+        {
+            Recording = false;
+        }
 
         if (_speaker is null)
         {
@@ -161,7 +164,8 @@ public sealed partial class AudioOutput
     /// <summary>The engine's sound mutex (<c>I:0x1804a4850</c>), one for every output: whoever reads or writes what the paint does holds it.</summary>
     /// <remarks>
     /// Taken a call at a time, as the engine takes it, and never across the decoding of a sound. Whoever sets the room, which the paint reads,
-    /// takes it too.
+    /// takes it too. Not taken for <see cref="MasterGain"/>, <see cref="RoomEffect.Landing"/> and the room's settings, each a word the paint sees now or a
+    /// block later, nor by <see cref="Render"/>, beside which the thread does not paint.
     /// </remarks>
     public static Lock Mutex { get; } = new();
 
@@ -169,7 +173,11 @@ public sealed partial class AudioOutput
     public SoundPainting Painting { get; set; } = SoundPainting.Default;
 
     /// <inheritdoc/>
-    void IAudioSink.PaintBy(SoundPainting painting) => Painting = painting;
+    void IAudioSink.PaintBy(SoundPainting painting)
+    {
+        using Lock.Scope held = Mutex.EnterScope();
+        Painting = painting;
+    }
 
     /// <summary>`snd_mix_async`'s thread, or null while the frame paints.</summary>
     private SoundPainter? _painter;
