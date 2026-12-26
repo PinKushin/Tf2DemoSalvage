@@ -35,36 +35,36 @@ public static class FlameTraces
     }
 
     /// <summary>
-    /// The taunt camera's two traces (B1042): one of `COLLISION_GROUP_DEBRIS` as a flame's, and `PositionCamera`'s of
-    /// `COLLISION_GROUP_NONE` (`cam_thirdperson.cpp:165-166`), which a building stops too. Neither's mask holds `CONTENTS_MONSTER`, so no
-    /// player stops either.
+    /// The taunt camera's traces (B1042): the world, its static props and its brush entities, and no other entity.
     /// </summary>
-    /// <param name="at">What to trace against.</param>
+    /// <param name="level">What to trace against.</param>
     /// <param name="host">The host.</param>
     /// <returns>The trace.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static TauntCameraTrace ForCamera(ShotWorld at, DemoHost host)
+    /// <remarks>
+    /// The one's mask is `MASK_SOLID_BRUSHONLY` (`c_tf_player.cpp:5773`) and `PositionCamera`'s `MASK_SOLID &amp; ~CONTENTS_MONSTER`
+    /// (`cam_thirdperson.cpp:166`), the same bits, and `StandardFilterRules` (`util_shared.cpp:252-257`) refuses every entity that is no brush
+    /// model where a mask lacks `CONTENTS_MONSTER`. So a player, a building, a cart or a solid prop stops neither. Their collision groups
+    /// differ, which only a brush entity in a group of its own would show; the traces here know no group.
+    /// </remarks>
+    public static TauntCameraTrace ForCamera(MapLevel level, DemoHost host)
     {
-        ArgumentNullException.ThrowIfNull(at);
+        ArgumentNullException.ThrowIfNull(level);
         ArgumentNullException.ThrowIfNull(host);
 
-        return ForCamera(at, DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing, BulletSolids.Standing(host));
+        return ForCamera(level, DemoMoments.DoorsOf(host, level.BrushModels).Standing);
     }
 
-    /// <summary>The same, over solid entities a test can supply.</summary>
-    internal static TauntCameraTrace ForCamera(ShotWorld at, IReadOnlyList<SolidBrush> doors, IReadOnlyList<SceneProp> props)
-    {
-        Func<Vector3, Vector3, float, FlameHit?> debris = Through(at, doors, props);
-        Func<Vector3, Vector3, float, FlameHit?> any = Through(at, doors, props, debris: false);
-        return (from, to, half, asDebris) => (asDebris ? debris : any)(from, to, half)?.Fraction ?? 1f;
-    }
+    /// <summary>The same, over brush entities a test can supply.</summary>
+    internal static TauntCameraTrace ForCamera(MapLevel level, IReadOnlyList<SolidBrush> doors) =>
+        (from, to, half) => level.TraceHull(
+            (from.X, from.Y, from.Z), (to.X, to.Y, to.Z), (-half, -half, -half), (half, half, half), BspLeafTree.MaskSolid, doors)?.Fraction ?? 1f;
 
-    /// <summary>The same, over solid entities a test can supply.</summary>
-    internal static Func<Vector3, Vector3, float, FlameHit?> Through(
-        ShotWorld at, IReadOnlyList<SolidBrush> doors, IReadOnlyList<SceneProp> props, bool debris = true)
+    /// <summary>The same as <see cref="Through(ShotWorld, DemoHost)"/>, over solid entities a test can supply.</summary>
+    internal static Func<Vector3, Vector3, float, FlameHit?> Through(ShotWorld at, IReadOnlyList<SolidBrush> doors, IReadOnlyList<SceneProp> props)
     {
         List<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids =
-            [.. BulletSolids.Of(props, Nobody, spared: null).Where(solid => !debris || solid.Prop.Collision?.CollisionGroup is Ungrouped or PushAway)];
+            [.. BulletSolids.Of(props, Nobody, spared: null).Where(static solid => solid.Prop.Collision?.CollisionGroup is Ungrouped or PushAway)];
 
         return (from, to, half) =>
         {

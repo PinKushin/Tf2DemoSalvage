@@ -12,9 +12,6 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// <summary>What the scene gives the taunt camera and does with it (B1042): the view, what stops it, and the compasses that step it again.</summary>
 public sealed class TauntCameraViewTests
 {
-    private static readonly MapLevel Empty = new(
-        null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, new VertexNormals([], []));
-
     private static readonly TauntCameraView Behind = new(new Vector3(-150f, 0f, 10f), (5f, 20f, 0f));
 
     /// <summary>
@@ -46,22 +43,19 @@ public sealed class TauntCameraViewTests
     }
 
     /// <summary>
-    /// The taunt's own trace is of `COLLISION_GROUP_DEBRIS` and passes a building (group 21) and debris; `PositionCamera`'s of
-    /// `COLLISION_GROUP_NONE` meets the building (`c_tf_player.cpp:5772`, `cam_thirdperson.cpp:165`). The box stands 270 off, less the hull.
+    /// A door stops the camera's hull at its face, 4 out from the middle, less the hull's half side and `DIST_EPSILON`; where it does not stand
+    /// nothing does. No other entity is asked: neither trace's mask has `CONTENTS_MONSTER`, without which `StandardFilterRules`
+    /// (`util_shared.cpp:252-257`) refuses all but brush models.
     /// </summary>
-    [TestCase(0, true, true)]
-    [TestCase(21, true, false)]
-    [TestCase(21, false, true)]
-    [TestCase(1, false, false)]
-    public void ForCamera_AnEntityOfAGroup_StopsTheTraceOfItsGroup(int group, bool debris, bool stops)
+    [TestCase(9f, true, 187f - 0.03125f)]
+    [TestCase(14f, true, 182f - 0.03125f)]
+    [TestCase(14f, false, 400f)]
+    public void ForCamera_ADoorBehindHim_StopsTheHull(float half, bool door, float gone)
     {
-        SceneProp prop = new(50, "models/solid.mdl", SceneModelKind.Studio, new ScenePose { X = 300f }, ClassName: "CObjectSentrygun")
-        {
-            Collision = new SceneCollision(2, 0, group) { Mins = (-30f, -30f, -30f), Maxs = (30f, 30f, 30f) },
-        };
-        TauntCameraTrace trace = FlameTraces.ForCamera(new ShotWorld(Empty, new HitscanTracers(static _ => null), []), [], [prop]);
+        TauntCameraTrace trace = FlameTraces.ForCamera(
+            RotatedBrushTraceConformanceTests.Level(), door ? [RotatedBrushTraceConformanceTests.Slab(0f, 0f, 0f)] : []);
 
-        trace(Vector3.Zero, new Vector3(1000f, 0f, 0f), 14f, debris).ShouldBe(stops ? 0.255f : 1f, 0.002f);
+        trace(new Vector3(200f, 0f, 0f), new Vector3(-200f, 0f, 0f), half).ShouldBe(gone / 400f, 0.00001f);
     }
 
     /// <summary>
@@ -96,6 +90,24 @@ public sealed class TauntCameraViewTests
         local.Conditions = new PlayerConditions(0, 0, conditions, 0, 0);
 
         TfHudFlagObjectives.PaintedCompasses(frame, local, drawHud).ShouldBe(painted);
+    }
+
+    /// <summary>The carrier's compass points at a capture zone of his own team, awake and enabled; with none he has no compass at all (`:838-862`).</summary>
+    [TestCase(2, false, 1)]
+    [TestCase(3, false, 0)]
+    [TestCase(2, true, 0)]
+    [TestCase(null, false, 0)]
+    public void PaintedCompasses_ForTheCarrier_IsHisOwnCaptureZones(int? zone, bool disabled, int painted)
+    {
+        SceneFlag carried = new(50, 3, 0, Disabled: false, VisibleWhenDisabled: false, 0, string.Empty, default, 1, 0f);
+        HostFrame frame = new(
+            0,
+            Rules: new SceneGameRules(false, 0, false) { GameType = 1 },
+            Flags: new SceneFlags([carried], zone is { } team ? [new SceneCaptureZone(90, team, disabled, default)] : []));
+        ClientEntity local = new ClientEntityList(_ => false).Create(1);
+        local.Team = 2;
+
+        TfHudFlagObjectives.PaintedCompasses(frame, local, drawHud: true).ShouldBe(painted);
     }
 
     private static SpectatorView Watching(TauntCameraView? camera) => new(new RecordingLogger()) { Eyes = new Eyes(camera) };

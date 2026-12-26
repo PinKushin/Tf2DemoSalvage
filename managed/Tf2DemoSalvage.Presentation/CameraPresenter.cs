@@ -333,11 +333,12 @@ public sealed class CameraPresenter
     public FreeCamera? Ears() => FirstPerson ? FirstPersonCamera() : ViewCameraNow(0d);
 
     /// <summary>
-    /// The view entity, whose own sounds are at the ears: whoever's eyes are used, and in a point-of-view demo its recorder whatever his
-    /// camera does (`svc_ServerInfo`'s player slot + 1, `docs/findings/31-game-audio.md`), so his own sounds stay his while he taunts.
+    /// The view entity, whose own sounds are at the ears: whoever's eyes are used, and in a point-of-view demo its recorder while the view is his
+    /// own, though his camera is out behind him (`svc_ServerInfo`'s player slot + 1, `docs/findings/31-game-audio.md`), so his own sounds stay his
+    /// while he taunts. Not a camera the watcher placed in such a demo, which hears him from where it stands.
     /// </summary>
     /// <returns>The entity, or null for a camera that is nobody's.</returns>
-    public int? EarsIn() => FirstPerson || _client is { HasRecordedView: true } ? FollowedEntity() : null;
+    public int? EarsIn() => FirstPerson || (AskedFirstPerson && _client is { HasRecordedView: true }) ? FollowedEntity() : null;
 
     /// <summary>The camera for the third-person view, or <c>null</c> when there is no target.</summary>
     /// <remarks>

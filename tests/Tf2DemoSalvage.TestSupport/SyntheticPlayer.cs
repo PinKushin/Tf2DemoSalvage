@@ -510,6 +510,104 @@ internal static class SyntheticPlayer
                     LengthBits: bits,
                     UpdateBaseline: false,
                     Body: body)));
+
+            if (!sourceTv)
+            {
+                // A player's own recording has his view.
+                commands[^1] = commands[^1] with { Prologue = ViewPrologue((64f, 0f, 64f), 0f) };
+            }
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
+    /// <summary>
+    /// A recorder in medieval mode, whose class, spawn counter, taunt item and third word of conditions a test changes (B1042): what
+    /// `C_TFPlayer::OnDataChanged` moves his camera by.
+    /// </summary>
+    /// <param name="values">What he sends beside a place at each tick, by property.</param>
+    /// <param name="ticks">The snapshots' ticks, one after another.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static byte[] DemoOfAMedievalRecorder(Func<int, IEnumerable<(string Property, int Value)>> values, IEnumerable<int> ticks)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(ticks);
+
+        const int RulesClassId = 1;
+        DemoSchema baseline = SchemaWithConditions();
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables.Select(static table => table.Name == "DT_TFPlayer"
+                    ? table with
+                    {
+                        Properties =
+                        [
+                            .. table.Properties,
+                            Table("m_PlayerClass", "DT_TFPlayerClassShared"),
+                            UnsignedInt("m_iSpawnCounter", bits: 8),
+                            Int("m_nActiveTauntSlot", bits: 8),
+                            UnsignedInt("m_iTauntItemDefIndex", bits: 16),
+                        ],
+                    }
+                    : table),
+                new SendTable("DT_TFPlayerClassShared", NeedsDecoder: true, [UnsignedInt("m_iClass", bits: 4)]),
+                new SendTable("DT_TFGameRules", NeedsDecoder: true, [UnsignedInt("m_bPlayingMedieval", bits: 1)]),
+                new SendTable("DT_TFGameRulesProxy", NeedsDecoder: true, [Table("tf_gamerules_data", "DT_TFGameRules")]),
+            ],
+            [.. baseline.ServerClasses, new ServerClass(RulesClassId, "CTFGameRulesProxy", "DT_TFGameRulesProxy")]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(0.015f, playerSlot: 0, sourceTv: false)),
+            SyntheticDemo.DataTables(schema),
+        ];
+        int? before = null;
+
+        foreach (int tick in ticks)
+        {
+            Dictionary<string, PropertyValue> sent = new()
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(64f, 0f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
+            };
+
+            if (before is null)
+            {
+                sent["m_iTeamNum"] = PropertyValue.FromInt(SceneTeams.Red);
+                sent["m_lifeState"] = PropertyValue.FromInt(0);
+            }
+
+            foreach ((string property, int value) in values(tick))
+            {
+                sent[property] = PropertyValue.FromInt(value);
+            }
+
+            List<DecodedEntity> entities =
+            [
+                Entity(decoder, PlayerClassId, 1, sent) with { UpdateType = before is null ? EntityUpdateType.Enter : EntityUpdateType.Delta },
+            ];
+
+            if (before is null)
+            {
+                entities.Add(Entity(decoder, RulesClassId, 40, new Dictionary<string, PropertyValue> { ["m_bPlayingMedieval"] = PropertyValue.FromInt(1) }));
+            }
+
+            byte[] body = decoder.EncodeEntities(entities, [], isDelta: before is not null, 0, out int bits);
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                tick,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: before is not null,
+                    DeltaFromTick: before,
+                    BaselineIndex: false,
+                    UpdatedEntries: entities.Count,
+                    LengthBits: bits,
+                    UpdateBaseline: false,
+                    Body: body)));
+            before = tick;
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);

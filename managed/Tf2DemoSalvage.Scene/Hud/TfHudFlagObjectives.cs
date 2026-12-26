@@ -363,8 +363,11 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
     /// <param name="drawHud">`cl_drawhud`.</param>
     /// <returns>0 to 2.</returns>
     /// <remarks>
-    /// The stock layout's: from the game state and not from the HUD drawn, so that a seek counts what playing counted. Its panels take a
-    /// flag on a 250 ms tick, which is not modeled. No objective panel shows in a kart (`CTFHudObjectiveStatus::ShouldDraw`).
+    /// **Not the panels' own answer, and it cannot be**: they are the watcher's HUD, which the host behind a seek or a walk has not, and they take
+    /// a flag on a 250 ms tick of the HUD's clock, so asking them would make a seek step the camera other than playing did. So this is the state
+    /// they settle in under the stock layout, and only which flags count (<see cref="Shows"/>) and who carries one are the same code. What it
+    /// leaves out moves nothing: the quarter second after a flag comes or goes, and a dead player, whose camera no compass steps.
+    /// No objective panel shows in a kart (`CTFHudObjectiveStatus::ShouldDraw`).
     /// </remarks>
     public static int PaintedCompasses(HostFrame frame, ClientEntity local, bool drawHud)
     {
@@ -392,7 +395,7 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
         int neutral = 0;
         foreach (SceneFlag flag in held.Flags)
         {
-            if (flag.Disabled && !flag.VisibleWhenDisabled)
+            if (!Shows(flag))
             {
                 continue;
             }
@@ -514,6 +517,9 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
         UpdateStatus(state, e.PlayerForUserId(e.GetInt("userid")), Find(state.CaptureFlags?.Flags ?? [], e.GetInt("entindex")));
     }
 
+    /// <summary>Whether a flag is one a panel takes (:577): not disabled, or shown all the same.</summary>
+    private static bool Shows(SceneFlag flag) => !flag.Disabled || flag.VisibleWhenDisabled;
+
     private static SceneFlag? CarriedBy(IReadOnlyList<SceneFlag> flags, int player)
     {
         for (int at = 0; at < flags.Count; at++)
@@ -562,7 +568,7 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
         {
             SceneFlag flag = flags[at];
 
-            if (flag.Disabled && !flag.VisibleWhenDisabled)
+            if (!Shows(flag))
             {
                 continue;
             }

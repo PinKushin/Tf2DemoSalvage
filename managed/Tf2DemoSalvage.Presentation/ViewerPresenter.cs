@@ -1759,7 +1759,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     FlameTrace = host => _loaded?.Shots is { } shots ? FlameTraces.Through(shots, host) : null,
 
                     // The taunt camera (B1042): what stops it, a taunt item's own distances, and the HUD compasses that step it again.
-                    CameraTrace = host => _loaded?.Shots is { } around ? FlameTraces.ForCamera(around, host) : null,
+                    CameraTrace = host => _loaded?.Level is { } around ? FlameTraces.ForCamera(around, host) : null,
                     ItemTauntCamera = definition => _game?.Weapons.Items?.TauntCamera(definition) ?? default,
                     PaintedCalcViews = host => host is { Frame: { } painted, Entities: { } held } && held.Get(held.LocalPlayer) is { } watched
                         ? Scene.Hud.TfHudFlagObjectives.PaintedCompasses(
@@ -1828,7 +1828,7 @@ public sealed partial class ViewerPresenter : IDisposable
                 () => new DemoPlayer(preRead, schedule) { ConVars = _demoSystems.ViewConVars },
                 () => new HudCarry(() => _game?.Weapons.Items))
             {
-                FixedStep = () => Time.Step,
+                FixedStep = () => _demoSystems.FixedStep,
             };
 
         // The snapshots a seek lands from, copied off this thread (B940): a copy here was a hitch every spacing. A failure

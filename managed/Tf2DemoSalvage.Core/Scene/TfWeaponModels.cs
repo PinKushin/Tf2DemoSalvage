@@ -760,8 +760,8 @@ internal sealed class TfWeaponModels
     /// (`c_baseplayer.cpp:1992-2011`). `InFirstPersonView`: the local player, or the one the local player watches
     /// `OBS_MODE_IN_EYE`, when `LocalPlayerInFirstPersonView` — the local player's mode is `OBS_MODE_NONE` or
     /// `OBS_MODE_IN_EYE` and the camera is not third person (`:1919-1986`). A null owner is no local player and no in-eye
-    /// target, so false. **What the demo cannot say, taken at its default and filed (B882)**: `input->CAM_IsThirdPerson()`
-    /// (the watcher's camera — a taunt's included), `m_Local.m_bForceLocalPlayerDraw`, the competitive match-summary
+    /// target, so false. `input->CAM_IsThirdPerson()` is the host's to add (`DemoHost.InFirstPerson`, B1042). **What the demo
+    /// cannot say, taken at its default and filed (B882)**: `m_Local.m_bForceLocalPlayerDraw`, the competitive match-summary
     /// stage, the cvar; and a SourceTV demo, whose `GetObserverMode()` is the watcher's `HLTVCamera()->GetMode()`
     /// (`:642-682`), takes every weapon's world model here.
     ///

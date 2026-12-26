@@ -96,6 +96,12 @@ public sealed partial class DemoHost
     /// <summary>The `CalcView`s the HUD's flag arrows make as they paint, after the view is drawn (<see cref="ClientEntityList.PaintedCalcViews"/>).</summary>
     private void PaintCamera()
     {
+        PaintCompasses();
+        _cameraTrace = null;
+    }
+
+    private void PaintCompasses()
+    {
         if (_isSourceTv || Entities is not { } list || list.Get(_playerSlot + 1) is not { } local)
         {
             return;
@@ -167,7 +173,10 @@ public sealed partial class DemoHost
             ConVars = list.ClientConVars,
         };
 
-        // Made only for a camera that is out or about to be: every other frame of a demo traces nothing.
-        return _tauntCamera.IsThirdPerson || TauntCamera.Starts(input) ? input with { Trace = list.CameraTrace?.Invoke(this) } : input;
+        // Made only for a camera that is out or about to be, and once a frame: every other frame of a demo traces nothing.
+        return _tauntCamera.IsThirdPerson || TauntCamera.Starts(input) ? input with { Trace = _cameraTrace ??= list.CameraTrace?.Invoke(this) } : input;
     }
+
+    /// <summary>What stops the camera this frame. Null between frames: it holds this host, which a snapshot's copy is not.</summary>
+    private TauntCameraTrace? _cameraTrace;
 }

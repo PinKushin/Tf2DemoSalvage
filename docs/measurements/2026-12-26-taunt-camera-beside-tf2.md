@@ -32,16 +32,16 @@ The owner's machine; TF2 of 2026-12-23. The two films' numbers are two apart, si
 | 144 | 0.0, his body drawn | 142 | 0.0, his body drawn |
 | 145 | 73.1 | 143 | 72.9 |
 | 146 | 127.7 | 144 | 127.5 |
-| 147 | 149.8 | 145 | 150.0 |
-| 150 to 237 | 150.0 | 146 to 236 | 150.0 |
+| 147 and 148 | 149.8 | 145 and 146 | 150.0 |
+| 149 to 237 | 150.0 | 147 to 236 | 150.0 |
 | 238 | 0.0, in his head | 237 | 0.0, in his head |
 
 He is out for 94 pictures in TF2 and 95 here, one more: where the pictures fall between the ticks differs. Side by side at TF2's 144, 145 and 200, his pose, his hats, his weapon and the picture it is hidden in are the same.
 
 **Two faults the pictures showed.** His launcher stayed one picture longer in the first film of ours: the event that hides it is one frame into the taunt, and a movie's frame was the way between two ticks, a hair under 1/30 of a second. It is the step itself
-now (`DemoPlayback.FixedStep`), as TF2's is. And a ball on the floor behind him shines far more than TF2's, which is not the camera's (B1054).
+now (`PlaybackPresenter.FixedStep`), as TF2's is, for every frame of a film however long (`FixedStepPlaybackTests`). And a ball on the floor behind him shines far more than TF2's, which is not the camera's (B1054).
 
 ## Verdict
 
-**They agree**, within 0.2 of 150, for one soldier who stands still with a level view. **Not measured**: a taunt while he turns, one in the open, a taunt item with its own distance, the stun, the loser's state and the Halloween conditions, which are the
+**They agree**, within 0.2 of 150, for one soldier who stands still with a level view. **Not measured**: a taunt while he turns, one in the open, a taunt item with its own distance, the stun, the loser's state, the high five and the Halloween conditions, which are the
 source's lists held by tests.

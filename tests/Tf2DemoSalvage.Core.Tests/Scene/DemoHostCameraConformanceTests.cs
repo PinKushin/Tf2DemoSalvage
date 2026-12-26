@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -74,6 +75,71 @@ public sealed class DemoHostCameraConformanceTests
         }
 
         played[118].ShouldNotBeNull().Offset.Length().ShouldBeGreaterThan(0f);
+    }
+
+    /// <summary>
+    /// `tf_medieval_thirdperson` asked for in the middle of a life waits for the next `SetAppropriateCamera`: a new class
+    /// (`c_tf_player.cpp:4531-4537`) or a respawn (`:4543`). Neither, and it stays in his head.
+    /// </summary>
+    [TestCase("m_iClass", true)]
+    [TestCase("m_iSpawnCounter", true)]
+    [TestCase("m_iTeamNum", false)]
+    public void ThirdPersonView_MedievalAskedForInMidLife_WaitsForANewClassOrARespawn(string changed, bool goesOut)
+    {
+        bool asked = false;
+        using DemoHost host = Medieval(
+            tick => [("m_iClass", 3), ("m_iSpawnCounter", 1), ("m_iTeamNum", 2), .. tick >= 120 ? new[] { (changed, 5) } : []],
+            name => asked && name == "tf_medieval_thirdperson" ? "1" : null);
+
+        Distance(host, 110).ShouldBeNull();
+        asked = true;
+        Distance(host, 118).ShouldBeNull("asked for, and nothing has looked");
+
+        (Distance(host, 125) is not null).ShouldBe(goesOut);
+    }
+
+    /// <summary>
+    /// `tf_taunt_first_person 1` keeps a taunt in his head and not a ghost, whose `SetAppropriateCamera` (`c_tf_player.cpp:429`,
+    /// `tf_player_shared.cpp`'s `OnAddGhostMode`) asks no such thing.
+    /// </summary>
+    [TestCase(PlayerConditions.HalloweenGhostMode, true)]
+    [TestCase(PlayerConditions.HalloweenKart, false)]
+    public void ThirdPersonView_UnderTheFirstPersonConVar_IsAGhostsAlone(int condition, bool goesOut)
+    {
+        using DemoHost host = Medieval(
+            tick => [("m_nPlayerCondEx2", tick >= 110 ? 1 << (condition - 64) : 0)],
+            static name => name == "tf_taunt_first_person" ? "1" : null);
+
+        Distance(host, 109).ShouldBeNull();
+        (Distance(host, 125) is not null).ShouldBe(goesOut);
+    }
+
+    /// <summary>
+    /// A kart's distance is its own, by its ConVar (`tf_player_shared.cpp:5518-5520`), and a taunt item's its item's (`:13183-13194`), handed
+    /// over where the item changes. The control: a taunt with neither.
+    /// </summary>
+    [TestCase("m_nPlayerCondEx2", 1 << (PlayerConditions.HalloweenKart - 64), 90f)]
+    [TestCase("m_iTauntItemDefIndex", 1106, 60f)]
+    [TestCase("m_iSpawnCounter", 1, 150f)]
+    public void ThirdPersonView_InAKartOrWithATauntItem_SettlesAtItsDistance(string property, int value, float settled)
+    {
+        using DemoHost host = Medieval(
+            tick => [("m_nPlayerCond", tick >= 110 ? Taunt : 0), ("m_nActiveTauntSlot", -1), .. tick >= 110 ? new[] { (property, value) } : []],
+            static name => name == "tf_halloween_kart_cam_dist" ? "90" : null,
+            static item => item == 1106 ? (60f, 0f) : (0f, 0f));
+
+        Distance(host, 175).ShouldNotBeNull().ShouldBe(settled, 0.001f);
+    }
+
+    private static DemoHost Medieval(
+        Func<int, IEnumerable<(string, int)>> values, Func<string, string?> conVars, Func<int, (float, float)>? items = null)
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfAMedievalRecorder(values, Enumerable.Range(100, 81));
+        return new DemoHost(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(0f, 0f, 66f),
+            _ => new ClientEntityList(static _ => false) { ClientConVars = conVars, ItemTauntCamera = items });
     }
 
     private static float? Distance(DemoHost host, int tick)

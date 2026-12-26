@@ -159,7 +159,7 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>The host being drawn; a seek replaces it.</summary>
     public DemoHost Host { get; private set; }
 
-    /// <summary>The seconds every frame of the viewer's clock lasts under `host_framerate`, a movie's among them; null for frames of real time.</summary>
+    /// <summary>The demo seconds the viewer's clock just moved on by under `host_framerate`, a movie's among them; null for frames of real time.</summary>
     public Func<double?>? FixedStep { get; set; }
 
     /// <summary>The frames recorded, played or not: what a replay can run again.</summary>
@@ -680,8 +680,8 @@ public sealed class DemoPlayback : IDisposable
         double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;
 
         // `host_framerate` is the frame's time itself (`Host_FilterTime`, `0x1801a1920`), not the way between two ticks, which rounds to one
-        // float or its neighbor: an animation event a frame into its sequence then fired in one film and not in the next (B1042). A step that has
-        // drifted a millionth of a second from the clock is not taken, which puts them together again.
+        // float or its neighbor: an animation event a frame into its sequence then fired in one film and not in the next (B1042). The clock moves by
+        // the same number (`PlaybackPresenter.FixedStep`), so the two stay within a double's rounding; any other way is a pause's end or a seek's.
         if (FixedStep?.Invoke() is { } step && Math.Abs(ahead - step) < SameFrameSeconds)
         {
             ahead = step;

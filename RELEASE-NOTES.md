@@ -2,7 +2,8 @@
 
 ## Changes after 0.1.0-beta.74, not released yet
 
-- **A recorder's taunt is seen from outside, as in TF2 (B1042).** In a demo a player recorded, the view now slides out behind him while he taunts, is stunned, has lost the round or is under one of the Halloween spells, and shows his body, weapon and hats, where you used to stay inside his head. Compared with TF2's own film of one soldier's taunt on `ctf_2fort`. `tf_taunt_first_person 1`, TF2's own setting, keeps you in his eyes.
+- **A recorder's taunt is seen from outside, as in TF2 (B1042).** In a demo a player recorded, the view now slides out behind him while he taunts, is stunned, has lost the round or is under one of the Halloween spells, and shows his body, weapon and hats, where you used to stay inside his head. Compared with TF2's own film of one soldier's taunt on `ctf_2fort`; the stun, the lost round, the high five and the Halloween spells follow TF2's published source and were not seen beside it. `tf_taunt_first_person 1`, TF2's own setting, keeps you in his eyes.
+- **Every frame of a movie lasts exactly as long as TF2's (B1042).** A frame could be a hair short, so something timed to the first frame of an animation, such as a taunt hiding the weapon, came one picture late. This holds for `host_framerate` too.
 - **Behind a player you hear from where the camera is (B1042).** In third person the sounds were placed as if you stood where the free camera had last been.
 - **The window is dark (D302).** The menus, buttons and the list of demos are dark now. *View > Dark window* changes that to light and back, from the next start.
 - **The list of demos can be made wider (B1048).** Drag its left edge; the viewer remembers the width, and a demo's name uses the room.
@@ -1395,7 +1396,6 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 
 - **Weapons and effects (beta.74), open:**
   the recorder's own shots are missing for the weapons the viewer does not predict yet, such as the Force-A-Nature (B947);
-  a taunting recorder is watched from inside his head, where TF2 moves the camera out (B1042);
   a damaged building does not smoke or burn (B1043);
   other players' green Halloween flame and a Phlogistinator's sparks in the recorder's own hands are missing (B1033);
   51 effects are drawn as if one of their two fades were always full, most likely a Phlogistinator's stream, a rocket jump's smoke and the Loose Cannon's charge (B1040);

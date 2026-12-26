@@ -225,6 +225,34 @@ public sealed class TauntCameraConformanceTests
         (arrived, camera.IsThirdPerson).ShouldBe((false, false));
     }
 
+    /// <summary>`TurnOnTauntCam`'s first test (`c_tf_player.cpp:5545`): a taunt begun while the summary shows takes no camera out.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void HandleTaunting_ATauntBegunInTheMatchSummary_StaysAtTheEyes(bool summary)
+    {
+        TauntCamera camera = new();
+
+        Step(camera, Input() with { Conditions = Taunting, ShowMatchSummary = summary });
+
+        camera.IsThirdPerson.ShouldBe(!summary);
+    }
+
+    /// <summary>`tf_tauntcam_dist` and `tf_tauntcam_speed` are read, not taken at their defaults: 600 a second is 20 a frame, to 75.</summary>
+    [Test]
+    public void CalcView_UnderTheWatchersDistanceAndSpeed_GoesByThem()
+    {
+        TauntCamera camera = new();
+        TauntCameraInput input = Input() with
+        {
+            Conditions = Taunting,
+            ConVars = static name => name switch { "tf_tauntcam_dist" => "75", "tf_tauntcam_speed" => "600", _ => null },
+        };
+
+        float[] distances = [.. Enumerable.Range(0, 5).Select(_ => Distance(Step(camera, input)))];
+
+        distances.ShouldBe([0f, 40f, 60f, 75f, 75f], 0.001f);
+    }
+
     /// <summary>`UpdateOnRemove` (`c_tf_player.cpp:4196-4206`): a new local player starts in first person, and his own taunt from nothing.</summary>
     [Test]
     public void Follow_ANewLocalPlayer_StartsAfresh()
@@ -324,5 +352,5 @@ public sealed class TauntCameraConformanceTests
 
     /// <summary>A wall across the way back, <paramref name="distance"/> units behind the eye, which a hull meets with its side.</summary>
     private static TauntCameraTrace WallBehind(float distance) =>
-        (from, to, half, _) => from.X - to.X <= distance - half ? 1f : (distance - half) / (from.X - to.X);
+        (from, to, half) => from.X - to.X <= distance - half ? 1f : (distance - half) / (from.X - to.X);
 }

@@ -47880,6 +47880,18 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
+## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
+
+*Read*: `C_TFPlayer::UpdateKillStreakEffects` (`c_tf_player.cpp`) puts a particle system at `eyeglow_R` and `eyeglow_L` of a player whose weapon has `killstreak_effect` and `killstreak_idleeffect` once his streak reaches
+`tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
+world does, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back. *Not looked at* beside TF2.
+
+## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — OPEN
+
+*Read*: `HandleTaunting` ends with `ResetGestureSlot( GESTURE_SLOT_VCD )` (`c_tf_player.cpp:5729`), and `TurnOffTauntCam_Finish` sets `m_bForceAimYaw` (`:5657`), which turns the feet to the eyes in one step
+(`multiplayer_animstate.cpp:1716-1720`). Neither is built. In his own eyes nobody sees his body from that frame on, which is all TF2 can show; from a camera the watcher places in such a demo, which TF2 has not, the gesture could run on for a
+moment. *Not looked at*: his shadow.
+
 ## B1054 — the ball in 2fort's spawn room shines far more than in TF2 (2026-12-26) — OPEN
 
 *Seen* beside TF2's film (`docs/measurements/2026-12-26-taunt-camera-beside-tf2.md`, TF2's picture 200, ours 198): `models/props_gameplay/ball001.mdl`, entity 185 of `b1042_soldier_taunt_2fort_pov.dem` at (1931, 1368, 280), is green with orange spots in TF2 and
@@ -47892,6 +47904,9 @@ cubemap is wrong. Found by B1042's pictures; not checked in an earlier version.
 frame calls each and copied with it into a snapshot. While it is out the view, his body, weapon and hats, the missing viewmodel and the ears all follow, from the one question the dead
 recorder's view already asked (`SpectatorView.Effective`); the crosshair is hidden by the taunt itself, as before. SourceTV has none: its local player is the spectator.
 
+What stops it is the world, its props and its doors (`FlameTraces.ForCamera`): neither of its two traces has `CONTENTS_MONSTER`, so no player, building or cart does (`util_shared.cpp:252-257`). A config cannot give it a cheat TF2 would refuse:
+the console keeps none while `sv_cheats` is 0 (`ConfigConsole.RefuseCheat`), and the camera reads the ConVars from there.
+
 *Settled by TF2's film* of `b1042_soldier_taunt_2fort_pov.dem` (2026-12-26): playback does not override the client's camera with the recorded view. Our film of it gives the same distances picture by picture, to 0.2 of 150
 (`docs/measurements/2026-12-26-taunt-camera-beside-tf2.md`).
 
@@ -47899,7 +47914,7 @@ What the film showed that the source alone does not say plainly:
 
 - **The way out is faster than `tf_tauntcam_speed`'s 300 units a second on a map with flags.** Each flag compass of the HUD calls the player's `CalcView` as it paints
   (`tf_hud_flagstatus.cpp:167-180`), and `CalcView` steps the camera, so 2fort's two make three steps a frame. In the film the distances are 0, 0.488, 0.851 and 1 of the settled one;
-  three steps a frame against a wall 82 units off is 0, 0.488, 0.854 and 1.
+  three steps a frame against a wall 82 units off is 0, 0.488, 0.854 (70 of 82) and 1. The film's 0.851 is read off a picture, to about 0.005.
 - **The way back is one frame**: `clamp( cur, cur, 0 )`, whose maximum is below its minimum, answers the maximum (`c_tf_player.cpp:5754`, `mathlib.h:130`).
 
 **What differs from TF2, or a demo cannot say**:
@@ -47909,7 +47924,9 @@ What the film showed that the source alone does not say plainly:
 - **A taunt equipped in a loadout slot has the watcher's inventory's item for its distance** (`c_tf_player.cpp:4914-4920`), which no demo holds: the usual 150. Of the items TF2 ships one names a distance, ten units lower.
 - **The compasses are counted by the stock HUD's rules from the game's state**, not by the HUD drawn: a HUD without them would slide out at 300 a second in TF2. Counted so that a seek steps as playing did.
 - **How far it is on its way depends on the frame rate**, as TF2's does: its steps by the compasses and its turning are by the frame. A jump into its first tenth of a second is made of frames of one tick each.
-- **Two things the way back does to his body are not built**: his taunt's gesture is dropped (`ResetGestureSlot( GESTURE_SLOT_VCD )`, `c_tf_player.cpp:5729`) and his feet turned to his view (`m_bForceAimYaw`, `:5657`). He is not drawn from that frame on.
+- **What else TF2 does as the camera goes out or back**: his taunt's gesture and his feet (B1055), and his kill streak's eyes (B1056). The visibility it works out again there for the flag he carries, for what he wears and for the weapon and
+  cosmetics of whom he watches (`:5581`, `:5666`, `:9939-9950`) is asked afresh each frame here, by `FirstPersonVisibility`, so nothing is to be done.
+- **Built from the source and held by tests, not set beside a film**: the stun, the loser's state, the high five, `m_nForceTauntCam`, medieval mode and the Halloween conditions. No demo at hand holds one of them.
 - **Not reachable by a watcher, so left out**: `cl_thirdperson` (development only), the `thirdperson` command, the camera keys and the mouse.
 
 *Before*:
