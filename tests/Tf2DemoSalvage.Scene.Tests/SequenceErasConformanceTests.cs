@@ -1,5 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -11,8 +16,8 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// includes by label (<c>virtualmodel_t::AppendSequences</c>, `studio_virtualmodel.cpp:142`), and the
 /// client resolves it against whatever model IT has. Valve later reordered some models: the 2008 sticky
 /// launcher reads <c>idle, fire, draw, …</c> and today's <c>ref, idle, fire, draw, …</c>, so the demo's
-/// <c>draw</c> (2) plays as today's <c>fire</c>. The translation takes the old index to its old LABEL
-/// and finds that label in today's model.
+/// <c>draw</c> (2) plays as today's <c>fire</c>. Today's model is put in the old order by LABEL where it is loaded,
+/// so the demo's number is its own animation again.
 ///
 /// **Where the label is gone, the ACTIVITY.** Six old labels have no sequence of that name today — the
 /// melee <c>swing</c> became <c>swing_a</c> to <c>swing_c</c> — and the activity is the key the engine
@@ -52,7 +57,7 @@ public sealed class SequenceErasConformanceTests
     /// last frame — the launcher thrust forward with no hand.
     /// </remarks>
     [Test]
-    public void Translate_The2008StickyLaunchersSequence2_IsTodaysDraw()
+    public void InOrderOf_The2008StickyLaunchersSequence2_IsTodaysDraw()
     {
         Translate(StickyLauncher2008, 2, StickyLauncherToday).ShouldBe(3);
     }
@@ -62,7 +67,7 @@ public sealed class SequenceErasConformanceTests
     /// <c>fire</c> is 1 and today's <c>fire</c> is 2, so even an unshifted-looking name moves.
     /// </remarks>
     [Test]
-    public void Translate_AnyOldSequence_IsFoundByItsLabel()
+    public void InOrderOf_AnyOldSequence_IsFoundByItsLabel()
     {
         Translate(StickyLauncher2008, 1, StickyLauncherToday).ShouldBe(2);
     }
@@ -74,7 +79,7 @@ public sealed class SequenceErasConformanceTests
     /// activity-first — their activities are unique — and this one can.
     /// </remarks>
     [Test]
-    public void Translate_ASequenceWhoseActivityIsShared_IsFoundByLabelNotActivity()
+    public void InOrderOf_ASequenceWhoseActivityIsShared_IsFoundByLabelNotActivity()
     {
         IReadOnlyList<EraSequence> knife2008 =
         [
@@ -104,7 +109,7 @@ public sealed class SequenceErasConformanceTests
     /// kept the index — or matched anything but the activity — lands on the wrong one.
     /// </remarks>
     [Test]
-    public void Translate_ALabelGoneToday_TakesTheFirstSequenceWithItsActivity()
+    public void InOrderOf_ALabelGoneToday_TakesTheFirstSequenceWithItsActivity()
     {
         IReadOnlyList<EraSequence> shovel2008 =
         [
@@ -125,28 +130,54 @@ public sealed class SequenceErasConformanceTests
         ];
 
         Translate(shovel2008, 3, shovelToday).ShouldBe(4);
+
+        // Its `swing_b` is not there to be picked by chance, which 2008 had not; the inspection, an activity 2008 had not, stands last.
+        StudioSequenceTable table = InOrder(shovel2008, shovelToday);
+        table.Count.ShouldBe(5);
+        table.At(4).ShouldBe((0, 3));
     }
 
     /// <remarks>
-    /// **Neither the name nor the activity exists today, so there is no such sequence** — −1, which is
-    /// what <c>StudioSequenceTable.At</c> answers null for. Keeping the old index would play some other
+    /// **Neither the name nor the activity exists today, so it plays the old list's number 0**, after what the engine does with a number past
+    /// the model's last (<c>SetSequence( 0 )</c>, `c_baseanimating.cpp:1967-1970`). Keeping the old index would play some other
     /// animation that nothing in the demo asked for.
     /// </remarks>
     [Test]
-    public void Translate_WhenNothingTodayAnswers_IsNoSequence()
+    public void InOrderOf_WhenNothingTodayAnswers_IsTheOldListsFirst()
     {
-        IReadOnlyList<EraSequence> old = [new("idle", "ACT_VM_IDLE"), new("gone", "ACT_GONE")];
+        IReadOnlyList<EraSequence> today = [new("ref", string.Empty), new("fire", "ACT_VM_PRIMARYATTACK"), new("idle", "ACT_VM_IDLE")];
 
-        Translate(old, 1, [new("idle", "ACT_VM_IDLE")]).ShouldBe(-1);
+        Translate([new("idle", "ACT_VM_IDLE"), new("gone", "ACT_GONE")], 1, today).ShouldBe(2);
+        Translate([new("gone", "ACT_GONE"), new("idle", "ACT_VM_IDLE")], 0, today).ShouldBe(0, "the old list's first is gone itself");
     }
 
     /// <remarks>
-    /// **An index past the old list named nothing even then**, so it names nothing now.
+    /// **What only today's model has stands after the old list**, each once, so a lookup by name still finds it and no number of the demo's is taken.
     /// </remarks>
     [Test]
-    public void Translate_AnIndexPastTheOldList_IsNoSequence()
+    public void InOrderOf_TodaysOwnSequences_StandAfterTheOldList()
     {
-        Translate(StickyLauncher2008, StickyLauncher2008.Count, StickyLauncherToday).ShouldBe(-1);
+        StudioSequenceTable table = InOrder(StickyLauncher2008, StickyLauncherToday);
+
+        table.Count.ShouldBe(StickyLauncherToday.Count);
+        table.At(StickyLauncher2008.Count).ShouldBe((0, 0), "ref, which 2008 had not");
+        table.At(StickyLauncherToday.Count).ShouldBeNull();
+    }
+
+    /// <remarks>A demo's own number is what every reader of the model gets for a name, so the client's prediction and the demo's updates agree.</remarks>
+    [Test]
+    public void OrderOf_ADemosProtocolAndClasses_GivesItsModelsLists()
+    {
+        CarriedItems before = new() { NetworkProtocol = 24 };
+        before.ServerClasses.Add("CTFPlayer");
+        CarriedItems after = new() { NetworkProtocol = 24 };
+        after.ServerClasses.UnionWith(["CTFPlayer", "CTFSpellBook"]);
+
+        Func<string, IReadOnlyList<EraSequence>?> order = SequenceEras.Shipped.OrderOf(before).ShouldNotBeNull();
+        order("models/weapons/c_models/c_scout_arms.mdl").ShouldNotBeNull()[16].Label.ShouldBe("p_draw");
+        order("models/props/crate.mdl").ShouldBeNull();
+        SequenceEras.Shipped.OrderOf(after).ShouldBeNull();
+        SequenceEras.Shipped.OrderOf([]).ShouldBeNull("no demo");
     }
 
     [Test]
@@ -154,9 +185,60 @@ public sealed class SequenceErasConformanceTests
     {
         SequenceEras eras = SequenceEras.Parse("protocol 14 2008\nera 2008\n");
 
-        eras.EraFor(14).ShouldBe("2008");
-        eras.EraFor(24).ShouldBeNull("a protocol with no line has no table");
+        eras.EraFor(14, Classes()).ShouldBe("2008");
+        eras.EraFor(24, Classes()).ShouldBeNull("a protocol with no line has no table");
     }
+
+    /// <remarks>**One protocol, two lists**: 24 was TF2's from before the change to today, so the demo's own schema says which side it is of.</remarks>
+    [Test]
+    public void Parse_AProtocolLineUntilAClass_NamesItsEraForASchemaWithoutIt()
+    {
+        SequenceEras eras = SequenceEras.Parse("protocol 24 2013 until CTFSpellBook\n");
+
+        eras.EraFor(24, Classes("CTFPlayer")).ShouldBe("2013");
+        eras.EraFor(24, Classes("CTFPlayer", "CTFSpellBook")).ShouldBeNull();
+        eras.EraFor(24, Classes()).ShouldBeNull("a demo whose schema could not be read tells nothing");
+    }
+
+    [TestCase("protocol 24 2013 until")]
+    [TestCase("protocol 24 2013 since CTFSpellBook")]
+    public void Parse_AProtocolLineHalfWritten_IsRefused(string line)
+    {
+        Should.Throw<InvalidDataException>(() => SequenceEras.Parse(line));
+    }
+
+    /// <remarks>
+    /// **Each number is one a demo of that date carries** when the weapon is taken out (the `hands-era` probe, docs/measurements/2026-12-26-hands-by-date.md): the
+    /// pistol, the shotgun, the shovel, the grenade launcher and the scattergun. The soldier's list grew by four between June and October 2011, and all moved by
+    /// one at Halloween 2013, which is today's.
+    /// </remarks>
+    [TestCase(16, "c_models/c_scout_arms", 16, "p_draw")]
+    [TestCase(16, "c_models/c_soldier_arms", 23, "draw")]
+    [TestCase(18, "c_models/c_soldier_arms", 27, "draw")]
+    [TestCase(21, "c_models/c_demo_arms", 23, "g_draw")]
+    [TestCase(22, "c_models/c_soldier_arms", 14, "s_draw")]
+    [TestCase(24, "c_models/c_scout_arms", 16, "p_draw")]
+    [TestCase(24, "c_models/c_soldier_arms", 27, "draw")]
+    [TestCase(15, "v_models/v_scattergun_scout", 0, "draw")]
+    [TestCase(15, "v_models/v_stickybomb_launcher_demo", 2, "draw")]
+    [TestCase(16, "v_models/v_stickybomb_launcher_demo", 2, "draw")]
+    public void Shipped_AWeaponTakenOut_IsItsDrawInTheDemosEra(int protocol, string model, int number, string label)
+    {
+        SequenceEras shipped = SequenceEras.Shipped;
+        string era = shipped.EraFor(protocol, Classes("CTFPlayer")).ShouldNotBeNull();
+
+        shipped.For(era, $"models/weapons/{model}.mdl").ShouldNotBeNull()[number].Label.ShouldBe(label);
+    }
+
+    /// <remarks>The control on the other side: these stood as today by then, and are read as they come.</remarks>
+    [TestCase(18, "v_models/v_scattergun_scout")]
+    [TestCase(21, "v_models/v_stickybomb_launcher_demo")]
+    public void Shipped_AWeaponAlreadyInTodaysOrder_HasNoList(int protocol, string model)
+    {
+        SequenceEras.Shipped.For(SequenceEras.Shipped.EraFor(protocol, Classes())!, $"models/weapons/{model}.mdl").ShouldBeNull();
+    }
+
+    private static HashSet<string> Classes(params string[] names) => [.. names];
 
     /// <remarks>
     /// **Looked up ignoring case and slash direction**, because a model path from the wire and one in the
@@ -192,29 +274,20 @@ public sealed class SequenceErasConformanceTests
     {
         SequenceEras shipped = SequenceEras.Shipped;
 
-        shipped.EraFor(14).ShouldBe("2008");
+        shipped.EraFor(14, Classes()).ShouldBe("2008");
         shipped.For("2008", "models/weapons/v_models/v_stickybomb_launcher_demo.mdl")![2].Label
             .ShouldBe("draw");
     }
 
     private static int Translate(
         IReadOnlyList<EraSequence> old, int sequence, IReadOnlyList<EraSequence> today) =>
-        EraSequenceTranslation.Translate(
-            old,
-            sequence,
-            label => IndexWhere(today, entry => string.Equals(entry.Label, label, StringComparison.OrdinalIgnoreCase)),
-            activity => IndexWhere(today, entry => string.Equals(entry.Activity, activity, StringComparison.OrdinalIgnoreCase)));
+        InOrder(old, today).At(sequence)?.Local ?? -1;
 
-    private static int IndexWhere(IReadOnlyList<EraSequence> list, Func<EraSequence, bool> match)
+    private static StudioSequenceTable InOrder(IReadOnlyList<EraSequence> old, IReadOnlyList<EraSequence> today)
     {
-        for (int index = 0; index < list.Count; index++)
-        {
-            if (match(list[index]))
-            {
-                return index;
-            }
-        }
+        List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups =
+            [(0, [.. today.Select(static entry => new StudioSequence(0, 0, Label: entry.Label, Activity: entry.Activity))])];
 
-        return -1;
+        return StudioSequenceTable.Merge(groups).InOrderOf(groups, old);
     }
 }

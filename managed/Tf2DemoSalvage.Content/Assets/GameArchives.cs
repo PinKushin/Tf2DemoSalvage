@@ -247,6 +247,15 @@ public sealed class GameArchives
 
     private IReadOnlyDictionary<string, byte[]>? _held;
 
+    /// <summary>This search path for a demo of an older TF2: the same files, their models' animations numbered as they were then (B380).</summary>
+    /// <param name="order">A model's list of that time by its path, null for one that did not differ; null for a demo of today's.</param>
+    /// <returns>The view; this one for null.</returns>
+    public GameArchives NumberedAs(Func<string, IReadOnlyList<EraSequence>?>? order) =>
+        order is null ? this : new(_sources) { _held = _held, SequenceOrder = order };
+
+    /// <summary>A model's animations as the open demo numbers them (<see cref="NumberedAs"/>); null reads every one as today's file has it.</summary>
+    public Func<string, IReadOnlyList<EraSequence>?>? SequenceOrder { get; private init; }
+
     /// <summary>A loose file's full path, or null when <paramref name="path"/> is rooted or resolves outside <paramref name="folder"/> (D32).</summary>
     /// <remarks>
     /// The prefix compared ends in a separator: without it `tf_custom/x` passed as inside `tf`. A rooted path is

@@ -24,6 +24,9 @@ internal sealed class TransportBar : UserControl, IPlaybackView
     /// <summary>Automation id of the scrub bar.</summary>
     public const string ScrubBarId = "ScrubBar";
 
+    /// <summary>Every digit as wide as another, so the readout and the scrub bar beside it stand still while the tick runs (the owner's idea). For the program's life.</summary>
+    private static readonly System.Drawing.Font TickFont = new("Consolas", 9f);
+
     /// <summary>Automation id of the tick readout.</summary>
     public const string TickLabelId = "TickLabel";
 
@@ -236,6 +239,7 @@ internal sealed class TransportBar : UserControl, IPlaybackView
             // it exists to report. UpdateTickLabel keeps the two in step.
             AccessibleName = "tick 0 / 0",
             Text = "tick 0 / 0",
+            Font = TickFont,
             AutoSize = true,
             Top = 12,
             Anchor = AnchorStyles.Right | AnchorStyles.Top,
@@ -251,6 +255,9 @@ internal sealed class TransportBar : UserControl, IPlaybackView
         Controls.Add(_speed);
         Controls.Add(_tick);
         Resize += (_, _) => LayoutChildren();
+
+        // It sizes itself to its text, so a longer one needs the scrub bar to make room (B1047).
+        _tick.SizeChanged += (_, _) => LayoutChildren();
 
         // One source of truth for the readout, including its starting state.
         UpdateSpeedLabel();

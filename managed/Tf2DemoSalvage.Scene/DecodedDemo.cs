@@ -5,6 +5,7 @@ using System.IO;
 
 using Microsoft.Extensions.Logging;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Logging;
@@ -53,7 +54,7 @@ public sealed record DecodedDemo(LoadedDemo Demo)
         ILogger demo,
         Action<double>? progress = null,
         ClientInterp? interp = null,
-        IModelFacts? models = null)
+        StudioModelFacts? models = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(demo);
@@ -105,7 +106,8 @@ public sealed record DecodedDemo(LoadedDemo Demo)
             Items = items,
             PreRead = preRead,
             Interpolation = preRead?.Interpolation(interp ?? new ClientInterp()),
-            Models = models,
+            // The host reads each model's animations in the order the demo numbers them (B380).
+            Models = models?.NumberedAs(SequenceEras.Shipped.OrderOf(items)),
         };
     }
 

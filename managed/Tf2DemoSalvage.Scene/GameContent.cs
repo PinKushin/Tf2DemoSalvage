@@ -368,7 +368,11 @@ public sealed class GameContent
             classes,
             archives.IsEmpty
                 ? WeaponModels.None(render)
-                : new WeaponModels(archives.Read, render) { Hands = playerClass => classes?.Hands(playerClass) })
+                : new WeaponModels(archives.Read, render)
+                {
+                    Hands = playerClass => classes?.Hands(playerClass),
+                    Has = path => archives.ReadHead(path, 4) is not null,
+                })
         {
             Surfaces = ReadSurfaces(archives, assets),
         };

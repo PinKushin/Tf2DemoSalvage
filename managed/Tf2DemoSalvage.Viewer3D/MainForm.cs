@@ -89,6 +89,12 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     /// <summary>Automation id of the playlist.</summary>
     public const string PlaylistId = "Playlist";
 
+    /// <summary>Automation id of the edge that is dragged to make the playlist wider or narrower.</summary>
+    public const string PlaylistEdgeId = "PlaylistEdge";
+
+    /// <summary>Accessible name, and id, of the View menu's dark window item.</summary>
+    public const string DarkWindowItemName = "Dark window", DarkWindowItemId = "DarkWindowMenuItem";
+
     /// <summary>Automation id of the playlist search box.</summary>
     public const string SearchId = "PlaylistSearch";
 
@@ -511,6 +517,9 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         // built here.
         _session = ViewerSession.Open(this, _transport, loggers, initialPaths, _gdi);
 
+        // Before a control has its handle, which is when it takes its colors.
+        Application.SetColorMode(_session.DarkWindow ? SystemColorMode.Dark : SystemColorMode.Classic);
+
         // A beat for an idle window, so a gap in the session's watch is the thread not running, not nothing to do (B707).
         _windowBeat.Tick += (_, _) => _windowBeat.Enabled = _session.WindowBeat();
         _windowBeat.Enabled = true;
@@ -676,8 +685,23 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
             Name = "PlaylistPanel",
             AccessibleName = "Playlist panel",
             Dock = DockStyle.Right,
-            Width = 280,
+            Width = _session.PlaylistWidth,
         };
+
+        // The edge to drag (B1048). The names get what the folders leave.
+        Splitter playlistEdge = new()
+        {
+            Name = PlaylistEdgeId,
+            AccessibleName = "Playlist edge",
+            AccessibleDescription = "Drag to make the list of demos wider or narrower.",
+            Dock = DockStyle.Right,
+            Width = 5,
+            MinSize = ViewerSession.NarrowestPlaylist,
+            MinExtra = 320,
+        };
+        playlistEdge.SplitterMoved += (_, _) => _session.SetPlaylistWidth(playlistPanel.Width);
+        _playlist.Resize += (_, _) => _playlist.Columns[0].Width = Math.Max(
+            100, _playlist.ClientSize.Width - _playlist.Columns[1].Width);
 
         // Fill before Top, for the same reason the form itself adds the viewport first.
         playlistPanel.Controls.Add(_playlist);
@@ -736,7 +760,8 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
                 // Posted for the same reason as Export: the menu closes before the dialog opens.
                 ChooseGameFolder: () => BeginInvoke(ChooseGameFolder),
                 SetVolume: _session.SetVolume,
-                SetMuteLoseFocus: _session.SetMuteLoseFocus),
+                SetMuteLoseFocus: _session.SetMuteLoseFocus,
+                SetDarkWindow: _session.SetDarkWindow),
 
             // **Our OWN custom/ folder, never `tf/custom`** (D193) — the picker lists what a player
             // imported into the program, not what is in their TF2 install.
@@ -768,6 +793,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         // settled it: play button top=666, open button top=709. A UI test now pins it, since a
         // form that was never shown has no layout for a unit test to inspect.
         Controls.Add(_viewport);
+        Controls.Add(playlistEdge);
         Controls.Add(playlistPanel);
         Controls.Add(_transport);
         Controls.Add(_actions);
@@ -780,6 +806,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         // handled separately because a MenuStrip is not hidden the same way.
         _hiddenInFullScreen.Add(_actions);
         _hiddenInFullScreen.Add(playlistPanel);
+        _hiddenInFullScreen.Add(playlistEdge);
 
         // The status strip too: 22 pixels measured on a 1080-line display, and full screen means
         // the map gets the display. What the status line says is not worth a band across it, and

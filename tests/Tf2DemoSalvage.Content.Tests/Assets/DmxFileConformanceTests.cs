@@ -81,20 +81,43 @@ public sealed class DmxFileConformanceTests
             .. BitConverter.GetBytes(2.5f), .. BitConverter.GetBytes(3.5f)];
 
         byte[] file = Build(
-            ["DmeParticleOperator", "curve"],
+            ["DmeParticleOperator", "curve", "radius"],
             [(TypeIndex: 0, Name: "fade", Attributes: new (int, byte, byte[])[]
             {
                 (1, (byte)DmxAttributeType.Real + 14, payload),
+                (2, (byte)DmxAttributeType.Real, BitConverter.GetBytes(7.5f)),
             })]);
 
         IReadOnlyList<DmxElement> elements = DmxFile.Read(file);
 
-        DmxValue curve = elements[0].Attributes["curve"];
+        elements[0].Attributes["curve"].Number.ShouldBe(3d, "how many it holds");
+        elements[0].Attributes["radius"].Number.ShouldBe(7.5d, "what follows the array is read from its end");
+    }
 
-        curve.Numbers.ShouldNotBeNull();
-        curve.Numbers.Count.ShouldBe(3);
-        curve.Numbers[0].ShouldBe(1.5d, 0.0001d);
-        curve.Numbers[2].ShouldBe(3.5d, 0.0001d);
+    /// <remarks>A length near the largest int went round past the file's end and read before its start (D32).</remarks>
+    [Test]
+    public void Read_ABlobLongerThanAnyFile_EndsThere()
+    {
+        byte[] file = Build(
+            ["DmeElement", "blob"],
+            [(TypeIndex: 0, Name: "one", Attributes: new (int, byte, byte[])[] { (1, (byte)DmxAttributeType.Void, BitConverter.GetBytes(int.MaxValue)) })]);
+
+        DmxFile.Read(file).ShouldHaveSingleItem().Attributes.ShouldBeEmpty();
+    }
+
+    /// <remarks>A run of zeros packs to a thousandth in a map, so an array of a million bytes must not become eight million (D32, B1045).</remarks>
+    [Test]
+    public void Read_AnArrayOfAMillionFlags_TakesNoRoomForThem()
+    {
+        const int Count = 1_000_000;
+        byte[] file = Build(
+            ["DmeElement", "flags"],
+            [(TypeIndex: 0, Name: "one", Attributes: new (int, byte, byte[])[] { (1, (byte)DmxAttributeType.Boolean + 14, [.. BitConverter.GetBytes(Count), .. new byte[Count]]) })]);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        DmxFile.Read(file)[0].Attributes["flags"].Number.ShouldBe(Count);
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(100_000);
     }
 
     [Test]
@@ -162,6 +185,19 @@ public sealed class DmxFileConformanceTests
         elements.Count.ShouldBe(1);
         elements[0].Name.ShouldBe("fade");
         elements[0].Attributes.ShouldNotContainKey("radius");
+    }
+
+    /// <remarks>The lists were made as long as the count said before anything was read: a file of a hundred bytes could take gigabytes (D32).</remarks>
+    [Test]
+    public void Read_MoreElementsThanTheFileCouldHold_IsRefusedWithoutRoomForThem()
+    {
+        byte[] file = Build(["DmeElement"], []);
+        BitConverter.GetBytes(10_000_000).CopyTo(file, file.Length - sizeof(int));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        DmxFile.Read(file).ShouldBeEmpty();
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(1_000_000);
     }
 
     /// <summary>Writes a binary DMX file in the layout measured from TF2's own particle files.</summary>
