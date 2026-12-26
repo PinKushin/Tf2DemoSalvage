@@ -47833,7 +47833,9 @@ are. **Fix shape**: `ProbeInstall` takes the demo and asks `Installed`; each pro
 copy on the owner's machine in another version only, so those demos are drawn on the wrong one with B894's notice. Among them
 two of `cp_badlands` (165 demos), `cp_granary` (76) and `cp_process_final` (49), and January 2021's `cp_snakewater_final1`;
 summer 2021's, whose demos were not in lcor yet, makes 46.
-**Nobody has looked for them yet.** Where to look: period TF2 builds, old FastDL servers and their archived copies, and Steam by
+**All seven known versions of `cp_snakewater_final1` are hosted since 2026-12-25** (`ShippedMaps`), six of them from an archive a beta tester passed on.
+*Measured* by the probe that day, eight demos in lcor get their own map by it: six on revision 2917 and two on 2363.
+**Nobody has looked for the others yet.** Where to look: period TF2 builds, old FastDL servers and their archived copies, and Steam by
 manifest (B894's note on D161). A file found goes on `ShippedMaps`' list after the owner approves it (D299).
 
 ## B893 — the `res`, `scheme` and `hud` probes do not read the viewer's chosen HUD (2026-11-27) — OPEN

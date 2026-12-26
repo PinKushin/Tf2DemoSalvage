@@ -12718,6 +12718,15 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
 
+## D301 — every map version found is kept and hosted, whether or not a demo here needs it (2026-12-25)
+
+**The owner, 2026-12-25**, when the lead was sorting a found archive of `cp_snakewater_final1` by which versions our own demos
+recorded: *"we need them all, just because we dont have a demo on one, doesnt mean we dont need it"*. Shown the six files by name,
+size and date: *"and yes to upload"*.
+
+**In force.** Our demos are a sample; a user's demo can be on any version. So a version found is hosted (D299), the one TF2 ships today too,
+because Valve replaces it without keeping it. The owner still approves each upload by name.
+
 ## D300 — the export feeds a video editor and is not one; its five steps (2026-12-24)
 
 **The owner, 2026-12-24**, shown what makers of frag videos use now: *"I kinda would like this to be mostly all in one, but i mean
