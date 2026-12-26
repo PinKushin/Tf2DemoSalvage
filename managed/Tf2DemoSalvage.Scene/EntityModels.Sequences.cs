@@ -9,12 +9,12 @@ namespace Tf2DemoSalvage.Scene;
 public sealed partial class EntityModelSet
 {
     /// <summary>
-    /// The content era of the demo being drawn, from its network protocol; null reads every sequence
-    /// number against today's models (B380, D160).
+    /// The content era of the demo being drawn, from its network protocol and its schema; null reads every
+    /// sequence number against today's models (B380, D160).
     /// </summary>
     /// <remarks>
-    /// Set when a demo opens, like the rest of the per-demo state, and left null for a protocol the
-    /// table has no era for — 24 today, until snapshots from 2013 onward are in.
+    /// Set when a demo opens, like the rest of the per-demo state, and left null for a demo the table has
+    /// no era for: one from Halloween 2013 or later.
     /// </remarks>
     public string? SequenceEra { get; set; }
 

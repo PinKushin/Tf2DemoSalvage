@@ -234,6 +234,19 @@ public sealed class DemoPreReadConformanceTests
             [("ParticleEffectNames", "healthgained_red"), ("decalprecache", "decals/scorch1"), ("soundprecache", "weapons/a.wav")]);
     }
 
+    /// <remarks>What says which TF2 wrote a demo of protocol 24, which spans 2013 to today (B380).</remarks>
+    [Test]
+    public void Read_ADemosSchema_GivesItsServerClasses()
+    {
+        DemoPreRead read = DemoPreRead.Read(SyntheticDemo.AsRecorded(
+            SyntheticDemo.DefaultProtocol,
+            SyntheticDemo.DataTables(SyntheticBeam.Schema()),
+            Full(SyntheticViews.Packet(6, (6f, 0f, 0f)))));
+
+        read.ServerClasses.ShouldBe(["CBeam"]);
+        DemoPreRead.Read(Demo(SyntheticViews.Packet(6, (6f, 0f, 0f)))).ServerClasses.ShouldBeEmpty();
+    }
+
     private static int[] PacketTicks(DemoPreRead read) =>
         [.. read.ViewCommands.Where(static command => command.Type == DemoCommandType.Packet).Select(static command => command.Tick)];
 

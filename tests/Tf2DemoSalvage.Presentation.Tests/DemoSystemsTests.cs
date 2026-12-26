@@ -201,6 +201,22 @@ public sealed class DemoSystemsTests
         ((DemoMoments)moments.Source!).Jumps!().ShouldBe(2);
     }
 
+    /// <summary>A demo's own schema says which era its animation numbers are of (B380): this one has no class of after Halloween 2013.</summary>
+    [Test]
+    public void Bind_ADemoFromBeforeTheSpellbook_ReadsItsNumbersAs2013s()
+    {
+        byte[] demo = SyntheticProp.DemoWithMotion((0, 1000, 1000, 0f, true));
+        MomentScene scene = Scene();
+        MomentPresenter moments = Moments(scene);
+        using DemoPlayback playback = new(
+            SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false), 0.25);
+
+        Systems(moment: scene, moments: moments)
+            .Bind(scene, moments, Appearances(), Hosted.On(demo, playback), SyntheticDemo.DefaultProtocol);
+
+        scene.SequenceEra.ShouldBe("2013");
+    }
+
     /// <summary>
     /// The moment source is handed the install's own item skins, which a corpse's gear is drawn with (B1002). The archives
     /// open after the demo is bound, so the control is the same source asked before.

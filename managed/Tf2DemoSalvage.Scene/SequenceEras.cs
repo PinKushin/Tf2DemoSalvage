@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -22,21 +23,26 @@ public readonly record struct EraSequence(string Label, string Activity);
 /// what this carries: labels and activities, never Valve's meshes or animation data (D160).
 ///
 /// **Which era a demo belongs to comes from its network protocol**, by the table's own
-/// <c>protocol</c> lines. A protocol with no line — 24, which runs from 2013 to today — has no table
-/// yet, and its demos are read against today's files as before.
+/// <c>protocol</c> lines, and where one protocol spans a change, as 24 does from 2013 to today, from a
+/// server class its schema has only after it. A demo no line names is read against today's files.
 /// </remarks>
 public sealed class SequenceEras
 {
-    private const string ResourceName = "Tf2DemoSalvage.Scene.sequence-eras.txt";
+    private static readonly string[] ResourceNames =
+    [
+        "Tf2DemoSalvage.Scene.sequence-eras.txt",
+        "Tf2DemoSalvage.Scene.sequence-eras-2011.txt",
+        "Tf2DemoSalvage.Scene.sequence-eras-2013.txt",
+    ];
 
     private static readonly Lazy<SequenceEras> ShippedTable = new(LoadShipped);
 
-    private readonly Dictionary<int, string> _eraByProtocol;
+    private readonly Dictionary<int, (string Era, string? Until)> _eraByProtocol;
 
     private readonly Dictionary<string, Dictionary<string, IReadOnlyList<EraSequence>>> _models;
 
     private SequenceEras(
-        Dictionary<int, string> eraByProtocol,
+        Dictionary<int, (string Era, string? Until)> eraByProtocol,
         Dictionary<string, Dictionary<string, IReadOnlyList<EraSequence>>> models)
     {
         _eraByProtocol = eraByProtocol;
@@ -56,7 +62,7 @@ public sealed class SequenceEras
     {
         ArgumentNullException.ThrowIfNull(text);
 
-        Dictionary<int, string> eraByProtocol = [];
+        Dictionary<int, (string Era, string? Until)> eraByProtocol = [];
         Dictionary<string, Dictionary<string, IReadOnlyList<EraSequence>>> models =
             new(StringComparer.OrdinalIgnoreCase);
 
@@ -80,15 +86,15 @@ public sealed class SequenceEras
                 // Stryker disable all : a mutant that empties the guard body leaves 'protocol'
                 // unassigned below (CS0165), and Safe Mode then drops every mutation in this
                 // method — B410.
-                if (words.Length != 3 ||
+                if (words is not [_, _, _] and not [_, _, _, "until", _] ||
                     !int.TryParse(words[1], NumberStyles.None, CultureInfo.InvariantCulture, out int protocol))
                 {
-                    throw new InvalidDataException($"Line {number} is not 'protocol <number> <era>': {line}");
+                    throw new InvalidDataException($"Line {number} is not 'protocol <number> <era> [until <class>]': {line}");
                 }
 
                 // Stryker restore all
 
-                eraByProtocol[protocol] = words[2];
+                eraByProtocol[protocol] = (words[2], words.Length > 3 ? words[4] : null);
                 continue;
             }
 
@@ -131,11 +137,20 @@ public sealed class SequenceEras
         return new SequenceEras(eraByProtocol, models);
     }
 
-    /// <summary>The era a demo's network protocol selects, or null when the table has none for it.</summary>
+    /// <summary>The era a demo was recorded in, or null when the table has none for it: today's.</summary>
     /// <param name="networkProtocol">The protocol the demo's header declares.</param>
+    /// <param name="serverClasses">The names of its schema's server classes (<c>dem_datatables</c>).</param>
     /// <returns>The era's name, or null.</returns>
-    public string? EraFor(int networkProtocol) =>
-        _eraByProtocol.TryGetValue(networkProtocol, out string? era) ? era : null;
+    /// <exception cref="ArgumentNullException"><paramref name="serverClasses"/> is null.</exception>
+    public string? EraFor(int networkProtocol, IReadOnlySet<string> serverClasses)
+    {
+        ArgumentNullException.ThrowIfNull(serverClasses);
+
+        return _eraByProtocol.TryGetValue(networkProtocol, out (string Era, string? Until) line) &&
+            (line.Until is null || !serverClasses.Contains(line.Until))
+                ? line.Era
+                : null;
+    }
 
     /// <summary>A model's sequence list in an era, or null when it did not differ from today's.</summary>
     /// <param name="era">The era's name.</param>
@@ -161,13 +176,17 @@ public sealed class SequenceEras
 
     private static SequenceEras LoadShipped()
     {
-        using Stream stream = typeof(SequenceEras).Assembly.GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidOperationException(
-                $"{ResourceName} is not embedded in {typeof(SequenceEras).Assembly.GetName().Name}.");
+        StringBuilder text = new();
 
-        using StreamReader reader = new(stream);
+        foreach (string name in ResourceNames)
+        {
+            using Stream stream = typeof(SequenceEras).Assembly.GetManifestResourceStream(name)
+                ?? throw new InvalidOperationException($"{name} is not embedded in {typeof(SequenceEras).Assembly.GetName().Name}.");
+            using StreamReader reader = new(stream);
+            text.Append(reader.ReadToEnd()).Append('\n');
+        }
 
-        return Parse(reader.ReadToEnd());
+        return Parse(text.ToString());
     }
 }
 

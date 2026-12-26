@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -154,9 +155,59 @@ public sealed class SequenceErasConformanceTests
     {
         SequenceEras eras = SequenceEras.Parse("protocol 14 2008\nera 2008\n");
 
-        eras.EraFor(14).ShouldBe("2008");
-        eras.EraFor(24).ShouldBeNull("a protocol with no line has no table");
+        eras.EraFor(14, Classes()).ShouldBe("2008");
+        eras.EraFor(24, Classes()).ShouldBeNull("a protocol with no line has no table");
     }
+
+    /// <remarks>**One protocol, two lists**: 24 was TF2's from before the change to today, so the demo's own schema says which side it is of.</remarks>
+    [Test]
+    public void Parse_AProtocolLineUntilAClass_NamesItsEraForASchemaWithoutIt()
+    {
+        SequenceEras eras = SequenceEras.Parse("protocol 24 2013 until CTFSpellBook\n");
+
+        eras.EraFor(24, Classes("CTFPlayer")).ShouldBe("2013");
+        eras.EraFor(24, Classes("CTFPlayer", "CTFSpellBook")).ShouldBeNull();
+    }
+
+    [TestCase("protocol 24 2013 until")]
+    [TestCase("protocol 24 2013 since CTFSpellBook")]
+    public void Parse_AProtocolLineHalfWritten_IsRefused(string line)
+    {
+        Should.Throw<InvalidDataException>(() => SequenceEras.Parse(line));
+    }
+
+    /// <remarks>
+    /// **Each number is one a demo of that date carries** when the weapon is taken out (the `hands-era` probe, docs/measurements/2026-12-26-hands-by-date.md): the
+    /// pistol, the shotgun, the shovel, the grenade launcher and the scattergun. The soldier's list grew by four between June and October 2011, and all moved by
+    /// one at Halloween 2013, which is today's.
+    /// </remarks>
+    [TestCase(16, "c_models/c_scout_arms", 16, "p_draw")]
+    [TestCase(16, "c_models/c_soldier_arms", 23, "draw")]
+    [TestCase(18, "c_models/c_soldier_arms", 27, "draw")]
+    [TestCase(21, "c_models/c_demo_arms", 23, "g_draw")]
+    [TestCase(22, "c_models/c_soldier_arms", 14, "s_draw")]
+    [TestCase(24, "c_models/c_scout_arms", 16, "p_draw")]
+    [TestCase(24, "c_models/c_soldier_arms", 27, "draw")]
+    [TestCase(15, "v_models/v_scattergun_scout", 0, "draw")]
+    [TestCase(15, "v_models/v_stickybomb_launcher_demo", 2, "draw")]
+    [TestCase(16, "v_models/v_stickybomb_launcher_demo", 2, "draw")]
+    public void Shipped_AWeaponTakenOut_IsItsDrawInTheDemosEra(int protocol, string model, int number, string label)
+    {
+        SequenceEras shipped = SequenceEras.Shipped;
+        string era = shipped.EraFor(protocol, Classes("CTFPlayer")).ShouldNotBeNull();
+
+        shipped.For(era, $"models/weapons/{model}.mdl").ShouldNotBeNull()[number].Label.ShouldBe(label);
+    }
+
+    /// <remarks>The control on the other side: these stood as today by then, and are read as they come.</remarks>
+    [TestCase(18, "v_models/v_scattergun_scout")]
+    [TestCase(21, "v_models/v_stickybomb_launcher_demo")]
+    public void Shipped_AWeaponAlreadyInTodaysOrder_HasNoList(int protocol, string model)
+    {
+        SequenceEras.Shipped.For(SequenceEras.Shipped.EraFor(protocol, Classes())!, $"models/weapons/{model}.mdl").ShouldBeNull();
+    }
+
+    private static HashSet<string> Classes(params string[] names) => [.. names];
 
     /// <remarks>
     /// **Looked up ignoring case and slash direction**, because a model path from the wire and one in the
@@ -192,7 +243,7 @@ public sealed class SequenceErasConformanceTests
     {
         SequenceEras shipped = SequenceEras.Shipped;
 
-        shipped.EraFor(14).ShouldBe("2008");
+        shipped.EraFor(14, Classes()).ShouldBe("2008");
         shipped.For("2008", "models/weapons/v_models/v_stickybomb_launcher_demo.mdl")![2].Label
             .ShouldBe("draw");
     }

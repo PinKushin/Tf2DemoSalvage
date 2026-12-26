@@ -4,6 +4,7 @@ using System.Linq;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -57,6 +58,11 @@ public sealed class DemoPreRead
     /// (<see cref="PrecacheArrivals.AtLevelLoad"/>).
     /// </remarks>
     public IReadOnlyList<PrecacheArrival> Precached { get; private init; } = [];
+
+    /// <summary>
+    /// The names of the server's classes (<c>dem_datatables</c>): which TF2 wrote the demo, where one protocol spans years (B380).
+    /// </summary>
+    public IReadOnlySet<string> ServerClasses { get; private init; } = new HashSet<string>();
 
     /// <summary>Whether `svc_ServerInfo` said SourceTV: `engine->IsHLTV()`.</summary>
     public bool IsSourceTv { get; private init; }
@@ -125,9 +131,15 @@ public sealed class DemoPreRead
         bool stopped = false;
         PrecacheArrivals arrivals = new();
         List<PrecacheArrival> precached = [];
+        HashSet<string> classes = [];
 
         foreach (DemoCommand command in DemoPacketReader.ReadAhead(commands))
         {
+            if (command.Type == DemoCommandType.DataTables)
+            {
+                classes.UnionWith(SendTableParser.Parse(command.Payload.Span, (ushort)networkProtocol).ServerClasses.Select(static found => found.ClassName));
+            }
+
             if (command.Type == DemoCommandType.Packet)
             {
                 ticks.NotePacket(command.Tick);
@@ -215,7 +227,7 @@ public sealed class DemoPreRead
         return new DemoPreRead(views, changes)
         {
             IntervalPerTick = interval, IsSourceTv = sourceTv, MaxClients = maxClients, Precached = precached,
-            StopTick = stopTick, ReadAFullSnapshot = ticks.SignonFull,
+            StopTick = stopTick, ReadAFullSnapshot = ticks.SignonFull, ServerClasses = classes,
         };
 
         // Each player's spray, under the table that names it, so what the watcher's own TF2 holds of them loads with the map.

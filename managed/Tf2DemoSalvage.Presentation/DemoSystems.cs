@@ -248,9 +248,9 @@ public sealed class DemoSystems
         ArgumentNullException.ThrowIfNull(moments);
         ArgumentNullException.ThrowIfNull(appearances);
 
-        // **Which era's sequence lists the demo's numbers index** (B380, D160), from its protocol.
-        // Null for a protocol the shipped table has no era for, which reads against today's models.
-        moment.SequenceEra = demo is null ? null : SequenceEras.Shipped.EraFor(protocol);
+        // **Which era's sequence lists the demo's numbers index** (B380, D160), from its protocol and its schema.
+        // Null where the shipped table has no era for it, which reads against today's models.
+        moment.SequenceEra = demo is null ? null : SequenceEras.Shipped.EraFor(protocol, demo.ServerClasses);
         // What `modelinfo->GetModelIndex` finds by a tick, for a draw-time model swap such as the TF2VRH's (D283 group D).
         moment.ModelTables = demo is null ? null : MomentScene.FirstModelArrivals(demo.Precached);
         // **The recorder's prediction** (D205), against the map the viewer has loaded, asked per frame: the host predicts its

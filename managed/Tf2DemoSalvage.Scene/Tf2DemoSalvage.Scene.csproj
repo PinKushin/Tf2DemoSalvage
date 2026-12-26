@@ -78,7 +78,7 @@
     own data and has to travel with it to a machine that has no old install.
   -->
   <ItemGroup>
-    <EmbeddedResource Include="Data\sequence-eras.txt" LogicalName="Tf2DemoSalvage.Scene.sequence-eras.txt" />
+    <EmbeddedResource Include="Data\sequence-eras*.txt" LogicalName="Tf2DemoSalvage.Scene.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
