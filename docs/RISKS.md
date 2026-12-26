@@ -47322,6 +47322,8 @@ was, the engine's own answer when that lookup is null, and a demo carries no inv
 watcher's vision cvars** — `tf_spectate_pyrovision`, `tf_romevision_opt_in`, `tf_replay_pyrovision` — taken at their
 defaults (0) in the weapon vision flags as in `VisionVisibility`.
 
+**Narrowed by B1042 (2026-12-26)**: the recorder's own `input->CAM_IsThirdPerson()` is read now, and `ThirdPersonSwitch`'s `UpdateModelIndex` runs as his taunt camera leaves and returns.
+
 **Narrowed again by B873 review 4 (2026-11-27, `fix/b873-r4`).** Review 3's "only what a demo cannot answer" list held two
 items that ARE on the wire, and one the viewer can answer:
 
@@ -47878,15 +47880,39 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
-## B1042 — a recorder's taunt is watched from inside his head: there is no taunt camera (2026-12-25) — OPEN
+## B1042 — a recorder's taunt was watched from inside his head: there was no taunt camera (2026-12-25) — FIXED (branch `fix/b1042-taunt-camera`)
+
+**Built** (2026-12-26): `TauntCamera`, the engine's `HandleTaunting`, `TauntCamInterpolation`, `CInput` and `CThirdPersonManager` as one state machine, stepped by `DemoHost` where TF2's
+frame calls each and copied with it into a snapshot. While it is out the view, his body, weapon and hats, the missing viewmodel and the ears all follow, from the one question the dead
+recorder's view already asked (`SpectatorView.Effective`); the crosshair is hidden by the taunt itself, as before. SourceTV has none: its local player is the spectator.
+
+*Settled by TF2's film* of `b1042_soldier_taunt_2fort_pov.dem` (2026-12-26): playback does not override the client's camera with the recorded view.
+
+What the film showed that the source alone does not say plainly:
+
+- **The way out is faster than `tf_tauntcam_speed`'s 300 units a second on a map with flags.** Each flag compass of the HUD calls the player's `CalcView` as it paints
+  (`tf_hud_flagstatus.cpp:167-180`), and `CalcView` steps the camera, so 2fort's two make three steps a frame. In the film the distances are 0, 0.488, 0.851 and 1 of the settled one;
+  three steps a frame against a wall 82 units off is 0, 0.488, 0.854 and 1.
+- **The way back is one frame**: `clamp( cur, cur, 0 )`, whose maximum is below its minimum, answers the maximum (`c_tf_player.cpp:5754`, `mathlib.h:130`).
+
+**What differs from TF2, or a demo cannot say**:
+
+- **In every level but the first that a TF2 plays, its camera is 25 units higher**: `CThirdPersonManager::Init`, at a level's end, sets `m_flUpOffset` (`cam_thirdperson.cpp:64`), and nothing in this camera's path clears it. Which
+  level it is belongs to the TF2 watching, not to the demo. Always the first level's here, as in the film.
+- **A taunt equipped in a loadout slot has the watcher's inventory's item for its distance** (`c_tf_player.cpp:4914-4920`), which no demo holds: the usual 150. Of the items TF2 ships one names a distance, ten units lower.
+- **The compasses are counted by the stock HUD's rules from the game's state**, not by the HUD drawn: a HUD without them would slide out at 300 a second in TF2. Counted so that a seek steps as playing did.
+- **How far it is on its way depends on the frame rate**, as TF2's does: its steps by the compasses and its turning are by the frame. A jump into its first tenth of a second is made of frames of one tick each.
+- **Two things the way back does to his body are not built**: his taunt's gesture is dropped (`ResetGestureSlot( GESTURE_SLOT_VCD )`, `c_tf_player.cpp:5729`) and his feet turned to his view (`m_bForceAimYaw`, `:5657`). He is not drawn from that frame on.
+- **Not reachable by a watcher, so left out**: `cl_thirdperson` (development only), the `thirdperson` command, the camera keys and the mouse.
+
+*Before*:
 
 *Read*: in a point-of-view demo TF2 plays the recorder's own client, whose `C_TFPlayer::HandleTaunting` (`c_tf_player.cpp:5677-5739`) turns his
 camera to outside him with `TurnOnTauntCam`, and back with `TurnOffTauntCam`, `TauntCamInterpolation` moving it between the two. It is on while he
 taunts, is stunned under control, has lost the round, waits for a high five or has `m_nForceTauntCam`, and under the bomb head, giant, tiny,
 ghost, kart, melee-only and swimming curse conditions. `tf_taunt_first_person` turns it off.
 
-Here his view stays in his eyes through all of them. Noted as not built under B989 and B882, and found again in B1032's review.
-**Not established**: whether TF2's demo playback overrides it with the recorded view, which a film of TF2 on a point-of-view demo with a taunt settles.
+Here his view stayed in his eyes through all of them. Noted as not built under B989 and B882, and found again in B1032's review.
 
 ## B1041 — an old demo's weapon that today's TF2 no longer ships is drawn as Valve's ERROR sign (2026-12-25) — OPEN, gated parts merge (D278)
 

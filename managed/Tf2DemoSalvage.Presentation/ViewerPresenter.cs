@@ -1758,6 +1758,14 @@ public sealed partial class ViewerPresenter : IDisposable
 
                     FlameTrace = host => _loaded?.Shots is { } shots ? FlameTraces.Through(shots, host) : null,
 
+                    // The taunt camera (B1042): what stops it, a taunt item's own distances, and the HUD compasses that step it again.
+                    CameraTrace = host => _loaded?.Shots is { } around ? FlameTraces.ForCamera(around, host) : null,
+                    ItemTauntCamera = definition => _game?.Weapons.Items?.TauntCamera(definition) ?? default,
+                    PaintedCalcViews = host => host is { Frame: { } painted, Entities: { } held } && held.Get(held.LocalPlayer) is { } watched
+                        ? Scene.Hud.TfHudFlagObjectives.PaintedCompasses(
+                            painted, watched, _demoSystems.ClientConVars?.Invoke(ViewerSettings.DrawHudCommand) is not { } drawn || Core.Net.ConVarNumber.GetBool(drawn))
+                        : 0,
+
                     // What a projectile's trail is chosen by as it is made (B1025). Read per projectile: the install and the map can
                     // arrive after the demo.
                     PlayerAttribute = (player, name) =>

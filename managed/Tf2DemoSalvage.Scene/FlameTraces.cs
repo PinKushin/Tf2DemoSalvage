@@ -34,11 +34,37 @@ public static class FlameTraces
         return Through(at, DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing, BulletSolids.Standing(host));
     }
 
+    /// <summary>
+    /// The taunt camera's two traces (B1042): one of `COLLISION_GROUP_DEBRIS` as a flame's, and `PositionCamera`'s of
+    /// `COLLISION_GROUP_NONE` (`cam_thirdperson.cpp:165-166`), which a building stops too. Neither's mask holds `CONTENTS_MONSTER`, so no
+    /// player stops either.
+    /// </summary>
+    /// <param name="at">What to trace against.</param>
+    /// <param name="host">The host.</param>
+    /// <returns>The trace.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static TauntCameraTrace ForCamera(ShotWorld at, DemoHost host)
+    {
+        ArgumentNullException.ThrowIfNull(at);
+        ArgumentNullException.ThrowIfNull(host);
+
+        return ForCamera(at, DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing, BulletSolids.Standing(host));
+    }
+
     /// <summary>The same, over solid entities a test can supply.</summary>
-    internal static Func<Vector3, Vector3, float, FlameHit?> Through(ShotWorld at, IReadOnlyList<SolidBrush> doors, IReadOnlyList<SceneProp> props)
+    internal static TauntCameraTrace ForCamera(ShotWorld at, IReadOnlyList<SolidBrush> doors, IReadOnlyList<SceneProp> props)
+    {
+        Func<Vector3, Vector3, float, FlameHit?> debris = Through(at, doors, props);
+        Func<Vector3, Vector3, float, FlameHit?> any = Through(at, doors, props, debris: false);
+        return (from, to, half, asDebris) => (asDebris ? debris : any)(from, to, half)?.Fraction ?? 1f;
+    }
+
+    /// <summary>The same, over solid entities a test can supply.</summary>
+    internal static Func<Vector3, Vector3, float, FlameHit?> Through(
+        ShotWorld at, IReadOnlyList<SolidBrush> doors, IReadOnlyList<SceneProp> props, bool debris = true)
     {
         List<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids =
-            [.. BulletSolids.Of(props, Nobody, spared: null).Where(static solid => solid.Prop.Collision?.CollisionGroup is Ungrouped or PushAway)];
+            [.. BulletSolids.Of(props, Nobody, spared: null).Where(solid => !debris || solid.Prop.Collision?.CollisionGroup is Ungrouped or PushAway)];
 
         return (from, to, half) =>
         {

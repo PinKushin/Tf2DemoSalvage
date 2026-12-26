@@ -94,6 +94,18 @@ public sealed class CameraPresenterTests
         window.Names.ShouldBe([nameof(ICameraView.CameraChanged)]);
     }
 
+    /// <summary>The ears are at the camera drawn through (B1042): behind a player they were at the free camera, left at the map's middle.</summary>
+    [Test]
+    public void Ears_BehindAPlayer_AreAtTheChaseCameraAndNobodys()
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+        camera.EnterCamera(CameraMode.ThirdPerson);
+
+        camera.Ears()!.Origin.ShouldBe(camera.ViewCameraNow(0d).Origin);
+        camera.Ears()!.Origin.ShouldNotBe(camera.FreeLookCamera().Origin);
+        camera.EarsIn().ShouldBeNull("a SourceTV watcher's own entity is not the player he follows");
+    }
+
     [Test]
     public void CycleCameraMode_FromFree_GoesThroughTheEyesThenTheChaseThenBack()
     {

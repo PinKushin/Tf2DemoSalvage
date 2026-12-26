@@ -446,7 +446,16 @@ internal static class SyntheticPlayer
     /// <param name="playerSlot">The recording's slot, 0 for the player's own.</param>
     /// <param name="states">One entry per snapshot: the tick, the <c>m_nPlayerCond</c> word and the list's bits.</param>
     public static byte[] DemoOfConditionListOverTicks(
-        float intervalPerTick, byte playerSlot, params (int Tick, int Conditions, int List)[] states)
+        float intervalPerTick, byte playerSlot, params (int Tick, int Conditions, int List)[] states) =>
+        DemoOfConditionListOverTicks(intervalPerTick, playerSlot, sourceTv: true, states);
+
+    /// <inheritdoc cref="DemoOfConditionListOverTicks(float, byte, ValueTuple{int, int, int}[])"/>
+    /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
+    /// <param name="playerSlot">The recording's slot, 0 for the player's own.</param>
+    /// <param name="sourceTv">Whether <c>svc_ServerInfo</c> says SourceTV recorded it.</param>
+    /// <param name="states">One entry per snapshot: the tick, the <c>m_nPlayerCond</c> word and the list's bits.</param>
+    public static byte[] DemoOfConditionListOverTicks(
+        float intervalPerTick, byte playerSlot, bool sourceTv, params (int Tick, int Conditions, int List)[] states)
     {
         ArgumentNullException.ThrowIfNull(states);
 
@@ -457,7 +466,7 @@ internal static class SyntheticPlayer
         List<DemoCommand> commands =
         [
             SyntheticDemo.Packet(
-                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick, playerSlot: playerSlot)),
+                SyntheticDemo.DefaultProtocol, 0, ServerInfo(intervalPerTick, playerSlot: playerSlot, sourceTv: sourceTv)),
             SyntheticDemo.DataTables(schema),
         ];
 

@@ -40,7 +40,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (`PlaybackPresenter.MaximumFrameSeconds`, B931), so a frame time reaching here is already capped.
 /// </para>
 /// </remarks>
-public sealed class DemoHost : IDisposable
+public sealed partial class DemoHost : IDisposable
 {
     /// <summary>`cl_clockdrift_max_ms`'s default (<see cref="ClientClock"/>).</summary>
     private const float ClockDriftMaxMs = 150f;
@@ -344,7 +344,7 @@ public sealed class DemoHost : IDisposable
     private (string? Model, bool World) WeaponModel(ClientEntity entity, EntityState state, IReadOnlyList<DecodedProperty> received)
     {
         int? owner = _table!.Resolve(state.WeaponOwnerHandle());
-        bool firstPerson = TfWeaponModels.OwnerInFirstPerson(owner, _table, _playerSlot, _isSourceTv);
+        bool firstPerson = InFirstPerson(owner);
         if (Entities?.Install?.Invoke() is not { } install || Props is not { Weapons.Step: not null })
         {
             return (null, !firstPerson);
@@ -780,6 +780,9 @@ public sealed class DemoHost : IDisposable
         // `DataChanged(created)` has not run yet: its farz is 0, which `GetZFar` does not take (`view.cpp:609-615`).
         float farZ = TryLocal(out _) && Entities!.Get(_playerSlot + 1) is { DataChangeEventCreated: false } ? _fog.Current.FarZ : 0;
         FogFarZ = farZ > 0 ? farZ : null;
+
+        // `input->CAM_Think()` (`:2179`) before it, and its own `CalcView` and `OverrideView` (B1042).
+        StepCamera();
         Entities?.UpdateClientSideAnimations(frame, FrameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
 
         // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )`, then
@@ -805,7 +808,14 @@ public sealed class DemoHost : IDisposable
                 (flags.With(LocalVisionFlags.IsTrue(seeing.ClientConVars?.Invoke(LocalVisionFlags.SpectatePyrovision))).Vision & VisionModels.PyroFlag) != 0;
         }
 
+        (bool cameraChanged, bool tauntChanged) = Entities?.Get(_playerSlot + 1) is { DataChangeEventQueued: true } updated
+            ? (true, updated.TauntItemChanged)
+            : default;
         Entities?.ProcessOnDataChangedEvents(frame.CurTime, _received ??= ReceivedOf);
+        if (cameraChanged)
+        {
+            CameraDataChanged(tauntChanged);
+        }
 
         // `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` in the same queue (`cdll_client_int.cpp:2194`): each corpse this
         // frame's packets created, from the player as they all left him (`c_tf_player.cpp:1157-1266`). TF2 builds none created
@@ -871,6 +881,8 @@ public sealed class DemoHost : IDisposable
         {
             Hud?.HearFrame(this);
         }
+
+        PaintCamera();
 
         _frameRan = true;
     }

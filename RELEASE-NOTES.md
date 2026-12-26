@@ -2,6 +2,8 @@
 
 ## Changes after 0.1.0-beta.74, not released yet
 
+- **A recorder's taunt is seen from outside, as in TF2 (B1042).** In a demo a player recorded, the view now slides out behind him while he taunts, is stunned, has lost the round or is under one of the Halloween spells, and shows his body, weapon and hats, where you used to stay inside his head. Compared with TF2's own film of one soldier's taunt on `ctf_2fort`. `tf_taunt_first_person 1`, TF2's own setting, keeps you in his eyes.
+- **Behind a player you hear from where the camera is (B1042).** In third person the sounds were placed as if you stood where the free camera had last been.
 - **The window is dark (D302).** The menus, buttons and the list of demos are dark now. *View > Dark window* changes that to light and back, from the next start.
 - **The list of demos can be made wider (B1048).** Drag its left edge; the viewer remembers the width, and a demo's name uses the room.
 - **The tick counter shows the demo's length again (B1047).** On a long demo it was cut off at the window's edge until you resized the window. Its digits are all as wide as each other now, so it stands still while a demo plays.

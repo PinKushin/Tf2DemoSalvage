@@ -354,6 +354,58 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
         return [.. conditions];
     }
 
+    /// <summary>
+    /// How many of its compasses paint this frame with an entity, each of which calls the local player's `CalcView` (:167-180, B1042): the
+    /// carrier's capture-zone compass alone, else each flag panel that has a flag.
+    /// </summary>
+    /// <param name="frame">The rules and flags.</param>
+    /// <param name="local">The local player.</param>
+    /// <param name="drawHud">`cl_drawhud`.</param>
+    /// <returns>0 to 2.</returns>
+    /// <remarks>
+    /// The stock layout's: from the game state and not from the HUD drawn, so that a seek counts what playing counted. Its panels take a
+    /// flag on a 250 ms tick, which is not modeled. No objective panel shows in a kart (`CTFHudObjectiveStatus::ShouldDraw`).
+    /// </remarks>
+    public static int PaintedCompasses(HostFrame frame, ClientEntity local, bool drawHud)
+    {
+        ArgumentNullException.ThrowIfNull(local);
+        if (!drawHud || frame.Flags is not { } held || local.Conditions.Has(PlayerConditions.HalloweenKart) ||
+            !TfHudObjectiveStatus.FlagsVisible(frame.Rules))
+        {
+            return 0;
+        }
+
+        if (CarriedBy(held.Flags, local.Index) is not null)
+        {
+            foreach (SceneCaptureZone zone in held.Zones)
+            {
+                if (!zone.Dormant && !zone.Disabled && zone.Team == local.Team)
+                {
+                    return 1;
+                }
+            }
+
+            return 0;
+        }
+
+        bool red = false, blue = false;
+        int neutral = 0;
+        foreach (SceneFlag flag in held.Flags)
+        {
+            if (flag.Disabled && !flag.VisibleWhenDisabled)
+            {
+                continue;
+            }
+
+            red |= flag.Team == TeamRed;
+            blue |= flag.Team == TeamBlue;
+            neutral += flag.Team == TeamUnassigned ? 1 : 0;
+        }
+
+        // A neutral flag takes whichever panel is empty (:592-625).
+        return Math.Min(2, (red ? 1 : 0) + (blue ? 1 : 0) + neutral);
+    }
+
     /// <summary>`UpdateStatus` (:775)'s carried image team: the own team's for the objective flag types, else the enemy's.</summary>
     /// <param name="type">`GetType()`.</param>
     /// <param name="localTeam">`GetLocalPlayerTeam()`.</param>
