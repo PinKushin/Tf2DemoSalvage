@@ -145,11 +145,11 @@ public sealed partial class SoundPresenter(
         set => loops.Walls.Trace = value;
     }
 
-    /// <summary>`host_time` now, whose steps ease a sound behind a wall: it stands still while playback is paused.</summary>
-    public Func<float> HostTime { get; init; } = static () => 0f;
+    /// <summary>The sound clock now, whose steps ease a sound behind a wall: real time, or a movie's (<see cref="SoundObscurance.BeginFrame"/>).</summary>
+    public Func<double> SoundTime { get; init; } = static () => 0d;
 
-    /// <summary><see cref="HostTime"/> at the last pass, or null before one.</summary>
-    private float? _wallsAt;
+    /// <summary><see cref="SoundTime"/> at the last pass, or null before one.</summary>
+    private double? _wallsAt;
 
     /// <summary>An entity's client class name, which some mix groups ask for (B1019), or null for none; none by default.</summary>
     /// <remarks>`GetClientEntity( soundsource )->GetClientNetworkable()->GetClientClass()->GetName()` (engine.dll FUN_180025e40).</remarks>
@@ -1016,8 +1016,8 @@ public sealed partial class SoundPresenter(
 
         loops.Follow(_originNow ??= entity => EntityOrigin(entity, _originTick));
 
-        float time = HostTime();
-        loops.Walls.BeginFrame(time - (_wallsAt ?? time));
+        double time = SoundTime();
+        loops.Walls.BeginFrame((float)(time - (_wallsAt ?? time)));
         _wallsAt = time;
         loops.Obscure(listener);
 

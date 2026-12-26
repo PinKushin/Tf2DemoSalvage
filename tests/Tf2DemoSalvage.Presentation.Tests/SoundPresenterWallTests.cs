@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -17,7 +18,7 @@ public sealed class SoundPresenterWallTests
 
     private static readonly (float X, float Y, float Z) Ears = (0f, 0f, 0f), Right = (0f, -1f, 0f);
 
-    private static SoundPresenter Presenter(ActiveLoops loops, System.Func<float> time)
+    private static SoundPresenter Presenter(ActiveLoops loops, System.Func<double> time)
     {
         SoundSample tone = new(22050, 1, new float[] { 0.5f, -0.5f });
         return new SoundPresenter(
@@ -27,7 +28,7 @@ public sealed class SoundPresenterWallTests
             NullLogger.Instance)
         {
             DemoOpen = true,
-            HostTime = time,
+            SoundTime = time,
         };
     }
 
@@ -39,7 +40,7 @@ public sealed class SoundPresenterWallTests
     public void Update_AShotBehindAWall_StartsAndStaysAtTheWallsShare(float delay, float share)
     {
         Sink sink = new();
-        SoundPresenter presenter = Presenter(new ActiveLoops(), static () => 0f);
+        SoundPresenter presenter = Presenter(new ActiveLoops(), static () => 0d);
         presenter.Walls = static (_, _) => (0.5f, false);
         HostReads heard = Sound("weapons/shot.wav", delay);
 
@@ -52,12 +53,38 @@ public sealed class SoundPresenterWallTests
         sink.Regained[^1].ShouldBe(whole * share, 0.00001f);
     }
 
-    /// <remarks>The step is the host's clock, not the caller's: a paused one moves nothing.</remarks>
+    /// <remarks>
+    /// `snd_defer_trace`: a start is weighed as if nothing were between, so one the wall alone would round to nothing still takes
+    /// its channel, and the steal weighs it.
+    /// </remarks>
     [Test]
-    public void Update_ALoopAWallComesBetween_EasesByTheHostsClock()
+    public void Update_AShotOnlyTheWallMakesSilent_StillTakesItsChannel()
+    {
+        static List<float> StartedFrom(WallTrace walls)
+        {
+            Sink sink = new();
+            SoundPresenter presenter = Presenter(new ActiveLoops(), static () => 0d);
+            presenter.Walls = walls;
+            HostReads heard = new([.. Enumerable.Range(1, 60).Select(static at =>
+                new SceneSound(50, "weapons/shot.wav", 1, Other, 0, 1f, 60, 100, 0f, at * 200f, 0f, 0f))]);
+            presenter.Update(sink, 40, Ears, Right, now: 0.4, host: heard);
+            presenter.Update(sink, 60, Ears, Right, now: 0.6, host: heard);
+            return sink.Started;
+        }
+
+        List<float> open = StartedFrom(static (_, _) => (1f, false)), walled = StartedFrom(static (_, _) => (0.5f, false));
+
+        open.Count.ShouldBeInRange(2, 59, "the control: distance alone refuses the far ones");
+        walled.Count.ShouldBe(open.Count);
+        (255f * walled[^1]).ShouldBeLessThan(255f * open[^1] * 0.5f);
+    }
+
+    /// <remarks>The step is the sound clock's, which is neither the demo's nor what a pass is told is now.</remarks>
+    [Test]
+    public void Update_ALoopAWallComesBetween_EasesByTheSoundClock()
     {
         Sink sink = new();
-        float time = 10f;
+        double time = 10d;
         bool walled = false;
         SoundPresenter presenter = Presenter(new ActiveLoops(), () => time);
         presenter.Walls = (_, _) => (walled ? 0.5f : 1f, false);
@@ -73,9 +100,9 @@ public sealed class SoundPresenterWallTests
         presenter.Update(sink, 62, Ears, Right, now: 2.6, host: heard);
         sink.Regained[^1].ShouldBe(whole, 0.00001f);
 
-        time += 0.01f;
+        time += 0.05d;
         presenter.Update(sink, 63, Ears, Right, now: 2.61, host: heard);
-        sink.Regained[^1].ShouldBe(whole * (1f - ((1f - Behind) * 0.04f)), 0.0001f);
+        sink.Regained[^1].ShouldBe(whole * (1f - ((1f - Behind) * 0.2f)), 0.0001f);
     }
 
     private sealed class Sink : IAudioSink

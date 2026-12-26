@@ -50836,9 +50836,10 @@ The rules with their addresses are in `SoundObscuranceConformanceTests`, and wha
 - One line from the ears to the source, through the world's brushes and terrain alone. No prop, door or player is in its way.
 - Blocked, four more, to the source moved up and to each side by half its size and by its size. **The first blocked one is free and each after it costs
   2.7 dB**, so all four are 8.1 dB, 0.39 of the sound.
-- A sound is asked about as it starts. Only a loop or a streamed sound (`*`) is asked again: two channels a frame, each once before any is asked twice.
-- A new answer is eased to, a quarter of a second to 63 percent of the way.
-- Never the view entity's own, one with no distance, an omni one (every stereo wave with a distance is one), or one in compatibility mode.
+- A sound is asked about once, in the frame it starts. Only a loop, a streamed sound (`*`) or a sentence (`!`) is asked again: two channels a frame, each
+  once before any is asked twice.
+- A new answer is eased to, a quarter of a second to 63 percent of the way, by real time: a paused demo's sounds go on easing.
+- Never the view entity's own, one with no distance, an omni one (most stereo waves are, `SpeakerPan.Mono`), or one in compatibility mode.
 
 **Ported** (`SoundObscurance`), for every channel: the demo's sounds, what the client makes, a close speaker's voice and a soundscape's placed loops.
 beta.71 had nothing of it, so it is no regression.

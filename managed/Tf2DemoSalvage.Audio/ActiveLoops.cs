@@ -125,7 +125,7 @@ public sealed class ActiveLoops
             SoundGain.IsDry(sound.Name, sound.SoundLevel))
         {
             Walls = walls ?? SoundObscurance.StartedPartway,
-            AsksAgain = loops || SoundGain.HasCharacter(sound.Name, '*'),
+            AsksAgain = SoundObscurance.AsksAgain(sound.Name, loops),
         });
     }
 

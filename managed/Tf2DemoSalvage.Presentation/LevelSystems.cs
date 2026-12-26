@@ -375,7 +375,11 @@ public sealed class LevelSystems
 
         // The world alone, as the engine's own line has it: no prop, no door, no player (B1039).
         MapLevel walls = map.Level;
-        _sound.Walls = (from, to) => walls.TraceBrushOnly(from, to, 0f, SoundObscurance.Mask) is { } met ? (met.Fraction, met.StartSolid) : default;
+        _sound.Walls = (from, to) =>
+        {
+            Content.Bsp.BspTrace met = walls.TraceBrushOnly(from, to, 0f, SoundObscurance.Mask);
+            return (met.Fraction, met.StartSolid);
+        };
 
         _soundscape.Placements = _soundscape.Catalog is { } loaded
             ? SoundscapePlacements.From(map.Level.Entities, loaded, map.Level.Leaves, map.Level.BrushModels)
@@ -511,6 +515,9 @@ public sealed class LevelSystems
 
         // And the lookup it was, which holds the level's assets: a level gone keeps no loader over them (D283 group D).
         _moment.Loader = null;
+
+        // Nor its walls, which a demo with no map would be heard through (B1039).
+        _sound.Walls = null;
     }
 
     /// <summary>Says what the level gave the ambience system to work with.</summary>

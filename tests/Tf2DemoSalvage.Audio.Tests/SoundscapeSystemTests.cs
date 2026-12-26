@@ -404,7 +404,7 @@ public sealed class SoundscapeSystemTests
             _ =>
             {
                 onAsk?.Invoke();
-                return opens ? new SoundSample(44100, 1, new float[441]) : null;
+                return opens ? new SoundSample(44100, 1, new float[441], Loops: true) : null;
             },
             NullLogger.Instance)
         {

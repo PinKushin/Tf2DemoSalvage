@@ -67,8 +67,21 @@ public sealed class SoundObscurance
     /// <returns>False for one that plays the same behind a wall.</returns>
     public static bool Applies(int soundLevel, float mono, bool local) => !local && mono < 1f && !SoundGain.IsCompatible(soundLevel);
 
+    /// <summary>
+    /// Whether a playing channel is asked again: a wave that loops, a streamed one (<c>'*'</c>) or a sentence (<c>'!'</c>), which
+    /// <c>0x180028502</c> lets past.
+    /// </summary>
+    /// <param name="name">The wave as played, sound characters included.</param>
+    /// <param name="loops">Whether it loops.</param>
+    /// <returns>False for a one-shot, whose first answer stands.</returns>
+    public static bool AsksAgain(string name, bool loops) =>
+        loops || SoundGain.HasCharacter(name, '*') || SoundGain.HasCharacter(name, '!');
+
     /// <summary>A frame's channels are about to be asked (`S_Update`); the last frame's end is settled here.</summary>
-    /// <param name="frameSeconds">`host_frametime`: 0 while paused.</param>
+    /// <param name="frameSeconds">
+    /// The sound frame's length, which `SetSoundFrametime` (<c>0x180018eb0</c>) sets and <c>0x180018fa0</c> answers: real time, a paused
+    /// demo's too, or a movie's own while one records.
+    /// </param>
     public void BeginFrame(float frameSeconds)
     {
         // `if ( g_snd_trace_count == 0 )` every channel's traced bit is cleared (0x180031654).
@@ -150,8 +163,8 @@ public sealed class SoundObscurance
         Vector3 listener = new(question.Listener.X, question.Listener.Y, question.Listener.Z);
         float size = question.Radius > 0f ? question.Radius : ((SoundGain.EncodedLevel(question.SoundLevel) - 60f) * 216f / 80f) + 24f;
 
-        (Vector3 right, Vector3 up) = Sides(Vector3.Normalize(listener - source));
-        Vector3 one = Vector3.Normalize(up + right);
+        (Vector3 right, Vector3 up) = Sides(Unit(listener - source));
+        Vector3 one = Unit(up + right);
 
         // A source more than 120 over the listener looks down for its other edges; the first are already taken (0x1800288b0).
         if (source.Z > listener.Z + 120f)
@@ -159,7 +172,7 @@ public sealed class SoundObscurance
             up.Z = -up.Z;
         }
 
-        Vector3 other = Vector3.Normalize(up - right);
+        Vector3 other = Unit(up - right);
         float gain = 1f;
         int blocked = 0;
 
@@ -178,6 +191,9 @@ public sealed class SoundObscurance
     }
 
     private static bool Reached((float Fraction, bool StartSolid) trace) => trace.Fraction >= 0.99;
+
+    /// <summary>`VectorNormalizeFast`: one with no length stays so, as a sound at the ears has, where a true division makes it no number.</summary>
+    private static Vector3 Unit(Vector3 vector) => vector * (1f / MathF.Sqrt(vector.LengthSquared() + 1e-10f));
 
     /// <summary>`VectorVectors` (`mathlib_base.cpp`).</summary>
     private static (Vector3 Right, Vector3 Up) Sides(Vector3 forward)

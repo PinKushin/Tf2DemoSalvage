@@ -299,7 +299,7 @@ public sealed partial class ViewerPresenter : IDisposable
             Headphones = () => _settingsOwner.Headphones,
             VoiceSteal = () => _settingsOwner.VoiceSteal,
             DelaySoundShift = () => _settingsOwner.DelaySoundShift,
-            HostTime = () => _client?.Host?.HostTime ?? 0f,
+            SoundTime = () => Time.Now,
             ClassOf = ClassOf,
         };
 

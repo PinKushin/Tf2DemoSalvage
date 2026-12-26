@@ -93,7 +93,10 @@ public sealed class SoundscapeSystem(
     private readonly HashSet<int> _voices = [];
 
     /// <summary>Each started loop's voice, mono weight and traits, by key, so it is re-panned every pass (B731).</summary>
-    private readonly Dictionary<int, (int Voice, float Mono, ChannelTraits Traits, WallGain Walls)> _panned = [];
+    private readonly Dictionary<int, Placed> _panned = [];
+
+    /// <summary>What a started loop was decided to be, and what the walls make of it (B1039), asked again where its wave loops.</summary>
+    private readonly record struct Placed(int Voice, float Mono, ChannelTraits Traits, WallGain Walls, bool AsksAgain);
 
     private double _chosenAt;
     private double _advancedAt;
@@ -426,7 +429,7 @@ public sealed class SoundscapeSystem(
             // **And re-panned, as `SND_Spatialize` re-pans every channel every frame** (B731), by the device's law now.
             // A positioned loop is SOUND_FROM_WORLD, source 0, which is asked for no model radius (`soundsource != 0`
             // gates it in FUN_180029440), so its mono weight stays the one it started with.
-            if (_panned.TryGetValue(voice.Key, out (int Voice, float Mono, ChannelTraits Traits, WallGain Walls) panned))
+            if (_panned.TryGetValue(voice.Key, out Placed panned))
             {
                 (float leftNow, float rightNow) = PanOf(voice, panned.Mono, panned.Traits, listener, right);
 
@@ -510,22 +513,22 @@ public sealed class SoundscapeSystem(
         }
         else
         {
-            _panned[voice.Key] = (started, mono, traits, walls);
+            _panned[voice.Key] = new Placed(started, mono, traits, walls, SoundObscurance.AsksAgain(voice.Wave, opened.Loops));
         }
 
         _voices.Add(voice.Key);
     }
 
-    /// <summary>What the walls make of a playing loop this pass (B1039), which every loop is asked again.</summary>
+    /// <summary>What the walls make of a playing loop this pass (B1039).</summary>
     private float Walled(SoundscapeVoice voice, (float X, float Y, float Z) listener)
     {
-        if (!_panned.TryGetValue(voice.Key, out (int Voice, float Mono, ChannelTraits Traits, WallGain Walls) held) ||
+        if (!_panned.TryGetValue(voice.Key, out Placed held) ||
             !SoundObscurance.Applies(voice.SoundLevel, held.Mono, local: false))
         {
             return 1f;
         }
 
-        WallGain now = loops.Walls.Step(held.Walls, again: true, BehindOf(voice, listener));
+        WallGain now = loops.Walls.Step(held.Walls, held.AsksAgain, BehindOf(voice, listener));
         _panned[voice.Key] = held with { Walls = now };
         return now.Gain;
     }

@@ -89,16 +89,46 @@ public sealed class SoundObscuranceConformanceTests
         size.ShouldBeInRange(129.2f, 132.1f);
     }
 
-    [Test]
-    public void First_ASourceFarOverhead_LooksDownForItsOtherEdgesOnly()
+    /// <remarks>"Up" from a source over the listener leans away from him, and only its height is turned over: its lean is kept.</remarks>
+    [TestCase(120f, 1)]
+    [TestCase(121f, -1)]
+    public void First_ASourceMoreThan120Overhead_LooksDownForItsOtherEdgesOnly(float height, int other)
     {
         List<(float X, float Y, float Z)> asked = [];
-        WallQuestion question = new((0f, 0f, 121f), (-500f, 0f, 0f), 75, 100f);
+        WallQuestion question = new((0f, 0f, height), (-500f, 0f, 0f), 75, 100f);
 
         _ = Answering(asked, Hit).First(applies: true, partway: false, question);
 
-        asked.Skip(1).Select(static to => MathF.Sign(to.Z - 121f)).ShouldBe([1, -1, 1, -1]);
+        asked.Skip(1).Select(to => MathF.Sign(to.Z - height)).ShouldBe([1, other, 1, other]);
+        asked.Skip(1).Select(static to => MathF.Sign(to.Y)).ShouldBe([1, -1, 1, -1]);
+        asked.Skip(1).Select(static to => MathF.Sign(to.X)).Distinct().ShouldHaveSingleItem().ShouldBe(-1);
     }
+
+    /// <remarks>Straight over the listener `VectorVectors` has no side to take, and names one.</remarks>
+    [Test]
+    public void First_ASourceStraightOverhead_TakesItsSidesFromTheMapsAxes()
+    {
+        List<(float X, float Y, float Z)> asked = [];
+
+        _ = Answering(asked, Hit).First(applies: true, partway: false, new WallQuestion((0f, 0f, 100f), (0f, 0f, 0f), 75, 100f));
+
+        asked.Skip(3).Select(static to => (MathF.Round(to.X, 3), MathF.Round(to.Y, 3), to.Z)).ShouldBe([(70.711f, -70.711f, 100f), (70.711f, 70.711f, 100f)]);
+    }
+
+    /// <remarks>The engine's fast normalise leaves no direction as none; a true one would send every line to nowhere.</remarks>
+    [Test]
+    public void First_ASoundAtTheEarsInsideAWall_AsksEdgesThatArePlaces()
+    {
+        List<(float X, float Y, float Z)> asked = [];
+
+        _ = Answering(asked, Inside).First(applies: true, partway: false, Ahead with { Listener = Ahead.Source });
+
+        asked.Count.ShouldBe(5);
+        asked.ShouldAllBe(static to => float.IsFinite(to.X) && float.IsFinite(to.Y) && float.IsFinite(to.Z));
+    }
+
+    [Test]
+    public void Mask_TheLines_AreStoppedBySolidGlassAndWhatMoves() => SoundObscurance.Mask.ShouldBe(0x1 | 0x2 | 0x4000);
 
     private static IEnumerable<TestCaseData> Edges()
     {
@@ -128,7 +158,8 @@ public sealed class SoundObscuranceConformanceTests
     [TestCase(75, 0f, false, true)]
     [TestCase(75, 0f, true, false)]
     [TestCase(75, 1f, false, false)]
-    [TestCase(330, 0f, false, false)]
+    [TestCase(255, 0f, false, true)]
+    [TestCase(256, 0f, false, false)]
     public void Applies_TheOwnTheOmniAndCompatibilityMode_AreNotTurnedDown(int soundLevel, float mono, bool local, bool expected) =>
         SoundObscurance.Applies(soundLevel, mono, local).ShouldBe(expected);
 
@@ -154,6 +185,27 @@ public sealed class SoundObscuranceConformanceTests
         }
 
         perFrame.ShouldBe([2, 1, 0, 2, 1]);
+    }
+
+    /// <remarks>A first pass is no part of the frame's two, and is that channel's turn in the cycle.</remarks>
+    [Test]
+    public void First_ThreeStartsInAFrame_LeaveItsTwoAndTakeTheirOwnTurns()
+    {
+        List<(float X, float Y, float Z)> asked = [];
+        SoundObscurance walls = Answering(asked, Clear);
+        walls.BeginFrame(0.01f);
+        WallGain[] started = [.. Enumerable.Range(0, 3).Select(_ => walls.First(applies: true, partway: false, Ahead))];
+        asked.Clear();
+
+        foreach (WallGain channel in started)
+        {
+            _ = walls.Step(channel, again: true, Ahead);
+        }
+
+        asked.ShouldBeEmpty("each has had its turn");
+        _ = walls.Step(new WallGain(1f, 1f, 0), again: true, Ahead);
+        _ = walls.Step(new WallGain(1f, 1f, 0), again: true, Ahead);
+        asked.Count.ShouldBe(2);
     }
 
     [Test]
@@ -185,11 +237,12 @@ public sealed class SoundObscuranceConformanceTests
         walls.Step(now with { Gain = target + 0.0101f }, again: false, Ahead).Gain.ShouldBeGreaterThan(now.Target);
     }
 
-    [Test]
-    public void Step_APausedFrame_MovesNothing()
+    [TestCase(0f)]
+    [TestCase(-1f)]
+    public void Step_AFrameOfNoLength_MovesNothing(float seconds)
     {
         SoundObscurance walls = Answering([], Hit);
-        walls.BeginFrame(0f);
+        walls.BeginFrame(seconds);
 
         walls.Step(new WallGain(0.5f, 1f, 0), again: false, Ahead).Gain.ShouldBe(0.5f);
     }
@@ -225,6 +278,7 @@ public sealed class SoundObscuranceConformanceTests
 
     [TestCase("ambient/hum.wav", false, false)]
     [TestCase(")*music/tape.wav", false, true)]
+    [TestCase("!HEV_A1", false, true)]
     [TestCase("ambient/hum.wav", true, true)]
     public void Obscure_ALoopOrAStream_IsAskedAgain(string name, bool looping, bool asked)
     {

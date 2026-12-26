@@ -139,6 +139,21 @@ public sealed class LevelSystemsTests
         models.Geometry.ShouldBeSameAs(EntityModelSet.NoGeometry);
     }
 
+    /// <remarks>A demo whose map is not found is opened with no level: kept, the last map's walls would turn its sounds down (B1039).</remarks>
+    [Test]
+    public void Shutdown_TheSoundsWalls_GoWithTheLevel()
+    {
+        SoundscapeSystem soundscape = Soundscape();
+        SoundPresenter sound = new(soundscape, new ActiveLoops(), _ => null, NullLogger.Instance) { Walls = static (_, _) => (0.5f, false) };
+
+        new LevelSystems(
+            Scene(), new EntityModelSet(), new SoundCache(NullLogger.Instance),
+            soundscape, sound, Appearances(), NullLoggerFactory.Instance) { Client = static () => null }
+            .Shutdown();
+
+        sound.Walls.ShouldBeNull();
+    }
+
     [Test]
     public void Construct_WithoutASystem_Refuses()
     {
