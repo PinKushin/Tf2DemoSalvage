@@ -51346,8 +51346,14 @@ freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it i
 ## B1053 — the echo of a shot in a closed room is 0.3 dB quieter than TF2's (2026-12-26) — OPEN
 
 *Measured* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`, "One shot in a closed room"): against TF2's shot with no effect, its echo is 0.148 in the left ear and 0.137 in the right in TF2, and 0.142 and 0.132 here, in each of
-four shots; the shot itself is the same, 0.176 and 0.177. So the room's share of a sound, or the preset's gain, is 4 percent low, in that room. A spawn room's hum, which goes through the same effect, is within 0.2 dB. *Not established*:
-which of the two it is, and whether another room has it. *To try*: the walls TF2 measured there and here, since a preset's gain follows the room's size.
+four shots; the shot itself is the same, 0.176 and 0.177. A spawn room's hum, which goes through the same effect, is within 0.2 dB.
+
+**It is most likely one step of a whole number, not the effect** (2026-12-26, from a build that printed them): the shot's volume in the right ear comes to 47.72 of 255 here and is cut to 47. 135 of 256 parts go to the room, 24.79 and so 24, and 120 past it, 22.03 and so 22.
+From 48, TF2 would have 25 and 22: an echo 4 percent louder and the same direct sound, which is what its film has. The engine cuts at the same places (*disassembled*: `I:0x180042920`). *Arithmetic, not seen in TF2*: its volume has to be 0.6 percent above ours or more.
+
+**Ruled out**: a filter, since the echo is 3 to 4 percent low at every pitch from 200 Hz to 12 kHz; the stage for the two ears, since both ears are low alike; the halved share of an output with 4 or more speakers, since both sides had two; and a share for the room that is too
+small, since a larger one would have made TF2's direct sound quieter than ours. *Not established*: where the 0.6 percent comes from: the distance, the wall's 0.394 or the turn of the head. TF2's dry film was made at another place and its shots scatter by 6 percent, so it cannot say. *To try*: `snd_show 1` in TF2 at that place, which
+lists each channel's volumes.
 
 ## B1052 — parts of TF2's room effect are not built: TF2's own files reach none of them, a user's config or a recording can (`room_type`, `dsp_dist_*`) (2026-12-26) — OPEN
 
