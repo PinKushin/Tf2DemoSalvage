@@ -278,13 +278,18 @@ a closet sound different. Under water everything is muffled. These settings are 
 
 - `dsp_enhance_stereo 1` (default `0`; mastercomfig turns it on) delays the echo in each ear by how far the wall on that side is.
 - `dsp_slow_cpu 1` turns the echo of rooms off and keeps the water; `dsp_off 1` turns off both, and is a cheat (above).
-- `dsp_volume` (default `1`) is how loud the echo is, and `dsp_room` which one you hear, until the map's next soundscape sets both.
+- `dsp_volume` (default `1`) is how loud the echo is, and `dsp_room` (or `room_type`, its older name) which one you hear, until the
+  map's next soundscape sets both.
 - `dsp_water` (default `14`) and `dsp_spatial` (default `40`) choose the presets used under water and by `dsp_enhance_stereo`.
   `dsp_player` (default `0`, none) puts one over everything but music.
 
 A demo a player recorded sets most of these itself as it begins, to what that player had, and TF2 obeys it. The viewer does the
-same: such a demo has no underwater effect and ignores `dsp_enhance_stereo`, in TF2 and here. What you type while it plays still
-counts. The viewer prepares sound about a tenth of a second ahead, as TF2 does, so a very slow frame can leave a short gap.
+same: such a demo has no underwater effect here and ignores `dsp_enhance_stereo`. That is how TF2's program file reads; nobody has
+put a TF2 under water in such a demo to check. What you type while it plays still counts, and closing the demo puts your own
+settings back. Without a TF2 to read `dsp_presets.txt` from, there is no echo.
+
+The viewer prepares sound about a tenth of a second ahead, as TF2 does, so a frame longer than that can leave a short gap in it. A
+demo goes on playing, and sounding, while you drag or resize the window or have a file dialog open.
 
 Dead bodies and gibs cast shadows. An entity the server marks as casting or receiving no shadow (`EF_NOSHADOW`,
 `EF_NORECEIVESHADOW`) does neither. Shadows fade with an entity's fade or cloak, sentries and other animated props are

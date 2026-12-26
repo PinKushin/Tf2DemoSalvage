@@ -51269,6 +51269,12 @@ wave loops, has a sentence, or answers its source's `+0x68` (not read). A static
 distance is dropped since B1038 (`SoundPresenter.Start`), but not one that the mix groups (B1019) take there: at a freeze cam's 0.01 a sound below about 0.6 of full rounds to 0 (by arithmetic, `SpeakerVolume.Quantize`), holds its channel, and a long one is heard when the
 freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it in `AudioOutput.Start` after the channel is taken; music at `snd_musicvolume 0` (B545) is the case to settle.
 
+## B1053 — the echo of a shot in a closed room is 0.3 dB quieter than TF2's (2026-12-26) — OPEN
+
+*Measured* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`, "One shot in a closed room"): against TF2's shot with no effect, its echo is 0.148 in the left ear and 0.137 in the right in TF2, and 0.142 and 0.132 here, in each of
+four shots; the shot itself is the same, 0.176 and 0.177. So the room's share of a sound, or the preset's gain, is 4 percent low, in that room. A spawn room's hum, which goes through the same effect, is within 0.2 dB. *Not established*:
+which of the two it is, and whether another room has it. *To try*: the walls TF2 measured there and here, since a preset's gain follows the room's size.
+
 ## B1052 — parts of TF2's room effect are not built, none of which TF2 itself reaches (2026-12-26) — OPEN
 
 Every stage a preset can hold is built, with `duration`, and so is each preset of TF2's file (B1020). **Not built**:
@@ -51305,7 +51311,7 @@ Every sound now goes in part through the room the listener stands in, as TF2's d
 its distance. Under water everything goes through TF2's water preset. The mixer is our own for it (D304). `dsp_enhance_stereo`, which TF2 keeps in its config and mastercomfig turns on, delays the
 room in each ear by how far the wall on that side is.
 
-*Beside TF2* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): a spawn room's hum is within 0.2 dB in every band from 20 Hz to 20 kHz with its echoes at the same times, a shot in a closed room has its echo at 62.6 ms in one ear and 85.7 in the other as TF2's has,
+*Beside TF2* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): a spawn room's hum is within 0.2 dB in every band from 20 Hz to 20 kHz with its echoes at the same times, a shot in a closed room has its echo at 62.6 ms in one ear and 85.7 in the other as TF2's has, 0.3 dB quieter (B1053),
 and a fight is within 0.3 dB a second from its third second on. Nobody has listened to it.
 
 The rules and their addresses are in `DspPartsConformanceTests`, `DspStagesConformanceTests`, `DspSlotConformanceTests`, `RoomEffectConformanceTests`, `RoomWalkConformanceTests` and `RoomSidesConformanceTests`; how it was

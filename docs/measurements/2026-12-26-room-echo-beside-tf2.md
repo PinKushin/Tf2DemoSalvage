@@ -34,7 +34,8 @@ The recording of 2026-12-25, made before the effect, has no peak above 4.2 devia
 ## Environment
 
 The owner's machine, i5-10600K, Windows 11, other agents' work running beside it (59 percent of the processor in use at the cost run). Branch `fix/b1020-room-echo`. Each film is of a working tree on its way to a commit: the
-fight's to `083759e6d`, the room played through and the shot to `0ea5ba2e5`, the seek to the commit of this file.
+fight's to `083759e6d`, the room played through to `0ea5ba2e5`, the seek to the commit of this file. **All four taken again at `bcbe9b8a1`**, after review 2's fixes: they gave the tables below again, to 0.1 dB in every
+band of the left ear and 0.2 dB in every second of the fight.
 
 ## Result
 
@@ -68,12 +69,18 @@ each fix was where a sound is stopped.
 
 ### One shot in a closed room
 
-| | left | right |
-|---|---|---|
-| TF2 | 85.7 ms (24.6) | 62.6 ms (23.5) |
-| viewer | 85.7 ms (12.3) | 62.6 ms (22.4) |
+TF2's own film with its room effect off (`tf2-dry.wav`) gives the shot by itself. Laid over each film at every delay (a matched filter, 700 to 9,000 Hz, one ear at a time), it says how loud the shot and
+each copy of it is there, against the dry shot at 1, whatever else the film holds. The middle of four shots each, at `bcbe9b8a1`:
 
-The levels do not compare: TF2's film has a loop of the map's soundscape in it and ours has none.
+| | left, 85.7 ms | right, at once | right, 62.6 ms |
+|---|---|---|---|
+| TF2 | 0.148 (0.144 to 0.148) | 0.176 (0.174 to 0.179) | 0.137 (0.135 to 0.138) |
+| viewer | 0.142 (0.141 to 0.142) | 0.177 | 0.132 |
+
+The shot is as loud and its echo comes at the same moment in each ear, 0.3 dB quieter than TF2's in both (B1053). The left ear has no direct copy: the gun is on the right.
+
+This table replaces one of the cepstrum, which gave the left echo as 12.3 deviations here against TF2's 24.6. That was the instrument: it needs a sound and its copy in the same ear, and the left ear has only the copy. TF2's film
+has a loop of the map's soundscape in both ears, with its own echo at 85.7 ms, which is what stood out there.
 
 ### The fight
 
@@ -93,12 +100,43 @@ The whole: TF2 -6.8 dB with 5.25 percent of its samples at the limit, ours -6.5 
 | 32 | 5.41 | 8.98 |
 | 128 | 10.73 | 14.47 |
 
+### Gaps: how often the speaker is played dry
+
+The viewer off the screen on f12, Release, unlimited frame rate, a script pressing its window; the log says each time the queue was empty as a frame came to paint. "Before" is `bcbe9b8a1`; "after" is `d0935e9b2`, which paints on between the
+parts of a frame as TF2 does. One run each, but for the drag, the menu and the seek of the first row, which are two; other agents' work ran beside all of them, more beside "before".
+
+| | 60 s of play | window dragged, 3 s | a menu open, 3 s | a seek, 8 s |
+|---|---|---|---|---|
+| the recorder's eyes, before | 2 | 0, 1 | 0 | 2, 2 |
+| the recorder's eyes, after | 2 | 0 | 0 | 0 |
+| SourceTV, one player's eyes, before | 15 (about 40 frames a second) | 0 | 1 | 3 |
+| SourceTV, one player's eyes, after | 4 (about 70 frames a second) | 0 | 0 | 2 |
+
+Opening the demo, reading its map and landing at the first tick left 5 to 10. Each gap in play followed a frame of 131 to 1,035 ms, against the 100 to 151 ms painted ahead. How much of the fall from 15 to 4 is the change and how much the lighter load is not
+known.
+
+### Frame cost, `--measure 20`
+
+`hudref-cp_process_f12-2026-10-17-pov.dem` from tick 2500, `--first-person +fps_max 0 +dsp_enhance_stereo 1`, main at `53de019b2` and this branch at `d0935e9b2` in turn:
+
+| run | main, ms a frame | its sound step | branch, ms a frame | its sound step |
+|---|---|---|---|---|
+| 1 | 2.05 | 0.08 | 2.04 | 0.12 |
+| 2 | 7.14 | 0.12 | 1.81 | 0.11 |
+| 3 | 3.00 | 0.11 | 2.55 | 0.15 |
+| 4 | 1.98 | 0.08 | 6.30 | 0.28 |
+
+Runs 2 (main) and 4 (branch) had something else on the machine. Of the rest the branch's sound step is 0.03 to 0.04 ms longer and the whole frame no longer. The landing's worst frame was 1.31 and 1.97 s on main, of which sound was 55 and 56 ms, and
+0.77 to 1.74 s here in four openings, of which sound was 36 to 93.
+
 ## Verdict
 
-**They agree.** The hum of a room, played through or after a seek, is TF2's to 0.2 dB from 20 Hz to 20 kHz, with the same echoes to a tenth of a millisecond. A shot's echo is TF2's in each ear to the same, which holds `dsp_enhance_stereo`. A fight is within 0.3 dB
+**They agree but for 0.3 dB of a shot's echo.** The hum of a room, played through or after a seek, is TF2's to 0.2 dB from 20 Hz to 20 kHz, with the same echoes to a tenth of a millisecond. A shot's echo comes when TF2's does in each ear,
+which holds `dsp_enhance_stereo`, and is 0.3 dB quieter than TF2's in both, for a reason not found (B1053). A fight is within 0.3 dB
 from the third second on, where every second had been louder. The least a film can show is that no part of the chain is missing or loud; it does not say which preset a room of another kind gets, and only two rooms and
 one fight were compared.
 
-The mixer and the effect take under 1.5 percent of one core here.
+The mixer and the effect take under 1.5 percent of one core here, about 0.04 ms of a frame, and no frame rate was seen to fall. **A gap in the sound is new**: the version before had none, since OpenAL played on by itself. It comes a few times a minute on a busy machine, after a
+frame longer than a tenth of a second, and a drag or a menu brings none of its own.
 
-**Not measured**: water, a fixed preset, a map's own soundscape that names one, an open place, the stages of B1052's list, and how any of it sounds to a person. No frame rate was measured with and without it.
+**Not measured**: water, a fixed preset, a map's own soundscape that names one, an open place, the stages of B1052's list, how any of it sounds to a person, and how often TF2 itself leaves a gap on the same machine.
