@@ -112,10 +112,12 @@ public sealed class ClientPropsConformanceTests
     /// D270: a snapshot taken as one falls, or as it tumbles from a blow, or while all lie still, carries no environment, and plays on through the
     /// playthrough's places to the bit.
     /// </summary>
-    [TestCase(5)]
-    [TestCase(200)]
-    [TestCase(255)]
-    public void FromCheckpoint_AtAnyMoment_MovesThemAsThePlaythroughDid(int at)
+    [TestCase(5, 0)]
+    [TestCase(200, 0)]
+    [TestCase(255, 0)]
+    [TestCase(200, 1)]
+    [TestCase(255, 1)]
+    public void FromCheckpoint_AtAnyMoment_MovesThemAsThePlaythroughDid(int at, int health)
     {
         List<(int Tick, Vector3 Origin, Quaternion Turn)> places = [];
         List<(int Tick, PhysicsImpactSound Sound)> heard = [];
@@ -140,7 +142,7 @@ public sealed class ClientPropsConformanceTests
 
                 kept ??= now.PlaybackTick == at ? now.Checkpoint() : null;
             },
-            Spawn(40f, 30f), Spawn(44f, 45f));
+            Spawn(40f, 30f) with { Settings = new PropSettings { Health = health, PhysicsMode = MapClientProps.Clientside } }, Spawn(44f, 45f));
 
         using DemoHost again = DemoHost.FromCheckpoint(kept.ShouldNotBeNull());
         List<(int Tick, Vector3 Origin, Quaternion Turn)> resumed = [];
@@ -169,7 +171,8 @@ public sealed class ClientPropsConformanceTests
     {
         static void Struck(ClientProps props, DemoHost now)
         {
-            if (now.PlaybackTick % 40 == 30)
+            // As often as it comes to a stop, and too soon for it to sleep.
+            if (now.PlaybackTick % 55 == 10)
             {
                 Swing(now, props.Props[0].Origin.Z, props.Props[0].Origin);
             }
@@ -180,11 +183,12 @@ public sealed class ClientPropsConformanceTests
         using DemoHost played = Played(
             (props, now) =>
             {
+                props.Moving.ShouldBeTrue("the control: it never lies still");
                 Struck(props, now);
                 places.Add((now.PlaybackTick, props.Props[0].Origin));
                 kept ??= now.PlaybackTick == 2030 ? now.Checkpoint() : null;
             },
-            Demo(2100, []), Spawn(0f, 4f));
+            Demo(2060, []), Spawn(-3000f, 4f));
 
         // Struck at 1990, and so well under way.
         Vector3[] slide = [.. places.Where(static one => one.Tick is >= 1993 and <= 2010).Select(static one => one.Origin)];

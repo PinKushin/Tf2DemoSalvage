@@ -772,7 +772,26 @@ public sealed class ClientProps(Func<ClientPropWorld?> world) : IClientFrameStep
     /// <summary>`kRenderTransTexture`.</summary>
     private const int TransTexture = 2;
 
+    /// <summary>Each as it was last handed over: one that lies still is the same thing every frame.</summary>
+    private static readonly ConditionalWeakTable<LooseProp, SceneProp> Still = [];
+
     private SceneProp Drawn(LooseProp prop, float seconds)
+    {
+        if (prop.Dies - seconds < FadeOut)
+        {
+            return Made(prop, seconds);
+        }
+
+        if (!Still.TryGetValue(prop, out SceneProp? drawn))
+        {
+            drawn = Made(prop, seconds);
+            Still.AddOrUpdate(prop, drawn);
+        }
+
+        return drawn;
+    }
+
+    private SceneProp Made(LooseProp prop, float seconds)
     {
         ClientPropModel? model = world()?.Model(prop.Model);
         Quaternion turn = prop.Orientation;

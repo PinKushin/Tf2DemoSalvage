@@ -50878,6 +50878,10 @@ and they stand, settle, are pushed by shots, swings and an `env_explosion`, brea
 scrape. A seek lands them where playing does. Reproduce: `client-props [map] [list]` counts what each installed map gives, and
 `client-props-play <demo> [last tick] [list]` plays one and says when all lie still.
 
+*Observed*, 2026-12-25: `b1023heavy` at tick 3000 in his eyes beside TF2's film of the demo. The cone stands at the same place, turned the same way, with the same shine.
+A bottle and two cans stand on a crate of `cp_snakewater_final1` and a bottle lies on a floor of `cp_gullywash_final1`; those two are not compared with TF2. *Not listened to*: the knocks and
+scrapes. *Not measured*: what a frame of `cppl_gavle`'s 61 costs.
+
 *Not carried, and why:*
 
 - **A corpse or a gib against one.** TF2 lets them collide (`gamerules.cpp:692-696`). Here corpses have an environment of their own, and a map's props another, so one passes
