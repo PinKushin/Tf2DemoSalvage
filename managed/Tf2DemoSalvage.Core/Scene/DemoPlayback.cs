@@ -329,6 +329,18 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>Demo seconds between snapshots now, as <see cref="Due"/> reads it (B940): for tests.</summary>
     internal double SnapshotSeconds => _spacing.Seconds;
 
+    /// <summary>How many snapshots the walk holds: for tests and probes.</summary>
+    internal int WalkSnapshots
+    {
+        get
+        {
+            lock (_aheadLock)
+            {
+                return _ahead.Count;
+            }
+        }
+    }
+
     /// <summary>What <see cref="SnapshotSeconds"/> was picked from (<see cref="SnapshotSpacing.Inputs"/>): for tests.</summary>
     internal (double Seconds, long FreeBytes, long LargestCopyBytes, double ReplayRate) SpacingInputs => _spacing.Inputs;
 

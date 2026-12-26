@@ -51007,6 +51007,13 @@ solid with no size; and a `breakable_count` past `cl_phys_props_max` ends there.
 `props_break_max_pieces` and its per-frame one; a model the server never precached is not made; `sv_pushaway_clientside_size` and `sv_gravity` are the server's and `cl_phys_timescale` the watcher's; a class key with a `#`;
 a piece's skin, its half a health, its `placementOrigin`; `AlignBoxes`. Tests: `ClientPropsBreakConformanceTests`, `MapClientPropsConformanceTests`.
 
+*A prop on a door or a `func_brush` falls*, as in TF2, whose client has no physics for either (B1044). *Measured* (`client-props-fall`, 109 maps with one that can move, 1,306 props, 400 ticks each): 41 fall by more
+than 24 units, the farthest by 663, and none leaves the world. The control, one more put far under each map, fell out on 108 of 109. *Not looked into*: which of the 41 stood on such a brush and which rolled off a shelf.
+14 still move by then.
+
+*Many of them*: 5,000 asleep cost 0.69 ms a step, 2.1 ms to hand to the scene and 114 ms and 19 MB to copy (*measured*, `client-props-play b1023heavy 700 x5000`, Release; 61 cost 0.06, 0.006, 18 and 5.9). No installed map has
+more than 61.
+
 *An index comes round again* after 16,384 props made by one client. Two that are there at once under one index are struck as the older. A map would need that many.
 
 *Not held by a test*: that a piece whose time is up is gone before the frame's physics and not after. It shows only if it strikes something in the one step between.
@@ -51024,6 +51031,22 @@ prop. *Not verified by looking.*
 
 *Not here*: the damage a piece takes from a shot, which only one whose own model gives it health would feel, and the mark left on it; and a crossbow bolt that sticks in a corpse, which looks along
 the same list for itself (`c_stickybolt.cpp:162`).
+
+## B1063 — a thrown piece moves in a paused frame, once, seconds after the pause (2026-12-26) — FIXED by D305
+
+*Observed*, 2026-12-26, on main at `d8b4cd649`, by the window test `Screenshot_TwiceWhilePausedSecondsApart_IsTheSamePicture`: `z1800` played from tick 20000, paused and stepped to 20349. In the first paused capture a medic's
+Archimedes dove, thrown off as a physics piece near (840, −1126, 75), is about 5 pixels short of where the capture 3 seconds later has it, and the play after the pause has it where the second did. 1,107 pixels changed,
+157 of them by more than 40 of 255. The log counts the same 654 corpse steps before and after, so nothing simulated it in between. The test had passed over 20 times.
+
+*Read, not proven*: a corpse's place came from the live simulation until the background pass reached the tick, and from that pass's record after it (D181, and its fallback D179). The two could differ, and the pass can arrive while
+the viewer is paused.
+
+**Closed by D305**, which removes both: a piece's place is the host's own physics, the only answer there is. *Read*: a paused show returns before it runs or replaces the host (`DemoMoments.Run`), and the client's physics is
+changed by a host's frame alone. Test: `PropsInto_APauseAsPiecesFall_HoldsEachWhereItWasWhateverTheWalkReaches`. *Still to look at*: that window test's own count of changed pixels in the UI run before the merge.
+
+## B1064 — a snapshot copies a map's unmoving physics objects, so a map of many holds hundreds of megabytes of them (2026-12-26) — OPEN
+
+*Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): RESULTPENDING
 
 ## B1044 — a corpse lies on a `func_brush` that TF2's client has no physics for (2026-12-26) — FIXED
 

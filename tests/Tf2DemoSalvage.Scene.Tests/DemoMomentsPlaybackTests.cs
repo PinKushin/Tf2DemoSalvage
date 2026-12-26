@@ -350,6 +350,58 @@ public sealed class DemoMomentsPlaybackTests
         props.Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath.ShouldBe(expected);
     }
 
+    /// <summary>
+    /// D279, B1063: a pause in the middle of a gibbed man's fall holds each piece and the loose prop beside him to the bit, frame after frame, and still once the
+    /// walk behind has read the whole demo, which was when a paused piece jumped.
+    /// </summary>
+    [Test]
+    public void PropsInto_APauseAsPiecesFall_HoldsEachWhereItWasWhateverTheWalkReaches()
+    {
+        const int Paused = LoosePropFixture.Death + 12;
+        CorpseBodies whole = LoosePropFixture.Bodies();
+        PhysicsBreakPiece[] broken = [new("shard", 0f, 10f), new("shard", 0f, 10f), new("shard", 0f, 10f)];
+        ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent(), LoosePropFixture.Spawn(4f, 20f)) with
+        {
+            Corpses = new CorpseBodies { Geometry = whole.Geometry, ClassModels = whole.ClassModels, Gibs = _ => broken },
+        };
+        DemoMoments moments = OpenedDemo.Moments(
+            LoosePropFixture.DemoOfADeath(60f, 200f, gib: true), () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
+        using DemoPlayback playback = moments.Playback;
+        CorpsePhysics drawing = new() { Source = () => ClientPhysics.Of(playback.Host) };
+
+        Play(moments, 0, Paused);
+        string[] held = Pieces(playing: false);
+        held.Length.ShouldBe(4, "three pieces and the can");
+        for (int frame = 0; frame < 5; frame++)
+        {
+            Pieces(playing: false).ShouldBe(held);
+        }
+
+        playback.WalkAhead().Wait();
+        playback.WalkedTick.ShouldBeGreaterThan(Paused, "the control: the walk went past the pause");
+        for (int frame = 0; frame < 5; frame++)
+        {
+            Pieces(playing: false).ShouldBe(held);
+        }
+
+        Show(moments, Paused + 1);
+        Pieces(playing: true, Paused + 1).Intersect(held).ShouldBeEmpty("the control: all four were moving");
+
+        string[] Pieces(bool playing, double tick = Paused)
+        {
+            moments.Run(tick, playing);
+            drawing.Advance([.. ClientPhysics.Of(playback.Host)!.Corpses.Bodies.Keys.Select(static piece => new CorpseRequest(piece, null))], playback.Host.CurTime);
+            List<SceneProp> props = [];
+            moments.PropsInto(props);
+            ScenePose can = props.Single(static prop => prop.EntityIndex == ClientProps.FirstEntityIndex).Pose;
+            return
+            [
+                .. drawing.Placements.OrderBy(static at => at.Key).Select(static at => System.FormattableString.Invariant($"{at.Key} {at.Value.Origin:R} {at.Value.Angles.Pitch:R}")),
+                System.FormattableString.Invariant($"can {can.X:R} {can.Y:R} {can.Z:R} {can.Pitch:R} {can.Yaw:R}"),
+            ];
+        }
+    }
+
     /// <summary>A map's loose prop is among what is drawn (B1037), and a jump to a tick, forward or back, finds it where playing there does (D270).</summary>
     [TestCase(15)]
     [TestCase(200)]
