@@ -313,6 +313,39 @@ public sealed class GameArchives
         return Search(_sources, (dot < 0 ? path : path[..dot]) + ".mdl", 1, out _, null) is null;
     }
 
+    /// <summary>
+    /// The weapons of 2007 to 2010 that TF2 made anew and then took out, each with the model that is the same weapon today, bone for bone (B1041): the
+    /// two that held their weapon in hands of their own are the class's hands now, which hold it as a second model.
+    /// </summary>
+    private static readonly Dictionary<string, string> StandIns = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["models/weapons/v_models/v_flamethrower_pyro"] = "models/weapons/c_models/c_pyro_arms",
+        ["models/weapons/v_models/v_machete_sniper"] = "models/weapons/c_models/c_sniper_arms",
+        ["models/weapons/w_models/w_flamethrower"] = "models/weapons/c_models/c_flamethrower/c_flamethrower",
+        ["models/weapons/w_models/w_machete"] = "models/weapons/c_models/c_machete/c_machete",
+        ["models/weapons/w_models/w_bottle_broken"] = "models/weapons/c_models/c_bottle/c_bottle_broken",
+    };
+
+    /// <summary>The file read in the place of one of a weapon's that is gone (<see cref="StandIns"/>, D303).</summary>
+    /// <param name="path">The file a demo's model names, its `.mdl` or a part of it.</param>
+    /// <returns>Today's file; null for any other name, and where the install or an old folder has the model itself.</returns>
+    public string? StandInFor(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+
+        if (!path.StartsWith("models", StringComparison.OrdinalIgnoreCase) || RemoveDotSlashes(path) is not { } asked)
+        {
+            return null;
+        }
+
+        int dot = asked.IndexOf('.', asked.LastIndexOf('/') + 1);
+
+        return dot > 0 && StandIns.TryGetValue(asked[..dot], out string? today)
+            && MayBeOld(asked) && Search(_old, asked[..dot] + ".mdl", 1, out _, null) is null
+            ? today + asked[dot..]
+            : null;
+    }
+
     /// <summary>This search path with files above it that are held in memory: what the engine writes under `materials/temp` (B964).</summary>
     /// <param name="files">Their bytes by path, forward slashes.</param>
     /// <returns>The view.</returns>
@@ -616,7 +649,8 @@ public sealed class GameArchives
         }
 
         return Search(_sources, path, most, out length, into)
-            ?? (_old.Count > 0 && MayBeOld(path) ? Search(_old, path, most, out length, into) : null);
+            ?? (_old.Count > 0 && MayBeOld(path) ? Search(_old, path, most, out length, into) : null)
+            ?? (StandInFor(path) is { } standIn ? Search(_sources, standIn, most, out length, into) : null);
     }
 
     private byte[]? Search(
