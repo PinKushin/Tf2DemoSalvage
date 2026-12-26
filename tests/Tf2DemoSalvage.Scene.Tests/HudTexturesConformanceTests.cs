@@ -112,19 +112,46 @@ public sealed class HudTexturesConformanceTests
     public void EffectiveWidth_ATextureIcon_IsScaledAndTruncated() =>
         Loaded(out TextRecorder surface).GetIcon("crosshair")!.EffectiveWidth(surface, 0.99f).ShouldBe(39);
 
-    private static HudTextures Loaded(out TextRecorder surface)
+    /// <summary>
+    /// `CHud::RefreshHudTextures` (hud.cpp:804-872), at every reload of the scheme: each icon held takes the file and rectangle of every entry of its
+    /// name in turn, so the last wins where `CHud::Init` kept the first; a name that is new is not added; every font icon is measured again.
+    /// </summary>
+    [Test]
+    public void Refresh_OtherScriptsAndABiggerFont_UpdatesWhatIsHeldAndAddsNothing()
+    {
+        HudTextures textures = Loaded(out TextRecorder surface, out Dictionary<string, byte[]> files, out VguiContext context);
+        HudTexture crosshair = textures.GetIcon("crosshair")!;
+        HudTexture plus = textures.GetIcon("plus_sign")!;
+        HudTexture weapons = textures.AddUnsearchable(new HudTexture { ShortName = "w", TextureFile = "Icons", RenderUsingFont = true, CharacterInFont = 'w' }, context);
+        int count = textures.Count;
+
+        files["scripts/hud_textures.txt"] = Encoding.UTF8.GetBytes(
+            """ "sprites/640_hud" { TextureData { "crosshair" { "file" "sprites/other" "x" "4" "y" "8" "width" "16" "height" "32" } "new" { "file" "sprites/new" } } } """);
+        surface.Glyph = (18, 24);
+        textures.Refresh(context);
+
+        (crosshair.TextureFile, crosshair.Rc).ShouldBe(("sprites/other", (4, 8, 20, 40)));
+        plus.Rc.ShouldBe((0, 0, 20, 24));
+        weapons.Rc.ShouldBe((0, 0, 20, 24));
+        textures.GetIcon("shared")!.TextureFile.ShouldBe("sprites/second");
+        textures.Count.ShouldBe(count);
+    }
+
+    private static HudTextures Loaded(out TextRecorder surface) => Loaded(out surface, out _, out _);
+
+    private static HudTextures Loaded(out TextRecorder surface, out Dictionary<string, byte[]> files, out VguiContext context)
     {
         const string Scheme = """Scheme { Colors { } Borders { } Fonts { "Icons" { "isproportional" "only" "1" { "name" "Tahoma" "tall" "10" } } } }""";
         KeyValuesTree scheme = KeyValuesTree.Load(Encoding.UTF8.GetBytes(Scheme), "scheme.res", _ => null);
         VguiScheme colours = VguiScheme.Load(scheme);
-        Dictionary<string, byte[]> files = new()
+        files = new Dictionary<string, byte[]>
         {
             ["scripts/hud_textures.txt"] = Encoding.UTF8.GetBytes(HudFile),
             ["scripts/mod_textures.txt"] = Encoding.UTF8.GetBytes(ModFile),
         };
 
         surface = new TextRecorder();
-        VguiContext context = new(
+        context = new VguiContext(
             colours,
             VguiBorders.Load(scheme, colours, 480),
             scheme.Find("Fonts")!,
