@@ -159,6 +159,9 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>The host being drawn; a seek replaces it.</summary>
     public DemoHost Host { get; private set; }
 
+    /// <summary>The seconds every frame of the viewer's clock lasts under `host_framerate`, a movie's among them; null for frames of real time.</summary>
+    public Func<double?>? FixedStep { get; set; }
+
     /// <summary>The frames recorded, played or not: what a replay can run again.</summary>
     internal int RecordedFrames => _frames.Count;
 
@@ -675,6 +678,14 @@ public sealed class DemoPlayback : IDisposable
         }
 
         double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;
+
+        // `host_framerate` is the frame's time itself (`Host_FilterTime`, `0x1801a1920`), not the way between two ticks, which rounds to one
+        // float or its neighbor: an animation event a frame into its sequence then fired in one film and not in the next (B1042). A step that has
+        // drifted a millionth of a second from the clock is not taken, which puts them together again.
+        if (FixedStep?.Invoke() is { } step && Math.Abs(ahead - step) < SameFrameSeconds)
+        {
+            ahead = step;
+        }
 
         // A played frame is one frame however long it runs (B931): `Host_FilterTime` (engine.dll `0x1801a1920`) caps it at a
         // tenth of a second times the timescale, which the viewer's clock does (`PlaybackPresenter.MaximumFrameSeconds`),

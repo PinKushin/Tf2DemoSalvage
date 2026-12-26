@@ -1826,7 +1826,10 @@ public sealed partial class ViewerPresenter : IDisposable
                 },
                 SnapshotSpacing.ForMachine(_demo.LastTick * preRead.IntervalPerTick),
                 () => new DemoPlayer(preRead, schedule) { ConVars = _demoSystems.ViewConVars },
-                () => new HudCarry(() => _game?.Weapons.Items));
+                () => new HudCarry(() => _game?.Weapons.Items))
+            {
+                FixedStep = () => Time.Step,
+            };
 
         // The snapshots a seek lands from, copied off this thread (B940): a copy here was a hitch every spacing. A failure
         // is logged; a seek then replays from the snapshots taken before it.

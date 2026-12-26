@@ -47880,13 +47880,20 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
+## B1054 — the ball in 2fort's spawn room shines far more than in TF2 (2026-12-26) — OPEN
+
+*Seen* beside TF2's film (`docs/measurements/2026-12-26-taunt-camera-beside-tf2.md`, TF2's picture 200, ours 198): `models/props_gameplay/ball001.mdl`, entity 185 of `b1042_soldier_taunt_2fort_pov.dem` at (1931, 1368, 280), is green with orange spots in TF2 and
+nearly white here, its colors under a reflection. *Read* from the log: it is drawn with its third skin, `ball001_smissmas`, reflecting the nearest cubemap with tint (0.2, 0.2, 0.4) and mask 3. *Not established*: whether the mask, the tint or the
+cubemap is wrong. Found by B1042's pictures; not checked in an earlier version.
+
 ## B1042 — a recorder's taunt was watched from inside his head: there was no taunt camera (2026-12-25) — FIXED (branch `fix/b1042-taunt-camera`)
 
 **Built** (2026-12-26): `TauntCamera`, the engine's `HandleTaunting`, `TauntCamInterpolation`, `CInput` and `CThirdPersonManager` as one state machine, stepped by `DemoHost` where TF2's
 frame calls each and copied with it into a snapshot. While it is out the view, his body, weapon and hats, the missing viewmodel and the ears all follow, from the one question the dead
 recorder's view already asked (`SpectatorView.Effective`); the crosshair is hidden by the taunt itself, as before. SourceTV has none: its local player is the spectator.
 
-*Settled by TF2's film* of `b1042_soldier_taunt_2fort_pov.dem` (2026-12-26): playback does not override the client's camera with the recorded view.
+*Settled by TF2's film* of `b1042_soldier_taunt_2fort_pov.dem` (2026-12-26): playback does not override the client's camera with the recorded view. Our film of it gives the same distances picture by picture, to 0.2 of 150
+(`docs/measurements/2026-12-26-taunt-camera-beside-tf2.md`).
 
 What the film showed that the source alone does not say plainly:
 
