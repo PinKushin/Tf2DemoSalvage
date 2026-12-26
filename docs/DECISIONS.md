@@ -12786,6 +12786,9 @@ integrates this"*. The lead put the order below to them as a question; the answe
    picture: the game's sounds, hitsounds, voice chat, the announcer, the map's ambience. The mixed sound stays in the AVI as it is. Added 2026-12-26, when the owner asked
    whether sound inside the AVI makes *"it harder to level sounds"*. It does not, since an editor splits the file into a picture track and a sound track; but one mixed track cannot be
    leveled by kind, in TF2's export either. The lead offered the tracks; the owner: *"yes"*. Above Valve: TF2 mixes one.
+   **What an editor who uses SparklyFX asks for** (2026-12-26, in this project's Discord): surface normals, depth as colors, and the effects apart from the rest: particles, a sentry's
+   bullets, ejected shells, tall grass (detail props), the trails of the demoman's charge and of the Bonk, the dispenser's screen. A list to build from, not yet an order from the owner. They also say that curing *"the
+   player stutter"* would please most editors; which stutter is not known, and they have not been asked yet.
 5. Motion blur and smooth cameras.
 
 **What SparklyFX and ReShade do is built here, not hooked in** (2026-12-26). Asked whether such a program could be loaded into the viewer, the owner:
