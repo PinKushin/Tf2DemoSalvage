@@ -12738,7 +12738,8 @@ moved, so with loose props it would have been wrong and not only slow.
 
 **What it costs:** with no dead 1.4 MB a snapshot on `cp_snakewater_final1` and 5.6 MB on `cppl_gavle`, the map with the most props, and 4.1 MB on granary with 25 dead, beside about 7 MB for the rest of a
 client (*measured*, `docs/measurements/2026-12-26-one-physics-environment.md` and `2026-12-26-loose-props-heap-and-frame.md`). It first put a match's snapshots 17 seconds apart in place of 10; since the
-copier stopped boxing (B1064) it is 11.5. The spacing of snapshots takes it into account by itself (D283 Q6). **What it gives back:** the background pass, 53 seconds of a core
+copier stopped boxing it was 11.5. Since a snapshot keeps only what changed since a whole one (B1064), it adds a few hundred kilobytes, and all snapshots are smaller than before it.
+The spacing of snapshots takes it into account by itself (D283 Q6). **What it gives back:** the background pass, 53 seconds of a core
 after an f12 load (D181), and the fallback for a seek past what it had reached.
 
 ## D303 — an old demo's lost models: today's by default, and a user's own old TF2 folder if they ask for it (2026-12-26)

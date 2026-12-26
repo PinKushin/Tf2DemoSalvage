@@ -80,6 +80,12 @@ Three things stood in the way, and each was small:
 - **Who calls whom.** The environment's parts call one another through delegates, and a copy's called the original. A type now says that its own are to be
   the copy's. The dictionaries keyed by such parts keep their order, because a part carries its hash with it.
 
+Small is not nothing: 74 copies of 5 MB made 368 on `cppl_gavle`, two fifths of it rocks and walls that never move (B1064). They could not be shared, it was thought, since each names the environment and the
+environment's clock is never the same twice. That holds only while a copy is judged by all it reaches. Judged by its own fields a rock is as it was, whatever its environment says, and the copy need only
+know which environment is meant when it is woken. A snapshot now holds what changed since a whole one, and the 74 hold 135 MB with the client's everything else, where that alone held 277.
+
+IVP gives each object a core of its own, a wall too (*read*, vphysics.dll `FUN_180072c70`), so TF2 pays for them as well, once.
+
 One environment for all, copied with the client, and the replay, the record and the fresh environment every 30 seconds are gone (D305).
 
 *Found by it*: the environment must run while it is empty. A first `Simulate` takes two steps and every other one, so a corpse made in an environment that had waited for it fell

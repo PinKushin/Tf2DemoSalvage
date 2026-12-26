@@ -58,7 +58,7 @@ Base `53de019b2`, branch `d4e50aceb`. Every run, in the order made.
 
 **The memory on gavle** (`walk-time gavle.dem [physics]`, Release, what is kept after a full collection): the walk's 74 snapshots keep 645 MB with the physics and 277 without. So 368 MB are the physics',
 5.0 MB a snapshot, and `physics-copy` lists 5.05 MB: two in the cores of the map's own objects, which never move. The viewer showed 575 and 611 MB more. The record of what was played has 12 to 17 snapshots besides,
-80 MB or so; what the rest is, was not looked for.
+80 MB or so. That leaves 130 to 160, of which 90.6 MB may be the one environment the level makes to copy from (`2026-12-26-one-physics-environment.md` has what making it allocates); that it is, was not measured.
 
 **What the spacing showed.** A snapshot on granary was 18 to 20 MB against 11, so they stood 16 to 18 seconds apart against 10, and a jump could have that much more to replay. `client-props-play` to tick 20789 says why:
 of 15.03 MB a copy allocated, the physics were 5.87, and only 4.09 of those stayed in the copy. The rest was boxes: the copier read and wrote each struct through reflection, a dictionary's every entry among them, and the
@@ -71,8 +71,48 @@ its runs above. The frames, 14.11 ms against 8.58, say nothing of the branch: it
 **Five thousand sleeping props** (`client-props-play b1023heavy 700 x5000`, Release, before the change above): a step took 2.58 ms, and 0.69 once only awake ones were asked for their place. 2.1 ms to hand them to
 the scene, 114 ms and 19.4 MB to copy. 61 props took 0.06 ms, 0.006 ms, 18 ms and 5.9 MB.
 
+### With snapshots that keep what changed (B1064)
+
+Branch `99b55fcd7`, base `f4034ddd7`, the same commands. `walk-time` in Release:
+
+| | with the physics | without |
+|---|---|---|
+| gavle, the walk's 74 snapshots keep | 135 MB, from 645 | 55 MB, from 277 |
+| gavle, a snapshot five seconds after another allocates | 0.6 MB | 0.4 MB |
+| gavle, a resume from one, the middle of twenty | 18.0 ms | 2.1 ms |
+| granary at tick 20000, a snapshot allocates | 2.6 MB | 2.2 MB |
+| granary, a resume | 17.0 ms | 11.4 ms |
+
+The viewer, every run, in the order made. The side that goes first changes with each pair.
+
+| scene | side | load | mean frame, ms | GC heap, MB | largest copy, MB | spacing, s | replay, demo s a s |
+|---|---|---|---|---|---|---|---|
+| gavle | base | 15% | 1.86 | 2316 | 7.2 | 1.6 | 16.3 |
+| gavle | branch | 37% | 1.90 | 2287 | 2.4 | 1.6 | 16.0 |
+| gavle | branch | 63% | 1.65 | 2279 | 2.4 | 1.8 | 18.5 |
+| gavle | base | 9% | 1.72 | 2333 | 7.3 | 1.8 | 18.2 |
+| granary | base | 18% | 8.22 | 2455 | 10.7 | 9.4 | 9.2 |
+| granary | branch | 11% | 8.09 | 2434 | 6.3 | 5.7 | 8.5 |
+| granary | branch | 18% | 7.97 | 2370 | 6.3 | 5.4 | 7.3 |
+| granary | base | 31% | 8.25 | 2505 | 11.0 | 9.2 | 8.5 |
+| granary | base | 71% | 8.86 | 2506 | 11.0 | 9.2 | 8.6 |
+| granary | branch | 28% | 22.24 | 2428 | 6.4 | 6.5 | 2.6 |
+| granary | branch | 31% | 9.08 | 2404 | 6.4 | 6.0 | 3.7 |
+| granary | base | 5% | 7.80 | 2501 | 11.3 | 10.3 | 8.7 |
+| granary | base | 34% | 9.56 | 2468 | 11.3 | 9.4 | 7.6 |
+| granary | branch | 17% | 8.34 | 2371 | 6.2 | 5.8 | 8.3 |
+| granary | branch | 7% | 8.03 | 2410 | 6.4 | 6.4 | 7.8 |
+| granary | base | 3% | 8.48 | 2479 | 10.6 | 9.7 | 9.3 |
+
+The middle of granary's six is 8.4 ms for the base and 8.2 for the branch; the host's own share (`advance`) 1.75 and 1.79. Two of the branch's runs are slow, and both replayed at less than half of any other's speed. In the
+22 ms one the sound, the camera and the HUD took 3, 2.5 and 1.6 times as long as in the others, and the branch does not touch the HUD. So the machine was busy, as in two of the base's runs above. *That
+no run of the base was hit this time* is chance or it is not; the four quiet runs of the branch are all it rests on.
+
+**The host alone** (Release, a scratch probe of ticks 4000 to 7000 of the granary demo at 0.55 ticks a frame, played with the physics and without, twice each, at `25de11a0e`): 0.369 ms a frame in the middle against 0.345, and
+67.8 kB allocated against 59.2.
+
 ## Verdict
 
-1. The snapshots hold 368 of the 600 MB on gavle. Their physics are 5 MB each there and stay so (B1064).
-2. On granary the branch was the slower in each of the three pairs made with the processor under half: by 0.4, 0.3 and 1.1 ms, on 8.7. The other three pairs say nothing, their loads being unlike. So it costs
-   something, under a millisecond or about one, and these runs do not say where: the physics' own line reads 0 to 0.1 ms.
+1. The snapshots held 368 of the 600 MB on gavle. Now all of them hold less than the base's do, and the viewer's heap is no larger than the base's (B1064).
+2. On granary a frame costs no more with the branch than without, as far as six pairs can say; in the host it costs 0.024 ms. The 0.3 to 1.1 ms of the first pairs is not there any more. Those were made before the copier
+   stopped boxing and with snapshots three times this size.

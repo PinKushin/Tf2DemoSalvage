@@ -152,6 +152,21 @@ public sealed class WalkTimeProbe : IProbe
         seen.ExceptWith(earlier);
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"the snapshot before it, with the whole one it is taken against: {before5 / 1048576d:F1} MB"));
 
+        // What a seek waits for as it lands, on the thread that draws.
+        DemoHost kept = host.Checkpoint();
+        List<double> landings = [];
+        for (int run = 0; run < 20; run++)
+        {
+            Stopwatch landing = Stopwatch.StartNew();
+            using DemoHost resumed = DemoHost.FromCheckpoint(kept);
+            landings.Add(landing.Elapsed.TotalMilliseconds);
+        }
+
+        landings.Sort();
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"resumed from one, twenty times: {landings[10]:F1} ms in the middle, {landings[0]:F1} at best, {landings[^1]:F1} at worst"));
+
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"snapshot, forty from tick {taken} five seconds apart: {copies.Elapsed.TotalMilliseconds / 40:F1} ms, of it the set of what it shares ({shared} objects) {shares.Elapsed.TotalMilliseconds / 40:F1} ms; {allocated / 1048576d:F1} MB allocated; one at tick {host.PlaybackTick} holds {bytes / 1048576d:F1} MB in {seen.Count} objects"));

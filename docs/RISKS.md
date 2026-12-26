@@ -51012,7 +51012,7 @@ fonts, icons, chat and control points have the new size. The stock HUD enlarged 
 **What it takes**: the picture stands still for as long as a seek there does, since the pre-roll runs in that one frame: 5.3 seconds once on a fully loaded machine, 4.3 of them the pre-roll
 (`docs/measurements/2026-12-26-hud-text-measured-again.md`).
 
-## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
+## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — FIXED
 
 *Observed*: an orange cone by itemtest's exit stands in every picture TF2 makes of `b1023heavy` and `b1023pyro2`, and in none of ours. *Read* (the map): it is a
 `prop_physics_multiplayer` with `physicsmode` 3. *Read* (published source): at a level's start the client reads the map's own entities and makes these
@@ -51040,8 +51040,8 @@ copied with the client. Tests: `ClientPhysicsConformanceTests`, `CorpsePhysicsCo
 
 *Observed*, 2026-12-25: `b1023heavy` at tick 3000 in his eyes beside TF2's film of the demo. The cone stands at the same place, turned the same way, with the same shine.
 A bottle and two cans stand on a crate of `cp_snakewater_final1` and a bottle lies on a floor of `cp_gullywash_final1`; those two are not compared with TF2. *Not listened to*: the knocks and
-scrapes. *Measured*: the 61 of `cppl_gavle` do not show in a frame; on a granary match a frame is 0.3 to 1.1 ms longer in three quiet pairs of runs, on 8.7,
-and where is not known (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`). *Observed*, 2026-12-26: a medic's corpse on `cp_snakewater_final1`, falling at tick 2130 and lying at 2300, beside the
+scrapes. *Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): the 61 of `cppl_gavle` do not show in a frame, nor does a granary match's physics in six pairs of runs; in the host alone it is
+0.024 ms a frame. The first pairs, before the copier's change, had said 0.3 to 1.1. *Observed*, 2026-12-26: a medic's corpse on `cp_snakewater_final1`, falling at tick 2130 and lying at 2300, beside the
 viewer before this: the same fall and all but the same rest. Not compared with TF2.
 
 *Not carried, and why:*
@@ -51112,7 +51112,7 @@ the viewer is paused.
 **Closed by D305**, which removes both: a piece's place is the host's own physics, the only answer there is. *Read*: a paused show returns before it runs or replaces the host (`DemoMoments.Run`), and the client's physics is
 changed by a host's frame alone. Test: `PropsInto_APauseAsPiecesFall_HoldsEachWhereItWasWhateverTheWalkReaches`. *Still to look at*: that window test's own count of changed pixels in the UI run before the merge.
 
-## B1064 — a snapshot copies a map's unmoving physics objects, so a map of many holds hundreds of megabytes of them (2026-12-26) — OPEN
+## B1064 — a snapshot copies a map's unmoving physics objects, so a map of many holds hundreds of megabytes of them (2026-12-26) — FIXED
 
 *Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): 5.0 MB of each snapshot on `cppl_gavle` is its physics, 368 MB in the 74 of a 73-second demo; 4.1 MB on granary with 25 dead, 1.8 with none.
 About two of gavle's five are the cores of the map's own objects. The spacing rule keeps all snapshots under a quarter of the free memory, so more of it means snapshots farther apart, and a longer jump, not a full memory.
@@ -51121,8 +51121,21 @@ About two of gavle's five are the cores of the map's own objects. The spacing ru
 for each type. A granary snapshot is 9.8 MB from 15.0 in the probe. In the viewer it is 12.7 from 18 to 20, against main's 11.3, and the snapshots
 stand 11.5 seconds apart, from 16 to 18, against main's 9 to 10. Test: `Of_AnArrayOfStructsThatNameSomething_AllocatesWhatItHolds`.
 
-*Not done, and why*: sharing the map's objects among snapshots. They do not move, but they are written: whatever comes near one is linked to it (`IvpCollisionObject.Synapses`, `Hull`), and each names the environment,
-whose clock changes every step. A shared one would need a stand-in in every place that names it, in a port that is exact to the bit.
+**Fixed** (`StateCopy.Since`): a snapshot keeps what changed since its host's last whole one, and nothing else, the whole client over and not only its physics. Each object is judged by its own fields. One that is as it
+was is the whole snapshot's; what is behind it is gone through all the same, and what did change there is copied and noted beside the object it stands in for. A resume looks there first. So a rock that names the
+environment is shared, though each snapshot has the environment at another time. The reuse there was before (`StateCopy.Of` with an earlier copy, D217 step 3) asked that all an object reaches be unchanged too, and in an
+environment all of it reaches the clock. A new whole one is taken once the parts since the last have cost, for its age, as many objects as one would.
+
+*Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): the walk's 74 snapshots of gavle keep 135 MB with the physics, from 645, and 55 without, from 277. The viewer's heap there is 2,287 MB against main's
+2,316. One more granary snapshot keeps 2.2 MB. Tests: `Since_AGraphChangedAtRandom_HoldsEachMomentToTheEnd`, `Since_AStoneWhoseClockAloneMoved_IsTheWholeOnesAndResumesToItsOwnTime`,
+`Checkpoint_ManyOfOnePlay_HoldEachItsMoment`, `Checkpoint_WithACorpseAmongTheProps_HashesAsItsHost`.
+
+*A snapshot is therefore not to be read past its own fields*, but resumed (`DemoHost.FromCheckpoint`) or hashed: what it names may be the whole one's, of another time.
+
+*Read* (vphysics.dll, `FUN_180072c70`, called for every object made): IVP makes a core of `0x280` bytes for each object, an unmoving one too. The port has one for each as well, so there was no shared one to carry over.
+
+*What a landing costs*: a seek copies one snapshot on the thread that draws, once. Playing copies nothing there (the walk and the recorder have threads of their own, B940). *Measured*, Release (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): 17 ms on granary against 11
+with no physics, and 18 on gavle against 2.
 
 ## B1044 — a corpse lies on a `func_brush` that TF2's client has no physics for (2026-12-26) — FIXED
 
