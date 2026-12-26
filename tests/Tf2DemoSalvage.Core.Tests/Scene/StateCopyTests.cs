@@ -187,6 +187,72 @@ public sealed class StateCopyTests
         copy.First.ShouldNotBeSameAs(shared);
     }
 
+    private sealed class Link
+    {
+        public Link? Next { get; set; }
+
+        public int At { get; init; }
+    }
+
+    /// <remarks>
+    /// **A chain is copied however long it is** (B1037): a physics environment's pairs lead from one to the next, and a copier that called itself for
+    /// each ran out of stack.
+    /// </remarks>
+    [Test]
+    public void Of_AChainOfTwoHundredThousand_CopiesItToTheEnd()
+    {
+        Link first = new() { At = 0 };
+        for (Link last = first; last.At < 200_000; last = last.Next)
+        {
+            last.Next = new Link { At = last.At + 1 };
+        }
+
+        Link end = StateCopy.Of(first, new HashSet<object>());
+        while (end.Next is { } next)
+        {
+            next.At.ShouldBe(end.At + 1);
+            end = next;
+        }
+
+        end.At.ShouldBe(200_000);
+    }
+
+    [CopiesItsDelegates]
+    private sealed class Teller
+    {
+        public int Told { get; set; }
+
+        public Action? Ask { get; set; }
+
+        public void Tell() => Told++;
+    }
+
+    private sealed class Outsider
+    {
+        public int Told { get; set; }
+
+        public void Tell() => Told++;
+    }
+
+    /// <remarks>
+    /// **A copy's delegate calls the copy where its type says so, and the original's owner where it does not** (B1037): one handed in from outside,
+    /// as a presenter hands one in, is an input.
+    /// </remarks>
+    [Test]
+    public void Of_ADelegateToAPartOfTheCopy_CallsTheCopysPart()
+    {
+        Outsider outsider = new();
+        Teller first = new();
+        Teller second = new() { Ask = first.Tell };
+        first.Ask = outsider.Tell;
+
+        Teller[] copy = StateCopy.Of(new[] { first, second }, new HashSet<object>());
+        copy[1].Ask!();
+        copy[0].Ask!();
+
+        (first.Told, copy[0].Told, outsider.Told).ShouldBe((0, 1, 1));
+    }
+
     private sealed class Viewer
     {
         public ReadOnlyMemory<byte> Slice { get; set; }

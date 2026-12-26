@@ -46,6 +46,25 @@ public sealed class CorpsePhysicsConformanceTests
         new Vector3(bone[3], bone[7], bone[11]).ShouldBe(root, "the drawn bone, not the pose it died in");
     }
 
+    /// <summary>
+    /// What the cost line reads of the physics is what each pose found done since the last: a rewind, whose client has done less, adds none, and the
+    /// frames after it count from there.
+    /// </summary>
+    [Test]
+    public void Counters_AcrossARewind_CountTheStepsDoneSinceEachPose()
+    {
+        CorpseStage stage = Stage(CorpseFixture.Corpse());
+
+        stage.Show(Later);
+        (stage.Models.Counters.CorpseSteps, stage.Models.Counters.CorpsesHeld).ShouldBe((67, 1));
+        stage.Models.Counters.Corpses.ShouldBe(stage.Physics.SteppingTicks);
+
+        stage.Show(Death + 9);
+        stage.Models.Counters.CorpseSteps.ShouldBe(67);
+        stage.Show(Death + 14);
+        stage.Models.Counters.CorpseSteps.ShouldBe(67 + 5);
+    }
+
     /// <remarks>
     /// **The engine simulates a ragdoll whether or not the view can see it** (B58): visibility governs drawing alone. The control is the cull.
     /// </remarks>

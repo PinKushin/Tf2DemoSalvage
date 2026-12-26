@@ -937,17 +937,6 @@ public sealed class IvpRagdoll
         }
     }
 
-    /// <summary>The first body's velocity as <c>GetVelocity</c> gives it, inches a second.</summary>
-    public Vector3 Velocity
-    {
-        get
-        {
-            (float X, float Y, float Z) speed = _bodies[0].Velocity;
-            speed = IvpTransform.SourcePosition(speed.X, speed.Y, speed.Z);
-            return new Vector3(speed.X, speed.Y, speed.Z);
-        }
-    }
-
     /// <summary>vphysics' <c>ApplyForceCenter</c> on the first body, which wakes it.</summary>
     /// <param name="force">"Direction &amp; magnitude of impulse kg in / s" (`vphysics_interface.h:803`), Source axes.</param>
     public void ApplyForceCenter(Vector3 force)
