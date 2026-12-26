@@ -64,8 +64,10 @@ public sealed class ClientPropsPlayProbe : IProbe
         IReadOnlyList<LooseProp> before = [];
         IReadOnlyList<LooseProp> lately = [];
 
+        DemoHost? played = null;
         foreach ((DemoHost host, HostFrame _) in rig.Frames().TakeWhile(at => at.Host.PlaybackTick <= last))
         {
+            played = host;
             ClientProps props = ClientProps.Of(host)!;
             frames++;
             moved += props.Moving ? 1 : 0;
@@ -124,6 +126,38 @@ public sealed class ClientPropsPlayProbe : IProbe
             }
 
             moving = props.Moving;
+        }
+
+        if (played is not null)
+        {
+            _ = played.Checkpoint();
+            long whole = GC.GetAllocatedBytesForCurrentThread();
+            _ = played.Checkpoint();
+            whole = GC.GetAllocatedBytesForCurrentThread() - whole;
+            long alone = GC.GetAllocatedBytesForCurrentThread();
+            _ = StateCopy.Of(rig.Physics, played.Shared());
+            alone = GC.GetAllocatedBytesForCurrentThread() - alone;
+            Dictionary<Type, long> kinds = [];
+            HashSet<object> kept = new(ReferenceEqualityComparer.Instance);
+            long keeps = StateCopy.Footprint(played.Checkpoint(), StateCopy.Reachable(played), kept, kinds);
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"the client's copy allocates {whole / 1e6:F2} MB and keeps {keeps / 1e6:F2} in {kept.Count} objects; that of its physics alone allocates {alone / 1e6:F2}"));
+            foreach ((Type type, long bytes) in kinds.OrderByDescending(static pair => pair.Value).Take(14))
+            {
+                output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"    {bytes / 1e3,8:F0} kB {type}"));
+            }
+        }
+
+        Dictionary<Type, long> byType = [];
+        ClientPhysics copied = StateCopy.Of(rig.Physics, new HashSet<object>(ReferenceEqualityComparer.Instance) { rig.PhysicsLevel });
+        HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
+        long held = StateCopy.Footprint(copied, StateCopy.Reachable(rig.Physics), seen, byType);
+        Dictionary<Type, int> counts = seen.GroupBy(static one => one.GetType()).ToDictionary(static of => of.Key, static of => of.Count());
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"a copy of the physics alone has {held / 1e6:F2} MB of its own:"));
+        foreach ((Type type, long bytes) in byType.OrderByDescending(static pair => pair.Value).Take(16))
+        {
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"    {bytes / 1e3,8:F0} kB in {counts[type],6} {type}"));
         }
 
         output.WriteLine($"{frames} frames, {moved} with something moving, {heard} knocks heard; still moving at the end: {moving}");

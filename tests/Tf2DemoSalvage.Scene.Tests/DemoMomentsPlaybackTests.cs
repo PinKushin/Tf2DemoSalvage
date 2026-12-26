@@ -370,7 +370,7 @@ public sealed class DemoMomentsPlaybackTests
         CorpsePhysics drawing = new() { Source = () => ClientPhysics.Of(playback.Host) };
 
         Play(moments, 0, Paused);
-        string[] held = Pieces(playing: false);
+        (int, System.Numerics.Vector3, float, float)[] held = Pieces(playing: true);
         held.Length.ShouldBe(4, "three pieces and the can");
         for (int frame = 0; frame < 5; frame++)
         {
@@ -385,9 +385,9 @@ public sealed class DemoMomentsPlaybackTests
         }
 
         Show(moments, Paused + 1);
-        Pieces(playing: true, Paused + 1).Intersect(held).ShouldBeEmpty("the control: all four were moving");
+        Pieces(playing: true, Paused + 1).Intersect(held).Select(static one => one.Item1).ShouldBe([-1], "the control: the pieces were falling, beside a can that lay still");
 
-        string[] Pieces(bool playing, double tick = Paused)
+        (int, System.Numerics.Vector3, float, float)[] Pieces(bool playing, double tick = Paused)
         {
             moments.Run(tick, playing);
             drawing.Advance([.. ClientPhysics.Of(playback.Host)!.Corpses.Bodies.Keys.Select(static piece => new CorpseRequest(piece, null))], playback.Host.CurTime);
@@ -396,8 +396,8 @@ public sealed class DemoMomentsPlaybackTests
             ScenePose can = props.Single(static prop => prop.EntityIndex == ClientProps.FirstEntityIndex).Pose;
             return
             [
-                .. drawing.Placements.OrderBy(static at => at.Key).Select(static at => System.FormattableString.Invariant($"{at.Key} {at.Value.Origin:R} {at.Value.Angles.Pitch:R}")),
-                System.FormattableString.Invariant($"can {can.X:R} {can.Y:R} {can.Z:R} {can.Pitch:R} {can.Yaw:R}"),
+                .. drawing.Placements.OrderBy(static at => at.Key).Select(static at => (at.Key, at.Value.Origin, at.Value.Angles.Pitch, at.Value.Angles.Yaw)),
+                (-1, new System.Numerics.Vector3(can.X, can.Y, can.Z), can.Pitch, can.Yaw),
             ];
         }
     }

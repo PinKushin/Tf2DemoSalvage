@@ -187,6 +187,60 @@ public sealed class StateCopyTests
         copy.First.ShouldNotBeSameAs(shared);
     }
 
+    private class Rooted(List<int> kept)
+    {
+        private readonly List<int> _kept = kept;
+
+        public List<int> Kept => _kept;
+    }
+
+    private sealed class Branched(List<int> kept, (int At, List<int>? Of)? maybe, IReadOnlyList<int> read) : Rooted(kept)
+    {
+        public (int At, List<int>? Of)? Maybe { get; } = maybe;
+
+        public IReadOnlyList<int> Read { get; } = read;
+    }
+
+    /// <summary>What a type hides is followed too: a base's private field, one only its constructor writes, a struct that may be absent and an interface.</summary>
+    [Test]
+    public void Of_FieldsOfEveryKind_AreEachTheCopys()
+    {
+        List<int> list = [1];
+        Branched original = new(list, (2, list), list);
+
+        Branched copy = StateCopy.Of(original, new HashSet<object>());
+        Branched without = StateCopy.Of(new Branched(list, null, list), new HashSet<object>());
+
+        copy.Kept.ShouldNotBeSameAs(list);
+        copy.Kept.ShouldBe([1]);
+        (copy.Maybe!.Value.At, ReferenceEquals(copy.Maybe.Value.Of, copy.Kept), ReferenceEquals(copy.Read, copy.Kept)).ShouldBe((2, true, true));
+        without.Maybe.ShouldBeNull();
+
+        (int, List<int>)?[] slots = StateCopy.Of(new (int, List<int>)?[] { null, (3, list) }, new HashSet<object>());
+        (slots[0] is null, slots[1]!.Value.Item1, ReferenceEquals(slots[1]!.Value.Item2, list)).ShouldBe((true, 3, false));
+    }
+
+    /// <summary>
+    /// B1064: the snapshots' spacing takes what a copy allocates for what it holds, so ten thousand entries of a table are their 240 KB and the list they all name,
+    /// and no box for any.
+    /// </summary>
+    [Test]
+    public void Of_AnArrayOfStructsThatNameSomething_AllocatesWhatItHolds()
+    {
+        List<int> named = [1];
+        (long, List<int>, long)[] table = [.. Enumerable.Repeat((1L, named, 2L), 10_000)];
+        HashSet<object> none = [];
+        StateCopy.Of(table, none);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        (long, List<int>, long)[] copy = StateCopy.Of(table, none);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        copy[9_999].Item2.ShouldBeSameAs(copy[0].Item2);
+        copy[0].Item2.ShouldNotBeSameAs(named);
+        allocated.ShouldBeInRange(240_000, 245_000);
+    }
+
     private sealed class Link
     {
         public Link? Next { get; set; }

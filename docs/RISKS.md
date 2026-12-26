@@ -51040,8 +51040,8 @@ copied with the client. Tests: `ClientPhysicsConformanceTests`, `CorpsePhysicsCo
 
 *Observed*, 2026-12-25: `b1023heavy` at tick 3000 in his eyes beside TF2's film of the demo. The cone stands at the same place, turned the same way, with the same shine.
 A bottle and two cans stand on a crate of `cp_snakewater_final1` and a bottle lies on a floor of `cp_gullywash_final1`; those two are not compared with TF2. *Not listened to*: the knocks and
-scrapes. *Measured*: the 61 of `cppl_gavle` do not show in a frame; on a granary match whether the branch costs up to a millisecond or nothing is not settled
-(`docs/measurements/2026-12-26-one-physics-environment.md`). *Observed*, 2026-12-26: a medic's corpse on `cp_snakewater_final1`, falling at tick 2130 and lying at 2300, beside the
+scrapes. *Measured*: the 61 of `cppl_gavle` do not show in a frame; on a granary match a frame is 0.3 to 1.1 ms longer in three quiet pairs of runs, on 8.7,
+and where is not known (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`). *Observed*, 2026-12-26: a medic's corpse on `cp_snakewater_final1`, falling at tick 2130 and lying at 2300, beside the
 viewer before this: the same fall and all but the same rest. Not compared with TF2.
 
 *Not carried, and why:*
@@ -51072,8 +51072,7 @@ a piece's skin, its half a health, its `placementOrigin`; `AlignBoxes`. Tests: `
 than 24 units, the farthest by 663, and none leaves the world. The control, one more put far under each map, fell out on 108 of 109. *Not looked into*: which of the 41 stood on such a brush and which rolled off a shelf.
 14 still move by then.
 
-*Many of them*: 5,000 asleep cost 0.69 ms a step, 2.1 ms to hand to the scene and 114 ms and 19 MB to copy (*measured*, `client-props-play b1023heavy 700 x5000`, Release; 61 cost 0.06, 0.006, 18 and 5.9). No installed map has
-more than 61.
+*Many of them*: 5,000 asleep cost 0.69 ms a step, 2.1 ms to hand to the scene and 114 ms and 19 MB to copy (*measured*, `docs/measurements/2026-12-26-loose-props-heap-and-frame.md`). No installed map has more than 61.
 
 *An index comes round again* after 16,384 props made by one client. Two that are there at once under one index are struck as the older. A map would need that many.
 
@@ -51107,7 +51106,14 @@ changed by a host's frame alone. Test: `PropsInto_APauseAsPiecesFall_HoldsEachWh
 
 ## B1064 — a snapshot copies a map's unmoving physics objects, so a map of many holds hundreds of megabytes of them (2026-12-26) — OPEN
 
-*Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): RESULTPENDING
+*Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): 5.0 MB of each snapshot on `cppl_gavle` is its physics, 368 MB in the 74 of a 73-second demo; 4.1 MB on granary with 25 dead, 1.8 with none.
+About two of gavle's five are the cores of the map's own objects. The spacing rule keeps all snapshots under a quarter of the free memory, so more of it means snapshots farther apart, and a longer jump, not a full memory.
+
+*Fixed with it*: the copier boxed every struct it went into, near a third of what a physics copy allocated and of what the rest of the client did, and the spacing counts what is allocated. `StateCopy.FillOf` writes code
+for each type. A granary snapshot is 9.8 MB from 15.0, less than main's 11 without any physics in it. Test: `Of_AnArrayOfStructsThatNameSomething_AllocatesWhatItHolds`.
+
+*Not done, and why*: sharing the map's objects among snapshots. They do not move, but they are written: whatever comes near one is linked to it (`IvpCollisionObject.Synapses`, `Hull`), and each names the environment,
+whose clock changes every step. A shared one would need a stand-in in every place that names it, in a port that is exact to the bit.
 
 ## B1044 — a corpse lies on a `func_brush` that TF2's client has no physics for (2026-12-26) — FIXED
 

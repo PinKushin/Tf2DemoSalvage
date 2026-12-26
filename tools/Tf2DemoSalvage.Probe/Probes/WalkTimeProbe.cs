@@ -76,7 +76,7 @@ public sealed class WalkTimeProbe : IProbe
             return;
         }
 
-        long heldBefore = GC.GetTotalMemory(forceFullCollection: true);
+        long heldBefore = Held();
         (TimeSpan pausedBefore, long allocatedBefore) = (GC.GetTotalPauseDuration(), GC.GetTotalAllocatedBytes());
         Stopwatch walked = Stopwatch.StartNew();
         playback.WalkAhead().Wait();
@@ -90,8 +90,13 @@ public sealed class WalkTimeProbe : IProbe
             $"  collections paused {(GC.GetTotalPauseDuration() - pausedBefore).TotalSeconds:F1} s; {(GC.GetTotalAllocatedBytes() - allocatedBefore) / 1073741824d:F1} GB allocated, {GC.GetTotalMemory(false) / 1048576d:F0} MB held; snapshots {playback.SnapshotSeconds:F1} s apart at the end"));
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"  {playback.WalkSnapshots} snapshots; after a full collection the walk keeps {(GC.GetTotalMemory(forceFullCollection: true) - heldBefore) / 1e6:F0} MB more than before it{(level is null ? string.Empty : $", with {level.Spawns.Length} loose props")}"));
+            $"  {playback.WalkSnapshots} snapshots; after a full collection the walk keeps {(Held() - heldBefore) / 1e6:F0} MB more than before it{(level is null ? string.Empty : $", with {level.Spawns.Length} loose props")}"));
         GC.KeepAlive(level);
+
+        // The rule keeps production from forcing a collection; what is kept is this probe's answer.
+#pragma warning disable S1215
+        static long Held() => GC.GetTotalMemory(forceFullCollection: true);
+#pragma warning restore S1215
     }
 
     /// <summary>What one snapshot at a tick costs: its time over forty, its bytes, and the types that hold them.</summary>
