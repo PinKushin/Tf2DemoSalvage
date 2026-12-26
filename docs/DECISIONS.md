@@ -12729,10 +12729,10 @@ fucking use them if i have them"*, *"i dont have them all anyway i dont think"*,
 to have 100% visual parity for its time too"*. Asked on 2026-12-26 whether a setting that uses an old TF2 folder's models is wanted, off by default: *"yes off by
 default"*.
 
-**In force.**
+**In force** (TF2 itself does neither: it draws the ERROR sign).
 1. By default today's files: the model today's item list names for the same item, and where a weapon's animations are numbered otherwise, their numbers translated (B380).
-   What a user sees without an old folder is what is tested and described, on the owner's machine too.
-2. A setting, off by default, that names an old TF2 folder. Its models are used where today's TF2 lacks the name, for a demo's own look in its time.
+   What a user sees without an old folder is what is tested and described, on the owner's machine too. *Built so far*: worn items (B1041). *To build*: weapons.
+2. *To build*: a setting, off by default, that names an old TF2 folder. Its models are used where today's TF2 lacks the name, for a demo's own look in its time.
 
 **Not the owner's decision, and not to be read as one**: the assistant will not upload Valve's model files, or build a download of them, since Valve has given no leave
 to pass them on. The owner holds the other view: *"i told you archive was ok, and that the fact the whole archives are up means we should be good"*. So nothing is

@@ -696,7 +696,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
             AccessibleDescription = "Drag to make the list of demos wider or narrower.",
             Dock = DockStyle.Right,
             Width = 5,
-            MinSize = 120,
+            MinSize = ViewerSession.NarrowestPlaylist,
             MinExtra = 320,
         };
         playlistEdge.SplitterMoved += (_, _) => _session.SetPlaylistWidth(playlistPanel.Width);

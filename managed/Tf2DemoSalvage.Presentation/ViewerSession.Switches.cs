@@ -120,6 +120,9 @@ public sealed partial class ViewerSession
     /// <summary>How wide the list of demos is (B1048).</summary>
     public int PlaylistWidth => _settingsOwner.PlaylistWidth;
 
+    /// <summary>The narrowest its edge may be dragged.</summary>
+    public static int NarrowestPlaylist => Scene.ViewerSettings.NarrowestPlaylist;
+
     /// <summary>Remembers how wide the list of demos was dragged.</summary>
     /// <param name="width">In pixels.</param>
     public void SetPlaylistWidth(int width)

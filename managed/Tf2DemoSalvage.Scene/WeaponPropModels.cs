@@ -111,9 +111,9 @@ public sealed class WeaponPropModels
                 string draws = shipped?.Invoke(
                     prop.ModelPath,
                     prop.ItemDefinitionIndex ?? prop.GibItem?.DefinitionIndex,
-                    prop.WearerClass ?? ClassOf(players, prop.AttachedTo ?? prop.OwnedBy)) ?? prop.ModelPath;
+                    prop.WearerClass ?? ClassOf(players, prop.AttachedTo ?? prop.OwnedBy, prop.OfDisguise)) ?? prop.ModelPath;
 
-                if (!ReferenceEquals(draws, prop.ModelPath))
+                if (!string.Equals(draws, prop.ModelPath, StringComparison.Ordinal))
                 {
                     drawn[index] = prop with { ModelPath = draws };
                 }
@@ -178,7 +178,7 @@ public sealed class WeaponPropModels
     }
 
     /// <summary>Which class the entity holding this weapon plays, when it is a known player.</summary>
-    private static int? ClassOf(IReadOnlyList<ScenePlayer> players, int? entityIndex)
+    private static int? ClassOf(IReadOnlyList<ScenePlayer> players, int? entityIndex, bool disguise = false)
     {
         if (entityIndex is not { } owner)
         {
@@ -193,7 +193,7 @@ public sealed class WeaponPropModels
         {
             if (players[at].EntityIndex == owner)
             {
-                return players[at].PlayerClass;
+                return (disguise ? players[at].DisguiseClass : null) ?? players[at].PlayerClass;
             }
         }
 

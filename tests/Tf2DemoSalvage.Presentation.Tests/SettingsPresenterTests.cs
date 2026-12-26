@@ -473,8 +473,14 @@ public sealed class SettingsPresenterTests
 
     [TestCase(431, 431)]
     [TestCase(3, ViewerSettings.NarrowestPlaylist)]
-    public void SetPlaylistWidth_AsTheEdgeIsDragged_IsSavedNoNarrowerThanAName(int dragged, int kept)
+    [TestCase(100_000, ViewerSettings.WidestPlaylist)]
+    public void SetPlaylistWidth_AsTheEdgeIsDragged_IsSavedBetweenANameAndRoomForThePicture(int dragged, int kept)
     {
+        // The same number written in the file by hand is held to the same.
+        File.WriteAllText(File_, $"cl_playlist_width {dragged}");
+        ViewerSettings.Load(File_).PlaylistWidth.ShouldBe(kept);
+        File.Delete(File_);
+
         (SettingsPresenter settings, _) = Owner();
 
         settings.SetPlaylistWidth(dragged).ShouldBeNull();

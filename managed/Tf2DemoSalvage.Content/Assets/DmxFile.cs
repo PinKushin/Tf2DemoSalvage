@@ -71,11 +71,10 @@ public enum DmxAttributeType
 
 /// <summary>One attribute's value, whatever kind it is.</summary>
 /// <param name="Type">Which kind, as the file declared it.</param>
-/// <param name="Number">The value for a numeric or boolean kind.</param>
+/// <param name="Number">The value for a numeric or boolean kind; how many an array holds.</param>
 /// <param name="Text">The value for a string.</param>
 /// <param name="Vector">The value for a vector, colour, angle or quaternion kind.</param>
 /// <param name="Elements">The referenced element indices, for an element or element array.</param>
-/// <param name="Numbers">The values of a numeric array.</param>
 /// <remarks>
 /// **One record rather than a class hierarchy**, because a particle definition is read by asking
 /// for a named attribute and taking the kind it turns out to be. A hierarchy would put a cast at
@@ -86,8 +85,7 @@ public readonly record struct DmxValue(
     double Number = 0d,
     string? Text = null,
     Vector4 Vector = default,
-    IReadOnlyList<int>? Elements = null,
-    IReadOnlyList<double>? Numbers = null);
+    IReadOnlyList<int>? Elements = null);
 
 /// <summary>One element: a typed, named bag of attributes.</summary>
 /// <param name="Type">Its type name, such as <c>DmeParticleSystemDefinition</c>.</param>
@@ -319,7 +317,6 @@ public static class DmxFile
             }
 
             List<int> references = [];
-            List<double> numbers = [];
 
             for (int index = 0; index < count; index++)
             {
@@ -328,32 +325,29 @@ public static class DmxFile
                     return null;
                 }
 
+                // Any other kind is walked over: no effect reads one, and a byte of the file would take eight here (D32, B1045).
                 if (inner == DmxAttributeType.Element)
                 {
                     references.Add((int)one.Number);
                 }
-                else
-                {
-                    numbers.Add(one.Number);
-                }
             }
 
-            return new DmxValue(type, Elements: references, Numbers: numbers);
+            return new DmxValue(type, count, Elements: references);
         }
 
         switch (type)
         {
             case DmxAttributeType.Element:
             case DmxAttributeType.Whole:
-                return Fixed(file, ref at, 4, span =>
-                    new DmxValue(type, BitConverter.ToInt32(span)));
+                return Fixed(file, ref at, 4, type, static (kind, span) =>
+                    new DmxValue(kind, BitConverter.ToInt32(span)));
 
             case DmxAttributeType.Real:
-                return Fixed(file, ref at, 4, span =>
-                    new DmxValue(type, BitConverter.ToSingle(span)));
+                return Fixed(file, ref at, 4, type, static (kind, span) =>
+                    new DmxValue(kind, BitConverter.ToSingle(span)));
 
             case DmxAttributeType.Boolean:
-                return Fixed(file, ref at, 1, span => new DmxValue(type, span[0]));
+                return Fixed(file, ref at, 1, type, static (kind, span) => new DmxValue(kind, span[0]));
 
             case DmxAttributeType.Text:
                 return ReadString(file, ref at) is { } text
@@ -370,7 +364,7 @@ public static class DmxFile
                     int length = BitConverter.ToInt32(file[at..]);
                     at += 4;
 
-                    if (length < 0 || at + length > file.Length)
+                    if (length < 0 || length > file.Length - at)
                     {
                         return null;
                     }
@@ -380,19 +374,19 @@ public static class DmxFile
                 }
 
             case DmxAttributeType.ObjectId:
-                return Fixed(file, ref at, 16, _ => new DmxValue(type));
+                return Fixed(file, ref at, 16, type, static (kind, _) => new DmxValue(kind));
 
             case DmxAttributeType.Colour:
-                return Fixed(file, ref at, 4, span => new DmxValue(
-                    type, Vector: new Vector4(span[0], span[1], span[2], span[3])));
+                return Fixed(file, ref at, 4, type, static (kind, span) => new DmxValue(
+                    kind, Vector: new Vector4(span[0], span[1], span[2], span[3])));
 
             case DmxAttributeType.Vector2:
-                return Fixed(file, ref at, 8, span => new DmxValue(type, Vector: new Vector4(
+                return Fixed(file, ref at, 8, type, static (kind, span) => new DmxValue(kind, Vector: new Vector4(
                     BitConverter.ToSingle(span), BitConverter.ToSingle(span[4..]), 0f, 0f)));
 
             case DmxAttributeType.Vector3:
             case DmxAttributeType.Angle:
-                return Fixed(file, ref at, 12, span => new DmxValue(type, Vector: new Vector4(
+                return Fixed(file, ref at, 12, type, static (kind, span) => new DmxValue(kind, Vector: new Vector4(
                     BitConverter.ToSingle(span),
                     BitConverter.ToSingle(span[4..]),
                     BitConverter.ToSingle(span[8..]),
@@ -400,14 +394,14 @@ public static class DmxFile
 
             case DmxAttributeType.Vector4:
             case DmxAttributeType.Quaternion:
-                return Fixed(file, ref at, 16, span => new DmxValue(type, Vector: new Vector4(
+                return Fixed(file, ref at, 16, type, static (kind, span) => new DmxValue(kind, Vector: new Vector4(
                     BitConverter.ToSingle(span),
                     BitConverter.ToSingle(span[4..]),
                     BitConverter.ToSingle(span[8..]),
                     BitConverter.ToSingle(span[12..]))));
 
             case DmxAttributeType.Matrix:
-                return Fixed(file, ref at, 64, _ => new DmxValue(type));
+                return Fixed(file, ref at, 64, type, static (kind, _) => new DmxValue(kind));
 
             default:
                 // **An unknown type cannot be skipped, because its WIDTH is unknown.** Stopping is
@@ -419,21 +413,21 @@ public static class DmxFile
 
     /// <summary>Reads a fixed-width value, advancing past it, or null when it would overrun.</summary>
     private static DmxValue? Fixed(
-        ReadOnlySpan<byte> file, ref int at, int width, ReadValueOf read)
+        ReadOnlySpan<byte> file, ref int at, int width, DmxAttributeType type, ReadValueOf read)
     {
         if (at + width > file.Length)
         {
             return null;
         }
 
-        DmxValue value = read(file.Slice(at, width));
+        DmxValue value = read(type, file.Slice(at, width));
         at += width;
 
         return value;
     }
 
-    /// <summary>Turns a fixed-width span into a value.</summary>
-    private delegate DmxValue ReadValueOf(ReadOnlySpan<byte> span);
+    /// <summary>Turns a fixed-width span into a value of a type, which is handed in so that a value read costs nothing to throw away.</summary>
+    private delegate DmxValue ReadValueOf(DmxAttributeType type, ReadOnlySpan<byte> span);
 
     /// <summary>What a file's header says it is, for a report or a refusal.</summary>
     /// <param name="file">The whole file.</param>

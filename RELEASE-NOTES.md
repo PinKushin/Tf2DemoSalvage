@@ -6,7 +6,7 @@
 - **The list of demos can be made wider (B1048).** Drag its left edge; the viewer remembers the width, and a demo's name uses the room.
 - **The tick counter shows the demo's length again (B1047).** On a long demo it was cut off at the window's edge until you resized the window. Its digits are all as wide as each other now, so it stands still while a demo plays.
 - **An old demo's hats are drawn where TF2 has moved their files (B1041).** Valve has moved and renamed many hats since 2013, and a demo from before that drew the red ERROR sign in their place, on a player and on his corpse. The viewer now asks TF2's own item list what the item's file is called today. Weapons and parts that TF2 no longer has at all are still being looked at.
-- **A damaged or hostile map can no longer fill the memory (B1045).** A file packed in a map that unpacked to more than it said, or an effects file that claimed millions of parts, could end the viewer. Both are refused now. Every version so far had this.
+- **A map's small packed file can no longer fill the memory (B1045).** A file packed in a map that unpacked to more than it said, or an effects file that claimed millions of parts, could end the viewer. Both are refused now. Every version so far had this. A map file that is itself larger than your memory still can (B1046).
 
 ## Changes in 0.1.0-beta.74
 
