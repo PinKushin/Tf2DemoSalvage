@@ -154,6 +154,7 @@ public sealed class RoomEffectConformanceTests
         effect.Poll();
         effect.Asked = 0;
         effect.Poll();
+        effect.Limits(90).Far.ShouldBe(1f, "3's own limits still, not yet 0's");
         effect.Dry.ShouldBeFalse();
 
         for (int block = 0; block < 2; block++)
@@ -196,6 +197,52 @@ public sealed class RoomEffectConformanceTests
         output.Render(1000).ShouldAllBe(static value => value == 0f);
         effect.Automatic.ShouldBe(0);
         Impulse(output, 1440f, 90)[573].ShouldBe((Loud * 191) >> 8, "no fade");
+    }
+
+    /// <summary>
+    /// A landing starts a soundscape's loop again under the room it began in, and any other sound under the room of the landing (B1051). The
+    /// box at the origin becomes room 60 and the one far off 61, whose limits the file here has empty but for the second's; with no place
+    /// to measure they are the recording's. Once it has painted, all are the landing's.
+    /// </summary>
+    [TestCase(5000f, 0.5f)]
+    [TestCase(null, 0.9f)]
+    public void Land_InAnotherRoom_StartsTheLoopsUnderTheirOwn(float? from, float most)
+    {
+        StringBuilder script = new();
+
+        for (int number = 0; number < 136; number++)
+        {
+            // A square of 2,000 is the second template of a room, 103, and one of 100 the first, 102.
+            script.Append("{ ").Append(number).Append(number == 103 ? " 1 0.1 0.5 0 0 80 1 {0} }" : " 1 0.1 0.7 0 0 80 1 {0} }");
+        }
+
+        RoomEffect effect = new(DspPresets.Read(Encoding.UTF8.GetBytes(script.ToString()))!)
+        {
+            Level = static (start, end, _) =>
+            {
+                float side = start.X > 2500f ? 1000f : 50f;
+                System.Numerics.Vector3 middle = new(start.X > 2500f ? 5000f : 0f, 0f, 100f);
+                float nearest = 1f;
+
+                for (int axis = 0; axis < 3; axis++)
+                {
+                    float along = end[axis] - start[axis];
+                    float wall = middle[axis] + (Math.Sign(along) * (axis == 2 ? 100f : side));
+                    float at = (wall - start[axis]) / along;
+                    nearest = at is >= 0f && at < nearest ? at : nearest;
+                }
+
+                return new RoomHit(nearest, Solid: false, Sky: false, 0.5f);
+            },
+            Began = (true, from is { } x ? (x, 0f, 64f) : null),
+        };
+        effect.Obey(new RoomSettings(false, false, false, 1f), new RecordedRoomConVars { MixMax = 0.9f }, (1, 1f, 1));
+
+        effect.Land((0f, 0f, 64f));
+
+        (effect.Limits(90, soundscape: true).Far, effect.Limits(90).Far).ShouldBe((most, 0.7f));
+        effect.Poll();
+        effect.Limits(90, soundscape: true).Far.ShouldBe(0.7f);
     }
 
     /// <summary>

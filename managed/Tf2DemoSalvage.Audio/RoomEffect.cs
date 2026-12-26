@@ -78,6 +78,15 @@ public sealed class RoomEffect
     /// <summary>`dsp_mix_min`, `dsp_mix_max`, `dsp_db_min` and `dsp_db_mixdrop`, which every change of the room's preset sets.</summary>
     private (float Near, float Far, float Quiet, float Drop) _mix = (0.2f, 0.8f, 80f, 0.5f);
 
+    /// <summary><see cref="_mix"/> as it was where the soundscape began, for the loops a landing starts again; null once it has painted.</summary>
+    private (float Near, float Far, float Quiet, float Drop)? _began;
+
+    /// <summary>
+    /// Whether the listener is one whose soundscape the recording has, and where he was before it began: the loops a landing starts again
+    /// take their share of that room, as they did when they began (B1051).
+    /// </summary>
+    public (bool Known, (float X, float Y, float Z)? From) Began { get; set; }
+
     /// <summary>One with every slot empty.</summary>
     /// <param name="presets">The user's presets.</param>
     internal RoomEffect(DspPresets presets)
@@ -204,12 +213,14 @@ public sealed class RoomEffect
 
     /// <summary>The limits a sound that starts now keeps for good.</summary>
     /// <param name="soundLevel">Its <c>SNDLVL</c> as sent.</param>
+    /// <param name="soundscape">Whether it is a soundscape's loop.</param>
     /// <returns>The limits, less for a quiet one.</returns>
-    internal RoomLimits Limits(int soundLevel)
+    internal RoomLimits Limits(int soundLevel, bool soundscape = false)
     {
-        float drop = SoundGain.ChannelLevel(soundLevel) <= _mix.Quiet ? _mix.Drop : 1f;
+        (float Near, float Far, float Quiet, float Drop) mix = soundscape ? _began ?? _mix : _mix;
+        float drop = SoundGain.ChannelLevel(soundLevel) <= mix.Quiet ? mix.Drop : 1f;
 
-        return new RoomLimits(_mix.Near * drop, _mix.Far * drop);
+        return new RoomLimits(mix.Near * drop, mix.Far * drop);
     }
 
     /// <summary>
@@ -270,11 +281,33 @@ public sealed class RoomEffect
     /// <param name="listener">Where the ears are.</param>
     internal void Land((float X, float Y, float Z) listener)
     {
-        if (_cleared)
+        if (!_cleared)
         {
-            Walk(listener);
-            Poll();
+            return;
         }
+
+        (float Near, float Far, float Quiet, float Drop)? began = Began.Known && Level is { } level && !SlowCpu ? MixBegan(level) : null;
+        Walk(listener);
+        Poll();
+        _began = began;
+    }
+
+    /// <summary>The limits current where the soundscape began: its room's, or where none is found those of `dsp_room`'s own preset and the recording.</summary>
+    private (float Near, float Far, float Quiet, float Drop) MixBegan(RoomTrace level)
+    {
+        if (Began.From is { } from)
+        {
+            _walk.Settle(new Vector3(from.X, from.Y, from.Z), HostTime, level);
+        }
+
+        if (Automatic > 0 && Automatic < Presets.Count)
+        {
+            return MixOf(Automatic);
+        }
+
+        (float near, float far, float quiet, float drop) = Asked > 0 && Asked < Presets.Count ? MixOf(Asked) : (0.2f, 0.8f, 80f, 0.5f);
+
+        return (_recorded.MixMin ?? near, _recorded.MixMax ?? far, _recorded.DecibelsMin ?? quiet, _recorded.MixDrop ?? drop);
     }
 
     /// <summary>`CheckNewDspPresets`, as each paint begins: each slot is changed whose number is not the one last applied.</summary>
@@ -302,6 +335,7 @@ public sealed class RoomEffect
             return;
         }
 
+        _began = null;
         Change(_room, room, sets: true);
         Change(_measured, measured, sets: true);
         Change(_water, _presetsAsked.Water, sets: false);
@@ -360,10 +394,13 @@ public sealed class RoomEffect
         }
     }
 
-    private void TakeMix(int number)
+    private void TakeMix(int number) => _mix = MixOf(number);
+
+    private (float Near, float Far, float Quiet, float Drop) MixOf(int number)
     {
         DspPreset preset = Presets[number];
-        _mix = (preset.MixMin, preset.MixMax, preset.DecibelsMin, preset.MixDrop);
+
+        return (preset.MixMin, preset.MixMax, preset.DecibelsMin, preset.MixDrop);
     }
 
     private Asker New(float fade, int number = 0, int ears = 1)

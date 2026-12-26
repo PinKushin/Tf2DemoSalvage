@@ -61,6 +61,40 @@ public sealed class DemoHostConformanceTests
         (shared.Count > 10, StateCopy.Digest(shared, nothing)).ShouldBe((true, before));
     }
 
+    /// <summary>
+    /// Where the recorder's view was before his soundscape changed, read packet by packet so a skip that reads many at once finds it too
+    /// (B1051). He is at 10 x his tick; the first soundscape comes with him, after a packet at 0, and 7 begins at tick 20.
+    /// </summary>
+    [TestCase(10, 0f)]
+    [TestCase(20, 190f)]
+    [TestCase(60, 190f)]
+    [TestCase(80, 190f)]
+    public void SoundscapeFrom_AfterAChange_IsWhereHisViewWasBefore(int tick, float from)
+    {
+        const int End = 80;
+        byte[] demo = SyntheticPlayer.DemoOfSoundMixers([.. Enumerable.Range(1, 80).Select(static at => ((int?)(at < 20 ? 3 : 7), 5, 0))]);
+        using DemoHost host = new(
+            [.. SyntheticDemo.Synced(demo).Select(static command => command.Type == DemoCommandType.Packet
+                ? command with { View = new ViewInfo(0, command.Tick * 10f, 0f, 64f, 0f, 0f, 0f) }
+                : command)],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false));
+
+        if (tick == End)
+        {
+            host.ReadToEnd();
+        }
+
+        for (int frame = 0; frame < 200 && tick != End && host.PlaybackTick < tick; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (host.Stopped || host.PlaybackTick >= tick).ShouldBeTrue("the control: it was read that far");
+        host.SoundscapeFrom.ShouldBe((from, 0f, 64f));
+    }
+
     private static DemoHost Host(byte[] demo, ClientInterp client, IModelFacts? models = null)
     {
         ReadOnlyMemory<byte> file = demo;

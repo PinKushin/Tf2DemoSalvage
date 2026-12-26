@@ -1357,6 +1357,34 @@ public sealed class DemoHost : IDisposable
         }
     }
 
+    /// <summary>
+    /// Where the recorder's view was in the packet before the one that changed his soundscape: the room its loops began in, which a seek
+    /// past that moment starts them under (B1051). Null before a change, or where the recording began in one.
+    /// </summary>
+    public (float X, float Y, float Z)? SoundscapeFrom { get; private set; }
+
+    private (int Index, int Entity)? _soundscapeRead;
+
+    private (float X, float Y, float Z)? _viewRead;
+
+    /// <summary>Keeps <see cref="SoundscapeFrom"/> as each packet is read, for a skip reads many between two frames.</summary>
+    private void NoteSoundscape(DemoCommand command)
+    {
+        if (command.Type != DemoCommandType.Packet || command.View is not { } view)
+        {
+            return;
+        }
+
+        if (TryLocal(out EntityState? local) && local!.SoundscapeIndex() is { } index and >= 0 && local.SoundscapeEntity() is { } entity and > 0 &&
+            _soundscapeRead != (index, entity))
+        {
+            _soundscapeRead = (index, entity);
+            SoundscapeFrom = _viewRead;
+        }
+
+        _viewRead = (view.OriginX, view.OriginY, view.OriginZ);
+    }
+
     /// <summary>The room effect's ConVars as the recording has set them so far (B1020).</summary>
     public RecordedRoomConVars RoomConVars { get; private set; }
 
@@ -1406,6 +1434,8 @@ public sealed class DemoHost : IDisposable
         {
             Process(message, command);
         }
+
+        NoteSoundscape(command);
 
         // `CClientState::PacketEnd` (`0x1801f9010`): only a packet that carried the entity update moves `last_command_ack`
         // to it, which prediction reads, and hands prediction the acknowledgement with the local player's state as the

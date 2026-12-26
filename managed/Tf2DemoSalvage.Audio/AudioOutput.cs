@@ -504,7 +504,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
             Gain = gain,
             Pan = (leftPan, rightPan),
             Origin = place.Origin,
-            Room = _roomEffect?.Limits(place.Mix.SoundLevel) ?? default,
+            Room = _roomEffect?.Limits(place.Mix.SoundLevel, entity == SoundscapeSystem.SoundscapeEntity) ?? default,
             Mixed = (place.Mix, dynamic ? channel : StaticChannel),
             Standable = sample.Loops || SoundGain.HasDryCharacter(sample.Key ?? string.Empty),
         };
