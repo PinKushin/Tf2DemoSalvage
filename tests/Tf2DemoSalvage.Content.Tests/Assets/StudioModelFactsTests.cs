@@ -219,6 +219,28 @@ public sealed class StudioModelFactsTests
         read.SequenceGroundSpeed(5, [0f, 0f]).ShouldBe(0f);
     }
 
+    /// <remarks>
+    /// B380: the host asks a model by the demo's own numbers (which activity, how fast, does it loop), so they are its facts' too, and a lookup answers in them.
+    /// The control is the same file asked without an order.
+    /// </remarks>
+    [Test]
+    public void FactsOf_AModelNumberedAsAnOlderTf2Did_AnswersByThoseNumbers()
+    {
+        byte[] file = ModelWithSequences();
+        StudioModelFacts today = new(_ => file);
+        ModelFacts then = today.NumberedAs(path => path == Sentry
+            ? [new EraSequence("gone", "ACT_GONE"), new EraSequence(string.Empty, "ACT_MP_STAND_PRIMARY"), new EraSequence(string.Empty, "ACT_MP_RUN")]
+            : null).FactsOf(Sentry).ShouldNotBeNull();
+
+        then.SequenceActivity.ShouldNotBeNull()(1).ShouldBe("ACT_MP_STAND_PRIMARY");
+        then.SequenceActivity(2).ShouldBe("ACT_MP_RUN");
+        then.SelectWeightedSequence.ShouldNotBeNull()("ACT_MP_RUN", -1, 0UL).ShouldBe(2);
+        then.SequenceGroundSpeed.ShouldNotBeNull()(2, [0f, 0f]).ShouldBe(200f);
+        then.SequenceActivity(0).ShouldBe(string.Empty, "an animation today's file has not");
+        today.FactsOf(Sentry)!.SequenceActivity!(0).ShouldBe("ACT_MP_RUN");
+        today.NumberedAs(null).ShouldBeSameAs(today);
+    }
+
     /// <summary>
     /// <see cref="Header"/> extended: sequence 0 at 512 plays animation 0 (30 fps, 31 frames, one movement block of 200 units
     /// a second along +X for the whole cycle) as `ACT_MP_RUN`; sequence 1 plays animation 1 (no movement) as

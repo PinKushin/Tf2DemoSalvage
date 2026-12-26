@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Linq;
 
 using static Tf2DemoSalvage.Content.Assets.StudioLayout;
 
@@ -152,6 +153,54 @@ public sealed class StudioSequenceTable
         return new StudioSequenceTable(entries);
     }
 
+    /// <summary>The same sequences, numbered as an older TF2 numbered them (B380, D160).</summary>
+    /// <param name="groups">The groups this table was merged from.</param>
+    /// <param name="era">The model's list in that TF2, number by number; null for one that did not differ, which is this table.</param>
+    /// <returns>The table: the old list's numbers first, then what today's model has beside.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="groups"/> is null.</exception>
+    /// <remarks>
+    /// **A demo's number is an index into the model the recording client loaded**, and the engine resolves it against whatever model it has. So the
+    /// model is put in the demo's order where it is loaded, and everything that holds a number (the demo's updates, the client's own prediction, a
+    /// lookup by name) means the same animation by it. Translating the demo's numbers instead left the readers that come before the translation, and
+    /// those that write a number of their own, in the other order.
+    ///
+    /// **By label, then by activity** where the label is gone: the melee `swing` became `swing_a` to `swing_c`, and the activity is what the server
+    /// asked for (`SendWeaponAnim( ACT_VM_HITCENTER )`). The engine picks among several of one activity by weighted random; this takes the first. A
+    /// number whose animation is gone names nothing (<see cref="At"/>).
+    /// </remarks>
+    public StudioSequenceTable InOrderOf(
+        IReadOnlyList<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups, IReadOnlyList<EraSequence>? era)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+
+        if (era is null)
+        {
+            return this;
+        }
+
+        List<(int Group, int Local)> entries = [.. era.Select(Today)];
+        HashSet<(int Group, int Local)> named = [.. entries];
+        entries.AddRange(_entries.Where(entry => !named.Contains(entry)));
+        return new StudioSequenceTable(entries);
+
+        (int Group, int Local) Today(EraSequence old)
+        {
+            int found = _entries.FindIndex(entry => old.Label.Length > 0 && string.Equals(Sequence(entry).Label, old.Label, StringComparison.OrdinalIgnoreCase));
+
+            if (found < 0)
+            {
+                found = _entries.FindIndex(entry => old.Activity.Length > 0 && string.Equals(Sequence(entry).Activity, old.Activity, StringComparison.OrdinalIgnoreCase));
+            }
+
+            return found < 0 ? Gone : _entries[found];
+        }
+
+        StudioSequence Sequence((int Group, int Local) entry) => groups[entry.Group].Sequences[entry.Local];
+    }
+
+    /// <summary>The place of a number whose animation today's model has not.</summary>
+    private static readonly (int Group, int Local) Gone = (-1, -1);
+
     /// <summary>Which model and which of its own sequences a virtual sequence number means.</summary>
     /// <param name="sequence">The number a demo networked.</param>
     /// <returns>The group and its local sequence index, or <c>null</c> when out of range.</returns>
@@ -160,5 +209,10 @@ public sealed class StudioSequenceTable
     /// answering with some other animation would play convincing motion that never happened.
     /// </remarks>
     public (int Group, int Local)? At(int sequence) =>
-        sequence >= 0 && sequence < _entries.Count ? _entries[sequence] : null;
+        sequence >= 0 && sequence < _entries.Count && _entries[sequence] != Gone ? _entries[sequence] : null;
 }
+
+/// <summary>One sequence of an older TF2's model: its label and its activity (B380).</summary>
+/// <param name="Label">The sequence's name, which is what it is matched to today by.</param>
+/// <param name="Activity">Its activity, or empty: the fallback key when the label is gone today.</param>
+public readonly record struct EraSequence(string Label, string Activity);

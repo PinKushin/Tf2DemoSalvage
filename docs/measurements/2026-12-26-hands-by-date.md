@@ -19,6 +19,11 @@ June 2011 (2,318 models out of `team fortress 2 materials.gcf`, 2,286 of them al
 | Jan to 17 Oct 2013 | 23, 24 | 27 | 14 | 16 | 7 held | 1 | the same |
 | 30 Oct 2013 on | 24 | 28 | 15 | | | | today's |
 
+A weapon rests on one of two numbers: seen in another's eyes through SourceTV it stays on the last frame of its `draw`, and in the recorder's own demo it goes on to `idle`. So the
+scattergun's 0 (SourceTV, 2010) and 1 (recorder, June 2011) are both the old list's, `draw` and `idle`; 2 (recorder, October 2011) and 1 (SourceTV, December 2011 on) both today's.
+One label of the hands' old lists is gone from today's models, `c_sniper_arms`, the sniper's reference pose with no activity, which nothing plays (the emitter names each that is). The sniper's, engineer's, pyro's and spy's hands were seen in few demos or none; their dates
+are the other classes', whose files changed in the same updates.
+
 Read against the lists:
 
 - Scattergun and sticky launcher: in today's list and in 2013's, 0 is `ref`, which nothing plays, and 7 is the last. A scattergun that rests on 0 for 18,216 frames
@@ -29,6 +34,10 @@ Read against the lists:
   A demo recorded between the two, if the hands changed in a smaller update first, would be read by the wrong list: none is held.
 
 **Not known.** The hands of protocol 15 (June 2009 to December 2010), whose list changed at least three times and of which no install is held: the soldier's shovel is drawn on
-7 in April 2010 and on 10 in November. The medic's agree with June 2011 for the one weapon seen. Protocol 17: no demo and no install.
+7 in April 2010 and on 10 in November. The medic's agree with June 2011 for the two weapons seen: the Blutsauger's draw on 6 (July 2009), and the Kritzkrieg held 4,358 frames
+on 14, `fire_loop` (December 2010). Protocol 17: no demo and no install. Protocol 20: no demo; 19 and 21 agree.
+
+**Seen** (2026-12-26, the control demo, the scout's view, 6 ticks after his pistol is taken out): read by today's list the arm is straight up with the pistol upside down at the
+picture's top edge, the pose of a bat's swing; read by 2013's the pistol turns in the hand before him, as TF2's draw does.
 
 Demos: 40 of the local corpus, one or more for each month listed. Exploratory: the rule was formed on the same demos it is stated for.

@@ -496,17 +496,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>Where first-person weapons come from, set when a demo is loaded.</summary>
     public IViewmodelSource? Viewmodels { get; set; }
 
-    /// <summary>
-    /// The demo's content era, set when a demo is loaded; null reads every sequence against today's
-    /// models (B380, D160).
-    /// </summary>
-    public string? SequenceEra
-    {
-        get => _models.SequenceEra;
-        set => _models.SequenceEra = value;
-    }
-
-    /// <summary>The viewmodel's props, copied so their sequences can be translated in place.</summary>
+    /// <summary>The viewmodel's props of the frame.</summary>
     private readonly List<SceneProp> _viewmodelProps = [];
 
     /// <summary>What model is in a player's hands, from the game's item schema.</summary>
@@ -1813,13 +1803,6 @@ public sealed class MomentScene : IGameSystemPerFrame
         _models.Occupy(_undrawn);
         _models.Occupy(_hidden);
 
-        // **An old demo's sequence numbers, into today's models** (B380, D160) — after `Add`, which
-        // loads the tables they translate into, and before `Instances`, whose `Simulate` advances each
-        // cycle by its sequence.
-        _models.TranslateEraSequences(_drawn);
-        _models.TranslateEraSequences(_undrawn);
-        _models.TranslateEraSequences(_hidden);
-
         // **`grew` alone is wrong the moment a second demo is opened (B148).** The packed set lives
         // across demos, so after a switch it already holds what the new demo needs and does not grow
         // — but the GPU buffer it was uploaded into is gone. Every posed model then took the "posed
@@ -2470,11 +2453,8 @@ public sealed class MomentScene : IGameSystemPerFrame
             UploadNow(upload, ViewmodelRoute);
         }
 
-        // **The viewmodel is where the owner saw it** (B380): a 2008 sticky launcher's `draw` is 2 in
-        // its own era and `fire` in today's model. Translated after `Add` loads today's table.
         _viewmodelProps.Clear();
         _viewmodelProps.AddRange(scene.Props);
-        _models.TranslateEraSequences(_viewmodelProps);
 
         long instancesAt = Stopwatch.GetTimestamp();
 

@@ -48,9 +48,6 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
     /// <inheritdoc />
     public IReadOnlyList<PrecacheArrival> Precached { get; } = preRead.Precached;
 
-    /// <summary>The names of the server's classes (<see cref="DemoPreRead.ServerClasses"/>).</summary>
-    public IReadOnlySet<string> ServerClasses { get; } = preRead.ServerClasses;
-
     /// <summary>
     /// Where the class table a corpse's model is derived from comes from, or null to draw none.
     /// </summary>

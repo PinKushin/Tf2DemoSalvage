@@ -184,7 +184,6 @@ public sealed class DemoSystems
 
     /// <summary>Hands a newly-opened demo to everything that reads one.</summary>
     /// <param name="demo">The open demo, owned by the caller, or null when its entities do not decode; its suppliers are set here.</param>
-    /// <param name="protocol">The demo's network protocol, for <see cref="Bind"/>.</param>
     /// <param name="lastTick">The demo's final tick, for the clock.</param>
     /// <param name="audio">The output to silence, or null when the machine has no device.</param>
     /// <param name="autoPlay">Whether playback starts as soon as the clock exists.</param>
@@ -201,7 +200,6 @@ public sealed class DemoSystems
     /// </remarks>
     public void Open(
         DemoMoments? demo,
-        int protocol,
         int lastTick,
         AudioOutput? audio,
         bool autoPlay,
@@ -212,7 +210,7 @@ public sealed class DemoSystems
         // opening first leaves them playing over the new one with no owner.
         audio?.StopAll();
         _loops.Clear();
-        Bind(_moment, _moments, _appearances, demo, protocol, faces);
+        Bind(_moment, _moments, _appearances, demo, faces);
         _spectator.Eyes = demo is null ? null : new DemoEyes(demo);
         _spectator.SecondsPerTick = demo?.IntervalPerTick ?? PlaybackClock.DefaultIntervalPerTick;
         _sound.DemoOpen = demo is not null;
@@ -229,7 +227,6 @@ public sealed class DemoSystems
     /// <param name="moments">Its presenter, whose source this sets.</param>
     /// <param name="appearances">The appearance, whose demo half this sets.</param>
     /// <param name="demo">The demo, or null for none; the suppliers it reads the install and the scene by are set here.</param>
-    /// <param name="protocol">The demo's network protocol, which says which era's sequence lists its numbers index.</param>
     /// <param name="faces">What the demo gives the faces (<see cref="FaceFeed.Of"/>), or null for none.</param>
     /// <remarks>
     /// The source's delegates read this instance's level and install halves (<see cref="World"/>, <see cref="GroundSurface"/>,
@@ -241,16 +238,12 @@ public sealed class DemoSystems
         MomentPresenter moments,
         PlayerAppearances appearances,
         DemoMoments? demo,
-        int protocol,
         FaceFeed? faces = null)
     {
         ArgumentNullException.ThrowIfNull(moment);
         ArgumentNullException.ThrowIfNull(moments);
         ArgumentNullException.ThrowIfNull(appearances);
 
-        // **Which era's sequence lists the demo's numbers index** (B380, D160), from its protocol and its schema.
-        // Null where the shipped table has no era for it, which reads against today's models.
-        moment.SequenceEra = demo is null ? null : SequenceEras.Shipped.EraFor(protocol, demo.ServerClasses);
         // What `modelinfo->GetModelIndex` finds by a tick, for a draw-time model swap such as the TF2VRH's (D283 group D).
         moment.ModelTables = demo is null ? null : MomentScene.FirstModelArrivals(demo.Precached);
         // **The recorder's prediction** (D205), against the map the viewer has loaded, asked per frame: the host predicts its

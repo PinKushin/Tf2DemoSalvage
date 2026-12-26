@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+
+using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -12,8 +16,8 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// includes by label (<c>virtualmodel_t::AppendSequences</c>, `studio_virtualmodel.cpp:142`), and the
 /// client resolves it against whatever model IT has. Valve later reordered some models: the 2008 sticky
 /// launcher reads <c>idle, fire, draw, …</c> and today's <c>ref, idle, fire, draw, …</c>, so the demo's
-/// <c>draw</c> (2) plays as today's <c>fire</c>. The translation takes the old index to its old LABEL
-/// and finds that label in today's model.
+/// <c>draw</c> (2) plays as today's <c>fire</c>. Today's model is put in the old order by LABEL where it is loaded,
+/// so the demo's number is its own animation again.
 ///
 /// **Where the label is gone, the ACTIVITY.** Six old labels have no sequence of that name today — the
 /// melee <c>swing</c> became <c>swing_a</c> to <c>swing_c</c> — and the activity is the key the engine
@@ -142,12 +146,32 @@ public sealed class SequenceErasConformanceTests
     }
 
     /// <remarks>
-    /// **An index past the old list named nothing even then**, so it names nothing now.
+    /// **What only today's model has stands after the old list**, each once, so a lookup by name still finds it and no number of the demo's is taken.
     /// </remarks>
     [Test]
-    public void Translate_AnIndexPastTheOldList_IsNoSequence()
+    public void InOrderOf_TodaysOwnSequences_StandAfterTheOldList()
     {
-        Translate(StickyLauncher2008, StickyLauncher2008.Count, StickyLauncherToday).ShouldBe(-1);
+        StudioSequenceTable table = InOrder(StickyLauncher2008, StickyLauncherToday);
+
+        table.Count.ShouldBe(StickyLauncherToday.Count);
+        table.At(StickyLauncher2008.Count).ShouldBe((0, 0), "ref, which 2008 had not");
+        table.At(StickyLauncherToday.Count).ShouldBeNull();
+    }
+
+    /// <remarks>A demo's own number is what every reader of the model gets for a name, so the client's prediction and the demo's updates agree.</remarks>
+    [Test]
+    public void OrderOf_ADemosProtocolAndClasses_GivesItsModelsLists()
+    {
+        CarriedItems before = new() { NetworkProtocol = 24 };
+        before.ServerClasses.Add("CTFPlayer");
+        CarriedItems after = new() { NetworkProtocol = 24 };
+        after.ServerClasses.UnionWith(["CTFPlayer", "CTFSpellBook"]);
+
+        Func<string, IReadOnlyList<EraSequence>?> order = SequenceEras.Shipped.OrderOf(before).ShouldNotBeNull();
+        order("models/weapons/c_models/c_scout_arms.mdl").ShouldNotBeNull()[16].Label.ShouldBe("p_draw");
+        order("models/props/crate.mdl").ShouldBeNull();
+        SequenceEras.Shipped.OrderOf(after).ShouldBeNull();
+        SequenceEras.Shipped.OrderOf([]).ShouldBeNull("no demo");
     }
 
     [Test]
@@ -167,6 +191,7 @@ public sealed class SequenceErasConformanceTests
 
         eras.EraFor(24, Classes("CTFPlayer")).ShouldBe("2013");
         eras.EraFor(24, Classes("CTFPlayer", "CTFSpellBook")).ShouldBeNull();
+        eras.EraFor(24, Classes()).ShouldBeNull("a demo whose schema could not be read tells nothing");
     }
 
     [TestCase("protocol 24 2013 until")]
@@ -250,22 +275,13 @@ public sealed class SequenceErasConformanceTests
 
     private static int Translate(
         IReadOnlyList<EraSequence> old, int sequence, IReadOnlyList<EraSequence> today) =>
-        EraSequenceTranslation.Translate(
-            old,
-            sequence,
-            label => IndexWhere(today, entry => string.Equals(entry.Label, label, StringComparison.OrdinalIgnoreCase)),
-            activity => IndexWhere(today, entry => string.Equals(entry.Activity, activity, StringComparison.OrdinalIgnoreCase)));
+        InOrder(old, today).At(sequence)?.Local ?? -1;
 
-    private static int IndexWhere(IReadOnlyList<EraSequence> list, Func<EraSequence, bool> match)
+    private static StudioSequenceTable InOrder(IReadOnlyList<EraSequence> old, IReadOnlyList<EraSequence> today)
     {
-        for (int index = 0; index < list.Count; index++)
-        {
-            if (match(list[index]))
-            {
-                return index;
-            }
-        }
+        List<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups =
+            [(0, [.. today.Select(static entry => new StudioSequence(0, 0, Label: entry.Label, Activity: entry.Activity))])];
 
-        return -1;
+        return StudioSequenceTable.Merge(groups).InOrderOf(groups, old);
     }
 }

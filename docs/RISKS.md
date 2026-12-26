@@ -35257,6 +35257,11 @@ needs either content snapshots from the years between or a dating signal inside 
 *Measured* (`docs/measurements/2026-12-26-hands-by-date.md`, 40 demos and two old installs): a demo from before Halloween 2013 gives the animations of the first-person hands
 by another list than today's, so a pistol taken out in May 2013 played the swing of a bat. `Data/sequence-eras-2011.txt` and `-2013.txt` hold those lists, and
 `SequenceEras.EraFor` picks by the protocol and, inside protocol 24, by whether the demo's schema has `CTFSpellBook`, which came with that Halloween.
+
+**The model is put in the demo's order, not the demo's numbers in the model's** (review 2, Gemini). `EntityModels.TranslateEraSequences`, below, ran at the draw, after the host had
+advanced the animation, asked whether it loops and fired its events by the untranslated number, and it translated a number the client's own prediction had written once too often. Now
+`StudioSequenceTable.InOrderOf` renumbers a model where it is loaded, for the host (`StudioModelFacts.NumberedAs`) and for the draw (`GameArchives.NumberedAs`), and nothing is
+translated. So it holds for 2007 and 2008 too, whose animation events and pace were wrong until now.
 **Still open**: the hands in demos of June 2009 to December 2010, whose lists no install we hold has; protocol 17, of which there is no demo.
 
 ### B380 FIXED 2026-09-11: an old demo's sequence numbers are translated into today's models, for 2007 and 2008

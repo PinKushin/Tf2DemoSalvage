@@ -893,7 +893,8 @@ public static class PropModels
                 groupModels.Add(animations);
             }
 
-            StudioSequenceTable table = StudioSequenceTable.Merge(groups);
+            // In the order of the demo's own time, as the host's facts have it (`StudioModelFacts`): a number is one animation to both (B380).
+            StudioSequenceTable table = StudioSequenceTable.Merge(groups).InOrderOf(groups, archives.SequenceOrder?.Invoke(path));
 
             // **The merged table's first entries, by NAME.** A demo says `m_nSequence`, and a
             // number can only be compared against another number — which is how a viewmodel came to
