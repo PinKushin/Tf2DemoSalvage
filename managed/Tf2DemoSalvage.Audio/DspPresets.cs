@@ -1,0 +1,259 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+using Microsoft.Extensions.Logging;
+
+using Tf2DemoSalvage.Content.Assets;
+
+namespace Tf2DemoSalvage.Audio;
+
+/// <summary>The stages of a preset, by the number <c>dsp_presets.txt</c> gives them.</summary>
+/// <remarks>*Not built, and passed through:* 4 to 8 (chorus, pitch, envelope, LFO, envelope follower), which no preset TF2 can reach holds.</remarks>
+internal enum DspStageKind
+{
+    /// <summary>Nothing.</summary>
+    None = 0,
+
+    /// <summary>`DLY`.</summary>
+    Delay = 1,
+
+    /// <summary>`RVA`.</summary>
+    Reverb = 2,
+
+    /// <summary>`FLT`.</summary>
+    Filter = 3,
+
+    /// <summary>`MDY`.</summary>
+    ModulatedDelay = 9,
+
+    /// <summary>`DFR`.</summary>
+    Diffusor = 10,
+
+    /// <summary>`AMP`.</summary>
+    Amplifier = 11,
+}
+
+/// <summary>One stage as written.</summary>
+/// <param name="Kind">What it is.</param>
+/// <param name="Parameters">Its sixteen numbers, 0 where the file stops short.</param>
+internal sealed record DspStage(DspStageKind Kind, float[] Parameters);
+
+/// <summary>One preset: a room (B1020).</summary>
+internal sealed record DspPreset
+{
+    /// <summary>One that does nothing.</summary>
+    public static readonly DspPreset Empty = new() { Stages = [] };
+
+    /// <summary>`mixrng`: the share of a near sound that goes through the room.</summary>
+    public float MixMin { get; init; }
+
+    /// <summary>`mixrng`: that of a far one.</summary>
+    public float MixMax { get; init; }
+
+    /// <summary>`fadetime`: the seconds it takes to leave, 0 for the slot's own; below 0 fades by the square.</summary>
+    public float Fade { get; init; }
+
+    /// <summary>`dbmin`: a sound quieter than this has less of the room.</summary>
+    public float DecibelsMin { get; init; }
+
+    /// <summary>`mixdrop`: what is left of a quiet sound's share.</summary>
+    public float MixDrop { get; init; }
+
+    /// <summary>At most five, one into the next.</summary>
+    public required IReadOnlyList<DspStage> Stages { get; init; }
+}
+
+/// <summary>The user's <c>scripts/dsp_presets.txt</c> (B1020).</summary>
+/// <remarks>
+/// The parser is <c>I:0x180037440</c>, engine.dll of 2026-12-23. **A word means one number wherever it stands**: `LINEAR` is in the
+/// table once, as the way stages are chained, so the open rooms' `DLY LINEAR` is an all-pass line (1) and not the delay alone that
+/// the file's own comment says, which is spelled `DLINEAR`. Every preset TF2 ships chains its stages one into the next, so how they
+/// are chained is read over.
+/// </remarks>
+internal sealed class DspPresets
+{
+    private const string ScriptPath = "scripts/dsp_presets.txt";
+
+    private const int MostStages = 5;
+
+    private const int StageParameters = 16;
+
+    /// <summary>Number, chaining, two of the mix, duration, fade, quiet level and drop.</summary>
+    private const int HeaderNumbers = 8;
+
+    /// <summary>The engine's one table of words (<c>I:0x180461830</c>).</summary>
+    private static readonly Dictionary<string, float> Words = new(StringComparer.Ordinal)
+    {
+        ["NULL"] = 0, ["DLY"] = 1, ["RVA"] = 2, ["FLT"] = 3, ["CRS"] = 4, ["PTC"] = 5, ["ENV"] = 6, ["LFO"] = 7, ["EFO"] = 8,
+        ["MDY"] = 9, ["DFR"] = 10, ["AMP"] = 11,
+        ["LP"] = 0, ["HP"] = 1, ["BP"] = 2,
+        ["LO"] = 0, ["MED"] = 1, ["HI"] = 2, ["VHI"] = 3,
+        ["PLAIN"] = 0, ["ALLPASS"] = 1, ["LOWPASS"] = 2, ["DLINEAR"] = 3, ["FLINEAR"] = 4, ["LOWPASS_4TAP"] = 5, ["PLAIN_4TAP"] = 6,
+        ["SIN"] = 0, ["TRI"] = 1, ["SQR"] = 2, ["SAW"] = 3, ["RND"] = 4, ["LOG_IN"] = 5, ["LOG_OUT"] = 6, ["LIN_IN"] = 7, ["LIN_OUT"] = 8,
+        ["LIN"] = 0, ["EXP"] = 1,
+        ["SIMPLE"] = 0, ["LINEAR"] = 1, ["PARALLEL2"] = 5, ["PARALLEL4"] = 6, ["PARALLEL5"] = 7,
+        ["FEEDBACK"] = 8, ["FEEDBACK3"] = 9, ["FEEDBACK4"] = 10, ["MOD"] = 11, ["MOD2"] = 12, ["MOD3"] = 13,
+    };
+
+    private readonly DspPreset[] _presets;
+
+    private DspPresets(DspPreset[] presets) => _presets = presets;
+
+    /// <summary>How many there are; a number at or past it names none.</summary>
+    public int Count => _presets.Length;
+
+    /// <summary>A preset by its number; the slots kept for measured rooms are written as rooms are found.</summary>
+    /// <param name="number">The number.</param>
+    public DspPreset this[int number]
+    {
+        get => _presets[number];
+        set => _presets[number] = value;
+    }
+
+    /// <summary>Loads the script, or answers null, which leaves every room dry, and says so.</summary>
+    /// <param name="read">Opens a content path, or answers null when absent.</param>
+    /// <param name="log">Where a missing or broken script is reported.</param>
+    /// <returns>The presets, or null.</returns>
+    public static DspPresets? Load(Func<string, byte[]?> read, ILogger log)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+
+        DspPresets? presets = read(ScriptPath) is { } script ? Read(script) : null;
+
+        if (presets is null)
+        {
+            log.LogWarning("{Message}", $"{ScriptPath} is missing or broken; rooms have no echo");
+        }
+
+        return presets;
+    }
+
+    /// <summary>Reads the script; null for one that ends inside a preset, or holds none.</summary>
+    /// <param name="script">The file.</param>
+    /// <returns>The presets, or null.</returns>
+    internal static DspPresets? Read(ReadOnlySpan<byte> script)
+    {
+        KeyValuesTokens tokens = new(KeyValuesTokens.Decode(script));
+        List<(float Number, DspPreset Preset)> read = [];
+
+        // Between presets anything may stand: the shipped file has a heading there that is not commented out.
+        while (tokens.Next() is { } token)
+        {
+            if (!token.Opens)
+            {
+                continue;
+            }
+
+            if (ReadPreset(tokens) is not { } preset)
+            {
+                return null;
+            }
+
+            read.Add(preset);
+        }
+
+        if (read.Count == 0)
+        {
+            return null;
+        }
+
+        DspPreset[] presets = new DspPreset[read.Count];
+        Array.Fill(presets, DspPreset.Empty);
+
+        foreach ((float number, DspPreset preset) in read)
+        {
+            if (number >= 0f && number < presets.Length)
+            {
+                presets[(int)number] = preset;
+            }
+        }
+
+        return new DspPresets(presets);
+    }
+
+    private static (float Number, DspPreset Preset)? ReadPreset(KeyValuesTokens tokens)
+    {
+        float[] header = new float[HeaderNumbers];
+        List<DspStage> stages = [];
+        int at = 0;
+
+        while (tokens.Next() is { } token)
+        {
+            if (token.Closes)
+            {
+                return (header[0], new DspPreset
+                {
+                    MixMin = header[2],
+                    MixMax = header[3],
+                    Fade = header[5],
+                    DecibelsMin = header[6],
+                    MixDrop = header[7],
+                    Stages = stages,
+                });
+            }
+
+            if (!token.Opens)
+            {
+                if (at < header.Length)
+                {
+                    header[at++] = Number(token.Text);
+                }
+
+                continue;
+            }
+
+            if (ReadStage(tokens) is not { } stage)
+            {
+                return null;
+            }
+
+            if (stages.Count < MostStages)
+            {
+                stages.Add(stage);
+            }
+        }
+
+        return null;
+    }
+
+    private static DspStage? ReadStage(KeyValuesTokens tokens)
+    {
+        float[] parameters = new float[StageParameters];
+        int kind = 0;
+        int at = -1;
+
+        while (tokens.Next() is { } token)
+        {
+            if (token.Closes)
+            {
+                return new DspStage((DspStageKind)kind, parameters);
+            }
+
+            float number = Number(token.Text);
+
+            if (at < 0)
+            {
+                kind = DspMath.Trunc(number);
+            }
+            else if (at < parameters.Length)
+            {
+                parameters[at] = number;
+            }
+
+            at++;
+        }
+
+        return null;
+    }
+
+    private static float Number(string text)
+    {
+        if (text.Length == 0 || !(char.IsAsciiDigit(text[0]) || text[0] is '-' or '.'))
+        {
+            return Words.GetValueOrDefault(text);
+        }
+
+        return float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) ? number : 0f;
+    }
+}
