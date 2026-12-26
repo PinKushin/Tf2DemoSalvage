@@ -984,7 +984,7 @@ internal sealed partial class ViewerApplication : IDisposable
     /// while it runs. The caller still verifies afterwards and refuses to send the keystroke if it
     /// did not work, so a failure here costs a failed test and never a key in someone's window.
     /// </remarks>
-    private void TakeForeground() =>
+    public void TakeForeground() =>
         TakeForeground(new IntPtr(Window.Properties.NativeWindowHandle.Value.ToInt64()));
 
     /// <summary>Takes the foreground for any window handle, by the means described above.</summary>
@@ -1035,6 +1035,11 @@ internal sealed partial class ViewerApplication : IDisposable
         // left covering the viewport a later test is about to measure.
         menu.Patterns.ExpandCollapse.Pattern.Collapse();
     }
+
+    /// <summary>Opens a menu and leaves it open, for a picture of it.</summary>
+    /// <param name="menuId">The menu's accessible name.</param>
+    /// <param name="itemId">The accessible name of an item it must show.</param>
+    public void OpenMenu(string menuId, string itemId) => _ = MenuItem(menuId, itemId, out _);
 
     /// <summary>Whether a check menu item is currently ticked.</summary>
     /// <param name="menuId">The menu's accessible name.</param>

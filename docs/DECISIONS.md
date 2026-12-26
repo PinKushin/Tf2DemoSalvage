@@ -12718,6 +12718,19 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
 
+## D302 — the program's own window: dark with a switch, and photographed by a test (2026-12-26)
+
+**The owner, 2026-12-26**, when the README's first pictures showed the window: on pictures of the whole program and not only of the
+game, *"we probably need desktop SSs for that"*; *"actually make the SS's part of a test too, so we keep them updated"*, and of what
+takes them, FlaUI rather than Appium: *"use flaui's its just better"*. On its looks: *"we can change font if it makes sense too, the
+themeing was not set lol"*, *"a monospace font for ticks would make sense wouldnt it?"*, *"I like the dark mode too, let the user toggle
+it though"*. And, the lead having said Dear ImGui would replace this window: *"imgui isnt a replacement its an option"*. The roadmap says
+so since 2026-12-02 ("Two front ends"); D223's "one front end for every platform" is older and gives way to it.
+
+**In force.** `View > Dark window` (`cl_dark_window`), dark unless chosen otherwise, which is the lead's reading of "I like"; it is seen from the
+next start, since WinForms colors a control as it is made. `DocumentPictureUiTests` takes the pictures every UI run, and a release puts them in
+`docs/images` with `TF2DEMOSALVAGE_UPDATE_PICTURES=1`. The owner sees a new picture before it goes up.
+
 ## D301 — every map version found is kept and hosted, whether or not a demo here needs it (2026-12-25)
 
 **The owner, 2026-12-25**, when the lead was sorting a found archive of `cp_snakewater_final1` by which versions our own demos

@@ -303,6 +303,12 @@ public sealed record ViewerSettings
     /// <remarks>Ours for the same reason as <see cref="GameFolderCommand"/>. Set to 0 when the user declines the picker.</remarks>
     public const string AskForGameFolderCommand = "cl_game_folder_ask";
 
+    /// <summary>Command name for <see cref="DarkWindow"/>. Ours: the engine draws no window of controls.</summary>
+    public const string DarkWindowCommand = "cl_dark_window";
+
+    /// <summary>Command name for <see cref="PlaylistWidth"/>. Ours for the same reason.</summary>
+    public const string PlaylistWidthCommand = "cl_playlist_width";
+
     /// <summary>Command name for the viewmodel's field of view.</summary>
     /// <remarks>
     /// **TF2 lets a player change this, so this viewer does too** — the standing rule in
@@ -534,6 +540,15 @@ public sealed record ViewerSettings
 
     /// <summary>Whether a missing install opens the folder picker at startup (D210).</summary>
     public bool AskForGameFolder { get; init; } = true;
+
+    /// <summary>Whether the window round the picture is dark (the owner's choice of default, D302).</summary>
+    public bool DarkWindow { get; init; } = true;
+
+    /// <summary>How wide the list of demos is, in pixels (B1048).</summary>
+    public int PlaylistWidth { get; init; } = 280;
+
+    /// <summary>The narrowest the list may be, where a name can still be told, and the widest a file may ask for, which leaves the picture some room.</summary>
+    public const int NarrowestPlaylist = 120, WidestPlaylist = 1000;
 
     /// <summary>Whether to open the folder picker at startup.</summary>
     /// <param name="found">The <c>tf</c> folder found, or null.</param>
@@ -1552,6 +1567,16 @@ public sealed record ViewerSettings
             settings = settings with { AskForGameFolder = ask != 0 };
         }
 
+        if (Read(values, DarkWindowCommand) is { } dark)
+        {
+            settings = settings with { DarkWindow = dark != 0 };
+        }
+
+        if (Read(values, PlaylistWidthCommand) is { } width)
+        {
+            settings = settings with { PlaylistWidth = Math.Clamp(width, NarrowestPlaylist, WidestPlaylist) };
+        }
+
         if (Read(values, VerticalSyncCommand) is { } sync)
         {
             settings = settings with { VerticalSync = sync != 0 };
@@ -2161,6 +2186,19 @@ public sealed record ViewerSettings
             AskForGameFolderCommand,
             (AskForGameFolder ? 1 : 0).ToString(CultureInfo.InvariantCulture),
             AskForGameFolder == Defaults.AskForGameFolder);
+        text.AppendLine();
+        text.AppendLine("// The window round the picture: 1 is dark, 0 is light. View > Dark window.");
+        Setting(
+            text,
+            DarkWindowCommand,
+            (DarkWindow ? 1 : 0).ToString(CultureInfo.InvariantCulture),
+            DarkWindow == Defaults.DarkWindow);
+        text.AppendLine("// How wide the list of demos is, in pixels. Dragging its edge sets it.");
+        Setting(
+            text,
+            PlaylistWidthCommand,
+            PlaylistWidth.ToString(CultureInfo.InvariantCulture),
+            PlaylistWidth == Defaults.PlaylistWidth);
         text.AppendLine();
         text.AppendLine("// 1 presents in step with the display. Off by default: it adds latency,");
         text.AppendLine("// and a driver that disables it globally ignores the request anyway.");

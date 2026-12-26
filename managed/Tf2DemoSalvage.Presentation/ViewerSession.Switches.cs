@@ -110,6 +110,26 @@ public sealed partial class ViewerSession
         }
     }
 
+    /// <summary>Whether the window is to be dark, asked before it makes its controls.</summary>
+    public bool DarkWindow => _settingsOwner.DarkWindow;
+
+    /// <summary>Chooses a dark or a light window, from its next start on.</summary>
+    /// <param name="dark">Dark; light otherwise.</param>
+    public void SetDarkWindow(bool dark) => _window.Status = _settingsOwner.SetDarkWindow(dark);
+
+    /// <summary>How wide the list of demos is (B1048).</summary>
+    public int PlaylistWidth => _settingsOwner.PlaylistWidth;
+
+    /// <summary>Remembers how wide the list of demos was dragged.</summary>
+    /// <param name="width">In pixels.</param>
+    public void SetPlaylistWidth(int width)
+    {
+        if (_settingsOwner.SetPlaylistWidth(width) is { } status)
+        {
+            _window.Status = status;
+        }
+    }
+
     /// <summary>Turns the surface-category view on or off.</summary>
     /// <param name="on">Whether to colour surfaces by category.</param>
     /// <remarks>

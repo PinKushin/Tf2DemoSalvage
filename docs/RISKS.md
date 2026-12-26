@@ -47827,6 +47827,18 @@ whose hash the demo recorded (`MapProvider.Installed(demo)`). So on a demo of a 
 or counts against the map answers for another map than the one drawn. `map-version` is the exception, and says which demos those
 are. **Fix shape**: `ProbeInstall` takes the demo and asks `Installed`; each probe that has a demo passes it.
 
+## B1048 — the list of demos beside the picture cannot be made wider or narrower (2026-12-26) — FIXED
+
+The owner, on the window's pictures: *"theres no way to resize the sidebar either, that needs filed as a bug"*. Its two columns were cut off at its fixed width,
+and so were the demos' names. Its left edge can be dragged now, the names take what the folders leave, and the width is kept (`cl_playlist_width`).
+Tests: `SetPlaylistWidth_AsTheEdgeIsDragged_IsSavedNoNarrowerThanAName`, `PlaylistEdge_Dragged_WidensTheListAndIsRemembered`.
+
+## B1047 — the tick counter's total was cut off until the window was resized (2026-12-26) — FIXED
+
+*Seen* in the first picture taken for the README: "tick 69650 /" and no total. The bar made room for the counter when the window changed size and not when the
+counter's text grew longer, as it does when a demo opens (`TransportBar`). It is also in Consolas now, the owner's idea, so every digit is as wide as another.
+Test: `SetDemoLength_OfALongDemo_KeepsTheWholeReadoutInTheBar`.
+
 ## B1046 — a file larger than the memory, put in the TF2 or map folder, ends the viewer (2026-12-26) — OPEN
 
 *Read* (found by a reviewer): a map (`ViewerPresenter`, `MapHashes`), a mounted archive's directory (`VpkArchive.Open`), a loose or packed game file
@@ -47870,6 +47882,12 @@ named the same signs.
 its own doubled slashes are taken out. Real ones: the flamethrower and the machete in the hand and in the world (2009, 2010), the festive and botkiller parts of
 weapons (`xms_*_v`, `fob_*_v`), the Sticky Jumper, the Winger and Pretty Boy's in third person, the plate steak. A name in the precache is not yet a model
 on screen.
+
+**A hat's file moved and is still shipped** (2026-12-26). *Seen* by the owner in `20130518_0313_cp_granary_blu_blu` at tick 25: the letters on a scout. *Read*
+(the `carried` probe, today's `items_game.txt` and VPKs): he wears item 920, the Crone's Dome, precached as `models/player/items/all_class/witchhat_scout.mdl`, which is
+gone; today's item 920 is `models/workshop/player/items/all_class/witchhat/witchhat_%s.mdl`, which is there. The soldier's beard beside him, item 647, moved the same way.
+So for an item whose name is gone, today's schema names its model: no old file and, for one merged to the player's bones, no animation to translate. *Next*: ask
+it of every item in the 13 demos' lists; what is left after that is what the two ways below are for.
 
 *Two ways*: the period's own files, hosted as old maps are (D299), which also brings the animations their numbers belong to (B380's open half); or today's model for the
 same item, which looks wrong for its year and needs its numbers translated. The owner's to choose.
