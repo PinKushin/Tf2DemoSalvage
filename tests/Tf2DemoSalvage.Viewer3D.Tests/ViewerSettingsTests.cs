@@ -547,7 +547,7 @@ public sealed class ViewerSettingsTests
         defaults.DuckerReleaseTime.ShouldBe(2.5f);
         defaults.DuckerThreshold.ShouldBe(0.15f);
         defaults.DisableMixerDuck.ShouldBeFalse();
-        (defaults.RoomEffectOff, defaults.RoomEffectSlowCpu).ShouldBe((false, false));
+        (defaults.RoomEffectOff, defaults.RoomEffectSlowCpu, defaults.RoomEffectStereo, defaults.RoomEffectVolume).ShouldBe((false, false, false, 1f));
 
         File.WriteAllText(
             file,
@@ -569,6 +569,12 @@ public sealed class ViewerSettingsTests
         File.WriteAllText(file, "dsp_slow_cpu 1\n");
         ViewerSettings slow = ViewerSettings.Load(file);
         (slow.RoomEffectOff, slow.RoomEffectSlowCpu).ShouldBe((false, true));
+
+        File.WriteAllText(file, "dsp_enhance_stereo 1\ndsp_volume 0.5\ndsp_room 1\ndsp_water 0\ndsp_spatial 41\n");
+        ViewerSettings stereo = ViewerSettings.Load(file);
+        (stereo.RoomEffectStereo, stereo.RoomEffectVolume, stereo.RoomEffectSlowCpu).ShouldBe((true, 0.5f, false));
+        (stereo.RoomEffectRoom, stereo.RoomEffectWater, stereo.RoomEffectSpatial).ShouldBe((1, 0, 41));
+        (slow.RoomEffectRoom, slow.RoomEffectWater, slow.RoomEffectSpatial).ShouldBe((0, 14, 40));
     }
 
     /// <summary>

@@ -185,7 +185,7 @@ public sealed partial class ViewerPresenter
         // before it begins (D292), whose transport tick is already the target (Fable, Sonnet, Gemini, step 2a review 2).
         if (Skipping)
         {
-            HearRoom(output, ears.Origin, _sound.ViewEntity);
+            HearRoom(output, ears, _sound.ViewEntity);
             _sound.FollowListener(output, ears.Origin, ears.Right);
 
             return;
@@ -213,7 +213,7 @@ public sealed partial class ViewerPresenter
         _sound.ViewEntity = eyes is { } viewer && viewer == _client?.Recorder ? viewer : null;
 
         // Before the frame's starts, which keep the limits of the room they start in (B1020).
-        HearRoom(output, ears.Origin, _sound.ViewEntity);
+        HearRoom(output, ears, _sound.ViewEntity);
 
         // What was heard is what the host read, through the tick it stands at: what it has yet to read is the next frame's.
         HostReads? read = HostReads.Of(host);
@@ -240,30 +240,25 @@ public sealed partial class ViewerPresenter
     }
 
     /// <summary>Hands the output the room the ears are in, with what the client and the settings say of it now (B1020).</summary>
-    private void HearRoom(IAudioSink output, (float X, float Y, float Z) ears, int? viewEntity)
+    private void HearRoom(IAudioSink output, Ears ears, int? viewEntity)
     {
         if (_levels.Room is { } room)
         {
             DemoHost? host = _client?.Host;
             ClientEntity? his = viewEntity is { } player ? host?.Entities?.Get(player) : null;
-            (room.Off, room.SlowCpu) = _settingsOwner.RoomEffect;
+            room.Right = ears.Right;
             room.HostTime = host?.HostTime ?? room.HostTime;
             room.Underwater = RoomTraces.Underwater(
-                new Vector3(ears.X, ears.Y, ears.Z), his is { ObserverMode: 0 } ? his : null, _loaded?.Level);
+                new Vector3(ears.Origin.X, ears.Origin.Y, ears.Origin.Z), his is { ObserverMode: 0 } ? his : null, _loaded?.Level);
             AskRoom();
         }
 
-        output.HearIn(_levels.Room, ears, viewEntity);
+        output.HearIn(_levels.Room, ears.Origin, viewEntity);
     }
 
-    /// <summary>`dsp_room` and `dsp_volume` as the soundscapes have left them.</summary>
-    private void AskRoom()
-    {
-        if (_levels.Room is { } room)
-        {
-            (room.Asked, room.Volume) = _soundscape.Dsp;
-        }
-    }
+    /// <summary>The room's ConVars as the watcher, the recording and the soundscapes have left them.</summary>
+    private void AskRoom() =>
+        _levels.Room?.Obey(_settingsOwner.RoomEffect, _client?.Host?.RoomConVars ?? default, _soundscape.Dsp);
 
     /// <summary>The demo's voice, through the engine's voice channels (<see cref="VoicePresenter"/>).</summary>
     private readonly VoicePresenter _voice;

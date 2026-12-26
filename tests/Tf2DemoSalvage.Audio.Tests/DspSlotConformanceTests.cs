@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+
+using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Core.Primitives;
@@ -64,6 +67,24 @@ public sealed class DspSlotConformanceTests
 
         preset.Stages[0].Parameters.ShouldBe([1, 300, 0.2f, 1, 0, 3000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         preset.Stages[1].Parameters[..9].ShouldBe([1, 0, -1, 2, 12, 0, 0, 0, 3]);
+    }
+
+    /// <summary>A preset with a stage that is not built plays the rest, and says so once; a file that is absent says that.</summary>
+    [Test]
+    public void Load_APresetWithAStageNotBuilt_IsReportedOnce()
+    {
+        CapturingLogger log = new();
+        DspPresets presets = DspPresets.Load(
+            static path => path == "scripts/dsp_presets.txt" ? "{ 0 1 0 0 0 0 0 0 {0} } { 1 1 0 0 0 0 0 0 { PTC 1.1 100 20 } }"u8.ToArray() : null, log)!;
+        DspSlot slot = new(presets, 0f, new UniformRandomStream());
+
+        slot.SetPreset(1).ShouldBeTrue();
+        slot.SetPreset(0).ShouldBeTrue();
+        slot.SetPreset(1).ShouldBeTrue();
+
+        log.Lines.ShouldHaveSingleItem().ShouldContain("dsp preset 1: its stage 5");
+        DspPresets.Load(static _ => null, log).ShouldBeNull();
+        log.Lines[^1].ShouldContain("dsp_presets.txt");
     }
 
     [TestCase("")]
@@ -189,6 +210,19 @@ public sealed class DspSlotConformanceTests
         slot.Process(new int[2]);
 
         (slot.SetPreset(number), slot.Number, slot.Fading).ShouldBe((false, 1, false));
+    }
+
+    private sealed class CapturingLogger : ILogger
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Lines.Add(formatter(state, exception));
     }
 
     private static DspPresets Presets() => DspPresets.Read(Encoding.UTF8.GetBytes(Script))!;

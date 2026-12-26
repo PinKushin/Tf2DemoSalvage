@@ -111,6 +111,63 @@ public sealed class DspStagesConformanceTests
         heard.ShouldContainKey(2072);
     }
 
+    /// <summary>
+    /// Nine lines are three sets. A side of 100 ms is long enough that its later sets go by 0.18 of it: 100, 118 and 136 ms, where 7 a set
+    /// would be 107 and 114.
+    /// </summary>
+    [TestCase(7, 9)]
+    [TestCase(10, 12)]
+    [TestCase(12, 12)]
+    [TestCase(40, 12)]
+    public void Next_ALongSideOfARoom_SpreadsItsSetsByItsLength(int asked, int made)
+    {
+        DspReverb reverb = new(Parameters(0, 0, asked, 0, 1f, 0, 0, 0, 0, 300, 200, 100, 0.5f, 0.5f, 0.5f), new UniformRandomStream());
+        Dictionary<int, int> heard = Heard(reverb, 6200).ToDictionary(static at => at.At, static at => at.Value);
+
+        heard[0].ShouldBe(made * (4096 / made));
+        heard.Keys.Order().Where(static at => at is > 0 and < 6200).ShouldBe([4410, 5203, 5997]);
+    }
+
+    /// <summary>A side whose feedback is below 0 comes again in later sets at a quarter of its length, and no less than 7 ms: 100, then 25 + 7.</summary>
+    [Test]
+    public void Next_AFeedbackBelowNothing_ComesAgainAtAQuarter()
+    {
+        DspReverb reverb = new(Parameters(0, 0, 6, 0, 1f, 0, 0, 0, 0, 300, 200, 100, 0.5f, 0.5f, -0.5f), new UniformRandomStream());
+
+        Heard(reverb, 4000).Select(static at => at.At).ShouldBe([0, 1411, 2822]);
+    }
+
+    /// <summary>
+    /// Lines that move: 40 ms with a modulation of 4 ms is a depth of a tenth and, at a rate of 2, a pick every 3,529 samples. So for 3,529 it is
+    /// the line that stands, and it is another after; a rate of 0 never picks.
+    /// </summary>
+    [TestCase(2f, false)]
+    [TestCase(0f, true)]
+    public void Next_AReverbWhoseLinesMove_PicksAnotherLength(float rate, bool same)
+    {
+        DspReverb moves = new(Parameters(40, 40, 1, 0.5f, 1f, 0, 0, 4, rate), new UniformRandomStream());
+        DspReverb stands = new(Parameters(40, 40, 1, 0.5f, 1f), new UniformRandomStream());
+        bool[] alike = [.. Enumerable.Range(0, 9000).Select(at => moves.Next(at * 7 % 4001) == stands.Next(at * 7 % 4001))];
+
+        alike[..3529].ShouldAllBe(static at => at);
+        alike[3529..].All(static at => at).ShouldBe(same);
+    }
+
+    /// <summary>Half of `fparallel` is none of it: the test is of the whole part (0x18003f6f0), so the sum is what is filtered.</summary>
+    [Test]
+    public void Next_AReverbHalfParallel_FiltersTheSum()
+    {
+        DspReverb reverb = new(Parameters(80, 30, 1, 0.5f, 1f, 11025, 0.5f), new UniformRandomStream());
+
+        (reverb.Next(Impulse), reverb.Next(0)).ShouldBe((1024, 2048));
+    }
+
+    /// <summary>One over the rate is made a float first, which costs a sample here: 44,100 over 6.3 is 7,000, and over 122.5 is 360.</summary>
+    [TestCase(6.3f, 6999)]
+    [TestCase(122.5f, 359)]
+    [TestCase(10f, 4410)]
+    public void Period_ARate_IsOfItsInverse(float rate, int samples) => DspMath.Period(rate).ShouldBe(samples);
+
     /// <summary>A cutoff with the lines not filtering: the sum goes through the same low pass twice, the second time over its own answer.</summary>
     [Test]
     public void Next_AReverbFilteredAtItsEnd_FiltersTheSumTwice()

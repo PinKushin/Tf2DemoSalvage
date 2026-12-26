@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Audio;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Audio.Tests;
 
@@ -195,6 +196,56 @@ public sealed class RoomEffectConformanceTests
         output.Render(1000).ShouldAllBe(static value => value == 0f);
         effect.Automatic.ShouldBe(0);
         Impulse(output, 1440f, 90)[573].ShouldBe((Loud * 191) >> 8, "no fade");
+    }
+
+    /// <summary>
+    /// Whoever wrote a ConVar last has it: a recording as it begins over the watcher's config, the watcher's console after that, and
+    /// `dsp_volume` each soundscape that starts. Another recording, which says nothing, gives the watcher his own back.
+    /// </summary>
+    [Test]
+    public void Obey_WhoeverWroteLast_IsObeyed()
+    {
+        RoomEffect effect = new(Presets());
+        RoomSettings slow = new(Off: false, SlowCpu: true, EnhanceStereo: false, Volume: 0.5f);
+        RecordedRoomConVars recorded = new() { SlowCpu = false, Volume = 0.25f };
+
+        effect.Obey(slow, default, (0, 1f, 0));
+        (effect.SlowCpu, effect.Volume).ShouldBe((true, 0.5f));
+        effect.Obey(slow, recorded, (0, 1f, 0));
+        (effect.SlowCpu, effect.Volume).ShouldBe((false, 0.25f));
+        effect.Obey(slow, recorded, (1, 1f, 1));
+        (effect.SlowCpu, effect.Volume, effect.Asked).ShouldBe((false, 1f, 1));
+        effect.Obey(slow with { Volume = 0.75f }, recorded, (1, 1f, 1));
+        (effect.SlowCpu, effect.Volume).ShouldBe((false, 0.75f));
+        effect.Obey(slow with { Volume = 0.75f }, default, (1, 1f, 1));
+        (effect.SlowCpu, effect.Volume).ShouldBe((true, 0.75f));
+
+        // The room: his own number, a soundscape's, one that asks for none, and his again.
+        effect.Obey(slow with { Volume = 0.75f, Room = 3 }, default, (1, 1f, 1));
+        effect.Asked.ShouldBe(3);
+        effect.Obey(slow with { Volume = 0.75f, Room = 3 }, default, (2, 1f, 2));
+        effect.Asked.ShouldBe(2);
+        effect.Obey(slow with { Volume = 0.75f, Room = 3 }, default, (null, 1f, 3));
+        effect.Asked.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// What starts before any room is found keeps the recording's limits: all of a far sound at 1, a quarter dry at 0.75. And a recording
+    /// whose `dsp_water` is 0 has no water.
+    /// </summary>
+    [TestCase(null, 255 - 191, 191)]
+    [TestCase(1f, 0, 255)]
+    public void Render_WithARecordingsLimits_StartsByThem(float? most, int dry, int wet)
+    {
+        RoomEffect effect = Effect(2);
+        using AudioOutput output = In(effect, out _);
+        effect.Obey(new RoomSettings(false, false, false, 1f), new RecordedRoomConVars { MixMax = most, Water = 0 }, (2, 1f, 1));
+        effect.Underwater = true;
+        _ = output.Render(9000);
+
+        int[] left = Impulse(output, 1440f, 90);
+
+        (left[0], left[573]).ShouldBe(((Loud * (dry == 0 ? 0 : dry - 1)) >> 8, (Loud * wet) >> 8));
     }
 
     private static DspPresets Presets() => DspPresets.Read(Encoding.UTF8.GetBytes(Script))!;

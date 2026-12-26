@@ -9,7 +9,10 @@ using Tf2DemoSalvage.Core.Net;
 namespace Tf2DemoSalvage.Audio;
 
 /// <summary>The stages of a preset, by the number <c>dsp_presets.txt</c> gives them.</summary>
-/// <remarks>*Not built, and passed through:* 4 to 8 (chorus, pitch, envelope, LFO, envelope follower), which no preset TF2 can reach holds.</remarks>
+/// <remarks>
+/// *Not built, passed through, and said once in the log:* 4 to 8 (chorus, pitch, envelope, LFO, envelope follower). No soundscape TF2 ships and no
+/// measured room asks for a preset that holds one; a map's own soundscape can (RISKS B1052).
+/// </remarks>
 internal enum DspStageKind
 {
     /// <summary>Nothing.</summary>
@@ -98,6 +101,11 @@ internal sealed class DspPresets
 
     private readonly DspPreset[] _presets;
 
+    /// <summary>The presets whose missing stage has been reported.</summary>
+    private readonly HashSet<int> _reported = [];
+
+    private ILogger? _log;
+
     private DspPresets(DspPreset[] presets) => _presets = presets;
 
     /// <summary>How many there are; a number at or past it names none.</summary>
@@ -109,6 +117,19 @@ internal sealed class DspPresets
     {
         get => _presets[number];
         set => _presets[number] = value;
+    }
+
+    /// <summary>Says once of each preset that holds a stage this does not play that it does.</summary>
+    /// <param name="number">The preset about to play.</param>
+    public void ReportMissing(int number)
+    {
+        foreach (DspStage stage in _presets[number].Stages)
+        {
+            if (!Enum.IsDefined(stage.Kind) && _reported.Add(number))
+            {
+                _log?.LogWarning("{Message}", $"dsp preset {number}: its stage {(int)stage.Kind} is not played (B1052)");
+            }
+        }
     }
 
     /// <summary>Loads the script, or answers null, which leaves every room dry, and says so.</summary>
@@ -124,6 +145,10 @@ internal sealed class DspPresets
         if (presets is null)
         {
             log.LogWarning("{Message}", $"{ScriptPath} is missing or broken; rooms have no echo");
+        }
+        else
+        {
+            presets._log = log;
         }
 
         return presets;

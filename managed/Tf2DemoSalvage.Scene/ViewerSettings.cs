@@ -947,6 +947,36 @@ public sealed record ViewerSettings
     /// <summary>Command name for <see cref="RoomEffectSlowCpu"/>.</summary>
     public const string RoomEffectSlowCpuCommand = "dsp_slow_cpu";
 
+    /// <summary>`dsp_enhance_stereo`, default 0: on, each ear hears the room later the farther the wall on its side is (B1020).</summary>
+    public bool RoomEffectStereo { get; init; } = (int)EngineConVars.ByName(RoomEffectStereoCommand).Number != 0;
+
+    /// <summary>Command name for <see cref="RoomEffectStereo"/>.</summary>
+    public const string RoomEffectStereoCommand = "dsp_enhance_stereo";
+
+    /// <summary>`dsp_volume`, default 1: how loud the room is, until a soundscape starts, which puts it back to 1 (B1020).</summary>
+    public float RoomEffectVolume { get; init; } = EngineConVars.ByName(RoomEffectVolumeCommand).Number;
+
+    /// <summary>Command name for <see cref="RoomEffectVolume"/>.</summary>
+    public const string RoomEffectVolumeCommand = "dsp_volume";
+
+    /// <summary>`dsp_room`, default 0: the room's preset until a soundscape asks for one; 1 for the room as it is measured (B1020).</summary>
+    public int RoomEffectRoom { get; init; } = (int)EngineConVars.ByName(RoomEffectRoomCommand).Number;
+
+    /// <summary>Command name for <see cref="RoomEffectRoom"/>.</summary>
+    public const string RoomEffectRoomCommand = "dsp_room";
+
+    /// <summary>`dsp_water`, default 14: the preset of everything heard under water (B1020).</summary>
+    public int RoomEffectWater { get; init; } = (int)EngineConVars.ByName(RoomEffectWaterCommand).Number;
+
+    /// <summary>Command name for <see cref="RoomEffectWater"/>.</summary>
+    public const string RoomEffectWaterCommand = "dsp_water";
+
+    /// <summary>`dsp_spatial`, default 40: the preset each ear has for <see cref="RoomEffectStereo"/> (B1020).</summary>
+    public int RoomEffectSpatial { get; init; } = (int)EngineConVars.ByName(RoomEffectSpatialCommand).Number;
+
+    /// <summary>Command name for <see cref="RoomEffectSpatial"/>.</summary>
+    public const string RoomEffectSpatialCommand = "dsp_spatial";
+
     /// <summary>Command name for <see cref="DisableMixerDuck"/>.</summary>
     public const string DisableMixerDuckCommand = "snd_disable_mixer_duck";
 
@@ -1425,6 +1455,23 @@ public sealed record ViewerSettings
             settings = settings with { RoomEffectSlowCpu = slowCpu != 0 };
         }
 
+        if (Read(values, RoomEffectStereoCommand) is { } roomStereo)
+        {
+            settings = settings with { RoomEffectStereo = roomStereo != 0 };
+        }
+
+        if (ReadNumber(values, RoomEffectVolumeCommand) is { } roomVolume)
+        {
+            settings = settings with { RoomEffectVolume = roomVolume };
+        }
+
+        settings = settings with
+        {
+            RoomEffectRoom = Read(values, RoomEffectRoomCommand) ?? settings.RoomEffectRoom,
+            RoomEffectWater = Read(values, RoomEffectWaterCommand) ?? settings.RoomEffectWater,
+            RoomEffectSpatial = Read(values, RoomEffectSpatialCommand) ?? settings.RoomEffectSpatial,
+        };
+
         if (Read(values, FlipViewModelsCommand) is { } flip)
         {
             settings = settings with { FlipViewModels = flip != 0 };
@@ -1881,6 +1928,11 @@ public sealed record ViewerSettings
         (DisableMixerDuckCommand, s => Switch(s.DisableMixerDuck)),
         (RoomEffectOffCommand, s => Switch(s.RoomEffectOff)),
         (RoomEffectSlowCpuCommand, s => Switch(s.RoomEffectSlowCpu)),
+        (RoomEffectStereoCommand, s => Switch(s.RoomEffectStereo)),
+        (RoomEffectVolumeCommand, s => EngineFloat(s.RoomEffectVolume)),
+        (RoomEffectRoomCommand, s => Int(s.RoomEffectRoom)),
+        (RoomEffectWaterCommand, s => Int(s.RoomEffectWater)),
+        (RoomEffectSpatialCommand, s => Int(s.RoomEffectSpatial)),
         (FlipViewModelsCommand, s => Switch(s.FlipViewModels)),
         (UseMinViewmodelsCommand, s => Switch(s.UseMinViewmodels)),
         (HdrLevelCommand, s => Int(s.HdrLevel)),

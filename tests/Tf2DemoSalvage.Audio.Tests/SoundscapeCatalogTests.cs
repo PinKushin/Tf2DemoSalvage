@@ -101,9 +101,9 @@ public sealed class SoundscapeCatalogTests
         {
             Catalog = catalog,
         };
-        system.Dsp.ShouldBe((0, 1f));
+        system.Dsp.ShouldBe((null, 1f, 0));
 
-        List<(int Room, float Volume)> heard = [];
+        List<(int? Room, float Volume, int Started)> heard = [];
 
         for (int index = 0; index < 3; index++)
         {
@@ -113,7 +113,7 @@ public sealed class SoundscapeCatalogTests
             heard.Add(system.Dsp);
         }
 
-        heard.ShouldBe([(19, 0.25f), (19, 1f), (0, 1f)]);
+        heard.ShouldBe([(19, 0.25f, 1), (19, 1f, 2), (0, 1f, 3)]);
     }
 
     [Test]

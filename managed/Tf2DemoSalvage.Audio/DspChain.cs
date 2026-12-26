@@ -65,6 +65,16 @@ internal sealed class DspChain : IDspProcessor
         }
     }
 
+    /// <summary>Turns its first stage, where that is a delay that can move.</summary>
+    /// <param name="by">As <see cref="DspModulatedDelay.Turn"/> has it.</param>
+    public void Turn(float by)
+    {
+        if (_stages is [DspModulatedDelay delay, ..])
+        {
+            delay.Turn(by);
+        }
+    }
+
     /// <inheritdoc/>
     public int Next(int sample)
     {

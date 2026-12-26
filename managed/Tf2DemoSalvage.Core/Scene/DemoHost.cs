@@ -1357,6 +1357,9 @@ public sealed class DemoHost : IDisposable
         }
     }
 
+    /// <summary>The room effect's ConVars as the recording has set them so far (B1020).</summary>
+    public RecordedRoomConVars RoomConVars { get; private set; }
+
     /// <summary>One command: `dem_datatables` builds the schema; any other is its messages, in order.</summary>
     private void Process(DemoCommand command)
     {
@@ -1368,6 +1371,12 @@ public sealed class DemoHost : IDisposable
         if (command.Type == DemoCommandType.DataTables)
         {
             ReadDataTables(command);
+            return;
+        }
+
+        if (command.Type == DemoCommandType.ConsoleCmd)
+        {
+            RoomConVars = RoomConVars.After(command.Payload.Span);
             return;
         }
 

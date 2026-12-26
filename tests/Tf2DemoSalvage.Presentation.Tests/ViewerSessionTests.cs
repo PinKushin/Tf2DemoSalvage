@@ -4096,12 +4096,15 @@ public sealed class ViewerSessionTests
         await File.WriteAllTextAsync(Path.Combine(tf, "scripts", "dsp_presets.txt"), "{ 0 LINEAR 0 0 0 0 0 0 { 0 } }").ConfigureAwait(false);
         _gameFolder = tf;
         bool duckingOff = soundscape < -1;
-        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, DisableMixerDuck = duckingOff, RoomEffectSlowCpu = duckingOff, RoomEffectOff = !duckingOff });
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, DisableMixerDuck = duckingOff, RoomEffectSlowCpu = duckingOff, RoomEffectOff = !duckingOff, RoomEffectStereo = true });
         byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfSoundMixers(
             [.. Enumerable.Range(1, 90).Select(
                 tick => ((int?)(soundscape < -1 ? null : soundscape), 20, tick is >= 40 and < 70 ? Core.Scene.ObserverModes.FreezeCam : 0))]);
-        byte[] synced = DemoWriter.Write(
-            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
+        List<DemoCommand> commands = Core.Tests.SyntheticDemo.Synced(unsynced);
+        commands.Insert(
+            commands.FindIndex(static command => command.Type == DemoCommandType.SyncTick),
+            new DemoCommand(DemoCommandType.ConsoleCmd, 0, "dsp_mix_max \"0.9\"\0"u8.ToArray()));
+        byte[] synced = DemoWriter.Write(DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), commands);
         string demo = await WriteDemoBesideTheMap("frozen", synced, 90).ConfigureAwait(false);
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
@@ -4157,6 +4160,8 @@ public sealed class ViewerSessionTests
         RoomEffect room = sink.Room.ShouldNotBeNull("the install's presets");
         (room.Off, room.SlowCpu, room.Asked, room.Volume, room.Underwater).ShouldBe((!duckingOff, duckingOff, soundscape < -1 ? 0 : 1, 1f, false));
         room.Level.ShouldNotBeNull("the level's lines");
+        (room.EnhanceStereo, room.Right).ShouldBe((true, (0f, -1f, 0f)));
+        room.MixMax.ShouldBe(0.9f, "as the recording has it");
 
         foreach (int next in (int[])[0, 1])
         {

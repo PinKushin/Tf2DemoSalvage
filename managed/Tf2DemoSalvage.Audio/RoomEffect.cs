@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 
 using Tf2DemoSalvage.Core.Primitives;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Audio;
 
@@ -17,14 +18,24 @@ internal readonly record struct RoomLimits(float Near, float Far)
         Near + ((Far - Near) * Math.Clamp(DspMath.Trunc(distance), 0, RoomEffect.FarAway) / RoomEffect.FarAway);
 }
 
+/// <summary>The watcher's own settings of the room effect.</summary>
+/// <param name="Off">`dsp_off`.</param>
+/// <param name="SlowCpu">`dsp_slow_cpu`.</param>
+/// <param name="EnhanceStereo">`dsp_enhance_stereo`.</param>
+/// <param name="Volume">`dsp_volume`.</param>
+/// <param name="Room">`dsp_room`.</param>
+/// <param name="Water">`dsp_water`.</param>
+/// <param name="Spatial">`dsp_spatial`.</param>
+public sealed record RoomSettings(
+    bool Off, bool SlowCpu, bool EnhanceStereo, float Volume, int Room = 0, int Water = RoomEffect.WaterPreset, int Spatial = RoomEffect.SpatialPreset);
+
 /// <summary>
 /// TF2's room effect (B1020): which preset the room, the automatic room and the water play, and what of each sound goes through them.
 /// </summary>
 /// <remarks>
 /// The rules with their addresses are in <c>RoomEffectConformanceTests</c>. One for every output, as <see cref="SoundMixer"/> is.
 ///
-/// *Not built, since nothing in a demo reaches them*: `dsp_player` (TF2 never sets it), `dsp_facingaway`, `dsp_spatial`,
-/// `dsp_speaker`'s preset 50, which is empty, and the wet share's halving on a device of 4 or more speakers (D304).
+/// *Not built* (RISKS B1052): `dsp_player`, `dsp_facingaway`, `dsp_speaker`, whose preset 50 is empty. The wet share is not halved for a device of 4 or more speakers (D304).
 /// </remarks>
 public sealed class RoomEffect
 {
@@ -35,7 +46,12 @@ public sealed class RoomEffect
     public const int AutomaticRoom = 1;
 
     /// <summary>`dsp_water`'s default.</summary>
-    private const int WaterPreset = 14;
+    internal const int WaterPreset = 14;
+
+    /// <summary>`dsp_spatial`'s: a delay of 100 ms an ear, until the walls turn it.</summary>
+    internal const int SpatialPreset = 40;
+
+    private const float SpatialFade = 0.3f;
 
     private const float RoomFade = 0.2f;
 
@@ -54,6 +70,7 @@ public sealed class RoomEffect
     private Asker _room;
     private Asker _measured;
     private Asker _water;
+    private Asker _spatial;
 
     /// <summary>Whether the slots are to be made anew at the next paint, silent and without a fade.</summary>
     private bool _cleared = true;
@@ -70,6 +87,7 @@ public sealed class RoomEffect
         _room = New(RoomFade);
         _measured = New(RoomFade);
         _water = New(WaterFade);
+        _spatial = New(SpatialFade, ears: 2);
     }
 
     /// <summary>The presets its numbers name.</summary>
@@ -91,7 +109,12 @@ public sealed class RoomEffect
     /// <summary>`host_time`, which paces the walk alone.</summary>
     public double HostTime { get; set; }
 
+    /// <summary>What is to the listener's right, which the walls beside him are looked for by.</summary>
+    public (float X, float Y, float Z) Right { get; set; }
+
     private readonly RoomWalk _walk;
+
+    private readonly RoomSides _sides = new();
 
     /// <summary>Whether the listener's ears are under water (`AudioState_t::m_bIsUnderwater`).</summary>
     public bool Underwater { get; set; }
@@ -104,6 +127,67 @@ public sealed class RoomEffect
 
     /// <summary>`dsp_volume`.</summary>
     public float Volume { get; set; } = 1f;
+
+    /// <summary>`dsp_mix_max`: the most of a far sound that goes through the room, as the last change of room or the recording set it.</summary>
+    public float MixMax => _mix.Far;
+
+    /// <summary>`dsp_enhance_stereo`: each ear hears the room later the farther the wall on its side is.</summary>
+    public bool EnhanceStereo { get; set; }
+
+    /// <summary>`dsp_water` and `dsp_spatial`.</summary>
+    private (int Water, int Spatial) _presetsAsked = (WaterPreset, SpatialPreset);
+
+    private RoomSettings _watcher = new(Off: false, SlowCpu: false, EnhanceStereo: false, Volume: 1f);
+
+    private RecordedRoomConVars _recorded;
+
+    private int _soundscapes;
+
+    /// <summary>
+    /// The ConVars as they were last written: by the watcher's config and console, by a point-of-view recording as it begins, and
+    /// `dsp_room` and `dsp_volume` by each soundscape that starts. Whichever changed last holds.
+    /// </summary>
+    /// <param name="watcher">The watcher's.</param>
+    /// <param name="recorded">The recording's, so far.</param>
+    /// <param name="soundscape">`dsp_room`, or null for none that asked, and `dsp_volume` as the last soundscape left them, and how many have started.</param>
+    public void Obey(RoomSettings watcher, RecordedRoomConVars recorded, (int? Room, float Volume, int Started) soundscape)
+    {
+        ArgumentNullException.ThrowIfNull(watcher);
+        Off = watcher.Off;
+        EnhanceStereo = watcher.EnhanceStereo;
+        SlowCpu = Last(watcher.SlowCpu, _watcher.SlowCpu, recorded.SlowCpu, _recorded.SlowCpu, SlowCpu);
+        Volume = Last(watcher.Volume, _watcher.Volume, recorded.Volume, _recorded.Volume, Volume);
+
+        _presetsAsked = (
+            Last(watcher.Water, _watcher.Water, recorded.Water, _recorded.Water, _presetsAsked.Water),
+            Last(watcher.Spatial, _watcher.Spatial, recorded.Spatial, _recorded.Spatial, _presetsAsked.Spatial));
+        Asked = Last(watcher.Room, _watcher.Room, null, null, Asked);
+
+        if (recorded != _recorded)
+        {
+            _mix = (recorded.MixMin ?? _mix.Near, recorded.MixMax ?? _mix.Far, recorded.DecibelsMin ?? _mix.Quiet, recorded.MixDrop ?? _mix.Drop);
+        }
+
+        if (soundscape.Started != _soundscapes)
+        {
+            Volume = soundscape.Volume;
+            Asked = soundscape.Room ?? Asked;
+        }
+
+        (_watcher, _recorded, _soundscapes) = (watcher, recorded, soundscape.Started);
+    }
+
+    /// <summary>The value written last. A recording that says nothing is another recording, and the watcher's own holds again.</summary>
+    private static T Last<T>(T watcher, T watcherWas, T? recorded, T? recordedWas, T now)
+        where T : struct, IEquatable<T>
+    {
+        if (!watcher.Equals(watcherWas))
+        {
+            return watcher;
+        }
+
+        return Nullable.Equals(recorded, recordedWas) ? now : recorded ?? watcher;
+    }
 
     /// <summary>Loads the presets, or answers null, which leaves every room dry, and says so.</summary>
     /// <param name="read">Opens a content path, or answers null when absent.</param>
@@ -135,6 +219,8 @@ public sealed class RoomEffect
     /// <param name="listener">Where the ears are.</param>
     internal void Walk((float X, float Y, float Z) listener)
     {
+        Look(listener);
+
         if (Level is not { } level || SlowCpu || Asked != AutomaticRoom)
         {
             _walk.Restart();
@@ -152,6 +238,30 @@ public sealed class RoomEffect
             _walk.Step(ears, HostTime, level);
         }
     }
+
+    /// <summary>The walls beside him, before the room (<c>I:0x18003141f</c>), whatever `dsp_enhance_stereo` says.</summary>
+    private void Look((float X, float Y, float Z) listener)
+    {
+        if (Level is not { } level || _presetsAsked.Spatial == 0)
+        {
+            return;
+        }
+
+        (Vector3 ears, Vector3 right) = (new(listener.X, listener.Y, listener.Z), new(Right.X, Right.Y, Right.Z));
+
+        if (_cleared)
+        {
+            // For the slot the next poll makes.
+            _landing = slot => _sides.Settle(ears, right, level, slot.Turn);
+        }
+        else
+        {
+            _sides.Step(ears, right, HostTime, level, _spatial.Slot.Turn);
+        }
+    }
+
+    /// <summary>What turns the two delays of the slot made after a jump.</summary>
+    private Action<DspSlot>? _landing;
 
     /// <summary>
     /// After a jump, before anything starts at its landing: the room there, found at once and playing with no fade, so what starts keeps
@@ -173,11 +283,15 @@ public sealed class RoomEffect
     {
         int room = SlowCpu ? 0 : Asked;
         int measured = SlowCpu ? 0 : Automatic;
+        int spatial = SlowCpu ? 0 : _presetsAsked.Spatial;
 
         if (_cleared)
         {
             _cleared = false;
-            (_room, _measured, _water) = (New(RoomFade, room), New(RoomFade, measured), New(WaterFade, WaterPreset));
+            (_room, _measured, _water) = (New(RoomFade, room), New(RoomFade, measured), New(WaterFade, _presetsAsked.Water));
+            _spatial = New(SpatialFade, spatial, ears: 2);
+            _landing?.Invoke(_spatial.Slot);
+            _landing = null;
 
             // The ConVars hold what the room before the clear set; a room found as it ends is a change, which sets its own.
             if (measured > 0 && measured < Presets.Count)
@@ -190,16 +304,24 @@ public sealed class RoomEffect
 
         Change(_room, room, sets: true);
         Change(_measured, measured, sets: true);
-        Change(_water, WaterPreset, sets: false);
+        Change(_water, _presetsAsked.Water, sets: false);
+        Change(_spatial, spatial, sets: false);
     }
 
     /// <summary>The room's buffer through its preset, in place.</summary>
     /// <param name="buffer">Left and right in turn.</param>
     internal void Process(Span<int> buffer)
     {
-        if (!Off)
+        if (Off)
         {
-            Current.Process(buffer);
+            return;
+        }
+
+        Current.Process(buffer);
+
+        if (EnhanceStereo && !Current.Empty)
+        {
+            _spatial.Slot.Process(buffer);
         }
     }
 
@@ -244,9 +366,9 @@ public sealed class RoomEffect
         _mix = (preset.MixMin, preset.MixMax, preset.DecibelsMin, preset.MixDrop);
     }
 
-    private Asker New(float fade, int number = 0)
+    private Asker New(float fade, int number = 0, int ears = 1)
     {
-        DspSlot slot = new(Presets, fade, _random);
+        DspSlot slot = new(Presets, fade, _random, ears);
         slot.Start(number);
 
         return new Asker(slot) { Applied = number };

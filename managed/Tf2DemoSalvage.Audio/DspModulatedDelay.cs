@@ -47,10 +47,7 @@ internal sealed class DspModulatedDelay(DspDelay line, int period, float depth, 
         if (period != 0 && _count++ == period)
         {
             _count = 0;
-            _next = Math.Min(random.RandomInt(DspMath.Trunc((float)((1.0 - depth) * line.Length)), line.Length), line.Length);
-            _slide.Start(glide, 0, DspMath.One);
-            _slid = 0;
-            _sliding = true;
+            SlideTo(random.RandomInt(DspMath.Trunc((float)((1.0 - depth) * line.Length)), line.Length));
         }
 
         return mix switch
@@ -59,5 +56,18 @@ internal sealed class DspModulatedDelay(DspDelay line, int period, float depth, 
             DspMath.One / 2 => (output + sample) >> 1,
             _ => sample + (((output - sample) * mix) >> 12),
         };
+    }
+
+    /// <summary>Slides to a length of its own choosing (<c>I:0x18003c800</c>).</summary>
+    /// <param name="by">-1 for the whole length, 1 for none of it.</param>
+    /// <remarks>*Not built:* below -2, which turns the output over; nothing in the engine asks for it.</remarks>
+    public void Turn(float by) => SlideTo(DspMath.Trunc((float)(-(by + 1.0) * 0.5) * line.Length) + line.Length);
+
+    private void SlideTo(int length)
+    {
+        _next = Math.Min(length, line.Length);
+        _slide.Start(glide, 0, DspMath.One);
+        _slid = 0;
+        _sliding = true;
     }
 }

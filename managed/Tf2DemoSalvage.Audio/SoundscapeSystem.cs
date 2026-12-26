@@ -301,8 +301,8 @@ public sealed class SoundscapeSystem(
         return started?.SoundMixer ?? SoundMixer.DefaultName;
     }
 
-    /// <summary>`dsp_room` and `dsp_volume` as the soundscapes started so far left them (B1020).</summary>
-    public (int Room, float Volume) Dsp => (_mixer.Dsp, _mixer.Started?.DspVolume ?? 1f);
+    /// <summary>`dsp_room` and `dsp_volume` as the soundscapes started so far left them, and how many those are (B1020).</summary>
+    public (int? Room, float Volume, int Started) Dsp => (_mixer.Dsp, _mixer.Started?.DspVolume ?? 1f, _mixer.Starts);
 
     /// <summary>What the mixer is playing: the soundscape the listener's params name, or null for none.</summary>
     public SoundscapePlacement? Current => _mixer.Current;

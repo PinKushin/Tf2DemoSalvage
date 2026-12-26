@@ -4,6 +4,7 @@ using System.Globalization;
 
 using Microsoft.Extensions.Logging;
 
+using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Render;
 using Tf2DemoSalvage.Scene;
@@ -321,8 +322,10 @@ public sealed class SettingsPresenter
     /// <summary>`snd_disable_mixer_duck`: no mix group ducks another (B1019).</summary>
     public bool DisableMixerDuck => _settings.DisableMixerDuck;
 
-    /// <summary>`dsp_off` and `dsp_slow_cpu`: no echo of the room, with the water's muffle or without (B1020).</summary>
-    public (bool Off, bool SlowCpu) RoomEffect => (_settings.RoomEffectOff, _settings.RoomEffectSlowCpu);
+    /// <summary>The room effect's ConVars (B1020).</summary>
+    public RoomSettings RoomEffect => new(
+        _settings.RoomEffectOff, _settings.RoomEffectSlowCpu, _settings.RoomEffectStereo, _settings.RoomEffectVolume,
+        _settings.RoomEffectRoom, _settings.RoomEffectWater, _settings.RoomEffectSpatial);
 
     /// <summary>The Volume menu's levels, a tenth apart as TF2's Audio slider is read.</summary>
     private static readonly int[] VolumeSteps = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
