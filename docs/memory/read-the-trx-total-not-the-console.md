@@ -21,9 +21,8 @@ looked exactly like a regression when there was none.
 
 **A floor that hasn't been raised is not a guard.** Floors drifted an order of magnitude behind real
 suite sizes — a run that reported 50 of Viewer's 350 tests (B104) satisfied a floor of 34 without complaint.
-Run one project at a time (`build/gate.sh`): a solution-wide run writes one `.trx` per project under
-the same name, indistinguishable afterward, and runs assemblies concurrently (a leading suspect for
-truncation). `--filter` changes which tests EXIST (drops `[Explicit]` the moment any filter is
+`build/gate.sh` runs `gate.slnf` in one command and names each `.trx` after its project (`GateTrx`): a plain
+solution-wide run gives all the same name, indistinguishable afterward, and takes the UI suite along. `--filter` changes which tests EXIST (drops `[Explicit]` the moment any filter is
 present) — two invocations that look equivalent can report different totals for unrelated reasons.
 
 ## `a-skip-is-not-a-pass-or-a-failure`

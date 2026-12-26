@@ -12722,6 +12722,20 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
 
+## D308 — worktrees clean up after themselves (2026-12-26)
+
+**Owner-voiced**, passed on by another assistant of theirs after it measured the disk: *"tell it [to] clean itself up and make sure they start cleaning
+themselves up, especially if they are working on c"*. C: had 6.5 GB left of 931. This repository had 204 worktrees, 170 of them on C:, and theirs held 120 GB of
+`bin` and `obj`.
+
+**In force:**
+- `build/clean-worktrees.ps1` takes the build output of a worktree nothing was built in for a day, and the whole worktree once it has been still for three days, its commit is in
+  `main` and it holds nothing uncommitted, untracked or unknown. The gate starts it, so nobody has to remember. It touches no branch, no worktree in use, none of T3's own, and it takes the
+  link to the shared demos off first.
+- Whoever makes a worktree ends it when the work is merged or dropped: build output first, then the worktree under the same checks.
+- A new worktree goes on `F:` (`git worktree add F:/wt-<name>`), and large output on `F:` or `D:`. The harness's own agent worktrees follow the main checkout, which is on C:; moving that is
+  a change of its own, put to the owner and not done.
+
 ## D303 — an old demo's lost models: today's by default, and a user's own old TF2 folder if they ask for it (2026-12-26)
 
 **The question.** An old demo names models today's TF2 no longer has, and each is drawn as the red ERROR sign (B1041).
