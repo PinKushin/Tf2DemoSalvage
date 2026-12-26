@@ -57,6 +57,9 @@ public sealed class ViewerSessionMovieTests
 
     private string Movies => Path.Combine(_folder, "movies");
 
+    /// <summary>What the disk says is free.</summary>
+    private long? _free = 1_000_000_000_000;
+
     private sealed record Rig(
         ViewerSession Session, FakeViewerWindow Window, FakePlaybackView Transport, FakeRenderDevice Device, StringWriter Out, StringWriter Error, List<int> Exits)
     {
@@ -88,7 +91,7 @@ public sealed class ViewerSessionMovieTests
             log,
             [demo, "+cl_screenshot_folder", Movies, "+bind", "F6 \"startmovie clip\"", "+bind", "F7 \"startmovie other\"", "+bind", "F8 \"startmovie clip jpg\"", "+bind", "F9 endmovie", .. options],
             new FpsPanelTests.SolidGdi(),
-            new ViewerHost(output, error, exits.Add, static _ => null, static () => new FixedTime(WallSeconds)),
+            new ViewerHost(output, error, exits.Add, static _ => null, static () => new FixedTime(WallSeconds)) { FreeSpace = _ => _free },
             maps,
             new SettingsPresenter(log, new ViewerSettings { FrameRateLimit = 0 }, Path.Combine(_folder, "settings.cfg")));
 #pragma warning restore CA2000
@@ -190,8 +193,53 @@ public sealed class ViewerSessionMovieTests
         rig.Pictures.Count.ShouldBe(60);
         string folder = Directory.GetDirectories(Movies).ShouldHaveSingleItem();
         Path.GetFileName(folder).ShouldStartWith("movie-");
-        Path.GetFullPath(rig.Device.Captured[0]).ShouldBe(Path.Combine(folder, "clip0000.tga"));
-        Sound(Path.Combine(folder, "clip.WAV")).Data.Length.ShouldBe(44100 * 4, "a second");
+        Path.GetFileName(Directory.GetFiles(folder).ShouldHaveSingleItem()).ShouldBe("clip.avi", "one file an editor opens as it is");
+        AviFile movie = AviFile.Read(await File.ReadAllBytesAsync(Path.Combine(folder, "clip.avi")).ConfigureAwait(false));
+        (movie.Pictures.Count, movie.Sound.Count, movie.Rate).ShouldBe((60, 44100 * 2, (60, 1)));
+        movie.Pictures.Select(static picture => picture[0]).ShouldBe(Enumerable.Range(1, 60).Select(static number => (byte)number), "in order, each once");
+    }
+
+    /// <remarks>1280 by 720 at 60 a second is 166 MB a second, 176,400 bytes of it sound: 9.96 GB a minute, by arithmetic.</remarks>
+    [Test]
+    public async Task ToggleMovie_Beginning_SaysWhatAMinuteTakesAndWhatTheDiskHas()
+    {
+        Rig rig = await Open("--autoplay").ConfigureAwait(false);
+        Run(rig, 10);
+
+        rig.Session.ToggleMovie();
+
+        rig.Window.Status.ShouldNotBeNull().ShouldEndWith($"It takes about 10 GB a minute; the disk of {Movies} has 1000 GB free, room for 100.3 minutes.");
+        _log.ShouldNotBeNull().Count("It takes about 10 GB a minute").ShouldBe(1);
+    }
+
+    /// <remarks>30 pictures a second here, so the look after the first second is after the 30th; the file is whole and says so.</remarks>
+    [Test]
+    public async Task RenderFrame_AsTheDiskNearsFull_EndsTheMovieWithAWholeFile()
+    {
+        Rig rig = await Open("--autoplay", "+startmovie", "clip avi").ConfigureAwait(false);
+        RunToTheFirstPicture(rig);
+        Run(rig, 5);
+        _free = MovieDisk.Spare;
+        Run(rig, 60);
+
+        rig.Window.Status.ShouldNotBeNull().ShouldStartWith("The movie ended early, whole as far as it goes: the disk is nearly full.");
+        rig.Transport.Playing.ShouldBeTrue();
+        AviFile.Read(await File.ReadAllBytesAsync(Path.Combine(Movies, "clip.avi")).ConfigureAwait(false)).Pictures.Count.ShouldBe(rig.Device.Captured.Count);
+        rig.Device.Captured.Count.ShouldBeInRange(29, 31);
+    }
+
+    /// <summary>`--movie` knows its length, so it says the clip's own size, and an early end is no success.</summary>
+    [Test]
+    public async Task RenderFrame_OnAMovieRunTheDiskCannotHold_SaysSoAndExitsOne()
+    {
+        _free = MovieDisk.Spare + 1_000_000;
+        Rig rig = await Open("--movie", "clip", "10", "410").ConfigureAwait(false);
+
+        RunToTheClose(rig);
+
+        _log.ShouldNotBeNull().Lines.ShouldContain(static line => line.Contains("It takes about 499 MB", StringComparison.Ordinal) && line.Contains("so it will end early", StringComparison.Ordinal));
+        rig.Exits.ShouldBe([1]);
+        rig.Error.ToString().ShouldContain("the disk is nearly full");
     }
 
     [Test]
@@ -322,10 +370,12 @@ public sealed class ViewerSessionMovieTests
         (rig.Session.PlaybackPosition.ShouldNotBeNull() - first).ShouldBe(5d * 0.03 / PlaybackClock.DefaultIntervalPerTick, 0.01);
     }
 
-    [Test]
-    public async Task RenderFrame_OnAMovieRun_RecordsFromTheFirstTickToTheLastAndCloses()
+    [TestCase("avi")]
+    [TestCase("raw")]
+    [TestCase(null)]
+    public async Task RenderFrame_OnAMovieRun_RecordsFromTheFirstTickToTheLastAndCloses(string? type)
     {
-        Rig rig = await Open("--movie", "clip", "1000", "1100", "+host_framerate", "60").ConfigureAwait(false);
+        Rig rig = await Open(["--movie", "clip", "1000", "1100", .. type is null ? (string[])[] : [type], "+host_framerate", "60"]).ConfigureAwait(false);
         System.Threading.SpinWait.SpinUntil(
             () =>
             {
@@ -343,7 +393,8 @@ public sealed class ViewerSessionMovieTests
         rig.Exits.ShouldBeEmpty();
         rig.Session.PlaybackPosition.ShouldNotBeNull().ShouldBe(1100.67, 0.01, "the first past the clip, drawn before the window closes and not recorded");
         rig.Pictures.Count.ShouldBe(90, "a hundred ticks at 1.11 a picture");
-        rig.Pictures[0].ShouldBe("clip0000.tga");
+        rig.Pictures[0].ShouldBe(type == "raw" ? "clip0000.tga" : "picture");
+        Directory.GetFiles(Movies).Select(Path.GetFileName).ShouldBe([type == "raw" ? "clip.WAV" : "clip.avi"], "the stand-in device writes no TGA");
         rig.Out.ToString().ShouldContain($"Stopped recording movie: {rig.Pictures.Count} frames");
     }
 
@@ -351,7 +402,7 @@ public sealed class ViewerSessionMovieTests
     public async Task RenderFrame_OnAMovieRunWhoseFileIsThere_ExitsOneAndSaysWhy()
     {
         Directory.CreateDirectory(Movies);
-        await File.WriteAllTextAsync(Path.Combine(Movies, "clip.WAV"), "kept").ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(Movies, "clip.avi"), "kept").ConfigureAwait(false);
         Rig rig = await Open("--movie", "clip", "10", "50").ConfigureAwait(false);
 
         RunToTheClose(rig);
@@ -359,7 +410,7 @@ public sealed class ViewerSessionMovieTests
         rig.Exits.ShouldBe([1]);
         rig.Error.ToString().ShouldContain("already exists");
         rig.Window.Count("Close").ShouldBe(1);
-        (await File.ReadAllTextAsync(Path.Combine(Movies, "clip.WAV")).ConfigureAwait(false)).ShouldBe("kept");
+        (await File.ReadAllTextAsync(Path.Combine(Movies, "clip.avi")).ConfigureAwait(false)).ShouldBe("kept");
     }
 
     /// <remarks>The control is the first look: the same session and settings, before the movie, sleeps.</remarks>
@@ -483,6 +534,18 @@ public sealed class ViewerSessionMovieTests
 
         read.Movie.ShouldBe(new LaunchMovie("clip", int.Parse(from, System.Globalization.CultureInfo.InvariantCulture), 2000));
         read.ShotTick.ShouldBe(opens);
+    }
+
+    [Test]
+    public void Read_AMovieWithTypes_TakesThemAndLeavesTheRest()
+    {
+        using RecordingLoggers log = new();
+
+        LaunchOptions read = LaunchOptionsReader.Read(
+            ["--movie", "clip", "10", "20", "tga", "wav", "one.dem"], new ViewerSettings(), log.CreateLogger("test"));
+
+        read.Movie.ShouldNotBeNull().Types.ShouldBe(["tga", "wav"]);
+        read.Paths.ShouldBe(["one.dem"]);
     }
 
     [Test]

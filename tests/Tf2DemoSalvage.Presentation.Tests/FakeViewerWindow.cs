@@ -266,19 +266,42 @@ internal sealed class FakeRenderDevice : IRenderDevice
         _failed = failed;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>A movie's picture is two pixels by two, handed over at once, each a shade on from the last.</remarks>
+    public void CaptureNextFrame(PictureReader read, Action<string> failed)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        FinishCapture();
+        Captured.Add("picture");
+        _failed = failed;
+
+        if (CaptureFailure is null)
+        {
+            byte[] picture = new byte[16];
+            Array.Fill(picture, (byte)Captured.Count);
+            read(2, 2, picture, 8);
+        }
+    }
+
     private Action<string>? _failed;
 
     /// <inheritdoc/>
-    /// <remarks>A picture's failure is told late, as a render thread tells it: when the next is asked for, or this is.</remarks>
+    /// <remarks>
+    /// A picture's failure is told late, as a render thread tells it: when the next is asked for, or this is. That next one fails too, and may
+    /// say something else.
+    /// </remarks>
     public void FinishCapture()
     {
-        if (CaptureFailure is { } why)
+        if (CaptureFailure is { } why && _failed is { } failed)
         {
-            _failed?.Invoke(why);
+            failed(_toldOnce ? "another reason" : why);
+            _toldOnce = true;
         }
 
         _failed = null;
     }
+
+    private bool _toldOnce;
 
     /// <summary>Why no picture can be written, or null while they can.</summary>
     public string? CaptureFailure { get; set; }

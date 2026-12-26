@@ -1,5 +1,12 @@
 namespace Tf2DemoSalvage.Render;
 
+/// <summary>Takes a drawn picture: four bytes a pixel, blue first, the top row first.</summary>
+/// <param name="width">Width in pixels.</param>
+/// <param name="height">Height in pixels.</param>
+/// <param name="bgra">The rows; good until this returns.</param>
+/// <param name="stride">Bytes from one row to the next, which a graphics driver pads.</param>
+public delegate void PictureReader(int width, int height, System.ReadOnlySpan<byte> bgra, int stride);
+
 /// <summary>
 /// The device as the viewer's session drives it between frames: Valve's render switches, the capture, and the
 /// buffers' size and mode.
@@ -49,6 +56,11 @@ public interface IRenderDevice
     /// <param name="path">Where to write it.</param>
     /// <param name="failed">Told why, on the drawing thread, when the file cannot be written; null leaves it to throw.</param>
     public void CaptureNextFrame(string path, System.Action<string>? failed = null);
+
+    /// <summary>Hands the next drawn frame's picture to a movie, on the drawing thread.</summary>
+    /// <param name="read">Takes it before it is gone; an <see cref="System.IO.IOException"/> from it is told to <paramref name="failed"/>.</param>
+    /// <param name="failed">Told why, on the drawing thread, when the picture could not be had or kept.</param>
+    public void CaptureNextFrame(PictureReader read, System.Action<string> failed);
 
     /// <summary>Waits until the picture last asked for is written, or its failure told.</summary>
     public void FinishCapture();

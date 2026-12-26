@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 
 using Microsoft.Extensions.Logging;
 
@@ -83,14 +84,15 @@ public sealed partial class ViewerSession
         }
         else
         {
-            _ = StartMovie([string.Create(CultureInfo.InvariantCulture, $"movie-{DateTime.Now:yyyyMMdd-HHmmss}/clip")], MenuFrameRate);
+            _ = StartMovie([string.Create(CultureInfo.InvariantCulture, $"movie-{DateTime.Now:yyyyMMdd-HHmmss}/clip"), MovieRequest.AviWord], MenuFrameRate);
         }
     }
 
     /// <summary>Begins a movie; its first picture is the next frame a demo draws.</summary>
     /// <param name="words">What `startmovie` takes after its name.</param>
     /// <param name="otherwise">The frames a second when `host_framerate` is 0; 0 for TF2's.</param>
-    private bool StartMovie(List<string> words, float otherwise = 0f)
+    /// <param name="ticks">How many ticks the clip is, or null when only its end will say.</param>
+    private bool StartMovie(List<string> words, float otherwise = 0f, int? ticks = null)
     {
         if (_movie is not null)
         {
@@ -113,7 +115,7 @@ public sealed partial class ViewerSession
 
                 try
                 {
-                    _movie = MovieRecorder.Start(request, MovieRequest.FrameRate(asked > 0f ? asked : otherwise), CaptureFolder, out refusal);
+                    _movie = MovieRecorder.Start(request, MovieRequest.FrameRate(asked > 0f ? asked : otherwise), CaptureFolder, out refusal, _host.FreeSpace);
                 }
                 catch (Exception failed) when (failed is IOException or UnauthorizedAccessException)
                 {
@@ -128,13 +130,17 @@ public sealed partial class ViewerSession
             return false;
         }
 
-        SayMovie($"Started recording movie, frames will record after console is cleared... ({Path.Combine(CaptureFolder, words[0])})");
+        // A second of the demo in its own ticks, by the clock that plays it.
+        double? seconds = ticks is { } many && _playback.PositionAfter(1d) - _playback.PositionAfter(0d) is > 0d and { } aSecond ? many / aSecond : null;
+        SayMovie(
+            $"Started recording movie, frames will record after console is cleared... ({Path.Combine(CaptureFolder, words[0])}) {_movie.Cost(Viewport, seconds)}");
 
         return true;
     }
 
     /// <summary>Ends the movie being recorded, if one is: its files are completed and what plays goes back to the speakers.</summary>
-    private void EndMovie()
+    /// <param name="early">Why it ends before anyone asked, or null.</param>
+    private void EndMovie(string? early = null)
     {
         if (_movie is not { } movie)
         {
@@ -157,16 +163,25 @@ public sealed partial class ViewerSession
         {
             movie.Dispose();
         }
-        catch (IOException failed)
+        catch (Exception failed) when (failed is IOException or UnauthorizedAccessException)
         {
-            _movieFailure ??= failed.Message;
+            MovieFailed(failed.Message);
         }
 
         string kept = string.Create(
             CultureInfo.InvariantCulture,
             $"Stopped recording movie: {movie.Frames} frames, {movie.Frames * movie.FrameSeconds:0.##} seconds, in {Path.GetDirectoryName(movie.PicturePath)}");
 
-        SayMovie(_movieFailure is { } why ? $"The movie could not be written: {why} {kept}" : kept);
+        if (_movieFailure is { } why)
+        {
+            kept = $"The movie could not be written: {why} {kept}";
+        }
+        else if (early is not null)
+        {
+            kept = $"The movie ended early, whole as far as it goes: {early}. {kept}";
+        }
+
+        SayMovie(kept);
     }
 
     /// <summary>Whether this frame could be a movie's: a demo's, once it stands where the command line opens it, and not a
@@ -197,12 +212,25 @@ public sealed partial class ViewerSession
     /// <summary>Asks the device for this frame's picture, which it takes as the frame is shown.</summary>
     private void TakeMoviePicture()
     {
-        if (MovieTakesFrame && _movie is { } movie && movie.Files.HasFlag(MovieFiles.Tga))
+        if (!MovieTakesFrame || _movie is not { } movie)
+        {
+            return;
+        }
+
+        if (movie.Picture() is { } reader)
         {
             _movieView ??= Viewport;
-            _device?.CaptureNextFrame(movie.PicturePath, why => _movieFailure = why);
+            _device?.CaptureNextFrame(reader, MovieFailed);
+        }
+        else if (movie.Files.HasFlag(MovieFiles.Tga))
+        {
+            _movieView ??= Viewport;
+            _device?.CaptureNextFrame(movie.PicturePath, MovieFailed);
         }
     }
+
+    /// <summary>Keeps the first reason: every write after it fails for having failed before. Called by whichever thread draws.</summary>
+    private void MovieFailed(string why) => Interlocked.CompareExchange(ref _movieFailure, why, null);
 
     /// <summary>Ends the movie's frame: the sound that belongs to it, and the next picture's number.</summary>
     private void EndMovieFrame()
@@ -227,14 +255,18 @@ public sealed partial class ViewerSession
             }
             catch (IOException failed)
             {
-                _movieFailure = failed.Message;
+                MovieFailed(failed.Message);
             }
         }
 
-        // A full disk ends the movie with what it has rather than the viewer.
+        // A full disk ends the movie with what it has rather than the viewer, and a nearly full one before a write fails.
         if (_movieFailure is not null)
         {
             EndMovie();
+        }
+        else if (movie.MustEnd() is { } why)
+        {
+            EndMovie(why);
         }
     }
 
@@ -279,7 +311,7 @@ public sealed partial class ViewerSession
         {
             _launchMovieBegun = true;
 
-            if (!StartMovie([asked.Name]))
+            if (!StartMovie([asked.Name, .. asked.Types], ticks: asked.To - asked.From))
             {
                 FailLaunchMovie(_movieSaid);
             }

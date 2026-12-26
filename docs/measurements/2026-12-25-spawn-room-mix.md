@@ -15,6 +15,7 @@ Exploratory: this record was written after the runs, and nothing was predicted b
 
 TF2's recording is the one of 2026-12-24, not made again. Ours was made again twice, on ticks 2494 to 3625 of
 `hudref-cp_process_f12-2026-10-17-pov.dem`: `--movie ours 2494 3625 --first-person +host_framerate 30 -w 640 -h 360`, Release.
+To repeat it, add `raw` after the last tick: since 2026-12-25 `--movie` writes one AVI without it.
 
 Two instruments, each a script of its own over the WAV files (NumPy, not kept in the repository):
 

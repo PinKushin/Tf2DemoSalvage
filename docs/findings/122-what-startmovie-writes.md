@@ -58,6 +58,17 @@ message means by *after console is cleared*, and it does not raise the count.
 
 `ViewerSession.Movie.cs` runs both commands and `--movie`. Every clock a frame moves by reads one `FrameTime`, and what is playing
 moves with its place, volume and channel to an OpenAL device that renders into memory, since the engine's one mixer goes on.
+**`avi` is written here and refused by TF2** ("AVI is no longer supported!", still so in the engine.dll of 2026-12-23). What it wrote is left in
+the SDK's `public/avi/iavi.h`: a rate over a scale, 24-bit pictures blue first, PCM. Ours is that with OpenDML's index, so it passes 4 GB and is
+readable to its last second if the recording is cut off (`AviWriter`). The menu and `--movie` write it unless told `raw`; `startmovie` alone does not.
+*Measured* (2026-12-25, `Demo1_117000_HeavyKritz` from tick 1500, 1920 by 1080 at 60 a second): `--movie clip 1500 1834 avi raw` writes both from the same
+frames, and `ffmpeg` reads the AVI's 300 pictures and 5 seconds of sound the same to the bit as the TGAs and the WAV. A second recording's viewer was killed
+at 4.7 GB: `ffmpeg` and Windows' Media Foundation both open what was left as 748 pictures, 12.47 seconds, of the 759 that had been written. `avifil32` reads a
+short one in a test. **No video editor has been tried.**
+Past 1,024 parts (978 seconds of 1080p at 60 a second, *by arithmetic*) a part of the file is indexed again each second until it ends, so the last second is still all a cut-off costs: `ffmpeg` read 1,700 pictures
+of 1,700 from a file with an index small enough to have such parts, and 1,681 of 1,681 from a copy taken in the middle of one (*measured*, 64 by 48, a scratch run).
+**A device's name is no refusal in TF2**: `COM_IsValidPath` (`FUN_180176d10`) looks for five strings, none of them `CON` or `NUL`. Windows 11 build 26300 writes
+`CON.avi`, `AUX.avi`, `PRN.avi`, `COM1.avi` and `LPT9.avi` as files, and turns `nul` into the device, which is outside the folder and refused as such.
 Not written: JPEG, and `h264`, which needs QuickTime. `host_framerate` itself is left as it was while a movie runs, where the
 engine sets it and puts it back: the step is the same, and only asking for its value would tell.
 
