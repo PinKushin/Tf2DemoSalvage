@@ -112,8 +112,22 @@ parts of a frame as TF2 does. One run each, but for the drag, the menu and the s
 | SourceTV, one player's eyes, before | 15 (about 40 frames a second) | 0 | 1 | 3 |
 | SourceTV, one player's eyes, after | 4 (about 70 frames a second) | 0 | 0 | 2 |
 
-Opening the demo, reading its map and landing at the first tick left 5 to 10. Each gap in play followed a frame of 131 to 1,035 ms, against the 100 to 151 ms painted ahead. How much of the fall from 15 to 4 is the change and how much the lighter load is not
-known.
+Opening the demo, reading its map and landing at the first tick left 5 to 10. Each gap in play followed a frame of 131 to 1,035 ms, against the 100 to 151 ms painted ahead. The fall from 15 to 4 may be the lighter load. **The "dragged" column of "before" is no
+measurement**: no frame came while the window was held, and the count is made as a frame comes.
+
+**With a thread for the paint** (`snd_mix_async 1`, the default), at `7ed5b6181`, one run each, by the same script, which now also resizes the window by its edge and opens the menu of its title bar. The load is the processor's mean over the minute of play:
+
+| | load | opening | 60 s of play | dragged | resized by its edge | title bar's menu | a menu | a seek, 8 s |
+|---|---|---|---|---|---|---|---|---|
+| the recorder's eyes, thread | 28 % | 1 | **0** | 0 | 0 | 0 | 0 | 0 |
+| the recorder's eyes, no thread | 33 % | 3 | 1 | 0 | 84 | 0 | 0 | 0 |
+| SourceTV, thread | 41 % | 1 | **1** | 0 | 0 | 0 | 0 | 0 |
+| SourceTV, no thread | 34 % | 5 | 2 | 0 | 1 | 0 | 0 | 2 |
+| the recorder's eyes, thread | 99 % | 1 | 2 | 0 | 2 | 0 | 0 | 0 |
+| SourceTV, thread | 96 % | 2 | 3 | 0 | 1 | 0 | 0 | 0 |
+
+**What is left is .NET's collector**, which stops every thread, this one too. The log says for how long: 115 to 573 ms of the frame before each gap in play or a resize, 133 to 1,250 ms in opening. The one gap in play at 41 percent was such a stop of 121 ms. Without the thread most gaps
+have no such stop: the frame itself was long, 135 to 790 ms, most of all while the HUD is built again for a new size. TF2 has no collector, so none of its gaps are of this kind.
 
 ### Frame cost, `--measure 20`
 
@@ -129,6 +143,8 @@ known.
 Runs 2 (main) and 4 (branch) had something else on the machine. Of the rest the branch's sound step is 0.03 to 0.04 ms longer and the whole frame no longer. The landing's worst frame was 1.31 and 1.97 s on main, of which sound was 55 and 56 ms, and
 0.77 to 1.74 s here in four openings, of which sound was 36 to 93.
 
+The same with the paint's thread and without it, at `7ed5b6181`, in turn: 1.87 and 1.84 ms a frame with it, of which sound is 0.09; 2.03 and 1.91 without, of which sound is 0.12 and 0.11. So the frame's sound step is again what it was on main.
+
 ## Verdict
 
 **They agree but for 0.3 dB of a shot's echo.** The hum of a room, played through or after a seek, is TF2's to 0.2 dB from 20 Hz to 20 kHz, with the same echoes to a tenth of a millisecond. A shot's echo comes when TF2's does in each ear,
@@ -136,7 +152,7 @@ which holds `dsp_enhance_stereo`, and is 0.3 dB quieter than TF2's in both, for 
 from the third second on, where every second had been louder. The least a film can show is that no part of the chain is missing or loud; it does not say which preset a room of another kind gets, and only two rooms and
 one fight were compared.
 
-The mixer and the effect take under 1.5 percent of one core here, about 0.04 ms of a frame, and no frame rate was seen to fall. **A gap in the sound is new**: the version before had none, since OpenAL played on by itself. It comes a few times a minute on a busy machine, after a
-frame longer than a tenth of a second, and a drag or a menu brings none of its own.
+The mixer and the effect take under 1.5 percent of one core here, and no frame rate was seen to fall. **A gap in the sound is new**: the version before had none, since OpenAL played on by itself. With the paint on its own thread there were none or one in a minute of play on a machine at
+work and two or three on one with no processor to spare, each while .NET's collector stopped the whole program for more than a tenth of a second. Dragging, a menu and a seek brought none in these runs, and resizing none but on the full machine.
 
 **Not measured**: water, a fixed preset, a map's own soundscape that names one, an open place, the stages of B1052's list, how any of it sounds to a person, and how often TF2 itself leaves a gap on the same machine.
