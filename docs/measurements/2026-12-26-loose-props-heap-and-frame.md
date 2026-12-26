@@ -20,7 +20,8 @@ frame was up to a millisecond longer in the runs where the base went first, and 
    `gavle.dem` is `b1023heavy` with the map's name written over in its header, as before.
 2. The same command on `20130518_0313_cp_granary_blu_blu` with `--tick 20000 --first-person`, at least four runs a side, turn about, the side that goes first changed after every pair.
 
-Both off screen (`TF2VIEW_WINDOW_POS=-3000,100`), one at a time under the machine's lock.
+Both off screen (`TF2VIEW_WINDOW_POS=-3000,100`), one at a time under the machine's lock, with `+engine_no_focus_sleep 0`, since a window without the focus sleeps 50 ms a frame. A snapshot's size and
+spacing are the last `playback snapshot at tick` line of the run's log.
 
 ## Control
 
