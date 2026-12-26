@@ -166,8 +166,8 @@ public sealed class StudioSequenceTable
     ///
     /// **By label, then by activity** where the label is gone: the melee `swing` became `swing_a` to `swing_c`, and the activity is what the server
     /// asked for (`SendWeaponAnim( ACT_VM_HITCENTER )`). The engine picks among several of one activity by weighted random; this takes the first. A
-    /// number whose animation is gone plays the model's first sequence, as the engine does with one the model lacks (`SetSequence( 0 )`,
-    /// `c_baseanimating.cpp:1967-1970`).
+    /// number whose animation is gone plays the old list's number 0 (today's, when that is gone too), our choice after what the engine does with a number past the model's last
+    /// (`SetSequence( 0 )`, `c_baseanimating.cpp:1967-1970`).
     /// </remarks>
     public StudioSequenceTable InOrderOf(
         IReadOnlyList<(int Group, IReadOnlyList<StudioSequence> Sequences)> groups, IReadOnlyList<EraSequence>? era)
@@ -179,7 +179,9 @@ public sealed class StudioSequenceTable
             return this;
         }
 
-        List<(int Group, int Local)> entries = [.. era.Select(Today)];
+        (int Group, int Local)?[] found = [.. era.Select(Today)];
+        (int Group, int Local) first = found.FirstOrDefault() ?? _entries[0];
+        List<(int Group, int Local)> entries = [.. found.Select(place => place ?? first)];
         HashSet<(int Group, int Local)> named = [.. entries];
 
         // Another of an activity the old list has would be picked among them by chance (`SelectWeightedSequence`), and that TF2 had it not.
@@ -187,16 +189,16 @@ public sealed class StudioSequenceTable
         entries.AddRange(_entries.Where(entry => !named.Contains(entry) && !acts.Contains(Sequence(entry).Activity)));
         return new StudioSequenceTable(entries);
 
-        (int Group, int Local) Today(EraSequence old)
+        (int Group, int Local)? Today(EraSequence old)
         {
-            int found = _entries.FindIndex(entry => old.Label.Length > 0 && string.Equals(Sequence(entry).Label, old.Label, StringComparison.OrdinalIgnoreCase));
+            int at = _entries.FindIndex(entry => old.Label.Length > 0 && string.Equals(Sequence(entry).Label, old.Label, StringComparison.OrdinalIgnoreCase));
 
-            if (found < 0)
+            if (at < 0)
             {
-                found = _entries.FindIndex(entry => old.Activity.Length > 0 && string.Equals(Sequence(entry).Activity, old.Activity, StringComparison.OrdinalIgnoreCase));
+                at = _entries.FindIndex(entry => old.Activity.Length > 0 && string.Equals(Sequence(entry).Activity, old.Activity, StringComparison.OrdinalIgnoreCase));
             }
 
-            return _entries[Math.Max(found, 0)];
+            return at < 0 ? null : _entries[at];
         }
 
         StudioSequence Sequence((int Group, int Local) entry) => groups[entry.Group].Sequences[entry.Local];
@@ -207,7 +209,8 @@ public sealed class StudioSequenceTable
     /// <returns>The group and its local sequence index, or <c>null</c> when out of range.</returns>
     /// <remarks>
     /// **Null rather than a fallback.** A demo can name a sequence a later game version added, and
-    /// answering with some other animation would play convincing motion that never happened.
+    /// answering with some other animation would play convincing motion that never happened. A number of an older list whose
+    /// animation is gone is in range, and was settled where the list was ordered (<see cref="InOrderOf"/>).
     /// </remarks>
     public (int Group, int Local)? At(int sequence) =>
         sequence >= 0 && sequence < _entries.Count ? _entries[sequence] : null;
