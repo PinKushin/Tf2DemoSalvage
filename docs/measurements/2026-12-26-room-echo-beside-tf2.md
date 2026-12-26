@@ -129,6 +129,15 @@ measurement**: no frame came while the window was held, and the count is made as
 **What is left is .NET's collector**, which stops every thread, this one too. The log says for how long: 115 to 573 ms of the frame before each gap in play or a resize, 133 to 1,250 ms in opening. The one gap in play at 41 percent was such a stop of 121 ms. Without the thread most gaps
 have no such stop: the frame itself was long, 135 to 790 ms, most of all while the HUD is built again for a new size. TF2 has no collector, so none of its gaps are of this kind.
 
+**With those stops cut short** (B1069, `2026-12-26-collector-stops.md`), at `5f2de09b6`, one run each by the same script:
+
+| | load | opening | 60 s of play | dragged | resized by its edge | title bar's menu | a menu | a seek, 8 s |
+|---|---|---|---|---|---|---|---|---|
+| the recorder's eyes | 75 % | 0 | **0** | 0 | 0 | 0 | 0 | 0 |
+| SourceTV | 68 % | 0 | **0** | 0 | 0 | 0 | 0 | 0 |
+
+The opening's gaps above were in silence, before the demo's first sound, and are no longer counted. A minute on four processors held busy had none either (the other file).
+
 ### Frame cost, `--measure 20`
 
 `hudref-cp_process_f12-2026-10-17-pov.dem` from tick 2500, `--first-person +fps_max 0 +dsp_enhance_stereo 1`, main at `53de019b2` and this branch at `d0935e9b2` in turn:
@@ -152,7 +161,7 @@ which holds `dsp_enhance_stereo`, and is 0.3 dB quieter than TF2's in both, for 
 from the third second on, where every second had been louder. The least a film can show is that no part of the chain is missing or loud; it does not say which preset a room of another kind gets, and only two rooms and
 one fight were compared.
 
-The mixer and the effect take under 1.5 percent of one core here, and no frame rate was seen to fall. **A gap in the sound is new**: the version before had none, since OpenAL played on by itself. With the paint on its own thread there were none or one in a minute of play on a machine at
-work and two or three on one with no processor to spare, each while .NET's collector stopped the whole program for more than a tenth of a second. Dragging, a menu and a seek brought none in these runs, and resizing none but on the full machine.
+The mixer and the effect take under 1.5 percent of one core here, and no frame rate was seen to fall. **No gap in the sound is left in these runs**, as in the version before, where OpenAL played on by itself: it took a thread for the paint and shorter stops of .NET's collector. The whole program standing still for more than a tenth of a second would
+still leave one.
 
 **Not measured**: water, a fixed preset, a map's own soundscape that names one, an open place, the stages of B1052's list, how any of it sounds to a person, and how often TF2 itself leaves a gap on the same machine.

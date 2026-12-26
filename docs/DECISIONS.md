@@ -12744,7 +12744,7 @@ through its effect; the three are summed and clipped. Whole numbers throughout, 
 - **The paint has a thread of its own, TF2's `snd_mix_async`, on by default here and off in TF2** (`I:0x180001bbe`; the lead's rule, 2026-12-26). In the
   frame a long frame leaves a gap, which no release had, since OpenAL used to play on by itself, and nothing gets worse than what is released (D285); our
   frames can be longer than TF2's. Every 33 ms the thread paints up to `snd_mixahead` more than its last turn took (`I:0x1800320f0`), under a lock each call into the mixer takes for itself, as the engine's do. A gap is left only where the thread itself is
-  late: a frame's sounds taking that long, the collector stopping every thread, or no processor free.
+  late: a frame's sounds taking that long, the collector stopping every thread, or no processor free. The collector's stops were the gaps that were left, and are short since B1069 (`docs/measurements/2026-12-26-collector-stops.md`): none is left in the runs counted.
 - **`snd_mix_async 0` gives TF2's own way**: the frame paints, and between its parts paints on where nine tenths of `snd_mixahead` have passed, as
   `S_ExtraUpdate` does (`I:0x18002ba60`). TF2 calls that from seven places inside its render, ours is called between the frame's stages, so here a gap is left where one stage is longer than what is painted ahead.
 - **`snd_surround_speakers`** goes on choosing between the headphone and the two-speaker pan. The engine halves the wet share for a device of 4 or
