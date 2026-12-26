@@ -21,6 +21,12 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </remarks>
 public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
 {
+    /// <summary>The demo's network protocol; 0 for no demo.</summary>
+    public int NetworkProtocol { get; init; }
+
+    /// <summary>The names of its server's classes (<c>dem_datatables</c>): which TF2 wrote it, where one protocol spans years (B380).</summary>
+    public HashSet<string> ServerClasses { get; } = [];
+
     /// <summary>Every model an item entity's <c>m_iWorldModelIndex</c> or <c>m_nModelIndex</c> named, through the precache tables.</summary>
     public HashSet<string> WireModels { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -185,7 +191,7 @@ public static class ItemLookAhead
         EntityStateTable? table = null;
         PropFeed? feed = null;
         List<INetMessage> early = [];
-        CarriedItems pairs = [];
+        CarriedItems pairs = new() { NetworkProtocol = protocol };
         ModelPrecache precache = new();
         SoundNames soundNames = new();
 
@@ -200,6 +206,7 @@ public static class ItemLookAhead
                 foreach (ServerClass serverClass in schema.ServerClasses)
                 {
                     table.SetClassName(serverClass.Id, serverClass.ClassName);
+                    pairs.ServerClasses.Add(serverClass.ClassName);
                 }
 
                 foreach (INetMessage baseline in early)

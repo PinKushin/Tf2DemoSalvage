@@ -1036,6 +1036,11 @@ internal sealed partial class ViewerApplication : IDisposable
         menu.Patterns.ExpandCollapse.Pattern.Collapse();
     }
 
+    /// <summary>Opens a menu and leaves it open, for a picture of it.</summary>
+    /// <param name="menuId">The menu's accessible name.</param>
+    /// <param name="itemId">The accessible name of an item it must show.</param>
+    public void OpenMenu(string menuId, string itemId) => _ = MenuItem(menuId, itemId, out _);
+
     /// <summary>Whether a check menu item is currently ticked.</summary>
     /// <param name="menuId">The menu's accessible name.</param>
     /// <param name="itemId">The item's accessible name.</param>

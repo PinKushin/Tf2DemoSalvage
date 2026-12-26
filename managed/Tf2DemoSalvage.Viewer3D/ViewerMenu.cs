@@ -29,6 +29,7 @@ namespace Tf2DemoSalvage.Viewer3D;
 /// <param name="ChooseGameFolder">Pick the TF2 <c>tf</c> folder and save it to the cfg (D210).</param>
 /// <param name="SetVolume">Set `volume`, by the percentage the item carries.</param>
 /// <param name="SetMuteLoseFocus">Set `snd_mute_losefocus`.</param>
+/// <param name="SetDarkWindow">Make the window dark, or light, from its next start on.</param>
 /// <remarks>
 /// **Delegates rather than a reference to the form, and that is the point of the split.** A menu
 /// that holds a <c>MainForm</c> is a menu for that one window; a menu that holds fourteen actions
@@ -63,7 +64,8 @@ internal readonly record struct ViewerMenuActions(
     Action<string?> SetChosenHud,
     Action ChooseGameFolder,
     Action<string> SetVolume,
-    Action<bool> SetMuteLoseFocus);
+    Action<bool> SetMuteLoseFocus,
+    Action<bool> SetDarkWindow);
 
 /// <summary>The viewer's main menu: the strip, and the items whose state is read elsewhere.</summary>
 /// <remarks>
@@ -745,6 +747,18 @@ internal sealed class ViewerMenu : IDisposable
         view.DropDownItems.Add(fullScreenMode);
         view.DropDownItems.Add(textureQuality);
         view.DropDownItems.Add(Volume(state, actions));
+
+        // No bound key sets it, so nothing but a click moves its check.
+        ToolStripMenuItem dark = new("Dar&k window")
+        {
+            Name = MainForm.DarkWindowItemId,
+            AccessibleName = MainForm.DarkWindowItemName,
+            AccessibleDescription = "Dark or light menus, buttons and playlist, from the next start of the viewer.",
+            CheckOnClick = true,
+            Checked = state.DarkWindow,
+        };
+        dark.Click += (_, _) => actions.SetDarkWindow(dark.Checked);
+        view.DropDownItems.Add(dark);
 
         file.DropDownItems.Add(open);
         file.DropDownItems.Add(export);

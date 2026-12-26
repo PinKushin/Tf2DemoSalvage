@@ -25,6 +25,7 @@ public readonly record struct MenuChoice(string? Key, string Label, bool Chosen)
 /// <param name="Huds">The HUDs the picker offers; empty for no picker.</param>
 /// <param name="Volumes">The `volume` levels, in menu order; the nearest is chosen.</param>
 /// <param name="MuteLoseFocus">Whether `snd_mute_losefocus` is on.</param>
+/// <param name="DarkWindow">Whether the window is dark, from its next start on.</param>
 public sealed record MenuState(
     bool FullScreenExclusive,
     IReadOnlyList<MenuChoice> TextureQualities,
@@ -33,7 +34,8 @@ public sealed record MenuState(
     bool Phong,
     IReadOnlyList<MenuChoice> Huds,
     IReadOnlyList<MenuChoice> Volumes,
-    bool MuteLoseFocus);
+    bool MuteLoseFocus,
+    bool DarkWindow);
 
 /// <summary>What choosing a game folder came to.</summary>
 /// <param name="Accepted">Whether the folder is a TF2 `tf` folder and is now the setting.</param>
@@ -191,8 +193,32 @@ public sealed class SettingsPresenter
             _settings.Phong,
             huds,
             volumes,
-            _settings.MuteLoseFocus);
+            _settings.MuteLoseFocus,
+            DarkWindow);
     }
+
+    /// <summary>Whether the window is dark.</summary>
+    public bool DarkWindow => _settings.DarkWindow;
+
+    /// <summary>How wide the list of demos is.</summary>
+    public int PlaylistWidth => _settings.PlaylistWidth;
+
+    /// <summary>Chooses a dark or a light window, and remembers it.</summary>
+    /// <param name="dark">Dark; light otherwise.</param>
+    /// <returns>What to say on the status line.</returns>
+    /// <remarks>WinForms colors a control as it is made, so the window that is up keeps its own.</remarks>
+    public string SetDarkWindow(bool dark)
+    {
+        string color = dark ? "dark" : "light";
+
+        return Remember(s => s with { DarkWindow = dark }) ?? $"The window is {color} from the next start of the viewer.";
+    }
+
+    /// <summary>Remembers how wide the list of demos was made.</summary>
+    /// <param name="width">In pixels.</param>
+    /// <returns>What to say on the status line, or null for nothing.</returns>
+    public string? SetPlaylistWidth(int width) =>
+        Remember(s => s with { PlaylistWidth = Math.Clamp(width, ViewerSettings.NarrowestPlaylist, ViewerSettings.WidestPlaylist) });
 
     /// <summary>Chooses how full screen is entered, and remembers it.</summary>
     /// <param name="exclusive">The exclusive mode; borderless otherwise.</param>

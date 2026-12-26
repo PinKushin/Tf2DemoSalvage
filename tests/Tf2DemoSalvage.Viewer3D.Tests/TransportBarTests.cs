@@ -186,6 +186,21 @@ public sealed class TransportBarTests
         (readout.Text, readout.AccessibleName).ShouldBe((expected, expected));
     }
 
+    /// <remarks>B1047: a demo that opens makes the readout longer with no resize, and its total was off the window's edge until there was one.</remarks>
+    [Test]
+    public void SetDemoLength_OfALongDemo_KeepsTheWholeReadoutInTheBar()
+    {
+        using TransportBar transport = new();
+        transport.Width = 1280;
+        Label readout = TickReadout(transport);
+        int before = readout.Width;
+
+        transport.SetDemoLength(1_234_567);
+
+        readout.Width.ShouldBeGreaterThan(before, "the control");
+        readout.Right.ShouldBeLessThanOrEqualTo(transport.ClientSize.Width);
+    }
+
     private static Label TickReadout(TransportBar transport) =>
         (Label)transport.Controls.Find(TransportBar.TickLabelId, searchAllChildren: true)[0];
 }

@@ -54,6 +54,33 @@ public sealed class PakFileTests
         PakFile.Read(zip).ReadFile("materials/custom/b.vmt").ShouldBe(content);
     }
 
+    /// <remarks>A map is a stranger's file (D32): an entry that unpacks to more than it says would fill the memory past the limit asked of what it says.</remarks>
+    [TestCase(CompressionLevel.Optimal, 4095)]
+    [TestCase(CompressionLevel.Optimal, 4097)]
+    [TestCase(CompressionLevel.NoCompression, 1)]
+    public void ReadFile_AnEntryOfAnotherSizeThanItDeclares_IsRefused(CompressionLevel level, int declared)
+    {
+        byte[] zip = Zip(level, ("materials/custom/b.vmt", Encoding.UTF8.GetBytes(new string('a', 4096))));
+        int directory = zip.AsSpan().LastIndexOf("PK\u0001\u0002"u8);
+        BinaryPrimitives.WriteInt32LittleEndian(zip.AsSpan(directory + 24), declared);
+
+        Should.Throw<InvalidDataException>(() => PakFile.Read(zip).ReadFile("materials/custom/b.vmt"));
+    }
+
+    /// <remarks>Deflate makes at most 1,032 bytes of one: a hundred million is refused before there is room made for it (B1045).</remarks>
+    [Test]
+    public void ReadFile_AFewBytesThatDeclareAHundredMillion_IsRefusedWithoutRoomForThem()
+    {
+        byte[] zip = Zip(CompressionLevel.Optimal, ("materials/custom/b.vmt", Encoding.UTF8.GetBytes(new string('a', 4096))));
+        BinaryPrimitives.WriteInt32LittleEndian(zip.AsSpan(zip.AsSpan().LastIndexOf("PK\u0001\u0002"u8) + 24), 100_000_000);
+        PakFile pak = PakFile.Read(zip);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        Should.Throw<InvalidDataException>(() => pak.ReadFile("materials/custom/b.vmt"));
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(1_000_000);
+    }
+
     [Test]
     public void Read_SeveralEntries_FindsEachOne()
     {

@@ -616,6 +616,22 @@ public sealed class WeaponModelsTests
             () => worn.ShouldNotContain("models/decoy_soldier_on.mdl"));
     }
 
+    /// <remarks>
+    /// The Crone's Dome of `20130518_0313_cp_granary_blu_blu` in miniature: the demo's file is gone and the item names another for the class.
+    /// A name that is there is kept, whatever the item says, since it may be a style of it; so is one with nothing better.
+    /// </remarks>
+    [TestCase("models/old/oculus_scout.mdl", 1033, 1, "models/oculus_scout.mdl")]
+    [TestCase("models/here.mdl", 1033, 1, "models/here.mdl")]
+    [TestCase("models/old/oculus_medic.mdl", 1033, 5, "models/old/oculus_medic.mdl")]
+    [TestCase("models/old/oculus_scout.mdl", null, 1, "models/old/oculus_scout.mdl")]
+    [TestCase("", 1033, 1, "")]
+    public void Shipped_AModelTheDemoNames_IsTodaysOnlyWhereItsFileIsGone(string wire, int? item, int playerClass, string draws)
+    {
+        WeaponModels weapons = new(Files, new RecordingLogger()) { Has = static path => path is "models/here.mdl" or "models/oculus_scout.mdl" };
+
+        weapons.Shipped(wire, item, playerClass).ShouldBe(draws);
+    }
+
     /// <summary>A resolver over a hand-authored schema, a rocket launcher's script, a shovel's and the objects file.</summary>
     private static WeaponModels Weapons() => new(Files, new RecordingLogger());
 

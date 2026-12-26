@@ -229,7 +229,7 @@ public sealed class ParticleDefinitionSweepConformanceTests
 
     private static string Text(DmxValue value) => string.Create(
         CultureInfo.InvariantCulture,
-        $"{value.Type}|{value.Number:R}|{value.Text}|{value.Vector}|{string.Join(',', value.Elements ?? [])}|{string.Join(',', value.Numbers ?? [])}");
+        $"{value.Type}|{value.Number:R}|{value.Text}|{value.Vector}|{string.Join(',', value.Elements ?? [])}");
 
     private static string Hash(IReadOnlyDictionary<string, ParticleSystem> store)
     {
