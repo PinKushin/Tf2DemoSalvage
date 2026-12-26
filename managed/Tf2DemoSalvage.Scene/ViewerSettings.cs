@@ -303,6 +303,9 @@ public sealed record ViewerSettings
     /// <remarks>Ours for the same reason as <see cref="GameFolderCommand"/>. Set to 0 when the user declines the picker.</remarks>
     public const string AskForGameFolderCommand = "cl_game_folder_ask";
 
+    /// <summary>Command name for <see cref="OldGameFolder"/>. Ours: the engine has one install.</summary>
+    public const string OldGameFolderCommand = "cl_old_game_folder";
+
     /// <summary>Command name for <see cref="DarkWindow"/>. Ours: the engine draws no window of controls.</summary>
     public const string DarkWindowCommand = "cl_dark_window";
 
@@ -537,6 +540,9 @@ public sealed record ViewerSettings
 
     /// <summary>The TF2 <c>tf</c> folder the picker chose, or null to detect it through Steam (D210).</summary>
     public string? GameFolder { get; init; }
+
+    /// <summary>A user's own old TF2 <c>tf</c> folder, for the models today's TF2 lacks; null, the default, for none (D303).</summary>
+    public string? OldGameFolder { get; init; }
 
     /// <summary>Whether a missing install opens the folder picker at startup (D210).</summary>
     public bool AskForGameFolder { get; init; } = true;
@@ -1663,6 +1669,12 @@ public sealed record ViewerSettings
             settings = settings with { GameFolder = game };
         }
 
+        if (values.TryGetValue(OldGameFolderCommand, out string? oldGame) &&
+            !string.IsNullOrWhiteSpace(oldGame))
+        {
+            settings = settings with { OldGameFolder = oldGame };
+        }
+
         if (Read(values, AskForGameFolderCommand) is { } ask)
         {
             settings = settings with { AskForGameFolder = ask != 0 };
@@ -2291,6 +2303,12 @@ public sealed record ViewerSettings
             GameFolderCommand,
             GameFolder is { Length: > 0 } game ? $"\"{game}\"" : string.Empty,
             GameFolder is null);
+        text.AppendLine("// An old TF2's tf folder of your own, for models today's TF2 no longer has. Empty uses none.");
+        Setting(
+            text,
+            OldGameFolderCommand,
+            OldGameFolder is { Length: > 0 } oldGame ? $"\"{oldGame}\"" : string.Empty,
+            OldGameFolder is null);
         text.AppendLine("// 0 stops asking for the tf folder at startup when TF2 is not found.");
         Setting(
             text,

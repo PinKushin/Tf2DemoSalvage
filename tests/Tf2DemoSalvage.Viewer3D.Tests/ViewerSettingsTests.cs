@@ -420,6 +420,18 @@ public sealed class ViewerSettingsTests
         new ViewerSettings().Write().ShouldContain("// cl_game_folder ");
     }
 
+    /// <remarks>Off by default (D303).</remarks>
+    [Test]
+    public void Write_AnOldGameFolder_ParsesBackToItAndNoneIsTheDefault()
+    {
+        ViewerSettings chosen = new() { OldGameFolder = "F:\\Old Games\\TF2 2013\\tf" };
+
+        ViewerSettings.Parse(chosen.Write()).OldGameFolder.ShouldBe(chosen.OldGameFolder);
+        ViewerSettings.Parse(chosen.Write()).GameFolder.ShouldBeNull("the two folders are two settings");
+
+        ViewerSettings.Parse(new ViewerSettings().Write()).OldGameFolder.ShouldBeNull();
+    }
+
     [Test]
     public void Parse_GameFolderAskZero_TurnsTheStartupPickerOff()
     {

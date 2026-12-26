@@ -57,6 +57,24 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// <summary>Whether the install has a file; by its first bytes, where <see cref="GameContent"/> can ask for so little.</summary>
     public Func<string, bool> Has { get => field ?? (path => _read(path) is not null); init; }
 
+    /// <summary>The model read in the place of one that is gone (<see cref="GameArchives.StandInFor"/>); null for every other.</summary>
+    public Func<string, string?> StandIn { get; init; } = static _ => null;
+
+    /// <summary>What <see cref="StandIn"/> has answered, for any thread: the first-person weapon asks every frame.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> _standIns = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The class's hands under the name the demo's view model has for them (B1041): a view model of 2007 to 2010 that held its weapon in hands of its
+    /// own, and is gone, is read as the class's hands, so the weapon is a second model as it is for any of today's.
+    /// </summary>
+    /// <param name="viewmodel">The view model the demo names, or null.</param>
+    /// <param name="hands">The class's hands, or null.</param>
+    /// <returns>The view model's own name where it is read as the hands; <paramref name="hands"/> otherwise.</returns>
+    public string? HandsFor(string? viewmodel, string? hands) =>
+        viewmodel is { Length: > 0 } && _standIns.GetOrAdd(viewmodel, StandIn) is { } today && ViewmodelScene.AttachesToHands(today, hands)
+            ? viewmodel
+            : hands;
+
     /// <summary>What <see cref="Shipped"/> has answered, for any thread.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string, int, int), string> _shipped = [];
 

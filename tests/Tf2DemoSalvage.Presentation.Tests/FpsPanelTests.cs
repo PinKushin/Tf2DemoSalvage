@@ -133,19 +133,31 @@ public sealed class FpsPanelTests
     {
         private (int Wide, int Tall) _bitmap;
 
-        public bool AddFontResource(string path) => true;
+        /// <summary>The font files held now.</summary>
+        public System.Collections.Generic.List<string> Files { get; } = [];
+
+        public bool AddFontResource(string path)
+        {
+            Files.Add(path);
+            return true;
+        }
+
+        public void RemoveFontResource(string path) => Files.Remove(path).ShouldBeTrue();
 
         public bool FamilyExists(string family) => true;
 
-        public VguiGdiFont? CreateFont(string face, int tall, int weight, bool italic, bool underline, bool strikeout, int charset, int quality) =>
-            new(face, 10, 8, 6);
+        /// <summary>How many fonts are made and not given back.</summary>
+        public int Held { get; private set; }
+
+        public VguiGdiFont? CreateFont(string face, int tall, int weight, bool italic, bool underline, bool strikeout, int charset, int quality)
+        {
+            Held++;
+            return new(face, 10, 8, 6);
+        }
 
         public void CreateBitmap(VguiGdiFont font, int wide, int tall) => _bitmap = (wide, tall);
 
-        // A fake holds no GDI objects to give back.
-        public void DeleteFont(VguiGdiFont font)
-        {
-        }
+        public void DeleteFont(VguiGdiFont font) => Held--;
 
         public (int A, int B, int C)? GetCharAbcWidths(VguiGdiFont font, char character) => (0, 6, 0);
 

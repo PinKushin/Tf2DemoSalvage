@@ -26,7 +26,25 @@ public sealed class ViewerMenuSyncTests
         Huds: new[] { (string?)null, "C:/custom/somehud" }.Select(path => new MenuChoice(path, path ?? "TF2 default", path == hud)).ToList(),
         Volumes: new[] { "0", "50", "100" }.Select(key => new MenuChoice(key, key + "%", key == volume)).ToList(),
         MuteLoseFocus: mute,
-        DarkWindow: true);
+        DarkWindow: true,
+        OldGameFolder: false);
+
+    /// <remarks>The folder's picker can be cancelled or refuse a folder, so a click alone moves no check; the settings do.</remarks>
+    [Test]
+    public void OldGameFolderItem_ClickedThenSynced_AsksOnceAndShowsTheSetting()
+    {
+        List<string> called = [];
+        using ViewerMenu menu = new(Actions(called), State(showPosition: false, volume: "50", mute: true), new KeyBindings());
+
+        menu.OldGameFolder.PerformClick();
+
+        called.ShouldBe(["old folder"]);
+        menu.OldGameFolder.Checked.ShouldBeFalse();
+
+        menu.Sync(State(showPosition: false, volume: "50", mute: true) with { OldGameFolder = true });
+
+        menu.OldGameFolder.Checked.ShouldBeTrue();
+    }
 
     [Test]
     public void Sync_AfterABindChangedTheSettings_ShowsTheSettingsAndCallsNothing()
@@ -81,6 +99,7 @@ public sealed class ViewerMenuSyncTests
         ToggleMovie: () => called.Add("movie"),
         SetChosenHud: _ => called.Add("hud"),
         ChooseGameFolder: () => called.Add("folder"),
+        SwitchOldGameFolder: () => called.Add("old folder"),
         SetVolume: _ => called.Add("volume"),
         SetMuteLoseFocus: _ => called.Add("mute"),
         SetDarkWindow: dark => called.Add("dark " + dark));
