@@ -12775,7 +12775,10 @@ integrates this"*. The lead put the order below to them as a question; the answe
    (the lead's choice, after a beta tester who makes frag videos asked for one file; the owner was not asked about the default).
 2. The moments worth recording found: airshots, killstreaks, medic picks, whole lives, listed and clickable.
 3. A queue: many clips chosen, recorded unattended.
-4. Layers in one pass: world, players, viewmodel, HUD and depth as matching files.
+4. Layers in one pass: world, players, viewmodel, HUD and depth as matching files. **And the sound in tracks of its own**, all starting at the clip's first
+   picture: the game's sounds, hitsounds, voice chat, the announcer, the map's ambience. The mixed sound stays in the AVI as it is. Added 2026-12-26, when the owner asked
+   whether sound inside the AVI makes *"it harder to level sounds"*. It does not, since an editor splits the file into a picture track and a sound track; but one mixed track cannot be
+   leveled by kind, in TF2's export either. The lead offered the tracks; the owner: *"yes"*. Above Valve: TF2 mixes one.
 5. Motion blur and smooth cameras.
 
 **A small file for sharing, H.264 through Windows' Media Foundation, is left for later** as a second choice beside the AVI, never in its place. It needs no
