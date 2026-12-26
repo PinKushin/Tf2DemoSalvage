@@ -32,7 +32,7 @@ public sealed class DspSlotConformanceTests
         { 0 LINEAR 0.2 0.7 0.0 0.0 80 0.5 { 0 0 0 } }
         { 1 LINEAR 0.3 0.8 0.0 -0.001 75 0.3	{0} }
             #   type  mix min dur fade	// a heading that is no comment
-        { 2 LINEAR 0.22 0.6 0.0 0.0 95 0.1 { DLY LINEAR 300.0 0.2 1.0 LP 3000 0 LO} {FLT HP .5 -1 VHI Nonsense } }
+        { 2 LINEAR 0.22 0.6 0.0 0.0 95 0.1 { DLY LINEAR 300.0 0.2 1.0 LP 3000 0 LO} {FLT hp .5 -1 +2 12abc Nonsense -inf nan VHI } }
         { 3 LINEAR 0.32 0.8 0 0 80 0.5
             { DFR 1.0 3 0.15 }
             { RVA 137.6 37.2 6.8 0.894 1.88 2850 1 0 0 0 0 0 0 0 0 0 }
@@ -53,14 +53,17 @@ public sealed class DspSlotConformanceTests
         presets[1].Fade.ShouldBe(-0.001f);
     }
 
-    /// <summary>`LINEAR` is 1 in a delay too: an all-pass line, whatever the file's own comment says. A word in no list is 0.</summary>
+    /// <summary>
+    /// `LINEAR` is 1 in a delay too: an all-pass line, whatever the file's own comment says. A word in no list is 0, and `.5` is one: a
+    /// number starts with a digit or a sign, and is as long as `atof` can read.
+    /// </summary>
     [Test]
     public void Read_AWord_IsOneNumberWhereverItStands()
     {
         DspPreset preset = Presets()[2];
 
         preset.Stages[0].Parameters.ShouldBe([1, 300, 0.2f, 1, 0, 3000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        preset.Stages[1].Parameters[..6].ShouldBe([1, 0.5f, -1, 3, 0, 0]);
+        preset.Stages[1].Parameters[..9].ShouldBe([1, 0, -1, 2, 12, 0, 0, 0, 3]);
     }
 
     [TestCase("")]

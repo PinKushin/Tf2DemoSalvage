@@ -29,6 +29,11 @@ internal static class DspMath
     /// <param name="milliseconds">The time.</param>
     /// <returns>Its samples at 44,100.</returns>
     public static int Samples(float milliseconds) => Trunc(milliseconds * SoundPaint.OutputRate / 1000f);
+
+    /// <summary>The samples between two turns of a stage that moves by itself (<c>I:0x180033f58</c>, <c>I:0x18003c8bf</c>).</summary>
+    /// <param name="rate">Turns a second, above 0.</param>
+    /// <returns>The samples: the inverse is made a float first, which can cost one.</returns>
+    public static int Period(float rate) => Trunc((float)(1.0 / rate) * SoundPaint.OutputRate);
 }
 
 /// <summary>`RMP`: a ramp between two ints that never gives the second (B1020; <c>DspPartsConformanceTests</c>).</summary>
@@ -37,19 +42,30 @@ internal sealed class DspRamp
 {
     private const int FractionBits = 20;
 
-    private readonly int _from;
-    private readonly int _sign;
-    private readonly int _range;
-    private readonly int _step;
+    private int _from;
+    private int _sign;
+    private int _range;
+    private int _step;
     private int _fraction;
     private int _position;
+
+    /// <summary>One that is over, at 0, for a stage to start as it needs it.</summary>
+    public DspRamp() => Done = true;
 
     /// <summary>A ramp about to start.</summary>
     /// <param name="seconds">How long it takes.</param>
     /// <param name="from">Where it starts.</param>
     /// <param name="to">Where it heads.</param>
-    public DspRamp(float seconds, int from, int to)
+    public DspRamp(float seconds, int from, int to) => Start(seconds, from, to);
+
+    /// <summary>Starts it afresh.</summary>
+    /// <param name="seconds">How long it takes.</param>
+    /// <param name="from">Where it starts.</param>
+    /// <param name="to">Where it heads.</param>
+    public void Start(float seconds, int from, int to)
     {
+        Done = false;
+        _fraction = _position = 0;
         _from = from;
         _sign = to < from ? -1 : 1;
         _range = Math.Abs(to - from);
@@ -62,6 +78,7 @@ internal sealed class DspRamp
             step = 4095f + (step - whole);
         }
 
+        // A step of 2,048 or more is no int, and so the least one, which ends the ramp at its start, as the engine's 32 bits do.
         _step = DspMath.Trunc(step * (1 << FractionBits));
     }
 

@@ -79,6 +79,9 @@ public readonly record struct SoundSample(
     /// </remarks>
     public bool HasSentence { get; init; }
 
+    /// <summary>The frame a loop goes back to, from the wave's <c>cue </c> chunk; 0 for its beginning.</summary>
+    public int LoopStart { get; init; }
+
     /// <summary>How many samples there are, across channels, whichever form holds them.</summary>
     public int SampleCount => Pcm16.IsEmpty ? Samples.Length : Pcm16.Length;
 
@@ -194,6 +197,7 @@ public static class SoundSampleReader
                 new SoundSample(wave.SampleRate, wave.Channels, ReadOnlyMemory<float>.Empty, wave.Loops)
                 {
                     Pcm16 = Sixteen(wave.Data.Span),
+                    LoopStart = Math.Max(0, wave.LoopStart),
                     IsVoiceSource = wave.VoiceDuck,
                     HasSentence = wave.HasSentence,
                 }),
@@ -201,6 +205,7 @@ public static class SoundSampleReader
                 new SoundSample(wave.SampleRate, wave.Channels, ReadOnlyMemory<float>.Empty, wave.Loops)
                 {
                     Pcm16 = Eight(wave.Data.Span),
+                    LoopStart = Math.Max(0, wave.LoopStart),
                     IsVoiceSource = wave.VoiceDuck,
                     HasSentence = wave.HasSentence,
                 }),

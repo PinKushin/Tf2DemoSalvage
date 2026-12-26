@@ -5,9 +5,6 @@ namespace Tf2DemoSalvage.Audio;
 /// <summary>`FLT`: one to four filters of one pole and one zero, in a row (B1020; <c>DspPartsConformanceTests</c>).</summary>
 internal sealed class DspFilter : IDspProcessor
 {
-    /// <summary>Half of 2 pi over the rate, with the engine's own 2 pi.</summary>
-    private const double HalfTurn = 6.283185307 / SoundPaint.OutputRate * 0.5;
-
     private const int HighPass = 1;
 
     private readonly DspFilterSection[] _sections;
@@ -78,7 +75,8 @@ internal sealed class DspFilter : IDspProcessor
 
         private static double Pole(float cutoff)
         {
-            double t = Math.Tan(cutoff * HalfTurn);
+            // In this order, which decides the last bit (I:0x18003b219-0x18003b223).
+            double t = Math.Tan(cutoff * Math.Tau / SoundPaint.OutputRate * 0.5);
             return (1.0 - t) / (1.0 + t);
         }
 

@@ -87,19 +87,23 @@ public sealed class SoundPaint
     private void PaintBuffers(float ahead, ICollection<int> paints)
     {
         int queued = (int)((Painted / BufferSamples) - (long)Math.Floor(_played / BufferSamples));
-        float left = ahead - ((queued << 9) * 2.2675737e-05f);
-
-        if (!(left > 0f))
-        {
-            return;
-        }
-
-        int count = Math.Min((int)((left * 86.13281f) + 1f), MostQueued - queued);
+        int count = Buffers(ahead, queued);
         for (int index = 0; index < count; index++)
         {
             paints.Add(BufferSamples);
             Painted += BufferSamples;
         }
+    }
+
+    /// <summary>How many buffers today's client paints now, to have so much queued (`0x1800306c0`).</summary>
+    /// <param name="ahead">The seconds to be ahead of the device by.</param>
+    /// <param name="queued">The buffers it holds and has not played.</param>
+    /// <returns>The number, never more than it has room for.</returns>
+    public static int Buffers(float ahead, int queued)
+    {
+        float left = ahead - ((queued << 9) * 2.2675737e-05f);
+
+        return left > 0f ? Math.Max(0, Math.Min((int)((left * 86.13281f) + 1f), MostQueued - queued)) : 0;
     }
 
     private void PaintOld(float ahead, ICollection<int> paints)

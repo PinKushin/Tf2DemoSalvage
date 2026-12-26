@@ -29,7 +29,4 @@ public enum StartRefusal
 
     /// <summary>Both ears' volumes were 0, and the sound neither loops, streams nor has a sentence (FUN_18002e6e0, B1021). Its channel was taken.</summary>
     Silent,
-
-    /// <summary>The device gave no source for an ear.</summary>
-    NoSource,
 }

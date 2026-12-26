@@ -33,9 +33,9 @@ public sealed class AudioOutputStreamConformanceTests
         output.Feed(voice, Constant(-16384)).ShouldBeTrue();
         float[] mix = output.Render(2 * Frames);
 
-        // Interleaved stereo: frame f's left ear is mix[2f]. 8192 / 32768 is 0.25, -16384 is -0.5, as stored at 16 bits.
-        mix[2 * 10].ShouldBe(0.25f, 0.001f);
-        mix[2 * (Frames + 10)].ShouldBe(-0.5f, 0.001f);
+        // Interleaved stereo: frame f's left ear is mix[2f]. Full volume is 255 of 256: 8192 is 8160, -16384 is -16320.
+        mix[2 * (Frames - 1)].ShouldBe(8160 / 32768f);
+        mix[2 * Frames].ShouldBe(-16320 / 32768f);
     }
 
     /// <summary>
@@ -49,8 +49,7 @@ public sealed class AudioOutputStreamConformanceTests
         int voice = output.PlayStream(First(8192), 1f, 0f, 1f, entity: 3, channel: 8, default);
         _ = output.Render(2 * Frames);
 
-        // Past the 64 frames OpenAL Soft's mixer still paints of a source it has just run out of (measured on the loopback).
-        float waiting = Peak(output.Render(Frames)[(2 * 128)..]);
+        float waiting = Peak(output.Render(Frames));
         int reclaimed = output.Reclaim();
         bool fed = output.Feed(voice, Constant(8192));
         float resumed = Peak(output.Render(Frames / 2));

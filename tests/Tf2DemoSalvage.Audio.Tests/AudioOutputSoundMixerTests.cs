@@ -189,7 +189,7 @@ public sealed class AudioOutputSoundMixerTests
         }
     }
 
-    /// <summary>One mixer: a voice moved to a movie's output keeps its groups, and so does what it is ducked by.</summary>
+    /// <summary>One mixer: a voice keeps its groups as a movie begins, and so does what it is ducked by.</summary>
     [Test]
     public void OpenMovie_WithAMixer_CarriesEachVoicesGroups()
     {
@@ -198,7 +198,7 @@ public sealed class AudioOutputSoundMixerTests
         int voice = Play(playing, "vo/hello.mp3");
         playing.Update(SpeechDucking.Engine, Frame);
 
-        using AudioOutput movie = AudioOutput.OpenMovie(playing, 44100, NullLogger.Instance).ShouldNotBeNull();
+        using AudioOutput movie = AudioOutput.OpenMovie(playing, NullLogger.Instance);
         movie.GainOf(voice).ShouldBe(Device(0.72f), 1e-5f);
 
         movie.Mixer.ShouldNotBeNull().Asked ="FreezeCam_Only";

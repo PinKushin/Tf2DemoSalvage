@@ -306,12 +306,6 @@ public sealed class AudioOutputDelayConformanceTests
     }
 
     [Test]
-    public void PaintedAt_FourteenHours_IsPastAnInt()
-    {
-        AudioOutput.PaintedAt(14 * 3600).ShouldBe(14L * 3600 * 44100);
-    }
-
-    [Test]
     public void Reclaim_WithAVoiceWaiting_AllocatesNothing()
     {
         using AudioOutput output = Open();
@@ -383,21 +377,13 @@ public sealed class AudioOutputDelayConformanceTests
     {
         DebugOffLogger log = new();
 
-        if (AudioOutput.TryCreateLoopback(44100, log) is not { } output)
-        {
-            Assert.Ignore("this OpenAL has no loopback device");
-            return;
-        }
+        using AudioOutput output = AudioOutput.InMemory(log);
+        SoundSample hum = Tone() with { Loops = true };
+        _ = output.Play(hum, 1f, 1f, entity: 1, channel: Body);
 
-        using (output)
-        {
-            SoundSample hum = Tone() with { Loops = true };
-            _ = output.Play(hum, 1f, 1f, entity: 1, channel: Body);
-
-            output.Play(hum, 1f, 1f, entity: 1, channel: Body).ShouldBe(0);
-            output.Refusal.ShouldBe(StartRefusal.LoopKept, "the control: the refusal happened");
-            log.Written.ShouldBe(0);
-        }
+        output.Play(hum, 1f, 1f, entity: 1, channel: Body).ShouldBe(0);
+        output.Refusal.ShouldBe(StartRefusal.LoopKept, "the control: the refusal happened");
+        log.Written.ShouldBe(0);
     }
 
     /// <summary>A logger with Debug off that counts what it is handed anyway.</summary>

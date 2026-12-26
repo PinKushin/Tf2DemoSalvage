@@ -8,160 +8,57 @@ using Tf2DemoSalvage.Audio;
 namespace Tf2DemoSalvage.Audio.Tests;
 
 /// <summary>
-/// A movie records the mixer that is already playing (finding 122): what sounds when it starts goes on into the file from
+/// A movie records the mixer that is already playing (finding 122, D304): what sounds when it starts goes on into the file from
 /// where it had got to, and out of the speakers again when it ends.
 /// </summary>
-/// <remarks>Every output here is a loopback, so each mix is read rather than heard.</remarks>
 [TestFixture]
 public sealed class AudioOutputMovieTests
 {
-    private const int Rate = 44100;
-
-    /// <summary>A tone whose pitch climbs, so a wrong place in it is a different mix.</summary>
-    private static SoundSample Climb()
-    {
-        float[] samples = new float[Rate];
-
-        for (int at = 0; at < samples.Length; at++)
-        {
-            samples[at] = MathF.Sin(at * at * 0.000002f) * 0.25f;
-        }
-
-        return new SoundSample(Rate, 1, samples);
-    }
-
-    private static double Apart(float[] one, float[] other) =>
-        one.Zip(other, static (a, b) => Math.Abs(a - b)).Skip(2048).Max();
-
     [Test]
-    public void OpenMovie_WithASoundPlaying_MixesItOnFromWhereItWas()
-    {
-        float[] expected;
-
-        using (AudioOutput uncut = AudioOutputDeviceTests.OpenLoopback())
-        {
-            uncut.Play(Climb(), 1f, 0.5f, entity: 1, channel: 1).ShouldNotBe(0);
-            _ = uncut.Render(9000);
-            expected = uncut.Render(8192);
-        }
-
-        using AudioOutput playing = AudioOutputDeviceTests.OpenLoopback();
-        int voice = playing.Play(Climb(), 1f, 0.5f, entity: 1, channel: 1);
-        _ = playing.Render(9000);
-
-        using AudioOutput movie = AudioOutput.OpenMovie(playing, Rate, NullLogger.Instance).ShouldNotBeNull();
-
-        playing.Playing.ShouldBe(0, "one mixer: the speakers fall silent");
-        movie.Voices.ShouldBe([voice], "the handle its starter holds still names it");
-
-        float[] mix = movie.Render(8192);
-        AudioOutputDeviceTests.Level(mix).ShouldBeGreaterThan(0.02, "the control: something sounds");
-        Apart(mix, expected).ShouldBeLessThan(0.005);
-    }
-
-    [Test]
-    public void EndMovie_WithASoundPlaying_HandsItBackFromWhereItWas()
-    {
-        float[] expected;
-
-        using (AudioOutput uncut = AudioOutputDeviceTests.OpenLoopback())
-        {
-            uncut.Play(Climb(), 1f, 1f, entity: 1, channel: 1).ShouldNotBe(0);
-            _ = uncut.Render(9000);
-            expected = uncut.Render(8192);
-        }
-
-        using AudioOutput speakers = AudioOutputDeviceTests.OpenLoopback();
-        AudioOutput movie = AudioOutput.OpenMovie(speakers, Rate, NullLogger.Instance).ShouldNotBeNull();
-        int voice = movie.Play(Climb(), 1f, 1f, entity: 1, channel: 1);
-        _ = movie.Render(9000);
-
-        movie.EndMovie(speakers);
-
-        speakers.Voices.ShouldBe([voice]);
-        Apart(speakers.Render(8192), expected).ShouldBeLessThan(0.005);
-        speakers.SetVoiceGain(voice, 0f).ShouldBeTrue("its context is current again");
-    }
-
-    /// <summary>The climbing tone as a voice chat line: its first tenth of a second started, the rest fed behind it.</summary>
-    private static int Speak(AudioOutput output)
-    {
-        short[] line = [.. Climb().Samples.ToArray().Select(static value => (short)(value * 32767f))];
-        int voice = output.PlayStream(
-            new SoundSample(Rate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = line.AsMemory(0, 4410) },
-            1f, 1f, 1f, entity: 3, channel: 0, new SoundPlace(null, default, false));
-        voice.ShouldNotBe(0);
-
-        for (int at = 4410; at < line.Length; at += 4410)
-        {
-            output.Feed(voice, line.AsMemory(at, 4410)).ShouldBeTrue();
-        }
-
-        return voice;
-    }
-
-    /// <remarks>9,000 frames in, two of its ten pieces are played and the third is part way.</remarks>
-    [Test]
-    public void OpenMovie_WithAVoiceLineBeingSpoken_MixesItOnFromWhereItWas()
-    {
-        float[] expected;
-
-        using (AudioOutput uncut = AudioOutputDeviceTests.OpenLoopback())
-        {
-            Speak(uncut);
-            _ = uncut.Render(9000);
-            expected = uncut.Render(16384);
-        }
-
-        using AudioOutput playing = AudioOutputDeviceTests.OpenLoopback();
-        int voice = Speak(playing);
-        _ = playing.Render(9000);
-
-        using AudioOutput movie = AudioOutput.OpenMovie(playing, Rate, NullLogger.Instance).ShouldNotBeNull();
-
-        float[] mix = movie.Render(16384);
-        AudioOutputDeviceTests.Level(mix).ShouldBeGreaterThan(0.02, "the control: something sounds");
-        Apart(mix, expected).ShouldBeLessThan(0.005);
-        movie.Feed(voice, new short[441]).ShouldBeTrue("its speaker goes on feeding it");
-    }
-
-    [Test]
-    public void OpenMovie_WithAVoiceLinePlayedOut_StillTakesItsNextWords()
+    public void OpenMovie_WithSpeakers_IsTheOutputThatIsPlaying()
     {
         using AudioOutput playing = AudioOutputDeviceTests.OpenLoopback();
-        int voice = Speak(playing);
-        _ = playing.Render(Rate + 4096);
+        int voice = playing.Play(AudioOutputDeviceTests.Tone(), 1f, 1f, entity: 1, channel: 1);
+        _ = playing.Render(1024);
 
-        using AudioOutput movie = AudioOutput.OpenMovie(playing, Rate, NullLogger.Instance).ShouldNotBeNull();
-        movie.Feed(voice, new ReadOnlyMemory<short>([.. Enumerable.Repeat((short)8000, 8820)])).ShouldBeTrue();
+        AudioOutput movie = AudioOutput.OpenMovie(playing, NullLogger.Instance);
 
-        AudioOutputDeviceTests.Level(movie.Render(8192)).ShouldBeGreaterThan(0.02);
+        movie.ShouldBeSameAs(playing, "one mixer");
+        movie.OffsetOf(voice).ShouldBe(1024, "from where it was");
     }
 
+    /// <summary>
+    /// With a speaker: the movie takes the paint, however many frames pass, and gives it back at its end. The control: before it, a frame
+    /// paints for the speaker, and rendering is refused.
+    /// </summary>
     [Test]
-    public void OpenMovie_WithASoundWaitingToStart_KeepsTheRestOfTheWait()
+    public void OpenMovie_OnARealSpeaker_TakesThePaintUntilItEnds()
     {
-        using AudioOutput playing = AudioOutputDeviceTests.OpenLoopback();
-        int voice = playing.Play(
-            Climb(), 1f, 1f, 1f, 1f, entity: 1, channel: 1, new SoundPlace(null, default, false, Delay: 0.2f));
-        _ = playing.Render(4410);
+        if (AudioOutput.TryCreate(NullLogger.Instance) is not { } speakers)
+        {
+            Assert.Ignore("no audio device on this machine");
+            return;
+        }
 
-        using AudioOutput movie = AudioOutput.OpenMovie(playing, Rate, NullLogger.Instance).ShouldNotBeNull();
+        using (speakers)
+        {
+            speakers.MasterGain = 0f;
+            int voice = speakers.Play(AudioOutputDeviceTests.Tone(44100) with { Loops = true }, 1f, 1f, entity: 1, channel: 1);
+            speakers.Update(SpeechDucking.Engine, 0.01f);
+            long painted = speakers.Painted;
+            painted.ShouldBeGreaterThan(0);
+            Should.Throw<InvalidOperationException>(() => speakers.Render(4));
 
-        movie.StartsAt(voice).ShouldBe(4410, "a tenth of a second is left of two");
-    }
+            AudioOutput movie = AudioOutput.OpenMovie(speakers, NullLogger.Instance);
+            movie.Update(SpeechDucking.Engine, 0.5f);
+            movie.Painted.ShouldBe(painted, "the speaker is painted nothing");
+            _ = movie.Render(1000);
+            movie.OffsetOf(voice).ShouldBe((int)painted + 1000);
 
-    [Test]
-    public void OpenMovie_WithADynamicChannelTaken_StillReplacesItsSound()
-    {
-        using AudioOutput playing = AudioOutputDeviceTests.OpenLoopback();
-        int first = playing.Play(Climb(), 1f, 1f, entity: 1, channel: 1);
-
-        using AudioOutput movie = AudioOutput.OpenMovie(playing, Rate, NullLogger.Instance).ShouldNotBeNull();
-        int second = movie.Play(AudioOutputDeviceTests.Tone(), 1f, 1f, entity: 1, channel: 1);
-
-        second.ShouldNotBe(first);
-        movie.Voices.ShouldBe([second]);
+            movie.EndMovie();
+            speakers.Update(SpeechDucking.Engine, 0.01f);
+            speakers.Painted.ShouldBeGreaterThan(painted + 1000, "the speaker's again");
+        }
     }
 
     /// <summary>
@@ -175,7 +72,7 @@ public sealed class AudioOutputMovieTests
     public void Render_AToneAtAVolumeAnEar_IsTheTonesLevelTimesEach(float left, float right)
     {
         using AudioOutput output = AudioOutputDeviceTests.OpenLoopback();
-        output.Play(AudioOutputDeviceTests.Tone(frames: Rate), left, right, entity: 1, channel: 1);
+        output.Play(AudioOutputDeviceTests.Tone(frames: 44100), left, right, entity: 1, channel: 1);
 
         float[] mix = output.Render(16384);
 
@@ -184,16 +81,14 @@ public sealed class AudioOutputMovieTests
     }
 
     [Test]
-    public void OpenMovie_WithNoSpeakers_StillMixes()
+    public void OpenMovie_WithNoSpeakers_StillMixesAndClosesAtItsEnd()
     {
-        if (AudioOutput.OpenMovie(null, Rate, NullLogger.Instance) is not { } movie)
-        {
-            Assert.Ignore("this OpenAL has no loopback device");
-            return;
-        }
+        AudioOutput movie = AudioOutput.OpenMovie(null, NullLogger.Instance);
 
         movie.Play(AudioOutputDeviceTests.Tone(), 1f, 1f, entity: 1, channel: 1).ShouldNotBe(0);
         AudioOutputDeviceTests.Level(movie.Render(8192)).ShouldBeGreaterThan(0.02);
-        movie.EndMovie(null);
+        movie.EndMovie();
+
+        Should.Throw<ObjectDisposedException>(() => movie.Render(4));
     }
 }

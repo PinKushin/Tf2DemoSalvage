@@ -65,6 +65,10 @@ public static class SoundGain
     /// <summary>A soundlevel as it comes back out of its channel, which sizes a sound with no model (<see cref="SoundObscurance"/>).</summary>
     internal static int EncodedLevel(int soundLevel) => LevelOf(DistanceMultiplier(soundLevel));
 
+    /// <summary>The same with compatibility mode's 256 taken off, as either start does before it makes the multiplier (<see cref="RoomEffect"/>).</summary>
+    internal static int ChannelLevel(int soundLevel) =>
+        EncodedLevel(soundLevel >= CompatibilityBase ? soundLevel - CompatibilityBase : soundLevel);
+
     /// <summary><c>SND_GetGainFromMult</c> (<c>0x1801ff790</c>), step for step.</summary>
     /// <remarks>
     /// The plain inverse of the distance, up to ten times over close by. Anything above 0.5 is then squeezed under 1, so a sound

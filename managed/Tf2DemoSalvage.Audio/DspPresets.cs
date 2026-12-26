@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 
 using Microsoft.Extensions.Logging;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Audio;
 
@@ -82,8 +82,8 @@ internal sealed class DspPresets
     /// <summary>Number, chaining, two of the mix, duration, fade, quiet level and drop.</summary>
     private const int HeaderNumbers = 8;
 
-    /// <summary>The engine's one table of words (<c>I:0x180461830</c>).</summary>
-    private static readonly Dictionary<string, float> Words = new(StringComparer.Ordinal)
+    /// <summary>The engine's one table of words, compared in any case (<c>I:0x180461830</c>); the file's comment calls its `MOD1` `MOD`.</summary>
+    private static readonly Dictionary<string, float> Words = new(StringComparer.OrdinalIgnoreCase)
     {
         ["NULL"] = 0, ["DLY"] = 1, ["RVA"] = 2, ["FLT"] = 3, ["CRS"] = 4, ["PTC"] = 5, ["ENV"] = 6, ["LFO"] = 7, ["EFO"] = 8,
         ["MDY"] = 9, ["DFR"] = 10, ["AMP"] = 11,
@@ -93,7 +93,7 @@ internal sealed class DspPresets
         ["SIN"] = 0, ["TRI"] = 1, ["SQR"] = 2, ["SAW"] = 3, ["RND"] = 4, ["LOG_IN"] = 5, ["LOG_OUT"] = 6, ["LIN_IN"] = 7, ["LIN_OUT"] = 8,
         ["LIN"] = 0, ["EXP"] = 1,
         ["SIMPLE"] = 0, ["LINEAR"] = 1, ["PARALLEL2"] = 5, ["PARALLEL4"] = 6, ["PARALLEL5"] = 7,
-        ["FEEDBACK"] = 8, ["FEEDBACK3"] = 9, ["FEEDBACK4"] = 10, ["MOD"] = 11, ["MOD2"] = 12, ["MOD3"] = 13,
+        ["FEEDBACK"] = 8, ["FEEDBACK3"] = 9, ["FEEDBACK4"] = 10, ["MOD1"] = 11, ["MOD2"] = 12, ["MOD3"] = 13,
     };
 
     private readonly DspPreset[] _presets;
@@ -197,7 +197,8 @@ internal sealed class DspPresets
             {
                 if (at < header.Length)
                 {
-                    header[at++] = Number(token.Text);
+                    // The second is how the stages are chained, a word, which is read over; the engine asks its table for that one alone.
+                    header[at++] = Atof(token.Text);
                 }
 
                 continue;
@@ -247,13 +248,18 @@ internal sealed class DspPresets
         return null;
     }
 
-    private static float Number(string text)
-    {
-        if (text.Length == 0 || !(char.IsAsciiDigit(text[0]) || text[0] is '-' or '.'))
-        {
-            return Words.GetValueOrDefault(text);
-        }
+    /// <summary>
+    /// A stage's token: a number where it starts with a digit or a sign, and a word otherwise, <c>.5</c> among them, which no list
+    /// has (the mask at <c>I:0x18003704c</c>, called for each token).
+    /// </summary>
+    private static float Number(string text) =>
+        text.Length > 0 && (char.IsAsciiDigit(text[0]) || text[0] is '-' or '+') ? Atof(text) : Words.GetValueOrDefault(text);
 
-        return float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float number) ? number : 0f;
+    /// <summary>`atof`, its longest numeric start; ours is 0 for what is no finite number (<c>-inf</c>), which nothing here could play.</summary>
+    private static float Atof(string text)
+    {
+        float number = ConVarNumber.GetFloat(text);
+
+        return float.IsFinite(number) ? number : 0f;
     }
 }

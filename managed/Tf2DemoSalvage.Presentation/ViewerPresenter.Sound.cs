@@ -31,7 +31,7 @@ public sealed partial class ViewerPresenter
     /// </remarks>
     internal FrameTime Time { get; init; } = new();
 
-    /// <summary>What a movie records in place of the speakers, or null while none does.</summary>
+    /// <summary>What a movie records: <see cref="_audio"/>, or one made for it where the machine has none; null while no movie does.</summary>
     private AudioOutput? _movieAudio;
 
     /// <summary>The movie's output, for a test of what it was told.</summary>
@@ -50,24 +50,19 @@ public sealed partial class ViewerPresenter
 
         _movieAudioAsked = true;
         _sounds.InFrame = true;
-        _movieAudio = AudioOutput.OpenMovie(_audio, MovieRecorder.SoundRate, _audioLog);
-
-        if (_movieAudio is null)
-        {
-            _audioLog.LogWarning("{Message}", "this OpenAL cannot render into memory; the movie is silent");
-        }
+        _movieAudio = AudioOutput.OpenMovie(_audio, _audioLog);
     }
 
     /// <summary>The mix of a movie's frame.</summary>
     /// <param name="frames">How many samples a side the frame is due.</param>
-    /// <returns>Interleaved stereo, silent where this machine's OpenAL cannot render into memory.</returns>
+    /// <returns>Interleaved stereo, silent before a movie's sound has begun.</returns>
     internal float[] MovieSound(int frames) => _movieAudio?.Render(frames) ?? new float[frames * 2];
 
     /// <summary>The movie is over: what plays goes on out of the speakers.</summary>
     internal void EndMovieSound()
     {
         _sounds.InFrame = false;
-        _movieAudio?.EndMovie(_audio);
+        _movieAudio?.EndMovie();
         _movieAudio = null;
         _movieAudioAsked = false;
     }

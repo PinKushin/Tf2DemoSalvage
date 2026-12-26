@@ -23,6 +23,19 @@ internal sealed class DspSlot(DspPresets presets, float fadeSeconds, UniformRand
     /// <summary>Whether a change is under way, during which the next one waits.</summary>
     public bool Fading => _fade is { Done: false };
 
+    /// <summary>Whether it leaves what goes through it as it is: nothing playing, and nothing leaving.</summary>
+    public bool Empty => Number == 0 && _left == 0;
+
+    /// <summary>Begins on a preset with no fade, as the slots are made (<c>I:0x180036060</c>); one that names none leaves it empty.</summary>
+    /// <param name="number">The preset.</param>
+    public void Start(int number)
+    {
+        if (number > 0 && number < presets.Count)
+        {
+            (_chain, Number) = (new DspChain(presets[number], random), number);
+        }
+    }
+
     /// <summary>Changes to another preset, from the old one's sound over a fade.</summary>
     /// <param name="number">The preset.</param>
     /// <returns>False for a number that names none, or the one playing: nothing changes.</returns>
@@ -52,7 +65,7 @@ internal sealed class DspSlot(DspPresets presets, float fadeSeconds, UniformRand
             (_fade, _leaving, _left) = (null, null, 0);
         }
 
-        if (Number == 0 && _left == 0)
+        if (Empty)
         {
             return;
         }

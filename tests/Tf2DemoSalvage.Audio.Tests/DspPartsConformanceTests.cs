@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Audio.Tests;
 /// <code>
 /// RMP  I:0x18003ddb0, next I:0x18003dd10  step = range / trunc(seconds * 44100) with 20 bits of fraction; the call that would reach
 ///                                         the range ends it where it stood, so the target is never returned
-/// FLT  I:0x18003b140, next I:0x18003aac0  K = 6.283185307 / 44100 / 2 (G:0x180361ec8), all in double; t = tan(fc * K);
+/// FLT  I:0x18003b140, next I:0x18003aac0  t = tan(fc * 2 pi / 44100 * 0.5), all in double, 2 pi to its last bit (I:0x18035e7e8);
 ///                                         A = (1 - t) / (1 + t); a1 = trunc(-4096 A); low b = trunc(2048 (1 - A)), high trunc(2048 (1 + A))
 ///                                         v = x - (a1 w >> 12); y = (b0 v + b1 w) >> 12; w = v
 /// DLY  G:0x180034550, next I:0x1800351d0  a ring of D + 1; stored gain = clamp(4 trunc(4096 (1 - feedback)), 1024, 4096) of the gain asked
@@ -76,11 +76,20 @@ public sealed class DspPartsConformanceTests
         (ramp.Next(), ramp.Done).ShouldBe((5, true));
     }
 
-    /// <summary>A quarter of the rate: t is a hair under 1, so a1 is 0 and both b are 2047, not 2048.</summary>
+    /// <summary>A ramp of one sample: 4096 a step is 4095 and no fraction, more than 20 bits of fraction can hold, so it ends where it started.</summary>
+    [Test]
+    public void Next_ARampOfOneSample_EndsWhereItStarted()
+    {
+        DspRamp ramp = new(0.00003f, 0, 4096);
+
+        (ramp.Next(), ramp.Done).ShouldBe((0, true));
+    }
+
+    /// <summary>A quarter of the rate: t is 1 but for its last bit, so a1 is 0 and both b are 2048.</summary>
     [Test]
     public void Next_ALowPassAtAQuarterOfTheRate_AveragesTwoSamples()
     {
-        Run(DspFilter.Design(0f, 11025f, 0f, 0f, 1f), 4096, 0, 0).ShouldBe([2047, 2047, 0]);
+        Run(DspFilter.Design(0f, 11025f, 0f, 0f, 1f), 4096, 0, 0).ShouldBe([2048, 2048, 0]);
         Run(DspFilter.Design(0f, 11025f, 0f, 0f, 1f), -1, 0).ShouldBe([-1, -1]);
     }
 
@@ -100,26 +109,37 @@ public sealed class DspPartsConformanceTests
     [Test]
     public void Next_TwoFiltersInARow_GiveTheGainToTheFirst()
     {
-        Run(DspFilter.Design(0f, 11025f, 0f, 1f, 1f), 4096, 0, 0, 0).ShouldBe([1023, 2046, 1023, 0]);
-        Run(DspFilter.Design(0f, 11025f, 0f, 1f, 2f), 4096, 0, 0, 0).ShouldBe([2046, 4092, 2046, 0]);
+        Run(DspFilter.Design(0f, 11025f, 0f, 1f, 1f), 4096, 0, 0, 0).ShouldBe([1024, 2048, 1024, 0]);
+        Run(DspFilter.Design(0f, 11025f, 0f, 1f, 2f), 4096, 0, 0, 0).ShouldBe([2048, 4096, 2048, 0]);
     }
+
+    /// <summary>
+    /// Quality 3 of a band is high, low, low, high, and past 3 is 3. The impulse through each, apart: the two high passes take
+    /// differences, the two low passes at 22,050 each pass on a step less, so it is 1, -2, 1 quarters of two steps less.
+    /// </summary>
+    [TestCase(3f)]
+    [TestCase(9f)]
+    public void Next_ABandOfTheHighestQuality_IsHighLowLowHigh(float quality) =>
+        Run(DspFilter.Design(2f, 11025f, 11025f, quality, 1f), 4096, 0, 0, 0).ShouldBe([1023, -2046, 1023, 0]);
+
+    /// <summary>Quality 2 of a band has one high pass alone.</summary>
+    [Test]
+    public void Next_ABandOfQualityTwo_IsHighLowLow() =>
+        Run(DspFilter.Design(2f, 11025f, 11025f, 2f, 1f), 4096, 0, 0, 0).ShouldBe([2046, -2046, 0, 0]);
 
     /// <summary>A width makes a band whatever the type says, of two filters at least: a high pass at the cutoff, a low pass above it.</summary>
     [Test]
     public void Design_AWidth_IsABandOfTwoAtLeast()
     {
-        // The high pass at 11,025 gives 2048, -2048; the low pass at 22,050 passes both on: t is huge, A = -1, a1 = 4095, b = 4095.
-        int[] band = Run(DspFilter.Design(0f, 11025f, 11025f, 0f, 1f), 4096, 0, 0);
-        int[] low = Run(DspFilter.Design(0f, 22050f, 0f, 0f, 1f), 2048, -2048, 0);
-
-        band.ShouldBe(low);
-        band[0].ShouldBe(2047);
+        // The high pass at 11,025 gives 2048, -2048. The low pass at 22,050 all but passes on: t is huge, A a last bit short of -1, so a1 and
+        // b are 4095. 4095 x 2048 >> 12 is 2047; then v is -2048 - 2047, and 4095 x (-4095 + 2048) >> 12 is -2047.
+        Run(DspFilter.Design(0f, 11025f, 11025f, 0f, 1f), 4096, 0, 0).ShouldBe([2047, -2047, 0]);
     }
 
     /// <summary>Type 2 with no width is a low pass: the engine asks only for 1 (I:0x18003b2a6).</summary>
     [Test]
     public void Design_ABandOfNoWidth_IsALowPass() =>
-        Run(DspFilter.Design(2f, 11025f, 0f, 0f, 1f), 4096, 0).ShouldBe([2047, 2047]);
+        Run(DspFilter.Design(2f, 11025f, 0f, 0f, 1f), 4096, 0).ShouldBe([2048, 2048]);
 
     [Test]
     public void Next_APlainLine_PassesTheInputAndRepeatsByItsFeedback() =>
@@ -129,10 +149,20 @@ public sealed class DspPartsConformanceTests
     public void Next_AnAllPassLine_FeedsForwardAndBack() =>
         Run(new DspDelay(DspDelayKind.AllPass, 2, 2048, 4096), 4096, 0, 0, 0, 0).ShouldBe([-2048, 0, 3072, 0, 1536]);
 
-    /// <summary>The filter's own b carry the feedback: trunc(2047 * 0.5) = 1023.</summary>
+    /// <summary>The filter's own b carry the feedback: trunc(2048 * 0.5) = 1024.</summary>
     [Test]
     public void Next_ALowPassLine_FiltersWhatItFeedsBack() =>
-        Run(new DspDelay(DspDelayKind.LowPass, 1, 2048, 4096, cutoff: 11025f), 4096, 0, 0).ShouldBe([4096, 1023, 1278]);
+        Run(new DspDelay(DspDelayKind.LowPass, 1, 2048, 4096, cutoff: 11025f), 4096, 0, 0).ShouldBe([4096, 1024, 1280]);
+
+    /// <summary>The filter takes the feedback asked, 4,096 of it, where the line's own stops at 4,095: b stays 2048, and 4,096 back is 2,048.</summary>
+    [Test]
+    public void Next_ALowPassLineOfFullFeedback_FiltersByAllOfIt() =>
+        Run(new DspDelay(DspDelayKind.LowPass, 1, 4096, 4096, cutoff: 11025f), 4096, 0, 0).ShouldBe([1024, 512, 768]);
+
+    /// <summary>And a plain line's stops there: 4,096 comes back as 4,095, a quarter as loud.</summary>
+    [Test]
+    public void Next_APlainLineOfFullFeedback_LosesAStep() =>
+        Run(new DspDelay(DspDelayKind.Plain, 1, 4096, 4096), 4096, 0, 0).ShouldBe([1024, 1023, 1023]);
 
     /// <summary>A linear line's gain is not asked (it is stored as 1), and no input passes at once.</summary>
     [Test]
@@ -141,7 +171,7 @@ public sealed class DspPartsConformanceTests
 
     [Test]
     public void Next_AFilteredLinearLine_DelaysAndFiltersOnce() =>
-        Run(new DspDelay(DspDelayKind.FilteredLinear, 1, 2048, 1024, cutoff: 11025f), 4096, 0, 0, 0).ShouldBe([0, 1023, 1023, 0]);
+        Run(new DspDelay(DspDelayKind.FilteredLinear, 1, 2048, 1024, cutoff: 11025f), 4096, 0, 0, 0).ShouldBe([0, 1024, 1024, 0]);
 
     /// <summary>
     /// A feedback of 0.9 stores a gain of 4 * 409, where 4096 - 3686 is 410: the engine divides by 1 / (1 - feedback) made a float, in

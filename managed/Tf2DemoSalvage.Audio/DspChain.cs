@@ -50,7 +50,7 @@ internal sealed class DspChain : IDspProcessor
                     _stages.Add(DspFilter.Design(p[0], p[1], p[2], p[3], p[4]));
                     break;
                 case DspStageKind.ModulatedDelay:
-                    int period = p[8] == 0f ? 0 : DspMath.Trunc((float)(1.0 / p[8]) * SoundPaint.OutputRate);
+                    int period = p[8] == 0f ? 0 : DspMath.Period(p[8]);
                     _stages.Add(new DspModulatedDelay(Line(p), period, p[9], p[10] / 1000f, DspMath.Trunc(p[11] * DspMath.One), random));
                     break;
                 case DspStageKind.Diffusor:

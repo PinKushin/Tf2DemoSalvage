@@ -72,7 +72,7 @@ internal sealed class DspReverb : IDspProcessor
 
     private static int Lines(float count) => DspMath.Trunc(Math.Clamp(count, 1f, MostLines));
 
-    private static int Fed(double feedback) => DspMath.Trunc(Math.Min(feedback * DspMath.One, DspMath.MostFeedback));
+    private static int Fed(float feedback) => DspMath.Trunc(Math.Min(feedback * DspMath.One, DspMath.MostFeedback));
 
     private static DspModulatedDelay Modulated(DspDelay line, float milliseconds, float rate, UniformRandomStream random)
     {
@@ -96,7 +96,7 @@ internal sealed class DspReverb : IDspProcessor
         for (int index = 0; index < count; index++)
         {
             int samples = DspMath.Samples(DspMath.Trunc(index * step) + shortest);
-            double fed = index == 0 ? feedback : Math.Pow(feedback, (float)samples / lines[0].Samples);
+            float fed = index == 0 ? feedback : MathF.Pow(feedback, (float)samples / lines[0].Samples);
             lines[index] = (samples, Fed(fed));
         }
 
@@ -120,8 +120,8 @@ internal sealed class DspReverb : IDspProcessor
         if (fed[0] == 0f && fed[1] == 0f && fed[2] == 0f)
         {
             float feedback = parameters[3];
-            fed[0] = (float)Math.Pow(feedback, (float)DspMath.Trunc(size[0]) / DspMath.Trunc(size[2]));
-            fed[1] = (float)Math.Pow(feedback, (float)DspMath.Trunc(size[1]) / DspMath.Trunc(size[2]));
+            fed[0] = MathF.Pow(feedback, (float)DspMath.Trunc(size[0]) / DspMath.Trunc(size[2]));
+            fed[1] = MathF.Pow(feedback, (float)DspMath.Trunc(size[1]) / DspMath.Trunc(size[2]));
             fed[2] = feedback;
         }
 

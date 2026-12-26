@@ -13,10 +13,11 @@ namespace Tf2DemoSalvage.Audio;
 /// <param name="random">Where picks come from.</param>
 internal sealed class DspModulatedDelay(DspDelay line, int period, float depth, float glide, int mix, UniformRandomStream random) : IDspProcessor
 {
+    private readonly DspRamp _slide = new();
     private int _delay = line.Length;
     private int _next;
     private int _slid;
-    private DspRamp? _slide;
+    private bool _sliding;
 
     /// <summary>The samples since the last pick.</summary>
     private int _count;
@@ -27,15 +28,15 @@ internal sealed class DspModulatedDelay(DspDelay line, int period, float depth, 
         int delayed = line.Tap(_delay);
         int output;
 
-        if (_slide is { } slide)
+        if (_sliding)
         {
             output = line.Next(sample, delayed + (((line.Tap(_next) - delayed) * _slid) >> 12));
-            _slid = slide.Next();
+            _slid = _slide.Next();
 
-            if (slide.Done)
+            if (_slide.Done)
             {
-                _delay = Math.Min(_next, line.Length);
-                _slide = null;
+                _delay = _next;
+                _sliding = false;
             }
         }
         else
@@ -47,8 +48,9 @@ internal sealed class DspModulatedDelay(DspDelay line, int period, float depth, 
         {
             _count = 0;
             _next = Math.Min(random.RandomInt(DspMath.Trunc((float)((1.0 - depth) * line.Length)), line.Length), line.Length);
-            _slide = new DspRamp(glide, 0, DspMath.One);
+            _slide.Start(glide, 0, DspMath.One);
             _slid = 0;
+            _sliding = true;
         }
 
         return mix switch

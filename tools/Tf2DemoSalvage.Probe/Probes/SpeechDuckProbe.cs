@@ -15,7 +15,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <summary>A demo's voice through the production mixer with the speech ducker on, and the gain it applied (B719).</summary>
 /// <remarks>
 /// **The production path end to end:** the demo's heard voice (<see cref="VoiceHeard"/>), <see cref="VoicePresenter"/>
-/// driving the channels and streaming each as the viewer does, into a real <see cref="AudioOutput"/> on an OpenAL Soft loopback device rendered tick by
+/// driving the channels and streaming each as the viewer does, into a real <see cref="AudioOutput"/> in memory, rendered tick by
 /// tick, stepped by <see cref="AudioOutput.Update"/> as <c>PlaySoundsOver</c> steps it. A looping non-speech tone plays
 /// throughout as the subject; its gain is READ BACK FROM THE DEVICE each tick, the value the mixer used.
 ///
@@ -57,13 +57,7 @@ public sealed class SpeechDuckProbe : IProbe
 
     private static void Play(TextWriter output, PlayedDemo played, SpeechDucking ducking)
     {
-        using AudioOutput? device = AudioOutput.TryCreateLoopback(Rate, NullLogger.Instance);
-
-        if (device is null)
-        {
-            output.WriteLine("no OpenAL loopback device");
-            return;
-        }
+        using AudioOutput device = AudioOutput.InMemory(NullLogger.Instance);
 
         int view = played.RecorderEntityIndex ?? 0;
         HudHeard heard = VoiceHeard.From(played);

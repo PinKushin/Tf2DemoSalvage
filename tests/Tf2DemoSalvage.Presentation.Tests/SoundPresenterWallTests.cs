@@ -62,7 +62,7 @@ public sealed class SoundPresenterWallTests
     {
         static bool Starts(float away, float open)
         {
-            using AudioOutput output = AudioOutput.TryCreateLoopback(44100, NullLogger.Instance).ShouldNotBeNull();
+            using AudioOutput output = AudioOutput.InMemory(NullLogger.Instance);
             SoundPresenter presenter = Presenter(new ActiveLoops(), static () => 0d);
             presenter.Walls = (_, _) => (open, false);
             HostReads heard = new([new SceneSound(50, "weapons/shot.wav", 1, Other, 0, 1f, 75, 100, 0f, away, 0f, 0f)]);

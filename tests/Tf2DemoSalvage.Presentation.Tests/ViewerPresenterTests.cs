@@ -1522,12 +1522,7 @@ public sealed class ViewerPresenterTests
             loader.LoadDemo(WriteDemo("behind")).Loaded.ShouldBeTrue();
             loader.BeginMovieSound();
             loader.MovieSound(441).Length.ShouldBe(882);
-
-            if (loader.MovieAudio is not { } movie)
-            {
-                Assert.Ignore("this OpenAL cannot render into memory");
-                return;
-            }
+            AudioOutput movie = loader.MovieAudio.ShouldNotBeNull("a movie has sound on a machine with no speaker");
 
             loader.PlaySounds(() => Ears, static () => null, tick: 100, focused: false);
 

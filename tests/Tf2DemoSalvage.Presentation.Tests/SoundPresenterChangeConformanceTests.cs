@@ -151,7 +151,7 @@ public sealed class SoundPresenterChangeConformanceTests
     [TestCase(Loop, 5500f, 0f, false, true)]
     public void Update_AStartTooFarToHear_IsKeptOnlyForALoopOrASentence(string name, float x, float y, bool sentence, bool starts)
     {
-        using AudioOutput output = AudioOutput.TryCreateLoopback(44100, NullLogger.Instance).ShouldNotBeNull();
+        using AudioOutput output = AudioOutput.InMemory(NullLogger.Instance);
         SoundPresenter presenter = Presenter(asked => sentence && asked == name);
         HostReads host = new([Sound(50, name, volume: 1f) with { OriginX = x, OriginY = y }]);
 

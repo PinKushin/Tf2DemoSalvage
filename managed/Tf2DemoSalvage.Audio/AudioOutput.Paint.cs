@@ -1,0 +1,284 @@
+using System;
+
+using Microsoft.Extensions.Logging;
+
+using Tf2DemoSalvage.Core.Net;
+
+namespace Tf2DemoSalvage.Audio;
+
+/// <content>The paint: `MIX_PaintChannels`, for the speaker and for a movie alike (D304).</content>
+/// <remarks>
+/// <code>
+/// 0x1800306c0 (G)  S_Update_Guts: blocks of 512 samples until so much is queued (SoundPaint.Buffers)
+/// 0x1800432d0 (I)  three passes, 11,025, 22,050 and 44,100; after each of the first two every buffer is doubled in rate
+/// 0x18004770e (I)  the room's buffer through its effect; paint = room + facing, then the '#' sounds, clipped at 32,767 either way
+/// </code>
+/// </remarks>
+public sealed partial class AudioOutput
+{
+    /// <summary>The loudest a sample is, either way (<c>0x7fff</c>).</summary>
+    private const int Loudest = short.MaxValue;
+
+    private readonly PaintBuffer _room = new();
+    private readonly PaintBuffer _facing = new();
+    private readonly PaintBuffer _dry = new();
+
+    /// <summary>The block last painted, left and right in turn.</summary>
+    private readonly short[] _block = new short[SoundPaint.BufferSamples * 2];
+
+    /// <summary>The frames of <see cref="_block"/> a render has yet to take: a paint is whole fours of them, a movie's frame need not be.</summary>
+    private int _over;
+
+    private int _blockFrames;
+
+    /// <summary>The mean frame time a paint runs ahead by, besides `snd_mixahead`.</summary>
+    private float _estimate;
+
+    private static float MixAhead => EngineConVars.ByName("snd_mixahead").Number;
+
+    /// <summary>Whether a movie takes the paint in the speaker's place (<see cref="OpenMovie"/>).</summary>
+    private bool Recording { get; set; }
+
+    /// <summary>The output a movie records: the one that is playing, whose paint goes to <see cref="Render"/> from here on.</summary>
+    /// <param name="playing">The speakers, which fall silent; null when there are none, and the movie still has sound.</param>
+    /// <param name="log">Where a start that is refused is reported, for a new one.</param>
+    /// <returns>The output.</returns>
+    /// <remarks>
+    /// **TF2 has one mixer and records it** (finding 122): what plays when `startmovie` runs goes on into the file. What the
+    /// speaker was painted and had yet to play is dropped, so the file has a tenth of a second the watcher did not hear.
+    /// </remarks>
+    public static AudioOutput OpenMovie(AudioOutput? playing, ILogger log)
+    {
+        AudioOutput movie = playing ?? InMemory(log);
+        movie.Recording = true;
+        movie._speaker?.Clear();
+
+        return movie;
+    }
+
+    /// <summary>Ends a movie: what it was playing goes on out of the speakers, and an output made for it alone is closed.</summary>
+    public void EndMovie()
+    {
+        Recording = false;
+
+        if (_speaker is null)
+        {
+            Dispose();
+        }
+    }
+
+    /// <summary>Paints the next frames of the mix and hands them over, interleaved stereo.</summary>
+    /// <param name="frames">How many frames, two samples each.</param>
+    /// <returns>The samples, 32,767 being just under 1.</returns>
+    /// <exception cref="InvalidOperationException">This output plays through a speaker, and no movie is recording it.</exception>
+    public float[] Render(int frames)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_speaker is not null && !Recording)
+        {
+            throw new InvalidOperationException("the speaker has this output's paint");
+        }
+
+        float[] mix = new float[frames * 2];
+
+        for (int done = 0; done < frames;)
+        {
+            if (_over == 0)
+            {
+                _blockFrames = _over = Math.Min(SoundPaint.BufferSamples, (frames - done + 3) & ~3);
+                Paint(_blockFrames);
+            }
+
+            int taken = Math.Min(_over, frames - done);
+            ReadOnlySpan<short> from = _block.AsSpan((_blockFrames - _over) * 2, taken * 2);
+
+            for (int at = 0; at < from.Length; at++)
+            {
+                mix[(done * 2) + at] = from[at] / 32768f;
+            }
+
+            _over -= taken;
+            done += taken;
+        }
+
+        return mix;
+    }
+
+    /// <summary>For a test: moves the painted time on without painting, as hours of play would.</summary>
+    internal void SkipRendered(long frames) => Painted += frames;
+
+    /// <summary>Paints until so much is queued to the speaker, as each `S_Update` ends.</summary>
+    /// <param name="frameTime">The frame's length.</param>
+    private void PaintAhead(float frameTime)
+    {
+        _estimate = (_estimate * 0.9f) + (frameTime * 0.1f);
+
+        if (_speaker is not { } speaker || Recording)
+        {
+            return;
+        }
+
+        for (int left = SoundPaint.Buffers(_estimate + MixAhead, speaker.Queued()); left > 0; left--)
+        {
+            Paint(SoundPaint.BufferSamples);
+            speaker.Queue(_block);
+        }
+    }
+
+    /// <summary>`S_ClearBuffer`: nothing painted is left to hear, and the next paint starts from silence.</summary>
+    private void ClearPaint()
+    {
+        _speaker?.Clear();
+        _room.Reset();
+        _facing.Reset();
+        _dry.Reset();
+        _roomEffect?.Clear();
+        _over = 0;
+    }
+
+    /// <summary>What a voice's volumes are multiplied by for speech, on the engine's scale (<see cref="DuckGain"/>).</summary>
+    private float DuckFor(Voice voice) => voice.Sound.IsVoiceSource ? 1f : DuckGain;
+
+    /// <summary>One chunk of `MIX_PaintChannels`, into <see cref="_block"/>.</summary>
+    /// <param name="frames">Its output samples, whole fours.</param>
+    private void Paint(int frames)
+    {
+        FreeDue(Painted + frames);
+        _roomEffect?.Poll();
+        _room.Clear();
+        _facing.Clear();
+        _dry.Clear();
+
+        MixPass(11025, frames / 4, frames);
+        DoubleAll(frames / 4, 0);
+        MixPass(22050, frames / 2, frames);
+        DoubleAll(frames / 2, 1);
+        MixPass(SoundPaint.OutputRate, frames, frames);
+
+        Transfer(frames);
+        Painted += frames;
+        Mix();
+    }
+
+    /// <summary>Doubles every buffer. The engine leaves the <c>'#'</c> sounds' alone; one below 44,100 would play at a multiple of its pitch.</summary>
+    private void DoubleAll(int frames, int pass)
+    {
+        _room.Double(frames, pass);
+        _facing.Double(frames, pass);
+        _dry.Double(frames, pass);
+    }
+
+    private void MixPass(int rate, int count, int frames)
+    {
+        foreach (Voice voice in _playing)
+        {
+            if (voice.Source.Pass == rate && StartIn(voice, SoundPaint.OutputRate / rate, frames) is { } skip)
+            {
+                MixVoice(voice, count, skip);
+            }
+        }
+    }
+
+    /// <summary>Which of the pass's samples a voice sounds from, or null when it does not in this chunk.</summary>
+    private int? StartIn(Voice voice, int ratio, int frames)
+    {
+        if (voice.Source.Running)
+        {
+            return 0;
+        }
+
+        if (voice.Level.Stands || !_startAt.TryGetValue(voice.Id, out long at) || at >= Painted + frames ||
+            (voice.Level.Standable && voice.Level.Silent))
+        {
+            return null;
+        }
+
+        // Rounded up: it never sounds before its time.
+        return (int)((Math.Max(0L, at - Painted) + ratio - 1) / ratio);
+    }
+
+    /// <summary>
+    /// A channel into its buffers: its volumes copied for each and scaled by its share there (<c>I:0x180042920</c>,
+    /// <c>G:0x180041fb0</c>).
+    /// </summary>
+    private void MixVoice(Voice voice, int count, int skip)
+    {
+        float duck = DuckFor(voice);
+        float left = voice.Level.Left.Current * duck;
+        float right = voice.Level.Right.Current * duck;
+
+        if (SoundGain.HasDryCharacter(voice.Sound.Key ?? string.Empty))
+        {
+            voice.Source.Mix(count, skip, voice.Level.Fade, _room, default, _dry, Volumes(left, right, 256));
+            return;
+        }
+
+        float share = RoomShare(voice) * 256f;
+        float volume = _roomEffect?.Volume ?? 1f;
+        PaintVolume toRoom = Volumes(left, right, Math.Min(256, DspMath.Trunc(share * volume)));
+
+        // `dsp_volume` below 1 gives back to the dry what it takes from the room; above 1 it takes nothing.
+        PaintVolume toFacing = Volumes(left, right, DspMath.Trunc(256f - (volume < 1f ? share * volume : share)));
+        voice.Source.Mix(count, skip, voice.Level.Fade, _room, toRoom, _facing, toFacing);
+    }
+
+    /// <summary>
+    /// A channel's wet share (<c>I:0x18002a2de</c>): by how far it is, its own 12 units for the view entity's, and none for one that
+    /// plays away from him (<c>'&gt;'</c>) or while no room does.
+    /// </summary>
+    private float RoomShare(Voice voice)
+    {
+        if (_roomEffect is not { Dry: false } || SoundGain.HasCharacter(voice.Sound.Key ?? string.Empty, '>'))
+        {
+            return 0f;
+        }
+
+        bool local = voice.Entity == _viewEntity || voice.Level.Origin is null;
+
+        return voice.Level.Room.At(SpeakerPan.Distance(voice.Level.Origin ?? default, _listener, local));
+    }
+
+    private RoomEffect? _roomEffect;
+
+    private (float X, float Y, float Z) _listener;
+
+    private int? _viewEntity;
+
+    /// <inheritdoc cref="IAudioSink.HearIn"/>
+    public void HearIn(RoomEffect? room, (float X, float Y, float Z) listener, int? viewEntity)
+    {
+        _roomEffect = room;
+        _listener = listener;
+        _viewEntity = viewEntity;
+    }
+
+    /// <summary>A channel's volumes in one buffer: its share of 256ths, clamped to 0..255 and made whole.</summary>
+    private static PaintVolume Volumes(float left, float right, int share) =>
+        new((int)Math.Clamp(left * share / 256f, 0f, 255f), (int)Math.Clamp(right * share / 256f, 0f, 255f));
+
+    /// <summary>Sums the buffers and clips them into the block.</summary>
+    private void Transfer(int frames)
+    {
+        Span<int> room = _room.Frames(frames);
+        Span<int> facing = _facing.Frames(frames);
+        Span<int> dry = _dry.Frames(frames);
+        float gain = MasterGain;
+
+        _roomEffect?.Process(room);
+
+        for (int at = 0; at < room.Length; at++)
+        {
+            room[at] += facing[at];
+        }
+
+        // The '#' sounds are added after the water, and so miss it as they miss the room.
+        _roomEffect?.ProcessWater(room);
+
+        for (int at = 0; at < room.Length; at++)
+        {
+            int sum = room[at] + dry[at];
+            _block[at] = (short)Math.Clamp(gain is 1f ? sum : (int)(sum * gain), -Loudest, Loudest);
+        }
+    }
+}

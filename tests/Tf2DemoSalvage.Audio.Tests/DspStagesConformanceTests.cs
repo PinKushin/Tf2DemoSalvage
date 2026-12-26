@@ -117,7 +117,7 @@ public sealed class DspStagesConformanceTests
     {
         DspReverb reverb = new(Parameters(80, 30, 1, 0.5f, 1f, 11025), new UniformRandomStream());
 
-        (reverb.Next(Impulse), reverb.Next(0), reverb.Next(0), reverb.Next(0)).ShouldBe((1023, 2046, 1023, 0));
+        (reverb.Next(Impulse), reverb.Next(0), reverb.Next(0), reverb.Next(0)).ShouldBe((1024, 2048, 1024, 0));
     }
 
     /// <summary>A ramp of tens through a delay alone reads the delay: 100 for the first 1,001 samples, then the length picked, from half of it up.</summary>

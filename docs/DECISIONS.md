@@ -12718,6 +12718,35 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
 
+## D304 — our own mixer paints every sound, and OpenAL only plays what it painted (2026-12-26)
+
+**Provenance: decided by the assistant from standing rules, with the owner asleep; not a pick of theirs.** The rules are parity (D89), one
+builder for one thing (D293), and the engine's structure where it holds state (D283). The lead's brief for B1020 named the engine's
+own shape as the answer unless something real stands against it. Nothing found does.
+
+**The question.** TF2 sends a share of every sound through one effect for the room (B1020). OpenAL mixes our voices, one gain a source, so
+there is no shared bus to put an effect on.
+
+**So: the mix is made here, as the engine makes it.** `AudioOutput` keeps its voices, channels, volumes and ducks, and paints them itself: three
+passes at 11,025, 22,050 and 44,100, each lower one doubled in rate, into a room, a facing and a dry (`#`) buffer; the room's goes
+through its effect; the three are summed and clipped. Whole numbers throughout, by the engine's rules.
+
+- **What stays OpenAL's**: one stereo source, which plays the finished blocks. It no longer knows what a voice is, so its limit of 256
+  sources and its own resampling go.
+- **A movie is the same mixer** with the finished blocks going to the file and not to the speakers. The second output, the loopback device
+  and the hand-over of playing voices between the two are deleted. A machine without OpenAL has sound in its movies.
+- **Latency** is TF2's own: a block of 512 samples at a time, painted ahead of the speaker by `snd_mixahead` (0.1 s) and the mean frame
+  time, by `SoundPaint`'s rule and at most 13 blocks. Before, a sound reached OpenAL at once.
+- **A frame longer than what is painted ahead leaves a gap**, as in TF2. OpenAL used to play on by itself. The paint stays on the frame's
+  thread, where the engine has it; a thread of its own would need every volume and channel under a lock.
+- **`snd_surround_speakers`** goes on choosing between the headphone and the two-speaker pan. The engine halves the wet share for a device of 4 or
+  more speakers; ours is always two, so it is not halved, whatever the setting.
+- **Kept above the engine**: a sound at another rate than the three plays, resampled, where the engine warns and leaves it silent.
+
+**Not chosen**: playing each voice dry through OpenAL and mixing it a second time here for the wet share alone. It keeps more of the old code,
+but the two would have to agree to a sample or two for the room's image to hold, and it is two builders of one mix (D293). OpenAL's
+own reverb was not chosen because it is not TF2's.
+
 ## D301 — every map version found is kept and hosted, whether or not a demo here needs it (2026-12-25)
 
 **The owner, 2026-12-25**, when the lead was sorting a found archive of `cp_snakewater_final1` by which versions our own demos

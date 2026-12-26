@@ -21,7 +21,7 @@ internal sealed class DspAmplifier : IDspProcessor
     private readonly bool _picks;
     private int _gain;
     private int _count;
-    private DspRamp? _ramp;
+    private readonly DspRamp _ramp = new();
 
     /// <summary>One at its full gain.</summary>
     /// <param name="parameters">Gain, threshold, distortion's share, distortion's feedback (which nothing reads), rate, depth, glide in ms, random.</param>
@@ -35,7 +35,7 @@ internal sealed class DspAmplifier : IDspProcessor
 
         if (parameters[4] > 0f)
         {
-            _period = DspMath.Trunc((float)(1.0 / Math.Max(0.01f, parameters[4])) * SoundPaint.OutputRate);
+            _period = DspMath.Period(Math.Max(0.01f, parameters[4]));
             _glide = parameters[6] / 1000f;
         }
 
@@ -55,17 +55,16 @@ internal sealed class DspAmplifier : IDspProcessor
 
         int output = (_gain * sample) >> 12;
 
-        if (_ramp is { } ramp)
+        if (!_ramp.Done)
         {
-            _gain = ramp.Next();
-            _ramp = ramp.Done ? null : ramp;
+            _gain = _ramp.Next();
         }
 
         if (_period != 0 && _count-- == 0)
         {
             _count = _period;
             int other = _gain == _least ? _most : _least;
-            _ramp = new DspRamp(_glide, _gain, _picks ? _random.RandomInt(_least, _most) : other);
+            _ramp.Start(_glide, _gain, _picks ? _random.RandomInt(_least, _most) : other);
         }
 
         return output;

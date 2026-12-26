@@ -200,6 +200,15 @@ public interface IAudioSink
         // A sink that mixes nothing has no channel to mix.
     }
 
+    /// <summary>Hands over TF2's room effect (B1020), before each frame's starts: one for every output.</summary>
+    /// <param name="room">The effect, or null for none.</param>
+    /// <param name="listener">Where the ears are, which decides how much of each sound goes through it.</param>
+    /// <param name="viewEntity">Whose eyes they are in, whose own sounds are at the ears; null for nobody's.</param>
+    public void HearIn(RoomEffect? room, (float X, float Y, float Z) listener, int? viewEntity)
+    {
+        // A sink that mixes nothing has no room to put it through.
+    }
+
     /// <summary>
     /// One frame of <c>S_Update</c> over what this sink plays: each channel's volume ramp (B724; <see cref="SpeakerVolume"/>)
     /// and the speech ducker (B719; <see cref="SpeechDucker"/>).
