@@ -51110,7 +51110,8 @@ changed by a host's frame alone. Test: `PropsInto_APauseAsPiecesFall_HoldsEachWh
 About two of gavle's five are the cores of the map's own objects. The spacing rule keeps all snapshots under a quarter of the free memory, so more of it means snapshots farther apart, and a longer jump, not a full memory.
 
 *Fixed with it*: the copier boxed every struct it went into, near a third of what a physics copy allocated and of what the rest of the client did, and the spacing counts what is allocated. `StateCopy.FillOf` writes code
-for each type. A granary snapshot is 9.8 MB from 15.0, less than main's 11 without any physics in it. Test: `Of_AnArrayOfStructsThatNameSomething_AllocatesWhatItHolds`.
+for each type. A granary snapshot is 9.8 MB from 15.0 in the probe. In the viewer it is 12.7 from 18 to 20, against main's 11.3, and the snapshots
+stand 11.5 seconds apart, from 16 to 18, against main's 9 to 10. Test: `Of_AnArrayOfStructsThatNameSomething_AllocatesWhatItHolds`.
 
 *Not done, and why*: sharing the map's objects among snapshots. They do not move, but they are written: whatever comes near one is linked to it (`IvpCollisionObject.Synapses`, `Hull`), and each names the environment,
 whose clock changes every step. A shared one would need a stand-in in every place that names it, in a port that is exact to the bit.

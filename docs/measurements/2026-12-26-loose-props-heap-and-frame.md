@@ -65,6 +65,9 @@ of 15.03 MB a copy allocated, the physics were 5.87, and only 4.09 of those stay
 spacing takes what a copy allocates for what it holds. With code made for each type (`StateCopy.FillOf`) the same copy allocates 9.80 MB, its physics 3.93. The first guess, that the copier's stack was the waste, was
 wrong: with it kept from copy to copy the 15.05 became 15.03.
 
+*The viewer again*, one pair at `91502e555`, branch first (load 20%, then 96% for the base): largest copy 12.7 MB and spacing 11.5 s, against the base's 11.3 and 8.9 with more memory free (13.0 GB to 11.3), or 9.7 to 10.6 in
+its runs above. The frames, 14.11 ms against 8.58, say nothing of the branch: it replayed at 2.2 demo seconds a second where every other quiet run did 7 or more, so something else had the machine.
+
 **Five thousand sleeping props** (`client-props-play b1023heavy 700 x5000`, Release, before the change above): a step took 2.58 ms, and 0.69 once only awake ones were asked for their place. 2.1 ms to hand them to
 the scene, 114 ms and 19.4 MB to copy. 61 props took 0.06 ms, 0.006 ms, 18 ms and 5.9 MB.
 
