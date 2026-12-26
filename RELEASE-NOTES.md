@@ -2,10 +2,14 @@
 
 ## Changes after 0.1.0-beta.74, not released yet
 
+- **The viewer no longer closes by itself after its window was resized (B1060).** If the picture had changed size while a demo was open, the first voice heard after that could end the viewer without a word. Every version since beta.66 could do it. After a change of size the HUD's icons and cut-off texts are also measured again for the new size, as TF2 does, and the "You were killed by" panel no longer appears by itself.
+- **A HUD picked from the *Hud* menu is drawn at once (B1062).** It used to wait until the window changed size, and then came mixed with the old HUD's icons and fonts. The picture stands still for a moment while it changes, as after a jump, and the latest chat and kill feed lines stay on screen.
 - **The window is dark (D302).** The menus, buttons and the list of demos are dark now. *View > Dark window* changes that to light and back, from the next start.
 - **The list of demos can be made wider (B1048).** Drag its left edge; the viewer remembers the width, and a demo's name uses the room.
 - **The tick counter shows the demo's length again (B1047).** On a long demo it was cut off at the window's edge until you resized the window. Its digits are all as wide as each other now, so it stands still while a demo plays.
 - **An old demo's hats are drawn where TF2 has moved their files (B1041).** Valve has moved and renamed many hats since 2013, and a demo from before that drew the red ERROR sign in their place, on a player and on his corpse. The viewer now asks TF2's own item list what the item's file is called today. Weapons and parts that TF2 no longer has at all are still being looked at.
+- **If you have an old TF2 of your own, old demos can use its models (B1041, D303).** *File > Old TF2 folder for old demos* takes the `tf` folder of an old copy, and a model a demo names that today's TF2 has dropped is read from it instead of drawn as the red ERROR sign. It is off unless you pick a folder, and picking the menu item again turns it off; once a demo has been opened, both wait for the next start. The viewer does not come with such a copy or download one. A copy from the years its files were in `.gcf` archives has to be unpacked first.
+- **The first-person hands play the animation the demo asks for in demos from June 2011 to October 2013 (B380).** TF2 has reordered the animations of the hands since, so an old demo's pistol was taken out with the swing of a bat. The viewer now reads each model in the order of the demo's own time. In demos of 2009 and 2010 the scattergun, the sticky launcher, the knife and the medic's hands are right; the other classes' unlockable weapons are still wrong there, because we have no TF2 from then to read the order from.
 - **A map's small packed file can no longer fill the memory (B1045).** A file packed in a map that unpacked to more than it said, or an effects file that claimed millions of parts, could end the viewer. Both are refused now. Every version so far had this. A map file that is itself larger than your memory still can (B1046).
 
 ## Changes in 0.1.0-beta.74
@@ -1237,6 +1241,8 @@ writes no log file; send its console output.
 ## What has been verified
 
 Each claim below is a measurement, not an expectation.
+
+- **Merge gate (beta.74):** the release's own code (`d772e9147`) read 25,884 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 99 passed, 0 failed. Its first run found that a document named a test by a name it no longer had, which was fixed, and lost three UI tests to somebody using the desktop before it was stopped; the whole of both was run again. The movie file was read back with `ffmpeg` and Windows' own readers, picture for picture and sample for sample.
 
 - **Merge gate (beta.73):** each code merge since beta.72 (B894, the clip export, B1019) ran phase 1 with 0 failed, then the UI suite. The release's own code (`5ce34346d`) read 25,165 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 99 passed, 0 failed, 4 skipped. Its first gate run failed one test, which had found that the chosen sound mix was lost at a demo's second schema block; that was fixed and the whole gate run again. The clip export was run in the real viewer, by the command line and by `startmovie`: 9 seconds of a demo gave 540 pictures and 9.000 seconds of sound.
 

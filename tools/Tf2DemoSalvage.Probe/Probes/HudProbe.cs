@@ -152,6 +152,12 @@ public sealed class NoFonts : IVguiGdi
     public bool AddFontResource(string path) => false;
 
     /// <inheritdoc/>
+    public void RemoveFontResource(string path)
+    {
+        // It adds none.
+    }
+
+    /// <inheritdoc/>
     public bool FamilyExists(string family) => false;
 
     /// <inheritdoc/>

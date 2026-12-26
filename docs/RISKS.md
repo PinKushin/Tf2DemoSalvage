@@ -10289,8 +10289,8 @@ full-screen checks. That X is WinForms' own mark for a control whose paint threw
 **Cause:** `VguiSurfaceHost.BeginFrame` made a new `VguiFontManager` on every screen-size change, and the shared
 `GdiVgui` freed a font's DC, font and DIB (three objects) only on `Dispose`, so every resize kept a whole HUD font set.
 **Fix:** `VguiFontManager.ClearAllFonts` releases each `CWin32Font` (`IVguiGdi.DeleteFont`, the destructor's
-`DeleteDC`/`DeleteObject`) before the new set is made. Interpolated: `~CWin32Font` and a font reload that clears
-the old set are read from the shape of `vguimatsurface.dll`, not disassembled. **After:** peak 1,376, zero paint errors.
+`DeleteDC`/`DeleteObject`) before the new set is made. Interpolated then, read since: the reload keeps the handles, and
+taking them away too was B1060's crash. **After:** peak 1,376, zero paint errors.
 The crash log now carries the stack (`Program.cs`); the file logger keeps only type and message.
 
 ---
@@ -35252,7 +35252,22 @@ some point between the 2013 install and today, with no install in between to say
 league demo, whether its indices mean the 2013 table or today's cannot be told from the protocol. It
 needs either content snapshots from the years between or a dating signal inside the demo.
 
+### B380 2026-12-26: the same for 2009 to October 2013, except the hands of 2009 and 2010
+
+*Measured* (`docs/measurements/2026-12-26-hands-by-date.md`, 40 demos and two old installs): a demo from before Halloween 2013 gives the animations of the first-person hands
+by another list than today's, so a pistol taken out in May 2013 played the swing of a bat. `Data/sequence-eras-2011.txt` and `-2013.txt` hold those lists, and
+`SequenceEras.EraFor` picks by the protocol and, inside protocol 24, by whether the demo's schema has `CTFSpellBook`, which came with that Halloween.
+
+**The model is put in the demo's order, not the demo's numbers in the model's** (review 2, Gemini). `EntityModels.TranslateEraSequences`, below, ran at the draw, after the host had
+advanced the animation, asked whether it loops and fired its events by the untranslated number, and it translated a number the client's own prediction had written once too often. Now
+`StudioSequenceTable.InOrderOf` renumbers a model where it is loaded, for the host (`StudioModelFacts.NumberedAs`) and for the draw (`GameArchives.NumberedAs`), and nothing is
+translated. By the same code it holds for 2007 and 2008, whose animation events and pace were read by the wrong number until now; no 2007 or 2008 demo was looked at for that.
+**Still open**: the hands in demos of June 2009 to December 2010, whose lists no install we hold has; protocol 17, of which there is no demo.
+
 ### B380 FIXED 2026-09-11: an old demo's sequence numbers are translated into today's models, for 2007 and 2008
+
+*(How it is done was replaced on 2026-12-26, above: `EraSequenceTranslation`, `EntityModels.TranslateEraSequences` and `MomentScene.SequenceEra`, here and wherever this file names
+them, are gone.)*
 
 **The owner, looking at the result:** *"oooo seems good to be, the stick launcher isnt over the whole
 screen at least"*. That closes the symptom he reported, as he scoped it. Whether the 2008 launcher's
@@ -47893,7 +47908,8 @@ items** (`WeaponModels.Shipped`), on a player, on his corpse and on a spy's disg
 13 demos' lists; what is left after that is what the two ways below are for.
 
 **Settled in D303**: today's model for the same item by default, with its numbers translated where they differ (B380's open half); and, off by default, an old TF2 folder of
-the user's own, which also brings the animations the numbers belong to.
+the user's own (built: D303 point 2), which also brings the animations the numbers belong to. *Seen* 2026-12-26: the 2009 demo above at tick 3300 draws the
+flamethrower in the pyro's hands with the 2008 TF2's `tf` folder set, and the red letters without it.
 
 ## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); seven of `cp_snakewater_final1` hosted, the rest to be looked for
 
@@ -50935,6 +50951,66 @@ function. As the curve never reaches 0, whether a one-shot is too quiet to start
 
 *Tested*: values worked out from the disassembly in a separate program. *Measured* against TF2's own film of a flare gun across a room: within 7 percent, where
 before a shot could not be told from the room's hum (`docs/measurements/2026-12-25-sound-distance.md`). Nobody has listened to it. Sounds in a room lack its reverb (B1020).
+
+## B1060 — the viewer dies at the first voice after its window has changed size: a panel draws with a font that was given back (2026-12-26) — FIXED
+
+*Observed*, once, 2026-12-26 at 03:32:55, 12 seconds into the play of a `cp_granary` match: `AccessViolationException` in `GdiVgui.DrawGlyph` under `TfHudVoiceStatus.Paint`, exit 139. The run's log has
+its picture at 984, 1243, 1640 and 1243 wide before it, and the last thing it says is the first voice of the demo. The process ends; nothing is asked or saved.
+
+*Read here*: a font variable of a panel is set from its default once in the panel's life (`InternalInitDefaultValues`), and again only by a layout that names it. Our reload on a new screen size deleted
+every font and made **new handles**, so such a panel kept one to a deleted font, whose bitmap is freed memory. Letters already in the glyph cache hid it; the cache is new after a resize, so
+the next voice read the bitmap. Whether it crashed depended on whether that memory was still mapped. `TextFont` of the kill feed, `delta_item_font` and `player_name_font` are the same kind.
+
+*Read in the binary* (`vguimatsurface.dll` of 2026-12, x64): an `HFont` is an index into the manager's amalgams (`0x180091420`). `ClearAllFonts` (`0x180091090`) deletes every font and
+empties every amalgam (`0x180096ec0`, disassembled: the count of fonts at `+0x10` and both greatest sizes at `+0x40` to 0), **and leaves their number**, and its callers (`0x1800126b0`, `0x1800139c0`) clear the glyph pages first and have every scheme reload its fonts straight
+after, which fills the same handles (`ReloadFontGlyphs`). B428 had this down as interpolated from the shape of the DLL, and took the handles to go too.
+
+**Fixed**: one font manager for the surface's life, and a new screen size fills every scheme's handles again. A font that was given back now throws an exception that says so, instead of having its
+memory read. Tests, both seen to fail without the fix: `Frame_TheFirstVoiceAfterAResize_DrawsWithAFontThatStillIs`, `LoadScheme_AfterAResize_GivesTheSameHandlesAtTheNewSize`.
+*Observed in play*: the same demo from tick 640, where player 4 speaks, its window's size changed every two seconds. With the old handles and the new exception the viewer ends in
+`TfHudVoiceStatus.Paint`, the crash's own stack; with the fix it plays on to the end. TF2's `HudLayout.res` gives `HudVoiceStatus` no font.
+
+**A scheme's fonts are kept by its file, so another HUD must not come to the same surface** (review 1): it does not, B1062.
+
+**What is measured again after a new size**, and was not (each a divergence older than this bug): a font icon's rectangle, and every icon's file and rectangle from the scripts
+(`CHud::RefreshHudTextures`, `hud.cpp:804-872`, from `CBaseViewport::ReloadScheme`); a text's line breaks and dots whenever its font is set, the same handle too (`TextImage::SetFont`, `TextImage.cpp:289-293`).
+And `gHUD.ResetHUD()` ends the reload (`baseviewport.cpp:753`; `hud_msg.cpp:29-45`): every animation dropped, the elements reset, what they began run to its end. Without it the freeze panel stood on the
+screen after a resize, over a living player, since the layout names it visible. *Observed* 2026-12-26 on a snakewater match with a custom HUD, "YOU WERE KILLED BY %KILLERNAME%"; gone in the same play after.
+*Here*: the class panel, the match status with its timer and team bar, the KOTH timers, the flag panel, robot destruction, Pass Time's ball, training and the freeze panel. *Not here*, as a `Reset` of
+theirs is not ported: `CHudMessage` (`message.cpp:232`), the escort panels and the capture bar (`tf_hud_objectivestatus.cpp:121-134`), the control point icons, target ID, damage indicator, health, ammo,
+weapon selection, menu, close caption, hints, the stat panel, annotations, the win panels and the spectator's glows. The spectator bar's `Reset` is a viewport panel's, which `ResetHUD` does not reach.
+
+**While paused** a new size, or `cl_hud_minmode` turned, ends in the HUD's own pre-roll instead (D279, D275): the picture stays what it was, made for the new size. A new size in the very frame a
+pause begins, or the first after a seek has landed, is seen a frame late, since the hold is the last frame's (review 3): one frame is wrong. A movie's pictures keep the size of the first
+(`ViewerSession.Movie.cs`), so a window resized while one records reloads nothing; a HUD picked then is in the next picture whole, which only takes longer to make (*read here*, not tried).
+
+Tests: `Frame_AfterAResize_LeavesTheFreezePanelDown`, `Frame_AfterAResize_RunsWhatTheResetsBeginToItsEnd`, `Overlay_ANewSizeWhilePaused_KeepsWhatTheHudShowed`, `BeginFrame_TwoSchemes_FillsTheFontsOfBothAgain`, `BeginFrame_AHundredSizes_MakesNoMoreHandles`,
+`Frame_AfterAResize_MeasuresTheFontIconsAgain`, `Refresh_OtherScriptsAndABiggerFont_UpdatesWhatIsHeldAndAddsNothing`, `SetFont_TheSameHandleWithABiggerFont_MeasuresTheTextAgain`; each seen to fail. No test can show three of the resets missing: Pass Time's and the KOTH timers' index are reset by the scheme just applied, and
+robot destruction begins the animation the flag panel begins too.
+
+**No frame uses the fonts while a map read loads the HUD on its worker**: every HUD frame is built in `ViewerSession.RenderFrame`, which returns while `ReadingMap`, and a scrub's in
+`ViewerPresenter.ShowMoment`, which does too.
+
+**In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
+
+## B1062 — a HUD chosen from the menu is not drawn until the window changes size (2026-12-26) — FIXED
+
+*Read here*: `VguiHud.Stale` loads the HUD again for a new screen size and for `cl_hud_minmode`, and for nothing else, so a choice changed the files the HUD would read and no frame read them. After a
+resize it was half the new HUD: the new layout over the old panels, the first HUD's icons, its uploaded textures and its font files.
+
+*Read in the binary* (`vgui2.dll` of 2026-12, x64): TF2 has no way to change its HUD but a restart. `LoadSchemeFromFileEx` (`0x18000e6e0`) never reads a loaded scheme again, `hud_reloadscheme` included; it
+refills its glyphs. Only `ReloadSchemes` (`0x18000f460`) reads the files, a developer's key (`Frame.cpp:2164-2173`), and no reload adds an icon (`hud.cpp:825`).
+
+**Fixed**: the frame after a choice starts the HUD anew, as a restart would: surface, fonts, icons, layout, scripts and textures. The first HUD's fonts and font files are given back to Windows, since two HUDs may
+have one face in two files. What was on it, the chat and the kill feed, is heard again by the HUD's own pre-roll (D275), as far back as that reaches. A choice made during a seek waits for its landing, and
+until then the first HUD reads its own files.
+Tests: `Overlay_AfterAnotherHudIsChosen_IsWhollyThatHudWithTheSameChatAndFeed`, `Overlay_AHudChosenDuringASeek_WaitsForTheLanding`, seen to fail in each of their parts. No test reaches the textures the
+first HUD had on the device (`_vguiResolverDevice`), which needs one; the play below did.
+*Observed* 2026-12-26 on a snakewater match: the stock HUD, then another picked from the menu, whole in the picture ten seconds later with the kill still in its feed; then the window enlarged, where its
+fonts, icons, chat and control points have the new size. The stock HUD enlarged alike is right too. Not seen: a kill's weapon icon after a resize, none fell in the pictures.
+
+**What it takes**: the picture stands still for as long as a seek there does, since the pre-roll runs in that one frame: 5.3 seconds once on a fully loaded machine, 4.3 of them the pre-roll
+(`docs/measurements/2026-12-26-hud-text-measured-again.md`).
 
 ## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
 

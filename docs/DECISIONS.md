@@ -8392,6 +8392,10 @@ Why the paths matter more than the links, and how to fold without breaking them:
 
 ## D160 — an old demo's sequence numbers are translated into today's models by NAME, from the era's own sequence lists (2026-09-10)
 
+**Amended 2026-12-26 (B380), in the way and not in the aim.** The lists are as decided; what is done with them turned round: today's model is put in the
+demo's order where it is loaded, and no number is translated. A number translated at the draw had already been read by the host, and one the client's own
+prediction wrote was translated too. The assistant's choice, after three reviews found it; the owner was asleep.
+
 **The problem (B380).** A networked `m_nSequence` is an index into the model the recording client had
 loaded. Valve re-ordered some models' sequence tables after 2008: the sticky launcher gained a `ref` at
 index 0, so the 2008 demo's `draw` (2) plays as today's `fire`. The engine resolves the index against
@@ -12731,8 +12735,11 @@ default"*.
 
 **In force** (TF2 itself does neither: it draws the ERROR sign).
 1. By default today's files: the model today's item list names for the same item, and where a weapon's animations are numbered otherwise, their numbers translated (B380).
-   What a user sees without an old folder is what is tested and described, on the owner's machine too. *Built so far*: worn items (B1041). *To build*: weapons.
-2. *To build*: a setting, off by default, that names an old TF2 folder. Its models are used where today's TF2 lacks the name, for a demo's own look in its time.
+   What a user sees without an old folder is what is tested and described, on the owner's machine too. *Built so far*: worn items (B1041), and the numbers of
+   every demo but the hands of 2009 and 2010 (B380). *To build*: the weapons' own models.
+2. A setting, off by default, that names an old TF2 folder. Its models are used where today's TF2 lacks the name, for a demo's own look in its time. *Built*:
+   `cl_old_game_folder`, *File > Old TF2 folder for old demos* (`GameArchives.WithOldModels`; `docs/ABOVE-VALVE.md`). A model both have is still today's, so
+   it is not yet the look of its time throughout. *Not built*: reading `.gcf` archives.
 
 **Not the owner's decision, and not to be read as one**: the assistant will not upload Valve's model files, or build a download of them, since Valve has given no leave
 to pass them on. The owner holds the other view: *"i told you archive was ok, and that the fact the whole archives are up means we should be good"*. So nothing is

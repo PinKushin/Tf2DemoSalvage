@@ -150,8 +150,10 @@ public sealed class MovieRecorderTests
     {
         Directory.CreateDirectory(Path.Combine(_folder, blocked));
 
-        Should.Throw<UnauthorizedAccessException>(() => Start("one", MovieFiles.Avi | MovieFiles.Tga | MovieFiles.Wav, out _));
+        // Windows says a folder may not be opened so, Linux that it is there.
+        Exception why = Should.Throw<Exception>(() => Start("one", MovieFiles.Avi | MovieFiles.Tga | MovieFiles.Wav, out _));
 
+        (why is UnauthorizedAccessException or IOException).ShouldBeTrue(why.ToString());
         Directory.GetFiles(_folder).ShouldBeEmpty();
     }
 

@@ -333,9 +333,10 @@ public sealed class GameContent
     /// <summary>Opens the install, reporting whatever it could not find.</summary>
     /// <param name="folder">The <c>tf</c> folder, or null when none was located.</param>
     /// <param name="loggers">Where each piece reports itself, by category (D83).</param>
+    /// <param name="oldFolder">A user's own old <c>tf</c> folder, for models <paramref name="folder"/> lacks (D303); null for none.</param>
     /// <returns>The install, which is never null and answers "cannot say" when empty.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="loggers"/> is null.</exception>
-    public static GameContent Open(string? folder, ILoggerFactory loggers)
+    public static GameContent Open(string? folder, ILoggerFactory loggers, string? oldFolder = null)
     {
         ArgumentNullException.ThrowIfNull(loggers);
 
@@ -344,7 +345,18 @@ public sealed class GameContent
 
         assets.LogInformation("{Message}", $"game folder: {folder ?? "not found"}");
 
-        GameArchives archives = GameArchives.Open(folder);
+        // Asked of a config's own words too, so the folder above `tf` does there what it does in the menu.
+        string? old = oldFolder is null ? null : SteamInstall.AsOldGameFolder(oldFolder);
+        GameArchives archives = GameArchives.Open(folder).WithOldModels(old);
+
+        if (old is not null)
+        {
+            assets.LogInformation("{Message}", $"old game folder: {old}");
+        }
+        else if (oldFolder is not null)
+        {
+            assets.LogWarning("{Message}", $"old game folder not used: {oldFolder} holds no models folder and no _dir.vpk file");
+        }
 
         assets.LogInformation(
             "{Message}",

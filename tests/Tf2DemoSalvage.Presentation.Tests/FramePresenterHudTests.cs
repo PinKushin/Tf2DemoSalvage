@@ -90,7 +90,7 @@ public sealed class FramePresenterHudTests
 
             Frames = new FramePresenter(models, moment, Moments, sound, NullLogger.Instance, NullLogger.Instance);
             Frames.AttachHud(new HudWindow(
-                new FpsPanelTests.SolidGdi(),
+                Gdi,
                 () => Game,
                 static () => "cp_test",
                 tick =>
@@ -115,6 +115,12 @@ public sealed class FramePresenterHudTests
                 static () => null,
                 () => Spectating));
         }
+
+        /// <summary>The picture's size.</summary>
+        public (int Wide, int Tall) Size { get; set; } = (1280, 720);
+
+        /// <summary>What the HUD's fonts are made through.</summary>
+        public FpsPanelTests.SolidGdi Gdi { get; } = new();
 
         /// <summary>The install the window hands the HUD: one with no archives, or none once a test clears it.</summary>
         public GameContent? Game { get; set; }
@@ -219,7 +225,7 @@ public sealed class FramePresenterHudTests
                 demo.Run(tick, playing: true);
             }
 
-            return Frames.BuildOverlay(new OverlayFrame(Demo, null, "cp_test", tick, 1280, 720, new CrosshairSettings(), 0, false, 0.016d, reversing, policy), null);
+            return Frames.BuildOverlay(new OverlayFrame(Demo, null, "cp_test", tick, Size.Wide, Size.Tall, new CrosshairSettings(), 0, false, 0.016d, reversing, policy), null);
         }
 
         /// <summary>A seek: the transport jumps, so the move is a skip (D221).</summary>
@@ -1552,6 +1558,172 @@ public sealed class FramePresenterHudTests
 
         static List<(string Text, int Alpha)> Drawn(Window window) =>
             [.. window.Frames.Hud.ShouldNotBeNull().Chat.History.FadedRuns().Where(run => run.Alpha > 0)];
+    }
+
+    /// <summary>
+    /// **A HUD chosen while a demo plays is the HUD of the next frame** (B1062), wholly: its scheme's fonts, its icons and none of the first one's, and
+    /// what the first one had on it, a chat line in its fade and a line of the kill feed. TF2 starts anew for it. The first one's fonts and font
+    /// files are given back to Windows.
+    /// </summary>
+    [Test]
+    public void Overlay_AfterAnotherHudIsChosen_IsWhollyThatHudWithTheSameChatAndFeed()
+    {
+        int target = Timeline.FirstTick + 300;
+        Window window = Watched(target, NamedHud("first"));
+
+        VguiHud before = window.Frames.Hud.ShouldNotBeNull();
+        Has(before).ShouldBe(["font first", "icon first"], "the control");
+        List<(string Text, int Alpha)> chat = Drawn(before);
+        chat.ShouldHaveSingleItem().Text.ShouldContain("hi");
+        (string, float)[] feed = Feed(before);
+        feed.Length.ShouldBe(1);
+        window.Gdi.Files.ShouldHaveSingleItem().ShouldContain("first");
+        int fonts = window.Gdi.Held;
+        fonts.ShouldBeGreaterThan(0);
+        window.Overlay(target);
+        window.Frames.Hud.ShouldBeSameAs(before, "the control: with the same choice it is the same HUD");
+
+        window.Game!.ChosenHud = NamedHud("second");
+        window.Overlay(target);
+
+        VguiHud after = window.Frames.Hud.ShouldNotBeNull();
+        Has(after).ShouldBe(["font second", "icon second"]);
+        Drawn(after).ShouldBe(chat);
+        Feed(after).ShouldBe(feed);
+        window.Gdi.Files.ShouldHaveSingleItem().ShouldContain("second");
+        window.Gdi.Held.ShouldBe(fonts, "the first one's are given back");
+        int preRolls = window.Frames.HudPreRolls;
+        window.Overlay(target);
+        window.Frames.Hud.ShouldBeSameAs(after);
+        window.Frames.HudPreRolls.ShouldBe(preRolls, "once");
+
+        static string[] Has(VguiHud hud) =>
+        [
+            .. new[] { "first", "second" }.Where(name => hud.Viewport.Context!.GetFont(name, proportional: true) is not null).Select(static name => "font " + name),
+            .. new[] { "first", "second" }.Where(name => hud.Viewport.Icons!.GetIcon(name) is not null).Select(static name => "icon " + name),
+        ];
+
+        static List<(string Text, int Alpha)> Drawn(VguiHud hud) => [.. hud.Chat.History.FadedRuns().Where(run => run.Alpha > 0)];
+
+        static (string, float)[] Feed(VguiHud hud) => [.. hud.DeathNotice.Notices.Select(static notice => (notice.Icon, notice.CreationTime))];
+    }
+
+    /// <summary>A HUD chosen while a seek runs waits for its landing: the seek's pre-roll is the first one's, which a frame between shows from its own files.</summary>
+    [Test]
+    public void Overlay_AHudChosenDuringASeek_WaitsForTheLanding()
+    {
+        int target = Timeline.FirstTick + 1500;
+        Window window = new(hud: NamedHud("first"));
+        window.Overlay(Timeline.FirstTick);
+        VguiHud before = window.Frames.Hud.ShouldNotBeNull();
+        window.Frames.SkipsAcrossFrames = true;
+        window.Seek(target);
+        window.Game!.ChosenHud = NamedHud("second");
+        int frames = 0;
+
+        while (window.Frames.Skipping)
+        {
+            window.Frames.Hud.ShouldBeSameAs(before, $"{frames} frames on");
+            before.Viewport.Context!.Read!("resource/second.ttf").ShouldBeNull("it reads its own files");
+            window.Step(0.016f, () => window.Overlay(target));
+            frames++;
+        }
+
+        frames.ShouldBeGreaterThan(4, "the control: the seek was spread");
+        window.Overlay(target);
+        window.Frames.Hud.ShouldNotBeNull().Viewport.Context!.GetFont("second", proportional: true).ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// **A paused frame stays the picture it was when the window changes size** (D279, B1060): a new size's `ResetHUD` takes down the freeze panel,
+    /// which only its event puts up, so a paused HUD is made again as a seek to its tick would. Playing, the panel goes, as in TF2.
+    /// </summary>
+    /// <param name="paused">Whether the viewer is paused.</param>
+    /// <param name="minMode">Whether `cl_hud_minmode` is turned rather than the size changed; known a frame late.</param>
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Overlay_ANewSizeWhilePaused_KeepsWhatTheHudShowed(bool paused, bool minMode)
+    {
+        int target = Timeline.FirstTick + 800;
+        Window window = Watched(target, SchemeHud());
+        window.ViewerPaused = paused;
+        window.Overlay(target);
+        window.Frames.Hud.ShouldNotBeNull().FreezePanel.Visible.ShouldBeTrue("the control: its event put it up");
+        int preRolls = window.Frames.HudPreRolls;
+
+        if (minMode)
+        {
+            window.ClientConVars = static name => name == "cl_hud_minmode" ? "1" : null;
+        }
+        else
+        {
+            window.Size = (1920, 1080);
+        }
+
+        window.Overlay(target);
+        if (minMode)
+        {
+            window.Overlay(target);
+        }
+
+        window.Frames.Hud.FreezePanel.Visible.ShouldBe(paused);
+        window.Frames.HudPreRolls.ShouldBe(preRolls + (paused ? 1 : 0));
+        window.Overlay(target);
+        window.Frames.HudPreRolls.ShouldBe(preRolls + (paused ? 1 : 0), "once");
+    }
+
+    /// <summary>
+    /// A demo watched from its start to a tick, a frame a tick: a chat line, a line of the kill feed and the freeze panel up. This demo's events are at a
+    /// curtime of 0, so the feed keeps its line for the first six seconds alone.
+    /// </summary>
+    private static Window Watched(int target, string hud)
+    {
+        byte[] line = [0, .. "hi\0"u8, 1];
+        DemoMoments whole = WithMessagesAt(
+            (target - 200, [new UserMessage(SceneUserMessage.SayText, "SayText", line.Length * 8, Body: line)]),
+            (target - 100,
+            [
+                new GameEventListMessage(
+                [
+                    new GameEventDefinition(1, "special_score", [new GameEventField("player", GameEventValueType.Short)]),
+                    new GameEventDefinition(2, "show_freezepanel", [new GameEventField("killer", GameEventValueType.Short)]),
+                ]),
+                new GameEventMessage(1, "special_score", new Dictionary<string, object?> { ["player"] = (short)1 }),
+                new GameEventMessage(2, "show_freezepanel", new Dictionary<string, object?> { ["killer"] = (short)1 }),
+            ]));
+        Window window = new(whole, hud: hud) { PlaysFrames = true };
+
+        for (int tick = whole.FirstTick; tick <= target; tick++)
+        {
+            window.Wall = (tick - whole.FirstTick) * (double)whole.IntervalPerTick;
+            window.Play(tick);
+            window.Overlay(tick);
+        }
+
+        return window;
+    }
+
+    /// <summary>A HUD with a font, a font file and an icon of its name.</summary>
+    private static string NamedHud(string name)
+    {
+        string folder = SchemeHud("named-" + name);
+        System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder, "scripts"));
+        System.IO.File.WriteAllText(
+            System.IO.Path.Combine(folder, "resource", "ClientScheme.res"),
+            $$"""
+            Scheme
+            {
+                Colors { } Borders { }
+                Fonts { "{{name}}" { "1" { "name" "Tahoma" "tall" "12" } } }
+                CustomFontFiles { "1" "resource/{{name}}.ttf" }
+            }
+            """);
+        System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "resource", name + ".ttf"), []);
+        System.IO.File.WriteAllText(
+            System.IO.Path.Combine(folder, "scripts", "hud_textures.txt"),
+            $$""" "sprites/640_hud" { TextureData { "{{name}}" { "font" "{{name}}" "character" "a" } } } """);
+        return folder;
     }
 
     /// <summary>

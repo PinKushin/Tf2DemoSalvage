@@ -253,6 +253,11 @@ public sealed class ParentedPropPlacementTests
                 // `RagdollProps`' worn items alone. Every other prop with an item carries it as `ItemDefinitionIndex` and `Econ`.
                 nameof(SceneProp.GibItem),
 
+                // **`WearerClass`, whose of an item's models that copy draws** (B1041): `RagdollProps`' worn items alone, since a corpse is
+                // on no list of players. Null everywhere else is "ask the player it is attached to", which `WeaponPropModels` does; a player,
+                // a viewmodel's three, a shell, a bolt, a shield and the load-set prop are no worn item and are never asked.
+                nameof(SceneProp.WearerClass),
+
                 // **A weapon's extra-wearable handles** (B69 part 4): only `DemoHost` has the entity that networks
                 // `m_hExtraWearable`/`m_hExtraWearableViewModel`. A player's prop is no weapon; `ViewmodelScene`'s three are
                 // not the items `EconParticleItems` reads; null is "names none", which is what each of them is.

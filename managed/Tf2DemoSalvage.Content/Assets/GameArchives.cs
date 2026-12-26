@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 
+using Tf2DemoSalvage.Core.Diagnostics;
+
 namespace Tf2DemoSalvage.Content.Assets;
 
 /// <summary>
@@ -237,15 +239,95 @@ public sealed class GameArchives
         }
 
         sources.Add((root, null));
-        return new GameArchives([.. sources, .. _sources]);
+        return new GameArchives([.. sources, .. _sources]) { _old = _old };
+    }
+
+    /// <summary>This search path with a user's own old TF2 behind it, asked only for models today's TF2 lacks (B1041, D303).</summary>
+    /// <param name="folder">The old <c>tf</c> folder, or null for none.</param>
+    /// <returns>The view; one that finds nothing more when there is no such folder.</returns>
+    /// <remarks>
+    /// Above the engine, which has one install. Under `models/` and `materials/models/` alone, so nothing else that is meant to be absent
+    /// appears; and never a part of a model today's TF2 has, whose hull or strips of another build would not fit it. A HUD's view
+    /// (<see cref="WithHud"/>) has none of it. The archives and loose files of the folder and of the `hl2` beside it, whatever the folder
+    /// is called: the copy's own gameinfo.txt would name its places by the `tf` it once was in, and could name any folder.
+    /// </remarks>
+    public GameArchives WithOldModels(string? folder)
+    {
+        if (folder is null)
+        {
+            return this;
+        }
+
+        List<(string Path, VpkArchive? Archive)> old = [];
+
+        foreach (string root in (string[])[folder, Path.Join(folder, "..", "hl2")])
+        {
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            foreach (string archive in ArchivesIn(root))
+            {
+                try
+                {
+                    old.Add((archive, VpkArchive.Open(archive)));
+                }
+                catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    // A damaged archive costs its content, not the viewer — as in Open.
+                    DecodeLog.Lost("assets", $"opening {archive} of the old TF2", failure);
+                }
+            }
+
+            old.Add((root, null));
+        }
+
+        return new(_sources) { _held = _held, SequenceOrder = SequenceOrder, _old = old };
+    }
+
+    /// <summary>The archives directly in a folder, by name.</summary>
+    /// <param name="folder">A folder that is there.</param>
+    /// <returns>Each `*_dir.vpk`; none for a folder the user may not list, which the default options pass over and a bare call throws on.</returns>
+    public static IEnumerable<string> ArchivesIn(string folder) =>
+        Directory.EnumerateFiles(folder, "*_dir.vpk", new EnumerationOptions()).Order(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The old game's places; empty with none.</summary>
+    private List<(string Path, VpkArchive? Archive)> _old = [];
+
+    /// <summary>Whether a file today's TF2 lacks may come from the old folder; <paramref name="path"/> has forward slashes.</summary>
+    private bool MayBeOld(string path)
+    {
+        if (path.StartsWith("materials/models/", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!path.StartsWith("models/", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        int dot = path.IndexOf('.', path.LastIndexOf('/') + 1);
+
+        return Search(_sources, (dot < 0 ? path : path[..dot]) + ".mdl", 1, out _, null) is null;
     }
 
     /// <summary>This search path with files above it that are held in memory: what the engine writes under `materials/temp` (B964).</summary>
     /// <param name="files">Their bytes by path, forward slashes.</param>
     /// <returns>The view.</returns>
-    public GameArchives With(IReadOnlyDictionary<string, byte[]> files) => new(_sources) { _held = files };
+    public GameArchives With(IReadOnlyDictionary<string, byte[]> files) => new(_sources) { _held = files, _old = _old };
 
     private IReadOnlyDictionary<string, byte[]>? _held;
+
+    /// <summary>This search path for a demo of an older TF2: the same files, their models' animations numbered as they were then (B380).</summary>
+    /// <param name="order">A model's list of that time by its path, null for one that did not differ; null for a demo of today's.</param>
+    /// <returns>The view; this one for null.</returns>
+    public GameArchives NumberedAs(Func<string, IReadOnlyList<EraSequence>?>? order) =>
+        order is null ? this : new(_sources) { _held = _held, _old = _old, SequenceOrder = order };
+
+    /// <summary>A model's animations as the open demo numbers them (<see cref="NumberedAs"/>); null reads every one as today's file has it.</summary>
+    public Func<string, IReadOnlyList<EraSequence>?>? SequenceOrder { get; private init; }
 
     /// <summary>A loose file's full path, or null when <paramref name="path"/> is rooted or resolves outside <paramref name="folder"/> (D32).</summary>
     /// <remarks>
@@ -502,7 +584,16 @@ public sealed class GameArchives
             return inMemory;
         }
 
-        foreach ((string folder, VpkArchive? archive) in _sources)
+        return Search(_sources, path, most, out length, into)
+            ?? (_old.Count > 0 && MayBeOld(path) ? Search(_old, path, most, out length, into) : null);
+    }
+
+    private byte[]? Search(
+        List<(string Path, VpkArchive? Archive)> sources, string path, int most, out long length, Func<int, byte[]>? into)
+    {
+        length = 0;
+
+        foreach ((string folder, VpkArchive? archive) in sources)
         {
             try
             {

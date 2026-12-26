@@ -1,4 +1,4 @@
-# Sequence lists from older TF2 installs, for translating an old demo's m_nSequence (B380, D160).
+# Sequence lists from older TF2 installs, the order an old demo's m_nSequence counts in (B380, D160).
 #
 # A networked sequence number is an index into the model the RECORDING client loaded, merged with
 # its included models (virtualmodel_t::AppendSequences, studio_virtualmodel.cpp:142). Valve later
@@ -10,13 +10,37 @@
 # out because m_nSequence is not in a player's send table. Regenerate if today's content changes.
 #
 #   protocol <demo network protocol> <era>   which era a demo's header selects
+#   ... until <server class>                 ... unless its schema has the class, which came with or before the change
 #   era <name>                                starts that era's model lines
 #   <model path> TAB <label:activity> ...     one line per model, fields tab-separated
+#
+# 2011 and 2013 have a file each beside this one. How each protocol was dated: docs/measurements/2026-12-26-hands-by-date.md.
 
 protocol 11 2007
 protocol 14 2008
+protocol 15 2010
+protocol 16 2011
+# No demo of protocol 17 is held; the change lies between 16 and 18.
+protocol 17 2011
+protocol 18 2013
+protocol 19 2013
+# No demo of 20 either; 19 and 21 agree.
+protocol 20 2013
+protocol 21 2013
+protocol 22 2013
+protocol 23 2013
+# The spellbook came with Halloween 2013, and the hands' new list with it or up to twelve days before: 17 October has neither, 30 October both.
+protocol 24 2013 until CTFSpellBook
 
-# TF2 build 3258, 9 October 2007 — F:\tf2-builds\tf2-2007 (tf2-2007-launch.zip).
+# June 2009 to December 2010, of which no install is held. These four stood as in June 2011: each number seen in seven demos is of that list. The other hands
+# did not (the soldier's shovel is drawn on 7 in April 2010, 10 in June 2011), and theirs is not known.
+era 2010
+models/weapons/c_models/c_medic_arms.mdl	c_medic_arms:	bs_draw:ACT_MELEE_VM_DRAW	bs_idle:ACT_MELEE_VM_IDLE	bs_swing_a:ACT_MELEE_VM_HITCENTER	bs_swing_b:ACT_MELEE_VM_HITCENTER	bs_swing_c:ACT_MELEE_VM_SWINGHARD	sg_draw:ACT_PRIMARY_VM_DRAW	sg_idle:ACT_PRIMARY_VM_IDLE	sg_fire:ACT_PRIMARY_VM_PRIMARYATTACK	sg_reload:ACT_PRIMARY_VM_RELOAD	layer_idlenoise:	draw:ACT_SECONDARY_VM_DRAW	idle:ACT_SECONDARY_VM_IDLE	fire_on:ACT_SECONDARY_ATTACK_STAND_PREFIRE	fire_loop:ACT_SECONDARY_VM_PRIMARYATTACK	fire_off:ACT_SECONDARY_ATTACK_STAND_POSTFIRE	melee_allclass_draw:ACT_MELEE_ALLCLASS_VM_DRAW	melee_allclass_idle:ACT_MELEE_ALLCLASS_VM_IDLE	melee_allclass_swing:ACT_MELEE_ALLCLASS_VM_HITCENTER
+models/weapons/v_models/v_knife_spy.mdl	draw:ACT_VM_DRAW	idle:ACT_VM_IDLE	stab_a:ACT_VM_HITCENTER	stab_b:ACT_VM_HITCENTER	stab_c:ACT_VM_HITCENTER	backstab:ACT_VM_SWINGHARD	backstab_up:ACT_BACKSTAB_VM_UP	backstab_down:ACT_BACKSTAB_VM_DOWN	backstab_idle:ACT_BACKSTAB_VM_IDLE	stun:ACT_MELEE_VM_STUN
+models/weapons/v_models/v_scattergun_scout.mdl	draw:ACT_VM_DRAW	idle:ACT_VM_IDLE	fire:ACT_VM_PRIMARYATTACK	reload_start:ACT_RELOAD_START	reload_loop:ACT_VM_RELOAD	reload_end:ACT_RELOAD_FINISH
+models/weapons/v_models/v_stickybomb_launcher_demo.mdl	idle:ACT_VM_IDLE	fire:ACT_VM_PRIMARYATTACK	draw:ACT_VM_DRAW	autofire:ACT_VM_PULLBACK	reload_start:ACT_RELOAD_START	reload_loop:ACT_VM_RELOAD	reload_end:ACT_RELOAD_FINISH
+
+# TF2 build 3258, 9 October 2007 (tf2-2007-launch.zip).
 era 2007
 models/buildables/teleporter_light.mdl	layer_direction:	running:ACT_OBJ_RUNNING
 models/weapons/v_models/v_bat_scout.mdl	idle:ACT_VM_IDLE	draw:ACT_VM_DRAW	swingMiss:ACT_VM_HITCENTER	holster_idle:ACT_VM_IDLE_LOWERED	holster:ACT_IDLE_TO_LOWERED	unholster:ACT_VM_LOWERED_TO_IDLE
@@ -29,7 +53,7 @@ models/weapons/v_models/v_shovel_soldier.mdl	ref:	draw:ACT_VM_DRAW	idle:ACT_VM_I
 models/weapons/v_models/v_stickybomb_launcher_demo.mdl	idle:ACT_VM_IDLE	fire:ACT_VM_PRIMARYATTACK	draw:ACT_VM_DRAW	autofire:ACT_VM_PULLBACK	reload_start:ACT_RELOAD_START	reload_loop:ACT_VM_RELOAD	reload_end:ACT_RELOAD_FINISH
 models/weapons/v_models/v_wrench_engineer.mdl	idle_tap:ACT_VM_IDLE	draw:ACT_VM_DRAW	swing:ACT_VM_HITCENTER
 
-# TF2 build 3420, 19 March 2008 — F:\tf2-builds\tf2-2008 (tf2-retail-2008.zip). Identical to 2007.
+# TF2 build 3420, 19 March 2008 (tf2-retail-2008.zip). Identical to 2007.
 era 2008
 models/buildables/teleporter_light.mdl	layer_direction:	running:ACT_OBJ_RUNNING
 models/weapons/v_models/v_bat_scout.mdl	idle:ACT_VM_IDLE	draw:ACT_VM_DRAW	swingMiss:ACT_VM_HITCENTER	holster_idle:ACT_VM_IDLE_LOWERED	holster:ACT_IDLE_TO_LOWERED	unholster:ACT_VM_LOWERED_TO_IDLE

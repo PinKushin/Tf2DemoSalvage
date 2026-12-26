@@ -58,6 +58,28 @@ public sealed class VguiTextImageConformanceTests
         text.Text.ShouldBe("#Missing");
     }
 
+    /// <summary>
+    /// `SetFont` (TextImage.cpp:289-293) has the text measured again even for the handle it had: a scheme applied again after a new screen size gives
+    /// the same handle, filled with a bigger font.
+    /// </summary>
+    [Test]
+    public void SetFont_TheSameHandleWithABiggerFont_MeasuresTheTextAgain()
+    {
+        VguiTextImage text = new(Font);
+        TextRecorder surface = new();
+        text.SetText("abcd", null);
+        text.SetSize(50, 100);
+        text.Paint(surface);
+        surface.Glyphs.Count.ShouldBe(4, "the control: it fits at the first size");
+        surface.Glyphs.Clear();
+
+        surface.Glyph = (18, 24);
+        text.Font = Font;
+        text.Paint(surface);
+
+        surface.Glyphs.ShouldBe(["a@0,0", ".@20,0", ".@24,0", ".@28,0"]);
+    }
+
     private static List<string> Painted(string value, int x = 0, int y = 0, int drawWidth = 1000, bool wrap = false)
     {
         VguiTextImage text = new(Font) { Wrap = wrap };
