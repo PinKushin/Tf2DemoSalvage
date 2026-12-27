@@ -279,6 +279,12 @@ public sealed partial class DemoHost : IDisposable
     public ServerConVars ConVars { get; private set; } = new();
 
     /// <summary>
+    /// Which read of the demo last set `sv_cheats`, counted from its start, or 0 for none: the watcher sets it too, so when each did
+    /// decides (B1071). The same for every host that has read as far.
+    /// </summary>
+    public int CheatsSetAt { get; private set; }
+
+    /// <summary>
     /// `modelinfo->GetModelIndex( name ) != -1` (<see cref="ModelPrecache.Names"/>): the client makes no entity of its own of a model the server has
     /// not precached (`C_BaseEntity::InitializeAsClientEntity`, `c_baseentity.cpp:1130-1143`).
     /// </summary>
@@ -1477,6 +1483,25 @@ public sealed partial class DemoHost : IDisposable
     /// <remarks>ponytail: one place for them all, and coming back to that room counts as never having left. Few demos set one again after their opening.</remarks>
     public (RecordedRoomConVars Values, (float X, float Y, float Z) From)? RoomSet { get; private set; }
 
+    /// <summary>What the server sets, heard by every reader. One instance between two sets, which a reader asking every frame relies on (B848).</summary>
+    private void SetConVars(SetConVarMessage conVars, DemoCommand command)
+    {
+        _conVars.Apply(conVars);
+        ConVars = _conVars.Snapshot();
+        HudHeard.Add(ReadAt(command), ConVars);
+
+        if (conVars.Variables.Any(static one => string.Equals(one.Key, CheatsConVar, StringComparison.Ordinal)))
+        {
+            CheatsSetAt = _reads;
+        }
+
+        // The list reads the same instance (prediction keys its movement convars on it), handed over as read.
+        if (Entities is { } reading)
+        {
+            reading.ConVars = ConVars;
+        }
+    }
+
     /// <summary>One command: `dem_datatables` builds the schema; any other is its messages, in order.</summary>
     private void Process(DemoCommand command)
     {
@@ -1616,6 +1641,10 @@ public sealed partial class DemoHost : IDisposable
                     Entities.IntervalPerTick = IntervalPerTick;
                 }
 
+                // `CBaseClientState::ProcessServerInfo` (`0x18006ad70`, *decompiled*) sets `sv_skyname` to the message's sky, past its
+                // checks; a `net_SetConVar` after it has the last word (B1066). A player's recording of his own game sends no other.
+                SetConVars(new SetConVarMessage([new("sv_skyname", info.Skybox)]), command);
+
                 return;
 
             case FixAngleMessage { IsRelative: false } fix:
@@ -1647,18 +1676,8 @@ public sealed partial class DemoHost : IDisposable
                 break;
 
             case SetConVarMessage conVars:
-                // `CBaseClientState::ProcessSetConVar` sets each value as the message is read. One instance between two
-                // messages, which a reader asking every frame relies on (B848).
-                _conVars.Apply(conVars);
-                ConVars = _conVars.Snapshot();
-                HudHeard.Add(ReadAt(command), ConVars);
-
-                // The list reads the same instance (prediction keys its movement convars on it), handed over as read.
-                if (Entities is { } reading)
-                {
-                    reading.ConVars = ConVars;
-                }
-
+                // `CBaseClientState::ProcessSetConVar` sets each value as the message is read.
+                SetConVars(conVars, command);
                 break;
 
             // `CHudControlPointIcons::FireGameEvent` as the event is read: the local player's touches only (:874-891).

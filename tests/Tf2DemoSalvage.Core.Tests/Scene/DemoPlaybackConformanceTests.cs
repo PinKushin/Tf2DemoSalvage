@@ -422,6 +422,33 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// The server's `sv_cheats` is known by the read that set it, and the host a jump lands on names the same one (B1071): the walk's, which
+    /// read the demo for itself, and a snapshot's on the way back. So neither looks like another set.
+    /// </summary>
+    [Test]
+    public async Task CheatsSetAt_ForwardOverTheWalksSnapshotAndBack_IsTheSameRead()
+    {
+        List<DemoCommand> commands = SyntheticDemo.Synced(Demo(2));
+        commands.Insert(
+            commands.FindIndex(static command => command.Type == DemoCommandType.SyncTick),
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, new SetConVarMessage([new KeyValuePair<string, string>("sv_cheats", "1")])));
+        using DemoPlayback sought = new(
+            commands, SyntheticDemo.DefaultProtocol, new ClientInterp(), _ => new ClientEntityList(_ => false, SweptTrack.Facts.FactsOf), snapshotSeconds: 0);
+        await sought.WalkAhead().ConfigureAwait(false);
+        Opening(sought, new Random(2));
+        (int setAt, DemoHost before) = (sought.Host.CheatsSetAt, sought.Host);
+        setAt.ShouldBeGreaterThan(0);
+        int near = sought.Host.PlaybackTick, target = (near + LastTick(Demo(2))) / 2;
+
+        sought.Seek(target, 0.01, Drawn).ShouldBeTrue();
+        sought.Host.ShouldNotBeSameAs(before, "the control: it landed on another host");
+        sought.Host.CheatsSetAt.ShouldBe(setAt);
+
+        sought.Seek(near, 0.01, Drawn).ShouldBeTrue();
+        sought.Host.CheatsSetAt.ShouldBe(setAt);
+    }
+
+    /// <summary>
     /// D284: while the walk has yet to reach a jump's target, the jump waits with the host untouched (the viewer draws
     /// the demo meanwhile), and once the walk comes within a spacing of the target it lands from the walk's latest
     /// snapshot, short of the one a finished walk would give.

@@ -2313,7 +2313,7 @@ public sealed class ViewerSessionTests
         commands[commands.FindIndex(static command => command.Type == DemoCommandType.Packet)] = Core.Tests.SyntheticDemo.Packet(
             Core.Tests.SyntheticDemo.DefaultProtocol,
             0,
-            Core.Tests.SyntheticPlayer.ServerInfo(0.015f, playerSlot: 32) with { MapHash = Content.Bsp.BspMapChecksum.OfMap(map).Md5 });
+            Core.Tests.SyntheticPlayer.ServerInfo(0.015f, playerSlot: 32) with { MapHash = Content.Bsp.BspMapChecksum.OfMap(map).Md5, Skybox = "sky_a" });
         recorded = DemoWriter.Write(DemoHeader.Parse(recorded.AsSpan(0, DemoHeader.SizeBytes)), commands);
         await File.WriteAllBytesAsync(Path.Combine(_folder, "maps", "cp_process_final.bsp"), map).ConfigureAwait(false);
         string demo = await WriteDemoBesideTheMap("skies", recorded, 120).ConfigureAwait(false);
@@ -2563,6 +2563,158 @@ public sealed class ViewerSessionTests
         rig.Session.KeyPressed(Key("k", static _ => false));
 
         rig.Window.Told.Count(told => told == "PerformMenuAction FullScreen").ShouldBe(performed);
+    }
+
+    /// <remarks>
+    /// **A demo whose server ran with cheats lets the watcher's cheats through** (B1071): live TF2 read `sv_cheats` 0 before `playdemo` and 1
+    /// after it, and took `cl_drawhud 0`. Before the demo is past the message the key is refused; after it the key works; and the watcher's own
+    /// `sv_cheats 0`, being later, is in force over it.
+    /// </remarks>
+    [Test]
+    public async Task RenderFrame_ADemoWhoseServerRanWithCheats_AdmitsTheWatchersCheats()
+    {
+        byte[] bytes = Core.Tests.SyntheticPlayer.DemoWithMessagesAt((2, [new Core.Net.SetConVarMessage([new("sv_cheats", "1")])]));
+        string demo = await WriteDemoBesideTheMap("cheats", bytes, 100).ConfigureAwait(false);
+        using Rig rig = BuildWithAutoexec("bind \"F7\" \"mat_fullbright 1\"\nbind \"F8\" \"sv_cheats 0\"\n").WithDevice();
+        List<Fullbright> seen = [Pressed("F7")];
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Transport.Scrub(2);
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.RenderFrame();
+        seen.Add(Pressed("F7"));
+        seen.Add(Pressed("F8"));
+        rig.Session.RenderFrame();
+        seen.Add(Pressed("F7"));
+
+        seen.ShouldBe([Fullbright.Off, Fullbright.NoLighting, Fullbright.Off, Fullbright.Off]);
+
+        Fullbright Pressed(string key)
+        {
+            _ = rig.Session.KeyPressed(Key(key, static _ => false));
+            return rig.Device.Fullbright;
+        }
+    }
+
+    /// <remarks>
+    /// **The server's `sv_cheats` counts again where its message is read again** (B1071 review): TF2 skips forward by reading on, so the watcher's
+    /// `sv_cheats 0` stands; it goes back by playing the demo from its start, and opens another from its start, so there the server's 1 is
+    /// set again, and not by a step back to before the message. A second message of the same 1 is another set. A server's 0 takes the watcher's cheats back as a typed one does. The game folder chosen with the demo open runs the configs from cheats off,
+    /// and the server's comes after them.
+    /// </remarks>
+    [Test]
+    public async Task RenderFrame_TheWatchersCheatsAfterTheServers_StandUntilTheMessageIsReadAgain()
+    {
+        byte[] bytes = Core.Tests.SyntheticPlayer.DemoWithMessagesAt(
+            (2, []), (20, Cheats("1")), (100, []), (300, []), (320, Cheats("1")), (400, Cheats("0")), (500, []));
+        bytes = Core.Tests.SyntheticDemo.SyncedFile(bytes);
+        string demo = await WriteDemoBesideTheMap("cheats-again", bytes, 500).ConfigureAwait(false);
+        using Rig rig = BuildWithAutoexec(CheatKeys).WithDevice();
+        List<(string, Fullbright)> seen = [];
+        bool midway = false;
+
+        await Open().ConfigureAwait(false);
+
+        // The window's opening state seeks to the launch's tick, 0 here, some 40 frames after it opens: not in the middle of the steps.
+        for (int frame = 0; frame < 60; frame++)
+        {
+            rig.Session.RenderFrame();
+        }
+
+        To("past it", 100);
+        Off("off");
+        To("forward", 300);
+        To("its second", 350);
+        Off("off a second time");
+        To("back", 50);
+        Off("off again");
+        To("before it", 10);
+        await Open().ConfigureAwait(false);
+        To("another demo", 100);
+        To("the server's 0", 450);
+
+        seen.ShouldBe(
+        [
+            ("past it", Fullbright.NoLighting), ("off", Fullbright.Off), ("forward", Fullbright.Off),
+            ("its second", Fullbright.NoLighting), ("off a second time", Fullbright.Off), ("back", Fullbright.NoLighting),
+            ("off again", Fullbright.Off), ("before it", Fullbright.Off), ("another demo", Fullbright.NoLighting), ("the server's 0", Fullbright.Off),
+        ]);
+        midway.ShouldBeTrue("the control: a frame was drawn while a seek was under way");
+
+        static Core.Net.INetMessage[] Cheats(string value) => [new Core.Net.SetConVarMessage([new("sv_cheats", value)])];
+
+        async Task Open()
+        {
+            (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+            rig.Session.Presenter.FinishSkip();
+        }
+
+        void To(string what, int tick)
+        {
+            // The fake transport keeps its own tick, which the real one takes from the scrub.
+            rig.Transport.CurrentTick = tick;
+
+            // A frame while the seek is under way, whose host still stands where it was.
+            rig.Session.Presenter.SkipsAcrossFrames = true;
+            rig.Transport.Scrub(tick);
+            midway |= rig.Session.Presenter.Skipping;
+            rig.Session.RenderFrame();
+            rig.Session.Presenter.FinishSkip();
+            rig.Session.RenderFrame();
+            Asked(what);
+            rig.Session.PlaybackPosition.ShouldBe(tick, what);
+        }
+
+        void Off(string what)
+        {
+            _ = rig.Session.KeyPressed(Key("F8", static _ => false));
+            Asked(what);
+        }
+
+        void Asked(string what)
+        {
+            rig.Session.RenderFrame();
+            _ = rig.Session.KeyPressed(Key("F7", static _ => false));
+            seen.Add((what, rig.Device.Fullbright));
+        }
+    }
+
+    /// <summary>A key that asks for a cheat, and one that turns cheats off.</summary>
+    private const string CheatKeys = "bind \"F7\" \"mat_fullbright 1\"\nbind \"F8\" \"sv_cheats 0\"\n";
+
+    /// <remarks>
+    /// **What an open demo's server set outlives the folder's fresh start** (B1071 review): the configs run again from cheats off (B811), and the
+    /// demo's word comes after them, as `playdemo` does. The control: with no demo open the same key is refused.
+    /// </remarks>
+    [TestCase(true, "1")]
+    [TestCase(false, null)]
+    public void GameFolderChosen_OverADemoWhoseServerRanWithCheats_KeepsThem(bool open, string? fullbright)
+    {
+        string tf = Path.Combine(_folder, "chosen", "tf");
+        Directory.CreateDirectory(Path.Combine(tf, "cfg"));
+        File.WriteAllText(Path.Combine(tf, SteamInstall.Recogniser), string.Empty);
+        File.WriteAllText(Path.Combine(tf, "cfg", "autoexec.cfg"), CheatKeys);
+        using Rig rig = Build().WithDevice();
+
+        if (open)
+        {
+            // With no map, since one read opens the install and a folder chosen after that waits for the next start; by the load that fetches none.
+            string demo = Path.Combine(_folder, "cheats-folder.dem");
+            File.WriteAllBytes(
+                demo, Core.Tests.SyntheticPlayer.DemoWithMessagesAt((2, [new Core.Net.SetConVarMessage([new("sv_cheats", "1")])])));
+            rig.Session.Presenter.LoadDemo(demo).Loaded.ShouldBeTrue();
+            rig.Session.Presenter.HasInstall.ShouldBeFalse();
+            rig.Transport.Scrub(2);
+            rig.Session.Presenter.FinishSkip();
+            rig.Session.RenderFrame();
+        }
+
+        _gameFolder = tf;
+        rig.Session.GameFolderChosen(tf);
+        rig.Session.RenderFrame();
+        _ = rig.Session.KeyPressed(Key("F7", static _ => false));
+
+        (rig.Settings.Current.ConVarText("mat_fullbright") == "1").ShouldBe(fullbright == "1");
     }
 
     /// <remarks>
