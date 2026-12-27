@@ -95,12 +95,11 @@ public sealed class SkyRenderTests
         target.Clear(1f, 0f, 1f);
         target.DrawSky(assets, new FreeCamera { Origin = (0f, 0f, 0f), Angles = (-35.264f, 45f, 0f), Aspect = 1f, FarZ = 6500f }).ShouldBeTrue();
 
-        for (int y = 0; y < Size; y++)
+        (int Red, int Green, int Blue)[] pixels = target.Pixels();
+
+        for (int at = 0; at < pixels.Length; at++)
         {
-            for (int x = 0; x < Size; x++)
-            {
-                target.PixelAt(x, y).ShouldNotBe((255, 0, 255), $"at {x}, {y}");
-            }
+            pixels[at].ShouldNotBe((255, 0, 255), $"at {at % Size}, {at / Size}");
         }
     }
 

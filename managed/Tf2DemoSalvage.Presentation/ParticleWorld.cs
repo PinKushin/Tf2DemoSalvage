@@ -29,13 +29,14 @@ internal static class ParticleWorld
         ParticleQuery query, MapLevel? level, LevelLighting? lighting, DemoHost? host, IReadOnlyList<ScenePlayer> players)
     {
         query.LocalPlayer = LocalPlayer(host, players);
-        query.Trace = level is null ? null : Tracing(level, host, players);
+        query.Trace = level is null ? null : Tracing(level, host, players, debris: false);
+        query.DebrisTrace = level is null ? null : Tracing(level, host, players, debris: true);
         query.Light = lighting is null ? null : Lighting(lighting);
     }
 
-    private static Func<Vector3, Vector3, int, BspTrace> Tracing(MapLevel level, DemoHost? host, IReadOnlyList<ScenePlayer> players)
+    private static Func<Vector3, Vector3, int, BspTrace> Tracing(MapLevel level, DemoHost? host, IReadOnlyList<ScenePlayer> players, bool debris)
     {
-        Lazy<Obstacles> around = new(() => new Obstacles(level, host, players));
+        Lazy<Obstacles> around = new(() => new Obstacles(level, host, players, debris));
 
         return (from, to, mask) => around.Value.Trace(from, to, mask);
     }
@@ -98,10 +99,18 @@ internal static class ParticleWorld
         private readonly IReadOnlyList<SolidBrush> _doors;
         private readonly List<(Vector3 Low, Vector3 High, int Contents)> _boxes = [];
 
-        public Obstacles(MapLevel level, DemoHost? host, IReadOnlyList<ScenePlayer> players)
+        public Obstacles(MapLevel level, DemoHost? host, IReadOnlyList<ScenePlayer> players, bool debris)
         {
             _level = level;
-            _doors = DemoMoments.DoorsOf(host, level.BrushModels).Standing;
+            SolidBrushEntities brushes = DemoMoments.DoorsOf(host, level.BrushModels);
+            _doors = debris ? brushes.MetByDebris : brushes.Standing;
+
+            // `CGameRules::ShouldCollide` (`gamerules.cpp:676-717`): debris meets the groups NONE and PUSHAWAY alone, and a player and a
+            // building (`tf_obj.cpp:3375`) are of others.
+            if (debris)
+            {
+                return;
+            }
 
             foreach (ScenePlayer player in players)
             {

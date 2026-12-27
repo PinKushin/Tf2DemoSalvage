@@ -864,9 +864,18 @@ public sealed partial class ViewerSession
     /// </remarks>
     private void ExecuteConsole()
     {
-        _console.ServerSaysCheats(_presenter.ServerConVars?.Sent(ConfigConsole.CheatsConVar));
+        // Set once for each time the server's message is read, so a later `sv_cheats` of the watcher's stands until it is read again.
+        if (_presenter.ServerCheats is { } served && served.Set != _servedCheats)
+        {
+            _servedCheats = served.Set;
+            _console.SetCheats(served.Value);
+        }
+
         _console.Execute(ConfigConsole.WaitAllowed(_presenter.ServerConVars?.Value(ConfigConsole.AllowWaitConVar)));
     }
+
+    /// <summary>Which of the server's sets of `sv_cheats` the console was last given (<see cref="ViewerPresenter.ServerCheats"/>).</summary>
+    private (int Reading, int Read)? _servedCheats;
 
     /// <summary>What runs before each tick a frame plays, made once so a played tick allocates nothing (B839 review 1, Gemini).</summary>
     private Action<int>? _beforeEachTick;
@@ -915,9 +924,8 @@ public sealed partial class ViewerSession
 
         _stoodSeconds += _clock.DrawnSeconds;
         _askedView = _camera.Asked();
-        _pictureStands = _presenter.Effects.AwaitsWalk
-            && _askedView == _drawnView
-            && _stoodSeconds < StandingPictureSeconds;
+        _pictureStands = _askedView == _drawnView
+            && (_presenter.Effects.WorksUnseen || (_presenter.Effects.AwaitsWalk && _stoodSeconds < StandingPictureSeconds));
 
         if (_pictureStands)
         {
@@ -929,7 +937,10 @@ public sealed partial class ViewerSession
         _cameraPlacedAtTick = _shownTick;
     }
 
-    /// <summary>Whether this frame leaves the picture on the screen: a seek waits on the walk and the view is the one drawn (B1000).</summary>
+    /// <summary>
+    /// Whether this frame leaves the picture on the screen: the view is the one drawn, and a seek waits on the walk (B1000) or a paused HUD is worked
+    /// out for a new size (B1060).
+    /// </summary>
     /// <remarks>
     /// TF2's skip draws nothing until it lands (D292), and drawing the held picture again only takes the processor from the
     /// walk being waited for: a machine with no video card draws on every core it has. Flying, looking round, another player
@@ -971,6 +982,9 @@ public sealed partial class ViewerSession
         BeginMovieSound();
         PlaySounds();
     }
+
+    /// <inheritdoc/>
+    public void MoreSound(string part) => _presenter.MoreSound(part);
 
     /// <summary>Rebuild the projected world, if anything invalidated it.</summary>
     /// <remarks>

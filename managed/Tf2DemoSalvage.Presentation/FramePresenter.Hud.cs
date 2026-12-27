@@ -338,6 +338,7 @@ public sealed partial class FramePresenter
         _hudEvents.Forget(first > demo.FirstTick ? first - 1 : int.MinValue / 2);
         ForgetHudLanding();
         _hudApproximate = false;
+        _hudSettlesAt = null;
         HudPreRolls++;
     }
 
@@ -350,6 +351,24 @@ public sealed partial class FramePresenter
 
     /// <summary>Every HUD pre-roll begun — a seek's or an overlay's — since the presenter was made, for the tests' counts (D276).</summary>
     internal int HudPreRolls { get; private set; }
+
+    /// <summary>
+    /// When the HUD of a paused frame that was loaded again owes its pre-roll (<see cref="StepSkip"/>), or null. **Not at once and not in one call**:
+    /// it takes seconds late in a match, and an edge dragged gives a new size every frame.
+    /// </summary>
+    private double? _hudSettlesAt;
+
+    /// <summary>How long a paused window keeps one size before its HUD is worked out for it.</summary>
+    internal const double HudSettleSeconds = 0.5;
+
+    /// <summary>Starts that wait again, if one runs: an edge held still in the middle of a drag is not a size kept.</summary>
+    public void HoldHudSettle()
+    {
+        if (_hudSettlesAt is not null && _window is { } window)
+        {
+            _hudSettlesAt = window.RealSeconds() + HudSettleSeconds;
+        }
+    }
 
     /// <summary>Whether the HUD on screen came from a cheap reset (D276), so the first frame after reverse play runs the pre-roll.</summary>
     private bool _hudApproximate;
@@ -604,7 +623,7 @@ public sealed partial class FramePresenter
             return _vguiHost.List;
         }
 
-        bool resized = _vguiHost.BeginFrame(_overlay.ViewportWidth, _overlay.ViewportHeight);
+        _ = _vguiHost.BeginFrame(_overlay.ViewportWidth, _overlay.ViewportHeight);
         WireHud(_vguiHud, game);
         partAt = Part("hud setup", partAt);
         _vguiHud.Viewport.ParticleSystems = _overlay.Loaded?.Assets?.ParticleSystemsByName;
@@ -634,10 +653,6 @@ public sealed partial class FramePresenter
             // reverse play is running under D276's policy, whose frames take the cheap reset; the first frame after it runs the
             // pre-roll once, reset or not.
             bool exact = (_overlay.ReverseHud ?? ExactWhenStopped.Instance).PreRolls(_overlay.Reversing);
-
-            // **A paused frame stays the picture it was** (D279), and a new size's `ResetHUD` empties what only playing on fills again: the HUD is
-            // then what a seek to its own tick draws. Playing, it resets as TF2's does.
-            _hudApproximate |= _animationHeld && resized;
 
             if (_hudEvents.Resets(hudTick, HudEventFeed.Interval(demo.IntervalPerTick)) || (_hudApproximate && exact))
             {
@@ -685,8 +700,12 @@ public sealed partial class FramePresenter
             _hudReplaying = false;
         }
 
-        // `cl_hud_minmode` turned while paused is known only once the frame has read it: the next one owes what a new size's does.
-        _hudApproximate |= _animationHeld && _vguiHud.Reloads != reloads;
+        // **A paused frame stays the picture it was** (D279), and the `ResetHUD` of a new size or of `cl_hud_minmode` empties what only playing on
+        // fills again: the HUD is then to be what a seek to its own tick draws. Playing, it resets as TF2's does, and this frame does too.
+        if (_vguiHud.Reloads != reloads)
+        {
+            _hudSettlesAt = _animationHeld ? window.RealSeconds() + HudSettleSeconds : null;
+        }
 
         partAt = Part("hud frame", partAt);
         _vguiTools.Frame(

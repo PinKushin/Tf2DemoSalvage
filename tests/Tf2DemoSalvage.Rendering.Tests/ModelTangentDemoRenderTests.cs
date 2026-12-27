@@ -180,18 +180,7 @@ public sealed class ModelTangentDemoRenderTests
             cloak: spy.Cloak,
             bones: spy.Bones);
 
-        int[] sums = new int[Size * Size];
-
-        for (int y = 0; y < Size; y++)
-        {
-            for (int x = 0; x < Size; x++)
-            {
-                (int r, int g, int b) = target.PixelAt(x, y);
-                sums[(y * Size) + x] = r + g + b;
-            }
-        }
-
-        return sums;
+        return [.. target.Pixels().Select(static pixel => pixel.Red + pixel.Green + pixel.Blue)];
     }
 
     /// <summary>A frame for the cloak to copy: grey, with vertical stripes, so any sideways warp shows.</summary>
@@ -223,18 +212,7 @@ public sealed class ModelTangentDemoRenderTests
     {
         Edge(assets)(target);
 
-        int[] sums = new int[Size * Size];
-
-        for (int y = 0; y < Size; y++)
-        {
-            for (int x = 0; x < Size; x++)
-            {
-                (int r, int g, int b) = target.PixelAt(x, y);
-                sums[(y * Size) + x] = r + g + b;
-            }
-        }
-
-        return sums;
+        return [.. target.Pixels().Select(static pixel => pixel.Red + pixel.Green + pixel.Blue)];
     }
 
     private static List<WorldVertex> Stripped(IReadOnlyList<WorldVertex> vertices) =>

@@ -198,18 +198,7 @@ public sealed class FaceFlexRenderTests
             flexRange: range,
             sameModel: sameModel);
 
-        int[] sums = new int[Size * Size];
-
-        for (int y = 0; y < Size; y++)
-        {
-            for (int x = 0; x < Size; x++)
-            {
-                (int r, int g, int b) = target.PixelAt(x, y);
-                sums[(y * Size) + x] = r + g + b;
-            }
-        }
-
-        return sums;
+        return [.. target.Pixels().Select(static pixel => pixel.Red + pixel.Green + pixel.Blue)];
     }
 
     /// <summary>
@@ -298,19 +287,6 @@ public sealed class FaceFlexRenderTests
     }
 
     /// <summary>Every pixel of the target, its channels packed, for an exact comparison.</summary>
-    private static int[] Exact(OffscreenTarget target)
-    {
-        int[] pixels = new int[Size * Size];
-
-        for (int y = 0; y < Size; y++)
-        {
-            for (int x = 0; x < Size; x++)
-            {
-                (int r, int g, int b) = target.PixelAt(x, y);
-                pixels[(y * Size) + x] = (r << 16) | (g << 8) | b;
-            }
-        }
-
-        return pixels;
-    }
+    private static int[] Exact(OffscreenTarget target) =>
+        [.. target.Pixels().Select(static pixel => (pixel.Red << 16) | (pixel.Green << 8) | pixel.Blue)];
 }

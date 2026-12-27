@@ -16,7 +16,8 @@ namespace Tf2DemoSalvage.Viewer3D.UiTests;
 /// <remarks>
 /// **Asked for by the owner**: *"make the SS's part of a test too, so we keep them updated"*. They are left in the run's
 /// <c>TestResults/pictures</c>, and in <c>docs/images</c> too when <see cref="UpdateVariable"/> is 1, which a release does,
-/// so an everyday run changes no file of the repository.
+/// so an everyday run changes no file of the repository. Nor does it take the rocket fight itself, which is five minutes of replay into the
+/// demo: it opens the same window and menu at an early tick, and a release's run goes to the fight.
 ///
 /// The pictures are the screen's, so an open menu is in them; the window is kept over the others for them, and a picture with anything else
 /// over it is not taken. The moments are chosen: no player's name in them is one a README should not carry. The list shows the demo's folder,
@@ -32,6 +33,8 @@ public sealed class DocumentPictureUiTests
 
     /// <summary>A flat fill or an empty view has a handful; a drawn map has hundreds.</summary>
     private const int DrawnColors = 150;
+
+    private static bool Updating => Environment.GetEnvironmentVariable(UpdateVariable) == "1";
 
     private static string Repository => Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", ".."));
 
@@ -56,9 +59,9 @@ public sealed class DocumentPictureUiTests
     }
 
     [Test]
-    public void Picture_OfARocketFight_ShowsTheWindowAndThenItsMenu()
+    public void Picture_OfAPlayersView_ShowsTheWindowAndThenItsMenu()
     {
-        using ViewerApplication viewer = Open("65920", []);
+        using ViewerApplication viewer = Open(Updating ? "65920" : "3000", []);
 
         Take(viewer, "viewer", menu: false);
         Take(viewer, "viewer-menu", menu: true);
@@ -103,7 +106,7 @@ public sealed class DocumentPictureUiTests
         }
 
         ViewerApplication viewer = ViewerApplication.Launch(variables, askForGameFolder: false, [demo, "--tick", tick, .. commands]);
-        // 65,920 ticks are replayed for the first frame: 2 to 5 minutes, and once more than 5 with other work on the machine.
+        // A release replays 65,920 ticks for the first frame: 2 to 5 minutes, and once more than 5 with other work on the machine.
         bool drawn = Retry.WhileFalse(() => viewer.Count(WindowThreadWatch.ReportLine) > 0, TimeSpan.FromMinutes(10)).Result;
 
         if (!drawn)
@@ -155,7 +158,7 @@ public sealed class DocumentPictureUiTests
         taken.ShouldBeTrue($"the view was never drawn, or never alone: {colors} colors, over it {over ?? "nothing"}");
         TestContext.AddTestAttachment(picture);
 
-        if (Environment.GetEnvironmentVariable(UpdateVariable) == "1")
+        if (Updating)
         {
             // JPEG, a seventh of the size: each release's stay in the repository's history.
             using Bitmap kept = new(picture);

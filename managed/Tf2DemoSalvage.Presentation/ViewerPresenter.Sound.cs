@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Numerics;
+using System.Threading;
 
 using Microsoft.Extensions.Logging;
 
@@ -31,7 +33,7 @@ public sealed partial class ViewerPresenter
     /// </remarks>
     internal FrameTime Time { get; init; } = new();
 
-    /// <summary>What a movie records in place of the speakers, or null while none does.</summary>
+    /// <summary>What a movie records: <see cref="_audio"/>, or one made for it where the machine has none; null while no movie does.</summary>
     private AudioOutput? _movieAudio;
 
     /// <summary>The movie's output, for a test of what it was told.</summary>
@@ -50,24 +52,19 @@ public sealed partial class ViewerPresenter
 
         _movieAudioAsked = true;
         _sounds.InFrame = true;
-        _movieAudio = AudioOutput.OpenMovie(_audio, MovieRecorder.SoundRate, _audioLog);
-
-        if (_movieAudio is null)
-        {
-            _audioLog.LogWarning("{Message}", "this OpenAL cannot render into memory; the movie is silent");
-        }
+        _movieAudio = AudioOutput.OpenMovie(_audio, _audioLog);
     }
 
     /// <summary>The mix of a movie's frame.</summary>
     /// <param name="frames">How many samples a side the frame is due.</param>
-    /// <returns>Interleaved stereo, silent where this machine's OpenAL cannot render into memory.</returns>
+    /// <returns>Interleaved stereo, silent before a movie's sound has begun.</returns>
     internal float[] MovieSound(int frames) => _movieAudio?.Render(frames) ?? new float[frames * 2];
 
     /// <summary>The movie is over: what plays goes on out of the speakers.</summary>
     internal void EndMovieSound()
     {
         _sounds.InFrame = false;
-        _movieAudio?.EndMovie(_audio);
+        _movieAudio?.EndMovie();
         _movieAudio = null;
         _movieAudioAsked = false;
     }
@@ -91,6 +88,13 @@ public sealed partial class ViewerPresenter
                 ? "no audio device could be opened; playback will be silent"
                 : "audio output opened");
     }
+
+    /// <summary>Paints the sound on where a frame runs long (<see cref="AudioOutput.ExtraUpdate"/>): cheap, and nothing on most calls.</summary>
+    /// <param name="part">The part of the frame that has just ended, for the log of a gap.</param>
+    public void MoreSound(string part) => _audio?.ExtraUpdate(part);
+
+    /// <summary>The speakers' output, for a test of what reaches it.</summary>
+    internal AudioOutput? Speakers => _audio;
 
     /// <summary>Steps the sound for this frame, with the ears wherever the camera is and in whoever's eyes it is (B483).</summary>
     /// <param name="tick">The transport's tick.</param>
@@ -131,8 +135,14 @@ public sealed partial class ViewerPresenter
     }
 
     /// <summary><see cref="PlaySounds(int, bool)"/> over a sink a test can read.</summary>
+    /// <remarks>
+    /// Not under the paint's mutex as a whole, which each call to the output takes for itself: a sound decoded in here, for 172 ms once
+    /// (docs/measurements/2026-12-26-room-echo-beside-tf2.md), would keep the paint waiting and the speaker dry.
+    /// </remarks>
     internal void PlaySoundsOver(IAudioSink output, Func<FreeCamera?> listener, Func<int?> listenerEyes, int tick, bool focused = true)
     {
+        output.PaintBy(_settingsOwner.SoundPainting);
+
         // The master gain first, so a change reaches what is already playing and a lost focus silences even a paused frame.
         output.MasterGain = _settingsOwner.MasterGain(focused);
 
@@ -184,6 +194,7 @@ public sealed partial class ViewerPresenter
         // before it begins (D292), whose transport tick is already the target (Fable, Sonnet, Gemini, step 2a review 2).
         if (Skipping)
         {
+            HearRoom(output, ears, _sound.ViewEntity);
             _sound.FollowListener(output, ears.Origin, ears.Right);
 
             return;
@@ -210,6 +221,15 @@ public sealed partial class ViewerPresenter
         // hears a POV demo from. Outside its eyes they come from where it stands, as any other entity's do.
         _sound.ViewEntity = eyes is { } viewer && viewer == _client?.Recorder ? viewer : null;
 
+        // Before the frame's starts, which keep the limits of the room they start in (B1020). A skip ahead stops nothing, but the loops of
+        // a soundscape it lands in start as a skip back's do, some time after they began (B1051).
+        if (_levels.Room is { } room)
+        {
+            room.Landing = _effects.Skip?.Take(ref _roomMoves) ?? false;
+        }
+
+        HearRoom(output, ears, _sound.ViewEntity);
+
         // What was heard is what the host read, through the tick it stands at: what it has yet to read is the next frame's.
         HostReads? read = HostReads.Of(host);
         SoundPhases phases = _sound.Update(
@@ -222,6 +242,9 @@ public sealed partial class ViewerPresenter
             _effects.Skip,
             read);
 
+        // What a soundscape that started just now asks for is this frame's paint's, as a ConVar set in it is.
+        AskRoom();
+
         // Voice steps by what the host read, too: a frame standing a tick short reads the rest of its span next frame, where
         // stepping by the frame's tick would pass it unread, and the frame after would land again (`VoicePresenter.Update`).
         long voiceAt = Stopwatch.GetTimestamp();
@@ -229,6 +252,38 @@ public sealed partial class ViewerPresenter
         long voiced = Stopwatch.GetTimestamp();
 
         StallReport.Sounds(phases with { Voice = voiced - voiceAt }, voiced - soundAt, _audioLog);
+    }
+
+    /// <summary>The last <see cref="FrameSkip"/> the room took.</summary>
+    private (int Generation, int Skips) _roomMoves;
+
+    /// <summary>Hands the output the room the ears are in, with what the client and the settings say of it now (B1020).</summary>
+    private void HearRoom(IAudioSink output, Ears ears, int? viewEntity)
+    {
+        // The room is the paint's too.
+        using Lock.Scope held = AudioOutput.Mutex.EnterScope();
+
+        if (_levels.Room is { } room)
+        {
+            DemoHost? host = _client?.Host;
+            ClientEntity? his = viewEntity is { } player ? host?.Entities?.Get(player) : null;
+            room.Right = ears.Right;
+            room.Began = (his is not null && host?.Soundscape is not null, host?.SoundscapeFrom);
+            room.Set = host?.RoomSet;
+            room.HostTime = host?.HostTime ?? room.HostTime;
+            room.Underwater = RoomTraces.Underwater(
+                new Vector3(ears.Origin.X, ears.Origin.Y, ears.Origin.Z), his is { ObserverMode: 0 } ? his : null, _loaded?.Level, host?.Entities);
+            AskRoom();
+        }
+
+        output.HearIn(_levels.Room, ears.Origin, viewEntity);
+    }
+
+    /// <summary>The room's ConVars as the watcher, the recording and the soundscapes have left them.</summary>
+    private void AskRoom()
+    {
+        using Lock.Scope held = AudioOutput.Mutex.EnterScope();
+        _levels.Room?.Obey(_settingsOwner.RoomEffect, _client?.Host?.RoomConVars ?? default, _soundscape.Dsp);
     }
 
     /// <summary>The demo's voice, through the engine's voice channels (<see cref="VoicePresenter"/>).</summary>
@@ -277,6 +332,7 @@ public sealed partial class ViewerPresenter
         // A paused frame is frozen (D279): who is drawn speaking holds, though the voice plays on.
         // A sound-only caller has no window, and so no pause.
         _voice.Frozen = _viewerWindow is { } window && window.Frame().ViewerPaused;
+        _voice.MixAhead = _settingsOwner.SoundPainting.MixAhead;
         _voice.Scale = _settingsOwner.VoiceScale;
         _voice.Headphones = _settingsOwner.Headphones;
         _voice.LocalPlayer = client.Recorder;

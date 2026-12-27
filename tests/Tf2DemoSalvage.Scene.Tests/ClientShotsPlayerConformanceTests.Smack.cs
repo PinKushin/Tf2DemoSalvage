@@ -44,14 +44,17 @@ public sealed partial class ClientShotsPlayerConformanceTests
 
     /// <summary>
     /// `UTIL_BPerformNearMiss`'s trace (`cdll_util.cpp:1360-1376`, B1034): a projectile with nothing in its 400 units sounds from the local player;
-    /// one about to hit a man does not, unless he fired it.
+    /// one about to hit a man does not, unless he fired it, nor one about to hit a wall 300 units on, but for one of glass (`CONTENTS_WINDOW`).
     /// </summary>
-    [TestCase(Scout, null, 100f, true)]
-    [TestCase(Scout, null, 0f, false)]
-    [TestCase(Scout, Scout, 0f, true)]
-    public void NearMiss_AProjectilesLineAhead_SoundsOnlyWhereItHitsNothing(int man, int? owner, float aside, bool sounds)
+    [TestCase(Scout, null, 100f, 0, true)]
+    [TestCase(Scout, null, 0f, 0, false)]
+    [TestCase(Scout, Scout, 0f, 0, true)]
+    [TestCase(Scout, null, 100f, 0x1, false)]
+    [TestCase(Scout, null, 100f, 0x2, true)]
+    public void NearMiss_AProjectilesLineAhead_SoundsOnlyWhereItHitsNothing(int man, int? owner, float aside, int wall, bool sounds)
     {
-        ShotWorld world = new(Empty, Tracing, []) { Bodies = new HostBodies(static _ => Model()), ModelSurface = static _ => ModelMetal };
+        MapLevel level = Empty with { Leaves = TfGameMovementConformanceTests.HalfSpace(-1f, 0f, 0f, -300f, wall) };
+        ShotWorld world = new(level, Tracing, []) { Bodies = new HostBodies(static _ => Model()), ModelSurface = static _ => ModelMetal };
         StubAppearance appearance = new();
         using DemoHost host = SyntheticEffects.Played(
             SyntheticEffects.Demo([Standing(Shooter, -500f, Red), Standing(man, 200f, Blue), Scouts], [], [], []),

@@ -52,6 +52,19 @@ The particles follow the points. The effect has the gun's muzzle as control poin
 a radius, a density and a duration (`tf_flame.cpp:893-953`). `SetControlPointIndex` names the newest one. The shipped effect uses three operators that read
 these: a new particle is given that point, lives as long as it does, and flies to it.
 
+**What counts as water is more than the map's own.** `GetPointContents` is closed, and *disassembled* (engine.dll of 2026-10-05, PE stamp `0x6AC41507`, `0x18018fd80`) it asks in
+this order:
+
+- a static prop's inside is solid (`0x1801925c0`, the entity's half, answers for both);
+- the world: solid ends it there; a current (`0x18018fdb7` tests `0xfc0000`) becomes plain water in place of what the world said (`0x18018fdbe`);
+- the first entity at the point with `FSOLID_VOLUME_CONTENTS` whose brush model is not empty there, the point turned into the model's own frame: its contents, as they are;
+- else the world's.
+
+A `func_water_analog` sets that flag (`func_movelinear.cpp:98-101`) and has no network class of its own, so a demo has it as a `CBaseEntity`. *Measured* on live TF2, `koth_toxic`: its two
+green pools are such entities with solid flags of 32, and a flame turned into one ends at its face. This project asked the world alone, so the flame's points flew on to the pool's floor. **Who
+asks matters as well**: the entities are the asking client's, and a copy kept for a seek has its own. *What was believed first*: that one object bound to the host would do, until a review
+noticed that every copy shared it.
+
 **What was believed first, and was wrong.** The particle code here said that nothing sets a control point's duration or the active point, so those
 operators took point 0 and no life. That was right for every effect the viewer drew until then. The flame manager sets both, and without them a flame's body has no
 particle at all: only the drips at the muzzle. The three operators' clamps were read from the disassembly of the SDK's own `particles.lib`.

@@ -1108,12 +1108,13 @@ public sealed class EyeShaderRenderTests
     private static int OutlinePixels(OffscreenTarget target, int fromColumn, int toColumn)
     {
         int count = 0;
+        (int Red, int Green, int Blue)[] pixels = target.Pixels();
 
         for (int y = 0; y < Size; y++)
         {
             for (int x = fromColumn; x <= toColumn; x++)
             {
-                (int r, int g, int b) = target.PixelAt(x, y);
+                (int r, int g, int b) = pixels[(y * Size) + x];
 
                 if (Math.Abs(r - 230) <= 1 && Math.Abs(g - 128) <= 1 && Math.Abs(b - 128) <= 1)
                 {

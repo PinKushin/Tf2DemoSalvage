@@ -4,7 +4,7 @@ using Tf2DemoSalvage.Content.Assets;
 
 namespace Tf2DemoSalvage.Rendering.Tests;
 
-/// <summary>The map cache keeps a map exactly as long as a test holds it.</summary>
+/// <summary>The map cache keeps a map at least as long as a test holds it, and the last few longer.</summary>
 public sealed class MapCacheTests
 {
     /// <remarks>

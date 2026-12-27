@@ -487,7 +487,8 @@ public sealed class PhongLocalLightRenderTests
             return null;
         }
 
-        MapAssets assets = MapCache.Load(entityModels: Models);
+        // The bottle and the television are the map's own props.
+        MapAssets assets = MapCache.Load(entityModels: Models, mapName: MapCache.DefaultMap);
         int material = Enumerable.Range(0, assets.Materials.Count)
             .FirstOrDefault(index => string.Equals(assets.Materials[index].Name, name, StringComparison.OrdinalIgnoreCase), -1);
 

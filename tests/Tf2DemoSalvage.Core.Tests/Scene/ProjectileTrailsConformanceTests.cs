@@ -479,7 +479,7 @@ public sealed class ProjectileTrailsConformanceTests
             {
                 Install = () => new FixedFacts(new Dictionary<string, ModelFacts>()) { Hooked = hooked, Answer = answer, Halloween = halloween },
                 PlayerAttribute = (_, name) => _spelled && name is "halloween_pumpkin_explosions" or "energy_weapon_penetration" && _spelled ? 1f : 0f,
-                PointContents = contents,
+                PointContents = _ => contents,
             };
             ModelPrecache models = new();
             models.Apply([new StringTableEntry(1, Model, [])]);

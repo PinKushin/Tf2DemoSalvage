@@ -63,7 +63,10 @@ internal static class MapCache
     /// </remarks>
     public const int DefaultTextureSize = 64;
 
-    /// <summary>One load per distinct request while any test holds it; released once none does (<see cref="WeakMemo{T}"/>).</summary>
+    /// <summary>
+    /// One load per distinct request while any test, <see cref="_default"/> or <see cref="Recent"/> holds it; released once none does
+    /// (<see cref="WeakMemo{T}"/>).
+    /// </summary>
     private static readonly WeakMemo<MapAssets> Loaded = new();
 
     /// <summary>The key of <see cref="Load"/> with every default, the request held strongly.</summary>
@@ -75,6 +78,15 @@ internal static class MapCache
         "S4487:Unread \"private\" fields should be removed",
         Justification = "Holding it is the purpose: the strong reference keeps the weak cache's entry alive.")]
     private static MapAssets? _default;
+
+    /// <summary>
+    /// The levels loaded last, kept alive for the next test that asks; not the default one, which is held for good. `cp_process_f12` was loaded 7 times
+    /// in one run and the default level with the effects' sprites 5 (2026-12-26), each as the only test holding it ended.
+    /// </summary>
+    private static readonly ConcurrentQueue<MapAssets> Recent = new();
+
+    /// <summary>How many <see cref="Recent"/> keeps: the test host peaked at 6.7 GB with four, 5.7 with two and 5.2 before any was kept (2026-12-27).</summary>
+    private const int MostRecent = 2;
 
     /// <summary>A cached load: the assets, and everything the load said while producing them.</summary>
     /// <param name="Assets">The map, shared with every other caller asking the same thing.</param>
@@ -94,7 +106,7 @@ internal static class MapCache
     /// <summary>The reference map, loaded once per distinct request.</summary>
     /// <param name="maximumTextureSize">Largest texture edge to decode.</param>
     /// <param name="entityModels">Models to load beyond the map's own, or null.</param>
-    /// <param name="mapName">Which map, without folder or extension.</param>
+    /// <param name="mapName">Which map, without folder or extension; null for <see cref="DefaultMap"/>, or <see cref="SmallMap"/> behind models.</param>
     /// <param name="spriteMaterials">Sprite materials to load beside the map, or null.</param>
     /// <param name="wornModels">Models to load as worn (bone-merged) ones, or null.</param>
     /// <param name="decalMaterials">Decal materials to load into the world's table, by the name a Subrect draws, or null.</param>
@@ -107,11 +119,20 @@ internal static class MapCache
     public static MapAssets Load(
         int maximumTextureSize = DefaultTextureSize,
         IReadOnlyCollection<string>? entityModels = null,
-        string mapName = DefaultMap,
+        string? mapName = null,
         IReadOnlyCollection<string>? spriteMaterials = null,
         IReadOnlyCollection<string>? wornModels = null,
         IReadOnlyCollection<string>? decalMaterials = null) =>
-        Loaded_(maximumTextureSize, entityModels, mapName, spriteMaterials, wornModels, decalMaterials).Assets;
+        Loaded_(maximumTextureSize, entityModels, mapName ?? Behind(entityModels ?? wornModels), spriteMaterials, wornModels, decalMaterials).Assets;
+
+    /// <summary>
+    /// TF2's own small map, 3 MB: the level behind a test of models. Each list of models is a load of its own, and behind the default map, 8 to 14 s
+    /// each, some twenty of them were a third of what the render tests waited for (2026-12-26).
+    /// </summary>
+    public const string SmallMap = "itemtest";
+
+    /// <summary>The map of a request that names none: the default one, but behind models alone the small one.</summary>
+    private static string Behind(IReadOnlyCollection<string>? models) => models is null ? DefaultMap : SmallMap;
 
     /// <summary>
     /// Every sprite material the effect-entity tests draw with — beam, halo, cable, trail — so they share ONE load.
@@ -150,8 +171,8 @@ internal static class MapCache
     public static LoadedMap With(
         int maximumTextureSize = DefaultTextureSize,
         IReadOnlyCollection<string>? entityModels = null,
-        string mapName = DefaultMap) =>
-        Loaded_(maximumTextureSize, entityModels, mapName, null, null, null);
+        string? mapName = null) =>
+        Loaded_(maximumTextureSize, entityModels, mapName ?? Behind(entityModels), null, null, null);
 
     private static LoadedMap Loaded_(
         int maximumTextureSize,
@@ -188,6 +209,19 @@ internal static class MapCache
                     particleSystemsUsed: ["rockettrail", "pyro_blast", "new_flame"],
                     loggers: log,
                     decalMaterials: decalMaterials);
+
+                // Every test's own device takes them from here, and no longer each from the map's file.
+                made.HoldImages();
+
+                if (key != DefaultKey)
+                {
+                    Recent.Enqueue(made);
+                }
+
+                while (Recent.Count > MostRecent)
+                {
+                    Recent.TryDequeue(out _);
+                }
 
                 Logs.AddOrUpdate(made, log);
 

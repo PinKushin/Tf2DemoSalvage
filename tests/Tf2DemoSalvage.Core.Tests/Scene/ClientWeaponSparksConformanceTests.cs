@@ -72,10 +72,10 @@ public sealed class ClientWeaponSparksConformanceTests
 
     /// <summary>
     /// The Manmelter, `set_weapon_mode` 2: every quarter of a second once it can fire again, two effects, and its hum the first time since it was
-    /// drawn. Any other flare gun nothing.
+    /// drawn or fired. Any other flare gun nothing.
     /// </summary>
     [Test]
-    public void Think_TheManmelter_GlowsWhenItCanFireAndHumsOnce()
+    public void Think_TheManmelter_GlowsWhenItCanFireAndHumsOnceAShot()
     {
         Client client = new("CTFFlareGun_Revenge", hooked: "set_weapon_mode", answer: 2f);
         client.Gun.Weapon.NextPrimaryAttack = (Client.Start + Second) / (float)Second;
@@ -92,7 +92,52 @@ public sealed class ClientWeaponSparksConformanceTests
         _ = client.Run(Second);
         client.Heard.Count().ShouldBe(2);
 
+        // A shot clears `m_bReadyToFire` (`:139-141`), and it is ready again a second on.
+        client.Gun.Weapon.LastFireTime = client.Owner.TickBase / (float)Second;
+        client.Gun.Weapon.NextPrimaryAttack = client.Gun.Weapon.LastFireTime + 1f;
+        client.Run(Second - 1).ShouldBeEmpty();
+        client.Heard.Count().ShouldBe(2);
+        _ = client.Run(Second);
+        client.Heard.Count().ShouldBe(3);
+
         new Client("CTFFlareGun", hooked: "set_weapon_mode", answer: 1f).Run(10 * Second).ShouldBeEmpty();
+    }
+
+    /// <summary>A trigger held with his eyes under water clears `m_bReadyToFire` at each command and fires nothing (`:125-141`), so it hums at every think.</summary>
+    [Test]
+    public void AttackedUnderWater_AHeldTrigger_HumsAtEveryThink()
+    {
+        Client client = new("CTFFlareGun_Revenge", hooked: "set_weapon_mode", answer: 2f);
+        _ = client.Run(Second);
+        client.Heard.Count().ShouldBe(1, "the control: it hums once by itself");
+
+        for (int tick = 0; tick < Second; tick++)
+        {
+            client.Gun.Sparks!.AttackedUnderWater();
+            _ = client.Run(1);
+        }
+
+        client.Heard.Count().ShouldBe(5);
+    }
+
+    /// <summary>A frame that holds five commands thinks on the ticks five frames of one do, and as often (D270).</summary>
+    [TestCase("CTFRaygun", null, 0f)]
+    [TestCase("CTFFlareGun_Revenge", "set_weapon_mode", 2f)]
+    [TestCase("CTFFlameThrower", "set_buff_type", 5f)]
+    public void Think_FramesOfFiveCommands_SparkWhenFramesOfOneDo(string className, string? hooked, float answer)
+    {
+        Client ones = new(className, hooked: hooked, answer: answer);
+        Client fives = new(className, hooked: hooked, answer: answer);
+        ones.Owner.RageMeter = fives.Owner.RageMeter = 90f;
+        _ = ones.Run(1);
+        _ = fives.Run(1);
+
+        int[] single = ones.Run(60 * Second);
+        int[] several = fives.Run(60 * Second, commands: 5);
+
+        single.Length.ShouldBeGreaterThan(5, "the control");
+        several.ShouldBe([.. single.Select(static tick => tick / 5).Distinct()]);
+        fives.List.Particles.Created.Count.ShouldBe(ones.List.Particles.Created.Count);
     }
 
     /// <summary>The Phlogistinator, `set_buff_type`: nothing with no rage, more often the more he has, and at the full ten times a second.</summary>
@@ -183,15 +228,15 @@ public sealed class ClientWeaponSparksConformanceTests
 
         public IEnumerable<string?> Heard => List.OwnSounds.Select(static sound => sound.Script);
 
-        /// <summary>Runs ticks, and says at which of them, counted from 0, something was made.</summary>
-        public int[] Run(int ticks)
+        /// <summary>Runs ticks, so many to a frame, and says in which of the frames, counted from 0, something was made.</summary>
+        public int[] Run(int ticks, int commands = 1)
         {
             List<int> made = [];
 
-            for (int tick = 0; tick < ticks; tick++)
+            for (int tick = 0; tick < ticks / commands; tick++)
             {
                 int before = List.Particles.Created.Count;
-                Owner.TickBase++;
+                Owner.TickBase += commands;
                 List.PerformThinkFunctions(Owner.TickBase * List.IntervalPerTick);
 
                 if (List.Particles.Created.Count > before)

@@ -1386,19 +1386,14 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         }
 
         byte[] rgba = new byte[_width * _height * 4];
+        int at = 0;
 
-        for (int y = 0; y < _height; y++)
+        foreach ((int red, int green, int blue) in Pixels())
         {
-            for (int x = 0; x < _width; x++)
-            {
-                (int red, int green, int blue) = PixelAt(x, y);
-                int at = ((y * _width) + x) * 4;
-
-                rgba[at] = (byte)red;
-                rgba[at + 1] = (byte)green;
-                rgba[at + 2] = (byte)blue;
-                rgba[at + 3] = 255;
-            }
+            rgba[at++] = (byte)red;
+            rgba[at++] = (byte)green;
+            rgba[at++] = (byte)blue;
+            rgba[at++] = 255;
         }
 
         PngWriter.Write(path, _width, _height, rgba);
@@ -1476,7 +1471,41 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         }
     }
 
-    /// <summary>Reads one pixel back from the GPU.</summary>
+    /// <summary>
+    /// The whole picture, read back once: <see cref="PixelAt"/> copies all of it and waits for the GPU for each pixel, 16,384 times for a picture 128
+    /// across.
+    /// </summary>
+    /// <returns>Row by row from the top, <c>( y * width ) + x</c>.</returns>
+    public (int Red, int Green, int Blue)[] Pixels()
+    {
+        _context.CopyResource(_staging, _texture);
+
+        MappedSubresource mapped = default;
+        SilkMarshal.ThrowHResult(_context.Map(_staging, 0, Map.Read, 0, ref mapped));
+
+        try
+        {
+            (int Red, int Green, int Blue)[] pixels = new (int, int, int)[_width * _height];
+
+            for (int y = 0; y < _height; y++)
+            {
+                byte* row = (byte*)mapped.PData + ((uint)y * mapped.RowPitch);
+
+                for (int x = 0; x < _width; x++, row += 4)
+                {
+                    pixels[(y * _width) + x] = (row[2], row[1], row[0]);
+                }
+            }
+
+            return pixels;
+        }
+        finally
+        {
+            _context.Unmap(_staging, 0);
+        }
+    }
+
+    /// <summary>Reads one pixel back from the GPU; <see cref="Pixels"/> for many.</summary>
     /// <param name="x">Column, from the left.</param>
     /// <param name="y">Row, from the TOP — image order, not clip space.</param>
     /// <returns>The red, green and blue bytes.</returns>

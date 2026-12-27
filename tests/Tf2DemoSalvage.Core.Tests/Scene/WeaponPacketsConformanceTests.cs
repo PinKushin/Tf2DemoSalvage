@@ -67,11 +67,15 @@ public sealed class WeaponPacketsConformanceTests
         held.Playing.ShouldContain(Hit);
     }
 
-    /// <summary>The spell is sent to its holder alone, so an update without it leaves another's as the holiday's event left it (B1033).</summary>
-    [Test]
-    public void Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt()
+    /// <summary>
+    /// The spell is sent to its holder alone, so an update without it leaves another's as the holiday's event left it (B1033), though the baseline of
+    /// his gun has it at 0, as every recording's does.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt(bool inBaseline)
     {
-        Held held = new("CTFFlameThrower");
+        Held held = new("CTFFlameThrower", inBaseline ? ("DT_LocalFlameThrower", "m_bHasHalloweenSpell", 0) : null);
         held.Gun.HalloweenFlame = true;
 
         held.Update(("DT_WeaponFlameThrower", "m_iWeaponState", Firing));
@@ -79,6 +83,25 @@ public sealed class WeaponPacketsConformanceTests
 
         held.Update(("DT_LocalFlameThrower", "m_bHasHalloweenSpell", 0));
         held.Gun.HalloweenFlame.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// Back in sight the kept object takes what its baseline and its packet name (`CL_CopyNewEntity`, B895), and a flamethrower's baseline names the
+    /// spell at 0: another's green flame is plain until the next `recalculate_holidays`. A baseline that did not name it would leave it.
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void Apply_AFlamethrowerBackInSight_HasTheSpellOfItsBaseline(bool inBaseline, bool green)
+    {
+        Held held = new("CTFFlameThrower");
+        held.Gun.HalloweenFlame = true;
+        ClientEntity gun = held.Gun;
+
+        held.Leave();
+        held.Enter(inBaseline ? ("DT_LocalFlameThrower", "m_bHasHalloweenSpell", 0) : null);
+
+        held.Gun.ShouldBeSameAs(gun, "the control: it is kept");
+        held.Gun.HalloweenFlame.ShouldBe(green);
     }
 
     /// <summary>A weapon with an idle effect has its think from the packet that makes it (B1073).</summary>
@@ -118,7 +141,7 @@ public sealed class WeaponPacketsConformanceTests
         private readonly ClientEntityPackets _packets;
         private float _curtime = 1f;
 
-        public Held(string className)
+        public Held(string className, (string Table, string Name, int Value)? made = null)
         {
             _table.SetClassName(1, "CTFPlayer");
             _table.SetClassName(2, className);
@@ -129,11 +152,8 @@ public sealed class WeaponPacketsConformanceTests
             _packets = new ClientEntityPackets(
                 List, static _ => false, animating: static _ => true, player: static state => state.EntityIndex == Player,
                 tfWeapon: static state => state.EntityIndex == Weapon);
-            Apply(
-                new DecodedEntity(Player, 1, Serial, EntityUpdateType.Enter, [Property("DT_BasePlayer", "m_iHealth", 175)]),
-                new DecodedEntity(
-                    Weapon, 2, Serial, EntityUpdateType.Enter,
-                    [Property("DT_BaseCombatWeapon", "m_hOwner", Player | (Serial << 11)), Property("DT_BaseCombatWeapon", "m_iState", 2)]));
+            Apply(new DecodedEntity(Player, 1, Serial, EntityUpdateType.Enter, [Property("DT_BasePlayer", "m_iHealth", 175)]));
+            Enter(made);
         }
 
         public ClientEntityList List { get; }
@@ -145,6 +165,18 @@ public sealed class WeaponPacketsConformanceTests
         public void Update(params (string Table, string Name, int Value)[] fields) =>
             Apply(new DecodedEntity(
                 Weapon, 2, Serial, EntityUpdateType.Delta, [.. fields.Select(static field => Property(field.Table, field.Name, field.Value))]));
+
+        public void Enter((string Table, string Name, int Value)? more)
+        {
+            List<DecodedProperty> named = [Property("DT_BaseCombatWeapon", "m_hOwner", Player | (Serial << 11)), Property("DT_BaseCombatWeapon", "m_iState", 2)];
+
+            if (more is { } field)
+            {
+                named.Add(Property(field.Table, field.Name, field.Value));
+            }
+
+            Apply(new DecodedEntity(Weapon, 2, Serial, EntityUpdateType.Enter, [.. named]));
+        }
 
         public void Leave() => Apply(new DecodedEntity(Weapon, 2, Serial, EntityUpdateType.Leave, []));
 

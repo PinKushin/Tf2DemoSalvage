@@ -626,7 +626,8 @@ public sealed class PhongRenderTests
                 [
                     "models/player/scout.mdl",
                     "models/props_gameplay/cap_point_base.mdl",
-                ]);
+                ],
+                mapName: MapCache.DefaultMap);
         }
     }
 }

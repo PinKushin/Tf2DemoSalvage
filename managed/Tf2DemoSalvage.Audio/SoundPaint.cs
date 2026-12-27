@@ -87,19 +87,32 @@ public sealed class SoundPaint
     private void PaintBuffers(float ahead, ICollection<int> paints)
     {
         int queued = (int)((Painted / BufferSamples) - (long)Math.Floor(_played / BufferSamples));
-        float left = ahead - ((queued << 9) * 2.2675737e-05f);
-
-        if (!(left > 0f))
-        {
-            return;
-        }
-
-        int count = Math.Min((int)((left * 86.13281f) + 1f), MostQueued - queued);
+        int count = Buffers(ahead, queued);
         for (int index = 0; index < count; index++)
         {
             paints.Add(BufferSamples);
             Painted += BufferSamples;
         }
+    }
+
+    /// <summary>
+    /// Whether `S_ExtraUpdate` (<c>I:0x18002ba60</c>) paints: nine tenths of `snd_mixahead` have passed since the last `S_Update` or paint of its
+    /// own, or the clock went back.
+    /// </summary>
+    /// <param name="sinceLast">The seconds since.</param>
+    /// <param name="mixahead">`snd_mixahead`.</param>
+    /// <returns>Whether it paints.</returns>
+    public static bool ExtraDue(float sinceLast, float mixahead) => !(sinceLast > 0f && mixahead * 0.9f > sinceLast);
+
+    /// <summary>How many buffers today's client paints now, to have so much queued (`0x1800306c0`).</summary>
+    /// <param name="ahead">The seconds to be ahead of the device by.</param>
+    /// <param name="queued">The buffers it holds and has not played.</param>
+    /// <returns>The number, never more than it has room for.</returns>
+    public static int Buffers(float ahead, int queued)
+    {
+        float left = ahead - ((queued << 9) * 2.2675737e-05f);
+
+        return left > 0f ? Math.Max(0, Math.Min((int)((left * 86.13281f) + 1f), MostQueued - queued)) : 0;
     }
 
     private void PaintOld(float ahead, ICollection<int> paints)

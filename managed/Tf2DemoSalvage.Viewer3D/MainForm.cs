@@ -272,6 +272,9 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
 
     private readonly System.Windows.Forms.Timer _windowBeat = new() { Interval = 100 };
 
+    /// <summary>Frames while the window is dragged and under a file dialog.</summary>
+    private readonly ModalFrames _modalFrames;
+
     /// <summary>The session, for the composition root and the tests that drive it.</summary>
     internal ViewerSession Session => _session;
 
@@ -529,6 +532,14 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         // A beat for an idle window, so a gap in the session's watch is the thread not running, not nothing to do (B707).
         _windowBeat.Tick += (_, _) => _windowBeat.Enabled = _session.WindowBeat();
         _windowBeat.Enabled = true;
+        _modalFrames = new ModalFrames(this, () =>
+        {
+            // As the idle loop: not before there is a device, nor once it is going.
+            if (_rendering)
+            {
+                _session.Idle(this, oneFrame: true);
+            }
+        });
 
         // **What a load fills is composed by its owner** (D214): the model set, the sound cache, soundscape and
         // presenter, the moment scene and presenter, the frame presenter, the level's systems and the demo's — in the
@@ -705,7 +716,12 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
             MinSize = ViewerSession.NarrowestPlaylist,
             MinExtra = 320,
         };
-        playlistEdge.SplitterMoved += (_, _) => _session.SetPlaylistWidth(playlistPanel.Width);
+        playlistEdge.SplitterMoved += (_, _) =>
+        {
+            // No wider than is remembered.
+            _session.SetPlaylistWidth(playlistPanel.Width);
+            playlistPanel.Width = _session.PlaylistWidth;
+        };
         _playlist.Resize += (_, _) => _playlist.Columns[0].Width = Math.Max(
             100, _playlist.ClientSize.Width - _playlist.Columns[1].Width);
 
@@ -1489,8 +1505,8 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         }
 
         // Idle-driven rather than a timer: WinForms raises Idle whenever the message queue
-        // empties, so the viewport redraws as fast as the UI allows and stops entirely while
-        // the user is dragging a menu around. A timer would keep presenting underneath it.
+        // empties, so the viewport redraws as fast as the UI allows. Where Windows runs a loop
+        // of its own instead, `ModalFrames` draws.
         Application.Idle += OnIdle;
 
         // Registered beside the idle loop because they are the two halves of the same thing:
@@ -1608,13 +1624,13 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     /// <param name="dialog">The dialog.</param>
     /// <returns>What the dialog returned.</returns>
     /// <remarks>
-    /// **Every file dialog goes through here** because one opened from a File menu that a screen
+    /// **Every file dialog goes through here**, but for the startup question for the TF2 folder, which no menu opened, because one opened from a File menu that a screen
     /// reader expanded returns with WinForms back in keyboard menu mode, and every key then goes to
     /// the menu bar — see <see cref="ViewerMenu.ViewerMenuStrip"/>.
     /// </remarks>
     private DialogResult ShowModal(CommonDialog dialog)
     {
-        DialogResult result = dialog.ShowDialog(this);
+        DialogResult result = _modalFrames.Over(() => dialog.ShowDialog(this));
         _menu.Strip.LeaveStrandedMenuMode();
         return result;
     }
@@ -2164,7 +2180,8 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
             InitialDirectory = _session.Settings.GameFolder ?? string.Empty,
         };
 
-        if (ShowModal(dialog) != DialogResult.OK)
+        // At startup no frame runs behind it: the launch line's plan waits for the folder.
+        if ((atStartup ? dialog.ShowDialog(this) : ShowModal(dialog)) != DialogResult.OK)
         {
             if (atStartup)
             {
@@ -2244,6 +2261,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         {
             ShutdownRuns++;
             _windowBeat.Dispose();
+            _modalFrames.Dispose();
 
             // **First, before anything it might touch is released** (B402). A map fetch in flight
             // resumes on this thread to set the status and build geometry; cancelling here is what

@@ -400,7 +400,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public ClientEntity Create(int index, bool animating = false)
     {
         Remove(index);
-        ClientEntity entity = new(index, animating) { Fired = _fired };
+        ClientEntity entity = new(index, animating) { Fired = _fired, List = this };
         _entities[index] = entity;
         return entity;
     }
@@ -538,8 +538,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         entity.OldInterpolationFrame = entity.InterpolationFrame;
         entity.OldShouldDraw = entity.ShouldDraw;
 
-        // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`).
+        // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`), and `C_BaseObject`'s (`c_baseobject.cpp:153-165`).
         entity.Scene?.PreDataUpdate();
+        entity.Building?.PreDataUpdate();
     }
 
     /// <summary>
@@ -623,6 +624,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             CheckInitPredictable(entity);
             entity.LightGlow?.DataChanged(entity);
+            entity.Building?.DataChanged(this, entity);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
@@ -842,11 +844,19 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` on a player from 0, which only the item schema answers; null for no install.</summary>
     public Func<ScenePlayer, string, float>? PlayerAttribute { get; init; }
 
-    /// <summary>`enginetrace->GetPointContents`; null for no map, where nothing is water.</summary>
-    public Func<float, float, float, int>? PointContents { get; set; }
+    /// <summary>
+    /// `enginetrace->GetPointContents` with the entities of the list given, where they stand as it is asked; null for no map. The list is given each
+    /// time, since every checkpoint's copy shares this and has entities of its own (B1033).
+    /// </summary>
+    public Func<ClientEntityList, Func<float, float, float, int>?>? PointContents { get; init; }
 
-    /// <summary><see cref="PointContents"/> of a host, the brush entities' among them, which the host binds as it takes the list; null for none.</summary>
-    public Func<DemoHost, Func<float, float, float, int>>? ContentsOf { get; init; }
+    /// <summary>`MASK_WATER` (`bspflags.h:112`) at a place now, for a frame's use; with no map nothing is water.</summary>
+    /// <returns>Whether a place is in it.</returns>
+    internal Func<System.Numerics.Vector3, bool> Water()
+    {
+        const int Mask = 0x20 | 0x4000 | 0x10; // CONTENTS_WATER, CONTENTS_MOVEABLE, CONTENTS_SLIME
+        return PointContents?.Invoke(this) is { } contents ? at => (contents(at.X, at.Y, at.Z) & Mask) != 0 : static _ => false;
+    }
 
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
     internal const float ControlStunAnimTime = 1.5f;
@@ -1418,6 +1428,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         // `C_TFPlayer::OnNewModel` after `BaseClass::OnNewModel()` (`c_tf_player.cpp:5345-5361`).
         entity.AnimState?.OnNewModel(entity, Gestures);
+
+        // `C_ObjectSentrygun::OnNewModel` (`c_obj_sentrygun.cpp:609-613`).
+        entity.Building?.NewModel(this, entity);
     }
 
     private void AnimatingOnNewModel(ClientEntity entity, float curtime)
@@ -1465,6 +1478,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             encoded.SetLooping(model.BoneControllers[i].Rotates, i);
             entity.EncodedControllers[i] = ModelBoneController.EncodedZero(model.BoneControllers, i);
         }
+
+        // `InitModelEffects()` (`:1151`).
+        InitModelEffects(entity);
 
         // "If we didn't have a model before, then we might need to go in the interpolation list now." (`:1156-1158`)
         if (ShouldInterpolate(entity))
@@ -2503,7 +2519,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </summary>
     /// <param name="clock">The frame's clocks.</param>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
-    public void Simulate(ClientFrameClock clock, float frameTime)
+    /// <param name="received">A player as his fields now stand, whom a sentry rocket's own effect asks about; null for none.</param>
+    public void Simulate(ClientFrameClock clock, float frameTime, Func<ClientEntity, ScenePlayer?>? received = null)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
@@ -2517,6 +2534,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             if (!entity.IsAnimating)
             {
                 continue;
+            }
+
+            if (!entity.IsDormant)
+            {
+                StartModelEffects(entity, received);
             }
 
             // `!pStudioHdr || !pStudioHdr->SequencesAvailable()` returns before the check (`:430-431`).
@@ -2762,6 +2784,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     private static void UpdateVisibility(ClientEntity entity)
     {
         entity.HasRenderHandle = entity.ShouldDraw && !entity.IsDormant;
+
+        // `C_BaseAnimating::UpdateVisibility` after its base (`c_baseanimating.cpp:3161-3182`).
+        entity.List?.UpdateModelEffects(entity);
         entity.DirtiesOwnerBody |= entity.IsTfWeapon;
     }
 

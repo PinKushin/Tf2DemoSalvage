@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 ///   CTFRaygun, CTFDRGPomson   first rand() % 5;  the next in 2 + rand() % 5;  the idle effect at "muzzle"        (tf_weapon_raygun.cpp:153-208)
 ///   CTFParticleCannon         the same times;  none while he taunts;  at one of "crit_frontspark1" to 4          (tf_weapon_particle_cannon.cpp:383-425)
 ///   CTFFlareGun, the Manmelter   first 0.25, the next in 0.25;  once it can fire again, "drg_bison_idle" and "drg_manmelter_idle", and
-///                                 "Weapon_SniperRailgun.NonScoped" the first time since it was drawn             (tf_weapon_flaregun.cpp:287-330)
+///                                 "Weapon_SniperRailgun.NonScoped" the first time since it was drawn or fired    (tf_weapon_flaregun.cpp:287-330)
 ///   CTFFlameThrower           first now, the next in 0.1 + RandomFloat( 1, 5 ) * ( 1 - rage );  with rage alone, "drg_bison_idle"
 ///                                                                                                                (tf_weapon_flamethrower.cpp:2650-2684)
 /// </code>
@@ -36,8 +36,11 @@ public sealed class ClientWeaponSparks
     private readonly Kind _kind;
     private readonly UniformRandomStream _random = new();
 
-    /// <summary>`m_bEffectsThinking` and `m_bReadyToFire`.</summary>
-    private bool _thinking, _ready;
+    /// <summary>`m_bEffectsThinking`.</summary>
+    private bool _thinking;
+
+    /// <summary>`m_bReadyToFire`: the last shot, `m_flLastFireTime`, after which it hummed; null for false. Every `PrimaryAttack` clears it (`tf_weapon_flaregun.cpp:139-141`).</summary>
+    internal float? Ready { get; set; }
 
     /// <summary>`SetContextThink`'s tick.</summary>
     private int _next;
@@ -73,7 +76,7 @@ public sealed class ClientWeaponSparks
     {
         if (weapon.WeaponOwner != list.LocalPlayer || weapon.Weapon.State != Active || list.PlayerAt(weapon.WeaponOwner) is not { } owner)
         {
-            (_thinking, _ready) = (false, false);
+            (_thinking, Ready) = (false, null);
             return;
         }
 
@@ -85,20 +88,27 @@ public sealed class ClientWeaponSparks
             _next = now + Ticks(list, First());
         }
 
-        if (now < _next)
+        // A frame can hold several commands, and each thinks on its own tick, so the next is counted from when this one was due (D270).
+        while (_next <= now)
         {
-            return;
+            Think(list, weapon, owner, _next);
         }
+    }
 
+    /// <summary>`PrimaryAttack` with his eyes under water, which fires nothing and still clears `m_bReadyToFire` (`tf_weapon_flaregun.cpp:125-141`): a held trigger hums at each think.</summary>
+    public void AttackedUnderWater() => Ready = null;
+
+    private void Think(ClientEntityList list, ClientEntity weapon, ClientEntity owner, int due)
+    {
         switch (_kind)
         {
             case Kind.Raygun or Kind.Pomson:
-                _next = now + Ticks(list, 2f + _random.RandomInt(0, 4));
+                _next = due + Ticks(list, 2f + _random.RandomInt(0, 4));
                 Spark(list, weapon, owner, _kind == Kind.Pomson ? Pomson : Bison, Muzzle);
                 break;
 
             case Kind.Cannon:
-                _next = now + Ticks(list, 2f + _random.RandomInt(0, 4));
+                _next = due + Ticks(list, 2f + _random.RandomInt(0, 4));
                 if (!owner.Conditions.Has(PlayerConditions.Taunting))
                 {
                     Spark(
@@ -109,8 +119,8 @@ public sealed class ClientWeaponSparks
                 break;
 
             case Kind.FlareGun:
-                _next = now + Ticks(list, FlarePause);
-                Manmelted(list, weapon, owner, now);
+                _next = due + Ticks(list, FlarePause);
+                Manmelted(list, weapon, owner, due);
                 break;
 
             default:
@@ -120,7 +130,7 @@ public sealed class ClientWeaponSparks
                     Spark(list, weapon, owner, Bison, Muzzle);
                 }
 
-                _next = now + Ticks(list, 0.1f + (_random.RandomFloat(1f, 5f) * calm));
+                _next = due + Ticks(list, 0.1f + (_random.RandomFloat(1f, 5f) * calm));
                 break;
         }
     }
@@ -142,9 +152,9 @@ public sealed class ClientWeaponSparks
         Spark(list, gun, owner, Bison, Muzzle);
         new WeaponEffect().Start(list, gun, Manmelter, Muzzle);
 
-        if (!_ready)
+        if (Ready is not { } heard || gun.Weapon.LastFireTime > heard)
         {
-            _ready = true;
+            Ready = gun.Weapon.LastFireTime;
             list.AddOwnSound(new OwnSound(gun.Index, string.Empty, "Weapon_SniperRailgun.NonScoped") { FromWeapon = true });
         }
     }

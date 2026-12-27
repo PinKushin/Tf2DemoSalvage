@@ -205,8 +205,8 @@ internal sealed unsafe class VguiRenderer : IDisposable
         VguiRenderer renderer = this;
         using D3DCompiler compiler = D3DCompiler.GetApi();
 
-        ComPtr<ID3D10Blob> vertexBytecode = Compile(compiler, "VsMain", "vs_5_0");
-        ComPtr<ID3D10Blob> pixelBytecode = Compile(compiler, "PsMain", "ps_5_0");
+        ComPtr<ID3D10Blob> vertexBytecode = ShaderBytecode.Of(compiler, ShaderSource, "VsMain", "vs_5_0");
+        ComPtr<ID3D10Blob> pixelBytecode = ShaderBytecode.Of(compiler, ShaderSource, "PsMain", "ps_5_0");
 
         SilkMarshal.ThrowHResult(device.CreateVertexShader(
             vertexBytecode.GetBufferPointer(), vertexBytecode.GetBufferSize(), ref Unsafe.NullRef<ID3D11ClassLinkage>(), ref renderer._vertexShader));
@@ -687,32 +687,6 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
         SilkMarshal.ThrowHResult(device.CreateBuffer(in description, ref Unsafe.NullRef<SubresourceData>(), ref _vertices));
         _vertexCapacity = capacity;
-    }
-
-    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entryPoint, string profile)
-    {
-        ComPtr<ID3D10Blob> bytecode = default;
-        ComPtr<ID3D10Blob> errors = default;
-        byte[] source = System.Text.Encoding.ASCII.GetBytes(ShaderSource);
-
-        fixed (byte* text = source)
-        {
-            int result = compiler.Compile(
-                text, (nuint)source.Length, (byte*)null, null, ref Unsafe.NullRef<ID3DInclude>(), entryPoint, profile, 0, 0, ref bytecode, ref errors);
-
-            if (result < 0)
-            {
-                string message = errors.Handle is not null
-                    ? SilkMarshal.PtrToString((nint)errors.GetBufferPointer()) ?? "no detail"
-                    : "no detail";
-
-                errors.Dispose();
-                throw new InvalidOperationException($"Compiling {entryPoint} ({profile}) failed: {message}");
-            }
-        }
-
-        errors.Dispose();
-        return bytecode;
     }
 
     /// <inheritdoc/>

@@ -25,7 +25,7 @@ public sealed class SkiesProbe : IProbe
     public string Name => "skies";
 
     /// <inheritdoc/>
-    public string Summary => "the skies the View menu offers, or sv_skyname as each demo sent it beside its map's own: skies [demo or folder]...";
+    public string Summary => "the skies the View menu offers, or the sky each demo's svc_ServerInfo and sv_skyname name beside its map's own: skies [demo or folder]...";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -74,8 +74,14 @@ public sealed class SkiesProbe : IProbe
             string agreement = sent.TrueForAll(one => one.EndsWith(" " + own, StringComparison.OrdinalIgnoreCase)) ? "same  " : "DIFFER";
             string verdict = sent.Count == 0 ? "unsent" : agreement;
 
+            NetDecodeState state = new() { NetworkProtocol = (ushort)DemoHeader.Parse(file).NetworkProtocol };
+            string server = DemoCommandReader.Read(file.AsMemory(DemoHeader.SizeBytes))
+                .Where(static command => command.Type is DemoCommandType.Signon or DemoCommandType.Packet)
+                .SelectMany(command => DemoStringTables.MessagesOf(command, state) ?? [])
+                .OfType<ServerInfoMessage>().FirstOrDefault() is { } info ? $"\"{info.Skybox}\"" : "(no svc_ServerInfo)";
+
             output.WriteLine(
-                $"{verdict} {Path.GetFileName(path)}  {map}: map {own}; sent {(sent.Count == 0 ? "none" : string.Join(", ", sent))}" +
+                $"{verdict} {Path.GetFileName(path)}  {map}: map {own}; server info {server}; sent {(sent.Count == 0 ? "none" : string.Join(", ", sent))}" +
                 $" ({sentAtAll.ToString(CultureInfo.InvariantCulture)} net_SetConVar)");
         }
     }

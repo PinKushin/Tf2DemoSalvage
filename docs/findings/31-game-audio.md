@@ -1919,4 +1919,22 @@ which its own comment calls "Generic" and whose row in `dsp_presets.txt` is an e
 frame out from the listener to twenty in all (`0x180024000`), a room's width, length, height and how much its walls reflect, and a preset
 built from them between two templates (`0x180035b50`), kept in up to forty slots and used again when the listener comes back. Of the 150 `dsp` lines in TF2's
 soundscape scripts 101 ask for 1 and the rest for a fixed preset (*measured*, a count over the shipped files), so **TF2 plays nearly
-everything through a reverb this viewer has not got**. RISKS B1020.
+everything through a reverb this viewer had not got** (built since: the next section).
+
+## The room's echo, and what a film can say that code cannot (B1020, 2026-12-26)
+
+The effect is whole-number arithmetic from end to end, so a port can be checked to the sample, and was: each stage was read twice, apart, and a second program written from the same reading had to give
+the same four integers. What went wrong went wrong around it.
+
+- **The mix share of 0.24 had two explanations, and the first was taken.** TF2's film has each loop of a spawn room at 0.763 of its dry level. The arithmetic gives 0.758 for a share of 0.24, which among the rooms'
+  templates only streets and alleys have, so it was concluded that the loops had begun while an outdoor room was current. But 0.24 is also 0.8 times 0.3, preset 1's own limits, which the first
+  `dsp_room 1` applies, *and* what the demo itself sets (*measured*: `dsp_mix_max "0.8"`, `dsp_db_mixdrop "0.3"` in the file). Three causes, one number; a match to one part in a hundred did not choose between them.
+- **A recording sets the ConVars of whoever watches it.** *Decompiled*, engine.dll build 1007 `0x1800741e0`: the demo player hands each `dem_consolecmd` to the command buffer and runs it, whatever it is. *Measured* on
+  a recording of 2026: it opens with seventeen `dsp_` ConVars, for they are all FCVAR_DEMO. Seven of them are 0, `dsp_water` and `dsp_spatial` among them, because the engine puts those at 0 while a level loads and the
+  recording begins in that moment. So a player's own demo plays with no water effect in TF2. This is *inferred*: the film of such a demo shows the pass that `dsp_spatial` names to be off, under a config that turns it on.
+- **`dsp_enhance_stereo` looked like nothing and was not.** Its preset, 40, is a delay of 100 ms and no more, the same in both ears, and its default is off, so it was filed as not worth building. The owner's config has it on,
+  and so has mastercomfig. TF2's film of one shot in a closed room then showed the room's copy 63 ms behind in the right ear and 86 in the left, which no effect of one channel can do. *Decompiled* (`0x180028fa0`): a second,
+  smaller walk of rays looks for the walls at the listener's left and right and turns each ear's delay by what it finds, a millisecond a foot. 58 ms of the diffusor and 5 feet; 58 and 28.
+- **Two slips of the engine's own, kept.** The walk that measures the room means to ask what is above the listener before it sets the height of its rays, and asks what is below him a second time (`0x1800244b6`); and water's
+  amplifier compares its gain with a floor that its ramp stops one step short of, so it fades once where it was meant to swell and fall (`0x180033a70`).
+- **A word in the presets' file means one number wherever it stands.** `DLY LINEAR` is meant as a plain delay by the file's own comment. The table has `LINEAR` once, for how stages are chained, where it is 1; as a delay 1 is an all-pass.

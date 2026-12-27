@@ -105,11 +105,13 @@ public sealed class RefractModelRenderTests
             ? corner
             : throw new InvalidOperationException("the far corner is not the wall");
 
+        (int Red, int Green, int Blue)[] pixels = target.Pixels();
+
         for (int column = 0; column < Size; column += 3)
         {
             for (int row = 0; row < Size; row += 3)
             {
-                (int red, int green, int blue) = target.PixelAt(column, row);
+                (int red, int green, int blue) = pixels[(row * Size) + column];
                 double share = SrgbTarget.Decode(Math.Max(red, Math.Max(green, blue))) /
                     SrgbTarget.Decode(Math.Max(wall.Red, Math.Max(wall.Green, wall.Blue)));
 

@@ -181,7 +181,7 @@ public sealed class SpriteCardOverbrightConformanceTests
         plain.Zip(warped, static (was, now) => System.Math.Abs(was - now)).Max().ShouldBeGreaterThan(20);
 
         static int[] Reds(OffscreenTarget target) =>
-            [.. Enumerable.Range(0, 32 * 32).Select(at => target.PixelAt(at % 32, at / 32).Red)];
+            [.. target.Pixels().Select(static pixel => pixel.Red)];
     }
 
     /// <summary>The centre pixel's red as linear light, after one dim quad is added to black.</summary>

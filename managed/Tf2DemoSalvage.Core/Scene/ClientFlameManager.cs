@@ -67,7 +67,10 @@ public readonly record struct FlameHit(float Fraction, bool StartSolid, Vector3 
 internal sealed class FlameWorld(Func<Func<Vector3, Vector3, float, FlameHit?>?>? build)
 {
     private Func<Vector3, Vector3, float, FlameHit?>? _trace;
+    private Func<Vector3, bool>? _water;
     private bool _built;
+
+    public Func<Vector3, bool> Water(ClientEntityList list) => _water ??= list.Water();
 
     public FlameHit? Trace(Vector3 from, Vector3 to, float half)
     {
@@ -110,9 +113,6 @@ public sealed class ClientFlameManager
 
     /// <summary>`tf_flamethrower_new_flame_offset`, "40 5 0".</summary>
     private const float Ahead = 40f, Aside = 5f;
-
-    /// <summary>`MASK_WATER`.</summary>
-    private const int WaterMask = 0x20 | 0x4000 | 0x10;
 
     /// <summary>`PATTACH_CUSTOMORIGIN`.</summary>
     private const int CustomOrigin = 2;
@@ -275,13 +275,18 @@ public sealed class ClientFlameManager
 
     private void Move(ClientEntityList list, float seconds, float curtime, FlameWorld? world)
     {
+        if (_points.Count == 0)
+        {
+            return;
+        }
+
+        Func<Vector3, bool> water = world?.Water(list) ?? list.Water();
+
         for (int index = _points.Count - 1; index >= 0; index--)
         {
             Point point = _points[index];
-            bool ends = curtime > point.Made + point.Life ||
-                ((list.PointContents?.Invoke(point.At.X, point.At.Y, point.At.Z) ?? 0) & WaterMask) != 0;
 
-            if (ends || !Fly(point, seconds, curtime, world))
+            if (curtime > point.Made + point.Life || water(point.At) || !Fly(point, seconds, curtime, world))
             {
                 _points.RemoveAt(index);
             }
