@@ -1163,6 +1163,9 @@ public sealed class ClientEntity
     /// <summary>`m_nRenderMode`; `SetRenderMode` only stores it (`c_baseentity.cpp:5651-5654`).</summary>
     public int RenderMode { get; set; }
 
+    /// <summary>`m_clrRender->a`; opaque until one is received.</summary>
+    public byte RenderAlpha { get; set; } = 255;
+
     /// <summary>`m_fEffects`, written through <see cref="ClientEntityList.SetEffects"/>.</summary>
     public int Effects { get; internal set; }
 

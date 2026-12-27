@@ -74,6 +74,11 @@ public static class BulletSolids
     /// </summary>
     private static readonly HashSet<int> Passed = [Debris, 10, 12, 14, 25];
 
+    /// <summary>Whether a trace of `COLLISION_GROUP_NONE` or `COLLISION_GROUP_DEBRIS` passes an entity of a group.</summary>
+    /// <param name="group">`m_CollisionGroup`.</param>
+    /// <returns>True when it does.</returns>
+    internal static bool Passes(int group) => Passed.Contains(group);
+
     /// <summary>`COLLISION_GROUP_DEBRIS`.</summary>
     private const int Debris = 1;
 

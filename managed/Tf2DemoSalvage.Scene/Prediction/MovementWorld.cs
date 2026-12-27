@@ -42,7 +42,6 @@ public sealed class MovementWorld
 
     private const int TeamRed = 2;
     private const int TeamBlue = 3;
-    private const int SolidBsp = 1;
     private const int SolidBbox = 2;
     private const int FsolidNotSolid = 4;
     private const int GroupDebris = 1;
@@ -79,8 +78,7 @@ public sealed class MovementWorld
     /// <param name="recorder">The recorder, as networked.</param>
     /// <returns>The world.</returns>
     /// <remarks>
-    /// ponytail: local origins, where the engine traces <c>GetAbsOrigin()</c>; a parented brush entity or building is
-    /// placed off its parent. Add the hierarchy when one turns up.
+    /// ponytail: a building's local origin, where the engine traces <c>GetAbsOrigin()</c>; add its parent when one turns up on a train.
     /// </remarks>
     public static MovementWorld At(ClientEntityList host, MapLevel level, RecorderInputs recorder)
     {
@@ -111,10 +109,10 @@ public sealed class MovementWorld
                 continue;
             }
 
-            if (HeadNode(entity.ModelPath, models) is { } headNode)
+            if (SolidBrushEntities.Placed(entity, models) is { } brush)
             {
                 brushes.Add((
-                    new SolidBrush(headNode, Position(entity.LocalOrigin), entity.Index, Position(entity.LocalAngles)),
+                    brush,
                     entity.ClassName ?? string.Empty,
                     collision,
                     entity.Team));
@@ -135,14 +133,6 @@ public sealed class MovementWorld
     private const string SentrygunClass = "CObjectSentrygun";
     private const string DispenserClass = "CObjectDispenser";
     private const string TeleporterClass = "CObjectTeleporter";
-
-    /// <summary>The head node of a <c>*N</c> submodel, or null for any other model.</summary>
-    private static int? HeadNode(string? modelPath, IReadOnlyList<BspModel> models) =>
-        modelPath is { Length: > 1 } && modelPath[0] == '*' &&
-        int.TryParse(modelPath.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int model) &&
-        model > 0 && model < models.Count
-            ? models[model].HeadNode
-            : null;
 
     /// <summary><c>UTIL_TraceRay</c> of a player box through this world, with <c>CTraceFilterObject</c>.</summary>
     /// <param name="start">The box's origin at the start.</param>
@@ -220,8 +210,8 @@ public sealed class MovementWorld
     /// <returns>True when the trace meets it.</returns>
     internal static bool ShouldCollide(string className, SceneCollision collision, int? team, int? roundState, int mask)
     {
-        // A non-solid entity leaves PARTITION_CLIENT_SOLID_EDICTS, and only SOLID_BSP walks the brush model.
-        if (collision.SolidType != SolidBsp || (collision.SolidFlags & FsolidNotSolid) != 0)
+        // A non-solid entity leaves PARTITION_CLIENT_SOLID_EDICTS. Any other is met: most doors and trains are SOLID_VPHYSICS (SolidBrushEntities).
+        if (collision.SolidType == 0 || (collision.SolidFlags & FsolidNotSolid) != 0)
         {
             return false;
         }

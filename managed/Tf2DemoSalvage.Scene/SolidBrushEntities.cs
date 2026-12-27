@@ -23,87 +23,133 @@ public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entit
 
     /// <summary>`m_nRenderMode`, which `DamageDecal` picks its decal by.</summary>
     public int RenderMode { get; init; }
+
+    /// <summary>`VectorITransform`: a point of the world in the model's own frame, which its decals are kept in.</summary>
+    /// <param name="point">The point.</param>
+    /// <returns>It, from the model's origin along its own axes.</returns>
+    public Vector3 ToModel(Vector3 point)
+    {
+        (Vector3 forward, Vector3 left, Vector3 up) = StaticPropCollision.AngleMatrix(Angles.X, Angles.Y, Angles.Z);
+        Vector3 from = point - Origin;
+        return new Vector3(Vector3.Dot(forward, from), Vector3.Dot(left, from), Vector3.Dot(up, from));
+    }
+
+    /// <summary>`VectorTransform`: a point of the model where it stands in the world.</summary>
+    /// <param name="point">The point, in the model's frame.</param>
+    /// <returns>It, in the world.</returns>
+    public Vector3 ToWorld(Vector3 point)
+    {
+        (Vector3 forward, Vector3 left, Vector3 up) = StaticPropCollision.AngleMatrix(Angles.X, Angles.Y, Angles.Z);
+        return Origin + (forward * point.X) + (left * point.Y) + (up * point.Z);
+    }
 }
 
 /// <summary>The brush entities a trace can meet, where each stands now on the client.</summary>
 /// <remarks>
-/// **Only `CBaseDoor`**, which is not all TF2 has: a solid `func_brush`, train or breakable stops its traces and none here (B1068).
-/// Rightly left out: `C_FuncRespawnRoomVisualizer::ShouldCollide` refuses every
-/// group but player movement (`c_func_respawnroom.cpp:69`, `func_respawnroom.cpp:494`), and `func_dust` is not solid. A door is
-/// `SOLID_BSP`, so `CTraceFilterSimple` passes it and `CM_TransformedBoxTrace` walks its model from its own head node, the ray
-/// moved into the model's frame by its origin (`cp_process`'s `*125` spans ±4 × ±80 × ±72 about its origin). *Not carried:*
-/// a rotated brush entity's angles — a `func_door` slides and does not turn.
-///
-/// **Read off the client's entities as they stand** (D283 group G): a trace meets the door where the client has it at that
-/// moment.
+/// Any that is solid, whatever its class: a door, a solid `func_brush`, a train, a breakable (B1068). It is on `PARTITION_CLIENT_SOLID_EDICTS`
+/// while it is not dormant and <see cref="SceneCollision.IsMet"/>; `StandardFilterRules` (`util_shared.cpp:241-275`) passes it, `SOLID_BSP` or
+/// `SOLID_VPHYSICS`, which nearly all of them are. Then `CTraceFilterSimple::ShouldHitEntity` (`:288-314`) asks two more:
+/// <code>
+/// ShouldCollide               C_FuncRespawnRoomVisualizer and C_FuncForceField stop player movement alone
+///                                                       c_func_respawnroom.cpp:69-97, c_func_forcefield.cpp:45-75
+/// GameRules()->ShouldCollide  the groups BulletSolids.Passes                    gamerules.cpp:676
+/// </code>
+/// `CM_TransformedBoxTrace` walks the model from its own head node, the ray moved into its frame by `GetAbsOrigin()` and
+/// `GetAbsAngles()`: interpolated, and a brush hung from a train where the train carries it. Player movement asks other
+/// questions of the same brushes (<see cref="Prediction.MovementWorld"/>).
+/// ponytail: the engine walks the brushes for a line, and for a box too unless it is `SOLID_VPHYSICS`, whose box it sweeps against the hull compiled
+/// from them (`ClipRayToCollideable`, engine.dll `0x180191b00`, October 2026); here a box walks the brushes of both.
 /// </remarks>
 public sealed class SolidBrushEntities
 {
-    internal const string DoorClass = "CBaseDoor";
+    private readonly List<SolidBrush> _all;
+    private readonly List<SolidBrush> _standing;
 
-    private readonly IReadOnlyList<SolidBrush> _standing;
-
-    private SolidBrushEntities(IReadOnlyList<SolidBrush> standing) => _standing = standing;
+    private SolidBrushEntities(List<SolidBrush> all, List<SolidBrush> standing)
+    {
+        _all = all;
+        _standing = standing;
+    }
 
     /// <summary>None, for no map or no host.</summary>
-    public static SolidBrushEntities None { get; } = new([]);
-
-    /// <summary>The brush entities standing.</summary>
-    public IReadOnlyList<SolidBrush> Standing => _standing;
+    public static SolidBrushEntities None { get; } = new([], []);
 
     /// <summary>
-    /// The doors as the client's entities stand now — what `FireBullet`'s trace and the movement trace meet: each at its
-    /// networked origin.
+    /// The solid ones, in entity order: what stops a shot, a flame, a particle, a decal's ray and the camera. One that is not solid
+    /// still carries its decals (<see cref="Of"/>).
     /// </summary>
+    public IReadOnlyList<SolidBrush> Standing => _standing;
+
+    /// <summary>Every brush entity as the client's entities stand now.</summary>
     /// <param name="entities">The client's entities.</param>
-    /// <param name="modelOf">An entity's model path, as the client resolved its `m_nModelIndex`.</param>
     /// <param name="models">The map's models, by index.</param>
-    /// <returns>The doors standing.</returns>
+    /// <returns>The brush entities.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static SolidBrushEntities From(
-        EntityStateTable entities, Func<int, string?> modelOf, IReadOnlyList<BspModel> models)
+    public static SolidBrushEntities From(ClientEntityList entities, IReadOnlyList<BspModel> models)
     {
         ArgumentNullException.ThrowIfNull(entities);
-        ArgumentNullException.ThrowIfNull(modelOf);
         ArgumentNullException.ThrowIfNull(models);
 
-        // Made for every trace step of every frame, so to size: growing it made twice the garbage.
-        ClassMembers held = entities.OfClass(DoorClass);
-        List<SolidBrush> standing = new(held.Count());
-        foreach (EntityState door in held)
+        List<SolidBrush> all = [];
+        List<SolidBrush> standing = [];
+        foreach (ClientEntity entity in entities.All)
         {
-            if (modelOf(door.EntityIndex) is { } path && HeadNode(path, models) is { } head && door.Origin() is { } at)
+            if (!entity.IsDormant && Placed(entity, models) is { } brush)
             {
-                int mode = door.RenderMode() ?? RenderModes.Normal;
+                all.Add(brush);
 
-                standing.Add(new SolidBrush(head, new Vector3(at.X, at.Y, at.Z), door.EntityIndex)
+                if (Stops(entity))
                 {
-                    RenderMode = mode,
-
-                    // And one whose blend is nothing is skipped (`clientleafsystem.cpp:1630`), which `kRenderNormal`'s never is
-                    // (`ComputeFxBlend`). *Not carried:* a blend that `m_nRenderFX` or a fade distance takes to nothing.
-                    Drawn = door.IsDrawn && mode != RenderModes.None && (mode == RenderModes.Normal || door.RenderAlpha() != 0),
-                });
+                    standing.Add(brush);
+                }
             }
         }
 
-        return new SolidBrushEntities(standing);
+        standing.Sort(static (left, right) => left.Entity.CompareTo(right.Entity));
+        return new SolidBrushEntities(all, standing);
+    }
+
+    private static bool Stops(ClientEntity entity) =>
+        entity.Collision is { IsMet: true } collision && !BulletSolids.Passes(collision.CollisionGroup) &&
+        entity.ClassName is not ("CFuncRespawnRoomVisualizer" or "CFuncForceField");
+
+    /// <summary>An entity of a brush model where it stands, solid or not; null for any other model.</summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="models">The map's models, by index.</param>
+    /// <returns>It.</returns>
+    internal static SolidBrush? Placed(ClientEntity entity, IReadOnlyList<BspModel> models)
+    {
+        if (HeadNode(entity.ModelPath, models) is not { } head)
+        {
+            return null;
+        }
+
+        (float x, float y, float z) = entity.AbsOrigin;
+        (float pitch, float yaw, float roll) = entity.AbsAngles;
+        return new SolidBrush(head, new Vector3(x, y, z), entity.Index, new Vector3(pitch, yaw, roll))
+        {
+            RenderMode = entity.RenderMode,
+
+            // And one whose blend is nothing is skipped (`clientleafsystem.cpp:1630`), which `kRenderNormal`'s never is
+            // (`ComputeFxBlend`). *Not carried:* a blend that `m_nRenderFX` or a fade distance takes to nothing.
+            Drawn = entity.ShouldDraw && (entity.RenderMode == RenderModes.Normal || entity.RenderAlpha != 0),
+        };
     }
 
     /// <summary>A brush model's head node from its `*N` path, or null for any other path.</summary>
-    private static int? HeadNode(string path, IReadOnlyList<BspModel> models) =>
-        path.Length > 1 && path[0] == '*' &&
+    private static int? HeadNode(string? path, IReadOnlyList<BspModel> models) =>
+        path is { Length: > 1 } && path[0] == '*' &&
         int.TryParse(path.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int model) &&
         model > 0 && model < models.Count
             ? models[model].HeadNode
             : null;
 
-    /// <summary>One brush entity where it stands, or null when it is not there.</summary>
+    /// <summary>One brush entity where it stands, solid or not; null when it is not there.</summary>
     /// <param name="entity">The entity index.</param>
     /// <returns>The brush.</returns>
     public SolidBrush? Of(int entity)
     {
-        foreach (SolidBrush brush in _standing)
+        foreach (SolidBrush brush in _all)
         {
             if (brush.Entity == entity)
             {

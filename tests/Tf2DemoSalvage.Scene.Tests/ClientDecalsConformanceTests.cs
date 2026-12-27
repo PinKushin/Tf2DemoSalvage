@@ -818,7 +818,9 @@ public sealed class ClientDecalsConformanceTests
             [
                 new SyntheticEffects.Placed(
                     door, SyntheticEffects.DoorClass,
-                    Values(("m_nModelIndex", Int(1)), ("m_nRenderMode", Int(mode)), ("m_vecOrigin", PropertyValue.FromVector(50f, 20f, 0f)))),
+                    Values(
+                        ("m_nModelIndex", Int(1)), ("m_nRenderMode", Int(mode)), ("m_vecOrigin", PropertyValue.FromVector(50f, 20f, 0f)),
+                        ("m_nSolidType", Int(1)), ("m_vecMaxs", PropertyValue.FromVector(8f, 8f, 8f)))),
             ],
             level: Level() with { BrushModels = [whole, whole] });
 

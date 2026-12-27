@@ -443,7 +443,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
         }
         else if (frame.Doors.Of(decal.Entity) is { } brush)
         {
-            pool.Spray(material, at - brush.Origin, decal.Player, (brush.HeadNode, brush.Entity));
+            pool.Spray(material, brush.ToModel(at), decal.Player, (brush.HeadNode, brush.Entity));
         }
         else
         {
@@ -487,7 +487,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
     {
         if (frame.Doors.Of(entity.Index) is { } brush)
         {
-            pool.Shoot(material, end - brush.Origin, brush.HeadNode, brush.Entity);
+            pool.Shoot(material, brush.ToModel(end), brush.HeadNode, brush.Entity);
             return;
         }
 
@@ -595,7 +595,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
 
         if (impact.Brush is { } brush)
         {
-            pool.Shoot(material, end - brush.Origin, brush.HeadNode, brush.Entity);
+            pool.Shoot(material, brush.ToModel(end), brush.HeadNode, brush.Entity);
         }
         else
         {

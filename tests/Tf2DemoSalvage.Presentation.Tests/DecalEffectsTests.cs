@@ -298,33 +298,37 @@ public sealed class DecalEffectsTests
             .Select(static each => MathF.Round(each.Average(static at => at.Depth))).ToArray()).ShouldBe([[300f, 300f], [340f, 260f]]);
     }
 
-    private static DecodedProperty Entity(string name, int value) => new(
-        0, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null), PropertyValue.FromInt(value));
-
     private static SolidBrushEntities DoorAt(float height, params (string Name, int Value)[] more) => DoorsAt((Door, height, more));
 
     private static SolidBrushEntities DoorsAt(params (int Entity, float Height, (string Name, int Value)[] More)[] doors)
     {
-        EntityStateTable table = new(EntityBaselines.None);
-        table.SetClassName(1, "CBaseDoor");
+        ClientEntityList list = new(_ => false);
 
-        foreach ((int entity, float height, (string Name, int Value)[] more) in doors)
+        foreach ((int index, float height, (string Name, int Value)[] more) in doors)
         {
-            table.Apply(new DecodedEntity(
-                entity,
-                1,
-                entity,
-                EntityUpdateType.Enter,
-                [
-                    new DecodedProperty(
-                        0,
-                        new FlatProperty(new SendProperty(SendPropType.Vector, "m_vecOrigin", 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseEntity", null),
-                        PropertyValue.FromVector(0f, 0f, height)),
-                    .. more.Select(static one => Entity(one.Name, one.Value)),
-                ]));
+            ClientEntity door = list.Create(index);
+            door.IsDormant = false;
+            door.ModelPath = "*1";
+            door.LoadedModelPath = "*1";
+            door.Origin[2] = height;
+
+            foreach ((string name, int value) in more)
+            {
+                switch (name)
+                {
+                    case "m_nRenderMode":
+                        door.RenderMode = value;
+                        break;
+                    case "m_fEffects":
+                        door.Effects = value;
+                        break;
+                    default:
+                        door.RenderAlpha = (byte)(value >> 24);
+                        break;
+                }
+            }
         }
 
-        return SolidBrushEntities.From(
-            table, static _ => "*1", [new BspModel(default, default, default, 0, 0, 0), new BspModel(default, default, default, 7, 0, 0)]);
+        return SolidBrushEntities.From(list, [new BspModel(default, default, default, 0, 0, 0), new BspModel(default, default, default, 7, 0, 0)]);
     }
 }

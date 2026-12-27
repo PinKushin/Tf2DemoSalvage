@@ -47880,12 +47880,32 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
-## B1068 — of a map's moving and switched solid pieces only doors stop a shot, a flame or the taunt camera (2026-12-26) — OPEN
+## B1068 — of a map's moving and switched solid pieces only doors stopped a shot, a flame or the taunt camera, and none the recorder's own predicted steps (2026-12-26) — FIXED (branch `fix/b1068-solid-brushes`)
 
-*Read* by all three reviewers of B1042: `SolidBrushEntities.From` takes `CBaseDoor` alone. `StandardFilterRules` (`util_shared.cpp:252-256`) lets a trace meet every entity with a brush model
-and `SOLID_BSP`, so a solid `func_brush`, `func_tracktrain`, `func_movelinear`, `func_physbox`, `func_breakable` or `func_button` stops TF2's and is passed here. Bullets, flames and the camera share the
-list, and it is older than the camera. A `func_door_rotating` is taken without its angles, so it is met as if shut. *Not established*: which of these classes the demos held network, how many a
-map has, and whether any of them overrides `ShouldCollide`. *Next*: count them over a handful of real matches, then take every solid brush entity by what it sends and not by its class's name.
+*Read* by all three reviewers of B1042: `SolidBrushEntities.From` took `CBaseDoor` alone, wherever the wire last put it and never turned. TF2 asks no class.
+
+*Read*: a trace meets each entity of a brush model that is solid (`StandardFilterRules`, `util_shared.cpp:241-275`), but for one whose own `ShouldCollide` refuses: `C_FuncRespawnRoomVisualizer` and
+`C_FuncForceField` stop player movement alone, and the game rules pass four groups more (`gamerules.cpp:676`).
+*Decompiled* (`ClipRayToCollideable`, engine.dll of October 2026, `0x180191b00`): a line is traced against its brushes whatever its solid type; a box is swept against the hull compiled from them when
+it is `SOLID_VPHYSICS`, and against the brushes when not.
+
+*Measured* (`solid-brushes <demo> 12000`, eight demos). **Nearly every one is `SOLID_VPHYSICS`, doors too**, which this entry had not expected:
+
+| demo | doors | `func_brush` and its like | trains | `func_lod` | spinning |
+|---|---|---|---|---|---|
+| pl_badwater | 65 | 19 | 2 | 46 | 0 |
+| pl_vigil | 37 | 43 | 1 | 4 | 0 |
+| cp_steel | 38 | 57 | 0 | 0 | 3 |
+| cp_sunshine | 13 | 123 | 0 | 0 | 0 |
+| pl_pier | 23 | 13 | 2 | 0 | 0 |
+
+So a shot at the payload cart's track piece, at a gate or at a `func_brush` wall went through and marked what was behind. And `MovementWorld` asked for `SOLID_BSP`, so the recorder's
+prediction met no door and no cart (*inferred*: he was drawn a step too far until the server put him right).
+
+*Fixed*: one list of the map's brush entities, each where the client has it, interpolated, turned, and carried by what it hangs from; the solid ones stop a trace, and any of them keeps its decals, which
+now turn with it. The recorder's movement asks its own questions of the same list.
+
+*Left*: a box against a `SOLID_VPHYSICS` piece walks its brushes and not the compiled hull. The two are the same shape but for the hull's own rounding (*interpolated*).
 
 ## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
 

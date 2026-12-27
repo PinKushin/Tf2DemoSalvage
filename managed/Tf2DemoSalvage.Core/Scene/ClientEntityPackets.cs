@@ -422,6 +422,7 @@ public sealed class ClientEntityPackets(
         // `m_nRenderMode` is received before `m_fEffects` (`baseentity.cpp:277-278`), so the effects proxy's
         // `UpdateVisibility` sees this update's render mode.
         entity.RenderMode = state.RenderMode() ?? RenderModes.Normal;
+        entity.RenderAlpha = state.RenderAlpha();
 
         // `RecvProxy_EffectFlags` (`:417-420`) likewise runs only when the update carries the field, so a flag the client set
         // itself survives until the server next sends `m_fEffects`.

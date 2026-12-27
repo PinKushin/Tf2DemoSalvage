@@ -24,9 +24,11 @@ public sealed class MovementWorldConformanceTests
     private const int RedPlayerMask = MovementWorld.MaskPlayerSolid | MovementWorld.ContentsBlueTeam;
     private const int RoundRunning = 4;
 
-    [Test]
-    public void ShouldCollide_ASolidDoor_Blocks() =>
-        MovementWorld.ShouldCollide("CBaseDoor", Bsp(), team: 0, RoundRunning, RedPlayerMask).ShouldBeTrue();
+    /// <param name="solidType">`SOLID_BSP`, or `SOLID_VPHYSICS` as every door of a real match is.</param>
+    [TestCase(1)]
+    [TestCase(6)]
+    public void ShouldCollide_ASolidDoor_Blocks(int solidType) =>
+        MovementWorld.ShouldCollide("CBaseDoor", Bsp() with { SolidType = solidType }, team: 0, RoundRunning, RedPlayerMask).ShouldBeTrue();
 
     [Test]
     public void ShouldCollide_ADoorFlaggedNotSolid_DoesNotBlock()
