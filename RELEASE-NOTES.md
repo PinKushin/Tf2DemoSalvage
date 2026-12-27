@@ -9,6 +9,7 @@
 - **Smoke, fire, explosions and splashes fade where they meet the ground, a wall or water (B1081).** They were cut off along a hard line, most plainly a rocket's glow on the floor before you. As in TF2, only what is within about 200 units of your eyes does, and not in a reflection. Compared with TF2 on a flame at a pool of `koth_toxic` and on rockets fired between shrubs.
 - **A jump in a paused demo shows the tick you asked for (B954).** Above 60 frames a second it could show the one before: by calculation about one jump in ten at 144 and one in three at 1000. While paused, the weapon in hand also stands as in TF2's paused picture (B951), which was not compared by eye.
 - **A solid part of the map that hangs from a moving model stops shots where you see it (B942).** No map has been found yet that has one.
+- **Some hats and sounds that arrive in the middle of a demo have their right names again (B1087).** The viewer read a few names without their beginning, or with another's, so it could not find the file. In 24 demos from 2007 to 2026 that was 31 names of 1,631: 25 weapon sounds in a demo of 2010, and six hats in one of 2011 and a later one. Nobody has looked at or listened to them in the viewer yet. Text made from a demo by an earlier version may have the broken names in it; if so, turning it back into a demo stops with a message, and the text has to be made again.
 
 ## Changes in 0.1.0-beta.75
 

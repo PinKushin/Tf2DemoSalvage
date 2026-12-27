@@ -47945,6 +47945,18 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
+## B1087 — names that arrive during a demo could lose their beginning or get another's (2026-12-27) — FIXED (branch `fix/b1087-string-history`)
+
+*Observed* in the data: a hat of z1800 named `eti_park_cap_Engineer.mdl`, and 25 weapon sounds of a 2010 demo such as `_crit.wav`. The rule, the count over 24 demos and the
+wrong turns: `docs/findings/128-an-unsent-name-is-still-remembered.md`.
+
+**Fix**: `StringTableHistory`, one for the reader and the writer, and `NetDecodeState` keeps each table's names. *Tested*:
+`Update_AfterAnEntryWithItsUserDataAlone_BeginsNamesWithTheRightOnes`, `Take_NamesTheTableRefuses_AddNone`, `MessagesOf_AStringTablesBlock_GivesTheStateItsNames`, `StringTableAssemblyDemoTests` for the text form, and on z1800
+`MessagesOf_TheModelsZ1800AddsAsItPlays_AreWholePaths`.
+*Not carried*: a demo that signs on twice. The tables of the first are kept, and an update of the second would find those; no such demo is known, and what clears them in the engine was not read. Fifteen reads in ten files of `tools/` still walk packets
+without the `dem_stringtables` block, so their names of a recording begun mid-match may lack their beginning.
+*Not looked at or listened to*: the hats and the sounds that have their files back.
+
 ## B1083 — with the view model hidden, the recorder's healing beam started at the gun other players see (2026-12-27) — FIXED (branch `fix/b1083-hidden-gun-muzzle`)
 
 *Observed*, `b1080six.dem`, a medic healing a bot, `r_drawviewmodel 0` in both programs: TF2's beam leaves from beside the patient at mid height, ours from below the

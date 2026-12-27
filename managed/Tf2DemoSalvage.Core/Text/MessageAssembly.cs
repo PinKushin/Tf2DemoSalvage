@@ -267,9 +267,12 @@ public static class MessageAssembly
         if (tokens[0] == RawKeyword)
         {
             // Raw bits go back exactly as they came, including the ones past the last whole byte.
-            writer.AppendBits(
-                Hex(tokens, 2, "raw payload"),
-                Integer(tokens, 1));
+            byte[] raw = Hex(tokens, 2, "raw payload");
+            int bits = Integer(tokens, 1);
+            writer.AppendBits(raw, bits);
+
+            // And the state learns from them what the reader did (B1087): a table created or added to, an event's fields.
+            _ = NetMessageReader.Read(raw.AsSpan(0, (bits + 7) / 8), state);
             return;
         }
 

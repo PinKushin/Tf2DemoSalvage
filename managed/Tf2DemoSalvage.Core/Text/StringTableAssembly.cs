@@ -135,8 +135,8 @@ public static class StringTableAssembly
                 Number(fields, "count"), bits, Hex(tokens, payload, "table payload"),
                 userBytes, userBits);
 
-            return new CreateStringTableMessage(
-                tokens[1], maxEntries, [], compressed, "carried as bits", opaque);
+            // Its names all the same: a later update may begin a name with one of them (B1087), and the big tables of a signon are carried so.
+            return StringTableCodec.Decoded(tokens[1], maxEntries, compressed, opaque);
         }
 
         List<StringTableEntry> entries = ReadEntries(nextLine);
@@ -182,9 +182,12 @@ public static class StringTableAssembly
 
         // The capacity comes from the create message, exactly as it does when reading: an entry
         // index is sized from it, and an update does not carry it.
+        // The names are a copy, so that `NetDecodeState.RestoreStringTables` can undo a message that is then declined.
         int? userDataBits = state.StringTableUserDataBits(tableId);
+        StringTableNames names = new(state.StringTableEntryNames(tableId));
         (byte[] body, int written) = StringTableCodec.WriteEntries(
-            entries, state.StringTableCapacity(tableId), userDataBits is not null, userDataBits ?? 0);
+            entries, state.StringTableCapacity(tableId), userDataBits is not null, userDataBits ?? 0, names);
+        state.SetStringTableEntryNames(tableId, names);
 
         return new UpdateStringTableMessage(
             tableId,
