@@ -16,7 +16,7 @@ public sealed class NearMissProbe : IProbe
     public string Name => "near-misses";
 
     /// <inheritdoc/>
-    public string Summary => "projectiles that pass the recorder close by, and whether each is heard: near-misses <demo> [toTick]";
+    public string Summary => "projectiles that pass the recorder close by, and whether each is heard: near-misses <demo> [toTick] [ticksPerFrame]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -26,14 +26,15 @@ public sealed class NearMissProbe : IProbe
 
         if (arguments.Count == 0 || DemoCorpus.Find(arguments[0], output) is not { } path || OwnShotsRig.Open(File.ReadAllBytes(path), output) is not { } rig)
         {
-            output.WriteLine("near-misses <demo> [toTick]");
+            output.WriteLine("near-misses <demo> [toTick] [ticksPerFrame]");
             return;
         }
 
         int last = arguments.Count > 1 ? int.Parse(arguments[1], CultureInfo.InvariantCulture) : int.MaxValue;
+        float step = arguments.Count > 2 ? float.Parse(arguments[2], CultureInfo.InvariantCulture) : 1f;
         HashSet<ClientEntity> flown = new(ReferenceEqualityComparer.Instance);
 
-        foreach ((DemoHost host, HostFrame _) in rig.Frames())
+        foreach ((DemoHost host, HostFrame _) in rig.Frames(_ => step))
         {
             if (host.Entities is not { } list)
             {

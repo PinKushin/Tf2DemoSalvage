@@ -2,7 +2,7 @@
 
 ## Changes in 0.1.0-beta.76
 
-- **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. It follows TF2's published source, and nobody has listened to it beside TF2 yet.
+- **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. An arrow's was compared with TF2's sound in the same demo; the Dragon's Fury's follows TF2's published source and was not.
 
 ## Changes in 0.1.0-beta.75
 
