@@ -285,7 +285,7 @@ public static class MessageAssembly
         // every later message whose width depends on it is written at the wrong size.
         if (message is ServerInfoMessage info)
         {
-            state.ServerInfo = info;
+            state.BeginSignon(info);
         }
         else if (message is CreateStringTableMessage table)
         {

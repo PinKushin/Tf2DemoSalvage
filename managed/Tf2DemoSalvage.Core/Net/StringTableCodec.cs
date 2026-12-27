@@ -77,8 +77,19 @@ internal static class StringTableCodec
         bool compressed = protocol > CompressionFlagProtocol && reader.ReadBit();
 
         byte[] body = NetBitReading.CopyBits(ref reader, lengthBits);
-        CreateStringTableWire wire = new(
-            entryCount, lengthBits, body, userDataSizeBytes, userDataSizeBits);
+        return Decoded(
+            name, maxEntries, compressed, new CreateStringTableWire(entryCount, lengthBits, body, userDataSizeBytes, userDataSizeBits));
+    }
+
+    /// <summary>A created table with the entries its body holds, or why they could not be read; for a demo's body and one carried in text.</summary>
+    /// <param name="name">The table's name.</param>
+    /// <param name="maxEntries">Its capacity.</param>
+    /// <param name="compressed">Whether the body is compressed.</param>
+    /// <param name="wire">The message as sent, body included.</param>
+    /// <returns>The message.</returns>
+    internal static CreateStringTableMessage Decoded(string name, int maxEntries, bool compressed, CreateStringTableWire wire)
+    {
+        byte[] body = wire.Body.ToArray();
 
         if (compressed)
         {
@@ -100,7 +111,12 @@ internal static class StringTableCodec
         {
             BitReader bodyReader = new(body);
             IReadOnlyList<StringTableEntry> entries = ReadEntries(
-                ref bodyReader, entryCount, maxEntries, fixedUserData, userDataSizeBits, []);
+                ref bodyReader,
+                wire.EntryCount,
+                maxEntries,
+                wire.FixedUserDataSizeBytes is not null,
+                wire.FixedUserDataSizeBits,
+                new StringTableNames(maxEntries));
 
             return new CreateStringTableMessage(
                 name, maxEntries, entries, compressed, null, wire);
@@ -240,7 +256,7 @@ internal static class StringTableCodec
         int maxEntries,
         bool fixedUserData,
         int userDataSizeBits,
-        List<string> names)
+        StringTableNames names)
     {
         List<StringTableEntry> entries = new(entryCount);
         StringTableHistory history = new(names);
@@ -299,9 +315,10 @@ internal static class StringTableCodec
     /// <param name="maxEntries">The table's capacity, which sizes an explicit index.</param>
     /// <param name="fixedUserData">Whether payloads are a fixed width.</param>
     /// <param name="userDataSizeBits">That width, in bits.</param>
-    /// <param name="names">The table's names before an update, which it adds to; null for a table being created.</param>
+    /// <param name="names">The table's names before the message, which it adds to; an empty table for one being created.</param>
     /// <returns>The body's bits, and how many of them are meaningful.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="entries"/> is <c>null</c>.</exception>
+    /// <exception cref="InvalidDataException">An entry's text does not begin with the front it says it copies.</exception>
     /// <remarks>
     /// The rolling history is rebuilt here rather than carried, because it is derivable: it is the
     /// names of the last 32 entries, in order (<see cref="StringTableHistory"/>). What is not derivable — which of them an entry reused
@@ -312,12 +329,12 @@ internal static class StringTableCodec
         int maxEntries,
         bool fixedUserData,
         int userDataSizeBits,
-        List<string>? names = null)
+        StringTableNames names)
     {
         ArgumentNullException.ThrowIfNull(entries);
 
         BitWriter writer = new();
-        StringTableHistory history = new(names ?? []);
+        StringTableHistory history = new(names);
         int indexBits = WireWidths.StringTableIndex(maxEntries);
 
         foreach (StringTableEntry entry in entries)
@@ -341,11 +358,18 @@ internal static class StringTableCodec
 
                 if (entry.HistoryIndex >= 0)
                 {
-                    int prefix = history.Front(entry.HistoryIndex, entry.CopyLength).Length;
+                    string front = history.Front(entry.HistoryIndex, entry.CopyLength);
+
+                    if (!entry.Text.StartsWith(front, StringComparison.Ordinal))
+                    {
+                        // Text of a version before B1087 names such an entry without its front. Leaving the front out of it would lose letters.
+                        throw new InvalidDataException(
+                            $"String table entry '{entry.Text}' does not begin with '{front}', the front it copies.");
+                    }
 
                     writer.Write((uint)entry.HistoryIndex, HistoryIndexBits)
                         .Write((uint)entry.CopyLength, SubstringLengthBits)
-                        .WriteString(entry.Text[prefix..]);
+                        .WriteString(entry.Text[front.Length..]);
                 }
                 else
                 {

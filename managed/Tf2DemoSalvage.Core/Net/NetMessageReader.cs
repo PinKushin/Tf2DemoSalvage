@@ -202,7 +202,7 @@ public static class NetMessageReader
                     case NetMessageType.ServerInfo:
                         {
                             ServerInfoMessage info = ReadServerInfo(ref reader);
-                            state.ServerInfo = info;
+                            state.BeginSignon(info);
                             messages.Add(info);
                             break;
                         }
