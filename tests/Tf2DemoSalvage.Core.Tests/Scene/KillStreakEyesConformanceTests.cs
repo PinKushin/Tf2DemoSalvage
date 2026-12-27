@@ -179,7 +179,7 @@ public sealed class KillStreakEyesConformanceTests
                 ClassModel = static playerClass => $"class{playerClass}.mdl",
                 Install = () => new FixedFacts(new Dictionary<string, ModelFacts>()) { Hooks = hooks },
             };
-            _packets = new ClientEntityPackets(List, _ => false, animating: _ => true, player: index => index != Weapon);
+            _packets = new ClientEntityPackets(List, _ => false, animating: _ => true, player: state => state.EntityIndex != Weapon);
             Send(new DecodedEntity(Weapon, 1, 0, EntityUpdateType.Enter, []));
         }
 
