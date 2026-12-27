@@ -113,7 +113,9 @@ public sealed class DemoMomentsPlaybackTests
             [],
             [],
             [new SyntheticEffects.Change(60, Owner, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2) })]);
-        DemoMoments moments = OpenedDemo.Moments(demo);
+
+        // Everything is interpolated: the hands have no model when they come, and an entity without one stays off that list.
+        DemoMoments moments = OpenedDemo.Moments(demo, () => new ClientEntityList(_ => true) { InterpolateAll = true });
         using DemoPlayback playback = moments.Playback;
         moments.Run(30d, playing: true);
         DemoHost host = moments.Host.ShouldNotBeNull();
