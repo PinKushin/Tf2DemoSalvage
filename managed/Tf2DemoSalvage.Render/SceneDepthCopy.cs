@@ -34,8 +34,9 @@ public readonly record struct SceneDepth(ComPtr<ID3D11ShaderResourceView> View, 
 /// <remarks>
 /// TF2 copies the frame buffer, whose alpha its opaque shaders write their depth to; this copies the depth buffer, which holds the same. **A copy and
 /// not the buffer itself**, since the view model writes to that afterwards and its own effects fade against the world behind the gun.
-/// *Not carried* (B781): an opaque surface that writes no depth to that alpha, an alpha-tested one above all, leaves its texel's there, so in TF2 a
-/// particle barely fades before a chain-link fence.
+/// An alpha-tested surface of the map is in both: TF2 draws it a second time for that alone (`DrawEqualDepthToDestAlpha`,
+/// `lightmappedgeneric_dx9_helper.cpp:1001-1009`). *Not carried* (B781): an alpha-tested model's mesh writes nothing to that alpha
+/// (`vertexlitgeneric_dx9_helper.cpp:449`, `:918`), so in TF2 a particle before a bush fades against what was drawn behind the bush.
 /// </remarks>
 internal sealed unsafe class SceneDepthCopy : IDisposable
 {

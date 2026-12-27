@@ -558,6 +558,86 @@ public sealed class ParticleFunctionConformanceTests
 
     private static readonly ParticleControlPoint Turned = new(new Vector3(10f, 20f, 30f), Vector3.UnitY, Vector3.UnitX, Vector3.UnitZ);
 
+    /// <summary>
+    /// `InitializeNewParticles` (B1072): of a radius's two initializers the first alone runs, as a damaged building's smoke, 1 to 2 across and
+    /// then a noise of 0 to 111, needs; two that write different attributes both do.
+    /// </summary>
+    [TestCase(true, 3f)]
+    [TestCase(false, 50f)]
+    public void Initialize_TwoThatWriteOneAttribute_RunsTheFirst(bool drawnFirst, float radius)
+    {
+        ParticleFunction drawn = Fn("Radius Random", ("radius_min", Of(3d)), ("radius_max", Of(3d)));
+        ParticleFunction noise = Fn("Remap Noise to Scalar", ("output field", Of(3d)), ("output minimum", Of(50d)), ("output maximum", Of(50d)));
+        ParticleFunction alpha = Fn("Remap Noise to Scalar", ("output field", Of(7d)), ("output minimum", Of(0.5d)), ("output maximum", Of(0.5d)));
+
+        ParticleStore store = BornOf(drawnFirst ? [drawn, noise, alpha] : [noise, alpha, drawn]);
+
+        (store.Radius[0], store.Alpha[0]).ShouldBe((radius, 0.5f));
+    }
+
+    /// <summary>The bound a landing replays by counts the lifetime that runs, the first, and not one that never does (B1072).</summary>
+    [Test]
+    public void LongestParticle_TwoLifetimes_IsTheFirst() => ParticleEffect.LongestParticle(
+        Declaring([Fn("Lifetime Random", ("lifetime_max", Of(9d))), Fn("Lifetime Random", ("lifetime_max", Of(2d)))], [Fn("Lifespan Decay")]), null).ShouldBe(9d);
+
+    /// <summary>A name in neither table is told of, and neither runs nor counts as a modifier.</summary>
+    [Test]
+    public void Unknown_ANameNothingHereRuns_IsNamed()
+    {
+        ParticleFunction[] declared = [Fn("Radius Random"), Fn("Lifetime From Sequence"), Fn("Something New")];
+
+        ParticleInitializers.Unknown(declared).ShouldBe(["Something New"]);
+        ParticleInitializers.Running(declared).ShouldBe(declared[..2]);
+    }
+
+    /// <summary>One with `InitMultipleOverride` changes what is there, so it runs after all without, wherever it is declared (B1072).</summary>
+    [Test]
+    public void Initialize_AnOffsetDeclaredBeforeThePlace_IsAddedToThePlace()
+    {
+        ParticleFunction offset = Fn("Position Modify Offset Random", ("offset min", At(0f, 0f, 9f)), ("offset max", At(0f, 0f, 9f)));
+
+        BornOf([offset, Fn("Position Within Box Random")]).Position[0].ShouldBe(Turned.At + new Vector3(0f, 0f, 9f));
+    }
+
+    /// <summary>
+    /// `C_OP_WorldTraceConstraint::InitParams` (B1076): "collision group" by its name in any case, and none for a name it does not know
+    /// (`particlesystemquery.cpp:551-572`). A wall the group's trace alone meets stops what flies at it.
+    /// </summary>
+    [TestCase("DEBRIS", true)]
+    [TestCase("debris", true)]
+    [TestCase("NONE", false)]
+    [TestCase("nonsense", false)]
+    public void Step_ACollisionOfAGroup_TracesAsThatGroup(string group, bool stopped)
+    {
+        ParticleFunction flying = Fn(
+            "Position Within Sphere Random",
+            ("speed_in_local_coordinate_system_min", At(900f, 0f, 0f)), ("speed_in_local_coordinate_system_max", At(900f, 0f, 0f)));
+        ParticleSystem system = Declaring([flying], [Fn("Movement Basic")]) with
+        {
+            Constraints = [Fn("Collision via traces", ("collision group", new DmxValue(DmxAttributeType.Text, Text: group)))],
+        };
+        ParticleEffect effect = new(system, seed: Seed, query: new ParticleQuery
+        {
+            Trace = static (_, _, _) => new BspTrace(1f, -1, default, false),
+            DebrisTrace = static (_, _, _) => new BspTrace(0f, -1, (0f, -1f, 0f), false),
+        });
+
+        for (int step = 0; step < 4; step++)
+        {
+            effect.Step(Turned, 0.05f);
+        }
+
+        (MathF.Abs(effect.Particles.Position[0].Y - Turned.At.Y) < 1f).ShouldBe(stopped);
+    }
+
+    private static ParticleStore BornOf(ParticleFunction[] initializers)
+    {
+        ParticleStore store = new() { Seed = Seed };
+        store.Add(Vector3.Zero, 3f);
+        ParticleSystems.Initialize(Declaring(initializers), store, 0, 1, static _ => (Turned, null), 0.05f, null);
+        return store;
+    }
+
     private static ParticleStore Born(ParticleFunction one, BirthSources? sources = null, Vector3 offset = default)
     {
         ParticleStore store = new() { Seed = Seed };

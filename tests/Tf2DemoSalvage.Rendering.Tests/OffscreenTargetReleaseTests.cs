@@ -144,6 +144,9 @@ public sealed class OffscreenTargetReleaseTests
         float[] bone = [1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f];
         target.DrawModelPose(quad, [new WorldBatch(0, 0, quad.Count)], Identity, Identity, assets, bones: [bone]);
 
+        // And a bullet hole on it, whose buffer was released by nothing until B1075.
+        target.DrawPosedModelDecals(quad, [new WorldBatch(0, 0, quad.Count)]);
+
         target.Dispose();
 
         target.DeviceReferencesLeft.ShouldBe(0u);

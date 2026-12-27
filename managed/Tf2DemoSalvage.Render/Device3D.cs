@@ -4062,12 +4062,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         ObjectDisposedException.ThrowIf(_disposed, this);
         Lock();
 
-        foreach (ComPtr<ID3D11ShaderResourceView> held in _skyTextures)
-        {
-            held.Dispose();
-        }
-
-        _skyTextures.Clear();
+        ReleaseSkyFaces();
 
         if (faces.Count != SkyboxGeometry.Faces)
         {
@@ -4080,6 +4075,16 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     private readonly List<ComPtr<ID3D11ShaderResourceView>> _skyTextures = [];
+
+    private void ReleaseSkyFaces()
+    {
+        foreach (ComPtr<ID3D11ShaderResourceView> held in _skyTextures)
+        {
+            held.Dispose();
+        }
+
+        _skyTextures.Clear();
+    }
 
     /// <summary>Gives the device the map's detail props — the grass (B361).</summary>
     /// <param name="props">The detail props, from <see cref="MapAssets.DetailProps"/>.</param>
@@ -8138,11 +8143,15 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             reflection.Buffer?.Dispose();
         }
         _skyDetail.Buffer?.Dispose();
+        ReleaseSkyFaces();
+        _skybox?.Dispose();
+        _particleSprites?.Dispose();
         ReleaseSheets();
         _detailSheet.Dispose();
         _freezeTexture.Dispose();
         ReleaseDepth();
         _depthOn.Dispose();
+        _depthReadOnly.Dispose();
         _depthOff.Dispose();
         _backBufferView.Dispose();
         _gammaView.Dispose();

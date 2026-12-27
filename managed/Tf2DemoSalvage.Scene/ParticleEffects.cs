@@ -539,7 +539,7 @@ public sealed class ParticleEffects
             slot.WasDormant = running.Dormant;
 
             // **Undrawn, it follows the points it last had** — the caller could not place it this frame.
-            slot.Current = burst.Undrawn ? running.LastAt : burst.At;
+            slot.Current = burst.Undrawn || (burst.Unplaced && !rebuild) ? running.LastAt : burst.At;
 
             // Asked once, and only when there is a step to take: posing a model is not free. Caller code, so asked here.
             slot.Posed = slot.ReachedTo < wanted && !burst.Undrawn ? burst.Model?.Invoke() : null;
@@ -2259,6 +2259,13 @@ public readonly record struct ParticleBurst(
     /// never built is not built undrawn: there is no point to replay it on.
     /// </summary>
     public bool Undrawn { get; init; }
+
+    /// <summary>
+    /// Whether its owner gives it no point this frame, out of the PVS or gone, while it is drawn on (`CNewParticleEffect::ShouldDraw`,
+    /// `particles_new.h:201`; B1026): one that runs keeps the point it last had, as the engine's keeps its control point, and one replayed by a
+    /// landing ends on <see cref="At"/>, the last its owner had on a tick the landing played.
+    /// </summary>
+    public bool Unplaced { get; init; }
 
     /// <summary>
     /// Whether the effect is removed, particles and all, the first frame it is no longer offered, rather than faded: an econ

@@ -21,6 +21,9 @@ public sealed class ParticleQuery
     /// </summary>
     public Func<Vector3, Vector3, int, BspTrace>? Trace { get; set; }
 
+    /// <summary>The same of `COLLISION_GROUP_DEBRIS`, which most entities let pass (B1076); null hits nothing.</summary>
+    public Func<Vector3, Vector3, int, BspTrace>? DebrisTrace { get; set; }
+
     /// <summary>`GetLightingAtPoint`: the light at a place as a color, 0..255 a channel; null for none. Called from workers.</summary>
     public Func<Vector3, Vector3>? Light { get; set; }
 }

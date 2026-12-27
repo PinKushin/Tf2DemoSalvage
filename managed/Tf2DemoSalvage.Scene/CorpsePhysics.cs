@@ -45,6 +45,12 @@ public sealed class CorpsePhysics
     /// <summary>Each posed corpse's ragdoll, and how many updates it had had.</summary>
     private readonly Dictionary<int, (IvpRagdoll Ragdoll, int Updates)> _posed = [];
 
+    /// <summary>Whose they are.</summary>
+    private ClientPhysics? _of;
+
+    /// <summary>For a test: how many ragdolls are kept.</summary>
+    internal int Kept => _posed.Count;
+
     /// <summary>The client's physics now; null for none.</summary>
     public Func<ClientPhysics?>? Source { get; set; }
 
@@ -95,6 +101,14 @@ public sealed class CorpsePhysics
         _massCentres.Clear();
 
         ClientPhysics? physics = Source?.Invoke();
+
+        // A seek landed on another client: a ragdoll kept from the last one would keep its whole environment.
+        if (!ReferenceEquals(physics, _of))
+        {
+            _of = physics;
+            _posed.Clear();
+        }
+
         IReadOnlyDictionary<int, CorpseBody>? bodies = physics?.Corpses.Bodies;
         Tally(physics);
 
@@ -184,6 +198,7 @@ public sealed class CorpsePhysics
     /// <summary>Forgets what was posed — a new demo, or a map change.</summary>
     public void Clear()
     {
+        _of = null;
         _posed.Clear();
         _roots.Clear();
         _updates.Clear();
