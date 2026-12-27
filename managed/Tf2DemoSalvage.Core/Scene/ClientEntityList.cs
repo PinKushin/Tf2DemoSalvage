@@ -1361,9 +1361,6 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// `C_BaseAnimating::OnNewModel`'s interpolation half (`c_baseanimating.cpp:1021-1189`). With no studio header it
     /// returns before any of it (`:1042-1043`, `:1070-1072`); with one it ends in `UpdateRelevantInterpolatedVars` (`:1186`).
     /// </summary>
-    /// <remarks>
-    /// Not ported: `SetSequence`'s check against the model's sequence count (`:1172-1175`), which the facts do not carry.
-    /// </remarks>
     private void OnNewModel(ClientEntity entity, float curtime)
     {
         AnimatingOnNewModel(entity, curtime);
@@ -1430,8 +1427,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             AddToInterpolationList(entity);
         }
 
-        // `ShouldResetSequenceOnNewModel` (`:6548-6551`), then `SetSequence` (`:1170-1178`).
-        if (!entity.ReceivedSequence)
+        // `ShouldResetSequenceOnNewModel` (`:6548-6551`), then `SetSequence` (`:1170-1178`). **Never a view model** (`baseviewmodel_shared.h:166`,
+        // B1070): the next weapon's draw can have the last one's number, and is then not sent. Nor a number the new model lacks (`:1172-1175`); a count of 0
+        // is a model whose animations are not known here.
+        if ((!entity.ReceivedSequence && !entity.IsViewModel) || (model.SequenceCount > 0 && entity.Sequence >= model.SequenceCount))
         {
             entity.Sequence = 0;
         }

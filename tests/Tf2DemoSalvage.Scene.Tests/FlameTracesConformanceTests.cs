@@ -4,6 +4,8 @@ using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -35,6 +37,34 @@ public sealed class FlameTracesConformanceTests
     [TestCase(24, false)]
     public void Through_AnEntityOfAGroup_IsMetByDebrisRule(int group, bool met) =>
         (Met(Entity(group), Vector3.Zero, new Vector3(1000f, 0f, 0f)) is not null).ShouldBe(met);
+
+    /// <remarks>
+    /// The whole way, from a door a demo holds: a flame and the taunt camera's own trace pass one of a group of its own, `PositionCamera`'s does not.
+    /// </remarks>
+    [TestCase(0, true)]
+    [TestCase(4, false)]
+    public void ThroughAndForCamera_AHostsDoorOfAGroup_AreEachOfTheirGroup(int group, bool metByDebris)
+    {
+        MapLevel level = RotatedBrushTraceConformanceTests.Level() with
+        {
+            BrushModels = [new BspModel(default, default, default, 0, 0, 0), new BspModel(default, default, default, 1, 0, 0)],
+        };
+        Dictionary<string, PropertyValue> door = new(StringComparer.Ordinal)
+        {
+            ["m_nModelIndex"] = PropertyValue.FromInt(1),
+            ["m_vecOrigin"] = PropertyValue.FromVector(100f, 0f, 0f),
+            ["m_vecMaxs"] = PropertyValue.FromVector(8f, 8f, 8f),
+            ["m_nSolidType"] = PropertyValue.FromInt(6),
+            ["m_CollisionGroup"] = PropertyValue.FromInt(group),
+        };
+        using DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo([new SyntheticEffects.Placed(60, SyntheticEffects.DoorClass, door)], [], [], []), list: () => new ClientEntityList(_ => false));
+        Vector3 to = new(200f, 0f, 0f);
+
+        (FlameTraces.Through(new ShotWorld(level, new HitscanTracers(static _ => null), []), host)(Vector3.Zero, to, 12f) is not null).ShouldBe(metByDebris);
+        TauntCameraTrace camera = FlameTraces.ForCamera(level, host);
+        (camera(Vector3.Zero, to, 9f, debris: true) < 1f, camera(Vector3.Zero, to, 14f, debris: false) < 1f).ShouldBe((metByDebris, true));
+    }
 
     [Test]
     public void Through_ABox_IsMetAtTheFaceFlownInto()

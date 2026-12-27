@@ -472,6 +472,37 @@ public sealed class GameArchives
         }
     }
 
+    /// <summary>The files straight inside one folder of the game, from every source: `FindFirst` on a wildcard.</summary>
+    /// <param name="folder">Such as <c>materials/skybox/</c>, with its closing slash.</param>
+    /// <returns>Forward-slash paths from the game's root, spelled as each source spells them; one may come twice.</returns>
+    /// <remarks>One folder on disk is listed and no tree walked, so unlike <see cref="Entries"/> a menu may ask.</remarks>
+    public IEnumerable<string> Under(string folder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+
+        foreach ((string source, VpkArchive? archive) in _sources)
+        {
+            if (archive is not null)
+            {
+                foreach (string path in archive.Paths)
+                {
+                    if (path.StartsWith(folder, StringComparison.OrdinalIgnoreCase) &&
+                        path.IndexOf('/', folder.Length) < 0)
+                    {
+                        yield return path;
+                    }
+                }
+            }
+            else if (InsideFolder(source, folder) is { } onDisk && Directory.Exists(onDisk))
+            {
+                foreach (string file in Directory.EnumerateFiles(onDisk, "*", new EnumerationOptions { IgnoreInaccessible = true }))
+                {
+                    yield return folder + Path.GetFileName(file);
+                }
+            }
+        }
+    }
+
     /// <summary>`RelativePathToFullPath`: the first LOOSE copy of a file, in search order.</summary>
     /// <param name="path">Path such as <c>resource/tf2.ttf</c>.</param>
     /// <returns>The file's full path on disk, or null when no folder has it — a packed copy has no path to give.</returns>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 
@@ -68,6 +69,22 @@ public sealed class WorldPresenter(ILogger render)
 
     /// <summary>Marks the projection current.</summary>
     public void Projected() => NeedsProjecting = false;
+
+    private readonly SkySwitch _sky = new();
+
+    /// <summary>Loads the sky asked for now, when it is another than the one up (B1066, D307). Asked before each frame is drawn.</summary>
+    /// <param name="map">The loaded level, or null when none is open.</param>
+    /// <param name="upload">The device, or null before one exists.</param>
+    /// <param name="chosen">The watcher's choice, or null for none.</param>
+    /// <param name="server">The demo's `sv_skyname` as it stands, from its `svc_ServerInfo` on; null before that and with no demo: the map's own name then.</param>
+    /// <param name="read">Reads a sky's six faces, or none.</param>
+    /// <returns>What to tell the watcher, or null.</returns>
+    /// <remarks>With no world up nothing is asked, and what goes up brings the map's own sky with it.</remarks>
+    public string? FollowSky(
+        LoadedMap? map, IWorldUpload? upload, string? chosen, string? server, Func<string, IReadOnlyList<MapTexture?>> read) =>
+        map?.Assets is { } assets && upload is { HasWorld: true } device && !_sky.IsAsked(chosen, server ?? assets.SkyName)
+            ? _sky.Follow(chosen, server ?? assets.SkyName, read, device.SetSkyFaces)
+            : null;
 
     /// <summary>Ensures the level is on the device and aimed at a camera.</summary>
     /// <param name="map">The loaded level, or null when none is open.</param>
@@ -200,7 +217,8 @@ public sealed class WorldPresenter(ILogger render)
 
             // The 2D sky, loaded with the map's other textures and handed over with them. Empty
             // when any of the six would not resolve, which draws no sky rather than a holed box.
-            upload.SetSkyFaces(level.Assets?.SkyFaces ?? []);
+            upload.SetSkyFaces(assets.SkyFaces);
+            _sky.LevelInit(assets.SkyName);
 
             // The grass, handed over as the lump's own data: the quads it becomes depend on where
             // the eye is, so there is nothing to build here (B361).

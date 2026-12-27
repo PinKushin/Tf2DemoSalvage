@@ -28,9 +28,15 @@ public sealed class ModelLoaderTests
     /// <summary>A wire model name other than the drawn path, as a path rewritten for drawing leaves it.</summary>
     private const string Other = "models/weapons/w_models/w_other.mdl";
 
+    /// <summary>
+    /// The level behind the models, of which nothing here is asked. Each test loads its own, since a loader changes it, and
+    /// `cp_process_final` took some ten seconds for each of the 22 (2026-12-26).
+    /// </summary>
+    private const string AnyLevel = $"maps/{MapCache.SmallMap}.bsp";
+
     private static MapAssets Level(params string[] dynamicModels) =>
         MapAssets.Load(
-            File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp")),
+            File.ReadAllBytes(GameInstall.RequireFile(AnyLevel)),
             SharedGame.Archives,
             maximumTextureSize: 64,
             dynamicModels: dynamicModels);
@@ -140,7 +146,7 @@ public sealed class ModelLoaderTests
     {
         long now = 0;
         MapAssets assets = MapAssets.Load(
-            File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp")),
+            File.ReadAllBytes(GameInstall.RequireFile(AnyLevel)),
             SharedGame.Archives,
             maximumTextureSize: 64,
             entityModels: lookAhead ? [Medkit] : null,
@@ -280,7 +286,7 @@ public sealed class ModelLoaderTests
     public void Build_ADynamicModel_DrawsWhenTheLoaderHasIt(bool lookAhead, int firstFrame)
     {
         MapAssets assets = MapAssets.Load(
-            File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp")),
+            File.ReadAllBytes(GameInstall.RequireFile(AnyLevel)),
             SharedGame.Archives,
             maximumTextureSize: 64,
             entityModels: lookAhead ? [Medkit] : null,

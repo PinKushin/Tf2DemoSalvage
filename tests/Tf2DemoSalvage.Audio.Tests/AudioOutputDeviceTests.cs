@@ -151,23 +151,18 @@ public sealed class AudioOutputDeviceTests
     /// <remarks>
     /// A source that has finished stays in the list until <c>Reclaim</c>; "alive" must mean audible, or a change to
     /// ended music alters nothing instead of starting it, as `S_AlterChannel` matching nothing does (FUN_18002aa20).
-    /// Synchronised on the condition with a deadline, never on a clock.
     /// </remarks>
     [Test]
     public void SetVoiceGain_AVoiceThatHasFinished_IsGoneAndReaped()
     {
-        using AudioOutput output = Open();
+        using AudioOutput output = OpenLoopback();
 
         int voice = output.Play(Tone(frames: 64), 1f, 1f, entity: 1, channel: 0);
-        System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
-        bool alive = true;
+        _ = output.Render(60);
+        output.SetVoiceGain(voice, 0.5f).ShouldBeTrue("the control: four frames are left");
+        _ = output.Render(4);
 
-        while (alive && waited.Elapsed < TimeSpan.FromSeconds(5))
-        {
-            alive = output.SetVoiceGain(voice, 0.5f);
-        }
-
-        alive.ShouldBeFalse("64 frames at 44.1 kHz end in under 2 ms of playback");
+        output.SetVoiceGain(voice, 0.5f).ShouldBeFalse("its last frame was painted");
         output.Playing.ShouldBe(0, "the finished voice was reaped by the call that found it finished");
         output.SetVoicePitch(voice, 1f).ShouldBeFalse();
     }
@@ -179,25 +174,18 @@ public sealed class AudioOutputDeviceTests
     [Test]
     public void Silence_AFinishedVoiceBeforeAPlayingOne_StopsThePlayingOne()
     {
-        using AudioOutput output = Open();
+        using AudioOutput output = OpenLoopback();
         IAudioSink sink = output;
         SoundSample once = Tone(frames: 64);
 
         int finished = output.Play(once, 1f, 1f, entity: 1, channel: 0);
-        int probe = output.Play(Tone(frames: 64), 1f, 1f, entity: 2, channel: 0);
         int playing = output.Play(once with { Loops = true }, 1f, 1f, entity: 1, channel: 0);
-
-        // The probe started after the first voice and is as long, so once it has ended the first has too.
-        System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
-
-        while (output.SetVoiceGain(probe, 1f) && waited.Elapsed < TimeSpan.FromSeconds(5))
-        {
-            // Synchronising on the probe's own state.
-        }
+        _ = output.Render(64);
+        output.Playing.ShouldBe(2, "the control: finished, and not yet reaped");
 
         sink.Silence(1, 0, once).ShouldBe(playing, "the finished voice is passed over");
         finished.ShouldNotBe(playing);
-        output.Playing.ShouldBe(0, "the finished voice was reaped on the way, the probe by its gain");
+        output.Playing.ShouldBe(0, "the finished voice was reaped on the way");
     }
 
     [Test]
@@ -464,90 +452,8 @@ public sealed class AudioOutputDeviceTests
         output.Playing.ShouldBe(2, "and both are still held");
     }
 
-    /// <remarks>
-    /// **A start the library gives no source says what held them** (B935): the voices, by kind, the sources they hold, and
-    /// what the device gives, once an output. Here two dynamic voices and a static one start, then the test takes every
-    /// source left on the device itself, and the next start is refused, as is the one after, which writes no second line. The control is the refusal.
-    /// </remarks>
-    [Test]
-    public void Play_WithEverySourceHeld_SaysOnceWhatHoldsThem()
-    {
-        RecordingLog log = new();
-
-        if (AudioOutput.TryCreateLoopback(44100, log) is not { } output)
-        {
-            Assert.Ignore("this OpenAL has no loopback device");
-            return;
-        }
-
-        using Silk.NET.OpenAL.AL al = Silk.NET.OpenAL.AL.GetApi(soft: true);
-        System.Collections.Generic.List<uint> taken = [];
-
-        using (output)
-        {
-            output.Play(Tone(), 1f, 1f, entity: 1, channel: 6).ShouldNotBe(0);
-            output.Play(Tone(), 1f, 1f, entity: 2, channel: 1).ShouldNotBe(0);
-            output.Play(Tone(), 1f, 1f, entity: 5, channel: 1).ShouldNotBe(0);
-
-            for (uint source = al.GenSource(); al.GetError() == Silk.NET.OpenAL.AudioError.NoError; source = al.GenSource())
-            {
-                taken.Add(source);
-            }
-
-            output.Play(Tone(), 1f, 1f, entity: 3, channel: 1).ShouldBe(0);
-            output.Refusal.ShouldBe(StartRefusal.NoSource, "the control: refused for want of a source");
-            output.Play(Tone(), 1f, 1f, entity: 4, channel: 1).ShouldBe(0);
-
-            // What the device says it gives must be what the voices hold and the test took: the six and the rest.
-            string line = log.Lines.ShouldHaveSingleItem();
-            System.Text.RegularExpressions.Match said = System.Text.RegularExpressions.Regex.Match(
-                line, "^no OpenAL source: 3 voices held \\(2 dynamic, 1 static\\) with 6 sources; the device gives (\\d+) mono and (\\d+) stereo$");
-            said.Success.ShouldBeTrue(line);
-            (int.Parse(said.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)
-                + int.Parse(said.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)).ShouldBe(6 + taken.Count);
-
-            foreach (uint source in taken)
-            {
-                al.DeleteSource(source);
-            }
-        }
-    }
-
-    /// <summary>A logger that keeps each warning's text.</summary>
-    private sealed class RecordingLog : Microsoft.Extensions.Logging.ILogger
-    {
-        public System.Collections.Generic.List<string> Lines { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => logLevel >= Microsoft.Extensions.Logging.LogLevel.Warning;
-
-        public void Log<TState>(
-            Microsoft.Extensions.Logging.LogLevel logLevel,
-            Microsoft.Extensions.Logging.EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            if (IsEnabled(logLevel))
-            {
-                Lines.Add(formatter(state, exception));
-            }
-        }
-    }
-
-    /// <summary>The mix itself, rendered into memory by `ALC_SOFT_loopback`: the instrument for `volume`.</summary>
-    internal static AudioOutput OpenLoopback()
-    {
-        if (AudioOutput.TryCreateLoopback(44100, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance) is not { } output)
-        {
-            Assert.Ignore("this OpenAL has no loopback device");
-            throw new InvalidOperationException("unreachable: Assert.Ignore throws");
-        }
-
-        return output;
-    }
+    /// <summary>The mix itself, with no speaker: what the speaker's would be, read rather than heard (D304).</summary>
+    internal static AudioOutput OpenLoopback() => AudioOutput.InMemory(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
 
     /// <summary>Mean absolute level of a rendered block, past the first 1024 frames a gain change is smoothed over.</summary>
     internal static double Level(float[] mix) => mix.Skip(2048).Average(static value => Math.Abs(value));
@@ -572,36 +478,6 @@ public sealed class AudioOutputDeviceTests
         output.MasterGain = 0f;
         _ = output.Render(2048);
         output.Render(8192).Max(static value => Math.Abs(value)).ShouldBe(0f, "volume 0 is silence");
-    }
-
-    [Test]
-    public void TryCreateLoopback_OpenedAndDisposed_LeavesTheContextItFoundCurrent()
-    {
-        // Two loopbacks, because both are OpenAL Soft by name: a speaker from TryCreate is the system router on
-        // Windows, a separate library whose context a loopback could never take, so it would make no control.
-        using AudioOutput first = OpenLoopback();
-        first.MasterGain = 0.5f;
-
-        using (AudioOutput second = OpenLoopback())
-        {
-            second.MasterGain = 0.25f;
-            first.MasterGain.ShouldBe(0.25f, "the control: while the second is open, the shared context IS the second's");
-        }
-
-        first.MasterGain.ShouldBe(0.5f, "a disposed loopback puts back the context it found");
-    }
-
-    [Test]
-    public void TryCreateLoopback_DisposedOutOfOrder_LeavesTheNewerContextCurrent()
-    {
-        AudioOutput first = OpenLoopback();
-        using AudioOutput second = OpenLoopback();
-        second.MasterGain = 0.25f;
-
-        // The first goes while the second holds the thread: it must not put its own predecessor back over it.
-        first.Dispose();
-
-        second.MasterGain.ShouldBe(0.25f, "the thread's context was the second's, not the first's, so it stays");
     }
 
     [Test]

@@ -132,7 +132,7 @@ public sealed class SoundscapeCatalogConformanceTests
         }
 
         TestContext.Out.WriteLine(
-            $"  [42] dsp {gorge.Dsp.ToString(CultureInfo.InvariantCulture)}, " +
+            $"  [42] dsp {gorge.Dsp?.ToString(CultureInfo.InvariantCulture)}, " +
             $"unimplemented rules: {(gorge.OtherRules.Count == 0 ? "none" : string.Join(", ", gorge.OtherRules))}");
     }
 

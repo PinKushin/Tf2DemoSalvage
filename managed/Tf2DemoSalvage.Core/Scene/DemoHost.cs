@@ -279,6 +279,12 @@ public sealed partial class DemoHost : IDisposable
     public ServerConVars ConVars { get; private set; } = new();
 
     /// <summary>
+    /// Which read of the demo last set `sv_cheats`, counted from its start, or 0 for none: the watcher sets it too, so when each did
+    /// decides (B1071). The same for every host that has read as far.
+    /// </summary>
+    public int CheatsSetAt { get; private set; }
+
+    /// <summary>
     /// `modelinfo->GetModelIndex( name ) != -1` (<see cref="ModelPrecache.Names"/>): the client makes no entity of its own of a model the server has
     /// not precached (`C_BaseEntity::InitializeAsClientEntity`, `c_baseentity.cpp:1130-1143`).
     /// </summary>
@@ -1425,6 +1431,77 @@ public sealed partial class DemoHost : IDisposable
         }
     }
 
+    /// <summary>
+    /// Where the recorder's view was a quarter second before his soundscape changed: the room its loops began in, which a seek past that
+    /// moment starts them under (B1051). Null for his first soundscape, which begins before any room is measured.
+    /// </summary>
+    public (float X, float Y, float Z)? SoundscapeFrom { get; private set; }
+
+    private (int Index, int Entity)? _soundscapeRead;
+
+    /// <summary>The recorded view of each packet of the last quarter second, and the one before.</summary>
+    private readonly Queue<(int Tick, (float X, float Y, float Z) Origin)> _viewsRead = new();
+
+    /// <summary>Keeps <see cref="SoundscapeFrom"/> as each packet is read, for a skip reads many between two frames.</summary>
+    private void NoteSoundscape(DemoCommand command)
+    {
+        if (command.Type != DemoCommandType.Packet || command.View is not { } view)
+        {
+            return;
+        }
+
+        if (TryLocal(out EntityState? local) && local!.SoundscapeIndex() is { } index and >= 0 && local.SoundscapeEntity() is { } entity and > 0 &&
+            _soundscapeRead != (index, entity))
+        {
+            // Nothing is measured before the first one: it is what asks for the measured room (`dsp_room 1`).
+            SoundscapeFrom = _soundscapeRead is null ? null : _viewsRead.Peek().Origin;
+            _soundscapeRead = (index, entity);
+        }
+
+        _viewsRead.Enqueue((command.Tick, (view.OriginX, view.OriginY, view.OriginZ)));
+
+        // Kept to the one that is old enough for the next packet and what came after it.
+        while (_viewsRead.Count > 1 && _viewsRead.ElementAt(1).Tick <= command.Tick + 1 - (WalkLag / IntervalPerTick))
+        {
+            _viewsRead.Dequeue();
+        }
+    }
+
+    /// <summary>
+    /// How long TF2 takes to notice another room (<c>RoomWalk</c>): a walk of seven frames begun after he is there, and no change within a
+    /// quarter second of the last. So the room he spawns in is not yet the current one as its soundscape begins.
+    /// </summary>
+    private const float WalkLag = 0.25f;
+
+    /// <summary>The room effect's ConVars as the recording has set them so far (B1020).</summary>
+    public RecordedRoomConVars RoomConVars { get; private set; }
+
+    /// <summary>
+    /// The limits among them set after the demo's opening, and where the recorder's view was as the last was: in that room they stand over the room's own, and a
+    /// change of room sets its own over them. Null where there are none.
+    /// </summary>
+    /// <remarks>ponytail: one place for them all, and coming back to that room counts as never having left. Few demos set one again after their opening.</remarks>
+    public (RecordedRoomConVars Values, (float X, float Y, float Z) From)? RoomSet { get; private set; }
+
+    /// <summary>What the server sets, heard by every reader. One instance between two sets, which a reader asking every frame relies on (B848).</summary>
+    private void SetConVars(SetConVarMessage conVars, DemoCommand command)
+    {
+        _conVars.Apply(conVars);
+        ConVars = _conVars.Snapshot();
+        HudHeard.Add(ReadAt(command), ConVars);
+
+        if (conVars.Variables.Any(static one => string.Equals(one.Key, CheatsConVar, StringComparison.Ordinal)))
+        {
+            CheatsSetAt = _reads;
+        }
+
+        // The list reads the same instance (prediction keys its movement convars on it), handed over as read.
+        if (Entities is { } reading)
+        {
+            reading.ConVars = ConVars;
+        }
+    }
+
     /// <summary>One command: `dem_datatables` builds the schema; any other is its messages, in order.</summary>
     private void Process(DemoCommand command)
     {
@@ -1436,6 +1513,19 @@ public sealed partial class DemoHost : IDisposable
         if (command.Type == DemoCommandType.DataTables)
         {
             ReadDataTables(command);
+            return;
+        }
+
+        if (command.Type == DemoCommandType.ConsoleCmd)
+        {
+            RoomConVars = RoomConVars.After(command.Payload.Span);
+
+            // A limit set once he is there to see: those of the demo's opening are set before any packet, and the first room measured sets its own over them.
+            if (default(RecordedRoomConVars).After(command.Payload.Span).HasLimit && _viewsRead.Count > 0)
+            {
+                RoomSet = ((RoomSet?.Values ?? default).After(command.Payload.Span), _viewsRead.Peek().Origin);
+            }
+
             return;
         }
 
@@ -1465,6 +1555,8 @@ public sealed partial class DemoHost : IDisposable
         {
             Process(message, command);
         }
+
+        NoteSoundscape(command);
 
         // `CClientState::PacketEnd` (`0x1801f9010`): only a packet that carried the entity update moves `last_command_ack`
         // to it, which prediction reads, and hands prediction the acknowledgement with the local player's state as the
@@ -1549,6 +1641,10 @@ public sealed partial class DemoHost : IDisposable
                     Entities.IntervalPerTick = IntervalPerTick;
                 }
 
+                // `CBaseClientState::ProcessServerInfo` (`0x18006ad70`, *decompiled*) sets `sv_skyname` to the message's sky, past its
+                // checks; a `net_SetConVar` after it has the last word (B1066). A player's recording of his own game sends no other.
+                SetConVars(new SetConVarMessage([new("sv_skyname", info.Skybox)]), command);
+
                 return;
 
             case FixAngleMessage { IsRelative: false } fix:
@@ -1580,18 +1676,8 @@ public sealed partial class DemoHost : IDisposable
                 break;
 
             case SetConVarMessage conVars:
-                // `CBaseClientState::ProcessSetConVar` sets each value as the message is read. One instance between two
-                // messages, which a reader asking every frame relies on (B848).
-                _conVars.Apply(conVars);
-                ConVars = _conVars.Snapshot();
-                HudHeard.Add(ReadAt(command), ConVars);
-
-                // The list reads the same instance (prediction keys its movement convars on it), handed over as read.
-                if (Entities is { } reading)
-                {
-                    reading.ConVars = ConVars;
-                }
-
+                // `CBaseClientState::ProcessSetConVar` sets each value as the message is read.
+                SetConVars(conVars, command);
                 break;
 
             // `CHudControlPointIcons::FireGameEvent` as the event is read: the local player's touches only (:874-891).

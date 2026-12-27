@@ -286,7 +286,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             return null;
         }
 
-        IReadOnlyList<SolidBrush> doors = DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing;
+        SolidBrushEntities brushes = DemoMoments.DoorsOf(host, at.Level.BrushModels);
         Stand stand = StandOf(host);
 
         Dictionary<(int Passed, int Player, int? Spared, bool Debris), Func<Vector3, Vector3, MeleeHit?>> asked = [];
@@ -297,7 +297,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             {
                 IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(stand.Solids, passed, spared);
                 Func<Vector3, Vector3, Vector3, MeleeHit?> boxes = BoxesOf(
-                    at, doors, debris ? [] : TargetsOf(stand, player), debris ? BulletSolids.MetByDebris(solids) : solids);
+                    at, debris ? brushes.MetByDebris : brushes.Standing, debris ? [] : TargetsOf(stand, player), debris ? BulletSolids.MetByDebris(solids) : solids);
                 asked[(passed, player, spared, debris)] = line = (from, to) => boxes(from, to, Vector3.Zero);
             }
 

@@ -74,6 +74,11 @@ public static class BulletSolids
     /// </summary>
     private static readonly HashSet<int> Passed = [Debris, 10, 12, 14, 25];
 
+    /// <summary>Whether a trace of `COLLISION_GROUP_NONE` passes an entity of a group.</summary>
+    /// <param name="group">`m_CollisionGroup`.</param>
+    /// <returns>True when it does.</returns>
+    internal static bool Passes(int group) => Passed.Contains(group);
+
     /// <summary>`COLLISION_GROUP_DEBRIS`.</summary>
     private const int Debris = 1;
 
@@ -211,11 +216,13 @@ public static class BulletSolids
     /// <param name="solids">Those a trace of `COLLISION_GROUP_NONE` can meet.</param>
     /// <returns>The ones left.</returns>
     internal static IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> MetByDebris(
-        IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids)
-    {
-        const int None = 0, PushAway = 17;
-        return [.. solids.Where(static solid => solid.Prop.Collision?.CollisionGroup is None or PushAway)];
-    }
+        IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids) =>
+        [.. solids.Where(static solid => solid.Prop.Collision is { } collision && MetByDebris(collision.CollisionGroup))];
+
+    /// <summary>Whether a `COLLISION_GROUP_DEBRIS` trace meets an entity of a group: `COLLISION_GROUP_NONE` or `COLLISION_GROUP_PUSHAWAY`.</summary>
+    /// <param name="group">`m_CollisionGroup`.</param>
+    /// <returns>True when it does.</returns>
+    internal static bool MetByDebris(int group) => group is 0 or 17;
 
     /// <summary>The first of them a bullet meets before the world stops it, or null.</summary>
     /// <param name="solids">Those it can meet.</param>

@@ -188,6 +188,9 @@ public sealed partial class ViewerPresenter : IDisposable
     /// </remarks>
     private LoadedMap? _loaded;
 
+    /// <summary><see cref="_loaded"/>'s file, whose pakfile a sky changed later is looked for in first.</summary>
+    private string? _loadedFrom;
+
     /// <summary>Said at the end of a load whose map drew nothing and gave no other reason.</summary>
     public const string MapNotFound = "map not found";
 
@@ -560,9 +563,19 @@ public sealed partial class ViewerPresenter : IDisposable
     public DemoMoments? Client => _client;
 
     /// <summary>
-    /// The server's replicated ConVars, every `net_SetConVar` the demo player has read (D283 group G); null with no demo.
+    /// The server's replicated ConVars: every `net_SetConVar` the demo player has read, and the sky its `svc_ServerInfo` named (D283 group G,
+    /// B1066); null with no demo.
     /// </summary>
     internal Core.Net.ServerConVars? ServerConVars => _playback?.Host.ConVars;
+
+    /// <summary>
+    /// The server's `sv_cheats`, with which reading of the demo and which read of it set it (B1071); null where it sent none, and while a seek is
+    /// under way, whose host is not yet where the watcher asked to be.
+    /// </summary>
+    internal ((int Reading, int Read) Set, string Value)? ServerCheats =>
+        !Skipping && _playback is { Host: { CheatsSetAt: > 0 } host } && host.ConVars.Value(ConfigConsole.CheatsConVar) is { } value
+            ? ((_jumps.Readings, host.CheatsSetAt), value)
+            : null;
 
     /// <summary>The install, once a map read or a decode has opened it.</summary>
     public GameContent? Game => _game;
@@ -923,6 +936,7 @@ public sealed partial class ViewerPresenter : IDisposable
             // BSP tree was fine. `LoadedMap` separates the two: the lumps are read or they throw,
             // and the content is a nullable beside them.
             _loaded = map;
+            _loadedFrom = path;
 
             _effects.LevelInit(map, _settings.DoPixelVisibility);
 
@@ -1777,10 +1791,20 @@ public sealed partial class ViewerPresenter : IDisposable
 
         // With no map the dead fall for ever, as they fell before there was one.
         _physics ??= ClientPhysicsLevel.Bare(SurfacesOf(_game)) with { Corpses = CorpseBodiesOf(_game) };
+        long walkAt = Stopwatch.GetTimestamp();
         _playback?.WalkAhead().ContinueWith(
-            ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
+            ended =>
+            {
+                if (ended.Exception is { } failed)
+                {
+                    _demoLog.LogError(failed, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here");
+                    return;
+                }
+
+                _demoLog.LogInformation("{Message}", $"the walk ahead of playback ended after {Stopwatch.GetElapsedTime(walkAt).TotalSeconds:0.0} s");
+            },
             CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
+            TaskContinuationOptions.None,
             TaskScheduler.Default);
 
         // **Here as well as on the load worker, because there are TWO load paths and only one of

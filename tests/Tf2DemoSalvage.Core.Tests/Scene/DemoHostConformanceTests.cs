@@ -61,6 +61,84 @@ public sealed class DemoHostConformanceTests
         (shared.Count > 10, StateCopy.Digest(shared, nothing)).ShouldBe((true, before));
     }
 
+    /// <summary>
+    /// Where the recorder's view was a quarter second before his soundscape changed, 17 ticks, read packet by packet so a skip that reads many
+    /// at once finds it too (B1051). He is at 10 x his tick; his first soundscape has none, since no room is measured before it asks for one;
+    /// 7 begins at tick 40.
+    /// </summary>
+    [TestCase(10, null)]
+    [TestCase(40, 230f)]
+    [TestCase(60, 230f)]
+    [TestCase(80, 230f)]
+    public void SoundscapeFrom_AfterAChange_IsWhereHisViewWasBefore(int tick, float? from)
+    {
+        const int End = 80;
+        byte[] demo = SyntheticPlayer.DemoOfSoundMixers([.. Enumerable.Range(1, 80).Select(static at => ((int?)(at < 40 ? 3 : 7), 5, 0))]);
+        using DemoHost host = new(
+            [.. SyntheticDemo.Synced(demo).Select(static command => command.Type == DemoCommandType.Packet
+                ? command with { View = new ViewInfo(0, command.Tick * 10f, 0f, 64f, 0f, 0f, 0f) }
+                : command)],
+            SyntheticDemo.DefaultProtocol,
+            TwoTicks,
+            _ => new ClientEntityList(_ => false));
+
+        if (tick == End)
+        {
+            host.ReadToEnd();
+        }
+
+        for (int frame = 0; frame < 200 && tick != End && host.PlaybackTick < tick; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        (host.Stopped || host.PlaybackTick >= tick).ShouldBeTrue("the control: it was read that far");
+        host.SoundscapeFrom.ShouldBe(from is { } x ? (x, 0f, 64f) : null);
+    }
+
+    /// <summary>
+    /// What a recording sets of the room after its opening, and where its recorder was then (B1020 review 5): the opening's own go to the room, which sets
+    /// its limits over them. He is at 10 x his tick, and what is set at tick 40 is told by the view of a quarter second before, as his room is.
+    /// </summary>
+    [Test]
+    public void RoomSet_ACommandInTheMiddle_IsKeptWithItsPlaceAndTheOpeningsIsNot()
+    {
+        static DemoCommand Said(DemoCommand at, string text) =>
+            at with { Type = DemoCommandType.ConsoleCmd, Payload = System.Text.Encoding.ASCII.GetBytes(text), View = null };
+
+        byte[] demo = SyntheticPlayer.DemoOfSoundMixers([.. Enumerable.Range(1, 80).Select(static _ => ((int?)3, 5, 0))]);
+        List<DemoCommand> commands = [];
+
+        foreach (DemoCommand command in SyntheticDemo.Synced(demo))
+        {
+            if (command.Type == DemoCommandType.Packet && !commands.Exists(static earlier => earlier.Type == DemoCommandType.Packet))
+            {
+                commands.Add(Said(command, "dsp_mix_min \"0.3\""));
+            }
+
+            commands.Add(command.Type == DemoCommandType.Packet ? command with { View = new ViewInfo(0, command.Tick * 10f, 0f, 64f, 0f, 0f, 0f) } : command);
+
+            if (command.Type == DemoCommandType.Packet && command.Tick == 40)
+            {
+                commands.Add(Said(command, "dsp_mix_max \"0.9\""));
+            }
+
+            // No limit, so the place stays where one was set.
+            if (command.Type == DemoCommandType.Packet && command.Tick == 70)
+            {
+                commands.Add(Said(command, "dsp_volume \"0.5\""));
+            }
+        }
+
+        using DemoHost host = new(commands, SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false));
+        host.ReadToEnd();
+
+        host.RoomConVars.ShouldBe(new RecordedRoomConVars { MixMin = 0.3f, MixMax = 0.9f, Volume = 0.5f }, "the control: all three were read");
+        (RecordedRoomConVars values, (float X, float Y, float Z) from) = host.RoomSet.ShouldNotBeNull();
+        values.ShouldBe(new RecordedRoomConVars { MixMax = 0.9f });
+        from.X.ShouldBeInRange(220f, 250f);
+    }
+
     private static DemoHost Host(byte[] demo, ClientInterp client, IModelFacts? models = null)
     {
         ReadOnlyMemory<byte> file = demo;
@@ -153,6 +231,29 @@ public sealed class DemoHostConformanceTests
         host.RunFrame(host.IntervalPerTick);
 
         host.Entities!.Get(Prop)!.AlwaysInterpolate.ShouldBe(always);
+    }
+
+    /// <summary>
+    /// `C_BaseViewModel::ShouldResetSequenceOnNewModel` is false (`baseviewmodel_shared.h:166`; B1070), through the host: a view model on 7 whose
+    /// next weapon's model comes with no number is still on 7.
+    /// </summary>
+    [Test]
+    public void RunFrame_AViewModelsNextModelWithNoNumberSent_KeepsTheNumber()
+    {
+        const string First = "models/weapons/v_scattergun.mdl", Next = "models/weapons/v_watch.mdl";
+        ModelFacts eight = new([], StaticProp: false, SequenceLoops: null) { SequenceCount = 8 };
+        using DemoHost host = Host(
+            SyntheticPlayer.DemoWithViewmodel(owner: 1, modelAloneLater: 3), TwoTicks, new FixedFacts(new Dictionary<string, ModelFacts> { [First] = eight, [Next] = eight }));
+
+        ClientEntity? viewModel = null;
+        for (int frame = 0; frame < 300 && viewModel?.ModelPath != Next; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            viewModel = host.Entities?.All.FirstOrDefault(static entity => entity.IsViewModel);
+        }
+
+        ClientEntity after = viewModel.ShouldNotBeNull();
+        (after.ModelPath, after.Sequence).ShouldBe((Next, 7));
     }
 
     /// <summary>
@@ -252,6 +353,55 @@ public sealed class DemoHostConformanceTests
         // The list is handed a new set when one is read, never the old one changed: prediction keys its movement convars
         // on the instance it was handed (D283 group G).
         (handed.Value("sv_maxspeed"), host.Entities.ConVars?.Value("sv_maxspeed")).ShouldBe(("320", "400"));
+    }
+
+    /// <summary>
+    /// `CBaseClientState::ProcessServerInfo` (engine.dll x64 of 2026-10-05, `0x18006ad70`) sets `sv_skyname` to the sky `svc_ServerInfo`
+    /// names, and a `net_SetConVar` read after it has the last word (B1066). A message whose tick interval the client refuses sets nothing.
+    /// </summary>
+    [TestCase(0.015f, false, "sky_of_the_server")]
+    [TestCase(0.015f, true, "sky_sent_later")]
+    [TestCase(0f, false, null)]
+    public void RunFrame_AServerInfosSky_IsSvSkynameUntilAConVarSaysOther(float interval, bool sentLater, string? expected)
+    {
+        List<INetMessage> messages = [SyntheticPlayer.ServerInfo(interval) with { Skybox = "sky_of_the_server" }];
+
+        if (sentLater)
+        {
+            messages.Add(new SetConVarMessage([new KeyValuePair<string, string>("sv_skyname", "sky_sent_later")]));
+        }
+
+        using DemoHost host = Host(
+            SyntheticDemo.From(SyntheticDemo.DefaultProtocol, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, [.. messages])), TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(0.015f);
+        }
+
+        host.ConVars.Value("sv_skyname").ShouldBe(expected);
+    }
+
+    /// <summary>There is one `sv_cheats`: the watcher's console holds it, and the server's word counts where it has none (B1071).</summary>
+    [TestCase("1", null, true)]
+    [TestCase("1", "0", false)]
+    [TestCase(null, "1", true)]
+    [TestCase(null, null, false)]
+    public void CheatsOn_TheServersAndTheConsoles_IsTheConsolesWhereItHasOne(string? server, string? console, bool on)
+    {
+        SetConVarMessage[] sent = server is null ? [] : [new SetConVarMessage([new KeyValuePair<string, string>("sv_cheats", server)])];
+        using DemoHost host = Host(
+            SyntheticDemo.From(
+                SyntheticDemo.DefaultProtocol, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, [SyntheticPlayer.ServerInfo(), .. sent])),
+            TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(0.015f);
+        }
+
+        host.CheatsOn(name => name == "sv_cheats" ? console : null).ShouldBe(on);
+        (host.CheatsSetAt > 0).ShouldBe(server is not null);
     }
 
     /// <summary>

@@ -203,6 +203,39 @@ public sealed class ViewerSessionTests
             name,
             repeat);
 
+    /// <summary>What the frame calls between its stages reaches the speakers' output (B1020 review 3), on OpenAL's null device.</summary>
+    [Test]
+    public void MoreSound_FromTheSession_ReachesTheSpeakers()
+    {
+        // Before the library is first opened: nothing else in this assembly opens it.
+        Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", "null");
+        using Rig rig = Build();
+        rig.Session.Presenter.OpenAudio();
+
+        if (rig.Session.Presenter.Speakers is not { } speakers)
+        {
+            Assert.Ignore("no OpenAL device could be opened, not even the null one");
+            return;
+        }
+
+        rig.Session.MoreSound("the first");
+        rig.Session.MoreSound("the second");
+
+        speakers.LongestPart.ShouldBe("the second");
+    }
+
+    /// <summary>The frame's sounds hand the output the watcher's `snd_mixahead` and `snd_mix_async`.</summary>
+    [Test]
+    public void PlaySoundsOver_TheWatchersPaint_IsHandedOver()
+    {
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, MixAhead = 0.05f, MixAsync = false });
+        using AudioOutput output = AudioOutput.InMemory(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        rig.Session.Presenter.PlaySoundsOver(output, static () => null, static () => null, tick: 0);
+
+        output.Painting.ShouldBe(new SoundPainting(0.05f, Apart: false));
+    }
+
     // ---- the render switches ----
 
     [Test]
@@ -1925,6 +1958,23 @@ public sealed class ViewerSessionTests
         host.Waits.ShouldBeEmpty("nothing ended a burst before this one");
     }
 
+    /// <remarks>Inside a file dialog's own loop, which waits on more than the messages this one looks for (B1020). The test above is the control.</remarks>
+    [Test]
+    public void Idle_ForOneFrame_GivesTheThreadBackWithNoMessageWaiting()
+    {
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, NoFocusSleep = 50 });
+        rig.Window.IsActiveApp = false;
+        FakeIdleHost host = new();
+        host.Queue.Enqueue(null);
+        host.Queue.Enqueue(null);
+        host.Queue.Enqueue(0x0200);
+
+        rig.Session.Idle(host, oneFrame: true);
+
+        host.Looks.ShouldBe(1);
+        host.Sleeps.ShouldBeEmpty("nor does a window without the focus sleep in a loop that is not its own");
+    }
+
     [Test]
     public void Idle_WithoutFocusAndANoFocusSleepSet_SleepsThatLongBeforeEachFrame()
     {
@@ -2240,6 +2290,93 @@ public sealed class ViewerSessionTests
         }
     }
 
+    /// <summary>
+    /// **The whole way, a demo and a setting in and the device's sky out** (B1066, D307): the map's own on the first frame, the server's
+    /// `sv_skyname` once the demo is past it and the map's again after a seek back over it, the watcher's choice over both, and the server's when
+    /// it is dropped. Each is read for the map's own lighting, where the HDR texture is a hundred shades up, and from the map's own files first:
+    /// the HDR map packs another `sky_b`, forty shades up.
+    /// </summary>
+    [TestCase(false, new[] { 10, 20, 10, 30, 20 })]
+    [TestCase(true, new[] { 110, 160, 110, 130, 160 })]
+    public async Task RenderFrame_AServersSkyAndAWatchersChoice_ReachTheDevice(bool hdrAndPacked, int[] shades)
+    {
+        byte[] map = SkyFiles.Map("sky_a", hdrAndPacked, hdrAndPacked ? SkyFiles.Of("sky_b", 60) : null);
+        using Rig rig = BuildWithAutoexec(string.Empty).WithDevice();
+        SkyFiles.Write(_gameFolder!, SkyFiles.Of("sky_a", 10));
+        SkyFiles.Write(_gameFolder!, SkyFiles.Of("sky_b", 20));
+        SkyFiles.Write(_gameFolder!, SkyFiles.Of("sky_c", 30));
+        byte[] recorded = Core.Tests.SyntheticPlayer.DemoOfOnePlayerWithMessagesAt(
+            (1, []), (60, [new Core.Net.SetConVarMessage([new("sv_skyname", "sky_b")])]), (120, []));
+
+        // With its `dem_synctick`, or every packet is the signon's and read at once, and a server that names this very map.
+        List<DemoCommand> commands = Core.Tests.SyntheticDemo.Synced(recorded);
+        commands[commands.FindIndex(static command => command.Type == DemoCommandType.Packet)] = Core.Tests.SyntheticDemo.Packet(
+            Core.Tests.SyntheticDemo.DefaultProtocol,
+            0,
+            Core.Tests.SyntheticPlayer.ServerInfo(0.015f, playerSlot: 32) with { MapHash = Content.Bsp.BspMapChecksum.OfMap(map).Md5, Skybox = "sky_a" });
+        recorded = DemoWriter.Write(DemoHeader.Parse(recorded.AsSpan(0, DemoHeader.SizeBytes)), commands);
+        await File.WriteAllBytesAsync(Path.Combine(_folder, "maps", "cp_process_final.bsp"), map).ConfigureAwait(false);
+        string demo = await WriteDemoBesideTheMap("skies", recorded, 120).ConfigureAwait(false);
+        SkyTaker device = new();
+        rig.Session.Presenter.SkyDevice = device;
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Session.Presenter.FinishSkip();
+        To(10);
+        To(100);
+        To(100);
+        To(20);
+        rig.Session.SetSkybox("sky_c");
+        To(30);
+        To(100);
+        rig.Session.SetSkybox(null);
+        To(100);
+
+        device.Shades.ShouldBe(shades.Select(static shade => (int?)shade));
+
+        void To(int tick)
+        {
+            rig.Transport.Scrub(tick);
+            rig.Session.Presenter.FinishSkip();
+            rig.Session.RenderFrame();
+        }
+    }
+
+    /// <summary>A device with a world up that takes skies and nothing else.</summary>
+    private sealed class SkyTaker : Scene.IWorldUpload
+    {
+        /// <summary>The shade of each sky given.</summary>
+        public List<int?> Shades { get; } = [];
+
+        public bool HasWorld => true;
+
+        public bool HasWorldTextures => true;
+
+        public void SetSkyFaces(IReadOnlyList<Scene.MapTexture?> faces) => Shades.Add(SkyFiles.Shade(faces));
+
+        public void UploadWorldTextures(Scene.MapAssets assets) => throw new InvalidOperationException("only skies come here");
+
+        public void UploadAppendedWorldTextures(Scene.MapAssets assets) => throw new InvalidOperationException("only skies come here");
+
+        public void UploadWorldGeometry(Scene.MapWorld world) => throw new InvalidOperationException("only skies come here");
+
+        public void SetWorldCulling(Scene.WorldCulling? culling) => throw new InvalidOperationException("only skies come here");
+
+        public void SetSkyCamera(((float X, float Y, float Z) Origin, float Scale)? skyCamera) =>
+            throw new InvalidOperationException("only skies come here");
+
+        public void SetDetailProps(
+            IReadOnlyList<Content.Bsp.BspDetailProp> props,
+            IReadOnlyList<Content.Bsp.BspDetailSprite> rectangles,
+            Scene.MapTexture? sheet,
+            (float FadeStart, float FadeEnd)? controller,
+            IReadOnlyList<string> models) => throw new InvalidOperationException("only skies come here");
+
+        public void SetCamera(float[] matrix, bool surfaceColours = false) => throw new InvalidOperationException("only skies come here");
+
+        public void ClearWorld() => throw new InvalidOperationException("only skies come here");
+    }
+
     /// <summary>A tick only the HUD hears looks `--spectate`'s name up through the session's own camera (B1010).</summary>
     [Test]
     public async Task ClientStands_WithAPlayerNamed_FindsThem()
@@ -2426,6 +2563,158 @@ public sealed class ViewerSessionTests
         rig.Session.KeyPressed(Key("k", static _ => false));
 
         rig.Window.Told.Count(told => told == "PerformMenuAction FullScreen").ShouldBe(performed);
+    }
+
+    /// <remarks>
+    /// **A demo whose server ran with cheats lets the watcher's cheats through** (B1071): live TF2 read `sv_cheats` 0 before `playdemo` and 1
+    /// after it, and took `cl_drawhud 0`. Before the demo is past the message the key is refused; after it the key works; and the watcher's own
+    /// `sv_cheats 0`, being later, is in force over it.
+    /// </remarks>
+    [Test]
+    public async Task RenderFrame_ADemoWhoseServerRanWithCheats_AdmitsTheWatchersCheats()
+    {
+        byte[] bytes = Core.Tests.SyntheticPlayer.DemoWithMessagesAt((2, [new Core.Net.SetConVarMessage([new("sv_cheats", "1")])]));
+        string demo = await WriteDemoBesideTheMap("cheats", bytes, 100).ConfigureAwait(false);
+        using Rig rig = BuildWithAutoexec("bind \"F7\" \"mat_fullbright 1\"\nbind \"F8\" \"sv_cheats 0\"\n").WithDevice();
+        List<Fullbright> seen = [Pressed("F7")];
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Transport.Scrub(2);
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.RenderFrame();
+        seen.Add(Pressed("F7"));
+        seen.Add(Pressed("F8"));
+        rig.Session.RenderFrame();
+        seen.Add(Pressed("F7"));
+
+        seen.ShouldBe([Fullbright.Off, Fullbright.NoLighting, Fullbright.Off, Fullbright.Off]);
+
+        Fullbright Pressed(string key)
+        {
+            _ = rig.Session.KeyPressed(Key(key, static _ => false));
+            return rig.Device.Fullbright;
+        }
+    }
+
+    /// <remarks>
+    /// **The server's `sv_cheats` counts again where its message is read again** (B1071 review): TF2 skips forward by reading on, so the watcher's
+    /// `sv_cheats 0` stands; it goes back by playing the demo from its start, and opens another from its start, so there the server's 1 is
+    /// set again, and not by a step back to before the message. A second message of the same 1 is another set. A server's 0 takes the watcher's cheats back as a typed one does. The game folder chosen with the demo open runs the configs from cheats off,
+    /// and the server's comes after them.
+    /// </remarks>
+    [Test]
+    public async Task RenderFrame_TheWatchersCheatsAfterTheServers_StandUntilTheMessageIsReadAgain()
+    {
+        byte[] bytes = Core.Tests.SyntheticPlayer.DemoWithMessagesAt(
+            (2, []), (20, Cheats("1")), (100, []), (300, []), (320, Cheats("1")), (400, Cheats("0")), (500, []));
+        bytes = Core.Tests.SyntheticDemo.SyncedFile(bytes);
+        string demo = await WriteDemoBesideTheMap("cheats-again", bytes, 500).ConfigureAwait(false);
+        using Rig rig = BuildWithAutoexec(CheatKeys).WithDevice();
+        List<(string, Fullbright)> seen = [];
+        bool midway = false;
+
+        await Open().ConfigureAwait(false);
+
+        // The window's opening state seeks to the launch's tick, 0 here, some 40 frames after it opens: not in the middle of the steps.
+        for (int frame = 0; frame < 60; frame++)
+        {
+            rig.Session.RenderFrame();
+        }
+
+        To("past it", 100);
+        Off("off");
+        To("forward", 300);
+        To("its second", 350);
+        Off("off a second time");
+        To("back", 50);
+        Off("off again");
+        To("before it", 10);
+        await Open().ConfigureAwait(false);
+        To("another demo", 100);
+        To("the server's 0", 450);
+
+        seen.ShouldBe(
+        [
+            ("past it", Fullbright.NoLighting), ("off", Fullbright.Off), ("forward", Fullbright.Off),
+            ("its second", Fullbright.NoLighting), ("off a second time", Fullbright.Off), ("back", Fullbright.NoLighting),
+            ("off again", Fullbright.Off), ("before it", Fullbright.Off), ("another demo", Fullbright.NoLighting), ("the server's 0", Fullbright.Off),
+        ]);
+        midway.ShouldBeTrue("the control: a frame was drawn while a seek was under way");
+
+        static Core.Net.INetMessage[] Cheats(string value) => [new Core.Net.SetConVarMessage([new("sv_cheats", value)])];
+
+        async Task Open()
+        {
+            (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+            rig.Session.Presenter.FinishSkip();
+        }
+
+        void To(string what, int tick)
+        {
+            // The fake transport keeps its own tick, which the real one takes from the scrub.
+            rig.Transport.CurrentTick = tick;
+
+            // A frame while the seek is under way, whose host still stands where it was.
+            rig.Session.Presenter.SkipsAcrossFrames = true;
+            rig.Transport.Scrub(tick);
+            midway |= rig.Session.Presenter.Skipping;
+            rig.Session.RenderFrame();
+            rig.Session.Presenter.FinishSkip();
+            rig.Session.RenderFrame();
+            Asked(what);
+            rig.Session.PlaybackPosition.ShouldBe(tick, what);
+        }
+
+        void Off(string what)
+        {
+            _ = rig.Session.KeyPressed(Key("F8", static _ => false));
+            Asked(what);
+        }
+
+        void Asked(string what)
+        {
+            rig.Session.RenderFrame();
+            _ = rig.Session.KeyPressed(Key("F7", static _ => false));
+            seen.Add((what, rig.Device.Fullbright));
+        }
+    }
+
+    /// <summary>A key that asks for a cheat, and one that turns cheats off.</summary>
+    private const string CheatKeys = "bind \"F7\" \"mat_fullbright 1\"\nbind \"F8\" \"sv_cheats 0\"\n";
+
+    /// <remarks>
+    /// **What an open demo's server set outlives the folder's fresh start** (B1071 review): the configs run again from cheats off (B811), and the
+    /// demo's word comes after them, as `playdemo` does. The control: with no demo open the same key is refused.
+    /// </remarks>
+    [TestCase(true, "1")]
+    [TestCase(false, null)]
+    public void GameFolderChosen_OverADemoWhoseServerRanWithCheats_KeepsThem(bool open, string? fullbright)
+    {
+        string tf = Path.Combine(_folder, "chosen", "tf");
+        Directory.CreateDirectory(Path.Combine(tf, "cfg"));
+        File.WriteAllText(Path.Combine(tf, SteamInstall.Recogniser), string.Empty);
+        File.WriteAllText(Path.Combine(tf, "cfg", "autoexec.cfg"), CheatKeys);
+        using Rig rig = Build().WithDevice();
+
+        if (open)
+        {
+            // With no map, since one read opens the install and a folder chosen after that waits for the next start; by the load that fetches none.
+            string demo = Path.Combine(_folder, "cheats-folder.dem");
+            File.WriteAllBytes(
+                demo, Core.Tests.SyntheticPlayer.DemoWithMessagesAt((2, [new Core.Net.SetConVarMessage([new("sv_cheats", "1")])])));
+            rig.Session.Presenter.LoadDemo(demo).Loaded.ShouldBeTrue();
+            rig.Session.Presenter.HasInstall.ShouldBeFalse();
+            rig.Transport.Scrub(2);
+            rig.Session.Presenter.FinishSkip();
+            rig.Session.RenderFrame();
+        }
+
+        _gameFolder = tf;
+        rig.Session.GameFolderChosen(tf);
+        rig.Session.RenderFrame();
+        _ = rig.Session.KeyPressed(Key("F7", static _ => false));
+
+        (rig.Settings.Current.ConVarText("mat_fullbright") == "1").ShouldBe(fullbright == "1");
     }
 
     /// <remarks>
@@ -3734,6 +4023,11 @@ public sealed class ViewerSessionTests
 
         public void MixBy(SoundMixer? mixer) => Mixer = mixer;
 
+        /// <summary>The room effect handed over (B1020).</summary>
+        public RoomEffect? Room { get; private set; }
+
+        public void HearIn(RoomEffect? room, (float X, float Y, float Z) listener, int? viewEntity) => Room = room;
+
         public int Play(SoundSample sample, float leftPan, float rightPan, float gain, float pitch, int entity, int channel)
         {
             Started.Add(entity);
@@ -4088,14 +4382,21 @@ public sealed class ViewerSessionTests
             Path.Combine(tf, "scripts", "soundmixers.txt"),
             "\"GROUPRULES\" { \"All\" \"\" \"\" \"\" \"\" \"\" \"50\" \"0\" \"0\" \"100\" \"40\" }\n\"Default_Mix\" { \"All\" \"0.72\" }\n\"FreezeCam_Only\" { \"All\" \"0.01\" }\n")
             .ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(tf, "scripts", "dsp_presets.txt"), "{ 0 LINEAR 0 0 0 0 0 0 { 0 } }").ConfigureAwait(false);
         _gameFolder = tf;
         bool duckingOff = soundscape < -1;
-        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, DisableMixerDuck = duckingOff });
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, DisableMixerDuck = duckingOff, RoomEffectSlowCpu = duckingOff, RoomEffectOff = !duckingOff, RoomEffectStereo = true });
         byte[] unsynced = Core.Tests.SyntheticPlayer.DemoOfSoundMixers(
             [.. Enumerable.Range(1, 90).Select(
                 tick => ((int?)(soundscape < -1 ? null : soundscape), 20, tick is >= 40 and < 70 ? Core.Scene.ObserverModes.FreezeCam : 0))]);
-        byte[] synced = DemoWriter.Write(
-            DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(unsynced));
+        List<DemoCommand> commands = Core.Tests.SyntheticDemo.Synced(unsynced);
+        commands.Insert(
+            commands.FindIndex(static command => command.Type == DemoCommandType.SyncTick),
+            new DemoCommand(DemoCommandType.ConsoleCmd, 0, "dsp_mix_max \"0.9\"\0"u8.ToArray()));
+        commands.Insert(
+            commands.FindIndex(static command => command.Type == DemoCommandType.Packet && command.Tick >= 30),
+            new DemoCommand(DemoCommandType.ConsoleCmd, 30, "dsp_db_min \"70\"\0"u8.ToArray()));
+        byte[] synced = DemoWriter.Write(DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), commands);
         string demo = await WriteDemoBesideTheMap("frozen", synced, 90).ConfigureAwait(false);
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
         rig.Session.Presenter.FinishSkip();
@@ -4133,6 +4434,9 @@ public sealed class ViewerSessionTests
             rig.Transport.Scrub(tick);
             rig.Session.Presenter.FinishSkip();
             Asked().ShouldBe(expected, $"landed on {tick}");
+            sink.Room.ShouldNotBeNull().Landing.ShouldBeTrue($"a skip, ahead or back, to {tick}");
+            _ = Asked();
+            sink.Room.Landing.ShouldBeFalse("once");
         }
 
         // A soundscape simulated here sets the mix in his eyes only where the demo carries none of his.
@@ -4146,6 +4450,22 @@ public sealed class ViewerSessionTests
             sink, (0f, 0f, 0f), (1f, 0f, 0f), now: 1d, new Core.Scene.SceneSoundscape(1, 0, new (float, float, float)?[8], 3));
         Asked().ShouldBe(soundscape < -1 ? "Lab_Mix" : "Default_Mix");
 
+        // The room effect reaches the device too, with what the settings, the soundscapes and the host say (B1020). `test.lab` asks for no
+        // room, which leaves the one before it: none yet, or his own `test.room`'s, and then `test.room`'s.
+        RoomEffect room = sink.Room.ShouldNotBeNull("the install's presets");
+        (room.Off, room.SlowCpu, room.Asked, room.Volume, room.Underwater).ShouldBe((!duckingOff, duckingOff, soundscape < -1 ? 0 : 1, 1f, false));
+        room.Level.ShouldNotBeNull("the level's lines");
+        (room.EnhanceStereo, room.Right).ShouldBe((true, (0f, -1f, 0f)));
+        room.MixMax.ShouldBe(0.9f, "as the recording has it");
+
+        foreach (int next in (int[])[0, 1])
+        {
+            rig.Session.Presenter.Soundscapes.Update(
+                sink, (0f, 0f, 0f), (1f, 0f, 0f), now: 2d + next, new Core.Scene.SceneSoundscape(next, 0, new (float, float, float)?[8], 3));
+            _ = Asked();
+            room.Asked.ShouldBe(1, $"soundscape {next}");
+        }
+
         // What the groups are decided by and the ducking steps by, from the host too: the maker's class, and `host_time`.
         Core.Scene.DemoHost host = (rig.Session.Presenter.Moments.Source as DemoMoments)?.Host.ShouldNotBeNull()!;
         string made = (host.Entities?.Get(1)?.ClassName).ShouldNotBeNull("the control: the recorder is there");
@@ -4154,6 +4474,9 @@ public sealed class ViewerSessionTests
         rig.Session.Presenter.Sound.ClassOf(33).ShouldBeNull();
         host.HostTime.ShouldBeGreaterThan(0f);
         sink.Mixer.ShouldNotBeNull().HostTime.ShouldBe(host.HostTime);
+        room.HostTime.ShouldBe(host.HostTime);
+        host.RoomSet.ShouldNotBeNull("the control: a limit was set at tick 30").Values.DecibelsMin.ShouldBe(70f);
+        room.Set.ShouldBe(host.RoomSet);
         sink.Mixer.DuckingOff.ShouldBe(duckingOff, "snd_disable_mixer_duck");
     }
 

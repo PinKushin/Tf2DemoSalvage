@@ -95,8 +95,8 @@ internal sealed unsafe class PointRenderer : IDisposable
     {
         using D3DCompiler compiler = D3DCompiler.GetApi();
 
-        ComPtr<ID3D10Blob> vertexBytecode = Compile(compiler, "VsMain", "vs_5_0");
-        ComPtr<ID3D10Blob> pixelBytecode = Compile(compiler, "PsMain", "ps_5_0");
+        ComPtr<ID3D10Blob> vertexBytecode = ShaderBytecode.Of(compiler, ShaderSource, "VsMain", "vs_5_0");
+        ComPtr<ID3D10Blob> pixelBytecode = ShaderBytecode.Of(compiler, ShaderSource, "PsMain", "ps_5_0");
 
         ComPtr<ID3D11VertexShader> vertexShader = default;
         SilkMarshal.ThrowHResult(device.CreateVertexShader(
@@ -383,45 +383,5 @@ internal sealed unsafe class PointRenderer : IDisposable
 
         _vertices = buffer;
         _vertexCapacity = capacity;
-    }
-
-    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entryPoint, string profile)
-    {
-        ComPtr<ID3D10Blob> bytecode = default;
-        ComPtr<ID3D10Blob> errors = default;
-
-        byte[] source = System.Text.Encoding.ASCII.GetBytes(ShaderSource);
-
-        fixed (byte* text = source)
-        {
-            int result = compiler.Compile(
-                text,
-                (nuint)source.Length,
-                (byte*)null,
-                null,
-                ref Unsafe.NullRef<ID3DInclude>(),
-                entryPoint,
-                profile,
-                0,
-                0,
-                ref bytecode,
-                ref errors);
-
-            if (result < 0)
-            {
-                // The compiler's own message, not just an HRESULT: a shader that fails to compile
-                // says exactly which line and why, and losing that turns a typo into a hex code.
-                string message = errors.Handle is not null
-                    ? SilkMarshal.PtrToString((nint)errors.GetBufferPointer()) ?? "no detail"
-                    : "no detail";
-
-                errors.Dispose();
-                throw new InvalidOperationException(
-                    $"Compiling {entryPoint} ({profile}) failed: {message}");
-            }
-        }
-
-        errors.Dispose();
-        return bytecode;
     }
 }

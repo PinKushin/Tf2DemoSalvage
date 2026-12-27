@@ -8,8 +8,9 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// <remarks>
 /// **Read**: `InitParams_Eyes_Refract` sets each parameter the material leaves undefined (`eye_refract_helper.cpp:43-87`) to
 /// `eye_refract_helper.h:50-62`'s value — dilation 0.5, glossiness 1, sphere texkill 0, ray trace 0, occlusion colour 0.33,
-/// eyeball radius 0.5, parallax 0.25, cornea bump 1; teeth's `$forward` is `[1 0 0]` and `$illumfactor` 1
-/// (`teeth.cpp:38-39`), and `teeth_vs20` lights without half-Lambert whatever the flag (`teeth_vs20.fxc:109`).
+/// eyeball radius 0.5, parallax 0.25, cornea bump 1. Teeth's own init sets `$intro` alone of these
+/// (`teeth.cpp:47-64`), so its `$forward`, `$illumfactor` and `$phongexponent` are the zeros
+/// `CShaderSystem::InitShaderParameters` gives what is still undefined (B521, B1067), whatever `:38-41` declares; and `teeth_vs20` lights without half-Lambert whatever the flag (`teeth_vs20.fxc:109`).
 /// </remarks>
 public sealed class EyeMaterialConformanceTests
 {
@@ -81,14 +82,20 @@ public sealed class EyeMaterialConformanceTests
     }
 
     [Test]
-    public void Read_TeethStatingNothingButHalfLambert_IsForwardXIllumOneAndNeverWraps()
+    public void Read_TeethStatingNothingButHalfLambert_IsForwardAndIllumZeroAndNeverWraps()
     {
         EyeMaterial teeth = EyeMaterial.Read(Parse("\"Teeth\" { \"$halflambert\" \"1\" }"), EyeShader.Teeth, null, null, null);
 
-        teeth.Forward.ShouldBe((1f, 0f, 0f));
-        teeth.IllumFactor.ShouldBe(1f);
+        teeth.Forward.ShouldBe((0f, 0f, 0f));
+        teeth.IllumFactor.ShouldBe(0f);
         teeth.HalfLambert.ShouldBeFalse();
     }
+
+    /// <remarks>`eye_refract_helper.cpp:49-52` gives an unset `$dilation` 0.5; `eyes_dx8_dx9_helper.cpp:65-69`: "Be sure dilation is zeroed if undefined".</remarks>
+    [TestCase(EyeShader.EyeRefract, 0.5f)]
+    [TestCase(EyeShader.Eyes, 0f)]
+    public void Read_NoDilation_IsWhatThatShadersInitGives(EyeShader shader, float expected) =>
+        EyeMaterial.Read(Parse("\"" + shader + "\" { }"), shader, null, null, null).Dilation.ShouldBe(expected);
 
     [Test]
     public void Read_TeethStatingForwardAndIllumFactor_TakesThem()
@@ -102,12 +109,12 @@ public sealed class EyeMaterialConformanceTests
 
     /// <remarks>
     /// **Teeth's bump path reads `$bumpmap` and `$phongexponent`** (`teeth.cpp:40-41`, :88, :247): the bump map handed in is
-    /// kept for Teeth only, and the exponent read as stated or the declared 100 (*interpolated*: that an undefined parameter
-    /// reads its declared default).
+    /// kept for Teeth only, and the exponent read as stated, or 0, which asks for the bump map's alpha
+    /// (`teeth_bump_ps2x.fxc:69-71`).
     /// </remarks>
     [TestCase("Teeth", "\"$phongexponent\" \"30\"", 30f, true)]
-    [TestCase("Teeth", "", 100f, true)]
-    [TestCase("Eyes", "", 100f, false)]
+    [TestCase("Teeth", "", 0f, true)]
+    [TestCase("Eyes", "", 0f, false)]
     public void Read_ABumpMapAndPhongExponent_AreTeethsAlone(string shaderName, string line, float exponent, bool keepsBump)
     {
         MapTexture bump = new(1, 1, 1, 1, TextureImage.Rgba(new byte[] { 128, 128, 255, 255 }), IsTransparent: false);

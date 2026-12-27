@@ -53,9 +53,10 @@ public sealed class TauntCameraViewTests
     public void ForCamera_ADoorBehindHim_StopsTheHull(float half, bool door, float gone)
     {
         TauntCameraTrace trace = FlameTraces.ForCamera(
-            RotatedBrushTraceConformanceTests.Level(), door ? [RotatedBrushTraceConformanceTests.Slab(0f, 0f, 0f)] : []);
+            RotatedBrushTraceConformanceTests.Level(), door ? [RotatedBrushTraceConformanceTests.Slab(0f, 0f, 0f)] : [], []);
 
-        trace(new Vector3(200f, 0f, 0f), new Vector3(-200f, 0f, 0f), half).ShouldBe(gone / 400f, 0.00001f);
+        trace(new Vector3(200f, 0f, 0f), new Vector3(-200f, 0f, 0f), half, debris: false).ShouldBe(gone / 400f, 0.00001f);
+        trace(new Vector3(200f, 0f, 0f), new Vector3(-200f, 0f, 0f), half, debris: true).ShouldBe(1f, "a door of a group of its own");
     }
 
     /// <summary>

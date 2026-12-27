@@ -46,8 +46,8 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
     /// <summary>
     /// Every Studio model an entity drew while attached to another (its <c>moveparent</c>, resolved by handle and serial,
     /// B231), with every model its <c>ValidateModelIndex</c> can choose at a draw (<see cref="VisionModels.Reachable"/>,
-    /// c_baseentity.cpp:2494-2532): what must load skinned, never baked (<c>WornModels</c>, B548). A TF weapon's own model is
-    /// its item's, which the item lists name.
+    /// c_baseentity.cpp:2494-2532): what must load skinned, never baked (<c>WornModels</c>, B548). A TF weapon's own among them:
+    /// one of 2007 or 2008 has no item, so nothing else names it (B1070).
     /// </summary>
     public HashSet<string> AttachedModels { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -368,7 +368,7 @@ public static class ItemLookAhead
             : TfWeaponModels.VisionOf(
                 entity, creationModel, translates, weapons.Wearables.Contains(entity.ClassId), model ?? string.Empty, precache,
                 protocol, table);
-        foreach (string? path in (string?[])[tfWeapon ? null : model, .. vision?.Reachable() ?? []])
+        foreach (string? path in (string?[])[model, .. vision?.Reachable() ?? []])
         {
             pairs.Wear(path);
         }

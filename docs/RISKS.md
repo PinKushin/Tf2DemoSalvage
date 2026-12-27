@@ -47878,7 +47878,11 @@ that is left picks one of four effects, the one before stopped; none is asked wh
 new model does too, and any other building's only stops it, until its health next crosses a level. Its smoke outlives it and a seek places it
 (B1026's history). The share is a float against double literals, as written, so 45 and 65 in a hundred are already the worse level.
 
-*Tested*: `ClientBuildingConformanceTests` (24). *Not read*: the shipped `client.dll`'s own compare. *Not here*: `cl_obj_test_building_damage`, a cheat.
+*Observed*: a mini-sentry of a real match burns and sparks before it breaks, and its pieces spark. *Seen once and not explained*: in the first film of it
+(2026-12-27, 01:56, ticks 13500 to 13700 at a placed camera, this branch at `d8298f82d`) a figure in black boots hung at the top left for the whole clip.
+It was in none of the others: main's film of the same clip, two short ones with each viewer, and the whole clip again with the fixed viewer.
+
+*Tested*: `ClientBuildingConformanceTests`. *Not read*: the shipped `client.dll`'s own compare. *Not here*: `cl_obj_test_building_damage`, a cheat.
 
 What was filed:
 
@@ -47898,16 +47902,46 @@ never runs the second. B495 had listed the second pass as not built and had not 
 
 **Fix**: `ParticleInitializers.Running`, worked out once for each system.
 
+*Measured* (`particles initializers`, 9,737 systems of the manifest): 27 declare one that never runs (`Sequence Random` 11, `Remap Noise to Scalar` 8,
+`Lifetime Random` 7, `Radius Random` 1), and 4,837 more run theirs in another order than they are declared. In those, each particle's random numbers fall
+elsewhere, and one that changes a value declared before the one that sets it now has its effect.
+
 *Observed*, TF2's film of `b1026spec.dem`: a small grey wisp over the sentry's vent, where ours had a pale haze across the hall with a straight edge at the
-floor. *Tested*: `Initialize_TwoThatWriteOneAttribute_RunsTheFirst`, `Initialize_AnOffsetDeclaredBeforeThePlace_IsAddedToThePlace`. *Older than the damaged
+floor; ours, fixed, of a damaged sentry in a real match has none. *Tested*: `Initialize_TwoThatWriteOneAttribute_RunsTheFirst`, `Initialize_AnOffsetDeclaredBeforeThePlace_IsAddedToThePlace`. *Older than the damaged
 buildings' effects*: by the code every version since the particles were ported has it. *Not read*: that TF2's own `client.dll` has the library's code here.
 
-## B1068 — of a map's moving and switched solid pieces only doors stop a shot, a flame or the taunt camera (2026-12-26) — OPEN
+## B1068 — of a map's moving and switched solid pieces only doors stopped a shot, a flame or the taunt camera, and none the recorder's own predicted steps (2026-12-26) — FIXED (branch `fix/b1068-solid-brushes`)
 
-*Read* by all three reviewers of B1042: `SolidBrushEntities.From` takes `CBaseDoor` alone. `StandardFilterRules` (`util_shared.cpp:252-256`) lets a trace meet every entity with a brush model
-and `SOLID_BSP`, so a solid `func_brush`, `func_tracktrain`, `func_movelinear`, `func_physbox`, `func_breakable` or `func_button` stops TF2's and is passed here. Bullets, flames and the camera share the
-list, and it is older than the camera. A `func_door_rotating` is taken without its angles, so it is met as if shut. *Not established*: which of these classes the demos held network, how many a
-map has, and whether any of them overrides `ShouldCollide`. *Next*: count them over a handful of real matches, then take every solid brush entity by what it sends and not by its class's name.
+*Read* by all three reviewers of B1042: `SolidBrushEntities.From` took `CBaseDoor` alone, wherever the wire last put it and never turned. TF2 asks no class.
+
+*Read*: a trace meets each entity of a brush model that is solid (`StandardFilterRules`, `util_shared.cpp:241-275`), but for one whose own `ShouldCollide` refuses: `C_FuncRespawnRoomVisualizer` and
+`C_FuncForceField` stop player movement alone, and the game rules pass four groups more (`gamerules.cpp:676`).
+*Decompiled* (`ClipRayToCollideable`, engine.dll of October 2026, `0x180191b00`): a line is traced against its brushes whatever its solid type; a box is swept against the hull compiled from them when
+it is `SOLID_VPHYSICS`, and against the brushes when not.
+
+*Measured* (`solid-brushes <demo> 12000`, eight demos, five of them real matches; "stop a trace" is the mean over 121 looks, without those switched off). **Nearly every one is `SOLID_VPHYSICS`, doors too**, which this entry had not expected:
+
+| demo | doors | `func_brush` and its like | trains | `func_lod` | spinning | stop a trace |
+|---|---|---|---|---|---|---|
+| pl_badwater | 65 | 19 | 2 | 46 | 0 | 84.5 |
+| pl_vigil | 37 | 43 | 1 | 4 | 0 | 44.2 |
+| cp_steel | 38 | 57 | 0 | 0 | 3 | 89.9 |
+| cp_sunshine | 13 | 123 | 0 | 0 | 0 | 80.0 |
+| pl_pier | 14 | 2 | 2 | 0 | 0 | 11.6 |
+
+So a shot at the payload cart's track piece, at a gate or at a `func_brush` wall went through and marked what was behind. And `MovementWorld` asked for `SOLID_BSP`, so the recorder's
+prediction met no door and no cart (*inferred*: he was drawn a step too far until the server put him right).
+
+*Measured* over three real matches to tick 9000 (`brush-shots`, production's own shots over the installed map): the cart's own piece stops 16 of 1,460 bullets on `pl_upward_f12`, `func_brush` pieces 18 of 1,225 on
+`cp_sunshine`; on `cp_process_f12` it is doors alone, 17 of 1,707, which is the control.
+
+*Fixed*: one list of the map's brush entities, each where the client has it, interpolated, turned, and carried by what it hangs from; the solid ones stop a trace, and any of them keeps its decals, which
+now turn with it. The recorder's movement asks its own questions of the same pieces. A flame, an ejected shell, the Dragon's Fury's fireball and the taunt camera's first trace are of `COLLISION_GROUP_DEBRIS`, which passes a piece of
+any group but NONE and PUSHAWAY (`gamerules.cpp:692-717`): 13 of cp_steel's doors are of group 4.
+
+*Left*: a box against a `SOLID_VPHYSICS` piece walks its brushes and not the compiled hull. The two are the same shape but for the hull's own rounding (*inferred*, not measured), and nearly
+every piece is one. A piece of `COLLISION_GROUP_DEBRIS` under a mask with `CONTENTS_DEBRIS`: none in the eight demos. One hung from an attachment stands in its parent's own frame, and one of a translucent
+material in the normal mode stops the freeze panel's arrow: neither was counted.
 
 ## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
 
@@ -47993,7 +48027,7 @@ found by the old model's name for it as well as by today's (`StudioModelFacts.Re
 not been looked at: in the nine point-of-view demos held of 2008 to 2010 the sniper keeps his rifle out, and no bottle is broken at the ticks looked at. *Not known*: whether the 2009 and 2010 files
 still had the lists of 2008, and the number of the airblast, which came in June 2008: it is put after the three for protocols 14 and 15. Among several animations of one activity the
 pick is weighed by today's hands and not by the old file. A Backburner of 2008, which sends no item, is drawn as the stock flamethrower.
-With an old folder set, the machete's second swing plays as its first, since its list is written for today's hands.
+A demo of the machete and the bottle, and what it showed to be wrong: B1070.
 *Measured* for later years: June 2011's TF2 has two weapon models more than today's and October 2013's four, all of items, which draw what today's item list names; their hats, 87 in 2013, go by the paragraph above.
 *Left*: what else the 13 demos' lists name that nothing answers.
 
@@ -51071,11 +51105,21 @@ highlight at all; `$rimlightexponent` was 4 and is 1 (28); `$rimlightboost` was 
 *Seen* after the fix: the ball at the same moment of the same taunt is green with orange spots here as in TF2's picture 200. Before beta.71 too: B334 built the map's tint in September.
 *Not compared with TF2*: the hats, and the materials that lost a highlight.
 
-## B1067 — a teeth or refracting material that leaves a parameter out reads its declared default where TF2 has zero (2026-12-26) — OPEN
+## B1067 — a teeth or refracting material that leaves a parameter out reads its declared default where TF2 has zero (2026-12-26) — FIXED, but for a proxy's zero tint
 
-*Read* in B1054's review, the same mistake in two more shaders. `teeth.cpp:47-64` sets only `$intro`, so an unset `$phongexponent` is 0 (the exponent then comes from the bump map's alpha, `:247`), `$illumfactor` 0 unless
-`MouthShader` writes it, and `$forward` zeros; `EyeMaterial` reads 100, 1 and (1, 0, 0). `InitParamsRefract_DX9` (`refract_dx9_helper.cpp:19-60`) never sets `$refractamount`, so 0; `RefractMaterial` reads 2. *Not
-established*: how many shipped materials leave them out, and so whether anybody sees it. The two notes marked *Interpolated* in `EyeMaterial` are settled by B1054's reading. A narrower one beside it: a proxy that writes zeros into
+*Read* in B1054's review, the same mistake in two more shaders. `teeth.cpp:47-64` sets only `$intro` of these, so an unset `$phongexponent` is 0 (the exponent then comes from the bump map's alpha, `:247`), `$illumfactor` 0 unless
+`MouthShader` writes it, and `$forward` zeros; `EyeMaterial` read 100, 1 and (1, 0, 0). `InitParamsRefract_DX9` (`refract_dx9_helper.cpp:19-60`) never sets `$refractamount`, so 0; `RefractMaterial` read 2. Both read zero now. An unset
+`$refracttint` stays white: the same loop gives a COLOR parameter ones and a VEC3 zeros (`materialsystem.dll` of 2026-12-16, `0x18005050d` and `0x180050532`).
+
+*Counted* over the 31,350 materials TF2 mounts (`vmt-param`): **nothing drawn changes today.** 15 are `Teeth`, all of HL2's characters, and none states `$illumfactor` or `$forward`; all 15 are `MouthShader`, so a model with a mouth writes both, and
+only one without would be unlit. The one with a `$bumpmap`, Alyx's, states its exponent. None of the 122 `Refract` materials with a `$normalmap` leaves `$refractamount` out. It counts for a custom file.
+*The count's limit*: `vmt-param` goes by a file's own shader, so a `patch` material that includes one of these is not in it; the control for `include` found none, where 46 patches are known (finding 12), so the probe cannot see them.
+
+*Beside it, in review*: an unset `$dilation` was 0.5 for `Eyes` too. `Eyes` zeroes it (`eyes_dx8_dx9_helper.cpp:65-69`), and only `EyeRefract` gives 0.5 (`eye_refract_helper.cpp:49-52`). Fixed; `Eyes` is HL2's shader.
+Tests: `Read_TeethStatingNothingButHalfLambert_IsForwardAndIllumZeroAndNeverWraps`, `Read_ABumpMapAndPhongExponent_AreTeethsAlone`, `Read_NoRefractAmountAndNoTint_AreZeroAndWhite`.
+
+*Left open*: a `Refract` material that names no `$normalmap` is given the declared `models/shadertest/shader1_normal` here (`MapAssets.ReadRefract`). The material system gives an unset texture 0 (`0x1800504fd`), and what `BindTexture` then
+binds is not read. One shipped material does it, `models/shadertest/shader1`, a test of Valve's. And a narrower one: a proxy that writes zeros into
 `$phongtint` over a constant tint gives white here (`WorldRenderer`, `ApplyProxies`' tint) and the material's own color in TF2.
 
 ## B1060 — the viewer dies at the first voice after its window has changed size: a panel draws with a font that was given back (2026-12-26) — FIXED
@@ -51106,8 +51150,9 @@ screen after a resize, over a living player, since the layout names it visible. 
 theirs is not ported: `CHudMessage` (`message.cpp:232`), the escort panels and the capture bar (`tf_hud_objectivestatus.cpp:121-134`), the control point icons, target ID, damage indicator, health, ammo,
 weapon selection, menu, close caption, hints, the stat panel, annotations, the win panels and the spectator's glows. The spectator bar's `Reset` is a viewport panel's, which `ResetHUD` does not reach.
 
-**While paused** a new size, or `cl_hud_minmode` turned, ends in the HUD's own pre-roll instead (D279, D275): the picture stays what it was, made for the new size. A new size in the very frame a
-pause begins, or the first after a seek has landed, is seen a frame late, since the hold is the last frame's (review 3): one frame is wrong. A movie's pictures keep the size of the first
+**While paused** a new size, or `cl_hud_minmode` turned, ends in the HUD's own pre-roll (D279, D275): the picture stays what it was, made for the new size. The frame of the new size itself is laid out and
+reset as while playing, at once; the pre-roll follows when the size has stood still for half a second, over frames as a seek's is and with the picture left standing (`WorksUnseen`), since its last two seconds pose the scene again. A size changed once more meanwhile, or the view, draws what is posed then, and the HUD of the last size follows. *Measured* in beta.75's UI run, a paused full match in a debug build: it ran in the
+frame of the new size at first, and full screen on and off took 5.2, 5.4, 4.3 and 3.5 seconds each (the viewer's own `full screen on took`), where beta.74 had no such wait; an edge dragged would have owed one a step. A movie's pictures keep the size of the first
 (`ViewerSession.Movie.cs`), so a window resized while one records reloads nothing; a HUD picked then is in the next picture whole, which only takes longer to make (*read here*, not tried).
 
 Tests: `Frame_AfterAResize_LeavesTheFreezePanelDown`, `Frame_AfterAResize_RunsWhatTheResetsBeginToItsEnd`, `Overlay_ANewSizeWhilePaused_KeepsWhatTheHudShowed`, `BeginFrame_TwoSchemes_FillsTheFontsOfBothAgain`, `BeginFrame_AHundredSizes_MakesNoMoreHandles`,
@@ -51118,6 +51163,75 @@ robot destruction begins the animation the flag panel begins too.
 `ViewerPresenter.ShowMoment`, which does too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
+
+## B1071 — `cl_drawhud 0` seemed to leave parts of the HUD, and a demo's own `sv_cheats` was not heard (2026-12-26) — FIXED
+
+*Seen*: pictures taken with `+cl_drawhud 0 +sv_cheats 1` still had the SourceTV bars, the key hints, "WAITING FOR PLAYERS" and the control points.
+
+**The HUD's rule was right; the order was refused.** *Read* (published source): `cl_drawhud` is a cheat (`clientmode_shared.cpp:81`) and hides the whole viewport (:620-622), the spectator panels with it
+(`baseviewport.cpp:241`, :364). *Measured* on live TF2, 2026-12-26: in `cp_granary`'s SourceTV demo (`tf2-live-build11138802-spec-stv-cp_granary`) and in a match on `cp_process_f12` with every player's bar up, `cl_drawhud 0` leaves the
+world alone: no timer, points, bars, kill feed, chat or name over a player. The viewer's picture with `+sv_cheats 1 +cl_drawhud 0` is as empty. With the two the other way round `cl_drawhud` comes while cheats are off and is
+refused, as TF2 refuses it (B718), and the picture was byte for byte the one with neither. The refusal is said in the log only.
+
+**What did differ: the server's `sv_cheats`.** *Measured* in the same session: `sv_cheats` read 0 before `playdemo` and 1 after it with nobody setting it, and `cl_drawhud 0` was taken. That demo's server sent `sv_cheats 1` in its
+signon. Our console heard the watcher's own `sv_cheats` alone, which B841 had left as not read, so a key or a typed line was refused in such a demo. The demo now sets the console's `sv_cheats` as the watcher does, and
+whoever was last is in force (`ViewerPresenter.ServerCheats`, `ConfigConsole.SetCheats`). The server's counts again where its message is read again: in another demo, and after a seek back past it, which TF2 plays from the
+demo's start (`PlaybackPresenter.Readings`; a skip forward reads on). *Ours*: reverse play, which TF2 has not, does not. A way back counts as it is asked for and not as it lands, so one followed by a skip forward before it landed
+brings the server's back too; `demo_gototick` begins its reading at once as well. Reverse play over the second of two messages finds the first one last, and sets its value again.
+The taunt camera asks the same one (`DemoHost.CheatsOn`), where it asked the server's alone. *The limit*: the console takes the server's value in the frame after the host read it, and not while a seek is
+under way, so for that frame, and through a seek's replay before its target, the camera has the value before it. What it decides by it is small: whether a third person view that the rules no longer allow stays. *Measured*: a 1 outlives the demo, a `disconnect`, and the next demo when that one sends nothing (`f12`). *Interpolated*: a 0 sent by a server is
+taken as a typed `sv_cheats 0` is, which puts the cheats back. No demo that sends one is known. A launch line's cheat is still refused in such a demo, since the line runs before the demo is open, in TF2 too.
+
+Tests: `RenderFrame_ADemoWhoseServerRanWithCheats_AdmitsTheWatchersCheats`, `RenderFrame_TheWatchersCheatsAfterTheServers_StandUntilTheMessageIsReadAgain`, `Readings_ByEachMove_CountsALoadAndEachWayBack`,
+`GameFolderChosen_OverADemoWhoseServerRanWithCheats_KeepsThem`, `CheatsOn_TheServersAndTheConsoles_IsTheConsolesWhereItHasOne`, `CheatsSetAt_ForwardOverTheWalksSnapshotAndBack_IsTheSameRead`.
+
+## B1070 — a 2008 sniper's machete floats at his hip, and fills his own view while he draws it (2026-12-26) — FIXED
+
+*Seen* in two demos recorded with build 3420 of 19 March 2008 for this (`gone08stv`, `gone08pov`; local, not committed): from outside at tick 300 the machete stood at the sniper's hip and not in his hand; in his own view, with an
+old TF2 folder set, two dark sheets covered the picture from tick 121 to 231; and at tick 610 he swung another way with the folder than without. Three causes.
+
+**1. A weapon with no item was not known to be carried.** *Read here*: a model hung on a player is loaded with its bones only when the level's look-ahead names it, and for a TF2 weapon it left that to the item lists. A weapon of 2007 or
+2008 sends no item, so nothing named it; a model of one bone and one pose is then baked, and a baked one stands at the wearer's origin (the rule `WornModels` exists for). Today's machete and broken bottle are such models and the old
+machete is not, nor is the flamethrower, which is why those two were right. The look-ahead now names a weapon's own model too. *Measured*: that marks nothing new in two matches of
+2026, whose weapons all have an item, and nine weapon models in the 2008 demo.
+
+**2. A view model's animation number was put to 0 when its model changed.** *Read* (published source): `C_BaseAnimating` does that when no number came with the model (`c_baseanimating.cpp:1170`, :6548), and `C_BaseViewModel` overrides it
+to never (`baseviewmodel_shared.h:166`). The override was missing here. The rifle was on number 2 and the machete's draw is 2, so the demo sends none, and the machete stood in number 0, its reference pose. **Not only old demos**, by the reading. *Looked for* with `viewmodels` in four more, as far as it prints, and not found: a
+2012 match had 12 changes of view model, each with a new number, and three demos of 2026 had one between them, since a class now keeps one model for its hands. Any
+change of view model whose first number is the last one's played number 0 until the next came. *Measured* in the same demo (`viewmodels`): the bottle and the flamethrower too. A number the new model has not is 0 now as well (:1172-1175).
+*Found in review, beside it*: the stored number was applied again at every update of the view model, sent or not, where `RecvProxy_SequenceNum` runs for a sent one (`baseviewmodel_shared.cpp:622-633`), so one put to 0 came back and started
+the animation anew each packet. And `RecvProxy_Weapon` (:533-548), which starts the animation again when `m_hWeapon` is another weapon, was not here. Both are.
+
+**3. An old copy's own file was put in the order of a list written for today's hands**, whose names it has not, so its second swing was found by activity and was its first. A file whose activities stand as the list's do, under none of
+the list's names, is taken as it stands (`StudioSequenceTable.InOrderOf`), one with more animations than the list too. *Still by name and activity*: an old file that shares a name with the list; none is known.
+One whose third swing stands between the list's two would play the wrong one, as the activities agree. So at tick 610 the picture without the folder was the right one.
+
+**The airblast** (asked with this): *searched*, build 3420's server has no `tf_flamethrower_burstammo` and its sound script no airblast, the old view model has three animations, and in the demo the pyro's second attack moves nothing. So that build has
+none. The list for protocol 14 keeps it at 3, for demos of the year after June 2008, which have the same protocol; it takes no number an earlier demo sends.
+
+Tests: `Collect_ACarriedTfWeaponWithNoItem_HoldsItsModel`, `PostDataUpdate_AViewModelsNewModelWithNoNumberSent_KeepsTheOneItHas`, `RunFrame_AViewModelsNextModelWithNoNumberSent_KeepsTheNumber`,
+`Apply_UpdatesAfterAModelWithFewerAnimations_ApplyTheNumberOnlyWhenSent`, `Apply_AViewModelsNextWeapon_StartsItsAnimationAgain`, `InOrderOf_AFileOfThatTimeUnderNamesOfItsOwn_KeepsItsNumbers`. *Seen* after: the machete in his hand at tick
+300 with no old folder; in his own view at ticks 160, 225 and 610 the old file and today's stand-in hold and swing it alike. *Not looked at*: a broken bottle in the hand. *Not compared* with the 2008 client itself.
+
+## B1066 — the sky is the map's own word, where TF2 draws what the server says (2026-12-26) — FIXED
+
+*Read* (engine.dll of 2026-10-05 by its PE stamp, `0x6AC41507`; by disassembly): TF2 draws the sky `sv_skyname` names. `R_DrawSkyBox` compares it with the name last loaded each time a sky is drawn (`0x1800ea68d`, with `R_LoadSkys`, `0x1800eb180`,
+inlined) and loads another there and then. All six faces or none (`R_LoadNamedSkys`, `0x1800eaf00`): with one missing the sky that is up stays, and `sky_urb01` is tried. A name is tried once, missing or not.
+**It asks for no `_hdr` name.** The function knows two forms, `skybox/%s_dx80%s` below DirectX 9 (`0x180390e20`) and `skybox/%s%s` (`0x180390e48`), and the build of 2026-12-23 holds the same two; a sky's material names its HDR texture
+itself (`$hdrcompressedtexture`, B461). The 33 `sky_*_hdr` materials TF2 ships beside a sky of the same name are asked for by nothing read here, and the menu leaves them out.
+*Read* (published source): worldspawn's `skyname` sets that ConVar on the server (`server/world.cpp:417`), and so do the `skybox_swapper` entity and the `SetSkyboxTexture` script function in the middle of a match
+(`server/skyboxswapper.cpp:75`, `server/vscript_server.cpp:2182`). The ConVar is replicated, so a demo carries it. *Read here*: the viewer read the map's key at its load and never the ConVar, and drew no sky where TF2 falls back.
+
+**Fixed** (`SkySwitch`, `WorldPresenter.FollowSky`, `MapAssets.ReadSky`): asked before each frame is drawn. **`svc_ServerInfo` names the sky first.** *Read* (the same build, *decompiled*): `CBaseClientState::ProcessServerInfo` (`0x18006ad70`), past its checks of
+protocol, player count, tick interval and map name, sets `sv_skyname` to the message's sky; a `net_SetConVar` comes after it and has the last word. So does `DemoHost`: a demo that sent no `sv_skyname` has the sky its server named there.
+*Measured* (`skies`, 2026-12-27) on five committed demos of 2007, 2009, 2011, 2013 and today, four of them recorded by the player who hosted the game: each `svc_ServerInfo` names the map's own sky, `sky_granary_01`, so none looks different for it.
+Test: `RunFrame_AServerInfosSky_IsSvSkynameUntilAConVarSaysOther`.
+
+**What the menu's list costs**: 14.1 ms the first time and 4 ms each time after, so it is made as the menu opens and not kept (measurements/2026-12-27-sky-list-and-server-info.md).
+
+*Measured* with `skies` on 17 demos (15 committed, two matches of 2013 and 2021): 10 sent `sv_skyname` once, in the signon, and it is their map's own; the 7 first-person specimens, recorded by the player hosting the game, sent none, though 6 of them sent other ConVars. None of them changes it, so no specimen shows the difference; the rule is held by the tests alone. A name whose files will not read counts as missing: `sky_urb01` follows it, and the sky that is up stays only where that is missing too.
+**Ours on purpose:** a name with `..` or `:` in it is never read and counts as missing, where TF2 would resolve it. The name is a stranger's demo's, and it may choose a sky and not a file elsewhere on the disk. Tests: `SkySwitchConformanceTests`, `SkyReadTests`,
+`FollowSky_AChoiceThenTheServersThenTheMaps_ShowsEachOnce`, and from a demo to the device `RenderFrame_AServersSkyAndAWatchersChoice_ReachTheDevice`. Reproduce: `skies <demo>...` prints both names.
 
 ## B1062 — a HUD chosen from the menu is not drawn until the window changes size (2026-12-26) — FIXED
 
@@ -51452,7 +51566,7 @@ animation events' walk. *Not measured*: when it shows. A full update that sends 
 
 Before B945 set `LevelSystems.Client` no sound followed anything. *Not heard* beside TF2.
 
-## B1030 — the dust an impact throws is too bright (2026-12-25) — FIXED (branch `fix/b1026-model-effects`)
+## B1030 — the dust an impact throws is too bright (2026-12-25) — FIXED (branch `fix/b1030-impact-dust`)
 
 **Cause** (*read*, published source): the puff's color is right and was used as light. `UnlitGeneric`'s vertex shader takes a vertex's color from
 gamma, `GammaToLinear( v.vColor.rgb )` (`vertexlit_and_unlit_generic_vs20.fxc:238`), and here only `SpriteCard`'s cards did. A floor in shade is
@@ -51467,8 +51581,13 @@ takes neither. `SpriteCard` is as it was, and its trails take the color as it is
 color. Over 120 by 100 pixels at the hit the ground is (92, 81, 68); at the hit the old viewer has (142, 135, 124) and the new (102, 91, 76). TF2's, from
 the film below, goes from (119, 106, 91) to (117, 105, 90), so ours still brightens a little where TF2's does not.
 
-*Tested*: `Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight`. *Not known*: why that little is left, and why the floor itself is darker here than in TF2
-at that hit, which is another fault.
+*Observed and measured*, a rocket's explosion, TF2's film beside ours at the same moment (`b1026two.dem`), the mean over 120 by 120 pixels at its middle: TF2
+(250, 167, 49), without this (249, 230, 87), with it (250, 174, 48); a picture later (254, 136, 30), (249, 193, 57), (250, 139, 28). 3,711 of 9,737
+systems are on this shader with `$vertexcolor`. "With" had B1072 and B1026 in it as well.
+
+*Tested*: `Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight`. *Not looked at*: the flecks, sparks, tracer lines and other systems the same fix changes; the
+eight materials that state no `$vertexcolor` (`particles translucency` lists them), used by thirteen systems, unusual hats and Merasmus's among them.
+*Not known*: why that little is left, and why the floor itself is darker here than in TF2 at that hit, which is another fault.
 
 What was filed:
 
@@ -51490,7 +51609,10 @@ bitmap. `--measure` closed at once as well, at the end of its frame, and the idl
 it was seen. *Interpolated:* whether a run crashed depended on whether the deleted bitmap's memory was still mapped. *Fix*: `IViewerWindow.Close` posts, as `--shot` always did, and closing at once is gone from
 the interface, so no caller can ask for it. Ours, not the engine's: TF2 has no `--movie`. The clip itself was whole each time.
 
-## B1026 — the effects a model lists in its own file never start: sapper sparks, broken building sparks, sentry rockets, candles (2026-12-25) — OPEN until it is looked at (built on branch `fix/b1026-model-effects`)
+## B1026 — the effects a model lists in its own file never start: sapper sparks, broken building sparks, sentry rockets, candles (2026-12-25) — FIXED (branch `fix/b1026-model-effects`)
+
+*Observed*, TF2's film beside ours (`b1026two.dem`): two placed sappers have the same blue arcs at the same places, and none in main's viewer. A gib's blood in a real
+match follows the gib, red like that of TF2's own pieces in `b1026spec.dem`. *Not looked at*: a sentry's rocket, a candle, a cigar, a robot, anything of Halloween's.
 
 **Built**: the block is read with a model's other facts (`StudioModelEffects`) and `ClientEntityList.ModelEffects` is the engine's two functions and
 `UpdateVisibility`'s half, with its three flags on the entity. A new model stops every effect the entity has and starts its own, hiding stops them,
@@ -51634,23 +51756,84 @@ wave loops, has a sentence, or answers its source's `+0x68` (not read). A static
 distance is dropped since B1038 (`SoundPresenter.Start`), but not one that the mix groups (B1019) take there: at a freeze cam's 0.01 a sound below about 0.6 of full rounds to 0 (by arithmetic, `SpeakerVolume.Quantize`), holds its channel, and a long one is heard when the
 freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it in `AudioOutput.Start` after the channel is taken; music at `snd_musicvolume 0` (B545) is the case to settle.
 
-## B1020 — TF2 plays nearly every sound through the reverb of the room, and the viewer plays none (2026-12-25) — OPEN
+## B1069 — with other programs on every processor the viewer stood still for up to 2.5 s at a time: its two background threads ran below normal priority (2026-12-26) — FIXED (branch `fix/b1020-room-echo`)
 
-*Measured* (`docs/measurements/2026-12-25-spawn-room-mix.md`): with B1019 fixed our spawn room is 1.3 dB louder than TF2's. TF2 plays each loop at 0.76 of ours and sends echoes after it, the first
-58 ms behind; ours has none.
+*Observed* first as gaps in the sound (B1020), then *traced* with the runtime's own events (`docs/measurements/2026-12-26-collector-stops.md`), in beta.74 too: .NET's collector stops every thread before it collects, and has to wait until each has come to a point where it can stop. The walk
+ahead of playback (D284) and the recorder (B940) ran below normal priority, so with every processor taken by other programs they got none to come there with, and the picture and the sound waited for them. B1000 had met the same from the side of a jump, and raised the walk only while one waited.
 
-*Decompiled* (engine.dll x64 build 1007; what it means is in finding 31):
+*Fix*: both run at normal priority, always. While the walk is under way on a machine with no processor to spare, the frame can get less of it than before: 39 frames a second for 46 in one pair of runs, and 56 for beta.74's 57 in another.
 
-- **`dsp 1` is not "off".** A soundscape's `dsp` sets `dsp_room`. At 1 the mixer uses `dsp_automatic`'s processor in its place (`0x18003ac20`), and 1 is what 101 of TF2's 150 `dsp` lines ask for. The
-  rest name fixed presets in `scripts/dsp_presets.txt`, which are not here either. `dsp_slow_cpu` and `dsp_off` turn it off.
-- **The room is measured**, every quarter second at most, three traces a frame (`0x180022650`, `0x180024000`): twenty rays, their lengths and how much each surface reflects, reduced to a width, length,
-  height and wall count (`0x180021d80`), and sorted into room, duct, hall, tunnel, street, alley, courtyard or open (`0x180032040`).
-- **The preset is built** between two templates named by `adsp_room_min` and its ten like (`0x180035b50`, `0x180032720`), kept in 40 slots and found again near where it was made (`0x180022d50`, `0x180023410`).
-- **Each channel is split** as it is painted (`0x180041fb0`): a share by distance (`dsp_mix_min` 0.2 to `dsp_mix_max` 0.8 over 0 to 1,440 units, less for a quiet sound) goes to the room's buffer, the rest
-  is dry. The room's buffer is made mono, run through the processors (`0x18003fca0`), and added back.
+**And the stops themselves were long in play**, up to 250 ms on a quiet machine: about 1 ms for each MB kept, and the young generation took 200 MB a heap between two (2026-12-24, `docs/measurements/2026-12-24-collector-budget.md`). It takes 32 now. *Not the cause*: the memory in use, 68 to 87 percent
+throughout, below where the runtime turns to full collections. No full collection came in play but the two the viewer asks for as a demo loads (D199).
 
-*Not known*: how a dry share of 0.76 comes out of those numbers, which processors the built preset holds, and their arithmetic. *What it needs here*: OpenAL mixes our voices one gain a source, so a shared
-room buffer means mixing in software or its effects extension, whose reverb is not TF2's. That is a design to settle before any of it is ported.
+## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — OPEN
+
+*Read* in our own code (B1020 review 4), not heard: with the paint's own thread a voice starts five blocks of 512 behind the paint, since its reader and the thread go by two clocks, and one block without it. A movie starts a voice with no such wait, as it paints
+exactly what it asks for, but one that was already speaking keeps its five, four more than before the thread: 46 ms by arithmetic (2,048 samples at 44,100). *To fix*: move its source on by them as the movie begins.
+
+The other way round, a voice already speaking as `snd_mix_async` goes from 0 to 1, or as `snd_mixahead` is raised, keeps the one block it began with, where the thread can ask for more than its reader has: it can break up until he stops.
+
+## B1057 — with the sound device gone, every block counts as a gap and each frame says so in the log (2026-12-26) — OPEN
+
+*Read* (B1020 review 4), not tried: a source on a device that was unplugged stands still, so each block queued to it finds it silent, is counted as a gap and starts it again. The viewer stays silent until it is opened again, as every version has. *Not established*: whether
+OpenAL moves to the new default device by itself, and what TF2 does. By arithmetic (review 6), a second thing the count takes for sound: the echo's `>> 12` rounds down, so a negative tail stays at one part in 32,768 until
+the next clear, and a queue run dry in that silence counts as a gap. Nobody can hear either, and it can only make the count too high.
+
+## B1053 — the echo of a shot in a closed room is 0.3 dB quieter than TF2's (2026-12-26) — OPEN
+
+*Measured* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`, "One shot in a closed room"): against TF2's shot with no effect, its echo is 0.148 in the left ear and 0.137 in the right in TF2, and 0.142 and 0.132 here, in each of
+four shots; the shot itself is the same, 0.176 and 0.177. A spawn room's hum, which goes through the same effect, is within 0.2 dB.
+
+**It is most likely one step of a whole number, not the effect** (2026-12-26, from a build that printed them): the shot's volume in the right ear comes to 47.72 of 255 here and is cut to 47. 135 of 256 parts go to the room, 24.79 and so 24, and 120 past it, 22.03 and so 22.
+From 48, TF2 would have 25 and 22: an echo 4 percent louder and the same direct sound, which is what its film has. The engine cuts at the same places (*disassembled*: `I:0x180042920`). *Arithmetic, not seen in TF2*: its volume has to be 0.6 percent above ours or more.
+
+**Ruled out**: a filter, since the echo is 3 to 4 percent low at every pitch from 200 Hz to 12 kHz; the stage for the two ears, since both ears are low alike; the halved share of an output with 4 or more speakers, since both sides had two; and a share for the room that is too
+small, since a larger one would have made TF2's direct sound quieter than ours. *Not established*: where the 0.6 percent comes from: the distance, the wall's 0.394 or the turn of the head. TF2's dry film was made at another place and its shots scatter by 6 percent, so it cannot say. *To try*: `snd_show 1` in TF2 at that place, which
+lists each channel's volumes.
+
+## B1052 — parts of TF2's room effect are not built: TF2's own files reach none of them, a user's config or a recording can (`room_type`, `dsp_dist_*`) (2026-12-26) — OPEN, gated parts merge (D278)
+
+Every stage a preset can hold is built, with `duration`, and so is each preset of TF2's file (B1020). **Not built**:
+
+- **A chain that is not `LINEAR`**: stages side by side, fed back or moving one another (nine ways; `PSET_GetNext`, `G:0x18003c630`). No preset in TF2's file asks for one, and one in a user's own file plays in a row.
+- **`dsp_facingaway`**, off by default: a second effect for sounds that face away. No sound TF2 is known to send has the character it needs beside it.
+- **`dsp_speaker`**: its preset, 50, is empty in TF2's file, so a sound from a speaker only misses two volumes, 0.7 dry and 0.43 into the room.
+- **A four-tap line inside a moving one**, whose taps the engine moves differently (`I:0x180035720`), in no preset either.
+- **`room_type` where a config has `dsp_room` too**: TF2 obeys whichever came last, the viewer `dsp_room`. Alone it is `dsp_room`.
+- **`dsp_dist_min` and `dsp_dist_max`**, 0 and 1,440: cheats, and a recording that says others is not obeyed. Nor are its `dsp_vol_2ch`, `dsp_facingaway` and `dsp_speaker`.
+- **A measured room's chorus, pitch slice, envelope, wave and gate** are the template's own; the engine blends those too, by the room's size. No template of TF2's has one.
+- **`COM_Parse`'s breaks**: the engine's reader of the presets' file also ends a word at `( ) ' :` and takes a quoted brace for a word; ours reads it as every other script. TF2's file has neither.
+
+What `dsp_room`, `dsp_player` or a map's own soundscape can name (32 to 37, 39, 44 to 48, 101, 134, 135) is held by hand arithmetic from the disassembly (`DspEffectsConformanceTests`) and was not compared with a
+film. **Voice chat** needs nothing: the engine plays it from the view entity at 60 dB (finding 31, `VoiceSE_StartChannel`), so it has that entity's 12 units and a quiet sound's share, and here
+by the same rule. TF2's own code sets `dsp_player` to 0 alone (*read*, `D:/ghidra-proj/b1020/b1020-engine.md` 3.3 to 3.5).
+
+## B1051 — after a seek, the loops of a soundscape take the echo of the room they land in, not of the one they began in (2026-12-26) — OPEN, gated parts merge (D278): fixed for the recorder's own eyes, not for any other view
+
+*Decompiled*: a sound keeps, for its whole life, the limits of the room that was current as it started (`I:0x18002a2de`), and a soundscape's loops start as the listener walks in, so under the room he came from. Playing
+there does the same here. A jump starts the loops again at its landing, under the room of the landing, so they differ from playing there (D270) by the difference between the two rooms' shares of a quiet
+sound: 0.4 of a loop goes through a room indoors and 0.24 through a street.
+
+*Measured* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): a spawn room after a seek was up to 1.0 dB under TF2's above 300 Hz and is now within 0.2 dB, as it is played through.
+
+*Fixed for the recorder's own eyes*: the host notes where his view was a quarter second before his soundscape changed (`DemoHost.SoundscapeFrom`), since TF2's walk has not yet noticed the room he spawned in, and a landing, ahead or
+back, measures that room first and starts the loops under it. The quarter second is *interpolated*: the walk's own time depends on the frame rate.
+**Left open**: a free camera and another player's eyes, whose soundscape no recording holds; a jump of theirs keeps the landing room's share. Rooms already met are also remembered by the path taken, in TF2 as here,
+so which of two near rooms is found again can differ after a jump; that is not measured.
+
+## B1020 — TF2 plays nearly every sound through the reverb of the room, and the viewer played none (2026-12-25) — FIXED (branch `fix/b1020-room-echo`), what is left is B1051 and B1052
+
+Every sound now goes in part through the room the listener stands in, as TF2's does: the room is measured round him, its preset built from the user's own `scripts/dsp_presets.txt`, and each sound's share of it goes by
+its distance. Under water everything goes through TF2's water preset. The mixer is our own for it (D304). `dsp_enhance_stereo`, which TF2 keeps in its config and mastercomfig turns on, delays the
+room in each ear by how far the wall on that side is.
+
+*Beside TF2* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): a spawn room's hum is within 0.2 dB in every band from 20 Hz to 20 kHz with its echoes at the same times, a shot in a closed room has its echo at 62.6 ms in one ear and 85.7 in the other as TF2's has, 0.3 dB quieter (B1053),
+and a fight is within 0.3 dB a second from its third second on. Nobody has listened to it.
+
+The rules and their addresses are in `DspPartsConformanceTests`, `DspStagesConformanceTests`, `DspSlotConformanceTests`, `RoomEffectConformanceTests`, `RoomWalkConformanceTests` and `RoomSidesConformanceTests`; how it was
+worked out is in finding 31. What it was before: each loop of a spawn room played at 1.3 times TF2's level with no echo.
+
+**A point-of-view demo in TF2 has no water effect and no `dsp_enhance_stereo`**, because it begins by setting `dsp_water` and `dsp_spatial` to 0, and it plays so here (*inferred* from TF2's film of one; finding 31). A SourceTV demo has both.
 
 ## B1019 — a spawn room's hum is about 4 dB louder than TF2's (2026-12-24) — FIXED (branch `fix/b1019-sound-mixers`), the reverb is B1020
 
@@ -55377,7 +55560,11 @@ first word, which is `InCond` exactly for conditions below 32
 (`PlayerConditionConformanceTests.Conditions_ACritBoostOnlyInTheConditionList_IsCritBoosted`, controls
 `…Conditions_TheListsBits_AnswerOnlyTheFirstWordsConditions`). No production reader asks for crit-boost yet; the glow is B903.
 
-## B901 — a demo's recorded client console commands are decoded and never executed on playback (2026-12-02) — OPEN, needs an engine read
+## B901 — a demo's recorded client console commands are decoded and never executed on playback (2026-12-02) — OPEN, needs the owner's decision (D190)
+
+**Read, 2026-12-26: TF2 runs all of them.** *Decompiled*, `CDemoPlayer::ReadPacket` (engine.dll build 1007, `0x1800741e0`, case 4): the text goes to the command buffer and the buffer is run at once, whatever the
+text is and also while skipping. So a point-of-view demo begins by setting every `FCVAR_DEMO` ConVar to the recorder's value. **Obeyed here since B1020**: those of the room's echo alone (`RecordedRoomConVars`), because the
+echo cannot be right without them. Every other one is still only decoded; which of them should run is the question below. As it was filed:
 
 Raised by Grok in B876 review 13: `dem_consolecmd` is parsed and dumped as text, and production playback does not run it,
 where TF2's demo player is said to execute a recorded client command on playback and on a skip. *Not read*: the deciding

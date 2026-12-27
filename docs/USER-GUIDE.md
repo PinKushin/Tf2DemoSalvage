@@ -34,6 +34,13 @@ If the file is not a demo, `--shot` and `--measure` exit with code 1 and print t
 
 The window is dark. **View > Dark window** changes it to light and back, from the next start of the viewer.
 
+**View > Sky** draws one sky on every map, for a video for example. It lists the skies of your TF2, those in its
+`custom` folder too, once a demo is open. The choice is seen at once, is remembered, and is in pictures and movies.
+**The map's own** goes back to the sky the demo's server used. On the command line it is `+cl_skybox sky_dustbowl_01`.
+Only the sky changes: the hills beyond the walls with their fog, the light, and what metal and glass mirror stay the
+map's, so some skies fit a map better than others. Water that draws its own reflection mirrors
+the new sky; other water keeps the map's.
+
 ## Play, pause and seek
 
 - **O** plays and pauses. **Home** returns to normal speed.
@@ -173,7 +180,8 @@ viewer's own switches that take no value, such as `--autoplay`, keep the word af
 **Cheat cvars need `sv_cheats 1`, as in TF2.** A cvar TF2 marks as a cheat (`cl_drawhud`, `mat_fullbright`,
 `mat_wireframe`, `r_screenfademinsize` and others) is refused from a config, the console or the command line while
 `sv_cheats` is `0`, and the log shows TF2's own line: *Can't use cheat cvar … in multiplayer, unless the server has
-sv_cheats set to 1.* Set `sv_cheats 1` first, for example `tf2demoview <demo> +sv_cheats 1 +cl_drawhud 0`. As in TF2, the command line's cheat
+sv_cheats set to 1.* Set `sv_cheats 1` first, for example `tf2demoview <demo> +sv_cheats 1 +cl_drawhud 0`; the other way round
+`cl_drawhud` is refused. A demo whose server ran with cheats turns `sv_cheats` on by itself once it plays. As in TF2, the command line's cheat
 cvars run after your configs, so an `sv_cheats 1` in your `autoexec.cfg` also lets a `+cl_drawhud 0` on the command line
 through. A server-side cheat such as `cl_forwardspeed` is refused unless the command line's own `+sv_cheats 1` comes
 first, and even then the viewer keeps the demo's own value. Setting
@@ -272,9 +280,28 @@ map's ambience down; `snd_disable_mixer_duck 1` stops that. The viewer chooses t
 config that is no difference, since TF2 resets it as a demo starts; typed or bound while a demo plays, it changes TF2's mix for a while
 and not the viewer's.
 
-Sounds fall off with distance as TF2's do, and a wall between you and a sound turns it down, by up to 8 dB. TF2 also plays nearly
-every sound through the echo of the room you stand in, which the viewer does not do yet (B1020), so a room sounds drier here and
-a sound close to you is louder than in TF2.
+Sounds fall off with distance as TF2's do, and a wall between you and a sound turns it down, by up to 8 dB.
+
+Nearly every sound also goes through the echo of the room you stand in, as in TF2. The viewer measures the room around you and
+builds its echo from the presets in your own TF2 (`scripts/dsp_presets.txt`, a `custom` folder's first), so a tunnel, a yard and
+a closet sound different. Under water everything is muffled. These settings are read from your config, under TF2's names:
+
+- `dsp_enhance_stereo 1` (default `0`; mastercomfig turns it on) delays the echo in each ear by how far the wall on that side is.
+- `dsp_slow_cpu 1` turns the echo of rooms off and keeps the water; `dsp_off 1` turns off both, and is a cheat (above).
+- `dsp_volume` (default `1`) is how loud the echo is, and `dsp_room` (or `room_type`, its older name) which one you hear, until the
+  map's next soundscape sets both.
+- `dsp_water` (default `14`) and `dsp_spatial` (default `40`) choose the presets used under water and by `dsp_enhance_stereo`.
+  `dsp_player` (default `0`, none) puts one over everything but music.
+
+A demo a player recorded sets most of these itself as it begins, to what that player had, and TF2 obeys it. The viewer does the
+same: such a demo has no underwater effect here and ignores `dsp_enhance_stereo`. That is how TF2's program file reads; nobody has
+put a TF2 under water in such a demo to check. What you type while it plays still counts, and closing the demo puts your own
+settings back. Without a TF2 to read `dsp_presets.txt` from, there is no echo.
+
+The viewer prepares sound about a tenth of a second ahead, as TF2 does (`snd_mixahead`, default `0.1`), but on a thread of its own, so a
+picture that takes longer does not interrupt it. Only where the whole program stands still for longer is there a short gap. TF2 has that thread too and leaves it off; `snd_mix_async 0` does the same here, and a long
+frame can then leave a short gap. A demo goes on playing, and sounding, while you drag or resize the window, open the menu of its title bar
+or have a file dialog open.
 
 Dead bodies and gibs cast shadows. An entity the server marks as casting or receiving no shadow (`EF_NOSHADOW`,
 `EF_NORECEIVESHADOW`) does neither. Shadows fade with an entity's fade or cloak, sentries and other animated props are

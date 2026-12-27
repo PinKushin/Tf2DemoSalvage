@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Core.Primitives;
@@ -60,7 +61,9 @@ public sealed record FreezeCalloutSources(
 
         if (level is not null)
         {
-            IReadOnlyList<SolidBrush> standing = doors?.Standing ?? [];
+            // `MASK_OPAQUE` has no `CONTENTS_WINDOW`, without which `StandardFilterRules` passes what is `IsTransparent()`
+            // (`util_shared.cpp:259`, `c_baseentity.cpp:1819-1827`). *Not carried*: a brush of a translucent material in the normal mode.
+            IReadOnlyList<SolidBrush> standing = [.. (doors?.Standing ?? []).Where(static brush => brush.RenderMode == Core.Scene.RenderModes.Normal)];
             trace = (from, to) => level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), (0f, 0f, 0f), MapLevel.MaskOpaque, standing).Fraction;
         }
 

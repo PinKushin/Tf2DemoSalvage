@@ -83,6 +83,39 @@ public sealed class SoundscapeCatalogTests
         system.MixerName(null).ShouldBe("Default_Mix", "a free camera in no soundscape");
     }
 
+    /// <summary>
+    /// `dsp` stands until another soundscape has one (`c_soundscape.cpp:634-640`, `:686-691`); `dsp_volume` goes back to 1 as each starts
+    /// (`:617-620`), B1020.
+    /// </summary>
+    [Test]
+    public void Dsp_AcrossSoundscapes_KeepsTheRoomAndRevertsItsVolume()
+    {
+        SoundscapeCatalog catalog = SoundscapeCatalog.Load(Files(new()
+        {
+            [Manifest] = Listing("scripts/soundscapes_test.txt"),
+            ["scripts/soundscapes_test.txt"] =
+                "\"a\"\n{\n    \"DSP\" \"19\"\n    \"dsp_volume\" \"0.25\"\n    \"dsp_player\" \"35\"\n}\n\"b\"\n{\n}\n\"c\"\n{\n    \"dsp\" \"0\"\n}\n",
+        }));
+        using AudioOutput output = AudioOutput.InMemory(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        SoundscapeSystem system = new(new ActiveLoops(), static _ => null, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance)
+        {
+            Catalog = catalog,
+        };
+        system.Dsp.ShouldBe(new SoundscapeRoom(null, null, 1f, 0));
+
+        List<SoundscapeRoom> heard = [];
+
+        for (int index = 0; index < 3; index++)
+        {
+            system.Update(
+                output, default, (1f, 0f, 0f), now: 1d + index,
+                recorded: new Core.Scene.SceneSoundscape(index, 0, new (float, float, float)?[8], 3));
+            heard.Add(system.Dsp);
+        }
+
+        heard.ShouldBe([new(19, 35, 0.25f, 1), new(19, 35, 1f, 2), new(0, 35, 1f, 3)]);
+    }
+
     [Test]
     public void Load_APlayloopingRuleWithAWave_IsCountedAsALoop()
     {

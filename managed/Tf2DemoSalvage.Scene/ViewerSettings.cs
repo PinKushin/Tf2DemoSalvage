@@ -306,6 +306,14 @@ public sealed record ViewerSettings
     /// <summary>Command name for <see cref="OldGameFolder"/>. Ours: the engine has one install.</summary>
     public const string OldGameFolderCommand = "cl_old_game_folder";
 
+    /// <summary>Command name for <see cref="Skybox"/> (D307).</summary>
+    /// <remarks>
+    /// **Not `sv_skyname`, which is the server's**: the demo sets it (`FCVAR_REPLICATED`), so a watcher's value would be
+    /// overwritten by the recording. It is `FCVAR_ARCHIVE` too (`movevars_shared.cpp:105`), so every player's `config.cfg`
+    /// holds the last sky he saw, and reading it from there would change the sky for people who chose none.
+    /// </remarks>
+    public const string SkyboxCommand = "cl_skybox";
+
     /// <summary>Command name for <see cref="DarkWindow"/>. Ours: the engine draws no window of controls.</summary>
     public const string DarkWindowCommand = "cl_dark_window";
 
@@ -546,6 +554,9 @@ public sealed record ViewerSettings
 
     /// <summary>Whether a missing install opens the folder picker at startup (D210).</summary>
     public bool AskForGameFolder { get; init; } = true;
+
+    /// <summary>The sky drawn in place of every map's own, by its name in `materials/skybox`; null, the default, for the map's (D307).</summary>
+    public string? Skybox { get; init; }
 
     /// <summary>Whether the window round the picture is dark (the owner's choice of default, D302).</summary>
     public bool DarkWindow { get; init; } = true;
@@ -955,6 +966,69 @@ public sealed record ViewerSettings
 
     /// <summary>`snd_disable_mixer_duck`, default 0: on, a voice line does not turn the map's ambience down (B1019).</summary>
     public bool DisableMixerDuck { get; init; } = (int)EngineConVars.ByName(DisableMixerDuckCommand).Number != 0;
+
+    /// <summary>`snd_mixahead`, default 0.1: how many seconds of sound are painted ahead of the speaker (D304).</summary>
+    public float MixAhead { get; init; } = EngineConVars.ByName(MixAheadCommand).Number;
+
+    /// <summary>Command name for <see cref="MixAhead"/>.</summary>
+    public const string MixAheadCommand = "snd_mixahead";
+
+    /// <summary>`snd_mix_async`: the sound is painted on a thread of its own. On, where TF2's default is 0 (D304, docs/ABOVE-VALVE.md).</summary>
+    public bool MixAsync { get; init; } = true;
+
+    /// <summary>Command name for <see cref="MixAsync"/>.</summary>
+    public const string MixAsyncCommand = "snd_mix_async";
+
+    /// <summary>`dsp_off`, default 0: on, no room has an echo and the water does not muffle (B1020).</summary>
+    public bool RoomEffectOff { get; init; } = (int)EngineConVars.ByName(RoomEffectOffCommand).Number != 0;
+
+    /// <summary>Command name for <see cref="RoomEffectOff"/>.</summary>
+    public const string RoomEffectOffCommand = "dsp_off";
+
+    /// <summary>`dsp_slow_cpu`, default 0: on, no room has an echo, and the water still muffles (B1020).</summary>
+    public bool RoomEffectSlowCpu { get; init; } = (int)EngineConVars.ByName(RoomEffectSlowCpuCommand).Number != 0;
+
+    /// <summary>Command name for <see cref="RoomEffectSlowCpu"/>.</summary>
+    public const string RoomEffectSlowCpuCommand = "dsp_slow_cpu";
+
+    /// <summary>`dsp_enhance_stereo`, default 0: on, each ear hears the room later the farther the wall on its side is (B1020).</summary>
+    public bool RoomEffectStereo { get; init; } = (int)EngineConVars.ByName(RoomEffectStereoCommand).Number != 0;
+
+    /// <summary>Command name for <see cref="RoomEffectStereo"/>.</summary>
+    public const string RoomEffectStereoCommand = "dsp_enhance_stereo";
+
+    /// <summary>`dsp_volume`, default 1: how loud the room is, until a soundscape starts, which puts it back to 1 (B1020).</summary>
+    public float RoomEffectVolume { get; init; } = EngineConVars.ByName(RoomEffectVolumeCommand).Number;
+
+    /// <summary>Command name for <see cref="RoomEffectVolume"/>.</summary>
+    public const string RoomEffectVolumeCommand = "dsp_volume";
+
+    /// <summary>`dsp_room`, default 0: the room's preset until a soundscape asks for one; 1 for the room as it is measured (B1020).</summary>
+    public int RoomEffectRoom { get; init; } = (int)EngineConVars.ByName(RoomEffectRoomCommand).Number;
+
+    /// <summary>Command name for <see cref="RoomEffectRoom"/>.</summary>
+    public const string RoomEffectRoomCommand = "dsp_room";
+
+    /// <summary>`room_type`, an older name of `dsp_room` (engine.dll `0x18003fa74`, B1020). Where a config has both, TF2 obeys whichever came last; the viewer obeys `dsp_room`.</summary>
+    public const string RoomTypeCommand = "room_type";
+
+    /// <summary>`dsp_water`, default 14: the preset of everything heard under water (B1020).</summary>
+    public int RoomEffectWater { get; init; } = (int)EngineConVars.ByName(RoomEffectWaterCommand).Number;
+
+    /// <summary>Command name for <see cref="RoomEffectWater"/>.</summary>
+    public const string RoomEffectWaterCommand = "dsp_water";
+
+    /// <summary>`dsp_spatial`, default 40: the preset each ear has for <see cref="RoomEffectStereo"/> (B1020).</summary>
+    public int RoomEffectSpatial { get; init; } = (int)EngineConVars.ByName(RoomEffectSpatialCommand).Number;
+
+    /// <summary>Command name for <see cref="RoomEffectSpatial"/>.</summary>
+    public const string RoomEffectSpatialCommand = "dsp_spatial";
+
+    /// <summary>`dsp_player`, default 0: a preset for everything heard but music, until a soundscape or a recording sets it (B1020).</summary>
+    public int RoomEffectPlayer { get; init; } = (int)EngineConVars.ByName(RoomEffectPlayerCommand).Number;
+
+    /// <summary>Command name for <see cref="RoomEffectPlayer"/>.</summary>
+    public const string RoomEffectPlayerCommand = "dsp_player";
 
     /// <summary>Command name for <see cref="DisableMixerDuck"/>.</summary>
     public const string DisableMixerDuckCommand = "snd_disable_mixer_duck";
@@ -1424,6 +1498,44 @@ public sealed record ViewerSettings
             settings = settings with { DisableMixerDuck = mixerDuckOff != 0 };
         }
 
+        if (ReadNumber(values, MixAheadCommand) is { } mixAhead)
+        {
+            settings = settings with { MixAhead = mixAhead };
+        }
+
+        if (Read(values, MixAsyncCommand) is { } mixAsync)
+        {
+            settings = settings with { MixAsync = mixAsync != 0 };
+        }
+
+        if (Read(values, RoomEffectOffCommand) is { } roomOff)
+        {
+            settings = settings with { RoomEffectOff = roomOff != 0 };
+        }
+
+        if (Read(values, RoomEffectSlowCpuCommand) is { } slowCpu)
+        {
+            settings = settings with { RoomEffectSlowCpu = slowCpu != 0 };
+        }
+
+        if (Read(values, RoomEffectStereoCommand) is { } roomStereo)
+        {
+            settings = settings with { RoomEffectStereo = roomStereo != 0 };
+        }
+
+        if (ReadNumber(values, RoomEffectVolumeCommand) is { } roomVolume)
+        {
+            settings = settings with { RoomEffectVolume = roomVolume };
+        }
+
+        settings = settings with
+        {
+            RoomEffectRoom = Read(values, RoomEffectRoomCommand) ?? Read(values, RoomTypeCommand) ?? settings.RoomEffectRoom,
+            RoomEffectWater = Read(values, RoomEffectWaterCommand) ?? settings.RoomEffectWater,
+            RoomEffectSpatial = Read(values, RoomEffectSpatialCommand) ?? settings.RoomEffectSpatial,
+            RoomEffectPlayer = Read(values, RoomEffectPlayerCommand) ?? settings.RoomEffectPlayer,
+        };
+
         if (Read(values, FlipViewModelsCommand) is { } flip)
         {
             settings = settings with { FlipViewModels = flip != 0 };
@@ -1577,6 +1689,12 @@ public sealed record ViewerSettings
         if (Read(values, AskForGameFolderCommand) is { } ask)
         {
             settings = settings with { AskForGameFolder = ask != 0 };
+        }
+
+        // An empty one goes back to the map's own, so a console can undo what it set.
+        if (values.TryGetValue(SkyboxCommand, out string? skybox))
+        {
+            settings = settings with { Skybox = string.IsNullOrWhiteSpace(skybox) ? null : skybox.Trim() };
         }
 
         if (Read(values, DarkWindowCommand) is { } dark)
@@ -1894,6 +2012,16 @@ public sealed record ViewerSettings
         (DuckerReleaseTimeCommand, s => EngineFloat(s.DuckerReleaseTime)),
         (DuckerThresholdCommand, s => EngineFloat(s.DuckerThreshold)),
         (DisableMixerDuckCommand, s => Switch(s.DisableMixerDuck)),
+        (MixAheadCommand, s => EngineFloat(s.MixAhead)),
+        (MixAsyncCommand, s => Switch(s.MixAsync)),
+        (RoomEffectOffCommand, s => Switch(s.RoomEffectOff)),
+        (RoomEffectSlowCpuCommand, s => Switch(s.RoomEffectSlowCpu)),
+        (RoomEffectStereoCommand, s => Switch(s.RoomEffectStereo)),
+        (RoomEffectVolumeCommand, s => EngineFloat(s.RoomEffectVolume)),
+        (RoomEffectRoomCommand, s => Int(s.RoomEffectRoom)),
+        (RoomEffectWaterCommand, s => Int(s.RoomEffectWater)),
+        (RoomEffectSpatialCommand, s => Int(s.RoomEffectSpatial)),
+        (RoomEffectPlayerCommand, s => Int(s.RoomEffectPlayer)),
         (FlipViewModelsCommand, s => Switch(s.FlipViewModels)),
         (UseMinViewmodelsCommand, s => Switch(s.UseMinViewmodels)),
         (HdrLevelCommand, s => Int(s.HdrLevel)),
@@ -2204,6 +2332,9 @@ public sealed record ViewerSettings
             AskForGameFolderCommand,
             (AskForGameFolder ? 1 : 0).ToString(CultureInfo.InvariantCulture),
             AskForGameFolder == Defaults.AskForGameFolder);
+        text.AppendLine();
+        text.AppendLine("// The sky to draw on every map, such as sky_dustbowl_01. View > Sky. Empty draws the map's own.");
+        Setting(text, SkyboxCommand, Skybox is { Length: > 0 } sky ? $"\"{sky}\"" : string.Empty, Skybox is null);
         text.AppendLine();
         text.AppendLine("// The window round the picture: 1 is dark, 0 is light. View > Dark window.");
         Setting(

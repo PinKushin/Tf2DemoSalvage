@@ -216,6 +216,23 @@ public sealed class ItemLookAheadTests
     }
 
     /// <remarks>
+    /// **A weapon with no item is held by its own model** (B1070): one of 2007 or 2008 sends no `m_iItemDefinitionIndex`, so its
+    /// `m_iWorldModelIndex` is all that names what the player carries. Left out, a model of one bone and one pose is baked and stands at his
+    /// origin, as today's machete did in a 2008 sniper's demo. The control: a weapon that is no TF2 weapon, which was held before.
+    /// </remarks>
+    [TestCase(true, TestName = "Collect_ACarriedTfWeaponWithNoItem_HoldsItsModel")]
+    [TestCase(false, TestName = "Collect_ACarriedPlainWeaponWithNoItem_HoldsItsModel")]
+    public void Collect_ACarriedWeaponWithNoItem_HoldsItsModel(bool tfWeapon)
+    {
+        const string Machete = "models/weapons/w_models/w_machete.mdl";
+
+        CarriedItems carried = ItemLookAhead.Collect(SyntheticPlayer.DemoWithOwnedWeapon(1, tfWeapon, Machete));
+
+        carried.AttachedModels.ShouldBe([Machete]);
+        carried.WireModels.ShouldBeEmpty("it has no item");
+    }
+
+    /// <remarks>
     /// Only a Studio model with a path is held as worn: a brush entity (<c>*27</c>) has no skeleton to merge onto, and "" is
     /// the NULL model. The control: a hat's <c>.mdl</c>, held once whatever its case.
     /// </remarks>

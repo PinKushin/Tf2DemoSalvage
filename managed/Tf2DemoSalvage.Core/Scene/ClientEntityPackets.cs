@@ -265,7 +265,7 @@ public sealed class ClientEntityPackets(
 
             if (entity.IsViewModel)
             {
-                ReceiveViewModel(entity, state, clock.CurTime);
+                ReceiveViewModel(entity, state, table, sent, clock.CurTime);
             }
 
             _written.Add((entity, created, state, received));
@@ -423,6 +423,7 @@ public sealed class ClientEntityPackets(
         // `m_nRenderMode` is received before `m_fEffects` (`baseentity.cpp:277-278`), so the effects proxy's
         // `UpdateVisibility` sees this update's render mode.
         entity.RenderMode = state.RenderMode() ?? RenderModes.Normal;
+        entity.RenderAlpha = state.RenderAlpha();
 
         // `RecvProxy_EffectFlags` (`:417-420`) likewise runs only when the update carries the field, so a flag the client set
         // itself survives until the server next sends `m_fEffects`.
@@ -890,12 +891,12 @@ public sealed class ClientEntityPackets(
     /// <summary>
     /// `DT_BaseViewModel`'s receive (`baseviewmodel_shared.cpp:577-596`), a `NOBASE` table, so its model, sequence and rate
     /// are its own. `RecvProxy_SequenceNum` (`:622-633`) restarts the animation on a new sequence: `m_flAnimTime = curtime`
-    /// and `SetCycle( 0 )`.
+    /// and `SetCycle( 0 )`. It runs for a number that was sent, so one the client put to 0, as the model lacks it, stays 0 (B1070).
     /// </summary>
-    private void ReceiveViewModel(ClientEntity entity, EntityState state, float curtime)
+    private void ReceiveViewModel(ClientEntity entity, EntityState state, EntityStateTable table, AnimationSent sent, float curtime)
     {
         entity.ModelPath = state.ViewmodelModelIndex() is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
-        if (state.ViewmodelSequence() is { } sequence && sequence != entity.Sequence)
+        if (sent.Sequence && state.ViewmodelSequence() is { } sequence && sequence != entity.Sequence)
         {
             entity.Sequence = sequence;
             entity.AnimTime = curtime;
@@ -915,6 +916,18 @@ public sealed class ClientEntityPackets(
             list.Get(leaving)?.HandsReleased();
         }
 
+        // `RecvProxy_Weapon` (`:533-548`): "Restart animation at frame 0" when `m_hWeapon.Get()` is another weapon, or one where there was
+        // none. A handle to a weapon that is not here is none, before and after.
+        bool Here(int? weapon) => table.Resolve(weapon) is { } slot && list.Get(slot) is not null;
+
+        int? handle = state.ViewmodelWeaponHandle();
+        if (handle != entity.ViewModelWeaponHandle && (Here(entity.ViewModelWeaponHandle) || Here(handle)))
+        {
+            entity.Cycle[0] = 0f;
+            entity.AnimTime = curtime;
+        }
+
+        entity.ViewModelWeaponHandle = handle;
         entity.ViewModelWeapon = shows;
     }
 

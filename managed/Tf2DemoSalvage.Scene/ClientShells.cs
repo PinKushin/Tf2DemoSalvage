@@ -275,7 +275,8 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
         {
             if (shell.Flight is not { } flight)
             {
-                Move(shell, host.FrameTime, gravity, at.Level, doors ??= DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing);
+                // `FTENT_COLLISIONGROUP`, `COLLISION_GROUP_DEBRIS` (`tf_fx_ejectbrass.cpp:104-106`).
+                Move(shell, host.FrameTime, gravity, at.Level, doors ??= DemoMoments.DoorsOf(host, at.Level.BrushModels).MetByDebris);
             }
             else if (Looks(flight, every, list.FrameCount))
             {

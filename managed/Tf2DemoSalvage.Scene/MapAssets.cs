@@ -1451,8 +1451,60 @@ public sealed class MapAssets
     /// <summary><see cref="ReleaseUploaded"/>, under the late load's gate.</summary>
     private void ReleaseUnderGate()
     {
-        static MapTexture? Bare(MapTexture? texture) =>
-            texture is { } present ? present with { Image = TextureImage.None } : null;
+        EachImage(static _ => TextureImage.None);
+
+        // The table and the animated frames a later model appends to hold the same images (D283 group D); the device has
+        // them too, and a later load uploads only a file not already in AnimatedDetails.
+        Table?.ReleaseImages();
+
+        if (LiveAnimatedDetails is { } live)
+        {
+            foreach (string key in live.Keys)
+            {
+                live[key] = [.. live[key].Select(static frame => frame with { Image = TextureImage.None })];
+            }
+        }
+
+        Released = true;
+    }
+
+    /// <summary>
+    /// Reads the images of the materials' lists from their files now and keeps them, where an upload reads each as the device takes it and lets it go
+    /// (B968); the sky's, the particles', the sprites' and the compositors' stay in theirs. For the render tests, which give one level to many devices: each read all of them anew, one device at a time.
+    /// </summary>
+    internal void HoldImages()
+    {
+        lock (_lateGate)
+        {
+            // Materials that name one file hold one image, by which the device shares the texture (`WorldRenderer.Sharing`).
+            Dictionary<object, TextureImage> read = new(ReferenceEqualityComparer.Instance);
+
+            EachImage(image =>
+            {
+                if (read.TryGetValue(image.Levels, out TextureImage held))
+                {
+                    return held;
+                }
+
+                try
+                {
+                    return read[image.Levels] = image.Loaded();
+                }
+                catch (Exception failure) when (failure is IOException or InvalidDataException)
+                {
+                    // Left in its file, for the upload to answer as it does.
+                    Core.Diagnostics.DecodeLog.Lost("assets", "a texture's file could not be read to be held", failure);
+                    return image;
+                }
+            });
+        }
+    }
+
+    /// <summary>Puts another image in the place of each the lists hold, under the late load's gate.</summary>
+    private void EachImage(Func<TextureImage, TextureImage> of)
+    {
+        MapTexture? Bare(MapTexture? texture) =>
+            texture is { } present ? present with { Image = of(present.Image) } : null;
 
         Textures = [.. Textures.Select(Bare)];
         BlendTextures = [.. BlendTextures.Select(Bare)];
@@ -1467,19 +1519,6 @@ public sealed class MapAssets
         Cubemaps = [.. Cubemaps.Select(cubemap => cubemap is { } present
             ? present with { Faces = [.. present.Faces.Select(face => Bare(face)!.Value)] }
             : (MapCubemap?)null)];
-
-        // The table and the animated frames a later model appends to hold the same images (D283 group D); the device has
-        // them too, and a later load uploads only a file not already in AnimatedDetails.
-        Table?.ReleaseImages();
-
-        if (LiveAnimatedDetails is { } live)
-        {
-            foreach (string key in live.Keys)
-            {
-                live[key] = [.. live[key].Select(frame => Bare(frame)!.Value)];
-            }
-        }
-        Released = true;
     }
 
     /// <summary>The baked reflection for each material, null for those without one.</summary>
@@ -2513,6 +2552,14 @@ public sealed class MapAssets
 
         // The HDR type the engine runs this map under (B62), which the water and the sky branch on.
         Content.Bsp.HdrType hdr = Content.Bsp.BspHdr.ForTf2(map.Span);
+        string skyName = BspEntities.SkyName(entities);
+        MapTexture?[] skyFaces = LoadSky(assets, archives, pak, maximumTextureSize, skyName, hdr);
+
+        // One that is not to be had is followed by `sky_urb01`, as `R_LoadSkys` does (B1066).
+        if (skyFaces.Length == 0 && skyName != BspEntities.DefaultSkyName)
+        {
+            skyFaces = LoadSky(assets, archives, pak, maximumTextureSize, BspEntities.DefaultSkyName, hdr);
+        }
 
         return new MapAssets(
             table.Textures,
@@ -2580,15 +2627,11 @@ public sealed class MapAssets
             AnimatedDetails = animatedDetails,
             DevGrid = LoadDevGrid(assets, archives, maximumTextureSize),
 
+            SkyName = skyName,
+
             // The 2D skybox, from worldspawn's `skyname` — every map has one, because `sv_skyname`
             // carries a default and a map silent on the key inherits it (B303).
-            SkyFaces = LoadSky(
-                assets,
-                archives,
-                pak,
-                maximumTextureSize,
-                BspEntities.SkyName(entities),
-                hdr),
+            SkyFaces = skyFaces,
 
             // Valve's own luxel grid, for mat_luxels. Same loader, different candidates — it ships
             // only in the Half-Life 2 archives, which TF2's gameinfo.txt mounts after its own.
@@ -2628,6 +2671,55 @@ public sealed class MapAssets
     /// </remarks>
     public IReadOnlyList<MapTexture?> SkyFaces { get; private init; } = [];
 
+    /// <summary>The sky the map names, whether or not it was to be had: what <see cref="SkySwitch"/> starts from.</summary>
+    public string SkyName { get; private init; } = BspEntities.DefaultSkyName;
+
+    /// <summary>Reads another sky for a map that is up, as `R_LoadNamedSkys` does when `sv_skyname` changes (B1066).</summary>
+    /// <param name="assets">Where a sky that will not load is said.</param>
+    /// <param name="archives">The install's files.</param>
+    /// <param name="mapFile">The map's file, whose own pakfile is searched first; null for none.</param>
+    /// <param name="maximumTextureSize">The texture quality, as the map was loaded with.</param>
+    /// <param name="skyName">The sky.</param>
+    /// <param name="hdr">The lighting the map was loaded with.</param>
+    /// <returns>Six faces in <c>SkyboxGeometry</c>'s order, or none.</returns>
+    /// <remarks>Only the pakfile's directory and these faces are read: the map's bytes went when its load ended.</remarks>
+    public static IReadOnlyList<MapTexture?> ReadSky(
+        ILogger assets, GameArchives archives, string? mapFile, int maximumTextureSize, string skyName, Content.Bsp.HdrType hdr)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        ArgumentNullException.ThrowIfNull(archives);
+        ArgumentNullException.ThrowIfNull(skyName);
+        PakFile pak = PakFile.Read(ReadOnlyMemory<byte>.Empty);
+
+        try
+        {
+            if (mapFile is not null)
+            {
+                pak = PakFile.ReadDirectory(mapFile);
+            }
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // The map's file went after it was read: its packed skies are out of reach and the install's are not.
+            assets.LogWarning(failure, "reading {Map} for a sky", mapFile);
+        }
+
+        try
+        {
+            return LoadSky(assets, archives, pak, maximumTextureSize, skyName, hdr);
+        }
+        catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // In the frame, where nothing above would catch it: a stranger's broken sky is no sky, and `SkySwitch` goes on from there.
+            assets.LogWarning(failure, "the sky {Name} could not be read", skyName);
+            return [];
+        }
+    }
+
+    /// <summary>Whether a sky's name stays in `materials/skybox/`: a server may name any, and `..` would read from elsewhere. Ours, not TF2's.</summary>
+    private static bool StaysInItsFolder(string skyName) =>
+        !skyName.Contains(':', StringComparison.Ordinal) && !skyName.Replace('\\', '/').Split('/').Contains("..", StringComparer.Ordinal);
+
     /// <summary>Reads the six sky faces, or an empty list when the map's sky will not load.</summary>
     /// <remarks>
     /// **All six or none.** A box missing a face shows the clear colour through a hole, which reads
@@ -2642,6 +2734,12 @@ public sealed class MapAssets
         string skyName,
         Content.Bsp.HdrType hdr)
     {
+        if (!StaysInItsFolder(skyName))
+        {
+            assets.LogWarning("the sky {Name} is not in the skybox folder, so it is not read", skyName);
+            return [];
+        }
+
         string[] materials = BspEntities.SkyFaces(skyName);
         MapTexture?[] faces = new MapTexture?[materials.Length];
 

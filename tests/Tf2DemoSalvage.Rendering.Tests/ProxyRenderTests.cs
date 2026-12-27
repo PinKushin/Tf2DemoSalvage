@@ -177,7 +177,8 @@ public sealed class ProxyRenderTests
             // together cost one load rather than three.
             return MapCache.Load(
                 entityModels:
-                ["models/props_gameplay/cap_point_base.mdl", "models/effects/cappoint_hologram.mdl"]);
+                ["models/props_gameplay/cap_point_base.mdl", "models/effects/cappoint_hologram.mdl"],
+                mapName: MapCache.DefaultMap);
         }
     }
 }

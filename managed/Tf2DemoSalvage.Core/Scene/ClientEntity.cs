@@ -680,6 +680,9 @@ public sealed class ClientEntity
     /// <summary>`GetObserverMode()` and `GetObserverTarget()` as last received.</summary>
     internal (int Mode, int? Target) Observing { get; set; }
 
+    /// <summary>`GetObserverMode()`, 0 (`OBS_MODE_NONE`) for one who plays.</summary>
+    public int ObserverMode => Observing.Mode;
+
     /// <summary>`m_iOldObserverMode` and `m_hOldObserverTarget`, as `OnPreDataChanged` found them (`c_tf_player.cpp:4397-4398`).</summary>
     internal (int Mode, int? Target) OldObserving { get; set; }
 
@@ -1020,6 +1023,9 @@ public sealed class ClientEntity
     /// <summary>A viewmodel's `m_hWeapon.Get()`'s index; null for none.</summary>
     public int? ViewModelWeapon { get; set; }
 
+    /// <summary>A viewmodel's `m_hWeapon` as received, serial and all (B1070).</summary>
+    public int? ViewModelWeaponHandle { get; set; }
+
     /// <summary>
     /// `C_BaseViewModel::DrawModel`'s `STUDIO_RENDER` tail (`c_baseviewmodel.cpp:364-369`): a drawn viewmodel's old parity
     /// catches up, so `UpdateAnimationParity` stops restarting it.
@@ -1178,6 +1184,9 @@ public sealed class ClientEntity
     /// <summary>`m_nRenderMode`; `SetRenderMode` only stores it (`c_baseentity.cpp:5651-5654`).</summary>
     public int RenderMode { get; set; }
 
+    /// <summary>`m_clrRender->a`; opaque until one is received.</summary>
+    public byte RenderAlpha { get; set; } = 255;
+
     /// <summary>`m_fEffects`, written through <see cref="ClientEntityList.SetEffects"/>.</summary>
     public int Effects { get; internal set; }
 
@@ -1285,7 +1294,9 @@ public sealed class ClientEntity
     public (float X, float Y, float Z) AbsOrigin => AbsOriginWithin(MaximumParents);
 
     /// <summary>`GetAbsAngles()`, as <see cref="EntityToWorld"/> answers it.</summary>
-    public (float Pitch, float Yaw, float Roll) AbsAngles => EntityToWorld(stackalloc float[ValveMatrix.Length]);
+    public (float Pitch, float Yaw, float Roll) AbsAngles => MoveParent is null
+        ? (Normalized(Angles[0]), Normalized(Angles[1]), Normalized(Angles[2]))
+        : EntityToWorld(stackalloc float[ValveMatrix.Length]);
 
     private (float X, float Y, float Z) AbsOriginWithin(int parents)
     {
