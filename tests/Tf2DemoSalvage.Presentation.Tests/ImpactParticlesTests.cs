@@ -527,6 +527,15 @@ public sealed class ImpactParticlesTests
         DrawnTwoTicksOn(impacts, Bullet(100, y: 0f) with { Struck = Victim }).ShouldBeEmpty("only where Impact returned true: a bullet with a decal on the world");
     }
 
+    /// <remarks>B1061: `Impact` marks the wall and answers false (`fx_impact.cpp:181-184`), and `PerformCustomEffects` is asked only on true.</remarks>
+    [Test]
+    public void StepOver_ABulletThatWentThroughACorpse_HasNoImpactEffect()
+    {
+        (ImpactParticles impacts, _) = Presenter();
+
+        DrawnTwoTicksOn(impacts, Bullet(100) with { MetRagdoll = true }).ShouldBeEmpty();
+    }
+
     [Test]
     public void StepOver_ABulletIntoWater_HasNoImpactEffect()
     {

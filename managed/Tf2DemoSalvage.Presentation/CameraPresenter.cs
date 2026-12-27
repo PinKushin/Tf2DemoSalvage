@@ -325,6 +325,21 @@ public sealed class CameraPresenter
             _effectiveMode == CameraMode.ThirdPerson ? ChaseCamera(seconds) : null,
             FreeLookCamera());
 
+    /// <summary>
+    /// Where the ears are: the camera drawn through, whichever it is (B1042). Behind a player they were at the free camera, wherever that
+    /// had been left.
+    /// </summary>
+    /// <returns>The camera; null in first person with nobody's eyes to use.</returns>
+    public FreeCamera? Ears() => FirstPerson ? FirstPersonCamera() : ViewCameraNow(0d);
+
+    /// <summary>
+    /// The view entity, whose own sounds are at the ears: whoever's eyes are used, and in a point-of-view demo its recorder while the view is his
+    /// own, though his camera is out behind him (`svc_ServerInfo`'s player slot + 1, `docs/findings/31-game-audio.md`), so his own sounds stay his
+    /// while he taunts. Not a camera the watcher placed in such a demo, which hears him from where it stands.
+    /// </summary>
+    /// <returns>The entity, or null for a camera that is nobody's.</returns>
+    public int? EarsIn() => FirstPerson || (AskedFirstPerson && _client is { HasRecordedView: true }) ? FollowedEntity() : null;
+
     /// <summary>The camera for the third-person view, or <c>null</c> when there is no target.</summary>
     /// <remarks>
     /// Sibling of <see cref="FirstPersonCamera"/>, and it follows the same target for the reason
@@ -745,7 +760,7 @@ public sealed class CameraPresenter
         }
 
         // Not in the game yet. Whoever joins later is found then; whom the whole file never names is a mistyped name.
-        bool nobody = client.Playback.Walked is { } walked && Core.Net.PlayerLookup.Resolve(walked.Roster.Values, who) is null;
+        bool nobody = client.Playback.WalkedRoster is { } roster && Core.Net.PlayerLookup.Resolve(roster.Values, who) is null;
         if (nobody)
         {
             // Not silent: spectating somebody else because a name was mistyped is a recording

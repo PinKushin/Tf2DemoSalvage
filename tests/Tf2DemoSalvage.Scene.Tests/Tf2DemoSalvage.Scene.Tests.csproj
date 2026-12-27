@@ -68,4 +68,12 @@
     <Compile Include="..\Tf2DemoSalvage.Content.Tests\Assets\SyntheticStudioAnimation.cs" Link="SyntheticStudioAnimation.cs" />
   </ItemGroup>
 
+  <!--
+    The compact surfaces Animation.Tests writes byte for byte, and the box they are made of: a loose prop falls on one (B1037).
+  -->
+  <ItemGroup>
+    <Compile Include="..\Tf2DemoSalvage.Animation.Tests\IvpTestSurface.cs" Link="IvpTestSurface.cs" />
+    <Compile Include="..\..\tools\Tf2DemoSalvage.Probe\Oracle\IvpTestCube.cs" Link="IvpTestCube.cs" />
+  </ItemGroup>
+
 </Project>

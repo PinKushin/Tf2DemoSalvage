@@ -143,6 +143,12 @@ public sealed class SniperDotsConformanceTests
         asked.ShouldBe((new Vector3(46f, 56f, 66f), new Vector3(54f, 64f, 74f)));
     }
 
+    /// <summary>`ShouldDraw`'s `CAM_IsThirdPerson()` (`:1671-1673`): while the recorder's taunt has his camera out he sees no sniper's dot (B1042).</summary>
+    [TestCase(1 << PlayerConditions.Taunting, 0)]
+    [TestCase(0, 2)]
+    public void Draw_WhileTheRecordersCameraIsOut_IsNothing(int conditions, int drawn) =>
+        Drawn(Host(Red, conditions: conditions, pointOfView: true), AtHisEyes, own: null).Count.ShouldBe(drawn);
+
     private static (float Wide, float High) Across(ParticleBatch batch) => (
         MathF.Round(batch.Corners.Max(static corner => corner.Y) - batch.Corners.Min(static corner => corner.Y), 3),
         MathF.Round(batch.Corners.Max(static corner => corner.Z) - batch.Corners.Min(static corner => corner.Z), 3));
@@ -169,7 +175,7 @@ public sealed class SniperDotsConformanceTests
 
     private static DemoHost Host(
         int team, int conditions = 0, float chargeStart = 0f, int owner = Handle, int effects = 0, bool holdsRifle = false, bool ownerLeaves = false,
-        bool debris = false, int wall = 0)
+        bool debris = false, int wall = 0, bool pointOfView = false)
     {
         MapLevel level = new(null, null, null, new Dictionary<int, string>(), wall == 0 ? null : Wall(wall), null, null, [], [], [], [], null, new VertexNormals([], []));
         PropModels.ModelFrames body = new(
@@ -182,8 +188,7 @@ public sealed class SniperDotsConformanceTests
         ShotWorld world = new(level, new HitscanTracers(static _ => null), []) { Bodies = new HostBodies(_ => body) };
         StubAppearance appearance = new();
 
-        DemoHost host = SyntheticEffects.Played(
-            SyntheticEffects.Demo(
+        SyntheticEffects.Placed[] placed =
                 [
                     Of(Sniper, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, team), ("m_vecViewOffset[2]", PropertyValue.FromFloat(40f)),
                         ("m_nPlayerCond", PropertyValue.FromInt(conditions))),
@@ -201,11 +206,13 @@ public sealed class SniperDotsConformanceTests
                                 ("m_nSolidType", PropertyValue.FromInt(2)), ("m_CollisionGroup", PropertyValue.FromInt(1))),
                         }
                         : [],
-                ],
-                [], [],
-                ownerLeaves
-                    ? [new SyntheticEffects.Change(20, Sniper, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Leave)]
-                    : []),
+                ];
+        SyntheticEffects.Change[] changes = ownerLeaves
+            ? [new SyntheticEffects.Change(20, Sniper, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Leave)]
+            : [];
+
+        DemoHost host = SyntheticEffects.Played(
+            pointOfView ? SyntheticEffects.PointOfViewDemo(placed, changes) : SyntheticEffects.Demo(placed, [], [], changes),
             list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
 
         if (holdsRifle)

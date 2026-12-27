@@ -14,7 +14,7 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**410 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**412 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
@@ -80,12 +80,12 @@ m_hUseEntity, m_hVehicle, m_hViewModel, m_hZoomOwner, m_iBonusChallenge, m_iBonu
 
 ### DT_TFPlayer
 
-**24 of 44** mentioned.
+**26 of 44** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_AttributeManager, m_PlayerClass, m_Shared, m_bArenaSpectator, m_bGlowEnabled, m_bIsABot, m_bIsReadyToHighFive, m_bRegenerating, m_bSaveMeParity, m_bUseBossHealthBar, m_bUsingActionSlot, m_flHelpmeButtonPressTime, m_flInspectTime, m_hHighFivePartner, m_hRagdoll, m_hSecondaryLastWeapon, m_iCampaignMedals, m_iKartState, m_nBotSkill, m_nForceTauntCam
+m_AttributeManager, m_PlayerClass, m_Shared, m_bArenaSpectator, m_bGlowEnabled, m_bIsABot, m_bRegenerating, m_bSaveMeParity, m_bUseBossHealthBar, m_bUsingActionSlot, m_flHelpmeButtonPressTime, m_flInspectTime, m_hHighFivePartner, m_hRagdoll, m_hSecondaryLastWeapon, m_iCampaignMedals, m_iKartState, m_nBotSkill
 ```
 
 ### DT_TFPlayerShared

@@ -321,6 +321,7 @@ public sealed class ImpactParticles
                 // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
                 if (impact.WaterEntry is not null ||
                     impact.Struck is not null ||
+                    impact.MetRagdoll ||
                     (impact.Solid is { } solid && !solid.Takes(impact)) ||
                     impacts.For(impact) is null ||
                     impacts.Surface(impact) is not { } surface)

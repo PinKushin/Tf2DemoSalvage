@@ -54,6 +54,9 @@ public sealed class PlaybackClock
         _stopped = stopped;
     }
 
+    /// <summary>Seconds per tick, as this clock counts them.</summary>
+    public double IntervalPerTick => _intervalPerTick;
+
     /// <summary>How fast playback runs; one is real time, negative runs backwards.</summary>
     /// <remarks>
     /// The engine's own <c>demo_timescale</c>, applied to elapsed time rather than to the tick

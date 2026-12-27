@@ -169,6 +169,17 @@ public static class EngineConVars
         // How many frames pass between two traces of a syringe the client flies (`c_te_legacytempents.cpp:73`, B1032); 0 or less traces each.
         new("cl_fasttempentcollision", "5", Replicated: false, Cheat: false),
 
+        // The props a map leaves to each client (`physpropclientside.cpp:23-28`, `props_shared.cpp:24`, B1037).
+        new("cl_phys_props_max", "300", Replicated: false, Cheat: false),
+        new("cl_phys_props_enable", "1", Replicated: false, Cheat: false),
+        new("cl_phys_props_respawndist", "1500", Replicated: false, Cheat: false),
+        new("cl_phys_props_respawnrate", "60", Replicated: false, Cheat: false),
+        new("r_propsmaxdist", "1200", Replicated: false, Cheat: false),
+        new("sv_pushaway_clientside_size", "15", Replicated: true, Cheat: false),
+        new("props_break_max_pieces", "-1", Replicated: false, Cheat: false),
+        new("props_break_max_pieces_perframe", "-1", Replicated: true, Cheat: false),
+        new("cl_phys_timescale", "1.0", Replicated: false, Cheat: true),
+
         // When a sticky arms, which its pulse shows (`tf_weapon_grenade_pipebomb.cpp:51`).
         new("tf_grenadelauncher_livetime", "0.8", Replicated: true, Cheat: true),
 
@@ -277,6 +288,30 @@ public static class EngineConVars
         new("cl_showpos", "0", Replicated: false, Cheat: false),
         new("cl_drawleaf", "-1", Replicated: false, Cheat: true),
         new("cl_first_person_uses_world_model", "0", Replicated: false, Cheat: false),
+
+        // The third-person camera of a taunt, a stun and the Halloween spells (`TauntCamera`, B1042): tf/c_tf_player.cpp:221,
+        // 356-360, 5533-5536 and in_camera.cpp:27-41. `tf_tauntcam_*` are development-only too, so TF2's console finds neither.
+        new("tf_taunt_first_person", "0", Replicated: false, Cheat: false),
+        new("tf_tauntcam_dist", "150", Replicated: false, Cheat: true),
+        new("tf_tauntcam_speed", "300", Replicated: false, Cheat: true),
+        new("tf_halloween_kart_cam_dist", "225", Replicated: false, Cheat: true),
+        new("tf_medieval_thirdperson", "0", Replicated: false, Cheat: false),
+        new("tf_medieval_cam_idealdist", "125", Replicated: false, Cheat: true),
+        new("tf_medieval_cam_idealdistright", "25", Replicated: false, Cheat: true),
+        new("tf_medieval_cam_idealdistup", "-10", Replicated: false, Cheat: true),
+        new("tf_medieval_cam_idealpitch", "0", Replicated: false, Cheat: true),
+        new("cam_ideallag", "4.0", Replicated: false, Cheat: true),
+        new("cam_idealyaw", "0", Replicated: false, Cheat: true),
+        new("cam_idealdist", "150", Replicated: false, Cheat: true),
+        new("cam_idealdistright", "0", Replicated: false, Cheat: true),
+        new("cam_idealdistup", "0", Replicated: false, Cheat: true),
+        new("cam_collision", "1", Replicated: false, Cheat: true),
+        new("c_maxpitch", "90", Replicated: false, Cheat: true),
+        new("c_minpitch", "0", Replicated: false, Cheat: true),
+        new("c_maxyaw", "135", Replicated: false, Cheat: true),
+        new("c_minyaw", "-135", Replicated: false, Cheat: true),
+        new("c_maxdistance", "200", Replicated: false, Cheat: true),
+        new("c_mindistance", "30", Replicated: false, Cheat: true),
 
         // **Every other ConVar `ViewerSettings` implements**, declared so a set keeps its string as written, as the
         // engine does (B543). Defaults and bounds from the SDK line cited; engine-side ones (no SDK line) from TF2's own

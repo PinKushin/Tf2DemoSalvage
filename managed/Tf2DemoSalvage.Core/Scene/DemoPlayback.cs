@@ -159,6 +159,9 @@ public sealed class DemoPlayback : IDisposable
     /// <summary>The host being drawn; a seek replaces it.</summary>
     public DemoHost Host { get; private set; }
 
+    /// <summary>The demo seconds the viewer's clock just moved on by under `host_framerate`, a movie's among them; null for frames of real time.</summary>
+    public Func<double?>? FixedStep { get; set; }
+
     /// <summary>The frames recorded, played or not: what a replay can run again.</summary>
     internal int RecordedFrames => _frames.Count;
 
@@ -328,6 +331,18 @@ public sealed class DemoPlayback : IDisposable
 
     /// <summary>Demo seconds between snapshots now, as <see cref="Due"/> reads it (B940): for tests.</summary>
     internal double SnapshotSeconds => _spacing.Seconds;
+
+    /// <summary>How many snapshots the walk holds: for tests and probes.</summary>
+    internal int WalkSnapshots
+    {
+        get
+        {
+            lock (_aheadLock)
+            {
+                return _ahead.Count;
+            }
+        }
+    }
 
     /// <summary>What <see cref="SnapshotSeconds"/> was picked from (<see cref="SnapshotSpacing.Inputs"/>): for tests.</summary>
     internal (double Seconds, long FreeBytes, long LargestCopyBytes, double ReplayRate) SpacingInputs => _spacing.Inputs;
@@ -549,7 +564,7 @@ public sealed class DemoPlayback : IDisposable
     {
         long before = GC.GetAllocatedBytesForCurrentThread();
         DemoHost copy = host.Checkpoint();
-        _spacing.Copied(GC.GetAllocatedBytesForCurrentThread() - before - StateCopy.MapGrowth);
+        _spacing.Copied(GC.GetAllocatedBytesForCurrentThread() - before - StateCopy.MapGrowth, host.CheckpointIsWhole);
         return copy;
     }
 
@@ -674,6 +689,14 @@ public sealed class DemoPlayback : IDisposable
         }
 
         double ahead = (tick - Host.DrawnTick) * Host.IntervalPerTick;
+
+        // `host_framerate` is the frame's time itself (`Host_FilterTime`, `0x1801a1920`), not the way between two ticks, which rounds to one
+        // float or its neighbor: an animation event a frame into its sequence then fired in one film and not in the next (B1042). The clock moves by
+        // the same number (`PlaybackPresenter.FixedStep`), so the two stay within a double's rounding; any other way is a pause's end or a seek's.
+        if (FixedStep?.Invoke() is { } step && Math.Abs(ahead - step) < SameFrameSeconds)
+        {
+            ahead = step;
+        }
 
         // A played frame is one frame however long it runs (B931): `Host_FilterTime` (engine.dll `0x1801a1920`) caps it at a
         // tenth of a second times the timescale, which the viewer's clock does (`PlaybackPresenter.MaximumFrameSeconds`),
@@ -967,14 +990,9 @@ public sealed class DemoPlayback : IDisposable
     }
 
     /// <summary>
-    /// What the walk holds of the whole demo once it has read `dem_stop`: every corpse, the clock they were made on, and
-    /// everybody `userinfo` named, and what the client threw (<see cref="ClientEntityList.ClientTempModels"/>). Null before
-    /// that, or when the walk ended any other way.
+    /// Everybody `userinfo` named in the whole demo, once the walk has read `dem_stop`. Null before that, or when the walk ended any other way.
     /// </summary>
-    public (IReadOnlyList<SceneRagdoll> Corpses, ClientClock Clock, IReadOnlyDictionary<int, PlayerInfo> Roster, IClientFrameStep? Thrown)? Walked =>
-        _walkEnded && !_disposed && _walker is { Stopped: true, Table: { } table } walker
-            ? (walker.Corpses.All, table.Clock, walker.Roster, walker.Entities?.ClientTempModels)
-            : null;
+    public IReadOnlyDictionary<int, PlayerInfo>? WalkedRoster => _walkEnded && !_disposed && _walker is { Stopped: true, Table: not null } walker ? walker.Roster : null;
 
     /// <summary>Each player's earliest stated team and class, as far as the walk has played (D217, above the engine).</summary>
     public FirstStatedRoster FirstStated { get; } = new();

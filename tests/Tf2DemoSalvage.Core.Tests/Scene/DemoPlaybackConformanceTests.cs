@@ -202,6 +202,31 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// `host_framerate 30` makes every frame's time the one float 1/30 (`Host_FilterTime`, `0x1801a1920`; B1042), though the viewer asks for ticks,
+    /// whose differences round to it or its neighbor. The control has no fixed step and shows both.
+    /// </summary>
+    [TestCase(true, 1)]
+    [TestCase(false, 2)]
+    public void AdvanceTo_UnderAFixedStep_RunsEveryFrameForThatStepExactly(bool stepped, int lengths)
+    {
+        const double Step = 1d / 30d;
+        using DemoPlayback playback = Playback(Demo(2), 0.25);
+        Opening(playback, new Random(2));
+        playback.FixedStep = stepped ? () => Step : null;
+        double from = playback.Host.DrawnTick;
+        HashSet<float> seen = [];
+
+        for (int frame = 1; from + (frame * Step / 0.015) < LastTick(Demo(2)) - 2; frame++)
+        {
+            playback.AdvanceTo(from + (frame * Step / playback.Host.IntervalPerTick), jumped: false, Drawn).ShouldBeTrue();
+            seen.Add(playback.Host.FrameTime);
+        }
+
+        seen.Count.ShouldBeGreaterThanOrEqualTo(lengths);
+        (seen.Contains((float)Step), stepped && seen.Count > 1).ShouldBe((true, false));
+    }
+
+    /// <summary>
     /// B931: a played frame is one frame however long it runs. `Host_FilterTime` (engine.dll `0x1801a1920`) caps a playback
     /// frame at a tenth of a second times the timescale, so up to eight tenths at the transport's fastest speed, 8, and the
     /// engine skips only on `demo_gototick`. A jump the same distance ahead replays instead, one tick a frame from the host

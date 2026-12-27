@@ -40,7 +40,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// (`PlaybackPresenter.MaximumFrameSeconds`, B931), so a frame time reaching here is already capped.
 /// </para>
 /// </remarks>
-public sealed class DemoHost : IDisposable
+public sealed partial class DemoHost : IDisposable
 {
     /// <summary>`cl_clockdrift_max_ms`'s default (<see cref="ClientClock"/>).</summary>
     private const float ClockDriftMaxMs = 150f;
@@ -278,6 +278,14 @@ public sealed class DemoHost : IDisposable
     /// <summary>The server's replicated convars as read: every `net_SetConVar` so far, Valve's defaults before any.</summary>
     public ServerConVars ConVars { get; private set; } = new();
 
+    /// <summary>
+    /// `modelinfo->GetModelIndex( name ) != -1` (<see cref="ModelPrecache.Names"/>): the client makes no entity of its own of a model the server has
+    /// not precached (`C_BaseEntity::InitializeAsClientEntity`, `c_baseentity.cpp:1130-1143`).
+    /// </summary>
+    /// <param name="name">The model, its slashes as the game wrote them.</param>
+    /// <returns>True for one precached, and for any before the demo has named one.</returns>
+    public bool Precached(string name) => _precache.IsEmpty || _precache.Names(name);
+
     /// <summary>Whether the server has the spectator GUI open: the last `specgui` `VGUIMenu` read (B516).</summary>
     public bool SpectatorGuiShown { get; private set; }
 
@@ -344,7 +352,7 @@ public sealed class DemoHost : IDisposable
     private (string? Model, bool World) WeaponModel(ClientEntity entity, EntityState state, IReadOnlyList<DecodedProperty> received)
     {
         int? owner = _table!.Resolve(state.WeaponOwnerHandle());
-        bool firstPerson = TfWeaponModels.OwnerInFirstPerson(owner, _table, _playerSlot, _isSourceTv);
+        bool firstPerson = InFirstPerson(owner);
         if (Entities?.Install?.Invoke() is not { } install || Props is not { Weapons.Step: not null })
         {
             return (null, !firstPerson);
@@ -476,10 +484,14 @@ public sealed class DemoHost : IDisposable
             weapons.DataChanged(queued.Index);
 
             // `C_BaseCombatWeapon::OnDataChanged` after the whole of `PostDataUpdate` (`c_basecombatweapon.cpp:134-164`).
-            if (Props.WeaponCalls.Remove(queued.Index, out WeaponCall call) && weapons.AfterUpdate(ref call) is { } world)
+            if (Props.WeaponCalls.Remove(queued.Index, out WeaponCall call))
             {
-                queued.ModelPath = world;
-                Entities.SetModelPointer(queued, CurTime);
+                call.FirstPerson = InFirstPerson(call.Owner);
+                if (weapons.AfterUpdate(ref call) is { } world)
+                {
+                    queued.ModelPath = world;
+                    Entities.SetModelPointer(queued, CurTime);
+                }
             }
         }
 
@@ -780,6 +792,9 @@ public sealed class DemoHost : IDisposable
         // `DataChanged(created)` has not run yet: its farz is 0, which `GetZFar` does not take (`view.cpp:609-615`).
         float farZ = TryLocal(out _) && Entities!.Get(_playerSlot + 1) is { DataChangeEventCreated: false } ? _fog.Current.FarZ : 0;
         FogFarZ = farZ > 0 ? farZ : null;
+
+        // `input->CAM_Think()` (`:2179`) before it, and its own `CalcView` and `OverrideView` (B1042).
+        StepCamera();
         Entities?.UpdateClientSideAnimations(frame, FrameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
 
         // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )`, then
@@ -805,7 +820,14 @@ public sealed class DemoHost : IDisposable
                 (flags.With(LocalVisionFlags.IsTrue(seeing.ClientConVars?.Invoke(LocalVisionFlags.SpectatePyrovision))).Vision & VisionModels.PyroFlag) != 0;
         }
 
+        (bool cameraChanged, bool tauntChanged) = Entities?.Get(_playerSlot + 1) is { DataChangeEventQueued: true } updated
+            ? (true, updated.TauntItemChanged)
+            : default;
         Entities?.ProcessOnDataChangedEvents(frame.CurTime, _received ??= ReceivedOf);
+        if (cameraChanged)
+        {
+            CameraDataChanged(tauntChanged);
+        }
 
         // `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` in the same queue (`cdll_client_int.cpp:2194`): each corpse this
         // frame's packets created, from the player as they all left him (`c_tf_player.cpp:1157-1266`). TF2 builds none created
@@ -839,6 +861,9 @@ public sealed class DemoHost : IDisposable
             _fog.Update(handle, controller, frame.CurTime);
         }
 
+        // `PhysicsSimulate()` (`cdll_client_int.cpp:2208`): what the frame's shots strike is where this left it.
+        Entities?.Physics?.Frame(this);
+
         // `engine->FireEvents()` (`cdll_client_int.cpp:2215`), on the frame's clock: `GetTime` adds the remainder outside
         // simulation. Only the player animation event has a receiver here yet.
         _events.RunDue(frame.CurTime, _fullyConnected, this, static (host, effect, tick) => host.Fire(effect, tick));
@@ -871,6 +896,8 @@ public sealed class DemoHost : IDisposable
         {
             Hud?.HearFrame(this);
         }
+
+        PaintCamera();
 
         _frameRan = true;
     }
@@ -1256,8 +1283,45 @@ public sealed class DemoHost : IDisposable
     /// Freezes this host's property bags first, so the copy, the next one and every resume share what no write touches
     /// between them (D217 step 4). Lost in the move to the host (<c>f48af040d</c>) until D292: every snapshot of a full
     /// match copied all 689 bags.
+    ///
+    /// **Only what changed since this host's last whole one is in it** (B1064, <see cref="StateCopy.Since"/>): the physics are 5 MB on `cppl_gavle`,
+    /// two of them the cores of what never moves, and were in every snapshot. So a snapshot is not to be read past its own fields, but resumed or hashed.
     /// </remarks>
-    public DemoHost Checkpoint() => StateCopy.Of(this, Shared(), freeze: true);
+    public DemoHost Checkpoint()
+    {
+        CheckpointIsWhole = _whole is null;
+        DemoHost copy = StateCopy.Since(this, Shared(), ref _whole, out StateCopy.Changes? changes);
+        copy._changes = changes;
+        return copy;
+    }
+
+    /// <summary>Whether the last <see cref="Checkpoint"/> was a whole one, which later ones are taken against.</summary>
+    [field: StateCopy.NotCopied]
+    internal bool CheckpointIsWhole { get; private set; }
+
+    /// <summary>This host's last whole checkpoint, by what it copied; null before one, and when the next is to be.</summary>
+    [StateCopy.NotCopied]
+    private StateCopy.Whole? _whole;
+
+    /// <summary>What a checkpoint has of its own in place of the whole one's; null for a whole one, and for a host that plays.</summary>
+    [StateCopy.NotCopied]
+    private StateCopy.Changes? _changes;
+
+    /// <summary>What a checkpoint has for something its objects name (<see cref="StateCopy.Changes.Now"/>); for a host that plays, that.</summary>
+    internal object? InPlace(object? named) => _changes is { } changes ? changes.Now(named) : named;
+
+    /// <summary>What this checkpoint keeps that nothing counted before it does (<see cref="StateCopy.Footprint"/>).</summary>
+    internal long Footprint(HashSet<object> seen, Dictionary<Type, long>? byType = null)
+    {
+        HashSet<object> share = Shared();
+        long bytes = StateCopy.Footprint(this, share, seen, byType);
+        foreach (object own in _changes?.Instead.Values ?? Enumerable.Empty<object>())
+        {
+            bytes += StateCopy.Footprint(own, share, seen, byType);
+        }
+
+        return bytes;
+    }
 
     /// <summary>A host resumed from a checkpoint, which stays untouched for the next resume.</summary>
     /// <param name="checkpoint">The checkpoint.</param>
@@ -1265,15 +1329,19 @@ public sealed class DemoHost : IDisposable
     public static DemoHost FromCheckpoint(DemoHost checkpoint)
     {
         ArgumentNullException.ThrowIfNull(checkpoint);
-        return StateCopy.Of(checkpoint, checkpoint.Shared());
+        return StateCopy.Resume(checkpoint, checkpoint.Shared(), checkpoint._changes);
     }
 
     /// <summary>A hash of everything a copy copies: two hosts in the same state agree (<see cref="StateCopy.Digest"/>).</summary>
     /// <returns>The hash, as hex.</returns>
-    internal string Digest() => StateCopy.Digest(this, Shared(), bagValues: true);
+    internal string Digest() => StateCopy.Digest(this, Shared(), bagValues: true, _changes);
 
     /// <inheritdoc/>
-    public void Dispose() => _reader.Dispose();
+    public void Dispose()
+    {
+        _whole = null;
+        _reader.Dispose();
+    }
 
     /// <summary>What a copy shares: the schema's graph once read, the commands, the callbacks' owners, and the view's inputs.</summary>
     /// <remarks>

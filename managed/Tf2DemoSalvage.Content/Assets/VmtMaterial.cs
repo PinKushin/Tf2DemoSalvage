@@ -1099,8 +1099,8 @@ public sealed class VmtMaterial
 
     /// <summary>How tightly the rim hugs the silhouette; higher is a thinner edge.</summary>
     /// <remarks>
-    /// <c>SHADER_PARAM( RIMLIGHTEXPONENT, SHADER_PARAM_TYPE_FLOAT, "4.0", … )</c> — a different
-    /// default from <see cref="PhongExponent"/>'s 5, and applied to the same <c>L·R</c>.
+    /// <c>SHADER_PARAM( RIMLIGHTEXPONENT, SHADER_PARAM_TYPE_FLOAT, "4.0", … )</c>, which nothing applies: unset it is 0 (<see cref="PhongBoost"/>),
+    /// so 1 by the clamp below.
     ///
     /// **Clamped to at least one, which we were not doing** (B334). The helper is explicit about
     /// it and says why in as many words:
@@ -1114,16 +1114,16 @@ public sealed class VmtMaterial
     /// across the whole lit side rather than a line along the silhouette, and at zero
     /// <c>pow(x, 0)</c> is 1 — a uniform flood of rim colour over the entire model.
     /// </remarks>
-    public float RimLightExponent => Math.Max(Number("$rimlightexponent", 4f), 1f);
+    public float RimLightExponent => Math.Max(Number("$rimlightexponent", 0f), 1f);
 
     /// <summary>How much of the surroundings the rim picks up.</summary>
     /// <remarks>
-    /// <c>SHADER_PARAM( RIMLIGHTBOOST, SHADER_PARAM_TYPE_FLOAT, "1.0", … )</c>. It scales the half
+    /// `$rimlightboost`, 0 where unset (<see cref="PhongBoost"/>). It scales the half
     /// of the rim that comes from the ambient cube rather than from the light —
     /// <c>(vRimAmbientCubeColor * g_fRimBoost) * saturate(fRimMultiply * worldSpaceNormal.z)</c> —
     /// so it is what makes a model pick up its surroundings on the edge with no direct light on it.
     /// </remarks>
-    public float RimLightBoost => Number("$rimlightboost", 1f);
+    public float RimLightBoost => Number("$rimlightboost", 0f);
 
     /// <summary>How tight the highlight is; higher is smaller and sharper.</summary>
     /// <remarks>
@@ -1224,13 +1224,13 @@ public sealed class VmtMaterial
     /// }
     /// </code>
     ///
-    /// **An all-zero <c>$phongtint</c> is a REQUEST, not a colour.** Read literally it would
-    /// multiply every highlight by black.
+    /// **An all-zero <c>$phongtint</c> is a REQUEST, not a colour**, and one the material leaves out is all zeros (<see cref="PhongBoost"/>):
+    /// 371 of the 396 materials TF2 ships that ask this way write none (B1054).
     /// </remarks>
     public bool PhongTintFromAlbedo =>
         PhongExponentTexture is not null &&
         Flag("$phongalbedotint") &&
-        PhongTint is (0f, 0f, 0f);
+        PhongTint is null;
 
     /// <summary>Whether the rim term is masked by the exponent map's alpha.</summary>
     /// <remarks>
@@ -1271,8 +1271,12 @@ public sealed class VmtMaterial
     /// (specular mask channel should be authored to account for this)" )</c>. The parenthesis is
     /// the important half: boost and mask are ONE calibration, so applying a mask without its boost
     /// is not "half of the effect", it is a different material.
+    ///
+    /// **Unset it is 0, and so is every phong parameter here** (B1054): the declared "1.0" is a string for tools, and after the shader's own init
+    /// `CShaderSystem::InitShaderParameters` gives each float and vector still undefined a zero (TF2's `materialsystem.dll` of 2026-12-16, loop
+    /// <c>0x1800504ae</c>, jump table <c>0x1800505d4</c>). The helper's own "else 1.0f" (`skin_dx9_helper.cpp:910`) is never reached.
     /// </remarks>
-    public float PhongBoost => Number("$phongboost", 1f);
+    public float PhongBoost => Number("$phongboost", 0f);
 
     /// <summary>Whether the phong mask is the base texture's alpha rather than the bump map's.</summary>
     /// <remarks>
@@ -1291,17 +1295,13 @@ public sealed class VmtMaterial
     /// </remarks>
     public bool UsesBaseMapAlphaAsPhongMask => Flag("$basemapalphaphongmask");
 
-    /// <summary>The colour the highlight is multiplied by, or null for the material's default.</summary>
+    /// <summary>The colour the highlight is multiplied by, or null for none: white, or the albedo's by <see cref="PhongTintFromAlbedo"/>.</summary>
     /// <remarks>
-    /// <c>$phongtint</c>. Null rather than white, because "not stated" and "stated as white" reach
-    /// the shader differently in the engine: with no tint and no exponent texture the term stays
-    /// white, and with <c>$phongalbedotint</c> AND an exponent texture it would come from that
-    /// texture's green channel instead (<c>skin_ps20b.fxc:275</c>). This project does not read an
-    /// exponent texture, so the albedo-tint path cannot arise — see
-    /// <c>PhongConformanceTests.Phong_TheAlbedoTint_NeedsAnExponentTexture</c>.
+    /// <c>$phongtint</c>. All zeros is none, written or not: "If it's all zeros, there was no constant tint in the vmt"
+    /// (<c>skin_dx9_helper.cpp:863-874</c>).
     /// </remarks>
     public (float Red, float Green, float Blue)? PhongTint =>
-        Value("$phongtint") is null ? null : Colour("$phongtint");
+        Value("$phongtint") is null || Colour("$phongtint") is (0f, 0f, 0f) ? null : Colour("$phongtint");
 
     /// <summary>
     /// <c>$phongfresnelranges</c>, already encoded the way the shader wants it.
@@ -1326,8 +1326,9 @@ public sealed class VmtMaterial
     {
         get
         {
+            // Zeros where unset, and so no highlight (B1054, `PhongBoost`): "[0  0.5  1]" is the declaration's.
             (float Red, float Green, float Blue) ranges = Value("$phongfresnelranges") is null
-                ? (0f, 0.5f, 1f)
+                ? (0f, 0f, 0f)
                 : Colour("$phongfresnelranges");
 
             return ((ranges.Green - ranges.Red) * 2f, ranges.Green, (ranges.Blue - ranges.Green) * 2f);
