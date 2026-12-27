@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -85,13 +86,14 @@ public sealed partial class ModalFramesTests
         (drawn, raised).ShouldBe((1, 1));
     }
 
-    /// <summary>A dialog moved while it is over the window ends no frames before it closes.</summary>
+    /// <summary>A dialog moved while it is over the window ends no frames before it closes, and whoever is told hears of both loops.</summary>
     [Test]
     public void Over_ADialog_DrawsUntilItCloses()
     {
         using Form window = new();
         int drawn = 0;
-        using ModalFrames frames = new(window, () => drawn++);
+        List<(bool Began, int Running)> told = [];
+        using ModalFrames frames = new(window, () => drawn++, (began, running) => told.Add((began, running)));
 
         frames.Over(() =>
         {
@@ -107,6 +109,9 @@ public sealed partial class ModalFramesTests
         int after = drawn;
         Pump();
         drawn.ShouldBe(after);
+
+        SendMessage(window.Handle, WmExitSizeMove, IntPtr.Zero, IntPtr.Zero);
+        told.ShouldBe([(true, 1), (true, 2), (false, 1), (false, 0)], "and nothing for an end without a beginning");
     }
 
     /// <summary>A tenth of a second of messages, some timers' worth.</summary>

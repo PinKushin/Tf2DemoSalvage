@@ -47934,6 +47934,24 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
+## B1083 — with the view model hidden, the recorder's healing beam started at the gun other players see (2026-12-27) — FIXED (branch `fix/b1083-hidden-gun-muzzle`)
+
+*Observed*, `b1080six.dem`, a medic healing a bot, `r_drawviewmodel 0` in both programs: TF2's beam leaves from beside the patient at mid height, ours from below the
+picture. beta.74 has it in the same place as today's build.
+
+**Cause**: `MomentScene.AddViewmodel` returned on `r_drawviewmodel 0` before it posed the hands and the weapon, so the medigun had no muzzle there and `WeaponMuzzle`
+fell back to the world model's. TF2 reads the setting only where it draws (`viewrender.cpp:976-984`, `clientmode_tf.cpp:584-599`): `CWeaponMedigun::UpdateEffects`
+(`tf_weapon_medigun.cpp:2352`) takes `GetRenderedWeaponModel()`, which in the medic's own eyes is `GetViewModel()` (`c_baseplayer.cpp:1861-1872`).
+
+**Fix**: the view model is posed whenever the view is in the player's eyes, and only its camera waits for the setting; no camera, no view-model pass, its effects included.
+*Tested*: `Pose_WithTheViewModelHidden_PosesItWhereItWouldBeDrawn`. *Observed*: with `viewmodel_fov_demo 54` the beam of four pictures starts and ends where TF2's does, with
+the same curl. At our own default of 70 (D43) it ends about a fifth nearer the middle of the picture; TF2 uses 54 in playback (`clientmode_tf.cpp:570-575`).
+
+The recorder's flame asks the same muzzle (`tf_flame.cpp:893-918`) and changed its start too: at 54, with the gun hidden in both, four pictures of `b1026four.dem` at the
+same ammunition have the fire and its blue wisps where TF2's film has them. A missing view-model source is now reported with the gun hidden too.
+
+*Not looked at*: the recorder's bullet tracers, which ask it as well (`tf_player_shared.cpp:10556-10592`), and the beam beside TF2 with the gun shown.
+
 ## B1080 — an effect was drawn in the frame it is made: a rocket fired by the recorder began with a puff over half the screen (2026-12-27) — FIXED (branch `fix/b1080-rocket-trail`)
 
 *Observed*, `b1026three.dem`, the recorder's own rocket: for one picture ours had an orange cloud over half the screen, in every film of it; neither of TF2's two films has it.
@@ -51263,6 +51281,13 @@ Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Rul
 **Ported** as one piece, `ClientWeaponSparks`, stepped on the recorder's own tick base, as his commands run the think. *Ours*: the dice. The client draws them from streams everything else on it draws from too, so
 no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
 arcs about a mount. The Bison sparks here with the Phlogistinator's effect and was not caught sparking in TF2; the Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
+
+## B1085 — on GitHub's machine a posted move, resize or menu command does not always begin Windows' loop (2026-12-27) — OPEN
+
+*Seen* in both of GitHub's runs of beta.75's `ModalFramesUiTests`: "the loop never began", for the move and the menu at `8cfe9f3d1`, for the move and the resize at `d615ad2f7`. Everything here passes on the owner's machine, and on GitHub's
+`ModalFramesTests` (a plain window), the file dialog and the third of the three pass too. *Tried, and no cure*: waiting two frame reports before the command is posted. *Ruled out by reading*: the viewer's own message check removes nothing.
+*Not known*: whether the command is lost before the window hears it, or the loop begins and is ended at once. *Now*: the viewer logs each loop `ModalFrames` watches as it begins and ends, with how many run (a move or resize, the window's menu, a file dialog; not the start's question for TF2's folder), and the test's failure gives both counts, what Windows says
+and the viewer's last twenty lines.
 
 ## B1082 — a key pressed just after full screen is left can be lost (2026-12-27) — OPEN
 
