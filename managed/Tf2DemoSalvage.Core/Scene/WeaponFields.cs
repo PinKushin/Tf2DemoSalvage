@@ -332,8 +332,15 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// `playerlocaldata.cpp:39-51`): every bullet leaves along it (`tf_weaponbase_gun.cpp:500`).
 /// </param>
 /// <param name="PunchVelocity">`m_Local.m_vecPunchAngleVel`, likewise.</param>
+/// <param name="Conditions">
+/// `m_Shared`'s `m_nPlayerCond` and its four extensions, predicted and sent to everyone (`tf_player_shared.cpp:445-481`): a weapon
+/// adds and removes them (B947). The client times none out (`ConditionThink`, `:3108`), so one added stands until a packet's word
+/// replaces it. *Interpolated:* the condition list's `TF_COND_CRITBOOSTED`, in the first word here, is restored with them, where the
+/// engine's list is in no prediction table.
+/// </param>
 public record struct PlayerSent(
-    float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default);
+    float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default,
+    PlayerConditions Conditions = default);
 
 /// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
 /// <param name="Buttons">`m_nButtons`.</param>

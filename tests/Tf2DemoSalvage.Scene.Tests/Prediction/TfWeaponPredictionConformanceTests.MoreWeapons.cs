@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Numerics;
 using System.Text;
 
@@ -139,5 +140,116 @@ public sealed partial class TfWeaponPredictionConformanceTests
         new TfWeaponPrediction(scripts, hooks: null, items: null).Run(list, Command(10f, InAttack), firstTime: true);
 
         (weapon.Weapon.Clip1, milk.Weapon.EffectBarRegenTime).ShouldBe((1, expected));
+    }
+
+    /// <summary>The shot's own sound, so what else a shot plays stands apart from it.</summary>
+    private static readonly OwnSound Shot = new(WeaponIndex, "single_shot");
+
+    /// <summary>
+    /// A shot takes the disguise off (`tf_weaponbase_gun.cpp:208-211`, `tf_player_shared.cpp:8374-8390`): disguised and disguising go,
+    /// `TF_COND_DISGUISE_WEARINGOFF` comes, a teleporter's trail goes when he was disguised as the other team, and his own client
+    /// hears it the first time alone (`:7230-7258`). `keep_disguise_on_attack` keeps it all.
+    /// </summary>
+    [TestCase(true, 0f, true)]
+    [TestCase(false, 0f, true)]
+    [TestCase(true, 1f, false)]
+    public void Run_ADisguisedSpyFiring_LosesHisDisguise(bool firstTime, float keeps, bool removed)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRevolver", reloadsSingly: false, clip: 6);
+        player.PlayerClass = ClassSpy;
+        player.Team = Red;
+        player.DisguiseTeam = Blue;
+        PlayerConditions disguised = default(PlayerConditions).With(PlayerConditions.Disguised, set: true).With(PlayerConditions.Teleported, set: true);
+        player.Conditions = disguised;
+        int number = Enumerable.Range(1, 10000).First(candidate => RollFor(candidate) >= 200);
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "keep_disguise_on_attack", keeps), items: null)
+            .Run(list, Command(10f, InAttack, number: number), firstTime);
+
+        weapon.Weapon.Clip1.ShouldBe(5);
+        player.Conditions.ShouldBe(removed ? default(PlayerConditions).With(PlayerConditions.DisguiseWearingOff, set: true) : disguised);
+        OwnSound[] heard = removed ? [Shot, new OwnSound(WeaponIndex, string.Empty, "Player.Spy_Disguise")] : [Shot];
+        list.OwnSounds.ShouldBe(firstTime ? heard : []);
+    }
+
+    /// <summary>
+    /// A condition a weapon wrote is his prediction's: the next restore of the packet's state takes it back, as it takes back his ammo
+    /// (`DEFINE_PRED_FIELD( m_nPlayerCond, …, FTYPEDESC_INSENDTABLE )`, `tf_player_shared.cpp:446`).
+    /// </summary>
+    [Test]
+    public void Conditions_OnThePlayer_AreHisPredictedField()
+    {
+        (_, ClientEntity player, _, _) = Build("CTFRevolver", reloadsSingly: false);
+        PlayerSent packet = player.PlayerNetworked;
+        player.Conditions = default(PlayerConditions).With(PlayerConditions.Aiming, set: true);
+
+        player.PlayerNetworked.Conditions.Has(PlayerConditions.Aiming).ShouldBeTrue();
+        player.PlayerNetworked = packet;
+        player.Conditions.ShouldBe(default);
+    }
+
+    /// <summary>`AddCond` and `RemoveCond`'s bit in each of the five words, the top bit of one among them, and none past the last.</summary>
+    [TestCase(0, 1, 0, 0)]
+    [TestCase(31, int.MinValue, 0, 0)]
+    [TestCase(47, 0, 1 << 15, 0)]
+    [TestCase(128, 0, 0, 1)]
+    [TestCase(160, 0, 0, 0)]
+    public void With_ACondition_SetsItsBitAndClearsItAgain(int condition, int word, int ex, int ex4)
+    {
+        PlayerConditions set = default(PlayerConditions).With(condition, set: true);
+
+        set.ShouldBe(new PlayerConditions(word, ex, 0, 0, ex4));
+        set.With(condition, set: false).ShouldBe(default);
+    }
+
+    /// <summary>
+    /// A charging demoman's swing ends the charge (`tf_player_shared.cpp:12389-12416`, `tf_wearable_weapons.cpp:72-87`), unless he owns a
+    /// sticky launcher, whose skill is the launcher's and not the shield's. The crit it earns is the server's.
+    /// </summary>
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void Run_AChargingDemomansSwing_EndsHisCharge(bool stickies, bool charging)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 4, className: "CTFBottle");
+        WearShield(list, player);
+        player.Conditions = default(PlayerConditions).With(PlayerConditions.ShieldCharge, set: true);
+        if (stickies)
+        {
+            list.Get(OtherWeapon)!.Item = weapon.Item! with { EntityIndex = OtherWeapon, ClassName = "CTFPipebombLauncher" };
+        }
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (player.Conditions.Has(PlayerConditions.ShieldCharge), weapon.Weapon.NextPrimaryAttack).ShouldBe((charging, 10.5f));
+    }
+
+    /// <summary>
+    /// The Escape Plan marks its holder every command it is out (`tf_weaponbase_melee.cpp:354-368`), from `ItemPreFrame`, which waits for
+    /// `m_flNextAttack` (`baseplayer_shared.cpp:182-194`).
+    /// </summary>
+    [TestCase(0f, true)]
+    [TestCase(11f, false)]
+    public void Run_AnEscapePlanOut_MarksItsHolderOnceHeMayAttack(float nextAttack, bool marked)
+    {
+        (ClientEntityList list, ClientEntity player, _, _) = BuildMelee(playerClass: ClassSoldier, className: "CTFShovel");
+        player.PlayerNetworked = player.PlayerNetworked with { NextAttack = nextAttack };
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "self_mark_for_death", 3f), items: null).Run(list, Command(10f, 0), firstTime: true);
+
+        player.Conditions.Has(PlayerConditions.MarkedForDeathSilent).ShouldBe(marked);
+    }
+
+    /// <summary>Crit-a-Cola marks its drinker as he attacks (`CTFPlayerShared::OnAttack`, `tf_player_shared.cpp:4644-4658`); the hooks here add to 1.</summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void Run_AShotUnderCritACola_MarksTheShooter(bool drunk, bool marked)
+    {
+        (ClientEntityList list, ClientEntity player, _, _) = Build("CTFScatterGun", reloadsSingly: true);
+        player.Conditions = default(PlayerConditions).With(PlayerConditions.EnergyBuff, set: drunk);
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "mod_mark_attacker_for_death", 4f), items: null)
+            .Run(list, Command(10f, InAttack), firstTime: true);
+
+        player.Conditions.Has(PlayerConditions.MarkedForDeathSilent).ShouldBe(marked);
     }
 }

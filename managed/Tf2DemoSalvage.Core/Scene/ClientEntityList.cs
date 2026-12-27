@@ -762,6 +762,24 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
     }
 
+    /// <summary>
+    /// What `WindUp` and `WindDown` do on the client beside the prediction's fields (`tf_weapon_minigun.cpp:749-782`, `:848-894`): the
+    /// barrel's target speed, and `WeaponSoundUpdate` for the state just set.
+    /// </summary>
+    /// <param name="minigun">The local player's minigun, its state already set.</param>
+    /// <param name="target">`m_flBarrelTargetVelocity`.</param>
+    /// <param name="sounds">Whether the command is predicted for the first time.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="minigun"/> is null.</exception>
+    public void WindBarrel(ClientEntity minigun, float target, bool sounds)
+    {
+        ArgumentNullException.ThrowIfNull(minigun);
+        minigun.Barrel = minigun.Barrel with { Target = target };
+        if (sounds)
+        {
+            minigun.Minigun?.Update(this, minigun, ClientSoundPhase.TempEntities);
+        }
+    }
+
     private void UpdateBarrelMovement(ClientEntity minigun, float frameTime)
     {
         BarrelSpin spin = minigun.Barrel;

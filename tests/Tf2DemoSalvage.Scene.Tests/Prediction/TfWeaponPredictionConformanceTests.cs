@@ -42,6 +42,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         ["ACT_VM_PULLBACK"] = (Pullback, 0.3f),
         ["ACT_VM_SECONDARYATTACK"] = (Spin, 0.5f),
         ["ACT_MP_ATTACK_STAND_POSTFIRE"] = (PostFire, 0.3f),
+        ["ACT_MP_ATTACK_STAND_PREFIRE"] = (PreFire, 0.3f),
         ["ACT_BACKSTAB_VM_DOWN"] = (BackstabDown, 0.4f),
         ["ACT_BACKSTAB_VM_IDLE"] = (BackstabIdle, 2f),
         ["ACT_ITEM2_VM_SWINGHARD"] = (ArmSwingHard, 0.7f),
@@ -49,7 +50,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         ["ACT_SECONDARY_VM_ALTATTACK"] = (Shove, 0.5f),
     };
 
-    private const int Shove = 25;
+    private const int Shove = 25, PreFire = 26;
     private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18, PostFire = 19, BackstabDown = 21, BackstabIdle = 22;
     private const int ArmSwingHard = 23, ArmHitCenter = 24;
     private const int ClassSpy = 8; // TF_CLASS_SPY
@@ -942,7 +943,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         player.Conditions = new PlayerConditions(taunting ? 1 << Taunting : 0, 0, 0, 0, 0);
         AmmoCounts counts = default;
         counts[TfWeaponData.AmmoMetal] = metal;
-        player.PlayerNetworked = new PlayerSent(0f, counts);
+        player.PlayerNetworked = player.PlayerNetworked with { Ammo = counts };
         weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = TfWeaponData.AmmoMetal };
 
         Prediction().Run(list, Command(10f, buttons), firstTime: true);
@@ -1273,36 +1274,53 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// `WindUp` and `WindDown` add and remove `TF_COND_AIMING` (`:749-778`, `:848-894`), a condition this port does not
-    /// predict, so an attack from idle and an idle past its time while spinning (`WeaponIdle`, `:899-920`) refuse. The
-    /// control idles at rest: the base idle, then 12.5 seconds to the next.
+    /// `WindUp` and `WindDown` (`:749-782`, `:848-894`): an attack of either button from idle starts firing with `TF_COND_AIMING`, the
+    /// barrel's full 20 and every timer the spin-up's 0.75 on (`:255-277`); an idle past its time while spinning (`WeaponIdle`,
+    /// `:899-920`) winds down, no longer aiming, with the barrel at 0 and 2 seconds to the next idle. The control idles at rest:
+    /// the base idle, then 12.5 seconds to the next.
     /// </summary>
-    [TestCase(MinigunIdle, InAttack, 0f)]
-    [TestCase(MinigunSpinning, 0, 0f)]
-    [TestCase(MinigunIdle, 0, 22.5f)]
-    public void Run_AMinigunWindingUpOrDown_IsRefusedForTheAimingCondition(int from, int buttons, float idle)
+    [TestCase(MinigunIdle, InAttack, false, MinigunStarting, 10.75f, true, 20f, PreFire)]
+    [TestCase(MinigunIdle, InAttack2, false, MinigunStarting, 10.75f, true, 20f, PreFire)]
+    [TestCase(MinigunSpinning, 0, true, MinigunIdle, 12f, false, 0f, PostFire)]
+    [TestCase(MinigunIdle, 0, false, MinigunIdle, 22.5f, false, 0f, Idle)]
+    public void Run_AMinigunWindingUpOrDown_AimsAndTurnsItsBarrel(
+        int from, int buttons, bool aimed, int state, float idle, bool aims, float barrel, int sequence)
     {
-        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(from);
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMinigun(from);
+        player.Conditions = new PlayerConditions(aimed ? Aiming : 0, 0, 0, 0, 0);
 
         Prediction().Run(list, Command(10f, buttons), firstTime: true);
 
-        (weapon.Weapon.WeaponState, weapon.Weapon.TimeWeaponIdle).ShouldBe((from, idle));
+        (weapon.Weapon.WeaponState, weapon.Weapon.TimeWeaponIdle, player.Conditions.Has(PlayerConditions.Aiming), weapon.Barrel.Target, weapon.Sequence)
+            .ShouldBe((state, idle, aims, barrel, sequence));
+    }
+
+    /// <summary>The wind-up's attack waits `mult_minigun_spinup_time` and the view model plays that much faster (`:259-275`); the hooks here add.</summary>
+    [Test]
+    public void Run_AMinigunWithASlowSpinUp_WaitsItAndSlowsItsAnimation()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = BuildMinigun(MinigunIdle);
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "mult_minigun_spinup_time", 0.75f), items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.NextPrimaryAttack, weapon.Weapon.NextSecondaryAttack, viewModel.PlaybackRate).ShouldBe((11.5f, 11.5f, 0.5f));
     }
 
     /// <summary>
     /// Out of ammo, the primary is `CTFMinigun::HandleFireOnEmpty` (`:978-991`), which calls no base: a firing or spinning
-    /// minigun dry-fires, then spins in the last command's mode, which the client keeps and this port does not, so it
-    /// refuses. At rest it does nothing, and `ItemPostFrame`'s empty sound time still moves.
+    /// minigun dry-fires (4), and one that was spinning spins on, its last mode being the secondary's. At rest it does nothing.
+    /// `ItemPostFrame`'s empty sound time moves each time.
     /// </summary>
-    [TestCase(MinigunFiring, 0f)]
-    [TestCase(MinigunIdle, 11f)]
-    public void Run_AMinigunOutOfAmmo_IsRefusedOnlyWhileSpun(int from, float emptySound)
+    [TestCase(MinigunFiring, 4, Spin)]
+    [TestCase(MinigunSpinning, MinigunSpinning, Spin)]
+    [TestCase(MinigunIdle, MinigunIdle, 0)]
+    public void Run_AMinigunOutOfAmmo_DryFiresOnlyWhileSpun(int from, int state, int sequence)
     {
         (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(from, ammo: 0);
 
         Prediction().Run(list, Command(10f, InAttack), firstTime: true);
 
-        (weapon.Weapon.WeaponState, weapon.WeaponLocal.NextEmptySoundTime).ShouldBe((from, emptySound));
+        (weapon.Weapon.WeaponState, weapon.Sequence, weapon.WeaponLocal.NextEmptySoundTime).ShouldBe((state, sequence, 11f));
     }
 
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildMinigun(int state, int ammo = 200)
@@ -2237,9 +2255,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     public enum Refusal
     {
-        AttackWhileDisguised,
-        DemomanSwing,
-        SelfMarkForDeath,
         FlameRocketProjectile,
         FullClipAllAtOnce,
         RingOfFire,
@@ -2311,9 +2326,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         UnsupportedClass,
     }
 
-    [TestCase(Refusal.AttackWhileDisguised)]
-    [TestCase(Refusal.DemomanSwing)]
-    [TestCase(Refusal.SelfMarkForDeath)]
     [TestCase(Refusal.FlameRocketProjectile)]
     [TestCase(Refusal.FullClipAllAtOnce)]
     [TestCase(Refusal.RingOfFire)]
@@ -2390,7 +2402,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 refusal switch
                 {
                     Refusal.UnsupportedClass => "CTFGrapplingHook",
-                    Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat",
                     Refusal.FullClipAllAtOnce => "CTFGrenadeLauncher",
                     Refusal.RingOfFire or Refusal.AmmoWhileAiming => "CTFMinigun",
                     Refusal.FlameSpinUp or Refusal.FlameRage => "CTFFlameThrower",
@@ -2516,11 +2527,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 // the game rules' state and whether the owner can move.
                 buttons = InAttack;
                 break;
-            case Refusal.SelfMarkForDeath:
-                // A melee weapon's `ItemPreFrame` adds `TF_COND_MARKEDFORDEATH_SILENT` (`tf_weaponbase_melee.cpp:354-368`),
-                // with no button held, so an unrefused frame would send the idle animation.
-                hooks = OwnAttribute(player, "self_mark_for_death", 3f);
-                break;
             case Refusal.FlameRocketProjectile:
                 // `override_projectile_type` 9 is `TF_PROJECTILE_FLAME_ROCKET` (`tf_shareddefs.h:557`), whose `FireFlameRocket` is not
                 // ported.
@@ -2625,17 +2631,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 // `ActivateRageBuff` adds conditions, and `GetRageMeter` is not held (`:419-431`).
                 buttons = 1 << 13;
                 hooks = OwnAttribute(player, "set_buff_type", 1f);
-                break;
-            case Refusal.DemomanSwing:
-                // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
-                buttons = InAttack;
-                player.PlayerClass = 4;
-                player.Conditions = new PlayerConditions(1 << PlayerConditions.ShieldCharge, 0, 0, 0, 0);
-                break;
-            case Refusal.AttackWhileDisguised:
-                // `RemoveDisguise` changes conditions, which this port does not predict.
-                buttons = InAttack;
-                player.Conditions = new PlayerConditions(1 << PlayerConditions.Disguised, 0, 0, 0, 0);
                 break;
             case Refusal.KnifeStab:
                 // `CTFKnife::PrimaryAttack` traces for a backstab and removes the disguise (`tf_weapon_knife.cpp:176-290`).

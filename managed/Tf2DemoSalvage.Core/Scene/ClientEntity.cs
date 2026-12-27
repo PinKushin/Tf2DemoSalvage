@@ -593,8 +593,15 @@ public sealed class ClientEntity
     /// <summary>`m_hActiveWeapon.Get()`'s index; null for an invalid handle or an entity the client does not hold.</summary>
     public int? ActiveWeapon { get; set; }
 
-    /// <summary>`m_Shared`'s conditions, as `InCond` reads them (<see cref="EntityState.Conditions"/>).</summary>
-    public PlayerConditions Conditions { get; set; }
+    /// <summary>
+    /// `m_Shared`'s conditions, as `InCond` reads them (<see cref="EntityState.Conditions"/>). The local player's are predicted
+    /// (<see cref="PlayerSent.Conditions"/>).
+    /// </summary>
+    public PlayerConditions Conditions
+    {
+        get => _player.Conditions;
+        set => _player.Conditions = value;
+    }
 
     /// <summary>
     /// The conditions the client's copy holds after its last `CTFPlayerShared::OnDataChanged`, which the next one's hooks are

@@ -293,7 +293,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     /// <summary>
     /// `EndClassSpecialSkill` ends a charge and nothing else (`tf_player_shared.cpp:12389-12416`, `tf_wearable_weapons.cpp:72-87`), so a
-    /// demoman who is not charging swings, and sounds, as anyone does. The charging one is the refusal test's `DemomanSwing`.
+    /// demoman who is not charging swings, and sounds, as anyone does.
     /// </summary>
     [Test]
     public void Run_ADemomansSwing_Sounds()
