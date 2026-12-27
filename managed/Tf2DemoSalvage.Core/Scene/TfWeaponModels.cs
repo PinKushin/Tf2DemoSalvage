@@ -485,6 +485,7 @@ internal sealed class TfWeaponModels
         call.TranslatedFrom = null;
 
         bool known = WorldModelIndex(ref call, call.State, call.Track, out string? world);
+        call.Track.FirstPersonWorldModel = call.FirstPerson && known ? world ?? string.Empty : null;
 
         bool localsOwnInFirstPerson = call.FirstPerson && !call.Context.IsSourceTv
             && call.Owner is { } holder && holder == call.Context.RecorderSlot + 1;
@@ -1227,6 +1228,9 @@ internal sealed class TfWeaponModels
 
     private const string CaberBroken = "models/workshop/weapons/c_models/c_caber/c_caber_exploded.mdl";
 
+    /// <summary>The four above (<see cref="CarriedItems.NamedByClass"/>).</summary>
+    public static IReadOnlyList<string> NamedByClass { get; } = [BubbleWandModel, GuitarModel, CaberNormal, CaberBroken];
+
     private const string StickBombClass = "CTFStickBomb";
 
     private const string RevengeShotgunClass = "CTFShotgun_Revenge";
@@ -1250,7 +1254,8 @@ internal sealed class TfWeaponModels
 
     private const string ActiveTauntSlotProperty = "DT_TFPlayer.m_nActiveTauntSlot";
 
-    private const string TauntItemProperty = "DT_TFPlayer.m_iTauntItemDefIndex";
+    /// <summary>`m_iTauntItemDefIndex`.</summary>
+    internal const string TauntItemProperty = "DT_TFPlayer.m_iTauntItemDefIndex";
 
     private const string ItemInitializedProperty = "DT_ScriptCreatedItem.m_bInitialized";
 

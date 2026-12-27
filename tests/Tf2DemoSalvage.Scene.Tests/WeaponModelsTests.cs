@@ -514,10 +514,8 @@ public sealed class WeaponModelsTests
     }
 
     /// <remarks>
-    /// **The walk that decides whether a hat is ever LOADED** (B379). `WeaponPropModels.Resolve`
-    /// replaces a prop's model with `GetPlayerDisplayModel` at draw time for every prop carrying an
-    /// item index — `CEconEntity::UpdateModelToClass` lets the item win over the networked one
-    /// (`econ_entity.cpp:411`) — so the model that reaches the renderer is named by the ITEM and not
+    /// **The walk that decides whether a hat is ever LOADED** (B379). A weapon's client class sets
+    /// its item's model over the networked one (`tf_weaponbase.cpp:3597-3607`), so the model that reaches the renderer is named by the ITEM and not
     /// by the track. `DemoModels.Needed` builds the asset load list from the precache tables, which
     /// need not name an item's model, so without this walk the loader is never asked, `MapAssets.Geometry` answers null from a dictionary that
     /// has no such key, and the prop packs no batches.
@@ -557,8 +555,8 @@ public sealed class WeaponModelsTests
 
     /// <remarks>
     /// **An item's own models are WORN, so they must be loaded skinned** (B406). The owner: *"the cosmetic never roots on any
-    /// spawn, so it's always there … down near the feet"*. `WeaponPropModels.Resolve` gives a worn prop its item's model at draw
-    /// time, and `DemoModels.Worn` — the set `LoadFrames` is told `mustSkin` from — collected only models a TRACK named, so an
+    /// spawn, so it's always there … down near the feet"*. A worn prop took its item's model at draw time,
+    /// and `DemoModels.Worn` — the set `LoadFrames` is told `mustSkin` from — collected only models a TRACK named, so an
     /// item-named cosmetic was loaded baked, never bone-merged, and drawn at its wearer's origin: the feet, every life. Both
     /// per-class variants asserted, for the reason the test above gives.
     /// </remarks>
@@ -589,7 +587,7 @@ public sealed class WeaponModelsTests
 
     /// <remarks>
     /// **A weapon whose item names a `model_world` draws it, so the load list must hold it** (B379's rule, RISKS B105).
-    /// `WeaponPropModels.Resolve` gives a held weapon its item's `model_world` (tf_weaponbase.cpp:686-687), which no track
+    /// The host gives a held weapon its item's `model_world` (tf_weaponbase.cpp:686-687), which no track
     /// need name: an attach-to-hands weapon that sends no world index carries only the carrier's arms on the wire
     /// (econ_entity.cpp:398-402). `Needed`, `ToPack` and `Worn` all take this walk, so a `model_world` missing from it is
     /// never loaded and packs nothing — silently, as the hats of B379 did.
@@ -600,6 +598,49 @@ public sealed class WeaponModelsTests
         Weapons()
             .AllWornIn([(GloveServerClass, GloveItem)])
             .ShouldContain(GloveWorldModel);
+    }
+
+    /// <remarks>
+    /// **The model hung on the hands is the holder's team's and the item's style's**: `GetPlayerDisplayModel( iClass,
+    /// pOwner->GetTeamNumber() )` (econ_entity.cpp:1167, econ_item_view.cpp:932-953; B957). The style here is the definition's.
+    /// The last case is the control: an item without styles is its own model for either team.
+    /// </remarks>
+    /// <param name="item">The item held.</param>
+    /// <param name="team">The holder's team.</param>
+    /// <param name="expected">The model.</param>
+    [TestCase(StyledItem, Red, RedStyleModel)]
+    [TestCase(StyledItem, Blue, BlueStyleModel)]
+    [TestCase(RocketLauncherItem, Blue, RocketLauncherModel)]
+    public void For_AHolderOfAStyledWeapon_IsHisTeamsModelOfTheStyle(int item, int team, string expected)
+    {
+        Weapons().For(Soldier() with { WeaponItem = item, WeaponClass = RocketLauncherServerClass, Team = team }).ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// **What takes a held weapon's place is loaded, and with its bones** (B957): the style the wire's own attribute chose
+    /// (542 is `item style override`), a taunt item's prop for the taunter's class, and a builder's objects'. No entity names
+    /// any of them. The controls: a scout's prop has an intro scene, so it never takes the weapon's place
+    /// (tf_weaponbase.cpp:3574), and with no builder held the dispenser's is not asked for.
+    /// </remarks>
+    /// <param name="builder">Whether a builder is held.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Worn_WhatTakesAHeldWeaponsPlace_IsIncluded(bool builder)
+    {
+        CarriedItems items = [(RocketLauncherServerClass, WireStyledItem)];
+        items.ItemWires.Add((WireStyledItem, new EconAttributeWire([new EconAttributeValue(542, BitConverter.SingleToInt32Bits(1f))], [], HasValidItemId: false)));
+        items.TauntItems.Add((TauntItem, 6));
+        items.TauntItems.Add((TauntItem, 1));
+        items.HeldWeapons.Add((null, builder ? "CTFWeaponBuilder" : RocketLauncherServerClass, 9));
+
+        HashSet<string> worn = DemoModels.Worn(items, Weapons());
+
+        worn.ShouldSatisfyAllConditions(
+            () => worn.ShouldContain(WireStyleOneModel),
+            () => worn.ShouldContain(TauntPropModel),
+            () => worn.ShouldNotContain("models/scout_prop.mdl"),
+            () => worn.Contains(DispenserPlayerModel).ShouldBe(builder),
+            () => worn.ShouldContain("models/player/items/pyro/mtp_bubble_wand.mdl"));
     }
 
     /// <remarks>

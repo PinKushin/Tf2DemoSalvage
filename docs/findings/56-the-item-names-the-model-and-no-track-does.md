@@ -250,3 +250,12 @@ state. The corpus tests for this build their own timeline and walk it in tick or
 *Evidence class: read from published source (the rule, the builder classes, the server's precache); counted in shipped
 data (four `model_world` keys); measured on the corpus through the production path (`item-props`, and `MomentScene.Build`
 in `CorpusHeldWeaponWorldModelTests`).*
+
+## 12. The right answer was in the host, and the scene wrote over it (B957, 2026-12-27)
+
+§5 to §11 gave the scene a rule of its own: the item names the model. The host was later given the engine's whole choice (B873), a
+taunt's prop, the bubble wand and the broken Caber with it, and every test of it asked the host. The scene went on asking the item and
+put its answer on top, so none of those was ever drawn. The rule in the scene is gone, and `WeaponPropModels` in the sections above
+with it.
+
+*Evidence class: read from published source and from this project's own code. The change is not yet compiled or seen.*

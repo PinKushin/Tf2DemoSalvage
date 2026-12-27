@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Microsoft.Extensions.Logging;
 
@@ -120,7 +121,29 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// compiles and can never fire.
     /// </remarks>
     public string? For(ScenePlayer holder) =>
-        For(holder.WeaponItem, holder.WeaponClass, holder.PlayerClass);
+        For(holder.WeaponItem, holder.WeaponClass, holder.PlayerClass, holder.Team ?? 0, holder.ActiveWeaponItem()?.Wire);
+
+    /// <summary>
+    /// The model hung on a player's hands: `GetPlayerDisplayModel( iClass, pOwner->GetTeamNumber() )` (econ_entity.cpp:1167),
+    /// whose team and item style can name another than the item's own (econ_item_view.cpp:932-953, B957).
+    /// </summary>
+    /// <param name="weaponItem">The item definition index, when the weapon carries one.</param>
+    /// <param name="weaponClass">Its entity class, for the stock route.</param>
+    /// <param name="forClass">Which player class is holding it.</param>
+    /// <param name="team">The holder's team.</param>
+    /// <param name="attributes">The item's networked attributes, for its style; null for none.</param>
+    /// <returns>As <see cref="For(int?, string?, int?)"/>.</returns>
+    public string? For(int? weaponItem, string? weaponClass, int? forClass, int team, EconAttributeWire? attributes) =>
+        weaponItem is { } item && Schema() is { } schema
+            && schema.PlayerDisplayModel(item, forClass ?? 0, team, StyleOf(schema, item, weaponClass, attributes)) is { } named
+                ? named
+                : For(weaponItem, weaponClass, forClass);
+
+    /// <summary>`GetItemStyle()` of a networked item; null for an item without styles.</summary>
+    private static int? StyleOf(ItemSchema schema, int item, string? weaponClass, EconAttributeWire? attributes) =>
+        schema.StyleCount(item) == 0
+            ? null
+            : TfItemView.From(new SceneItem(0, weaponClass, item, attributes ?? NoAttributes, IsWeapon: true), schema)?.Style(schema);
 
     /// <summary>The display model for a weapon named by its item, its class, or both.</summary>
     /// <param name="weaponItem">The item definition index, when the weapon carries one.</param>
@@ -181,9 +204,8 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// <returns>The path; empty for an item's own <c>""</c>; null when the item declares none or no game is installed.</returns>
     /// <remarks>
     /// **`CEconItemView::GetWorldDisplayModel` (econ_item_view.cpp:1034-1041), which `CTFWeaponBase::GetWorldModel` asks
-    /// before `GetPlayerDisplayModel`** (tf_weaponbase.cpp:686-687). One string per item, no class or team, and the
-    /// third-person weapon is its only reader here: the viewmodel keeps <see cref="For(int?, string?, int?)"/>
-    /// (econ_entity.cpp:1167), and `WeaponPropModels.Resolve` asks this for a weapon alone.
+    /// before `GetPlayerDisplayModel`** (tf_weaponbase.cpp:686-687; <see cref="WeaponWorldModel"/>). One string per item, no
+    /// class or team. Asked here for the load set; the viewmodel keeps <see cref="For(ScenePlayer)"/> (econ_entity.cpp:1167).
     /// </remarks>
     public string? WorldDisplayModel(int item) => Schema()?.WorldDisplayModel(item);
 
@@ -248,8 +270,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
                 return new WeaponModelAnswer(null, FromScript: false);
             }
 
-            int? style = TfItemView.From(
-                new SceneItem(0, question.WeaponClass, item, question.Attributes ?? NoAttributes, IsWeapon: true), schema)?.Style(schema);
+            int? style = StyleOf(schema, item, question.WeaponClass, question.Attributes);
 
             return new WeaponModelAnswer(
                 schema.WorldDisplayModel(item)
@@ -676,10 +697,8 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// **The walk that was missing, and it is the one that draws the hats.**
     /// <see cref="AllIn"/> resolves what a player HOLDS, from the active weapon on each frame's
     /// roster; <see cref="AllAttachmentsIn"/> resolves an item's <c>attached_models</c>. Neither
-    /// resolves an item's own <c>model_player</c> for an entity that is WORN — and
-    /// <c>WeaponPropModels.Resolve</c> does exactly that at draw time, for every prop carrying an
-    /// item index, overwriting whatever the wire named because
-    /// <c>CEconEntity::UpdateModelToClass</c> lets the item win (`econ_entity.cpp:411`).
+    /// resolves an item's own <c>model_player</c>, which a weapon's client class sets over whatever the wire named
+    /// (<see cref="WeaponWorldModel"/>, `tf_weaponbase.cpp:3597-3607`).
     ///
     /// So the drawn prop names a model no TRACK ever named, `DemoModels.Needed` walks tracks, and
     /// the loader was never asked for it. `MapAssets.Geometry` is a dictionary lookup rather than a
@@ -722,9 +741,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
             }
 
             // **The track's own class name travels with the item**, because `For` takes both and
-            // falls back to the stock route when the item names nothing. Passing it keeps this walk
-            // asking the same question `WeaponPropModels.Resolve` asks at draw time rather than a
-            // narrower one that would quietly cover fewer models.
+            // falls back to the stock route when the item names nothing, as the view model's does.
             for (int playerClass = 0; playerClass <= Classes; playerClass++)
             {
                 if (For(item, className, playerClass) is { Length: > 0 } model &&
@@ -750,6 +767,68 @@ public sealed partial class WeaponModels : IWeaponModelFacts
             }
         }
     }
+
+    /// <summary>
+    /// The models a held weapon takes that neither its item's plain answer nor the wire names (B957): a styled weapon's, a taunt
+    /// item's prop (tf_weaponbase.cpp:3567-3595), and a builder's objects' (c_tf_weapon_builder.cpp:406-419).
+    /// </summary>
+    /// <param name="items">D287's look-ahead.</param>
+    /// <returns>Distinct model paths.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is null.</exception>
+    public HashSet<string> AllHeldBesides(CarriedItems items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        HashSet<string> named = new(StringComparer.OrdinalIgnoreCase);
+
+        void Name(string? model)
+        {
+            if (model is { Length: > 0 })
+            {
+                named.Add(model);
+            }
+        }
+
+        if (Schema() is not { } schema)
+        {
+            return named;
+        }
+
+        // A wearable's style is on the wire already, chosen by the server (`CarriedItems.WireModels`).
+        foreach ((int item, EconAttributeWire wire) in items.ItemWires)
+        {
+            if (schema.IsAWearable(item) || StyleOf(schema, item, null, wire) is not { } style)
+            {
+                continue;
+            }
+
+            for (int playerClass = 0; playerClass <= Classes; playerClass++)
+            {
+                foreach (int team in Teams)
+                {
+                    Name(schema.PlayerDisplayModel(item, playerClass, team, style));
+                }
+            }
+        }
+
+        foreach ((int taunt, int playerClass) in items.TauntItems)
+        {
+            Name(schema.TauntProp(taunt, playerClass));
+        }
+
+        if (items.HeldWeapons.Any(static held => string.Equals(held.WeaponClass, BuilderClass, StringComparison.Ordinal)))
+        {
+            for (int built = 0; built < ObjectTypes; built++)
+            {
+                Name(ObjectModels(built)?.PlayerModel);
+            }
+        }
+
+        return named;
+    }
+
+    /// <summary>`OBJ_LAST` (tf_shareddefs.h): the dispenser, the teleporter, the sentry gun and the sapper.</summary>
+    private const int ObjectTypes = 4;
 
     /// <summary>The highest player class index, so a per-class model is asked for on each.</summary>
     /// <remarks>

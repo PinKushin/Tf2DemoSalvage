@@ -382,6 +382,19 @@ public sealed class ClientEntity
     /// <summary>A TF weapon's `m_iCachedModelIndex` as a model: null while 0, from its constructor; "" for -1.</summary>
     internal string? CachedWorldModel { get; set; }
 
+    /// <summary>
+    /// `GetWorldModelIndex()` of a TF weapon its owner sees in first person, "" for -1, as its last `OnDataChanged` asked it
+    /// (`tf_weaponbase.cpp:3515`); null while the weapon holds its world model itself, and for anything else (B957).
+    /// </summary>
+    internal string? FirstPersonWorldModel { get; set; }
+
+    /// <summary>
+    /// The model a world view draws it with. The engine never draws a weapon that holds its view model
+    /// (`C_BaseCombatWeapon::ShouldDraw`, `c_basecombatweapon.cpp:426-446`), so a camera of the viewer's own outside the
+    /// recorder's eyes takes what `ThirdPersonSwitch`'s `UpdateModelIndex` would set, its world model.
+    /// </summary>
+    internal string? WorldViewModelPath => FirstPersonWorldModel ?? ModelPath;
+
     /// <summary>The `m_iViewModelIndex` a builder's creation set, "" for -1; null for none.</summary>
     internal string? CreatedViewModel { get; set; }
 

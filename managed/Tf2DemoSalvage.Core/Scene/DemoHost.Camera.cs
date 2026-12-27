@@ -142,6 +142,8 @@ public sealed partial class DemoHost
             weapon.Sequence = 0;
         }
 
+        // Back in his eyes the weapon takes its view model again, and the world model it held stays what a world view draws.
+        weapon.FirstPersonWorldModel = firstPerson ? weapon.FirstPersonWorldModel ?? weapon.ClientModelIndex : null;
         if (model is not null && model != weapon.ClientModelIndex)
         {
             weapon.ClientModelIndex = model;

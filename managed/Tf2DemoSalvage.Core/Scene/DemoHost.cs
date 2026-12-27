@@ -370,6 +370,7 @@ public sealed partial class DemoHost : IDisposable
             entity.ModelPath = null;
             entity.ClientModelIndex = null;
             entity.CachedWorldModel = null;
+            entity.FirstPersonWorldModel = null;
         }
 
         WeaponCall call = new(state, entity, owner, firstPerson, WeaponContextFor(install));
@@ -2498,7 +2499,7 @@ public sealed partial class DemoHost : IDisposable
         int classId = state.ClassId;
         ScenePropFacts facts = received.Facts with
         {
-            ModelPath = entity.ModelPath ?? string.Empty,
+            ModelPath = entity.WorldViewModelPath ?? string.Empty,
             AttachedTo = attachedTo,
             WeaponAssociatedWith = weapon is null ? null : received.Associated,
             AssociatedItem = weapon is null

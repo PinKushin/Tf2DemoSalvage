@@ -181,6 +181,41 @@ public sealed class WeaponWorldModelBranchConformanceTests
             models: facts);
 
         facts.FactsAsked.ShouldBe(setsTheProp ? [ItemModel, TauntProp] : [ItemModel]);
+
+        // What a view is handed is that model, not the item's (B957).
+        _lastBuilt.PropsAt(20).Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex)
+            .ModelPath.ShouldBe(setsTheProp ? TauntProp : ItemModel);
+    }
+
+    /// <summary>
+    /// **The recorder's own weapon holds its view model while he looks through his eyes** (`tf_weaponbase.cpp:3468-3471`),
+    /// and the engine then never draws it (`c_basecombatweapon.cpp:426-446`). A camera of the viewer's own does, and gets what
+    /// `ThirdPersonSwitch` would set, `GetWorldModelIndex()` (`c_tf_player.cpp:9952-9957`), never the hands (B957). The
+    /// control is another player's weapon, which holds its world model itself.
+    /// </summary>
+    /// <param name="recorders">Whether the weapon's owner is the recorder.</param>
+    /// <param name="holds">The model the weapon holds.</param>
+    [TestCase(true, WireModel)]
+    [TestCase(false, ItemModel)]
+    public void PropsAt_AWeaponHeldInFirstPerson_IsItsWorldModel(bool recorders, string holds)
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 5,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = recorders ? SyntheticAnimatingProp.OwnerSlot - 1 : null,
+                    ViewModelIndex = 1,
+                },
+                Frames(2)),
+            models: Facts());
+
+        string drawn = played.PropsAt(10).Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath;
+
+        (Track(played).ModelPath, drawn).ShouldBe((holds, ItemModel));
     }
 
     /// <summary>

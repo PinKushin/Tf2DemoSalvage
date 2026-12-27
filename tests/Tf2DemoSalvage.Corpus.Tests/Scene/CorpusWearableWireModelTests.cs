@@ -16,7 +16,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// networked index (`tf_item_wearable.cpp:453-509`).
 /// </summary>
 /// <remarks>
-/// **The production resolve**, `WeaponPropModels.Resolve` with the installed game's resolver, over the props the host
+/// **The production step**, `WornItemFiles.Resolve` with the installed game's files, over the props the host
 /// draws at ticks spread across z1800. **The controls are exact** (review r1): 328 distinct (entity, item, wire model)
 /// `CTFWearable` triples sampled, and 65 distinct (item, wire model) pairs whose item resolve names ANOTHER model (styled
 /// and per-class cosmetics, and paths that differ only in case): without those the assertion could not tell the wire from
@@ -31,7 +31,6 @@ public sealed class CorpusWearableWireModelTests
     {
         PlayedDemo played = CorpusPlay.Of(Corpus.Demo("z1800"));
         WeaponModels weapons = GameContent.Open(GameInstall.Require(), NullLoggerFactory.Instance).Weapons;
-        WeaponPropModels resolver = new();
         List<SceneProp> props = [];
         List<ScenePlayer> players = [];
         HashSet<(int Entity, int Item, string Model)> wearables = [];
@@ -44,7 +43,7 @@ public sealed class CorpusWearableWireModelTests
             played.PlayersAt(tick, players);
             List<SceneProp> before = [.. props];
 
-            resolver.Resolve(props, players, weapons.For, weapons.WorldDisplayModel);
+            WornItemFiles.Resolve(props, players, weapons.Shipped);
 
             for (int index = 0; index < before.Count; index++)
             {
