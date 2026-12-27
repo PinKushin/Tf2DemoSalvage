@@ -47942,7 +47942,10 @@ fell back to the world model's. TF2 reads the setting only where it draws (`view
 *Tested*: `Pose_WithTheViewModelHidden_PosesItWhereItWouldBeDrawn`. *Observed*: with `viewmodel_fov_demo 54` the beam of four pictures starts and ends where TF2's does, with
 the same curl. At our own default of 70 (D43) it ends about a fifth nearer the middle of the picture; TF2 uses 54 in playback (`clientmode_tf.cpp:570-575`).
 
-*Not looked at*: the recorder's bullet tracers, which ask the same muzzle (`tf_player_shared.cpp:10556-10592`), and the beam beside TF2 with the gun shown.
+The recorder's flame asks the same muzzle (`tf_flame.cpp:893-918`) and changed its start too: at 54, with the gun hidden in both, four pictures of `b1026four.dem` at the
+same ammunition have the fire and its blue wisps where TF2's film has them. A missing view-model source is now reported with the gun hidden too.
+
+*Not looked at*: the recorder's bullet tracers, which ask it as well (`tf_player_shared.cpp:10556-10592`), and the beam beside TF2 with the gun shown.
 
 ## B1080 — an effect was drawn in the frame it is made: a rocket fired by the recorder began with a puff over half the screen (2026-12-27) — FIXED (branch `fix/b1080-rocket-trail`)
 

@@ -2147,23 +2147,20 @@ public sealed class MomentScene : IGameSystemPerFrame
         // source and a demo that genuinely carries no viewmodel look identical from the outside, and
         // the first of those shipped: nothing assigned `Viewmodels` when this moved out of the form,
         // so the weapon never drew and the suite stayed green (B193).
-        // **`DrawViewmodel` is part of the condition, not just of the guard below** (B166). With
-        // `r_drawviewmodel 0` nothing was going to be drawn, so an unset source is not a wiring
-        // fault — warning about it would be the same mistake as warning in third person, which the
-        // clause above already avoids.
-        if (info.FirstPerson && info.DrawViewmodel && Viewmodels is null && !_reportedNoViewmodels)
+        // **With `r_drawviewmodel 0` as well** (B1083): the hidden weapon still says where a beam starts.
+        if (info.FirstPerson && Viewmodels is null && !_reportedNoViewmodels)
         {
             _reportedNoViewmodels = true;
 
             _render.LogWarning(
                 "{Message}",
                 "no viewmodel source: first person is on but nothing set MomentScene.Viewmodels, " +
-                "so no weapon will be drawn in hand");
+                "so no weapon is in hand, drawn or hidden, and effects start at the world model's");
         }
 
         // **`r_drawviewmodel` is not one of these** (B1083). `ClientModeTFNormal::ShouldDrawViewModel`
         // (`clientmode_tf.cpp:584`) decides whether the view model is DRAWN; it is an entity either way, and a
-        // beam or a tracer starts at its muzzle. So it is posed below, and only its camera waits for the setting.
+        // beam, a flame or a tracer starts at its muzzle. So it is posed below, and only its camera waits for the setting.
         // Stryker disable all : a mutant that empties the guard body leaves 'source', 'follower'
         // and 'camera' unassigned below (CS0165), and Safe Mode then drops every mutation in
         // this method — B410.
