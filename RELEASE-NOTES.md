@@ -2,6 +2,7 @@
 
 ## Changes after 0.1.0-beta.74, not released yet
 
+- **The dust a hit throws up has the ground's color (B1030).** A bullet or a bat on a floor in the shade made a white puff; it is now about as dark as the floor, as in TF2. Checked beside TF2's own film of one hit, where TF2's dust shows even a little less.
 - **A recorder's taunt is seen from outside, as in TF2 (B1042).** In a demo a player recorded, the view now slides out behind him while he taunts, is stunned, has lost the round or is under one of the Halloween spells, and shows his body, weapon and hats, where you used to stay inside his head. Compared with TF2's own film of one soldier's taunt on `ctf_2fort`; the stun, the lost round, the high five and the Halloween spells follow TF2's published source and were not seen beside it. `tf_taunt_first_person 1`, TF2's own setting, keeps you in his eyes.
 - **Every frame of a movie lasts exactly as long as TF2's (B1042).** A frame could be a hair short, so something timed to the first frame of an animation, such as a taunt hiding the weapon, came one picture late. This holds for `host_framerate` too.
 - **Behind a player you hear from where the camera is (B1042).** In third person the sounds were placed as if you stood where the free camera had last been.
@@ -1408,8 +1409,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   the recorder's own shots are missing for the weapons the viewer does not predict yet, such as the Force-A-Nature (B947);
   a damaged building does not smoke or burn (B1043);
   other players' green Halloween flame and a Phlogistinator's sparks in the recorder's own hands are missing (B1033);
-  51 effects are drawn as if one of their two fades were always full, most likely a Phlogistinator's stream, a rocket jump's smoke and the Loose Cannon's charge (B1040);
-  the dust a bullet throws up is too bright (B1030).
+  51 effects are drawn as if one of their two fades were always full, most likely a Phlogistinator's stream, a rocket jump's smoke and the Loose Cannon's charge (B1040).
 - **Sound (beta.73), open:**
   the echo of the room is missing: TF2 plays nearly every sound through the reverb of the room you are in, so indoors the viewer is drier: 1.3 dB louder in one spawn room (docs/measurements/2026-12-25-spawn-room-mix.md), and a shot in a closed room comes straight at you more than twice as loud as in TF2, which sends the rest of it round the room (B1020, docs/measurements/2026-12-25-sound-behind-a-wall.md);
   `snd_soundmixer` typed or bound while a demo plays does nothing (B1022).
