@@ -43839,6 +43839,10 @@ the way out: since B790 a live set reaches the device, but it stays under the ma
 No map TF2 ships has a controller (0 of 234, `DetailFade.ForLevel`'s remark), so the cap half is for community maps; the
 revert half is every map. *Read from published source; not measured.*
 
+**2026-12-27: it can be seen, and it reaches configs too.** *Observed*: on `cp_process_f12` at -526 -422 575 0 15 ours draws far grass and flowers at the foot of the rocks and of the fence, TF2 none, on Direct3D 9 and on Vulkan. Ours has `cl_detaildist 8592`, by its log, from the `exec ultra` in
+the owner's `autoexec.cfg`. *Read in disassembly*, `engine.dll` of 2026-12-23: `Host_Init` (`0x1801a5780`) starts the client DLL (`0x1801a5cf5`) before it queues `exec valve.rc` (`0x1801a5e4a`), so `CDetailObjectSystem::Init` captures 1200 and 400 before any config is read, and every level start
+puts those back. **So a config's `cl_detaildist` counts for no map in TF2**, `ultra.cfg`'s 8592 and `low.cfg`'s 0 alike, unless something runs it while the map is up; ours takes it for every map, and `Device3D.DetailDistance` says the opposite of this. *To do first*: `cl_detaildist` read back in TF2 on a map.
+
 ## B790 — `r_lightmap_bicubic`, `mat_disable_bloom` and `r_shader_srgb` set mid-demo never reach the device (2026-11-20) — FIXED 2026-11-21
 
 **Fixed, and six more of the same kind:** `SettingsPresenter.LiveDeviceConVars` is one table of the ConVars the engine
