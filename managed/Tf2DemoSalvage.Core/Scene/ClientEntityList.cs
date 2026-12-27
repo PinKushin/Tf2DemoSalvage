@@ -1287,6 +1287,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         if (entity.OldMoveParent != entity.NetworkMoveParent || entity.OldShouldDraw != entity.ShouldDraw)
         {
             UpdateVisibility(entity);
+            UpdateModelEffects(entity);
         }
 
         if (entity.IsAnimating)
@@ -1352,6 +1353,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         {
             OnNewModel(entity, curtime);
             UpdateVisibility(entity);
+            UpdateModelEffects(entity);
         }
     }
 
@@ -1415,6 +1417,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             encoded.SetLooping(model.BoneControllers[i].Rotates, i);
             entity.EncodedControllers[i] = ModelBoneController.EncodedZero(model.BoneControllers, i);
         }
+
+        // `InitModelEffects()` (`:1151`).
+        InitModelEffects(entity);
 
         // "If we didn't have a model before, then we might need to go in the interpolation list now." (`:1156-1158`)
         if (ShouldInterpolate(entity))
@@ -2451,7 +2456,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </summary>
     /// <param name="clock">The frame's clocks.</param>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
-    public void Simulate(ClientFrameClock clock, float frameTime)
+    /// <param name="received">A player as his fields now stand, whom a sentry rocket's own effect asks about; null for none.</param>
+    public void Simulate(ClientFrameClock clock, float frameTime, Func<ClientEntity, ScenePlayer?>? received = null)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
@@ -2465,6 +2471,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             if (!entity.IsAnimating)
             {
                 continue;
+            }
+
+            if (!entity.IsDormant)
+            {
+                StartModelEffects(entity, received);
             }
 
             // `!pStudioHdr || !pStudioHdr->SequencesAvailable()` returns before the check (`:430-431`).

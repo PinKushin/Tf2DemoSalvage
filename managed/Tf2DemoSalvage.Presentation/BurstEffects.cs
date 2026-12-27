@@ -830,14 +830,17 @@ public sealed class BurstEffects
 
         foreach (ClientEntity entity in entities.All)
         {
-            if (entity is { Projectile: not ProjectileKind.None, Created: { } made })
+            if (entity.Created is { } made && (entity.Projectile != ProjectileKind.None || entity.EffectPoints is not null))
             {
                 string tail = entity.Arrow == ArrowFamily.None ? "trail" : "muzzle";
 
                 _drawn.KeepShot(tick, entity.Index, new DrawnShot(
                     made,
                     (posed ? _models.AbsOrigin(entity.Index) : null) ?? StandsAt(entity),
-                    posed && entity.Projectile == ProjectileKind.Rocket ? _models.AttachmentPoint(entity.Index, tail) : null));
+                    posed && entity.Projectile == ProjectileKind.Rocket ? _models.AttachmentPoint(entity.Index, tail) : null)
+                {
+                    Points = posed && entity.EffectPoints is { Count: > 0 } points ? PointsNow(entity.Index, points) : null,
+                });
             }
             else if (posed && entity.FlameManager is { Effect: { } effect } flame)
             {
@@ -857,6 +860,22 @@ public sealed class BurstEffects
                 }
             }
         }
+    }
+
+    /// <summary>Where the attachments an entity's own effects follow are now, those that are posed (B1026).</summary>
+    private (int Attachment, ParticleControlPoint At)[] PointsNow(int entity, IReadOnlyList<int> attachments)
+    {
+        List<(int Attachment, ParticleControlPoint At)> placed = new(attachments.Count);
+
+        foreach (int attachment in attachments)
+        {
+            if (_models.AttachmentPoint(entity, attachment) is { } at)
+            {
+                placed.Add((attachment, at));
+            }
+        }
+
+        return [.. placed];
     }
 
     /// <summary>Every flame's points, tick by tick (B1023).</summary>
@@ -2964,7 +2983,7 @@ public sealed class BurstEffects
     {
         if (dispatch.Projectile is { } born)
         {
-            return then => (_drawn.ShotAt(then, dispatch.Entity, born) is { } was ? HeldBy(dispatch, was) : now, null);
+            return then => ((_drawn.ShotAt(then, dispatch.Entity, born) is { } was ? HeldBy(dispatch, was) : null) ?? now, null);
         }
 
         return dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
@@ -2978,8 +2997,19 @@ public sealed class BurstEffects
     /// ponytail: on a tick before the window, which poses nothing, an attachment's place is its projectile's origin. Of the trails on one,
     /// only the Air Strike's line has particles that live to show it; a flaming arrow's, on its `muzzle`, are gone by the landing.
     /// </remarks>
-    private static ParticleControlPoint HeldBy(SceneEffectDispatch dispatch, DrawnShot shot) =>
-        dispatch.DamageType == AttachPointFollow ? shot.Tail ?? shot.Stands : shot.Stands;
+    private ParticleControlPoint? HeldBy(SceneEffectDispatch dispatch, DrawnShot shot)
+    {
+        if (dispatch.DamageType != AttachPointFollow)
+        {
+            return shot.Stands;
+        }
+
+        // A building stands still, so on such a tick its attachment is better where it is now than at its feet: null.
+        return shot.PointAt(dispatch.Attachment) ?? shot.Tail ??
+            (_frame.Entities?.Get(dispatch.Entity) is { Projectile: ProjectileKind.None } still && still.Created == shot.Born
+                ? (ParticleControlPoint?)null
+                : shot.Stands);
+    }
 
     /// <summary>
     /// A projectile's effect: on it while it is there, and where it was last drawn once it is gone, as `CNewParticleEffect` keeps its last

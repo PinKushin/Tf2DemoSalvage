@@ -122,9 +122,29 @@ internal sealed class DrawnPlayerHistory
     }
 }
 
-/// <summary>Where one tick drew a projectile (B1025).</summary>
+/// <summary>Where one tick drew a projectile (B1025), or anything else whose own effects follow it (B1026).</summary>
 /// <param name="Born">When the client made it (`ClientEntity.Created`).</param>
 /// <param name="Stands">Its `GetAbsOrigin()` and the axes of its angles.</param>
 /// <param name="Tail">The attachment its trail hangs on, or null for a model without one, or one not posed on that tick.</param>
 internal readonly record struct DrawnShot(
-    (float CurTime, float X, float Y, float Z) Born, ParticleControlPoint Stands, ParticleControlPoint? Tail);
+    (float CurTime, float X, float Y, float Z) Born, ParticleControlPoint Stands, ParticleControlPoint? Tail)
+{
+    /// <summary>Where the attachments its own effects follow were (`ClientEntity.EffectPoints`); null for one with none, or not posed on that tick.</summary>
+    public (int Attachment, ParticleControlPoint At)[]? Points { get; init; }
+
+    /// <summary>Where one of those was; null for one not kept.</summary>
+    /// <param name="attachment">The attachment, one-based.</param>
+    /// <returns>Where, or null.</returns>
+    public ParticleControlPoint? PointAt(int attachment)
+    {
+        foreach ((int number, ParticleControlPoint at) in Points ?? [])
+        {
+            if (number == attachment)
+            {
+                return at;
+            }
+        }
+
+        return null;
+    }
+}

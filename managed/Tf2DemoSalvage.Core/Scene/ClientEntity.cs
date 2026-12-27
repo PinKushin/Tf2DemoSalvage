@@ -1124,6 +1124,15 @@ public sealed class ClientEntity
     /// <summary>What the projectile's tables send that its trail is chosen by (B1025).</summary>
     public ProjectileSent Shot { get; internal set; }
 
+    /// <summary>What it keeps of its model's own effects (B1026).</summary>
+    internal ModelEffectsState ModelEffects { get; set; }
+
+    /// <summary>
+    /// The attachments an effect its class or its model started on it follows, one-based, empty for one at its origin; null for no such effect. Where they are is kept,
+    /// as a projectile's place is, for the particles that outlive it and for a seek (B1026).
+    /// </summary>
+    public IReadOnlyList<int>? EffectPoints { get; internal set; }
+
     /// <summary>The particles its class started on it; null for no projectile (B1025).</summary>
     internal ProjectileTrails? Trails { get; set; }
 
