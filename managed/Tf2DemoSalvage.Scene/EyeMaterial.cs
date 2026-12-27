@@ -32,8 +32,9 @@ public enum EyeShader
 /// <param name="AmbientOcclusionColour"><c>$ambientocclcolor</c>, 0.33 grey unstated, sent raw (<c>c5</c>).</param>
 /// <param name="EyeballRadius"><c>$eyeballradius</c>, 0.5 unstated.</param>
 /// <param name="ParallaxStrength"><c>$parallaxstrength</c>, 0.25 unstated.</param>
-/// <param name="Forward">Teeth's <c>$forward</c> as the material states it, <c>[1 0 0]</c> unstated.</param>
-/// <param name="IllumFactor">Teeth's <c>$illumfactor</c>, 1 unstated.</param>
+/// <param name="Forward">Teeth's <c>$forward</c> as the material states it, zeros unstated: <c>Teeth</c>'s init sets
+/// <c>$intro</c> alone (<c>teeth.cpp:47-64</c>), and the material system zeroes what is still undefined (B1067).</param>
+/// <param name="IllumFactor">Teeth's <c>$illumfactor</c>, 0 unstated by the same rule.</param>
 /// <param name="RaytraceSphere">EyeRefract's <c>$raytracesphere</c>, the <c>RAYTRACESPHERE</c> combo; off unstated.</param>
 /// <param name="SphereTexKill"><c>$spheretexkillcombo</c> under the ray cast.</param>
 /// <param name="MouthShader">
@@ -49,16 +50,15 @@ public enum EyeShader
 /// (<c>teeth.cpp:88</c>, <c>params[BUMPMAP]->IsTexture()</c>), lit per pixel.
 /// </param>
 /// <param name="PhongExponent">
-/// Teeth's <c>$phongexponent</c>, the bump path's specular exponent (<c>teeth.cpp:247</c>); 0 takes it from the bump map's
-/// alpha (<c>teeth_bump_ps2x.fxc:70-71</c>). *Interpolated*: that an undefined parameter reads its declared default, 100
-/// (the material system that applies it is closed).
+/// Teeth's <c>$phongexponent</c>, the bump path's specular exponent (<c>teeth.cpp:247</c>); 0, which is also what
+/// a material that leaves it out has (B1067), takes it from the bump map's alpha (<c>teeth_bump_ps2x.fxc:70-71</c>).
 /// </param>
 /// <remarks>
 /// **The defaults are <c>InitParams_Eyes_Refract</c>'s** (<c>eye_refract_helper.cpp:43-87</c>, values in
 /// <c>eye_refract_helper.h:50-62</c>), which set each where the material leaves it undefined; the parameters' own
 /// declared defaults (<c>eye_refract.cpp:14-39</c>) differ for <c>$dilation</c>, <c>$ambientocclcolor</c> and
-/// <c>$eyeballradius</c>. *Interpolated:* that a declared default does not count as defined, so the helper's value is
-/// the one drawn — the material system that decides it is closed. Every TF2 eye states all three, so no TF2 eye depends on it.
+/// <c>$eyeballradius</c>. A declared default does not count as defined (B521), so the helper's value is
+/// the one drawn. Every TF2 eye states all three, so no TF2 eye depends on it.
 /// </remarks>
 public sealed record EyeMaterial(
     EyeShader Shader,
@@ -73,16 +73,13 @@ public sealed record EyeMaterial(
     float EyeballRadius = EyeMaterial.DefaultEyeballRadius,
     float ParallaxStrength = EyeMaterial.DefaultParallaxStrength,
     (float X, float Y, float Z) Forward = default,
-    float IllumFactor = 1f,
+    float IllumFactor = 0f,
     bool RaytraceSphere = false,
     bool SphereTexKill = false,
     bool MouthShader = false,
     MapTexture? BumpMap = null,
-    float PhongExponent = EyeMaterial.DefaultPhongExponent)
+    float PhongExponent = 0f)
 {
-    /// <summary>Teeth's <c>$phongexponent</c> as declared (<c>teeth.cpp:41</c>, "100").</summary>
-    public const float DefaultPhongExponent = 100f;
-
     /// <summary><c>kDefaultDilation</c>.</summary>
     public const float DefaultDilation = 0.5f;
 
@@ -130,7 +127,7 @@ public sealed record EyeMaterial(
 
         (float Red, float Green, float Blue) forward = material.Value("$forward") is not null
             ? material.Colour("$forward")
-            : (1f, 0f, 0f);
+            : (0f, 0f, 0f);
 
         return new EyeMaterial(
             shader,
@@ -147,7 +144,7 @@ public sealed record EyeMaterial(
             material.Number("$eyeballradius", DefaultEyeballRadius),
             material.Number("$parallaxstrength", DefaultParallaxStrength),
             (forward.Red, forward.Green, forward.Blue),
-            material.Number("$illumfactor", 1f),
+            material.Number("$illumfactor", 0f),
 
             // `kDefaultRaytraceSphere` and `kDefaultSphereTexKillCombo` are 0; the texkill combo is skipped without the ray
             // cast (`eye_refract_ps2x.fxc:32-33`).
@@ -155,6 +152,6 @@ public sealed record EyeMaterial(
             material.Number("$raytracesphere", 0f) != 0f && material.Number("$spheretexkillcombo", 0f) != 0f,
             string.Equals(material.Value("$clientshader"), "MouthShader", StringComparison.OrdinalIgnoreCase),
             shader == EyeShader.Teeth ? bump : null,
-            material.Number("$phongexponent", DefaultPhongExponent));
+            material.Number("$phongexponent", 0f));
     }
 }
