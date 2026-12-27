@@ -185,7 +185,82 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
 
         // `Simulate( frametime * cl_phys_timescale.GetFloat() )`.
         Simulate(frame with { FrameTime = frame.FrameTime * MapClientProps.Number("cl_phys_timescale", host.Entities?.ClientConVars) }, world);
+        StartEffects(host);
     }
+
+    /// <summary>The pieces and loose props whose own model lists effects, by index, each with what follows it (B1026).</summary>
+    /// <remarks>The dictionary itself: walked every frame, and an interface's enumerator is boxed.</remarks>
+    public Dictionary<int, ClientEntity> Effecting { get; } = [];
+
+    /// <summary>Every one of them, by index, and which it is of all ever made there.</summary>
+    private readonly Dictionary<int, int> _known = [];
+
+    /// <summary>What there was of them the last time they were looked through.</summary>
+    private (int Pieces, int Made, int Props) _looked;
+
+    /// <summary>
+    /// Each is a client entity of its own (`BreakModelCreateSingle`, `physpropclientside.cpp:707-805`; `InitializeAsClientEntity`), so its new model
+    /// starts the effects its file lists: a gib's trail of blood. They end with it.
+    /// </summary>
+    private void StartEffects(DemoHost host)
+    {
+        if (host.Entities is not { } entities || _looked == (Corpses.Changes, Props.EverMade, Props.Count))
+        {
+            return;
+        }
+
+        _looked = (Corpses.Changes, Props.EverMade, Props.Count);
+        HashSet<int> gone = [.. _known.Keys];
+
+        foreach (CorpseBody body in Corpses.Bodies.Values)
+        {
+            if (body is { Gib: true, Prop: not null })
+            {
+                Look(body.Entity, body.Made);
+            }
+        }
+
+        foreach (LooseProp prop in Props.Props)
+        {
+            Look(prop.Entity, prop.Number);
+        }
+
+        foreach (int entity in gone)
+        {
+            _known.Remove(entity);
+            End(entity);
+        }
+
+        void Look(int entity, int which)
+        {
+            gone.Remove(entity);
+            if ((_known.TryGetValue(entity, out int known) && known == which) || Standing(entity) is not { } stands)
+            {
+                return;
+            }
+
+            _known[entity] = which;
+            End(entity);
+            ScenePose at = stands.Pose;
+            if (entities.StartPiece(entity, stands.ModelPath, (host.CurTime, at.X, at.Y, at.Z), (at.Pitch, at.Yaw, at.Roll)) is { } piece)
+            {
+                Effecting[entity] = piece;
+            }
+        }
+
+        void End(int entity)
+        {
+            if (Effecting.Remove(entity, out ClientEntity? piece))
+            {
+                entities.EndPiece(piece);
+            }
+        }
+    }
+
+    /// <summary>Where one of them stands now; null for one that is gone.</summary>
+    /// <param name="entity">Its index.</param>
+    /// <returns>It, as it would be drawn.</returns>
+    public SceneProp? Standing(int entity) => Corpses.Bodies.GetValueOrDefault(entity)?.Standing() ?? Props.PropAt(entity);
 
     /// <summary>
     /// How many more `C_PhysPropClientside::CreateNew` makes (`physpropclientside.cpp:44-53`): `cl_phys_props_max` less every one there is, the map's own,

@@ -539,7 +539,7 @@ public sealed class ParticleEffects
             slot.WasDormant = running.Dormant;
 
             // **Undrawn, it follows the points it last had** — the caller could not place it this frame.
-            slot.Current = burst.Undrawn ? running.LastAt : burst.At;
+            slot.Current = burst.Undrawn || (burst.Unplaced && !rebuild) ? running.LastAt : burst.At;
 
             // Asked once, and only when there is a step to take: posing a model is not free. Caller code, so asked here.
             slot.Posed = slot.ReachedTo < wanted && !burst.Undrawn ? burst.Model?.Invoke() : null;
@@ -1829,6 +1829,12 @@ public sealed class ParticleEffects
     /// <summary>A view-model effect held for the main view's view-model pass; any other filed in the leaf system.</summary>
     private void FileOrHold(long key, ParticleEffect effect)
     {
+        // Neither in the frame it is made, whose `Simulate( 0.0f )` leaves it no box: `DrawModel` culls it by its distance (B1080).
+        if (!effect.HasBounds)
+        {
+            return;
+        }
+
         if (effect.MarkedViewModel || IsViewModelEffect(effect.System))
         {
             _viewModelKeys.Add(key);
@@ -2259,6 +2265,13 @@ public readonly record struct ParticleBurst(
     /// never built is not built undrawn: there is no point to replay it on.
     /// </summary>
     public bool Undrawn { get; init; }
+
+    /// <summary>
+    /// Whether its owner gives it no point this frame, out of the PVS or gone, while it is drawn on (`CNewParticleEffect::ShouldDraw`,
+    /// `particles_new.h:201`; B1026): one that runs keeps the point it last had, as the engine's keeps its control point, and one replayed by a
+    /// landing ends on <see cref="At"/>, the last its owner had on a tick the landing played.
+    /// </summary>
+    public bool Unplaced { get; init; }
 
     /// <summary>
     /// Whether the effect is removed, particles and all, the first frame it is no longer offered, rather than faded: an econ

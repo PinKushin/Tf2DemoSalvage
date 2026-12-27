@@ -60,7 +60,7 @@ public sealed class SpriteCardTintConformanceTests
             corner.Red.ShouldBe(MathF.Pow(106f / 255f, Power), 1e-6f);
             corner.Green.ShouldBe(MathF.Pow(141f / 255f, Power), 1e-6f);
             corner.Blue.ShouldBe(1f, 1e-6f);
-            corner.Alpha.ShouldBe(0.3f, 1e-6f, "gamma.w passes through");
+            corner.Alpha.ShouldBe(76f / 255f, 1e-6f, "gamma.w passes through, the byte of 0.3 (B1040)");
         }
     }
 
@@ -83,7 +83,7 @@ public sealed class SpriteCardTintConformanceTests
         foreach (DetailSpriteVertex corner in Built(gammaTint: true, new Vector3(10f, 20f, 32f), size))
         {
             corner.Green.ShouldBe(0.5f * MathF.Pow(141f / 255f, Power), 1e-6f);
-            corner.Alpha.ShouldBe(0.15f, 1e-6f);
+            corner.Alpha.ShouldBe(38f / 255f, 1e-6f);
         }
     }
 

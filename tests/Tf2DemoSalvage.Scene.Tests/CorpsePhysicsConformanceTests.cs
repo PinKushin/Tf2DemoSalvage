@@ -152,6 +152,30 @@ public sealed class CorpsePhysicsConformanceTests
     }
 
     /// <remarks>
+    /// `UpdateControlPoint` asks a gib's `bloodpoint` where the gib is (`particle_property.cpp:599-630`), its origin and angles its physics object's:
+    /// a trail that asked where it was thrown from hung there (B1026).
+    /// </remarks>
+    [Test]
+    public void AttachmentPoint_OnAThrownGib_IsWhereItsPhysicsObjectIs()
+    {
+        PropModels.ModelFrames bleeding = GibFrames() with
+        {
+            Skinned = null,
+            BakedBones = [[1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f]],
+            Attachments = [new StudioAttachment("bloodpoint", 0, 0, new float[] { 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f })],
+        };
+        CorpseStage stage = Stage(Gib(thrown: (400f, 0f, 0f), spin: (0f, 0f, 90f)), bleeding);
+
+        stage.Show(Later);
+
+        (Vector3 origin, _) = stage.Models.Corpses.Placements[9];
+        origin.X.ShouldBeGreaterThan(300f, "the control: thrown 400 in/s along x for a second");
+        ParticleControlPoint point = stage.Models.AttachmentPoint(9, 1).ShouldNotBeNull();
+        Vector3.Distance(point.At, origin).ShouldBeLessThan(1e-2f);
+        MathF.Abs(point.Forward.X).ShouldBeLessThan(0.999f, "the control: the spin turned it");
+    }
+
+    /// <remarks>
     /// **A piece leaves the environment the first frame it is no longer drawn** (`C_PhysPropClientside::ClientThink`, `physpropclientside.cpp:412-415`):
     /// its ten-second `fadetime` and one second's fade are 733.3 ticks of the client's clock, which a server pause from 200 to 300 holds. Kept past
     /// it, it would be there for corpses to strike. <see cref="RagdollProps.Fading"/> decides the drawing too.

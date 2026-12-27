@@ -80,6 +80,25 @@ internal sealed class DrawnPlayerHistory
         return found;
     }
 
+    /// <summary>Where the attachments an entity's own effects follow were on the last tick before this one that kept them; null for none.</summary>
+    /// <param name="tick">The tick being kept.</param>
+    /// <param name="entity">The entity.</param>
+    /// <param name="born">When the client made it.</param>
+    /// <returns>The points, not to be written.</returns>
+    public (int Attachment, ParticleControlPoint At)[]? PointsBefore(int tick, int entity, (float CurTime, float X, float Y, float Z) born)
+    {
+        // Nearly always the tick before: every frame that poses it keeps them, so the whole walk is a new entity's first frame.
+        for (int back = 1; back < _slots.Length; back++)
+        {
+            if (ShotAt(tick - back, entity, born)?.Points is { Length: > 0 } points)
+            {
+                return points;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>What <see cref="LastShot"/> found of each entity's last one gone.</summary>
     private readonly Dictionary<int, FoundShot> _last = [];
 
@@ -122,9 +141,35 @@ internal sealed class DrawnPlayerHistory
     }
 }
 
-/// <summary>Where one tick drew a projectile (B1025).</summary>
+/// <summary>Where one tick drew a projectile (B1025), or anything else whose own effects follow it (B1026).</summary>
 /// <param name="Born">When the client made it (`ClientEntity.Created`).</param>
 /// <param name="Stands">Its `GetAbsOrigin()` and the axes of its angles.</param>
 /// <param name="Tail">The attachment its trail hangs on, or null for a model without one, or one not posed on that tick.</param>
 internal readonly record struct DrawnShot(
-    (float CurTime, float X, float Y, float Z) Born, ParticleControlPoint Stands, ParticleControlPoint? Tail);
+    (float CurTime, float X, float Y, float Z) Born, ParticleControlPoint Stands, ParticleControlPoint? Tail)
+{
+    /// <summary>Where the attachments its own effects follow were (`ClientEntity.EffectPoints`); null for one with none, or not posed on that tick.</summary>
+    public (int Attachment, ParticleControlPoint At)[]? Points { get; init; }
+
+    /// <summary>Where one of those was; null for one not kept.</summary>
+    /// <param name="attachment">The attachment, one-based.</param>
+    /// <returns>Where, or null.</returns>
+    public ParticleControlPoint? PointAt(int attachment) => PointAt(Points ?? [], attachment);
+
+    /// <summary>Where one of these is; null for one not among them.</summary>
+    /// <param name="points">The points.</param>
+    /// <param name="attachment">The attachment, one-based.</param>
+    /// <returns>Where, or null.</returns>
+    public static ParticleControlPoint? PointAt((int Attachment, ParticleControlPoint At)[] points, int attachment)
+    {
+        foreach ((int number, ParticleControlPoint at) in points)
+        {
+            if (number == attachment)
+            {
+                return at;
+            }
+        }
+
+        return null;
+    }
+}

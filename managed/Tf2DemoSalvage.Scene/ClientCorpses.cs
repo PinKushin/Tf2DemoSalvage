@@ -131,6 +131,9 @@ public sealed class ClientCorpses
 
     private readonly Dictionary<int, (int Tick, int Contacts, Vector3 At)> _fell = [];
 
+    /// <summary>Counts each one put in the environment and each taken out.</summary>
+    internal int Changes { get; private set; }
+
     /// <summary>How many are there, those still in their death animation too.</summary>
     public int Count => _bodies.Count;
 
@@ -140,6 +143,7 @@ public sealed class ClientCorpses
     /// <summary>Forgets all, for a new environment: those there now are made again.</summary>
     internal void Clear()
     {
+        Changes++;
         _bodies.Clear();
         _fell.Clear();
         _refused.Clear();
@@ -255,6 +259,9 @@ public sealed class ClientCorpses
             if (body.Waiting is { } waiting)
             {
                 Begin(frame, bodies, world, body, waiting);
+
+                // One whose death animation still plays waits on, and is no change.
+                Changes += body.Waiting is null ? 1 : 0;
             }
         }
     }
@@ -420,6 +427,7 @@ public sealed class ClientCorpses
     {
         if (_bodies.Remove(entity, out CorpseBody? gone))
         {
+            Changes++;
             gone.Ragdoll?.Destroy();
         }
     }

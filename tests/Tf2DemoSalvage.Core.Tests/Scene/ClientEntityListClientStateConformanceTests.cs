@@ -58,6 +58,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_ownSmacks", // and its melee landings, likewise
         "_ownSyringes", // the frame's syringes of his, made by the shells the same frame (B1032)
         "_fireballs", // and the fireballs whose think asked for theirs
+        "_nearMisses", // and the projectiles whose think passed him by (B1034)
         "<PredictionTickCount>k__BackingField", // that pass's own clock
         "_fired", // the frame's animation events, forgotten as the next frame begins
         "_brokenGuitars", // the same frame's broken guitars
