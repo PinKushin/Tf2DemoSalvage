@@ -285,7 +285,7 @@ public sealed class DemoPlaybackConformanceTests
         double time = host.TimeOntoWholeTick(frame, 0.000001);
         host.RunFrame(time);
 
-        time.Equals(frame).ShouldBe(!moved);
+        (BitConverter.DoubleToInt64Bits(time) != BitConverter.DoubleToInt64Bits(frame)).ShouldBe(moved);
         Math.Abs(time - frame).ShouldBeLessThan(0.000001);
         host.HostTickCount.ShouldBe(offTick < -0.000001 ? 1 : 2);
     }
