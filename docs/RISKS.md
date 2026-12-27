@@ -51801,6 +51801,7 @@ throughout, below where the runtime turns to full collections. No full collectio
 
 **Now** how far a voice is kept behind the paint is one number (`AudioOutput.VoiceWait`): none in a movie, a block on the speaker, five with the paint's
 thread. When it changes, as a movie begins or ends or `snd_mix_async` turns, every voice that speaks is brought to it (`MoveVoices`).
+The milliseconds here are *arithmetic*, blocks of 512 at 44,100, and none was measured.
 - *Less*, a movie's start or the thread's end: its source is moved on by the difference, 58 ms with the thread and 12 without. That much of his speech is not in
   the file, as what the speaker had yet to play is not either.
 - *More*, the thread's start or a movie's end: moving it on would make it worse, as it has read no further than it had, so it waits the difference once, a pause
