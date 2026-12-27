@@ -21,3 +21,6 @@ The world pass takes 0.02 ms more. The frame's mean moves more between two runs 
 | wall at the right, 1120,80 to 1280,370 | 1.43 | 1.60 | 0.96 |
 
 **The goldens of `cp_granary`**, which are TF2's own pictures: the worst of twelve regions, in luma, limit 1.0. HDR off 0.70 without and 0.71 with the filter; HDR on 0.68 both ways. By tiles of 40 pixels the mean difference falls from 0.489 to 0.470 and from 0.572 to 0.558.
+
+**Through their own tests, with the filter on**: `GoldenImageUiTests` and `HudGoldenImageUiTests`, 10 passed. `LakesideSun_AtHdrLevel2WithBloom_MatchesTf2sBrightAreaAndFalloff`, explicit and red since D219, is red, and not by this: the same picture with the
+filter off differs by 0.02 levels on average, by no pixel more than 24. It is further off than on 2026-10-15: luma of 250 and more covers 0.46 percent of the picture, 1.56 then, and 2.39 in TF2. *Not known*: what darkened it in between.
