@@ -12757,8 +12757,10 @@ themselves up, especially if they are working on c"*. C: had 6.5 GB left of 931.
   commit is in `main` and it holds nothing uncommitted, untracked or unknown. The gate starts it, so nobody has to remember. It touches no branch and none of T3's own, takes the link to the
   shared demos off before it removes a worktree, and never removes one whose demos are a real folder. One kept on purpose is locked: `git worktree lock`.
 - Whoever makes a worktree ends it when the work is merged or dropped: build output first, then the worktree under the same checks.
-- A new worktree goes on `F:` (`git worktree add F:/wt-<name>`), and large output on `F:` or `D:`. The harness's own agent worktrees follow the main checkout, which is on C:; moving that is
-  a change of its own, put to the owner and not done.
+- A new worktree goes on `F:` (`git worktree add F:/wt-<name>`), and large output on `F:` or `D:`. `tf2-worktree-off-c.ps1` refuses one on C: (the owner, shown the draft: *"you got my ok to
+  instal the hook"*).
+- **The main checkout moves to `F:\source\repos` too**, since the harness's own agent worktrees follow it. The owner, asked: *"yes i want that, i meant to do that ages ago"*. Not done yet: it
+  waits for a moment when no agent and no run is using it.
 
 ## D303 — an old demo's lost models: today's by default, and a user's own old TF2 folder if they ask for it (2026-12-26)
 
