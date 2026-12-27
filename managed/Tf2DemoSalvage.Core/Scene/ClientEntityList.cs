@@ -679,6 +679,14 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 }
             }
 
+            if (created && string.Equals(entity.ClassName, "CTFAmmoPack", StringComparison.Ordinal))
+            {
+                // `C_TFAmmoPack::OnDataChanged` (`c_tf_ammo_pack.cpp:82-88`): where it is, once, as if 0.15 seconds ago (B1089).
+                InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+                origin.ClearHistory();
+                origin.AddToHead(LastSimulationChangeTime(entity, curtime) - 0.15f, entity.Origin, flushNewer: false);
+            }
+
             entity.DataChangeEventQueued = false;
             entity.DataChangeEventCreated = false;
         }

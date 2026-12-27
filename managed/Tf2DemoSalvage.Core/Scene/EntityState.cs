@@ -78,6 +78,10 @@ public sealed partial class EntityState
             // that never sends it.
             ["DT_WeaponMinigun"] = ["m_iWeaponState"],
 
+            // Their own angles, a number each, and a turning brush's own simulation time (B1089).
+            ["DT_AmmoPack"] = [$"{AnglesProperty}[0]", $"{AnglesProperty}[1]", $"{AnglesProperty}[2]"],
+            ["DT_FuncRotating"] = [$"{AnglesProperty}[0]", $"{AnglesProperty}[1]", $"{AnglesProperty}[2]", SimulationTimeProperty],
+
             // The chamber's two tube numbers (B348), which say both where it is and whether it is
             // turning. Listed for the same reason as the line above.
             ["DT_WeaponGrenadeLauncher"] = ["m_iCurrentTube", "m_iGoalTube"],
@@ -1010,6 +1014,9 @@ public sealed partial class EntityState
     /// <summary>`m_flSimulationTime`'s key.</summary>
     internal const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
 
+    /// <summary>The same of a rotating brush, which leaves the base's out and sends its own (`bmodels.cpp:590`, `:597`), B1089.</summary>
+    internal const string RotatingSimulationTimeKey = $"DT_FuncRotating.{SimulationTimeProperty}";
+
     /// <summary>`m_iNextMeleeCrit`'s key (`DT_TFPlayerShared`, `tf_player_shared.cpp:380`).</summary>
     internal const string NextMeleeCritKey = "DT_TFPlayerShared.m_iNextMeleeCrit";
 
@@ -1159,6 +1166,8 @@ public sealed partial class EntityState
     private static readonly PropertyBag.KeyFilter OverlayKeys = new(key => PathTail(key, "m_AnimOverlay") is not null);
 
     private static readonly PropertyBag.KeyFilter AnglesKeys = new(key => key.EndsWith($".{AnglesProperty}", StringComparison.Ordinal));
+
+    private static readonly PropertyBag.KeyFilter SplitAnglesKeys = new(key => key.Contains($".{AnglesProperty}[", StringComparison.Ordinal));
 
     /// <summary>Every pose parameter this entity sent, normalised, in the model's own order.</summary>
     /// <returns>Empty when the entity sends none, which is what a player does.</returns>
@@ -1407,7 +1416,7 @@ public sealed partial class EntityState
         SimulationTimeWritten = _simulationTimeWritten;
         AnimationTimeWritten = _animTimeWritten;
 
-        if (_simulationTimeWritten && TickFromOffset(Integer(SimulationTimeKey), tick) is { } simulated)
+        if (_simulationTimeWritten && TickFromOffset(Integer(SimulationTimeKey) ?? Integer(RotatingSimulationTimeKey), tick) is { } simulated)
         {
             SimulatedAtTick = simulated;
         }
@@ -2932,7 +2941,32 @@ public sealed partial class EntityState
             _properties.TryGetValue(declaring, out PropertyValue found) &&
             found.Kind == PropertyValueKind.Vector
                 ? found.AsVector
-                : null;
+                : SplitAngles();
+    }
+
+    /// <summary>
+    /// The same, sent as `m_angRotation[0]` to `[2]` (B1089): a dropped ammo box and a rotating brush, which leave the base's out
+    /// (`tf_ammo_pack.cpp:25-28`, `bmodels.cpp:588-595`), in every schema seen from 2010's build 4231 on; the older ones send one vector.
+    /// </summary>
+    /// <returns>The rotation, a number not sent yet at the new object's 0; null when none was.</returns>
+    private (float Pitch, float Yaw, float Roll)? SplitAngles()
+    {
+        (float Pitch, float Yaw, float Roll)? angles = null;
+        foreach ((string key, PropertyValue value) in _properties.Matching(SplitAnglesKeys))
+        {
+            if (value.Kind == PropertyValueKind.Float)
+            {
+                (float pitch, float yaw, float roll) = angles ?? default;
+                angles = key[^2] switch
+                {
+                    '0' => (value.AsFloat, yaw, roll),
+                    '1' => (pitch, value.AsFloat, roll),
+                    _ => (pitch, yaw, value.AsFloat),
+                };
+            }
+        }
+
+        return angles;
     }
 
     /// <summary>Which animation the entity is playing.</summary>
@@ -3733,7 +3767,8 @@ public sealed partial class EntityState
     {
         _properties.Set(key, value, ++_sequence);
         Version++;
-        _simulationTimeWritten |= string.Equals(key, SimulationTimeKey, StringComparison.Ordinal);
+        _simulationTimeWritten |= string.Equals(key, SimulationTimeKey, StringComparison.Ordinal) ||
+            string.Equals(key, RotatingSimulationTimeKey, StringComparison.Ordinal);
         _animTimeWritten |= string.Equals(key, AnimTimeKey, StringComparison.Ordinal);
 
         // Both lists' keys, and their length props, run through this component.

@@ -584,6 +584,40 @@ public sealed class EntityStateTableTests
         prop.Angles().ShouldBe((0f, 90f, 0f));
     }
 
+    /// <summary>
+    /// The classes that leave `DT_BaseEntity`'s rotation out and send it as three numbers of their own (B1089): `CTFAmmoPack`
+    /// (`tf_ammo_pack.cpp:25-28`) and `CFuncRotating` (`bmodels.cpp:588-595`), into `m_angNetworkAngles[0]` to `[2]`
+    /// (`c_tf_ammo_pack.cpp:19-21`, `c_func_rotating.cpp:31-33`). A number not sent yet is the new object's 0.
+    /// </summary>
+    [TestCase("DT_AmmoPack", 3)]
+    [TestCase("DT_FuncRotating", 3)]
+    [TestCase("DT_AmmoPack", 2)]
+    public void Angles_SentAsThreeNumbers_AreOneRotation(string table, int sent)
+    {
+        float[] angles = [10f, 200f, 30f];
+        EntityStateTable packs = new(EntityBaselines.None);
+        packs.Apply(Entity(5, EntityUpdateType.Enter,
+            [.. Enumerable.Range(0, sent).Select(axis => Property(table, $"m_angRotation[{axis}]", PropertyValue.FromFloat(angles[axis])))]));
+
+        packs.TryGet(5, out EntityState? pack).ShouldBeTrue();
+        pack.Angles().ShouldBe((10f, 200f, sent > 2 ? 30f : 0f));
+    }
+
+    /// <summary>A later packet names only the number that changed, and the others stand.</summary>
+    [Test]
+    public void Angles_WhenOneOfThreeNumbersChanges_KeepsTheOthers()
+    {
+        EntityStateTable packs = new(EntityBaselines.None);
+        packs.Apply(Entity(5, EntityUpdateType.Enter,
+            Property("DT_AmmoPack", "m_angRotation[0]", PropertyValue.FromFloat(10f)),
+            Property("DT_AmmoPack", "m_angRotation[1]", PropertyValue.FromFloat(200f)),
+            Property("DT_AmmoPack", "m_angRotation[2]", PropertyValue.FromFloat(30f))));
+        packs.Apply(Entity(5, EntityUpdateType.Delta, Property("DT_AmmoPack", "m_angRotation[1]", PropertyValue.FromFloat(210f))));
+
+        packs.TryGet(5, out EntityState? pack).ShouldBeTrue();
+        pack.Angles().ShouldBe((10f, 210f, 30f));
+    }
+
     [Test]
     public void EntityState_TheLaunchEra_SendsOriginAsOneVector()
     {
