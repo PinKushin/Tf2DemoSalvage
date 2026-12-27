@@ -324,6 +324,13 @@ public sealed class RecorderPrediction
                 return null;
             }
 
+            // His weapons run after his move (`RunCommand`, `prediction.cpp:925-961`), and here after every move: a shot that pushed him
+            // is known from its command, and the moves after it start from there (B947).
+            if (host.KnockedBackBy(command.Sequence))
+            {
+                KnockBack(ref player, new Vector3(command.Command.Pitch, command.Command.Yaw, command.Command.Roll));
+            }
+
             PredictedCommand ran = new(
                 tickBase, (player.Origin.X, player.Origin.Y, player.Origin.Z), command.Sequence,
                 (player.Velocity.X, player.Velocity.Y, player.Velocity.Z), command.Command, paused[index])
@@ -343,6 +350,18 @@ public sealed class RecorderPrediction
         own.StunNeedsFadeOut = player.StunNeedsFadeOut;
 
         return new PredictedMotion((player.Velocity.X, player.Velocity.Y, player.Velocity.Z), player.OnGround);
+    }
+
+    /// <summary><see cref="ScattergunKnockback"/> on the mover: his velocity, the ground he no longer has, and the stun.</summary>
+    private static void KnockBack(ref PredictedPlayer player, Vector3 angles)
+    {
+        player.Velocity = ScattergunKnockback.Push(player.Velocity, angles);
+        player.OnGround = false;
+        (PlayerConditions Conditions, int Index, (float ExpireTime, int Amount, int Flags) Active) stun = ScattergunKnockback.Stun(
+            player.Conditions, player.StunActive ? 0 : -1, (player.StunExpireTime, player.StunAmount, player.ActiveStunFlags), player.CurTime);
+        player.Conditions = stun.Conditions;
+        player.StunActive = stun.Index >= 0;
+        (player.StunExpireTime, player.StunAmount, player.ActiveStunFlags) = stun.Active;
     }
 
     /// <summary>

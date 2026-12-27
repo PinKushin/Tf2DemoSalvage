@@ -342,13 +342,18 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// `m_iFOV`, predicted and sent (`c_baseplayer.cpp:365`): the zoom a rifle sets, 0 for his default. *Not held:* `m_iFOVStart` and
 /// `m_flFOVTime`, which only the view's lerp reads, and that reads the packet's (B947).
 /// </param>
+/// <param name="StunIndex">`m_Shared.m_iStunIndex`, predicted and sent (`tf_player_shared.cpp:480`): -1 for no active stun.</param>
 public record struct PlayerSent(
     float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default,
-    PlayerConditions Conditions = default, int Fov = 0);
+    PlayerConditions Conditions = default, int Fov = 0, int StunIndex = -1);
 
 /// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
 /// <param name="Buttons">`m_nButtons`.</param>
 /// <param name="ButtonLast">`m_afButtonLast`.</param>
 /// <param name="ButtonPressed">`m_afButtonPressed`.</param>
 /// <param name="ButtonReleased">`m_afButtonReleased`.</param>
-public record struct PlayerHeld(int Buttons, int ButtonLast, int ButtonPressed, int ButtonReleased);
+/// <param name="ScattergunJump">
+/// `m_Shared.m_bScattergunJump`, predicted and not sent (`tf_player_shared.cpp:481`): the Force-A-Nature has pushed him since he last
+/// stood on the ground (`tf_gamemovement.cpp:2957`).
+/// </param>
+public record struct PlayerHeld(int Buttons, int ButtonLast, int ButtonPressed, int ButtonReleased, bool ScattergunJump = false);

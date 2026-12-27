@@ -1758,7 +1758,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         if (frame is { Commands.Count: > 0 } predicted)
         {
-            Perform(local, predicted, skip, tickCount);
+            Perform(local, predicted, skip, tickCount, () => predict is null ? LocalPrediction?.Invoke(tick, Input, this) : predict());
         }
 
         // "Overwrite predicted angles with the actual view angles" (`:1790-1791`), whether or not a command ran.
@@ -1769,8 +1769,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// `PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>, at <paramref name="tickCount"/>,
     /// the `gpGlobals->tickcount` his simulation guard compares, which prediction never changes.
     /// </summary>
-    private void Perform(ClientEntity local, PredictedFrame predicted, int skip, int tickCount)
+    private void Perform(ClientEntity local, PredictedFrame first, int skip, int tickCount, Func<PredictedFrame?> move)
     {
+        PredictedFrame predicted = first;
+        _knockbacks.RemoveAll(sequence => sequence <= LastCommandAck);
+
         // Before he is predictable his command reaches him only through a predictable carried on him: its
         // `PhysicsSimulate` simulates its move parent first (`physics_main_shared.cpp:1794-1797`), and his
         // `m_nSimulationTick` guard (`c_baseplayer.cpp:2351-2355`), which `RunSimulation` resets only on predictables
@@ -1822,30 +1825,40 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 // restored state. Before he is predictable that holds only for the first command to reach him; a later
                 // one (a later tick in the same window, with a skip) runs from where the earlier left him. Movement run on
                 // the host replaces the recorded result with group G step 3b+3c, before group G merges.
-                (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
-                (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]) = command.Origin;
-                local.Velocity[0] = command.Velocity.X;
-                local.Velocity[1] = command.Velocity.Y;
-                local.Velocity[2] = command.Velocity.Z;
-
-                // The move's `SetGroundEntity` into the predicted `m_hGroundEntity` (`c_baseplayer.cpp:405`).
-                if (command.OnGround is { } grounded)
-                {
-                    local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
-                }
+                Moved(local, command);
 
                 // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its
                 // effects only the first time it is predicted (`:1208`, `:1632`, `:1675`).
-                bool first = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
-                if (first)
+                bool firstTime = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
+                if (firstTime)
                 {
                     TurnHeldBarrel(local, command);
                 }
 
-                CommandSimulation?.Invoke(this, command, first);
+                _knocked = false;
+                CommandSimulation?.Invoke(this, command, firstTime);
+
+                // The moves were made before the shot, so one that pushed him, or no longer does, makes them again from there.
+                if (command.Sequence is { } shot && _knocked != _knockbacks.Contains(shot))
+                {
+                    if (_knocked)
+                    {
+                        _knockbacks.Add(shot);
+                    }
+                    else
+                    {
+                        _knockbacks.Remove(shot);
+                    }
+
+                    if (MoveAgain(move) is { } again && again.Commands.Count == predicted.Commands.Count)
+                    {
+                        predicted = again;
+                        Moved(local, predicted.Commands[index]);
+                    }
+                }
 
                 // `PlayStepSound` plays in prediction only `IsFirstTimePredicted` (`baseplayer_shared.cpp:673-676`).
-                if (first && command.Landing is not null)
+                if (firstTime && command.Landing is not null)
                 {
                     _landings.Add(command);
                 }
@@ -1902,6 +1915,65 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
         }
     }
+
+    /// <summary>What a command's move left on him: both origins, his velocity and his ground.</summary>
+    private static void Moved(ClientEntity local, PredictedCommand command)
+    {
+        (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
+        (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]) = command.Origin;
+        local.Velocity[0] = command.Velocity.X;
+        local.Velocity[1] = command.Velocity.Y;
+        local.Velocity[2] = command.Velocity.Z;
+
+        // The move's `SetGroundEntity` into the predicted `m_hGroundEntity` (`c_baseplayer.cpp:405`).
+        if (command.OnGround is { } grounded)
+        {
+            local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
+        }
+    }
+
+    /// <summary>
+    /// The outstanding moves made again, with <see cref="KnockedBackBy"/> answering as it does now. They start from the packet's state,
+    /// so every predictable is given that for the asking and its own back after.
+    /// </summary>
+    private PredictedFrame? MoveAgain(Func<PredictedFrame?> move)
+    {
+        List<(ClientEntity Entity, PredictedSlot Now)> held = [];
+        foreach (ClientEntity entity in All)
+        {
+            if (entity.Predictable)
+            {
+                held.Add((entity, entity.SavePredictedSlot()));
+            }
+        }
+
+        RestorePredictedFrame(-1);
+        PredictedFrame? again = move();
+        foreach ((ClientEntity entity, PredictedSlot now) in held)
+        {
+            entity.RestorePredicted(now, PredictionCopy.Everything);
+        }
+
+        return again;
+    }
+
+    /// <summary>
+    /// The outstanding commands whose shot pushed the local player, a Force-A-Nature's (`tf_weapon_shotgun.cpp:317-361`, B947). His
+    /// weapons run after all of his moves here, where the engine alternates them, so the moves read this; kept until acknowledged,
+    /// as a skipped command's weapon does not run again to say so.
+    /// </summary>
+    private readonly List<int> _knockbacks = [];
+
+    /// <summary>Whether the command running now has pushed him.</summary>
+    private bool _knocked;
+
+    /// <summary>The running command's shot pushes the local player, so his moves are made again from it.</summary>
+    public void KnockBack() => _knocked = true;
+
+    /// <summary>Whether an outstanding command's shot pushed him.</summary>
+    /// <param name="sequence">The command.</param>
+    /// <returns>Whether it did.</returns>
+    public bool KnockedBackBy(int sequence) => _knockbacks.Contains(sequence);
 
     /// <summary>`SetLocalAngles` on <paramref name="entity"/>'s `m_angRotation`.</summary>
     private static void SetLocalAngles(ClientEntity entity, (float Pitch, float Yaw, float Roll) angles) =>

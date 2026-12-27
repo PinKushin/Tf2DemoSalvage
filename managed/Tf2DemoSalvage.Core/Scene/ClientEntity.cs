@@ -646,7 +646,11 @@ public sealed class ClientEntity
     public int StunFlags { get; set; }
 
     /// <summary>`m_Shared.m_iStunIndex`: −1 until sent (`tf_player_shared.cpp:1025`); `GetActiveStunInfo()` is non-null at zero or above.</summary>
-    public int StunIndex { get; set; } = -1;
+    public int StunIndex
+    {
+        get => _player.StunIndex;
+        set => _player.StunIndex = value;
+    }
 
     /// <summary>`m_flTauntYaw`, 0 when unsent.</summary>
     public float TauntYaw { get; set; }
@@ -951,7 +955,7 @@ public sealed class ClientEntity
 
     private WeaponSent _weapon;
     private WeaponHeld _weaponLocal;
-    private PlayerSent _player;
+    private PlayerSent _player = new(0f, default);
     private PlayerHeld _playerLocal;
 
     /// <summary>A TF weapon's networked predicted fields (B862).</summary>

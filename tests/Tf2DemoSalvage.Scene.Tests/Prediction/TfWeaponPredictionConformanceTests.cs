@@ -2129,21 +2129,73 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// `CTFScatterGun::FireBullet` with `set_scattergun_has_knockback` pushes an airborne firer back and stuns him
-    /// (`tf_weapon_shotgun.cpp:317-361`), on the client too; not ported, so the shot refuses and nothing moves. The control:
-    /// without the attribute it fires, one shell gone.
+    /// `CTFScatterGun::FireBullet` with `set_scattergun_has_knockback` (`tf_weapon_shotgun.cpp:317-361`) shoots, and pushes and stuns the
+    /// firer the first time since he left the ground: not from it, not twice in one jump, not without the attribute. The stun is 0.3
+    /// of forward movement, `TF_STUN_MOVEMENT | TF_STUN_MOVEMENT_FORWARD_ONLY`, 5.
     /// </summary>
-    [TestCase(1f, 2)]
-    [TestCase(0f, 1)]
-    public void Run_AScattergunWithKnockbackFiring_Refuses(float knockback, int clip)
+    [TestCase(1f, false, false, true)]
+    [TestCase(1f, true, false, false)]
+    [TestCase(1f, false, true, false)]
+    [TestCase(0f, false, false, false)]
+    public void Run_AScattergunWithKnockbackFiring_PushesHimOnceAJump(float knockback, bool grounded, bool pushed, bool pushes)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFScatterGun", reloadsSingly: true);
-        weapon.Weapon = weapon.Weapon with { ReloadMode = 1 };
+        player.GroundEntity = grounded ? 0 : null;
+        player.PlayerLocal = player.PlayerLocal with { ScattergunJump = pushed };
         AttributeHooks hooks = OwnAttribute(player, "set_scattergun_has_knockback", knockback);
 
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack), firstTime: true);
 
-        weapon.Weapon.Clip1.ShouldBe(clip);
+        (weapon.Weapon.Clip1, list.OwnShots.Count).ShouldBe((1, 1));
+        (player.PlayerLocal.ScattergunJump, player.Conditions.Has(PlayerConditions.Stunned), player.StunIndex).ShouldBe((pushes || pushed, pushes, pushes ? 0 : -1));
+        player.ActiveStun.ShouldBe(pushes ? (10.3f, 255, 5) : default);
+    }
+
+    /// <summary>A knockback gun's shot in a round's freeze spends its shell and fires nothing (`tf_weapon_shotgun.cpp:327-329`).</summary>
+    [Test]
+    public void Run_AScattergunWithKnockbackInAFreeze_FiresNoBullet()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFScatterGun", reloadsSingly: true);
+        list.GameRules = new GameRulesState(3, 0, false);
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "set_scattergun_has_knockback", 1f), items: null)
+            .Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, list.OwnShots.Count, player.Conditions.Has(PlayerConditions.Stunned)).ShouldBe((1, 0, false));
+    }
+
+    /// <summary>
+    /// The push (`tf_weapon_shotgun.cpp:343-356`): whatever he had along his view becomes 300 backward, the rest stays, and 50 goes up.
+    /// Level and facing +x, (400, 30, -20) leaves at (-300, 30, 30); looking straight down, at (400, 30, 300 + 50).
+    /// </summary>
+    [TestCase(0f, -300f, 30f, 30f)]
+    [TestCase(90f, 400f, 30f, 350f)]
+    public void Push_AlongTheView_LeavesThreeHundredBackward(float pitch, float x, float y, float z)
+    {
+        System.Numerics.Vector3 velocity = ScattergunKnockback.Push(new System.Numerics.Vector3(400f, 30f, -20f), new System.Numerics.Vector3(pitch, 0f, 0f));
+
+        velocity.X.ShouldBe(x, 0.001f);
+        velocity.Y.ShouldBe(y, 0.001f);
+        velocity.Z.ShouldBe(z, 0.001f);
+    }
+
+    /// <summary>
+    /// `StunPlayer` on the client (`tf_player_shared.cpp:9766-9933`): Bonk is immune; an equal stun outlasting this one is kept and one
+    /// ending sooner replaced; an active stun whose condition was taken off ends.
+    /// </summary>
+    [TestCase(PlayerConditions.Phase, -1, 0f, 0, -1, 0f, false)]
+    [TestCase(PlayerConditions.Stunned, 0, 11f, 255, 0, 11f, true)]
+    [TestCase(PlayerConditions.Stunned, 0, 10.1f, 255, 0, 10.3f, true)]
+    [TestCase(PlayerConditions.Stunned, 0, 11f, 100, 0, 10.3f, true)]
+    [TestCase(PlayerConditions.EnergyBuff, 0, 11f, 100, -1, 11f, false)]
+    public void Stun_WithAnotherAlready_KeepsTheOneTheEngineKeeps(
+        int condition, int index, float expires, int amount, int indexAfter, float expiresAfter, bool stunned)
+    {
+        PlayerConditions conditions = default(PlayerConditions).With(condition, set: true);
+
+        (PlayerConditions after, int now, (float ExpireTime, int Amount, int Flags) active) = ScattergunKnockback.Stun(conditions, index, (expires, amount, 1), 10f);
+
+        (after.Has(PlayerConditions.Stunned), now, active.ExpireTime).ShouldBe((stunned, indexAfter, expiresAfter));
     }
 
     /// <summary>

@@ -193,6 +193,53 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// A shot that pushes him (`CTFScatterGun::FireBullet`, `tf_weapon_shotgun.cpp:317-361`, B947) changes the moves after it, which the
+    /// engine makes after his weapons and this port before. The moves are asked for again, from the packet's state, and the commands
+    /// from it on take the new ones: 11 pushes him, so he ends at 12's 900 and not its 200. The next frame skips 11, whose weapon
+    /// says nothing, and its moves still know. Once 11 is acknowledged they no longer do.
+    /// </summary>
+    [Test]
+    public void RunPrediction_AShotThatPushesHim_MakesTheLaterMovesAgain()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(10, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        List<float> asked = [];
+        PredictedFrame Moves()
+        {
+            asked.Add(entity.Origin[0]);
+            bool pushed = list.KnockedBackBy(11);
+            return new PredictedFrame(
+            [
+                new PredictedCommand(100, (100f, 0f, 0f), 11, (pushed ? -300f : 5f, 0f, 0f)),
+                new PredictedCommand(101, (pushed ? 900f : 200f, 0f, 0f), 12),
+            ]);
+        }
+
+        List<float> velocities = [];
+        list.CommandSimulation = (host, command, _) =>
+        {
+            velocities.Add(host.Get(Local)!.Velocity[0]);
+            if (command.Sequence == 11)
+            {
+                host.KnockBack();
+            }
+        };
+
+        list.RunPrediction(Moves);
+        (entity.Origin[0], asked.Count).ShouldBe((900f, 2));
+        asked.ShouldBe([0f, 0f]);
+        velocities.ShouldBe([5f, 0f]);
+
+        list.RunPrediction(Moves);
+        (entity.Origin[0], list.KnockedBackBy(11)).ShouldBe((900f, true));
+
+        list.PostNetworkDataReceived(11, (100f, 0f, 0f), (-300f, 0f, 0f), 101);
+        list.RunPrediction(Moves);
+        list.KnockedBackBy(11).ShouldBeFalse();
+    }
+
+    /// <summary>
     /// `CPrediction::PostNetworkDataReceived` and the next `_Update` (B862; `prediction.cpp:415-560`, `:1495-1553`). A frame
     /// predicts commands 10 and 11, leaving x = 100 and 200 at velocity 5. A packet then acknowledges command 10 with the
     /// networked state given here and a tick base of 101, and the next frame predicts 11 and 12. Where any component of the

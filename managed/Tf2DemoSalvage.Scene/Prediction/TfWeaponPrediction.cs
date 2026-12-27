@@ -24,10 +24,9 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// for a spy, an engineer with a building of his in reach or a demoman with a shield and no sticky launcher, an off-hand or passive weapon, an inspect, metal
 /// ammo, an automatic weapon (`auto_fires_full_clip`, `auto_fires_when_full`, `can_overload`), `last_shot_crits`, an
 /// activity outside the shared list, an animation through a transition sequence, a weapon class outside
-/// <see cref="Supported"/>; and in a shot, a projectile other than a bullet or a rocket, a scattergun's knockback
-/// (`set_scattergun_has_knockback`, B947), a disguise the shot removes, `OnAttack`'s mark for death, and the two health-scaled attributes
+/// <see cref="Supported"/>; and in a shot, a projectile other than a bullet or a rocket, and the two health-scaled attributes
 /// (`mult_postfiredelay_with_reduced_health`, `mult_crit_when_health_is_below_percent`), whose `HealthFraction` the list does
-/// not hold; for a melee weapon, `self_mark_for_death` and a swing that ends a demoman's charge (`EndClassSpecialSkill`).
+/// not hold. B947 (`docs/RISKS.md`) keeps the list of what is left and why.
 /// </para>
 /// <para>
 /// **A swing is `CTFWeaponBaseMelee`'s weapon state (layer 4):** `Swing`'s times and view model animation, the melee crit
@@ -265,6 +264,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         int changed = buttons.ButtonLast ^ buttons.Buttons;
         buttons.ButtonPressed = changed & buttons.Buttons;
         buttons.ButtonReleased = changed & ~buttons.Buttons;
+
+        // His move, before any weapon, forgets the Force-A-Nature's push as it finds the ground (`tf_gamemovement.cpp:2950-2957`).
+        buttons.ScattergunJump &= player.GroundEntity is null;
 
         // `gpGlobals->frametime` as the command runs: 0 when it ran paused (`prediction.cpp:895`, B949).
         float frameTime = command.Paused ? 0f : list.IntervalPerTick;
@@ -3268,14 +3270,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            // `CTFScatterGun::FireBullet` with `set_scattergun_has_knockback` pushes an airborne firer back, stuns him and sets
-            // `m_bScattergunJump` (`tf_weapon_shotgun.cpp:317-361`), on the client too: not ported (B947).
-            if (projectile == ProjectileBullet && ScatterGuns.Contains(_className) &&
-                Int(OnWeapon("set_scattergun_has_knockback", 0f)) == 1 && Refuse())
-            {
-                return;
-            }
-
             // `CTFJar::FireJar` starts the effect bar's recharge; its `TossJarThink` is the shoot sound on the client
             // (`tf_weapon_jar.cpp:133-139`, `:163-221`). `StartEffectBarRegen` sets the timer when it has run out or the bar
             // was full (`tf_weaponbase.cpp:6525-6539`), before this one's ammo is taken.
@@ -3297,7 +3291,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             if (projectile == ProjectileBullet && BulletWeaponIds.TryGetValue(_className, out int weaponId))
             {
-                FireBullet(weaponId);
+                if (ScattergunFires())
+                {
+                    FireBullet(weaponId);
+                }
             }
             else if (projectile == ProjectileSyringe)
             {
@@ -3347,6 +3344,48 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             {
                 _local.LastAccuracyCheck = _now;
             }
+        }
+
+        /// <summary>
+        /// `CTFScatterGun::FireBullet` before the base's (`tf_weapon_shotgun.cpp:317-361`): with `set_scattergun_has_knockback`, the first
+        /// shot since he left the ground pushes him back (<see cref="ScattergunKnockback"/>). The push itself is the movement's, which the
+        /// list asks for again (<see cref="ClientEntityList.KnockBack"/>).
+        /// </summary>
+        /// <returns>Whether the bullets fly: a knockback gun fires none in a round's freeze (`:327-329`).</returns>
+        private bool ScattergunFires()
+        {
+            const int RoundStatePreround = 3; // GR_STATE_PREROUND, teamplayroundbased_gamerules.h:44-63
+
+            if (!ScatterGuns.Contains(_className) || Int(OnWeapon("set_scattergun_has_knockback", 0f)) != 1)
+            {
+                return true;
+            }
+
+            if (_list.GameRules.RoundState == RoundStatePreround)
+            {
+                return false;
+            }
+
+            if (_player.GroundEntity is null && !_buttons.ScattergunJump)
+            {
+                _buttons.ScattergunJump = true;
+                (PlayerConditions Conditions, int Index, (float ExpireTime, int Amount, int Flags) Active) stun =
+                    ScattergunKnockback.Stun(Conditions, _playerSent.StunIndex, _player.ActiveStun, _now);
+                _playerSent.Conditions = stun.Conditions;
+                _playerSent.StunIndex = stun.Index;
+                _viewModelSends.Add(() =>
+                {
+                    _list.KnockBack();
+
+                    // `if ( prediction->IsFirstTimePredicted() ) m_ActiveStunInfo = stunEvent` (`tf_player_shared.cpp:9851-9854`).
+                    if (_firstTime)
+                    {
+                        _player.ActiveStun = stun.Active;
+                    }
+                });
+            }
+
+            return true;
         }
 
         /// <summary>
