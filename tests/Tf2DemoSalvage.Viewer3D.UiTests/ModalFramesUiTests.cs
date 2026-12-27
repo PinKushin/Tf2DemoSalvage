@@ -40,8 +40,8 @@ public sealed partial class ModalFramesUiTests
         IntPtr window = viewer.Window.Properties.NativeWindowHandle.Value;
         uint thread = GetWindowThreadProcessId(window, out _);
 
-        // A command posted while the loop before this one is still being left is dropped, and Windows says it is gone a moment earlier. Two reports of
-        // the viewer's own loop later it is left. This did not cure GitHub's machine (B1085).
+        // Tried against GitHub's red runs and no cure (B1085): the guess was that a command posted while the loop before this one is still being
+        // left is dropped. Kept, since two reports later that loop is surely left.
         PausedSoundUiTests.AfterTwoReports(viewer);
         int began = viewer.Count(MainForm.OwnLoopBegan);
         int ended = viewer.Count(MainForm.OwnLoopEnded);
@@ -51,10 +51,14 @@ public sealed partial class ModalFramesUiTests
         {
             // B1085: what the viewer was told and what Windows says are both in the message, since only GitHub's machine fails here.
             bool begun = Retry.WhileFalse(() => (LoopOf(thread) & within) != 0, Timeout, ViewerSession.PollInterval).Success;
-            begun.ShouldBeTrue(
-                $"the loop never began, so frames going on would prove nothing. Viewer: {viewer.Count(MainForm.OwnLoopBegan) - began} began, " +
-                $"{viewer.Count(MainForm.OwnLoopEnded) - ended} ended. Windows: flags {LoopOf(thread):X}, enabled {viewer.Window.IsEnabled}, " +
-                $"state {viewer.Window.Patterns.Window.Pattern.WindowVisualState.Value}");
+
+            if (!begun)
+            {
+                Assert.Fail(
+                    $"the loop never began, so frames going on would prove nothing. Viewer: {viewer.Count(MainForm.OwnLoopBegan) - began} began, " +
+                    $"{viewer.Count(MainForm.OwnLoopEnded) - ended} ended. Windows: flags {LoopOf(thread):X}. The viewer's last words:" +
+                    $"{Environment.NewLine}{string.Join(Environment.NewLine, viewer.Tail(20))}");
+            }
 
             PausedSoundUiTests.AfterTwoReports(viewer);
 

@@ -51281,7 +51281,8 @@ arcs about a mount. The Bison sparks here with the Phlogistinator's effect and w
 
 *Seen* in both of GitHub's runs of beta.75's `ModalFramesUiTests`: "the loop never began", for the move and the menu at `8cfe9f3d1`, for the move and the resize at `d615ad2f7`. Everything here passes on the owner's machine, and on GitHub's
 `ModalFramesTests` (a plain window), the file dialog and the third of the three pass too. *Tried, and no cure*: waiting two frame reports before the command is posted. *Ruled out by reading*: the viewer's own message check removes nothing.
-*Not known*: whether the command is lost before the window hears it, or the loop begins and is ended at once. *Now*: the viewer logs each such loop as it begins and ends, and the test's failure says both counts beside what Windows says.
+*Not known*: whether the command is lost before the window hears it, or the loop begins and is ended at once. *Now*: the viewer logs each loop `ModalFrames` watches as it begins and ends, with how many run (a move or resize, the window's menu, a file dialog; not the start's question for TF2's folder), and the test's failure gives both counts, what Windows says
+and the viewer's last twenty lines.
 
 ## B1082 — a key pressed just after full screen is left can be lost (2026-12-27) — OPEN
 
