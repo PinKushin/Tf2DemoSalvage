@@ -51092,7 +51092,7 @@ old TF2 folder set, two dark sheets covered the picture from tick 121 to 231; an
 machete is not, nor is the flamethrower, which is why those two were right. The look-ahead now names a weapon's own model too.
 
 **2. A view model's animation number was put to 0 when its model changed.** *Read* (published source): `C_BaseAnimating` does that when no number came with the model (`c_baseanimating.cpp:1170`, :6548), and `C_BaseViewModel` overrides it
-to never (`baseviewmodel_shared.h:166`). The override was missing here. The rifle was on number 2 and the machete's draw is 2, so the demo sends none, and the machete stood in number 0, its reference pose. **Not only old demos**: any
+to never (`baseviewmodel_shared.h:166`). The override was missing here. The rifle was on number 2 and the machete's draw is 2, so the demo sends none, and the machete stood in number 0, its reference pose. **Not only old demos**, by the reading; it is not yet measured on a modern one: any
 change of view model whose first number is the last one's played number 0 until the next came. *Measured* in the same demo (`viewmodels`): the bottle and the flamethrower too. A number the new model has not is 0 now as well (:1172-1175).
 *Found in review, beside it*: the stored number was applied again at every update of the view model, sent or not, where `RecvProxy_SequenceNum` runs for a sent one (`baseviewmodel_shared.cpp:622-633`), so one put to 0 came back and started
 the animation anew each packet. And `RecvProxy_Weapon` (:533-548), which starts the animation again when `m_hWeapon` is another weapon, was not here. Both are.
@@ -51103,8 +51103,9 @@ the list's names, is taken as it stands (`StudioSequenceTable.InOrderOf`), one w
 **The airblast** (asked with this): *searched*, build 3420's server has no `tf_flamethrower_burstammo` and its sound script no airblast, the old view model has three animations, and in the demo the pyro's second attack moves nothing. So that build has
 none. The list for protocol 14 keeps it at 3, for demos of the year after June 2008, which have the same protocol; it takes no number an earlier demo sends.
 
-Tests: `Collect_ACarriedWeaponWithNoItem_HoldsItsModel`, `PostDataUpdate_AViewModelsNewModelWithNoNumberSent_KeepsTheOneItHas`, `InOrderOf_AFileOfThatTimeUnderNamesOfItsOwn_KeepsItsNumbers`. *Seen* after: the machete in his hand at tick
-300 with no old folder; in his own view at ticks 160, 225 and 610 the old file and today's stand-in hold and swing it alike. *Not compared* with the 2008 client itself.
+Tests: `Collect_ACarriedTfWeaponWithNoItem_HoldsItsModel`, `PostDataUpdate_AViewModelsNewModelWithNoNumberSent_KeepsTheOneItHas`, `RunFrame_AViewModelsNextModelWithNoNumberSent_KeepsTheNumber`,
+`Apply_UpdatesAfterAModelWithFewerAnimations_ApplyTheNumberOnlyWhenSent`, `Apply_AViewModelsNextWeapon_StartsItsAnimationAgain`, `InOrderOf_AFileOfThatTimeUnderNamesOfItsOwn_KeepsItsNumbers`. *Seen* after: the machete in his hand at tick
+300 with no old folder; in his own view at ticks 160, 225 and 610 the old file and today's stand-in hold and swing it alike. *Not looked at*: a broken bottle in the hand. *Not compared* with the 2008 client itself.
 
 ## B1062 — a HUD chosen from the menu is not drawn until the window changes size (2026-12-26) — FIXED
 
