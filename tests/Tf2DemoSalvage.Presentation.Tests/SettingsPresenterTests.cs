@@ -285,6 +285,7 @@ public sealed class SettingsPresenterTests
             DrawMonitors = false,
             DisableBloom = true,
             BicubicLightmap = true,
+            FilterLightmaps = false,
             GlintAlwaysDraw = true,
             GlintProcedural = true,
             BumpMap = false,
@@ -304,7 +305,7 @@ public sealed class SettingsPresenterTests
 
         device.Set.ShouldBe(
         [
-            "VerticalSync True", "QueueMode 2", "Phong False", "DrawMonitors False", "DisableBloom True", "BicubicLightmap True",
+            "VerticalSync True", "QueueMode 2", "Phong False", "DrawMonitors False", "DisableBloom True", "BicubicLightmap True", "FilterLightmaps False",
             "EyeGlint GlintSwitches { AlwaysDraw = True, Procedural = True }", "BumpMap False", "ForceToneMapScale 1.5", "ShaderSrgb 1", "DrawHud False",
             "specular off", "fullbright 2",
             "Draw3dSky 0", "DetailDistance 100", "DetailFadeWidth 50",
@@ -339,7 +340,7 @@ public sealed class SettingsPresenterTests
 
         device.Set.ShouldNotContain("specular off");
         device.Set.ShouldNotContain("fullbright 0");
-        device.Set.Count.ShouldBe(14);
+        device.Set.Count.ShouldBe(15);
         device.Set.ShouldContain("QueueMode -1", "mat_queue_mode defaults to the engine's -1 (D229)");
     }
 

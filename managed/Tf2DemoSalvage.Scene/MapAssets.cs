@@ -678,7 +678,8 @@ public sealed class MapAssets
     /// <param name="particleMaterials">The particle materials, by name; none when null.</param>
     /// <param name="variables">What each material declares for its proxies to read, by the same index (B904); none when null.</param>
     /// <param name="details">Each material's <c>$detail</c> by the same index, or null for none (B991).</param>
-    /// <returns>Assets whose every other per-material slot is empty, with an atlas holding only the reserved white texel.</returns>
+    /// <param name="lightmaps">The lightmap page, or null for one that holds only the reserved white texels (B1084).</param>
+    /// <returns>Assets whose every other per-material slot is empty.</returns>
     internal static MapAssets ForMaterials(
         IReadOnlyList<MapTexture?> textures,
         IReadOnlyList<string> shaders,
@@ -698,7 +699,8 @@ public sealed class MapAssets
         IReadOnlyDictionary<string, WireframeMaterial>? engineWireframes = null,
         IReadOnlyDictionary<string, ParticleMaterial>? particleMaterials = null,
         IReadOnlyList<IReadOnlyDictionary<string, (float Red, float Green, float Blue)>?>? variables = null,
-        IReadOnlyList<MapDetail?>? details = null)
+        IReadOnlyList<MapDetail?>? details = null,
+        LightmapAtlas? lightmaps = null)
     {
         ArgumentNullException.ThrowIfNull(textures);
         ArgumentNullException.ThrowIfNull(shaders);
@@ -714,7 +716,7 @@ public sealed class MapAssets
             proxies ?? [.. Enumerable.Repeat<IReadOnlyList<MaterialProxy>>([], count)],
             [.. Enumerable.Range(0, count).Select(index => new BspMaterial($"synthetic/{index}", (1f, 1f, 1f), 1, 1))],
             shaders,
-            LightmapAtlas.Pack([]),
+            lightmaps ?? LightmapAtlas.Pack([]),
             count,
             0)
         {

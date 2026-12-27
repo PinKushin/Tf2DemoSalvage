@@ -1083,6 +1083,12 @@ public sealed record ViewerSettings
     /// <summary>Command name for <see cref="BicubicLightmap"/>.</summary>
     public const string BicubicLightmapCommand = "r_lightmap_bicubic";
 
+    /// <summary><c>mat_filterlightmaps</c>, 1 by default (`materialsystem.dll` `0x180001690`): lightmaps blended between their luxels, or each luxel a square (B1084).</summary>
+    public bool FilterLightmaps { get; init; } = true;
+
+    /// <summary>Command name for <see cref="FilterLightmaps"/>.</summary>
+    public const string FilterLightmapsCommand = "mat_filterlightmaps";
+
     /// <summary>
     /// <c>r_glint_alwaysdraw</c>, default 0, flags 0 (<c>studiorender.dll</c>'s ConVar at <c>0x180001060</c>): an eye's
     /// glint is drawn however few pixels wide it is (<c>0x18001e071</c>, B725).
@@ -1571,6 +1577,11 @@ public sealed record ViewerSettings
             settings = settings with { BicubicLightmap = bicubic != 0 };
         }
 
+        if (Read(values, FilterLightmapsCommand) is { } filterLightmaps)
+        {
+            settings = settings with { FilterLightmaps = filterLightmaps != 0 };
+        }
+
         if (Read(values, GlintAlwaysDrawCommand) is { } alwaysDraw)
         {
             settings = settings with { GlintAlwaysDraw = alwaysDraw != 0 };
@@ -2033,6 +2044,7 @@ public sealed record ViewerSettings
         (AutoDirectorCommand, s => Switch(s.AutoDirector)),
         (DisableBloomCommand, s => Switch(s.DisableBloom)),
         (BicubicLightmapCommand, s => Switch(s.BicubicLightmap)),
+        (FilterLightmapsCommand, s => Switch(s.FilterLightmaps)),
         (GlintAlwaysDrawCommand, s => Switch(s.GlintAlwaysDraw)),
         (GlintProceduralCommand, s => Switch(s.GlintProcedural)),
         (BumpMapCommand, s => Switch(s.BumpMap)),

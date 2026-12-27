@@ -8,10 +8,10 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// <remarks>
 /// *Read in disassembly*, x64 <c>shaderapidx9.dll</c> of 2026-12-16. <c>SetDefaultState</c> (<c>0x18002e770</c>) ends every material's alpha state at
 /// <c>AlphaFunc( SHADER_ALPHAFUNC_GEQUAL, 0.7 )</c> (<c>0x18002e856</c>, the only 0.7 in the DLL), and a shader changes it only for a <c>$alphatestreference</c> above
-/// zero (<c>BaseVSShader.cpp:927</c>). <c>AlphaFunc</c> keeps <c>(int)( reference * 255 )</c> (<c>0x18002c8fd</c>, truncated): 178 for 0.7.
+/// zero (<c>lightmappedgeneric_dx9_helper.cpp:412</c>, <c>vertexlitgeneric_dx9_helper.cpp:508</c>). <c>AlphaFunc</c> keeps <c>(int)( reference * 255 )</c> (<c>0x18002c8fd</c>, truncated): 178 for 0.7.
 ///
-/// **It was taken for a half**, "the historical Direct3D default", and marked as a guess. 250 of TF2's 281 materials with <c>$alphatest</c> name no reference, nearly
-/// all of them leaves, grass and trees, which were thicker than TF2's. (Not its chain link: that one names 0.25.)
+/// **It was taken for a half**, "the historical Direct3D default", and marked as a guess. 250 of TF2's 281 materials with <c>$alphatest</c> name no reference:
+/// 112 worn by players or made in the workshop, 63 plants. All were a little thicker than TF2's. (Not its chain link: that one names 0.25.)
 /// </remarks>
 public sealed class AlphaTestReferenceRenderTests
 {

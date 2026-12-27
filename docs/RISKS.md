@@ -37493,7 +37493,7 @@ Linear light of ours over TF2's, the median tile of a 16 by 9 grid without its t
 **And one of an hour, with the other renderer, kept**: against TF2 on Vulkan a wall behind a chain-link fence outdoors was 18 to 33 percent too dark, and beta.75's notes said so. It is not. *Measured*, which pixels are wire, in a box of 1,050 at 985,295: TF2 on Direct3D 9 399, ours 387, 375 of them
 the same ones; TF2 on Vulkan 130. **TF2 on Vulkan samples a far texture coarser than TF2 on Direct3D 9 does, and ours is the Direct3D 9 one's.** So light is compared on Vulkan and a far or cut-out texture on Direct3D 9; B680 was measured on Vulkan and is probably this. *Not known*: why it is coarser.
 
-**Cut-out materials that name no reference are cut at 0.7** (`fix/b514-models`, *read in disassembly*, `WorldRenderer.AlphaCutoff`): it was 0.5, a guess. 250 of the 281 shipped materials with `$alphatest` name none, nearly all leaves, grass and trees; the chain link names 0.25. *Tested*:
+**Cut-out materials that name no reference are cut at 0.7** (`fix/b514-models`, *read in disassembly*, `WorldRenderer.AlphaCutoff`): it was 0.5, a guess. 250 of the 281 materials with `$alphatest` in `tf2_misc_dir.vpk` name none, counted by folder and name: 112 worn by players or from the workshop, 63 plants, the rest props, effects and the HUD; the chain link names 0.25. *Tested*:
 `AlphaTestReferenceRenderTests`. *Measured beside TF2* on Direct3D 9, HDR off, the pine of `cp_process_f12` from 518 -1430 640 0 -45, in the box 640,80 to 790,380 over its right edge: 389 of 45,000 pixels more than 24 levels off with 0.5, 375 of them too dark, and 8 with 0.7.
 
 *Left*: far grass and flowers outdoors, which are B800.
@@ -51281,7 +51281,17 @@ TF2 does now, and a face lit again (a switched lamp, a rocket's light) renews it
 *Measured* against TF2 on Direct3D 9, HDR off, mean difference in levels: the ground there (0,420 to 1280,650) 1.48 without the filter, 0.26 with it, 0.21 with the border too; the wall at the right (1120,80 to 1280,370) 1.43, 1.60 and 0.96. The goldens of
 `cp_granary`, TF2's own pictures, stay inside their limit. It costs the world's pass 0.02 ms of the graphics card and the frame nothing that can be told from the spread (docs/measurements/2026-12-27-b1084-smooth-lightmaps.md).
 
-*Not the engine's*: two shipped materials, `tile/floor_tile_001a_reflect` and `_006a_reflect`, are `LightmappedReflective`, whose shader does not use the filter; ours draws them as any other.
+**One mip** (the review's find). A lightmap page of TF2's has one, both its filters are linear and there is no anisotropy (*read in disassembly*, `materialsystem.dll` `0x180023ee0`: `CreateTexture` with one level, `TexMinFilter( 1 )`, `TexMagFilter( 1 )`); `mat_filterlightmaps 0` makes both nearest
+(`0x180027e40`). Ours had a whole chain and 16 times anisotropy, and one texel of border holds at the top level alone: *seen* in our own pictures of `cp_process_f12` from -526 -422 530 0 15, a bright line along a far ground edge, gone with one mip. `LightmapFilterRenderTests` holds it. *Not compared with TF2*: the pictures taken for it are suspect.
+And the whole chain was made again at every style or rocket's light; what that saves is not measured.
+
+**A map too bright for one texture.** *By arithmetic* over the 244 installed maps, `pl_redwood` packs to 23,801 at 2048 across (22,489 before the border), and Direct3D 11 makes none past 16,384; the next are `koth_toxic` 15,949 and `pl_embargo` 14,948. The page is made wider then. *Not tried*: the map itself, before or after.
+
+**Left of the review's list**: the far view and the wall beside TF2 on Vulkan; the frame with a dynamic light, and memory and load of the larger page, before and after; `DrawWorld_AFaceBesideABrighterOneWithTheFilterOn_IsEvenToItsEdge` and `DrawWorld_AnUnlitFaceWithTheFilterOn_IsAsBrightAsWithItOff` seen red
+without the border and with one white texel; a last run of `LightmapAtlasTests` and `SettingsPresenterTests`, whose last two expectations were changed after the run that failed them.
+
+*Not the engine's*: only `LightmappedGeneric` and `WorldVertexTransition` have the filter (`BICUBIC_LIGHTMAP` is a combo of `lightmappedgeneric_ps2x.fxc` alone), and ours filters every lightmapped surface. *Counted* over the two archives with materials that TF2 mounts, the shipped ones it
+would leave alone: `LightmappedReflective`, two floor tiles of TF2's (`tile/floor_tile_001a_reflect`, `_006a_reflect`) and three panes of HL2's (`glass/reflectiveglass001` to `003`); `LightmappedTwoTexture` one, `ShatteredGlass` one and `DecalBaseTimesLightmapAlphaBlendSelfIllum` three, HL2's.
 
 ## B1082 — a key pressed just after full screen is left can be lost (2026-12-27) — OPEN
 

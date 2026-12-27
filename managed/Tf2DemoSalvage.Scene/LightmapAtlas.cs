@@ -62,8 +62,14 @@ public sealed class LightmapAtlas
     /// </remarks>
     private const int Border = 1;
 
-    /// <summary>Every lit face by index: where it sits, and its style layers (<see cref="BspFaceLighting.Styles"/>); null where it has no lightmap.</summary>
-    private readonly (int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers)?[] _faces;
+    /// <summary>The longest side Direct3D 11 makes a texture with (`D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION`).</summary>
+    private const int LongestSide = 16384;
+
+    /// <summary>Where a lit face's lightmaps lie: the first one's top left luxel, one one's size, how many, and the face's style layers (<see cref="BspFaceLighting.Styles"/>).</summary>
+    private readonly record struct Placed(int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers);
+
+    /// <summary>Every lit face by index; null where it has no lightmap.</summary>
+    private readonly Placed?[] _faces;
 
     /// <summary>The scale each of a face's style slots was last built at, four a face; packed, the first alone is lit.</summary>
     /// <remarks>
@@ -81,7 +87,7 @@ public sealed class LightmapAtlas
         byte[] pixels,
         IReadOnlyList<AtlasRect> rectangles,
         IReadOnlyList<float> directionalSteps,
-        (int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers)?[] faces)
+        Placed?[] faces)
     {
         Width = width;
         Height = height;
@@ -167,13 +173,11 @@ public sealed class LightmapAtlas
     private static int StepOf(int setWidth) => setWidth + (2 * Border);
 
     /// <summary>A face's strip with the border around it: what one rebuild changes.</summary>
-    private static AtlasRegion WithBorder(
-        (int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers) placed) =>
+    private static AtlasRegion WithBorder(Placed placed) =>
         new(placed.X - Border, placed.Y - Border, StepOf(placed.SetWidth) * placed.Sets, placed.Height + (2 * Border));
 
     /// <summary>Writes the border of each of a face's sets from the set's own outermost luxels.</summary>
-    private static void CopyEdges(
-        byte[] pixels, int atlasWidth, (int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers) placed)
+    private static void CopyEdges(byte[] pixels, int atlasWidth, Placed placed)
     {
         for (int set = 0; set < placed.Sets; set++)
         {
@@ -196,11 +200,7 @@ public sealed class LightmapAtlas
     }
 
     /// <summary>Composes a layered face — styles, added light, bump normalization — and writes its strip into the atlas.</summary>
-    private void Write(
-        int face,
-        (int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers) placed,
-        Func<int, float> scale,
-        ReadOnlySpan<float> added)
+    private void Write(int face, Placed placed, Func<int, float> scale, ReadOnlySpan<float> added)
     {
         int stride = placed.SetWidth * 4;
         byte[] built = new byte[placed.Sets * placed.Height * stride];
@@ -309,7 +309,7 @@ public sealed class LightmapAtlas
 
     /// <summary>Packs every face's lighting, directional sets included, into one image.</summary>
     /// <param name="lighting">One entry per face; empty entries are skipped.</param>
-    /// <param name="maximumWidth">Width to pack into.</param>
+    /// <param name="maximumWidth">Width to pack into; doubled while the atlas would be higher than a texture can be.</param>
     /// <returns>The atlas.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="lighting"/> is null.</exception>
     /// <remarks>
@@ -326,7 +326,7 @@ public sealed class LightmapAtlas
         List<BspLightmap> lightmaps = [.. lighting.Select(face => face.Flat)];
         List<AtlasRect> rectangles = new(lightmaps.Count);
         List<float> steps = new(lightmaps.Count);
-        List<(int Face, int X, int Y, int Width, int Height)> placements = [];
+        Placed?[] faces = new Placed?[lightmaps.Count];
 
         // The reserved white texels sit at (0,0), so packing starts past them.
         int shelfX = WhiteSize;
@@ -361,7 +361,7 @@ public sealed class LightmapAtlas
                 shelfHeight = 0;
             }
 
-            placements.Add((face, shelfX + Border, shelfY + Border, width, lightmap.Height));
+            faces[face] = new Placed(shelfX + Border, shelfY + Border, lightmap.Width, lightmap.Height, sets, lighting[face].Styles);
             rectangles.Add(default);
             steps.Add(sets > 1 ? StepOf(lightmap.Width) : 0f);
 
@@ -372,6 +372,14 @@ public sealed class LightmapAtlas
 
         int atlasWidth = Math.Max(WhiteSize, usedWidth);
         int atlasHeight = Math.Max(WhiteSize, shelfY + shelfHeight);
+
+        // TF2 takes another page of 1024 by 512 for what does not fit; this is one page, so a map with too much light for it gets a wider one:
+        // `pl_redwood` packs to 23,801 high at 2048 across (docs/measurements/2026-12-27-b1084-smooth-lightmaps.md).
+        if (atlasHeight > LongestSide && maximumWidth <= LongestSide / 2)
+        {
+            return PackAll(lighting, maximumWidth * 2);
+        }
+
         byte[] pixels = new byte[atlasWidth * atlasHeight * 4];
 
         // The reserved texels for faces with no baked light: light 2.0, what a full byte times the old overbright gave.
@@ -380,14 +388,15 @@ public sealed class LightmapAtlas
             BspLightmaps.Store(pixels.AsSpan((((white / WhiteSize) * atlasWidth) + (white % WhiteSize)) * 4, 4), 510f, 510f, 510f);
         }
 
-        (int, int, int, int, int, IReadOnlyList<BspStyleLayer>)?[] faces = new (int, int, int, int, int, IReadOnlyList<BspStyleLayer>)?[lightmaps.Count];
-
-        foreach ((int face, int x, int y, int _, int height) in placements)
+        for (int face = 0; face < faces.Length; face++)
         {
-            int setWidth = lightmaps[face].Width;
-            int set = 0;
+            if (faces[face] is not { } placed)
+            {
+                continue;
+            }
 
-            faces[face] = (x, y, setWidth, height, 1 + lighting[face].Directional.Count, lighting[face].Styles);
+            (int x, int y, int setWidth, int height, int _, IReadOnlyList<BspStyleLayer> _) = placed;
+            int set = 0;
 
             // Set 0 first, then each directional set one lightmap further along, which is the
             // order the shader's stepped coordinates expect to find them in.
@@ -406,7 +415,7 @@ public sealed class LightmapAtlas
                 set++;
             }
 
-            CopyEdges(pixels, atlasWidth, faces[face]!.Value);
+            CopyEdges(pixels, atlasWidth, placed);
 
             // **Half a texel in from each edge.** A sample sits at its texel's centre, so a
             // coordinate of exactly 0 or 1 lands on the boundary and bilinear filtering reaches the

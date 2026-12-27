@@ -358,12 +358,17 @@ public sealed partial class ViewerSession
 
         // **Read back through the one route the frame reads them by** (`ClientConVar`), and only those that differ from
         // their declared default (owner: "only the ones that differ from defaults"). `sv_cheats` too, though replicated: the
-        // console takes it (B718), and without it `--like` refuses every cheat the shot was taken with (B811 review 7).
+        // console takes it (B718), and without it `--like` refuses every cheat the shot was taken with (B811 review 7). And one at its
+        // declared default where the viewer starts it at another, as the smooth lightmaps: `--like` would replay it with the viewer's (B1084).
+        ViewerSettings started = new();
+
         foreach (Core.Net.EngineConVar declared in Core.Net.EngineConVars.All)
         {
             bool recorded = !declared.Replicated || declared.Name.Equals("sv_cheats", StringComparison.OrdinalIgnoreCase);
 
-            if (recorded && ClientConVar(declared.Name) is { } value && ShotSidecar.DiffersFromDefault(value, declared.Default))
+            if (recorded && ClientConVar(declared.Name) is { } value &&
+                (ShotSidecar.DiffersFromDefault(value, declared.Default) ||
+                 (started.ConVarText(declared.Name) is { } ours && ShotSidecar.DiffersFromDefault(value, ours))))
             {
                 convars[declared.Name] = ShotSidecar.Private(value);
             }
