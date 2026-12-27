@@ -51423,6 +51423,11 @@ The published send tables (`SENDINFO_VECTORELEM( m_ang… )` over `game/server` 
 (`lerp_functions.h:103-108`). Tests: `Angles_SentAsThreeNumbers_AreOneRotation`, `Angles_WhenOneOfThreeNumbersChanges_KeepsTheOthers`, `SimulationTick_OfARotatingBrush_IsReadFromItsOwnTable`,
 `Apply_AYawSentAsItsOwnNumber_TurnsTheShortWayBetweenPackets`, `ProcessOnDataChangedEvents_ACreatedAmmoPack_HoldsItsOriginOnceAMomentBack`.
 
+*Seen* beside TF2, 2026-12-27, each at two moments of one recording and with the old build between: the dish on `lower_dish_spin` of `cp_steel` (`b1089dish`, local, ticks 70 and 330) stood still and now turns with TF2's, two pictures of 33 a second
+apart at both moments; a dead soldier's ammo box (`b1008hat`, local, ticks 370 and 460) lay skewed and lies as TF2's does, in the air and at rest. The dish itself is a prop that hangs from the brush, so what hangs from one turns too.
+
+*Not looked at*: `ctf_2fort`, whose three rotating brushes are invisible and named for its sky's clouds. Of eighteen maps asked for, fifteen are installed, and only that one and `cp_steel` have any.
+
 *Not carried*: the two temp entities, which nothing here reads at all.
 
 ## B1074 — an explosion and a loose body ask no water at all (2026-12-27) — OPEN

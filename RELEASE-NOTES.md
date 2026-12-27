@@ -2,7 +2,7 @@
 
 ## Changes in 0.1.0-beta.76
 
-- **Dropped ammo boxes lie the way they fell, and rotating parts of a map turn (B1089).** Demos from 2010 on send the angles of these two in a form the viewer did not read, so every box stood square to the map and anything a map spins stood still.
+- **Dropped ammo boxes lie the way they fell, and rotating parts of a map turn (B1089).** Demos from 2010 on send the angles of these two in a form the viewer did not read, so every box stood square to the map and what a map spins, like the radar dishes of `cp_steel`, stood still. Both were compared with TF2.
 - **A rocket the recorder fires no longer starts with an orange cloud over half the screen (B1080).** An effect was drawn one picture too early, before its first particles had taken their size. TF2 does not draw that picture, and now the viewer does not either, for effects in the world and on the weapon in hand.
 - **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. An arrow's was compared with TF2's sound in the same demo; the Dragon's Fury's follows TF2's published source and was not.
 - **With the weapon in hand hidden, the recorder's healing beam starts where TF2's does (B1083).** With `r_drawviewmodel 0` the beam came from the medigun other players see, too low and too close. The hidden weapon now stays in its place unseen, as in TF2. The recorder's own flamethrower and bullet tracers start at the hidden weapon too; the tracers were not checked beside TF2.
