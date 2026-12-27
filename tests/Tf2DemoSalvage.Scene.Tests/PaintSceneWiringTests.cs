@@ -74,6 +74,25 @@ public sealed class PaintSceneWiringTests
         instances.ShouldHaveSingleItem().Paint.ShouldBeNull();
     }
 
+    /// <summary>A paint spell reaches the drawn hat while the moment is Halloween's, and not otherwise (B1009).</summary>
+    [TestCase(VisionVisibility.HalloweenFlag, true)]
+    [TestCase(0, false)]
+    public void Build_ASpelledItem_ReachesTheDrawnInstanceAtHalloweenAlone(int holiday, bool tinted)
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Weapons = Weapons() };
+        SceneProp hat = Hat(SpellDefinition, 3);
+
+        scene.Build([], [], default(MomentInfo) with { HolidayVisionFlags = holiday });
+
+        List<ModelInstance> instances = [];
+
+        models.Add([hat], _ => Frames());
+        models.Instances([hat], instances);
+
+        instances.ShouldHaveSingleItem().Paint.HasValue.ShouldBe(tinted);
+    }
+
     /// <summary>The schema, which names the paint attributes the wire's indices refer to.</summary>
     private static WeaponModels Weapons() =>
         new(
@@ -111,6 +130,8 @@ public sealed class PaintSceneWiringTests
 
     private const int FestiveDefinition = 2053;
 
+    private const int SpellDefinition = 1004;
+
     /// <summary>A schema naming the paint attribute at the index the fixture uses.</summary>
     private const string Schema = """
         "items_game"
@@ -119,6 +140,7 @@ public sealed class PaintSceneWiringTests
             {
                 "142"  { "name" "set item tint rgb" }
                 "261"  { "name" "set item tint rgb 2" }
+                "1004" { "name" "SPELL: set item tint RGB" }
                 "2053" { "name" "is_festivized"  "stored_as_integer" "1" }
             }
         }

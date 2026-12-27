@@ -51889,6 +51889,22 @@ was drawn by the sprites' shader, which takes the corner's normal for its color.
 (`CEconItemView::GetModifiedRGBValue`, `econ_item_view.cpp:1576-1594`). `ItemPaint` reads the two paint attributes alone, for a hat worn, held or on a corpse.
 Found by a reviewer of B1004. How often a recording has one was not counted.
 
+**What TF2 does**, *read* (`F:/src/source-sdk-2013/src/game/shared/econ`):
+
+- The `ItemTintColor` proxy (`econ_wearable.cpp:468-543`) asks the item `GetModifiedRGBValue( BLU )` at each bind, so a spell's color moves every frame.
+- `GetModifiedRGBValue` (`econ_item_view.cpp:1565-1634`): while `TF_IsHolidayActive( kHoliday_HalloweenOrFullMoon )` (`tf_gamerules.cpp:1030-1066`: the forced-holiday ConVars, the map's holiday, then the watcher's calendar), an item with the
+  attribute returns the spell's color and never looks at its paint. At any other time the paint shows.
+- `RemapOverridePaintIndexToRGB` (`:1248-1558`): 0 to 5 choose one of six tables of 256 colors, 3 having another for BLU. The place in it is `curtime * 22`, blended to the next color. Any other number is 0, which the proxy leaves as no tint.
+- *Measured* in `items_game.txt` of 2026-12-23: the attribute is 1004, a float; the five spells give 0 to 4. No item there gives 5.
+
+**What the viewer does now**, never compiled: `HalloweenPaint.At` holds the tables, and `ItemPaint.Packed` asks it first when given a time. `MomentScene.Build` gives the moment's `curtime` while `HolidayVisionFlags` says Halloween, the same
+question TF2 asks. A hat worn, held or on a corpse all ask through `WeaponModels.PaintFor`. The seven tables were compared with the SDK's number by number, all 1,792 equal.
+
+**What still differs**: the HUD's item pictures (`TfItemModelPanel`, `TfEmbeddedItemModelPanel`, `TfPlayerModelPanel`) show the paint and not the spell. The player's picture takes its paint once, as its model loads, so a spell there needs
+asking each frame. `CTFWeaponBase::GetParticleColor` takes a paint too, but a spell's color has its alpha byte set and so is negative there and refused (`tf_weaponbase.cpp:6604`): nothing to do.
+
+**To check**: `HalloweenPaintConformanceTests`, `PaintSceneWiringTests`; a recording with a spelled hat, watched at Halloween or on a Halloween map, beside TF2. None is known, so count attribute 1004 over the demos first.
+
 ## B1005 — a spy's feigned corpse wears his disguise's gear for everyone, where TF2 shows that to the enemy alone (2026-12-24) — FIXED (branch `fix/b1004-corpse-gear`)
 
 *Fixed*: `ClientReads.DescribeCorpse` asks for no gear when the corpse says it was disguised and the player is no longer drawn as his disguise

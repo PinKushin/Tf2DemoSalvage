@@ -543,6 +543,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// <summary>The colour this item is painted, or null when it carries no paint (B330).</summary>
     /// <param name="prop">The prop, whose econ attributes carry the paint.</param>
     /// <param name="team">Its team, which chooses between a two-tone paint's two colours.</param>
+    /// <param name="spellTime">The time a Halloween paint spell shows at, as <see cref="ItemPaint.Packed"/>'s; null while it is no Halloween.</param>
     /// <returns>Three channels in 0..1, or null for an unpainted item.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="prop"/> is null.</exception>
     /// <remarks>
@@ -557,7 +558,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     /// engine's `kEconItemFlagClient_ForceBlueTeam` fallback resolves to for anything this project
     /// draws.
     /// </remarks>
-    public (float Red, float Green, float Blue)? PaintFor(SceneProp prop, int? team)
+    public (float Red, float Green, float Blue)? PaintFor(SceneProp prop, int? team, float? spellTime = null)
     {
         ArgumentNullException.ThrowIfNull(prop);
 
@@ -568,14 +569,17 @@ public sealed partial class WeaponModels : IWeaponModelFacts
             return null;
         }
 
-        // **An item with no primary paint is unpainted** — `ItemPaint.Packed` answers null before it reads anything else
+        // **An item with no primary paint, and no spell while one shows, is unpainted** — `ItemPaint.Packed` answers null before it reads anything else
         // — so the dictionary is built only for the few items that carry one (B599: it was built per prop per frame).
         // A corpse's copy of a hat asks the item it was given, for its own `m_iTeamNum` (`c_tf_player.cpp:10229`, `:10238`).
         (ResolvedAttributes attributes, team) = prop.GibItem is { } gib
             ? (ResolveAttributes(gib.DefinitionIndex, gib.Econ), prop.TeamNumber)
             : (AttributesFor(prop), team);
 
-        if (schema.AttributeDefinitionIndex(ItemPaint.PaintAttribute) is not { } paint || !Carries(attributes, paint))
+        bool painted = schema.AttributeDefinitionIndex(ItemPaint.PaintAttribute) is { } paint && Carries(attributes, paint);
+        bool spelled = spellTime is not null && schema.AttributeDefinitionIndex(ItemPaint.SpellAttribute) is { } spell && Carries(attributes, spell);
+
+        if (!painted && !spelled)
         {
             return null;
         }
@@ -590,7 +594,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
             byDefinition.TryAdd(attribute.DefinitionIndex, attribute);
         }
 
-        return ItemPaint.Tint(byDefinition, schema, alternate: team == SceneTeams.Blu);
+        return ItemPaint.Tint(byDefinition, schema, alternate: team == SceneTeams.Blu, spellTime);
     }
 
     private static bool Carries(ResolvedAttributes attributes, int definition)
