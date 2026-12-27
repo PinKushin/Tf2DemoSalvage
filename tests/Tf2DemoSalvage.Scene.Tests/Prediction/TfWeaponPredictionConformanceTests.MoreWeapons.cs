@@ -353,6 +353,62 @@ public sealed partial class TfWeaponPredictionConformanceTests
         list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, slot, script)]);
     }
 
+    /// <summary>
+    /// A gun that keeps revenge crits spends one a shot (`SetRevengeCrits`, `tf_player_shared.cpp:14472-14488`), this shot still critting,
+    /// and loses the boost with the last; one with none left loses a boost from anywhere, but the revolver, which asks for one first
+    /// (`tf_weapon_revolver.cpp:159-171`). A gun without the attribute spends its count and keeps the boost (`CanHaveRevengeCrits`).
+    /// </summary>
+    [TestCase("CTFShotgun_Revenge", "sentry_killed_revenge", 2, 1, true)]
+    [TestCase("CTFShotgun_Revenge", "sentry_killed_revenge", 1, 0, false)]
+    [TestCase("CTFShotgun_Revenge", "sentry_killed_revenge", 0, 0, false)]
+    [TestCase("CTFShotgun_Revenge", "mult_dmg_unused", 1, 0, true)]
+    [TestCase("CTFRevolver", "sapper_kills_collect_crits", 1, 0, false)]
+    [TestCase("CTFRevolver", "sapper_kills_collect_crits", 0, 0, true)]
+    public void Run_AGunWithRevengeCritsFiring_SpendsOne(string className, string attribute, int crits, int left, bool boosted)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: 6);
+        player.RevengeCrits = crits;
+        player.Conditions = default(PlayerConditions).With(PlayerConditions.CritBoosted, set: true);
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, attribute, 1f), items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.WeaponLocal.CurrentAttackIsCrit).ShouldBe((5, true));
+        (player.RevengeCrits, player.Conditions.Has(PlayerConditions.CritBoosted)).ShouldBe((left, boosted));
+    }
+
+    /// <summary>
+    /// The Soda Popper's hype on a full meter (`tf_weapon_shotgun.cpp:484-494`), heard by his client (`tf_player_shared.cpp:7619-7627`), once:
+    /// already buffed it does nothing. It never latches, so the shot beside it flies.
+    /// </summary>
+    [TestCase(false, 1)]
+    [TestCase(true, 0)]
+    public void Run_ASodaPopperWithAFullMeter_TakesTheHypeOnAttack2(bool buffed, int sounds)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFSodaPopper", reloadsSingly: false);
+        player.PlayerClass = ClassScout;
+        player.HypeMeter = 100f;
+        player.Conditions = default(PlayerConditions).With(PlayerConditions.SodaPopperHype, buffed);
+
+        Prediction().Run(list, Command(10f, InAttack2), firstTime: true);
+
+        (player.Conditions.Has(PlayerConditions.SodaPopperHype), weapon.WeaponLocal.InAttack2).ShouldBe((true, false));
+        list.OwnSounds.Count(sound => sound.Script == "DisciplineDevice.PowerUp").ShouldBe(sounds);
+    }
+
+    /// <summary>The Cleaner's Carbine on a full meter latches as any gun does and takes its minicrits (`tf_weapon_smg.cpp:155-173`).</summary>
+    [Test]
+    public void Run_ACleanersCarbineWithAFullMeter_TakesItsMinicritsOnAttack2()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFChargedSMG", reloadsSingly: false, clip: 25);
+        player.PlayerClass = 2;
+        weapon.Item = weapon.Item! with { MinicritCharge = 100f };
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "minicrit_boost_when_charged", 8f), items: null)
+            .Run(list, Command(10f, InAttack2), firstTime: true);
+
+        (player.Conditions.Has(PlayerConditions.EnergyBuff), weapon.WeaponLocal.InAttack2, weapon.Weapon.NextSecondaryAttack).ShouldBe((true, true, 10.5f));
+    }
+
     /// <summary>The Beggar's Bazooka's two attributes on the recorder's rocket launcher (`items_game.txt` item 730).</summary>
     private static AttributeHooks Beggars(ClientEntity player)
     {

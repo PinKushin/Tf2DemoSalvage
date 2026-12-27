@@ -1237,19 +1237,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         SharedAttack();
                     }
-                    else if (_className is "CTFShotgun_Revenge" or "CTFFlareGun_Revenge" && (_player.RevengeCrits > 0 || Conditions.Has(PlayerConditions.CritBoosted)) && CanAttack())
+                    else if (_className == "CTFRevolver" && WeaponHook("last_shot_crits") && Conditions.Has(PlayerConditions.CritBoosted) && CanAttack())
                     {
-                        // `CTFShotgun_Revenge::PrimaryAttack`'s `SetRevengeCrits( n - 1 )` after the shot (`tf_weapon_shotgun.cpp:132-146`),
-                        // and the Manmelter's after its `CanAttack` (`tf_weapon_flaregun.cpp`), spends a crit the prediction does not hold, or removes `TF_COND_CRITBOOSTED` with none left
-                        // (`tf_player_shared.cpp:14472-14488`). With neither it clamps to 0 and changes nothing.
-                        Refuse();
-                    }
-                    else if (_className == "CTFRevolver" && CanAttack()
-                        && ((WeaponHook("last_shot_crits") && Conditions.Has(PlayerConditions.CritBoosted))
-                            || (Int(OnWeapon("sapper_kills_collect_crits", 0f)) == 1 && _player.RevengeCrits > 0)))
-                    {
-                        // `CTFRevolver::PrimaryAttack` after the shot (`tf_weapon_revolver.cpp:143-171`): `last_shot_crits`
-                        // removes `TF_COND_CRITBOOSTED`, and the Diamondback spends a revenge crit the prediction does not hold.
+                        // `CTFRevolver::PrimaryAttack` after the shot (`tf_weapon_revolver.cpp:143-155`): `last_shot_crits`, which no
+                        // shipped item has, adds or removes `TF_COND_CRITBOOSTED` by the clip.
                         Refuse();
                     }
                     else if (UnderWater && _className is "CTFFlareGun" or "CTFFlareGun_Revenge")
@@ -1272,6 +1263,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         PrimaryAttack();
                     }
 
+                    SpendRevengeCrit();
                     _local.FiringWholeClip |= _autoFires;
                 }
             }
@@ -1304,6 +1296,34 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     ThirstForHeads();
                 }
             }
+        }
+
+        /// <summary>
+        /// `SetRevengeCrits( n - 1 )` (`tf_player_shared.cpp:14472-14488`) after the attack of a gun that keeps them: the Frontier Justice's
+        /// (`tf_weapon_shotgun.cpp:132-146`), the Manmelter's (`tf_weapon_flaregun.cpp:480-494`), and the Diamondback's with any left
+        /// (`tf_weapon_revolver.cpp:159-171`), each behind its `CanAttack`. The boost lasts as long as they do: a last one spent takes
+        /// `TF_COND_CRITBOOSTED` off, whoever gave it.
+        /// </summary>
+        /// <remarks>`m_iRevengeCrits` is received and in no prediction table, so no restore gives one back.</remarks>
+        private void SpendRevengeCrit()
+        {
+            const int Most = 35;
+
+            bool keeps = _className is "CTFShotgun_Revenge" or "CTFFlareGun_Revenge"
+                || (_className == "CTFRevolver" && _player.RevengeCrits > 0 && Int(OnWeapon("sapper_kills_collect_crits", 0f)) == 1);
+            if (_refused || !keeps || !CanAttack())
+            {
+                return;
+            }
+
+            int left = Math.Clamp(_player.RevengeCrits - 1, 0, Most);
+            // `CanHaveRevengeCrits` (`tf_weaponbase.cpp:6647-6665`), by the item and not by the class.
+            if (WeaponHook("sapper_kills_collect_crits") || WeaponHook("extinguish_revenge") || WeaponHook("sentry_killed_revenge"))
+            {
+                _playerSent.Conditions = Conditions.With(PlayerConditions.CritBoosted, set: left > 0);
+            }
+
+            _viewModelSends.Add(() => _player.RevengeCrits = left);
         }
 
         /// <summary>
@@ -1446,10 +1466,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             switch (_className)
             {
                 case "CTFSodaPopper":
-                    // `:484-494`: nothing while buffed or short of a full meter, else the hype's condition.
+                    // `tf_weapon_shotgun.cpp:484-494`, and what his client hears as the condition comes (`OnAddSodaPopperHype`,
+                    // `tf_player_shared.cpp:7619-7627`). The meter's drain while it lasts (`:14057-14076`) is not run.
                     if (!Conditions.Has(PlayerConditions.SodaPopperHype) && _player.HypeMeter >= Full)
                     {
-                        Refuse();
+                        AddCond(PlayerConditions.SodaPopperHype);
+                        _sounds.Add(new OwnSound(_weapon.Index, string.Empty, "DisciplineDevice.PowerUp"));
                     }
 
                     return;
@@ -1465,7 +1487,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
 
                     return;
-                case "CTFChargedSMG" or "CTFFlareGun_Revenge":
+                case "CTFFlareGun_Revenge":
                     Refuse();
                     return;
                 default:
@@ -1473,6 +1495,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         _local.InAttack2 = true;
                         _sent.NextSecondaryAttack = _now + NextSecondaryAttackDelay;
+                    }
+
+                    // `CTFChargedSMG::SecondaryAttack` after the base's (`tf_weapon_smg.cpp:155-173`). The meter it empties is the
+                    // packet's here, so until the next one a second press adds again what is there already.
+                    if (_className == "CTFChargedSMG" && OnWeapon("minicrit_boost_when_charged", 0f) > 0f)
+                    {
+                        AddCond(PlayerConditions.EnergyBuff);
                     }
 
                     return;

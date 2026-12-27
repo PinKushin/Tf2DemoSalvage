@@ -2343,13 +2343,8 @@ public sealed partial class TfWeaponPredictionConformanceTests
         PdaDisguiseImpulse,
         BuilderPrimary,
         SapperCloak,
-        RevengeCritSpent,
-        RevengeCritBoostRemoved,
         SyringeUberChargeAmmo,
-        SodaPopperHype,
         RevolverLastShotCrits,
-        RevolverSapperCrit,
-        ChargedSmgMinicrit,
         CrossbowMilkBolt,
         FlareGunCharging,
         GasPasserThrow,
@@ -2362,7 +2357,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         ParticleCannonCharging,
         FlameBallAirblast,
         FlameBallShot,
-        ManmelterRevengeCrit,
         ManmelterCharging,
         ManmelterVacuum,
         LunchboxDrop,
@@ -2406,13 +2400,8 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.PdaDisguiseImpulse)]
     [TestCase(Refusal.BuilderPrimary)]
     [TestCase(Refusal.SapperCloak)]
-    [TestCase(Refusal.RevengeCritSpent)]
-    [TestCase(Refusal.RevengeCritBoostRemoved)]
     [TestCase(Refusal.SyringeUberChargeAmmo)]
-    [TestCase(Refusal.SodaPopperHype)]
     [TestCase(Refusal.RevolverLastShotCrits)]
-    [TestCase(Refusal.RevolverSapperCrit)]
-    [TestCase(Refusal.ChargedSmgMinicrit)]
     [TestCase(Refusal.CrossbowMilkBolt)]
     [TestCase(Refusal.FlareGunCharging)]
     [TestCase(Refusal.GasPasserThrow)]
@@ -2425,7 +2414,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.ParticleCannonCharging)]
     [TestCase(Refusal.FlameBallAirblast)]
     [TestCase(Refusal.FlameBallShot)]
-    [TestCase(Refusal.ManmelterRevengeCrit)]
     [TestCase(Refusal.ManmelterCharging)]
     [TestCase(Refusal.ManmelterVacuum)]
     [TestCase(Refusal.LunchboxDrop)]
@@ -2456,11 +2444,8 @@ public sealed partial class TfWeaponPredictionConformanceTests
                     >= Refusal.PdaCancel and <= Refusal.PdaDisguiseImpulse => "CTFWeaponPDA_Spy",
                     Refusal.BuilderPrimary => "CTFWeaponBuilder",
                     Refusal.SapperCloak => "CTFWeaponSapper",
-                    Refusal.RevengeCritSpent or Refusal.RevengeCritBoostRemoved => "CTFShotgun_Revenge",
                     Refusal.SyringeUberChargeAmmo => "CTFSyringeGun",
-                    Refusal.SodaPopperHype => "CTFSodaPopper",
-                    Refusal.RevolverLastShotCrits or Refusal.RevolverSapperCrit => "CTFRevolver",
-                    Refusal.ChargedSmgMinicrit => "CTFChargedSMG",
+                    Refusal.RevolverLastShotCrits => "CTFRevolver",
                     Refusal.CrossbowMilkBolt => "CTFCrossbow",
                     Refusal.FlareGunCharging => "CTFFlareGun",
                     Refusal.GasPasserThrow => "CTFJarGas",
@@ -2470,7 +2455,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                     Refusal.EnergyShot or Refusal.EnergyNoDrain or Refusal.EnergyInReload => "CTFRaygun",
                     Refusal.ParticleCannonCharging => "CTFParticleCannon",
                     Refusal.FlameBallAirblast or Refusal.FlameBallShot => "CTFWeaponFlameBall",
-                    >= Refusal.ManmelterRevengeCrit and <= Refusal.ManmelterVacuum => "CTFFlareGun_Revenge",
+                    Refusal.ManmelterCharging or Refusal.ManmelterVacuum => "CTFFlareGun_Revenge",
                     Refusal.LunchboxDrop => "CTFLunchBox",
                     >= Refusal.RocketPackTransition and <= Refusal.RocketPackPress => "CTFRocketPack",
                     _ => "CTFShotgun_Soldier",
@@ -2499,7 +2484,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
-        if (refusal is >= Refusal.ManmelterRevengeCrit and <= Refusal.ManmelterVacuum)
+        if (refusal is Refusal.ManmelterCharging or Refusal.ManmelterVacuum)
         {
             // A pyro's Manmelter, fully charged so the energy rules let it through, and due its idle.
             player.PlayerClass = 7;
@@ -2715,45 +2700,16 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 player.PlayerClass = ClassSpy;
                 weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
                 break;
-            case Refusal.RevengeCritSpent:
-                // `SetRevengeCrits` spends one, a field the prediction does not hold, and may change `TF_COND_CRITBOOSTED`
-                // (`tf_weapon_shotgun.cpp:140-145`, `tf_player_shared.cpp:14472-14488`).
-                buttons = InAttack;
-                player.RevengeCrits = 2;
-                break;
-            case Refusal.RevengeCritBoostRemoved:
-                // With none left, a crit boost from anywhere is removed by the shot.
-                buttons = InAttack;
-                player.Conditions = new PlayerConditions(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0);
-                break;
             case Refusal.SyringeUberChargeAmmo:
                 // `ubercharge_ammo` spends the medigun's charge, not the clip, and its `HasPrimaryAmmo` reads that charge
                 // (`tf_weapon_syringegun.cpp:83-122`, `tf_weaponbase.h:299`); with no button an unrefused frame would idle.
                 hooks = OwnAttribute(player, "ubercharge_ammo", 10f);
-                break;
-            case Refusal.SodaPopperHype:
-                // `CTFSodaPopper::SecondaryAttack` adds `TF_COND_SODAPOPPER_HYPE` on a full meter
-                // (`tf_weapon_shotgun.cpp:484-494`).
-                buttons = InAttack2;
-                player.HypeMeter = 100f;
                 break;
             case Refusal.RevolverLastShotCrits:
                 // `last_shot_crits` removes `TF_COND_CRITBOOSTED` after the shot (`tf_weapon_revolver.cpp:143-155`).
                 buttons = InAttack;
                 hooks = OwnAttribute(player, "last_shot_crits", 1f);
                 player.Conditions = new PlayerConditions(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0);
-                break;
-            case Refusal.RevolverSapperCrit:
-                // The Diamondback spends a revenge crit, which the prediction does not hold (`:159-171`).
-                buttons = InAttack;
-                hooks = OwnAttribute(player, "sapper_kills_collect_crits", 1f);
-                player.RevengeCrits = 2;
-                break;
-            case Refusal.ChargedSmgMinicrit:
-                // `CTFChargedSMG::SecondaryAttack` adds `TF_COND_ENERGY_BUFF` on a full `m_flMinicritCharge`
-                // (`tf_weapon_smg.cpp:101-172`).
-                buttons = InAttack2;
-                weapon.Item = weapon.Item! with { MinicritCharge = 100f };
                 break;
             case Refusal.CrossbowMilkBolt:
                 // `fires_milk_bolt` fires and writes `m_flRegenerateDuration` and `m_flLastUsedTimestamp`, received and not
@@ -2825,12 +2781,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 // The secondary airblasts at full pressure, and the pressure, `m_flItemChargeMeter`, is not held here
                 // (`tf_weapon_dragons_fury.cpp:196-234`).
                 buttons = InAttack2;
-                break;
-            case Refusal.ManmelterRevengeCrit:
-                // `CTFFlareGun_Revenge::PrimaryAttack` spends a revenge crit after the shot, a field the prediction does
-                // not hold (`tf_weapon_flaregun.cpp`).
-                buttons = InAttack;
-                player.RevengeCrits = 2;
                 break;
             case Refusal.ManmelterCharging:
                 // A lit vacuum, `m_flChargeBeginTime`, received and not predicted: the frame runs `ChargePostFrame`'s
