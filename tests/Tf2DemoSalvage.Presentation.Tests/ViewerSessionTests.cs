@@ -2547,6 +2547,114 @@ public sealed class ViewerSessionTests
     }
 
     /// <remarks>
+    /// **The server's `sv_cheats` counts again where its message is read again** (B1071 review): TF2 skips forward by reading on, so the watcher's
+    /// `sv_cheats 0` stands; it goes back by playing the demo from its start, and opens another from its start, so there the server's 1 is
+    /// set again, and not by a step back to before the message. A server's 0 takes the watcher's cheats back as a typed one does. The game folder chosen with the demo open runs the configs from cheats off,
+    /// and the server's comes after them.
+    /// </remarks>
+    [Test]
+    public async Task RenderFrame_TheWatchersCheatsAfterTheServers_StandUntilTheMessageIsReadAgain()
+    {
+        byte[] bytes = Core.Tests.SyntheticPlayer.DemoWithMessagesAt(
+            (2, []), (20, [new Core.Net.SetConVarMessage([new("sv_cheats", "1")])]), (100, []), (300, []), (400, [new Core.Net.SetConVarMessage([new("sv_cheats", "0")])]), (500, []));
+        bytes = Core.Tests.SyntheticDemo.SyncedFile(bytes);
+        string demo = await WriteDemoBesideTheMap("cheats-again", bytes, 500).ConfigureAwait(false);
+        using Rig rig = BuildWithAutoexec(CheatKeys).WithDevice();
+        List<(string, Fullbright)> seen = [];
+        bool midway = false;
+
+        await Open().ConfigureAwait(false);
+        To("past it", 100);
+        Off("off");
+        To("forward", 300);
+        To("back", 50);
+        Off("off again");
+        To("before it", 10);
+        await Open().ConfigureAwait(false);
+        To("another demo", 100);
+        To("the server's 0", 450);
+
+        seen.ShouldBe(
+        [
+            ("past it", Fullbright.NoLighting), ("off", Fullbright.Off), ("forward", Fullbright.Off), ("back", Fullbright.NoLighting),
+            ("off again", Fullbright.Off), ("before it", Fullbright.Off), ("another demo", Fullbright.NoLighting), ("the server's 0", Fullbright.Off),
+        ]);
+        midway.ShouldBeTrue("the control: a frame was drawn while a seek was under way");
+
+        async Task Open()
+        {
+            (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+            rig.Session.Presenter.FinishSkip();
+        }
+
+        void To(string what, int tick)
+        {
+            // The fake transport keeps its own tick, which the real one takes from the scrub.
+            rig.Transport.CurrentTick = tick;
+
+            // A frame while the seek is under way, whose host still stands where it was.
+            rig.Session.Presenter.SkipsAcrossFrames = true;
+            rig.Transport.Scrub(tick);
+            midway |= rig.Session.Presenter.Skipping;
+            rig.Session.RenderFrame();
+            rig.Session.Presenter.FinishSkip();
+            rig.Session.RenderFrame();
+            Asked(what);
+        }
+
+        void Off(string what)
+        {
+            _ = rig.Session.KeyPressed(Key("F8", static _ => false));
+            Asked(what);
+        }
+
+        void Asked(string what)
+        {
+            rig.Session.RenderFrame();
+            _ = rig.Session.KeyPressed(Key("F7", static _ => false));
+            seen.Add((what, rig.Device.Fullbright));
+        }
+    }
+
+    /// <summary>A key that asks for a cheat, and one that turns cheats off.</summary>
+    private const string CheatKeys = "bind \"F7\" \"mat_fullbright 1\"\nbind \"F8\" \"sv_cheats 0\"\n";
+
+    /// <remarks>
+    /// **What an open demo's server set outlives the folder's fresh start** (B1071 review): the configs run again from cheats off (B811), and the
+    /// demo's word comes after them, as `playdemo` does. The control: with no demo open the same key is refused.
+    /// </remarks>
+    [TestCase(true, "1")]
+    [TestCase(false, null)]
+    public void GameFolderChosen_OverADemoWhoseServerRanWithCheats_KeepsThem(bool open, string? fullbright)
+    {
+        string tf = Path.Combine(_folder, "chosen", "tf");
+        Directory.CreateDirectory(Path.Combine(tf, "cfg"));
+        File.WriteAllText(Path.Combine(tf, SteamInstall.Recogniser), string.Empty);
+        File.WriteAllText(Path.Combine(tf, "cfg", "autoexec.cfg"), CheatKeys);
+        using Rig rig = Build().WithDevice();
+
+        if (open)
+        {
+            // With no map, since one read opens the install and a folder chosen after that waits for the next start; by the load that fetches none.
+            string demo = Path.Combine(_folder, "cheats-folder.dem");
+            File.WriteAllBytes(
+                demo, Core.Tests.SyntheticPlayer.DemoWithMessagesAt((2, [new Core.Net.SetConVarMessage([new("sv_cheats", "1")])])));
+            rig.Session.Presenter.LoadDemo(demo).Loaded.ShouldBeTrue();
+            rig.Session.Presenter.HasInstall.ShouldBeFalse();
+            rig.Transport.Scrub(2);
+            rig.Session.Presenter.FinishSkip();
+            rig.Session.RenderFrame();
+        }
+
+        _gameFolder = tf;
+        rig.Session.GameFolderChosen(tf);
+        rig.Session.RenderFrame();
+        _ = rig.Session.KeyPressed(Key("F7", static _ => false));
+
+        (rig.Settings.Current.ConVarText("mat_fullbright") == "1").ShouldBe(fullbright == "1");
+    }
+
+    /// <remarks>
     /// **The presenter hands its camera the demo player's server ConVars** (D283 group G; `FullNoClipMove`,
     /// `gamemovement.cpp:2260`): the server set `sv_maxspeed 640` and `sv_specspeed 6` at tick 2, so a tenth of a second's
     /// flight is 384 units there. The control: before the demo is open it is Valve's 96.

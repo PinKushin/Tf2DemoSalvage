@@ -93,6 +93,7 @@ public sealed class PlaybackPresenter
         _clock = clock;
         _shownPlaying = false;
         Jumps++;
+        Readings++;
 
         _view.Playing = false;
         _elapsed.Reset();
@@ -166,9 +167,29 @@ public sealed class PlaybackPresenter
     /// </remarks>
     public void Seek(int tick)
     {
-        _clock?.Seek(tick);
+        if (_clock is { } clock)
+        {
+            SeekTo(clock, tick);
+        }
+
         Jumps++;
     }
+
+    private void SeekTo(PlaybackClock clock, int tick)
+    {
+        if (tick < clock.Position)
+        {
+            Readings++;
+        }
+
+        clock.Seek(tick);
+    }
+
+    /// <summary>
+    /// How many times TF2 would have read a demo from its start to be where the watcher is: once for each opened and once for each seek or scrub
+    /// back, which plays it from the start again, where a skip forward reads on (B1071). Reverse play, which TF2 has not, is none.
+    /// </summary>
+    public int Readings { get; private set; }
 
     /// <summary>How many times playback has jumped — a seek, a scrub or a new clock — rather than played (D221).</summary>
     /// <remarks>
@@ -344,7 +365,7 @@ public sealed class PlaybackPresenter
 
         // A scrub is a seek: the clock takes the new position outright and drops whatever part-tick
         // it had accumulated, or the next tick after a drag arrives early.
-        clock.Seek(e.Tick);
+        SeekTo(clock, e.Tick);
         Jumps++;
 
         MomentChanged?.Invoke(this, new MomentEventArgs(e.Tick));

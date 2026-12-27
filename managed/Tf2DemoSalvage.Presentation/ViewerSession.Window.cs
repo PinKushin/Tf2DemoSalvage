@@ -512,7 +512,9 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
             // ended on, a cheat the line put before its own `+sv_cheats 1` would be admitted now and refused at the next
             // launch. Set without reverting (review 4, all four): a typed `sv_cheats 0` put back every cheat the saved
             // settings or the menu held, which a fresh start keeps.
+            // What an open demo's server set comes after the configs and the line, as `playdemo` does, so it is given again.
             _console.StartCheatsOff();
+            _servedCheats = null;
 
             // A file the first read read, unchanged, is a replay whose one-shots never fire: no second launch, as the line's
             // replay below is not (B829, B841 reviews 3 and 4). A file first read now is read as new (`LoadFrom`).

@@ -279,6 +279,12 @@ public sealed partial class DemoHost : IDisposable
     public ServerConVars ConVars { get; private set; } = new();
 
     /// <summary>
+    /// Which read of the demo last set `sv_cheats`, counted from its start, or 0 for none: the watcher sets it too, so when each did
+    /// decides (B1071). The same for every host that has read as far.
+    /// </summary>
+    public int CheatsSetAt { get; private set; }
+
+    /// <summary>
     /// `modelinfo->GetModelIndex( name ) != -1` (<see cref="ModelPrecache.Names"/>): the client makes no entity of its own of a model the server has
     /// not precached (`C_BaseEntity::InitializeAsClientEntity`, `c_baseentity.cpp:1130-1143`).
     /// </summary>
@@ -1431,6 +1437,11 @@ public sealed partial class DemoHost : IDisposable
         _conVars.Apply(conVars);
         ConVars = _conVars.Snapshot();
         HudHeard.Add(ReadAt(command), ConVars);
+
+        if (conVars.Variables.Any(static one => string.Equals(one.Key, CheatsConVar, StringComparison.Ordinal)))
+        {
+            CheatsSetAt = _reads;
+        }
 
         // The list reads the same instance (prediction keys its movement convars on it), handed over as read.
         if (Entities is { } reading)

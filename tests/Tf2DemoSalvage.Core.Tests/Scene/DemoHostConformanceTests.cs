@@ -304,6 +304,28 @@ public sealed class DemoHostConformanceTests
         host.ConVars.Value("sv_skyname").ShouldBe(expected);
     }
 
+    /// <summary>There is one `sv_cheats`: the watcher's console holds it, and the server's word counts where it has none (B1071).</summary>
+    [TestCase("1", null, true)]
+    [TestCase("1", "0", false)]
+    [TestCase(null, "1", true)]
+    [TestCase(null, null, false)]
+    public void CheatsOn_TheServersAndTheConsoles_IsTheConsolesWhereItHasOne(string? server, string? console, bool on)
+    {
+        SetConVarMessage[] sent = server is null ? [] : [new SetConVarMessage([new KeyValuePair<string, string>("sv_cheats", server)])];
+        using DemoHost host = Host(
+            SyntheticDemo.From(
+                SyntheticDemo.DefaultProtocol, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, [SyntheticPlayer.ServerInfo(), .. sent])),
+            TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(0.015f);
+        }
+
+        host.CheatsOn(name => name == "sv_cheats" ? console : null).ShouldBe(on);
+        (host.CheatsSetAt > 0).ShouldBe(server is not null);
+    }
+
     /// <summary>
     /// The HUD's streams are delivered as they are read (D283 group C): `CClientState::ProcessGameEvent` (engine.dll x64
     /// `0x1801f9510`) fires each event and `ProcessUserMessage` (`0x1801fa010`) dispatches each message, neither with a skip

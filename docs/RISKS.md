@@ -51103,10 +51103,12 @@ refused, as TF2 refuses it (B718), and the picture was byte for byte the one wit
 
 **What did differ: the server's `sv_cheats`.** *Measured* in the same session: `sv_cheats` read 0 before `playdemo` and 1 after it with nobody setting it, and `cl_drawhud 0` was taken. That demo's server sent `sv_cheats 1` in its
 signon. Our console heard the watcher's own `sv_cheats` alone, which B841 had left as not read, so a key or a typed line was refused in such a demo. The demo now sets the console's `sv_cheats` as the watcher does, and
-whoever was last is in force (`ConfigConsole.ServerSaysCheats`). *Measured*: a 1 outlives the demo, a `disconnect`, and the next demo when that one sends nothing (`f12`). *Interpolated*: a 0 sent by a server is
+whoever was last is in force (`ViewerPresenter.ServerCheats`, `ConfigConsole.SetCheats`). The server's counts again where its message is read again: in another demo, and after a seek back past it, which TF2 plays from the
+demo's start (`PlaybackPresenter.Readings`; a skip forward reads on). *Ours*: reverse play, which TF2 has not, does not. The taunt camera asks the same one (`DemoHost.CheatsOn`), where it asked the server's alone. *Measured*: a 1 outlives the demo, a `disconnect`, and the next demo when that one sends nothing (`f12`). *Interpolated*: a 0 sent by a server is
 taken as a typed `sv_cheats 0` is, which puts the cheats back. No demo that sends one is known. A launch line's cheat is still refused in such a demo, since the line runs before the demo is open, in TF2 too.
 
-Test: `RenderFrame_ADemoWhoseServerRanWithCheats_AdmitsTheWatchersCheats`.
+Tests: `RenderFrame_ADemoWhoseServerRanWithCheats_AdmitsTheWatchersCheats`, `RenderFrame_TheWatchersCheatsAfterTheServers_StandUntilTheMessageIsReadAgain`, `Readings_ByEachMove_CountsALoadAndEachWayBack`,
+`GameFolderChosen_OverADemoWhoseServerRanWithCheats_KeepsThem`, `CheatsOn_TheServersAndTheConsoles_IsTheConsolesWhereItHasOne`, `CheatsSetAt_ForwardOverTheWalksSnapshotAndBack_IsTheSameRead`.
 
 ## B1070 — a 2008 sniper's machete floats at his hip, and fills his own view while he draws it (2026-12-26) — FIXED
 
@@ -51147,7 +51149,10 @@ itself (`$hdrcompressedtexture`, B461). The 33 `sky_*_hdr` materials TF2 ships b
 
 **Fixed** (`SkySwitch`, `WorldPresenter.FollowSky`, `MapAssets.ReadSky`): asked before each frame is drawn. **`svc_ServerInfo` names the sky first.** *Read* (the same build, *decompiled*): `CBaseClientState::ProcessServerInfo` (`0x18006ad70`), past its checks of
 protocol, player count, tick interval and map name, sets `sv_skyname` to the message's sky; a `net_SetConVar` comes after it and has the last word. So does `DemoHost`: a demo that sent no `sv_skyname` has the sky its server named there.
+*Measured* (`skies`, 2026-12-27) on five committed demos of 2007, 2009, 2011, 2013 and today, four of them recorded by the player who hosted the game: each `svc_ServerInfo` names the map's own sky, `sky_granary_01`, so none looks different for it.
 Test: `RunFrame_AServerInfosSky_IsSvSkynameUntilAConVarSaysOther`.
+
+**What the menu's list costs**: 14.1 ms the first time and 4 ms each time after, so it is made as the menu opens and not kept (measurements/2026-12-27-sky-list-and-server-info.md).
 
 *Measured* with `skies` on 17 demos (15 committed, two matches of 2013 and 2021): 10 sent `sv_skyname` once, in the signon, and it is their map's own; the 7 first-person specimens, recorded by the player hosting the game, sent none, though 6 of them sent other ConVars. None of them changes it, so no specimen shows the difference; the rule is held by the tests alone. A name whose files will not read counts as missing: `sky_urb01` follows it, and the sky that is up stays only where that is missing too.
 **Ours on purpose:** a name with `..` or `:` in it is never read and counts as missing, where TF2 would resolve it. The name is a stranger's demo's, and it may choose a sky and not a file elsewhere on the disk. Tests: `SkySwitchConformanceTests`, `SkyReadTests`,

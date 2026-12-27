@@ -84,6 +84,35 @@ public sealed class PlaybackPresenterTests
         presenter.Jumps.ShouldBe(before + 1);
     }
 
+    /// <summary>
+    /// TF2 reads a demo from its start for a load and for a way back, by a seek or a scrub, and reads on for a way forward (B1071). To the tick it
+    /// stands at is neither.
+    /// </summary>
+    [Test]
+    public void Readings_ByEachMove_CountsALoadAndEachWayBack()
+    {
+        (PlaybackPresenter presenter, FakePlaybackView view, _) = Wired(lastTick: 1000);
+        int first = presenter.Readings;
+        List<int> read = [];
+
+        presenter.Seek(400);
+        Note();
+        view.Scrub(600);
+        Note();
+        view.Scrub(600);
+        Note();
+        view.Scrub(500);
+        Note();
+        presenter.Seek(499);
+        Note();
+        presenter.Load(Clock(500));
+        Note();
+
+        read.ShouldBe([0, 0, 0, 1, 2, 3]);
+
+        void Note() => read.Add(presenter.Readings - first);
+    }
+
     [Test]
     public void Jumps_ASeekAgainstAPlayedFrame_CountsOnlyTheSeek()
     {
