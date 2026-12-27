@@ -52822,6 +52822,43 @@ The syringe gun's shot is ported since (B1032): 11 of 11 where it was 0. *Measur
 (probably the Force-A-Nature's), and the flamethrower. The Beggar's Bazooka also keeps the stock reload sound
 (`tf_weapon_rocketlauncher.cpp:198-221`), and a demoman's attack2 during a reload keeps the client's own detonation silent.
 
+### The refusals in the order players meet them (read 2026-12-27, branch `fix/b947-more-weapons`)
+
+The list above is by what each needs. This one is by how often a player meets it, since a shared path silences every weapon
+at once and a single weapon's silences one. Everything here is *read* from the SDK unless marked. The attributes were matched
+to items in the shipped `items_game.txt` (*measured*, install of 2026-12-23, over `items`, `prefabs`, `attributes` and
+`static_attrs`).
+
+**Paths every weapon shares:**
+
+| path | who meets it | the engine |
+|---|---|---|
+| attack2 held with a gun | anyone with a shotgun, scattergun, pistol, SMG, rocket launcher, syringe gun, crossbow or revolver | `CTFWeaponBaseGun::SecondaryAttack` (`tf_weaponbase_gun.cpp:234-250`) returns while `m_bInAttack2` is set, else runs `DoClassSpecialSkill`, sets it and waits 0.5. For a scout, soldier, pyro, heavy, medic and sniper the skill is nothing (`tf_player_shared.cpp:12311-12384`). A rocket launcher's `ShouldBlockPrimaryFire` is true without `auto_fires_full_clip` (`tf_weapon_rocketlauncher.cpp:283-286`), so its primary is blocked whenever the secondary may run |
+| a recharging item | a scout with Bonk, Crit-a-Cola, Mad Milk, a cleaver or a Sandman, a sniper with Jarate, a heavy with a sandvich: every weapon he holds, for as long as the bar runs | `CheckEffectBarRegen` (`tf_weaponbase.cpp:6544-6590`), from the holster, busy and post frames: the timer clears when his ammo is at its maximum or its time is past, and on the client restarts only when one more still would not fill it. The ammo is the server's to give |
+| eyes under water | anyone | **The comment in the code was wrong.** `m_bFiresUnderwater` and `m_bAltFiresUnderwater` are not script keys: `CTFWeaponBase`'s constructor sets both true (`tf_weaponbase.cpp:295-296`) and nothing in TF clears them, so neither branch of `CBaseCombatWeapon::ItemPostFrame` is ever taken. The flamethrower asks the water itself |
+| attack2 for an engineer | every engineer | `TryToPickupBuilding` (`tf_player_shared.cpp:12517-12620`): a building of his own whose origin is within 150 units of his (5500 with `building_teleporting_pickup`) and under his crosshair; the client only sounds a denial. With none in range it is nothing |
+| a shot while disguised | every spy | `RemoveDisguise` (`tf_weaponbase_gun.cpp:208-211`, `tf_player_shared.cpp:8374-8390`) |
+| attack2 for a spy | every spy | `ActivateInvisibilityWatch` |
+
+**Conditions are predicted fields.** `m_nPlayerCond` and its four extensions are `DEFINE_PRED_FIELD`s with
+`FTYPEDESC_INSENDTABLE` (`tf_player_shared.cpp:445-481`), so a condition a weapon adds or removes is restored, stored and
+copied as his ammo is. The client never times one out: `ConditionThink` (`:3108`) runs no durations, so a predicted condition
+stands until a packet's word replaces it. `TF_COND_CRITBOOSTED` is the exception, held by `m_ConditionList`.
+
+**Weapons, by their path:** the minigun's wind-up and wind-down (every heavy: all miniguns), the rifle's zooms (every
+sniper), the Force-A-Nature's shot, the Beggar's Bazooka, the knife's stab, the medigun's heal, the bow's draw and release,
+the flamethrower's flame, the energy weapons, the Frontier Justice's and the Diamondback's crits, the Soda Popper's hype, the
+Cleaner's Carbine's.
+
+**Refused for attributes no shipped item carries** (*measured*), so no demo of today's items meets them: `last_shot_crits`,
+`fires_milk_bolt`, `ubercharge_ammo`, `energy_weapon_no_drain`, `is_passive_weapon`, `auto_fires_when_full`,
+`auto_fires_full_clip_all_at_once`, `mod_flamethrower_spinup_time`, `air_jump_on_attack`, `add_head_on_hit`,
+`set_charged_airblast`, `firing_forward_pull`, `mult_sniper_charge_per_sec_with_enemy_under_crosshair` and the two scaled by
+health. An older demo's items, or a server's own, could still carry one.
+
+**Already whole**, with nothing refused but the shared paths: the Back Scatter, the Shortstop, the Loch-n-Load, the
+Quickiebomb Launcher, the Air Strike, the Direct Hit, the Liberty Launcher, the Family Business and the Panic Attack.
+
 ## B946 — a mispredicted weapon field never resets the predictables' histories (2026-12-16) — OPEN
 
 **Read** (published source): `C_BaseEntity::PostNetworkDataReceived` (`c_baseentity.cpp:4666-4717`) compares every
