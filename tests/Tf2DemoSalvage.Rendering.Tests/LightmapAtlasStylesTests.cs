@@ -14,11 +14,11 @@ public sealed class LightmapAtlasStylesTests
         LightmapAtlas atlas = LightmapAtlas.PackAll([Styled()]);
         List<AtlasRegion> dirty = [];
 
-        atlas.Recompose(static style => style == 32 ? 0f : 1f, [32], dirty);
+        atlas.Recompose(static style => style == 32 ? 2f : 1f, [32], dirty);
 
         byte[] expected = new byte[4];
 
-        BspLightmaps.Compose(Styled().Styles, static style => style == 32 ? 0f : 1f, [], expected);
+        BspLightmaps.Compose(Styled().Styles, static style => style == 32 ? 2f : 1f, [], expected);
 
         dirty.Count.ShouldBe(1);
         (int x, int y, int _, int _) = dirty[0];
@@ -36,6 +36,61 @@ public sealed class LightmapAtlasStylesTests
         dirty.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// The first frame reports all 64 styles as changed. A face packed as style 0 at full and its switched lights off is rebuilt only if that is not what they are now.
+    /// </summary>
+    [Test]
+    public void Recompose_EveryStyleReportedChanged_RebuildsOnlyAFaceThatIsNotHeldAtItsValues()
+    {
+        LightmapAtlas atlas = LightmapAtlas.PackAll([Styled(), Lit(HdrType.None, [64, 0, 0, 0])]);
+        List<AtlasRegion> dirty = [];
+        int[] every = [.. System.Linq.Enumerable.Range(0, 64)];
+
+        atlas.Recompose(static style => style == 32 ? 0f : 1f, every, dirty);
+        dirty.ShouldBeEmpty("style 0 at full and style 32 off is how both were packed");
+
+        atlas.Recompose(static _ => 1f, every, dirty);
+        dirty.Count.ShouldBe(1, "the lamp came on, and only one face answers to it");
+
+        dirty.Clear();
+        atlas.Recompose(static _ => 1f, every, dirty);
+        dirty.ShouldBeEmpty("held at those values already");
+    }
+
+    /// <remarks>
+    /// With HDR off, through the atlas as the frame drives it (B514): the light is added and the styles summed before the gamma page. Flat 0.125 of light and
+    /// 0.125 added is the 0.25 of `LdrLightmapConformanceTests`, so the sets 0.05, 0.1 and 0.45 draw as they do there; a light added to the stored sets would not.
+    /// </remarks>
+    [Test]
+    public void Rebuild_ABumpLitFaceWithHdrOffAndADynamicLight_ScalesTheSetsToTheGammaOfTheSum()
+    {
+        LightmapAtlas atlas = LightmapAtlas.PackAll([Lit(HdrType.None, [32, 0, 0, 0], [13, 0, 0, 0], [26, 0, 0, 0], [115, 0, 0, 0])]);
+        List<AtlasRegion> dirty = [];
+
+        atlas.Rebuild(0, static _ => 1f, [31.75f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f], dirty);
+
+        (int x, int y, int width, int _) = dirty.ShouldHaveSingleItem();
+        width.ShouldBe(4);
+        (Red(atlas, x + 1, y) / 255f).ShouldBe(0.0258f, 0.002f);
+        (Red(atlas, x + 2, y) / 255f).ShouldBe(0.0735f, 0.003f);
+        (Red(atlas, x + 3, y) / 255f).ShouldBe(1.464f, 0.05f);
+    }
+
+    /// <remarks>Style 0 at 2.55 and style 32 at 2.55 of 255 are 0.02 of light, which HDR off draws as 0.0345; each through the curve alone is 0.0238, 0.0476 for both.</remarks>
+    [Test]
+    public void Recompose_AStyledFaceWithHdrOff_SumsItsStylesBeforeTheCurve()
+    {
+        BspFaceLighting face = Lit(HdrType.None, [163, 0, 0, 250]);
+        BspFaceLighting styled = face with { Styles = [face.Styles[0], new BspStyleLayer(32, 1, face.Styles[0].Samples) { Hdr = HdrType.None }] };
+        LightmapAtlas atlas = LightmapAtlas.PackAll([styled]);
+        List<AtlasRegion> dirty = [];
+
+        atlas.Recompose(static _ => 1f, [32], dirty);
+
+        (int x, int y, int _, int _) = dirty.ShouldHaveSingleItem();
+        (Red(atlas, x, y) / 255f).ShouldBe(0.03446f, 0.0007f);
+    }
+
     /// <remarks>
     /// A bump-lit luxel, flat 120 over directional 60 / 90 / 150, with a dynamic light adding 30 to the flat set and to
     /// the first directional one. `R_BuildLightMap` adds it before the page writer normalizes
@@ -45,12 +100,7 @@ public sealed class LightmapAtlasStylesTests
     [Test]
     public void Rebuild_ABumpLitFaceWithADynamicLight_NormalizesTheDirectionalSetsAfterAddingIt()
     {
-        byte[] luxel = new byte[4];
-        BspFaceLighting face = new(new BspLightmap(1, 1, luxel), [new BspLightmap(1, 1, luxel), new BspLightmap(1, 1, luxel), new BspLightmap(1, 1, luxel)])
-        {
-            Styles = [new BspStyleLayer(0, [[120f, 0f, 0f], [60f, 0f, 0f], [90f, 0f, 0f], [150f, 0f, 0f]])],
-        };
-        LightmapAtlas atlas = LightmapAtlas.PackAll([face]);
+        LightmapAtlas atlas = LightmapAtlas.PackAll([Lit(HdrType.IntegerHdr, [120, 0, 0, 0], [60, 0, 0, 0], [90, 0, 0, 0], [150, 0, 0, 0])]);
         List<AtlasRegion> dirty = [];
 
         atlas.Rebuild(0, static _ => 1f, [30f, 0f, 0f, 30f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f], dirty);
@@ -71,6 +121,17 @@ public sealed class LightmapAtlasStylesTests
     private static BspFaceLighting Styled() =>
         new(new BspLightmap(1, 1, new byte[] { 1, 2, 3, 255 }), [])
         {
-            Styles = [new BspStyleLayer(0, [[64f, 0f, 0f]]), new BspStyleLayer(32, [[40f, 0f, 0f]])],
+            Styles = [new BspStyleLayer(0, 1, new byte[] { 64, 0, 0, 0 }), new BspStyleLayer(32, 1, new byte[] { 40, 0, 0, 0 })],
         };
+
+    /// <summary>One luxel lit by style 0 alone: its flat sample, and three directional ones for a bump-lit face.</summary>
+    private static BspFaceLighting Lit(HdrType hdr, params byte[][] sets)
+    {
+        BspLightmap packed = new(1, 1, new byte[4]);
+
+        return new BspFaceLighting(packed, sets.Length > 1 ? [packed, packed, packed] : [])
+        {
+            Styles = [new BspStyleLayer(0, sets.Length, System.Linq.Enumerable.ToArray(System.Linq.Enumerable.SelectMany(sets, static set => set))) { Hdr = hdr }],
+        };
+    }
 }

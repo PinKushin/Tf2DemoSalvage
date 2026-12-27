@@ -62,8 +62,15 @@ public sealed class LightmapAtlas
     /// </remarks>
     private const int Padding = 1;
 
-    /// <summary>Every lit face by index: where it sits, and its style layers (empty for style 0 alone); null where it has no lightmap.</summary>
+    /// <summary>Every lit face by index: where it sits, and its style layers (<see cref="BspFaceLighting.Styles"/>); null where it has no lightmap.</summary>
     private readonly (int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers)?[] _faces;
+
+    /// <summary>The scale each of a face's style slots was last built at, four a face; packed, the first alone is lit.</summary>
+    /// <remarks>
+    /// The first frame reports every style as changed, and with HDR off every face has layers: without this it composed and uploaded the whole map
+    /// again to the bytes it holds (B514's review).
+    /// </remarks>
+    private readonly float[] _built;
 
     /// <summary>The atlas as packed, the base an unstyled face is rebuilt from; copied before the first dlight rebuild.</summary>
     private byte[]? _baked;
@@ -82,7 +89,16 @@ public sealed class LightmapAtlas
         Rectangles = rectangles;
         DirectionalSteps = directionalSteps;
         _faces = faces;
+        _built = new float[faces.Length * StyleSlots];
+
+        for (int face = 0; face < faces.Length; face++)
+        {
+            _built[face * StyleSlots] = 1f;
+        }
     }
+
+    /// <summary>`MAXLIGHTMAPS`: how many styles a face can answer to.</summary>
+    private const int StyleSlots = 4;
 
     /// <summary>How many lightmaps a face carries: four when bump lit, one otherwise, zero when it has none.</summary>
     /// <param name="face">The face's index.</param>
@@ -114,14 +130,14 @@ public sealed class LightmapAtlas
         {
             // Every bump-lit face `BspLightmaps.ReadAll` reads comes this way, so the added light is inside the
             // page writer's normalization, as it is in the engine.
-            Write(placed, scale, added);
+            Write(face, placed, scale, added);
             dirty.Add(new AtlasRegion(x, y, setWidth * sets, height));
 
             return;
         }
 
-        // An unstyled face: one set as packed, plus the light. (A hand-packed bump-lit face with no layers also lands
-        // here and gets the light added raw; nothing in production builds one.)
+        // An unbumped face lit by style 0 alone, with HDR on: what is stored is the light, so it takes more on top. (A hand-packed
+        // bump-lit face with no layers also lands here and gets the light added raw; nothing in production builds one.)
         for (int set = 0; set < sets; set++)
         {
             for (int luxel = 0; luxel < luxels; luxel++)
@@ -148,6 +164,7 @@ public sealed class LightmapAtlas
 
     /// <summary>Composes a layered face — styles, added light, bump normalization — and writes its strip into the atlas.</summary>
     private void Write(
+        int face,
         (int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers) placed,
         Func<int, float> scale,
         ReadOnlySpan<float> added)
@@ -156,6 +173,11 @@ public sealed class LightmapAtlas
         byte[] built = new byte[placed.Sets * placed.Height * stride];
 
         BspLightmaps.Compose(placed.Layers, scale, added, built);
+
+        for (int slot = 0; slot < placed.Layers.Count; slot++)
+        {
+            _built[(face * StyleSlots) + slot] = scale(placed.Layers[slot].Style);
+        }
 
         for (int set = 0; set < placed.Sets; set++)
         {
@@ -167,7 +189,7 @@ public sealed class LightmapAtlas
         }
     }
 
-    /// <summary>Rebuilds every styled face that answers to a changed style — `R_BuildLightMap` for a stamped style.</summary>
+    /// <summary>Rebuilds every face with a changed style it does not already hold at that value — `R_BuildLightMap` for a stamped style.</summary>
     /// <param name="scale">Each style's value over 264.</param>
     /// <param name="changed">The styles whose values changed.</param>
     /// <param name="dirty">Each rebuilt face's region, added to, for upload.</param>
@@ -183,22 +205,24 @@ public sealed class LightmapAtlas
             return;
         }
 
-        foreach ((int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers)? face in _faces)
+        for (int face = 0; face < _faces.Length; face++)
         {
-            if (face is not { } placed || placed.Layers.Count == 0 || !Answers(placed.Layers, changed))
+            if (_faces[face] is not { } placed || !Answers(face, placed.Layers))
             {
                 continue;
             }
 
-            Write(placed, scale, []);
+            Write(face, placed, scale, []);
             dirty.Add(new AtlasRegion(placed.X, placed.Y, placed.SetWidth * placed.Sets, placed.Height));
         }
 
-        static bool Answers(IReadOnlyList<BspStyleLayer> layers, IReadOnlyCollection<int> changed)
+        bool Answers(int face, IReadOnlyList<BspStyleLayer> layers)
         {
-            foreach (BspStyleLayer layer in layers)
+            for (int slot = 0; slot < layers.Count; slot++)
             {
-                if (changed.Contains(layer.Style))
+                // The very value it was built at, so equality is the question.
+                if (changed.Contains(layers[slot].Style) &&
+                    BitConverter.SingleToInt32Bits(scale(layers[slot].Style)) != BitConverter.SingleToInt32Bits(_built[(face * StyleSlots) + slot]))
                 {
                     return true;
                 }

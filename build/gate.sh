@@ -1337,7 +1337,8 @@ run Tf2DemoSalvage.Audio.Tests    audio    1123
 # opening state rather than share its clock, must give up rather than wait for ever when no demo
 # arrives, and must not give up when nobody asked for a capture. One of the four replaced an
 # assertion that had the defect written down as an expectation.
-run Tf2DemoSalvage.Presentation.Tests presentation 2996
+# 2996 -> 2997 on 2026-12-27: a first frame with a switched lamp on rebuilds the one face it lights (B514).
+run Tf2DemoSalvage.Presentation.Tests presentation 2997
 # Raised from 606 on 2026-08-21: OverlayLumpConformanceTests adds five (the overlay lump's packed
 # field, each constant compared against Valve's own #define) and OverlayRenderOrderProbe one.
 # 613: SoundFormatProbe, [Explicit], which measured the shipped audio formats before a decoder existed.
@@ -1614,7 +1615,8 @@ run Tf2DemoSalvage.Presentation.Tests presentation 2996
 # 1186 -> 1188 on 2026-09-12: PhysicsModelConformanceTests, a .phy too short for its header and one declaring a
 # header size of 20 both refuse with InvalidDataException, the type every Scene caller catches (B405).
 # 1188 -> 1189 on 2026-09-12: PhysicsHullConformanceTests, a triangle header's bits 12-23 (B369). Synthetic.
-run Tf2DemoSalvage.Content.Tests  content   2501
+# 2501 -> 2511 on 2026-12-27: nine LdrLightmapConformanceTests, the lightmap page with HDR off, and a map short of one HDR lump (B514).
+run Tf2DemoSalvage.Content.Tests  content   2511
 # 96: SoundCharProbe, [Explicit], which measured the prefix population before SoundName was written.
 # 97: SoundResolutionProbe, [Explicit]. It harvests the precached names real demos carry so the fast
 # synthetic suite can be built from them, and it is a probe rather than a test because it needs a TF2
@@ -1998,7 +2000,8 @@ run Tf2DemoSalvage.Corpus.Tests   corpus     245
 # `world-culling`. No test was deleted and none stopped asserting: the fourteen tests that opened a
 # real demo were converted in place and still run. The same branch made this assembly parallel, which
 # it had never been (its AssemblyTestPolicy.cs was left in Viewer3D.Tests by B184): 19 minutes to 5.
-run Tf2DemoSalvage.Rendering.Tests rendering 2090
+# 2090 -> 2093 on 2026-12-27: three LightmapAtlasStylesTests, the first frame and HDR off through the atlas (B514).
+run Tf2DemoSalvage.Rendering.Tests rendering 2093
 # 101 -> 103 on 2026-08-29: LaunchOptionWiringTests (B223, D118). Two tests, and they cost about
 # seventeen seconds EACH, because each builds a real MainForm and loads a corpus demo — which reads
 # cp_badlands.bsp when Team Fortress 2 is installed. That is the most expensive pair in this file
