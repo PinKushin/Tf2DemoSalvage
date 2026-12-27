@@ -51092,6 +51092,22 @@ robot destruction begins the animation the flag panel begins too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
 
+## B1071 — `cl_drawhud 0` seemed to leave parts of the HUD, and a demo's own `sv_cheats` was not heard (2026-12-26) — FIXED
+
+*Seen*: pictures taken with `+cl_drawhud 0 +sv_cheats 1` still had the SourceTV bars, the key hints, "WAITING FOR PLAYERS" and the control points.
+
+**The HUD's rule was right; the order was refused.** *Read* (published source): `cl_drawhud` is a cheat (`clientmode_shared.cpp:81`) and hides the whole viewport (:620-622), the spectator panels with it
+(`baseviewport.cpp:241`, :364). *Measured* on live TF2, 2026-12-26: in `cp_granary`'s SourceTV demo (`tf2-live-build11138802-spec-stv-cp_granary`) and in a match on `cp_process_f12` with every player's bar up, `cl_drawhud 0` leaves the
+world alone: no timer, points, bars, kill feed, chat or name over a player. The viewer's picture with `+sv_cheats 1 +cl_drawhud 0` is as empty. With the two the other way round `cl_drawhud` comes while cheats are off and is
+refused, as TF2 refuses it (B718), and the picture was byte for byte the one with neither. The refusal is said in the log only.
+
+**What did differ: the server's `sv_cheats`.** *Measured* in the same session: `sv_cheats` read 0 before `playdemo` and 1 after it with nobody setting it, and `cl_drawhud 0` was taken. That demo's server sent `sv_cheats 1` in its
+signon. Our console heard the watcher's own `sv_cheats` alone, which B841 had left as not read, so a key or a typed line was refused in such a demo. The demo now sets the console's `sv_cheats` as the watcher does, and
+whoever was last is in force (`ConfigConsole.ServerSaysCheats`). *Measured*: a 1 outlives the demo, a `disconnect`, and the next demo when that one sends nothing (`f12`). *Interpolated*: a 0 sent by a server is
+taken as a typed `sv_cheats 0` is, which puts the cheats back. No demo that sends one is known. A launch line's cheat is still refused in such a demo, since the line runs before the demo is open, in TF2 too.
+
+Test: `RenderFrame_ADemoWhoseServerRanWithCheats_AdmitsTheWatchersCheats`.
+
 ## B1070 — a 2008 sniper's machete floats at his hip, and fills his own view while he draws it (2026-12-26) — FIXED
 
 *Seen* in two demos recorded with build 3420 of 19 March 2008 for this (`gone08stv`, `gone08pov`; local, not committed): from outside at tick 300 the machete stood at the sniper's hip and not in his hand; in his own view, with an

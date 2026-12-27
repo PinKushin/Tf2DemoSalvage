@@ -180,7 +180,8 @@ viewer's own switches that take no value, such as `--autoplay`, keep the word af
 **Cheat cvars need `sv_cheats 1`, as in TF2.** A cvar TF2 marks as a cheat (`cl_drawhud`, `mat_fullbright`,
 `mat_wireframe`, `r_screenfademinsize` and others) is refused from a config, the console or the command line while
 `sv_cheats` is `0`, and the log shows TF2's own line: *Can't use cheat cvar … in multiplayer, unless the server has
-sv_cheats set to 1.* Set `sv_cheats 1` first, for example `tf2demoview <demo> +sv_cheats 1 +cl_drawhud 0`. As in TF2, the command line's cheat
+sv_cheats set to 1.* Set `sv_cheats 1` first, for example `tf2demoview <demo> +sv_cheats 1 +cl_drawhud 0`; the other way round
+`cl_drawhud` is refused. A demo whose server ran with cheats turns `sv_cheats` on by itself once it plays. As in TF2, the command line's cheat
 cvars run after your configs, so an `sv_cheats 1` in your `autoexec.cfg` also lets a `+cl_drawhud 0` on the command line
 through. A server-side cheat such as `cl_forwardspeed` is refused unless the command line's own `+sv_cheats 1` comes
 first, and even then the viewer keeps the demo's own value. Setting

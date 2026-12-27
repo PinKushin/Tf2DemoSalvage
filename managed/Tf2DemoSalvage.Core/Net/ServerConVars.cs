@@ -175,6 +175,11 @@ public sealed class ServerConVars
         return EngineConVars.TryByName(name, out EngineConVar? declared) ? declared.Default : null;
     }
 
+    /// <summary>What the server sent, or null when it sent nothing: for a ConVar the watcher sets too, whose default is not the server's word.</summary>
+    /// <param name="name">The ConVar's engine name.</param>
+    /// <returns>The text of the last message that named it.</returns>
+    public string? Sent(string name) => _state.Text.GetValueOrDefault(name);
+
     /// <summary>The value in force, as a number.</summary>
     /// <param name="name">The ConVar's engine name.</param>
     /// <returns>The server's value if it sent one, else Valve's declared default.</returns>

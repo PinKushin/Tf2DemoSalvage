@@ -2516,6 +2516,37 @@ public sealed class ViewerSessionTests
     }
 
     /// <remarks>
+    /// **A demo whose server ran with cheats lets the watcher's cheats through** (B1071): live TF2 read `sv_cheats` 0 before `playdemo` and 1
+    /// after it, and took `cl_drawhud 0`. Before the demo is past the message the key is refused; after it the key works; and the watcher's own
+    /// `sv_cheats 0`, being later, is in force over it.
+    /// </remarks>
+    [Test]
+    public async Task RenderFrame_ADemoWhoseServerRanWithCheats_AdmitsTheWatchersCheats()
+    {
+        byte[] bytes = Core.Tests.SyntheticPlayer.DemoWithMessagesAt((2, [new Core.Net.SetConVarMessage([new("sv_cheats", "1")])]));
+        string demo = await WriteDemoBesideTheMap("cheats", bytes, 100).ConfigureAwait(false);
+        using Rig rig = BuildWithAutoexec("bind \"F7\" \"mat_fullbright 1\"\nbind \"F8\" \"sv_cheats 0\"\n").WithDevice();
+        List<Fullbright> seen = [Pressed("F7")];
+
+        (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
+        rig.Transport.Scrub(2);
+        rig.Session.Presenter.FinishSkip();
+        rig.Session.RenderFrame();
+        seen.Add(Pressed("F7"));
+        seen.Add(Pressed("F8"));
+        rig.Session.RenderFrame();
+        seen.Add(Pressed("F7"));
+
+        seen.ShouldBe([Fullbright.Off, Fullbright.NoLighting, Fullbright.Off, Fullbright.Off]);
+
+        Fullbright Pressed(string key)
+        {
+            _ = rig.Session.KeyPressed(Key(key, static _ => false));
+            return rig.Device.Fullbright;
+        }
+    }
+
+    /// <remarks>
     /// **The presenter hands its camera the demo player's server ConVars** (D283 group G; `FullNoClipMove`,
     /// `gamemovement.cpp:2260`): the server set `sv_maxspeed 640` and `sv_specspeed 6` at tick 2, so a tenth of a second's
     /// flight is 384 units there. The control: before the demo is open it is Valve's 96.
