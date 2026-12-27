@@ -52069,7 +52069,8 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 `func_dustcloud` 2 / 3. No shipped assembly names `CFunc_Dust`, `CSmokeStack`, `CFuncSmokeVolume`, `CSteamJet`, `CPrecipitation` or
 `CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
 
-**Dust and smoke stacks are written on `fix/b990-map-dust` (2026-12-27) and were never compiled, run or looked at. Sparks were drawn already (B415).**
+**Dust, smoke stacks, smoke volumes and wind are written on `fix/b990-map-dust` (2026-12-27) and were never compiled, run or looked at. Sparks were
+drawn already (B415). Snow is a design below; `env_steam` and `env_shake` are not looked at.**
 Paths are under `game/client` of the SDK unless they say otherwise.
 
 **The old particle manager, which both are effects of** (*read*). `UpdateAllEffects` (`particlemgr.cpp:1938-2024`) runs once a frame, after
@@ -52114,6 +52115,9 @@ client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `I
 
 **What differs from TF2 as written:**
 - A smoke stack goes on out of view (*interpolated*: what a view drew is not the demo's; one that stood still looks like one that did not).
+  **It may show on `cp_egypt_final`**: once all 247 torches have been met they ask for 2,964 puffs of the 2,048. In TF2 those out of view keep theirs
+  and take no more, so what dies in view goes back to what is in view; here all of them take turns, and a torch in view may be a third thinner.
+  To look at first there. If it shows, the stacks' puffs belong with the view, as TF2 has them, and out of the checkpoint.
 - Far-to-near order is exact, where TF2's only nears it; a stack's rolls come from a stream of its own.
 - Impacts' and sparks' particles do not count toward the 2,048.
 - `GetPointContents_Collideable` is *inferred* to ask the brushes of the model's own leaf. Not found in `engine.dll`.
@@ -52154,6 +52158,42 @@ A smoke stack does **not** read it: its `m_vWind` is a key of its own (`smokesta
 The trades are the host's, on the entity. A cell's light and walls are the map's alone: `SmokeVolumeCells`, worked out once where it is drawn, as the
 light cache is that thread's. *Differs*: a client keeps the light styles as they were at the creation; ours has them as they are when first drawn.
 Above Valve: a grid of more than 65,536 cells is none, where the engine asks for the memory.
+
+**Snow, `func_precipitation`: a design, not built** (*read*, `c_effects.cpp:92-1137`, `:1520-2224`, `game/server/effects.cpp:1475-1522`). *Measured*: 4 maps,
+41 volumes (`pl_chilly` 30, `koth_overcast_final` 6, `ctf_snowfall_final` 4, `pl_wutville_event` 1), and **every one is type 3, `SNOWFALL`**. Rain
+(0), the old snow (1) and ash (2) are on none, so their code, their streaks and their splashes are not worth writing until a map asks.
+
+What TF2 does: one `CSnowFallManager` for all volumes, with one emitter on `particle/snow`, 500 flakes a second and 500 at most.
+- *Where* (`:1802-1985`): round the local player's eye, moved 64 units and 0.4 of his speed ahead and by his velocity times 1.25 of his speed. Six
+  times a second it asks which volumes are near: standing in one, a radius of 256 and half his speed; outside, 1,024. Only volumes the leaf system has
+  in the PVS, 32 at most; one outside the radius counts too when it is along his way of looking within 8,192. Zoomed, the radii grow.
+- *A flake* (`:2165-2194`): falls 37.5 to 52.5 a second, dies at the volume's floor or in a solid, 1 unit wide going to 0, its alpha 25 going to 255,
+  color (150, 175, 200). Its speed loses one a second, wanders at random and takes 0.0035 of the wind each frame, so by the frame rate.
+- *His eye* (`baseplayer_shared.cpp:332-356`): his own place and view offset, but the main view's when he spectates in chase. So in a SourceTV demo it
+  falls round the SourceTV client's own entity, not round a free camera: *inferred*, to be looked at in TF2 before it is built.
+
+So it follows the one who watches and is not the demo's: no state on the host, none in a checkpoint. After a seek it starts empty, and is full a
+second later at 500 a second. Built from what is here:
+- `ClientPrecipitation` in Core: type and collision bounds, on the entity, received as the dust's are. No step.
+- `Snowfall` in Scene: the manager. It holds an `ImpactEmitter` of kind `Simple` (its fade near the eye, alpha, size and roll are `CSimpleEmitter`'s
+  as they stand), a new `ImpactEmitterKind.Snow` for its speed, two `TimedEvent`s, the active volumes and a random stream of its own. Its step takes the frame
+  time, the eye, the forward, the speed, the zoom, `Windspeed()`, `PointContents`, `SolidInModel` and "is this box in the PVS" as `sees`.
+- `ImpactParticles.Step` runs it once a frame, `BuildView` draws it with the rest, its box the union of all volumes (`:1777-1796`).
+- Tests: the count at 1 s, the four edges of a volume, a flake's end at the floor and in a solid, the wind's share.
+- *The owner's word is needed* for a free camera: TF2's place, or round the camera, which would be above Valve.
+
+About 250 lines. Not written blind, as its place depends on that look.
+
+**What a checkpoint pays** (*arithmetic*). A mote is two vectors and three floats, 36 bytes; a list grown to the limit of 2,048 is 73,728 bytes, 72 KB.
+A smoke stack's puff is 48 bytes, so 96 KB at the limit; the 247 torches of `cp_egypt_final` would hold 12 each, 2,964, and meet it. A volume's puff is 24 and its cell 16: 21.6 KB for `cp_steel`'s 540.
+Beside the 2.2 MB one more granary snapshot takes, the dust is a thirtieth. At 11.5 seconds apart a half hour has 157 snapshots: 11.6 MB of dust in the
+walk's, and as much in the recorder's.
+
+*Shared until changed*: they are already, by `StateCopy.Since` (B1064), which compares each array bit for bit and keeps the whole snapshot's where it is the same.
+That holds for a frozen volume, and for a volume of smoke whose density is nothing. It gives nothing for motes that move: each one's age and place
+change every frame, so the array always differs. Splitting off what never changes, a mote's life and size, would share 8 of its 36 bytes while no mote is
+born or dies, and in 11 seconds nearly all have. Not worth it. *What would be*: `cp_egypt_final`'s 247 random streams, one a stack at some 200 bytes, 48 KB,
+could be one on the list, as the engine has it.
 
 **To check, by building:** all of it, zero warnings first (`ImpactDraw` and `ImpactEffects` gained `using Tf2DemoSalvage.Core.Scene`: name clashes).
 **By a test:** `ClientFuncDustConformanceTests`, `ClientSmokeStackConformanceTests`, `MapDustDrawConformanceTests`, `ClientWindConformanceTests`, `EntityRopesConformanceTests`,
