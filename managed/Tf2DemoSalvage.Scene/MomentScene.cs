@@ -2147,32 +2147,24 @@ public sealed class MomentScene : IGameSystemPerFrame
         // source and a demo that genuinely carries no viewmodel look identical from the outside, and
         // the first of those shipped: nothing assigned `Viewmodels` when this moved out of the form,
         // so the weapon never drew and the suite stayed green (B193).
-        // **`DrawViewmodel` is part of the condition, not just of the guard below** (B166). With
-        // `r_drawviewmodel 0` nothing was going to be drawn, so an unset source is not a wiring
-        // fault — warning about it would be the same mistake as warning in third person, which the
-        // clause above already avoids.
-        if (info.FirstPerson && info.DrawViewmodel && Viewmodels is null && !_reportedNoViewmodels)
+        // **With `r_drawviewmodel 0` as well** (B1083): the hidden weapon still says where a beam starts.
+        if (info.FirstPerson && Viewmodels is null && !_reportedNoViewmodels)
         {
             _reportedNoViewmodels = true;
 
             _render.LogWarning(
                 "{Message}",
                 "no viewmodel source: first person is on but nothing set MomentScene.Viewmodels, " +
-                "so no weapon will be drawn in hand");
+                "so no weapon is in hand, drawn or hidden, and effects start at the world model's");
         }
 
-        // **`r_drawviewmodel` is checked here because this is where the engine checks it** (B166).
-        // `ClientModeTFNormal::ShouldDrawViewModel` (`clientmode_tf.cpp:584`) gates the whole
-        // viewmodel on it, and it ships `"1"` — so a viewer that never read it behaved correctly for
-        // anyone who had not turned it off, and wrongly for the owner, who had.
-        //
-        // It joins the existing early return rather than getting one of its own: every clause here
-        // means "draw no weapon in hand", and they must all drop the camera the same way.
+        // **`r_drawviewmodel` is not one of these** (B1083). `ClientModeTFNormal::ShouldDrawViewModel`
+        // (`clientmode_tf.cpp:584`) decides whether the view model is DRAWN; it is an entity either way, and a
+        // beam, a flame or a tracer starts at its muzzle. So it is posed below, and only its camera waits for the setting.
         // Stryker disable all : a mutant that empties the guard body leaves 'source', 'follower'
         // and 'camera' unassigned below (CS0165), and Safe Mode then drops every mutation in
         // this method — B410.
-        if (!info.DrawViewmodel ||
-            !info.FirstPerson ||
+        if (!info.FirstPerson ||
             Viewmodels is not { } source ||
             info.Followed is not { } follower ||
             info.EyeCamera is not { } camera)
@@ -2530,15 +2522,18 @@ public sealed class MomentScene : IGameSystemPerFrame
                 $"{_viewmodelInstances.Count} instances");
         }
 
-        ViewmodelCamera = new FreeCamera
-        {
-            Origin = camera.Origin,
-            Angles = camera.Angles,
-            Aspect = camera.Aspect,
-            FarZ = camera.FarZ,
-            FieldOfView = info.ViewmodelFieldOfView,
-            NearZ = ViewmodelPass.NearPlane,
-        };
+        // `if ( bShouldDrawPlayerViewModel … )` (`viewrender.cpp:1111`): no camera, no pass, its effects included (B166).
+        ViewmodelCamera = !info.DrawViewmodel
+            ? null
+            : new FreeCamera
+            {
+                Origin = camera.Origin,
+                Angles = camera.Angles,
+                Aspect = camera.Aspect,
+                FarZ = camera.FarZ,
+                FieldOfView = info.ViewmodelFieldOfView,
+                NearZ = ViewmodelPass.NearPlane,
+            };
 
         long endedAt = Stopwatch.GetTimestamp();
         _viewmodelSplit = new ViewmodelSplit(
@@ -2554,7 +2549,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// `ViewmodelScene` forgets its own last report, so a skin that returns is logged again. A new demo
     /// builds a new presenter and so a new scene. Compares <c>Props[0]</c> only, which is always the main hand:
     /// `ViewmodelScene` appends the off-hand after it, and the two share a team's skin family.
-    /// **Deliberately NOT cleared by the early return above** (first person off, `DrawViewmodel` off): the line
+    /// **Deliberately NOT cleared by the early return above** (first person off): the line
     /// reports a skin CHANGE, and toggling V does not change the skin, so writing it again on the way back would be
     /// the noise B595 removed.
     /// </remarks>

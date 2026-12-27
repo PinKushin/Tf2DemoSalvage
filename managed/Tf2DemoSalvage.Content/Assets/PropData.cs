@@ -112,8 +112,15 @@ public sealed class PropData
         return model.Find("prop_data") is { } section ? Parse(section, model, ref prop, size) : PropDataResult.FailedNoData;
     }
 
+    /// <summary>How many bases a prop's data may stand on, one on the other.</summary>
+    private const int MostBases = 32;
+
     /// <summary>`ParsePropFromKV` (`props_shared.cpp:263-419`).</summary>
-    private PropDataResult Parse(KeyValuesTree section, KeyValuesTree interactions, ref PropSettings prop, Vector3 size)
+    /// <remarks>
+    /// The engine follows bases for ever, one that names itself too. A map can carry its own `propdata.txt`, and a stack that runs out ends the program, so
+    /// here a chain past <see cref="MostBases"/> is a base the file does not have. TF2's own is at most a few long.
+    /// </remarks>
+    private PropDataResult Parse(KeyValuesTree section, KeyValuesTree interactions, ref PropSettings prop, Vector3 size, int bases = 0)
     {
         PropDataResult based = PropDataResult.Succeeded;
 
@@ -126,12 +133,12 @@ public sealed class PropData
                 return PropDataResult.FailedNoData;
             }
 
-            if (_root.Find(named) is not { } parent)
+            if (bases == MostBases || _root.Find(named) is not { } parent)
             {
                 return PropDataResult.FailedBadData;
             }
 
-            based = Parse(parent, parent, ref prop, size);
+            based = Parse(parent, parent, ref prop, size, bases + 1);
             if (based is PropDataResult.FailedBadData or PropDataResult.FailedNoData)
             {
                 return based;

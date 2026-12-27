@@ -1072,6 +1072,8 @@ public sealed partial class EntityState
                 return sent with { WeaponCrit = true };
             case "DT_WeaponFlameThrower.m_bHitTarget":
                 return sent with { HitTarget = true };
+            case "DT_LocalFlameThrower.m_bHasHalloweenSpell":
+                return sent with { HalloweenSpell = true };
             default:
                 break;
         }

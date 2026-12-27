@@ -14,7 +14,7 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**412 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**413 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
@@ -171,10 +171,10 @@ Not declared in this SDK.
 | `DT_PropScalable` | 9 | 9 |
 | `DT_SteamJet` | 9 | 11 |
 | `DT_TFPlayerSharedLocal` | 9 | 14 |
-| `DT_BaseObject` | 8 | 26 |
 | `DT_BreakableSurface` | 8 | 9 |
 | `DT_EntityDissolve` | 8 | 10 |
 | `DT_PointWorldText` | 8 | 8 |
+| `DT_BaseObject` | 7 | 26 |
 | `DT_DynamicLight` | 7 | 7 |
 | `DT_SlideshowDisplay` | 7 | 8 |
 | `DT_SporeExplosion` | 7 | 7 |

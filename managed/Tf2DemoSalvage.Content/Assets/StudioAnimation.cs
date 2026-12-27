@@ -183,9 +183,10 @@ public static class StudioAnimation
     /// <returns>Its local-hierarchy and zero-frame counts, both zero when it uses neither.</returns>
     /// <remarks>
     /// **Two mechanisms sit between an animation's bone tracks and the pose the engine ends up
-    /// with, and neither is implemented here.** <c>CalcZeroframeData</c> fills bones the animation
-    /// does not mention from a compressed span table, and <c>CalcLocalHierarchyAnimation</c>
-    /// reparents a bone for the duration of the animation (<c>bone_setup.cpp:990</c>).
+    /// with.** <c>CalcZeroframeData</c> fills bones the animation
+    /// does not mention from a compressed span table, and is not implemented. <c>CalcLocalHierarchyAnimation</c>
+    /// reparents a bone for the duration of the animation (<c>bone_setup.cpp:990</c>), and is, by
+    /// <see cref="StudioLocalHierarchy"/> (B1077): its count is still answered here for the instruments that print it.
     ///
     /// This exists so the question "does the animation we are posing actually use them" can be
     /// answered before anyone implements either. An unimplemented mechanism that the data never

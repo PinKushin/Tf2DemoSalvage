@@ -648,13 +648,18 @@ public sealed class SkeletonPose : IBonePose
         // `C_TFPlayer::BuildTransformations` uses: the base transformations, then this, then the
         // per-bone scales, then the meathook (`c_tf_player.cpp:8764`).
         //
-        // **Every bone, by the same vector.** It is a correction to the whole model's placement
-        // rather than a pose change — the origin moved when the hull shrank and this cancels it —
-        // so a partial application would tear the skeleton rather than shift it.
+        // **Every bone this build sets up, by the same vector.** It is a correction to the whole model's placement
+        // rather than a pose change: the origin moved when the hull shrank, and this cancels it. A bone outside the mask is
+        // skipped (`if ( !( hdr->boneFlags( i ) & boneMask ) ) continue;`, `:8799-8800`, B618): this build did not write it.
         if (DuckJumpOffset != 0f)
         {
             for (int bone = 0; bone < _bones.Length; bone++)
             {
+                if ((_bones[bone].Flags & boneMask) == 0)
+                {
+                    continue;
+                }
+
                 float[] matrix = into.BoneForWrite(bone);
 
                 matrix[11] -= DuckJumpOffset;

@@ -387,6 +387,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         WeaponSounds.ForgetActs();
         _ownSyringes.Clear();
         _fireballs.Clear();
+        _nearMisses.Clear();
         Particles.BeginFrame();
         _acted = 0;
         _brokenGuitars.Clear();
@@ -399,7 +400,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public ClientEntity Create(int index, bool animating = false)
     {
         Remove(index);
-        ClientEntity entity = new(index, animating) { Fired = _fired };
+        ClientEntity entity = new(index, animating) { Fired = _fired, List = this };
         _entities[index] = entity;
         return entity;
     }
@@ -537,8 +538,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         entity.OldInterpolationFrame = entity.InterpolationFrame;
         entity.OldShouldDraw = entity.ShouldDraw;
 
-        // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`).
+        // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`), and `C_BaseObject`'s (`c_baseobject.cpp:153-165`).
         entity.Scene?.PreDataUpdate();
+        entity.Building?.PreDataUpdate();
     }
 
     /// <summary>
@@ -622,6 +624,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             CheckInitPredictable(entity);
             entity.LightGlow?.DataChanged(entity);
+            entity.Building?.DataChanged(this, entity);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
@@ -823,12 +826,37 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     internal bool HalloweenOrFullMoon() =>
         GameRules.Exists && ConVars is { } server && Install?.Invoke() is { } install && install.HalloweenOrFullMoon(server.Value, GameRules.MapHoliday);
 
+    /// <summary>
+    /// `CTFFlameThrower::FireGameEvent` on `recalculate_holidays`, which a server fires as each round is set up (`tf_gamerules.cpp:4950`):
+    /// `CalculateHalloweenSpell` (`tf_weapon_flamethrower.cpp:2133-2142`, `:2170-2176`) for every flamethrower the client has, dormant or not (B1033).
+    /// </summary>
+    internal void RecalculateHolidays()
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (entity.Flamethrower is not null)
+            {
+                entity.HalloweenFlame = HalloweenOrFullMoon() && WeaponAttribute(entity, "halloween_green_flames") > 0;
+            }
+        }
+    }
+
     /// <summary>`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` on a player from 0, which only the item schema answers; null for no install.</summary>
     public Func<ScenePlayer, string, float>? PlayerAttribute { get; init; }
 
-    /// <summary>`enginetrace->GetPointContents` of the loaded map's world; null for no map, where nothing is water.</summary>
-    /// <remarks>Not asked of a brush entity's water, which the engine's walks too (`func_water_analog`).</remarks>
-    public Func<float, float, float, int>? PointContents { get; init; }
+    /// <summary>
+    /// `enginetrace->GetPointContents` with the entities of the list given, where they stand as it is asked; null for no map. The list is given each
+    /// time, since every checkpoint's copy shares this and has entities of its own (B1033).
+    /// </summary>
+    public Func<ClientEntityList, Func<float, float, float, int>?>? PointContents { get; init; }
+
+    /// <summary>`MASK_WATER` (`bspflags.h:112`) at a place now, for a frame's use; with no map nothing is water.</summary>
+    /// <returns>Whether a place is in it.</returns>
+    internal Func<System.Numerics.Vector3, bool> Water()
+    {
+        const int Mask = 0x20 | 0x4000 | 0x10; // CONTENTS_WATER, CONTENTS_MOVEABLE, CONTENTS_SLIME
+        return PointContents?.Invoke(this) is { } contents ? at => (contents(at.X, at.Y, at.Z) & Mask) != 0 : static _ => false;
+    }
 
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
     internal const float ControlStunAnimTime = 1.5f;
@@ -1012,6 +1040,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             entity.Trails?.Think(this, entity, curtime, interpolation);
 
+            if (entity.Trails is not null && string.Equals(entity.ClassName, ProjectileTrails.FireballClass, StringComparison.Ordinal))
+            {
+                FireballThink(entity, curtime);
+            }
+
             // A player's `ClientThink` for his overhead icons, dormant or not (`c_tf_player.cpp:6109-6111`, B765).
             entity.Overhead?.Think(entity.OverheadInputs, tick);
 
@@ -1024,6 +1057,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:170-179`, `:223-229`).
             entity.FlameManager?.Think(this, entity, curtime, world ??= new FlameWorld(flames));
+
+            // `ClientEffectsThink`, a context think his own commands run.
+            entity.Sparks?.Think(this, entity);
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
@@ -1131,22 +1167,40 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return;
         }
 
-        if (PerformNearMiss(arrow))
+        if (PerformNearMiss(arrow, "Weapon_Arrow.Nearmiss", NearMissThreshold))
         {
             arrow.ThinksAlways = false;
             arrow.NearMiss = true;
         }
     }
 
+    /// <summary>
+    /// `CTFProjectile_BallOfFire::ClientThink`'s last branch (`tf_projectile_dragons_fury.cpp:532-536`): every fireball but the local player's own
+    /// asks until it has its answer, 0.05 seconds or more after it last did, 200 units off.
+    /// </summary>
+    private void FireballThink(ClientEntity fireball, float curtime)
+    {
+        if (fireball.Shot.Owner != LocalPlayer && !fireball.NearMiss && curtime - fireball.LastNearMissCheck >= 0.05f)
+        {
+            fireball.NearMiss = PerformNearMiss(fireball, "Weapon_DragonsFury.Nearmiss", 200f);
+            fireball.LastNearMissCheck = curtime;
+        }
+    }
+
+    /// <summary>The projectiles that passed near the local player this frame, whose sound a trace has yet to allow; forgotten as the next begins.</summary>
+    public IReadOnlyList<NearMiss> NearMisses => _nearMisses;
+
+    private readonly List<NearMiss> _nearMisses = [];
+
     /// <summary>`MOVETYPE_NONE`.</summary>
     private const int MoveTypeNone = 0;
 
     /// <summary>
     /// `UTIL_BPerformNearMiss` (`cdll_util.cpp:1327-1378`), its answer: both outcomes of its trace return true, so the trace
-    /// only chooses whether the near-miss sound plays, which is not ported. A networked arrow is never parented (the server
+    /// only chooses whether the near-miss sound plays, which <see cref="ITempEntityReceiver.NearMiss"/> does. A networked arrow is never parented (the server
     /// parents only the grappling hook, `tf_projectile_arrow.cpp:1436`), nor is a player, so each origin is its abs origin.
     /// </summary>
-    private bool PerformNearMiss(ClientEntity arrow)
+    private bool PerformNearMiss(ClientEntity arrow, string sound, float threshold)
     {
         // `!pLocalPlayer || !pLocalPlayer->IsAlive()`; `IsAlive` is `m_lifeState == LIFE_ALIVE`.
         if (Get(LocalPlayer) is not { IsPlayer: true } local || local.LifeState != 0 || local.Team == arrow.Team)
@@ -1176,7 +1230,14 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         float t = divisor < 0.00001f ? 0f : (Dot(direction, player) - Dot(direction, from)) / divisor;
         t = Math.Clamp(t, 0f, 1f);
         float[] closest = [from[0] + (direction[0] * t), from[1] + (direction[1] * t), from[2] + (direction[2] * t)];
-        return MathF.Sqrt(DistanceSquared(player, closest)) <= NearMissThreshold;
+        if (MathF.Sqrt(DistanceSquared(player, closest)) > threshold)
+        {
+            return false;
+        }
+
+        System.Numerics.Vector3 start = new(from[0], from[1], from[2]);
+        _nearMisses.Add(new NearMiss(arrow.Index, arrow.Shot.Owner, start, start + (new System.Numerics.Vector3(forward[0], forward[1], forward[2]) * 400f), sound));
+        return true;
     }
 
     private static float Dot(float[] a, float[] b) => (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]);
@@ -1394,6 +1455,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         // `C_TFPlayer::OnNewModel` after `BaseClass::OnNewModel()` (`c_tf_player.cpp:5345-5361`).
         entity.AnimState?.OnNewModel(entity, Gestures);
+
+        // `C_ObjectSentrygun::OnNewModel` (`c_obj_sentrygun.cpp:609-613`).
+        entity.Building?.NewModel(this, entity);
     }
 
     private void AnimatingOnNewModel(ClientEntity entity, float curtime)
@@ -1441,6 +1505,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             encoded.SetLooping(model.BoneControllers[i].Rotates, i);
             entity.EncodedControllers[i] = ModelBoneController.EncodedZero(model.BoneControllers, i);
         }
+
+        // `InitModelEffects()` (`:1151`).
+        InitModelEffects(entity);
 
         // "If we didn't have a model before, then we might need to go in the interpolation list now." (`:1156-1158`)
         if (ShouldInterpolate(entity))
@@ -2487,7 +2554,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </summary>
     /// <param name="clock">The frame's clocks.</param>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
-    public void Simulate(ClientFrameClock clock, float frameTime)
+    /// <param name="received">A player as his fields now stand, whom a sentry rocket's own effect asks about; null for none.</param>
+    public void Simulate(ClientFrameClock clock, float frameTime, Func<ClientEntity, ScenePlayer?>? received = null)
     {
         foreach (ClientEntity entity in _entities.Values)
         {
@@ -2501,6 +2569,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             if (!entity.IsAnimating)
             {
                 continue;
+            }
+
+            if (!entity.IsDormant)
+            {
+                StartModelEffects(entity, received);
             }
 
             // `!pStudioHdr || !pStudioHdr->SequencesAvailable()` returns before the check (`:430-431`).
@@ -2746,6 +2819,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     private static void UpdateVisibility(ClientEntity entity)
     {
         entity.HasRenderHandle = entity.ShouldDraw && !entity.IsDormant;
+
+        // `C_BaseAnimating::UpdateVisibility` after its base (`c_baseanimating.cpp:3161-3182`).
+        entity.List?.UpdateModelEffects(entity);
         entity.DirtiesOwnerBody |= entity.IsTfWeapon;
     }
 

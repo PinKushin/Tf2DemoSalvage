@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -41,6 +42,18 @@ public sealed class ParticleRopesConformanceTests
         (corners[^1].X, corners[^1].Red, corners[^1].Green, corners[^1].Alpha).ShouldBe((10f, 0f, 1f, 1f));
     }
 
+    /// <summary>`C_OP_RenderRope::GetReadAttributes` is 0xc9, which has no `ALPHA2` (B1040): a rope is drawn at the first alone.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Build_ParticlesWithASecondAlpha_TakesNothingOfIt(bool spriteCard) =>
+        Built(spriteCard, secondAlpha: 0.25f).ShouldBe(Built(spriteCard));
+
+    /// <summary>`splinecard_vsxx.fxc:62` gives a rope no place on the screen (B1081); a beam's cards are `spritecard`'s, or another shader's.</summary>
+    [TestCase(true, DetailSpriteVertex.Spline)]
+    [TestCase(false, 0f)]
+    public void Build_ASpriteCardsRope_SaysItIsASpline(bool spriteCard, float blend) =>
+        Built(spriteCard).ConvertAll(static corner => corner.Blend).Distinct().ShouldBe([blend]);
+
     /// <summary>One particle is no rope.</summary>
     [Test]
     public void Build_OneParticle_DrawsNothing()
@@ -67,7 +80,7 @@ public sealed class ParticleRopesConformanceTests
         store.RotationOf(0).ShouldBe((MathF.PI / 2f) + 1f, 1e-5f);
     }
 
-    private static List<DetailSpriteVertex> Built(bool spriteCard)
+    private static List<DetailSpriteVertex> Built(bool spriteCard, float secondAlpha = 1f)
     {
         ParticleStore store = new();
         List<DetailSpriteVertex> corners = [];
@@ -80,6 +93,7 @@ public sealed class ParticleRopesConformanceTests
         store.Colour(0, new Vector3(255f, 0f, 0f));
         store.Colour(1, new Vector3(0f, 255f, 0f));
         store.Fade(0, 0.5f);
+        store.SecondAlpha[0] = store.SecondAlpha[1] = secondAlpha;
         ParticleRopes.Build(store, Rope(), spriteCard, 16, Above, corners);
 
         return corners;

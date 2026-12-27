@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -29,14 +28,7 @@ public sealed class StandingPoseProbe
     [Test]
     public void StandingPose_ASequence_IsReported()
     {
-        if (Environment.GetEnvironmentVariable("TF2_FOLDER") is not { Length: > 0 } folder ||
-            !Directory.Exists(folder))
-        {
-            Assert.Ignore("Team Fortress 2 is not installed; set TF2_FOLDER to run this.");
-            return;
-        }
-
-        GameArchives archives = GameArchives.Open(folder);
+        GameArchives archives = SharedGame.Archives;
 
         if (archives.Read("models/player/scout.mdl") is not { } baseFile)
         {
@@ -227,14 +219,7 @@ public sealed class StandingPoseProbe
         // Asserted on the posed height rather than on the sequence number, because the number is a
         // property of the merge and would test the merge against itself. A scout's head belongs
         // around 60 units up; the broken lookup put the whole skeleton inside a 23-unit band.
-        if (Environment.GetEnvironmentVariable("TF2_FOLDER") is not { Length: > 0 } folder ||
-            !Directory.Exists(folder))
-        {
-            Assert.Ignore("Team Fortress 2 is not installed; set TF2_FOLDER to run this.");
-            return;
-        }
-
-        GameArchives archives = GameArchives.Open(folder);
+        GameArchives archives = SharedGame.Archives;
 
         if (archives.Read("models/player/scout.mdl") is not { } baseFile)
         {

@@ -422,10 +422,21 @@ public sealed partial class EntityModelSet
             return null;
         }
 
+        // A gib's own: its placement is kept for its pose, which is where it was thrown from (B1026).
+        Span<float> stands = stackalloc float[12];
+        if (RagdollProps.IsGib(prop.ClassName))
+        {
+            ScenePose pose = Stood(prop);
+            MatrixConvention.ToBoneMatrix(new PropTransform(pose.X, pose.Y, pose.Z, pose.Pitch, pose.Yaw, pose.Roll, pose.Scale), stands);
+        }
+        else
+        {
+            PlacementOf(prop).AsSpan(0, 12).CopyTo(stands);
+        }
+
+        MatrixConvention.Concatenate(stands, bones[bone], stands);
         Span<float> placed = stackalloc float[16];
-        AttachmentPlacement.Matrix(
-            MatrixConvention.Concatenate(PlacementOf(prop), bones[bone]), attachments[point].Local, IdentityWearer,
-            attachments[point].IsWorldAligned, placed);
+        AttachmentPlacement.Matrix(stands, attachments[point].Local, IdentityWearer, attachments[point].IsWorldAligned, placed);
         return MatrixConvention.BoneMatrixOf(placed);
     }
 

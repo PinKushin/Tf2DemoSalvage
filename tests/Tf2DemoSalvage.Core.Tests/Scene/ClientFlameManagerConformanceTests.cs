@@ -314,7 +314,7 @@ public sealed class ClientFlameManagerConformanceTests
         public Client(Func<Vector3, Vector3, float, FlameHit?>? world = null, Func<float, float, float, int>? contents = null)
         {
             World = world;
-            List = new ClientEntityList(static _ => false) { IntervalPerTick = Interval, PointContents = contents };
+            List = new ClientEntityList(static _ => false) { IntervalPerTick = Interval, PointContents = _ => contents };
             Holding = List.Create(Holder);
             Holding.IsPlayer = true;
             Holding.IsDormant = false;
