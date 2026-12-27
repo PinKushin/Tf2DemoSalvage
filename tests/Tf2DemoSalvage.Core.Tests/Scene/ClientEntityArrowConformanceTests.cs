@@ -135,4 +135,51 @@ public sealed class ClientEntityArrowConformanceTests
 
         ((arrow.Effects & ClientEntity.NoDrawEffect) != 0).ShouldBe(hidden);
     }
+
+    /// <summary>
+    /// What it asks a trace for (B1034): the sound of one passing within its threshold, 400 units on from where it is, once; one flying away
+    /// settles the check with none. The Dragon's Fury's reaches 200 units off (`tf_projectile_dragons_fury.cpp:532-536`), and never for the local
+    /// player's own.
+    /// </summary>
+    [TestCase(false, 100f, 1, "Weapon_Arrow.Nearmiss")]
+    [TestCase(false, 130f, 0, null)]
+    [TestCase(true, 100f, 1, "Weapon_DragonsFury.Nearmiss")]
+    [TestCase(true, 190f, 1, "Weapon_DragonsFury.Nearmiss")]
+    [TestCase(true, 210f, 0, null)]
+    public void PerformThinkFunctions_OnePassingNear_AsksForItsSoundOnce(bool fireball, float aside, int asked, string? sound)
+    {
+        (ClientEntityList list, ClientEntity shot) = Created(player: [150f, aside, 0f]);
+        if (fireball)
+        {
+            shot.Arrow = default;
+            shot.ClassName = ProjectileTrails.FireballClass;
+            shot.Trails = new ProjectileTrails();
+        }
+
+        list.PerformThinkFunctions(12f);
+        list.PerformThinkFunctions(12.1f);
+
+        list.NearMisses.Count.ShouldBe(asked);
+        if (asked > 0)
+        {
+            NearMiss miss = list.NearMisses[0];
+            (miss.Sound, miss.From, miss.To).ShouldBe((sound!, default, new System.Numerics.Vector3(400f, 0f, 0f)));
+        }
+    }
+
+    [TestCase(false, -150f)]
+    [TestCase(true, 150f)]
+    public void PerformThinkFunctions_OneFlyingAwayOrHisOwn_AsksForNone(bool own, float ahead)
+    {
+        (ClientEntityList list, ClientEntity shot) = Created(player: [ahead, 0f, 0f]);
+        shot.Arrow = default;
+        shot.ClassName = ProjectileTrails.FireballClass;
+        shot.Trails = new ProjectileTrails();
+        shot.Shot = shot.Shot with { Owner = own ? Local : null };
+
+        list.PerformThinkFunctions(12f);
+
+        list.NearMisses.ShouldBeEmpty();
+        shot.NearMiss.ShouldBe(!own, "flying away settles it; his own never asks");
+    }
 }

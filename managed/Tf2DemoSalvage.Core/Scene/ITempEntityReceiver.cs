@@ -1,3 +1,5 @@
+using System.Numerics;
+
 using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -28,4 +30,19 @@ public interface ITempEntityReceiver
     /// <param name="host">The host predicting, as it stands when `CL_RunPrediction` returns.</param>
     /// <param name="smack">The swing.</param>
     public void Smack(DemoHost host, OwnSmack smack);
+
+    /// <summary>
+    /// The end of `UTIL_BPerformNearMiss` (`cdll_util.cpp:1360-1376`, B1034): a projectile about to hit something makes no sound; any other
+    /// sounds from the local player, whom it passes.
+    /// </summary>
+    /// <param name="host">The host, as it stands when the think list has run.</param>
+    /// <param name="miss">The projectile's line.</param>
+    public void NearMiss(DemoHost host, NearMiss miss);
 }
+
+/// <summary>A projectile that passes near the local player (B1034).</summary>
+/// <param name="Owner">Who fired it, whom its trace passes over.</param>
+/// <param name="From">Where it is.</param>
+/// <param name="To">400 units ahead of it.</param>
+/// <param name="Sound">The sound script.</param>
+public readonly record struct NearMiss(int? Owner, Vector3 From, Vector3 To, string Sound);

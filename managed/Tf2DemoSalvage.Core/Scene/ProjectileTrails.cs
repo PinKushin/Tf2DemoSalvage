@@ -92,7 +92,7 @@ public sealed class ProjectileTrails
     ];
 
     /// <summary>The Dragon's Fury's networked shot, whose client makes another to be seen.</summary>
-    private const string FireballClass = "CTFProjectile_BallOfFire";
+    internal const string FireballClass = "CTFProjectile_BallOfFire";
 
     /// <summary>
     /// `m_flTempProjCreationTime` less the interpolation it adds: when a fireball was made. Null, the 0 of its constructor, for one whose
@@ -192,7 +192,7 @@ public sealed class ProjectileTrails
     /// <remarks>
     /// **The wait is for a model with an `empty` attachment**, and the one TF2 sends is a rocket's, which has none: `OnDataChanged` then
     /// leaves the time at 0, and the fireball is made on the first think after the entity. *Not here*: the recorder's own light
-    /// (`DynamicLights`), and the whoosh of one passing by (B1034).
+    /// (`DynamicLights`), and the whoosh of one passing by (<see cref="ClientEntityList.NearMisses"/>).
     /// </remarks>
     /// <param name="list">The client's entities.</param>
     /// <param name="projectile">The projectile.</param>

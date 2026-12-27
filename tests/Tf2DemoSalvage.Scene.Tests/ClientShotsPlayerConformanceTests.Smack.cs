@@ -43,6 +43,28 @@ public sealed partial class ClientShotsPlayerConformanceTests
     }
 
     /// <summary>
+    /// `UTIL_BPerformNearMiss`'s trace (`cdll_util.cpp:1360-1376`, B1034): a projectile with nothing in its 400 units sounds from the local player;
+    /// one about to hit a man does not, unless he fired it.
+    /// </summary>
+    [TestCase(Scout, null, 100f, true)]
+    [TestCase(Scout, null, 0f, false)]
+    [TestCase(Scout, Scout, 0f, true)]
+    public void NearMiss_AProjectilesLineAhead_SoundsOnlyWhereItHitsNothing(int man, int? owner, float aside, bool sounds)
+    {
+        ShotWorld world = new(Empty, Tracing, []) { Bodies = new HostBodies(static _ => Model()), ModelSurface = static _ => ModelMetal };
+        StubAppearance appearance = new();
+        using DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo([Standing(Shooter, -500f, Red), Standing(man, 200f, Blue), Scouts], [], [], []),
+            list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
+
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().NearMiss(
+            host, new NearMiss(owner, new Vector3(0f, aside, 40f), new Vector3(400f, aside, 40f), "Weapon_Arrow.Nearmiss"));
+
+        host.Entities!.OwnSounds.ShouldBe(
+            sounds ? [new OwnSound(host.Entities.LocalPlayer, string.Empty, "Weapon_Arrow.Nearmiss") { FromWeapon = true }] : []);
+    }
+
+    /// <summary>
     /// His box is what a `MASK_SOLID` line stops on, not his hitboxes, which are 14 further in: the near side is 24 before his
     /// origin (engine.dll `0x18018f510`: only `CONTENTS_HITBOX` asks them).
     /// </summary>
