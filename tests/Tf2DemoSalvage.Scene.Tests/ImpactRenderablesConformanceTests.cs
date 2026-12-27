@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
+using System.Text;
 
 using Tf2DemoSalvage.Content.Assets;
 
@@ -65,6 +67,39 @@ public sealed class ImpactRenderablesConformanceTests
 
         renderables.Batches(Materials).ShouldNotContain(batch => batch.Placement != null);
         renderables.Culled.ShouldBe(1);
+    }
+
+    /// <remarks>
+    /// `vertexlit_and_unlit_generic_vs20.fxc:238`: `o.color.rgb = ( DONT_GAMMA_CONVERT_VERTEX_COLOR ) ? v.vColor.rgb : GammaToLinear( v.vColor.rgb )`,
+    /// the alpha as it is, and nothing of a vertex the material does not ask for (B1030). The shipped dust's own parameters. In shade a
+    /// floor's color is about 0.4: 0.13 as light, where the puff was lit with the 0.4.
+    /// </remarks>
+    [TestCase(1, 1, 0.13f, 200f / 255f)]
+    [TestCase(1, 0, 0.13f, 1f)]
+    [TestCase(0, 1, 1f, 200f / 255f)]
+    public void Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight(int vertexColor, int vertexAlpha, float light, float alpha)
+    {
+        VmtMaterial vmt = VmtMaterial.Parse(Encoding.UTF8.GetBytes(string.Create(
+            CultureInfo.InvariantCulture, $"\"UnlitGeneric\"\n{{\n\"$vertexcolor\" \"{vertexColor}\"\n\"$vertexalpha\" \"{vertexAlpha}\"\n}}")));
+        ImpactEmitter dust = new(ImpactEmitterKind.Simple) { Singleton = true };
+        dust.Particles.Add(new ImpactParticle("dust", new Vector3(100f, 0f, 0f), Vector3.Zero, 1f)
+        {
+            StartSize = 4, EndSize = 8, StartAlpha = 200, Colour = (102, 102, 102),
+        });
+        ImpactEffect effect = new();
+        effect.Emitters.Add(dust);
+        ImpactRenderables renderables = new();
+        renderables.Begin();
+        renderables.Add(effect, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, _ => 1f, null, _ => 3, true, true);
+
+        DetailSpriteVertex corner = renderables.Batches(new Dictionary<string, ParticleMaterial>
+        {
+            ["dust"] = ParticleMaterial.Of(vmt, null, [], SpriteBlend.Translucent),
+        }).ShouldHaveSingleItem().Corners[0];
+
+        corner.Red.ShouldBe(light, 0.005f);
+        corner.Green.ShouldBe(light, 0.005f);
+        corner.Alpha.ShouldBe(alpha, 0.005f);
     }
 
     /// <remarks>

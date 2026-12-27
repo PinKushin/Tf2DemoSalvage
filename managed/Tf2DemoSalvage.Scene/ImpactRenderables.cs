@@ -190,7 +190,7 @@ public sealed class ImpactRenderables
 
     /// <summary>The view's batches: the singleton's, each emitter's, then the quads'.</summary>
     /// <param name="materials">Every particle material, by name.</param>
-    /// <returns>The batches, valid until the next <see cref="Begin"/>.</returns>
+    /// <returns>The batches, valid until the next <see cref="Begin"/>, which must come before this is asked again: their corners are made the shader's.</returns>
     public IReadOnlyList<ParticleBatch> Batches(IReadOnlyDictionary<string, ParticleMaterial> materials)
     {
         ArgumentNullException.ThrowIfNull(materials);
@@ -201,6 +201,7 @@ public sealed class ImpactRenderables
         {
             if (corners.Count > 0 && materials.TryGetValue(name, out ParticleMaterial material))
             {
+                material.ToShader(corners);
                 _batches.Add(new ParticleBatch(corners, material, Pass: ParticlePass.Singletons));
             }
         }
@@ -211,6 +212,7 @@ public sealed class ImpactRenderables
 
             if (corners.Count > 0 && materials.TryGetValue(name, out ParticleMaterial material))
             {
+                material.ToShader(corners);
                 _batches.Add(new ParticleBatch(corners, material, placement));
             }
         }
@@ -219,6 +221,7 @@ public sealed class ImpactRenderables
         {
             if (corners.Count > 0 && materials.TryGetValue(name, out ParticleMaterial material))
             {
+                material.ToShader(corners);
                 _batches.Add(new ParticleBatch(corners, material));
             }
         }
