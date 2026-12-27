@@ -15,6 +15,11 @@
 - **The Bison, Pomson, Cow Mangler, Manmelter and Phlogistinator spark in the recorder's hands (B1073).** TF2 gives these to the player's own weapon now and then, and the Manmelter a hum each time it is ready again. When exactly a spark came is not in a demo, so it comes about as often, not at the same moment. Compared with TF2 on the Manmelter, the Phlogistinator and the Cow Mangler.
 - **Other players' flamethrowers burn green on Halloween (B1033).** A flamethrower with the Halloween spell looked like any other unless it was the recorder's own. Compared with TF2 in a recording made for it.
 - **Water that is a moving part of the map counts as water (B1033).** A flame goes out in it, a bullet splashes, a rocket leaves bubbles and the recorder swims. The viewer knew only the water built into the map. The flame was compared with TF2 at a pool of `koth_toxic`: it ends at the same place, but TF2's fades softly there and ours is cut off. The rest is tested, not seen.
+- **A sapped building sparks, and so do the pieces of a broken one (B1026).** Some models list effects of their own, which the viewer never started: a sapper's blue arcs, the sparks of a building's pieces, a sentry rocket's trail, a candle's flame, and the blood a player's pieces trail. Sappers were set beside TF2's own film; candles and sentry rockets were not.
+- **A damaged building smokes, sparks and burns (B1043).** It gets worse as the building's health falls, and stops when it is mended.
+- **Particle effects are the size TF2 draws them (B1072).** Where an effect's file sets one thing twice, TF2 uses the first and the viewer used the last. 27 of TF2's effects have a value that was wrong for that, and many more have their random numbers dealt in TF2's order now.
+- **An explosion's chips fly past players and buildings (B1076).** They stuck where they were made when somebody stood close, as in every rocket jump.
+- **Effects with two fades use both (B1040).** 51 of TF2's effects, such as a rocket jump's smoke and a Phlogistinator's stream, were drawn as if one of them were always full.
 - **The dust a hit throws up has the ground's color (B1030).** A bullet or a bat on a floor in the shade made a white puff; it is now about as dark as the floor, as in TF2. Checked beside TF2's own film of one hit, where TF2's dust shows even a little less.
 - **A recorder's taunt is seen from outside, as in TF2 (B1042).** In a demo a player recorded, the view now slides out behind him while he taunts, is stunned, has lost the round or is under one of the Halloween spells, and shows his body, weapon and hats, where you used to stay inside his head. Compared with TF2's own film of one soldier's taunt on `ctf_2fort`; the stun, the lost round, the high five and the Halloween spells follow TF2's published source and were not seen beside it. `tf_taunt_first_person 1`, TF2's own setting, keeps you in his eyes.
 - **Every frame of a movie lasts exactly as long as TF2's (B1042).** A frame could be a hair short, so something timed to the first frame of an animation, such as a taunt hiding the weapon, came one picture late. This holds for `host_framerate` too.
@@ -1422,9 +1427,9 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 
 - **Weapons and effects (beta.74), open:**
   the recorder's own shots are missing for the weapons the viewer does not predict yet, such as the Force-A-Nature (B947);
-  a damaged building does not smoke or burn (B1043);
-  other players' green Halloween flame and a Phlogistinator's sparks in the recorder's own hands are missing (B1033);
-  51 effects are drawn as if one of their two fades were always full, most likely a Phlogistinator's stream, a rocket jump's smoke and the Loose Cannon's charge (B1040).
+  smoke, fire and water effects end in a hard edge where they touch the ground, a wall or water, where TF2 fades them (B781);
+  a fired rocket's smoke starts nearer and sooner than in TF2, and so looks bigger (B1080);
+  a taunt's prop, a broken Ullapool Caber and an item's other style are drawn as the plain weapon (B957).
 - **Sound, open:**
   after a jump, the map's hums take the echo of the room you land in, where playing there keeps that of the room they began in; in the recorder's own eyes this is right (B1051);
   a few parts of TF2's room echo that none of its own files use are missing, so a custom `dsp_presets.txt` that does can sound different (B1052);

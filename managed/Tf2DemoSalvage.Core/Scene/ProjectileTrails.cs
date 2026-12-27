@@ -413,17 +413,8 @@ public sealed class ProjectileTrails
     private static string? RocketTrail(in Thrown shot)
     {
         ClientEntityList list = shot.List;
-        int? owner = shot.Entity.Shot.Owner;
-        bool built = false;
 
-        // `GetOwnerEntity()->IsBaseObject()`: a sentry gun's rocket asks its builder.
-        if (list.Get(owner ?? ClientEntity.NoParent) is { ClassName: SceneBuilding.SentrygunClass } sentry)
-        {
-            built = true;
-            owner = sentry.Builder;
-        }
-
-        if (list.HalloweenOrFullMoon() && shot.PlayerHook(owner, "halloween_pumpkin_explosions") > 0)
+        if (list.OwnersSpell(shot.Entity, shot.Received, out bool built))
         {
             return "halloween_rockettrail";
         }
@@ -497,7 +488,7 @@ public sealed class ProjectileTrails
         }
 
         Create(
-            shot, shot.PlayerHook(shot.Entity.Shot.Owner, "energy_weapon_penetration") != 0 ? "drg_bison_projectile" : "drg_pomson_projectile",
+            shot, shot.List.PlayerHook(shot.Entity.Shot.Owner, "energy_weapon_penetration", shot.Received) != 0 ? "drg_bison_projectile" : "drg_pomson_projectile",
             colours: colours);
     }
 
@@ -557,11 +548,5 @@ public sealed class ProjectileTrails
     {
         /// <summary>`GetLauncher()`.</summary>
         public ClientEntity? Launcher => List.Get(Entity.Launcher ?? ClientEntity.NoParent);
-
-        /// <summary>`CALL_ATTRIB_HOOK_INT_ON_OTHER` on a player, from 0.</summary>
-        public int PlayerHook(int? player, string attributeClass) =>
-            List.PlayerAt(player) is { } him && Received?.Invoke(him) is { } standing
-                ? (int)MathF.Round(List.PlayerAttribute?.Invoke(standing, attributeClass) ?? 0f, MidpointRounding.ToEven)
-                : 0;
     }
 }

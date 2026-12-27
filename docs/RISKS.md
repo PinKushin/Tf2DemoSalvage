@@ -31150,7 +31150,6 @@ flames at both of the soldier's feet mid-jump, where there were none. The smoke 
 established: a still frame after a seek shows the replayed clump, and only playback can show the
 trail. **Still divergent:**
 
-- `ALPHA2`, which `Remap Scalar` writes and the closed renderer reads, is not held (B1040).
 - No operator fade strength is computed; it is taken as 1.
 - `Movement Lock`'s per-frame random is a keyed table draw, not `RandSIMD`'s stream.
 
@@ -47875,13 +47874,61 @@ made; an array of flags kept eight bytes for each byte of the file, for no reade
 LZMA entry may still take the 128 MB it declares, once. Valve's own reader unpacks no deflated entry at all (`zip_utils.cpp:1200`); ours does, above Valve.
 Tests: `ReadFile_AnEntryOfAnotherSizeThanItDeclares_IsRefused`, `Read_MoreElementsThanTheFileCouldHold_IsRefusedWithoutRoomForThem`. In every beta so far.
 
-## B1043 — a damaged building does not smoke or burn (2026-12-25) — OPEN
+## B1043 — a damaged building does not smoke or burn (2026-12-25) — FIXED (branch `fix/b1026-model-effects`)
+
+**Built**: `ClientBuilding`, on the client's entity, stepped by its packets and its data-change event as `C_BaseObject` is: the share of its health
+that is left picks one of four effects, the one before stopped; none is asked while it is being built; a redeploy's end makes it again; a sentry's
+new model does too, and any other building's only stops it, until its health next crosses a level. Its smoke outlives it and a seek places it
+(B1026's history). The share is a float against double literals, as written, so 45 and 65 in a hundred are already the worse level.
+
+*Observed*, TF2's film beside ours (`b1026spec.dem`, three moments as a sentry is worn down): the same thin wisp over its vent (with B1072). A mini-sentry of a real match burns and sparks before it breaks, and its pieces spark. *Seen once and not explained*: in the first film of it
+(2026-12-27, 01:56, ticks 13500 to 13700 at a placed camera, this branch at `d8298f82d`) a figure in black boots hung at the top left for the whole clip.
+It was in none of the others: main's film of the same clip, two short ones with each viewer, and the whole clip again with the fixed viewer.
+
+*Tested*: `ClientBuildingConformanceTests`. *Not read*: the shipped `client.dll`'s own compare. *Not here*: `cl_obj_test_building_damage`, a cheat.
+
+What was filed:
 
 *Read*: each client starts the effect itself as the building's health crosses 85, 65, 45 and 25 in a hundred of its most (`C_BaseObject::OnDataChanged`,
 `c_baseobject.cpp:227-247`; `CalculateDamageLevel`, `:624-655`), and not while it is being built: `dispenserdamage_1` to `_4` and `tpdamage_1` to `_4` at its
 origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentrydamage_1` to `_4` following `build_point_0`, or `sentrydamage` at level 3
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
+
+## B1076 — the chips an explosion throws stuck where they were made when a player or a building was close by (2026-12-27) — FIXED (branch `fix/b1026-model-effects`)
+
+*Observed*, a rocket jump of `b1026two.dem`, TF2's film beside ours: about 25 chips fly out past the jumper in TF2, and almost none in ours or in main's viewer. Fixed, they fly out as TF2's do, dark and orange, of the same sizes; where each goes is random, and they were not counted.
+
+**Cause**: `Explosion_Debris001` has `Collision via traces` in mode 1 with "collision group" DEBRIS. The engine looks that name up (`C_OP_WorldTraceConstraint::InitParams`,
+*read in the decompiler*; `particlesystemquery.cpp:551-572`) and hands it to every trace that makes the planes (`SetBaseTrace`), and debris meets the groups NONE and
+PUSHAWAY alone (`gamerules.cpp:676-717`), so no player and no building (`tf_obj.cpp:3375`). B984 had written that no shipped system names a group, and its traces met
+the players: the planes of the jumper's own box shut the chips in, since a plane has no edges.
+
+**Fix**: `ParticleQuery.DebrisTrace`, which such a constraint asks. *Tested*: `Step_ACollisionOfAGroup_TracesAsThatGroup`, `DebrisTrace_ThroughAPlayer_MeetsNothing`.
+*Not built*: the other five names of the table; how many systems state one was not counted.
+
+What it was first taken for, and is not: the large soft red smears of the same explosion. TF2 draws those as well, in the second jump; which way each flies is random.
+
+## B1072 — two particle initializers that write one attribute both ran, so a damaged building's smoke was as big as a room (2026-12-27) — FIXED (branch `fix/b1026-model-effects`)
+
+**Cause** (*read in the decompiler*, `particles.obj` of the SDK's x64 library, `CParticleCollection::InitializeNewParticles` and the same lines in
+`SimulateFirstFrame`): an initializer runs only while an attribute of its `GetWrittenAttributes` is still unwritten, in the order declared, and those
+with `InitMultipleOverride` (offsets, velocities, a warp, an age, a rotation's speed, the remaps) run after all of these whatever their place. Ours
+ran each as declared. `buildingdamage_smoke1`, `3` and `4` state `Radius Random` and then `Remap Noise to Scalar` from 0 to 111 on the radius: TF2
+never runs the second. B495 had listed the second pass as not built and had not seen what the first one leaves out.
+
+**Fix**: `ParticleInitializers.Running`, worked out once for each system. A name in neither of its two tables runs nothing, as before, and a map's load
+warns of it: the library also has `C_INIT_CreateFromPlaneCache` (writes 7, no override) and `C_INIT_DistanceToCPToVector`, whose registered names were not
+read. `Lifetime From Sequence` and `Lifetime From Control Point Life Time` do answer `InitMultipleOverride` with true. *Not read*: whether an initializer
+that writes several attributes leaves alone those already written, by the mask it is handed (`0xe2d90`).
+
+*Measured* (`particles initializers`, 9,737 systems of the manifest): 27 declare one that never runs (`Sequence Random` 11, `Remap Noise to Scalar` 8,
+`Lifetime Random` 7, `Radius Random` 1), and 4,837 more run theirs in another order than they are declared. In those, each particle's random numbers fall
+elsewhere, and one that changes a value declared before the one that sets it now has its effect.
+
+*Observed*, TF2's film of `b1026spec.dem`: a small grey wisp over the sentry's vent, where ours had a pale haze across the hall with a straight edge at the
+floor; ours, fixed, of a damaged sentry in a real match has none. *Tested*: `Initialize_TwoThatWriteOneAttribute_RunsTheFirst`, `Initialize_AnOffsetDeclaredBeforeThePlace_IsAddedToThePlace`. *Older than the damaged
+buildings' effects*: by the code every version since the particles were ported has it. *Not read*: that TF2's own `client.dll` has the library's code here.
 
 ## B1068 — of a map's moving and switched solid pieces only doors stopped a shot, a flame or the taunt camera, and none the recorder's own predicted steps (2026-12-26) — FIXED (branch `fix/b1068-solid-brushes`)
 
@@ -50981,7 +51028,22 @@ so it now starts at 640x480; and a view dragged to a few pixels scales a panel's
 into the view, which is ours (a TF2 window is a video mode); `Viewport_OfAWindowThatStartedMinimized_IsVguisBaseSize`,
 `ViewportResized_ToAFewPixels_DrawsAndLaysOutAtTheLeastSize`. beta.71 was not checked.
 
-## B1040 — a particle's second alpha, `ALPHA2`, is not kept, so 51 shipped effects are drawn as if it were full (2026-12-25) — OPEN
+## B1040 — a particle's second alpha, `ALPHA2`, is not kept, so 51 shipped effects are drawn as if it were full (2026-12-25) — FIXED (branch `fix/b1026-model-effects`)
+
+**Fixed**: `ParticleStore` holds attribute 16, 1 unless written, with its value at spawn; the remaps, the noise and the wave write it; and cards and
+trails are drawn at `DrawnAlphaOf`.
+
+*Read in the decompiler* (`s_GenerateData`, all four, `particle_sort.obj` of the SDK's x64 library): what is drawn is a BYTE, the lowest of
+`ALPHA` · `ALPHA2` · 255 + 2²³. So it is rounded to a 255th, and **past 1 it starts again from 0**: `Oscillate Scalar` clamps `ALPHA` and not `ALPHA2`, so
+a wave that carries it over 1 makes the card vanish and come back. That is reproduced. With a visibility proxy the product is clamped to
+0..1 first. A rope reads `ALPHA` alone (`C_OP_RenderRope::GetReadAttributes` is `0xc9`: place, radius, tint and alpha), so ropes are as they were.
+
+*Tested*: `OscillateScalar_OnTheSecondAlpha_GoesPastOneAndIsDrawnFromNothingAgain`, `RemapScalar_IntoTheSecondAlpha_IsMultipliedIntoWhatIsDrawn`,
+`Build_AParticleWithASecondAlpha_IsDrawnAtBothTogether` for a card and for a trail, `Build_ParticlesWithASecondAlpha_TakesNothingOfIt` for a rope.
+*Not checked*: that TF2's own `client.dll` has the library's code here. *Not here*: the clamp that comes with a visibility proxy; a system with one
+whose product passes 1 would vanish here and be full in TF2. As a remap's INPUT the attribute is read too, though no shipped file asks.
+
+What was filed:
 
 *Read* (disassembly of the SDK's `particles.lib` x64, `s_GenerateData`): the renderers draw a particle at `ALPHA` (attribute 7, its pointer at +0x2348)
 times `ALPHA2` (16, `particles.h:109`, at +0x2390), as `particles.h:944` says of the byte they get ("combining alpha and alpha2 and vis"). `ParticleStore`
@@ -51596,7 +51658,12 @@ takes neither. `SpriteCard` is as it was, and its trails take the color as it is
 color. Over 120 by 100 pixels at the hit the ground is (92, 81, 68); at the hit the old viewer has (142, 135, 124) and the new (102, 91, 76). TF2's, from
 the film below, goes from (119, 106, 91) to (117, 105, 90), so ours still brightens a little where TF2's does not.
 
-*Tested*: `Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight`. *Not looked at*: the flecks, sparks, tracer lines and other systems the same fix changes.
+*Observed and measured*, a rocket's explosion, TF2's film beside ours at the same moment (`b1026two.dem`), the mean over 120 by 120 pixels at its middle: TF2
+(250, 167, 49), without this (249, 230, 87), with it (250, 174, 48); a picture later (254, 136, 30), (249, 193, 57), (250, 139, 28). 3,711 of 9,737
+systems are on this shader with `$vertexcolor`. "With" had B1072 and B1026 in it as well.
+
+*Tested*: `Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight`. *Not looked at*: the flecks, sparks, tracer lines and other systems the same fix changes; the
+eight materials that state no `$vertexcolor` (`particles translucency` lists them), used by thirteen systems, unusual hats and Merasmus's among them.
 *Not known*: why that little is left, and why the floor itself is darker here than in TF2 at that hit, which is another fault.
 
 What was filed:
@@ -51619,7 +51686,58 @@ bitmap. `--measure` closed at once as well, at the end of its frame, and the idl
 it was seen. *Interpolated:* whether a run crashed depended on whether the deleted bitmap's memory was still mapped. *Fix*: `IViewerWindow.Close` posts, as `--shot` always did, and closing at once is gone from
 the interface, so no caller can ask for it. Ours, not the engine's: TF2 has no `--movie`. The clip itself was whole each time.
 
-## B1026 — the effects a model lists in its own file never start: sapper sparks, broken building sparks, sentry rockets, candles (2026-12-25) — OPEN
+## B1026 — the effects a model lists in its own file never start: sapper sparks, broken building sparks, sentry rockets, candles (2026-12-25) — FIXED (branch `fix/b1026-model-effects`)
+
+*Observed*, TF2's film beside ours (`b1026two.dem`): two placed sappers have the same blue arcs at the same places, and none in main's viewer. A gib's blood in a real
+match follows the gib, red like that of TF2's own pieces in `b1026spec.dem`. *Not looked at*: a sentry's rocket, a candle, a cigar, a robot, anything of Halloween's.
+
+**Built**: the block is read with a model's other facts (`StudioModelEffects`) and `ClientEntityList.ModelEffects` is the engine's two functions and
+`UpdateVisibility`'s half, with its three flags on the entity. A new model stops every effect the entity has and starts its own, hiding stops them,
+one out of the PVS starts them on its first frame back, and a sentry's rocket has the Halloween trail under its builder's spell. Either failure in
+the list, a type or an attachment that is not there, is a `return`: the rest of the list is dropped, as in TF2.
+
+*Measured* (`model-effects` probe, 16,926 models, 143 list some): **58 are the players' gibs**, each with `blood_trail_red_01_goop` at its
+`bloodpoint`, which the entry as filed did not name. A gib is the client's own entity, so `ClientPhysics` starts and ends those, for a corpse's
+pieces and for a map's loose props and theirs. Then 20 placed sappers, the buildings' gibs, robots, Halloween's props, the Loose Cannon's ball, a taunt's
+barrel and one engineer's cigar. 15 name an attachment their model has not, 14 of them the intelligence's `player_intel_papertrail`: TF2 starts
+none, and nor is one here.
+
+`ModelEffect.Systems` names the nine of these a map loads whatever the demo says: the sappers', the sparks, the rocket's two, the blood, the fuses and the
+candles. The rest of that list, robots', Halloween's, the taunt's and the cigar, starts only where the demo's own `ParticleEffectNames` names its system.
+
+An effect on anything but a player keeps where it was, as a projectile's trail does (`DrawnPlayerHistory`), so its particles outlive it and a seek
+places them (D270). One whose owner gives it no point, out of the PVS or gone, stays at its own last one (`ParticleBurst.Unplaced`), which a landing's window
+rebuilds with the rest of it.
+
+*Left, from its review*: three counters tell `StartEffects` that something came or went, where a call at each making and removing would; `Standing` clones a
+prop to ask where it stands; and no snapshot test has a map level set.
+
+**Two faults of the first build, found by looking and by review**: a gib's blood hung where the gib was thrown from, since the attachment of a model
+with no bones was taken at the throw and not at its physics object (`EntityModelSet.Stood` is the one place now); and the smoke of a building that
+left the PVS vanished at once, where TF2 goes on drawing it.
+
+*Read*, what an owner going dormant does to its effects, the same for every effect in its `CParticleProperty`:
+
+- `C_BaseEntity::SetDormant` (`c_baseentity.cpp:4016-4025`): `m_bDormant = bDormant; // Kill drawing if we became dormant. UpdateVisibility();
+  ParticleProp()->OwnerSetDormantTo( bDormant );`. What "kill drawing" ends is the ENTITY's model: `UpdateVisibility` takes its own render handle.
+  The animating half stops the model's effects only where `ShouldDraw()` is false, which being dormant does not make it.
+- `OwnerSetDormantTo` (`particle_property.cpp:465-476`): `//m_ParticleEffects[i].pParticleEffect->SetShouldSimulate( !bDormant );`, commented out,
+  then `m_ParticleEffects[i].pParticleEffect->SetDormant( bDormant );`, which is `CParticleCollection::SetDormant` (`particles_new.cpp:197-200`), in the
+  library `StopEmission( false, false, false )`, and `StartEmission( false )` on the wake (finding 79).
+- `CNewParticleEffect::ShouldDraw` (`particles_new.h:201-204`): `return true;`. An effect is a renderable of its own and asks nothing of its owner.
+
+So NEW particles stop: none is born while the owner is away. LIVING ones go on: simulated, drawn, and gone as each one's life ends. A review read the
+first place as hiding them, and it does not; but looking for the proof showed that ours did hide them. The one removal at once, an effect told to
+stop in the very frame its owner comes or goes (`bRemoveInstantly`, `particle_property.cpp:255`), is still not modeled for these: B1032's entry has it.
+
+*Tested*: `ModelEffectsConformanceTests`, `StudioModelEffectsConformanceTests`, `PieceEffectsConformanceTests` (a gib's and a building's from a snapshot
+too), `AttachmentPoint_OnAThrownGib_IsWhereItsPhysicsObjectIs`, `StepOver_AnEffectABuildingsAttachmentHolds_IsThereWhenTheBuildingIsGone`,
+`StepOver_AnEffectOfABuildingOutOfThePvs_StopsEmittingAndIsStillDrawn`.
+*Not here*: the block's neighbor, `Cables`, which makes ropes; a corpse whose player model lists effects, as `bot_sentry_buster` does
+(`c_baseanimating.cpp:4831`). An entity is hidden by the base `ShouldDraw`, where a player and a wearable have their own; one shipped wearable lists an effect. *Not known*: whether the viewer should hide what a cloaked or first-person owner's
+hat does: a wearable's own `ShouldDraw` asks who watches (`tf_item_wearable.cpp:319-410`), and here an undrawn hat's effect is simply not drawn.
+
+What was filed:
 
 *Read* (published source): a new model's `Particles` key values name effects, each with an attachment type and point, and the client starts
 them on the entity (`C_BaseAnimating::InitModelEffects`, `DelayedInitModelEffects`, `c_baseanimating.cpp:1257-1330`; a corpse's too, `:4831`).

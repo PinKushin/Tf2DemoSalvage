@@ -48,8 +48,9 @@ public sealed class ParticleMaximumLifeTests
         ParticleEffect.MaximumLife(WithLifetime(), null).ShouldBe(2d + 0d + 8d, 1e-6, "no keys: a life of 0");
     }
 
+    /// <remarks>`C_INIT_SequenceLifeTime` answers `InitMultipleOverride` with true, so it runs after `Lifetime Random` wherever it is declared (B1072).</remarks>
     [Test]
-    public void MaximumLife_LifetimeRandomWithNoKeysAfterLifetimeFromSequence_IsNoLife()
+    public void MaximumLife_LifetimeFromSequenceBeforeLifetimeRandom_IsTheSequences()
     {
         ParticleSystem flame = Timed(2d) with
         {
@@ -64,7 +65,7 @@ public sealed class ParticleMaximumLifeTests
         };
         IReadOnlyList<SheetSequence> sheet = [new SheetSequence(0, false, 50f, [])];
 
-        ParticleEffect.MaximumLife(flame, null, _ => sheet).ShouldBe(2d + 0d + 8d, 1e-6);
+        ParticleEffect.MaximumLife(flame, null, _ => sheet).ShouldBe(2d + 5d + 8d, 1e-6);
     }
 
     /// <remarks>

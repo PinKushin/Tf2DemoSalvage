@@ -889,7 +889,7 @@ public sealed partial class ParticleEffect
 
         // **Every lifetime writer ParticleSystems runs, and no other** (review): an initializer the viewer does not run writes
         // no lifetime here, so the bound is the viewer's.
-        foreach (ParticleFunction initializer in system.Initializers)
+        foreach (ParticleFunction initializer in ParticleInitializers.Running(system.Initializers))
         {
             if (string.Equals(initializer.Function, "Lifetime Random", StringComparison.Ordinal))
             {
@@ -1435,7 +1435,8 @@ public sealed partial class ParticleEffect
             ParticleConstraints.Distance => ParticleConstraints.KeepWithin(Particles, constraint, _pointOf),
             ParticleConstraints.Plane => ParticleConstraints.KeepOutside(Particles, constraint, _pointOf),
             ParticleConstraints.Collision => ParticleConstraints.Collide(
-                Particles, constraint, (Parent ?? Particles).CollisionCache, ControlPoint(0).At, _query.Trace),
+                Particles, constraint, (Parent ?? Particles).CollisionCache, ControlPoint(0).At,
+                ParticleConstraints.IsOfDebris(constraint) ? _query.DebrisTrace : _query.Trace),
             _ => false,
         };
 
