@@ -47902,6 +47902,9 @@ it is `SOLID_VPHYSICS`, and against the brushes when not.
 So a shot at the payload cart's track piece, at a gate or at a `func_brush` wall went through and marked what was behind. And `MovementWorld` asked for `SOLID_BSP`, so the recorder's
 prediction met no door and no cart (*inferred*: he was drawn a step too far until the server put him right).
 
+*Measured* over three real matches to tick 9000 (`brush-shots`, production's own shots over the installed map): the cart's own piece stops 16 of 1,460 bullets on `pl_upward_f12`, `func_brush` pieces 18 of 1,225 on
+`cp_sunshine`; on `cp_process_f12` it is doors alone, 17 of 1,707, which is the control.
+
 *Fixed*: one list of the map's brush entities, each where the client has it, interpolated, turned, and carried by what it hangs from; the solid ones stop a trace, and any of them keeps its decals, which
 now turn with it. The recorder's movement asks its own questions of the same pieces. A flame, an ejected shell, the Dragon's Fury's fireball and the taunt camera's first trace are of `COLLISION_GROUP_DEBRIS`, which passes a piece of
 any group but NONE and PUSHAWAY (`gamerules.cpp:692-717`): 13 of cp_steel's doors are of group 4.
