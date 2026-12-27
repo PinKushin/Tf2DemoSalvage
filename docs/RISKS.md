@@ -43844,7 +43844,8 @@ the owner's `autoexec.cfg`. *Read in disassembly*, `engine.dll` of 2026-12-23: `
 puts those back. **So a config's `cl_detaildist` counts for no map in TF2**, `ultra.cfg`'s 8592 and `low.cfg`'s 0 alike, unless something runs it while the map is up; ours took it for every map.
 
 **Proved in TF2, 2026-12-27**, on Direct3D 9 with that `autoexec.cfg` in place: `cl_detaildist` reads 8592 in the menu, and 1200 on `cp_process_f12` once the level is up (still 8592 while the player spawns, before the level start). `cl_detaildist 8592` typed on the map brings the far grass at once, and after a second
-`map cp_process_f12` it reads 1200 again. From -526 -422 575 0 15, HDR off, TF2 at 1200 and ours after the change both have no grass at the rocks and the fence, and TF2 at 8592 has what ours drew before.
+`map cp_process_f12` it reads 1200 again. TF2's command line counts as little: started with `+cl_detaildist 3000` it reads 3000 in the menu and 1200 in a demo. (The server DLL applies such a value as it registers a ConVar, `game.cpp:70-79`; the client's accessor does not,
+`tier1/convar.cpp:45-55`.) From -526 -422 575 0 15, HDR off, TF2 at 1200 and ours after the change both have no grass at the rocks and the fence, and TF2 at 8592 has what ours drew before.
 
 **Built on `fix/b800-detaildist`, not to merge before the owner has seen both pictures**, since far grass goes (D246). `SettingsPresenter.LevelInit`, once for each demo opened, sets both ConVars
 as the engine does; a set after that stands until the next demo, above a map's own cap too, and a map read again after a lost device is no level start. *Tested*: `LevelInit_AfterAConfigAndAfterALiveSet_StartsEachLevelAtValvesDistances`,

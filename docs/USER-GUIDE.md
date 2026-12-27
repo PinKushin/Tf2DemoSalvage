@@ -260,11 +260,11 @@ through walls, as in TF2. `mat_wireframe 3` draws pink outlines of each of the m
 face into triangles. Set from your config, a bind or the command line, `mat_wireframe` needs `sv_cheats 1` (above). The menu item
 and `CTRL+w` do not.
 
-`r_3dsky`, `cl_detaildist` and `cl_detailfade` take effect the moment they are set, from your config, the console, an
+`r_3dsky`, `cl_detaildist` and `cl_detailfade` take effect the moment they are set, from the console, an
 exec'd cfg or a key, as do `r_lightmap_bicubic`, `mat_disable_bloom`, `r_shader_srgb`, `cl_drawmonitors`,
 `mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
 `cl_detaildist` and `cl_detailfade`, how far grass is drawn, start at 1200 and 400 with every demo, as in TF2 with every map:
-a value in your `autoexec.cfg` is overwritten there too. One you type, bind to a key or `exec` while a demo is open lasts
+a value in your `autoexec.cfg` or on the command line (`+cl_detaildist 3000`) is overwritten there too. One you type, bind to a key or `exec` while a demo is open lasts
 until you open the next.
 
 Sound settings are read from your TF2 config, or from `settings.cfg`, or for one run from the command line
