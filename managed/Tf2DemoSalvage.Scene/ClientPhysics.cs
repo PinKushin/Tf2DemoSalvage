@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 
@@ -43,19 +44,15 @@ public sealed record ClientPhysicsLevel(
     /// <param name="surfaces">The game's surfaces.</param>
     /// <param name="conVar">The watcher's cvars; null for their defaults.</param>
     /// <param name="log">Where what is kept, and what is not carried, is reported.</param>
-    /// <param name="pak">
-    /// The map's pakfile, which the level keeps to read models from: one read by <see cref="PakFile.ReadDirectory"/> does not keep the map's bytes with it, as
-    /// the one made from <paramref name="map"/> when this is null does.
-    /// </param>
     /// <returns>It.</returns>
     public static ClientPhysicsLevel Of(
         ReadOnlyMemory<byte> map, IvpMapWorld.Collide collide, Func<string, byte[]?> read, VphysicsSurfaceProps surfaces,
-        Func<string, string?>? conVar, ILogger log, PakFile? pak = null)
+        Func<string, string?>? conVar, ILogger log)
     {
         ArgumentNullException.ThrowIfNull(collide);
         ArgumentNullException.ThrowIfNull(read);
 
-        Func<string, byte[]?> open = (pak ?? PakFile.ReadFrom(map)).AheadOf(read);
+        Func<string, byte[]?> open = PakFile.ReadFrom(map).AheadOf(read);
         ConcurrentDictionary<string, ClientPropModel?> models = new(StringComparer.OrdinalIgnoreCase);
         PropData data = PropData.Read(open);
         IReadOnlyList<BspEntity> entities = BspEntities.ReadFrom(map);
@@ -84,7 +81,19 @@ public sealed record ClientPhysicsLevel(
             kept, Model, data,
             (step, gravity) => made.GetOrAdd((step, gravity), asked => new Prototype<IvpRagdollWorld>(() => make(asked.Step, asked.Gravity))).Copy());
 
-        ClientPropModel? Model(string path) => models.GetOrAdd(path, asked => ClientPropModel.Read(asked, open, log));
+        // A piece's model is first asked for in the frame that breaks the prop, where nothing above would catch what a map's own broken file throws.
+        ClientPropModel? Model(string path) => models.GetOrAdd(path, asked =>
+        {
+            try
+            {
+                return ClientPropModel.Read(asked, open, log);
+            }
+            catch (Exception failure) when (failure is IOException or InvalidDataException)
+            {
+                log.LogWarning(failure, "reading {Path}", asked);
+                return null;
+            }
+        });
     }
 
     /// <summary>One with no map: what falls falls for ever.</summary>

@@ -1316,6 +1316,17 @@ public sealed class ViewerPresenterTests
             loader.LoadMap(Map);
             loader.PhysicsLevel.ShouldBeSameAs(first, "the same map again");
 
+            string file = Path.Combine(_folder, "maps", Map + ".bsp");
+            File.Move(file, file + ".gone");
+            if (unreadable)
+            {
+                File.WriteAllBytes(file, [1, 2, 3]);
+            }
+
+            loader.LoadMap(Map).ShouldBeFalse("the control: it is not to be had");
+            loader.PhysicsLevel.ShouldBeSameAs(first, "the dead go on falling where they were");
+            File.Move(file + ".gone", file, overwrite: true);
+
             loader.LoadDemo(WriteDemo("again")).Loaded.ShouldBeTrue();
             ClientPhysicsLevel second = loader.PhysicsLevel.ShouldNotBeNull();
             second.ShouldNotBeSameAs(first, "the control: another demo's is its own");

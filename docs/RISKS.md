@@ -51128,7 +51128,8 @@ All *read in our own code* by three reviewers and then by the lead; none was see
   and its loose props stood in the void. It is forgotten now, and such a demo gets the one with no map. `PhysicsLevel_AfterALostDeviceAndAnotherDemo_IsTheOpenDemosOwn`.
 - **The map read again after a lost device started the physics over** (B814's reload): every host and snapshot holds the level by reference (`ClientPhysics.Frame`), so each made its environment anew, with the loose props back
   where the map put them and the dead falling again. The same map read again for the open demo keeps its level. Same test.
-- **The map's whole file was kept for as long as the level**: the pakfile its models are read from was a slice of it. It is opened by its directory now (`PakFile.ReadDirectory`), which holds the listing alone.
+- **A map's malformed model could end the viewer as a prop broke**: a piece's model is first read in that frame, and what the read throws was caught by nothing. Such a model is one that is not there
+  (`Environment_AskedForAgain_IsACopyThatGoesAsANewOneDoes`).
 - **A drawn corpse kept the client it was drawn from.** After a seek the next client's bodies are other objects, and a ragdoll kept from the last one keeps that client's environment, about 5 MB on `cppl_gavle`
   (`docs/measurements/2026-12-26-one-physics-environment.md`), until the same corpse is drawn again. `PropsInto_APauseAsPiecesFall_HoldsEachWhereItWasWhateverTheWalkReaches`.
 - **A map could end the program.** A `propdata.txt` in its pakfile with a base that names itself ran the stack out. The engine does the same (`props_shared.cpp:275-281`); a map is not to be trusted here (D32), so
@@ -51137,7 +51138,8 @@ All *read in our own code* by three reviewers and then by the lead; none was see
 - **Device objects released by nothing**, older than beta.75: the buffer of the bullet holes on models, one a level; and at the device's end the sky's faces and renderer, the particles' renderer and a depth state, and one
   object left keeps the device, and with it every texture made on it (`OffscreenTargetReleaseTests`). The model decals' is tested (`Dispose_AfterDrawingASkinnedModel_LeavesNoDeviceReference`); the window's device has no such test.
 
-*Left*: a hat drawn under another name in an old demo (B1041) is a new object each frame it moves, and is looked up again each time; not measured. A `.phy`'s break offset and a corpse's force are not checked for being numbers, and what
+*Left*: the map's whole file, tens to hundreds of megabytes, stays in memory while it is loaded, held by every reader of its pakfile made from its bytes (`PakFile.ReadFrom`: the level's sounds, `LevelSystems.cs:486`; the bullet
+holes, `ImpactDecals.cs:78`; the loose props, `ClientPhysics.cs`), the first two in every release; `PakFile.ReadDirectory` would hold the listing alone, for all of them at once. A hat drawn under another name in an old demo (B1041) is a new object each frame it moves, and is looked up again each time; not measured. A `.phy`'s break offset and a corpse's force are not checked for being numbers, and what
 the solver does with one that is not was not read.
 
 ## B1071 — `cl_drawhud 0` seemed to leave parts of the HUD, and a demo's own `sv_cheats` was not heard (2026-12-26) — FIXED

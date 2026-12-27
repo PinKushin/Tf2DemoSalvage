@@ -1624,7 +1624,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     /// <param name="dialog">The dialog.</param>
     /// <returns>What the dialog returned.</returns>
     /// <remarks>
-    /// **Every file dialog goes through here** because one opened from a File menu that a screen
+    /// **Every file dialog goes through here**, but for the startup question for the TF2 folder, which no menu opened, because one opened from a File menu that a screen
     /// reader expanded returns with WinForms back in keyboard menu mode, and every key then goes to
     /// the menu bar — see <see cref="ViewerMenu.ViewerMenuStrip"/>.
     /// </remarks>

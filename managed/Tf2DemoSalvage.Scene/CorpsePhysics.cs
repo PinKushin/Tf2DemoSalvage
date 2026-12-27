@@ -198,6 +198,7 @@ public sealed class CorpsePhysics
     /// <summary>Forgets what was posed — a new demo, or a map change.</summary>
     public void Clear()
     {
+        _of = null;
         _posed.Clear();
         _roots.Clear();
         _updates.Clear();

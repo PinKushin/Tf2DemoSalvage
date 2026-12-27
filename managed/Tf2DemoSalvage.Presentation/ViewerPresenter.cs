@@ -857,8 +857,12 @@ public sealed partial class ViewerPresenter : IDisposable
             said.Insert(0, absent);
             _mapLog.LogWarning("{Message}", absent);
 
-            // The last map's: the dead would land on its floors, and its loose props stand in the void.
-            _physics = null;
+            // The last map's: the dead would land on its floors, and its loose props stand in the void. The open demo's own stays, its hosts being in it.
+            if (!again)
+            {
+                _physics = null;
+            }
+
             return (false, _game, said);
         }
 
@@ -972,7 +976,7 @@ public sealed partial class ViewerPresenter : IDisposable
             {
                 _physics = ClientPhysicsLevel.Of(
                     bytes, IvpMapWorld.CollideOf(bytes, _game, _mapLog), _game is { } content ? content.Archives.Read : static _ => null, SurfacesOf(_game),
-                    name => _demoSystems.ClientConVars?.Invoke(name), _mapLog, PakFile.ReadDirectory(path)) with
+                    name => _demoSystems.ClientConVars?.Invoke(name), _mapLog) with
                 {
                     Corpses = CorpseBodiesOf(_game),
                 };
@@ -992,7 +996,7 @@ public sealed partial class ViewerPresenter : IDisposable
             _view.Status = unread;
             said.Insert(0, unread);
 
-            if (!samePhysics)
+            if (!again)
             {
                 _physics = null;
             }
