@@ -106,6 +106,12 @@ public sealed partial class WeaponModels : IWeaponModelFacts
                 this);
     }
 
+    /// <summary>`GetItemStyle()` of a networked item; null for an item without styles.</summary>
+    private static int? StyleOf(ItemSchema schema, int item, string? weaponClass, EconAttributeWire? attributes) =>
+        schema.StyleCount(item) == 0
+            ? null
+            : TfItemView.From(new SceneItem(0, weaponClass, item, attributes ?? NoAttributes, IsWeapon: true), schema)?.Style(schema);
+
     /// <summary>The model of the weapon a player is holding, or null.</summary>
     /// <param name="holder">The player, at whichever tick they were read.</param>
     /// <returns>The model path, or null when neither route answers.</returns>
@@ -138,12 +144,6 @@ public sealed partial class WeaponModels : IWeaponModelFacts
             && schema.PlayerDisplayModel(item, forClass ?? 0, team, StyleOf(schema, item, weaponClass, attributes)) is { } named
                 ? named
                 : For(weaponItem, weaponClass, forClass);
-
-    /// <summary>`GetItemStyle()` of a networked item; null for an item without styles.</summary>
-    private static int? StyleOf(ItemSchema schema, int item, string? weaponClass, EconAttributeWire? attributes) =>
-        schema.StyleCount(item) == 0
-            ? null
-            : TfItemView.From(new SceneItem(0, weaponClass, item, attributes ?? NoAttributes, IsWeapon: true), schema)?.Style(schema);
 
     /// <summary>The display model for a weapon named by its item, its class, or both.</summary>
     /// <param name="weaponItem">The item definition index, when the weapon carries one.</param>
