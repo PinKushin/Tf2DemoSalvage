@@ -48,7 +48,11 @@ public sealed partial class TfWeaponPredictionConformanceTests
         ["ACT_ITEM2_VM_SWINGHARD"] = (ArmSwingHard, 0.7f),
         ["ACT_ITEM2_VM_HITCENTER"] = (ArmHitCenter, 0.6f),
         ["ACT_SECONDARY_VM_ALTATTACK"] = (Shove, 0.5f),
+        ["ACT_ITEM2_VM_CHARGE"] = (BowDrawing, 0.5f),
+        ["ACT_ITEM2_VM_DRYFIRE"] = (BowLowering, 0.5f),
     };
+
+    private const int BowDrawing = 27, BowLowering = 28;
 
     private const int Shove = 25, PreFire = 26;
     private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18, PostFire = 19, BackstabDown = 21, BackstabIdle = 22;
@@ -1842,13 +1846,13 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// A nocked arrow held (`PrimaryAttack`'s else, `:254-263`) changes nothing but the fire duration. At a full charge,
-    /// `GetCurrentCharge() == 1` asks whether the view model's sequence finished (`:468-471`), which this port does not
-    /// hold, so it refuses and nothing commits.
+    /// A nocked arrow held (`PrimaryAttack`'s else, `:254-263`) changes nothing but the fire duration, at a full charge too: its idle
+    /// waits for the view model's sequence to finish (`:468-471`), which on the client it never says
+    /// (`c_baseanimating.cpp:5371`, `:5543`).
     /// </summary>
     [TestCase(9.5f, 0.25f)]
-    [TestCase(9f, 0f)]
-    public void Run_ABowHeldDrawn_KeepsItsChargeUntilFull(float chargeBegin, float fireDuration)
+    [TestCase(9f, 0.25f)]
+    public void Run_ABowHeldDrawn_KeepsItsCharge(float chargeBegin, float fireDuration)
     {
         (ClientEntityList list, _, ClientEntity weapon, _) = BuildBow();
         weapon.Weapon = weapon.Weapon with { ChargeBeginTime = chargeBegin, NextPrimaryAttack = 9f };
@@ -2325,12 +2329,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         MedigunHeal,
         MedigunAutoHealing,
         MedigunDrainingHolstered,
-        BowDraw,
-        BowRelease,
-        BowLower,
-        BowLowerWhenUnable,
         BowOutOfArrows,
-        BowShotPlaying,
         KnifeStab,
         KnifeBackstabTrace,
         KnifeCloak,
@@ -2382,12 +2381,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.MedigunHeal)]
     [TestCase(Refusal.MedigunAutoHealing)]
     [TestCase(Refusal.MedigunDrainingHolstered)]
-    [TestCase(Refusal.BowDraw)]
-    [TestCase(Refusal.BowRelease)]
-    [TestCase(Refusal.BowLower)]
-    [TestCase(Refusal.BowLowerWhenUnable)]
     [TestCase(Refusal.BowOutOfArrows)]
-    [TestCase(Refusal.BowShotPlaying)]
     [TestCase(Refusal.KnifeStab)]
     [TestCase(Refusal.KnifeBackstabTrace)]
     [TestCase(Refusal.KnifeCloak)]
@@ -2438,7 +2432,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                     Refusal.FlameSpinUp or Refusal.FlameRage => "CTFFlameThrower",
                     Refusal.SniperEnemyUnderCrosshair or Refusal.SniperRage => "CTFSniperRifle",
                     Refusal.MedigunHeal or Refusal.MedigunAutoHealing => "CWeaponMedigun",
-                    >= Refusal.BowDraw and <= Refusal.BowShotPlaying => "CTFCompoundBow",
+                    Refusal.BowOutOfArrows => "CTFCompoundBow",
                     >= Refusal.KnifeStab and <= Refusal.KnifeDisguiseImpulse => "CTFKnife",
                     Refusal.RobotArmSmack or Refusal.RobotArmTeleport => "CTFRobotArm",
                     >= Refusal.PdaCancel and <= Refusal.PdaDisguiseImpulse => "CTFWeaponPDA_Spy",
@@ -2500,7 +2494,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
-        if (refusal is >= Refusal.BowDraw and <= Refusal.BowShotPlaying)
+        if (refusal is Refusal.BowOutOfArrows)
         {
             // One arrow, due its idle, so an unrefused frame would send it or move the fire duration.
             player.PlayerClass = 2;
@@ -2597,37 +2591,11 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 medigun.Item = new SceneItem(OtherWeapon, "CWeaponMedigun", null, new EconAttributeWire([], [], HasValidItemId: true), IsWeapon: true);
                 medigun.Weapon = medigun.Weapon with { ChargeRelease = true };
                 break;
-            case Refusal.BowDraw:
-                // Nocking adds `TF_COND_AIMING` (`tf_weapon_compound_bow.cpp:250-252`).
-                buttons = InAttack;
-                break;
-            case Refusal.BowRelease:
-                // The release's `LaunchGrenade` removes it and fires (`CTFPipebombLauncher::ItemPostFrame`, `:156-180`; `:105-174`).
-                player.PlayerLocal = player.PlayerLocal with { Buttons = InAttack };
-                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f };
-                break;
-            case Refusal.BowLower:
-                // `LowerBow` removes it (`:338-358`). Already lowered once, so a frame that did not lower would idle.
-                buttons = InAttack2;
-                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f, NoFire = true };
-                break;
-            case Refusal.BowLowerWhenUnable:
-                // A drawn bow that cannot attack lowers (`:441-444`).
-                buttons = InAttack;
-                player.Conditions = new PlayerConditions(1 << Taunting, 0, 0, 0, 0);
-                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f };
-                break;
             case Refusal.BowOutOfArrows:
                 // `SwitchToNextBestWeapon` once the last arrow is gone (`:449-453`).
                 // Not due its next attack, so the base's own switch for no ammo (`ReloadOrSwitchWeapons`) waits.
                 weapon.Weapon = weapon.Weapon with { Clip1 = 0, ReloadedThroughAnimEvent = true, NextPrimaryAttack = 11f };
                 player.PlayerNetworked = player.PlayerNetworked with { Ammo = default };
-                break;
-            case Refusal.BowShotPlaying:
-                // `IsViewModelSequenceFinished` after a shot (`:462-465`), which this port does not hold. Lowered and not
-                // due its idle, so an unrefused frame would clear `m_bNoFire` and nothing else.
-                weapon.Weapon = weapon.Weapon with { NoFire = true, TimeWeaponIdle = 20f };
-                weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_ITEM2_VM_PRIMARYATTACK") };
                 break;
             case Refusal.SniperRage:
                 // `ActivateRageBuff`, with more than 1 of rage to spend (`:419-431`).

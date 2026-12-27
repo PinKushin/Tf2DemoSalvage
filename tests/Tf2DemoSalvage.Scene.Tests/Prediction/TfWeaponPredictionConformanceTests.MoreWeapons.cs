@@ -354,6 +354,45 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The bow (`tf_weapon_compound_bow.cpp`): the press nocks (`:179-252`), drawing on `ACT_ITEM2_VM_CHARGE`, aiming, and heard by him
+    /// alone; the release a quarter of a second on fires (`:105-174`), its script's half second to the next draw and half as long again
+    /// to the idle, no longer aiming.
+    /// </summary>
+    [Test]
+    public void Run_ABowPressedThenReleased_DrawsAimingThenFires()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = BuildBow();
+        TfWeaponPrediction prediction = Prediction();
+
+        prediction.Run(list, Command(10f, InAttack), firstTime: true);
+        (weapon.Weapon.ChargeBeginTime, weapon.Sequence, weapon.Weapon.Clip1, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((10f, BowDrawing, 1, true));
+        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, string.Empty, "Weapon_CompoundBow.SinglePull")]);
+
+        prediction.Run(list, Command(10.25f, 0), firstTime: true);
+        (weapon.Weapon.ChargeBeginTime, weapon.Sequence, weapon.Weapon.Clip1, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((0f, Fire, 0, false));
+        (weapon.Weapon.NextPrimaryAttack, weapon.Weapon.TimeWeaponIdle, viewModel.PlaybackRate).ShouldBe((10.75f, 11.25f, 1f));
+        list.OwnSounds.Count.ShouldBe(2);
+    }
+
+    /// <summary>
+    /// `LowerBow` (`:338-358`), on attack2 or because he may not attack: the arrow comes off with no more aim, a second to the next draw,
+    /// and none until both buttons are up.
+    /// </summary>
+    [TestCase(InAttack | InAttack2, false)]
+    [TestCase(InAttack, true)]
+    public void Run_ABowDrawnThenLowered_KeepsItsArrow(int buttons, bool taunting)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildBow();
+        weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f };
+        player.Conditions = new PlayerConditions(Aiming | (taunting ? 1 << Taunting : 0), 0, 0, 0, 0);
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.ChargeBeginTime, weapon.Weapon.NoFire, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.Clip1).ShouldBe((0f, true, 11f, 1));
+        (weapon.Sequence, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((BowLowering, false));
+    }
+
+    /// <summary>
     /// A gun that keeps revenge crits spends one a shot (`SetRevengeCrits`, `tf_player_shared.cpp:14472-14488`), this shot still critting,
     /// and loses the boost with the last; one with none left loses a boost from anywhere, but the revolver, which asks for one first
     /// (`tf_weapon_revolver.cpp:159-171`). A gun without the attribute spends its count and keeps the boost (`CanHaveRevengeCrits`).

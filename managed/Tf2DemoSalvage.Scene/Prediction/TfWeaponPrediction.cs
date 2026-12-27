@@ -72,8 +72,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// frame is <c>SniperPostFrame</c>: the zooms, the charge and the shot;
     /// `CTFSniperRifleClassic`'s is <c>ClassicPostFrame</c>. And `CWeaponMedigun`, whose frame is <c>MedigunPostFrame</c>:
     /// detaching, the autoheal latch, the übercharge's denial and the idle, while a heal refuses at its trace and a release
-    /// at its conditions. And `CTFCompoundBow`, whose frame is <c>BowPostFrame</c>: a held or lowered arrow, while
-    /// nocking, releasing and lowering a drawn arrow refuse at `TF_COND_AIMING`. And `CTFKnife`, whose frame is
+    /// at its conditions. And `CTFCompoundBow`, whose frame is <c>BowPostFrame</c>: an arrow nocked,
+    /// held, released or lowered. And `CTFKnife`, whose frame is
     /// <c>KnifePostFrame</c> over the melee one: the hand lowered when it cannot attack, the raised hand's idle and the
     /// taunt's latch, while the swing trace, the stab, the cloak and a disguise refuse. And the Gunslinger's `CTFRobotArm`, a
     /// wrench whose swing counts a combo (`tf_weapon_wrench.cpp:468-542`), while its smack refuses at the trace that counts it.
@@ -491,7 +491,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private static readonly int ActVmIdleToLowered = SharedActivities.IndexOf("ACT_VM_IDLE_TO_LOWERED");
         private static readonly int ActVmLoweredToIdle = SharedActivities.IndexOf("ACT_VM_LOWERED_TO_IDLE");
         private static readonly int ActVmPrimaryAttack = SharedActivities.IndexOf("ACT_VM_PRIMARYATTACK");
-        private static readonly int ActItem2VmPrimaryAttack = SharedActivities.IndexOf("ACT_ITEM2_VM_PRIMARYATTACK");
+        private static readonly int ActItem2VmIdle3 = SharedActivities.IndexOf("ACT_ITEM2_VM_IDLE_3");
+        private static readonly int ActItem2VmChargeIdle3 = SharedActivities.IndexOf("ACT_ITEM2_VM_CHARGE_IDLE_3");
 
         /// <summary>The activities `CTFKnife::BackstabVMThink` runs in (`tf_weapon_knife.cpp:650-654`).</summary>
         private static readonly FrozenSet<int> KnifeIdles = new[]
@@ -974,9 +975,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 else if (_bow)
                 {
                     // `CTFCompoundBow::SecondaryAttack` lowers the bow (`tf_weapon_compound_bow.cpp:330-333`).
-                    if (_sent.NextSecondaryAttack <= _now && BowLower())
+                    if (_sent.NextSecondaryAttack <= _now)
                     {
-                        return;
+                        BowLower();
                     }
                 }
                 else if (_className == "CTFPistol_ScoutPrimary")
@@ -1317,6 +1318,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             int left = Math.Clamp(_player.RevengeCrits - 1, 0, Most);
+
             // `CanHaveRevengeCrits` (`tf_weaponbase.cpp:6647-6665`), by the item and not by the class.
             if (WeaponHook("sapper_kills_collect_crits") || WeaponHook("extinguish_revenge") || WeaponHook("sentry_killed_revenge"))
             {
@@ -2194,20 +2196,19 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         /// <summary>
         /// `CTFCompoundBow::ItemPostFrame` (`tf_weapon_compound_bow.cpp:435-477`) over `CTFPipebombLauncher`'s
-        /// (`tf_weapon_pipebomblauncher.cpp:156-180`). Nocking adds `TF_COND_AIMING` and the release and the lowering of a
-        /// drawn arrow remove it, none of which this port predicts, so each refuses; `m_bNoAutoRelease` keeps a held arrow
+        /// (`tf_weapon_pipebomblauncher.cpp:156-180`), whose release launches; `m_bNoAutoRelease` keeps a held arrow
         /// from releasing itself (`:85-95`).
         /// </summary>
         /// <remarks>
-        /// The bow's `SendWeaponAnim` (`:390-430`) turns `ACT_VM_PULLBACK`, sent only by the refused nock, and an idle while
-        /// drawn: no frame reaches an idle drawn, since a drawn bow with a button up has released or lowered. Its
-        /// `CalcIsAttackCriticalHelper` and `ApplyRefireSpeedModifications` are the refused launch's.
+        /// **Two of its idles never come on the client** (`:462-471`): each waits for `IsViewModelSequenceFinished`, and nothing sets a
+        /// client view model's `m_bSequenceFinished`. Only `FrameAdvance` and `StudioFrameAdvance` do (`c_baseanimating.cpp:5371`, `:5543`),
+        /// called for client-side animation and for the player himself.
         /// </remarks>
         private void BowPostFrame()
         {
-            if (!CanAttack() && BowLower())
+            if (!CanAttack())
             {
-                return;
+                BowLower();
             }
 
             // `SwitchToNextBestWeapon` once the last arrow is gone.
@@ -2223,30 +2224,16 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            // The release (`CTFPipebombLauncher::ItemPostFrame`, and its `WeaponIdle`, `:251-273`): `LaunchGrenade`
-            // (`tf_weapon_compound_bow.cpp:105-174`) fires and removes the aim.
+            // The release (`CTFPipebombLauncher::ItemPostFrame`, and its `WeaponIdle`, `:251-273`).
             if (_sent.ChargeBeginTime > 0f && _sent.Clip1 > 0 && (_buttons.Buttons & InAttack) == 0 && (_buttons.ButtonReleased & InAttack) != 0)
             {
-                Refuse();
-                return;
+                BowLaunch();
             }
 
-            // "Both buttons released. The player can draw the bow again." Then two idles that wait for the view model's
-            // sequence to finish, which this port does not hold, so reaching either refuses.
+            // "Both buttons released. The player can draw the bow again."
             if ((_buttons.Buttons & (InAttack | InAttack2)) == 0)
             {
                 _sent.NoFire = false;
-                if (_local.Activity == ActItem2VmPrimaryAttack)
-                {
-                    Refuse();
-                    return;
-                }
-            }
-
-            if (BowCharge() is 1f)
-            {
-                Refuse();
-                return;
             }
 
             if (_sent.NoFire)
@@ -2271,15 +2258,92 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            if (_sent.ChargeBeginTime <= 0f)
+            if (_sent.ChargeBeginTime > 0f)
             {
-                Refuse();
+                return;
             }
+
+            // The nock: the draw plays, and sounds to him alone, faster by the fire rate. *Not carried:* the sound's pitch, which rises
+            // with the same rate (`:232-247`).
+            _sent.ChargeBeginTime = _now;
+            SendWeaponAnim("ACT_VM_PULLBACK");
+            float rate = BowRefire(ApplyFireDelay(1f));
+            SetViewModelsPlaybackRate(rate > 0f ? 1f / rate : rate);
+            _sounds.Add(new OwnSound(_weapon.Index, string.Empty, "Weapon_CompoundBow.SinglePull"));
+            AddCond(Aiming);
         }
 
-        /// <summary>`LowerBow` (`:338-358`): nothing with no arrow nocked, else it removes the aim and refuses.</summary>
-        /// <returns>Whether it refused.</returns>
-        private bool BowLower() => BowCharge() is not 0f && Refuse();
+        /// <summary>`LaunchGrenade` (`:105-174`): the arrow is the server's, and the fire animation draws the next one.</summary>
+        private void BowLaunch()
+        {
+            CalcIsAttackCritical();
+            SendWeaponAnim("ACT_VM_PRIMARYATTACK");
+            FireProjectile();
+
+            float delay = BowRefire(ApplyFireDelay(_script.Primary.TimeFireDelay));
+            float rate = _script.Primary.TimeFireDelay / delay;
+            SetViewModelsPlaybackRate(rate);
+            _sent.NextPrimaryAttack = _now + delay;
+            _unpredicted = _unpredicted with { LastDenySoundTime = _now };
+            _sent.TimeWeaponIdle = _sent.NextPrimaryAttack + (0.5f * rate);
+            RemoveCond(Aiming);
+            _sent.ChargeBeginTime = 0f;
+            _sent.ReloadedThroughAnimEvent = false;
+        }
+
+        /// <summary>`LowerBow` (`:338-358`): nothing with no arrow nocked.</summary>
+        private void BowLower()
+        {
+            if (BowCharge() is 0f)
+            {
+                return;
+            }
+
+            _sent.ChargeBeginTime = 0f;
+            RemoveCond(Aiming);
+            _sent.NextPrimaryAttack = _now + 1f;
+            _sent.NoFire = true;
+            SendWeaponAnim("ACT_ITEM2_VM_DRYFIRE");
+        }
+
+        /// <summary>`ApplyRefireSpeedModifications` (`:508-527`).</summary>
+        private float BowRefire(float delay)
+        {
+            delay = OnWeapon("fast_reload", delay);
+            int master = Int(OnPlayer("ability_master_sniper", 0f));
+            if (master != 0)
+            {
+                return delay * TfGameMovement.RemapValClamped(master, 1f, 2f, 0.6f, 0.3f);
+            }
+
+            return TfAmmo.CarryingRuneType(Conditions) == TfAmmo.RuneHaste ? delay * 0.4f : delay;
+        }
+
+        /// <summary>
+        /// `CTFCompoundBow::SendWeaponAnim`'s activity (`:390-430`): a draw is its own, and an idle with an arrow drawn is the drawn hand's,
+        /// tiring after `TF_ARROW_MAX_CHARGE_TIME`.
+        /// </summary>
+        private string BowActivity(string activity)
+        {
+            const float Tired = 5f; // TF_ARROW_MAX_CHARGE_TIME
+
+            if (activity == "ACT_VM_PULLBACK")
+            {
+                return "ACT_ITEM2_VM_CHARGE";
+            }
+
+            if (activity != "ACT_VM_IDLE" || BowCharge() is not > 0f)
+            {
+                return activity;
+            }
+
+            if (_now - _sent.ChargeBeginTime < Tired)
+            {
+                return "ACT_ITEM2_VM_IDLE_2";
+            }
+
+            return _local.Activity == ActItem2VmIdle3 || _local.Activity == ActItem2VmChargeIdle3 ? "ACT_ITEM2_VM_IDLE_3" : "ACT_ITEM2_VM_CHARGE_IDLE_3";
+        }
 
         /// <summary>`GetCurrentCharge` (`:281-287`).</summary>
         private float BowCharge() => _sent.ChargeBeginTime is 0f ? 0f : Math.Min(_now - _sent.ChargeBeginTime, 1f);
@@ -3193,6 +3257,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CTFWeaponBase::CalcIsAttackCriticalHelper` (`tf_weaponbase.cpp:1605-1783`) on the client.</summary>
         private bool CalcIsAttackCriticalHelper()
         {
+            // `CTFCompoundBow`'s own (`tf_weapon_compound_bow.cpp:631-640`): "crit boosted players fire all crits", and no roll.
+            if (_bow)
+            {
+                return IsCritBoosted();
+            }
+
             float critMult = TfGameMovement.RemapValClamped(_player.CritMult, 0f, 255f, 1f, 4f);
             if (!CanFireCriticalShot())
             {
@@ -4037,6 +4107,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             if (_knife && _sent.ReadyToBackstab && activity is "ACT_VM_IDLE" or "ACT_ITEM1_VM_IDLE" or "ACT_ITEM2_VM_IDLE")
             {
                 activity = "ACT_BACKSTAB_VM_IDLE";
+            }
+
+            if (_bow)
+            {
+                activity = BowActivity(activity);
             }
 
             // `CTFBat_Wood::SendWeaponAnim` (`tf_weapon_bat.cpp:543-592`): a ball in hand asks for the `_SPECIAL` activity.
