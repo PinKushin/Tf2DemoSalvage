@@ -61,6 +61,8 @@ public sealed class RuntimeConfigConformanceTests
 
         properties.GetProperty("System.GC.Server").GetBoolean().ShouldBeTrue();
         properties.GetProperty("System.GC.HeapCount").GetInt32().ShouldBe(2);
+        properties.GetProperty("System.GC.Gen0MaxBudget").GetInt32().ShouldBe(
+            32 << 20, "a stop as long as the default 200 MB makes it leaves a gap in the sound (B1069, docs/measurements/2026-12-26-collector-stops.md)");
         properties.GetProperty("System.GC.NoAffinitize").GetBoolean().ShouldBeTrue();
         properties.GetProperty("System.GC.DynamicAdaptationMode").GetInt32().ShouldBe(0);
         properties.TryGetProperty("System.GC.Concurrent", out _).ShouldBeFalse("a full collection stays in the background");

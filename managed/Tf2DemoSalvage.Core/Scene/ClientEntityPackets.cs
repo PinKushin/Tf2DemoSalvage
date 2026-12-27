@@ -424,6 +424,7 @@ public sealed class ClientEntityPackets(
         // `m_nRenderMode` is received before `m_fEffects` (`baseentity.cpp:277-278`), so the effects proxy's
         // `UpdateVisibility` sees this update's render mode.
         entity.RenderMode = state.RenderMode() ?? RenderModes.Normal;
+        entity.RenderAlpha = state.RenderAlpha();
 
         // `RecvProxy_EffectFlags` (`:417-420`) likewise runs only when the update carries the field, so a flag the client set
         // itself survives until the server next sends `m_fEffects`.
@@ -514,10 +515,10 @@ public sealed class ClientEntityPackets(
                     entity.HitTarget = state.Integer("DT_WeaponFlameThrower.m_bHitTarget") is > 0;
                 }
 
-                // Sent to its holder alone; another's keeps what `RecalculateHolidays` worked out.
-                if (state.Integer("DT_LocalFlameThrower.m_bHasHalloweenSpell") is { } spell)
+                // Sent to its holder alone, but its baseline is everybody's: another's keeps what `RecalculateHolidays` worked out.
+                if (sent.HalloweenSpell)
                 {
-                    entity.HalloweenFlame = spell > 0;
+                    entity.HalloweenFlame = state.Integer("DT_LocalFlameThrower.m_bHasHalloweenSpell") is > 0;
                 }
 
                 entity.Flames = (

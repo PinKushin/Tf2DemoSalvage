@@ -47880,12 +47880,38 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
-## B1068 — of a map's moving and switched solid pieces only doors stop a shot, a flame or the taunt camera (2026-12-26) — OPEN
+## B1068 — of a map's moving and switched solid pieces only doors stopped a shot, a flame or the taunt camera, and none the recorder's own predicted steps (2026-12-26) — FIXED (branch `fix/b1068-solid-brushes`)
 
-*Read* by all three reviewers of B1042: `SolidBrushEntities.From` takes `CBaseDoor` alone. `StandardFilterRules` (`util_shared.cpp:252-256`) lets a trace meet every entity with a brush model
-and `SOLID_BSP`, so a solid `func_brush`, `func_tracktrain`, `func_movelinear`, `func_physbox`, `func_breakable` or `func_button` stops TF2's and is passed here. Bullets, flames and the camera share the
-list, and it is older than the camera. A `func_door_rotating` is taken without its angles, so it is met as if shut. *Not established*: which of these classes the demos held network, how many a
-map has, and whether any of them overrides `ShouldCollide`. *Next*: count them over a handful of real matches, then take every solid brush entity by what it sends and not by its class's name.
+*Read* by all three reviewers of B1042: `SolidBrushEntities.From` took `CBaseDoor` alone, wherever the wire last put it and never turned. TF2 asks no class.
+
+*Read*: a trace meets each entity of a brush model that is solid (`StandardFilterRules`, `util_shared.cpp:241-275`), but for one whose own `ShouldCollide` refuses: `C_FuncRespawnRoomVisualizer` and
+`C_FuncForceField` stop player movement alone, and the game rules pass four groups more (`gamerules.cpp:676`).
+*Decompiled* (`ClipRayToCollideable`, engine.dll of October 2026, `0x180191b00`): a line is traced against its brushes whatever its solid type; a box is swept against the hull compiled from them when
+it is `SOLID_VPHYSICS`, and against the brushes when not.
+
+*Measured* (`solid-brushes <demo> 12000`, eight demos, five of them real matches; "stop a trace" is the mean over 121 looks, without those switched off). **Nearly every one is `SOLID_VPHYSICS`, doors too**, which this entry had not expected:
+
+| demo | doors | `func_brush` and its like | trains | `func_lod` | spinning | stop a trace |
+|---|---|---|---|---|---|---|
+| pl_badwater | 65 | 19 | 2 | 46 | 0 | 84.5 |
+| pl_vigil | 37 | 43 | 1 | 4 | 0 | 44.2 |
+| cp_steel | 38 | 57 | 0 | 0 | 3 | 89.9 |
+| cp_sunshine | 13 | 123 | 0 | 0 | 0 | 80.0 |
+| pl_pier | 14 | 2 | 2 | 0 | 0 | 11.6 |
+
+So a shot at the payload cart's track piece, at a gate or at a `func_brush` wall went through and marked what was behind. And `MovementWorld` asked for `SOLID_BSP`, so the recorder's
+prediction met no door and no cart (*inferred*: he was drawn a step too far until the server put him right).
+
+*Measured* over three real matches to tick 9000 (`brush-shots`, production's own shots over the installed map): the cart's own piece stops 16 of 1,460 bullets on `pl_upward_f12`, `func_brush` pieces 18 of 1,225 on
+`cp_sunshine`; on `cp_process_f12` it is doors alone, 17 of 1,707, which is the control.
+
+*Fixed*: one list of the map's brush entities, each where the client has it, interpolated, turned, and carried by what it hangs from; the solid ones stop a trace, and any of them keeps its decals, which
+now turn with it. The recorder's movement asks its own questions of the same pieces. A flame, an ejected shell, the Dragon's Fury's fireball and the taunt camera's first trace are of `COLLISION_GROUP_DEBRIS`, which passes a piece of
+any group but NONE and PUSHAWAY (`gamerules.cpp:692-717`): 13 of cp_steel's doors are of group 4.
+
+*Left*: a box against a `SOLID_VPHYSICS` piece walks its brushes and not the compiled hull. The two are the same shape but for the hull's own rounding (*inferred*, not measured), and nearly
+every piece is one. A piece of `COLLISION_GROUP_DEBRIS` under a mask with `CONTENTS_DEBRIS`: none in the eight demos. One hung from an attachment stands in its parent's own frame, and one of a translucent
+material in the normal mode stops the freeze panel's arrow: neither was counted.
 
 ## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
 
@@ -51079,8 +51105,9 @@ screen after a resize, over a living player, since the layout names it visible. 
 theirs is not ported: `CHudMessage` (`message.cpp:232`), the escort panels and the capture bar (`tf_hud_objectivestatus.cpp:121-134`), the control point icons, target ID, damage indicator, health, ammo,
 weapon selection, menu, close caption, hints, the stat panel, annotations, the win panels and the spectator's glows. The spectator bar's `Reset` is a viewport panel's, which `ResetHUD` does not reach.
 
-**While paused** a new size, or `cl_hud_minmode` turned, ends in the HUD's own pre-roll instead (D279, D275): the picture stays what it was, made for the new size. A new size in the very frame a
-pause begins, or the first after a seek has landed, is seen a frame late, since the hold is the last frame's (review 3): one frame is wrong. A movie's pictures keep the size of the first
+**While paused** a new size, or `cl_hud_minmode` turned, ends in the HUD's own pre-roll (D279, D275): the picture stays what it was, made for the new size. The frame of the new size itself is laid out and
+reset as while playing, at once; the pre-roll follows when the size has stood still for half a second, over frames as a seek's is and with the picture left standing (`WorksUnseen`), since its last two seconds pose the scene again. A size changed once more meanwhile, or the view, draws what is posed then, and the HUD of the last size follows. *Measured* in beta.75's UI run, a paused full match in a debug build: it ran in the
+frame of the new size at first, and full screen on and off took 5.2, 5.4, 4.3 and 3.5 seconds each (the viewer's own `full screen on took`), where beta.74 had no such wait; an edge dragged would have owed one a step. A movie's pictures keep the size of the first
 (`ViewerSession.Movie.cs`), so a window resized while one records reloads nothing; a HUD picked then is in the next picture whole, which only takes longer to make (*read here*, not tried).
 
 Tests: `Frame_AfterAResize_LeavesTheFreezePanelDown`, `Frame_AfterAResize_RunsWhatTheResetsBeginToItsEnd`, `Overlay_ANewSizeWhilePaused_KeepsWhatTheHudShowed`, `BeginFrame_TwoSchemes_FillsTheFontsOfBothAgain`, `BeginFrame_AHundredSizes_MakesNoMoreHandles`,
@@ -51092,12 +51119,21 @@ robot destruction begins the animation the flag panel begins too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
 
+## B1074 — an explosion, a dead or watching player's ears and a loose body ask no water at all (2026-12-27) — OPEN
+
+*Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket and the recorder the water of the map and of its brush entities. Three more of the client's own questions have no answer here:
+- an explosion in water takes its script's water effect (`bIsWater`, `tf_fx_explosions.cpp:73`), and `CTEExplosion` its own (`c_te_explosion.cpp:257`); `ExplosionEffects` is always told it is dry;
+- an observer hears as under water by where he looks from, not by his water level (`C_BasePlayer::AudioStateIsUnderwater`, `c_baseplayer.cpp:515-526`);
+- a loose body the client simulates splashes as it falls in (`physics.cpp:844`).
+
+None of the three was looked for in a demo. `BrushWater.Now` is what each has to ask.
+
 ## B1073 — the Dr. Grordbort weapons do not spark in their owner's hands (2026-12-27) — FIXED
 
 *Read* (published source), found with B1033: five weapons run `ClientEffectsThink` for the local player alone, so in a recorder's demo and nowhere else. None of it was here.
 - the Righteous Bison and the Pomson: `drg_bison_idle` or `drg_pomson_idle` at the muzzle every 2 to 6 seconds (`tf_weapon_raygun.cpp:153-208`);
 - the Cow Mangler: `drg_cow_idle` in its team's color at one of four mounts, as often, and not in a taunt (`tf_weapon_particle_cannon.cpp:383-425`);
-- the Manmelter: `drg_bison_idle` and `drg_manmelter_idle` four times a second once it can fire again, and a hum the first time since it was drawn (`tf_weapon_flaregun.cpp:287-330`);
+- the Manmelter: `drg_bison_idle` and `drg_manmelter_idle` four times a second once it can fire again, and a hum the first time since it was drawn or fired (`tf_weapon_flaregun.cpp:287-330`, `:139-141`);
 - the Phlogistinator: `drg_bison_idle` while it holds any rage, more often the more it has, ten times a second when full (`tf_weapon_flamethrower.cpp:2650-2684`).
 
 **Ported** as one piece, `ClientWeaponSparks`, stepped on the recorder's own tick base, as his commands run the think. *Ours*: the dice. The client draws them from streams everything else on it draws from too, so
@@ -51394,12 +51430,16 @@ does not explain the flame's larger area: no shipped particle system uses any of
 - ~~the recorder's own Phlogistinator sparks~~: B1073;
 - ~~another player's Halloween flame is drawn as a plain one~~: **fixed 2026-12-27**. A server fires `recalculate_holidays` as it sets up each round
   (`tf_gamerules.cpp:4950`) and at the end of the map (:9727), and each flamethrower the client has works its flag out again: the holiday, and the item's `halloween_green_flames`
-  (`:2133-2142`, `:2170-2176`; `ClientEntityList.RecalculateHolidays`). So a flamethrower made after the round began burns plain for others until the next, there too. Tests:
+  (`:2133-2142`, `:2170-2176`; `ClientEntityList.RecalculateHolidays`). So a flamethrower made after the round began burns plain for others until the next, there too.
+  *Measured* on a recording made for it: the server sends the flag to the gun's holder alone, but the baseline of every flamethrower has it at 0, so it is written only when an update names it. Tests:
   `RecalculateHolidays_AnothersSpell_IsTheHolidaysAndHisItems`, `RunFrame_AHolidayEvent_WorksTheFlamethrowersOutAgain`,
   `Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt`. *Not seen in a demo yet*;
 - ~~a flame's point does not go out in a brush entity's water (`func_water_analog`), only in the map's own~~: **fixed 2026-12-27** (`BrushWater`). *Disassembled*
-  (engine.dll of 2026-10-05, `0x18018fd80`, `0x1801925c0`): `GetPointContents` asks the world, then the entities with `FSOLID_VOLUME_CONTENTS`. `koth_toxic`, `pd_farmageddon` and `pl_patagonia` have such
-  water. A bullet's splash, a rocket's trail and the recorder's own swimming asked the world alone as well, and have it now too. Tests: `BrushWaterConformanceTests`. *Not seen on a map yet*;
+  (engine.dll of 2026-10-05, `0x18018fd80`, `0x1801925c0`): `GetPointContents` asks the world, then the entities with `FSOLID_VOLUME_CONTENTS`. A world current is water in
+  place of the world's contents, not beside them (`0x18018fdb7` tests `0xfc0000`, `0x18018fdbe` moves 0x20 over them), and an entity's own come back as they are. *Read here*: the maps `koth_toxic`, `pd_farmageddon` and
+  `pl_patagonia` name such water. *Measured* on live TF2, 2026-12-27, `koth_toxic` alone: its pools are sent as a `CBaseEntity` with solid flags of 32 and are not dormant.
+  A bullet's splash, a rocket's trail and the recorder's own swimming asked the world alone as well, and have it now too. Each asks as it needs it, of the client whose entities it is handed, so a checkpoint's
+  copy asks its own. Tests: `BrushWaterConformanceTests`. Who still asks no water at all: B1074;
 - the recorder's minigun changes its sound as the frame's data arrives, where his TF2 begins the wind-up and wind-down in prediction (`WeaponSoundUpdate`, `tf_weapon_minigun.cpp:768`, `:868`). *Read again
   2026-12-27*: those two are its only calls there, and the prediction here refuses both (the minigun's part of B862), so it is that refusal's and goes with it.
 
@@ -51510,7 +51550,25 @@ animation events' walk. *Not measured*: when it shows. A full update that sends 
 
 Before B945 set `LevelSystems.Client` no sound followed anything. *Not heard* beside TF2.
 
-## B1030 — the dust an impact throws is too bright (2026-12-25) — OPEN
+## B1030 — the dust an impact throws is too bright (2026-12-25) — FIXED (branch `fix/b1030-impact-dust`)
+
+**Cause** (*read*, published source): the puff's color is right and was used as light. `UnlitGeneric`'s vertex shader takes a vertex's color from
+gamma, `GammaToLinear( v.vColor.rgb )` (`vertexlit_and_unlit_generic_vs20.fxc:238`), and here only `SpriteCard`'s cards did. A floor in shade is
+about 0.4, which is 0.13 as light: the puff was lit three times over, the darker the ground the more. B995 had fixed the same thing for entity
+sprites alone.
+
+**Fix**: `ParticleMaterial.ToShader`, once for each batch of an `UnlitGeneric` material: an impact's dust, flecks and blood puffs, sparks, tracer
+lines, and any particle system drawn on that shader, as a card, a trail or a rope. A material that states no `$vertexcolor` or no `$vertexalpha`
+takes neither. `SpriteCard` is as it was, and its trails take the color as it is, as `splinecard_vsxx.fxc:60` does.
+
+*Observed and measured*, old viewer and new over the same film (`b945swing.dem`, ticks 155 to 195): the white puff is gone and the dust is the ground's
+color. Over 120 by 100 pixels at the hit the ground is (92, 81, 68); at the hit the old viewer has (142, 135, 124) and the new (102, 91, 76). TF2's, from
+the film below, goes from (119, 106, 91) to (117, 105, 90), so ours still brightens a little where TF2's does not.
+
+*Tested*: `Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight`. *Not looked at*: the flecks, sparks, tracer lines and other systems the same fix changes.
+*Not known*: why that little is left, and why the floor itself is darker here than in TF2 at that hit, which is another fault.
+
+What was filed:
 
 *Observed and measured*, a bat on itemtest's sandy floor in the shade, TF2's film beside `--movie` (`b945swing.dem`, tick 164): over the 120 by 100
 pixels round the hit TF2's picture goes from (119, 106, 91) to (117, 105, 90), so its dust is the ground's color or not there at all, while
@@ -51633,23 +51691,84 @@ wave loops, has a sentence, or answers its source's `+0x68` (not read). A static
 distance is dropped since B1038 (`SoundPresenter.Start`), but not one that the mix groups (B1019) take there: at a freeze cam's 0.01 a sound below about 0.6 of full rounds to 0 (by arithmetic, `SpeakerVolume.Quantize`), holds its channel, and a long one is heard when the
 freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it in `AudioOutput.Start` after the channel is taken; music at `snd_musicvolume 0` (B545) is the case to settle.
 
-## B1020 — TF2 plays nearly every sound through the reverb of the room, and the viewer plays none (2026-12-25) — OPEN
+## B1069 — with other programs on every processor the viewer stood still for up to 2.5 s at a time: its two background threads ran below normal priority (2026-12-26) — FIXED (branch `fix/b1020-room-echo`)
 
-*Measured* (`docs/measurements/2026-12-25-spawn-room-mix.md`): with B1019 fixed our spawn room is 1.3 dB louder than TF2's. TF2 plays each loop at 0.76 of ours and sends echoes after it, the first
-58 ms behind; ours has none.
+*Observed* first as gaps in the sound (B1020), then *traced* with the runtime's own events (`docs/measurements/2026-12-26-collector-stops.md`), in beta.74 too: .NET's collector stops every thread before it collects, and has to wait until each has come to a point where it can stop. The walk
+ahead of playback (D284) and the recorder (B940) ran below normal priority, so with every processor taken by other programs they got none to come there with, and the picture and the sound waited for them. B1000 had met the same from the side of a jump, and raised the walk only while one waited.
 
-*Decompiled* (engine.dll x64 build 1007; what it means is in finding 31):
+*Fix*: both run at normal priority, always. While the walk is under way on a machine with no processor to spare, the frame can get less of it than before: 39 frames a second for 46 in one pair of runs, and 56 for beta.74's 57 in another.
 
-- **`dsp 1` is not "off".** A soundscape's `dsp` sets `dsp_room`. At 1 the mixer uses `dsp_automatic`'s processor in its place (`0x18003ac20`), and 1 is what 101 of TF2's 150 `dsp` lines ask for. The
-  rest name fixed presets in `scripts/dsp_presets.txt`, which are not here either. `dsp_slow_cpu` and `dsp_off` turn it off.
-- **The room is measured**, every quarter second at most, three traces a frame (`0x180022650`, `0x180024000`): twenty rays, their lengths and how much each surface reflects, reduced to a width, length,
-  height and wall count (`0x180021d80`), and sorted into room, duct, hall, tunnel, street, alley, courtyard or open (`0x180032040`).
-- **The preset is built** between two templates named by `adsp_room_min` and its ten like (`0x180035b50`, `0x180032720`), kept in 40 slots and found again near where it was made (`0x180022d50`, `0x180023410`).
-- **Each channel is split** as it is painted (`0x180041fb0`): a share by distance (`dsp_mix_min` 0.2 to `dsp_mix_max` 0.8 over 0 to 1,440 units, less for a quiet sound) goes to the room's buffer, the rest
-  is dry. The room's buffer is made mono, run through the processors (`0x18003fca0`), and added back.
+**And the stops themselves were long in play**, up to 250 ms on a quiet machine: about 1 ms for each MB kept, and the young generation took 200 MB a heap between two (2026-12-24, `docs/measurements/2026-12-24-collector-budget.md`). It takes 32 now. *Not the cause*: the memory in use, 68 to 87 percent
+throughout, below where the runtime turns to full collections. No full collection came in play but the two the viewer asks for as a demo loads (D199).
 
-*Not known*: how a dry share of 0.76 comes out of those numbers, which processors the built preset holds, and their arithmetic. *What it needs here*: OpenAL mixes our voices one gain a source, so a shared
-room buffer means mixing in software or its effects extension, whose reverb is not TF2's. That is a design to settle before any of it is ported.
+## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — OPEN
+
+*Read* in our own code (B1020 review 4), not heard: with the paint's own thread a voice starts five blocks of 512 behind the paint, since its reader and the thread go by two clocks, and one block without it. A movie starts a voice with no such wait, as it paints
+exactly what it asks for, but one that was already speaking keeps its five, four more than before the thread: 46 ms by arithmetic (2,048 samples at 44,100). *To fix*: move its source on by them as the movie begins.
+
+The other way round, a voice already speaking as `snd_mix_async` goes from 0 to 1, or as `snd_mixahead` is raised, keeps the one block it began with, where the thread can ask for more than its reader has: it can break up until he stops.
+
+## B1057 — with the sound device gone, every block counts as a gap and each frame says so in the log (2026-12-26) — OPEN
+
+*Read* (B1020 review 4), not tried: a source on a device that was unplugged stands still, so each block queued to it finds it silent, is counted as a gap and starts it again. The viewer stays silent until it is opened again, as every version has. *Not established*: whether
+OpenAL moves to the new default device by itself, and what TF2 does. By arithmetic (review 6), a second thing the count takes for sound: the echo's `>> 12` rounds down, so a negative tail stays at one part in 32,768 until
+the next clear, and a queue run dry in that silence counts as a gap. Nobody can hear either, and it can only make the count too high.
+
+## B1053 — the echo of a shot in a closed room is 0.3 dB quieter than TF2's (2026-12-26) — OPEN
+
+*Measured* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`, "One shot in a closed room"): against TF2's shot with no effect, its echo is 0.148 in the left ear and 0.137 in the right in TF2, and 0.142 and 0.132 here, in each of
+four shots; the shot itself is the same, 0.176 and 0.177. A spawn room's hum, which goes through the same effect, is within 0.2 dB.
+
+**It is most likely one step of a whole number, not the effect** (2026-12-26, from a build that printed them): the shot's volume in the right ear comes to 47.72 of 255 here and is cut to 47. 135 of 256 parts go to the room, 24.79 and so 24, and 120 past it, 22.03 and so 22.
+From 48, TF2 would have 25 and 22: an echo 4 percent louder and the same direct sound, which is what its film has. The engine cuts at the same places (*disassembled*: `I:0x180042920`). *Arithmetic, not seen in TF2*: its volume has to be 0.6 percent above ours or more.
+
+**Ruled out**: a filter, since the echo is 3 to 4 percent low at every pitch from 200 Hz to 12 kHz; the stage for the two ears, since both ears are low alike; the halved share of an output with 4 or more speakers, since both sides had two; and a share for the room that is too
+small, since a larger one would have made TF2's direct sound quieter than ours. *Not established*: where the 0.6 percent comes from: the distance, the wall's 0.394 or the turn of the head. TF2's dry film was made at another place and its shots scatter by 6 percent, so it cannot say. *To try*: `snd_show 1` in TF2 at that place, which
+lists each channel's volumes.
+
+## B1052 — parts of TF2's room effect are not built: TF2's own files reach none of them, a user's config or a recording can (`room_type`, `dsp_dist_*`) (2026-12-26) — OPEN, gated parts merge (D278)
+
+Every stage a preset can hold is built, with `duration`, and so is each preset of TF2's file (B1020). **Not built**:
+
+- **A chain that is not `LINEAR`**: stages side by side, fed back or moving one another (nine ways; `PSET_GetNext`, `G:0x18003c630`). No preset in TF2's file asks for one, and one in a user's own file plays in a row.
+- **`dsp_facingaway`**, off by default: a second effect for sounds that face away. No sound TF2 is known to send has the character it needs beside it.
+- **`dsp_speaker`**: its preset, 50, is empty in TF2's file, so a sound from a speaker only misses two volumes, 0.7 dry and 0.43 into the room.
+- **A four-tap line inside a moving one**, whose taps the engine moves differently (`I:0x180035720`), in no preset either.
+- **`room_type` where a config has `dsp_room` too**: TF2 obeys whichever came last, the viewer `dsp_room`. Alone it is `dsp_room`.
+- **`dsp_dist_min` and `dsp_dist_max`**, 0 and 1,440: cheats, and a recording that says others is not obeyed. Nor are its `dsp_vol_2ch`, `dsp_facingaway` and `dsp_speaker`.
+- **A measured room's chorus, pitch slice, envelope, wave and gate** are the template's own; the engine blends those too, by the room's size. No template of TF2's has one.
+- **`COM_Parse`'s breaks**: the engine's reader of the presets' file also ends a word at `( ) ' :` and takes a quoted brace for a word; ours reads it as every other script. TF2's file has neither.
+
+What `dsp_room`, `dsp_player` or a map's own soundscape can name (32 to 37, 39, 44 to 48, 101, 134, 135) is held by hand arithmetic from the disassembly (`DspEffectsConformanceTests`) and was not compared with a
+film. **Voice chat** needs nothing: the engine plays it from the view entity at 60 dB (finding 31, `VoiceSE_StartChannel`), so it has that entity's 12 units and a quiet sound's share, and here
+by the same rule. TF2's own code sets `dsp_player` to 0 alone (*read*, `D:/ghidra-proj/b1020/b1020-engine.md` 3.3 to 3.5).
+
+## B1051 — after a seek, the loops of a soundscape take the echo of the room they land in, not of the one they began in (2026-12-26) — OPEN, gated parts merge (D278): fixed for the recorder's own eyes, not for any other view
+
+*Decompiled*: a sound keeps, for its whole life, the limits of the room that was current as it started (`I:0x18002a2de`), and a soundscape's loops start as the listener walks in, so under the room he came from. Playing
+there does the same here. A jump starts the loops again at its landing, under the room of the landing, so they differ from playing there (D270) by the difference between the two rooms' shares of a quiet
+sound: 0.4 of a loop goes through a room indoors and 0.24 through a street.
+
+*Measured* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): a spawn room after a seek was up to 1.0 dB under TF2's above 300 Hz and is now within 0.2 dB, as it is played through.
+
+*Fixed for the recorder's own eyes*: the host notes where his view was a quarter second before his soundscape changed (`DemoHost.SoundscapeFrom`), since TF2's walk has not yet noticed the room he spawned in, and a landing, ahead or
+back, measures that room first and starts the loops under it. The quarter second is *interpolated*: the walk's own time depends on the frame rate.
+**Left open**: a free camera and another player's eyes, whose soundscape no recording holds; a jump of theirs keeps the landing room's share. Rooms already met are also remembered by the path taken, in TF2 as here,
+so which of two near rooms is found again can differ after a jump; that is not measured.
+
+## B1020 — TF2 plays nearly every sound through the reverb of the room, and the viewer played none (2026-12-25) — FIXED (branch `fix/b1020-room-echo`), what is left is B1051 and B1052
+
+Every sound now goes in part through the room the listener stands in, as TF2's does: the room is measured round him, its preset built from the user's own `scripts/dsp_presets.txt`, and each sound's share of it goes by
+its distance. Under water everything goes through TF2's water preset. The mixer is our own for it (D304). `dsp_enhance_stereo`, which TF2 keeps in its config and mastercomfig turns on, delays the
+room in each ear by how far the wall on that side is.
+
+*Beside TF2* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): a spawn room's hum is within 0.2 dB in every band from 20 Hz to 20 kHz with its echoes at the same times, a shot in a closed room has its echo at 62.6 ms in one ear and 85.7 in the other as TF2's has, 0.3 dB quieter (B1053),
+and a fight is within 0.3 dB a second from its third second on. Nobody has listened to it.
+
+The rules and their addresses are in `DspPartsConformanceTests`, `DspStagesConformanceTests`, `DspSlotConformanceTests`, `RoomEffectConformanceTests`, `RoomWalkConformanceTests` and `RoomSidesConformanceTests`; how it was
+worked out is in finding 31. What it was before: each loop of a spawn room played at 1.3 times TF2's level with no echo.
+
+**A point-of-view demo in TF2 has no water effect and no `dsp_enhance_stereo`**, because it begins by setting `dsp_water` and `dsp_spatial` to 0, and it plays so here (*inferred* from TF2's film of one; finding 31). A SourceTV demo has both.
 
 ## B1019 — a spawn room's hum is about 4 dB louder than TF2's (2026-12-24) — FIXED (branch `fix/b1019-sound-mixers`), the reverb is B1020
 
@@ -55376,7 +55495,11 @@ first word, which is `InCond` exactly for conditions below 32
 (`PlayerConditionConformanceTests.Conditions_ACritBoostOnlyInTheConditionList_IsCritBoosted`, controls
 `…Conditions_TheListsBits_AnswerOnlyTheFirstWordsConditions`). No production reader asks for crit-boost yet; the glow is B903.
 
-## B901 — a demo's recorded client console commands are decoded and never executed on playback (2026-12-02) — OPEN, needs an engine read
+## B901 — a demo's recorded client console commands are decoded and never executed on playback (2026-12-02) — OPEN, needs the owner's decision (D190)
+
+**Read, 2026-12-26: TF2 runs all of them.** *Decompiled*, `CDemoPlayer::ReadPacket` (engine.dll build 1007, `0x1800741e0`, case 4): the text goes to the command buffer and the buffer is run at once, whatever the
+text is and also while skipping. So a point-of-view demo begins by setting every `FCVAR_DEMO` ConVar to the recorder's value. **Obeyed here since B1020**: those of the room's echo alone (`RecordedRoomConVars`), because the
+echo cannot be right without them. Every other one is still only decoded; which of them should run is the question below. As it was filed:
 
 Raised by Grok in B876 review 13: `dem_consolecmd` is parsed and dumped as text, and production playback does not run it,
 where TF2's demo player is said to execute a recorded client command on playback and on a skip. *Not read*: the deciding

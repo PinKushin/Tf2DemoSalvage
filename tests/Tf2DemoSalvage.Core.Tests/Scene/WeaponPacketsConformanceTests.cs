@@ -67,11 +67,15 @@ public sealed class WeaponPacketsConformanceTests
         held.Playing.ShouldContain(Hit);
     }
 
-    /// <summary>The spell is sent to its holder alone, so an update without it leaves another's as the holiday's event left it (B1033).</summary>
-    [Test]
-    public void Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt()
+    /// <summary>
+    /// The spell is sent to its holder alone, so an update without it leaves another's as the holiday's event left it (B1033), though the baseline of
+    /// his gun has it at 0, as every recording's does.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt(bool inBaseline)
     {
-        Held held = new("CTFFlameThrower");
+        Held held = new("CTFFlameThrower", inBaseline ? ("DT_LocalFlameThrower", "m_bHasHalloweenSpell", 0) : null);
         held.Gun.HalloweenFlame = true;
 
         held.Update(("DT_WeaponFlameThrower", "m_iWeaponState", Firing));
@@ -118,8 +122,9 @@ public sealed class WeaponPacketsConformanceTests
         private readonly ClientEntityPackets _packets;
         private float _curtime = 1f;
 
-        public Held(string className)
+        public Held(string className, (string Table, string Name, int Value)? made = null)
         {
+            DecodedProperty[] more = made is { } field ? [Property(field.Table, field.Name, field.Value)] : [];
             _table.SetClassName(1, "CTFPlayer");
             _table.SetClassName(2, className);
             List = new ClientEntityList(static _ => false)
@@ -133,7 +138,7 @@ public sealed class WeaponPacketsConformanceTests
                 new DecodedEntity(Player, 1, Serial, EntityUpdateType.Enter, [Property("DT_BasePlayer", "m_iHealth", 175)]),
                 new DecodedEntity(
                     Weapon, 2, Serial, EntityUpdateType.Enter,
-                    [Property("DT_BaseCombatWeapon", "m_hOwner", Player | (Serial << 11)), Property("DT_BaseCombatWeapon", "m_iState", 2)]));
+                    [Property("DT_BaseCombatWeapon", "m_hOwner", Player | (Serial << 11)), Property("DT_BaseCombatWeapon", "m_iState", 2), .. more]));
         }
 
         public ClientEntityList List { get; }

@@ -232,6 +232,17 @@ public static class EngineConVars
         new("snd_soundmixer", "Default_Mix", Replicated: false, Cheat: false),
         new("snd_disable_mixer_duck", "0", Replicated: false, Cheat: false),
 
+        // **The room effect's switches** (`RoomEffect`, B1020), as engine.dll of 2026-12-23 declares them (RoomConVarConformanceTests).
+        new("dsp_off", "0", Replicated: false, Cheat: true),
+        new("dsp_slow_cpu", "0", Replicated: false, Cheat: false),
+        new("dsp_enhance_stereo", "0", Replicated: false, Cheat: false),
+        new("dsp_volume", "1.0", Replicated: false, Cheat: false),
+        new("dsp_room", "0", Replicated: false, Cheat: false),
+        new("room_type", "0", Replicated: false, Cheat: false),
+        new("dsp_water", "14", Replicated: false, Cheat: false),
+        new("dsp_spatial", "40", Replicated: false, Cheat: false),
+        new("dsp_player", "0", Replicated: false, Cheat: false),
+
         // engine.dll FUN_180002180: "2", flags 0. How SND_PickDynamicChannel (FUN_18002a480) steals (B730).
         new("voice_steal", "2", Replicated: false, Cheat: false),
 
@@ -241,6 +252,9 @@ public static class EngineConVars
 
         // engine.dll FUN_180001bf0: "0.1", flags 0x80. How far `S_Update` paints ahead of the device (SoundPaint).
         new("snd_mixahead", "0.1", Replicated: false, Cheat: false),
+
+        // engine.dll 0x180001bb0: "0", flags 0. A thread for the paint; the viewer's own default is 1 (`ViewerSettings.MixAsync`, D304).
+        new("snd_mix_async", "0", Replicated: false, Cheat: false),
 
         // **The client voice path's own** (`VoiceChannels` and `VoicePresenter`), read from engine.dll's registrations (VoiceConVarConformanceTests).
         new("voice_enable", "1", Replicated: false, Cheat: false),

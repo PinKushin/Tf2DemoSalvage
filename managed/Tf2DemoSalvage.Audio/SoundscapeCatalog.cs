@@ -193,7 +193,9 @@ public sealed class SoundscapeCatalog
     private static void Append(List<Soundscape> soundscapes, ReadOnlyMemory<byte> script)
     {
         string? name = null;
-        int dsp = 0;
+        int? dsp = null;
+        int? dspPlayer = null;
+        float? dspVolume = null;
         string? mixer = null;
         List<SoundscapeSound> looping = [];
         List<string> other = [];
@@ -239,11 +241,13 @@ public sealed class SoundscapeCatalog
 
             if (name is not null)
             {
-                soundscapes.Add(new Soundscape(name, dsp, looping, other) { SoundMixer = mixer });
+                soundscapes.Add(new Soundscape(name, dsp, looping, other) { SoundMixer = mixer, DspVolume = dspVolume, DspPlayer = dspPlayer });
             }
 
             name = null;
-            dsp = 0;
+            dsp = null;
+            dspPlayer = null;
+            dspVolume = null;
             mixer = null;
             looping = [];
             other = [];
@@ -269,6 +273,14 @@ public sealed class SoundscapeCatalog
                     if (key.Equals("dsp", StringComparison.OrdinalIgnoreCase))
                     {
                         dsp = CStdlib.Atoi(value);
+                    }
+                    else if (key.Equals("dsp_player", StringComparison.OrdinalIgnoreCase))
+                    {
+                        dspPlayer = CStdlib.Atoi(value);
+                    }
+                    else if (key.Equals("dsp_volume", StringComparison.OrdinalIgnoreCase))
+                    {
+                        dspVolume = (float)CStdlib.Atof(value);
                     }
                     else if (key.Equals("soundmixer", StringComparison.OrdinalIgnoreCase))
                     {

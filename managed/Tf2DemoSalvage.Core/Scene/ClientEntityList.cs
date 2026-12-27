@@ -841,11 +841,19 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` on a player from 0, which only the item schema answers; null for no install.</summary>
     public Func<ScenePlayer, string, float>? PlayerAttribute { get; init; }
 
-    /// <summary>`enginetrace->GetPointContents`; null for no map, where nothing is water.</summary>
-    public Func<float, float, float, int>? PointContents { get; set; }
+    /// <summary>
+    /// `enginetrace->GetPointContents` with the entities of the list given, where they stand as it is asked; null for no map. The list is given each
+    /// time, since every checkpoint's copy shares this and has entities of its own (B1033).
+    /// </summary>
+    public Func<ClientEntityList, Func<float, float, float, int>?>? PointContents { get; init; }
 
-    /// <summary><see cref="PointContents"/> of a host, the brush entities' among them, which the host binds as it takes the list; null for none.</summary>
-    public Func<DemoHost, Func<float, float, float, int>>? ContentsOf { get; init; }
+    /// <summary>`MASK_WATER` (`bspflags.h:112`) at a place now, for a frame's use; with no map nothing is water.</summary>
+    /// <returns>Whether a place is in it.</returns>
+    internal Func<System.Numerics.Vector3, bool> Water()
+    {
+        const int Mask = 0x20 | 0x4000 | 0x10; // CONTENTS_WATER, CONTENTS_MOVEABLE, CONTENTS_SLIME
+        return PointContents?.Invoke(this) is { } contents ? at => (contents(at.X, at.Y, at.Z) & Mask) != 0 : static _ => false;
+    }
 
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
     internal const float ControlStunAnimTime = 1.5f;

@@ -141,16 +141,11 @@ public sealed class EntityRopeRenderTests
 
             int red = 0;
 
-            for (int x = 0; x < Size; x++)
+            foreach ((int r, int g, int b) in target.Pixels())
             {
-                for (int y = 0; y < Size; y++)
+                if (r > g + 60 && r > b + 60)
                 {
-                    (int r, int g, int b) = target.PixelAt(x, y);
-
-                    if (r > g + 60 && r > b + 60)
-                    {
-                        red++;
-                    }
+                    red++;
                 }
             }
 

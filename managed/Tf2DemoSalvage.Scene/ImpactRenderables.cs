@@ -36,6 +36,7 @@ public sealed class ImpactRenderables
     private int _used;
     private int _start;
     private int _renderable;
+    private bool _handed;
     private TranslucentPlacement? _placement;
 
     /// <summary>A view's renderables, built each frame.</summary>
@@ -52,6 +53,7 @@ public sealed class ImpactRenderables
     public void Begin()
     {
         _used = 0;
+        _handed = false;
         _renderable = FirstRenderable;
         Culled = 0;
 
@@ -190,17 +192,26 @@ public sealed class ImpactRenderables
 
     /// <summary>The view's batches: the singleton's, each emitter's, then the quads'.</summary>
     /// <param name="materials">Every particle material, by name.</param>
-    /// <returns>The batches, valid until the next <see cref="Begin"/>.</returns>
+    /// <returns>
+    /// The batches, valid until the next <see cref="Begin"/>, and the same ones if asked again before it: their corners are made the shader's once.
+    /// </returns>
     public IReadOnlyList<ParticleBatch> Batches(IReadOnlyDictionary<string, ParticleMaterial> materials)
     {
         ArgumentNullException.ThrowIfNull(materials);
 
+        if (_handed)
+        {
+            return _batches;
+        }
+
+        _handed = true;
         _batches.Clear();
 
         foreach ((string name, List<DetailSpriteVertex> corners) in _singleton)
         {
             if (corners.Count > 0 && materials.TryGetValue(name, out ParticleMaterial material))
             {
+                material.ToShader(corners);
                 _batches.Add(new ParticleBatch(corners, material, Pass: ParticlePass.Singletons));
             }
         }
@@ -211,6 +222,7 @@ public sealed class ImpactRenderables
 
             if (corners.Count > 0 && materials.TryGetValue(name, out ParticleMaterial material))
             {
+                material.ToShader(corners);
                 _batches.Add(new ParticleBatch(corners, material, placement));
             }
         }
@@ -219,6 +231,7 @@ public sealed class ImpactRenderables
         {
             if (corners.Count > 0 && materials.TryGetValue(name, out ParticleMaterial material))
             {
+                material.ToShader(corners);
                 _batches.Add(new ParticleBatch(corners, material));
             }
         }

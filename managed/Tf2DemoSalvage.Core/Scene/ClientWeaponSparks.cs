@@ -13,7 +13,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 ///   CTFRaygun, CTFDRGPomson   first rand() % 5;  the next in 2 + rand() % 5;  the idle effect at "muzzle"        (tf_weapon_raygun.cpp:153-208)
 ///   CTFParticleCannon         the same times;  none while he taunts;  at one of "crit_frontspark1" to 4          (tf_weapon_particle_cannon.cpp:383-425)
 ///   CTFFlareGun, the Manmelter   first 0.25, the next in 0.25;  once it can fire again, "drg_bison_idle" and "drg_manmelter_idle", and
-///                                 "Weapon_SniperRailgun.NonScoped" the first time since it was drawn             (tf_weapon_flaregun.cpp:287-330)
+///                                 "Weapon_SniperRailgun.NonScoped" the first time since it was drawn or fired    (tf_weapon_flaregun.cpp:287-330)
 ///   CTFFlameThrower           first now, the next in 0.1 + RandomFloat( 1, 5 ) * ( 1 - rage );  with rage alone, "drg_bison_idle"
 ///                                                                                                                (tf_weapon_flamethrower.cpp:2650-2684)
 /// </code>
@@ -36,8 +36,11 @@ public sealed class ClientWeaponSparks
     private readonly Kind _kind;
     private readonly UniformRandomStream _random = new();
 
-    /// <summary>`m_bEffectsThinking` and `m_bReadyToFire`.</summary>
-    private bool _thinking, _ready;
+    /// <summary>`m_bEffectsThinking`.</summary>
+    private bool _thinking;
+
+    /// <summary>`m_bReadyToFire`: the last shot, `m_flLastFireTime`, after which it hummed. The next shot clears it (`tf_weapon_flaregun.cpp:139-141`).</summary>
+    private float? _ready;
 
     /// <summary>`SetContextThink`'s tick.</summary>
     private int _next;
@@ -73,7 +76,7 @@ public sealed class ClientWeaponSparks
     {
         if (weapon.WeaponOwner != list.LocalPlayer || weapon.Weapon.State != Active || list.PlayerAt(weapon.WeaponOwner) is not { } owner)
         {
-            (_thinking, _ready) = (false, false);
+            (_thinking, _ready) = (false, null);
             return;
         }
 
@@ -142,9 +145,9 @@ public sealed class ClientWeaponSparks
         Spark(list, gun, owner, Bison, Muzzle);
         new WeaponEffect().Start(list, gun, Manmelter, Muzzle);
 
-        if (!_ready)
+        if (_ready is not { } heard || gun.Weapon.LastFireTime > heard)
         {
-            _ready = true;
+            _ready = gun.Weapon.LastFireTime;
             list.AddOwnSound(new OwnSound(gun.Index, string.Empty, "Weapon_SniperRailgun.NonScoped") { FromWeapon = true });
         }
     }

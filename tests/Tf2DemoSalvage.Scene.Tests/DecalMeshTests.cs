@@ -59,10 +59,21 @@ public sealed class DecalMeshTests
     [Test]
     public void Build_ADecalOnABrushEntity_DrawsWhereTheEntityStandsNow()
     {
-        (List<WorldVertex> vertices, _) = Build([Quad(0, Hole) with { Entity = 42 }], entity => entity == 42 ? new Vector3(500f, 0f, 10f) : null);
+        (List<WorldVertex> vertices, _) = Build([Quad(0, Hole) with { Entity = 42 }], entity => entity == 42 ? new SolidBrush(1, new Vector3(500f, 0f, 10f), 42) : null);
 
         // The quad's third corner, (1, 1, 0) in the model's frame, at the door's origin.
         (vertices[2].X, vertices[2].Y, vertices[2].Depth).ShouldBe((501f, 1f, 10f));
+    }
+
+    /// <remarks>A quarter turn to the left takes the second corner, (1, 0, 0), to (0, 1, 0).</remarks>
+    [Test]
+    public void Build_ADecalOnATurnedBrushEntity_TurnsWithIt()
+    {
+        SolidBrush turned = new(1, new Vector3(500f, 0f, 10f), 42, new Vector3(0f, 90f, 0f));
+        (List<WorldVertex> vertices, _) = Build([Quad(0, Hole) with { Entity = 42 }], _ => turned);
+
+        Vector3.Distance(new Vector3(vertices[1].X, vertices[1].Y, vertices[1].Depth), new Vector3(500f, 1f, 10f)).ShouldBeLessThan(0.0001f);
+        turned.ToModel(new Vector3(500f, 1f, 10f)).X.ShouldBe(1f, 0.0001f);
     }
 
     [Test]
@@ -70,7 +81,7 @@ public sealed class DecalMeshTests
         Build([Quad(0, Hole) with { Entity = 42 }], _ => null).Vertices.ShouldBeEmpty();
 
     private static (List<WorldVertex> Vertices, List<WorldBatch> Batches) Build(
-        IReadOnlyList<PlacedDecal> decals, System.Func<int, Vector3?>? entityOrigin = null)
+        IReadOnlyList<PlacedDecal> decals, System.Func<int, SolidBrush?>? entity = null)
     {
         List<WorldVertex> vertices = [];
         List<WorldBatch> batches = [];
@@ -87,7 +98,7 @@ public sealed class DecalMeshTests
             Lightmaps,
             vertices,
             batches,
-            entityOrigin);
+            entity);
 
         return (vertices, batches);
     }

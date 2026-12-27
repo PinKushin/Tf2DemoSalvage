@@ -1652,8 +1652,8 @@ internal sealed unsafe partial class WorldRenderer
         if (_blitPixel.Handle is null)
         {
             using D3DCompiler compiler = D3DCompiler.GetApi();
-            ComPtr<ID3D10Blob> vertex = CompileSource(compiler, BlitShaderText, "VsBlit", "vs_5_0");
-            ComPtr<ID3D10Blob> pixel = CompileSource(compiler, BlitShaderText, "PsBlit", "ps_5_0");
+            ComPtr<ID3D10Blob> vertex = ShaderBytecode.Of(compiler, BlitShaderText, "VsBlit", "vs_5_0");
+            ComPtr<ID3D10Blob> pixel = ShaderBytecode.Of(compiler, BlitShaderText, "PsBlit", "ps_5_0");
 
             SilkMarshal.ThrowHResult(_device.CreateVertexShader(
                 vertex.GetBufferPointer(), vertex.GetBufferSize(), ref Unsafe.NullRef<ID3D11ClassLinkage>(), ref _blitVertex));

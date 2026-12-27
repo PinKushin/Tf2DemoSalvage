@@ -19,7 +19,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// <summary>A demo's sounds through the production mixer, and each channel's volume ramp as the device held it (B724).</summary>
 /// <remarks>
 /// **The production path:** <see cref="SoundPresenter"/> over the demo's schedule with TF2's own sounds, the ears at the
-/// recorder's view each tick, into a real <see cref="AudioOutput"/> on an OpenAL Soft loopback device, stepped by
+/// recorder's view each tick, into a real <see cref="AudioOutput"/> in memory, stepped by
 /// <see cref="AudioOutput.Update"/> as <c>PlaySoundsOver</c> steps it, one tick a frame. Each tick, every voice's volume
 /// is read from the mixer's own state (<c>VolumeOf</c>, what <c>Update</c> stepped) and its gain back from the device.
 ///
@@ -58,13 +58,7 @@ public sealed class VolumeRampProbe : IProbe
             return;
         }
 
-        using AudioOutput? device = AudioOutput.TryCreateLoopback(Rate, NullLogger.Instance);
-
-        if (device is null)
-        {
-            output.WriteLine("no OpenAL loopback device");
-            return;
-        }
+        using AudioOutput device = AudioOutput.InMemory(NullLogger.Instance);
 
         PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
         SoundCache sounds = new(NullLogger.Instance);

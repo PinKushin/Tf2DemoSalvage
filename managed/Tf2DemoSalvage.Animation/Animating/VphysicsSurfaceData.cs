@@ -120,6 +120,9 @@ internal static class VphysicsSurfaceData
             case "impactsoft":
                 sounds = sounds with { ImpactSoft = value };
                 break;
+            case "audioreflectivity":
+                audio = audio with { Reflectivity = (float)CStdlib.Atof(value) };
+                break;
             case "audiohardnessfactor":
                 audio = audio with { HardnessFactor = (float)CStdlib.Atof(value) };
                 break;

@@ -58,9 +58,6 @@ public sealed class ProjectileTrails
     /// <summary>`TF_COND_BLASTJUMPING` and the powerups `GetLiveTime` asks (`tf_shareddefs.h:771-803`).</summary>
     private const int BlastJumping = 81, RuneHaste = 91, RuneKing = 109, KingBuffed = 113;
 
-    /// <summary>`MASK_WATER`: `CONTENTS_WATER | CONTENTS_MOVEABLE | CONTENTS_SLIME`.</summary>
-    private const int WaterMask = 0x20 | 0x4000 | 0x10;
-
     /// <summary>`TF_PARTICLE_WEAPON_*` (`tf_weaponbase.h:256-259`).</summary>
     private static readonly (float X, float Y, float Z) BlueOne = (0.345f, 0.52f, 0.635f), BlueTwo = (0.145f, 0.427f, 0.55f),
         RedOne = (0.72f, 0.22f, 0.23f), RedTwo = (0.5f, 0.18f, 0.125f);
@@ -386,7 +383,7 @@ public sealed class ProjectileTrails
 
         (float x, float y, float z) = rocket.AbsOrigin;
 
-        if (((shot.List.PointContents?.Invoke(x, y, z) ?? 0) & WaterMask) != 0 || rocket.Team == SceneTeams.Unassigned)
+        if (shot.List.Water()(new Vector3(x, y, z)) || rocket.Team == SceneTeams.Unassigned)
         {
             Create(shot, "rockettrail_underwater", tail);
         }

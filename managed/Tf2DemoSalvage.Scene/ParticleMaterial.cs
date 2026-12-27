@@ -71,10 +71,46 @@ public readonly record struct ParticleMaterial(
 
     /// <summary>
     /// Whether a particle's tint is a GAMMA colour the shader converts to linear light: <c>SpriteCard</c>'s vertex
-    /// shader does, `float4 tint = GammaToLinear( v.vTint )` (`spritecard_vsxx.fxc:182`), and no other shader a
-    /// particle draws through here (B538).
+    /// shader does, `float4 tint = GammaToLinear( v.vTint )` (`spritecard_vsxx.fxc:182`), before its size fade (B538).
+    /// <c>UnlitGeneric</c>'s is <see cref="Unlit"/>.
     /// </summary>
     public bool TintIsGamma { get; init; }
+
+    /// <summary>
+    /// For an <c>UnlitGeneric</c> material, whether it states <c>$vertexcolor</c> and <c>$vertexalpha</c>; null for any other shader (B1030).
+    /// </summary>
+    public (bool Color, bool Alpha)? Unlit { get; init; }
+
+    /// <summary>Makes corners what the shader takes of them, whatever built them: once each, as they are handed to be drawn.</summary>
+    /// <param name="corners">The corners, their colors as the particle has them.</param>
+    /// <param name="from">The first to take.</param>
+    /// <remarks>
+    /// <c>UnlitGeneric</c>'s vertex shader takes the color from gamma, `GammaToLinear( v.vColor.rgb )`
+    /// (`vertexlit_and_unlit_generic_vs20.fxc:238`), and leaves the alpha; without `$vertexcolor` or `$vertexalpha` it takes neither
+    /// (`vertexlit_and_unlit_generic_ps2x.fxc:345-348`, `:419`). A sprite's is <see cref="EntitySprites.ShaderInput"/>'s (B995).
+    /// </remarks>
+    internal void ToShader(List<DetailSpriteVertex> corners, int from = 0)
+    {
+        if (Unlit is not { } takes)
+        {
+            return;
+        }
+
+        for (int at = from; at < corners.Count; at++)
+        {
+            DetailSpriteVertex corner = corners[at];
+
+            corners[at] = corner with
+            {
+                Red = takes.Color ? Linear(corner.Red) : 1f,
+                Green = takes.Color ? Linear(corner.Green) : 1f,
+                Blue = takes.Color ? Linear(corner.Blue) : 1f,
+                Alpha = takes.Alpha ? corner.Alpha : Alpha,
+            };
+        }
+
+        static float Linear(float gamma) => System.MathF.Pow(gamma, 2.2f);
+    }
 
     /// <summary>
     /// A `$dualsequence` card's `$zoomanimateseq2` — 0 for none (`spritecard.cpp:116`) — or null for a card that plays one sequence
@@ -99,7 +135,7 @@ public readonly record struct ParticleMaterial(
                 : 0f;
     }
 
-    /// <summary>Whether a shader converts a particle's tint from gamma — <c>SpriteCard</c> alone.</summary>
+    /// <summary>Whether a shader is <c>SpriteCard</c>, which converts a card's tint from gamma as <see cref="TintIsGamma"/> says.</summary>
     /// <param name="shader">The material's shader name, or null when it did not resolve.</param>
     /// <returns>True for <c>SpriteCard</c>, in any case.</returns>
     public static bool TintIsGammaOf(string? shader) =>
@@ -137,6 +173,9 @@ public readonly record struct ParticleMaterial(
             Adds = SpriteAdds.Of(vmt),
             Size = vmt is null ? SpriteCardSize.Default : SpriteCardSize.Of(vmt.Shader, vmt.Value),
             TintIsGamma = TintIsGammaOf(vmt?.Shader),
+            Unlit = vmt is not null && vmt.Shader.StartsWith("UnlitGeneric", System.StringComparison.OrdinalIgnoreCase)
+                ? (Stated(vmt, "$vertexcolor"), Stated(vmt, "$vertexalpha"))
+                : null,
             SecondSequenceZoom = vmt is null ? null : SecondSequenceZoomOf(vmt.Shader, vmt.Value),
             Shader = vmt?.Shader,
 

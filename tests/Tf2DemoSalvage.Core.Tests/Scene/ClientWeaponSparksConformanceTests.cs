@@ -72,10 +72,10 @@ public sealed class ClientWeaponSparksConformanceTests
 
     /// <summary>
     /// The Manmelter, `set_weapon_mode` 2: every quarter of a second once it can fire again, two effects, and its hum the first time since it was
-    /// drawn. Any other flare gun nothing.
+    /// drawn or fired. Any other flare gun nothing.
     /// </summary>
     [Test]
-    public void Think_TheManmelter_GlowsWhenItCanFireAndHumsOnce()
+    public void Think_TheManmelter_GlowsWhenItCanFireAndHumsOnceAShot()
     {
         Client client = new("CTFFlareGun_Revenge", hooked: "set_weapon_mode", answer: 2f);
         client.Gun.Weapon.NextPrimaryAttack = (Client.Start + Second) / (float)Second;
@@ -91,6 +91,14 @@ public sealed class ClientWeaponSparksConformanceTests
         client.Gun.Weapon.State = 2;
         _ = client.Run(Second);
         client.Heard.Count().ShouldBe(2);
+
+        // A shot clears `m_bReadyToFire` (`:139-141`), and it is ready again a second on.
+        client.Gun.Weapon.LastFireTime = client.Owner.TickBase / (float)Second;
+        client.Gun.Weapon.NextPrimaryAttack = client.Gun.Weapon.LastFireTime + 1f;
+        client.Run(Second - 1).ShouldBeEmpty();
+        client.Heard.Count().ShouldBe(2);
+        _ = client.Run(Second);
+        client.Heard.Count().ShouldBe(3);
 
         new Client("CTFFlareGun", hooked: "set_weapon_mode", answer: 1f).Run(10 * Second).ShouldBeEmpty();
     }

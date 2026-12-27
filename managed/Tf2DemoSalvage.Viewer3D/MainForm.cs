@@ -272,6 +272,9 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
 
     private readonly System.Windows.Forms.Timer _windowBeat = new() { Interval = 100 };
 
+    /// <summary>Frames while the window is dragged and under a file dialog.</summary>
+    private readonly ModalFrames _modalFrames;
+
     /// <summary>The session, for the composition root and the tests that drive it.</summary>
     internal ViewerSession Session => _session;
 
@@ -529,6 +532,14 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         // A beat for an idle window, so a gap in the session's watch is the thread not running, not nothing to do (B707).
         _windowBeat.Tick += (_, _) => _windowBeat.Enabled = _session.WindowBeat();
         _windowBeat.Enabled = true;
+        _modalFrames = new ModalFrames(this, () =>
+        {
+            // As the idle loop: not before there is a device, nor once it is going.
+            if (_rendering)
+            {
+                _session.Idle(this, oneFrame: true);
+            }
+        });
 
         // **What a load fills is composed by its owner** (D214): the model set, the sound cache, soundscape and
         // presenter, the moment scene and presenter, the frame presenter, the level's systems and the demo's — in the
@@ -1489,8 +1500,8 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         }
 
         // Idle-driven rather than a timer: WinForms raises Idle whenever the message queue
-        // empties, so the viewport redraws as fast as the UI allows and stops entirely while
-        // the user is dragging a menu around. A timer would keep presenting underneath it.
+        // empties, so the viewport redraws as fast as the UI allows. Where Windows runs a loop
+        // of its own instead, `ModalFrames` draws.
         Application.Idle += OnIdle;
 
         // Registered beside the idle loop because they are the two halves of the same thing:
@@ -1614,7 +1625,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     /// </remarks>
     private DialogResult ShowModal(CommonDialog dialog)
     {
-        DialogResult result = dialog.ShowDialog(this);
+        DialogResult result = _modalFrames.Over(() => dialog.ShowDialog(this));
         _menu.Strip.LeaveStrandedMenuMode();
         return result;
     }
@@ -2244,6 +2255,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         {
             ShutdownRuns++;
             _windowBeat.Dispose();
+            _modalFrames.Dispose();
 
             // **First, before anything it might touch is released** (B402). A map fetch in flight
             // resumes on this thread to set the status and build geometry; cancelling here is what

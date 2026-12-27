@@ -1673,7 +1673,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     // arrive after the demo.
                     PlayerAttribute = (player, name) =>
                         _game?.Weapons.Items is { } hooked ? new AttributeHooks(hooked).OnPlayer(player, name, 0f) : 0f,
-                    ContentsOf = host => BrushWater.Of(host, () => _loaded?.Level),
+                    PointContents = entities => BrushWater.Now(_loaded?.Level, entities),
 
                     // Asked per update of a boosted player, the walk behind playback's too, so nothing is shared (B903).
                     CritRules = new CritWeaponRules(
@@ -1791,10 +1791,20 @@ public sealed partial class ViewerPresenter : IDisposable
 
         // With no map the dead fall for ever, as they fell before there was one.
         _physics ??= ClientPhysicsLevel.Bare(SurfacesOf(_game)) with { Corpses = CorpseBodiesOf(_game) };
+        long walkAt = Stopwatch.GetTimestamp();
         _playback?.WalkAhead().ContinueWith(
-            ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
+            ended =>
+            {
+                if (ended.Exception is { } failed)
+                {
+                    _demoLog.LogError(failed, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here");
+                    return;
+                }
+
+                _demoLog.LogInformation("{Message}", $"the walk ahead of playback ended after {Stopwatch.GetElapsedTime(walkAt).TotalSeconds:0.0} s");
+            },
             CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
+            TaskContinuationOptions.None,
             TaskScheduler.Default);
 
         // **Here as well as on the load worker, because there are TWO load paths and only one of
