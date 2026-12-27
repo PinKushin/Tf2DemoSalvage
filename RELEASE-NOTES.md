@@ -1,5 +1,9 @@
 # Tf2DemoSalvage 0.1.0-beta.75
 
+## Changes in 0.1.0-beta.76
+
+- **Leaves and branches end where TF2 ends them (B514).** Their shape is cut out of a picture by how solid each point of it is. The viewer kept everything more than half solid, TF2 only what is more than 70 percent, so ours had a thin dark rim around them.
+
 ## Changes in 0.1.0-beta.75
 
 **What was compared with TF2 and what was not.** One spawn room, one shot in a closed room and one fight were set beside TF2's own films of the same demos. Underwater sound, open places and the echoes a map asks for by name were not, and nobody has listened to any of it yet.
