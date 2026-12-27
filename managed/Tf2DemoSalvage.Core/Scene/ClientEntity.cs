@@ -1225,6 +1225,13 @@ public sealed class ClientEntity
     /// <summary>`IsVisible()`: `m_hRender != INVALID_CLIENT_RENDER_HANDLE`, which `UpdateVisibility` sets (`:1422-1431`).</summary>
     public bool HasRenderHandle { get; internal set; }
 
+    /// <summary>
+    /// Whether a view is handed it: `IsVisible()`, and above the engine a weapon that lacks nothing for it but the model the demo never
+    /// indexed (<see cref="UnindexedWorldModel"/>, B957).
+    /// </summary>
+    internal bool IsHandedToAView =>
+        HasRenderHandle || (UnindexedWorldModel is not null && !IsDormant && RenderMode != RenderModes.None && (Effects & NoDrawEffect) == 0);
+
     /// <summary>`m_bOldShouldDraw`, kept by `PreDataUpdate` (`:2199`).</summary>
     internal bool OldShouldDraw { get; set; }
 

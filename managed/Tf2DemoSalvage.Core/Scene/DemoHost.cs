@@ -2325,7 +2325,7 @@ public sealed partial class DemoHost : IDisposable
 
         foreach (ClientEntity entity in list.All)
         {
-            if (entity.HasRenderHandle && !entity.IsPlayer &&
+            if (entity.IsHandedToAView && !entity.IsPlayer &&
                 table.TryGet(entity.Index, out EntityState? state) && state.ViewmodelModelIndex() is null &&
                 Prop(entity, state, table, feed, _precache, protocol, recorderTeam) is { } prop)
             {
@@ -2352,7 +2352,7 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     /// <param name="index">The entity's slot.</param>
     /// <returns>The prop, or null.</returns>
-    public SceneProp? HiddenProp(int index) => Entities?.Get(index) is { HasRenderHandle: false } ? PropAt(index) : null;
+    public SceneProp? HiddenProp(int index) => Entities?.Get(index) is { IsHandedToAView: false } ? PropAt(index) : null;
 
     /// <summary>Any entity as a prop, drawn or not, in view or not; null for a player, a viewmodel, or one with no place.</summary>
     /// <param name="index">The entity's slot.</param>

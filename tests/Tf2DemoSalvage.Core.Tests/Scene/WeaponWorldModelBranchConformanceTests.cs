@@ -372,12 +372,12 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// <param name="named">The model today's item list names.</param>
     /// <param name="recorders">Whether the weapon's owner is the recorder.</param>
     /// <param name="holds">The model the weapon holds.</param>
-    /// <param name="drawn">The model a view is handed.</param>
+    /// <param name="drawn">The model a view is handed, or null for no weapon.</param>
     [TestCase(Unprecached, false, "", Unprecached)]
     [TestCase(Unprecached, true, WireModel, Unprecached)]
     [TestCase(ItemModel, false, ItemModel, ItemModel)]
-    [TestCase("", false, "", "")]
-    public void PropsAt_AWeaponWhoseModelTheDemoNeverIndexed_IsDrawnByItsName(string named, bool recorders, string holds, string drawn)
+    [TestCase("", false, "", null)]
+    public void PropsAt_AWeaponWhoseModelTheDemoNeverIndexed_IsDrawnByItsName(string named, bool recorders, string holds, string? drawn)
     {
         PlayedDemo played = PlayedDemo.Build(
             SyntheticAnimatingProp.Weapon(
@@ -393,7 +393,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                 Frames(2)),
             models: Facts().Answering(_ => new WeaponModelAnswer(named, FromScript: false)));
 
-        string handed = played.PropsAt(10).Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath;
+        string? handed = played.PropsAt(10).SingleOrDefault(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex)?.ModelPath;
 
         (Track(played).ModelPath, handed).ShouldBe((holds, drawn));
     }
