@@ -398,7 +398,13 @@ public sealed class ClientEntityPackets(
         int? parent = state.MoveParent();
         entity.NetworkMoveParent = parent is null || parent == EntityState.NoHandle ? ClientEntity.NoParent : parent.Value;
         entity.ResolvedMoveParent = table.Resolve(parent);
-        entity.ParentAttachment = state.ParentAttachment() ?? 0;
+        int attachment = state.ParentAttachment() ?? 0;
+        if (attachment != entity.ParentAttachment)
+        {
+            entity.ParentAttachment = attachment;
+            entity.AttachmentFrame = null;
+        }
+
         if (ProjectileKinds.VelocityTable(entity.Projectile) is { } velocityTable &&
             state.Vector($"{velocityTable}.m_vInitialVelocity") is { } velocity)
         {

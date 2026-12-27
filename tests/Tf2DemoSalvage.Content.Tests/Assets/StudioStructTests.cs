@@ -224,6 +224,21 @@ public sealed class StudioStructTests
         // checked below and a correct stride reached from a wrong index reads the wrong bytes.
         animation.Offset("nummovements").ShouldBe(StudioLayout.AnimationMovementCountOffset);
         animation.Offset("movementindex").ShouldBe(StudioLayout.AnimationMovementIndexOffset);
+
+        animation.Offset("numlocalhierarchy").ShouldBe(StudioLayout.AnimationLocalHierarchyCountOffset);
+        animation.Offset("localhierarchyindex").ShouldBe(StudioLayout.AnimationLocalHierarchyIndexOffset);
+    }
+
+    /// <summary>The offsets <c>StudioLocalHierarchy</c> reads a row at (B1077).</summary>
+    [Test]
+    public void LocalHierarchyLayout_OfMstudiolocalhierarchy_MatchesItsDeclaration()
+    {
+        CLayout row = Layout("mstudiolocalhierarchy_t");
+
+        row.Size.ShouldBe(StudioLocalHierarchy.Stride);
+        (row.Offset("iBone"), row.Offset("iNewParent"), row.Offset("start"), row.Offset("peak"), row.Offset("tail"), row.Offset("end"))
+            .ShouldBe((0, 4, 8, 12, 16, 20));
+        (row.Offset("iStart"), row.Offset("localanimindex")).ShouldBe((24, 28));
     }
 
     [Test]

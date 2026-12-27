@@ -43866,7 +43866,26 @@ anywhere is the switch (the B671 and B720 shape). `r_shader_srgb`'s read point (
 declaration) is not read. **The fix**: three more `OnConVarSet` routes, each with a test that a bound key reaches the
 device.
 
-## B781 — no draw writes its depth into destination alpha, where TF2's main view and 3D sky do for every opaque model (2026-11-20) — OPEN
+## B781 — no draw writes its depth into destination alpha, where TF2's main view and 3D sky do for every opaque model (2026-11-20) — FIXED 2026-12-27
+
+**Ported 2026-12-27**, when B1081 gave it a reader. In the main view and its 3D sky (`WorldRenderer.DepthToAlpha`) an opaque draw leaves clip z over 192 in alpha: the world's, a model's, `Eyes`, `Teeth` and the water's.
+In a refraction view the world and the models leave the height fog's factor, as before, and eyes, teeth, water and `UnlitTwoTexture` what they made themselves (`eyes_ps2x.fxc:58`, `teeth_ps2x.fxc:43`, `water_ps2x.fxc:111`,
+`unlittwotexture_ps2x.fxc:73`). Asked for both, the world and the skin shader leave the factor and the generic model shader its depth (`lightmappedgeneric_ps2_3_x.h:570`, `skin_ps20b.fxc:377`, `vertexlit_and_unlit_generic_ps2x.fxc:502-504`).
+**What blends by its own alpha leaves the target's alone in every view**, where ours wrote it for each blended draw outside a refraction: *disassembled*, a shader's
+default is no alpha (`SetDefaultState`, shaderapidx9.dll `0x18002e770`, whose call at vtable `+0x70` is `EnableAlphaWrites( false )`), and those of materials ask with `bFullyOpaque`. So:
+- a plain additive one, `BT_ADD`, is `bFullyOpaque` too (`vertexlitgeneric_dx9_helper.cpp:449`) and *adds* its depth or its fog factor to what is there, one blend function for all four channels;
+- an alpha-tested model's mesh keeps what was drawn behind it (`vertexlitgeneric_dx9_helper.cpp:449`, `:918`), and a particle before it fades against that;
+- an alpha-tested surface of the map does write its depth in those two views, by a second pass at equal depth (`DrawEqualDepthToDestAlpha`, `lightmappedgeneric_dx9_helper.cpp:1001-1009`); ours at once;
+- `EyeRefract` and the cheap water pass, which never ask, write none. *The entry below says EyeRefract writes 1*: its shader returns it, and the default keeps it out.
+
+It also carries what the 3D skybox leaves where nothing else is drawn, at that view's own scale, and the water's intersection view, which sets no view of its own and so goes on writing depth
+(`viewrender.cpp:6090-6101`). Tests: `SceneDepthInAlphaConformanceTests`, `BlendState_WhatUsesItsAlpha_WritesEveryColorAndNoAlpha`, `DrawModelPose_AFaceInARefractionView_LeavesItsOwnAlpha`.
+*Not carried*: an opaque rope writes its depth in TF2 (`cable_dx9.cpp:97`, `:129`, `cable_ps2x.fxc:54`) and none here, so a particle at one fades against what is behind it. Whether a shipped one is opaque was not read.
+*Seen* beside TF2 on Direct3D 9, 2026-12-27: shrubs cut out by their alpha among two rockets' explosions, films of one recording a tick a picture (`b1081smoke2`, local, pictures 278, 332 and 450): the glow stands before and behind the
+leaves as in TF2, and on the floor below it fades where it ended in a line. The mirrors of `koth_boardwalk` (`b511_boardwalk_mirror`, tick 1000) look like TF2's and are the same with this and without. In two views of a map with a 3D sky
+(`rgl-pug-2026-08-10-pov`, ticks 5362 and 10100) this changes no pixel and three; TF2's pictures there are of other moments, so nothing in its 3D sky was compared.
+
+*As it was found*:
 
 Found in B725's review (round 1, item 7, Sonnet). `CRendering3dView::SetupCurrentView` sets
 `INT_RENDERPARM_WRITE_DEPTH_TO_DESTALPHA` for `VIEW_MAIN` and `VIEW_3DSKY` only (`viewrender.cpp:893`), and
@@ -43887,9 +43906,6 @@ refraction view and read back by the water shader — `WriteWaterFogToAlpha` in 
 — so an absence is the code's, not the
 search's. The engine's consumers are the
 depth-feathered particles; porting one of them is what makes this entry matter.
-
-**Perhaps seen, 2026-12-27**: where a flame meets the pool of `koth_toxic`, TF2's fades out softly and is dimmer, and ours is bright up to a hard line at the water (`b1033water`, ticks 161 to 963). *Interpolated*: that this is the
-missing feathering. The flame's materials were not read for `$depthblend`.
 
 ## B780 — the face view target follows our pass order, once a frame, where the engine sets it at every draw of every view (2026-11-20) — OPEN
 
@@ -47934,6 +47950,18 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
+## B1087 — names that arrive during a demo could lose their beginning or get another's (2026-12-27) — FIXED (branch `fix/b1087-string-history`)
+
+*Observed* in the data: a hat of z1800 named `eti_park_cap_Engineer.mdl`, and 25 weapon sounds of a 2010 demo such as `_crit.wav`. The rule, the count over 24 demos and the
+wrong turns: `docs/findings/128-an-unsent-name-is-still-remembered.md`.
+
+**Fix**: `StringTableHistory`, one for the reader and the writer, and `NetDecodeState` keeps each table's names. *Tested*:
+`Update_AfterAnEntryWithItsUserDataAlone_BeginsNamesWithTheRightOnes`, `Take_NamesTheTableRefuses_AddNone`, `MessagesOf_AStringTablesBlock_GivesTheStateItsNames`, `StringTableAssemblyDemoTests` for the text form, and on z1800
+`MessagesOf_TheModelsZ1800AddsAsItPlays_AreWholePaths`.
+*Not carried*: a demo that signs on twice. The tables of the first are kept, and an update of the second would find those; no such demo is known, and what clears them in the engine was not read. Fifteen reads in ten files of `tools/` still walk packets
+without the `dem_stringtables` block, so their names of a recording begun mid-match may lack their beginning.
+*Not looked at or listened to*: the hats and the sounds that have their files back.
+
 ## B1083 — with the view model hidden, the recorder's healing beam started at the gun other players see (2026-12-27) — FIXED (branch `fix/b1083-hidden-gun-muzzle`)
 
 *Observed*, `b1080six.dem`, a medic healing a bot, `r_drawviewmodel 0` in both programs: TF2's beam leaves from beside the patient at mid height, ours from below the
@@ -48039,13 +48067,112 @@ any group but NONE and PUSHAWAY (`gamerules.cpp:692-717`): 13 of cp_steel's door
 every piece is one. A piece of `COLLISION_GROUP_DEBRIS` under a mask with `CONTENTS_DEBRIS`: none in the eight demos. One hung from an attachment stands in its parent's own frame, and one of a translucent
 material in the normal mode stops the freeze panel's arrow: neither was counted.
 
+## B1077 — what a taunt holds in the other hand is not hung from that hand: an animation's local hierarchy is never applied (2026-12-27) — FIXED (branch `fix/b614-animation-rest`)
+
+(Filed as B1074 in commit `7da78a940`, a number another entry has.)
+
+*Observed* 2026-12-27 in a recording made for it (`b1077spec.dem`, local: the scout's taunt with a scattergun, the pyro's with a flamethrower twice), filmed at 30 pictures a second in TF2 and here, before and after: 172 of 1,220 pictures change, in the
+taunts, by at most 15 of 255 in a few pixels. So the bone's ordinary track does put it in nearly the same place, as was inferred below, and nobody would see it in these three. The poses are TF2's by eye before and after; no picture shows the
+change itself beside TF2. The scattergun's reload in first person, filmed here before and after at two pictures a tick (`25500_sneakythecat_scout3v1`, local, ticks 4880 to 5150): 377 of 540 pictures change, by at most 14 of 255 in a few pixels. TF2's film of
+it was not had: it filmed its menu.
+
+**Built** (2026-12-27): `StudioLocalHierarchy.Apply`, called by `SkinnedModel.PoseAt` on each animation's sample, which is where `CalcAnimation` ends. All that TF2 does with the sample comes after it and so has it: a grid's blend, local layers,
+`SlerpBones` whichever way it lays the sequence (over, added, or in world space), the IK locks and rules. A `SkeletonPose` samples through `LocalsInto`: players, viewmodels, animated props, layers, fades and corpses.
+*Not through it*: the frames `PropModels` bakes for a model drawn without a skeleton (`StudioAnimation.Pose`), which get no local hierarchy; the 17 models that have one are not drawn so.
+What differs from the design below: it is its own class; the chains are built beside it, as `BoneChain` is in an assembly it cannot see; `StudioRemap.Skeleton` gives the posed skeleton's parents, since a seed's are numbered in the included model.
+
+*Left out*: rows held in an `.ani` block (none of the 49); rows of an animation with no track, whose sample is empty here (B650). Twelve of the 49 have none, and TF2 skips
+those too: each has `STUDIO_ALLZEROS`, for which `CalcPoseSingle` samples nothing (`PoseIsAllZeros`, `bone_setup.cpp:1816-1829`, `:1994`). One without that flag would have its rows in TF2 and not here; none ships. A model with no includes whose row names -1 reads TF2's bone flags before their
+start (`:1149`): taken as the model itself, as a model with includes takes it.
+
+Found by the census for B617 and B627. `StudioAnimation.Unimplemented` has counted it since finding 30, which looked at one viewmodel's idle, found none there and let it be.
+
+*Read*: an animation may name bones that hang from another parent while it plays (`mstudiolocalhierarchy_t`: the bone, its new parent or -1 for the model itself, a ramp of start, peak, tail and end in cycles, a first
+frame, and the bone's track in that parent's space). `CalcAnimation` and `CalcVirtualAnimation` apply each after the tracks and before the pose is blended with any other (`bone_setup.cpp:1134-1157`,
+`:990-1022`), through `CalcLocalHierarchyAnimation` (`:664-767`):
+
+- **The weight** is 1 unless `tail - peak < 1`. Then it is 0 outside start to end (with a cycle below the start counted one on where the end is past 1), ramps up to the peak and down from the tail, and goes through `SimpleSpline`.
+- **The place**: the track at `iFrame - iStart` and the frame's fraction (`CalcDecompressedAnimation`, `:618-658`), in the new parent's space, put in the model's space by building both bone chains, and brought back into
+  the space of the bone's own parent.
+- **At a weight of exactly 1** it replaces the bone. Between, the rotation slerps toward it by the weight, but the position is `Lerp( weight, p1, pos[iBone] )`, whose arguments run the other way: it starts at the new
+  place and goes back to the old one as the weight grows. Valve's own, to be kept.
+
+*Measured* 2026-12-27 in `tf2_misc`: 49 animations of 17 models have one, each played by a sequence of its model. The weapon or taunt is from the game's own words, `scripts/talker/tf.txt` and `items_game.txt` (*read*), but where marked *inferred*, from the name alone.
+A name with `layer_` is the autolayer of the sequence without it (*inferred* from the names).
+
+**Twelve of them show nothing in TF2 either**, being `STUDIO_ALLZEROS` with no track (*measured*, 2026-12-27; all 49 are in the `.mdl` itself, their 100 rows and tracks inside the file): `taunt_yetipunch`, `taunt_bumpkins_banjo`, the four
+`taunt_tex_support` without `layer_`, `taunt_tuefort_tango_intro` and `_outro`, and the four skeleton swings. So 37 are left to see.
+
+| model | animation | what it is | the bone, its new parent | when, in the cycle |
+|---|---|---|---|---|
+| `c_scout_animations` | `sg_reload_loop` | **the scattergun's reload in first person**, each shell | `weapon_bone`, `weapon_bone_1`: left hand | all of it |
+| `scout_animations` | `layer_taunt01` | the taunt with a Scattergun | `weapon_bone`: left hand | 0 to 1, full 0.06 to 0.89 |
+| | `layer_taunt01_Alt` | the taunt with a Force-A-Nature | the same | full 0.06 to 0.94 |
+| | `layer_taunt_chicken` | Deep Fried Desire (*inferred*) | `weapon_bone` and three more: the model | 0 to 0.98 |
+| `pyro_animations` | `layer_taunt01` | the taunt with a flamethrower | `weapon_bone`: left hand | full 0.07 to 0.93 |
+| | `layer_taunt03` | the taunt with a melee weapon | the same | full 0.10 to 0.90 |
+| `sniper_animations` | `layer_taunt04` | the Huntsman's | `weapon_bone` and three more: left hand | 0 to 0.78 |
+| `soldier_animations` | `layer_taunt_coffee` | Fresh Brewed Victory | `effect_hand_L`: `bip_toe_L` | 0.23 to 1 |
+| | `taunt_yetipunch` | Yeti Punch | `prop_bone_1`: `bip_toe_R` | all |
+| `demo_animations` | `layer_taunt_nuke` | Spent Well Spirits | `weapon_bone`, `_L`, `_1`: the model | 0.51 to 1 |
+| | `layer_taunt_woohoo` | Oblooterated | `effect_hand_L` and three weapon bones: the model | all |
+| `heavy_animations` | `selectionMenu_Anim01`, `selectionMenu_Idle` | the class menu's (*inferred*) | `weapon_bone`: left hand | all |
+| | `competitive_winnerstate_idle` | the match summary's (*inferred*) | the same | all |
+| `spy_animations` | `layer_taunt_headbutt_success` | Skullcracker | `prp_cig`: the model | 0.29 to 1 |
+| | `layer_taunt_buy_a_life` | Buy A Life | `weapon_bone_1` to `_3`: the model | 0.53 to 0.79 |
+| `engineer_workshop_animations` | `taunt_bumpkins_banjo`, `layer_taunt_bumpkins_banjo`, `…_fastloop`, `…_slowloop`, `layer_…_outro` | The Dueling Banjo | `prop_bone`, `_1`, `_2`: left foot | all |
+| | `layer_taunt_tex_support`, `…_loop`, `…_a1`, `…_a2`, `…_outro` | Tex Support | `weapon_bone`: `prop_bone_6` | all |
+| | `taunt_tex_support`, `…_a1`, `…_a2`, `…_outro` | the same | the same | 0 to 0: never |
+| `spy_workshop_animations` | `layer_taunt_tuefort_tango`, `taunt_tuefort_tango_intro`, `…_a1`, `…_a2`, `…_outro` | Tuefort Tango | `weapon_bone` and three more: `prop_bone` | all |
+| `pyro_workshop_animations` | `layer_taunt_sear_you_later` | Sear You Later | `weapon_bone_L`: `weapon_bone` | all |
+| `bot_scout_animations` | `taunt01` to `taunt05` | an MvM scout's | `weapon_bone`: left hand (01, 02), right (03 to 05) | full 0.05 to 0.85 |
+| `bot_pyro_animations` | `layer_taunt01`, `layer_taunt03` | an MvM pyro's | `weapon_bone`: left hand | full 0.07 to 0.93, 0.09 to 0.85 |
+| `bot_pyro_boss_animations` | `layer_taunt01` | a giant's | the same | full 0.07 to 0.93 |
+| `merasmus_animations` | `layer_taunt04` | nothing known plays it | as the sniper's | 0 to 0.78 |
+| `skeleton_sniper_animations` | `MELEE_swing3` | a skeleton's swing, his head in his hand | `bip_head`: left hand | full 0.07 to 0.99 |
+| `skeleton_sniper_boss_animations` | `MELEE_swing5` to `MELEE_swing7` | the giant one's | the same | full 0.10 to 0.93, 0.21 to 0.79, 0.21 to 1.17 |
+
+*Read*: nothing under `managed/` applied one. **How far off it is on screen is not measured.** The bone still has its ordinary track, which may well put it in the same place at each whole frame (*inferred*); then what is missing is the
+hold between frames and through a blend, a weapon sliding in the hand, and not a weapon elsewhere.
+
+*The design it was built from*: read the rows beside the tracks in `StudioAnimation` (48 bytes each; from the animation, or from its block where it has one); the track is a compressed IK error's, which `StudioIkRules.Error` already decodes; `BoneChain`
+builds the two chains. It goes in `PoseBetweenInto`, after the tracks and before the grid's blend, in the posed skeleton's numbering (`StudioRemap.Tracks`), and needs the cycle, which that method is not handed today.
+Rows are per animation, so an animation without any pays one test.
+
+*To check, by building*:
+
+- `LocalHierarchyConformanceTests` (Content): before, at each point of both ramps, full, after; an end past one; the model as the parent; a second row on the first's bone; an included model of another order; a broken file.
+- `LocalHierarchyWiringTests` (Scene), through `SkinnedModel.NewSkeleton`, which the drawing uses: the main sequence, a grid, a layer half in, an added layer, a cycle out of range. Five of its seven cases go red with the call in `PoseAt` out; the other two expect the pose as sampled, before the row begins and after it ends.
+- `IkRuleConformanceTests`, since `StudioIkRules.Error` gave its body to `Decompressed`; `FramePairDifferentialTests`, `RemappedPoseConformanceTests` and `GridCornerFrameConformanceTests`, which must not move; `StudioStructTests`, for the
+  new offset, 76. The golden pictures: only a frame with one of the 49 may change.
+- *Not covered by a test*: a `STUDIO_WORLD` layer, which takes the same sample.
+
+*To film, beside TF2*. No demo was played for this list; what is marked *named* is by its file's name alone.
+
+1. **The scattergun's reload, first person**: `tools/corpus/local/20130518_0313_cp_granary_blu_blu.dem`, recorded by a scout (`docs/measurements/2026-12-26-hands-by-date.md`, *measured*). Look for `weapon_bone` between the shells: the gun should lie still in the
+   left hand. Find the tick by the recorder's viewmodel's sequence being `sg_reload_loop`. With today's list of animations: `scout_5k__55700_and_6k_68500_snakewater.dem` (*named*), about ticks 55700 and 68500, five and six kills with reloads among them.
+2. **A taunt**: none of the demos at hand is known to hold one of these. The surest is a specimen made as `b1042_soldier_taunt_2fort_pov.dem` was: a scout with the stock Scattergun taunts, which is `layer_taunt01` with no item needed; then a pyro with the stock
+   flamethrower. The taunt camera shows it in the recorder's own view.
+3. **Without a specimen**: a probe over the matches for a player whose sequence or layer is one in the table.
+
 ## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
 
 *Read*: `C_TFPlayer::UpdateKillStreakEffects` (`c_tf_player.cpp`) puts a particle system at `eyeglow_R` and `eyeglow_L` of a player whose weapon has `killstreak_effect` and `killstreak_idleeffect` once his streak reaches
 `tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
 world does, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back. *Not looked at* beside TF2.
 
-## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — OPEN
+## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — FIXED (branch `fix/b614-animation-rest`)
+
+**Built**: `TauntCamera` holds the local player already, so it does to him what TF2 does at the same two places. `HandleTaunting` resets his scene gesture's slot, on each call while he is dead too, as TF2's does.
+`FinishTurningOff` sets `m_bForceAimYaw` through `PlayerAnimState.ForceAimYaw`, whichever way the camera came back: the taunt over, the match summary, or he himself gone.
+`SetUpViews` runs before `UpdateClientSideAnimations` (`cdll_client_int.cpp:2184`, `:2189`; `StepCamera` in `DemoHost`), so his feet turn in the frame the camera is back. SourceTV follows no player here, so nothing changes there.
+
+*Who sees it*: a watcher with a camera of his own in a point-of-view demo, as the recorder's taunt ends: the gesture stops, and he faces where he looks at once instead of when he next moves.
+
+*To check*: build; `ClientEntityPlayerConformanceTests.HandleTaunting_TheTauntOver_DropsTheSceneGestureAndTurnsTheFeetToTheEyes`, red with either line out; `TauntCameraConformanceTests` and `DemoHostCameraConformanceTests`, whose seek compares the
+camera and not his feet or his gesture: no test compares those between a seek and playing on. Then `b1042_soldier_taunt_2fort_pov.dem` from a free camera as the taunt ends. TF2 has no such camera, so there is no picture of its own to set beside it.
+
+**The entry as filed**, whose "Neither is built" was so until then:
 
 *Read*: `HandleTaunting` ends with `ResetGestureSlot( GESTURE_SLOT_VCD )` (`c_tf_player.cpp:5729`), and `TurnOffTauntCam_Finish` sets `m_bForceAimYaw` (`:5657`), which turns the feet to the eyes in one step
 (`multiplayer_animstate.cpp:1716-1720`). Neither is built. In his own eyes nobody sees his body from that frame on, which is all TF2 can show; from a camera the watcher places in such a demo, which TF2 has not, the gesture could run on for a
@@ -51261,6 +51388,65 @@ robot destruction begins the animation the flag panel begins too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
 
+## B1081 — a particle is cut off hard where it meets the ground, a wall or water, where TF2 fades it (2026-12-27) — FIXED
+
+The reader's half of B781: smoke, flames and splashes lay in the world like cards. What TF2 does, whose materials ask for it and what each reading rests on: `docs/findings/127-a-particle-fades-before-it-touches.md`.
+
+**Ported** as `SpriteAdds.Feather` (what a material asks), `SceneDepthCopy` (what is behind) and `Feathered` in the sprite shader. The frame is copied once, after the opaque things of the main view
+and only when it has cards to draw, for the depth in its alpha (B781). Its translucent things and its view model's effects fade against that copy; a reflection, a refraction, a monitor and the 3D sky have none, nor has
+the water's intersection view or anything after it, since that view marks the copy not valid (`viewrender.cpp:6098`, `:4541`). A `SpriteCard` rope fades by the scene alone (`splinecard_vsxx.fxc:62`), **and which spot of the scene is a guess**: the shader looks
+at 0 / 0, which is no number, and what a card samples there is not in any source. Here it is the picture's first texel. *What settles it*: a medigun's beam in TF2 on Direct3D 9, once with a wall less than 50 units off in the top left
+corner of the picture and once without. Tests: `SoftParticleConformanceTests`,
+`DrawAndPresent_ACardBeforeAWall_FadesInTheMainView` (the window's own renderer).
+
+*Seen* beside TF2, 2026-12-27, before B781 and so against the depth buffer: a flame at the pool of `koth_toxic` (`b1033water`, local, ticks 158 and 963) was bright down to a hard line and is dim and frays out, as TF2's is. A rocket at a
+floor (`b1081rocket`, local, ticks 96, 103 and 113) hardly changes: the fire that ends in a line there does so in TF2 too.
+
+*Measured*, with B781: about a hundredth of a millisecond of the graphics card's time at a small window's size, and nothing to be seen in the mean frame of a match (`docs/measurements/2026-12-27-soft-particles-frame-cost.md`).
+
+*No test*: that nothing fades after the intersection view, and that this view writes depth on. Both need a camera whose near plane crosses a map's water.
+
+*Not carried*, none of it seen:
+- Direct3D 9 looks the depth up half a pixel off (`CalcScreenPos`'s constant is not read);
+- a particle of a HUD model panel fades against the main view's depth, whose flag is still set as the panels paint;
+- `mat_reduceparticles` and `-softparticlesdefaultoff`, which turn it off for materials that do not say (`spritecard.cpp:36-60`);
+- `ParticleSphere`, the smoke stacks' shader, which asks for it by default too (`particlesphere_dx9.cpp:38-48`, `:152`): it comes with `fix/b990-map-dust`, whose entry says that none fades yet.
+
+## B1089 — a dropped ammo box and a turning brush stand unturned: they send their angles as three numbers (2026-12-27) — FIXED (branch `fix/b1089-split-angles`)
+
+*Seen* beside TF2 while filming B1008: a dead man's ammo box lay turned another way than in TF2, in the same demo at the same tick.
+
+*Read* on both sides. `CTFAmmoPack` and `CFuncRotating` leave `DT_BaseEntity`'s `m_angRotation` out and send `m_angRotation[0]` to `[2]` in their own tables (`tf_ammo_pack.cpp:25-28`, `bmodels.cpp:588-595`; received at
+`c_tf_ammo_pack.cpp:19-21`, `c_func_rotating.cpp:31-33`). `EntityState.Angles` knew a rotation only as one vector, in whatever table, and answered none, which is drawn as 0, 0, 0. **No brush of that class turned here by any other route**: `C_FuncRotating` has no motion of its own.
+
+*Read*, two more of the same classes:
+- a rotating brush sends its `m_flSimulationTime` in its own table too (`bmodels.cpp:590`, `:597`), so what times its interpolation was missing as well;
+- a new ammo box holds its origin once, dated 0.15 seconds back (`c_tf_ammo_pack.cpp:82-88`), where ours kept the base's three.
+
+**Who sends what**, *measured* with the `schema` probe on one SourceTV demo of each era (builds 3258, 3420, 3862, 4231, 4604, 1729296 and 11138802):
+
+| | 2007 to 2009 | 2010 on |
+|---|---|---|
+| `CTFAmmoPack` | the base's one vector, which was read | three numbers, which were not |
+| `CFuncRotating` | one vector in its own table, which was read | three numbers, which were not |
+| `CTestTraceline`, a debug entity of Valve's | three numbers | three numbers |
+| `CTEBreakModel`, `CTEPhysicsProp`, temp entities | three numbers | three numbers |
+| `CFuncRotating`'s own simulation time | yes | yes |
+| *control*: the players' `m_vecOrigin[2]` | not there | from 2011's build 4604 |
+
+The published send tables (`SENDINFO_VECTORELEM( m_ang… )` over `game/server` and `game/shared`) name the same five and no more; the players' split `m_angEyeAngles` was read already.
+
+**Fixed** in `EntityState.Angles` and the simulation time's decode, so every reader has it: what is drawn, what shots strike, what hangs from it. The turn between packets is the one every entity has, a slerp the short way round 360
+(`mathlib.h:661`; no hermite for angles, `lerp_functions.h:103-108`). Tests: `Angles_SentAsThreeNumbers_AreOneRotation`, on z1800 `PropsAt_TheAmmoBoxesOfAMatch_StandTurned`, `Angles_WhenOneOfThreeNumbersChanges_KeepsTheOthers`, `SimulationTick_OfARotatingBrush_IsReadFromItsOwnTable`,
+`Apply_AYawSentAsItsOwnNumber_TurnsTheShortWayBetweenPackets`, `ProcessOnDataChangedEvents_ACreatedAmmoPack_HoldsItsOriginOnceAMomentBack`.
+
+*Seen* beside TF2, 2026-12-27, each at two moments of one recording and with the old build between: the dish on `lower_dish_spin` of `cp_steel` (`b1089dish`, local, ticks 70 and 330) stood still and now turns with TF2's, two pictures of 33 a second
+apart at both moments; a dead soldier's ammo box (`b1008hat`, local, ticks 370 and 460) lay skewed and lies as TF2's does, in the air and at rest. The dish itself is a prop that hangs from the brush, so what hangs from one turns too.
+
+*Not looked at*: `ctf_2fort`, whose three rotating brushes are invisible and named for its sky's clouds. Of eighteen maps asked for, fifteen are installed, and only that one and `cp_steel` have any.
+
+*Not carried*: the two temp entities, which nothing here reads at all.
+
 ## B1074 — an explosion and a loose body ask no water at all (2026-12-27) — OPEN
 
 *Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket, the recorder and a watcher's ears the water of the map and of its brush entities. Two more of the client's own questions have no answer here:
@@ -51280,7 +51466,8 @@ Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Rul
 
 **Ported** as one piece, `ClientWeaponSparks`, stepped on the recorder's own tick base, as his commands run the think. *Ours*: the dice. The client draws them from streams everything else on it draws from too, so
 no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
-arcs about a mount. The Bison sparks here with the Phlogistinator's effect and was not caught sparking in TF2; the Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
+arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
+recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
 ## B1085 — on GitHub's machine a posted move, resize or menu command does not always begin Windows' loop (2026-12-27) — OPEN
 
@@ -51288,6 +51475,12 @@ arcs about a mount. The Bison sparks here with the Phlogistinator's effect and w
 `ModalFramesTests` (a plain window), the file dialog and the third of the three pass too. *Tried, and no cure*: waiting two frame reports before the command is posted. *Ruled out by reading*: the viewer's own message check removes nothing.
 *Not known*: whether the command is lost before the window hears it, or the loop begins and is ended at once. *Now*: the viewer logs each loop `ModalFrames` watches as it begins and ends, with how many run (a move or resize, the window's menu, a file dialog; not the start's question for TF2's folder), and the test's failure gives both counts, what Windows says
 and the viewer's last twenty lines.
+
+## B1086 — a corpus test finds an unusual hat undrawn that the viewer draws (2026-12-27) — OPEN, the test's fault
+
+`DrawEconParticles_AHeadOriginUnusualOnAMatch_StandsOnItsHeadBone` fails on its own control, "the hat is drawn, so set up", for entity 578 of `serveme-627619-stv-2026-08-07` (local) at tick 661. It fails at beta.75's `d615ad2f7` as well; the gate leaves
+local demos out, so nobody saw it. *Seen*: beta.75's released viewer draws that hat with its effect on the scout's head at that tick (`TF2VIEW_CAMERA="-3745 508 -38 8 287"`). So the test puts the scene together otherwise than the viewer does.
+*Not known*: which part it leaves out, and since when. *To do*: build it by the viewer's own composition, as `OwnShotsRig` does for the probes; until then nothing holds that an unusual stands on the head bone in a real match.
 
 ## B1082 — a key pressed just after full screen is left can be lost (2026-12-27) — OPEN
 
@@ -51621,8 +51814,8 @@ does not explain the flame's larger area: no shipped particle system uses any of
   place of the world's contents, not beside them (`0x18018fdb7` tests `0xfc0000`, `0x18018fdbe` moves 0x20 over them), and an entity's own come back as they are. *Read here*: the maps `koth_toxic`, `pd_farmageddon` and
   `pl_patagonia` name such water. *Measured* on live TF2, 2026-12-27, `koth_toxic` alone: its pools are sent as a `CBaseEntity` with solid flags of 32 and are not dormant.
   A bullet's splash, a rocket's trail and the recorder's own swimming asked the world alone as well, and have it now too. Each asks as it needs it, of the client whose entities it is handed, so a checkpoint's
-  copy asks its own. Tests: `BrushWaterConformanceTests`. *Seen* beside TF2 at a pool of `koth_toxic` (`b1033water`, local, ticks 161, 249, 862 and 963): a flame turned into it ends where TF2's does. The edge differs:
-  B781. The splash, the trail and the swimming were not looked at. Who still asks no water at all: B1074;
+  copy asks its own. Tests: `BrushWaterConformanceTests`. *Seen* beside TF2 at a pool of `koth_toxic` (`b1033water`, local, ticks 161, 249, 862 and 963): a flame turned into it ends where TF2's does. The edge differed:
+  B1081. The splash, the trail and the swimming were not looked at. Who still asks no water at all: B1074;
 - the recorder's minigun changes its sound as the frame's data arrives, where his TF2 begins the wind-up and wind-down in prediction (`WeaponSoundUpdate`, `tf_weapon_minigun.cpp:768`, `:868`). *Read again
   2026-12-27*: those two are its only calls there, and the prediction here refuses both (the minigun's part of B862), so it is that refusal's and goes with it.
 
@@ -51656,7 +51849,7 @@ the rig then heard and marked a demoman's pan hitting a wall (tick 3368 of `tf2d
 impacts were taken with the old rig.** *Still so*: `ProbeInstall.Play`, `ShellProbe`, `SolidHitProbe`, `CorpseProbe`, `FlexExtentProbe`, probably
 `AnimationEventProbe` and `BodygroupProbe`, and two corpus tests (`CorpusEconParticleTests`, `CorpusMainThreadReadsInPlayTests`). The viewer is not affected.
 
-## B1034 — a Dragon's Fury shot or an arrow passing close by makes no whoosh (2026-12-25) — FIXED 2026-12-27, not listened to
+## B1034 — a Dragon's Fury shot or an arrow passing close by makes no whoosh (2026-12-25) — FIXED 2026-12-27
 
 **Ported 2026-12-27.** Both ask `UTIL_BPerformNearMiss` (`cdll_util.cpp:1327-1378`) every 0.05 seconds until it has an answer. The arrow's answer was here, since it ends its think, but not its sound (`Weapon_Arrow.Nearmiss`,
 `c_tf_projectile_arrow.cpp:146-160`); the fireball's was not here at all. The sound is made by the local player, so in a recorder's demo it is his, and only while he lives and the shot is another team's. A shot flying away,
@@ -51667,7 +51860,15 @@ The trace needs the level, so the think leaves the line (`ClientEntityList.NearM
 `PerformThinkFunctions_OneFlyingAwayOrHisOwn_AsksForNone`, `PerformThinkFunctions_AFireballThatLastAskedSoLongAgo_AsksAgain`, `NearMiss_AProjectilesLineAhead_SoundsOnlyWhereItHitsNothing`,
 `NearMiss_AnEntityAhead_IsMetByTheRule`, `NearMiss_ABrushEntityAhead_IsMetUnlessItPushes`, `NearMiss_AFireballFlyingAtTheLocalPlayer_IsHandedOnOnce`, `Frame_AProjectileThatJustMissesHim_IsHeardFromHimInTheThink`.
 
-*Not carried*: a model translucent by its materials (`c_baseentity.cpp:1825`) is met here, and TF2 passes over it. *Not listened to*, and not looked for in a demo. *As it was found*:
+*Not carried*: a model translucent by its materials (`c_baseentity.cpp:1825`) is met here, and TF2 passes over it. The fireball's was not listened to.
+
+*Heard* beside TF2, 2026-12-27: the arrow of tick 5362 in `rgl-pug-2026-08-10-pov` (local; `near-misses` lists them), found in the sound of a film of either program by matching the game's own `arrow_nearmiss` waves, and about as loud: a gain of 0.67 here,
+0.52 to 0.71 in TF2's films.
+**Whether one is heard can depend on the length of a frame, in TF2 too.** The next arrow, of tick 5494, has a prop in the last 3 of the 400 units ahead of it when it is asked in the frame it arrives in, at the very spot it was sent at: an entity is
+interpolated only from its second packet on, since it joins the list when a latch finds it visible (`c_baseentity.cpp:2834`, `:3029`), which it is not until `SetModelPointer` is done. A frame that reads two packets asks from a little farther back, and the prop is out of reach.
+So TF2 sounds it in a film of 30 pictures a second, 2.2 ticks each, and not in one of 200, which was foretold before it was made. Ours, by the probe: silent at frames of 0.22, 0.47, 1, 2.18, 2.2 and 2.2222 ticks, heard at 2.21, 2.23 and 2.26.
+
+*As it was found*:
 
 *Read* (`tf_projectile_dragons_fury.cpp:532-536`): its think asks `UTIL_BPerformNearMiss( this, "Weapon_DragonsFury.Nearmiss", 200.f )` every 0.05 seconds until
 it has, for every one but the local player's own. *Read here*: nothing in `managed/` names the sound. Found with B1032; not listened to.
@@ -52955,7 +53156,21 @@ left the jump pending on any read of the tick drawn, and review 4 found that it 
 tick already drawn and that a decal replay behind took it instead. Which read is the jump's own show is the presenter's
 to say: goes with the seek path (D283 group G).
 
-## B954 — a jump that lands a hair short of a whole tick has not read that tick's packet (2026-12-17) — OPEN
+## B954 — a jump that lands a hair short of a whole tick has not read that tick's packet (2026-12-17) — FIXED 2026-12-27
+
+**The fix, where the landing's time is made.** `DemoPlayback.AdvanceTo` works a frame's time out as the way to the tick asked, and `DemoHost`
+adds it as a float (`Host_FilterTime`, `0x1801a1920`), so the remainder could stop a hair below a whole tick with that tick not run.
+`DemoHost.TimeOntoWholeTick` gives such a frame the least float that reaches the tick; the played frame takes it, and so does the frame a
+replay lands on. The host's own count of ticks and every reader are as they were.
+- **How often it was**: *arithmetic*, a copy of the two rules over 1,500 seeks at each rate, a jump and then its window of whole ticks. Landings
+  short before: 0 at 60 frames a second, 165 at 144, 352 at 300, 508 at 1000. After: none at any.
+- **Left alone**: a movie's fixed step, which must stay the one float `host_framerate` gives (B1042). A frame it recorded a hair short of a tick is
+  still short, for the film and for a seek back onto it.
+- **To check by building**: `AdvanceTo_AWholeTickAfterFractionalFrames_HasReadThatTick` at 60, 144, 300 and 1000, red before at all but 60;
+  `TimeOntoWholeTick_AFrameNearATick_MovesOnlyOneAHairShort`; `PropsInto_APausedReadOfAJumpToAWholeTick_IsThatTicksPacket`, which was the pin of
+  the defect; then the rest of `DemoPlaybackConformanceTests`, whose digests compare frame times to the bit.
+
+As it was filed:
 
 **Measured** (synthetic, `PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts`'s fixture, a host stepping 20 units a tick):
 after play at a fractional rate from tick 5, a jump to 20 leaves `DrawnTick` a few hundred-millionths short of 20 on some
@@ -52997,7 +53212,21 @@ cannot fail; it has to record what the cameras ask (`SpectatorView.Interpolating
 cameras asked nothing while paused (the control failed), since that demo has no player for a camera to follow. A
 working test needs a demo with a followed player (first person or chase) in the session rig. Nothing was kept.
 
-## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — OPEN
+## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — FIXED 2026-12-27, not seen beside TF2
+
+**The fix.** `ClientEntityList.HoldPaused` takes the paused frame's curtime, the client tick with no remainder (`DemoHost.WholeTickTime`), and
+works each listed viewmodel's cycle out again by the one rule the played frame uses (`ViewModelCycle`; *read*, `c_baseviewmodel.cpp:173-218`).
+`ReleasePaused` gives the played cycle back before the next frame runs.
+- **D279 holds**: the hands move once, on the frame that pauses, with the bodies that go to their last received places on that same frame, and
+  then stand: a hold already held does nothing. Playing on is the same as with no pause.
+- **B541 holds**: events are walked by `Simulate` alone, which a paused frame never runs, and the walk goes on from the cycle given back, so
+  none fires twice and none is lost.
+- **Not moved**: the animation's start. A viewmodel begun inside the tick stands at its start, as the engine takes a time below 0 as 0.
+- **To check by building**: `HoldPaused_AViewmodelBetweenTicks_StandsAtTheWholeTickAndIsGivenBack` (the paused value is red before),
+  `HoldPaused_AViewmodelBegunInsideTheTick_StandsAtItsStart`, `MainHandAt_PausedBetweenTicks_DrawsTheHandsAtTheWholeTick`; then
+  `Screenshot_TwiceWhilePausedSecondsApart_IsTheSamePicture`. By a picture beside TF2: a reload paused between two ticks.
+
+As it was filed:
 
 **Read** (published source): while paused, `C_BaseViewModel::Interpolate` recomputes the cycle and drops the partial tick
 (`c_baseviewmodel.cpp:182-218`). `TimelineMoments.HostViewmodel` hands over the host's cycle as the last played frame left
@@ -53509,7 +53738,29 @@ takes the base for every parent, because the host has no bones and no render ang
 `LocalEyeAngles_OnABoneMergedParent_TakeItsAimEntitysTurn`. Needs a way for the host to read a model's bones (B942 needs
 the same). Split from B936 (D289).
 
-## B942 — a parent hung on an attachment takes `GetParentToWorldTransform`'s fall-through (2026-12-14) — OPEN
+## B942 — a parent hung on an attachment takes `GetParentToWorldTransform`'s fall-through (2026-12-14) — OPEN, gated parts merge (D278): a brush's half is fixed
+
+**A brush hung from an attachment, for everything that traces.** *Read*: `CalcAbsolutePosition` (`c_baseentity.cpp:4350-4427`) returns through
+`MoveToAimEnt` for a bone-merged entity, and for any other joins its own offset to `GetParentToWorldTransform` (`:4320-4343`): the attachment's
+place when `GetAttachment` answers, else the parent's own. `GetAttachment` answers false for a number outside the model's list or bones that
+cannot be set up (`c_baseanimating.cpp:2148-2158`), and sets the bones up on demand (`:2088-2095`).
+- **What was wrong**: `SolidBrushEntities.Placed` stood such a brush by the prop's own place, while the draw (`ParentChain`) stood it by the
+  attachment. Bullets, their marks, flames, shells, the taunt camera and the recorder's movement met it where it was not drawn.
+- **The fix**: `ClientEntityList.PlaceOnAttachments` asks, once a frame after the animation and before `SimulateEntities`, where each hung brush's
+  attachment stands, and keeps the answer on the brush (`ClientEntity.AttachmentFrame`). `AbsOrigin` and `AbsAngles` read it, so every reader of
+  `Placed` has it. `HostBodies.AttachmentToWorld` poses the prop as it does for a bullet; a brush for a parent has no bones and falls through.
+- **Still open**: an entity that is no brush. The recorder's eyes on such a parent and an effect at an entity with no model still take the
+  fall-through, and so does a solid model hung from an attachment (`BulletSolids.Placed`). A brush
+  under a hung brush is carried with it. A prop that is itself bone-merged is posed alone, not on its wearer's bones.
+- **Limits**: a trace before the asking, prediction's among them, meets the brush where the frame before left it. While the viewer is paused the
+  prop moves to its last received place and the kept attachment does not. No shot is traced then, but a mark on such a brush is
+  placed by the kept one (`SolidBrushEntities.Of`), and so stands off it by at most the way the prop goes in that moment.
+- **Not known**: whether any map in the corpus hangs a brush from an attachment. To count: brush entities with `m_iParentAttachment` above 0.
+- **To check by building**: `From_ABrushHungFromAnAttachment_StandsWhereTheAttachmentCarriesIt` (its first case is red before),
+  and the snapshot digests of `DemoPlaybackConformanceTests`. *No test* has a snapshot with a hung brush in it: that `StateCopy` takes the kept
+  place along was read, not tried.
+
+As it was filed:
 
 **Read** (published source): `GetParentToWorldTransform` (`c_baseentity.cpp:4320-4343`) reads a named attachment through
 `GetAttachment`, which needs the parent's bones, and falls through to the parent's `EntityToWorldTransform()` only when the
@@ -69900,7 +70151,13 @@ code, not measured.**
 - **Doubtful:** a modulating material whose `$basetexture` is `_rt_Camera` would read the camera target's sRGB view as gamma
   (`~3415`); no such material is known.
 
-## B651 — the main sequence's per-bone weights are ignored: the base is copied whole, where the engine keeps bind on a weight-0 bone (2026-11-01) — OPEN, unmeasured
+## B651 — the main sequence's per-bone weights are ignored: the base is copied whole, where the engine keeps bind on a weight-0 bone (2026-11-01) — FIXED by B740 (2026-11-15), the same bug filed twice
+
+**Checked against the code 2026-12-27** (*read*): `SkeletonPose.Accumulate` asks for the main sequence's own blend (`SkeletonPose.cs:1142`), seeds the bind when that blend is
+no copy (`:1164-1167`) and composes the sample bone by bone at the sequence's weights (`:1219`), so a bone weighed 0 keeps the bind. Held by
+`MainSequenceBlendConformanceTests`, weights 0, a half, 1 and 2. The census this entry asks for is B740's: 6,893 shipped non-delta sequences weigh some bone other than one.
+
+**The entry as filed:**
 
 Found during B634's review batch (`docs/measurements/2026-11-01-layer-order-plan.md` §4, "Not changed").
 
@@ -69925,7 +70182,25 @@ Found during B634's review batch (`docs/measurements/2026-11-01-layer-order-plan
     gesture does (B284).
   - Then a synthetic `SkeletonPose` test: a main sequence weighting one bone 0 leaves it at bind.
 
-## B650 — a non-local layer sampled exactly on a frame composes only the bones its sparse sample names; the engine blends every weighted bone (2026-11-01) — OPEN, unmeasured
+## B650 — a non-local layer sampled exactly on a frame composes only the bones its sparse sample names; the engine blends every weighted bone (2026-11-01) — FIXED by B621 (2026-11-15), but for an animation with no track at all, which none of TF2's own models shows
+
+**Checked against the code 2026-12-27** (*read*): a frame read alone now comes back with one entry a bone, seeded as `CalcVirtualAnimation` seeds it (`StudioAnimation.Seeded`,
+called at `StudioAnimation.cs:444`), so a layer on a whole frame pulls an untracked weighted bone to the bind as one between frames does. Held by `RemappedPoseConformanceTests`.
+
+*What is left* (*read*): an animation that names no bone still comes back empty (`Seeded` returns an empty pose as it is, and so does the pair at `named == 0`), and a layer of it does nothing. TF2
+does nothing only under `STUDIO_ALLZEROS` (`PoseIsAllZeros`, `bone_setup.cpp:1994`); any other such animation is the bind on every weighted bone.
+
+*Measured* 2026-12-27, over the 16,928 models of `tf2_misc` and `hl2_misc` read straight from the archives: 4,330 whole-in-the-file animations have no track, no delta bit and no `STUDIO_ALLZEROS`,
+nearly all of them the one pose of a model with one sequence. Seven sequences of five `tf2_misc` models with more than one sequence play one:
+
+- `teleporter_light`'s `layer_direction`, the arrow to the exit: its one weighted bone's bind is the identity, so nothing and the bind are the same.
+- `c_rocketpack`'s three `hook_*`: the one weighted bone, `prp_hook`, has no track in the sequences read either, so it is at the bind already.
+- `bucking_bronco`, `grandfather_clock_01` and `spooky_eyes_01`: every bone weighed, played alone. The empty pose is the bind there.
+
+So nothing on screen differs (*inferred* from those), and it was left. `hl2_misc` has six more, of Half-Life 2's buggy, gravity guns and a smokestack: not looked into. *Not counted*: animations in sections or in an
+`.ani` block.
+
+**The entry as filed:**
 
 Found while settling the sparse-local question in B634's review batch (plan doc §9).
 
@@ -70667,7 +70942,21 @@ mask that leaves a foot out.
 - **What would settle it:** list every `boneMask` value the pose build passes (or that we model), and test each against
   the foot effectors' flags. Control: a mask of all ones must keep every lock.
 
-## B627 — the captured knee direction is not carried to the solve (2026-10-31) — OPEN, latent
+## B627 — the captured knee direction is not carried to the solve (2026-10-31) — OPEN, and none of TF2's own models reaches it
+
+**Checked against the code 2026-12-27: it still holds, and no player, bot or boss shows it.** *Read*: `IkLocks.Capture` keeps a position and a rotation and no knee direction, and `IkLocks.Solve` hands the
+chain to `IkContext.SolveChain`, which turns the model's direction by the thigh as the sequence LEFT it and takes the knee where it is now. TF2 turned it as the lock was taken
+(`bone_setup.cpp:3438-3441`) and gives a knee position of zero.
+
+*Measured* 2026-12-27, the census asked for below, over every chain link of the 16,928 models in `tf2_misc` and `hl2_misc`: 167 models state a knee direction, which is the control it wanted.
+
+- **In `tf2_misc` each is either an `*_animations` model or one with no locks, no IK rules and no included model.** The engine takes the chain from the model it poses (`m_pStudioHdr->pIKChain`, `:3419`, `:4411`), and no
+  player, bot or boss body states one. So both sides take the plain solve on them.
+- **In `hl2_misc` Half-Life 2's people, zombies and Combine state one**, and their gestures lock. A TF2 map can stand one up as a prop. It would show only while a locking sequence plays, and no demo at hand is known to have one.
+
+To fix it: keep the turned direction in `_held`, and give `SolveChain` that and a zero knee position.
+
+**The entry as filed:**
 
 **Evidence class: read from published source on both sides; latent by measurement on three classes.** D6 of the IK-lock bracket read. Nothing is fixed here.
 
@@ -71093,7 +71382,14 @@ Filed from P6 of `docs/measurements/2026-10-31-setup-bones-read.md` §3; fixed a
   `ActivityOverride` between two builds of the same frame range, assert the layer's sequence. Red on ours confirms the
   divergence; whether any real demo reaches it is a separate corpus count, via a probe.
 
-## B618 — duck-jump shifts every bone; the engine shifts only bones in `boneMask` (2026-10-31) — OPEN, believed inert
+## B618 — duck-jump shifts every bone; the engine shifts only bones in `boneMask` (2026-10-31) — FIXED (branch `fix/b614-animation-rest`)
+
+**It still held, and the shift now skips a bone outside the mask** (`SkeletonPose.Build`), as TF2's loop does (`c_tf_player.cpp:8799-8800`, *read*). Test:
+`DuckJumpConformanceTests.Build_ADuckJump_LowersOnlyTheBonesInTheMask`. Nobody is thought to see it, for the reason below. The ramp is the host's now (`ClientEntity.KeepBoneState`), stepped once a frame.
+
+*To check*: build; that test, red with the two new lines out; the Animation and Scene suites. No picture.
+
+**The entry as filed:**
 
 **Evidence class: read from published source on both sides; the "inert" reading is *interpolated*.** Filed from P5 of
 `docs/measurements/2026-10-31-setup-bones-read.md` §3.
@@ -71109,7 +71405,13 @@ Filed from P6 of `docs/measurements/2026-10-31-setup-bones-read.md` §3; fixed a
 - **What would settle it:** a probe that counts, over a real POV demo's frames, bones with no use flags that the draw
   reads (expected zero). Not run.
 
-## B617 — bone flex drivers (`mstudioboneflexdriver_t`) are not implemented — OPEN, content check first
+## B617 — bone flex drivers (`mstudioboneflexdriver_t`) are not implemented — CLOSED 2026-12-27: no shipped model has one
+
+*Measured* 2026-12-27, the content check asked for below: of the 16,928 models in `tf2_misc` and `hl2_misc`, 14,561 have the second header and **none declares a bone flex driver**
+(`m_nBoneFlexDriverCount`, 24 bytes into `studiohdr2_t`). No model is known to declare any, so the control is its neighbor in the same header: `linearboneindex`, 8 bytes before, is set in 6,763 of them.
+`C_BaseFlex::BuildTransformations`' loop therefore runs no times on anything TF2 ships. Reopen for a community model that has one.
+
+**The entry as filed:**
 
 **Evidence class: read from published source (Valve) and from our tree (absence); whether it matters is *not measured*.**
 Filed from P4 of `docs/measurements/2026-10-31-setup-bones-read.md` §3.

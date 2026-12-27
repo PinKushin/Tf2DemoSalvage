@@ -367,8 +367,24 @@ public static class StudioIkRules
             return false;
         }
 
-        ReadOnlySpan<byte> track = bytes[(int)start..];
+        Decompressed(bytes[(int)start..], frame, fraction, out position, out rotation);
 
+        return true;
+    }
+
+    /// <summary><c>CalcDecompressedAnimation</c> over one <c>mstudiocompressedikerror_t</c>: a rule's error, or a local hierarchy's track (B1077).</summary>
+    /// <param name="track">The bytes from the structure's own start.</param>
+    /// <param name="frame">Which frame of the track; one before its first reads the first.</param>
+    /// <param name="fraction">How far past that frame.</param>
+    /// <param name="position">The position.</param>
+    /// <param name="rotation">The rotation.</param>
+    internal static void Decompressed(
+        ReadOnlySpan<byte> track,
+        int frame,
+        float fraction,
+        out (float X, float Y, float Z) position,
+        out (float X, float Y, float Z, float W) rotation)
+    {
         int clamped = Math.Max(0, frame);
 
         if (fraction > 0.0001f)
@@ -396,7 +412,7 @@ public static class StudioIkRules
                     : StudioAnimation.FromEulerRadians(firstPitch, firstYaw, firstRoll);
 #pragma warning restore S1244
 
-            return true;
+            return;
         }
 
         position = (
@@ -404,12 +420,10 @@ public static class StudioIkRules
 
         rotation = StudioAnimation.FromEulerRadians(
             Channel(track, 3, clamped), Channel(track, 4, clamped), Channel(track, 5, clamped));
-
-        return true;
     }
 
     /// <summary>Bytes per <c>mstudiocompressedikerror_t</c>: six scales then six offsets.</summary>
-    private const int CompressedErrorStride = 36;
+    internal const int CompressedErrorStride = 36;
 
     /// <summary>Where a channel's offset table sits within the compressed error.</summary>
     private const int CompressedErrorTableOffset = 24;

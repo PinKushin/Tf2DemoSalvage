@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -27,11 +26,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// </remarks>
 public sealed class BrushEntityWiringTests
 {
-    private static string GamePath => GameInstall.Require();
-
-    private static string MapPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Tf2DemoSalvage", "maps", "cp_process_f12.bsp");
+    private const string Map = "cp_process_f12";
 
     [Test]
     public void BrushModels_AMovingGateOnProcess_IsCompiledWhereTheDemoSaysItRests()
@@ -49,13 +44,7 @@ public sealed class BrushEntityWiringTests
         //
         // The models lump answers it directly, and the answer decides whether BrushModels is right
         // to keep vertices as stored.
-        if (!File.Exists(MapPath))
-        {
-            Assert.Ignore("cp_process_f12.bsp is not on this machine.");
-            return;
-        }
-
-        IReadOnlyList<BspModel> models = BspModels.Read(File.ReadAllBytes(MapPath));
+        IReadOnlyList<BspModel> models = BspModels.Read(MapCache.Bytes(Map));
 
         List<string> bounds = [];
 
@@ -101,13 +90,7 @@ public sealed class BrushEntityWiringTests
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void BrushModels_ARealMapsBrushEntities_ReachTheEntityModelTable()
     {
-        if (!Directory.Exists(GamePath) || !File.Exists(MapPath))
-        {
-            Assert.Ignore("cp_process_f12.bsp or the TF2 install is not on this machine.");
-            return;
-        }
-
-        byte[] bytes = File.ReadAllBytes(MapPath);
+        byte[] bytes = MapCache.Bytes(Map);
 
         IReadOnlyList<BspModel> models = BspModels.Read(bytes);
         IReadOnlyList<BspSurface> surfaces = BspSurfaces.Read(bytes);
@@ -139,13 +122,7 @@ public sealed class BrushEntityWiringTests
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void BrushEntities_TheWorldModel_IsExcluded()
     {
-        if (!Directory.Exists(GamePath) || !File.Exists(MapPath))
-        {
-            Assert.Ignore("cp_process_f12.bsp or the TF2 install is not on this machine.");
-            return;
-        }
-
-        byte[] bytes = File.ReadAllBytes(MapPath);
+        byte[] bytes = MapCache.Bytes(Map);
 
         MapAssets assets = MapAssets.Load(
             bytes,

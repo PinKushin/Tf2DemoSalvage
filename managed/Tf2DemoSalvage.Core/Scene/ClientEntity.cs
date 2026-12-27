@@ -870,6 +870,13 @@ public sealed class ClientEntity
     /// <summary>`m_iParentAttachment`.</summary>
     public int ParentAttachment { get; set; }
 
+    /// <summary>
+    /// Where the parent's attachment stands in the world, twelve floats as `matrix3x4_t`, for a brush hung from one: what
+    /// `pMoveParent->GetAttachment( m_iParentAttachment )` answered as this frame was simulated
+    /// (<see cref="ClientEntityList.PlaceOnAttachments"/>, B942). Null for none, where the parent's own frame carries it.
+    /// </summary>
+    internal float[]? AttachmentFrame { get; set; }
+
     /// <summary>`m_ubInterpolationFrame`, bumped by the server for a frame that must not interpolate (`EF_NOINTERP`).</summary>
     public byte InterpolationFrame { get; set; }
 
@@ -1275,8 +1282,8 @@ public sealed class ClientEntity
     /// <returns>The absolute angles.</returns>
     /// <remarks>
     /// `GetParentToWorldTransform` (`:4320-4343`) reads an attachment through `GetAttachment`, which needs the parent's
-    /// bones; the host has none, so it takes the function's own fall-through to the parent's `EntityToWorldTransform()`
-    /// (B936). The origin is not carried because no reader of this needs it. `MoveToAimEnt` reads `GetAimEntOrigin`, whose
+    /// bones. A brush's is kept each frame (<see cref="AttachmentFrame"/>, B942); any other entity's is not asked for here, so
+    /// it takes the function's own fall-through to the parent's `EntityToWorldTransform()` (B936). The origin is not carried because no reader of this needs it. `MoveToAimEnt` reads `GetAimEntOrigin`, whose
     /// base gives the parent's abs angles; `C_BaseAnimating`'s override (`c_baseanimating.cpp:5986-6000`) gives
     /// `GetRenderAngles` under `EF_BONEMERGE_FASTCULL` and the bone-merge cache's follow bone otherwise, and is not
     /// ported (B936, open).
@@ -1313,7 +1320,9 @@ public sealed class ClientEntity
 
         Span<float> local = stackalloc float[ValveMatrix.Length];
         ValveMatrix.AngleMatrix(Angles[0], Angles[1], Angles[2], local);
+        AttachmentFrame?.CopyTo(parentFrame);
         ValveMatrix.ConcatTransforms(parentFrame, local, frame);
+        (frame[3], frame[7], frame[11]) = (0f, 0f, 0f);
         return Angles[0] == 0f && Angles[1] == 0f && Angles[2] == 0f && ParentAttachment == 0
             ? parentAngles
             : ValveMatrix.MatrixAngles(frame);
@@ -1324,8 +1333,8 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `GetAbsOrigin()`: `CalcAbsolutePosition` (`c_baseentity.cpp:4350-4427`) for the place, beside
-    /// <see cref="EntityToWorld"/>'s rotation and with its two limits: an attachment answers the parent's own frame, and a
-    /// looping chain ends.
+    /// <see cref="EntityToWorld"/>'s rotation and with its two limits: an attachment is a brush's alone
+    /// (<see cref="AttachmentFrame"/>), and a looping chain ends.
     /// </summary>
     public (float X, float Y, float Z) AbsOrigin => AbsOriginWithin(MaximumParents);
 
@@ -1348,7 +1357,16 @@ public sealed class ClientEntity
         }
 
         Span<float> frame = stackalloc float[ValveMatrix.Length];
-        parent.EntityToWorld(frame);
+        if (AttachmentFrame is { } attachment)
+        {
+            attachment.CopyTo(frame);
+            (x, y, z) = (frame[3], frame[7], frame[11]);
+        }
+        else
+        {
+            parent.EntityToWorld(frame);
+        }
+
         return (
             x + (frame[0] * Origin[0]) + (frame[1] * Origin[1]) + (frame[2] * Origin[2]),
             y + (frame[4] * Origin[0]) + (frame[5] * Origin[1]) + (frame[6] * Origin[2]),

@@ -1407,6 +1407,42 @@ public sealed class EyeShaderRenderTests
     }
 
     /// <remarks>
+    /// **They know no water fog factor** (B781 review): `result.a = baseSample.a` (`eyes_ps2x.fxc:58`, `teeth_ps2x.fxc:43`), where the world's and the
+    /// models' shaders write it to alpha in the same view. In the main view it is the depth, past the range here, so one.
+    /// </remarks>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void DrawModelPose_AFaceInARefractionView_LeavesItsOwnAlpha(bool teeth)
+    {
+        using OffscreenTarget? target = Target();
+
+        if (target is null)
+        {
+            return;
+        }
+
+        Face(null);
+        int own = target.AlphaAt(Centre, Centre + 8);
+
+        // A quarter at the most, and the target is cleared to one.
+        Face(new VolumeFog(HeightFog: true, FogZ: 0f, Color: (1f, 1f, 1f), Start: 0f, End: 1200f, MaxDensity: 1f));
+        target.AlphaAt(Centre, Centre + 8).ShouldBe(own);
+        own.ShouldBeGreaterThan(128, "the control: a texel's alpha no factor here reaches");
+
+        void Face(VolumeFog? fog)
+        {
+            if (teeth)
+            {
+                Draw(target, Teeth(halfLambert: false), null, heightFog: fog);
+            }
+            else
+            {
+                Draw(target, Eyes(), new((0f, Far, -Far), (0f, 0f, 1f), (1f / 1024f, 0f, 0f, 0.875f), (0f, -1f, 0f, 0.5f), (0f, -1f, 0f), 0.5f), heightFog: fog);
+            }
+        }
+    }
+
+    /// <remarks>
     /// **A Teeth material with a `$bumpmap` lights per pixel** (B725 open 4, `teeth_bump`): `teeth.cpp:88`, `:101-137`,
     /// `:228-257` choose `teeth_bump_vs20`/`teeth_bump_ps20b`, whose pixel shader takes the normal from the bump map in the
     /// tangent frame (`teeth_bump_ps2x.fxc:65-67`) and lights it with `PixelShaderDoLighting( …, bHalfLambert = true )`
