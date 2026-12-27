@@ -11147,56 +11147,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     }
 
     /// <summary>Compiles one entry point of the world shader.</summary>
-    /// <remarks>
-    /// **The source is converted to bytes first, and that is not incidental.** Passing a C# string
-    /// through <c>GetPinnableReference</c> hands the compiler UTF-16: it reads 's', then a zero
-    /// byte, and stops. The message is
-    /// <c>(1,1): error X3000: unrecognized identifier 's'</c> — a complaint about the first letter
-    /// of the first word, which reads like a broken shader rather than a broken encoding.
-    /// </remarks>
     private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entry, string profile) =>
-        CompileSource(compiler, ShaderSource, entry, profile);
-
-    /// <summary>Compiles one entry point of a given source.</summary>
-    /// <remarks>A different name, not an overload: a test finds <c>Compile</c> by reflection, by name alone.</remarks>
-    private static ComPtr<ID3D10Blob> CompileSource(D3DCompiler compiler, string shaderText, string entry, string profile)
-    {
-        ComPtr<ID3D10Blob> bytecode = default;
-        ComPtr<ID3D10Blob> errors = default;
-
-        byte[] source = System.Text.Encoding.ASCII.GetBytes(shaderText);
-
-        fixed (byte* text = source)
-        {
-            int result = compiler.Compile(
-                text,
-                (nuint)source.Length,
-                (byte*)null,
-                null,
-                ref Unsafe.NullRef<ID3DInclude>(),
-                entry,
-                profile,
-                0,
-                0,
-                ref bytecode,
-                ref errors);
-
-            if (result < 0)
-            {
-                // The compiler's own message, not just an HRESULT: it names the line and the
-                // reason, and losing that turns a typo into a hex code.
-                string message = errors.Handle is not null
-                    ? SilkMarshal.PtrToString((nint)errors.GetBufferPointer()) ?? "no detail"
-                    : "no detail";
-
-                errors.Dispose();
-
-                throw new InvalidOperationException(
-                    $"Compiling {entry} ({profile}) failed: {message}");
-            }
-        }
-
-        errors.Dispose();
-        return bytecode;
-    }
+        ShaderBytecode.Of(compiler, ShaderSource, entry, profile);
 }

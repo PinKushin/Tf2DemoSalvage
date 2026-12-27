@@ -151,7 +151,8 @@ public sealed class WeaponEnvmapProbe
             "models/weapons/c_models/c_shotgun/c_shotgun.mdl",
             "models/weapons/c_models/c_scout_arms.mdl",
             "models/weapons/c_models/c_soldier_arms.mdl",
-        ]);
+        ],
+        mapName: MapCache.DefaultMap);
 
         for (int index = 0; index < assets.Materials.Count; index++)
         {

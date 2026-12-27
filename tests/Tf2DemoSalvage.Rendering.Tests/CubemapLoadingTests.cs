@@ -85,7 +85,7 @@ public sealed class CubemapLoadingTests
         //
         // Loaded WITH the model, because a map's own material table does not contain a prop's
         // materials; those are appended when the model is registered.
-        MapAssets assets = MapCache.Load(entityModels: [CapturePoint]);
+        MapAssets assets = MapCache.Load(entityModels: [CapturePoint], mapName: MapCache.DefaultMap);
 
         int local = assets.LocalReflections.Count(shading => shading is not null);
 
@@ -137,7 +137,7 @@ public sealed class CubemapLoadingTests
         // **The wiring half of `ModelEnvMapTintConformanceTests` (B521).** cp_process_f12's ceiling lamps are this
         // model; its material is VertexLitGeneric, no $phong, `$envmaptint "[.2 .2 .2]"`, and the engine sends that
         // through GetLinearVecValue (vertexlitgeneric_dx9_helper.cpp:1096, commandbuilder.h:285). Carried raw, the
-        // lamp's rim drew a reflection about seven times TF2's.
+        // lamp's rim drew a reflection about seven times TF2's. The model alone is asked here, behind any map.
         MapAssets assets = MapCache.Load(entityModels: ["models/props_2fort/groundlight002.mdl"]);
 
         int index = Enumerable.Range(0, assets.Materials.Count)
@@ -159,7 +159,7 @@ public sealed class CubemapLoadingTests
         //
         // Named rather than counted, because "some material is masked" would pass with the capture
         // point still shining uniformly, which is the object this was built for.
-        MapAssets assets = MapCache.Load(entityModels: [CapturePoint]);
+        MapAssets assets = MapCache.Load(entityModels: [CapturePoint], mapName: MapCache.DefaultMap);
 
         string[] masked =
         [

@@ -330,7 +330,7 @@ public sealed unsafe class BloomRenderer : IDisposable
     /// <summary>Compiles one vertex shader out of an HLSL source.</summary>
     internal static ComPtr<ID3D11VertexShader> Vertex(ComPtr<ID3D11Device> device, D3DCompiler compiler, string hlsl, string entry)
     {
-        ComPtr<ID3D10Blob> code = Compile(compiler, hlsl, entry, "vs_5_0");
+        ComPtr<ID3D10Blob> code = ShaderBytecode.Of(compiler, hlsl, entry, "vs_5_0");
         ComPtr<ID3D11VertexShader> shader = default;
         SilkMarshal.ThrowHResult(device.CreateVertexShader(
             code.GetBufferPointer(), code.GetBufferSize(), ref Unsafe.NullRef<ID3D11ClassLinkage>(), ref shader));
@@ -341,35 +341,12 @@ public sealed unsafe class BloomRenderer : IDisposable
     /// <summary>Compiles one pixel shader out of an HLSL source.</summary>
     internal static ComPtr<ID3D11PixelShader> Pixel(ComPtr<ID3D11Device> device, D3DCompiler compiler, string hlsl, string entry)
     {
-        ComPtr<ID3D10Blob> code = Compile(compiler, hlsl, entry, "ps_5_0");
+        ComPtr<ID3D10Blob> code = ShaderBytecode.Of(compiler, hlsl, entry, "ps_5_0");
         ComPtr<ID3D11PixelShader> shader = default;
         SilkMarshal.ThrowHResult(device.CreatePixelShader(
             code.GetBufferPointer(), code.GetBufferSize(), ref Unsafe.NullRef<ID3D11ClassLinkage>(), ref shader));
         code.Dispose();
         return shader;
-    }
-
-    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string hlsl, string entry, string profile)
-    {
-        byte[] source = System.Text.Encoding.ASCII.GetBytes(hlsl);
-        ComPtr<ID3D10Blob> code = default;
-        ComPtr<ID3D10Blob> errors = default;
-
-        fixed (byte* text = source)
-        {
-            int result = compiler.Compile(
-                text, (nuint)source.Length, "bloom", null, ref Unsafe.NullRef<ID3DInclude>(), entry, profile, 0, 0, ref code, ref errors);
-
-            if (result < 0)
-            {
-                string message = errors.Handle is null ? $"0x{result:X8}" : SilkMarshal.PtrToString((nint)errors.GetBufferPointer()) ?? string.Empty;
-                errors.Dispose();
-                throw new InvalidOperationException($"post-processing shader {entry}: {message}");
-            }
-        }
-
-        errors.Dispose();
-        return code;
     }
 
     /// <inheritdoc/>

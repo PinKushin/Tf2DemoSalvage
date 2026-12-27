@@ -1451,8 +1451,60 @@ public sealed class MapAssets
     /// <summary><see cref="ReleaseUploaded"/>, under the late load's gate.</summary>
     private void ReleaseUnderGate()
     {
-        static MapTexture? Bare(MapTexture? texture) =>
-            texture is { } present ? present with { Image = TextureImage.None } : null;
+        EachImage(static _ => TextureImage.None);
+
+        // The table and the animated frames a later model appends to hold the same images (D283 group D); the device has
+        // them too, and a later load uploads only a file not already in AnimatedDetails.
+        Table?.ReleaseImages();
+
+        if (LiveAnimatedDetails is { } live)
+        {
+            foreach (string key in live.Keys)
+            {
+                live[key] = [.. live[key].Select(static frame => frame with { Image = TextureImage.None })];
+            }
+        }
+
+        Released = true;
+    }
+
+    /// <summary>
+    /// Reads the images of the materials' lists from their files now and keeps them, where an upload reads each as the device takes it and lets it go
+    /// (B968); the sky's, the particles', the sprites' and the compositors' stay in theirs. For the render tests, which give one level to many devices: each read all of them anew, one device at a time.
+    /// </summary>
+    internal void HoldImages()
+    {
+        lock (_lateGate)
+        {
+            // Materials that name one file hold one image, by which the device shares the texture (`WorldRenderer.Sharing`).
+            Dictionary<object, TextureImage> read = new(ReferenceEqualityComparer.Instance);
+
+            EachImage(image =>
+            {
+                if (read.TryGetValue(image.Levels, out TextureImage held))
+                {
+                    return held;
+                }
+
+                try
+                {
+                    return read[image.Levels] = image.Loaded();
+                }
+                catch (Exception failure) when (failure is IOException or InvalidDataException)
+                {
+                    // Left in its file, for the upload to answer as it does.
+                    Core.Diagnostics.DecodeLog.Lost("assets", "a texture's file could not be read to be held", failure);
+                    return image;
+                }
+            });
+        }
+    }
+
+    /// <summary>Puts another image in the place of each the lists hold, under the late load's gate.</summary>
+    private void EachImage(Func<TextureImage, TextureImage> of)
+    {
+        MapTexture? Bare(MapTexture? texture) =>
+            texture is { } present ? present with { Image = of(present.Image) } : null;
 
         Textures = [.. Textures.Select(Bare)];
         BlendTextures = [.. BlendTextures.Select(Bare)];
@@ -1467,19 +1519,6 @@ public sealed class MapAssets
         Cubemaps = [.. Cubemaps.Select(cubemap => cubemap is { } present
             ? present with { Faces = [.. present.Faces.Select(face => Bare(face)!.Value)] }
             : (MapCubemap?)null)];
-
-        // The table and the animated frames a later model appends to hold the same images (D283 group D); the device has
-        // them too, and a later load uploads only a file not already in AnimatedDetails.
-        Table?.ReleaseImages();
-
-        if (LiveAnimatedDetails is { } live)
-        {
-            foreach (string key in live.Keys)
-            {
-                live[key] = [.. live[key].Select(frame => Bare(frame)!.Value)];
-            }
-        }
-        Released = true;
     }
 
     /// <summary>The baked reflection for each material, null for those without one.</summary>

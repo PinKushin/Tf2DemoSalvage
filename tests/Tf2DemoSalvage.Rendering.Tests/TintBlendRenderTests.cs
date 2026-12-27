@@ -136,7 +136,8 @@ public sealed class TintBlendRenderTests
                 "models/workshop/player/items/all_class/hwn2019_horrible_horns/hwn2019_horrible_horns_scout.mdl",
                 "models/player/items/scout/bit_trippers_scout.mdl",
                 "models/player/scout.mdl",
-            ]);
+            ],
+            mapName: MapCache.DefaultMap);
         }
     }
 }
