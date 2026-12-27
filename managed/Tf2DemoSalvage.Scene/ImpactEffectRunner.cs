@@ -230,7 +230,7 @@ public sealed class ImpactEffectRunner
         }
     }
 
-    /// <summary>Every held effect into one view's renderables (B734); see <see cref="ImpactRenderables.Add"/>.</summary>
+    /// <summary>Every held effect into one view's renderables (B734); see <see cref="ImpactRenderables"/>.</summary>
     /// <param name="into">The view's renderables.</param>
     /// <param name="eye">The view's origin.</param>
     /// <param name="forward">Its forward.</param>

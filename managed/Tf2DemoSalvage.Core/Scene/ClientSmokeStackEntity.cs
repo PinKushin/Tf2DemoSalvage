@@ -49,10 +49,9 @@ public readonly record struct ParticleLight(Vector3 Position, Vector3 Color, flo
 /// **Interpolated: it goes on out of view.** The engine stops one that was not drawn the frame before, from five seconds after it was made (`:288-296`,
 /// `:325`, `:449`), and it goes on from there when seen again. What a view drew is not the demo's, and a stack that stood still looks like
 /// one that did not.
-///
 /// </remarks>
 /// <param name="index">The entity's index, which seeds its rolls.</param>
-public sealed class ClientSmokeStack(int index)
+public sealed class ClientSmokeStackEntity(int index)
 {
     /// <summary>The server class.</summary>
     public const string ClassName = "CSmokeStack";
@@ -147,7 +146,7 @@ public sealed class ClientSmokeStack(int index)
         if (created)
         {
             // Not again when the rate changes (`:270`).
-            _spawner.Init(_rate);
+            _spawner = new TimedEvent(_rate);
         }
 
         InverseLifetime = _speed / _jetLength;

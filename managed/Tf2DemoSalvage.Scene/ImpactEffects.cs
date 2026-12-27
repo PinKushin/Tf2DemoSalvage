@@ -64,12 +64,12 @@ public static class ImpactEffects
         return entities
             .Select(static entity => entity.ClassName switch
             {
-                ClientSmokeStack.MapClassName => entity.TryGetValue("SmokeMaterial", out string named) ? named : "particle/SmokeStack.vmt",
+                ClientSmokeStackEntity.MapClassName => entity.TryGetValue("SmokeMaterial", out string named) ? named : "particle/SmokeStack.vmt",
                 ClientSmokeVolume.MapClassName => entity.TryGetValue("Material", out string named) ? named : null,
                 _ => null,
             })
             .OfType<string>()
-            .Select(ClientSmokeStack.MaterialOf)
+            .Select(ClientSmokeStackEntity.MaterialOf)
             .Distinct(StringComparer.OrdinalIgnoreCase);
     }
 

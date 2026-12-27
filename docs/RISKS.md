@@ -52109,7 +52109,7 @@ client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `I
 - *Material* (*measured*): 315 of the 369, all on `cp_egypt_final`, `koth_lakeside_final` and `arena_perks`, are 24 to 32 units tall and orange:
   torches, on `particle/smokesprites_0001`, `UnlitGeneric`. The other 54 use `particle/SmokeStack`, whose shader is `ParticleSphere`.
 
-**Built.** `ClientFuncDust` and `ClientSmokeStack` in Core, one on its entity as `ClientLightGlow` is: received by `ClientEntityPackets`, stepped by
+**Built.** `ClientFuncDust` and `ClientSmokeStackEntity` in Core, one on its entity as `ClientLightGlow` is: received by `ClientEntityPackets`, stepped by
 `PerformThinkFunctions` and `ClientEntityList.SimulateMapParticles` in the host's frame. A checkpoint copies them with the entity (D270), and
 `rand()` is the host's own (`ClientEntityList.Rand`). Drawn by `ImpactDraw.Dust` and `Smoke` through `ImpactRenderables`, in every view.
 

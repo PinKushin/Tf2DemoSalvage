@@ -71,7 +71,7 @@ public sealed class SmokeStackDrawConformanceTests
         At(new Vector3(100f, 0f, 50f), 0f).SecondU.ShouldBe(0f);
     }
 
-    private static List<DetailSpriteVertex> Drawn(ClientSmokeStack stack, bool sphere)
+    private static List<DetailSpriteVertex> Drawn(ClientSmokeStackEntity stack, bool sphere)
     {
         List<DetailSpriteVertex> corners = [];
 
@@ -81,11 +81,11 @@ public sealed class SmokeStackDrawConformanceTests
     }
 
     /// <summary>A stack 100 units off whose one puff, of a speed near none, is this old; a directional light of this intensity at the eye.</summary>
-    private static ClientSmokeStack Stack(float age, float intensity = 0f)
+    private static ClientSmokeStackEntity Stack(float age, float intensity = 0f)
     {
         ClientEntityList list = new(_ => true);
         EntityStateTable table = new(EntityBaselines.None);
-        table.SetClassName(1, ClientSmokeStack.ClassName);
+        table.SetClassName(1, ClientSmokeStackEntity.ClassName);
         DecodedEntity made = new(41, 1, 3, EntityUpdateType.Enter,
         [
             Float(0, "m_Speed", 0.001f),
@@ -115,6 +115,6 @@ public sealed class SmokeStackDrawConformanceTests
 
     private static DecodedProperty Float(int index, string name, float value) => Of(index, name, PropertyValue.FromFloat(value), SendPropType.Float);
 
-    private static DecodedProperty Of(int index, string name, PropertyValue value, SendPropType type, string table = ClientSmokeStack.Table) =>
+    private static DecodedProperty Of(int index, string name, PropertyValue value, SendPropType type, string table = ClientSmokeStackEntity.Table) =>
         new(index, new FlatProperty(new SendProperty(type, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), value);
 }

@@ -128,7 +128,7 @@ public sealed class ClientFuncDust
         }
 
         // Any packet that names it makes the next mote due at once.
-        _spawner.Init(_spawnRate);
+        _spawner = new TimedEvent(_spawnRate);
     }
 
     /// <summary>`ClientThink`, every frame from its creation.</summary>

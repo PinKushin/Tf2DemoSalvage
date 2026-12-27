@@ -29,7 +29,7 @@ public sealed class ParticleSphereRenderTests
 
         StripPicture.Draw(target, Identity, MapCache.Effects(), [Puff((byte)cover, 0.4f, alpha, way: 1f, light: 0f)]);
 
-        ((int)target.PixelAt(Size / 2, Size / 2).Red).ShouldBeInRange(stored - 2, stored + 2);
+        target.PixelAt(Size / 2, Size / 2).Red.ShouldBeInRange(stored - 2, stored + 2);
     }
 
     /// <summary>A map facing the eye, `( 0.5, 0.5, 1 )`: lit whole from the eye's side, by nothing from behind, by half from beside.</summary>
@@ -43,7 +43,7 @@ public sealed class ParticleSphereRenderTests
 
         StripPicture.Draw(target, Identity, MapCache.Effects(), [Puff(255, 0.2f, 1f, way, light: 0.3f)]);
 
-        ((int)target.PixelAt(Size / 2, Size / 2).Red).ShouldBeInRange(stored - 2, stored + 2);
+        target.PixelAt(Size / 2, Size / 2).Red.ShouldBeInRange(stored - 2, stored + 2);
     }
 
     /// <summary>`TONEMAP_SCALE_LINEAR` on what it writes as stored: half the scale is half the stored value, the light's share too.</summary>
@@ -57,7 +57,7 @@ public sealed class ParticleSphereRenderTests
         target.ToneMapScale = 0.5f;
         target.DrawSprites(Puff(255, 0.2f, 1f, way: 1f, light: 0.3f), Identity);
 
-        ((int)target.PixelAt(Size / 2, Size / 2).Red).ShouldBeInRange(62, 66);
+        target.PixelAt(Size / 2, Size / 2).Red.ShouldBeInRange(62, 66);
     }
 
     /// <summary>A quad over the whole target of one texel, `( 0.5, 0.5, 1 )` with this alpha.</summary>

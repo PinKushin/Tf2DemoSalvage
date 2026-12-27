@@ -133,7 +133,7 @@ public static class ImpactDraw
     /// **Farthest first**, which the engine's list only nears: it moves each a step a draw and sorts into 32 buckets on a draw in nine
     /// (`particlemgr.cpp:335`, `particle_iterators.h:158-187`), by its client's own random numbers. *Interpolated*: the order that comes to.
     /// </remarks>
-    public static void Dust(
+    internal static void Dust(
         ClientFuncDust dust, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha, List<DetailSpriteVertex> into)
     {
         ArgumentNullException.ThrowIfNull(dust);
@@ -195,8 +195,8 @@ public static class ImpactDraw
     /// </code>
     /// Farthest first, as <see cref="Dust"/>. *Not carried*: the round to a 255th of a lit color, a 510th at most.
     /// </remarks>
-    public static void Smoke(
-        ClientSmokeStack stack, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha, bool sphere,
+    internal static void Smoke(
+        ClientSmokeStackEntity stack, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha, bool sphere,
         List<DetailSpriteVertex> into)
     {
         ArgumentNullException.ThrowIfNull(stack);
@@ -309,7 +309,7 @@ public static class ImpactDraw
     /// </code>
     /// **Never sorted**: its sort key is 1 for every puff (`:526`), so they stay as they were put in the list, the last made first.
     /// </remarks>
-    public static void Volume(
+    internal static void Volume(
         ClientSmokeVolume volume, IReadOnlyList<SmokeCell> cells, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha,
         List<DetailSpriteVertex> into)
     {

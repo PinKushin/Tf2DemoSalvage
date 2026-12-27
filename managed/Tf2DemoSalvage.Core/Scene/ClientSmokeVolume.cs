@@ -103,7 +103,7 @@ public sealed class ClientSmokeVolume
         static Vector3 Part((byte Red, byte Green, byte Blue) color) => new Vector3(color.Red, color.Green, color.Blue) / 255f;
 
         Colors = (Part(SunFeed.Color32(state.Integer($"{Table}.m_Color1"))), Part(SunFeed.Color32(state.Integer($"{Table}.m_Color2"))));
-        Material = state.Text($"{Table}.m_MaterialName") is { Length: > 0 } named ? ClientSmokeStack.MaterialOf(named) : null;
+        Material = state.Text($"{Table}.m_MaterialName") is { Length: > 0 } named ? ClientSmokeStackEntity.MaterialOf(named) : null;
         Radius = Number("m_ParticleDrawWidth") * 0.5f;
         _spacing = Number("m_ParticleSpacingDistance");
         _rampSpeed = Number("m_DensityRampSpeed");

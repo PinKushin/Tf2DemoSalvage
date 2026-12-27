@@ -108,7 +108,7 @@ public sealed class ClientWindConformanceTests
             Of(3, "m_LifetimeMax", PropertyValue.FromInt(9), SendPropType.Int, ClientFuncDust.Table),
         ]));
         table.TryGet(60, out EntityState? state).ShouldBeTrue();
-        dust.Receive(state!, "*1");
+        dust.Receive(state, "*1");
         dust.DataChanged(list, created: true);
         dust.Think(list, 0.015f);
         dust.Simulate(0.0625f, new Vector3(20f, -2f, 0f));

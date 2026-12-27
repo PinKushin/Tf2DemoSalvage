@@ -173,7 +173,7 @@ public sealed class ImpactRenderables
     /// <param name="sphere">Whether its material's shader is `ParticleSphere`.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public void Add(
-        ClientSmokeStack stack,
+        ClientSmokeStackEntity stack,
         Vector3 eye,
         Vector3 forward,
         Vector3 right,

@@ -8,8 +8,8 @@ using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
-/// <summary>`C_SmokeStack` (`c_smokestack.cpp:207-501`), from the packet to its puffs a frame on (B990); the engine is quoted in <see cref="ClientSmokeStack"/>.</summary>
-public sealed class ClientSmokeStackConformanceTests
+/// <summary>`C_SmokeStack` (`c_smokestack.cpp:207-501`), from the packet to its puffs a frame on (B990); the engine is quoted in <see cref="ClientSmokeStackEntity"/>.</summary>
+public sealed class ClientSmokeStackEntityConformanceTests
 {
     private const int Stack = 41;
     private static readonly ClientFrameClock Clock = new(10f, 0.1f, 10f);
@@ -39,6 +39,19 @@ public sealed class ClientSmokeStackConformanceTests
         puff.Roll.ShouldBeInRange(-90f, 90f);
         (puff.Lifetime, puff.Angle).ShouldBe((0f, 0f));
         list.RandState.ShouldBe(stream.RandState, "the roll is the other stream's");
+    }
+
+    /// <summary>A rate of 0 is the one puff due at once (`timedevent.h:25-69`); one that would never end the engine's loop ends (above Valve).</summary>
+    [TestCase(0f, 1)]
+    [TestCase(-10f, 1)]
+    [TestCase(float.PositiveInfinity, 2048)]
+    public void Update_ARateWithNoEnd_Ends(float rate, int puffs)
+    {
+        ClientEntityList list = Made(rate);
+
+        list.SimulateMapParticles(0.0625f);
+
+        Smoke(list).Puffs.Count.ShouldBe(puffs);
     }
 
     /// <summary>`pos += v·dt + a·dt²/2`, `v += a·dt`, `angle += roll·dt` (`:478-487`), a puff made this frame too.</summary>
@@ -93,7 +106,7 @@ public sealed class ClientSmokeStackConformanceTests
     [Test]
     public void Receive_ItsFields_AreItsMaterialAndColor()
     {
-        ClientSmokeStack smoke = Smoke(Made());
+        ClientSmokeStackEntity smoke = Smoke(Made());
 
         smoke.Material.ShouldBe("particle/smokesprites_0001");
         smoke.Color.ShouldBe(((byte)0xFA, (byte)0xC8, (byte)0x85, (byte)0xFF));
@@ -103,7 +116,7 @@ public sealed class ClientSmokeStackConformanceTests
 
     [TestCase("particle/SmokeStack.vmt", "particle/SmokeStack")]
     [TestCase("particle/smokesprites_0001", "particle/smokesprites_0001")]
-    public void MaterialOf_AName_IsWithoutItsExtension(string named, string material) => ClientSmokeStack.MaterialOf(named).ShouldBe(material);
+    public void MaterialOf_AName_IsWithoutItsExtension(string named, string material) => ClientSmokeStackEntity.MaterialOf(named).ShouldBe(material);
 
     /// <summary>A checkpoint's copy goes on as the original does, its rolls too (D270).</summary>
     [Test]
@@ -130,7 +143,7 @@ public sealed class ClientSmokeStackConformanceTests
         }
     }
 
-    private static ClientSmokeStack Smoke(ClientEntityList list) => list.Get(Stack)!.SmokeStack.ShouldNotBeNull();
+    private static ClientSmokeStackEntity Smoke(ClientEntityList list) => list.Get(Stack)!.SmokeStack.ShouldNotBeNull();
 
     private static ClientEntityList Made(float rate = 10f, float twist = 0f)
     {
@@ -146,7 +159,7 @@ public sealed class ClientSmokeStackConformanceTests
         ModelPrecache models = new();
         models.Replace([new StringTableEntry(9, "particle/smokesprites_0001.vmt", [])]);
         EntityStateTable table = new(EntityBaselines.None);
-        table.SetClassName(1, ClientSmokeStack.ClassName);
+        table.SetClassName(1, ClientSmokeStackEntity.ClassName);
 
         return (list, new ClientEntityPackets(list, _ => false, models: models, protocol: 24), table);
     }
@@ -185,6 +198,6 @@ public sealed class ClientSmokeStackConformanceTests
 
     private static DecodedProperty Float(int index, string name, float value) => Of(index, name, PropertyValue.FromFloat(value), SendPropType.Float);
 
-    private static DecodedProperty Of(int index, string name, PropertyValue value, SendPropType type, string table = ClientSmokeStack.Table) =>
+    private static DecodedProperty Of(int index, string name, PropertyValue value, SendPropType type, string table = ClientSmokeStackEntity.Table) =>
         new(index, new FlatProperty(new SendProperty(type, name, 0, string.Empty, 0f, 0f, 32, 0), table, null), value);
 }
