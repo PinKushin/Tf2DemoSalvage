@@ -206,8 +206,9 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         }
 
         // DepthFeathering (common_ps_fxc.h:769-816). "as the sprite approaches the edge of our compressed depth space, the math stops working".
-        // A rope's screen position is all zeros, so its own depth is 0 and its lookup is at 0 / 0: the first texel, by Direct3D 9's rule that nothing
-        // times anything is nothing (interpolated; the shader leaves it to the card). So a rope fades all at once, by how near the first texel's scene is.
+        // A rope's screen position is all zeros, so its own depth is 0 and its lookup is at 0 / 0. **Where that looks is not known**: 0 times one over 0 is
+        // no number, and what a card samples there is its own affair. The first texel is a guess (B1081), so a rope fades here all at once, by how near
+        // the scene is in the picture's corner.
         float Feathered(VsOut input)
         {
             [branch]

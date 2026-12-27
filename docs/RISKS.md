@@ -43835,7 +43835,8 @@ device.
 ## B781 — no draw writes its depth into destination alpha, where TF2's main view and 3D sky do for every opaque model (2026-11-20) — FIXED 2026-12-27
 
 **Ported 2026-12-27**, when B1081 gave it a reader. In the main view and its 3D sky (`WorldRenderer.DepthToAlpha`) an opaque draw leaves clip z over 192 in alpha: the world's, a model's, `Eyes`, `Teeth` and the water's.
-In a refraction view the world and the models leave the height fog's factor, as before, and eyes, teeth and water what they made themselves (`eyes_ps2x.fxc:58`, `teeth_ps2x.fxc:43`, `water_ps2x.fxc:111`).
+In a refraction view the world and the models leave the height fog's factor, as before, and eyes, teeth, water and `UnlitTwoTexture` what they made themselves (`eyes_ps2x.fxc:58`, `teeth_ps2x.fxc:43`, `water_ps2x.fxc:111`,
+`unlittwotexture_ps2x.fxc:73`). Asked for both, the world and the skin shader leave the factor and the generic model shader its depth (`lightmappedgeneric_ps2_3_x.h:570`, `skin_ps20b.fxc:377`, `vertexlit_and_unlit_generic_ps2x.fxc:502-504`).
 **What blends by its own alpha leaves the target's alone in every view**, where ours wrote it for each blended draw outside a refraction: *disassembled*, a shader's
 default is no alpha (`SetDefaultState`, shaderapidx9.dll `0x18002e770`, whose call at vtable `+0x70` is `EnableAlphaWrites( false )`), and those of materials ask with `bFullyOpaque`. So:
 - a plain additive one, `BT_ADD`, is `bFullyOpaque` too (`vertexlitgeneric_dx9_helper.cpp:449`) and *adds* its depth or its fog factor to what is there, one blend function for all four channels;
@@ -51204,7 +51205,9 @@ The reader's half of B781: smoke, flames and splashes lay in the world like card
 
 **Ported** as `SpriteAdds.Feather` (what a material asks), `SceneDepthCopy` (what is behind) and `Feathered` in the sprite shader. The frame is copied once, after the opaque things of the main view
 and only when it has cards to draw, for the depth in its alpha (B781). Its translucent things and its view model's effects fade against that copy; a reflection, a refraction, a monitor and the 3D sky have none, nor has
-anything after the water's intersection view, which marks the copy not valid (`viewrender.cpp:6098`, `:4541`). A `SpriteCard` rope fades by the scene alone (`splinecard_vsxx.fxc:62`). Tests: `SoftParticleConformanceTests`,
+the water's intersection view or anything after it, since that view marks the copy not valid (`viewrender.cpp:6098`, `:4541`). A `SpriteCard` rope fades by the scene alone (`splinecard_vsxx.fxc:62`), **and which spot of the scene is a guess**: the shader looks
+at 0 / 0, which is no number, and what a card samples there is not in any source. Here it is the picture's first texel. *What settles it*: a medigun's beam in TF2 on Direct3D 9, once with a wall less than 50 units off in the top left
+corner of the picture and once without. Tests: `SoftParticleConformanceTests`,
 `DrawAndPresent_ACardBeforeAWall_FadesInTheMainView` (the window's own renderer).
 
 *Seen* beside TF2, 2026-12-27, before B781 and so against the depth buffer: a flame at the pool of `koth_toxic` (`b1033water`, local, ticks 158 and 963) was bright down to a hard line and is dim and frays out, as TF2's is. A rocket at a

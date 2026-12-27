@@ -107,7 +107,7 @@ public sealed class SoftParticleConformanceTests
 
     /// <remarks>
     /// A rope's vertex shader hands over no place on the screen, `o.vScreenPos = float4(0,0,0,0)` (`splinecard_vsxx.fxc:62`): its own depth is 0 and it looks
-    /// at the first texel, so 5 units before a wall 100 away it is whole, where a card has a tenth; and before a wall 27 away, 20 past the near plane, it has
+    /// at 0 / 0, which is taken here for the first texel (a guess, B1081), so 5 units before a wall 100 away it is whole, where a card has a tenth; and before a wall 27 away, 20 past the near plane, it has
     /// 20 of 50 wherever it is.
     /// </remarks>
     [TestCase(100f, 95f, 1f)]

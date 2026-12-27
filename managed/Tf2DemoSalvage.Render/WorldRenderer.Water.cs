@@ -41,6 +41,9 @@ internal sealed record WaterDraw(
     /// </summary>
     public Func<WaterView, IReadOnlyList<int>?>? PrunedLeaves { get; init; }
 
+    /// <summary>Whether a `CIntersectionView` draws after the main one.</summary>
+    public bool Intersects => Views.Any(static view => view.Kind == WaterViewKind.Intersection);
+
     /// <summary>The volume's SURFACE material, which <c>SetFogVolumeState( ..., true )</c> takes its fog from; −1 means <see cref="Material"/>.</summary>
     public int SurfaceMaterial { get; init; } = -1;
 

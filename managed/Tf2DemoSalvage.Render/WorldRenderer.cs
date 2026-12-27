@@ -508,7 +508,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // w: 0 without `$selfillumfresnel`, 1 with it, 2 with it beside a `$detail`, which only the skin shader allows.
             float4 selfIllumFresnel;
 
-            // x: 1 for a draw that does not use its own alpha, `bFullyOpaque`, whose alpha is the view's to use (B781); the rest unused.
+            // x: 1 for a draw that does not use its own alpha, `bFullyOpaque`, whose alpha is the view's to use (B781).
+            // y: what its shader writes there under a height fog (`AlphaUnderFog`): 0 the fog's factor, but its depth where the view asks for that,
+            //    1 the fog's factor even so, 2 no fog's factor ever. The rest unused.
             float4 opaqueDraw;
         };
 
@@ -1164,9 +1166,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return heightFog.z > 0.5f ? saturate(SoftParticleDepth(mul(float4(wpos, 1.0f), viewProjection).z)) : own;
         }
 
-        // The world's and the models' shaders have one more, `WRITEWATERFOGTODESTALPHA`: under a height fog its factor, and then no depth
-        // (lightmappedgeneric_ps2_3_x.h:570-577). Either is for a `bFullyOpaque` draw alone: "can't write a special value to dest alpha if we're
-        // actually using as-intended alpha" (lightmappedgeneric_dx9_helper.cpp:907-918).
+        // The world's and the models' shaders have one more, `WRITEWATERFOGTODESTALPHA`: under a height fog its factor. Where a view asks for both, only
+        // the water's intersection view, the world's and the skin shader keep the factor (lightmappedgeneric_ps2_3_x.h:570, skin_ps20b.fxc:377) and the
+        // generic one writes its depth over it (vertexlit_and_unlit_generic_ps2x.fxc:502-504); UnlitTwoTexture knows no factor (:73). All for a
+        // `bFullyOpaque` draw alone: "can't write a special value to dest alpha if we're actually using as-intended alpha"
+        // (lightmappedgeneric_dx9_helper.cpp:907-918).
         float DestinationAlpha(float3 wpos, float mode, float own)
         {
             if (opaqueDraw.x < 0.5f)
@@ -1174,9 +1178,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 return own;
             }
 
-            if (heightFog.x > 0.5f)
+            bool fogged = heightFog.x > 0.5f && Fogs(mode) && opaqueDraw.y < 1.5f;
+
+            if (fogged && (opaqueDraw.y > 0.5f || heightFog.z < 0.5f))
             {
-                return Fogs(mode) ? WaterFogAlpha(wpos) : own;
+                return WaterFogAlpha(wpos);
             }
 
             return DepthOr(wpos, own);
@@ -4607,6 +4613,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             {
                 _eyeRefracts.Add(index);
             }
+            else if (named.StartsWith("UnlitTwoTexture", StringComparison.OrdinalIgnoreCase))
+            {
+                _twoTextures.Add(index);
+            }
 
             // **Recorded separately from the blend kinds, because it decides DEPTH rather than
             // colour (B135).** A marking is drawn where its surface already is, so it must not write
@@ -7934,6 +7944,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // Nothing blends for being a decal (B976), so a marking that is not translucent writes alpha as the wall does.
         ((float*)mapped.PData)[OpaqueDrawSlot] = UsesItsAlpha(materialIndex, alpha, writes: modulate is not null) ? 0f : 1f;
+        ((float*)mapped.PData)[OpaqueDrawSlot + 1] = AlphaUnderFog(materialIndex, skin: contents[PhongSlot] > 0.5f);
 
         context.Unmap(_material, 0);
         context.PSSetConstantBuffers(1, 1, ref _material);
@@ -8998,6 +9009,23 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private bool UsesItsAlpha(int material, float alpha, bool writes) =>
         _modulate.ContainsKey(material) || IsTranslucent(material, alpha, writes);
 
+    /// <summary>What a material's shader writes to alpha under a height fog, <c>opaqueDraw.y</c> (B781).</summary>
+    /// <param name="material">The material index.</param>
+    /// <param name="skin">Whether the skin shader draws it, `$phong` on a bump map with both on.</param>
+    /// <returns>0 for the generic shader, 1 for the world's and the skin shader, 2 for <c>UnlitTwoTexture</c>.</returns>
+    private float AlphaUnderFog(int material, bool skin)
+    {
+        if (_twoTextures.Contains(material))
+        {
+            return 2f;
+        }
+
+        return skin || _lightmapped.Contains(material) ? 1f : 0f;
+    }
+
+    /// <summary>The <c>UnlitTwoTexture</c> ones.</summary>
+    private readonly HashSet<int> _twoTextures = [];
+
     /// <summary>Whether a draw that does not use its own alpha leaves the target's as it was all the same (B781).</summary>
     /// <param name="material">The material index.</param>
     /// <remarks>
@@ -9245,6 +9273,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _alphaTested.Clear();
         _lightmapped.Clear();
         _eyeRefracts.Clear();
+        _twoTextures.Clear();
 
         // **Every per-material class, not only two** (B635 review): these were kept across a re-upload, so after a second
         // map an index the old map had as a Modulate or $nocull was still one, now routed into the blended pass.

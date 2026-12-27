@@ -3102,10 +3102,15 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
                 // **The intersection view, after the main one** (viewrender.cpp:5958-5961): the water side of a near
                 // plane that crosses the surface, under the volume's height fog.
+                // It is drawn as `VIEW_NONE` (:6098), and the end of its opaques marks the depth's copy not valid (:4541): its own particles do not fade,
+                // nor does anything after it.
+                if (view.Water.WaterDraw is { Intersects: true })
+                {
+                    _sceneBehind = default;
+                }
+
                 if (view.Water.WaterDraw is { } crossing && _world.DrawWaterIntersection(_context, crossing))
                 {
-                    // It is drawn as `VIEW_NONE` (:6098), and the end of its opaques marks the depth's copy not valid (:4541): nothing fades after it.
-                    _sceneBehind = default;
                     _context.OMSetDepthStencilState(_depthOn, 0);
                     ReapplyCamera(view);
                 }

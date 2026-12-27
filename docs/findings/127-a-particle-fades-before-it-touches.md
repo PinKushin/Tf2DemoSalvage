@@ -47,8 +47,8 @@ Two things follow.
 It hands over `projPos.w - projPos.z` as the particle's own depth (`vertexlit_and_unlit_generic_ps2x.fxc:483-489`), which is right on a console that keeps depth the other way round. On a PC, w less z
 is the near plane, 7 units, wherever the particle is. So such a particle does not fade as it nears a wall; it fades as *you* do. Ours does the same.
 
-A `SpriteCard` rope has no depth of its own either: its vertex shader ends in `o.vScreenPos = float4(0,0,0,0)` (`splinecard_vsxx.fxc:62`), and the pixel shader divides that by itself to find the scene. *Interpolated*: on a card that keeps
-Direct3D 9's rule that zero times anything is zero, that is the picture's first texel, so the whole rope fades by how near the scene is in the corner of the screen, which is hardly ever.
+A `SpriteCard` rope has no depth of its own either: its vertex shader ends in `o.vScreenPos = float4(0,0,0,0)` (`splinecard_vsxx.fxc:62`), and the pixel shader divides that by itself to find the scene. Zero by zero is no number, and where a
+card looks then is in no source. *A guess*, here: the picture's first texel, so that the whole rope fades by how near the scene is in the corner of the screen, which is hardly ever. A film of a beam with a wall in that corner would tell.
 
 ## Ours
 

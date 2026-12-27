@@ -102,6 +102,21 @@ public sealed class SceneDepthInAlphaConformanceTests
             .ShouldBeInRange(expected - 1, expected + 1);
 
     /// <remarks>
+    /// Under a height fog, without and with depth asked beside it, as only the water's intersection view does: the world's shader keeps the fog's factor
+    /// (`lightmappedgeneric_ps2_3_x.h:570`), the generic one writes its depth over it (`vertexlit_and_unlit_generic_ps2x.fxc:502-504`), and
+    /// `UnlitTwoTexture` never has it (`unlittwotexture_ps2x.fxc:73`), so its texel's one stands.
+    /// </remarks>
+    [TestCase("LightmappedGeneric", false, 32)]
+    [TestCase("LightmappedGeneric", true, 32)]
+    [TestCase("VertexLitGeneric", false, 32)]
+    [TestCase("VertexLitGeneric", true, DepthOf100)]
+    [TestCase("UnlitTwoTexture", false, 255)]
+    [TestCase("UnlitTwoTexture", true, DepthOf100)]
+    public void DrawWorld_UnderAHeightFog_LeavesWhatItsShaderPutsFirst(string shader, bool depth, int expected) =>
+        World(shader, Made.Solid, depth, new VolumeFog(HeightFog: true, FogZ: 50f, Color: (1f, 1f, 1f), Start: 0f, End: 4f * 93.07f, 1f))
+            .ShouldBeInRange(expected - 1, expected + 1);
+
+    /// <remarks>
     /// An alpha-tested face that keeps alpha, a water face the view's flags leave out (`DF_RENDER_WATER`), then an opaque one before both: what the first
     /// was drawn with ends with it, whatever the water did not draw.
     /// </remarks>
