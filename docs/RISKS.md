@@ -52069,6 +52069,70 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 `func_dustcloud` 2 / 3. No shipped assembly names `CFunc_Dust`, `CSmokeStack`, `CFuncSmokeVolume`, `CSteamJet`, `CPrecipitation` or
 `CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
 
+**Dust and smoke stacks are written on `fix/b990-map-dust` (2026-12-27) and were never compiled, run or looked at. Sparks were drawn already (B415).**
+Paths are under `game/client` of the SDK unless they say otherwise.
+
+**The old particle manager, which both are effects of** (*read*). `UpdateAllEffects` (`particlemgr.cpp:1938-2024`) runs once a frame, after
+`tempents->Update()` (`cdll_client_int.cpp:2207-2235`), with the frame's time cut to 0.1 s: each effect's `Update`, then `SimulateParticles`, but
+not on its first frame. All effects of this kind share 2,048 particles (`particle_iterators.h:21`, `particlemgr.cpp:1173-1184`). Each is a
+translucent renderable collated by its box (`:220`). A draw moves its particles one step toward far-to-near, or on one draw in nine sorts them into
+32 buckets (`:335`, `:874-925`). Fog is the material's. A paused frame has no time: nothing moves.
+
+**`func_dustmotes`, `func_dustcloud`: `C_Func_Dust`** (*read*, `c_func_dust.cpp`, `game/server/func_dust.cpp`).
+- *Sent* (`func_dust.cpp:85-99`): color as raw bytes (red lowest, no proxy), rate, speed, sizes, life, depth, fall, flags, model, collision bounds.
+  The table is `NOBASE`: no origin, no angles. The client's entity stands at the map's origin, so a volume with an origin brush fills the room round
+  that origin in TF2 too. 24 of the 683 have one (*measured*).
+- *Spawns*: always thinking, dormant or not (`client_thinklist.cpp:186-220`). One mote at once after any packet that names it, then the rate a second.
+  Each tries 10 places in the box until one is solid in the brush model (`:211-244`). Frozen: all at creation, none after (2 of 683).
+- *Steps* (`:88-135`): x and y of the speed go to the wind's by 50 a second. The view stops nothing: `m_bSimulate` is always true.
+- *Random*: `rand()` alone, the C library's one stream (`vector.h:556-562`), for place, speed, life and size, in that order.
+- *Draws* (`:44-86`): `particle/sparkles` (`UnlitGeneric`, translucent, vertex color and alpha; *measured* from the archive), a square facing the
+  view. Alpha rises and falls once over its life, and falls to 0 at `m_DistMax`. A dustmotes' size is by its depth.
+- *How many*: up to 4,608 at once by the maps' own numbers (`koth_slaughter_event`), so the limit of 2,048 is met (*measured*).
+
+**`env_spark`: a temp entity, and drawn** (*read*). The server alone thinks: `SparkThink` (`game/server/EnvSpark.cpp:117-136`) calls
+`g_pEffects->Sparks`, which sends `CTESparks` to who sees it (`EffectsServer.cpp:131-138`), and plays `DoSpark` as an ordinary server sound. The
+client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `ImpactParticles.StepSparks`, `ImpactEffects.Sparks`. Two gaps:
+- The glow of spawnflag 128, 12 of the 303 (*measured*): `CTEGlowSprite`, `sprites/glow01` added at 25 of 255 for 0.2 s (`c_te_glowsprite.cpp`,
+  `c_te_legacytempents.cpp:1242-1285`). No shipped assembly names it.
+- Its caps are drawn without `CSimpleGlowEmitter`'s pixel visibility test (`fx_sparks.cpp:132-158`), so a flare whose middle is behind a wall shows
+  through it: `effects/yellowflare_noz` ignores depth. `GlowSight` is the tool for it.
+
+**`env_smokestack`: `C_SmokeStack`** (*read*, `c_smokestack.cpp`, `game/server/smokestack.cpp`; TF2 does not define `HL2_EPISODIC`, `client_tf.vpc:26`).
+- *Sent*: `DT_BaseEntity` and its own (`smokestack.cpp:18-43`); the material as a model index plus one.
+- *Spawns* (`:316-378`): the rate is read once, at creation. A puff starts on a ring, goes up at the speed and aside at random. `rand()` for those,
+  the shared `random` for its roll.
+- *Steps* (`:427-501`): twist about the stack, speed, wind, roll. A life is the jet's length over the speed.
+- *Out of view*: from 5 s after its creation it neither makes nor moves any on a frame after one it was not drawn in (`:288-296`, `:325`, `:449`).
+- *Draws* (`:396-424`): `m_clrRender`, plus `env_particlelight`'s light, which none of the 244 maps places (*measured*).
+- *Material* (*measured*): 315 of the 369, all on `cp_egypt_final`, `koth_lakeside_final` and `arena_perks`, are 24 to 32 units tall and orange:
+  torches, on `particle/smokesprites_0001`, `UnlitGeneric`. The other 54 use `particle/SmokeStack`, whose shader is `ParticleSphere`.
+
+**Built.** `ClientFuncDust` and `ClientSmokeStack` in Core, one on its entity as `ClientLightGlow` is: received by `ClientEntityPackets`, stepped by
+`PerformThinkFunctions` and `ClientEntityList.SimulateMapParticles` in the host's frame. A checkpoint copies them with the entity (D270), and
+`rand()` is the host's own (`ClientEntityList.Rand`). Drawn by `ImpactDraw.Dust` and `Smoke` through `ImpactRenderables`, in every view.
+
+**What differs from TF2 as written:**
+- No wind: motes drift to a stop where a map has `env_wind` (69 of the 683 volumes).
+- A smoke stack goes on out of view (*interpolated*: what a view drew is not the demo's; one that stood still looks like one that did not).
+- Far-to-near order is exact, where TF2's only nears it; a stack's rolls come from a stream of its own.
+- Impacts' and sparks' particles do not count toward the 2,048.
+- `GetPointContents_Collideable` is *inferred* to ask the brushes of the model's own leaf. Not found in `engine.dll`.
+- **The 54 stacks on `ParticleSphere` are not drawn.** With no light the shader comes to the vertex color, unconverted, by the alpha of
+  `particle/BillowNormalMap` and the vertex's (`particlesphere_ps2x.fxc`). So: in `MapAssets`' effect materials, for that shader, take `$bumpmap`'s
+  texture with its colors made white, and leave `Unlit` null. Unread: `$depthblend`'s default (`spritecard.cpp`), which fades it near a wall.
+
+**The rest, a line each.** Wind (`env_wind_shared.cpp:101-308`, *read*): a stepper with two seeded streams on the server's start time, kept on its
+entity; dust would read its `m_currentWindVector`. Smoke volumes (`c_func_smokevolume.cpp`, *unread*): a class and its material per volume. Rain
+volumes (`c_effects.cpp`, *unread*): drops made round the view, so the watcher's and not the host's.
+
+**To check, by building:** all of it, zero warnings first (`ImpactDraw` and `ImpactEffects` gained `using Tf2DemoSalvage.Core.Scene`: name clashes).
+**By a test:** `ClientFuncDustConformanceTests`, `ClientSmokeStackConformanceTests`, `MapDustDrawConformanceTests`,
+`ClientEntityListClientStateConformanceTests` (it names every member of the list), the send property suites, and the seek-equals-play suites; a test of
+`MapLevel.SolidInModel` on a brush model is not written; nor is one of `ImpactDraw.Smoke`; what a checkpoint of a map with 2,000 motes costs.
+**By a picture beside TF2:** motes on `cp_sunshine` (23 volumes) or `pl_upward` (1), the 3D sky and a water view with them; the torches of
+`koth_lakeside_final`; a spark close by a wall. **By `--measure`:** the same views before and after.
+
 ## B989 — a sniper's dot is not drawn (2026-12-23) — FIXED (branch `fix/b989-sniper-dot`)
 
 **Built** as `ClientSniperDot` (the receive) and `SniperDots` (where it lands and its two sprites), traced as a bullet is but by `MASK_SHOT`
