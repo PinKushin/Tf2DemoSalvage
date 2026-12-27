@@ -274,6 +274,40 @@ public sealed class MomentSceneTests
         scene.ViewmodelInstances.Count.ShouldBe(drawn);
     }
 
+    /// <remarks>
+    /// **`r_drawviewmodel 0` hides the view model and nothing more** (B1083). It is read where the view is drawn
+    /// (`viewrender.cpp:976-984`; `clientmode_tf.cpp:584-599`); the model stays an entity, and `GetAttachment` answers from it. A medigun's
+    /// beam in its owner's eyes starts at `GetRenderedWeaponModel()` (`tf_weapon_medigun.cpp`, `UpdateEffects`), which is `GetViewModel()`
+    /// (`c_baseplayer.cpp:1861-1872`) with no look at the setting.
+    /// </remarks>
+    [Test]
+    public void Pose_WithTheViewModelHidden_PosesItWhereItWouldBeDrawn()
+    {
+        (IReadOnlyList<float[]> At, bool Camera) shown = Hands(drawn: true);
+        (IReadOnlyList<float[]> At, bool Camera) hidden = Hands(drawn: false);
+
+        (shown.At.Count, shown.Camera).ShouldBe((2, true), "the control: arms and weapon");
+        hidden.Camera.ShouldBeFalse("no camera, no view-model pass");
+        hidden.At.ShouldBe(shown.At);
+
+        static (IReadOnlyList<float[]> At, bool Camera) Hands(bool drawn)
+        {
+            MomentScene scene = Posable();
+            scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(WeaponSchema), new RecordingLogger());
+            scene.Viewmodels = new FakeViewmodels
+            {
+                MainHand = new SceneViewmodel(
+                    "models/weapons/c_models/c_soldier_arms.mdl", Sequence: 0, PlaybackRate: 1f, OwnerEntityIndex: 3, Slot: SceneViewmodel.MainHand),
+            };
+            MomentInfo info = Info() with { FirstPerson = true, Followed = 3, EyeCamera = Eye(), DrawViewmodel = drawn };
+
+            scene.Build([Soldier(entity: 3) with { WeaponItem = 205 }], [], info);
+            scene.Pose(info);
+
+            return ([.. scene.ViewmodelInstances.Select(static instance => instance.Matrix.ToArray())], scene.ViewmodelCamera is not null);
+        }
+    }
+
     /// <remarks>The viewmodel list keeps its half the same way (B581 rung 3).</remarks>
     [Test]
     public void Pose_AfterAHandOff_WritesTheOtherViewmodelListAndLeavesTheHandedOneStanding()
