@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
@@ -74,6 +76,51 @@ public sealed class AppendedMaterialUploadTests
             () => files.Count(file => file.Count() > 1).ShouldBeGreaterThan(10, "the control: files are named by several materials"),
             () => files.ShouldAllBe(file => file.Select(slot => slot.View).Distinct().Count() == 1),
             () => slots.Select(slot => slot.View).Distinct().Count().ShouldBe(files.Length, "the control: another file is another view"));
+    }
+
+    /// <summary>
+    /// A level whose images stay in their files until the device takes them, as the viewer's do (B968), draws what the shared one draws, whose images are held
+    /// in memory (<see cref="MapAssets.HoldImages"/>): the first 256 materials side by side. Every other test draws the held one.
+    /// </summary>
+    [Test]
+    [Category(TestCategories.MutationHeavy)]
+    public void DrawWorld_ALevelReadAsTheDeviceTakesIt_DrawsWhatTheHeldOneDraws()
+    {
+        MapAssets held = MapCache.Load();
+        MapAssets read = MapAssets.Load(
+            File.ReadAllBytes(GameInstall.RequireFile($"maps/{MapCache.DefaultMap}.bsp")), SharedGame.Archives, maximumTextureSize: 64);
+        int one = Enumerable.Range(0, held.Textures.Count).First(at => held.Textures[at] is { IsErrorTexture: false, Image.Levels.Count: > 1 });
+
+        read.Textures.Count.ShouldBe(held.Textures.Count);
+        read.Textures[one]!.Value.Image.Levels.GetType().ShouldNotBe(held.Textures[one]!.Value.Image.Levels.GetType(), "the control: one is in its file");
+
+        (int Red, int Green, int Blue)[] drawn = Drawn(held);
+        drawn.Distinct().Count().ShouldBeGreaterThan(500, "the control: the materials are drawn");
+        Drawn(read).ShouldBe(drawn);
+
+        static (int Red, int Green, int Blue)[] Drawn(MapAssets assets)
+        {
+            using OffscreenTarget target = Skip.Unless(OffscreenTarget.TryCreate(256, 256), "no Direct3D on this machine");
+            List<WorldVertex> vertices = [];
+            List<WorldBatch> batches = [];
+
+            for (int material = 0; material < 256 && material < assets.Textures.Count; material++)
+            {
+                float left = (material % 16 / 8f) - 1f;
+                float low = (material / 16 / 8f) - 1f;
+                batches.Add(new WorldBatch(material, vertices.Count, 6));
+
+                foreach ((float u, float v) in (ReadOnlySpan<(float, float)>)[(0f, 0f), (1f, 1f), (1f, 0f), (0f, 0f), (0f, 1f), (1f, 1f)])
+                {
+                    vertices.Add(new WorldVertex(left + (u / 8f), low + (v / 8f), 0.5f, u, v, 0f, 0f, 0f, 1f, 1f, 1f));
+                }
+            }
+
+            target.Clear(0f, 0f, 0f);
+            target.DrawWorld(vertices, batches, [1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f], assets);
+
+            return target.Pixels();
+        }
     }
 
     /// <summary>

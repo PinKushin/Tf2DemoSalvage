@@ -1469,8 +1469,8 @@ public sealed class MapAssets
     }
 
     /// <summary>
-    /// Reads every image from its file now and keeps it, where an upload reads each as the device takes it and lets it go (B968). For the render
-    /// tests, which give one level to many devices: each read all of them anew, one device at a time.
+    /// Reads the images of the materials' lists from their files now and keeps them, where an upload reads each as the device takes it and lets it go
+    /// (B968); the sky's, the particles', the sprites' and the compositors' stay in theirs. For the render tests, which give one level to many devices: each read all of them anew, one device at a time.
     /// </summary>
     internal void HoldImages()
     {
@@ -1490,9 +1490,10 @@ public sealed class MapAssets
                 {
                     return read[image.Levels] = image.Loaded();
                 }
-                catch (InvalidDataException)
+                catch (Exception failure) when (failure is IOException or InvalidDataException)
                 {
                     // Left in its file, for the upload to answer as it does.
+                    Core.Diagnostics.DecodeLog.Lost("assets", "a texture's file could not be read to be held", failure);
                     return image;
                 }
             });

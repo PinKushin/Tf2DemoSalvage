@@ -205,8 +205,8 @@ internal sealed unsafe class VguiRenderer : IDisposable
         VguiRenderer renderer = this;
         using D3DCompiler compiler = D3DCompiler.GetApi();
 
-        ComPtr<ID3D10Blob> vertexBytecode = Compile(compiler, "VsMain", "vs_5_0");
-        ComPtr<ID3D10Blob> pixelBytecode = Compile(compiler, "PsMain", "ps_5_0");
+        ComPtr<ID3D10Blob> vertexBytecode = ShaderBytecode.Of(compiler, ShaderSource, "VsMain", "vs_5_0");
+        ComPtr<ID3D10Blob> pixelBytecode = ShaderBytecode.Of(compiler, ShaderSource, "PsMain", "ps_5_0");
 
         SilkMarshal.ThrowHResult(device.CreateVertexShader(
             vertexBytecode.GetBufferPointer(), vertexBytecode.GetBufferSize(), ref Unsafe.NullRef<ID3D11ClassLinkage>(), ref renderer._vertexShader));
@@ -688,9 +688,6 @@ internal sealed unsafe class VguiRenderer : IDisposable
         SilkMarshal.ThrowHResult(device.CreateBuffer(in description, ref Unsafe.NullRef<SubresourceData>(), ref _vertices));
         _vertexCapacity = capacity;
     }
-
-    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entryPoint, string profile) =>
-        ShaderBytecode.Of(compiler, ShaderSource, entryPoint, profile);
 
     /// <inheritdoc/>
     public void Dispose()

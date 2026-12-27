@@ -114,8 +114,8 @@ public sealed unsafe class WorldLineRenderer : IDisposable
     {
         using D3DCompiler compiler = D3DCompiler.GetApi();
 
-        ComPtr<ID3D10Blob> vertexBytecode = Compile(compiler, "VsMain", "vs_5_0");
-        ComPtr<ID3D10Blob> pixelBytecode = Compile(compiler, "PsMain", "ps_5_0");
+        ComPtr<ID3D10Blob> vertexBytecode = ShaderBytecode.Of(compiler, ShaderSource, "VsMain", "vs_5_0");
+        ComPtr<ID3D10Blob> pixelBytecode = ShaderBytecode.Of(compiler, ShaderSource, "PsMain", "ps_5_0");
 
         ComPtr<ID3D11VertexShader> vertexShader = default;
         SilkMarshal.ThrowHResult(device.CreateVertexShader(
@@ -348,10 +348,6 @@ public sealed unsafe class WorldLineRenderer : IDisposable
         data[at++] = green;
         data[at++] = blue;
     }
-
-    /// <summary>Compiles one entry point out of <see cref="ShaderSource"/>.</summary>
-    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entryPoint, string profile) =>
-        ShaderBytecode.Of(compiler, ShaderSource, entryPoint, profile);
 
     /// <summary>Grows the vertex buffer to hold at least this many vertices.</summary>
     private void EnsureCapacity(ComPtr<ID3D11Device> device, int vertexCount)

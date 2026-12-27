@@ -63,7 +63,10 @@ internal static class MapCache
     /// </remarks>
     public const int DefaultTextureSize = 64;
 
-    /// <summary>One load per distinct request while any test holds it; released once none does (<see cref="WeakMemo{T}"/>).</summary>
+    /// <summary>
+    /// One load per distinct request while any test, <see cref="_default"/> or <see cref="Recent"/> holds it; released once none does
+    /// (<see cref="WeakMemo{T}"/>).
+    /// </summary>
     private static readonly WeakMemo<MapAssets> Loaded = new();
 
     /// <summary>The key of <see cref="Load"/> with every default, the request held strongly.</summary>
@@ -77,13 +80,13 @@ internal static class MapCache
     private static MapAssets? _default;
 
     /// <summary>
-    /// The levels loaded last, kept alive for the next test that asks: `cp_process_f12` was loaded 7 times in one run and the default level with the
-    /// effects' sprites 5 (2026-12-26), each as the only test holding it ended.
+    /// The levels loaded last, kept alive for the next test that asks; not the default one, which is held for good. `cp_process_f12` was loaded 7 times
+    /// in one run and the default level with the effects' sprites 5 (2026-12-26), each as the only test holding it ended.
     /// </summary>
     private static readonly ConcurrentQueue<MapAssets> Recent = new();
 
-    /// <summary>How many <see cref="Recent"/> keeps: up to a gigabyte each.</summary>
-    private const int MostRecent = 4;
+    /// <summary>How many <see cref="Recent"/> keeps: the test host peaked at 6.7 GB with four, 5.7 with two and 5.2 before any was kept (2026-12-27).</summary>
+    private const int MostRecent = 2;
 
     /// <summary>A cached load: the assets, and everything the load said while producing them.</summary>
     /// <param name="Assets">The map, shared with every other caller asking the same thing.</param>
@@ -117,7 +120,7 @@ internal static class MapCache
         int maximumTextureSize = DefaultTextureSize,
         IReadOnlyCollection<string>? entityModels = null,
         string? mapName = null,
-IReadOnlyCollection<string>? spriteMaterials = null,
+        IReadOnlyCollection<string>? spriteMaterials = null,
         IReadOnlyCollection<string>? wornModels = null,
         IReadOnlyCollection<string>? decalMaterials = null) =>
         Loaded_(maximumTextureSize, entityModels, mapName ?? Behind(entityModels ?? wornModels), spriteMaterials, wornModels, decalMaterials).Assets;
@@ -209,7 +212,11 @@ IReadOnlyCollection<string>? spriteMaterials = null,
 
                 // Every test's own device takes them from here, and no longer each from the map's file.
                 made.HoldImages();
-                Recent.Enqueue(made);
+
+                if (key != DefaultKey)
+                {
+                    Recent.Enqueue(made);
+                }
 
                 while (Recent.Count > MostRecent)
                 {

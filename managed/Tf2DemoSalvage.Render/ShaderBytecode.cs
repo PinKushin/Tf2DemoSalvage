@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -26,13 +27,29 @@ internal static unsafe class ShaderBytecode
     /// <exception cref="InvalidOperationException">It does not compile. The message is the compiler's, which names the line.</exception>
     public static ComPtr<ID3D10Blob> Of(D3DCompiler compiler, string source, string entry, string profile)
     {
-        byte[] code = Compiled.GetOrAdd(
-            (source, entry, profile), key => new Lazy<byte[]>(() => Compile(compiler, key.Source, key.Entry, key.Profile))).Value;
+        byte[] code = Once((source, entry, profile), () => Compile(compiler, source, entry, profile));
         ComPtr<ID3D10Blob> blob = default;
         SilkMarshal.ThrowHResult(compiler.CreateBlob((nuint)code.Length, ref blob));
         code.CopyTo(new Span<byte>(blob.GetBufferPointer(), code.Length));
 
         return blob;
+    }
+
+    /// <summary>What a key was compiled to, by whoever asked first; others who ask meanwhile wait for it.</summary>
+    /// <remarks>One that fails is not kept: a device made again asks anew, where a <see cref="Lazy{T}"/> throws the first failure for ever.</remarks>
+    internal static byte[] Once((string Source, string Entry, string Profile) key, Func<byte[]> compile)
+    {
+        Lazy<byte[]> compiled = Compiled.GetOrAdd(key, _ => new Lazy<byte[]>(compile));
+
+        try
+        {
+            return compiled.Value;
+        }
+        catch
+        {
+            Compiled.TryRemove(KeyValuePair.Create(key, compiled));
+            throw;
+        }
     }
 
     /// <remarks>

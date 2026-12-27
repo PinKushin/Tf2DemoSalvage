@@ -1997,7 +1997,7 @@ run Tf2DemoSalvage.Corpus.Tests   corpus     245
 # `world-culling`. No test was deleted and none stopped asserting: the fourteen tests that opened a
 # real demo were converted in place and still run. The same branch made this assembly parallel, which
 # it had never been (its AssemblyTestPolicy.cs was left in Viewer3D.Tests by B184): 19 minutes to 5.
-run Tf2DemoSalvage.Rendering.Tests rendering 2088
+run Tf2DemoSalvage.Rendering.Tests rendering 2090
 # 101 -> 103 on 2026-08-29: LaunchOptionWiringTests (B223, D118). Two tests, and they cost about
 # seventeen seconds EACH, because each builds a real MainForm and loads a corpus demo — which reads
 # cp_badlands.bsp when Team Fortress 2 is installed. That is the most expensive pair in this file

@@ -182,8 +182,8 @@ public sealed unsafe class SkyboxRenderer : IDisposable
     {
         using D3DCompiler compiler = D3DCompiler.GetApi();
 
-        ComPtr<ID3D10Blob> vertexBytecode = Compile(compiler, "VsMain", "vs_5_0");
-        ComPtr<ID3D10Blob> pixelBytecode = Compile(compiler, "PsMain", "ps_5_0");
+        ComPtr<ID3D10Blob> vertexBytecode = ShaderBytecode.Of(compiler, ShaderSource, "VsMain", "vs_5_0");
+        ComPtr<ID3D10Blob> pixelBytecode = ShaderBytecode.Of(compiler, ShaderSource, "PsMain", "ps_5_0");
 
         ComPtr<ID3D11VertexShader> vertexShader = default;
         SilkMarshal.ThrowHResult(device.CreateVertexShader(
@@ -411,9 +411,6 @@ public sealed unsafe class SkyboxRenderer : IDisposable
         _pixelShader.Dispose();
         _vertexShader.Dispose();
     }
-
-    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entryPoint, string profile) =>
-        ShaderBytecode.Of(compiler, ShaderSource, entryPoint, profile);
 
     /// <summary>Creates the vertex buffer and depth state on first use.</summary>
     /// <remarks>
