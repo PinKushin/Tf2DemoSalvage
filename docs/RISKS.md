@@ -51804,7 +51804,40 @@ exactly what it asks for, but one that was already speaking keeps its five, four
 
 The other way round, a voice already speaking as `snd_mix_async` goes from 0 to 1, or as `snd_mixahead` is raised, keeps the one block it began with, where the thread can ask for more than its reader has: it can break up until he stops.
 
-## B1057 — with the sound device gone, every block counts as a gap and each frame says so in the log (2026-12-26) — OPEN
+## B1057 — with the sound device gone, every block counts as a gap and each frame says so in the log (2026-12-26) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+
+**Worse than filed**: headphones pulled out, or another default chosen, and the viewer is silent until it is opened again. And it runs ahead: a source on a
+device that is gone counts everything queued as played (*recalled* of OpenAL Soft, not read), so each frame and each turn of the paint's thread painted a
+tenth of a second more, and every sound ended early.
+
+**What the shipped library offers** (*measured*, the strings of `soft_oal.dll` in Silk.NET.OpenAL.Soft.Native 1.23.1): `ALC_EXT_disconnect`,
+`ALC_SOFT_reopen_device` and `ALC_ENUMERATE_ALL_EXT`; **no `ALC_SOFT_system_events`**, so a changed default is found by asking.
+
+**Now** `SpeakerStream` has a timer that looks once a second: the name of the default output against its name at the last look, and `ALC_CONNECTED`. Where either
+says so it calls `alcReopenDeviceSOFT( device, NULL, NULL )`, which keeps the context and its source.
+- *Threads*: the look, the list of outputs and the move run on the timer's pool thread and never hold `AudioOutput.Mutex`. The paint asks `ALC_CONNECTED` only
+  when a source does not play, and not while a move is under way, when the answer would wait for it. Closing the output does wait for a move.
+- *With no device*: blocks are taken and played by the clock (`SpeakerStream.Queued`), so sounds and voices end in their own time; no gap is counted; one line
+  says it is gone and one what it plays through now. With no output on the machine nothing is tried until there is one.
+- *The seam*: `ISpeakerDevice`, OpenAL's side of it `OpenAlSpeaker`.
+
+**Not done**: a viewer *started* on a machine with no output at all has no stream to look, and stays silent as before. A library without the extension, which no
+machine with ours uses, stays where it was opened. **What TF2 does is not read.** The second thing below, the echo's tail, is as it was.
+
+**To check by building**: `SpeakerStreamTests`, and `AudioOutputDeviceTests` unchanged in behavior.
+**To measure**: what `alcGetString( NULL, ALC_ALL_DEVICES_SPECIFIER )` costs once a second, by a frame time with and without the timer, on a machine with many
+outputs. If it shows, look less often while the device is there.
+
+**To try by hand**, with a demo playing and `viewer.log` open:
+1. Start on headphones, by cable or USB. Pull them out. Within about two seconds the sound goes on through the speakers, and the demo never stopped. The log has
+   "the device is gone" at most once and "it plays through '…' now" once.
+2. Plug them in again. Windows makes them the default, and the sound moves to them within about two seconds.
+3. In Windows' sound settings choose another output as the default. The sound moves there. Choose the first again: it moves back.
+4. Turn every output off in the sound settings. The demo plays on in silence. A player's line that was playing is not heard late when one is turned on again.
+5. Do 1 with `snd_mix_async 0`, and do 1 while a movie records: the file has its sound throughout.
+6. Pull them out and close the viewer at once: it closes, within a second or two.
+
+**As filed:**
 
 *Read* (B1020 review 4), not tried: a source on a device that was unplugged stands still, so each block queued to it finds it silent, is counted as a gap and starts it again. The viewer stays silent until it is opened again, as every version has. *Not established*: whether
 OpenAL moves to the new default device by itself, and what TF2 does. By arithmetic (review 6), a second thing the count takes for sound: the echo's `>> 12` rounds down, so a negative tail stays at one part in 32,768 until

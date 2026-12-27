@@ -280,6 +280,9 @@ map's ambience down; `snd_disable_mixer_duck 1` stops that. `snd_soundmixer`, ty
 while a demo plays, chooses the mix until the demo chooses its own again (a new soundscape, a freeze cam) or you seek back, as in TF2.
 In a config it changes nothing, since TF2 resets it as a demo starts.
 
+Sound follows Windows' default output: pull your headphones out, plug them in or choose another output while a demo plays, and within
+about two seconds it goes on there. A viewer started with no output at all stays silent until it is opened again.
+
 Sounds fall off with distance as TF2's do, and a wall between you and a sound turns it down, by up to 8 dB.
 
 Nearly every sound also goes through the echo of the room you stand in, as in TF2. The viewer measures the room around you and

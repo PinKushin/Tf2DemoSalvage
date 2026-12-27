@@ -284,6 +284,9 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
         return new AudioOutput(null, log);
     }
 
+    /// <summary>For a test: an output through a speaker of its own, by its own clock.</summary>
+    internal static AudioOutput Through(SpeakerStream speaker, ILogger log, TimeProvider clock) => new(speaker, log) { Clock = clock };
+
     /// <summary>How many sounds are still playing.</summary>
     public int Playing => _playing.Count;
 
