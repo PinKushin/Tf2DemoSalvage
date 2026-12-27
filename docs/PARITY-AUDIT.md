@@ -724,19 +724,19 @@ computes exactly the speed-matching a reader would expect a viewer to need.
 against the engine — which is a sharper filter than branch count, and cheaper than reading a whole
 subsystem. `parity <filter>` already ranks what we DO cite; the gap is what it cannot show.
 
-### The same sweep over `CTFPlayerAnimState` — eight uncited, zero divergences
+### The same sweep over `CTFPlayerAnimState` — eight uncited, five of them gaps after all
 
-Repeating the denominator method on TF2's own subclass found nothing to fix, and the reasons are
-worth keeping so the eight do not get re-read:
+This sweep first said "zero divergences". Five rows were wrong, corrected 2026-12-27: the first three assumed that the events
+these machines make are taken from the wire, and the client drops all nine (`c_tf_player.cpp:466-483`).
 
-| function | why it is not a gap |
+| function | what it is |
 |---|---|
-| `CheckStunAnimation` | a state machine whose OUTPUT is `PLAYERANIMEVENT_STUN_BEGIN/MIDDLE/END`, which reach a demo as `CTEPlayerAnimEvent` and which `PlayerGestureEvent.Map` already handles. Reproducing the machine would be reproducing the sender |
-| `CheckPasstimeThrowAnimation` | same shape — its events (34–36) are mapped |
-| `CheckCYOAPDAAnimtion` | same shape — its events (37–39) are mapped |
+| `CheckStunAnimation` | **a gap**: the client runs the machine itself (B961) |
+| `CheckPasstimeThrowAnimation` | **a gap**, the same way (B1079) |
+| `CheckCYOAPDAAnimtion` | **a gap**, the same way (B1079) |
 | `GetCurrentMaxGroundSpeed` | feeds `m_flMaxGroundSpeed`, whose ONLY read is `GetInterpolatedGroundSpeed` (`:1100`) — used in a commented-out line and a debug print. Plus one item-testing-bot branch |
-| `Taunt_ComputePoseParam_MoveX` / `_MoveY` | driven by `pTFPlayer->m_nButtons`, which a demo carries for the recorder alone |
-| `Vehicle_ComputePoseParam_MoveYaw`, `Vehicle_LeanAccel` | TF2 has no rideable vehicle in normal play |
+| `Taunt_ComputePoseParam_MoveX` / `_MoveY` | **a gap**: `m_nButtons` is the recorder's alone, and the recorder's is drawn; the yaw is everyone's (B899) |
+| `Vehicle_ComputePoseParam_MoveYaw`, `Vehicle_LeanAccel` | **a gap**: the 2014 Halloween karts (B899) |
 | `IsItemTestingBot` | the item-testing mode only |
 
 **The event enum was checked against the SDK while here**, since a numbering slip would silently map

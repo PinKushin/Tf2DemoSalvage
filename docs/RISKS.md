@@ -52436,19 +52436,82 @@ on screen. Tested by `Update_ToAFixedUserDataTable_ReadsPayloadsAtTheCreatedWidt
 `BuildUpdate_ToAFixedUserDataTable_WritesPayloadsAtTheCreatedWidth`, each reddened by its own sabotage. Findings:
 `03-string-tables.md`.
 
-## B961 — the stun animation state machine is not ported, so a control stun's end is never moved (2026-12-18) — OPEN
+## B961 — the stun animation state machine is not ported, so a control stun's end is never moved (2026-12-18) — OPEN, BUILT BLIND
 
-**Read** (`tf_playeranimstate.cpp:662-717`): `CTFPlayerAnimState::CheckStunAnimation` keeps `m_iStunAnimState` on the
-client. It starts the loop while a control stun runs, and once `curtime` passes `m_flStunFade` it starts the end
-animation and calls `SetStunExpireTime( curtime + SequenceDuration( ACT_MP_STUN_END ) )`, which rewrites the active
-stun's `flExpireTime`. `CTFPlayerShared::OnDataChanged` adds `CONTROL_STUN_ANIM_TIME` to a new stun's end only while the
-state is `STUN_ANIM_NONE` (`tf_player_shared.cpp:1444-1447`). Neither port runs the state machine: the host's
-`ClientEntityList.StunDataChanged` takes the state as `STUN_ANIM_NONE` every time, and the timeline's
-`RecorderPrediction.StunExpireTime` always adds the 1.5 s for a control stun. So a control stun that also slows movement
-ends at the wrong time in prediction: 1.5 s past the fade instead of one end-sequence past it, and a second control
-stun that lands during the loop gets 1.5 s it should not. The timeline had the same gap, so this is filed and not fixed
-for D283 (owner, 2026-12-18: a bug the old timeline shared is filed). *Not measured*: how often a demo shows a control
-stun with `TF_STUN_MOVEMENT`; the fix belongs with the anim state's port of the stun activities.
+Filed under D283 because the old timeline had the same gap (owner, 2026-12-18: a bug the old timeline shared is filed).
+
+**What TF2 does** (2026-12-27; every line *read* in the published SDK, `src/game`, none checked in the shipped binary):
+
+- `CTFPlayerAnimState::CalcMainActivity` (`tf_playeranimstate.cpp:722-726`) runs `CheckStunAnimation` before anything else, so
+  it steps once in every `Update` that reaches `ComputeMainSequence`: not for a dead, dormant or `EF_NODRAW` player.
+- `CheckStunAnimation` (`:662-717`) takes the first branch that holds. The state is `m_Shared.m_iStunAnimState`
+  (`tf_player_shared.h:205-210`), with `m_flStunMid` and `m_flStunFade` (`:1221-1224`), all the client's own.
+  1. In a kart it returns, and the state stays as it was.
+  2. Not control-stunned and the state is LOOP: play STUN_END, state NONE ("the condition went away before we finished").
+  3. Control-stunned, state NONE and `curtime < GetStunExpireTime()`: `m_flStunMid = curtime +
+     SequenceDuration( SelectWeightedSequence( ACT_MP_STUN_BEGIN ) )`, play STUN_BEGIN, state LOOP.
+  4. State LOOP and `curtime > m_flStunFade`: `SetStunExpireTime( curtime + SequenceDuration( ACT_MP_STUN_END ) )`, play
+     STUN_END, state END. Otherwise, past `m_flStunMid`: play STUN_MIDDLE and move `m_flStunMid` on by its duration.
+  5. State END and `curtime > GetStunExpireTime()`: state NONE.
+- The durations are of the untranslated activities. `RestartGesture` translates (`:958-963`). All three play in
+  `GESTURE_SLOT_CUSTOM`; BEGIN and MIDDLE hold at their end, END removes itself (`:1214-1222`).
+- `SetStunExpireTime` on the client writes `m_flStunEnd` and mirrors it, with the networked amount and flags, into
+  `m_ActiveStunInfo` (`tf_player_shared.cpp:7424-7466`). `GetStunExpireTime` answers 0 with no active stun
+  (`tf_player_shared.h:571`).
+- `CTFPlayerShared::OnDataChanged` (`:1440-1450`) stamps `m_flStunFade` and `m_flStunEnd` when `m_iMovementStunParity` moves,
+  and adds `CONTROL_STUN_ANIM_TIME` only in state NONE. It runs after the frame's animation, so a stun begins one frame after
+  it arrives.
+- **The server runs the same machine, and its `SetStunExpireTime` moves the parity** (`:7440-7456`). So a client in LOOP or END
+  is stamped again with the stun's whole duration as the server's end animation starts. A client whose fade is not yet past
+  loops on until the condition leaves, and ends by branch 2.
+- **The three events are never taken from the wire**: `C_TEPlayerAnimEvent::PostDataUpdate` drops them, with pass-time's and the
+  ConTracker's, as "also played on the client" (`c_tf_player.cpp:466-483`). `C_TFPlayer::DoAnimationEvent` plays them for the
+  local player too, predicted or not (`:6702-6738`).
+
+**What the viewer did** at `0b59a1278`: the host dropped the wire's stun events as the client does
+(`ClientEntityList.PlayerAnimEvent`), and nothing played them instead, so **a stunned player had no stun animation at all**.
+`StunDataChanged` added the 1.5 s to every control stun. `docs/PARITY-AUDIT.md` had called the machine no gap because "its
+output reaches a demo"; that row is corrected.
+
+**On screen:** a player hit by a Sandman ball, a taunt kill's stun or a sapped robot reels: a begin, a loop and an end. In
+prediction, the recorder's slow from a control stun that also slows movement ends with the end animation and not 1.5 s past
+the fade.
+
+**Built blind (2026-12-27), never compiled and not seen running:** `PlayerAnimState.CheckStunAnimation` over
+`ClientEntity.StunAnim`, `StunMid` and `StunFade`, on the player, so a checkpoint copies them.
+
+**Unread or not ported:** whether the shipped client's branches match the SDK's; the pass-time and ConTracker machines beside
+it (B1079); the stun stars, which this entry's change made wrong and B1078 corrects.
+
+**To check:**
+1. *Build:* Core, Core.Tests with no warnings.
+2. *Test:* `StunAnimationConformanceTests` and `ClientEntityPlayerConformanceTests`; then break one branch at a time.
+3. *Test:* a checkpoint taken in LOOP and resumed ends as playing through does (`a-seek-draws-the-playthrough`).
+4. *Picture:* a control stun beside TF2 at the same tick, in the begin, the loop and the end.
+   *Not measured*: which demo of the local pool has one; `TF_STUN_CONTROLS` in `m_iStunFlags` finds it.
+
+## B1078 — a control stun's stars go 1.5 s before TF2 takes them (2026-12-27) — OPEN, BUILT BLIND
+
+**Read** while B961 was read. `CTFPlayerShared::ConditionThink` stops the stars early by `ControlStunFading` in an `else if (
+curtime > flStartFadeTime )`, behind `if ( curtime > flExpireTime )` (`tf_player_shared.cpp:3180-3217`). On the client
+`UpdateLegacyStunSystem` sets both to `m_flStunEnd` (`:7460-7461`), and a predicted `StunPlayer` sets both to one time
+(`:9826-9833`), so the `else if` never runs. The client's stars end when the condition leaves (`OnRemoveStunned`,
+`:7384-7402`) or for `TF_STUN_NO_EFFECTS` (`:3219-3232`). The server has two different times, but its half of
+`ControlStunFading` is empty (`:7410-7419`).
+
+The viewer took the end less `CONTROL_STUN_ANIM_TIME` as the fade (`ConditionParticles.FadeStun`), so the stars went 1.5 s
+early. B961 moves the end to the end animation's, which would have made that earlier still. *Built blind*: the branch is
+deleted, and its test now asserts that the stars stay until the condition leaves. *Not checked in the shipped `client.dll`*,
+where a later build could differ. *To check:* the test, then a picture of a stunned player in his last second beside TF2.
+
+## B1079 — a pass-time throw and a player reading his ConTracker have no animation (2026-12-27) — OPEN
+
+**Read** while B961 was read. `CheckPasstimeThrowAnimation` and `CheckCYOAPDAAnimtion` (`tf_playeranimstate.cpp:518-655`) are the
+same kind of client machine as the stun's, and their events are dropped from the wire by the same switch
+(`c_tf_player.cpp:474-479`). The host drops them too and runs neither machine, so nothing plays. The first reads
+`CPasstimeGun::GetCurrentCharge()` of the utility-slot weapon. The second reads `m_bViewingCYOAPDA`, and returns in prediction, in
+a kart and in a taunt; it also asks for the item in the action slot, which on the client comes from the player's Steam
+inventory and which no demo carries. *Not measured*, not built.
 
 ## B960 — the host's prediction never moves his ground entity chain back to its last received position (2026-12-18) — OPEN
 
@@ -55489,29 +55552,72 @@ Found by B876 fix round 8 (the synthetic scout was never posed because the gestu
 client (`IsPlayerClass`, the anim state) is the same member. *Read*, not measured: where the two can differ on a real demo
 (a class change between resource updates, a resource lagging the entity) is unmeasured. *Not fixed*.
 
-## B899 — a moving taunt's `move_x`/`move_y`, the kart's lean and the kart's ground smoothing are not implemented (2026-11-30) — OPEN
+## B899 — a moving taunt's `move_x`/`move_y`, the kart's lean and the kart's ground smoothing are not implemented (2026-11-30) — OPEN, BUILT BLIND
 
-Found in B876 part 2 (session 5m), *read* in the SDK, *not measured*, not built (out of B876's scope). Three pieces of
-`CTFPlayerAnimState` state step by `gpGlobals->frametime` and carry from frame to frame; the viewer has none of them, in
-playback or on a seek:
+Found in B876 part 2 (session 5m), out of its scope. Since then the host's anim state took `m_flTauntMoveY` (finding 118).
 
-- **A moving taunt's movement parameters** — `Taunt_ComputePoseParam_MoveX` (`tf_playeranimstate.cpp:821-860`) integrates
-  `m_flTauntMoveX` toward ±1 from `IN_FORWARD`/`IN_BACK` in `m_nButtons` by `frametime / GetTauntMoveAcceleration()`
-  (1 a frame when that is 0), decays it to 0 by the same step when no button is held, zeroes it outside a taunt that
-  `CanMoveDuringTaunt`, and writes `move_x` as `Sign( x ) * SimpleSpline( |x| )`. `Taunt_ComputePoseParam_MoveY` (`:866-901`)
-  does the same for `m_flTauntMoveY` from the sign of `GetTauntYaw() - GetPrevTauntYaw()` by `frametime /
-  GetTauntTurnAccelerationTime()`. The viewer writes `move_x`/`move_y` from the velocity in a taunt.
-- **The kart's lean** — `Vehicle_LeanAccel` (`:933-944`) is a damped spring: `accel = 0.1 × (in − pos) − 1.5 × vel`,
-  `vel += accel × frametime`, `pos += vel × frametime`, then `pos −= 0.1 × pos` and a clamp to ±1;
-  `Vehicle_ComputePoseParam_AccelLean` writes `m_flVehicleLeanPos` to `move_x` (`:928-931`). Its caller and input (`flInAccel`)
-  are not read here.
-- **The kart's ground smoothing** — in a kart, `m_vecSmoothedUp` approaches the ground normal under a 64-unit trace
-  (or straight up) by `0.2 × frametime` a component (`Approach`, `:447-458`), and the drawn angles are built from it
-  (`:460` on, not read past `:464`).
+**What TF2 does** (2026-12-27; every line *read* in the published SDK, `src/game`). The state is `CTFPlayerAnimState`'s:
+`m_flTauntMoveX`, `m_flTauntMoveY`, `m_flVehicleLeanVel`, `m_flVehicleLeanPos` and `m_vecSmoothedUp`, set once by `InitTF`
+(`tf_playeranimstate.cpp:96-107`; up starts at (0, 0, 1)) and by nothing else: not `ClearAnimationState`, not a new model.
 
-Each is per-frame state, so once it exists the seek replay (`PlayerFeet`'s skip frames, D267) carries it: a reload runs it
-from its constructor's zeros once a skip frame. Fix shape: a conformance test per integrator from a hand-driven oracle
-(the buttons, the taunt yaw, the lean input), then the state beside `PlayerFeet`, then the seek replay. *Not fixed*.
+- **In a taunt** (`:421-435`, before the kart's branch): `m_bForceAimYaw`, the eye yaw becomes `m_flTauntYaw`, then `move_x`
+  and `move_y`.
+  - `move_x` (`:821-860`): `iMove` is `IN_FORWARD` less `IN_BACK` of `m_nButtons`. The step is `Sign( iMove ) * frametime /
+    m_flTauntMoveAccelerationTime`, or **+1 whatever the button** when that time is 0. Moving, it adds the step and clamps to
+    ±1. Not moving, it goes back to 0 by the step's size. Outside `CanMoveDuringTaunt` it is 0. The parameter is
+    `Sign( x ) * SimpleSpline( |x| )`.
+  - `move_y` (`:866-901`) is the same from the sign of `m_flTauntYaw - m_flPrevTauntYaw` and
+    `m_flTauntTurnAccelerationTime`.
+  - `CanMoveDuringTaunt` (`tf_player_shared.cpp:13097-13134`): false in a competitive match's restart countdown or summary, true
+    in a kart, else `m_bAllowMoveDuringTaunt`.
+- **In a kart** (`:436-486`), after the usual legs were set from the velocity and so instead of them:
+  - `move_y` is `-m_flCurrentTauntTurnSpeed / tf_halloween_kart_slow_turn_accel_speed * 0.5`, turned over when
+    `GetTauntMoveSpeed()` is negative (`:904-924`). Only `CreateVehicleMove` writes `m_flCurrentTauntTurnSpeed`
+    (`tf_player_shared.cpp:13475-13519`), from the player's own `CreateMove` (`c_tf_player.cpp:6608-6611`). It is not networked.
+  - `move_x` is `m_flVehicleLeanPos` (`:928-931`), which only `Vehicle_LeanAccel` moves (`:933-944`): `accel = 0.1 * (in - pos) -
+    1.5 * vel`, `vel += accel * frametime`, `pos += vel * frametime`, `pos -= 0.1 * pos`, clamp to ±1.
+  - `Vehicle_LeanAccel` has one caller, `CTFGameMovement::VehicleMove` (`tf_gamemovement.cpp:865-867`): the server, and a
+    client that predicts. Its input is plus or minus the acceleration by whether the target speed is above or below the smoothed
+    speed, 0 when equal (a dash), turned over when the current and target speeds differ in sign.
+  - `m_vecSmoothedUp` steps toward the ground's normal by `0.2 * frametime` a component. The normal is of a line from
+    `GetAbsOrigin()` to 64 below it, `MASK_SOLID`, `COLLISION_GROUP_PLAYER_MOVEMENT`, past himself; straight up for no hit
+    (`:447-458`). The angles are `GetAbsAngles()` with `m_flTauntYaw`: `right = forward x up`, `forward' = up x right`,
+    `m_angRender = VectorAngles( forward', up )` (`:460-470`). `ComputePoseParam_AimYaw` then writes the yaw over
+    (`multiplayer_animstate.cpp:1765`), so the pitch and the roll are what stay.
+  - Nothing else clears that pitch and roll: `OnRemoveHalloweenKart` sets both to 0 as the condition goes
+    (`tf_player_shared.cpp:5560-5567`).
+- **What a demo's client has of those inputs.** A demo's client predicts (D205), so for the **recorder** `RunCommand` sets
+  `m_nButtons` (`prediction.cpp:927`, `baseplayer_shared.cpp:752-765`), `TauntMove` and `VehicleMove` call `SetTauntYaw`
+  (`tf_gamemovement.cpp:641`, `:742`), which writes `m_flPrevTauntYaw` too (`tf_player_shared.cpp:13201-13209`), and
+  `VehicleMove` leans the kart at the tick's frametime. `m_nButtons` and `m_flTauntYaw` are prediction fields, restored with the
+  slots (`c_baseplayer.cpp:382`, `c_tf_player.cpp:3852`); `m_flPrevTauntYaw` and the anim state are not. For **everyone else**
+  the buttons, the turn speed and the lean stay 0. *Inferred*: nobody's `CreateMove` runs while a demo plays, since the
+  recorded command is what fills the ring, so the turn speed is 0 for the recorder as well.
+
+**What the viewer did** at `0b59a1278`: `move_y` in a taunt was right for everyone but the recorder, whose yaw came from packets.
+`move_x` was fixed at 0 on the reason that "a demo plays without prediction", which D205 had already disproved. In a kart the
+legs' `move_x` and `move_y` came from the velocity, and the body stayed upright.
+
+**On screen:** the recorder in a moving taunt (a Conga, a Kazotsky Kick) eases into and out of his steps. A kart's driver sits
+straight when TF2 has him straight, where he was thrown full forward by his speed; the recorder's own leans. A kart on a
+slope is drawn along it, slowly: 0.2 a second.
+
+**Built blind (2026-12-27), never compiled and not seen running:** the state in `PlayerAnimState`; `m_flTauntYaw` in
+`PlayerSent`, so the slots restore it; the yaw and the lean's input on `PredictedCommand`, applied where
+`ClientEntityList.Perform` runs a command; the ground by `ClientEntityList.KartGround`, which `MovementWorld.GroundUnder` answers.
+
+**Unread or not ported:** `CanMoveDuringTaunt`'s competitive refusals. `CL_Move` and `CL_ExtraMouseUpdate` in `engine.dll`, which
+would settle the inference above. A taunt from a loadout slot names an item no demo carries: its times stay at 0, which snaps,
+and prediction declines the move (`RecorderPrediction.TauntMovementOf`), so the recorder's buttons and yaw then hold.
+`ForcePlayerViewAngles` (`clientmode_tf.cpp:2426-2446`), which turns a teleported kart. The kart model itself.
+
+**To check:**
+1. *Build:* Core, Scene, Presentation and their tests with no warnings.
+2. *Test:* `TauntAndKartAnimStateConformanceTests`, `TfGameMovementBranchConformanceTests`, `MovementWorldConformanceTests`,
+   `ClientEntityListClientStateConformanceTests`; then break one term at a time.
+3. *Test:* a checkpoint resumed in a kart on a slope draws what playing through draws.
+4. *Picture:* a recorder's Conga beside TF2 in third person, a step after it starts; a kart demo on a slope and on the flat.
+   *Not measured*: which demo of the local pool has a kart (condition 82).
 
 ## B898 — a settled animation variable is drawn from its history, where the engine draws the value last received (2026-11-29) — OPEN, ITS MOTIVATING CASE WITHDRAWN
 
