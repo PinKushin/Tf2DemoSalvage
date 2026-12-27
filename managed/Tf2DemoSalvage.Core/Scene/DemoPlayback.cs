@@ -699,7 +699,8 @@ public sealed class DemoPlayback : IDisposable
         }
         else if (ahead > 0d)
         {
-            // The way to a whole tick reaches it, though the float the host adds is rounded (B954).
+            // The way to a whole tick reaches it, though the float the host adds is rounded (B954). Any played frame that would end under a
+            // millionth of a second short of one is moved onto it, meant for it or not; the frame records the time it ran.
             ahead = Host.TimeOntoWholeTick(ahead, SameFrameSeconds);
         }
 

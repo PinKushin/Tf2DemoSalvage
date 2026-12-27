@@ -6,6 +6,8 @@
 - **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. An arrow's was compared with TF2's sound in the same demo; the Dragon's Fury's follows TF2's published source and was not.
 - **With the weapon in hand hidden, the recorder's healing beam starts where TF2's does (B1083).** With `r_drawviewmodel 0` the beam came from the medigun other players see, too low and too close. The hidden weapon now stays in its place unseen, as in TF2. The recorder's own flamethrower and bullet tracers start at the hidden weapon too; the tracers were not checked beside TF2.
 - **Smoke, fire, explosions and splashes fade where they meet the ground, a wall or water (B1081).** They were cut off along a hard line, most plainly a rocket's glow on the floor before you. As in TF2, only what is within about 200 units of your eyes does, and not in a reflection. Compared with TF2 on a flame at a pool of `koth_toxic` and on rockets fired between shrubs.
+- **A jump in a paused demo shows the tick you asked for (B954).** Above 60 frames a second it could show the one before: by calculation about one jump in ten at 144 and one in three at 1000. While paused, the weapon in hand also stands as in TF2's paused picture (B951), which was not compared by eye.
+- **A solid part of the map that hangs from a moving model stops shots where you see it (B942).** No map has been found yet that has one.
 
 ## Changes in 0.1.0-beta.75
 

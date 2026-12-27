@@ -53034,7 +53034,7 @@ left the jump pending on any read of the tick drawn, and review 4 found that it 
 tick already drawn and that a decal replay behind took it instead. Which read is the jump's own show is the presenter's
 to say: goes with the seek path (D283 group G).
 
-## B954 — a jump that lands a hair short of a whole tick has not read that tick's packet (2026-12-17) — FIXED IN CODE 2026-12-27, never compiled
+## B954 — a jump that lands a hair short of a whole tick has not read that tick's packet (2026-12-17) — FIXED 2026-12-27
 
 **The fix, where the landing's time is made.** `DemoPlayback.AdvanceTo` works a frame's time out as the way to the tick asked, and `DemoHost`
 adds it as a float (`Host_FilterTime`, `0x1801a1920`), so the remainder could stop a hair below a whole tick with that tick not run.
@@ -53090,7 +53090,7 @@ cannot fail; it has to record what the cameras ask (`SpectatorView.Interpolating
 cameras asked nothing while paused (the control failed), since that demo has no player for a camera to follow. A
 working test needs a demo with a followed player (first person or chase) in the session rig. Nothing was kept.
 
-## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — FIXED IN CODE 2026-12-27, never compiled
+## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — FIXED 2026-12-27, not seen beside TF2
 
 **The fix.** `ClientEntityList.HoldPaused` takes the paused frame's curtime, the client tick with no remainder (`DemoHost.WholeTickTime`), and
 works each listed viewmodel's cycle out again by the one rule the played frame uses (`ViewModelCycle`; *read*, `c_baseviewmodel.cpp:173-218`).
@@ -53616,7 +53616,7 @@ takes the base for every parent, because the host has no bones and no render ang
 `LocalEyeAngles_OnABoneMergedParent_TakeItsAimEntitysTurn`. Needs a way for the host to read a model's bones (B942 needs
 the same). Split from B936 (D289).
 
-## B942 — a parent hung on an attachment takes `GetParentToWorldTransform`'s fall-through (2026-12-14) — OPEN, a brush's half fixed in code 2026-12-27, never compiled
+## B942 — a parent hung on an attachment takes `GetParentToWorldTransform`'s fall-through (2026-12-14) — OPEN, gated parts merge (D278): a brush's half is fixed
 
 **A brush hung from an attachment, for everything that traces.** *Read*: `CalcAbsolutePosition` (`c_baseentity.cpp:4350-4427`) returns through
 `MoveToAimEnt` for a bone-merged entity, and for any other joins its own offset to `GetParentToWorldTransform` (`:4320-4343`): the attachment's
@@ -53628,13 +53628,15 @@ cannot be set up (`c_baseanimating.cpp:2148-2158`), and sets the bones up on dem
   attachment stands, and keeps the answer on the brush (`ClientEntity.AttachmentFrame`). `AbsOrigin` and `AbsAngles` read it, so every reader of
   `Placed` has it. `HostBodies.AttachmentToWorld` poses the prop as it does for a bullet; a brush for a parent has no bones and falls through.
 - **Still open**: an entity that is no brush. The recorder's eyes on such a parent and an effect at an entity with no model still take the
-  fall-through, and so does a solid model hung from an attachment (`BulletSolids.Placed`). So does a brush whose parent is a brush that is hung
-  from one only through a third entity: only the hung brush itself is asked for.
+  fall-through, and so does a solid model hung from an attachment (`BulletSolids.Placed`). A brush
+  under a hung brush is carried with it. A prop that is itself bone-merged is posed alone, not on its wearer's bones.
 - **Limits**: a trace before the asking, prediction's among them, meets the brush where the frame before left it. While the viewer is paused the
-  prop moves to its last received place and the kept attachment does not; nothing is traced then.
+  prop moves to its last received place and the kept attachment does not. No shot is traced then, but a mark on such a brush is
+  placed by the kept one (`SolidBrushEntities.Of`), and so stands off it by at most the way the prop goes in that moment.
 - **Not known**: whether any map in the corpus hangs a brush from an attachment. To count: brush entities with `m_iParentAttachment` above 0.
 - **To check by building**: `From_ABrushHungFromAnAttachment_StandsWhereTheAttachmentCarriesIt` (its first case is red before),
-  `Fields_EveryMember_IsOnOneSide`, and the snapshot digests of `DemoPlaybackConformanceTests`, since a snapshot now holds the kept place.
+  and the snapshot digests of `DemoPlaybackConformanceTests`. *No test* has a snapshot with a hung brush in it: that `StateCopy` takes the kept
+  place along was read, not tried.
 
 As it was filed:
 

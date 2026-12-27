@@ -1098,9 +1098,17 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         foreach (ClientEntity entity in All)
         {
-            entity.AttachmentFrame = entity is { ParentAttachment: > 0, IsDormant: false, MoveParent: { } parent, ModelPath: ['*', ..] }
-                ? AttachmentToWorld?.Invoke(host, parent.Index, entity.ParentAttachment)
-                : null;
+            entity.AttachmentFrame = null;
+            if (entity is { ParentAttachment: > 0, IsDormant: false, MoveParent: { } parent, ModelPath: ['*', ..] } &&
+                AttachmentToWorld?.Invoke(host, parent.Index, entity.ParentAttachment) is { } placed)
+            {
+                // `AngleMatrix( vAngles, vOrigin, tempMatrix )` (`:4337`): an origin and angles, so the parent's model scale is left out.
+                (float pitch, float yaw, float roll) = ValveMatrix.MatrixAngles(placed);
+                float[] frame = new float[ValveMatrix.Length];
+                ValveMatrix.AngleMatrix(pitch, yaw, roll, frame);
+                (frame[3], frame[7], frame[11]) = (placed[3], placed[7], placed[11]);
+                entity.AttachmentFrame = frame;
+            }
         }
     }
 
@@ -2878,6 +2886,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         entity.MoveParent?.MoveChildren.Remove(entity);
         entity.MoveParent = parent;
+
+        // The old parent's attachment carries it no more (`InvalidatePhysicsRecursive`, `:2401`).
+        entity.AttachmentFrame = null;
         parent?.MoveChildren.Add(entity);
     }
 

@@ -706,7 +706,7 @@ public sealed partial class DemoHost : IDisposable
         float time = (float)frameTime;
         double end = _remainder + time;
 
-        // Exact in a double, as is the host's own count: a whole number of ticks times the float interval.
+        // Exact in a double: a whole number of ticks times the float interval.
         double whole = Math.Round(end / IntervalPerTick) * IntervalPerTick;
         double left = whole - end;
         if (left <= 0d || left >= within)

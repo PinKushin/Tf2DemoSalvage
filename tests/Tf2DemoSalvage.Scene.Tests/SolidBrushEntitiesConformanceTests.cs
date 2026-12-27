@@ -126,7 +126,7 @@ public sealed class SolidBrushEntitiesConformanceTests
         HostBodies bodies = new(path => path == SyntheticProp.ModelPath ? Hinged() : null);
         DemoMoments moments = OpenedDemo.Moments(
             SyntheticProp.DemoWithMotion([.. Enumerable.Range(0, 20).Select(tick => (tick, 1000 + tick, (int?)(1000 + tick), (float?)(tick * 20f), true))]),
-            () => new ClientEntityList(_ => false) { AttachmentToWorld = models ? bodies.AttachmentToWorld : null });
+            () => new ClientEntityList(_ => false) { AttachmentToWorld = models ? (host, entity, number) => Doubled(bodies.AttachmentToWorld(host, entity, number)) : null });
         using DemoPlayback playback = moments.Playback;
         moments.Run(8d, playing: true);
         ClientEntityList list = moments.Host.ShouldNotBeNull().Entities.ShouldNotBeNull();
@@ -135,13 +135,18 @@ public sealed class SolidBrushEntitiesConformanceTests
         brush.MoveParent = list.Get(Prop);
         brush.ParentAttachment = attachment;
 
-        moments.Run(9.5, playing: true);
+        // Half a tick on, so no packet is read: one that does not name the brush would make it dormant.
+        moments.Run(8.5, playing: true);
 
         (float x, float y, float z) = list.Get(Prop).ShouldNotBeNull().LocalOrigin;
         SolidBrush standing = SolidBrushEntities.From(list, Models).Standing.ShouldHaveSingleItem();
         Vector3.Distance(standing.Origin, new Vector3(x, y, z) + (carried ? new Vector3(1f, 10f, 0f) : new Vector3(10f, 0f, 0f))).ShouldBeLessThan(0.001f);
         Vector3.Distance(standing.Angles, new Vector3(0f, carried ? 90f : 0f, 0f)).ShouldBeLessThan(0.001f);
     }
+
+    /// <summary>As a prop of twice the size sets its bones up: TF2 takes the attachment's origin and angles alone, so its size does not carry (`:4337`).</summary>
+    private static float[]? Doubled(float[]? placed) =>
+        placed is null ? null : [.. placed.Select(static (value, at) => at % 4 == 3 ? value : value * 2f)];
 
     /// <summary>A model of one bone with one attachment, a unit along X and turned a quarter to the left.</summary>
     private static PropModels.ModelFrames Hinged() =>
