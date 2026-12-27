@@ -18,7 +18,7 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// <remarks>
 /// **The production step**, `WornItemFiles.Resolve` with the installed game's files, over the props the host
 /// draws at ticks spread across z1800. **The controls are exact** (review r1): 328 distinct (entity, item, wire model)
-/// `CTFWearable` triples sampled, and 65 distinct (item, wire model) pairs whose item resolve names ANOTHER model (styled
+/// `CTFWearable` triples sampled, and 64 distinct (item, wire model) pairs (65 until B1087 gave the yeti cap's name its first letters back) whose item resolve names ANOTHER model (styled
 /// and per-class cosmetics, and paths that differ only in case): without those the assertion could not tell the wire from
 /// the item. Measured 2026-12-21 every 1000 ticks; a change to the sample or the schema moves them, which is the point.
 /// </remarks>
@@ -73,7 +73,7 @@ public sealed class CorpusWearableWireModelTests
 
         wearables.ShouldSatisfyAllConditions(
             () => wearables.Count.ShouldBe(328, "the control: the (entity, item, wire model) triples sampled"),
-            () => itemDiffers.Count.ShouldBe(65, "the control: (item, wire model) pairs whose item resolve names another model"),
+            () => itemDiffers.Count.ShouldBe(64, "the control: (item, wire model) pairs whose item resolve names another model"),
             () => redrawn.ShouldBeEmpty());
     }
 }

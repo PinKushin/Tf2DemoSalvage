@@ -387,7 +387,7 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `GetWorldModelIndex()` of a TF weapon its owner sees in first person, "" for -1, as its last `OnDataChanged` asked it
-    /// (`tf_weaponbase.cpp:3515`); null while the weapon holds its world model itself, and for anything else (B957).
+    /// (`tf_weaponbase.cpp:3515`), or the switch back into his eyes since; null while the weapon holds its world model itself, and for anything else (B957).
     /// </summary>
     internal string? FirstPersonWorldModel { get; set; }
 
@@ -397,12 +397,19 @@ public sealed class ClientEntity
     /// recorder's eyes takes what `ThirdPersonSwitch`'s `UpdateModelIndex` would set, its world model. A weapon left with no model
     /// for want of an index takes <see cref="UnindexedWorldModel"/>.
     /// </summary>
-    internal string? WorldViewModelPath =>
-        (FirstPersonWorldModel ?? ModelPath) is { Length: 0 } none ? UnindexedWorldModel ?? none : FirstPersonWorldModel ?? ModelPath;
+    internal string? WorldViewModelPath
+    {
+        get
+        {
+            string? held = FirstPersonWorldModel ?? ModelPath;
+            return held is { Length: 0 } ? UnindexedWorldModel ?? held : held;
+        }
+    }
 
     /// <summary>
     /// The name a TF weapon's own world model has when the demo indexes no such file, so that `GetModelIndex` is -1; else null. Above
-    /// the engine, which then draws none: today's item list names files an old demo's server never precached (B957).
+    /// the engine, which then draws none: today's item list names files an old demo's server never precached, and lacks items it had,
+    /// for which this is the model that server sent (B957).
     /// </summary>
     internal string? UnindexedWorldModel { get; set; }
 
@@ -1237,7 +1244,7 @@ public sealed class ClientEntity
     /// indexed (<see cref="UnindexedWorldModel"/>, B957).
     /// </summary>
     internal bool IsHandedToAView =>
-        HasRenderHandle || (UnindexedWorldModel is not null && !IsDormant && RenderMode != RenderModes.None && (Effects & NoDrawEffect) == 0);
+        HasRenderHandle || (UnindexedWorldModel is not null && !IsDormant && DrawsWithAModel);
 
     /// <summary>`m_bOldShouldDraw`, kept by `PreDataUpdate` (`:2199`).</summary>
     internal bool OldShouldDraw { get; set; }
@@ -1246,8 +1253,10 @@ public sealed class ClientEntity
     /// `ShouldDraw()` (`:1437-1451`): not `kRenderNone`, a model, no `EF_NODRAW`, not the world. The model is the one
     /// `SetModelPointer` took, not the wire's index.
     /// </summary>
-    public bool ShouldDraw =>
-        RenderMode != RenderModes.None && !string.IsNullOrEmpty(LoadedModelPath) && (Effects & NoDrawEffect) == 0 && Index != 0;
+    public bool ShouldDraw => !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel;
+
+    /// <summary>`ShouldDraw()`'s other three terms.</summary>
+    private bool DrawsWithAModel => RenderMode != RenderModes.None && (Effects & NoDrawEffect) == 0 && Index != 0;
 
     /// <summary>
     /// `m_hNetworkMoveParent.Get()`: the slot <see cref="NetworkMoveParent"/>'s handle resolves to, serial checked, or null

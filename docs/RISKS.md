@@ -47487,7 +47487,7 @@ items that ARE on the wire, and one the viewer can answer:
 
 **2026-12-27, `fix/b957-weapon-models`: the models named above were in the host and not on the screen.** The scene put the item's plain
 model over each of them, so a taunt's prop, the bubble wand, the guitar and a broken Caber were never drawn. B957 has the reading, the change
-(never compiled) and what to check. What a demo cannot answer, listed above, is unchanged and keeps this open; new to it is
+and what was checked. What a demo cannot answer, listed above, is unchanged and keeps this open; new to it is
 `C_MuzzleFlashModel::SetupBones`, which reads `GetWorldModelIndex()` (`tf_fx_muzzleflash.cpp:276-300`).
 
 ## B878 — a server-animated entity's cycle history resets on every update whose parity differs from the one at its last bone setup, which is a view-time event (2026-11-26) — FIXED
@@ -53067,7 +53067,7 @@ D294 review 5): a weapon with an item driven through `MomentScene` and the model
 every D294 test hands `OnNewModel` its path directly (D246: before group G merges). *Not checked*: how often a demo hits a styled or team-model
 weapon, and whether the view's other substitutions (vision, `ValidatedProps`) also duplicate the build.
 
-**2026-12-27, `fix/b957-weapon-models`: written, never compiled and never run.** Stays open until the list at the end is done.
+**2026-12-27, `fix/b957-weapon-models`: one builder, the host's.** Stays open until the list at the end is done.
 
 *What TF2 does* (all *read*, published source; TF2's own functions).
 
@@ -53119,6 +53119,15 @@ that time (`ClientEntity.FirstPersonWorldModel`), and a prop takes it.
 - With no install the host cannot name a weapon's model and keeps the wire's (`ClientEntityPackets.UpdateModelIndex`). An install that comes
   after the demo cannot leave a weapon so: *read*, `ViewerPresenter` opens it before it decodes, and `LevelSystems.Install` answers the same one after.
 - B882's list of what a demo cannot answer is unchanged.
+
+*Three reviews (2026-12-27) added:*
+- *A taunt's prop stayed after the taunt.* Seen from outside, the recorder's weapon kept the prop when his camera came back and no packet
+  brought the weapon. The switch now asks `GetWorldModelIndex()` again. `PropsAt_TheRecordersTauntOver_IsHisWeaponAgain`.
+- *An item today's list no longer has* has no static data, so TF2 draws no weapon. Its own server had it and sent the model, which is drawn
+  now (D288). An item that is listed and has no model, the Gunslinger, still has none. `PropsAt_AWeaponWhoseItemIsNotListed_IsTheWiresModel`.
+- *An old demo's Caber* was drawn by a name nothing had loaded. `Needed_ACaberInHand_HasBothItsModels`.
+- An unindexed weapon that is put away is a hidden prop and no view is handed it. `HiddenProp_AWeaponPutAway_IsItAndNoViewIsHandedIt`.
+- *Left:* a weapon drawn by its unindexed name has no model in the host, so nothing of its own moves: a minigun's barrel does not turn.
 
 *To check, by building, by a test or by a picture.*
 1. That it builds without a warning, and the whole suite. New or changed: `PropsAt_AWeaponHeldInFirstPerson_IsItsWorldModel`,

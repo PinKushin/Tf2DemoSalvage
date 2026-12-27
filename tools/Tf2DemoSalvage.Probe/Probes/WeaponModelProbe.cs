@@ -27,7 +27,8 @@ namespace Tf2DemoSalvage.Probe.Probes;
 ///
 /// **A weapon with no model here is a weapon that does not draw.** The report is each distinct (class, item, owner class,
 /// model), which ended with an empty path, and which hold another model than the item's plain one: a style's, a taunt's prop,
-/// a disguise's weapon, a broken Caber. <c>WIRE</c> is a weapon with no item, or one the host could not name.
+/// a disguise's weapon, a broken Caber. <c>WIRE</c> is a weapon with no item, or one the host could not name. <c>UNINDEX</c> is one
+/// TF2 would leave undrawn, since the demo indexes no such model, and the viewer draws by its name.
 /// </remarks>
 public sealed class WeaponModelProbe : IProbe
 {
@@ -102,12 +103,17 @@ public sealed class WeaponModelProbe : IProbe
                     : null;
 
                 string verdict = "ok      ";
+                string? host = played.At(tick).Entities?.Get(prop.EntityIndex)?.ClientModelIndex;
 
                 if (prop.ModelPath.Length == 0)
                 {
                     verdict = NoModel;
                 }
-                else if (own is null || played.At(tick).Entities?.Get(prop.EntityIndex)?.ClientModelIndex is null)
+                else if (host is { Length: 0 })
+                {
+                    verdict = Unindexed;
+                }
+                else if (own is null || host is null)
                 {
                     // No item, so the script's model as the server indexed it; or a weapon the host could not name.
                     verdict = Wire;
@@ -141,8 +147,10 @@ public sealed class WeaponModelProbe : IProbe
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"WEAPONS {seen.Count} distinct, {Count(NoModel)} with no model, {Count(Another)} with another than their item's own, {Count(Wire)} the wire's"));
+            $"WEAPONS {seen.Count} distinct, {Count(NoModel)} with no model, {Count(Another)} with another than their item's own, {Count(Wire)} the wire's, {Count(Unindexed)} the demo never indexed"));
     }
+
+    private const string Unindexed = "UNINDEX ";
 
     private const string Wire = "WIRE    ";
 

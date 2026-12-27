@@ -290,6 +290,25 @@ public sealed class DemoModelsTests
         needed.Comparer.ShouldBe(StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// A held Caber's two models are loaded whatever the demo precached: an old demo's server indexed neither under today's name, and the
+    /// host then draws the name (B957). It is also what shows that a weapon's stand-ins are asked for at all, not only marked as worn.
+    /// </summary>
+    /// <param name="weaponClass">The class of the weapon in hand.</param>
+    /// <param name="loaded">Whether both are loaded.</param>
+    [TestCase("CTFStickBomb", true)]
+    [TestCase("CTFBottle", false)]
+    public void Needed_ACaberInHand_HasBothItsModels(string weaponClass, bool loaded)
+    {
+        CarriedItems items = [];
+        items.HeldWeapons.Add((null, weaponClass, 4));
+
+        HashSet<string> needed = DemoModels.Needed([], items, Empty());
+
+        (needed.Contains("models/workshop/weapons/c_models/c_caber/c_caber.mdl"),
+            needed.Contains("models/workshop/weapons/c_models/c_caber/c_caber_exploded.mdl")).ShouldBe((loaded, loaded));
+    }
+
     [Test]
     public void Worn_WithNoDemoOpen_IsWhatAWeaponsClassNames()
     {

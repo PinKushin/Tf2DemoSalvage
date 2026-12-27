@@ -121,6 +121,17 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
     public static IReadOnlyList<string> NamedByClass => TfWeaponModels.NamedByClass;
 
     /// <summary>
+    /// The Caber's two models while one is held, else none: an old demo's server precached neither under today's name, and the
+    /// host then draws the name (<see cref="ClientEntity.UnindexedWorldModel"/>).
+    /// </summary>
+    public IReadOnlyList<string> CaberModels => Holds(TfWeaponModels.StickBombClass) ? TfWeaponModels.CaberModels : [];
+
+    /// <summary>Whether a player held a weapon of a server class.</summary>
+    /// <param name="weaponClass">The class.</param>
+    /// <returns>Whether <see cref="HeldWeapons"/> has one.</returns>
+    public bool Holds(string weaponClass) => HeldWeapons.Any(held => string.Equals(held.WeaponClass, weaponClass, StringComparison.Ordinal));
+
+    /// <summary>
     /// Every item entity's definition with its wire attributes, read when it is created and whenever an update touches an
     /// attribute: what its war paint is composited from when the client makes it (B754), held from level load (D287).
     /// </summary>

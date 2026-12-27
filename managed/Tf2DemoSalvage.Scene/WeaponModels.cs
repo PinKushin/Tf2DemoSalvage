@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 using Microsoft.Extensions.Logging;
 
@@ -267,7 +266,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
 
             if (question.Item is not { } item || !schema.HasDefinition(item))
             {
-                return new WeaponModelAnswer(null, FromScript: false);
+                return new WeaponModelAnswer(null, FromScript: false, Undefined: true);
             }
 
             int? style = StyleOf(schema, item, question.WeaponClass, question.Attributes);
@@ -770,7 +769,8 @@ public sealed partial class WeaponModels : IWeaponModelFacts
 
     /// <summary>
     /// The models a held weapon takes that neither its item's plain answer nor the wire names (B957): a styled weapon's, a taunt
-    /// item's prop (tf_weaponbase.cpp:3567-3595), and a builder's objects' (c_tf_weapon_builder.cpp:406-419).
+    /// item's prop (tf_weaponbase.cpp:3567-3595), the Caber's own two (tf_weapon_bottle.cpp:322-339), and a builder's objects'
+    /// (c_tf_weapon_builder.cpp:406-419).
     /// </summary>
     /// <param name="items">D287's look-ahead.</param>
     /// <returns>Distinct model paths.</returns>
@@ -779,7 +779,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     {
         ArgumentNullException.ThrowIfNull(items);
 
-        HashSet<string> named = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> named = new(items.CaberModels, StringComparer.OrdinalIgnoreCase);
 
         void Name(string? model)
         {
@@ -816,7 +816,7 @@ public sealed partial class WeaponModels : IWeaponModelFacts
             Name(schema.TauntProp(taunt, playerClass));
         }
 
-        if (items.HeldWeapons.Any(static held => string.Equals(held.WeaponClass, BuilderClass, StringComparison.Ordinal)))
+        if (items.Holds(BuilderClass))
         {
             for (int built = 0; built < ObjectTypes; built++)
             {

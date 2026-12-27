@@ -156,7 +156,8 @@ public sealed class WeaponModelsTests
     public void WorldModel_AWeapon_IsTheModelWorldThenTheModelPlayerThenTheScript(
         int? item, string weaponClass, int playerClass, string? expected, bool fromScript)
     {
-        Weapons().WeaponWorldModel(Asked(weaponClass, item, playerClass)).ShouldBe(new WeaponModelAnswer(expected, fromScript));
+        // An item with no model (the hat's class, here) and an item the list lacks both name none; only the second is undefined (B957).
+        Weapons().WeaponWorldModel(Asked(weaponClass, item, playerClass)).ShouldBe(new WeaponModelAnswer(expected, fromScript, Undefined: item == UnknownItem));
     }
 
     /// <remarks>
@@ -176,7 +177,7 @@ public sealed class WeaponModelsTests
     public void WorldModel_TheItemViewsInitializedFlag_DecidesValidity(int item, bool initialized, string? expected, bool fromScript)
     {
         Weapons().WeaponWorldModel(Asked(RocketLauncherServerClass, item, 3) with { ItemInitialized = initialized })
-            .ShouldBe(new WeaponModelAnswer(expected, fromScript));
+            .ShouldBe(new WeaponModelAnswer(expected, fromScript, Undefined: item == UnknownItem));
     }
 
     /// <remarks>
@@ -354,7 +355,7 @@ public sealed class WeaponModelsTests
             () => weapons.WeaponWorldModel(Asked("CTFBat", 0, 1) with { ItemInitialized = true })
                 .ShouldBe(new WeaponModelAnswer(BatModel, FromScript: false)),
             () => weapons.WeaponWorldModel(Asked("CTFRocketLauncher", null, 3) with { ItemInitialized = true })
-                .ShouldBe(new WeaponModelAnswer(null, FromScript: false), "no static data: NULL, not the script's"));
+                .ShouldBe(new WeaponModelAnswer(null, FromScript: false, Undefined: true), "no static data: NULL, not the script's"));
     }
 
     /// <remarks>
