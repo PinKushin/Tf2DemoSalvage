@@ -210,9 +210,12 @@ public sealed class ClientEntityPacketsConformanceTests
     /// packet's time; the same handle does not, nor one that names nothing where nothing was named.
     /// </summary>
     [TestCase(12, 5, 13, 6, true, TestName = "Apply_AViewModelsNextWeapon_StartsItsAnimationAgain")]
-    [TestCase(12, 5, 12, 6, true, TestName = "Apply_AViewModelsNextWeaponInTheSameSlot_StartsItsAnimationAgain")]
+    [TestCase(12, 5, 12, 6, true, TestName = "Apply_AViewModelsWeaponInTheSameSlotByAnotherSerial_StartsItsAnimationAgain")]
     [TestCase(12, 5, 12, 5, false, TestName = "Apply_AViewModelsSameWeapon_LeavesItsAnimation")]
     [TestCase(20, 5, 21, 5, false, TestName = "Apply_AViewModelsWeaponThatIsNotHere_LeavesItsAnimation")]
+    [TestCase(20, 5, 13, 6, true, TestName = "Apply_AViewModelsWeaponAfterNone_StartsItsAnimationAgain")]
+    [TestCase(12, 5, 20, 5, true, TestName = "Apply_AViewModelsWeaponGone_StartsItsAnimationAgain")]
+    [TestCase(12, 7, 12, 8, false, TestName = "Apply_AViewModelsWeaponOfAnotherSerial_IsNoWeapon")]
     public void Apply_AViewModelsWeapon_RestartsWhenItIsAnother(int slot, int serial, int nextSlot, int nextSerial, bool restarts)
     {
         (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = ViewModelFixture();

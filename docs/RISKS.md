@@ -51089,16 +51089,19 @@ old TF2 folder set, two dark sheets covered the picture from tick 121 to 231; an
 
 **1. A weapon with no item was not known to be carried.** *Read here*: a model hung on a player is loaded with its bones only when the level's look-ahead names it, and for a TF2 weapon it left that to the item lists. A weapon of 2007 or
 2008 sends no item, so nothing named it; a model of one bone and one pose is then baked, and a baked one stands at the wearer's origin (the rule `WornModels` exists for). Today's machete and broken bottle are such models and the old
-machete is not, nor is the flamethrower, which is why those two were right. The look-ahead now names a weapon's own model too.
+machete is not, nor is the flamethrower, which is why those two were right. The look-ahead now names a weapon's own model too. *Measured*: that marks nothing new in two matches of
+2026, whose weapons all have an item, and nine weapon models in the 2008 demo.
 
 **2. A view model's animation number was put to 0 when its model changed.** *Read* (published source): `C_BaseAnimating` does that when no number came with the model (`c_baseanimating.cpp:1170`, :6548), and `C_BaseViewModel` overrides it
-to never (`baseviewmodel_shared.h:166`). The override was missing here. The rifle was on number 2 and the machete's draw is 2, so the demo sends none, and the machete stood in number 0, its reference pose. **Not only old demos**, by the reading; it is not yet measured on a modern one: any
+to never (`baseviewmodel_shared.h:166`). The override was missing here. The rifle was on number 2 and the machete's draw is 2, so the demo sends none, and the machete stood in number 0, its reference pose. **Not only old demos**, by the reading. *Looked for* with `viewmodels` in four more, as far as it prints, and not found: a
+2012 match had 12 changes of view model, each with a new number, and three demos of 2026 had one between them, since a class now keeps one model for its hands. Any
 change of view model whose first number is the last one's played number 0 until the next came. *Measured* in the same demo (`viewmodels`): the bottle and the flamethrower too. A number the new model has not is 0 now as well (:1172-1175).
 *Found in review, beside it*: the stored number was applied again at every update of the view model, sent or not, where `RecvProxy_SequenceNum` runs for a sent one (`baseviewmodel_shared.cpp:622-633`), so one put to 0 came back and started
 the animation anew each packet. And `RecvProxy_Weapon` (:533-548), which starts the animation again when `m_hWeapon` is another weapon, was not here. Both are.
 
 **3. An old copy's own file was put in the order of a list written for today's hands**, whose names it has not, so its second swing was found by activity and was its first. A file whose activities stand as the list's do, under none of
-the list's names, is taken as it stands (`StudioSequenceTable.InOrderOf`), one with more animations than the list too. *Still by name and activity*: an old file that shares a name with the list; none is known. So at tick 610 the picture without the folder was the right one.
+the list's names, is taken as it stands (`StudioSequenceTable.InOrderOf`), one with more animations than the list too. *Still by name and activity*: an old file that shares a name with the list; none is known.
+One whose third swing stands between the list's two would play the wrong one, as the activities agree. So at tick 610 the picture without the folder was the right one.
 
 **The airblast** (asked with this): *searched*, build 3420's server has no `tf_flamethrower_burstammo` and its sound script no airblast, the old view model has three animations, and in the demo the pyro's second attack moves nothing. So that build has
 none. The list for protocol 14 keeps it at 3, for demos of the year after June 2008, which have the same protocol; it takes no number an earlier demo sends.
