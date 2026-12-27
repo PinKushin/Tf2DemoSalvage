@@ -207,9 +207,14 @@ run_all() {
     echo "$(date +%T) testing, $jobs assemblies at a time"
     for (( at = ${#suites[@]} - 1; at >= 0; at-- )); do
         read -r project name floor <<< "${suites[at]}"
-        dll=$(ls -t tests/"$project"/bin/Debug/*/"$project.dll" | head -1)
+        dll=(tests/"$project"/bin/Debug/*/"$project.dll")
+        if [[ ${#dll[@]} -ne 1 || ! -e ${dll[0]} ]]; then
+            echo "$name: which of these was just built is a guess, so delete the old folder: ${dll[*]}" > "$logs/gate-$name.log"
+            touch "$logs/$name.red"
+            continue
+        fi
         while [[ $(jobs -rp | grep -cvx "$cleaner") -ge $jobs ]]; do sleep 0.5; done
-        { dotnet test "$dll" --logger "trx;LogFileName=$project.trx" --results-directory "tests/$project/TestResults" > "$logs/gate-$name.log" 2>&1 \
+        { dotnet test "${dll[0]}" --logger "trx;LogFileName=$project.trx" --results-directory "tests/$project/TestResults" > "$logs/gate-$name.log" 2>&1 \
             || touch "$logs/$name.red"; } &
     done
 
@@ -222,7 +227,8 @@ run_all() {
         if [[ -e $logs/$name.red ]]; then
             red=1
             echo "$name is red; all of it: $logs/gate-$name.log" >&2
-            grep -aE '^ +Failed |error (TESTERROR|[A-Z]+[0-9]+)|[Aa]borted' "$logs/gate-$name.log" | head -40 >&2 || tail -25 "$logs/gate-$name.log" >&2
+            grep -aE '^ +Failed |error (TESTERROR|[A-Z]+[0-9]+)|[Aa]borted' "$logs/gate-$name.log" | head -40 >&2 || true
+            tail -25 "$logs/gate-$name.log" >&2 || true
         fi
     done
 

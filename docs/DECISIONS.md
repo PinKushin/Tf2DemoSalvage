@@ -11531,8 +11531,7 @@ at run time; keeping the corpse but skipping its simulation (posed at death, no 
 wearable gibs, which the same branch drops (`:1233-1265`). No reason was given.
 
 **Why it follows.** Parity never removes a feature (D246), and the owner keeps this one, so it is listed in
-`docs/ABOVE-VALVE.md`, held by `CorpsePhysicsWiringTests.Instances_ACorpseBornInsideAJumpsSkip_IsSimulatedFromItsDeathAtTheLanding`
-(red when a corpse born before the landing gets no simulation). B710 closes as kept. The landing's 360 ms stays in B708's open
+`docs/ABOVE-VALVE.md` with the test that holds it. Since D305 a jump lands by playing on from a snapshot, so a death on the way is simulated as it is in play. B710 closes as kept. The landing's 360 ms stays in B708's open
 landing frame.
 
 ## D251 — the main view collates over its pruned list, and B711's rest is done too (2026-11-08)
