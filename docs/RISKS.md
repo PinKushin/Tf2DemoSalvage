@@ -47878,7 +47878,7 @@ that is left picks one of four effects, the one before stopped; none is asked wh
 new model does too, and any other building's only stops it, until its health next crosses a level. Its smoke outlives it and a seek places it
 (B1026's history). The share is a float against double literals, as written, so 45 and 65 in a hundred are already the worse level.
 
-*Observed*: a mini-sentry of a real match burns and sparks before it breaks, and its pieces spark. *Seen once and not explained*: in the first film of it
+*Observed*, TF2's film beside ours (`b1026spec.dem`, three moments as a sentry is worn down): the same thin wisp over its vent (with B1072). A mini-sentry of a real match burns and sparks before it breaks, and its pieces spark. *Seen once and not explained*: in the first film of it
 (2026-12-27, 01:56, ticks 13500 to 13700 at a placed camera, this branch at `d8298f82d`) a figure in black boots hung at the top left for the whole clip.
 It was in none of the others: main's film of the same clip, two short ones with each viewer, and the whole clip again with the fixed viewer.
 
@@ -47892,9 +47892,9 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
-## B1076 — the chips an explosion throws stuck where they were made when a player or a building was close by (2026-12-27) — OPEN until the fixed viewer's film is looked at (built on branch `fix/b1026-model-effects`)
+## B1076 — the chips an explosion throws stuck where they were made when a player or a building was close by (2026-12-27) — FIXED (branch `fix/b1026-model-effects`)
 
-*Observed*, a rocket jump of `b1026two.dem`, TF2's film beside ours: about 25 chips fly out past the jumper in TF2, and almost none in ours or in main's viewer.
+*Observed*, a rocket jump of `b1026two.dem`, TF2's film beside ours: about 25 chips fly out past the jumper in TF2, and almost none in ours or in main's viewer. Fixed, they fly out as TF2's do, dark and orange, of the same sizes; where each goes is random, and they were not counted.
 
 **Cause**: `Explosion_Debris001` has `Collision via traces` in mode 1 with "collision group" DEBRIS. The engine looks that name up (`C_OP_WorldTraceConstraint::InitParams`,
 *read in the decompiler*; `particlesystemquery.cpp:551-572`) and hands it to every trace that makes the planes (`SetBaseTrace`), and debris meets the groups NONE and
