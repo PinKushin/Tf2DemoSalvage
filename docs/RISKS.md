@@ -51504,6 +51504,22 @@ mean of about 25 units a second up, 19 and 28 to the left of 1000, inside what t
 
 *Next*: a film of a demo recorded over a real delay shows whether TF2 plays those twice.
 
+**Read again on 2026-12-27, and still not explained.** What the published source rules out for the 109, a press while his launcher was busy:
+- *That the server says it by a road without the rules.* A busy press reaches `SecondaryAttack` twice on the server, from `CTFPipebombLauncher::ItemBusyFrame`
+  (`tf_weapon_pipebomblauncher.cpp:408-423`) and from `CTFWeaponBase::ItemBusyFrame` by `DoClassSpecialSkill` (`tf_weaponbase.cpp:2377-2392`,
+  `tf_player_shared.cpp:12350-12357`), and both end in the same `WeaponSound( SPECIAL3 )`, which calls `UsePredictionRules`
+  (`basecombatweapon_shared.cpp`) for a predicted weapon while a command runs. `GetSuppressHost` is him for the whole of his commands
+  (`player.cpp:3355-3429`).
+- *That something lifts the rules inside.* `CDisablePredictionFiltering` stands in a grenade's `Explode` (`basegrenade_shared.cpp:133`), which a
+  detonation runs before the sound, but it counts up and down again within that call; and the one nested
+  `SuppressHostEvents( NULL )` (`physics_main.cpp:2013`) is an entity's own simulation, not a command.
+- *That the client does not ask when busy.* It does, once a press (`m_bInAttack2`), and ours does the same (`TfWeaponPrediction.ItemBusyFrame`).
+So the 109 are either not `SPECIAL3`, or not said inside his command. *Next, a probe*: for those 109, the sound's own channel, entity, delay and flags
+beside one of the demo's other players' detonations, and whether each has one of the client's 292 within his latency.
+
+For the refusal 47 ticks late nothing was found: `m_flLastDenySoundTime` is 0 at the launcher's making (`:87`) and a launch sets it to that moment
+(`:335`), so neither can hold the first refusal back.
+
 ## B1029 — the client resets a weapon on every second of the server's resets only (2026-12-25) — NOT A BUG, misread (2026-12-27)
 
 **The client's `WeaponReset` flips nothing, so it resets on every change, as ours does.** *Read* (published source): `tf_weaponbase.cpp` defines
