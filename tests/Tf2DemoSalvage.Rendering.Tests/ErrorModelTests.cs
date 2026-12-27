@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -27,16 +26,7 @@ public sealed class ErrorModelTests
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void Load_AModelThatDoesNotExist_IsDrawnAsValvesErrorMesh()
     {
-        string tf = GameInstall.Root ?? string.Empty;
-        string map = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Tf2DemoSalvage", "maps", "cp_process_f12.bsp");
-
-        if (!Directory.Exists(tf) || !File.Exists(map))
-        {
-            Assert.Ignore("the map or the game is not installed");
-            return;
-        }
+        string map = MapCache.RequirePath("cp_process_f12");
 
         const string absent = "models/this_model_does_not_exist_anywhere.mdl";
 

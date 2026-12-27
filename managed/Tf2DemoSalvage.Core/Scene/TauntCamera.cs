@@ -286,6 +286,9 @@ public sealed class TauntCamera
         if ((!input.Alive && input.ForceTauntCam < 2) || (_wasTaunting && !keeps))
         {
             _wasTaunting = false;
+
+            // "Clear the vcd slot." (`:5728-5729`)
+            _player?.AnimState?.Slots.Reset(GestureSlot.Vcd);
             TurnOff(input);
         }
 
@@ -376,6 +379,9 @@ public sealed class TauntCamera
         ToFirstPerson();
         _hasData = false;
         _offsetAngles = default;
+
+        // "Force the feet to line up with the view direction post taunt." (`:5652-5657`)
+        _player?.AnimState?.ForceAimYaw();
         _interpolating = false;
         SetAppropriate(input);
     }

@@ -250,3 +250,17 @@ state. The corpus tests for this build their own timeline and walk it in tick or
 *Evidence class: read from published source (the rule, the builder classes, the server's precache); counted in shipped
 data (four `model_world` keys); measured on the corpus through the production path (`item-props`, and `MomentScene.Build`
 in `CorpusHeldWeaponWorldModelTests`).*
+
+## 12. The right answer was in the host, and the scene wrote over it (B957, 2026-12-27)
+
+§5 to §11 gave the scene a rule of its own: the item names the model. The host was later given the engine's whole choice (B873), a
+taunt's prop, the bubble wand and the broken Caber with it, and every test of it asked the host. The scene went on asking the item and
+put its answer on top, so none of those was ever drawn. The rule in the scene is gone, and `WeaponPropModels` in the sections above
+with it.
+
+Taking the scene's rule away showed what it had hidden. The engine looks a weapon's model up in the demo's own list, and today's item list names
+files a server of 2013 never put there, so the engine's own answer is no gun at all in most hands of an old demo. The scene had drawn them by name
+without anyone deciding to. The viewer still does, now on purpose and written down (`docs/ABOVE-VALVE.md`), and an item that is gone from today's
+list altogether is drawn from the model its server sent.
+
+*Evidence class: read from published source and from this project's own code; tested on made demos. What was compared by eye is in RISKS B957.*
