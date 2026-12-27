@@ -51259,6 +51259,25 @@ Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Rul
 no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
 arcs about a mount. The Bison sparks here with the Phlogistinator's effect and was not caught sparking in TF2; the Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
+## B1084 — the edges of baked shadows are angular: TF2 has `r_lightmap_bicubic` on, ours off (2026-12-27) — FIXED (branch `fix/b1084-smooth-lightmaps`)
+
+*Seen* beside B514's leaves, on `cp_process_f12` from 518 -1430 640 0 -45: a shadow's edge on the ground is soft in TF2 and has corners in ours.
+
+**Why it is on in TF2, though no config says so.** The ConVar's own default is 0. The client sets it to 1 on a first start where the card has DirectX 9.5 or later (*read*, `cdll_client_int.cpp:1187-1195`), and TF2 keeps it with 17 more video settings in the
+registry, `HKCU\Software\Valve\Source\tf\Settings` (*read in disassembly*, `engine.dll` of 2026-12-23, `0x1800f9fe0` reads them before any config, the names at `0x1804726b0`; on this PC it is 1). B679 ported the filter and took the 0 for TF2's. The registry
+is not read here: by D264 a value of TF2's menus ranks below the viewer's own, so what counts is our default, which is 1 now. A config's own value wins.
+
+**The filter needs a border.** It reads one texel past a lightmap's outermost luxel. TF2 writes every lightmap from -1 to its size with the source clamped, so its own edge lies around it, and puts a bump-lit face's four sets a width plus two apart (*read in
+disassembly*, `materialsystem.dll` of 2026-12-16, `0x1800290f0`, `0x180026130`, `0x180024420`). Ours had an empty texel between faces and nothing between the sets: *seen* with the filter on, a wall took its neighbour's light at the edge. `LightmapAtlas` packs as
+TF2 does now, and a face lit again (a switched lamp, a rocket's light) renews its border. *Tested*: `PackAll_ABumpedFaceBesideAnother_EverySetHasABorderOfItsOwnEdge`, `Rebuild_AnUnlayeredFaceWithADynamicLight_LightsItsBorderToo`,
+`Recompose_AStyleThatChanged_RewritesTheFacesTexelsAndReportsItsRectangle`, `Load_NoFile_LeavesPostProcessingAndHudAtTheEngineDefaults`.
+
+*Measured* against TF2 on Direct3D 9, HDR off, mean difference in levels: the ground there (0,420 to 1280,650) 1.48 without the filter, 0.26 with it, 0.21 with the border too; the wall at the right (1120,80 to 1280,370) 1.43, 1.60 and 0.96. The goldens of
+`cp_granary`, TF2's own pictures, stay inside their limit of 1.0: worst region 0.70 to 0.71 with HDR off, 0.68 both ways with HDR on. *Cost* in f12's fight, tick 45000, 15 s each, off on on off: the world's pass 0.253, 0.279, 0.275, 0.254 ms of the graphics
+card; the frame 9.90, 10.25, 9.86, 9.89 ms, so nothing that can be told from the spread.
+
+*Not the engine's*: two shipped materials, `tile/floor_tile_001a_reflect` and `_006a_reflect`, are `LightmappedReflective`, whose shader does not use the filter; ours draws them as any other.
+
 ## B1082 — a key pressed just after full screen is left can be lost (2026-12-27) — OPEN
 
 *Seen* in two of beta.75's window runs, 2026-12-27 at 02:46 and 09:42:05.9 (`SwitchCameraMode_PressedTwiceFromFree_ReachesThirdPerson`), and in none of three runs in the same company after them. *From the second run's log*: the frame
