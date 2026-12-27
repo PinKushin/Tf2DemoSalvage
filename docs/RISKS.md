@@ -51096,13 +51096,13 @@ to never (`baseviewmodel_shared.h:166`). The override was missing here. The rifl
 change of view model whose first number is the last one's played number 0 until the next came. *Measured* in the same demo (`viewmodels`): the bottle and the flamethrower too. A number the new model has not is 0 now as well (:1172-1175).
 
 **3. An old copy's own file was put in the order of a list written for today's hands**, whose names it has not, so its second swing was found by activity and was its first. A file whose activities stand as the list's do, under none of
-the list's names, is taken as it stands (`StudioSequenceTable.InOrderOf`). So the swing at tick 610 is the old file's own `swing_b`.
+the list's names, is taken as it stands (`StudioSequenceTable.InOrderOf`). So at tick 610 the picture without the folder was the right one.
 
 **The airblast** (asked with this): *searched*, build 3420's server has no `tf_flamethrower_burstammo` and its sound script no airblast, the old view model has three animations, and in the demo the pyro's second attack moves nothing. So that build has
 none. The list for protocol 14 keeps it at 3, for demos of the year after June 2008, which have the same protocol; it takes no number an earlier demo sends.
 
 Tests: `Collect_ACarriedWeaponWithNoItem_HoldsItsModel`, `PostDataUpdate_AViewModelsNewModelWithNoNumberSent_KeepsTheOneItHas`, `InOrderOf_AFileOfThatTimeUnderNamesOfItsOwn_KeepsItsNumbers`. *Seen* after: the machete in his hand at tick
-300 with no old folder. *Not compared* with the 2008 client itself.
+300 with no old folder; in his own view at ticks 160, 225 and 610 the old file and today's stand-in hold and swing it alike. *Not compared* with the 2008 client itself.
 
 ## B1062 — a HUD chosen from the menu is not drawn until the window changes size (2026-12-26) — FIXED
 
