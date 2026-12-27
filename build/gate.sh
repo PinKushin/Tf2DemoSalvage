@@ -1614,7 +1614,8 @@ run Tf2DemoSalvage.Presentation.Tests presentation 2996
 # 1186 -> 1188 on 2026-09-12: PhysicsModelConformanceTests, a .phy too short for its header and one declaring a
 # header size of 20 both refuse with InvalidDataException, the type every Scene caller catches (B405).
 # 1188 -> 1189 on 2026-09-12: PhysicsHullConformanceTests, a triangle header's bits 12-23 (B369). Synthetic.
-run Tf2DemoSalvage.Content.Tests  content   2501
+# 2501 -> 2509 on 2026-12-27: eight LdrLightmapConformanceTests, the lightmap page with HDR off (B514).
+run Tf2DemoSalvage.Content.Tests  content   2509
 # 96: SoundCharProbe, [Explicit], which measured the prefix population before SoundName was written.
 # 97: SoundResolutionProbe, [Explicit]. It harvests the precached names real demos carry so the fast
 # synthetic suite can be built from them, and it is a probe rather than a test because it needs a TF2
