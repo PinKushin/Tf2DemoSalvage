@@ -743,10 +743,36 @@ public sealed class StringTableCodecTests
         message.Entries.Select(entry => entry.Text).ShouldBe([null, "models/b/third.mdl", "models/b/third.phy"]);
 
         // And back: the writer keeps the same history, so it leaves out the same fronts.
-        (byte[] body, int bits) = StringTableCodec.WriteEntries(message.Entries, 256, false, 0, ["models/a/first.mdl", "models/b/second.mdl"]);
+        (byte[] body, int bits) = StringTableCodec.WriteEntries(
+            message.Entries, 256, false, 0, StringTableNames.Of(256, [new(0, "models/a/first.mdl", []), new(1, "models/b/second.mdl", [])]));
 
         bits.ShouldBe(updated.BitCount);
         body.ShouldBe(updated.Bits());
+    }
+
+    /// <summary>
+    /// `CNetworkStringTable::AddString` (`engine.dll` `0x1801e7ae0`): a name the table has, in whatever case, adds none, and neither does one past its capacity;
+    /// a later entry's name is then the table's at that index. An entry the table has keeps its name whatever is sent.
+    /// </summary>
+    [Test]
+    public void Take_NamesTheTableRefuses_AddNone()
+    {
+        StringTableNames names = new(2);
+
+        new[] { names.Take(0, "a"), names.Take(1, "A"), names.Take(1, "b"), names.Take(1, "sent"), names.Take(2, "c"), names.Take(2, null), names.Take(-1, "d") }
+            .ShouldBe(["a", "A", "b", "b", "c", string.Empty, "d"]);
+    }
+
+    /// <summary>The route every reader of a demo takes hands a `dem_stringtables` block's names to the state (B1087).</summary>
+    [Test]
+    public void MessagesOf_AStringTablesBlock_GivesTheStateItsNames()
+    {
+        NetDecodeState state = StateWithProtocol(24);
+        state.AddStringTable("models", 256);
+
+        DemoStringTables.MessagesOf(SyntheticDemo.StringTables(0, ("models", [("models/a.mdl", null)])), state).ShouldNotBeNull();
+
+        state.StringTableEntryNames(0).Take(0, null).ShouldBe("models/a.mdl");
     }
 
     [Test]

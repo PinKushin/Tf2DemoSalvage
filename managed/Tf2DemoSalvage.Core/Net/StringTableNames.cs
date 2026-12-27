@@ -59,7 +59,8 @@ internal sealed class StringTableNames
     /// <returns>The name.</returns>
     public string Take(int index, string? text)
     {
-        if (index < _names.Count)
+        // Below zero only in a text edited by hand, which must be refused by its writer and not by this list.
+        if (index >= 0 && index < _names.Count)
         {
             return _names[index];
         }

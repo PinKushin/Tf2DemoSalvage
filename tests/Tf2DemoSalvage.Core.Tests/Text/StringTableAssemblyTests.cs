@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Text;
@@ -171,6 +172,19 @@ public sealed class StringTableAssemblyTests
         read.IsCompressed.ShouldBeTrue();
         read.Wire.ShouldNotBeNull().Body.ToArray().ShouldBe(payload);
         read.Wire.EntryCount.ShouldBe(9);
+    }
+
+    /// <summary>A table carried as bits still tells its names (B1087): a later update may begin one with them, and a signon's big tables are carried so.</summary>
+    [Test]
+    public void BuildCreate_FromAPayload_KnowsItsNames()
+    {
+        CreateStringTableMessage carried = Create("models", [Entry(0, "models/a.mdl"), Entry(1, "models/b.mdl")]) with { UndecodedReason = "compressed" };
+
+        CreateStringTableMessage read = StringTableAssembly.BuildCreate(
+            Tokenize(StringTableAssembly.WriteCreate(carried).ShouldNotBeNull().ShouldHaveSingleItem()), static () => null);
+
+        read.Entries.Select(static entry => entry.Text).ShouldBe(["models/a.mdl", "models/b.mdl"]);
+        read.Wire.ShouldNotBeNull().Body.ToArray().ShouldBe(carried.Wire.ShouldNotBeNull().Body.ToArray());
     }
 
     [Test]

@@ -73,7 +73,7 @@ public static class DemoStringTables
     /// <param name="state">The decode state, carried across the recording.</param>
     /// <returns>The block as creates, a packet's or signon's messages, or null.</returns>
     /// <remarks>
-    /// **One route for every reader and instrument** (B880 review 8): a reader that walks packets
+    /// **The route for a reader or an instrument** (B880 review 8; some probes still read packets by themselves): a reader that walks packets
     /// and signons alone misses the block, and with it every <c>instancebaseline</c> entry a recording begun mid-match
     /// carries only there (B452). The `reentry-fields` probe did, and reported 295 of 363 classes on
     /// <c>tf2-2026-pub-pov-clean</c> without a baseline the full route held all along.
@@ -103,6 +103,21 @@ public static class DemoStringTables
         }
 
         return tables;
+    }
+
+    /// <summary><see cref="Rebuilt"/> for a reader that wants the names alone, and goes on without them past a damaged block (D224).</summary>
+    /// <param name="payload">The command's payload.</param>
+    /// <param name="state">The decode state, whose names stay as they were where the block cannot be read.</param>
+    public static void TakeNames(ReadOnlySpan<byte> payload, NetDecodeState state)
+    {
+        try
+        {
+            _ = Rebuilt(payload, state);
+        }
+        catch (Exception failure) when (failure is System.IO.EndOfStreamException or System.IO.InvalidDataException)
+        {
+            // Not an error of the summary or the text, which carry the block's bytes as they are: a later name may lack its front.
+        }
     }
 
     private static List<StringTableEntry> ReadEntries(ref BitReader reader)

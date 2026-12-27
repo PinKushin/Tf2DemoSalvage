@@ -9,11 +9,12 @@ same 32.
 ## The rule
 
 An entry in an update can also change the data beside a name and leave the name out, since the other side has it. **It counts all the same.** *Read* in
-`engine.dll` (build of 23 December 2026, disassembled; the source of these functions is not published):
+`engine.dll` (a build from before the update of 12 December 2026, disassembled; the source of these functions is not published):
 
 - The reader takes the name of an existing entry from the table (`0x1801e98c3` to `0x1801e98e6`) and appends it to the 32 like a new one (`0x1801e9929`
   to `0x1801e9962`).
-- The writer (`0x1801eb653`) appends the table's name for every entry it sends, with its text or without.
+- The writer (`0x1801eb652`) appends the table's name for every entry it sends, with its text or without.
+- A name the table has already, in whatever case, adds no entry, and neither does one past its capacity (`AddString`, `0x1801e7ae0`).
 
 So an update cannot be read by itself: the reader needs the table as it stood. A `dem_stringtables` block rebuilds that too. A table being
 created should have no such entry, since every name in it is new (*inferred*; the test of the writer that decides it was not read). Ours would treat one
@@ -36,6 +37,15 @@ are whole names now; the other 1,600 are as they were.
 
 3 are z1800's, 3 the 2011 demo's and 25 the 2010 demo's. A sound under such a name has no file. Demos of 2014 and 2021 have updates of this shape
 and no wrong name. The 14 era specimens have no such update.
+
+## The text form, which had more to learn
+
+The first repair made the reader right and left the tool that takes a demo apart and puts it together with three ways to go wrong, each found by reading and not looked for in a real demo:
+
+- The big tables of a signon are carried in the text as bits, and the compiler took no names from them. It does now.
+- A message whose text did not give its bytes back is carried as bits too, and the compiler learned nothing from any such line. It reads them now, as the reader did, and the
+  check that is made while the text is written goes through the same lines, so the two cannot differ.
+- Text written by an earlier version names such an entry without its beginning. It is refused now; compiled, it would have lost letters without a word.
 
 ## The wrong turns
 

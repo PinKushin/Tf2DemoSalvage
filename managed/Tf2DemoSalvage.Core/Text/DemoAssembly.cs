@@ -287,8 +287,8 @@ public static class DemoAssembly
             else if (command.Type == DemoCommandType.StringTables)
             {
                 // Both states take the block's names, as playback does: a later update may begin a name with one (B1087).
-                _ = DemoStringTables.Rebuilt(command.Payload.Span, state);
-                _ = DemoStringTables.Rebuilt(command.Payload.Span, check);
+                DemoStringTables.TakeNames(command.Payload.Span, state);
+                DemoStringTables.TakeNames(command.Payload.Span, check);
             }
         }
 
@@ -397,7 +397,7 @@ public static class DemoAssembly
             }
             else if (command.Type == DemoCommandType.StringTables)
             {
-                _ = DemoStringTables.Rebuilt(command.Payload.Span, state);
+                DemoStringTables.TakeNames(command.Payload.Span, state);
             }
 
             emit(command);
@@ -461,20 +461,20 @@ public static class DemoAssembly
                 : result.BitsConsumed;
 
             byte[] original = Slice(payload, start, end - start);
+
+            // A message assembled and then declined must leave nothing behind: the compiler never sees it so (B1087).
+            object? mark = message is CreateStringTableMessage or UpdateStringTableMessage ? check.MarkStringTables() : null;
             IReadOnlyList<string>? lines = TryStructured(
                 message, original, end - start, check, state.NetworkProtocol, entities);
 
             if (lines is null)
             {
-                writer.WriteLine(
-                    "  " + MessageAssembly.WriteRaw(
-                        original, end - start, Label(message)));
+                if (mark is not null)
+                {
+                    check.RestoreStringTables(mark);
+                }
 
-                // A declined message still happened. Its effect on the state has to be applied
-                // here, because the verification pass never assembled it - and a compiler reading
-                // the file back will not learn it either, which is a limit of a raw line worth
-                // knowing rather than a bug to hide.
-                Advance(check, message);
+                WriteRaw(writer, original, end - start, Label(message), check);
             }
             else
             {
@@ -492,10 +492,16 @@ public static class DemoAssembly
             // Padding rather than a message: a packet is a whole number of bytes and the
             // messages inside it are not. The bits are usually zero and demonstrably not always,
             // so they are carried rather than assumed.
-            writer.WriteLine(
-                "  " + MessageAssembly.WriteRaw(
-                    Slice(payload, result.BitsConsumed, trailing), trailing, "padding"));
+            WriteRaw(writer, Slice(payload, result.BitsConsumed, trailing), trailing, "padding", check);
         }
+    }
+
+    /// <summary>Writes bits as they are, and assembles the line into <paramref name="check"/>, which so knows what the compiler will.</summary>
+    private static void WriteRaw(TextWriter writer, byte[] bits, int bitCount, string label, NetDecodeState check)
+    {
+        string line = MessageAssembly.WriteRaw(bits, bitCount, label);
+        writer.WriteLine("  " + line);
+        MessageAssembly.Assemble(line, static () => null, new BitWriter(), check);
     }
 
     /// <summary>
@@ -562,28 +568,6 @@ public static class DemoAssembly
         }
 
         return true;
-    }
-
-    /// <summary>Applies a message's effect on decode state, as the reader would.</summary>
-    private static void Advance(NetDecodeState state, INetMessage message)
-    {
-        switch (message)
-        {
-            case ServerInfoMessage info:
-                state.ServerInfo = info;
-                break;
-
-            case GameEventListMessage list:
-                state.AddEventDefinitions(list.Definitions);
-                break;
-
-            case CreateStringTableMessage table:
-                state.AddStringTable(table);
-                break;
-
-            default:
-                break;
-        }
     }
 
     /// <summary>What a raw line stands for, for the comment on it.</summary>

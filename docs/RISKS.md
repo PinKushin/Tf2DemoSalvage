@@ -47932,10 +47932,13 @@ names any of them; beta.71 was not checked. Found while choosing B1023's picture
 ## B1087 — names that arrive during a demo could lose their beginning or get another's (2026-12-27) — FIXED (branch `fix/b1087-string-history`)
 
 *Observed* in the data: a hat of z1800 named `eti_park_cap_Engineer.mdl`, and 25 weapon sounds of a 2010 demo such as `_crit.wav`. The rule, the count over 24 demos and the
-wrong turns: `docs/findings/127-an-unsent-name-is-still-remembered.md`.
+wrong turns: `docs/findings/128-an-unsent-name-is-still-remembered.md`.
 
 **Fix**: `StringTableHistory`, one for the reader and the writer, and `NetDecodeState` keeps each table's names. *Tested*:
-`Update_AfterAnEntryWithItsUserDataAlone_BeginsNamesWithTheRightOnes`.
+`Update_AfterAnEntryWithItsUserDataAlone_BeginsNamesWithTheRightOnes`, `Take_NamesTheTableRefuses_AddNone`, `MessagesOf_AStringTablesBlock_GivesTheStateItsNames`, `StringTableAssemblyDemoTests` for the text form, and on z1800
+`MessagesOf_TheModelsZ1800AddsAsItPlays_AreWholePaths`.
+*Not carried*: a demo that signs on twice. The tables of the first are kept, and an update of the second would find those; no such demo is known, and what clears them in the engine was not read. Fourteen reads in ten probes and tools still walk packets
+without the `dem_stringtables` block, so their names of a recording begun mid-match may lack their beginning.
 *Not looked at or listened to*: the hats and the sounds that have their files back.
 
 ## B1083 — with the view model hidden, the recorder's healing beam started at the gun other players see (2026-12-27) — FIXED (branch `fix/b1083-hidden-gun-muzzle`)

@@ -97,7 +97,7 @@ internal static class StringTableCodec
             {
                 body = Decompress(body);
             }
-            catch (InvalidDataException exception)
+            catch (Exception exception) when (exception is EndOfStreamException or InvalidDataException)
             {
                 // Reported rather than thrown: the outer reader has already stepped past this
                 // table's bits, so one unreadable table does not cost the rest of the stream.
@@ -315,7 +315,7 @@ internal static class StringTableCodec
     /// <param name="maxEntries">The table's capacity, which sizes an explicit index.</param>
     /// <param name="fixedUserData">Whether payloads are a fixed width.</param>
     /// <param name="userDataSizeBits">That width, in bits.</param>
-    /// <param name="names">The table's names before the message, which it adds to; an empty table for one being created.</param>
+    /// <param name="names">The table's names before the message, which it adds to; null for a table being created.</param>
     /// <returns>The body's bits, and how many of them are meaningful.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="entries"/> is <c>null</c>.</exception>
     /// <exception cref="InvalidDataException">An entry's text does not begin with the front it says it copies.</exception>
@@ -329,12 +329,12 @@ internal static class StringTableCodec
         int maxEntries,
         bool fixedUserData,
         int userDataSizeBits,
-        StringTableNames names)
+        StringTableNames? names = null)
     {
         ArgumentNullException.ThrowIfNull(entries);
 
         BitWriter writer = new();
-        StringTableHistory history = new(names);
+        StringTableHistory history = new(names ?? new StringTableNames(maxEntries));
         int indexBits = WireWidths.StringTableIndex(maxEntries);
 
         foreach (StringTableEntry entry in entries)

@@ -267,9 +267,11 @@ public static class MessageAssembly
         if (tokens[0] == RawKeyword)
         {
             // Raw bits go back exactly as they came, including the ones past the last whole byte.
-            writer.AppendBits(
-                Hex(tokens, 2, "raw payload"),
-                Integer(tokens, 1));
+            byte[] raw = Hex(tokens, 2, "raw payload");
+            writer.AppendBits(raw, Integer(tokens, 1));
+
+            // And the state learns from them what the reader did (B1087): a table created or added to, an event's fields.
+            _ = NetMessageReader.Read(raw, state);
             return;
         }
 
@@ -285,7 +287,7 @@ public static class MessageAssembly
         // every later message whose width depends on it is written at the wrong size.
         if (message is ServerInfoMessage info)
         {
-            state.BeginSignon(info);
+            state.ServerInfo = info;
         }
         else if (message is CreateStringTableMessage table)
         {

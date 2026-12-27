@@ -160,7 +160,7 @@ internal static class DemoScan
             if (command.Type == DemoCommandType.StringTables)
             {
                 // For the state's names alone: a later update's names may begin with one of these (B1087).
-                _ = DemoStringTables.Rebuilt(command.Payload.Span, state);
+                DemoStringTables.TakeNames(command.Payload.Span, state);
             }
 
             if (command.Type is not (DemoCommandType.Signon or DemoCommandType.Packet))

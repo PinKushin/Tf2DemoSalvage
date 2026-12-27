@@ -105,18 +105,6 @@ public sealed class NetDecodeState
     /// <summary>One table: its name, capacity, fixed user data width in bits (null when variable) and entries' names.</summary>
     private sealed record StringTable(string Name, int Capacity, int? UserDataBits, StringTableNames Names);
 
-    /// <summary>Takes a <c>svc_ServerInfo</c>, which begins a new signon: its tables are new ones.</summary>
-    /// <param name="info">The message.</param>
-    /// <remarks>
-    /// The engine refuses a second table of a name with `Sys_Error` ("Tried to create string table '%s' twice", `engine.dll` `0x1801e7fdd`), so a recording
-    /// that signs on again can only play if the first tables are gone by then. *Inferred* from that; the call that removes them was not read.
-    /// </remarks>
-    public void BeginSignon(ServerInfoMessage info)
-    {
-        ServerInfo = info;
-        _stringTables.Clear();
-    }
-
     /// <summary>Records a table's name and capacity as it is created.</summary>
     /// <param name="name">The table's name, e.g. <c>userinfo</c>.</param>
     /// <param name="maxEntries">The table's capacity.</param>
