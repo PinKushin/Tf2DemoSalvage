@@ -247,7 +247,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             holstered.ConsecutiveShots = 0;
             if (IsMelee(holstered.Item?.ClassName))
             {
-                holstered.WeaponUnpredicted = holstered.WeaponUnpredicted with { SmackTime = -1f };
+                holstered.WeaponUnpredicted = holstered.WeaponUnpredicted with { SmackTime = -1f, NextIdleRoll = null };
                 player.NextMeleeCrit = 0; // MELEE_NOCRIT
             }
 
@@ -564,6 +564,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _energy;
         private bool _refused;
 
+        /// <summary>`AutoFiresFullClip()` and `CanOverload()` (`tf_weaponbase.cpp:1867-1893`), the Beggar's Bazooka's.</summary>
+        private bool _autoFires, _overloads;
+
         public WeaponCommand(
             TfWeaponPrediction owner, ClientEntityList list, ClientEntity player, ClientEntity weapon, SceneItem item,
             TfWeaponScript script, SequenceFacts facts, (float Now, float FrameTime) time, int seed, bool firstTime)
@@ -614,7 +617,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             // A gun's `RemoveProjectileAmmo` takes metal on both sides (`tf_weaponbase_gun.cpp:376-410`); the Short Circuit's
             // attacks take it on the server alone.
-            if ((_sent.PrimaryAmmoType == TfWeaponData.AmmoMetal && _className != "CTFMechanicalArm") || WeaponHook("auto_fires_full_clip") || WeaponHook("can_overload")
+            _autoFires = WeaponHook("auto_fires_full_clip");
+            _overloads = WeaponHook("can_overload");
+            if ((_sent.PrimaryAmmoType == TfWeaponData.AmmoMetal && _className != "CTFMechanicalArm")
+                // The Beggar's Bazooka's alone among the items, whose frame is the rocket launcher's.
+                || ((_autoFires || _overloads) && _className != "CTFRocketLauncher")
                 || (_grenade && WeaponHook("auto_fires_full_clip_all_at_once"))
                 // `CTFWrench::ItemPostFrame` opens the teleport menu on a reload (`tf_weapon_wrench.cpp:205-240`).
                 || (_className is "CTFWrench" or "CTFRobotArm" && (_buttons.Buttons & InReload) != 0 && WeaponHook("alt_fire_teleport_to_spawn"))
@@ -786,9 +793,34 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             return true;
         }
 
+        /// <summary>
+        /// `CBaseCombatWeapon::UpdateAutoFire` (`basecombatweapon_shared.cpp:2237-2283`): held, the attack loads; let go with anything loaded,
+        /// or while a clip is being fired, it fires. The reload key does nothing.
+        /// </summary>
+        private void UpdateAutoFire()
+        {
+            if (!_autoFires)
+            {
+                return;
+            }
+
+            _local.FiringWholeClip &= _sent.Clip1 != 0;
+            _buttons.Buttons &= _local.FiringWholeClip ? ~(InAttack | InReload) : ~InReload;
+            if (_sent.Clip1 > 0 && (_buttons.Buttons & InAttack) == 0)
+            {
+                _buttons.Buttons |= InAttack;
+            }
+            else if ((_buttons.Buttons & InAttack) != 0)
+            {
+                // A clip being fired has no attack held here, so `CanReload` is true.
+                _buttons.Buttons = (_buttons.Buttons & ~InAttack) | InReload;
+            }
+        }
+
         /// <summary>`CTFWeaponBase::ItemBusyFrame` (`tf_weaponbase.cpp:2377-2438`).</summary>
         private void ItemBusyFrame()
         {
+            UpdateAutoFire();
             if ((_buttons.Buttons & InAttack2) != 0 && !_local.InAttack2)
             {
                 if (!DoClassSpecialSkill())
@@ -872,7 +904,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             bool needsReload = NeedsReloadForAmmo1(MaxClip1());
-            if (_owner.AutoReload() && UsesClipsForAmmo1() && (_buttons.Buttons & (InAttack | InAttack2)) == 0 && needsReload)
+            if (!_autoFires && _owner.AutoReload() && UsesClipsForAmmo1() && (_buttons.Buttons & (InAttack | InAttack2)) == 0 && needsReload)
             {
                 _buttons.Buttons |= InReload;
             }
@@ -907,6 +939,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// </summary>
         private void BaseItemPostFrame()
         {
+            UpdateAutoFire();
             _local.FireDuration = (_buttons.Buttons & InAttack) != 0 ? _local.FireDuration + _frameTime : 0f;
             if (UsesClipsForAmmo1())
             {
@@ -1040,7 +1073,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         // `CTFRocketLauncher::ShouldBlockPrimaryFire` is `!AutoFiresFullClip()` (`tf_weapon_rocketlauncher.cpp:283-286`),
                         // the Cow Mangler's too; every other gun's is the base's false. It is asked before the attack.
-                        blocked = Rockets.Contains(_className) && !WeaponHook("auto_fires_full_clip");
+                        blocked = Rockets.Contains(_className) && !_autoFires;
                         GunSecondaryAttack();
                         if (_refused)
                         {
@@ -1238,6 +1271,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     {
                         PrimaryAttack();
                     }
+
+                    _local.FiringWholeClip |= _autoFires;
                 }
             }
 
@@ -1252,7 +1287,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 _local.FireDuration = 0f;
             }
 
-            // `CanReload()` is true without `auto_fires_full_clip` (`:1579-1587`).
+            // `CanReload()` is false only while a clip is being fired (`:1579-1587`), when `UpdateAutoFire` has taken the reload key off.
             if ((_buttons.Buttons & (InAttack | InAttack2 | InReload)) == 0 && !ReloadOrSwitchWeapons() && !_local.InReload)
             {
                 if (_minigun)
@@ -1264,12 +1299,43 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     WeaponIdle();
                 }
 
-                // `CTFSword::WeaponIdle` rolls `RandomFloat` for a sound when it can decapitate (`tf_weapon_sword.cpp:472-511`).
                 if (_className == "CTFSword" && WeaponHook("decapitate_type"))
                 {
-                    Refuse();
+                    ThirstForHeads();
                 }
             }
+        }
+
+        /// <summary>
+        /// `CTFSword::WeaponIdle` after the base's (`tf_weapon_sword.cpp:472-511`), a sword that takes heads: now and then it speaks to its
+        /// holder, sooner after a head and more surely with more of them. The draws are the client's own, which no demo carries, so the
+        /// moments are not the recorder's.
+        /// </summary>
+        /// <remarks>
+        /// *Interpolated:* the first roll's wait is `Deploy`'s (`:439-447`), drawn at the first idle after the sword comes out, because the
+        /// switch itself is refused.
+        /// </remarks>
+        private void ThirstForHeads()
+        {
+            float next = _unpredicted.NextIdleRoll
+                ?? _now + (_owner._random.RandomInt(1, 4) == 1 ? 3f : _owner._random.RandomFloat(5f, 30f));
+            int heads = _player.Decapitations;
+            if (_unpredicted.IdleRollHeads < heads)
+            {
+                next = Math.Min(next, _now + _owner._random.RandomFloat(3f, 5f));
+            }
+
+            if (next < _now)
+            {
+                if (_owner._random.RandomFloat(0f, 1f) <= TfGameMovement.RemapValClamped(heads, 0f, 10f, 0.25f, 0.9f))
+                {
+                    WeaponSound(_owner._random.RandomFloat(0f, 1f) <= TfGameMovement.RemapValClamped(heads, 0f, 10f, 0.1f, 0.75f) ? "special2" : "special1");
+                }
+
+                next = _now + _owner._random.RandomFloat(30f, 60f);
+            }
+
+            _unpredicted = _unpredicted with { NextIdleRoll = next, IdleRollHeads = heads };
         }
 
         /// <summary>`CTFWeaponBaseGun::PrimaryAttack` (`tf_weaponbase_gun.cpp:74-216`).</summary>
@@ -3586,7 +3652,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return (_script.ItemFlags & TfWeaponScript.NoAutoSwitchEmpty) == 0 && Refuse();
             }
 
-            return UsesClipsForAmmo1() && _sent.Clip1 == 0 && (_script.ItemFlags & TfWeaponScript.NoAutoReload) == 0
+            return UsesClipsForAmmo1() && !_autoFires && _sent.Clip1 == 0 && (_script.ItemFlags & TfWeaponScript.NoAutoReload) == 0
                 && _sent.NextPrimaryAttack < _now && _sent.NextSecondaryAttack < _now && Reload();
         }
 
@@ -3699,7 +3765,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             _consecutiveShots = 0;
 
-            if (_sent.ReloadMode == ReloadStart && (AmmoCount(_sent.PrimaryAmmoType) <= 0 || _sent.Clip1 >= MaxClip1()))
+            if (_sent.ReloadMode == ReloadStart && (AmmoCount(_sent.PrimaryAmmoType) <= 0 || (!_overloads && _sent.Clip1 >= MaxClip1())))
             {
                 return false;
             }
@@ -3718,6 +3784,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             if (_sent.NextPrimaryAttack > _now)
             {
+                return false;
+            }
+
+            // "Force attack if we try to reload when we have ammo in the clip" (`:1945-1957`).
+            if (_autoFires && _sent.Clip1 > 0 && _sent.ReloadMode == ReloadStart)
+            {
+                PrimaryAttack();
+                _local.FiringWholeClip = true;
                 return false;
             }
 
@@ -3757,8 +3831,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         return false;
                     }
 
+                    // The overload's misfire is the server's (`CheckReloadMisfire`, `tf_weapon_rocketlauncher.cpp:251-280`), so an
+                    // overloading client goes on loading into a full clip.
                     IncrementAmmo();
-                    _sent.ReloadMode = _sent.Clip1 == MaxClip1() || AmmoCount(_sent.PrimaryAmmoType) <= 0 ? ReloadFinish : Reloading;
+                    _sent.ReloadMode = !_overloads && (_sent.Clip1 == MaxClip1() || AmmoCount(_sent.PrimaryAmmoType) <= 0) ? ReloadFinish : Reloading;
                     return true;
                 default:
                     SendWeaponAnim("ACT_RELOAD_FINISH");
@@ -3882,7 +3958,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            if ((_sent.Clip1 == 0 && AmmoCount(_sent.PrimaryAmmoType) > 0) || _sent.ReloadMode != ReloadStart)
+            if ((!_autoFires && _sent.Clip1 == 0 && AmmoCount(_sent.PrimaryAmmoType) > 0) || _sent.ReloadMode != ReloadStart)
             {
                 Reload();
             }

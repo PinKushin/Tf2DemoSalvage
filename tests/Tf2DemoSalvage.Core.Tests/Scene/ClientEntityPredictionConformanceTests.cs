@@ -235,7 +235,7 @@ public sealed class ClientEntityPredictionConformanceTests
         (entity.Origin[0], list.KnockedBackBy(11)).ShouldBe((900f, true));
 
         list.PostNetworkDataReceived(11, (100f, 0f, 0f), (-300f, 0f, 0f), 101);
-        list.RunPrediction(Moves);
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(101, (900f, 0f, 0f), 12)]));
         list.KnockedBackBy(11).ShouldBeFalse();
     }
 

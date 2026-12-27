@@ -617,21 +617,28 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// `CTFSword::WeaponIdle` (`tf_weapon_sword.cpp:472-511`) rolls `RandomFloat` for a sound when `CanDecapitate`
-    /// (`decapitate_type`), a draw this machine does not mirror, so it refuses; the control idles as the base does, on
-    /// `ACT_VM_IDLE` itself since no schema attaches it to the hands.
+    /// `CTFSword::WeaponIdle` (`tf_weapon_sword.cpp:472-511`) idles as the base does, on `ACT_VM_IDLE` itself since no schema attaches
+    /// it to the hands; and when `CanDecapitate` (`decapitate_type`) it rolls for a sound: a roll past its time puts the next 30 to 60
+    /// seconds on, one not due stands, and a head since the last idle brings it to 3 to 5 seconds at most. The first waits what `Deploy`
+    /// drew (`:439-447`), 3 or 5 to 30.
     /// </summary>
-    [TestCase(false, Idle)]
-    [TestCase(true, 0)]
-    public void Run_ASwordThatDecapitatesIdling_IsRefusedForItsSoundRoll(bool decapitates, int sequence)
+    [TestCase(false, null, 0, 0f, 0f)]
+    [TestCase(true, null, 0, 13f, 40f)]
+    [TestCase(true, 9f, 0, 40f, 70f)]
+    [TestCase(true, 30f, 0, 30f, 30f)]
+    [TestCase(true, 30f, 2, 13f, 15f)]
+    public void Run_ASwordIdling_RollsForItsVoiceOnlyIfItTakesHeads(bool decapitates, float? roll, int heads, float least, float most)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 3, className: "CTFSword");
         weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = 9f };
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { NextIdleRoll = roll };
+        player.Decapitations = heads;
         AttributeHooks? hooks = decapitates ? OwnAttribute(player, "decapitate_type", 1f) : null;
 
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, 0), firstTime: true);
 
-        weapon.Sequence.ShouldBe(sequence);
+        (weapon.Sequence, weapon.WeaponUnpredicted.IdleRollHeads).ShouldBe((Idle, heads));
+        (weapon.WeaponUnpredicted.NextIdleRoll ?? 0f).ShouldBeInRange(least, most);
     }
 
     public enum Flip

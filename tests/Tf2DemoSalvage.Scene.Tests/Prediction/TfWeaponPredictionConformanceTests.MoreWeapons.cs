@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Numerics;
 using System.Text;
@@ -350,6 +351,79 @@ public sealed partial class TfWeaponPredictionConformanceTests
         (weapon.Weapon.Charging, weapon.Weapon.ChargedDamage, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((false, 0f, false));
         player.PlayerNetworked.Ammo[PrimaryAmmo].ShouldBe(left);
         list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, slot, script)]);
+    }
+
+    /// <summary>The Beggar's Bazooka's two attributes on the recorder's rocket launcher (`items_game.txt` item 730).</summary>
+    private static AttributeHooks Beggars(ClientEntity player)
+    {
+        player.OwnAttributes = [new EconAttributeValue(1, BitConverter.SingleToInt32Bits(1f)), new EconAttributeValue(2, BitConverter.SingleToInt32Bits(1f))];
+        return new AttributeHooks(Content.Assets.ItemSchema.Read(Encoding.UTF8.GetBytes("""
+            "items_game"
+            {
+                "attributes"
+                {
+                    "1" { "name" "fires" "attribute_class" "auto_fires_full_clip" "description_format" "value_is_additive" }
+                    "2" { "name" "overloads" "attribute_class" "can_overload" "description_format" "value_is_additive" }
+                }
+                "items" { }
+            }
+            """)));
+    }
+
+    /// <summary>
+    /// `UpdateAutoFire` (`basecombatweapon_shared.cpp:2237-2283`): with nothing loaded a held attack is the reload key, and starts the
+    /// load; nothing held does nothing, where a stock launcher reloads itself; with a rocket loaded and the attack let go it fires, and
+    /// goes on firing the clip whatever is held; and held with one loaded and a load under way it loads on.
+    /// </summary>
+    [TestCase(0, InAttack, 0, false, 0, 1, false)]
+    [TestCase(0, 0, 0, false, 0, 0, false)]
+    [TestCase(2, 0, 0, false, 1, 0, true)]
+    [TestCase(2, InAttack, 0, true, 1, 0, true)]
+    [TestCase(1, InAttack, 1, false, 1, 2, false)]
+    public void Run_ABeggarsBazooka_LoadsWhileHeldAndFiresTheClipLetGo(int clip, int buttons, int mode, bool firing, int after, int modeAfter, bool firingAfter)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRocketLauncher", reloadsSingly: true, clip: clip);
+        weapon.Weapon = weapon.Weapon with { ReloadMode = mode };
+        weapon.WeaponLocal = weapon.WeaponLocal with { FiringWholeClip = firing };
+
+        new TfWeaponPrediction(Scripts(), Beggars(player), items: null).Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.Weapon.ReloadMode, weapon.WeaponLocal.FiringWholeClip).ShouldBe((after, modeAfter, firingAfter));
+        list.OwnSounds.Count.ShouldBe(after < clip ? 1 : 0);
+        player.PlayerLocal.Buttons.ShouldBe(buttons);
+    }
+
+    /// <summary>
+    /// Let go in the middle of a load, the busy frame's `UpdateAutoFire` (`basecombatweapon_shared.cpp:1845-1848`) presses the attack for
+    /// him, which breaks the load off (`tf_weaponbase.cpp:2394-2425`): he may fire at once.
+    /// </summary>
+    [TestCase(0, 0, 10f)]
+    [TestCase(InAttack, 1, 11f)]
+    public void Run_ABeggarsBazookaBusyLoading_BreaksOffOnlyWhenLetGo(int buttons, int mode, float nextAttack)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRocketLauncher", reloadsSingly: true, clip: 1);
+        weapon.Weapon = weapon.Weapon with { ReloadMode = 1, NextPrimaryAttack = 11f };
+        player.PlayerNetworked = player.PlayerNetworked with { NextAttack = 11f };
+
+        new TfWeaponPrediction(Scripts(), Beggars(player), items: null).Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Weapon.ReloadMode, player.PlayerNetworked.NextAttack, weapon.Weapon.NextPrimaryAttack).ShouldBe((mode, nextAttack, nextAttack));
+    }
+
+    /// <summary>
+    /// A full clip still loads (`CanOverload`, `tf_weaponbase.cpp:1816`, `:2067-2075`): the misfire that ends it is the server's
+    /// (`tf_weapon_rocketlauncher.cpp:251-280`), so the client's clip stays full and its load goes round again.
+    /// </summary>
+    [Test]
+    public void Run_ABeggarsBazookaHeldPastItsClip_GoesOnLoading()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRocketLauncher", reloadsSingly: true, clip: 4);
+        weapon.Weapon = weapon.Weapon with { ReloadMode = 2 };
+
+        new TfWeaponPrediction(Scripts(), Beggars(player), items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, weapon.WeaponLocal.FiringWholeClip).ShouldBe((4, false));
+        weapon.Weapon.ReloadMode.ShouldBeOneOf(1, 2);
     }
 
     /// <summary>The Classic's zoom (`:1807-1830`) does not aim, and waits three tenths of a second with the shot's time left alone.</summary>
