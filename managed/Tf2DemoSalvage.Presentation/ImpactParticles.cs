@@ -213,6 +213,7 @@ public sealed class ImpactParticles
         _impactEffects.Clear();
         _sparkEffects.Clear();
         _tracerLines.Clear();
+        _smokeCells.Clear();
     }
 
     /// <summary>Starts and steps every impact effect and spark in the frame's windows.</summary>
@@ -460,6 +461,12 @@ public sealed class ImpactParticles
 
                     into.Add(stack, eye, forward, right, up, _alphaOf, sees, place, sphere);
                 }
+                else if (entity.SmokeVolume is { } volume)
+                {
+                    (float x, float y, float z) = entity.AbsOrigin;
+
+                    into.Add(volume, new Vector3(x, y, z), CellsOf(entity, volume), eye, forward, right, up, _alphaOf, sees, place);
+                }
             }
         }
 
@@ -467,6 +474,24 @@ public sealed class ImpactParticles
         {
             AddTracerLines(into, eye, forward, halfWidth);
         }
+    }
+
+    /// <summary>Each smoke volume's cells, by its entity and when that was made: the map's, so worked out once (B990).</summary>
+    private readonly Dictionary<int, ((float CurTime, float X, float Y, float Z)? Made, IReadOnlyList<SmokeCell> Cells)> _smokeCells = [];
+
+    private IReadOnlyList<SmokeCell> CellsOf(ClientEntity entity, ClientSmokeVolume volume)
+    {
+        if (_smokeCells.TryGetValue(entity.Index, out ((float CurTime, float X, float Y, float Z)? Made, IReadOnlyList<SmokeCell> Cells) held) &&
+            held.Made == entity.Created && held.Cells.Count == volume.Cells.X * volume.Cells.Y * volume.Cells.Z)
+        {
+            return held.Cells;
+        }
+
+        ImpactMap map = _map!;
+        IReadOnlyList<SmokeCell> cells = SmokeVolumeCells.Of(volume, at => EffectEntities.LightAt(map.Lighting, at), WorldTrace(map.Level));
+
+        _smokeCells[entity.Index] = (entity.Created, cells);
+        return cells;
     }
 
     /// <summary>Empties the sky's, the water views' and the monitors' lists.</summary>

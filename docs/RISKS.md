@@ -52142,13 +52142,28 @@ time and never by the frame, everything started again at any packet. Every clien
 A smoke stack does **not** read it: its `m_vWind` is a key of its own (`smokestack.cpp:267-274`). Rain has a wind of its own too
 (`cl_winddir`, `cl_windspeed`).
 
+**Smoke volumes, `func_smokevolume`: `ClientSmokeVolume`, written the same day** (*read*, `c_func_smokevolume.cpp`, `game/server/func_smokevolume.cpp`).
+8 maps, 15 volumes, 4 to 540 puffs each (*measured*: `ctf_2fort` has four of 4 and 6, `cp_steel` one of 540).
+- *Sent*: two colors through their proxy (red highest), the material's name, a puff's width, the grid's spacing, the turning, the drift, the density.
+- *Made* (`:566-638`): all at its creation, one in the middle of each cell that is not in a solid. Each cell keeps the light there and how near the
+  world's walls are, and never asks again.
+- *Steps* (`:321-486`, `:546-557`): each puff and a free neighbor change places in half to all of the spacing over the drift, looked for from a random
+  corner by `rand()`. A cosine carries place, light and fade from one cell to the other. Each turns. In view or not, dormant or not.
+- *Draws* (`:489-543`): never sorted. Its color by the light, or plus it with spawnflag 1, which no map sets. Nothing nearer than 10 units.
+
+The trades are the host's, on the entity. A cell's light and walls are the map's alone: `SmokeVolumeCells`, worked out once where it is drawn, as the
+light cache is that thread's. *Differs*: a client keeps the light styles as they were at the creation; ours has them as they are when first drawn.
+Above Valve: a grid of more than 65,536 cells is none, where the engine asks for the memory.
+
 **To check, by building:** all of it, zero warnings first (`ImpactDraw` and `ImpactEffects` gained `using Tf2DemoSalvage.Core.Scene`: name clashes).
 **By a test:** `ClientFuncDustConformanceTests`, `ClientSmokeStackConformanceTests`, `MapDustDrawConformanceTests`, `ClientWindConformanceTests`, `EntityRopesConformanceTests`,
 `ClientEntityListClientStateConformanceTests` (it names every member of the list), the send property suites, and the seek-equals-play suites; a test of
-`MapLevel.SolidInModel` on a brush model is not written; `SmokeStackDrawConformanceTests`; `ParticleSphereRenderTests` and every other sprite's
+`MapLevel.SolidInModel` on a brush model is not written; `SmokeStackDrawConformanceTests`; `ClientSmokeVolumeConformanceTests`;
+`SmokeVolumeDrawConformanceTests`; the eye glint's tests, whose gamma table the volumes' light now shares; `ParticleSphereRenderTests` and every other sprite's
 render test, as they share the shader; what a checkpoint of a map with 2,000 motes costs.
 **By a picture beside TF2:** motes on `cp_sunshine` (23 volumes) or `pl_upward` (1), the 3D sky and a water view with them; the torches of
-`koth_lakeside_final`; a spark close by a wall. **By `--measure`:** the same views before and after.
+`koth_lakeside_final`; a spark close by a wall; the smoke of `ctf_2fort` and `cp_steel`, and that the volume's own brush is not drawn (its class
+never draws it, `baseparticleentity.h:61`); a rope and motes in the wind of `koth_cascade`. **By `--measure`:** the same views before and after.
 
 ## B989 — a sniper's dot is not drawn (2026-12-23) — FIXED (branch `fix/b989-sniper-dot`)
 

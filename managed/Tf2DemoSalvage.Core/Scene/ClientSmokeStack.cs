@@ -190,7 +190,7 @@ public sealed class ClientSmokeStack(int index)
 
         while (_spawner.Next(ref left))
         {
-            if (!list.HasRoomForParticle())
+            if (list.ParticleRoom() == 0)
             {
                 continue;
             }

@@ -127,6 +127,11 @@ public sealed partial class EntityState
                 "m_flRollSpeed", "m_iMaterialModel", "m_vWind", "m_AmbientLight.m_vPos", "m_AmbientLight.m_vColor",
                 "m_AmbientLight.m_flIntensity", "m_DirLight.m_vPos", "m_DirLight.m_vColor", "m_DirLight.m_flIntensity",
             ],
+            [ClientSmokeVolume.Table] =
+            [
+                "m_Color1", "m_Color2", "m_MaterialName", "m_ParticleDrawWidth", "m_ParticleSpacingDistance", "m_DensityRampSpeed",
+                "m_RotationSpeed", "m_MovementSpeed", "m_Density", "m_spawnflags",
+            ],
             [ClientWind.Table] =
             [
                 "m_iMinWind", "m_iMaxWind", "m_iMinGust", "m_iMaxGust", "m_flMinGustDelay", "m_flMaxGustDelay", "m_iGustDirChange",

@@ -292,6 +292,65 @@ public static class ImpactDraw
         return corner with { NextU = way.X, NextV = way.Y, Blend = way.Z, SecondU = lit.X, SecondV = lit.Y, SecondNextU = lit.Z };
     }
 
+    /// <summary>A smoke volume's puffs, `C_FuncSmokeVolume::RenderParticles` (`c_func_smokevolume.cpp:489-543`; B990).</summary>
+    /// <param name="volume">The volume.</param>
+    /// <param name="cells">Its cells (<see cref="SmokeVolumeCells.Of"/>).</param>
+    /// <param name="eye">The camera's position.</param>
+    /// <param name="forward">Its forward.</param>
+    /// <param name="right">Its right.</param>
+    /// <param name="up">Its up.</param>
+    /// <param name="materialAlpha">The material's own `$alpha`.</param>
+    /// <param name="into">The material's corners, added to.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>
+    /// <code>
+    /// color = m_Color1 + ( m_Color2 − m_Color1 ) · shade / 255.1,  by the light of its cells, or plus it and no more than 1 when emissive
+    /// alpha = m_CurrentDensity · its cells' fade · GetAlphaDistanceFade( 10, 30 )
+    /// </code>
+    /// **Never sorted**: its sort key is 1 for every puff (`:526`), so they stay as they were put in the list, the last made first.
+    /// </remarks>
+    public static void Volume(
+        ClientSmokeVolume volume, IReadOnlyList<SmokeCell> cells, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha,
+        List<DetailSpriteVertex> into)
+    {
+        ArgumentNullException.ThrowIfNull(volume);
+        ArgumentNullException.ThrowIfNull(cells);
+        ArgumentNullException.ThrowIfNull(into);
+
+        for (int each = volume.Puffs.Count - 1; each >= 0; each--)
+        {
+            VolumePuff puff = volume.Puffs[each];
+            SmokeCell home = cells[puff.Home];
+            SmokeCell other = cells[puff.Other];
+            Vector3 at = Vector3.Lerp(volume.CellAt(puff.Home), volume.CellAt(puff.Other), puff.Share);
+            float depth = Vector3.Dot(at - eye, forward);
+            float alpha = volume.Density * (home.Fade + ((other.Fade - home.Fade) * puff.Share)) * Math.Clamp((depth - 10f) / 20f, 0f, 1f);
+
+            if (!(alpha >= 0.001f))
+            {
+                continue;
+            }
+
+            Vector3 color = volume.Colors.First + ((volume.Colors.Second - volume.Colors.First) * (puff.Shade / 255.1f));
+            Vector3 light = new Vector3(
+                Between(home.Red, other.Red, puff.Share), Between(home.Green, other.Green, puff.Share), Between(home.Blue, other.Blue, puff.Share)) / 255f;
+
+            color = volume.Emissive ? Vector3.Min(color + light, Vector3.One) : color * light;
+
+            (float sa, float ca) = MathF.SinCos(puff.Rotation);
+
+            Square(
+                at,
+                ((right * ca) + (up * sa)) * volume.Radius,
+                ((up * ca) - (right * sa)) * volume.Radius,
+                (Byte(color.X), Byte(color.Y), Byte(color.Z), Byte(alpha) * materialAlpha),
+                into);
+        }
+
+        // `InterpColor`, cut to a byte.
+        static float Between(byte from, byte to, float share) => MathF.Truncate(from + ((to - from) * share));
+    }
+
     private static void FarthestFirst(List<(float Depth, int Mote)> depths) =>
         depths.Sort(static (left, other) =>
             left.Depth.CompareTo(other.Depth) is not 0 and int farther ? -farther : left.Mote.CompareTo(other.Mote));

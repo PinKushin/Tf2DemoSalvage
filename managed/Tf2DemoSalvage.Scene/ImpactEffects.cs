@@ -50,17 +50,25 @@ public static class ImpactEffects
     public static readonly string[] Materials =
         [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ, ClientFuncDust.Material];
 
-    /// <summary>What a map's smoke stacks draw with (`CSmokeStack::KeyValue`, `smokestack.cpp:188-224`; B990).</summary>
+    /// <summary>
+    /// What a map's smoke stacks and smoke volumes draw with (`CSmokeStack::KeyValue`, `smokestack.cpp:188-224`; `CFuncSmokeVolume::Activate`,
+    /// `func_smokevolume.cpp:100-104`; B990).
+    /// </summary>
     /// <param name="entities">The map's entities.</param>
-    /// <returns>Each stack's material, without its `.vmt`.</returns>
+    /// <returns>Each one's material, without its `.vmt`.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="entities"/> is null.</exception>
-    public static IEnumerable<string> SmokeStackMaterials(IEnumerable<BspEntity> entities)
+    public static IEnumerable<string> SmokeMaterials(IEnumerable<BspEntity> entities)
     {
         ArgumentNullException.ThrowIfNull(entities);
 
         return entities
-            .Where(static entity => string.Equals(entity.ClassName, ClientSmokeStack.MapClassName, StringComparison.OrdinalIgnoreCase))
-            .Select(static entity => entity.TryGetValue("SmokeMaterial", out string named) ? named : "particle/SmokeStack.vmt")
+            .Select(static entity => entity.ClassName switch
+            {
+                ClientSmokeStack.MapClassName => entity.TryGetValue("SmokeMaterial", out string named) ? named : "particle/SmokeStack.vmt",
+                ClientSmokeVolume.MapClassName => entity.TryGetValue("Material", out string named) ? named : null,
+                _ => null,
+            })
+            .OfType<string>()
             .Select(ClientSmokeStack.MaterialOf)
             .Distinct(StringComparer.OrdinalIgnoreCase);
     }

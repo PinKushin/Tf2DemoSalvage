@@ -216,7 +216,7 @@ public sealed class ClientFuncDust
             }
 
             // `AllocParticle` answers none at the limit, and nothing more is drawn for it.
-            if (list.HasRoomForParticle())
+            if (list.ParticleRoom() > 0)
             {
                 Vector3 velocity = RandomVector(list, -_speedMax, _speedMax) - new Vector3(0f, 0f, _fallSpeed);
                 float die = list.Rand(_lifetime.Min, _lifetime.Max);

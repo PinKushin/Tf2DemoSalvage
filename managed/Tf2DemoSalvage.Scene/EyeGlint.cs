@@ -324,7 +324,7 @@ public static class EyeGlint
     /// <c>BuildGammaTable( 2.2, 2.2, 0, 2 )</c> (<c>0x18005a760</c> from <c>MathLib_Init</c> at <c>0x180057b91</c>;
     /// <c>color_conversion.cpp:201-217</c>).
     /// </summary>
-    private static class GammaTables
+    internal static class GammaTables
     {
         private const float TextureGamma = 2.2f;
 
@@ -333,9 +333,14 @@ public static class EyeGlint
         private static readonly byte[] LinearToTexture = BuildLinearToTexture();
 
         /// <summary><c>LinearToTexture( TextureToLinear( stored ) + add )</c> (<c>color_conversion.cpp:410-433</c>).</summary>
-        public static byte Accumulate(byte stored, float add)
+        public static byte Accumulate(byte stored, float add) => Stored(TextureToLinear[stored] + add);
+
+        /// <summary><c>LinearToTexture</c> (<c>color_conversion.cpp:410-433</c>).</summary>
+        /// <param name="linear">Linear light.</param>
+        /// <returns>What a texture stores for it.</returns>
+        public static byte Stored(float linear)
         {
-            float scaled = (TextureToLinear[stored] + add) * 1023f;
+            float scaled = linear * 1023f;
 
             // `cvttss2si` (`0x18005ac1a`) gives 0x80000000 for a NaN or anything past `int`, which the negative test
             // (`cmovns`) makes 0; .NET's cast saturates instead, so the range is checked here.

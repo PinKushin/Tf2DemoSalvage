@@ -624,6 +624,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.LightGlow?.DataChanged(entity);
             entity.Dust?.DataChanged(this, created);
             entity.SmokeStack?.DataChanged(created);
+            entity.SmokeVolume?.DataChanged(this, created);
             entity.Wind?.DataChanged();
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
@@ -849,6 +850,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         {
             entity.Dust?.Simulate(frameTime, wind);
             entity.SmokeStack?.Update(this, entity, frameTime);
+            entity.SmokeVolume?.Update(this, frameTime);
         }
     }
 
@@ -870,20 +872,20 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>`MAX_TOTAL_PARTICLES` (`particle_iterators.h:21`), what `CParticleMgr` allows every effect of the old kind together.</summary>
     private const int MaximumParticles = 2048;
 
-    /// <summary>`CParticleMgr::AllocParticle` (`particlemgr.cpp:1173-1184`): whether another may be made.</summary>
-    /// <returns>False at the limit.</returns>
+    /// <summary>`CParticleMgr::AllocParticle` (`particlemgr.cpp:1173-1184`): how many more may be made.</summary>
+    /// <returns>0 at the limit.</returns>
     /// <remarks>*Not counted*: impacts' and sparks', which are the view's here.</remarks>
-    internal bool HasRoomForParticle()
+    internal int ParticleRoom()
     {
-        // ponytail: walks the entities once a particle made, some tens a second; a running count if a map ever makes thousands.
+        // ponytail: walks the entities once a mote or puff made, some tens a second; a running count if a map ever makes thousands.
         int held = 0;
 
         foreach (ClientEntity entity in _entities.Values)
         {
-            held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0);
+            held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0) + (entity.SmokeVolume?.Puffs.Count ?? 0);
         }
 
-        return held < MaximumParticles;
+        return Math.Max(0, MaximumParticles - held);
     }
 
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
@@ -1970,9 +1972,18 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <returns>The number.</returns>
     public float Rand(float minimum, float maximum)
     {
-        const float Most = 0x7fff;
+        return minimum + ((float)RandInt() / RandMost * (maximum - minimum));
+    }
+
+    /// <summary>`VALVE_RAND_MAX`.</summary>
+    internal const int RandMost = 0x7fff;
+
+    /// <summary>`rand()`, Microsoft's.</summary>
+    /// <returns>0 to <see cref="RandMost"/>.</returns>
+    internal int RandInt()
+    {
         RandState = unchecked((RandState * 214013u) + 2531011u);
-        return minimum + (((RandState >> 16) & 0x7fff) / Most * (maximum - minimum));
+        return (int)((RandState >> 16) & RandMost);
     }
 
     /// <summary>

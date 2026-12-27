@@ -389,7 +389,7 @@ public sealed class LoadedMap
                     mapName: mapName,
                     dynamicModels: DemoModels.Dynamic(precached),
                     decalMaterials: decalMaterials,
-                    effectMaterials: precached is null ? [] : [.. ImpactEffects.Materials, .. ImpactEffects.SmokeStackMaterials(level.Entities)],
+                    effectMaterials: precached is null ? [] : [.. ImpactEffects.Materials, .. ImpactEffects.SmokeMaterials(level.Entities)],
 
                     // The demo's war painted items' forced materials and composite textures (B754).
                     painted: precached is null ? null : game.Weapons.PaintedIn(items.ItemWires));

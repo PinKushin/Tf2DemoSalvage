@@ -1089,6 +1089,9 @@ public sealed class ClientEntity
     /// <summary>A `C_SmokeStack`'s smoke, set on creation; null for every other class (B990).</summary>
     public ClientSmokeStack? SmokeStack { get; internal set; }
 
+    /// <summary>A `C_FuncSmokeVolume`'s puffs, set on creation; null for every other class (B990).</summary>
+    public ClientSmokeVolume? SmokeVolume { get; internal set; }
+
     /// <summary>A `C_EnvWind`'s wind, set on creation; null for every other class (B990).</summary>
     public ClientWind? Wind { get; internal set; }
 

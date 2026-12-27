@@ -193,6 +193,40 @@ public sealed class ImpactRenderables
         }
     }
 
+    /// <summary>A map's smoke volume, likewise (B990).</summary>
+    /// <param name="volume">The volume.</param>
+    /// <param name="at">Where its entity is, which moves its box and not its puffs.</param>
+    /// <param name="cells">Its cells.</param>
+    /// <param name="eye">The view's origin.</param>
+    /// <param name="forward">Its forward.</param>
+    /// <param name="right">Its right.</param>
+    /// <param name="up">Its up.</param>
+    /// <param name="materialAlpha">A material's own <c>$alpha</c>.</param>
+    /// <param name="sees">Whether the view collates a box; null collates every one.</param>
+    /// <param name="placeOf">The view's place for a collated box; null places none.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public void Add(
+        ClientSmokeVolume volume,
+        Vector3 at,
+        IReadOnlyList<SmokeCell> cells,
+        Vector3 eye,
+        Vector3 forward,
+        Vector3 right,
+        Vector3 up,
+        Func<string, float> materialAlpha,
+        Func<(Vector3 Min, Vector3 Max), bool>? sees,
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+    {
+        ArgumentNullException.ThrowIfNull(volume);
+        ArgumentNullException.ThrowIfNull(materialAlpha);
+
+        if (volume is { Material: { } material, Puffs.Count: > 0, Density: > 0f } &&
+            Collates((volume.Box.Min + at, volume.Box.Max + at), at, sees, placeOf))
+        {
+            ImpactDraw.Volume(volume, cells, eye, forward, right, up, materialAlpha(material), CornersFor(material));
+        }
+    }
+
     /// <summary>`GrowBBoxFromParticlePositions` (`particlemgr.cpp:638-651`), for an effect that sets no box: a stack, and a frozen volume of dust.</summary>
     private static (Vector3 Min, Vector3 Max) BoxOf<T>(IReadOnlyList<T> particles, Func<T, Vector3> position)
     {
