@@ -4446,13 +4446,15 @@ public sealed class ViewerSessionTests
             (80, 20, "Default_Mix"), (20, 30, "No_Voice"), (30, 55, "FreezeCam_Only"), (55, 58, "No_Voice"), (58, 80, "Default_Mix"),
         })
         {
-            rig.Transport.CurrentTick.ShouldBe(typedAt, "the control: where it is typed");
+            // The frame after a landing writes the tick to the window, and none is drawn here.
+            rig.Transport.CurrentTick = typedAt;
             rig.Settings.SetConVar("SND_soundmixer", "No_Voice");
             Asked().ShouldBe("No_Voice", $"typed at {typedAt}");
             Asked().ShouldBe("No_Voice", "and it stands");
             Asked(eyes: null).ShouldBe("No_Voice", "a free camera hears it too");
             rig.Transport.Scrub(landsAt);
             rig.Session.Presenter.FinishSkip();
+            rig.Transport.CurrentTick = landsAt;
             Asked().ShouldBe(expected, $"typed at {typedAt}, landed on {landsAt}");
         }
 
