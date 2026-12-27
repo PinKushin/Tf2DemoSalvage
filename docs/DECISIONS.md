@@ -12780,6 +12780,18 @@ in the mean. All but the whole ones are smaller than before it.
 The spacing of snapshots takes it into account by itself (D283 Q6). **What it gives back:** the background pass, 53 seconds of a core
 after an f12 load (D181), and the fallback for a seek past what it had reached.
 
+## D308 — the three classes that do too much are split, and their bugs fixed on the way (2026-12-26)
+
+**Owner-voiced.** The owner asked whether the view is still thin and the code still SOLID. The lead named the weak spot, `WorldRenderer` (15,832 lines in 8 files), `Device3D` (8,283) and
+`MapAssets` (4,923), and that a split had been left behind bugs. The owner: *"yes sounds good, we should fix that, while also tackling bugs, since both should be able to be done at once. bugs
+that are in there can be fixed while the stuff is being moved."*
+
+**In force:**
+- It starts once the main checkout is on `F:` (D306), in parts small enough to merge one at a time, beside the other bugs and not in place of them.
+- A new class has one job and its collaborators handed to it. Another `partial` file is not a split: it is the same class.
+- **A move and a fix are two commits of one branch** (the lead's rule): the move changes no pixel and no byte, which the render tests can show, so what the fix changes can be seen.
+- Where the engine has a boundary, that is the boundary: a shader's own file, `CShadowMgr`, `CRender`'s passes, the material system's textures.
+
 ## D306 — worktrees clean up after themselves (2026-12-26)
 
 **Owner-voiced**, passed on by another assistant of theirs after it measured the disk: *"tell it [to] clean itself up and make sure they start cleaning
