@@ -1428,7 +1428,12 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 - **Sound, open:**
   after a jump, the map's hums take the echo of the room you land in, where playing there keeps that of the room they began in; in the recorder's own eyes this is right (B1051);
   a few parts of TF2's room echo that none of its own files use are missing, so a custom `dsp_presets.txt` that does can sound different (B1052);
+  two sounds of the same moment, a shot's two layers for example, can start 12 to 150 thousandths of a second apart, since sound is prepared on its own thread; `snd_mix_async 0` avoids it (D304);
+  a player who is already speaking as a movie starts is about 0.05 seconds late in it until he stops (B1058);
+  unplug the sound device and the viewer stays silent until you open it again, as in every version (B1057);
   `snd_soundmixer` typed or bound while a demo plays does nothing (B1022).
+- **A new window size while paused (beta.75), open:** half a second after the size stops changing, the viewer works out what the HUD showed. Late in a full match that takes
+  a few seconds, during which the picture stands and play does not start (B1060).
 - **Jumps and playback (beta.72), open:**
   a first jump into a part of the demo the viewer has not read yet freezes the last frame until it has read it, as TF2's does (D292); on `z1800` that is up to 30 to 34 seconds at the start of a 57,551-tick match, and TF2's own skip is faster (docs/measurements/2026-12-22-d292-jump-ahead.md);
   how much memory a very large demo needs, such as the 1.3 GB and 2 GB specimens, has not been measured on the new player;
@@ -1538,8 +1543,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   missing option is unmeasured (docs/RISKS.md B701 to B705). `cl_detaildist` is 1200, TF2's own default; the owner's capture config uses 8592
   (docs/measurements/2026-10-27-defaults-vs-max-quality.md).
 - **Demo voice is mostly ported** (B549): as of beta.66 the viewer lowers other sounds while someone speaks, lists
-  speakers on the HUD, draws the speaking label and reads `cl_voice_filter`. The output device resamples where the
-  game does it itself, and after a seek voice resumes at the next packet. The speaking label draws after the viewmodels' translucent
+  speakers on the HUD, draws the speaking label and reads `cl_voice_filter`. After a seek voice resumes at the next packet. The speaking label draws after the viewmodels' translucent
   parts where the game draws it before (docs/RISKS.md, B549).
 - **Some HUD materials' texture transforms, addressing modes and `$vertexcolor` are not read** (B553); the half-texel
   sampling offset is.

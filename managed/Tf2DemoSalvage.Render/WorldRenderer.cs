@@ -9013,6 +9013,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // **Made on first use and never released, until 2026-10-18**: each kept the device alive, and the device every
         // texture uploaded through it — the render suite's private bytes reached 26 GB from targets like this one.
         _bones.Dispose();
+        _modelDecalBuffer.Dispose();
         _modulateBlend.Dispose();
         _modulateTwiceBlend.Dispose();
 

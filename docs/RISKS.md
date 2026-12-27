@@ -51109,7 +51109,8 @@ theirs is not ported: `CHudMessage` (`message.cpp:232`), the escort panels and t
 weapon selection, menu, close caption, hints, the stat panel, annotations, the win panels and the spectator's glows. The spectator bar's `Reset` is a viewport panel's, which `ResetHUD` does not reach.
 
 **While paused** a new size, or `cl_hud_minmode` turned, ends in the HUD's own pre-roll (D279, D275): the picture stays what it was, made for the new size. The frame of the new size itself is laid out and
-reset as while playing, at once; the pre-roll follows when the size has stood still for half a second, over frames as a seek's is and with the picture left standing (`WorksUnseen`), since its last two seconds pose the scene again. A size changed once more meanwhile, or the view, draws what is posed then, and the HUD of the last size follows. *Measured* in beta.75's UI run, a paused full match in a debug build: it ran in the
+reset as while playing, at once; the pre-roll follows when the size has stood still for half a second, over frames as a seek's is and with the picture left standing (`WorksUnseen`), since its last two seconds pose the scene again. An edge held still in a drag, or a dialog over the window, starts the half second again
+(`HoldHudSettle`). Play pressed while it runs waits for its landing: what it poses is half a rebuilt scene, not one to play from, and to draw it would be to show the last two seconds again. A size changed once more meanwhile, or the view, draws what is posed then, and the HUD of the last size follows. *Measured* in beta.75's UI run, a paused full match in a debug build: it ran in the
 frame of the new size at first, and full screen on and off took 5.2, 5.4, 4.3 and 3.5 seconds each (the viewer's own `full screen on took`), where beta.74 had no such wait; an edge dragged would have owed one a step. A movie's pictures keep the size of the first
 (`ViewerSession.Movie.cs`), so a window resized while one records reloads nothing; a HUD picked then is in the next picture whole, which only takes longer to make (*read here*, not tried).
 
@@ -51142,6 +51143,28 @@ Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Rul
 **Ported** as one piece, `ClientWeaponSparks`, stepped on the recorder's own tick base, as his commands run the think. *Ours*: the dice. The client draws them from streams everything else on it draws from too, so
 no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
 arcs about a mount. The Bison sparks here with the Phlogistinator's effect and was not caught sparking in TF2; the Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
+
+## B1075 — what three readings of the whole of beta.75 found: the last map's physics, memory held, a map that ends the viewer (2026-12-27) — FIXED
+
+All *read in our own code* by three reviewers and then by the lead; none was seen in play. Not in any release but where it says so.
+
+- **A demo without its map had the last map's physics.** The level's physics was set by a map read and by nothing else, so after a demo whose map is absent or unreadable the dead landed on the last map's floors
+  and its loose props stood in the void. It is forgotten now, and such a demo gets the one with no map. `PhysicsLevel_AfterALostDeviceAndAnotherDemo_IsTheOpenDemosOwn`.
+- **The map read again after a lost device started the physics over** (B814's reload): every host and snapshot holds the level by reference (`ClientPhysics.Frame`), so each made its environment anew, with the loose props back
+  where the map put them and the dead falling again. The same map read again for the open demo keeps its level. Same test.
+- **A map's malformed model could end the viewer as a prop broke**: a piece's model is first read in that frame, and what the read throws was caught by nothing. Such a model is one that is not there
+  (`Environment_AskedForAgain_IsACopyThatGoesAsANewOneDoes`).
+- **A drawn corpse kept the client it was drawn from.** After a seek the next client's bodies are other objects, and a ragdoll kept from the last one keeps that client's environment, about 5 MB on `cppl_gavle`
+  (`docs/measurements/2026-12-26-one-physics-environment.md`), until the same corpse is drawn again. `PropsInto_APauseAsPiecesFall_HoldsEachWhereItWasWhateverTheWalkReaches`.
+- **A map could end the program.** A `propdata.txt` in its pakfile with a base that names itself ran the stack out. The engine does the same (`props_shared.cpp:275-281`); a map is not to be trusted here (D32), so
+  32 bases are the most. `Parse_ABaseThatNamesItself_IsABaseItDoesNotHave`.
+- **A second movie began with up to three samples of the first's last block.** `OpenMovie_AfterOneThatEndedInsideABlock_StartsWithItsOwnPaint`.
+- **Device objects released by nothing**, older than beta.75: the buffer of the bullet holes on models, one a level; and at the device's end the sky's faces and renderer, the particles' renderer and a depth state, and one
+  object left keeps the device, and with it every texture made on it (`OffscreenTargetReleaseTests`). The model decals' is tested (`Dispose_AfterDrawingASkinnedModel_LeavesNoDeviceReference`); the window's device has no such test.
+
+*Left*: the map's whole file, tens to hundreds of megabytes, stays in memory while it is loaded, held by every reader of its pakfile made from its bytes (`PakFile.ReadFrom`: the level's sounds, `LevelSystems.cs:486`; the bullet
+holes, `ImpactDecals.cs:78`; the loose props, `ClientPhysics.cs`), the first two in every release; `PakFile.ReadDirectory` would hold the listing alone, for all of them at once. A hat drawn under another name in an old demo (B1041) is a new object each frame it moves, and is looked up again each time; not measured. A `.phy`'s break offset and a corpse's force are not checked for being numbers, and what
+the solver does with one that is not was not read.
 
 ## B1071 — `cl_drawhud 0` seemed to leave parts of the HUD, and a demo's own `sv_cheats` was not heard (2026-12-26) — FIXED
 
@@ -51722,17 +51745,21 @@ The other way round, a voice already speaking as `snd_mix_async` goes from 0 to 
 OpenAL moves to the new default device by itself, and what TF2 does. By arithmetic (review 6), a second thing the count takes for sound: the echo's `>> 12` rounds down, so a negative tail stays at one part in 32,768 until
 the next clear, and a queue run dry in that silence counts as a gap. Nobody can hear either, and it can only make the count too high.
 
-## B1053 — the echo of a shot in a closed room is 0.3 dB quieter than TF2's (2026-12-26) — OPEN
+## B1053 — the echo of a shot in a closed room is 0.3 dB quieter than TF2's (2026-12-26) — OPEN, gated parts merge (D278): its volumes are TF2's, the room's preset is left
 
 *Measured* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`, "One shot in a closed room"): against TF2's shot with no effect, its echo is 0.148 in the left ear and 0.137 in the right in TF2, and 0.142 and 0.132 here, in each of
 four shots; the shot itself is the same, 0.176 and 0.177. A spawn room's hum, which goes through the same effect, is within 0.2 dB.
 
-**It is most likely one step of a whole number, not the effect** (2026-12-26, from a build that printed them): the shot's volume in the right ear comes to 47.72 of 255 here and is cut to 47. 135 of 256 parts go to the room, 24.79 and so 24, and 120 past it, 22.03 and so 22.
-From 48, TF2 would have 25 and 22: an echo 4 percent louder and the same direct sound, which is what its film has. The engine cuts at the same places (*disassembled*: `I:0x180042920`). *Arithmetic, not seen in TF2*: its volume has to be 0.6 percent above ours or more.
+**The shot's volumes are TF2's, so it is the effect's own gain** (*measured* in live TF2, 2026-12-27: `snd_show 1` prints each channel's two volumes, `cl_showpos 1` where the ears are). At five places, one in the open and four in that room, both ears are the whole numbers our code
+gives: 17 and 177, 12 and 50, 14 and 49, 15 and 48, 18 and 46 (`Quantize_AShotAsLiveTf2PlaysIt_IsTf2sOwnVolumes`). In that room they leave TF2's volume between 0.03 percent under and 0.3 percent over ours. So at the film's place it has 47 too, as here, where ours is 47.72.
+
+*What was believed for a day*: that TF2 had 48 there. 135 of 256 parts of 47 go to the room, 24.79 and so 24, and from 48 it would be 25, an echo 4 percent louder with the same direct sound, just as in its film. It needs a volume 0.6 percent above ours, and there is none. Nor can another share do
+it, by arithmetic: 25 for the room takes 137 parts of 47 or more, and then the direct sound is 21 and not 22.
+
+*To try*: the preset TF2 makes for that room beside ours. Its gain follows the room's size, and the walk that measures it goes by time and by where he came from.
 
 **Ruled out**: a filter, since the echo is 3 to 4 percent low at every pitch from 200 Hz to 12 kHz; the stage for the two ears, since both ears are low alike; the halved share of an output with 4 or more speakers, since both sides had two; and a share for the room that is too
-small, since a larger one would have made TF2's direct sound quieter than ours. *Not established*: where the 0.6 percent comes from: the distance, the wall's 0.394 or the turn of the head. TF2's dry film was made at another place and its shots scatter by 6 percent, so it cannot say. *To try*: `snd_show 1` in TF2 at that place, which
-lists each channel's volumes.
+small, since a larger one would have made TF2's direct sound quieter than ours.
 
 ## B1052 — parts of TF2's room effect are not built: TF2's own files reach none of them, a user's config or a recording can (`room_type`, `dsp_dist_*`) (2026-12-26) — OPEN, gated parts merge (D278)
 
