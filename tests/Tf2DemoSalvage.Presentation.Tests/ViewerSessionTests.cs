@@ -1962,7 +1962,8 @@ public sealed class ViewerSessionTests
     [Test]
     public void Idle_ForOneFrame_GivesTheThreadBackWithNoMessageWaiting()
     {
-        using Rig rig = Build();
+        using Rig rig = Build(new ViewerSettings { FrameRateLimit = 0, NoFocusSleep = 50 });
+        rig.Window.IsActiveApp = false;
         FakeIdleHost host = new();
         host.Queue.Enqueue(null);
         host.Queue.Enqueue(null);
@@ -1971,6 +1972,7 @@ public sealed class ViewerSessionTests
         rig.Session.Idle(host, oneFrame: true);
 
         host.Looks.ShouldBe(1);
+        host.Sleeps.ShouldBeEmpty("nor does a window without the focus sleep in a loop that is not its own");
     }
 
     [Test]

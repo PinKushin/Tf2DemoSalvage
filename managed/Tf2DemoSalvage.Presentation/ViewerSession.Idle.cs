@@ -46,7 +46,7 @@ public sealed partial class ViewerSession
     /// </remarks>
     /// <param name="host">The window's thread.</param>
     /// <param name="oneFrame">
-    /// Back after one frame, a message or none: inside a loop of Windows' own. A file dialog waits on more than messages, for which this one does not
+    /// Back after one frame, or the wait for one, a message or none: inside a loop of Windows' own. A file dialog waits on more than messages, for which this one does not
     /// look, and with frames one after another it opened and closed in half a minute (B1020).
     /// </param>
     public void Idle(IIdleHost host, bool oneFrame = false)
@@ -68,7 +68,6 @@ public sealed partial class ViewerSession
     private void IdleLoop(IIdleHost host, bool oneFrame)
     {
         uint? waiting;
-        bool due;
 
         // A cross-thread caller (UI Automation, over COM) sends its next call right after our reply.
         // Serve it before drawing, or each call waits a whole frame.
@@ -101,7 +100,8 @@ public sealed partial class ViewerSession
             // walk (D292) has no work of its own and sleeps as any frame does.
             // **Nor while a movie records**: its frames are for the file, not for whoever is not looking, and 50 ms each made
             // a nine-second clip take thirty-four. The pictures are the same either way.
-            int idle = _presenter.Effects.Skipping || MovieTakesFrame ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
+            // **Nor in a loop of Windows' own**, whose thread this is not to hold.
+            int idle = oneFrame || _presenter.Effects.Skipping || MovieTakesFrame ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
 
             if (idle > 0)
             {
@@ -113,9 +113,7 @@ public sealed partial class ViewerSession
             // system timer's tick, about 16 ms: a view turned meanwhile waits that long, and so does the landing.
             bool awaitsWalk = _presenter.Effects.AwaitsWalk;
 
-            due = _clock.IsDue(_settingsOwner.FrameRateLimit);
-
-            if (due)
+            if (_clock.IsDue(_settingsOwner.FrameRateLimit))
             {
                 // **Counted only when something was drawn.** RenderFrame declines during a map
                 // read, and counting those turned the per-second report into a measurement of how
@@ -153,7 +151,7 @@ public sealed partial class ViewerSession
             // Null, not zero: a WM_NULL is a message to yield to, see MessageQueue.Waiting.
             waiting = host.Waiting();
         }
-        while (waiting is null && !(oneFrame && due));
+        while (waiting is null && !oneFrame);
 
         _idleEndedBy = waiting ?? 0;
         _frames.Yielded();

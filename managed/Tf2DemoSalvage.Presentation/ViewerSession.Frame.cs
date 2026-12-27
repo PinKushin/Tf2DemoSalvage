@@ -912,9 +912,8 @@ public sealed partial class ViewerSession
 
         _stoodSeconds += _clock.DrawnSeconds;
         _askedView = _camera.Asked();
-        _pictureStands = _presenter.Effects.AwaitsWalk
-            && _askedView == _drawnView
-            && _stoodSeconds < StandingPictureSeconds;
+        _pictureStands = _askedView == _drawnView
+            && (_presenter.Effects.WorksUnseen || (_presenter.Effects.AwaitsWalk && _stoodSeconds < StandingPictureSeconds));
 
         if (_pictureStands)
         {
@@ -926,7 +925,10 @@ public sealed partial class ViewerSession
         _cameraPlacedAtTick = _shownTick;
     }
 
-    /// <summary>Whether this frame leaves the picture on the screen: a seek waits on the walk and the view is the one drawn (B1000).</summary>
+    /// <summary>
+    /// Whether this frame leaves the picture on the screen: the view is the one drawn, and a seek waits on the walk (B1000) or a paused HUD is worked
+    /// out for a new size (B1060).
+    /// </summary>
     /// <remarks>
     /// TF2's skip draws nothing until it lands (D292), and drawing the held picture again only takes the processor from the
     /// walk being waited for: a machine with no video card draws on every core it has. Flying, looking round, another player
