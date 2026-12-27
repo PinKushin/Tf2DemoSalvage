@@ -1,5 +1,9 @@
 # Tf2DemoSalvage 0.1.0-beta.75
 
+## Changes in 0.1.0-beta.76
+
+- **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. It follows TF2's published source, and nobody has listened to it beside TF2 yet.
+
 ## Changes in 0.1.0-beta.75
 
 **What was compared with TF2 and what was not.** One spawn room, one shot in a closed room and one fight were set beside TF2's own films of the same demos. Underwater sound, open places and the echoes a map asks for by name were not, and nobody has listened to any of it yet.
