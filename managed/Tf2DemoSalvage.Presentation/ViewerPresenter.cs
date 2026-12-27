@@ -188,6 +188,9 @@ public sealed partial class ViewerPresenter : IDisposable
     /// </remarks>
     private LoadedMap? _loaded;
 
+    /// <summary><see cref="_loaded"/>'s file, whose pakfile a sky changed later is looked for in first.</summary>
+    private string? _loadedFrom;
+
     /// <summary>Said at the end of a load whose map drew nothing and gave no other reason.</summary>
     public const string MapNotFound = "map not found";
 
@@ -560,9 +563,19 @@ public sealed partial class ViewerPresenter : IDisposable
     public DemoMoments? Client => _client;
 
     /// <summary>
-    /// The server's replicated ConVars, every `net_SetConVar` the demo player has read (D283 group G); null with no demo.
+    /// The server's replicated ConVars: every `net_SetConVar` the demo player has read, and the sky its `svc_ServerInfo` named (D283 group G,
+    /// B1066); null with no demo.
     /// </summary>
     internal Core.Net.ServerConVars? ServerConVars => _playback?.Host.ConVars;
+
+    /// <summary>
+    /// The server's `sv_cheats`, with which reading of the demo and which read of it set it (B1071); null where it sent none, and while a seek is
+    /// under way, whose host is not yet where the watcher asked to be.
+    /// </summary>
+    internal ((int Reading, int Read) Set, string Value)? ServerCheats =>
+        !Skipping && _playback is { Host: { CheatsSetAt: > 0 } host } && host.ConVars.Value(ConfigConsole.CheatsConVar) is { } value
+            ? ((_jumps.Readings, host.CheatsSetAt), value)
+            : null;
 
     /// <summary>The install, once a map read or a decode has opened it.</summary>
     public GameContent? Game => _game;
@@ -620,7 +633,7 @@ public sealed partial class ViewerPresenter : IDisposable
     {
         try
         {
-            bool drawn = ReadDemoMap(mapName).Drawn;
+            bool drawn = ReadDemoMap(mapName, again: _demo is not null).Drawn;
 
             // The open demo's level set up again, as its load did (B814), the demo still open.
             if (_demo is not null && _precached is not null)
@@ -683,10 +696,10 @@ public sealed partial class ViewerPresenter : IDisposable
 
 
     /// <summary><see cref="LoadMap"/>, with every reason the read gave about its map.</summary>
-    private (bool Drawn, IReadOnlyList<string> Said) ReadDemoMap(string mapName)
+    private (bool Drawn, IReadOnlyList<string> Said) ReadDemoMap(string mapName, bool again = false)
     {
         ClearMap();
-        (bool drawn, _, IReadOnlyList<string> said) = ReadMapNamed(mapName, _precached, _items, _openMap);
+        (bool drawn, _, IReadOnlyList<string> said) = ReadMapNamed(mapName, _precached, _items, _openMap, again);
         return (drawn, said);
     }
 
@@ -789,13 +802,14 @@ public sealed partial class ViewerPresenter : IDisposable
     /// The demo's own map: what <see cref="MapProvider.PrepareAsync"/> or <see cref="MapProvider.Installed(string, ILogger)"/> found,
     /// whose file is read (B894), since a second search by name finds whichever version is installed. Null with no demo open.
     /// </param>
+    /// <param name="again">Whether the open demo's map is read again after a lost device.</param>
     /// <returns>
     /// Whether the map drew, the install, and every reason this read said about its map, the map's own first (B556): the
     /// load's last status names them. Returned rather than kept: the caller hands them to its own `Apply`.
     /// </returns>
     private (bool Drawn, GameContent? Game, IReadOnlyList<string> Said) ReadMapNamed(
         string mapName, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
-        MapFetch? prepared)
+        MapFetch? prepared, bool again = false)
     {
         BeginLevelHud();
 
@@ -842,12 +856,19 @@ public sealed partial class ViewerPresenter : IDisposable
             _view.Status = absent;
             said.Insert(0, absent);
             _mapLog.LogWarning("{Message}", absent);
+
+            // The last map's: the dead would land on its floors, and its loose props stand in the void. The open demo's own stays, its hosts being in it.
+            if (!again)
+            {
+                _physics = null;
+            }
+
             return (false, _game, said);
         }
 
         _mapLog.LogInformation("{Message}", $"found {path}");
 
-        bool drawn = ReadMap(mapName, path, precached, items, said);
+        bool drawn = ReadMap(mapName, path, precached, items, said, again);
 
         // **Once the level's textures are on the device their pixels are garbage** (B968): about 4 GB that no collection
         // visits before the load ends, under everything the models and sounds add next. Handed back here, as the load's
@@ -868,8 +889,12 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>Reads a map file into the viewport's geometry.</summary>
     private bool ReadMap(
         string mapName, string path, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
-        List<string> said)
+        List<string> said, bool again)
     {
+        // The open demo's own map again (B814): its hosts and their snapshots hold this level, and one made anew would have each of them start its
+        // physics over, the loose props back where the map put them and the dead falling again.
+        bool samePhysics = again && path == _loadedFrom && _physics is not null;
+
         try
         {
             byte[] bytes = File.ReadAllBytes(path);
@@ -923,6 +948,7 @@ public sealed partial class ViewerPresenter : IDisposable
             // BSP tree was fine. `LoadedMap` separates the two: the lumps are read or they throw,
             // and the content is a nullable beside them.
             _loaded = map;
+            _loadedFrom = path;
 
             _effects.LevelInit(map, _settings.DoPixelVisibility);
 
@@ -946,13 +972,15 @@ public sealed partial class ViewerPresenter : IDisposable
             // static props, as `PhysicsLevelInit` builds `physenv`, then the loose props (`CHLClient::LevelInitPostEntity`,
             // `cdll_client_int.cpp:1682-1687`, B1037). The game's surfaces are what stop a corpse sliding; a viewer with no game folder gives
             // every body the no-install friction. Set once whole: a client makes its environment the frame it first finds this.
-            Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps surfaces = SurfacesOf(_game);
-            _physics = ClientPhysicsLevel.Of(
-                bytes, IvpMapWorld.CollideOf(bytes, _game, _mapLog), _game is { } content ? content.Archives.Read : static _ => null, surfaces,
-                name => _demoSystems.ClientConVars?.Invoke(name), _mapLog) with
+            if (!samePhysics)
             {
-                Corpses = CorpseBodiesOf(_game),
-            };
+                _physics = ClientPhysicsLevel.Of(
+                    bytes, IvpMapWorld.CollideOf(bytes, _game, _mapLog), _game is { } content ? content.Archives.Read : static _ => null, SurfacesOf(_game),
+                    name => _demoSystems.ClientConVars?.Invoke(name), _mapLog) with
+                {
+                    Corpses = CorpseBodiesOf(_game),
+                };
+            }
 
             // **The map's detail models are packed inside `LevelSystems.Load`** (B363), beside the
             // geometry loader that reads them — a call here instead ran after something else had
@@ -967,6 +995,12 @@ public sealed partial class ViewerPresenter : IDisposable
             string unread = MapProvider.CouldNotRead(mapName, failure);
             _view.Status = unread;
             said.Insert(0, unread);
+
+            if (!again)
+            {
+                _physics = null;
+            }
+
             return false;
         }
     }
@@ -1573,6 +1607,9 @@ public sealed partial class ViewerPresenter : IDisposable
     /// <summary>What the loaded map gives each client's physics (B1037); null before a map or a demo with none.</summary>
     private volatile ClientPhysicsLevel? _physics;
 
+    /// <summary>For a test: <see cref="_physics"/>.</summary>
+    internal ClientPhysicsLevel? PhysicsLevel => _physics;
+
     private static Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps SurfacesOf(GameContent? game) =>
         game?.Surfaces ?? new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]);
 
@@ -1659,7 +1696,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     // arrive after the demo.
                     PlayerAttribute = (player, name) =>
                         _game?.Weapons.Items is { } hooked ? new AttributeHooks(hooked).OnPlayer(player, name, 0f) : 0f,
-                    PointContents = (x, y, z) => _loaded?.Level?.Leaves?.ContentsAt(x, y, z) ?? 0,
+                    PointContents = entities => BrushWater.Now(_loaded?.Level, entities),
 
                     // Asked per update of a boosted player, the walk behind playback's too, so nothing is shared (B903).
                     CritRules = new CritWeaponRules(
@@ -1777,10 +1814,20 @@ public sealed partial class ViewerPresenter : IDisposable
 
         // With no map the dead fall for ever, as they fell before there was one.
         _physics ??= ClientPhysicsLevel.Bare(SurfacesOf(_game)) with { Corpses = CorpseBodiesOf(_game) };
+        long walkAt = Stopwatch.GetTimestamp();
         _playback?.WalkAhead().ContinueWith(
-            ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
+            ended =>
+            {
+                if (ended.Exception is { } failed)
+                {
+                    _demoLog.LogError(failed, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here");
+                    return;
+                }
+
+                _demoLog.LogInformation("{Message}", $"the walk ahead of playback ended after {Stopwatch.GetElapsedTime(walkAt).TotalSeconds:0.0} s");
+            },
             CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
+            TaskContinuationOptions.None,
             TaskScheduler.Default);
 
         // **Here as well as on the load worker, because there are TWO load paths and only one of

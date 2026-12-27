@@ -2094,15 +2094,7 @@ public sealed class ConfigConsole
         // value is kept here whether or not the settings are attached.
         if (tokens[0].Equals(CheatsConVar, StringComparison.OrdinalIgnoreCase))
         {
-            bool wereOn = CheatsOn;
-
-            _conVars[CheatsConVar] = tokens[1];
-
-            if (wereOn && !CheatsOn)
-            {
-                RevertCheats();
-            }
-
+            SetCheats(tokens[1]);
             return true;
         }
 
@@ -2146,7 +2138,7 @@ public sealed class ConfigConsole
     }
 
     /// <summary>The ConVar that allows cheat ConVars.</summary>
-    private const string CheatsConVar = "sv_cheats";
+    internal const string CheatsConVar = "sv_cheats";
 
     /// <summary>
     /// Whether the line being run comes from TF2's saved configs (<see cref="Tf2ConfigFiles.IsSaved"/>), whose ConVars rank
@@ -2160,6 +2152,24 @@ public sealed class ConfigConsole
     /// value the viewer's own settings or menu hold, which a fresh start keeps.
     /// </summary>
     public void StartCheatsOff() => _conVars[CheatsConVar] = "0";
+
+    /// <summary>
+    /// Sets <c>sv_cheats</c>, which takes every client cheat back to its default when it goes to 0. **The demo's server sets the same one the
+    /// watcher does** (B1071, measured on live TF2: 0 before <c>playdemo</c> and 1 after it, for a server that ran with cheats). Whoever set it
+    /// last is in force, and it outlives the demo.
+    /// </summary>
+    /// <param name="value">The value as written.</param>
+    public void SetCheats(string value)
+    {
+        bool wereOn = CheatsOn;
+
+        _conVars[CheatsConVar] = value;
+
+        if (wereOn && !CheatsOn)
+        {
+            RevertCheats();
+        }
+    }
 
     /// <summary>Whether <c>sv_cheats</c> allows cheats now; 0, its default, until set.</summary>
     private bool CheatsOn => _conVars.TryGetValue(CheatsConVar, out string? cheats) && CheatsAllowed(cheats);

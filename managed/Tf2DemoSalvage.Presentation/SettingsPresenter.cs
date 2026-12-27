@@ -4,6 +4,7 @@ using System.Globalization;
 
 using Microsoft.Extensions.Logging;
 
+using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Render;
 using Tf2DemoSalvage.Scene;
@@ -203,6 +204,38 @@ public sealed class SettingsPresenter
             OldGameFolder is not null);
     }
 
+    /// <summary>The skies the menu offers: the map's own, then each the install has (D307).</summary>
+    /// <param name="installed">The install's, by name (`SkySwitch.Installed`).</param>
+    /// <returns>The choices; one in force that the install lacks is still among them, so the check mark is somewhere.</returns>
+    public IReadOnlyList<MenuChoice> Skies(IReadOnlyList<string> installed)
+    {
+        ArgumentNullException.ThrowIfNull(installed);
+
+        string? chosen = _settings.Skybox;
+        List<MenuChoice> skies = [new MenuChoice(null, "The map's own", chosen is null)];
+        bool found = chosen is null;
+
+        foreach (string sky in installed)
+        {
+            bool here = string.Equals(sky, chosen, StringComparison.OrdinalIgnoreCase);
+
+            found |= here;
+            skies.Add(new MenuChoice(sky, sky, here));
+        }
+
+        if (!found)
+        {
+            skies.Add(new MenuChoice(chosen, chosen!, Chosen: true));
+        }
+
+        return skies;
+    }
+
+    /// <summary>Chooses the sky drawn on every map, and remembers it; the next frame drawn has it.</summary>
+    /// <param name="sky">Its name, or null for the map's own.</param>
+    /// <returns>What to say on the status line, or null for nothing.</returns>
+    public string? SetSkybox(string? sky) => Remember(s => s with { Skybox = sky });
+
     /// <summary>Whether the window is dark.</summary>
     public bool DarkWindow => _settings.DarkWindow;
 
@@ -352,6 +385,14 @@ public sealed class SettingsPresenter
 
     /// <summary>`snd_disable_mixer_duck`: no mix group ducks another (B1019).</summary>
     public bool DisableMixerDuck => _settings.DisableMixerDuck;
+
+    /// <summary>`snd_mixahead` and `snd_mix_async` (D304).</summary>
+    public SoundPainting SoundPainting => new(_settings.MixAhead, _settings.MixAsync);
+
+    /// <summary>The room effect's ConVars (B1020).</summary>
+    public RoomSettings RoomEffect => new(
+        _settings.RoomEffectOff, _settings.RoomEffectSlowCpu, _settings.RoomEffectStereo, _settings.RoomEffectVolume,
+        _settings.RoomEffectRoom, _settings.RoomEffectWater, _settings.RoomEffectSpatial, _settings.RoomEffectPlayer);
 
     /// <summary>The Volume menu's levels, a tenth apart as TF2's Audio slider is read.</summary>
     private static readonly int[] VolumeSteps = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100];

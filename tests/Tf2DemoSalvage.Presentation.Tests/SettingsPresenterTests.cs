@@ -490,6 +490,31 @@ public sealed class SettingsPresenterTests
     }
 
     [Test]
+    public void SetSkybox_ToOneAndBackToTheMapsOwn_IsSavedAndIsTheOneChecked()
+    {
+        (SettingsPresenter settings, _) = Owner();
+        settings.Current.Skybox.ShouldBeNull("the map's own unless chosen otherwise (D307)");
+        settings.Skies(["sky_a", "sky_b"]).ShouldBe(
+            [new MenuChoice(null, "The map's own", true), new MenuChoice("sky_a", "sky_a", false), new MenuChoice("sky_b", "sky_b", false)]);
+
+        settings.SetSkybox("sky_b").ShouldBeNull();
+
+        ViewerSettings.Load(File_).Skybox.ShouldBe("sky_b");
+        settings.Skies(["sky_a", "sky_b"]).Single(static sky => sky.Chosen).Key.ShouldBe("sky_b");
+        settings.Skies(["sky_a"]).Single(static sky => sky.Chosen).Key.ShouldBe("sky_b", "one this install lacks is still shown as chosen");
+
+        settings.SetSkybox(null).ShouldBeNull();
+
+        ViewerSettings.Load(File_).Skybox.ShouldBeNull();
+        settings.Skies(["sky_a"]).Single(static sky => sky.Chosen).Key.ShouldBeNull();
+
+        settings.SetConVar(ViewerSettings.SkyboxCommand, "sky_a");
+        settings.Current.Skybox.ShouldBe("sky_a", "a console's reaches the same setting");
+        settings.SetConVar(ViewerSettings.SkyboxCommand, string.Empty);
+        settings.Current.Skybox.ShouldBeNull("and an empty one undoes it");
+    }
+
+    [Test]
     public void SetDarkWindow_Off_IsSavedAndSaysWhenItIsSeen()
     {
         (SettingsPresenter settings, _) = Owner();

@@ -57,6 +57,10 @@ public sealed class CvarNameConformanceTests
             "Valve has `cl_screenshotname` for a custom NAME and Steam's own folder for the file. " +
             "Neither names a directory.",
 
+        ["cl_skybox"] =
+            "Valve has `sv_skyname`, which is the server's and is replicated: the watcher's own choice ahead of it is this " +
+            "project's (D307), so it cannot have that name.",
+
         ["resetcamera"] =
             "The free camera is this project's; Valve's spectator has no reset.",
 

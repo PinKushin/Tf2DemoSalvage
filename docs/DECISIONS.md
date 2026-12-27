@@ -12710,6 +12710,9 @@ the rewrite bugs and release"*, *"a video export to raw ... so video editors can
 3. Video export, raw, for a video editor. The one feature D277 lets past playback's parity.
 4. Bugs, with a release at least every week and at most one a day. D206's release per user-visible merge gives way to that.
 
+**Addendum, 2026-12-27, owner-voiced**: with beta.75 one test run from going out, the owner asked whether more bugs could be fixed first, and then: *"releases dont need to be rushed if we can quickly
+put more in them"*. A fix that is nearly done goes into the release being made, at the cost of one more full run; one that needs long work waits. The week still holds.
+
 ## D298 — frame speed is measured against TF2, and a small drop does not hold a release (2026-12-24)
 
 **The owner, 2026-12-24**, asked whether a small frame-rate gap to beta.71 still blocks beta.72: *"i wont block on a small fps drop,
@@ -12725,7 +12728,38 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
 
 ## D304 — our own mixer paints every sound, and OpenAL only plays what it painted (2026-12-26)
 
-Written on B1020's branch, `fix/b1020-room-echo`, which is not merged yet. Its entry takes this one's place.
+**Provenance: decided by the assistant from standing rules, with the owner asleep; not a pick of theirs.** The rules are parity (D89), one
+builder for one thing (D293), and the engine's structure where it holds state (D283). The lead's brief for B1020 named the engine's
+own shape as the answer unless something real stands against it. Nothing found does.
+
+**The question.** TF2 sends a share of every sound through one effect for the room (B1020). OpenAL mixes our voices, one gain a source, so
+there is no shared bus to put an effect on.
+
+**So: the mix is made here, as the engine makes it.** `AudioOutput` keeps its voices, channels, volumes and ducks, and paints them itself: three
+passes at 11,025, 22,050 and 44,100, each lower one doubled in rate, into a room, a facing and a dry (`#`) buffer; the room's goes
+through its effect; the three are summed and clipped. Whole numbers throughout, by the engine's rules.
+
+- **What stays OpenAL's**: one stereo source, which plays the finished blocks. It no longer knows what a voice is, so its limit of 256
+  sources and its own resampling go.
+- **A movie is the same mixer** with the finished blocks going to the file and not to the speakers. The second output, the loopback device
+  and the hand-over of playing voices between the two are deleted. A machine without OpenAL has sound in its movies.
+- **Latency** is TF2's own: a block of 512 samples at a time, painted ahead of the speaker by `snd_mixahead` (0.1 s) and the mean frame
+  time, by `SoundPaint`'s rule and at most 13 blocks. Before, a sound reached OpenAL at once.
+- **The paint has a thread of its own, TF2's `snd_mix_async`, on by default here and off in TF2** (`I:0x180001bbe`; the lead's rule, 2026-12-26). In the
+  frame a long frame leaves a gap, which no release had, since OpenAL used to play on by itself, and nothing gets worse than what is released (D285); our
+  frames can be longer than TF2's. Every 33 ms the thread paints up to `snd_mixahead` more than its last turn took (`I:0x1800320f0`), under a lock each call into the mixer takes for itself, as the engine's do. So two sounds started in one frame can fall on either side of a paint and begin a block or more apart, 12 to 150 ms by arithmetic, as with TF2's own thread. A gap is left only where the thread itself is
+  late: a frame's sounds taking that long, the collector stopping every thread, or no processor free. The collector's stops were the gaps that were left, and are short since B1069 (`docs/measurements/2026-12-26-collector-stops.md`): none is left in the runs counted.
+- **`snd_mix_async 0` gives TF2's own way**: the frame paints, and between its parts paints on where nine tenths of `snd_mixahead` have passed, as
+  `S_ExtraUpdate` does (`I:0x18002ba60`). TF2 calls that from seven places inside its render, ours is called between the frame's stages, so here a gap is left where one stage is longer than what is painted ahead.
+- **`snd_surround_speakers`** goes on choosing between the headphone and the two-speaker pan. The engine halves the wet share for a device of 4 or
+  more speakers; ours is always two, so it is not halved, whatever the setting.
+- **Kept above the engine**: a sound at another rate than the three plays, resampled, where the engine warns and leaves it silent.
+- **What it costs** (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): 9 ms of a thread for each second of sound with 32 voices and a room, 14.5 ms with 128 asked for; the room is about 3.5 ms of either. So
+  under 1.5 percent of one core, the paint's own thread's. With `snd_mix_async 0` it is the frame's: one that paints one block of 512 pays about 0.17 ms at the most, and at 300 frames a second most frames paint none.
+
+**Not chosen**: playing each voice dry through OpenAL and mixing it a second time here for the wet share alone. It keeps more of the old code,
+but the two would have to agree to a sample or two for the room's image to hold, and it is two builders of one mix (D293). OpenAL's
+own reverb was not chosen because it is not TF2's.
 
 ## D305 — the client's physics is part of the client, and a snapshot copies it: no corpse record, no replay (2026-12-26)
 
@@ -12745,6 +12779,18 @@ copier stopped boxing it was 11.5. Since a snapshot keeps only what changed sinc
 in the mean. All but the whole ones are smaller than before it.
 The spacing of snapshots takes it into account by itself (D283 Q6). **What it gives back:** the background pass, 53 seconds of a core
 after an f12 load (D181), and the fallback for a seek past what it had reached.
+
+## D308 — the three classes that do too much are split, and their bugs fixed on the way (2026-12-26)
+
+**Owner-voiced.** The owner asked whether the view is still thin and the code still SOLID. The lead named the weak spot, `WorldRenderer` (15,832 lines in 8 files), `Device3D` (8,283) and
+`MapAssets` (4,923), and that a split had been left behind bugs. The owner: *"yes sounds good, we should fix that, while also tackling bugs, since both should be able to be done at once. bugs
+that are in there can be fixed while the stuff is being moved."*
+
+**In force:**
+- It starts once the main checkout is on `F:` (D306), in parts small enough to merge one at a time, beside the other bugs and not in place of them.
+- A new class has one job and its collaborators handed to it. Another `partial` file is not a split: it is the same class.
+- **A move and a fix are two commits of one branch** (the lead's rule): the move changes no pixel and no byte, which the render tests can show, so what the fix changes can be seen.
+- Where the engine has a boundary, that is the boundary: a shader's own file, `CShadowMgr`, `CRender`'s passes, the material system's textures.
 
 ## D306 — worktrees clean up after themselves (2026-12-26)
 
@@ -12784,6 +12830,21 @@ default"*.
 **Not the owner's decision, and not to be read as one**: the assistant will not upload Valve's model files, or build a download of them, since Valve has given no leave
 to pass them on. The owner holds the other view: *"i told you archive was ok, and that the fact the whole archives are up means we should be good"*. So nothing is
 hosted because nobody has done it, not because it was ruled out. To be looked at again with the list of what is still missing once 1 is built.
+
+## D307 — the watcher's own sky, on every map (2026-12-26)
+
+**The lead's direction, from what the people who make frag videos use** (Lawena swaps the sky's files): *"a choice in the View menu from the skies the install has, a ConVar of our own if none of Valve's is honest, saved, applied at
+once if the engine's way allows, off by default (the map's own sky), above Valve and listed. The 3D skybox stays as it is … Movies must take it too."*
+
+**In force.** `View > Sky`, and `cl_skybox <name>`; empty is the map's own. It goes ahead of `sv_skyname` where the engine reads that (B1066), so it is on the next frame. A name the install lacks is said once, and the demo's
+own is drawn.
+
+**Not `sv_skyname` itself.** The demo sets that one, so a watcher's value would last until the server's next word. It is also archived (`movevars_shared.cpp:105`), so every player's `config.cfg` holds the sky he saw last, and
+reading it from there would change the sky for people who chose none.
+
+**What it does not change.** The 3D skybox, the hills beyond the walls, is the map's. Its fog is the player's `m_skybox3d.fog` (`viewrender.cpp:1727-1879`) and not the sky's, and a sky is never fogged
+(`sky_dx9.cpp:28`). So hills that fade into the map's own sky may stand out against another: *seen* on granary, whose farthest hills are a pale edge under `sky_night_01`. The light, and what metal and glass mirror from the map's
+cubemaps, was made with the map's sky and stays. Water that draws its own reflection mirrors the sky that is up.
 
 ## D302 — the program's own window: dark with a switch, and photographed by a test (2026-12-26)
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
@@ -390,6 +391,14 @@ public sealed class DemoMomentsPlaybackTests
         // A step back is a seek of one tick: the snapshot before it, played on to it.
         Show(moments, Paused);
         Pieces(playing: true).ShouldBe(held);
+
+        // The drawing keeps nothing of a client a seek has left: one ragdoll would keep its whole environment.
+        AnimatingEntity posed = new(new SkeletonPose([], static (_, _, _, _) => []), new BoneFrameCounter());
+        drawing.Advance([new CorpseRequest(ClientPhysics.Of(playback.Host)!.Corpses.Bodies.Keys.First(), posed)], playback.Host.CurTime);
+        drawing.Kept.ShouldBe(1, "the control");
+        Show(moments, Paused - 1);
+        drawing.Advance([], playback.Host.CurTime);
+        drawing.Kept.ShouldBe(0);
 
         (int, System.Numerics.Vector3, float, float)[] Pieces(bool playing, double tick = Paused)
         {

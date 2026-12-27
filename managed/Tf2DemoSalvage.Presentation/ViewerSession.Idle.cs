@@ -44,7 +44,12 @@ public sealed partial class ViewerSession
     /// this one was the opposite — a timer invalidating the viewport, which queued paint messages
     /// faster than the pump could drain them and made the mouse sluggish over the transport bar.
     /// </remarks>
-    public void Idle(IIdleHost host)
+    /// <param name="host">The window's thread.</param>
+    /// <param name="oneFrame">
+    /// Back after one frame, or the wait for one, a message or none: inside a loop of Windows' own. A file dialog waits on more than messages, for which this one does not
+    /// look, and with frames one after another it opened and closed in half a minute (B1020).
+    /// </param>
+    public void Idle(IIdleHost host, bool oneFrame = false)
     {
         ArgumentNullException.ThrowIfNull(host);
 
@@ -52,7 +57,7 @@ public sealed partial class ViewerSession
 
         try
         {
-            IdleLoop(host);
+            IdleLoop(host, oneFrame);
         }
         finally
         {
@@ -60,9 +65,15 @@ public sealed partial class ViewerSession
         }
     }
 
-    private void IdleLoop(IIdleHost host)
+    private void IdleLoop(IIdleHost host, bool oneFrame)
     {
         uint? waiting;
+
+        // Windows' own loop: the window may be held by its edge (B1060).
+        if (oneFrame)
+        {
+            _presenter.Effects.HoldHudSettle();
+        }
 
         // A cross-thread caller (UI Automation, over COM) sends its next call right after our reply.
         // Serve it before drawing, or each call waits a whole frame.
@@ -95,7 +106,8 @@ public sealed partial class ViewerSession
             // walk (D292) has no work of its own and sleeps as any frame does.
             // **Nor while a movie records**: its frames are for the file, not for whoever is not looking, and 50 ms each made
             // a nine-second clip take thirty-four. The pictures are the same either way.
-            int idle = _presenter.Effects.Skipping || MovieTakesFrame ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
+            // **Nor in a loop of Windows' own**, whose thread this is not to hold.
+            int idle = oneFrame || _presenter.Effects.Skipping || MovieTakesFrame ? 0 : FramePacer.NoFocusSleep(_window.IsActiveApp, MeasuredNoFocusSleep());
 
             if (idle > 0)
             {
@@ -145,9 +157,9 @@ public sealed partial class ViewerSession
             // Null, not zero: a WM_NULL is a message to yield to, see MessageQueue.Waiting.
             waiting = host.Waiting();
         }
-        while (waiting is null);
+        while (waiting is null && !oneFrame);
 
-        _idleEndedBy = waiting.Value;
+        _idleEndedBy = waiting ?? 0;
         _frames.Yielded();
     }
 

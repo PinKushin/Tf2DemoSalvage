@@ -58,9 +58,6 @@ public sealed class ProjectileTrails
     /// <summary>`TF_COND_BLASTJUMPING` and the powerups `GetLiveTime` asks (`tf_shareddefs.h:771-803`).</summary>
     private const int BlastJumping = 81, RuneHaste = 91, RuneKing = 109, KingBuffed = 113;
 
-    /// <summary>`MASK_WATER`: `CONTENTS_WATER | CONTENTS_MOVEABLE | CONTENTS_SLIME`.</summary>
-    private const int WaterMask = 0x20 | 0x4000 | 0x10;
-
     /// <summary>`TF_PARTICLE_WEAPON_*` (`tf_weaponbase.h:256-259`).</summary>
     private static readonly (float X, float Y, float Z) BlueOne = (0.345f, 0.52f, 0.635f), BlueTwo = (0.145f, 0.427f, 0.55f),
         RedOne = (0.72f, 0.22f, 0.23f), RedTwo = (0.5f, 0.18f, 0.125f);
@@ -386,7 +383,7 @@ public sealed class ProjectileTrails
 
         (float x, float y, float z) = rocket.AbsOrigin;
 
-        if (((shot.List.PointContents?.Invoke(x, y, z) ?? 0) & WaterMask) != 0 || rocket.Team == SceneTeams.Unassigned)
+        if (shot.List.Water()(new Vector3(x, y, z)) || rocket.Team == SceneTeams.Unassigned)
         {
             Create(shot, "rockettrail_underwater", tail);
         }
@@ -416,17 +413,8 @@ public sealed class ProjectileTrails
     private static string? RocketTrail(in Thrown shot)
     {
         ClientEntityList list = shot.List;
-        int? owner = shot.Entity.Shot.Owner;
-        bool built = false;
 
-        // `GetOwnerEntity()->IsBaseObject()`: a sentry gun's rocket asks its builder.
-        if (list.Get(owner ?? ClientEntity.NoParent) is { ClassName: SceneBuilding.SentrygunClass } sentry)
-        {
-            built = true;
-            owner = sentry.Builder;
-        }
-
-        if (list.HalloweenOrFullMoon() && shot.PlayerHook(owner, "halloween_pumpkin_explosions") > 0)
+        if (list.OwnersSpell(shot.Entity, shot.Received, out bool built))
         {
             return "halloween_rockettrail";
         }
@@ -500,7 +488,7 @@ public sealed class ProjectileTrails
         }
 
         Create(
-            shot, shot.PlayerHook(shot.Entity.Shot.Owner, "energy_weapon_penetration") != 0 ? "drg_bison_projectile" : "drg_pomson_projectile",
+            shot, shot.List.PlayerHook(shot.Entity.Shot.Owner, "energy_weapon_penetration", shot.Received) != 0 ? "drg_bison_projectile" : "drg_pomson_projectile",
             colours: colours);
     }
 
@@ -537,7 +525,7 @@ public sealed class ProjectileTrails
     private static string Of(bool blue, string red, string blu) => blue ? blu : red;
 
     /// <summary>`TF_PARTICLE_WEAPON_*`: the ball asks for BLU, a gun for RED, and either has the rest in the other's.</summary>
-    private static ((float X, float Y, float Z) One, (float X, float Y, float Z) Two) TeamColours(int team, bool other = false) =>
+    internal static ((float X, float Y, float Z) One, (float X, float Y, float Z) Two) TeamColours(int team, bool other = false) =>
         team == SceneTeams.Blu || (other && team != SceneTeams.Red) ? (BlueOne, BlueTwo) : (RedOne, RedTwo);
 
     private static int Create(
@@ -560,11 +548,5 @@ public sealed class ProjectileTrails
     {
         /// <summary>`GetLauncher()`.</summary>
         public ClientEntity? Launcher => List.Get(Entity.Launcher ?? ClientEntity.NoParent);
-
-        /// <summary>`CALL_ATTRIB_HOOK_INT_ON_OTHER` on a player, from 0.</summary>
-        public int PlayerHook(int? player, string attributeClass) =>
-            List.PlayerAt(player) is { } him && Received?.Invoke(him) is { } standing
-                ? (int)MathF.Round(List.PlayerAttribute?.Invoke(standing, attributeClass) ?? 0f, MidpointRounding.ToEven)
-                : 0;
     }
 }

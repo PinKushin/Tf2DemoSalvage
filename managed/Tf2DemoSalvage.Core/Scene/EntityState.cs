@@ -1072,6 +1072,8 @@ public sealed partial class EntityState
                 return sent with { WeaponCrit = true };
             case "DT_WeaponFlameThrower.m_bHitTarget":
                 return sent with { HitTarget = true };
+            case "DT_LocalFlameThrower.m_bHasHalloweenSpell":
+                return sent with { HalloweenSpell = true };
             default:
                 break;
         }
@@ -1086,7 +1088,9 @@ public sealed partial class EntityState
             return sent with { Body = true };
         }
 
-        if (key.Equals($"{AnimatingTable}.{SequenceProperty}", StringComparison.Ordinal))
+        // A view model's table is its own (`BEGIN_NETWORK_TABLE_NOBASE`), so its number has another name (B1070).
+        if (key.Equals($"{AnimatingTable}.{SequenceProperty}", StringComparison.Ordinal) ||
+            key.Equals($"{ViewModelTable}.{SequenceProperty}", StringComparison.Ordinal))
         {
             return sent with { Sequence = true };
         }
@@ -1926,7 +1930,10 @@ public sealed partial class EntityState
     /// <c>m_hWeapon</c> → that entity's <c>m_nModelIndex</c> resolves the `c_` model with no schema
     /// lookup at all.
     /// </remarks>
-    public int? ViewmodelWeapon() => Slot(Integer($"{ViewModelTable}.m_hWeapon"));
+    public int? ViewmodelWeapon() => Slot(ViewmodelWeaponHandle());
+
+    /// <summary><see cref="ViewmodelWeapon"/>'s handle as sent, whose serial tells a slot's next weapon from its last.</summary>
+    public int? ViewmodelWeaponHandle() => Integer($"{ViewModelTable}.m_hWeapon");
 
     /// <summary>Which animation a viewmodel is playing.</summary>
     public int? ViewmodelSequence() => Integer($"{ViewModelTable}.m_nSequence");

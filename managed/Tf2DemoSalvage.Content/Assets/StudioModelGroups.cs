@@ -179,7 +179,9 @@ public sealed class StudioSequenceTable
             return this;
         }
 
-        (int Group, int Local)?[] found = [.. era.Select(Today)];
+        (int Group, int Local)?[] found = IsOfThatTime()
+            ? [.. era.Select((_, number) => At(number))]
+            : [.. era.Select(Today)];
         (int Group, int Local) first = found.FirstOrDefault() ?? _entries[0];
         List<(int Group, int Local)> entries = [.. found.Select(place => place ?? first)];
         HashSet<(int Group, int Local)> named = [.. entries];
@@ -190,6 +192,13 @@ public sealed class StudioSequenceTable
             .Where(static activity => activity.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         entries.AddRange(_entries.Where(entry => !named.Contains(entry) && !acts.Contains(Sequence(entry).Activity)));
         return new StudioSequenceTable(entries);
+
+        // A user's old copy of the flamethrower or the machete (D303) is already in the list's order, under names of its own (`swing_b`): their lists
+        // are written with the names of the hands that stand in for them today, and by activity alone its second swing was its first (B1070).
+        // One with more animations than the list, of a later year, is in its order as far as the list goes.
+        bool IsOfThatTime() =>
+            _entries.Zip(era).All(pair => string.Equals(Sequence(pair.First).Activity, pair.Second.Activity, StringComparison.OrdinalIgnoreCase))
+            && !_entries.Exists(entry => era.Any(old => string.Equals(old.Label, Sequence(entry).Label, StringComparison.OrdinalIgnoreCase)));
 
         (int Group, int Local)? Today(EraSequence old)
         {

@@ -1108,12 +1108,13 @@ public sealed class EyeShaderRenderTests
     private static int OutlinePixels(OffscreenTarget target, int fromColumn, int toColumn)
     {
         int count = 0;
+        (int Red, int Green, int Blue)[] pixels = target.Pixels();
 
         for (int y = 0; y < Size; y++)
         {
             for (int x = fromColumn; x <= toColumn; x++)
             {
-                (int r, int g, int b) = target.PixelAt(x, y);
+                (int r, int g, int b) = pixels[(y * Size) + x];
 
                 if (Math.Abs(r - 230) <= 1 && Math.Abs(g - 128) <= 1 && Math.Abs(b - 128) <= 1)
                 {
@@ -1443,7 +1444,7 @@ public sealed class EyeShaderRenderTests
 
     /// <remarks>
     /// **The specular is the base alpha's** (`teeth_bump_ps2x.fxc:85-93`): `PixelShaderDoSpecularLighting` with
-    /// `$phongexponent` (`teeth.cpp:247`, declared default 100), `R = 2N(N · E) − E`, `pow( saturate( R · L ), k ) ·
+    /// `$phongexponent` (`teeth.cpp:247`, 100 here), `R = 2N(N · E) − E`, `pow( saturate( R · L ), k ) ·
     /// saturate( N · L ) · colour · atten` (`common_vertexlitgeneric_dx9.h:167-198`). A lamp of 0.5 at the camera on the flat
     /// bump: R · L = 1, so the specular is the lamp's 0.5; with base alpha 255 the pixel is `0.5 + 0.2158 · (0.1 + 0.5)`,
     /// with alpha 0 `0.2158 · 0.6`.
@@ -1580,7 +1581,7 @@ public sealed class EyeShaderRenderTests
     }
 
     /// <summary>A Teeth material with a `$bumpmap`, flagged for the mouth, `$forward` (0, −1, 0), `$illumfactor` 1.</summary>
-    private static MapAssets TeethBump(MapTexture bump, byte baseAlpha, float phongExponent = EyeMaterial.DefaultPhongExponent) =>
+    private static MapAssets TeethBump(MapTexture bump, byte baseAlpha, float phongExponent = 100f) =>
         MapAssets.ForMaterials(
             [Uniform4(128, 128, 128, baseAlpha) with
             {

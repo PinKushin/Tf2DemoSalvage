@@ -138,6 +138,39 @@ public sealed class SequenceErasConformanceTests
     }
 
     /// <remarks>
+    /// **An old copy's own machete is already in the demo's order** (B1070): the list has today's hands' names for it, and the file `ref`, `idle`,
+    /// `draw`, `swing_a` and `swing_b` (read in the 2008 install), so found by activity its second swing was its first. A number past the file's
+    /// last is its first, as anywhere. The control has the same activities and one name of the list's, so it goes by name.
+    /// </remarks>
+    [Test]
+    public void InOrderOf_AFileOfThatTimeUnderNamesOfItsOwn_KeepsItsNumbers()
+    {
+        IReadOnlyList<EraSequence> list =
+        [
+            new("m_idle", string.Empty), new("m_idle", "ACT_VM_IDLE"), new("m_draw", "ACT_VM_DRAW"),
+            new("m_swing_a", "ACT_VM_HITCENTER"), new("m_swing_b", "ACT_VM_HITCENTER"),
+        ];
+
+        EraSequence[] file =
+        [
+            new("ref", string.Empty), new("idle", "ACT_VM_IDLE"), new("draw", "ACT_VM_DRAW"),
+            new("swing_a", "ACT_VM_HITCENTER"), new("swing_b", "ACT_VM_HITCENTER"),
+        ];
+
+        int[] Numbers(IReadOnlyList<EraSequence> of, IReadOnlyList<EraSequence> model) => [.. of.Select((_, number) => Translate(of, number, model))];
+
+        Numbers(list, file).ShouldBe([0, 1, 2, 3, 4]);
+        Numbers([.. list, new("later", "ACT_VM_SECONDARYATTACK")], file).ShouldBe([0, 1, 2, 3, 4, 0], "the file has fewer");
+        Numbers(list, [.. file, new("swing_c", "ACT_VM_HITCENTER")]).ShouldBe([0, 1, 2, 3, 4], "the file has more");
+
+        // Not in the list's order: by activity, as before.
+        Numbers(list, [file[0], file[2], file[1], file[3], file[4]]).ShouldBe([0, 2, 1, 3, 3]);
+
+        file[3] = new("m_swing_b", "ACT_VM_HITCENTER");
+        Translate(list, 4, file).ShouldBe(3);
+    }
+
+    /// <remarks>
     /// **Neither the name nor the activity exists today, so it plays the old list's number 0**, after what the engine does with a number past
     /// the model's last (<c>SetSequence( 0 )</c>, `c_baseanimating.cpp:1967-1970`). Keeping the old index would play some other
     /// animation that nothing in the demo asked for.

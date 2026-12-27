@@ -37,5 +37,6 @@ gain table; a tone of its own points at an extra sound.
 - **Compare at 30 pictures a second, not a tick a frame**: a probe at one tick a frame counted 48 of 48 shots, and the export lost some.
 - The first such film also showed rockets popping in mid-flight (B1024) and, in review, that no other projectile has a trail (B1025).
 - Only the whole gate builds every test project: a new argument to a view record left one that did not compile for two days of reviews.
+- Compare both programs on the same output device: the device's rate and speaker layout change what each one mixes.
 
 Related: [[measure-tf2-first-then-the-viewer-at-its-tick]], [[tf2-is-a-shared-fixture]], [[output-level-assertion-or-it-is-not-done]].

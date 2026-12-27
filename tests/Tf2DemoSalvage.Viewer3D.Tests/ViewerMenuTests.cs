@@ -82,13 +82,13 @@ public sealed class ViewerMenuTests
         //
         // **Sixteen since 2026-12-24**: the clip recorder, TF2's `startmovie` (D300).
         //
-        // **Seventeen since 2026-12-26**: the dark window's switch (D302).
+        // **Seventeen since 2026-12-26**: the dark window's switch (D302). Eighteen the same day: the sky (D307).
         using MainForm form = new();
 
         ToolStripMenuItem view = form.MainMenuStrip!.Items.OfType<ToolStripMenuItem>()
             .Single(item => item.Name == MainForm.ViewMenuId);
 
-        view.DropDownItems.Count.ShouldBe(17);
+        view.DropDownItems.Count.ShouldBe(18);
     }
 
     [Test]

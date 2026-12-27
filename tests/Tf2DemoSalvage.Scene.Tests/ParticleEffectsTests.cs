@@ -75,6 +75,32 @@ public sealed class ParticleEffectsTests
     }
 
     /// <summary>
+    /// A system drawn on `UnlitGeneric` is lit with its color as light (`vertexlit_and_unlit_generic_vs20.fxc:238`, B1030), once, whichever
+    /// renderer built its corners and beside a second one; on another shader this step leaves the color to that shader.
+    /// </summary>
+    [TestCase("render_animated_sprites")]
+    [TestCase("render_sprite_trail")]
+    [TestCase("render_rope")]
+    [TestCase("render_animated_sprites", "render_sprite_trail")]
+    public void Build_ASystemOnUnlitGeneric_IsLitWithItsColorAsLight(params string[] renderers)
+    {
+        ParticleEffects effects = Flown(
+            Trail() with { Renderers = [.. renderers.Select(static name => new ParticleFunction(name, "draw", new Dictionary<string, DmxValue>(StringComparer.Ordinal)))] },
+            0f, 100f, 200f, 300f);
+        ParticleStore particles = effects.BurstParticles(1).ShouldNotBeNull();
+        for (int index = 0; index < particles.Count; index++)
+        {
+            particles.Colour(index, new Vector3(102f));
+        }
+
+        List<DetailSpriteVertex> unlit = Corners(effects, (Color: true, Alpha: true));
+
+        unlit.Count.ShouldBeGreaterThan(0);
+        unlit.ShouldAllBe(static corner => MathF.Abs(corner.Red - MathF.Pow(0.4f, 2.2f)) < 1e-4f && MathF.Abs(corner.Blue - corner.Red) < 1e-6f);
+        Corners(effects).ShouldAllBe(static corner => MathF.Abs(corner.Red - 0.4f) < 1e-4f, "the control");
+    }
+
+    /// <summary>
     /// The quads the renderer is handed, for a rocket that moved 66 units in a tick at two puffs a tick (B470): the
     /// emitter dates them half a step and a whole step into the tick, and each is placed where the rocket was then — 33
     /// and 66 — where every puff of a step used to sit on the rocket's newest position. Made on tick 1, which simulates
@@ -139,13 +165,13 @@ public sealed class ParticleEffectsTests
     /// what a particle drawn from a non-sheet texture takes: the whole image. These tests are about
     /// where quads ARE, not what is on them.
     /// </remarks>
-    private static List<DetailSpriteVertex> Corners(ParticleEffects effects)
+    private static List<DetailSpriteVertex> Corners(ParticleEffects effects, (bool Color, bool Alpha)? unlit = null)
     {
         List<DetailSpriteVertex> corners = [];
 
         // **The eye stands well back.** It sat at the origin, where these effects are born, and a card whose radius is
         // more than twenty times its distance from the eye is not drawn (`spritecard_vsxx.fxc:207`, B529).
-        foreach (ParticleBatch batch in effects.Build(new Vector3(0f, -1000f, 0f), Vector3.UnitX, Vector3.UnitZ, Materials()))
+        foreach (ParticleBatch batch in effects.Build(new Vector3(0f, -1000f, 0f), Vector3.UnitX, Vector3.UnitZ, Materials(unlit)))
         {
             corners.AddRange(batch.Corners);
         }
@@ -154,11 +180,11 @@ public sealed class ParticleEffectsTests
     }
 
     /// <summary>The one material the test system names.</summary>
-    private static Dictionary<string, ParticleMaterial> Materials() =>
+    private static Dictionary<string, ParticleMaterial> Materials((bool Color, bool Alpha)? unlit = null) =>
         new(StringComparer.OrdinalIgnoreCase)
         {
             [ParticleEffects.MaterialOf(Trail())] =
-                new ParticleMaterial(null, [], SpriteBlend.Translucent),
+                new ParticleMaterial(null, [], SpriteBlend.Translucent) { Unlit = unlit },
         };
 
     /// <summary>A projectile somewhere along the x axis, facing along it.</summary>

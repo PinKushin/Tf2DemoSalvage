@@ -99,7 +99,7 @@ public static class ParticleSprites
                 (radius, fade) = sized.Apply(radius, Vector3.Distance(centre, from));
             }
 
-            if (radius <= 0f || particles.AlphaOf(index) <= 0f)
+            if (radius <= 0f || particles.DrawnAlphaOf(index) <= 0f)
             {
                 // A particle with no size or no opacity costs six vertices and draws nothing.
                 continue;
@@ -132,7 +132,7 @@ public static class ParticleSprites
             Vector3 above = ((card.Above * cosine) - (card.Across * sine)) * radius;
 
             // `tint *= …` is all four channels in the shader, so the fade scales the colour and the alpha both.
-            float alpha = particles.AlphaOf(index) * fade;
+            float alpha = particles.DrawnAlphaOf(index) * fade;
 
             // **`TINT_RGB` is 0..255 and the vertex takes 0..1**, which is the split this class's
             // remarks already named — and which was being sidestepped by writing white. A rocket

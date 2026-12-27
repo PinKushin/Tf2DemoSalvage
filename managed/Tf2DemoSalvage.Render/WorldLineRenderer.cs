@@ -114,8 +114,8 @@ public sealed unsafe class WorldLineRenderer : IDisposable
     {
         using D3DCompiler compiler = D3DCompiler.GetApi();
 
-        ComPtr<ID3D10Blob> vertexBytecode = Compile(compiler, "VsMain", "vs_5_0");
-        ComPtr<ID3D10Blob> pixelBytecode = Compile(compiler, "PsMain", "ps_5_0");
+        ComPtr<ID3D10Blob> vertexBytecode = ShaderBytecode.Of(compiler, ShaderSource, "VsMain", "vs_5_0");
+        ComPtr<ID3D10Blob> pixelBytecode = ShaderBytecode.Of(compiler, ShaderSource, "PsMain", "ps_5_0");
 
         ComPtr<ID3D11VertexShader> vertexShader = default;
         SilkMarshal.ThrowHResult(device.CreateVertexShader(
@@ -347,47 +347,6 @@ public sealed unsafe class WorldLineRenderer : IDisposable
         data[at++] = red;
         data[at++] = green;
         data[at++] = blue;
-    }
-
-    /// <summary>Compiles one entry point out of <see cref="ShaderSource"/>.</summary>
-    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entryPoint, string profile)
-    {
-        ComPtr<ID3D10Blob> bytecode = default;
-        ComPtr<ID3D10Blob> errors = default;
-
-        byte[] source = System.Text.Encoding.ASCII.GetBytes(ShaderSource);
-
-        fixed (byte* text = source)
-        {
-            int result = compiler.Compile(
-                text,
-                (nuint)source.Length,
-                (byte*)null,
-                null,
-                ref Unsafe.NullRef<ID3DInclude>(),
-                entryPoint,
-                profile,
-                0,
-                0,
-                ref bytecode,
-                ref errors);
-
-            if (result < 0)
-            {
-                string message = errors.Handle is null
-                    ? "unknown"
-                    : SilkMarshal.PtrToString((nint)errors.GetBufferPointer()) ?? "unknown";
-
-                errors.Dispose();
-
-                throw new InvalidOperationException(
-                    $"compiling the world line {entryPoint} shader: {message}");
-            }
-        }
-
-        errors.Dispose();
-
-        return bytecode;
     }
 
     /// <summary>Grows the vertex buffer to hold at least this many vertices.</summary>

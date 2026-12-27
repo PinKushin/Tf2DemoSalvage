@@ -31,6 +31,8 @@ namespace Tf2DemoSalvage.Viewer3D;
 /// <param name="SetVolume">Set `volume`, by the percentage the item carries.</param>
 /// <param name="SetMuteLoseFocus">Set `snd_mute_losefocus`.</param>
 /// <param name="SetDarkWindow">Make the window dark, or light, from its next start on.</param>
+/// <param name="Skies">The skies to offer, asked each time their menu opens.</param>
+/// <param name="SetSkybox">Draw this sky on every map, or the map's own for null (D307).</param>
 /// <remarks>
 /// **Delegates rather than a reference to the form, and that is the point of the split.** A menu
 /// that holds a <c>MainForm</c> is a menu for that one window; a menu that holds fourteen actions
@@ -67,7 +69,9 @@ internal readonly record struct ViewerMenuActions(
     Action SwitchOldGameFolder,
     Action<string> SetVolume,
     Action<bool> SetMuteLoseFocus,
-    Action<bool> SetDarkWindow);
+    Action<bool> SetDarkWindow,
+    Func<IReadOnlyList<MenuChoice>> Skies,
+    Action<string?> SetSkybox);
 
 /// <summary>The viewer's main menu: the strip, and the items whose state is read elsewhere.</summary>
 /// <remarks>
@@ -762,6 +766,9 @@ internal sealed class ViewerMenu : IDisposable
         view.DropDownItems.Add(fullScreenMode);
         view.DropDownItems.Add(textureQuality);
         view.DropDownItems.Add(Volume(state, actions));
+        view.DropDownItems.Add(Sky);
+        FillSkies(actions);
+        Sky.DropDownOpening += (_, _) => FillSkies(actions);
 
         // No bound key sets it, so nothing but a click moves its check.
         ToolStripMenuItem dark = new("Dar&k window")
@@ -929,6 +936,40 @@ internal sealed class ViewerMenu : IDisposable
     {
         Keys keys = KeyNames.Resolve(key);
         return ToolStripManager.IsValidShortcut(keys) ? keys : Keys.None;
+    }
+
+    /// <summary>The View menu's Sky submenu (D307).</summary>
+    public ToolStripMenuItem Sky { get; } = new("Sk&y")
+    {
+        Name = MainForm.SkyMenuId,
+        AccessibleName = "Sky",
+        AccessibleDescription = "The sky drawn on every map: the map's own, or one of the game's.",
+    };
+
+    /// <summary>Lists the skies again: the install opens after this menu is made, and a console may have set one.</summary>
+    /// <param name="actions">Where the skies come from and where a choice goes.</param>
+    internal void FillSkies(ViewerMenuActions actions)
+    {
+        // Disposing one takes it out of the menu.
+        while (Sky.DropDownItems.Count > 0)
+        {
+            Sky.DropDownItems[^1].Dispose();
+        }
+
+        foreach (MenuChoice choice in actions.Skies())
+        {
+            string? sky = choice.Key;
+            // A menu takes one `&` for its underlined letter.
+            ToolStripMenuItem item = new(choice.Label.Replace("&", "&&", StringComparison.Ordinal))
+            {
+                Name = "Sky" + (sky ?? "Own"),
+                AccessibleName = "Sky " + choice.Label,
+                Checked = choice.Chosen,
+            };
+
+            item.Click += (_, _) => actions.SetSkybox(sky);
+            Sky.DropDownItems.Add(item);
+        }
     }
 
     /// <summary>

@@ -110,7 +110,7 @@ public sealed class FramePresenterHudTests
                 {
                     Clocks++;
 
-                    return 2.5d;
+                    return Seconds;
                 },
                 static () => null,
                 () => Spectating));
@@ -118,6 +118,9 @@ public sealed class FramePresenterHudTests
 
         /// <summary>The picture's size.</summary>
         public (int Wide, int Tall) Size { get; set; } = (1280, 720);
+
+        /// <summary>Seconds since the window opened.</summary>
+        public double Seconds { get; set; } = 2.5d;
 
         /// <summary>What the HUD's fonts are made through.</summary>
         public FpsPanelTests.SolidGdi Gdi { get; } = new();
@@ -1643,7 +1646,48 @@ public sealed class FramePresenterHudTests
     [TestCase(true, false)]
     [TestCase(true, true)]
     [TestCase(false, false)]
-    public void Overlay_ANewSizeWhilePaused_KeepsWhatTheHudShowed(bool paused, bool minMode)
+    public void Overlay_ANewSizeWhilePaused_KeepsWhatTheHudShowed(bool paused, bool minMode) => ANewSize(paused, minMode, spread: false);
+
+    /// <summary>
+    /// The viewer spreads it over frames, none of which is drawn: its window poses the last two seconds again. Played on before the size has settled,
+    /// none is owed.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void StepSkip_ANewSizeWhilePaused_WorksUnseenOverFrames(bool staysPaused)
+    {
+        Window window = ANewSize(paused: true, minMode: false, spread: true, staysPaused);
+
+        if (!staysPaused)
+        {
+            window.Frames.WorksUnseen.ShouldBeFalse();
+            window.Frames.Hud.ShouldNotBeNull().FreezePanel.Visible.ShouldBeFalse("TF2's own answer");
+        }
+    }
+
+    /// <summary>An edge held still in the middle of a drag, with frames going on (B1020), owes nothing until it is let go.</summary>
+    [Test]
+    public void HoldHudSettle_AnEdgeHeldStill_WaitsUntilItIsLetGo()
+    {
+        int target = Timeline.FirstTick + 800;
+        Window window = Watched(target, SchemeHud());
+        window.ViewerPaused = true;
+        window.Overlay(target);
+        window.Size = (1920, 1080);
+        window.Overlay(target);
+        window.Seconds += FramePresenter.HudSettleSeconds + 1;
+
+        window.Frames.HoldHudSettle();
+        window.Begin(target).ShouldBeFalse("held");
+
+        window.Seconds += FramePresenter.HudSettleSeconds + 0.01;
+        window.Begin(target).ShouldBeTrue("let go");
+        window.Seconds += 1;
+        window.Frames.HoldHudSettle();
+        window.Begin(target).ShouldBeFalse("and nothing is owed again");
+    }
+
+    private static Window ANewSize(bool paused, bool minMode, bool spread, bool staysPaused = true)
     {
         int target = Timeline.FirstTick + 800;
         Window window = Watched(target, SchemeHud());
@@ -1661,16 +1705,45 @@ public sealed class FramePresenterHudTests
             window.Size = (1920, 1080);
         }
 
+        // At once with the new size, reset as TF2's is; an edge dragged gives a size every frame, and none of them owes a pre-roll yet.
         window.Overlay(target);
-        if (minMode)
+        window.Frames.Hud.FreezePanel.Visible.ShouldBeFalse();
+        window.Seconds += FramePresenter.HudSettleSeconds - 0.01;
+        window.Begin(target).ShouldBeFalse("the size may still change");
+        window.Overlay(target);
+        window.Frames.HudPreRolls.ShouldBe(preRolls);
+
+        window.Seconds += 0.02;
+        window.ViewerPaused = paused && staysPaused;
+        window.Frames.SkipsAcrossFrames = spread;
+        window.Begin(target).ShouldBe(paused && staysPaused);
+
+        if (!staysPaused)
         {
-            window.Overlay(target);
+            window.ViewerPaused = true;
+            window.Begin(target).ShouldBeFalse("and pausing again owes nothing new");
+            return window;
         }
 
+        int frames = 0;
+        while (window.Frames.Skipping)
+        {
+            window.Frames.WorksUnseen.ShouldBeTrue();
+            window.Begin(target).ShouldBeTrue();
+            frames++;
+        }
+
+        (frames > 1).ShouldBe(spread);
+        window.Frames.WorksUnseen.ShouldBeFalse();
+        window.Overlay(target);
         window.Frames.Hud.FreezePanel.Visible.ShouldBe(paused);
         window.Frames.HudPreRolls.ShouldBe(preRolls + (paused ? 1 : 0));
+
+        window.Seconds += 1;
+        window.Begin(target).ShouldBeFalse();
         window.Overlay(target);
         window.Frames.HudPreRolls.ShouldBe(preRolls + (paused ? 1 : 0), "once");
+        return window;
     }
 
     /// <summary>

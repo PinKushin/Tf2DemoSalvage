@@ -124,5 +124,5 @@ public sealed class EntityModelProxyTests
     /// so the pair costs what one load costs and the control is free for anyone else who wants it.
     /// </remarks>
     private static MapAssets LoadTheMap(IReadOnlyCollection<string>? entityModels) =>
-        MapCache.Load(entityModels: entityModels);
+        MapCache.Load(entityModels: entityModels, mapName: MapCache.DefaultMap);
 }

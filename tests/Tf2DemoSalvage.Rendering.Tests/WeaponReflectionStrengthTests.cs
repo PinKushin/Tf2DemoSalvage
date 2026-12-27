@@ -302,7 +302,8 @@ public sealed class WeaponReflectionStrengthTests
             [
                 "models/weapons/c_models/c_scattergun.mdl",
                 "models/weapons/c_models/c_shotgun/c_shotgun.mdl",
-            ]);
+            ],
+            mapName: MapCache.DefaultMap);
         }
     }
 

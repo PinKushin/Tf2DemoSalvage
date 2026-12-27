@@ -44,6 +44,20 @@ public sealed class FrameSequenceTests
         ]);
     }
 
+    /// <summary>
+    /// `Sound_ExtraUpdate` runs between the parts of a frame (`viewrender.cpp:1456` to `:5613`), so a long one leaves no gap in the sound but where one
+    /// stage alone outlasts what is painted. Not before the listener's own step, which paints.
+    /// </summary>
+    [Test]
+    public void Run_OverAFrame_PaintsTheSoundOnBetweenTheStages()
+    {
+        RecordingSteps steps = new();
+
+        FrameSequence.Run(steps);
+
+        steps.SoundAfter.ShouldBe(["TakeShot", "Simulate", "ProjectWorld", "BuildOverlay", "Draw"]);
+    }
+
     [Test]
     public void Run_WhenTheShotStageSeeks_DrawsThePoseOfTheSoughtTickAtItsCamera()
     {
@@ -340,6 +354,11 @@ public sealed class FrameSequenceTests
         public void ProjectWorld() => Mark("ProjectWorld");
 
         public void TakeShot() => Mark("TakeShot");
+
+        /// <summary>The stage each <see cref="MoreSound"/> came after.</summary>
+        public List<string> SoundAfter { get; } = [];
+
+        public void MoreSound(string part) => SoundAfter.Add(Ran[^1]);
 
         public void HostFrame(bool open) => Ran.Add(open ? "HostFrame open" : "HostFrame close");
 

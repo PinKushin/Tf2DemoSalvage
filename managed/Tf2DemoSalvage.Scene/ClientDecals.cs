@@ -141,6 +141,8 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
             return;
         }
 
+        SolidBrushEntities? doors = null;
+
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
             if (fired.Id != StudioEvent.FootstepId || !entity.IsPlayer || (asked ??= world()) is not { Level: { } level } at ||
@@ -151,7 +153,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
                 continue;
             }
 
-            SolidBrushEntities doors = DemoMoments.DoorsOf(host, level.BrushModels);
+            doors ??= DemoMoments.DoorsOf(host, level.BrushModels);
             BspTrace ground = level.GroundTrace((player.X, player.Y, player.Z), doors.Standing);
 
             // `t_pSurface`: nothing underfoot leaves nothing.
@@ -443,7 +445,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
         }
         else if (frame.Doors.Of(decal.Entity) is { } brush)
         {
-            pool.Spray(material, at - brush.Origin, decal.Player, (brush.HeadNode, brush.Entity));
+            pool.Spray(material, brush.ToModel(at), decal.Player, (brush.HeadNode, brush.Entity));
         }
         else
         {
@@ -487,7 +489,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
     {
         if (frame.Doors.Of(entity.Index) is { } brush)
         {
-            pool.Shoot(material, end - brush.Origin, brush.HeadNode, brush.Entity);
+            pool.Shoot(material, brush.ToModel(end), brush.HeadNode, brush.Entity);
             return;
         }
 
@@ -595,7 +597,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
 
         if (impact.Brush is { } brush)
         {
-            pool.Shoot(material, end - brush.Origin, brush.HeadNode, brush.Entity);
+            pool.Shoot(material, brush.ToModel(end), brush.HeadNode, brush.Entity);
         }
         else
         {

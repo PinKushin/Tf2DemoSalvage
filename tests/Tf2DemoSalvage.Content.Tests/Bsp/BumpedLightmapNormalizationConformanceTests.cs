@@ -75,7 +75,7 @@ public sealed class BumpedLightmapNormalizationConformanceTests
     [Test]
     public void ReadAll_ABumpLitFace_StoresItsDirectionalSetsNormalizedAndItsFlatSetUnchanged()
     {
-        BspFaceLighting face = BspLightmaps.ReadAll(BumpedMap([120, 0, 0, 0, 60, 0, 0, 0, 90, 0, 0, 0, 150, 0, 0, 0]))[0];
+        BspFaceLighting face = BspLightmaps.ReadAll(BumpedMap([120, 0, 0, 0, 60, 0, 0, 0, 90, 0, 0, 0, 150, 0, 0, 0]), HdrType.IntegerHdr)[0];
 
         face.Directional.Count.ShouldBe(3);
         Red(face.Flat).ShouldBe(120f, 1f);
@@ -94,7 +94,7 @@ public sealed class BumpedLightmapNormalizationConformanceTests
     {
         BspFaceLighting face = BspLightmaps.ReadAll(BumpedMap(
             [100, 0, 0, 0, 50, 0, 0, 0, 50, 0, 0, 0, 50, 0, 0, 0, 60, 0, 0, 0, 10, 0, 0, 0, 20, 0, 0, 0, 90, 0, 0, 0],
-            second: 32))[0];
+            second: 32), HdrType.IntegerHdr)[0];
         byte[] built = new byte[16];
 
         BspLightmaps.Compose(face.Styles, static _ => 1f, [], built);
@@ -112,7 +112,7 @@ public sealed class BumpedLightmapNormalizationConformanceTests
     [Test]
     public void Compose_ABumpLitFaceWithAddedLight_NormalizesAfterAddingIt()
     {
-        BspFaceLighting face = BspLightmaps.ReadAll(BumpedMap([120, 0, 0, 0, 60, 0, 0, 0, 90, 0, 0, 0, 150, 0, 0, 0]))[0];
+        BspFaceLighting face = BspLightmaps.ReadAll(BumpedMap([120, 0, 0, 0, 60, 0, 0, 0, 90, 0, 0, 0, 150, 0, 0, 0]), HdrType.IntegerHdr)[0];
         byte[] built = new byte[16];
 
         BspLightmaps.Compose(face.Styles, static _ => 1f, [30f, 0f, 0f, 30f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f], built);
@@ -124,7 +124,7 @@ public sealed class BumpedLightmapNormalizationConformanceTests
     }
 
     /// <summary>
-    /// The output-level half: on the parity map, what <see cref="BspLightmaps.ReadAll"/> hands the atlas averages to
+    /// The output-level half: on the parity map, what <see cref="BspLightmaps.ReadAll(ReadOnlyMemory{byte})"/> hands the atlas averages to
     /// the flat set on every bump-lit luxel.
     /// </summary>
     /// <remarks>

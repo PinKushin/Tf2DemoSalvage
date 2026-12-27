@@ -117,6 +117,32 @@ public sealed class TauntCameraConformanceTests
         distances.Select(distance => distance / 82f).ShouldBe([0f, 0.488f, 0.851f, 1f, 1f, 1f], 0.005f);
     }
 
+    /// <summary>His own trace is of `COLLISION_GROUP_DEBRIS` (`c_tf_player.cpp:5773`), `PositionCamera`'s two of `COLLISION_GROUP_NONE` (`cam_thirdperson.cpp:165`).</summary>
+    [Test]
+    public void CalcView_AWallBehind_IsAskedForByTheGroupOfEachTrace()
+    {
+        List<(float Half, bool Debris)> asked = [];
+        TauntCameraTrace wall = WallBehind(40f);
+        TauntCamera camera = new();
+        TauntCameraInput input = Input() with
+        {
+            Conditions = Taunting,
+            Trace = (from, to, half, debris) =>
+            {
+                asked.Add((half, debris));
+                return wall(from, to, half, debris);
+            },
+        };
+
+        for (int frame = 0; frame < 6; frame++)
+        {
+            Step(camera, input);
+        }
+
+        asked.Distinct().Order().ShouldBe([(9f, true), (14f, false)]);
+        asked.Count(static trace => !trace.Debris).ShouldBeGreaterThan(asked.Count(static trace => trace.Debris), "the third, straight back, was asked too");
+    }
+
     /// <summary>The way back is one step, by `clamp( cur, cur, 0 )` (`:5754`, `mathlib.h:130`): the film's picture 238.</summary>
     [Test]
     public void CalcView_TheTauntOver_IsBackInHisHeadInTheSameFrame()
@@ -352,5 +378,5 @@ public sealed class TauntCameraConformanceTests
 
     /// <summary>A wall across the way back, <paramref name="distance"/> units behind the eye, which a hull meets with its side.</summary>
     private static TauntCameraTrace WallBehind(float distance) =>
-        (from, to, half) => from.X - to.X <= distance - half ? 1f : (distance - half) / (from.X - to.X);
+        (from, to, half, _) => from.X - to.X <= distance - half ? 1f : (distance - half) / (from.X - to.X);
 }
