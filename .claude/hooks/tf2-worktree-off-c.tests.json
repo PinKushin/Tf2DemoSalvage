@@ -1,0 +1,16 @@
+{
+  "hook": "tf2-worktree-off-c.ps1",
+  "deny": [
+    "git worktree add -b fix/x C:/Users/pinku/wt-x main",
+    "GIT_LFS_SKIP_SMUDGE=1 git worktree add -q -b fix/x \"C:\\Users\\pinku\\wt-x\" main",
+    "cd F:/wt-a && git worktree add /c/tmp/x HEAD",
+    "git worktree add /tmp/x HEAD"
+  ],
+  "ask": [],
+  "pass": [
+    "git worktree add -b fix/x F:/wt-x main",
+    "GIT_LFS_SKIP_SMUDGE=1 git worktree add -q -b chore/c D:/measure/x main",
+    "git worktree list",
+    "git worktree remove C:/Users/pinku/wt-x"
+  ]
+}
