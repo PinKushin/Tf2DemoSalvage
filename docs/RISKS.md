@@ -47903,10 +47903,12 @@ So a shot at the payload cart's track piece, at a gate or at a `func_brush` wall
 prediction met no door and no cart (*inferred*: he was drawn a step too far until the server put him right).
 
 *Fixed*: one list of the map's brush entities, each where the client has it, interpolated, turned, and carried by what it hangs from; the solid ones stop a trace, and any of them keeps its decals, which
-now turn with it. The recorder's movement asks its own questions of the same pieces. A flame, a syringe and the taunt camera's first trace are of `COLLISION_GROUP_DEBRIS`, which passes a piece of
+now turn with it. The recorder's movement asks its own questions of the same pieces. A flame, an ejected shell, the Dragon's Fury's fireball and the taunt camera's first trace are of `COLLISION_GROUP_DEBRIS`, which passes a piece of
 any group but NONE and PUSHAWAY (`gamerules.cpp:692-717`): 13 of cp_steel's doors are of group 4.
 
-*Left*: a box against a `SOLID_VPHYSICS` piece walks its brushes and not the compiled hull. The two are the same shape but for the hull's own rounding (*interpolated*).
+*Left*: a box against a `SOLID_VPHYSICS` piece walks its brushes and not the compiled hull. The two are the same shape but for the hull's own rounding (*inferred*, not measured), and nearly
+every piece is one. A piece of `COLLISION_GROUP_DEBRIS` under a mask with `CONTENTS_DEBRIS`: none in the eight demos. One hung from an attachment stands in its parent's own frame, and one of a translucent
+material in the normal mode stops the freeze panel's arrow: neither was counted.
 
 ## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
 

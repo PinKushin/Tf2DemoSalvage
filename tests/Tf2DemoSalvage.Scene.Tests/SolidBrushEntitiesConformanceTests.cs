@@ -59,15 +59,16 @@ public sealed class SolidBrushEntitiesConformanceTests
     /// <summary>
     /// Out of the partition: "so we won't collide against it" (`c_baseentity.cpp:2116-2127`), and not drawn. A decal sent for it still goes into its model.
     /// </summary>
-    [Test]
-    public void From_ADormantEntity_StopsNothingAndIsNotDrawn()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void From_ADormantEntity_StopsNothingAndIsNotDrawn(bool dormant)
     {
         ClientEntityList list = new(_ => false);
-        Placed(list, Subject).IsDormant = true;
+        Placed(list, Subject).IsDormant = dormant;
 
         SolidBrushEntities brushes = SolidBrushEntities.From(list, Models);
 
-        (brushes.Standing.Count, brushes.Of(Subject)?.Drawn).ShouldBe((0, false));
+        (brushes.Standing.Count, brushes.Of(Subject)?.Drawn).ShouldBe((dormant ? 0 : 1, !dormant));
     }
 
     /// <summary>A door that opened to `FSOLID_NOT_SOLID` stops nothing and still carries its decals.</summary>
@@ -119,6 +120,7 @@ public sealed class SolidBrushEntitiesConformanceTests
         entity.IsDormant = false;
         entity.ClassName = "CBaseDoor";
         entity.ModelPath = "*1";
+        entity.LoadedModelPath = "*1";
         entity.Collision = new SceneCollision(1, 0, 0) { Maxs = (8f, 8f, 8f) };
         (entity.Origin[0], entity.Origin[1], entity.Origin[2]) = (10f, 20f, 30f);
         return entity;

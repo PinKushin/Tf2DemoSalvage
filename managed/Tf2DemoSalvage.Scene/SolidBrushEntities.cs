@@ -60,8 +60,8 @@ public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entit
 /// `CM_TransformedBoxTrace` walks the model from its own head node, the ray moved into its frame by `GetAbsOrigin()` and
 /// `GetAbsAngles()`: interpolated, and a brush hung from a train where the train carries it. Player movement asks other
 /// questions of the same brushes (<see cref="Prediction.MovementWorld"/>). *Not carried*: one hung from an attachment stands in its parent's own
-/// frame (<see cref="ClientEntity.AbsOrigin"/>), and one of `COLLISION_GROUP_DEBRIS`, which only a mask with `CONTENTS_DEBRIS` meets; no demo counted
-/// had either.
+/// frame (<see cref="ClientEntity.AbsOrigin"/>), and one of `COLLISION_GROUP_DEBRIS`, which only a mask with `CONTENTS_DEBRIS` meets (no demo counted
+/// had one).
 /// ponytail: the engine walks the brushes for a line, and for a box too unless it is `SOLID_VPHYSICS`, whose box it sweeps against the hull compiled
 /// from them (`ClipRayToCollideable`, engine.dll `0x180191b00`, October 2026); here a box walks the brushes of both.
 /// </remarks>
@@ -80,12 +80,12 @@ public sealed class SolidBrushEntities
     public static SolidBrushEntities None { get; } = new([], []);
 
     /// <summary>
-    /// The solid ones, in entity order: what stops a shot, a flame, a particle, a decal's ray and the camera. One that is not solid
+    /// The solid ones, in entity order: what stops a shot, a swing, a particle, a decal's ray and the camera. One that is not solid
     /// still carries its decals (<see cref="Of"/>).
     /// </summary>
     public IReadOnlyList<SolidBrush> Standing => _standing;
 
-    /// <summary>Those of them a trace of `COLLISION_GROUP_DEBRIS` meets: a flame's, a syringe's, the taunt camera's own.</summary>
+    /// <summary>Those of them a trace of `COLLISION_GROUP_DEBRIS` meets: a flame's, a shell's, the Dragon's Fury's fireball's, the taunt camera's own.</summary>
     public IReadOnlyList<SolidBrush> MetByDebris => _standing.FindAll(static brush => BulletSolids.MetByDebris(brush.CollisionGroup));
 
     /// <summary>Every brush entity as the client's entities stand now.</summary>
