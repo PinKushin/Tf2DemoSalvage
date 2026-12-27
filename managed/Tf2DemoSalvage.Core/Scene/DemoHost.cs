@@ -204,6 +204,12 @@ public sealed partial class DemoHost : IDisposable
     public float CurTime { get; private set; }
 
     /// <summary>
+    /// `gpGlobals->curtime` of a frame drawn while `demo_pause` holds: `cl.IsPaused()` (engine.dll `0x1800a47c0`) answers for the demo
+    /// player's pause too, so `GetTime` (`0x1800a4320`) leaves the tick remainder out.
+    /// </summary>
+    public float WholeTickTime => ClientTick * IntervalPerTick;
+
+    /// <summary>
     /// The last frame's `gpGlobals->frametime`, which its client-side animation, thinks and simulation advance by: 0 while
     /// a recorded `svc_SetPause` holds (`GetFrameTime`, engine.dll `0x1800a4040`; B949).
     /// </summary>

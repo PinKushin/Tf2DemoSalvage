@@ -89,6 +89,55 @@ public sealed class DemoMomentsPlaybackTests
     }
 
     /// <summary>
+    /// The hands a paused view draws are at the whole tick, as TF2's are under `demo_pause` (B951), and playing on draws them as if
+    /// there had been no pause (D279). An animation begun at tick 30 with no model known here, whose rate is then ten cycles a
+    /// second (`c_baseanimating.cpp:5590-5594`): 0.375 drawn at 32.5, 0.3 paused, 0.45 at 33. Asked again while paused, the same.
+    /// </summary>
+    [Test]
+    public void MainHandAt_PausedBetweenTicks_DrawsTheHandsAtTheWholeTick()
+    {
+        const int Owner = 3;
+        const int Hands = 71;
+        byte[] demo = SyntheticEffects.Demo(
+            [
+                new SyntheticEffects.Placed(Owner, SyntheticEffects.PlayerClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2),
+                }),
+                new SyntheticEffects.Placed(Hands, SyntheticEffects.ViewmodelClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["m_hOwner"] = PropertyValue.FromInt(Owner),
+                }),
+            ],
+            [],
+            [],
+            [new SyntheticEffects.Change(60, Owner, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2) })]);
+        DemoMoments moments = OpenedDemo.Moments(demo);
+        using DemoPlayback playback = moments.Playback;
+        moments.Run(30d, playing: true);
+        DemoHost host = moments.Host.ShouldNotBeNull();
+        ClientEntity hands = host.Entities.ShouldNotBeNull().Get(Hands).ShouldNotBeNull();
+        hands.ModelPath = "models/weapons/c_models/c_soldier_arms.mdl";
+        hands.ViewModelDrawn();
+        hands.AnimTime = host.CurTime;
+        HostViewmodels viewmodels = new(playback);
+        float Drawn() => viewmodels.MainHandAt(Owner).ShouldNotBeNull().Cycle;
+
+        moments.Run(32.5, playing: true);
+        float played = Drawn();
+        moments.Run(32d, playing: false);
+        float paused = Drawn();
+        moments.Run(32d, playing: false);
+        float still = Drawn();
+        moments.Run(33d, playing: true);
+
+        played.ShouldBe(0.375f, 0.0001f);
+        paused.ShouldBe(0.3f, 0.0001f);
+        still.ShouldBe(paused);
+        Drawn().ShouldBe(0.45f, 0.0001f);
+    }
+
+    /// <summary>
     /// The recorder's eyes for the observer views are `EyeAngles()` (`baseplayer_shared.cpp:312-321`, B936): on a parent
     /// turned 180, a `pl.v_angle` yaw of 10 is −170 in the world, roll kept, and a paused frame turns them by the parent as
     /// the frame drawn holds it (B944). Before the first frame the angles come back as they went in.

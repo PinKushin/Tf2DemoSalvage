@@ -213,7 +213,7 @@ public sealed class DemoPlayback : IDisposable
         Host.RenderView(gates);
         if (held)
         {
-            Host.Entities?.HoldPaused();
+            Host.Entities?.HoldPaused(Host.WholeTickTime);
         }
 
         Recorded();
@@ -228,7 +228,7 @@ public sealed class DemoPlayback : IDisposable
     {
         if (paused)
         {
-            Host.Entities?.HoldPaused();
+            Host.Entities?.HoldPaused(Host.WholeTickTime);
         }
         else
         {

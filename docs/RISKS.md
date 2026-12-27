@@ -52658,7 +52658,21 @@ cannot fail; it has to record what the cameras ask (`SpectatorView.Interpolating
 cameras asked nothing while paused (the control failed), since that demo has no player for a camera to follow. A
 working test needs a demo with a followed player (first person or chase) in the session rig. Nothing was kept.
 
-## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — OPEN
+## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — FIXED IN CODE 2026-12-27, never compiled
+
+**The fix.** `ClientEntityList.HoldPaused` takes the paused frame's curtime, the client tick with no remainder (`DemoHost.WholeTickTime`), and
+works each listed viewmodel's cycle out again by the one rule the played frame uses (`ViewModelCycle`; *read*, `c_baseviewmodel.cpp:173-218`).
+`ReleasePaused` gives the played cycle back before the next frame runs.
+- **D279 holds**: the hands move once, on the frame that pauses, with the bodies that go to their last received places on that same frame, and
+  then stand: a hold already held does nothing. Playing on is the same as with no pause.
+- **B541 holds**: events are walked by `Simulate` alone, which a paused frame never runs, and the walk goes on from the cycle given back, so
+  none fires twice and none is lost.
+- **Not moved**: the animation's start. A viewmodel begun inside the tick stands at its start, as the engine takes a time below 0 as 0.
+- **To check by building**: `HoldPaused_AViewmodelBetweenTicks_StandsAtTheWholeTickAndIsGivenBack` (the paused value is red before),
+  `HoldPaused_AViewmodelBegunInsideTheTick_StandsAtItsStart`, `MainHandAt_PausedBetweenTicks_DrawsTheHandsAtTheWholeTick`; then
+  `Screenshot_TwiceWhilePausedSecondsApart_IsTheSamePicture`. By a picture beside TF2: a reload paused between two ticks.
+
+As it was filed:
 
 **Read** (published source): while paused, `C_BaseViewModel::Interpolate` recomputes the cycle and drops the partial tick
 (`c_baseviewmodel.cpp:182-218`). `TimelineMoments.HostViewmodel` hands over the host's cycle as the last played frame left
