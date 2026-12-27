@@ -47889,15 +47889,15 @@ names any of them; beta.71 was not checked. Found while choosing B1023's picture
 *Decompiled* (`ClipRayToCollideable`, engine.dll of October 2026, `0x180191b00`): a line is traced against its brushes whatever its solid type; a box is swept against the hull compiled from them when
 it is `SOLID_VPHYSICS`, and against the brushes when not.
 
-*Measured* (`solid-brushes <demo> 12000`, eight demos, five of them real matches). **Nearly every one is `SOLID_VPHYSICS`, doors too**, which this entry had not expected:
+*Measured* (`solid-brushes <demo> 12000`, eight demos, five of them real matches; "stop a trace" is the mean over 121 looks, without those switched off). **Nearly every one is `SOLID_VPHYSICS`, doors too**, which this entry had not expected:
 
-| demo | doors | `func_brush` and its like | trains | `func_lod` | spinning |
-|---|---|---|---|---|---|
-| pl_badwater | 65 | 19 | 2 | 46 | 0 |
-| pl_vigil | 37 | 43 | 1 | 4 | 0 |
-| cp_steel | 38 | 57 | 0 | 0 | 3 |
-| cp_sunshine | 13 | 123 | 0 | 0 | 0 |
-| pl_pier | 23 | 13 | 2 | 0 | 0 |
+| demo | doors | `func_brush` and its like | trains | `func_lod` | spinning | stop a trace |
+|---|---|---|---|---|---|---|
+| pl_badwater | 65 | 19 | 2 | 46 | 0 | 84.5 |
+| pl_vigil | 37 | 43 | 1 | 4 | 0 | 44.2 |
+| cp_steel | 38 | 57 | 0 | 0 | 3 | 89.9 |
+| cp_sunshine | 13 | 123 | 0 | 0 | 0 | 80.0 |
+| pl_pier | 14 | 2 | 2 | 0 | 0 | 11.6 |
 
 So a shot at the payload cart's track piece, at a gate or at a `func_brush` wall went through and marked what was behind. And `MovementWorld` asked for `SOLID_BSP`, so the recorder's
 prediction met no door and no cart (*inferred*: he was drawn a step too far until the server put him right).

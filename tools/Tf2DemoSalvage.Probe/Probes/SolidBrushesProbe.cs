@@ -23,6 +23,8 @@ public sealed class SolidBrushesProbe : IProbe
 {
     private const int Step = 100;
 
+    private const int Warm = 20;
+
     /// <inheritdoc/>
     public string Name => "solid-brushes";
 
@@ -64,9 +66,15 @@ public sealed class SolidBrushesProbe : IProbe
 
             looks++;
 
-            long started = Stopwatch.GetTimestamp();
+            // Warm, as a frame that asks more than once has it: the first of each look is mostly the memory.
             standing += SolidBrushEntities.From(entities, models).Standing.Count;
-            spent += Stopwatch.GetElapsedTime(started);
+            long started = Stopwatch.GetTimestamp();
+            for (int again = 0; again < Warm; again++)
+            {
+                _ = SolidBrushEntities.From(entities, models);
+            }
+
+            spent += Stopwatch.GetElapsedTime(started) / Warm;
 
             foreach (ClientEntity entity in entities.All)
             {

@@ -1273,7 +1273,9 @@ public sealed class ClientEntity
     public (float X, float Y, float Z) AbsOrigin => AbsOriginWithin(MaximumParents);
 
     /// <summary>`GetAbsAngles()`, as <see cref="EntityToWorld"/> answers it.</summary>
-    public (float Pitch, float Yaw, float Roll) AbsAngles => EntityToWorld(stackalloc float[ValveMatrix.Length]);
+    public (float Pitch, float Yaw, float Roll) AbsAngles => MoveParent is null
+        ? (Normalized(Angles[0]), Normalized(Angles[1]), Normalized(Angles[2]))
+        : EntityToWorld(stackalloc float[ValveMatrix.Length]);
 
     private (float X, float Y, float Z) AbsOriginWithin(int parents)
     {

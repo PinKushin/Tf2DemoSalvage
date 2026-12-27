@@ -67,17 +67,19 @@ public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entit
 /// </remarks>
 public sealed class SolidBrushEntities
 {
-    private readonly List<SolidBrush> _all;
+    private readonly ClientEntityList? _entities;
+    private readonly IReadOnlyList<BspModel> _models;
     private readonly List<SolidBrush> _standing;
 
-    private SolidBrushEntities(List<SolidBrush> all, List<SolidBrush> standing)
+    private SolidBrushEntities(ClientEntityList? entities, IReadOnlyList<BspModel> models, List<SolidBrush> standing)
     {
-        _all = all;
+        _entities = entities;
+        _models = models;
         _standing = standing;
     }
 
     /// <summary>None, for no map or no host.</summary>
-    public static SolidBrushEntities None { get; } = new([], []);
+    public static SolidBrushEntities None { get; } = new(null, [], []);
 
     /// <summary>
     /// The solid ones, in entity order: what stops a shot, a swing, a particle, a decal's ray and the camera. One that is not solid
@@ -88,7 +90,7 @@ public sealed class SolidBrushEntities
     /// <summary>Those of them a trace of `COLLISION_GROUP_DEBRIS` meets: a flame's, a shell's, the Dragon's Fury's fireball's, the taunt camera's own.</summary>
     public IReadOnlyList<SolidBrush> MetByDebris => _standing.FindAll(static brush => BulletSolids.MetByDebris(brush.CollisionGroup));
 
-    /// <summary>Every brush entity as the client's entities stand now.</summary>
+    /// <summary>The solid brush entities as the client's entities stand now.</summary>
     /// <param name="entities">The client's entities.</param>
     /// <param name="models">The map's models, by index.</param>
     /// <returns>The brush entities.</returns>
@@ -98,23 +100,17 @@ public sealed class SolidBrushEntities
         ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(models);
 
-        List<SolidBrush> all = [];
         List<SolidBrush> standing = [];
         foreach (ClientEntity entity in entities.All)
         {
-            if (Placed(entity, models) is { } brush)
+            if (Stops(entity) && Placed(entity, models) is { } brush)
             {
-                all.Add(brush);
-
-                if (Stops(entity))
-                {
-                    standing.Add(brush);
-                }
+                standing.Add(brush);
             }
         }
 
         standing.Sort(static (left, right) => left.Entity.CompareTo(right.Entity));
-        return new SolidBrushEntities(all, standing);
+        return new SolidBrushEntities(entities, models, standing);
     }
 
     private static bool Stops(ClientEntity entity) =>
@@ -156,16 +152,5 @@ public sealed class SolidBrushEntities
     /// <summary>One brush entity where it stands, solid or not; null when it is not there.</summary>
     /// <param name="entity">The entity index.</param>
     /// <returns>The brush.</returns>
-    public SolidBrush? Of(int entity)
-    {
-        foreach (SolidBrush brush in _all)
-        {
-            if (brush.Entity == entity)
-            {
-                return brush;
-            }
-        }
-
-        return null;
-    }
+    public SolidBrush? Of(int entity) => _entities?.Get(entity) is { } held ? Placed(held, _models) : null;
 }
