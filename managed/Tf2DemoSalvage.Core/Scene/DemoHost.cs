@@ -810,7 +810,7 @@ public sealed partial class DemoHost : IDisposable
         {
             if (SceneSoundscape.Of(local!) is { } audio)
             {
-                Entities.SoundMixer = Entities.SoundMixer.Started(Soundscape, audio, changed.InFreezeCam);
+                Entities.WriteSoundMixer(SoundMixerChoice.Started(Soundscape, audio, changed.InFreezeCam));
                 Soundscape = audio;
             }
 

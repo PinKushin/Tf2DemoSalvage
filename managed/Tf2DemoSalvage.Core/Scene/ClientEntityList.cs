@@ -154,7 +154,21 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public int LocalPlayer { get; set; }
 
     /// <summary>`snd_soundmixer` as the local player's data left it (B1019), copied with the list.</summary>
-    public SoundMixerChoice SoundMixer { get; internal set; }
+    public SoundMixerChoice SoundMixer { get; private set; }
+
+    /// <summary>How often the client has written it, a write of the same value included: each ends what the watcher typed (B1022).</summary>
+    public int SoundMixerWrites { get; private set; }
+
+    /// <summary>Takes a write of `snd_soundmixer`.</summary>
+    /// <param name="written">What <see cref="SoundMixerChoice"/> says was written, or null for nothing.</param>
+    internal void WriteSoundMixer(SoundMixerChoice? written)
+    {
+        if (written is { } choice)
+        {
+            SoundMixer = choice;
+            SoundMixerWrites++;
+        }
+    }
 
     /// <summary>
     /// `cl_predict->GetInt()`: `sv_client_predict` where the server's is not -1, else the client's, which TF2 forces to 1
@@ -304,6 +318,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         RandState = previous.RandState;
         Input = previous.Input;
         SoundMixer = previous.SoundMixer;
+        SoundMixerWrites = previous.SoundMixerWrites;
     }
 
     /// <summary>
@@ -1307,7 +1322,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             SetLocalAngles(entity, _engineViewAngles);
 
             // `if ( !m_bWasFreezeFraming && GetObserverMode() == OBS_MODE_FREEZECAM )` (`:885-888`), and the mixer with it.
-            SoundMixer = SoundMixer.Updated(created, entity.FreezeFrameStart is not null, entity.InFreezeCam);
+            WriteSoundMixer(SoundMixerChoice.Updated(created, entity.FreezeFrameStart is not null, entity.InFreezeCam));
             entity.FreezeFrameStart = entity.InFreezeCam ? entity.FreezeFrameStart ?? clock.CurTime : null;
         }
 

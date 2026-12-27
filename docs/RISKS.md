@@ -51677,7 +51677,19 @@ that much later in both, by the engine's rule.
 *Not done*: a move child hung on an attachment of a still-posed model is still placed at its origin (`PosedAttachmentMatrix`), and no
 demo was searched for one.
 
-## B1022 — `snd_soundmixer` typed or bound while a demo plays is ignored (2026-12-25) — OPEN
+## B1022 — `snd_soundmixer` typed or bound while a demo plays is ignored (2026-12-25) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+
+**Now**: the host counts each write of its client, one of the same value included (`ClientEntityList.SoundMixerWrites`), the settings count each set of
+the watcher's (`SettingsPresenter.SoundMixerSets`), and `ViewerPresenter.TypedMixer` holds the typed name until a writer that is heard writes again: his
+client in his eyes, the simulated soundscape where one is heard. A name no mixer has keeps the mix there was (`SoundMixer.Choose`), as TF2 does. A seek
+back drops it, being a demo started again in TF2, whose local player reverts it; one ahead keeps it unless a write lies in between. A line in a config
+is seen before the demo opens and never reaches the mix.
+
+**To check by building**: the block added to `PlaySoundsOver_AcrossAFreezeCamAndSeeksAroundIt_AsksForTheMixOfTheTick`, both its cases;
+`SoundMixerChoiceConformanceTests` and `ClientEntityListClientStateConformanceTests` still green, as `Updated` and `Started` now answer null for no
+write. *Not covered*: the console's own reading of the ConVar after the client wrote it still answers what was typed. *Not heard* beside TF2.
+
+As filed:
 
 *Read* (`c_baseplayer.cpp:836-839`, `:913-914`, `:930-931`; `c_soundscape.cpp:621-624`, `:710`): TF2's `snd_soundmixer` is a plain ConVar (engine.dll `0x180001ea0`, no flags), so one set while a demo plays changes
 the mix at the next paint, until a soundscape starts, a freeze cam begins or ends, or the local player is made again, each of which sets or reverts it. The viewer declares it, takes its default from the declaration,
