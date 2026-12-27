@@ -2649,6 +2649,7 @@ public sealed class MapAssets
     {
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentNullException.ThrowIfNull(archives);
+        ArgumentNullException.ThrowIfNull(skyName);
         PakFile pak = PakFile.Read(ReadOnlyMemory<byte>.Empty);
 
         try
@@ -2664,8 +2665,23 @@ public sealed class MapAssets
             assets.LogWarning(failure, "reading {Map} for a sky", mapFile);
         }
 
-        return LoadSky(assets, archives, pak, maximumTextureSize, skyName, hdr);
+        try
+        {
+            return LoadSky(assets, archives, pak, maximumTextureSize, skyName, hdr);
+        }
+        catch (Exception failure) when (
+            failure is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or ArithmeticException
+                or IndexOutOfRangeException or NotSupportedException)
+        {
+            // In the frame, where nothing above would catch it: a stranger's broken sky keeps the one that is up (B1066 review 1).
+            assets.LogWarning(failure, "the sky {Name} could not be read", skyName);
+            return [];
+        }
     }
+
+    /// <summary>Whether a sky's name stays in `materials/skybox/`: a server may name any, and `..` would read from elsewhere.</summary>
+    private static bool StaysInItsFolder(string skyName) =>
+        !skyName.Contains(':', StringComparison.Ordinal) && !skyName.Replace('\\', '/').Split('/').Contains("..", StringComparer.Ordinal);
 
     /// <summary>Reads the six sky faces, or an empty list when the map's sky will not load.</summary>
     /// <remarks>
@@ -2681,6 +2697,12 @@ public sealed class MapAssets
         string skyName,
         Content.Bsp.HdrType hdr)
     {
+        if (!StaysInItsFolder(skyName))
+        {
+            assets.LogWarning("the sky {Name} is not in the skybox folder, so it is not read", skyName);
+            return [];
+        }
+
         string[] materials = BspEntities.SkyFaces(skyName);
         MapTexture?[] faces = new MapTexture?[materials.Length];
 

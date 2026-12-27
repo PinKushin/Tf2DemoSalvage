@@ -59,11 +59,14 @@ public sealed partial class ViewerPresenter
 
         _readSky ??= ReadSky;
 
-        if (_world.FollowSky(_loaded, _device, _settings.Skybox, ServerConVars?.Value("sv_skyname"), _readSky) is { } said)
+        if (_world.FollowSky(_loaded, SkyDevice ?? _device, _settings.Skybox, ServerConVars?.Value("sv_skyname"), _readSky) is { } said)
         {
             _view.Status = said;
         }
     }
+
+    /// <summary>TEST SEAM: what takes a sky in the device's place, so a session with no GPU can say which it was given.</summary>
+    internal IWorldUpload? SkyDevice { get; set; }
 
     /// <summary><see cref="ReadSky"/> as one delegate made once: it is handed over every frame.</summary>
     private Func<string, IReadOnlyList<MapTexture?>>? _readSky;

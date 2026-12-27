@@ -8,12 +8,12 @@ using Tf2DemoSalvage.Content.Bsp;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
-/// <summary><c>R_LoadSkys</c> as engine.dll has it (2025-12-23, `0x1800eb180`), and the watcher's choice ahead of it (D307).</summary>
+/// <summary><c>R_LoadSkys</c> as engine.dll has it (2026-10-05, `0x1800eb180`), and the watcher's choice ahead of it (D307).</summary>
 public sealed class SkySwitchConformanceTests
 {
     private readonly List<string> _read = [];
     private readonly List<string> _shown = [];
-    private readonly HashSet<string> _have = new(["sky_map", "sky_other", "sky_mine", BspEntities.DefaultSkyName], StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _have = new(StringComparer.OrdinalIgnoreCase);
     private readonly SkySwitch _sky = new();
 
     private string? Follow(string? chosen, string named) =>
@@ -32,6 +32,7 @@ public sealed class SkySwitchConformanceTests
     {
         _read.Clear();
         _shown.Clear();
+        _have.UnionWith(["sky_map", "sky_other", "sky_mine", BspEntities.DefaultSkyName]);
         _sky.LevelInit("sky_map");
     }
 
@@ -81,10 +82,22 @@ public sealed class SkySwitchConformanceTests
     public void Follow_WithAChoice_ShowsItOverEveryNameAndTheServersOnceItIsDropped()
     {
         Follow("sky_mine", "sky_map").ShouldBeNull();
-        Follow("sky_mine", "sky_other");
+        Follow("sky_mine", "sky_other").ShouldBeNull();
         Follow(null, "sky_other");
+        Follow("sky_mine", "sky_other");
 
-        _shown.ShouldBe(["sky_mine", "sky_mine", "sky_other"]);
+        _shown.ShouldBe(["sky_mine", "sky_other", "sky_mine"], "the server's next name is under the choice, and reads nothing");
+        _read.ShouldBe(_shown);
+    }
+
+    [Test]
+    public void LevelInit_WithTheChoiceUp_ShowsItAgainOverTheNextLevelsOwn()
+    {
+        Follow("sky_mine", "sky_map");
+        _sky.LevelInit("sky_other");
+        Follow("sky_mine", "sky_other");
+
+        _shown.ShouldBe(["sky_mine", "sky_mine"]);
     }
 
     [Test]
@@ -115,6 +128,8 @@ public sealed class SkySwitchConformanceTests
                 File.WriteAllText(Path.Combine(skies, $"sky_b{face}.vmt"), string.Empty);
                 File.WriteAllText(Path.Combine(skies, $"SKY_A{face}.VMT".ToUpperInvariant()), string.Empty);
                 File.WriteAllText(Path.Combine(skies, $"sky_b_dx80{face}.vmt"), string.Empty);
+                File.WriteAllText(Path.Combine(skies, $"sky_b_hdr{face}.vmt"), string.Empty);
+                File.WriteAllText(Path.Combine(skies, $"sky_alone_hdr{face}.vmt"), string.Empty);
                 File.WriteAllText(Path.Combine(skies, "deeper", $"sky_c{face}.vmt"), string.Empty);
 
                 if (face != "dn")
@@ -127,7 +142,7 @@ public sealed class SkySwitchConformanceTests
             archives.Under("materials/skybox/").Count(static file => file.Contains("holed", StringComparison.Ordinal))
                 .ShouldBe(5, "the control: the holed sky was listed");
 
-            SkySwitch.Installed(archives).ShouldBe(["sky_a", "sky_b"]);
+            SkySwitch.Installed(archives).ShouldBe(["sky_a", "sky_alone_hdr", "sky_b"], "a sky's `_hdr` twin is not one of its own");
         }
         finally
         {

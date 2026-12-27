@@ -117,17 +117,19 @@ public sealed class ViewerMenuSyncTests
         menu.View.DropDownItems.Contains(menu.Sky).ShouldBeTrue();
         menu.Sky.DropDownItems.Count.ShouldBe(1, "the control: no install open yet");
 
-        skies = [new MenuChoice(null, "The map's own", false), new MenuChoice("sky_a", "sky_a", true)];
-        menu.FillSkies(actions);
+        // Opened, as a click opens it: the list is made then. Nothing is put on the screen.
+        menu.Sky.DropDown.Opening += static (_, opening) => opening.Cancel = true;
+        skies = [new MenuChoice(null, "The map's own", false), new MenuChoice("sky_a&b", "sky_a&b", true)];
+        menu.Sky.ShowDropDown();
 
         menu.Sky.DropDownItems.OfType<ToolStripMenuItem>().Select(item => (item.Text, item.Checked))
-            .ShouldBe([("The map's own", false), ("sky_a", true)]);
+            .ShouldBe([("The map's own", false), ("sky_a&&b", true)]);
         called.ShouldBeEmpty("listing sets nothing");
 
         menu.Sky.DropDownItems[1].PerformClick();
         menu.Sky.DropDownItems[0].PerformClick();
 
-        called.ShouldBe(["sky sky_a", "sky own"]);
+        called.ShouldBe(["sky sky_a&b", "sky own"]);
     }
 
     [Test]

@@ -959,7 +959,8 @@ internal sealed class ViewerMenu : IDisposable
         foreach (MenuChoice choice in actions.Skies())
         {
             string? sky = choice.Key;
-            ToolStripMenuItem item = new(choice.Label)
+            // A menu takes one `&` for its underlined letter.
+            ToolStripMenuItem item = new(choice.Label.Replace("&", "&&", StringComparison.Ordinal))
             {
                 Name = "Sky" + (sky ?? "Own"),
                 AccessibleName = "Sky " + choice.Label,

@@ -137,7 +137,8 @@ public static class ViewerHelp
           cl_skybox <name>           The sky to draw on every map, such as sky_dustbowl_01, by its
                                      name in materials/skybox of the game or of your own custom
                                      folder in it. View > Sky lists them. Empty (the default)
-                                     draws the map's own. Movies and shots take it too.
+                                     draws the one the demo's server used, usually the map's
+                                     own. Movies and shots take it too.
           cl_dark_window 0           Make the window light. Default 1; taken at the next start.
           cl_playlist_width <pixels> How wide the list of demos is, 120 to 640. Dragging its
                                      edge sets it. Default 280.

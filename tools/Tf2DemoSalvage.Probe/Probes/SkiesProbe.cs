@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
@@ -33,9 +35,20 @@ public sealed class SkiesProbe : IProbe
 
         if (arguments.Count == 0)
         {
-            IReadOnlyList<string> skies = SkySwitch.Installed(ProbeInstall.Game(output).Archives);
+            GameArchives archives = ProbeInstall.Game(output).Archives;
+            List<double> times = [];
+            IReadOnlyList<string> skies = [];
+
+            // The menu lists them on the window's thread each time it opens: the first is the first opening.
+            for (int listing = 0; listing < 5; listing++)
+            {
+                long from = Stopwatch.GetTimestamp();
+                skies = SkySwitch.Installed(archives);
+                times.Add(Stopwatch.GetElapsedTime(from).TotalMilliseconds);
+            }
 
             output.WriteLine($"{skies.Count} skies: {string.Join(' ', skies)}");
+            output.WriteLine($"listed in {string.Join(", ", times.Select(static time => time.ToString("0.0", CultureInfo.InvariantCulture)))} ms");
             return;
         }
 

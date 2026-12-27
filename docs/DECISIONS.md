@@ -12795,7 +12795,8 @@ own is drawn.
 reading it from there would change the sky for people who chose none.
 
 **What it does not change.** The 3D skybox, the hills beyond the walls, is the map's. Its fog is the player's `m_skybox3d.fog` (`viewrender.cpp:1727-1879`) and not the sky's, and a sky is never fogged
-(`sky_dx9.cpp:28`). So hills that fade into the map's own sky may stand out against another. The light, and what is mirrored in water or metal from the map's cubemaps, was made with the map's sky and stays.
+(`sky_dx9.cpp:28`). So hills that fade into the map's own sky may stand out against another: *seen* on granary, whose farthest hills are a pale edge under `sky_night_01`. The light, and what metal and glass mirror from the map's
+cubemaps, was made with the map's sky and stays. Water that draws its own reflection mirrors the sky that is up.
 
 ## D302 — the program's own window: dark with a switch, and photographed by a test (2026-12-26)
 
