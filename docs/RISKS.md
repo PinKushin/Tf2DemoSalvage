@@ -47322,6 +47322,8 @@ was, the engine's own answer when that lookup is null, and a demo carries no inv
 watcher's vision cvars** — `tf_spectate_pyrovision`, `tf_romevision_opt_in`, `tf_replay_pyrovision` — taken at their
 defaults (0) in the weapon vision flags as in `VisionVisibility`.
 
+**Narrowed by B1042 (2026-12-26)**: the recorder's own `input->CAM_IsThirdPerson()` is read now, and `ThirdPersonSwitch`'s `UpdateModelIndex` runs as his taunt camera leaves and returns.
+
 **Narrowed again by B873 review 4 (2026-11-27, `fix/b873-r4`).** Review 3's "only what a demo cannot answer" list held two
 items that ARE on the wire, and one the viewer can answer:
 
@@ -47878,15 +47880,64 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
-## B1042 — a recorder's taunt is watched from inside his head: there is no taunt camera (2026-12-25) — OPEN
+## B1068 — of a map's moving and switched solid pieces only doors stop a shot, a flame or the taunt camera (2026-12-26) — OPEN
+
+*Read* by all three reviewers of B1042: `SolidBrushEntities.From` takes `CBaseDoor` alone. `StandardFilterRules` (`util_shared.cpp:252-256`) lets a trace meet every entity with a brush model
+and `SOLID_BSP`, so a solid `func_brush`, `func_tracktrain`, `func_movelinear`, `func_physbox`, `func_breakable` or `func_button` stops TF2's and is passed here. Bullets, flames and the camera share the
+list, and it is older than the camera. A `func_door_rotating` is taken without its angles, so it is met as if shut. *Not established*: which of these classes the demos held network, how many a
+map has, and whether any of them overrides `ShouldCollide`. *Next*: count them over a handful of real matches, then take every solid brush entity by what it sends and not by its class's name.
+
+## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
+
+*Read*: `C_TFPlayer::UpdateKillStreakEffects` (`c_tf_player.cpp`) puts a particle system at `eyeglow_R` and `eyeglow_L` of a player whose weapon has `killstreak_effect` and `killstreak_idleeffect` once his streak reaches
+`tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
+world does, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back. *Not looked at* beside TF2.
+
+## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — OPEN
+
+*Read*: `HandleTaunting` ends with `ResetGestureSlot( GESTURE_SLOT_VCD )` (`c_tf_player.cpp:5729`), and `TurnOffTauntCam_Finish` sets `m_bForceAimYaw` (`:5657`), which turns the feet to the eyes in one step
+(`multiplayer_animstate.cpp:1716-1720`). Neither is built. In his own eyes nobody sees his body from that frame on, which is all TF2 can show; from a camera the watcher places in such a demo, which TF2 has not, the gesture could run on for a
+moment. *Not looked at*: his shadow.
+
+## B1042 — a recorder's taunt was watched from inside his head: there was no taunt camera (2026-12-25) — FIXED (branch `fix/b1042-taunt-camera`)
+
+**Built** (2026-12-26): `TauntCamera`, the engine's `HandleTaunting`, `TauntCamInterpolation`, `CInput` and `CThirdPersonManager` as one state machine, stepped by `DemoHost` where TF2's
+frame calls each and copied with it into a snapshot. While it is out the view, his body, weapon and hats, the missing viewmodel and the ears all follow, from the one question the dead
+recorder's view already asked (`SpectatorView.Effective`); the crosshair is hidden by the taunt itself, as before. SourceTV has none: its local player is the spectator.
+
+What stops it is the world, its props and its doors (`FlameTraces.ForCamera`): neither of its two traces has `CONTENTS_MONSTER`, so no player, building or cart does (`util_shared.cpp:252-257`). A config cannot give it a cheat TF2 would refuse:
+the console keeps none while `sv_cheats` is 0 (`ConfigConsole.RefuseCheat`), and the camera reads the ConVars from there.
+
+*Settled by TF2's film* of `b1042_soldier_taunt_2fort_pov.dem` (2026-12-26): playback does not override the client's camera with the recorded view. Our film of it gives the same distances picture by picture, to 0.2 of 150
+(`docs/measurements/2026-12-26-taunt-camera-beside-tf2.md`).
+
+What the film showed that the source alone does not say plainly:
+
+- **The way out is faster than `tf_tauntcam_speed`'s 300 units a second on a map with flags.** Each flag compass of the HUD calls the player's `CalcView` as it paints
+  (`tf_hud_flagstatus.cpp:167-180`), and `CalcView` steps the camera, so 2fort's two make three steps a frame. In the film the distances are 0, 0.488, 0.851 and 1 of the settled one;
+  three steps a frame against a wall 82 units off is 0, 0.488, 0.854 (70 of 82) and 1. The film's 0.851 is read off a picture, to about 0.005.
+- **The way back is one frame**: `clamp( cur, cur, 0 )`, whose maximum is below its minimum, answers the maximum (`c_tf_player.cpp:5754`, `mathlib.h:130`).
+
+**What differs from TF2, or a demo cannot say**:
+
+- **In every level but the first that a TF2 plays, its camera is 25 units higher**: `CThirdPersonManager::Init`, at a level's end, sets `m_flUpOffset` (`cam_thirdperson.cpp:64`), and nothing in this camera's path clears it. Which
+  level it is belongs to the TF2 watching, not to the demo. Always the first level's here, as in the film.
+- **A taunt equipped in a loadout slot has the watcher's inventory's item for its distance** (`c_tf_player.cpp:4914-4920`), which no demo holds: the usual 150. Of the items TF2 ships one names a distance, ten units lower.
+- **The compasses are counted by the stock HUD's rules from the game's state**, not by the HUD drawn: a HUD without them would slide out at 300 a second in TF2. Counted so that a seek steps as playing did.
+- **How far it is on its way depends on the frame rate**, as TF2's does: its steps by the compasses and its turning are by the frame. A jump into its first tenth of a second is made of frames of one tick each.
+- **What else TF2 does as the camera goes out or back**: his taunt's gesture and his feet (B1055), and his kill streak's eyes (B1056). The visibility it works out again there for the flag he carries, for what he wears and for the weapon and
+  cosmetics of whom he watches (`:5581`, `:5666`, `:9939-9950`) is asked afresh each frame here, by `FirstPersonVisibility`, so nothing is to be done.
+- **Built from the source and held by tests, not set beside a film**: the stun, the loser's state, the high five, `m_nForceTauntCam`, medieval mode and the Halloween conditions. No demo at hand holds one of them.
+- **Not reachable by a watcher, so left out**: `cl_thirdperson` (development only), the `thirdperson` command, the camera keys and the mouse.
+
+*Before*:
 
 *Read*: in a point-of-view demo TF2 plays the recorder's own client, whose `C_TFPlayer::HandleTaunting` (`c_tf_player.cpp:5677-5739`) turns his
 camera to outside him with `TurnOnTauntCam`, and back with `TurnOffTauntCam`, `TauntCamInterpolation` moving it between the two. It is on while he
 taunts, is stunned under control, has lost the round, waits for a high five or has `m_nForceTauntCam`, and under the bomb head, giant, tiny,
 ghost, kart, melee-only and swimming curse conditions. `tf_taunt_first_person` turns it off.
 
-Here his view stays in his eyes through all of them. Noted as not built under B989 and B882, and found again in B1032's review.
-**Not established**: whether TF2's demo playback overrides it with the recorded view, which a film of TF2 on a point-of-view demo with a taunt settles.
+Here his view stayed in his eyes through all of them. Noted as not built under B989 and B882, and found again in B1032's review.
 
 ## B1041 — an old demo's weapon that today's TF2 no longer ships is drawn as Valve's ERROR sign (2026-12-25) — OPEN, gated parts merge (D278)
 
@@ -47910,6 +47961,19 @@ items** (`WeaponModels.Shipped`), on a player, on his corpse and on a spy's disg
 **Settled in D303**: today's model for the same item by default, with its numbers translated where they differ (B380's open half); and, off by default, an old TF2 folder of
 the user's own (built: D303 point 2), which also brings the animations the numbers belong to. *Seen* 2026-12-26: the 2009 demo above at tick 3300 draws the
 flamethrower in the pyro's hands with the 2008 TF2's `tf` folder set, and the red letters without it.
+
+**The weapons that are gone, and what is read for them** (2026-12-26). *Measured*, every model of the 2007 and the 2008 install against today's VPKs: five weapon models are gone, the
+flamethrower and the machete in the hand and in the world and the broken bottle in the world (and a camera and a piece of track, of no use in a demo). Each has a counterpart with the same
+bones; `GameArchives.StandIns` names them, and the file reader gives today's file for the old name, so the host, the drawing and the first-person scene agree. The two hand models had hands of their
+own, so the class's hands are read for them, numbered as they were (`sequence-eras.txt`: idle, fire, draw; and ref, idle, draw, two swings), and hold today's weapon as a second model. An activity is
+found by the old model's name for it as well as by today's (`StudioModelFacts.Read`), since a recorder who sends no item has his own moves asked for as `ACT_VM_PRIMARYATTACK`.
+*Seen*: the 2009 demo at ticks 3180 and 3300 with no old folder, beside the same with the 2008 folder: the same grip and place, today's metal; and the 2008 demo, whose weapons send no item, at tick 2200, the same. The machete and the broken bottle have
+not been looked at: in the nine point-of-view demos held of 2008 to 2010 the sniper keeps his rifle out, and no bottle is broken at the ticks looked at. *Not known*: whether the 2009 and 2010 files
+still had the lists of 2008, and the number of the airblast, which came in June 2008: it is put after the three for protocols 14 and 15. Among several animations of one activity the
+pick is weighed by today's hands and not by the old file. A Backburner of 2008, which sends no item, is drawn as the stock flamethrower.
+With an old folder set, the machete's second swing plays as its first, since its list is written for today's hands.
+*Measured* for later years: June 2011's TF2 has two weapon models more than today's and October 2013's four, all of items, which draw what today's item list names; their hats, 87 in 2013, go by the paragraph above.
+*Left*: what else the 13 demos' lists name that nothing answers.
 
 ## B1018 — 45 recorded versions of installed maps are held here only as another version (2026-12-24) — OPEN, gated parts merge (D278); seven of `cp_snakewater_final1` hosted, the rest to be looked for
 
@@ -50952,6 +51016,31 @@ function. As the curve never reaches 0, whether a one-shot is too quiet to start
 *Tested*: values worked out from the disassembly in a separate program. *Measured* against TF2's own film of a flare gun across a room: within 7 percent, where
 before a shot could not be told from the room's hum (`docs/measurements/2026-12-25-sound-distance.md`). Nobody has listened to it. Sounds in a room lack its reverb (B1020).
 
+## B1054 — a highlight that takes its material's own color was white: the ball in 2fort's spawn room, and most hats that ask for it (2026-12-26) — FIXED (branch `fix/b1054-shiny-ball`)
+
+*Seen* beside TF2's film of a taunt: `models/props_gameplay/ball001.mdl`, with its third skin `ball001_smissmas`, is green with orange spots in TF2 and was nearly white here. It is not the reflection, which TF2 draws with the same tint and mask.
+Its material has a highlight 30 times as bright as the light (`$phongboost`), `$phongalbedotint 1`, an exponent map whose green is full, and no `$phongtint`.
+
+*Read*: `$phongalbedotint` counts where `$phongtint` is all zeros (`skin_dx9_helper.cpp:863-874`: "If it's all zeros, there was no constant tint in the vmt"). Here a `$phongtint` the material leaves out was taken as white, and only one written `[0 0 0]`
+as zeros. *Disassembled*: after a shader's own init, `CShaderSystem::InitShaderParameters` gives every float and vector still undefined a zero (`materialsystem.dll` of 2026-12-16, loop `0x1800504ae`, jump table `0x1800505d4`; the older build's
+is in B521), and `InitParamsSkin_DX9` sets no phong parameter. The declared defaults are strings for tools.
+
+*Counted* over TF2's 26,416 materials, a script over the VPKs, not committed: 396 ask for the material's color with an exponent map, and 371 of them write no `$phongtint`, nearly all of them hats and clothes. So their highlights were white.
+
+**The same mistake in the other phong parameters**, which read their declarations' numbers where unset: `$phongboost` was 1 and is 0 (10 materials), `$phongfresnelranges` was `[0 .5 1]` and is zeros (4), either of which leaves no
+highlight at all; `$rimlightexponent` was 4 and is 1 (28); `$rimlightboost` was 1 and is 0 (47), so those take no light from around them on their edge. Among them are three of the spy's coats, the candy cane, the tank and the robot soldier.
+`PhongConformanceTests` had asserted the declared numbers.
+
+*Seen* after the fix: the ball at the same moment of the same taunt is green with orange spots here as in TF2's picture 200. Before beta.71 too: B334 built the map's tint in September.
+*Not compared with TF2*: the hats, and the materials that lost a highlight.
+
+## B1067 — a teeth or refracting material that leaves a parameter out reads its declared default where TF2 has zero (2026-12-26) — OPEN
+
+*Read* in B1054's review, the same mistake in two more shaders. `teeth.cpp:47-64` sets only `$intro`, so an unset `$phongexponent` is 0 (the exponent then comes from the bump map's alpha, `:247`), `$illumfactor` 0 unless
+`MouthShader` writes it, and `$forward` zeros; `EyeMaterial` reads 100, 1 and (1, 0, 0). `InitParamsRefract_DX9` (`refract_dx9_helper.cpp:19-60`) never sets `$refractamount`, so 0; `RefractMaterial` reads 2. *Not
+established*: how many shipped materials leave them out, and so whether anybody sees it. The two notes marked *Interpolated* in `EyeMaterial` are settled by B1054's reading. A narrower one beside it: a proxy that writes zeros into
+`$phongtint` over a constant tint gives white here (`WorldRenderer`, `ApplyProxies`' tint) and the material's own color in TF2.
+
 ## B1060 — the viewer dies at the first voice after its window has changed size: a panel draws with a font that was given back (2026-12-26) — FIXED
 
 *Observed*, once, 2026-12-26 at 03:32:55, 12 seconds into the play of a `cp_granary` match: `AccessViolationException` in `GdiVgui.DrawGlyph` under `TfHudVoiceStatus.Paint`, exit 139. The run's log has
@@ -51012,7 +51101,7 @@ fonts, icons, chat and control points have the new size. The stock HUD enlarged 
 **What it takes**: the picture stands still for as long as a seek there does, since the pre-roll runs in that one frame: 5.3 seconds once on a fully loaded machine, 4.3 of them the pre-roll
 (`docs/measurements/2026-12-26-hud-text-measured-again.md`).
 
-## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — OPEN
+## B1037 — the loose props a map gives to the client are never made: bottles, cans, cones (2026-12-25) — FIXED
 
 *Observed*: an orange cone by itemtest's exit stands in every picture TF2 makes of `b1023heavy` and `b1023pyro2`, and in none of ours. *Read* (the map): it is a
 `prop_physics_multiplayer` with `physicsmode` 3. *Read* (published source): at a level's start the client reads the map's own entities and makes these
@@ -51022,12 +51111,131 @@ demo carries them. *Read here*: the class is ported for gibs and thrown props (`
 `prop_physics_multiplayer`, so no map's own are read.
 
 *Exploratory* (a script over the entity lumps, not committed): 137 of the 244 maps installed here have at least one, 1,734 in all, most of them bottles, cans
-and cones. How many of those are the client's own is not counted. beta.71 was not checked.
+and cones. How many of those are the client's own is counted below. beta.71 names no `prop_physics_multiplayer` either, so it never drew them.
 
 *Fix to try*: make them at map load as the client does, with the body a thrown prop already has. One without `SF_PHYSPROP_START_ASLEEP` settles under
 gravity first (`:259`). A player's push, a bullet and a blast are later parts, and a seek has to land them where playing would. `Initialize` decides which stay (`:233-330`): the mode, asked
 once the model's box and mass are known; not one with `SF_PHYSPROP_FORCE_SERVER_SIDE`; and none when `cl_phys_props_enable` is 0 (`:181`). The same pass reads
 `func_proprrespawnzone`, which puts lost ones back.
+
+**Ported, 2026-12-25** (`ClientProps`, `MapClientProps`, `PropData`; what the engine does and the numbers are finding 126). Each host's client makes them once a map is there,
+and they stand, settle, are pushed by shots, swings and an `env_explosion`, break, fade as pieces, are drawn, and are heard to land and to
+scrape. A seek lands them where playing does. Reproduce: `client-props [map] [list]` counts what each installed map gives, and
+`client-props-play <demo> [last tick] [list]` plays one and says when all lie still.
+
+**One world with the dead, 2026-12-26** (`ClientPhysics`, D305). A corpse and a gib meet a loose prop as in TF2, whose client has one `physenv` for all three
+(`gamerules.cpp:692-717`, `ragdoll_shared.cpp:189`). The view's own corpse world, its replay after a seek and the background corpse record are gone: the environment is
+copied with the client. Tests: `ClientPhysicsConformanceTests`, `CorpsePhysicsConformanceTests`, `PhysicsWorldCopyTests`. Reproduce the cost of a copy: `physics-copy <map>`.
+
+*Observed*, 2026-12-25: `b1023heavy` at tick 3000 in his eyes beside TF2's film of the demo. The cone stands at the same place, turned the same way, with the same shine.
+A bottle and two cans stand on a crate of `cp_snakewater_final1` and a bottle lies on a floor of `cp_gullywash_final1`; those two are not compared with TF2. *Not listened to*: the knocks and
+scrapes. *Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): the 61 of `cppl_gavle` do not show in a frame, nor does a granary match's physics in six pairs of runs; in the host alone it is
+0.024 ms a frame. The first pairs, before the copier's change, had said 0.3 to 1.1. *Observed*, 2026-12-26: a medic's corpse on `cp_snakewater_final1`, falling at tick 2130 and lying at 2300, beside the
+viewer before this: the same fall and all but the same rest. Not compared with TF2.
+
+*Not carried, and why:*
+
+- **`FX_AffectRagdolls`' first line** (`fx_impact.cpp:77-78`), which leaves these be while more than one ragdoll moves: it counts `s_RagdollLRU`, which only a
+  `C_ClientRagdoll` joins (`c_baseanimating.cpp:371, 4836`). A dead player's `C_TFRagdoll` does not, so no number of them makes it hold.
+- **A corpse leaves the world with its entity** (*interpolated*). TF2 takes it out as it finishes fading, which depends on where the watcher looks (`c_tf_player.cpp:1350`).
+- **`func_proprrespawnzone`** (`physpropclientside.cpp:812-1060`): on 0 of 244 installed maps. The log says so when a map has one.
+- **`PROPINTER_WORLD_BLOODSPLAT`**: 0 of 1,330 props have it.
+- **`placementbone` and `motiondisabled` of a piece** (`props_shared.cpp:1033-1049`, `:1082-1090`). Of the models TF2 installs, 19 pieces of Half-Life 2's gunship, strider and antlion name a
+  bone, and one piece of `shelf_props01` is to stand still (*measured*: the text of every `.phy` in the archives). No map has the client make one of those. A map prop whose motion is off and which
+  breaks would leave what others strike behind: 24 have their motion off and none of them can break.
+- **`physdamagescale` and `inertiaScale`** are read by TF2's client and used by nothing in it. **`angle`** cannot be there: `CBaseEntity::KeyValue` answers it by calling itself with the same key, for ever
+  (`baseentity_shared.cpp:392-412`).
+- **One random stream.** TF2's client draws a piece's speed and fade from the `random` that everything else on the client draws from. Here `ClientProps` has a stream of its own, as `ClientShells`
+  has, so a piece is thrown by other numbers than in TF2, whose own depend on all it has drawn since it started.
+- **A player's push**: TF2 has none, in the published source and in the shipped `client.dll` (stamp `6b243606`, finding 126).
+
+*Not the engine's, for a stranger's map* (`MapClientProps.HasAPlace`, `RagdollBody.BuildProp`, `ClientProps.Scatter`): a prop whose place or angles are no number, or past 16,384, is not made; nor is a
+solid with no size; and a `breakable_count` past `cl_phys_props_max` ends there. TF2 would put the first two into its physics and go through all of the third. Tests: `Read_APropWithNoPlaceInTheWorld_IsNotMade`,
+`Frame_APropOfNoSize_LeavesTheOthersAlone`, `Break_WithMorePiecesThanAnyoneCouldCount_Ends`.
+
+**Review 1, 2026-12-26.** *Fixed*: a piece takes its maker's fade; `cl_phys_props_max` counts a dead player's pieces and what an animation throws, and one there is no room for is neither simulated nor drawn;
+`props_break_max_pieces` and its per-frame one; a model the server never precached is not made; `sv_pushaway_clientside_size` and `sv_gravity` are the server's and `cl_phys_timescale` the watcher's; a class key with a `#`;
+a piece's skin, its half a health, its `placementOrigin`; `AlignBoxes`. Tests: `ClientPropsBreakConformanceTests`, `MapClientPropsConformanceTests`.
+
+*A prop on a door or a `func_brush` falls*, as in TF2, whose client has no physics for either (B1044). *Measured* (`client-props-fall`, 109 maps with one that can move, 1,306 props, 400 ticks each): 41 fall by more
+than 24 units, the farthest by 663, and none leaves the world. The control, one more put far under each map, fell out on 108 of 109. *Not looked into*: which of the 41 stood on such a brush and which rolled off a shelf.
+14 still move by then.
+
+*Many of them*: 5,000 asleep cost 0.69 ms a step, 2.1 ms to hand to the scene and 114 ms and 19 MB to copy (*measured*, `docs/measurements/2026-12-26-loose-props-heap-and-frame.md`). No installed map has more than 61.
+
+*A death animation whose rate is below 0* keeps its corpse standing here, where TF2 would have it limp at once (`c_baseanimating.cpp:5533-5544`): `StudioAnimation.CyclesPerSecond` reads such a rate as 0, for every
+animation. Whether any model has one was not looked for. Test: `Show_ADeathAtARateThatIsNoRate_StaysAnimated`.
+
+*An index comes round again* after 16,384 props made by one client. Two that are there at once under one index are struck as the older. A map would need that many.
+
+*The order at `cl_phys_props_max`*, *read* (`cdll_client_int.cpp:2194-2215`): a man is blown to pieces in `ProcessOnDataChangedEvents` (`c_tf_player.cpp:1233-1264`), which comes before
+`SimulateEntities`, where a piece whose time is up goes, and that before `PhysicsSimulate`. So a piece that goes in this frame still takes up room when the new ones are made, here as there. What an
+animation threw was made as the last frame ended, so it comes first; ours had it last. Tests: `Arrive_AtTheCapWithAThrownPropAndADeath_MakesTheThrownOne`, `Frame_APieceThatFadesAsItSlides_IsNotHeardWhereItIsGone`.
+
+*Found on the way*: a shot moves a corpse, and goes through a prop: B1061.
+
+## B1061 — a shot stops at a loose prop and leaves a corpse where it lies (2026-12-26) — FIXED
+
+*Read* (engine.dll and published source, finding 126, "A shot goes through a prop, and through the dead"): a client's trace meets no loose prop, corpse or gib. Each impact then looks along its own
+line for the first of them and pushes it, and the surface behind throws off no dust. *Read here*: a client's own bullets and swings stopped at a prop, which B1037 brought in and no release had. Nothing
+looked for a corpse or a gib on a shot's line, so none moved it.
+
+**Fixed** (`ClientShots.AffectRagdolls`, `ClientCorpses.Struck` and `Blown`, `HostBodies.StrikeDead`). Tests: `AffectRagdollsConformanceTests`, and `ClientPropsConformanceTests` for a
+prop. *Not verified by looking.*
+
+*Interpolated: the nearest is the first.* The engine pushes the first its partition hands over whose trace meets the line, and stops there (`fx_impact.cpp:36-69`). In what order the partition
+hands them over is in the engine and not read. Ours takes the nearest. The two differ only where a line crosses two of them.
+
+**Review 2, 2026-12-26.** *Fixed*: every corpse that was the nearest so far kept the body the line had met, so one a nearer corpse then beat answered a later blast with the wrong body. A prop's own
+"Impact" (`physpropclientside.cpp:578-595`) was judged as a shot of team 0 on something of team 0, so it left no mark, puff or sound; and a piece of a corpse, the same class, had none. Both have them now.
+
+*Not here*: the damage a piece takes from a shot, which only one whose own model gives it health would feel; and a crossbow bolt that sticks in a corpse, which looks along
+the same list for itself (`c_stickybolt.cpp:162`).
+
+## B1063 — a thrown piece moves in a paused frame, once, seconds after the pause (2026-12-26) — FIXED by D305
+
+*Observed*, 2026-12-26, on main at `d8b4cd649`, by the window test `Screenshot_TwiceWhilePausedSecondsApart_IsTheSamePicture`: `z1800` played from tick 20000, paused and stepped to 20349. In the first paused capture a medic's
+Archimedes dove, thrown off as a physics piece near (840, −1126, 75), is about 5 pixels short of where the capture 3 seconds later has it, and the play after the pause has it where the second did. 1,107 pixels changed,
+157 of them by more than 40 of 255. The log counts the same 654 corpse steps before and after, so nothing simulated it in between. The test had passed over 20 times.
+
+*Read, not proven*: a corpse's place came from the live simulation until the background pass reached the tick, and from that pass's record after it (D181, and its fallback D179). The two could differ, and the pass can arrive while
+the viewer is paused.
+
+**Closed by D305**, which removes both: a piece's place is the host's own physics, the only answer there is. *Read*: a paused show returns before it runs or replaces the host (`DemoMoments.Run`), and the client's physics is
+changed by a host's frame alone. Test: `PropsInto_APauseAsPiecesFall_HoldsEachWhereItWasWhateverTheWalkReaches`. *Still to look at*: that window test's own count of changed pixels in the UI run before the merge.
+
+## B1064 — a snapshot copies a map's unmoving physics objects, so a map of many holds hundreds of megabytes of them (2026-12-26) — FIXED
+
+*Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): 5.0 MB of each snapshot on `cppl_gavle` is its physics, 368 MB in the 74 of a 73-second demo; 4.1 MB on granary with 25 dead, 1.8 with none.
+About two of gavle's five are the cores of the map's own objects. The spacing rule keeps all snapshots under a quarter of the free memory, so more of it means snapshots farther apart, and a longer jump, not a full memory.
+
+*Fixed with it*: the copier boxed every struct it went into, near a third of what a physics copy allocated and of what the rest of the client did, and the spacing counts what is allocated. `StateCopy.FillOf` writes code
+for each type. A granary snapshot is 9.8 MB from 15.0 in the probe. In the viewer it is 12.7 from 18 to 20, against main's 11.3, and the snapshots
+stand 11.5 seconds apart, from 16 to 18, against main's 9 to 10. Test: `Of_AnArrayOfStructsThatNameSomething_AllocatesWhatItHolds`.
+
+**Fixed** (`StateCopy.Since`): a snapshot keeps what changed since its host's last whole one, and nothing else, the whole client over and not only its physics. Each object is judged by its own fields. One that is as it
+was is the whole snapshot's; what is behind it is gone through all the same, and what did change there is copied and noted beside the object it stands in for. A resume looks there first. So a rock that names the
+environment is shared, though each snapshot has the environment at another time. The reuse there was before (`StateCopy.Of` with an earlier copy, D217 step 3) asked that all an object reaches be unchanged too, and in an
+environment all of it reaches the clock. A new whole one is taken once the parts since the last have cost, for its age, as many objects as one would, or at once after a part of half as many.
+
+*Measured* (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): the walk's 74 snapshots of gavle keep 135 MB with the physics, from 645, and 55 without, from 277. The viewer's heap there is 2,287 MB against main's
+2,316. One more granary snapshot allocates 2.6 MB with the physics and 2.2 without. Tests: `Since_AGraphChangedAtRandom_HoldsEachMomentToTheEnd`, `Since_AStoneWhoseClockAloneMoved_IsTheWholeOnesAndResumesToItsOwnTime`,
+`Checkpoint_ManyOfOnePlay_HoldEachItsMoment`, `Checkpoint_WithACorpseAmongTheProps_HashesAsItsHost`.
+
+*A snapshot is therefore not to be read past its own fields*, but resumed (`DemoHost.FromCheckpoint`) or hashed: what it names may be the whole one's, of another time.
+
+*Read* (vphysics.dll, `FUN_180072c70`, called for every object made): IVP makes a core of `0x280` bytes for each object, an unmoving one too. The port has one for each as well, so there was no shared one to carry over.
+
+*What a landing costs*: a seek copies one snapshot on the thread that draws, once. Playing copies nothing there but the one at the start, before anything is (the walk and the recorder have threads of their own, B940). *Measured*, Release (`docs/measurements/2026-12-26-loose-props-heap-and-frame.md`): 17 ms on granary against 11
+with no physics, and 18 on gavle against 2.
+
+## B1044 — a corpse lies on a `func_brush` that TF2's client has no physics for (2026-12-26) — FIXED
+
+*Read* (published source): the client's environment is given the world's model, its terrain and the static props, and nothing else (`PhysicsLevelInit`, `physics.cpp:163-187`). No
+client class makes a physics object of a brush entity; a `prop_door_rotating` has a shadow, of a model (`c_props.cpp:157`). *Read here*: `IvpMapWorld` added every brush entity's collide,
+so a corpse came to rest on what it falls through in TF2, and against doors that were not where they stood.
+
+**Fixed with B1037**: they are left out. Test: `CollideOf_AMapWithBrushEntities_HasTheWorldsCollideAlone`, on `cp_granary`. *Not verified by looking.* beta.71 had them.
 
 ## B1023 — a firing minigun and flamethrower make no sound, and the flamethrower no flame, for any player (2026-12-25) — FIXED
 

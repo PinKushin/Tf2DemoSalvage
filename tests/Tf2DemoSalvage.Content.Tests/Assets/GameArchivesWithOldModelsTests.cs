@@ -90,6 +90,31 @@ public sealed class GameArchivesWithOldModelsTests
         Text(GameArchives.Open(Today).WithOldModels(copy), "models/w/packed.mdl").ShouldBe("old hl2");
     }
 
+    /// <remarks>Today's own file of the name wins, then the old folder's whole model, then the stand-in; a part never comes without its model.</remarks>
+    [Test]
+    public void Read_AWeaponValveTookOut_IsTheSameWeaponOfTodayUnlessAFileOfItsNameIsThere()
+    {
+        const string Gone = "models/weapons/w_models/w_machete", Now = "models/weapons/c_models/c_machete/c_machete";
+        Write(Today, Now + ".mdl", "today's");
+        Write(Today, Now + ".dx90.vtx", "today's strips");
+        GameArchives today = GameArchives.Open(Today);
+
+        today.StandInFor(Gone.ToUpperInvariant().Replace('/', '\\') + ".MDL").ShouldBe(Now + ".MDL");
+        today.StandInFor("models/w/gone.mdl").ShouldBeNull("the control: only the weapons listed have one");
+        Text(today, Gone + ".mdl").ShouldBe("today's");
+        Text(today, Gone + ".dx90.vtx").ShouldBe("today's strips");
+        Text(today.WithOldModels(Old), Gone + ".mdl").ShouldBe("today's", "the old folder has not got it");
+
+        Write(Old, Gone + ".mdl", "old");
+        today.WithOldModels(Old).StandInFor(Gone + ".mdl").ShouldBeNull();
+        Text(today.WithOldModels(Old), Gone + ".mdl").ShouldBe("old");
+        Text(today.WithOldModels(Old), Gone + ".dx90.vtx").ShouldBeNull("today's strips do not fit the old model");
+
+        Write(Today, Gone + ".mdl", "its own");
+        Text(today, Gone + ".mdl").ShouldBe("its own");
+        Text(today, Gone + ".dx90.vtx").ShouldBeNull();
+    }
+
     [Test]
     public void WithHud_OfAViewWithAnOldFolder_HasNoneOfIt() =>
         Text(GameArchives.Open(Today).WithOldModels(Old).WithHud(null), "models/w/gone.mdl").ShouldBeNull();

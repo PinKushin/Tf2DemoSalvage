@@ -27,7 +27,8 @@ public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entit
 
 /// <summary>The brush entities a trace can meet, where each stands now on the client.</summary>
 /// <remarks>
-/// **Only `CBaseDoor`**, of the brush classes a TF2 demo networks: `C_FuncRespawnRoomVisualizer::ShouldCollide` refuses every
+/// **Only `CBaseDoor`**, which is not all TF2 has: a solid `func_brush`, train or breakable stops its traces and none here (B1068).
+/// Rightly left out: `C_FuncRespawnRoomVisualizer::ShouldCollide` refuses every
 /// group but player movement (`c_func_respawnroom.cpp:69`, `func_respawnroom.cpp:494`), and `func_dust` is not solid. A door is
 /// `SOLID_BSP`, so `CTraceFilterSimple` passes it and `CM_TransformedBoxTrace` walks its model from its own head node, the ray
 /// moved into the model's frame by its origin (`cp_process`'s `*125` spans ±4 × ±80 × ±72 about its origin). *Not carried:*

@@ -25,6 +25,7 @@ public readonly record struct IvpLedgeEdge(int Triangle, int Slot);
 /// is there as an edge, and a ring that has not returned to its start after as many hops as the ledge has edges,
 /// where the engine's loop would never end.
 /// </remarks>
+[Core.Scene.SharedByCopies]
 public sealed class IvpLedgeTopology
 {
     /// <summary><c>DAT_180124fb8</c>, keyed by <c>address &amp; 0xC</c> over four.</summary>

@@ -125,24 +125,22 @@ public sealed class PhongConformanceTests
         declaration.ShouldContain(
             "SHADER_PARAM( PHONGBOOST, SHADER_PARAM_TYPE_FLOAT, \"1.0\"",
             Case.Sensitive,
-            "boost defaults to 1");
+            "boost's DECLARED default is 1 — and nothing reads it; see below");
 
         declaration.ShouldContain(
             "SHADER_PARAM( PHONGEXPONENT, SHADER_PARAM_TYPE_FLOAT, \"5.0\"",
             Case.Sensitive,
             "the exponent's DECLARED default is 5 — and nothing reads it; see below");
 
-        // **Ours, parsed from those same declarations rather than restated.** A default reaches the
-        // shader for every material that omits the key, which is most of them — so a wrong default
-        // is a rendering error on almost every model rather than an edge case.
+        // **No declared default reaches the shader** (B1054): the material system zeroes a float the material and the
+        // shader's own init leave undefined (`PhongExponentTextureConformanceTests.Phong_WithItsParametersUnset_ReadsThemAsZero`
+        // has the address), so a `$phong` material without `$phongboost` has no highlight.
         VmtMaterial bare = Vmt("$phong 1");
 
-        bare.PhongBoost.ShouldBe(Declared(declaration, "PHONGBOOST"), 1e-5f);
+        bare.PhongBoost.ShouldBe(0f);
 
-        // **The exponent is the exception, and this assertion USED to read the same way** (B334).
-        // It asserted `bare.PhongExponent == Declared(…, "PHONGEXPONENT")` — 5 — on the reasoning
-        // in the paragraph above, which is correct for `$phongboost` and false for this one. The
-        // helper never consults the declared default:
+        // **The exponent has a rule of its own** (B334). This asserted
+        // `bare.PhongExponent == Declared(…, "PHONGEXPONENT")` — 5. The helper never consults it:
         //
         //     vEyePos_SpecExponent[3] = -1.f;
         //     if ( … params[info.m_nPhongExponent]->IsDefined() )
@@ -201,7 +199,7 @@ public sealed class PhongConformanceTests
         declaration.ShouldContain(
             "SHADER_PARAM( PHONGFRESNELRANGES, SHADER_PARAM_TYPE_VEC3, \"[0  0.5  1]\"",
             Case.Sensitive,
-            "and the default the encoding is applied to");
+            "a declared default the engine never applies (B1054)");
 
         // **OURS does the encoding, and this is where that is checked.** The local `Encode` helper
         // below used to compute the triple and the test compared it against itself — Valve's
@@ -217,8 +215,8 @@ public sealed class PhongConformanceTests
         encoded.Mid.ShouldBe(0.5f);
         encoded.High.ShouldBe(1f);
 
-        // Absent, the declared default is the same triple — so the encoded result must match.
-        Vmt("$phong 1").PhongFresnelRanges.ShouldBe(encoded);
+        // Absent, it is zeros and not the declared triple: the mask is multiplied by nothing.
+        Vmt("$phong 1").PhongFresnelRanges.ShouldBe((0f, 0f, 0f));
 
         // And a non-default triple, because [0 0.5 1] is symmetric: (mid-min)*2 and (max-mid)*2 are
         // both 1 there, so it cannot tell the two halves apart. [0.1 0.4 1.0] gives 0.6 and 1.2,
@@ -447,13 +445,12 @@ public sealed class PhongConformanceTests
         declaration.ShouldContain(
             "SHADER_PARAM( RIMLIGHTBOOST, SHADER_PARAM_TYPE_FLOAT, \"1.0\"", Case.Sensitive);
 
-        // **Ours, and the pair is what matters: rim 4 against phong 5.** Reading either alone
-        // cannot catch the two being swapped, and swapping them is the plausible mistake — the
-        // declarations sit beside each other and differ by one.
+        // **Ours, and neither declaration is what an unset one holds** (B1054): zero, the exponent then raised to one
+        // (`skin_dx9_helper.cpp:844`).
         VmtMaterial bare = Vmt("$phong 1\n\t$rimlight 1");
 
-        bare.RimLightExponent.ShouldBe(Declared(declaration, "RIMLIGHTEXPONENT"), 1e-5f);
-        bare.RimLightBoost.ShouldBe(Declared(declaration, "RIMLIGHTBOOST"), 1e-5f);
+        bare.RimLightExponent.ShouldBe(1f);
+        bare.RimLightBoost.ShouldBe(0f);
 
         bare.RimLightExponent.ShouldNotBe(
             bare.PhongExponent, "the two exponents differ, and that is the point of the pair");
@@ -549,26 +546,6 @@ public sealed class PhongConformanceTests
     /// <summary>Reads an SDK file, or fails loudly.</summary>
     private static string Sdk(string path) =>
         SourceSdk.Text(path) ?? throw new InvalidOperationException($"{path} is missing from the SDK");
-
-    /// <summary>The default a <c>SHADER_PARAM</c> declares, parsed rather than restated.</summary>
-    /// <remarks>
-    /// Taking the number from Valve's declaration is what makes the comparison meaningful: writing
-    /// <c>5f</c> into the test would pin what somebody believed the default was, and the whole
-    /// hazard here is that a default reaches the shader for every material that omits the key.
-    /// </remarks>
-    private static float Declared(string source, string parameter)
-    {
-        System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(
-            source,
-            @"SHADER_PARAM\(\s*" + parameter + @"\s*,\s*SHADER_PARAM_TYPE_FLOAT\s*,\s*""(?<value>[-0-9.]+)""",
-            System.Text.RegularExpressions.RegexOptions.None,
-            TimeSpan.FromSeconds(5));
-
-        match.Success.ShouldBeTrue($"{parameter} was not declared as a float in the shader");
-
-        return float.Parse(
-            match.Groups["value"].Value, System.Globalization.CultureInfo.InvariantCulture);
-    }
 
     /// <summary>A VertexLitGeneric material with the given body.</summary>
     private static VmtMaterial Vmt(string body) =>

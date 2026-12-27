@@ -85,6 +85,9 @@ public interface IEyeSource
 
     /// <summary>`m_flFreezeFrameStartTime` while the recorder is in his freeze cam (<see cref="ClientEntity.FreezeFrameStart"/>); null outside one.</summary>
     public double? FreezeFrameStart => null;
+
+    /// <summary>The recorder's third-person camera this frame (<see cref="DemoHost.ThirdPersonView"/>); null while the view is his eyes' own.</summary>
+    public TauntCameraView? ThirdPersonView => null;
 }
 
 /// <summary>An open demo's client as a source of eyes: every answer is where the frame drawn left it, whatever tick is named.</summary>
@@ -127,6 +130,9 @@ public sealed class DemoEyes(DemoMoments moments) : IEyeSource
     /// <inheritdoc/>
     public double? FreezeFrameStart =>
         moments.Host is { Entities: { } list } && list.Get(list.LocalPlayer) is { FreezeFrameStart: { } since } ? since : null;
+
+    /// <inheritdoc/>
+    public TauntCameraView? ThirdPersonView => moments.Host?.ThirdPersonView;
 }
 
 /// <summary>Whose eyes the first-person view is using, and where they are.</summary>
@@ -563,7 +569,9 @@ public sealed class SpectatorView
             return requested;
         }
 
-        return target is { IsAlive: true, InFirstPersonView: true }
+        // `input->CAM_IsThirdPerson()`, the same test's last clause (`c_baseplayer.cpp:1942`): a taunt's camera (B1042). It is the local
+        // player's, so it answers for a target he watches in-eye too.
+        return target is { IsAlive: true, InFirstPersonView: true } && Eyes?.ThirdPersonView is null
             ? requested
             : CameraMode.ThirdPerson;
     }
@@ -834,6 +842,14 @@ public sealed class SpectatorView
 
             // `PostDataUpdate` ends a freeze cam whatever the mode it leaves for, playing included (B745 review).
             LastObserved = Observer.Unobserve() ? new ObserverView(origin, angles, FreezeFrameEnded: true) : null;
+        }
+
+        // `ClientModeShared::OverrideView` after either, on `m_View` itself, so the view kept is the one drawn (`view.cpp:704`, B1042).
+        if (eyes.ThirdPersonView is { } behind)
+        {
+            origin += behind.Offset;
+            angles = behind.Angles;
+            Observer.Remember(origin, angles);
         }
 
         if (LastObserved is { FreezeFrameEnded: true })

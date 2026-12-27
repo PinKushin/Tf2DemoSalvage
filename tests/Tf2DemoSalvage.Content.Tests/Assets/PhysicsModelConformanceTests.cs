@@ -187,7 +187,7 @@ public sealed class PhysicsModelConformanceTests
             .. BitConverter.GetBytes(0),
             .. BitConverter.GetBytes(0),
             .. System.Text.Encoding.ASCII.GetBytes("""
-                break {"model" "bots/body_gib.mdl" "health" "0" "fadetime" "10"  }
+                break {"model" "bots/body_gib.mdl" "health" "0" "fadetime" "10" "fademindist" "300" "fademaxdist" "400"  }
                 spawn {"model" "bots/head_gib_L.mdl" "health" "10" "fadetime" "30" "velocity" "7 -98 100.5"  }
                 spawn {"model" "bots/arm_gib.mdl" "offset" "1 2 3"  }
                 """),
@@ -195,7 +195,7 @@ public sealed class PhysicsModelConformanceTests
 
         PhysicsModel physics = PhysicsModel.Read(file);
 
-        physics.BreakPieces.ShouldBe([new PhysicsBreakPiece("bots/body_gib.mdl", 0f, 10f)]);
+        physics.BreakPieces.ShouldBe([new PhysicsBreakPiece("bots/body_gib.mdl", 0f, 10f) { FadeDistances = (300f, 400f) }]);
         physics.SpawnPieces.ShouldBe(
         [
             new PhysicsBreakPiece("bots/head_gib_l.mdl", 10f, 30f) { Velocity = (7f, -98f, 100.5f) },

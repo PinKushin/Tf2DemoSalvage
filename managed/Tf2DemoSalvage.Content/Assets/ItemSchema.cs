@@ -229,6 +229,9 @@ public sealed class ItemSchema
         /// <summary>The taunt block's `custom_taunt_prop_scene_per_class` (:828-831), or null.</summary>
         public PerClassBlock? TauntPropScenes { get; set; }
 
+        /// <summary>The taunt block's `camera_dist` and `camera_dist_up` as written (:860-867), or null.</summary>
+        public (string? Back, string? Up) TauntCamera { get; set; }
+
         /// <summary>`model_player_per_class_alt` (tf_item_schema.cpp:1029), or null.</summary>
         public PerClassBlock? PerClassAlt { get; set; }
 
@@ -1721,6 +1724,14 @@ public sealed class ItemSchema
                         tauntBlock = new PerClassBlock();
                         entry.TauntPropScenes = tauntBlock;
                     }
+                    else if (key.Equals("camera_dist", StringComparison.OrdinalIgnoreCase))
+                    {
+                        entry.TauntCamera = entry.TauntCamera with { Back = value };
+                    }
+                    else if (key.Equals("camera_dist_up", StringComparison.OrdinalIgnoreCase))
+                    {
+                        entry.TauntCamera = entry.TauntCamera with { Up = value };
+                    }
 
                     break;
 
@@ -2866,6 +2877,18 @@ public sealed class ItemSchema
             ? null
             : TauntPerClass(definitionIndex, entry => entry.TauntProps, playerClass);
     }
+
+    /// <summary>
+    /// A taunt item's `GetCameraDist()` and `GetCameraDistUp()` (tf_item_schema.cpp:860-867, B1042), a prefab's under the item's own; each 0
+    /// where neither names it.
+    /// </summary>
+    /// <param name="definitionIndex">The taunt item.</param>
+    /// <returns>How far behind and how far above.</returns>
+    public (float Back, float Up) TauntCamera(int definitionIndex) =>
+        (Number(Inherited(definitionIndex, static entry => entry.TauntCamera.Back)), Number(Inherited(definitionIndex, static entry => entry.TauntCamera.Up)));
+
+    /// <summary>`KeyValues::GetFloat`, 0 for a key not there.</summary>
+    private static float Number(string? text) => text is null ? 0f : (float)Core.Primitives.CStdlib.Atof(text);
 
     /// <summary>`GetPlayerDisplayModelAlt( iClass )` (tf_item_schema.h:264): `model_player_per_class_alt` at a class.</summary>
     /// <param name="definitionIndex">The item.</param>

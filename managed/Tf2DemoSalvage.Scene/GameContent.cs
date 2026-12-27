@@ -384,6 +384,7 @@ public sealed class GameContent
                 {
                     Hands = playerClass => classes?.Hands(playerClass),
                     Has = path => archives.ReadHead(path, 4) is not null,
+                    StandIn = archives.StandInFor,
                 })
         {
             Surfaces = ReadSurfaces(archives, assets),

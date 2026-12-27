@@ -27,6 +27,34 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// </remarks>
 public sealed class WeaponModelsTests
 {
+    /// <remarks>
+    /// **A view model of 2007 to 2010 that is gone is read as the class's hands, so it IS the hands under its own name** (B1041), and the weapon is drawn as a
+    /// second model. Asked of the installed files once a name, since the scene asks every frame. The controls: a view model that is there, another class's, and none.
+    /// </remarks>
+    [Test]
+    public void HandsFor_AViewModelReadAsTheClassesHands_IsItsOwnName()
+    {
+        const string Gone = "models/weapons/v_models/v_flamethrower_pyro.mdl", Arms = "models/weapons/c_models/c_pyro_arms.mdl";
+        int asked = 0;
+        WeaponModels weapons = new(static _ => null, new RecordingLoggerFactory().CreateLogger("render"))
+        {
+            StandIn = path =>
+            {
+                asked++;
+                return path == Gone ? Arms : null;
+            },
+        };
+
+        weapons.HandsFor(Gone, Arms).ShouldBe(Gone);
+        weapons.HandsFor(Gone, Arms).ShouldBe(Gone);
+        asked.ShouldBe(1);
+
+        weapons.HandsFor("models/weapons/v_models/v_shotgun_pyro.mdl", Arms).ShouldBe(Arms);
+        weapons.HandsFor(Gone, "models/weapons/c_models/c_sniper_arms.mdl").ShouldBe("models/weapons/c_models/c_sniper_arms.mdl");
+        weapons.HandsFor(null, Arms).ShouldBe(Arms);
+        weapons.HandsFor(Gone, null).ShouldBeNull();
+    }
+
     [Test]
     public void For_APlayerHoldingAKnownItem_AnswersThatItemsModel()
     {

@@ -122,6 +122,9 @@ public sealed class ModelPrecache
     /// </remarks>
     public bool Names(string path) => _paths.Contains(path) || _dynamic.Contains(path);
 
+    /// <summary>Whether the demo has said any model: every one TF2 records has, from its signon.</summary>
+    public bool IsEmpty => _paths.Count == 0;
+
     /// <summary>Which <c>DynamicModels</c> entry a negative model index names, when any.</summary>
     /// <param name="modelIndex">The networked index, which is signed and 13 bits wide.</param>
     /// <returns>The table slot, or <c>null</c> when the index is ordinary or client-only.</returns>

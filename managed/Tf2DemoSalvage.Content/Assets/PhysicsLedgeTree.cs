@@ -9,6 +9,7 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// `surface+0x20` (`docs/findings/51`, *The ledges a pair is built from*). Each node is kept with its offset in the surface, so a
 /// ledge is named by the same number the binary's pointer arithmetic gives.
 /// </remarks>
+[Core.Scene.SharedByCopies]
 public sealed class PhysicsLedgeTree
 {
     private readonly Dictionary<int, PhysicsLedgeTreeNode> _nodes;
@@ -78,6 +79,7 @@ public sealed class PhysicsLedgeTree
 }
 
 /// <summary>One <c>IVP_Compact_Ledgetree_Node</c>, 0x1c bytes (B369).</summary>
+[Core.Scene.SharedByCopies]
 public sealed class PhysicsLedgeTreeNode
 {
     internal PhysicsLedgeTreeNode(int offset, Vector3 center, float radius, (byte X, byte Y, byte Z) box)

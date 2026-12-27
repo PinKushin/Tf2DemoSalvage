@@ -354,6 +354,61 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
         return [.. conditions];
     }
 
+    /// <summary>
+    /// How many of its compasses paint this frame with an entity, each of which calls the local player's `CalcView` (:167-180, B1042): the
+    /// carrier's capture-zone compass alone, else each flag panel that has a flag.
+    /// </summary>
+    /// <param name="frame">The rules and flags.</param>
+    /// <param name="local">The local player.</param>
+    /// <param name="drawHud">`cl_drawhud`.</param>
+    /// <returns>0 to 2.</returns>
+    /// <remarks>
+    /// **Not the panels' own answer, and it cannot be**: they are the watcher's HUD, which the host behind a seek or a walk has not, and they take
+    /// a flag on a 250 ms tick of the HUD's clock, so asking them would make a seek step the camera other than playing did. So this is the state
+    /// they settle in under the stock layout, and only which flags count (<see cref="Shows"/>) and who carries one are the same code. What it
+    /// leaves out moves nothing: the quarter second after a flag comes or goes, and a dead player, whose camera no compass steps.
+    /// No objective panel shows in a kart (`CTFHudObjectiveStatus::ShouldDraw`).
+    /// </remarks>
+    public static int PaintedCompasses(HostFrame frame, ClientEntity local, bool drawHud)
+    {
+        ArgumentNullException.ThrowIfNull(local);
+        if (!drawHud || frame.Flags is not { } held || local.Conditions.Has(PlayerConditions.HalloweenKart) ||
+            !TfHudObjectiveStatus.FlagsVisible(frame.Rules))
+        {
+            return 0;
+        }
+
+        if (CarriedBy(held.Flags, local.Index) is not null)
+        {
+            foreach (SceneCaptureZone zone in held.Zones)
+            {
+                if (!zone.Dormant && !zone.Disabled && zone.Team == local.Team)
+                {
+                    return 1;
+                }
+            }
+
+            return 0;
+        }
+
+        bool red = false, blue = false;
+        int neutral = 0;
+        foreach (SceneFlag flag in held.Flags)
+        {
+            if (!Shows(flag))
+            {
+                continue;
+            }
+
+            red |= flag.Team == TeamRed;
+            blue |= flag.Team == TeamBlue;
+            neutral += flag.Team == TeamUnassigned ? 1 : 0;
+        }
+
+        // A neutral flag takes whichever panel is empty (:592-625).
+        return Math.Min(2, (red ? 1 : 0) + (blue ? 1 : 0) + neutral);
+    }
+
     /// <summary>`UpdateStatus` (:775)'s carried image team: the own team's for the objective flag types, else the enemy's.</summary>
     /// <param name="type">`GetType()`.</param>
     /// <param name="localTeam">`GetLocalPlayerTeam()`.</param>
@@ -462,6 +517,9 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
         UpdateStatus(state, e.PlayerForUserId(e.GetInt("userid")), Find(state.CaptureFlags?.Flags ?? [], e.GetInt("entindex")));
     }
 
+    /// <summary>Whether a flag is one a panel takes (:577): not disabled, or shown all the same.</summary>
+    private static bool Shows(SceneFlag flag) => !flag.Disabled || flag.VisibleWhenDisabled;
+
     private static SceneFlag? CarriedBy(IReadOnlyList<SceneFlag> flags, int player)
     {
         for (int at = 0; at < flags.Count; at++)
@@ -510,7 +568,7 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
         {
             SceneFlag flag = flags[at];
 
-            if (flag.Disabled && !flag.VisibleWhenDisabled)
+            if (!Shows(flag))
             {
                 continue;
             }
