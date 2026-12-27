@@ -76,6 +76,23 @@ The log's frame rate was 49 a second in the first, 56 in the second and 57 in be
 
 The collector's share is 0.11 to 0.17 ms a frame in the first, 0.04 to 0.17 in the second and 0.02 to 0.20 in the third.
 
+**Opening, reading ahead and a film**, 200 MB against 32, the code of `a8939640b`, the SourceTV demo, twice each in turn. Seconds to the log's "memory after load", seconds the walk ahead took to the demo's end, and a film of ticks 1500 to 3500 at 60 a second:
+
+| | opened in | the walk | peak memory | collections, first / second generation | the film's 1,800 pictures | peak memory | collections |
+|---|---|---|---|---|---|---|---|
+| 200 MB | 39.9, 56.1 s | 233, 241 s | 4.34, 4.25 GB | 55 / 13, 46 / 13 | 52.4, 40.6 s | 1.77, 2.00 GB | 31 / 6, 31 / 4 |
+| 32 MB | 62.9, 41.3 s | 238, 199 s | 4.06, 4.07 GB | 289 / 52, 289 / 63 | 60.3, 46.9 s | 1.70, 1.79 GB | 179 / 24, 165 / 28 |
+
+The processor was 21, 40, 59 and 17 percent busy before them, in the order 200, 200, 32, 32, which the times to open follow. The collector stopped everything for 0.3 and 0.8 s longer in the films with 32 MB, so for a small part of the difference between them; so the film was made
+again, six times, with the processor time the program used:
+
+| in this order | 200 MB | 32 | 32 | 200 | 200 | 32 |
+|---|---|---|---|---|---|---|
+| the pictures, s | 42.3 | 33.5 | 34.1 | 36.0 | 54.8 | 53.6 |
+| processor time, s | 207 | 177 | 178 | 184 | 209 | 222 |
+
+200 s of processor time in the mean with 200 MB and 192 with 32: no difference these runs can show, nor in opening or the walk.
+
 ## Verdict
 
 **The stops are the same in beta.74.** What is new is that the sound now stops with them.
