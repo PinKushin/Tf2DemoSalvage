@@ -1,4 +1,5 @@
 - [[merge-gated-parts-as-they-land]] (D278) READ FIRST.
+- [[handoff-2026-12-27]] — ten written, untested branches in the order they go in after beta.75.
 - [[a-movie-is-the-sound-oracle]] (B1019) — TF2's `startmovie` WAV beside our `--movie`; run the real exe once per entry point.
 - [[a-config-default-off-can-be-on-for-everyone]] (B1020) — read `config.cfg` and the demo's `dem_consolecmd` before calling a ConVar's path dead.
 - [[record-with-an-old-client-unattended]] (B1041) — `steam-mode.ps1`, commands by window message, never `wait`.
