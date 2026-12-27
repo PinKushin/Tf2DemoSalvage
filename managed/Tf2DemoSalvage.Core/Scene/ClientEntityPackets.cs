@@ -478,7 +478,7 @@ public sealed class ClientEntityPackets(
             ReceiveProjectile(entity, state, table);
         }
 
-        if (string.Equals(state.ClassName, SceneBuilding.SentrygunClass, StringComparison.Ordinal))
+        if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {
             entity.Builder = table.Resolve(state.Integer("DT_BaseObject.m_hBuilder"));
         }

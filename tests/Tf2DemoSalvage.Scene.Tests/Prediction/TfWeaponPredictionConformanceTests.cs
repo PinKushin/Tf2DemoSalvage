@@ -975,10 +975,9 @@ public sealed partial class TfWeaponPredictionConformanceTests
     /// <summary>
     /// `CTFJar::PrimaryAttack` is the base attack while a jar is left (`tf_weapon_jar.cpp:114-128`). Its `FireJar` starts
     /// the effect bar's recharge and schedules `TossJarThink`, whose client body is the shoot sound (`:133-139`, `:163-221`).
-    /// The timer is zero here, or the frame's `CheckEffectBarRegen` would have refused, so `StartEffectBarRegen` always
+    /// The timer is zero here, so `StartEffectBarRegen`
     /// sets it to now plus `InternalGetEffectBarRechargeTime`: 20.1 for a jar and 5.1 for the cleaver (`tf_weapon_jar.h:59`,
-    /// `:120`, `tf_weaponbase.cpp:6525-6539`). The cleaver's `SecondaryAttack` is its `PrimaryAttack` (`:936-940`). The
-    /// control for the secondary is the refusal test's `JarSpecialSkill`.
+    /// `:120`, `tf_weaponbase.cpp:6525-6539`). The cleaver's `SecondaryAttack` is its `PrimaryAttack` (`:936-940`).
     /// </summary>
     [TestCase("CTFJar", InAttack, 30.1f)]
     [TestCase("CTFJarMilk", InAttack, 30.1f)]
@@ -1102,12 +1101,12 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     /// <summary>
     /// `CTFGrenadeLauncher::SecondaryAttack` is the server's alone (`:491-502`) and `ShouldBlockPrimaryFire` is false, so a
-    /// demoman's attack2 does nothing on the client and the pipe still fires. The control is a rocket launcher, whose gun
-    /// `SecondaryAttack` is not ported.
+    /// demoman's attack2 does nothing on the client and the pipe still fires. The control is a rocket launcher, whose
+    /// `ShouldBlockPrimaryFire` is true (`tf_weapon_rocketlauncher.cpp:283-286`).
     /// </summary>
     [TestCase("CTFGrenadeLauncher", 4, 3)]
     [TestCase("CTFRocketLauncher", 3, 4)]
-    public void Run_AttackWithAttack2_FiresAGrenadeLauncherButRefusesAGunsSecondary(string className, int playerClass, int clip)
+    public void Run_AttackWithAttack2_FiresAGrenadeLauncherButBlocksARocketLauncher(string className, int playerClass, int clip)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: true, clip: 4);
         player.PlayerClass = playerClass;
@@ -2283,8 +2282,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         ChargedSmgMinicrit,
         CrossbowMilkBolt,
         FlareGunCharging,
-        JarSpecialSkill,
-        JarRecharging,
         GasPasserThrow,
         CaberSmack,
         SandmanBall,
@@ -2310,7 +2307,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         RocketPackPress,
         Switch,
         Inspect,
-        EffectBarOnAnotherWeapon,
         Dead,
         UnsupportedClass,
     }
@@ -2360,8 +2356,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.ChargedSmgMinicrit)]
     [TestCase(Refusal.CrossbowMilkBolt)]
     [TestCase(Refusal.FlareGunCharging)]
-    [TestCase(Refusal.JarSpecialSkill)]
-    [TestCase(Refusal.JarRecharging)]
     [TestCase(Refusal.GasPasserThrow)]
     [TestCase(Refusal.CaberSmack)]
     [TestCase(Refusal.SandmanBall)]
@@ -2387,7 +2381,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.RocketPackPress)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
-    [TestCase(Refusal.EffectBarOnAnotherWeapon)]
     [TestCase(Refusal.Dead)]
     [TestCase(Refusal.UnsupportedClass)]
     public void Run_ACommandReachingAPathNotPorted_ChangesNoWeaponButMovesTheButtons(Refusal refusal)
@@ -2416,7 +2409,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                     Refusal.ChargedSmgMinicrit => "CTFChargedSMG",
                     Refusal.CrossbowMilkBolt => "CTFCrossbow",
                     Refusal.FlareGunCharging => "CTFFlareGun",
-                    Refusal.JarSpecialSkill or Refusal.JarRecharging => "CTFJar",
                     Refusal.GasPasserThrow => "CTFJarGas",
                     Refusal.CaberSmack => "CTFStickBomb",
                     Refusal.SandmanBall => "CTFBat_Wood",
@@ -2728,8 +2720,9 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 break;
             case Refusal.SodaPopperHype:
                 // `CTFSodaPopper::SecondaryAttack` adds `TF_COND_SODAPOPPER_HYPE` on a full meter
-                // (`tf_weapon_shotgun.cpp:484-494`); the meter is the movement's, so every secondary refuses.
+                // (`tf_weapon_shotgun.cpp:484-494`).
                 buttons = InAttack2;
+                player.HypeMeter = 100f;
                 break;
             case Refusal.RevolverLastShotCrits:
                 // `last_shot_crits` removes `TF_COND_CRITBOOSTED` after the shot (`tf_weapon_revolver.cpp:143-155`).
@@ -2744,9 +2737,10 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 player.RevengeCrits = 2;
                 break;
             case Refusal.ChargedSmgMinicrit:
-                // `CTFChargedSMG::SecondaryAttack` adds `TF_COND_ENERGY_BUFF` on a full `m_flMinicritCharge`, a field not
-                // held, so every secondary refuses with every gun's (`tf_weapon_smg.cpp:101-172`).
+                // `CTFChargedSMG::SecondaryAttack` adds `TF_COND_ENERGY_BUFF` on a full `m_flMinicritCharge`
+                // (`tf_weapon_smg.cpp:101-172`).
                 buttons = InAttack2;
+                weapon.Item = weapon.Item! with { MinicritCharge = 100f };
                 break;
             case Refusal.CrossbowMilkBolt:
                 // `fires_milk_bolt` fires and writes `m_flRegenerateDuration` and `m_flLastUsedTimestamp`, received and not
@@ -2762,23 +2756,11 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 buttons = InAttack;
                 weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 5f };
                 break;
-            case Refusal.JarSpecialSkill:
-                // A jar keeps `CTFWeaponBaseGun::SecondaryAttack`, whose `DoClassSpecialSkill` this port does not run
-                // (`tf_weaponbase_gun.cpp:234-252`). The primary is held, so an unrefused frame would throw.
-                buttons = InAttack | InAttack2;
-                weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
-                break;
             case Refusal.GasPasserThrow:
                 // `CTFJarGas::CanAttack` asks for a full secondary item charge meter (`tf_weapon_jar_gas.cpp:278-290`),
                 // which the prediction does not hold. The primary is held, so an unrefused frame would throw.
                 buttons = InAttack;
                 weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
-                break;
-            case Refusal.JarRecharging:
-                // A recharge running: the frame's `CheckEffectBarRegen` gives the jar back when it ends, on the server
-                // alone (`tf_weaponbase.cpp:6544-6590`). The primary is held, so an unrefused frame would throw.
-                buttons = InAttack;
-                weapon.Weapon = weapon.Weapon with { Clip1 = -1, EffectBarRegenTime = 20f };
                 break;
             case Refusal.CaberSmack:
                 // `CTFStickBomb::Smack` detonates on the first `ConnectedHit`, which needs the swing trace, and writes
@@ -2880,10 +2862,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
             case Refusal.Inspect:
                 weapon.InspectStage = 0;
                 break;
-            case Refusal.EffectBarOnAnotherWeapon:
-                ClientEntity other = list.Get(OtherWeapon)!;
-                other.Weapon = other.Weapon with { EffectBarRegenTime = 20f };
-                break;
             case Refusal.Dead:
                 player.LifeState = 2;
                 break;
@@ -2907,7 +2885,9 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     private static TfWeaponPrediction Prediction() => new(Scripts(), hooks: null, items: null);
 
-    private static TfWeaponData Scripts()
+    private static TfWeaponData Scripts() => new(ScriptFile);
+
+    private static byte[]? ScriptFile(string path)
     {
         static byte[] Script(int clip, string fireDelay = "0.625", int rapid = 0, string projectile = "projectile_bullet") => Encoding.UTF8.GetBytes($$"""
             WeaponData
@@ -3030,7 +3010,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 "Damage" "{{MeleeDamage}}"
             }
             """);
-        return new TfWeaponData(files.GetValueOrDefault);
+        return files.GetValueOrDefault(path);
     }
 
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) Build(

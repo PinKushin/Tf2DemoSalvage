@@ -1133,8 +1133,11 @@ public sealed class ClientEntity
     /// <summary>The particles its class started on it; null for no projectile (B1025).</summary>
     internal ProjectileTrails? Trails { get; set; }
 
-    /// <summary>A sentry gun's `m_hBuilder`, resolved: its `GetOwner()`.</summary>
-    internal int? Builder { get; set; }
+    /// <summary>
+    /// A sentry gun's, dispenser's or teleporter's `m_hBuilder`, resolved: a sentry's `GetOwner()`, and whose attack2 may pick it
+    /// up (B947).
+    /// </summary>
+    public int? Builder { get; internal set; }
 
     /// <summary>A projectile's `m_hLauncher`; a pipebomb's sticky launcher lists it (`tf_weapon_grenade_pipebomb.cpp:249-254`).</summary>
     public int? Launcher { get; internal set; }

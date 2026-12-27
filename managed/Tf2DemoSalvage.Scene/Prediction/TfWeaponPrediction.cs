@@ -20,8 +20,8 @@ namespace Tf2DemoSalvage.Scene.Prediction;
 /// <para>
 /// **A command that reaches a path not ported is REFUSED, not approximated**: the weapons keep what the restore left, which
 /// is the last packet's or the last predicted command's state, and only the button state moves. The command runs on value
-/// copies and commits only when no refusal was reached. Refused: `SecondaryAttack`, a weapon switch, `DoClassSpecialSkill`
-/// for a spy, an engineer or a demoman with a shield and no sticky launcher, an off-hand or passive weapon, an effect bar timer, an inspect, underwater fire, metal
+/// copies and commits only when no refusal was reached. Refused: a weapon switch, `DoClassSpecialSkill`
+/// for a spy, an engineer with a building of his in reach or a demoman with a shield and no sticky launcher, an off-hand or passive weapon, an inspect, metal
 /// ammo, an automatic weapon (`auto_fires_full_clip`, `auto_fires_when_full`, `can_overload`), `last_shot_crits`, an
 /// activity outside the shared list, an animation through a transition sequence, a weapon class outside
 /// <see cref="Supported"/>; and in a shot, a projectile other than a bullet or a rocket, a scattergun's knockback
@@ -361,7 +361,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         // A holstered medigun's `ItemHolsterFrame` drains a released übercharge (`DrainCharge`, `tf_weapon_medigun.cpp:1422-1432`),
         // which this port does not run.
         if (weapons.Any(weapon => weapon != active
-                && (weapon.Weapon.EffectBarRegenTime != 0f || (weapon.Weapon.ChargeRelease && weapon.Item?.ClassName == "CWeaponMedigun")))
+                && weapon.Weapon.ChargeRelease && weapon.Item?.ClassName == "CWeaponMedigun")
             || player.LifeState != LifeAlive
             || player.OffHandWeapon is not null
             || weapons.Any(weapon => weapon.Item is { } item && Int(OnItem(player, item, "is_passive_weapon", 0f)) != 0))
@@ -633,6 +633,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return false;
             }
 
+            HolsterFrames();
+
             // "cache buttons because some weapons' ItemPostFrame could change m_nButtons against other weapons".
             int cached = _buttons.Buttons;
             if (_now < _playerSent.NextAttack)
@@ -757,6 +759,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
         }
 
+        /// <summary>`GetWaterLevel() == WL_Eyes`, which the weapons that will not fire under water ask themselves.</summary>
+        private bool UnderWater => _player.WaterLevel == WaterLevelEyes;
+
         private bool Refuse()
         {
             _refused = true;
@@ -877,7 +882,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
         }
 
-        /// <summary>`CBaseCombatWeapon::ItemPostFrame` (`basecombatweapon_shared.cpp:1692-1821`).</summary>
+        /// <summary>
+        /// `CBaseCombatWeapon::ItemPostFrame` (`basecombatweapon_shared.cpp:1692-1821`). Its two branches for a weapon that does not
+        /// fire under water are never taken: `CTFWeaponBase`'s constructor sets `m_bFiresUnderwater` and `m_bAltFiresUnderwater`
+        /// (`tf_weaponbase.cpp:295-296`) and nothing in TF clears them.
+        /// </summary>
         private void BaseItemPostFrame()
         {
             _local.FireDuration = (_buttons.Buttons & InAttack) != 0 ? _local.FireDuration + _frameTime : 0f;
@@ -897,12 +906,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         WeaponSound("empty");
                         _sent.NextSecondaryAttack = _local.NextEmptySoundTime = _now + 0.5f;
                     }
-                }
-                else if (_player.WaterLevel == 3)
-                {
-                    // `m_bAltFiresUnderwater` is a script key this port does not read.
-                    Refuse();
-                    return;
                 }
                 else if (_grenade)
                 {
@@ -954,9 +957,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 else if (_className == "CTFCleaver")
                 {
                     // `CTFCleaver::SecondaryAttack` is `PrimaryAttack()` (`tf_weapon_jar.cpp:936-940`), `CTFJar`'s, which
-                    // returns with no jar left (`:114-128`). Underwater was refused above. `ShouldBlockPrimaryFire` is false,
-                    // and the primary after it waits the time this one set.
-                    if (_sent.NextSecondaryAttack <= _now && AmmoCount(_sent.PrimaryAmmoType) != 0)
+                    // returns with no jar left or under water (`:114-128`). `ShouldBlockPrimaryFire` is false, and the primary
+                    // after it waits the time this one set.
+                    if (_sent.NextSecondaryAttack <= _now && AmmoCount(_sent.PrimaryAmmoType) != 0 && !UnderWater)
                     {
                         PrimaryAttack();
                     }
@@ -968,10 +971,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 }
                 else if (_className == "CTFMechanicalArm")
                 {
-                    // `CTFMechanicalArm::SecondaryAttack` (`tf_weapon_mechanical_arm.cpp`): the metal guard never returns,
-                    // since `GetAmmoPerShot` is 0 and underwater was refused above. `ShockAttack`'s metal, the orb and the
+                    // `CTFMechanicalArm::SecondaryAttack` (`tf_weapon_mechanical_arm.cpp:222-290`): the metal guard's other half never
+                    // returns, since `GetAmmoPerShot` is 0. `ShockAttack`'s metal, the orb and the
                     // fizzle are the server's or effects, so with or without the orb's cost the frame is the same.
-                    if (_sent.NextSecondaryAttack <= _now && CanAttack())
+                    if (_sent.NextSecondaryAttack <= _now && UnderWater && _sent.PrimaryAmmoType == TfWeaponData.AmmoMetal)
+                    {
+                        WeaponSound("empty");
+                        _sent.NextSecondaryAttack = _now + MechanicalArmShockDelay;
+                    }
+                    else if (_sent.NextSecondaryAttack <= _now && CanAttack())
                     {
                         SendWeaponAnim("ACT_VM_PRIMARYATTACK");
                         _sent.NextPrimaryAttack = _sent.NextSecondaryAttack = _now + MechanicalArmShockDelay;
@@ -1010,10 +1018,16 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 }
                 else if (!_melee)
                 {
-                    // A gun's `SecondaryAttack` (`tf_weaponbase_gun.cpp:234-250`) and its overrides.
-                    if ((DemoShield() || _sent.NextSecondaryAttack <= _now) && Refuse())
+                    if (DemoShield() || _sent.NextSecondaryAttack <= _now)
                     {
-                        return;
+                        // `CTFRocketLauncher::ShouldBlockPrimaryFire` is `!AutoFiresFullClip()` (`tf_weapon_rocketlauncher.cpp:283-286`),
+                        // the Cow Mangler's too; every other gun's is the base's false. It is asked before the attack.
+                        blocked = Rockets.Contains(_className) && !WeaponHook("auto_fires_full_clip");
+                        GunSecondaryAttack();
+                        if (_refused)
+                        {
+                            return;
+                        }
                     }
                 }
                 else if (DemoShield() || _sent.NextSecondaryAttack <= _now)
@@ -1030,9 +1044,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     else if (_sandman)
                     {
                         // `CTFBat_Wood::SecondaryAttack` (`tf_weapon_bat.cpp:255-287`) launches only with a ball and
-                        // `CanCreateBall`, false without `set_weapon_mode` (`:422-427`) and otherwise a hull trace and a
-                        // context think; it never latches.
-                        if (CanAttack() && _sent.NextPrimaryAttack <= _now && AmmoCount(TfWeaponData.AmmoGrenades1) > 0
+                        // `CanCreateBall`, false without `set_weapon_mode` or under water (`:422-430`) and otherwise a hull
+                        // trace and a context think; it never latches.
+                        if (CanAttack() && _sent.NextPrimaryAttack <= _now && AmmoCount(TfWeaponData.AmmoGrenades1) > 0 && !UnderWater
                             && Int(OnWeapon("set_weapon_mode", 0f)) != 0 && Refuse())
                         {
                             return;
@@ -1061,12 +1075,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         Refuse();
                         return;
                     }
-                }
-                else if (_player.WaterLevel == 3)
-                {
-                    // `m_bFiresUnderwater` is a script key this port does not read.
-                    Refuse();
-                    return;
                 }
                 else
                 {
@@ -1135,10 +1143,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     else if (_className == "CTFMechanicalArm")
                     {
                         // `CTFMechanicalArm::PrimaryAttack` (`tf_weapon_mechanical_arm.cpp`): no crit roll and no clip; the
-                        // metal, the statistic and the projectile are `GAME_DLL`. Its metal guard never returns, as the
-                        // secondary's does not. `m_iWeaponMode` is the primary, which is the only mode read here.
+                        // metal, the statistic and the projectile are `GAME_DLL`. Its metal guard returns only under water, as
+                        // the secondary's does. `m_iWeaponMode` is the primary, which is the only mode read here.
                         float delay = ApplyFireDelay(_script.Primary.TimeFireDelay);
-                        if (_sent.NextPrimaryAttack <= _now && CanAttack())
+                        if (UnderWater && _sent.PrimaryAmmoType == TfWeaponData.AmmoMetal)
+                        {
+                            WeaponSound("empty");
+                            _sent.NextPrimaryAttack = _now + delay;
+                        }
+                        else if (_sent.NextPrimaryAttack <= _now && CanAttack())
                         {
                             SendWeaponAnim("ACT_VM_PRIMARYATTACK");
                             _sent.NextPrimaryAttack = _now + delay;
@@ -1186,6 +1199,21 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                         // `CTFRevolver::PrimaryAttack` after the shot (`tf_weapon_revolver.cpp:143-171`): `last_shot_crits`
                         // removes `TF_COND_CRITBOOSTED`, and the Diamondback spends a revenge crit the prediction does not hold.
                         Refuse();
+                    }
+                    else if (UnderWater && _className is "CTFFlareGun" or "CTFFlareGun_Revenge")
+                    {
+                        // `CTFFlareGun::PrimaryAttack` under water (`tf_weapon_flaregun.cpp:115-142`) sounds a denial once a second;
+                        // the Manmelter's asks `CanAttack` before it (`:480-483`).
+                        if (_now > _unpredicted.LastDenySoundTime && (_className == "CTFFlareGun" || CanAttack()))
+                        {
+                            WeaponSound("special2");
+                            _unpredicted = _unpredicted with { LastDenySoundTime = _now + 1f };
+                        }
+                    }
+                    else if (UnderWater && Jars.Contains(_className))
+                    {
+                        // `CTFJar::PrimaryAttack` returns: no jar's `CanThrowUnderWater` is true (`tf_weapon_jar.cpp:124`,
+                        // `tf_weapon_jar.h:77`).
                     }
                     else
                     {
@@ -1288,6 +1316,50 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>
+        /// `CTFWeaponBaseGun::SecondaryAttack` (`tf_weaponbase_gun.cpp:234-250`), "semi-auto behaviour", and the overrides of the guns
+        /// that reach it: the Soda Popper's hype, the Cleaner's Carbine's minicrits, the Cow Mangler's charge and the Manmelter's vacuum.
+        /// </summary>
+        private void GunSecondaryAttack()
+        {
+            const float Full = 100f; // DAMAGE_TO_FILL_MINICRIT_METER, and `CTFSodaPopper::SecondaryAttack`'s own 100
+
+            switch (_className)
+            {
+                case "CTFSodaPopper":
+                    // `:484-494`: nothing while buffed or short of a full meter, else the hype's condition.
+                    if (!_player.Conditions.Has(PlayerConditions.SodaPopperHype) && _player.HypeMeter >= Full)
+                    {
+                        Refuse();
+                    }
+
+                    return;
+                case "CTFChargedSMG" when _item.MinicritCharge < Full:
+                    // `CanPerformSecondaryAttack` (`tf_weapon_smg.cpp:101-104`) says no short of a full meter.
+                    return;
+                case "CTFParticleCannon":
+                    // `tf_weapon_particle_cannon.cpp:195-239`; one short of a full charge, or charging already, was refused before the
+                    // frame ran.
+                    if (_sent.NextPrimaryAttack <= _now && CanAttack())
+                    {
+                        Refuse();
+                    }
+
+                    return;
+                case "CTFChargedSMG" or "CTFFlareGun_Revenge":
+                    Refuse();
+                    return;
+                default:
+                    if (!_local.InAttack2 && DoClassSpecialSkill())
+                    {
+                        _local.InAttack2 = true;
+                        _sent.NextSecondaryAttack = _now + NextSecondaryAttackDelay;
+                    }
+
+                    return;
+            }
+        }
+
+        /// <summary>
         /// `CTFGrenadeLauncher::PrimaryAttack` (`tf_weapon_grenadelauncher.cpp:176-215`). `CanCharge` is the Loose Cannon's
         /// with `grenade_launcher_mortar_mode` (`:518-526`, `:559-564`): its press lights the fuse, and once lit only plays
         /// the client's charge effects. The charge sound is the client's too.
@@ -1359,16 +1431,23 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>
         /// `CTFPlayer::DoClassSpecialSkill` (`tf_player_shared.cpp:12311-12384`), which acts for three classes. A demoman's is his sticky
         /// launcher's `SecondaryAttack` (`Weapon_OwnsThisID`), and with none a shield's charge, whose conditions are not predicted here
-        /// (B947), as a spy's cloak and an engineer's building are not.
+        /// (B947), as a spy's cloak is not. An engineer's asks for a building in reach (<see cref="OwnBuildingInReach"/>).
         /// </summary>
         /// <returns>False when it refused.</returns>
         private bool DoClassSpecialSkill()
         {
+            if (_player.Conditions.Has(PlayerConditions.HalloweenKart))
+            {
+                return true;
+            }
+
             switch (_player.PlayerClass)
             {
-                case ClassSpy or ClassEngineer:
+                case ClassSpy when !_player.Conditions.Has(PlayerConditions.Taunting):
                     return !Refuse();
-                case ClassDemoman when !_player.HasPasstimeBall && !_player.Conditions.Has(PlayerConditions.HalloweenKart):
+                case ClassEngineer when !_player.HasPasstimeBall && OwnBuildingInReach():
+                    return !Refuse();
+                case ClassDemoman when !_player.HasPasstimeBall:
                     if (_list.All.FirstOrDefault(entity => entity.WeaponOwner == _player.Index && entity.Item?.ClassName == "CTFPipebombLauncher") is { } launcher)
                     {
                         StickySecondaryAttack(launcher);
@@ -1379,6 +1458,25 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 default:
                     return true;
             }
+        }
+
+        /// <summary>
+        /// Whether `CTFPlayer::TryToPickupBuilding` (`tf_player_shared.cpp:12517-12620`) could find anything: it passes over every
+        /// building of his whose origin is farther from his than 150 units, or than 5500 with `building_teleporting_pickup`
+        /// (`:12571-12573`). With none left it picks up nothing and sounds nothing, whatever his crosshair is on.
+        /// </summary>
+        /// <remarks>
+        /// One in reach refuses, because whether it is under the crosshair takes a trace against his entities, and the denial it may
+        /// sound (`Player.UseDeny`, `:12603-12611`) hangs on the answer.
+        /// </remarks>
+        private bool OwnBuildingInReach()
+        {
+            const float Reach = 150f, RescueReach = 5500f; // TF_BUILDING_PICKUP_RANGE, TF_BUILDING_RESCUE_MAX_RANGE, :217-219
+
+            float reach = WeaponHook("building_teleporting_pickup") ? RescueReach : Reach;
+            Vector3 feet = new(_player.LocalOrigin.X, _player.LocalOrigin.Y, _player.LocalOrigin.Z);
+            return _list.All.Any(entity => entity.Builder == _player.Index
+                && Vector3.DistanceSquared(feet, new Vector3(entity.LocalOrigin.X, entity.LocalOrigin.Y, entity.LocalOrigin.Z)) <= reach * reach);
         }
 
         /// <summary>
@@ -2986,11 +3084,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             // `CTFJar::FireJar` starts the effect bar's recharge; its `TossJarThink` is the shoot sound on the client
             // (`tf_weapon_jar.cpp:133-139`, `:163-221`). `StartEffectBarRegen` sets the timer when it has run out or the bar
-            // was full (`tf_weaponbase.cpp:6525-6539`), and a timer that has not refused this frame is zero, so it always
-            // does. `InternalGetEffectBarRechargeTime` is 20.1, the cleaver's 5.1 (`tf_weapon_jar.h:59`, `:120`).
+            // was full (`tf_weaponbase.cpp:6525-6539`), before this one's ammo is taken.
             if (jar && Jars.Contains(_className))
             {
-                _sent.EffectBarRegenTime = _now + OnWeapon("effectbar_recharge_rate", _className == "CTFCleaver" ? 5.1f : 20.1f);
+                if (_sent.EffectBarRegenTime < _now || AmmoCount(_sent.PrimaryAmmoType) + 1 == MaxAmmo(_sent.PrimaryAmmoType))
+                {
+                    _sent.EffectBarRegenTime = _now + EffectBarRechargeTime(_item);
+                }
+
                 _unpredicted = _unpredicted with { TossTick = (int)(0.5f + ((_now + 0.1f) / _list.IntervalPerTick)) }; // `TIME_TO_TICKS`
             }
 
@@ -3679,14 +3780,77 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`SequenceDuration()` of the weapon's sequence.</summary>
         private float SequenceDuration() => _facts.SequenceDuration(_sequence, []);
 
-        /// <summary>`CheckEffectBarRegen` (`:6544-6562`) returns at once only for a zero timer.</summary>
-        private void CheckEffectBarRegen()
+        /// <summary>The held weapon's `CheckEffectBarRegen`.</summary>
+        private void CheckEffectBarRegen() => _sent.EffectBarRegenTime = EffectBarRegen(_sent, _item);
+
+        /// <summary>
+        /// Every other weapon's `ItemHolsterFrame` (`tf_weaponbase.cpp:2647-2652`), from `CBasePlayer::ItemPreFrame`
+        /// (`baseplayer_shared.cpp:161-180`), whatever the held weapon's next attack.
+        /// </summary>
+        private void HolsterFrames()
         {
-            if (_sent.EffectBarRegenTime != 0f)
+            foreach (ClientEntity weapon in _list.All)
             {
-                Refuse();
+                if (weapon.IsTfWeapon && weapon.WeaponOwner == _player.Index && weapon != _weapon && weapon.Item is { } item
+                    && weapon.Weapon.EffectBarRegenTime is not 0f)
+                {
+                    float regen = EffectBarRegen(weapon.Weapon, item);
+                    _viewModelSends.Add(() => weapon.Weapon.EffectBarRegenTime = regen);
+                }
             }
         }
+
+        /// <summary>
+        /// `CheckEffectBarRegen` and the client's `EffectBarRegenFinished` (`tf_weaponbase.cpp:6544-6590`): the timer stops with his
+        /// ammo at its most, or past its time, when the client starts it again only if the one more the server will give still leaves
+        /// him short. The ammo itself is the server's.
+        /// </summary>
+        /// <param name="sent">The weapon's fields.</param>
+        /// <param name="item">Its item.</param>
+        /// <returns>`m_flEffectBarRegenTime` after it.</returns>
+        private float EffectBarRegen(WeaponSent sent, SceneItem item)
+        {
+            if (sent.EffectBarRegenTime is 0f)
+            {
+                return 0f;
+            }
+
+            // `GetEffectBarAmmo`: the primary's, but a ball's for the bats that hit one (`tf_weapon_bat.h:92`).
+            int type = item.ClassName is "CTFBat_Wood" or "CTFBat_Giftwrap" ? TfWeaponData.AmmoGrenades1 : sent.PrimaryAmmoType;
+            int count = AmmoCount(type), most = MaxAmmo(type);
+            if (count == most)
+            {
+                return 0f;
+            }
+
+            if (sent.EffectBarRegenTime >= _now)
+            {
+                return sent.EffectBarRegenTime;
+            }
+
+            return count + 1 < most ? _now + EffectBarRechargeTime(item) : 0f;
+        }
+
+        /// <summary>
+        /// `GetEffectBarRechargeTime` (`tf_weaponbase.h:629`) over each class's `InternalGetEffectBarRechargeTime`
+        /// (`tf_weapon_bat.h:91`, `tf_weapon_jar.h:59`, `:120`, `tf_weapon_lunchbox.h:113`, `tf_weapon_throwable.cpp:107-114`).
+        /// </summary>
+        private float EffectBarRechargeTime(SceneItem item)
+        {
+            float most = item.ClassName switch
+            {
+                "CTFBat_Wood" or "CTFBat_Giftwrap" => 10f,
+                "CTFJar" or "CTFJarMilk" => 20.1f,
+                "CTFCleaver" => 5.1f,
+                "CTFLunchBox_Drink" => 30f,
+                "CTFThrowable" => _owner.OnItem(_player, item, "throwable_recharge_time", 0f) is not 0f and float own ? own : 10f,
+                _ => 0f,
+            };
+            return _owner.OnItem(_player, item, "effectbar_recharge_rate", most);
+        }
+
+        /// <summary>`CTFPlayer::GetMaxAmmo`.</summary>
+        private int MaxAmmo(int ammoType) => TfAmmo.MaxAmmo(_player.Conditions, _player.PlayerClass, ammoType, _owner._scripts, OnPlayer);
 
         /// <summary>`CTFWeaponBase::NeedsReloadForAmmo1` (`:2154-2170`).</summary>
         private bool NeedsReloadForAmmo1(int clipSize1) =>
