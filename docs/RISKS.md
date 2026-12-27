@@ -37488,7 +37488,7 @@ Linear light of ours over TF2's, the median tile of a 16 by 9 grid without its t
 *Tested*: `LdrLightmapConformanceTests`, `LightmapAtlasStylesTests`, `HdrLumpChoiceConformanceTests`. Two maps are no census.
 
 **A wrong turn of a few hours, kept**: against TF2 on Direct3D 9 the containers, the dome and the trees outdoors were 4 to 23 percent too bright, and the supply room's pipes 11. That is this PC's NVIDIA driver, which adds ambient occlusion to TF2 (its setting read, 1); with
-`-vulkan` they are gone outdoors. The pipes were not looked at again.
+`-vulkan` they are gone, outdoors and at the pipes: the room at tick 1000 of `b945swing.dem` is 100.0 percent of TF2's light by the median of its tiles, and every tile over the pipes that the weapon does not cover within 4.
 
 *Left*: outdoors three tiles where a wall is seen through a chain-link fence are 18 to 33 percent darker than TF2's, HDR on or off. *Not known*: why; how a fence's alpha is tested far away is the first suspect.
 
@@ -51273,8 +51273,7 @@ TF2 does now, and a face lit again (a switched lamp, a rocket's light) renews it
 `Recompose_AStyleThatChanged_RewritesTheFacesTexelsAndReportsItsRectangle`, `Load_NoFile_LeavesPostProcessingAndHudAtTheEngineDefaults`.
 
 *Measured* against TF2 on Direct3D 9, HDR off, mean difference in levels: the ground there (0,420 to 1280,650) 1.48 without the filter, 0.26 with it, 0.21 with the border too; the wall at the right (1120,80 to 1280,370) 1.43, 1.60 and 0.96. The goldens of
-`cp_granary`, TF2's own pictures, stay inside their limit of 1.0: worst region 0.70 to 0.71 with HDR off, 0.68 both ways with HDR on. *Cost* in f12's fight, tick 45000, 15 s each, off on on off: the world's pass 0.253, 0.279, 0.275, 0.254 ms of the graphics
-card; the frame 9.90, 10.25, 9.86, 9.89 ms, so nothing that can be told from the spread.
+`cp_granary`, TF2's own pictures, stay inside their limit. It costs the world's pass 0.02 ms of the graphics card and the frame nothing that can be told from the spread (docs/measurements/2026-12-27-b1084-smooth-lightmaps.md).
 
 *Not the engine's*: two shipped materials, `tile/floor_tile_001a_reflect` and `_006a_reflect`, are `LightmappedReflective`, whose shader does not use the filter; ours draws them as any other.
 
