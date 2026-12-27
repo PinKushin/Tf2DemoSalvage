@@ -2263,7 +2263,7 @@ public sealed class ViewerSessionTests
         commands[commands.FindIndex(static command => command.Type == DemoCommandType.Packet)] = Core.Tests.SyntheticDemo.Packet(
             Core.Tests.SyntheticDemo.DefaultProtocol,
             0,
-            Core.Tests.SyntheticPlayer.ServerInfo(0.015f, playerSlot: 32) with { MapHash = Content.Bsp.BspMapChecksum.OfMap(map).Md5 });
+            Core.Tests.SyntheticPlayer.ServerInfo(0.015f, playerSlot: 32) with { MapHash = Content.Bsp.BspMapChecksum.OfMap(map).Md5, Skybox = "sky_a" });
         recorded = DemoWriter.Write(DemoHeader.Parse(recorded.AsSpan(0, DemoHeader.SizeBytes)), commands);
         await File.WriteAllBytesAsync(Path.Combine(_folder, "maps", "cp_process_final.bsp"), map).ConfigureAwait(false);
         string demo = await WriteDemoBesideTheMap("skies", recorded, 120).ConfigureAwait(false);

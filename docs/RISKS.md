@@ -51145,8 +51145,9 @@ itself (`$hdrcompressedtexture`, B461). The 33 `sky_*_hdr` materials TF2 ships b
 *Read* (published source): worldspawn's `skyname` sets that ConVar on the server (`server/world.cpp:417`), and so do the `skybox_swapper` entity and the `SetSkyboxTexture` script function in the middle of a match
 (`server/skyboxswapper.cpp:75`, `server/vscript_server.cpp:2182`). The ConVar is replicated, so a demo carries it. *Read here*: the viewer read the map's key at its load and never the ConVar, and drew no sky where TF2 falls back.
 
-**Fixed** (`SkySwitch`, `WorldPresenter.FollowSky`, `MapAssets.ReadSky`): asked before each frame is drawn. A demo that sent no `sv_skyname` keeps the map's own. *Not settled*: `svc_ServerInfo` carries a sky's name too, and TF2's client is recalled, not read, to put it into
-`sv_skyname` on connecting. The viewer reads that field and does not use it. *Interpolated* from the 17 demos below: the difference could matter only in a demo whose recorder hosted the game, which sends no `sv_skyname`.
+**Fixed** (`SkySwitch`, `WorldPresenter.FollowSky`, `MapAssets.ReadSky`): asked before each frame is drawn. **`svc_ServerInfo` names the sky first.** *Read* (the same build, *decompiled*): `CBaseClientState::ProcessServerInfo` (`0x18006ad70`), past its checks of
+protocol, player count, tick interval and map name, sets `sv_skyname` to the message's sky; a `net_SetConVar` comes after it and has the last word. So does `DemoHost`: a demo that sent no `sv_skyname` has the sky its server named there.
+Test: `RunFrame_AServerInfosSky_IsSvSkynameUntilAConVarSaysOther`.
 
 *Measured* with `skies` on 17 demos (15 committed, two matches of 2013 and 2021): 10 sent `sv_skyname` once, in the signon, and it is their map's own; the 7 first-person specimens, recorded by the player hosting the game, sent none, though 6 of them sent other ConVars. None of them changes it, so no specimen shows the difference; the rule is held by the tests alone. A name whose files will not read counts as missing: `sky_urb01` follows it, and the sky that is up stays only where that is missing too.
 **Ours on purpose:** a name with `..` or `:` in it is never read and counts as missing, where TF2 would resolve it. The name is a stranger's demo's, and it may choose a sky and not a file elsewhere on the disk. Tests: `SkySwitchConformanceTests`, `SkyReadTests`,
