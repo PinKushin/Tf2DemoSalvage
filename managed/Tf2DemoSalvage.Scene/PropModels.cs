@@ -2159,8 +2159,12 @@ public static class PropModels
             int group, int animation, float cycle, bool loops, StudioPoseWorkspace workspace, int slot)
         {
             (int frame, float fraction) = StudioSequences.FrameAt(cycle, FramesOfAnimation(group, animation), loops);
+            StudioRemap remap = RemapOf(group);
+            List<StudioBonePose> pose = StudioAnimation.PoseBetweenInto(Models[group], remap, animation, frame, fraction, workspace, slot);
 
-            return StudioAnimation.PoseBetweenInto(Models[group], RemapOf(group), animation, frame, fraction, workspace, slot);
+            // The end of `CalcAnimation` (`bone_setup.cpp:990-1022`, `:1134-1157`), so inside each corner of a grid (B1077).
+            return StudioLocalHierarchy.Apply(
+                Models[group], remap, animation, StudioSequences.PoseCycle(cycle, loops), (frame, fraction), pose, workspace);
         }
 
         /// <summary>An animation's IK rules, read once.</summary>

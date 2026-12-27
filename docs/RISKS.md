@@ -47913,7 +47913,16 @@ any group but NONE and PUSHAWAY (`gamerules.cpp:692-717`): 13 of cp_steel's door
 every piece is one. A piece of `COLLISION_GROUP_DEBRIS` under a mask with `CONTENTS_DEBRIS`: none in the eight demos. One hung from an attachment stands in its parent's own frame, and one of a translucent
 material in the normal mode stops the freeze panel's arrow: neither was counted.
 
-## B1074 — what a taunt holds in the other hand is not hung from that hand: an animation's local hierarchy is never applied (2026-12-27) — OPEN
+## B1077 — what a taunt holds in the other hand is not hung from that hand: an animation's local hierarchy is never applied (2026-12-27) — OPEN: built on `fix/b614-animation-rest`, never compiled
+
+(Filed as B1074 in commit `7da78a940`, a number another entry has.)
+
+**Built** (2026-12-27): `StudioLocalHierarchy.Apply`, called by `SkinnedModel.PoseAt` on each animation's sample, which is where `CalcAnimation` ends. All that TF2 does with the sample comes after it and so has it: a grid's blend, local layers,
+`SlerpBones` whichever way it lays the sequence (over, added, or in world space), the IK locks and rules. `LocalsInto` is the one way every skeleton samples: players, viewmodels, props, layers, fades and corpses.
+What differs from the design below: it is its own class; the chains are built beside it, as `BoneChain` is in an assembly it cannot see; `StudioRemap.Skeleton` gives the posed skeleton's parents, since a seed's are numbered in the included model.
+
+*Left out*: rows held in an `.ani` block (none of the 49); the bone mask (every bone is sampled here); rows of an animation with no track (its sample is empty, B650). A model with no includes whose row names -1 reads TF2's bone flags before their
+start (`:1149`): taken as the model itself, as a model with includes takes it.
 
 Found by the census for B617 and B627. `StudioAnimation.Unimplemented` has counted it since finding 30, which looked at one viewmodel's idle, found none there and let it be.
 
@@ -47927,21 +47936,60 @@ frame, and the bone's track in that parent's space). `CalcAnimation` and `CalcVi
 - **At a weight of exactly 1** it replaces the bone. Between, the rotation slerps toward it by the weight, but the position is `Lerp( weight, p1, pos[iBone] )`, whose arguments run the other way: it starts at the new
   place and goes back to the old one as the weight grows. Valve's own, to be kept.
 
-*Measured* 2026-12-27 in `tf2_misc`: 49 animations of 17 models have one, each played by a sequence of its model. Among them:
+*Measured* 2026-12-27 in `tf2_misc`: 49 animations of 17 models have one, each played by a sequence of its model. The weapon or taunt is from the game's own words, `scripts/talker/tf.txt` and `items_game.txt` (*read*), but where marked *inferred*, from the name alone.
+A name with `layer_` is the autolayer of the sequence without it.
 
-- **the scattergun's reload loop in first person** (`c_scout_animations`, `sg_reload_loop`: `weapon_bone` and `weapon_bone_1` from the left hand, the whole loop);
-- weapon taunts of the scout, pyro and sniper, and MvM bots' (`weapon_bone` from the other hand);
-- the soldier's coffee and yeti punch, the demoman's nuke and woohoo, the spy's headbutt and buy-a-life, the engineer's banjo and Texas support, the spy's tango;
-- the skeletons' swings with the head in the hand (`bip_head` from `bip_hand_L`).
+| model | animation | what it is | the bone, its new parent | when, in the cycle |
+|---|---|---|---|---|
+| `c_scout_animations` | `sg_reload_loop` | **the scattergun's reload in first person**, each shell | `weapon_bone`, `weapon_bone_1`: left hand | all of it |
+| `scout_animations` | `layer_taunt01` | the taunt with a Scattergun | `weapon_bone`: left hand | 0 to 1, full 0.06 to 0.89 |
+| | `layer_taunt01_Alt` | the taunt with a Force-A-Nature | the same | full 0.06 to 0.94 |
+| | `layer_taunt_chicken` | Deep Fried Desire (*inferred*) | `weapon_bone` and three more: the model | 0 to 0.98 |
+| `pyro_animations` | `layer_taunt01` | the taunt with a flamethrower | `weapon_bone`: left hand | full 0.07 to 0.93 |
+| | `layer_taunt03` | the taunt with a melee weapon | the same | full 0.10 to 0.90 |
+| `sniper_animations` | `layer_taunt04` | the Huntsman's | `weapon_bone` and three more: left hand | 0 to 0.78 |
+| `soldier_animations` | `layer_taunt_coffee` | Fresh Brewed Victory | `effect_hand_L`: `bip_toe_L` | 0.23 to 1 |
+| | `taunt_yetipunch` | Yeti Punch | `prop_bone_1`: `bip_toe_R` | all |
+| `demo_animations` | `layer_taunt_nuke` | Spent Well Spirits | `weapon_bone`, `_L`, `_1`: the model | 0.51 to 1 |
+| | `layer_taunt_woohoo` | Oblooterated | `effect_hand_L` and three weapon bones: the model | all |
+| `heavy_animations` | `selectionMenu_Anim01`, `selectionMenu_Idle` | the class menu's (*inferred*) | `weapon_bone`: left hand | all |
+| | `competitive_winnerstate_idle` | the match summary's (*inferred*) | the same | all |
+| `spy_animations` | `layer_taunt_headbutt_success` | Skullcracker | `prp_cig`: the model | 0.29 to 1 |
+| | `layer_taunt_buy_a_life` | Buy A Life | `weapon_bone_1` to `_3`: the model | 0.53 to 0.79 |
+| `engineer_workshop_animations` | `taunt_bumpkins_banjo`, `layer_taunt_bumpkins_banjo`, `…_fastloop`, `…_slowloop`, `layer_…_outro` | The Dueling Banjo | `prop_bone`, `_1`, `_2`: left foot | all |
+| | `layer_taunt_tex_support`, `…_loop`, `…_a1`, `…_a2`, `…_outro` | Tex Support | `weapon_bone`: `prop_bone_6` | all |
+| | `taunt_tex_support`, `…_a1`, `…_a2`, `…_outro` | the same | the same | 0 to 0: never |
+| `spy_workshop_animations` | `layer_taunt_tuefort_tango`, `taunt_tuefort_tango_intro`, `…_a1`, `…_a2`, `…_outro` | Tuefort Tango | `weapon_bone` and three more: `prop_bone` | all |
+| `pyro_workshop_animations` | `layer_taunt_sear_you_later` | Sear You Later | `weapon_bone_L`: `weapon_bone` | all |
+| `bot_scout_animations` | `taunt01` to `taunt05` | an MvM scout's | `weapon_bone`: left hand (01, 02), right (03 to 05) | full 0.05 to 0.85 |
+| `bot_pyro_animations` | `layer_taunt01`, `layer_taunt03` | an MvM pyro's | `weapon_bone`: left hand | full 0.07 to 0.93, 0.09 to 0.85 |
+| `bot_pyro_boss_animations` | `layer_taunt01` | a giant's | the same | full 0.07 to 0.93 |
+| `merasmus_animations` | `layer_taunt04` | nothing known plays it | as the sniper's | 0 to 0.78 |
+| `skeleton_sniper_animations` | `MELEE_swing3` | a skeleton's swing, his head in his hand | `bip_head`: left hand | full 0.07 to 0.99 |
+| `skeleton_sniper_boss_animations` | `MELEE_swing5` to `MELEE_swing7` | the giant one's | the same | full 0.10 to 0.93, 0.21 to 0.79, 0.21 to 1.17 |
 
-*Read*: nothing under `managed/` applies one. **How far off it is on screen is not measured.** The bone still has its ordinary track, which may well put it in the same place at each whole frame (*inferred*); then what is missing is the
+*Read*: nothing under `managed/` applied one. **How far off it is on screen is not measured.** The bone still has its ordinary track, which may well put it in the same place at each whole frame (*inferred*); then what is missing is the
 hold between frames and through a blend, a weapon sliding in the hand, and not a weapon elsewhere.
 
-*To build it*: read the rows beside the tracks in `StudioAnimation` (48 bytes each; from the animation, or from its block where it has one); the track is a compressed IK error's, which `StudioIkRules.Error` already decodes; `BoneChain`
+*The design it was built from*: read the rows beside the tracks in `StudioAnimation` (48 bytes each; from the animation, or from its block where it has one); the track is a compressed IK error's, which `StudioIkRules.Error` already decodes; `BoneChain`
 builds the two chains. It goes in `PoseBetweenInto`, after the tracks and before the grid's blend, in the posed skeleton's numbering (`StudioRemap.Tracks`), and needs the cycle, which that method is not handed today.
 Rows are per animation, so an animation without any pays one test.
 
-*To check*: a synthetic animation with one row, at a weight of 1, on the ramp and outside it; then the reload loop in first person and the scout's `taunt01`, beside TF2.
+*To check, by building*:
+
+- `LocalHierarchyConformanceTests` (Content): before, at each point of both ramps, full, after; an end past one; the model as the parent; a second row on the first's bone; an included model of another order; a broken file.
+- `LocalHierarchyWiringTests` (Scene), through `SkinnedModel.NewSkeleton`, which the drawing uses: the main sequence, a grid, a layer half in, an added layer, a cycle out of range. Each goes red with the call in `PoseAt` out.
+- `IkRuleConformanceTests`, since `StudioIkRules.Error` gave its body to `Decompressed`; `FramePairDifferentialTests`, `RemappedPoseConformanceTests` and `GridCornerFrameConformanceTests`, which must not move; `StudioStructTests`, for the
+  new offset, 76. The golden pictures: only a frame with one of the 49 may change.
+- *Not covered by a test*: a `STUDIO_WORLD` layer, which takes the same sample.
+
+*To film, beside TF2*. No demo was played for this list; what is marked *named* is by its file's name alone.
+
+1. **The scattergun's reload, first person**: `tools/corpus/local/20130518_0313_cp_granary_blu_blu.dem`, recorded by a scout (`docs/measurements/2026-12-26-hands-by-date.md`, *measured*). Look for `weapon_bone` between the shells: the gun should lie still in the
+   left hand. Find the tick by the recorder's viewmodel's sequence being `sg_reload_loop`. With today's list of animations: `scout_5k__55700_and_6k_68500_snakewater.dem` (*named*), about ticks 55700 and 68500, five and six kills with reloads among them.
+2. **A taunt**: none of the demos at hand is known to hold one of these. The surest is a specimen made as `b1042_soldier_taunt_2fort_pov.dem` was: a scout with the stock Scattergun taunts, which is `layer_taunt01` with no item needed; then a pyro with the stock
+   flamethrower. The taunt camera shows it in the recorder's own view.
+3. **Without a specimen**: a probe over the matches for a player whose sequence or layer is one in the table.
 
 ## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
 
