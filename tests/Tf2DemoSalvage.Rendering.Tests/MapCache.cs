@@ -76,6 +76,15 @@ internal static class MapCache
         Justification = "Holding it is the purpose: the strong reference keeps the weak cache's entry alive.")]
     private static MapAssets? _default;
 
+    /// <summary>
+    /// The levels loaded last, kept alive for the next test that asks: `cp_process_f12` was loaded 7 times in one run and the default level with the
+    /// effects' sprites 5 (2026-12-26), each as the only test holding it ended.
+    /// </summary>
+    private static readonly ConcurrentQueue<MapAssets> Recent = new();
+
+    /// <summary>How many <see cref="Recent"/> keeps: up to a gigabyte each.</summary>
+    private const int MostRecent = 4;
+
     /// <summary>A cached load: the assets, and everything the load said while producing them.</summary>
     /// <param name="Assets">The map, shared with every other caller asking the same thing.</param>
     /// <param name="Log">Every line the load wrote, with the area that wrote it.</param>
@@ -188,6 +197,15 @@ internal static class MapCache
                     particleSystemsUsed: ["rockettrail", "pyro_blast", "new_flame"],
                     loggers: log,
                     decalMaterials: decalMaterials);
+
+                // Every test's own device takes them from here, and no longer each from the map's file.
+                made.HoldImages();
+                Recent.Enqueue(made);
+
+                while (Recent.Count > MostRecent)
+                {
+                    Recent.TryDequeue(out _);
+                }
 
                 Logs.AddOrUpdate(made, log);
 

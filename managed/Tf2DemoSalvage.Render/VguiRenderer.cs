@@ -689,31 +689,8 @@ internal sealed unsafe class VguiRenderer : IDisposable
         _vertexCapacity = capacity;
     }
 
-    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entryPoint, string profile)
-    {
-        ComPtr<ID3D10Blob> bytecode = default;
-        ComPtr<ID3D10Blob> errors = default;
-        byte[] source = System.Text.Encoding.ASCII.GetBytes(ShaderSource);
-
-        fixed (byte* text = source)
-        {
-            int result = compiler.Compile(
-                text, (nuint)source.Length, (byte*)null, null, ref Unsafe.NullRef<ID3DInclude>(), entryPoint, profile, 0, 0, ref bytecode, ref errors);
-
-            if (result < 0)
-            {
-                string message = errors.Handle is not null
-                    ? SilkMarshal.PtrToString((nint)errors.GetBufferPointer()) ?? "no detail"
-                    : "no detail";
-
-                errors.Dispose();
-                throw new InvalidOperationException($"Compiling {entryPoint} ({profile}) failed: {message}");
-            }
-        }
-
-        errors.Dispose();
-        return bytecode;
-    }
+    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entryPoint, string profile) =>
+        ShaderBytecode.Of(compiler, ShaderSource, entryPoint, profile);
 
     /// <inheritdoc/>
     public void Dispose()

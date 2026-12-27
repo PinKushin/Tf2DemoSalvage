@@ -350,45 +350,8 @@ public sealed unsafe class WorldLineRenderer : IDisposable
     }
 
     /// <summary>Compiles one entry point out of <see cref="ShaderSource"/>.</summary>
-    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entryPoint, string profile)
-    {
-        ComPtr<ID3D10Blob> bytecode = default;
-        ComPtr<ID3D10Blob> errors = default;
-
-        byte[] source = System.Text.Encoding.ASCII.GetBytes(ShaderSource);
-
-        fixed (byte* text = source)
-        {
-            int result = compiler.Compile(
-                text,
-                (nuint)source.Length,
-                (byte*)null,
-                null,
-                ref Unsafe.NullRef<ID3DInclude>(),
-                entryPoint,
-                profile,
-                0,
-                0,
-                ref bytecode,
-                ref errors);
-
-            if (result < 0)
-            {
-                string message = errors.Handle is null
-                    ? "unknown"
-                    : SilkMarshal.PtrToString((nint)errors.GetBufferPointer()) ?? "unknown";
-
-                errors.Dispose();
-
-                throw new InvalidOperationException(
-                    $"compiling the world line {entryPoint} shader: {message}");
-            }
-        }
-
-        errors.Dispose();
-
-        return bytecode;
-    }
+    private static ComPtr<ID3D10Blob> Compile(D3DCompiler compiler, string entryPoint, string profile) =>
+        ShaderBytecode.Of(compiler, ShaderSource, entryPoint, profile);
 
     /// <summary>Grows the vertex buffer to hold at least this many vertices.</summary>
     private void EnsureCapacity(ComPtr<ID3D11Device> device, int vertexCount)

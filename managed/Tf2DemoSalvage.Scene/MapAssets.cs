@@ -1451,8 +1451,51 @@ public sealed class MapAssets
     /// <summary><see cref="ReleaseUploaded"/>, under the late load's gate.</summary>
     private void ReleaseUnderGate()
     {
-        static MapTexture? Bare(MapTexture? texture) =>
-            texture is { } present ? present with { Image = TextureImage.None } : null;
+        EachImage(static _ => TextureImage.None);
+
+        // The table and the animated frames a later model appends to hold the same images (D283 group D); the device has
+        // them too, and a later load uploads only a file not already in AnimatedDetails.
+        Table?.ReleaseImages();
+
+        if (LiveAnimatedDetails is { } live)
+        {
+            foreach (string key in live.Keys)
+            {
+                live[key] = [.. live[key].Select(static frame => frame with { Image = TextureImage.None })];
+            }
+        }
+
+        Released = true;
+    }
+
+    /// <summary>
+    /// Reads every image from its file now and keeps it, where an upload reads each as the device takes it and lets it go (B968). For the render
+    /// tests, which give one level to many devices: each read all of them anew, one device at a time.
+    /// </summary>
+    internal void HoldImages()
+    {
+        lock (_lateGate)
+        {
+            EachImage(static image =>
+            {
+                try
+                {
+                    return image.Loaded();
+                }
+                catch (InvalidDataException)
+                {
+                    // Left in its file, for the upload to answer as it does.
+                    return image;
+                }
+            });
+        }
+    }
+
+    /// <summary>Puts another image in the place of each the lists hold, under the late load's gate.</summary>
+    private void EachImage(Func<TextureImage, TextureImage> of)
+    {
+        MapTexture? Bare(MapTexture? texture) =>
+            texture is { } present ? present with { Image = of(present.Image) } : null;
 
         Textures = [.. Textures.Select(Bare)];
         BlendTextures = [.. BlendTextures.Select(Bare)];
@@ -1467,19 +1510,6 @@ public sealed class MapAssets
         Cubemaps = [.. Cubemaps.Select(cubemap => cubemap is { } present
             ? present with { Faces = [.. present.Faces.Select(face => Bare(face)!.Value)] }
             : (MapCubemap?)null)];
-
-        // The table and the animated frames a later model appends to hold the same images (D283 group D); the device has
-        // them too, and a later load uploads only a file not already in AnimatedDetails.
-        Table?.ReleaseImages();
-
-        if (LiveAnimatedDetails is { } live)
-        {
-            foreach (string key in live.Keys)
-            {
-                live[key] = [.. live[key].Select(frame => Bare(frame)!.Value)];
-            }
-        }
-        Released = true;
     }
 
     /// <summary>The baked reflection for each material, null for those without one.</summary>
