@@ -67,21 +67,39 @@ internal sealed class SpeakerStream : IDisposable
     /// <returns>The stream, or null when no device could be opened.</returns>
     public static SpeakerStream? TryCreate(ILogger log)
     {
-        if (OpenAlSpeaker.TryOpen(log) is not { } device)
+        OpenAlSpeaker? device = OpenAlSpeaker.TryOpen(log);
+
+        try
         {
-            return null;
+            if (device is null)
+            {
+                return null;
+            }
+
+            SpeakerStream stream = new(device, log, TimeProvider.System);
+
+            // The stream's to close from here on.
+            device = null;
+            stream.LookAfterIt();
+            return stream;
         }
-
-        SpeakerStream stream = new(device, log, TimeProvider.System);
-
-        // ponytail: a library that cannot move its device leaves it where it was opened. The one that ships can (OpenAL Soft 1.23.1); for
-        // another, this would open a new one and take its place.
-        if (device.CanReopen)
+        finally
         {
-            stream._timer = new Timer(static of => ((SpeakerStream)of!).Look(), stream, LookEvery, Timeout.Infinite);
+            device?.Dispose();
         }
+    }
 
-        return stream;
+    /// <summary>Starts looking at the device, once a second.</summary>
+    /// <remarks>
+    /// ponytail: a library that cannot move its device leaves it where it was opened. The one that ships can (OpenAL Soft 1.23.1); for
+    /// another, this would open a new one and take its place.
+    /// </remarks>
+    private void LookAfterIt()
+    {
+        if (_device.CanReopen)
+        {
+            _timer = new Timer(static of => ((SpeakerStream)of!).Look(), this, LookEvery, Timeout.Infinite);
+        }
     }
 
     /// <summary>One turn of the timer's: a look, and the next one after it however long it took.</summary>

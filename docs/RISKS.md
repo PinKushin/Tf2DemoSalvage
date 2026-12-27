@@ -51799,7 +51799,7 @@ throughout, below where the runtime turns to full collections. No full collectio
 
 ## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — WRITTEN, not built (branch `fix/b1028-sound-places`)
 
-**Now** how far a voice is kept behind the paint is one number (`AudioOutput.VoiceWait`): none in a movie, a block on the speaker, five with the paint's
+**Now** how far a voice is kept behind the paint is one number (`AudioOutput.WaitNow`): none in a movie, a block on the speaker, five with the paint's
 thread. When it changes, as a movie begins or ends or `snd_mix_async` turns, every voice that speaks is brought to it (`MoveVoices`).
 The milliseconds here are *arithmetic*, blocks of 512 at 44,100, and none was measured.
 - *Less*, a movie's start or the thread's end: its source is moved on by the difference, 58 ms with the thread and 12 without. That much of his speech is not in

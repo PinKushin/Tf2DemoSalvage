@@ -254,7 +254,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     {
         _speaker = speaker;
         _log = log;
-        _voiceWait = VoiceWait;
+        _voiceWait = WaitNow();
     }
 
     /// <summary>Opens the default output, or answers null when there is none.</summary>

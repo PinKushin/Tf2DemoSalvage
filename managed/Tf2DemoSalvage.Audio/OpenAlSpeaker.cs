@@ -73,7 +73,7 @@ internal sealed unsafe class OpenAlSpeaker : ISpeakerDevice
 
         if (alc.IsExtensionPresent(device, "ALC_SOFT_reopen_device"))
         {
-            _reopen = (delegate* unmanaged[Cdecl]<Device*, byte*, int*, byte>)(void*)alc.GetProcAddress(device, "alcReopenDeviceSOFT");
+            _reopen = (delegate* unmanaged[Cdecl]<Device*, byte*, int*, byte>)alc.GetProcAddress(device, "alcReopenDeviceSOFT");
         }
 
         // At the listener, where every distance model OpenAL has gives 1: the mix is finished before it gets here (D80).
@@ -187,14 +187,14 @@ internal sealed unsafe class OpenAlSpeaker : ISpeakerDevice
     {
         get
         {
-            int connected = 1;
-
-            if (_tellsLoss)
+            if (!_tellsLoss)
             {
-                _alc.GetContextProperty(_device, (GetContextInteger)ConnectedProperty, 1, &connected);
+                return true;
             }
 
-            return connected != 0;
+            int* connected = stackalloc int[1];
+            _alc.GetContextProperty(_device, (GetContextInteger)ConnectedProperty, 1, connected);
+            return *connected != 0;
         }
     }
 

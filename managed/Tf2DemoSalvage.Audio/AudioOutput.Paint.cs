@@ -80,18 +80,26 @@ public sealed partial class AudioOutput
     /// gap. One clock for both would need the voice presenter to ask this sink what it is about to paint. With the paint's own thread, four
     /// more: it can have the queue full, thirteen blocks, where the reader keeps nine ahead. None in a movie, which paints what it asks for.
     /// </remarks>
-    private int VoiceWait => _speaker is null || Recording ? 0 : SoundPaint.BufferSamples * (Painting.Apart ? 5 : 1);
+    private int WaitNow()
+    {
+        if (_speaker is null || Recording)
+        {
+            return 0;
+        }
 
-    /// <summary><see cref="VoiceWait"/> as every voice that speaks now has it.</summary>
+        return SoundPaint.BufferSamples * (Painting.Apart ? 5 : 1);
+    }
+
+    /// <summary><see cref="WaitNow"/> as every voice that speaks now has it.</summary>
     private int _voiceWait;
 
     /// <summary>
-    /// Brings the voices that are speaking to <see cref="VoiceWait"/> where it has changed (B1058): less, and each is moved on by the
+    /// Brings the voices that are speaking to <see cref="WaitNow"/> where it has changed (B1058): less, and each is moved on by the
     /// difference, which nobody hears; more, and each waits that long once, as what it has read is all it has.
     /// </summary>
     private void MoveVoices()
     {
-        int more = VoiceWait - _voiceWait;
+        int more = WaitNow() - _voiceWait;
         _voiceWait += more;
 
         if (more == 0)

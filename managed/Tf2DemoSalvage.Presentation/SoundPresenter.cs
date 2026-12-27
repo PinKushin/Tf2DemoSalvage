@@ -1123,8 +1123,11 @@ public sealed partial class SoundPresenter(
     }
 
     /// <summary>One of the view's sounds with what its deck deals it now (<see cref="ScriptWaveDeck.Dealt"/>); as it is with no catalog.</summary>
-    private SceneSound? Dealt(SceneSound sound) =>
-        Scripts is { } scripts ? (sound.AudibleWithin > 0f ? _impacts : _deck).Dealt(sound, scripts.Entries) : sound;
+    private SceneSound? Dealt(SceneSound sound)
+    {
+        ScriptWaveDeck deck = sound.AudibleWithin > 0f ? _impacts : _deck;
+        return Scripts is { } scripts ? deck.Dealt(sound, scripts.Entries) : sound;
+    }
 
     /// <summary>
     /// The wave flags of the scripts only `ImpactCallback` plays, a surface's `bulletimpact` and `Bounce.Shrapnel`, which only a view near
