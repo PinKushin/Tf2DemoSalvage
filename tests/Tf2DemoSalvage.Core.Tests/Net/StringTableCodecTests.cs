@@ -662,8 +662,8 @@ public sealed class StringTableCodecTests
     {
         // Create's twin of the update-side truncation test: one declared entry, zero body
         // bits. The length prefix already advanced the outer reader, so the failure is
-        // reported on the message rather than thrown - and the report says exactly where the
-        // bits ran out.
+        // reported on the message rather than thrown - and the report says what was claimed and
+        // what there was.
         BitWriter writer = new BitWriter().Message(NetMessageType.CreateStringTable);
         writer.String("broken").Write(64, 16);
         writer.Write(1, TableBuilder.BitsFor(64) + 1);  // one entry claimed...
@@ -682,7 +682,7 @@ public sealed class StringTableCodecTests
         // consumer that saw this flag set would blame compression for a truncation.
         message.IsCompressed.ShouldBeFalse();
         message.UndecodedReason.ShouldBe(
-            "entry decode failed: Requested 1 bits at bit offset 0, but only 0 bits remain.");
+            "entry decode failed: string table declares 1 items needing at least 3 bits, but only 0 remain. The stream is corrupt or misaligned.");
     }
 
     [Test]
@@ -763,7 +763,19 @@ public sealed class StringTableCodecTests
             .ShouldBe(["a", "A", "b", "b", "c", string.Empty, "d"]);
     }
 
-    /// <summary>The route every reader of a demo takes hands a `dem_stringtables` block's names to the state (B1087).</summary>
+    /// <summary>Two names of bytes that are no UTF-8 read alike here and are two to the engine, so neither is refused.</summary>
+    [Test]
+    public void Take_TwoNamesThatOnlyReadAlike_AreBothTaken()
+    {
+        StringTableNames names = new(4);
+        names.Take(0, "\uFFFD.wav");
+        names.Take(1, "\uFFFD.wav");
+        names.Take(2, "after.wav");
+
+        names.Take(2, null).ShouldBe("after.wav");
+    }
+
+    /// <summary>The route the viewer reads a demo by hands a `dem_stringtables` block's names to the state (B1087).</summary>
     [Test]
     public void MessagesOf_AStringTablesBlock_GivesTheStateItsNames()
     {

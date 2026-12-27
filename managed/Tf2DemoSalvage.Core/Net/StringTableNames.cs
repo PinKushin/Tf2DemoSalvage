@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 
 namespace Tf2DemoSalvage.Core.Net;
 
@@ -59,7 +60,7 @@ internal sealed class StringTableNames
     /// <returns>The name.</returns>
     public string Take(int index, string? text)
     {
-        // Below zero only in a text edited by hand, which must be refused by its writer and not by this list.
+        // Below zero only in a text edited by hand.
         if (index >= 0 && index < _names.Count)
         {
             return _names[index];
@@ -67,7 +68,8 @@ internal sealed class StringTableNames
 
         string name = text ?? string.Empty;
 
-        if (_names.Count < _capacity && _known.Add(name))
+        // A name with a letter outside ASCII is never taken for a repeat: how the engine folds one was not read, and bytes that are no UTF-8 all read alike here.
+        if (_names.Count < _capacity && (!Ascii.IsValid(name) || _known.Add(name)))
         {
             _names.Add(name);
         }

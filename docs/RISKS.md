@@ -47937,7 +47937,7 @@ wrong turns: `docs/findings/128-an-unsent-name-is-still-remembered.md`.
 **Fix**: `StringTableHistory`, one for the reader and the writer, and `NetDecodeState` keeps each table's names. *Tested*:
 `Update_AfterAnEntryWithItsUserDataAlone_BeginsNamesWithTheRightOnes`, `Take_NamesTheTableRefuses_AddNone`, `MessagesOf_AStringTablesBlock_GivesTheStateItsNames`, `StringTableAssemblyDemoTests` for the text form, and on z1800
 `MessagesOf_TheModelsZ1800AddsAsItPlays_AreWholePaths`.
-*Not carried*: a demo that signs on twice. The tables of the first are kept, and an update of the second would find those; no such demo is known, and what clears them in the engine was not read. Fourteen reads in ten probes and tools still walk packets
+*Not carried*: a demo that signs on twice. The tables of the first are kept, and an update of the second would find those; no such demo is known, and what clears them in the engine was not read. Fifteen reads in ten files of `tools/` still walk packets
 without the `dem_stringtables` block, so their names of a recording begun mid-match may lack their beginning.
 *Not looked at or listened to*: the hats and the sounds that have their files back.
 

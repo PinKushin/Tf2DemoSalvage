@@ -496,12 +496,11 @@ public static class DemoAssembly
         }
     }
 
-    /// <summary>Writes bits as they are, and assembles the line into <paramref name="check"/>, which so knows what the compiler will.</summary>
+    /// <summary>Writes bits as they are, and reads them into <paramref name="check"/> as <see cref="MessageAssembly.Assemble"/> reads such a line, so it knows what the compiler will.</summary>
     private static void WriteRaw(TextWriter writer, byte[] bits, int bitCount, string label, NetDecodeState check)
     {
-        string line = MessageAssembly.WriteRaw(bits, bitCount, label);
-        writer.WriteLine("  " + line);
-        MessageAssembly.Assemble(line, static () => null, new BitWriter(), check);
+        writer.WriteLine("  " + MessageAssembly.WriteRaw(bits, bitCount, label));
+        _ = NetMessageReader.Read(bits, check);
     }
 
     /// <summary>

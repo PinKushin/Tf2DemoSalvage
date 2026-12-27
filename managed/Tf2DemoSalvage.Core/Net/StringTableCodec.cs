@@ -109,6 +109,9 @@ internal static class StringTableCodec
 
         try
         {
+            // An entry is three flags at the least. The count can come from a text edited by hand, so nothing is made for one the body cannot hold.
+            WireBounds.EnsureCountFits("string table", wire.EntryCount, 3, body.Length * 8);
+
             BitReader bodyReader = new(body);
             IReadOnlyList<StringTableEntry> entries = ReadEntries(
                 ref bodyReader,
@@ -126,7 +129,7 @@ internal static class StringTableCodec
             // The table's own bits ran out or made no sense. Reported rather than thrown,
             // because the outer stream is still intact and worth continuing.
             return new CreateStringTableMessage(
-                name, maxEntries, [], false, $"entry decode failed: {exception.Message}", wire);
+                name, maxEntries, [], compressed, $"entry decode failed: {exception.Message}", wire);
         }
     }
 

@@ -182,7 +182,7 @@ public static class StringTableAssembly
 
         // The capacity comes from the create message, exactly as it does when reading: an entry
         // index is sized from it, and an update does not carry it.
-        // The names are a copy, so a message that is then refused leaves the table as a mark of the state has it.
+        // The names are a copy, so that `NetDecodeState.RestoreStringTables` can undo a message that is then declined.
         int? userDataBits = state.StringTableUserDataBits(tableId);
         StringTableNames names = new(state.StringTableEntryNames(tableId));
         (byte[] body, int written) = StringTableCodec.WriteEntries(

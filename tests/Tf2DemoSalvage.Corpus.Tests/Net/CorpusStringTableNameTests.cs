@@ -12,7 +12,7 @@ namespace Tf2DemoSalvage.Core.Tests.Net;
 public sealed class CorpusStringTableNameTests
 {
     /// <summary>
-    /// Each model z1800 loads while it plays is a whole path. Three were not: `player/items/all_class/yeti_park_cap_Scout.mdl`,
+    /// Each name z1800's updates add to `DynamicModels` is a whole path. Three were not: `player/items/all_class/yeti_park_cap_Scout.mdl`,
     /// `eti_park_cap_Engineer.mdl` and `all_class/dueling_medal.mdl`.
     /// </summary>
     [Test]

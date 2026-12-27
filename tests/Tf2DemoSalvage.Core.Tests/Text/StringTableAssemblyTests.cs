@@ -174,6 +174,18 @@ public sealed class StringTableAssemblyTests
         read.Wire.EntryCount.ShouldBe(9);
     }
 
+    /// <summary>A count no body could hold, as a text edited by hand may state, makes a table without entries and no list of that size.</summary>
+    [TestCase("-1")]
+    [TestCase("2000000000")]
+    public void BuildCreate_FromAPayloadWithAnImpossibleCount_HasNoEntries(string count)
+    {
+        CreateStringTableMessage carried = Create("models", [Entry(0, "a"), Entry(1, "b")]) with { UndecodedReason = "compressed" };
+        string line = StringTableAssembly.WriteCreate(carried).ShouldNotBeNull().ShouldHaveSingleItem();
+
+        StringTableAssembly.BuildCreate(Tokenize(line.Replace("count=2", $"count={count}", StringComparison.Ordinal)), static () => null)
+            .IsDecoded.ShouldBeFalse();
+    }
+
     /// <summary>A table carried as bits still tells its names (B1087): a later update may begin one with them, and a signon's big tables are carried so.</summary>
     [Test]
     public void BuildCreate_FromAPayload_KnowsItsNames()
