@@ -1,6 +1,6 @@
-# Tf2DemoSalvage 0.1.0-beta.74
+# Tf2DemoSalvage 0.1.0-beta.75
 
-## Changes after 0.1.0-beta.74, not released yet
+## Changes in 0.1.0-beta.75
 
 **What was compared with TF2 and what was not.** One spawn room, one shot in a closed room and one fight were set beside TF2's own films of the same demos. Underwater sound, open places and the echoes a map asks for by name were not, and nobody has listened to any of it yet.
 

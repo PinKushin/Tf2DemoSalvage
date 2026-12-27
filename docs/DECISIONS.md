@@ -12710,6 +12710,9 @@ the rewrite bugs and release"*, *"a video export to raw ... so video editors can
 3. Video export, raw, for a video editor. The one feature D277 lets past playback's parity.
 4. Bugs, with a release at least every week and at most one a day. D206's release per user-visible merge gives way to that.
 
+**Addendum, 2026-12-27, owner-voiced**: with beta.75 one test run from going out, the owner asked whether more bugs could be fixed first, and then: *"releases dont need to be rushed if we can quickly
+put more in them"*. A fix that is nearly done goes into the release being made, at the cost of one more full run; one that needs long work waits. The week still holds.
+
 ## D298 — frame speed is measured against TF2, and a small drop does not hold a release (2026-12-24)
 
 **The owner, 2026-12-24**, asked whether a small frame-rate gap to beta.71 still blocks beta.72: *"i wont block on a small fps drop,
