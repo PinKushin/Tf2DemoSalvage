@@ -8,8 +8,8 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// `builtin_initializers.obj` and `builtin_particle_ops.obj` (B984).
 /// </summary>
 /// <remarks>
-/// Each is <see cref="RemapScalar.Target"/>'s clamped line, with an alpha's output bounds clamped to 0..1, and each skips a field the
-/// store does not hold: 16, `ALPHA2`, is one, which 26 of these name. A renderer draws `ALPHA` × `ALPHA2` (`s_GenerateData`), so those are drawn without it here: B1033.
+/// Each is <see cref="RemapScalar.Target"/>'s clamped line, with an alpha's output bounds clamped to 0..1, `ALPHA2`'s too (B1040), and each
+/// skips a field the store does not hold.
 ///
 /// *Not built*: "ensure line of sight" and a "local space CP", which no shipped system sets.
 /// </remarks>

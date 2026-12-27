@@ -174,6 +174,9 @@ public sealed class ClientEntity
     /// <summary>Where this entity's `FireEvent` goes: its list's <see cref="ClientEntityList.FiredEvents"/>.</summary>
     internal List<(ClientEntity Entity, StudioEvent Event)> Fired { get; init; } = [];
 
+    /// <summary>The list it is on, whose particles its visibility starts and stops; null for a piece, which is on none.</summary>
+    internal ClientEntityList? List { get; init; }
+
     /// <summary>
     /// `RunGestureSlotAnimEventsToCompletion` (`multiplayer_animstate.cpp:485-521`): the client events of a gesture's sequence
     /// past its previous cycle and up to its cycle. A sequence out of range is sequence 0 (`CStudioHdr::pSeqdesc`,
@@ -1081,7 +1084,12 @@ public sealed class ClientEntity
     /// <summary>A flamethrower's `m_iActiveFlames` and `m_iDamagingFlames`, sent to its owner alone.</summary>
     public (int Active, int Damaging) Flames { get; internal set; }
 
-    /// <summary>A flamethrower's `m_bHasHalloweenSpell`, sent to its owner alone.</summary>
+    /// <summary>What a weapon gives off now and then in the local player's hands, set on creation; null for a class with no such think (B1073).</summary>
+    public ClientWeaponSparks? Sparks { get; internal set; }
+
+    /// <summary>
+    /// A flamethrower's `m_bHasHalloweenSpell`: sent to its owner alone, and worked out for everyone's by <see cref="ClientEntityList.RecalculateHolidays"/>.
+    /// </summary>
     public bool HalloweenFlame { get; internal set; }
 
     /// <summary>A player's `m_Shared.m_flRageMeter`, 0 to 100, sent to him alone.</summary>
@@ -1143,8 +1151,20 @@ public sealed class ClientEntity
     /// <summary>What the projectile's tables send that its trail is chosen by (B1025).</summary>
     public ProjectileSent Shot { get; internal set; }
 
+    /// <summary>What it keeps of its model's own effects (B1026).</summary>
+    internal ModelEffectsState ModelEffects { get; set; }
+
+    /// <summary>
+    /// The attachments an effect its class or its model started on it follows, one-based, empty for one at its origin; null for no such effect. Where they are is kept,
+    /// as a projectile's place is, for the particles that outlive it and for a seek (B1026).
+    /// </summary>
+    public IReadOnlyList<int>? EffectPoints { get; internal set; }
+
     /// <summary>The particles its class started on it; null for no projectile (B1025).</summary>
     internal ProjectileTrails? Trails { get; set; }
+
+    /// <summary>An Engineer building's smoke and fire; null for anything else (B1043).</summary>
+    public ClientBuilding? Building { get; internal set; }
 
     /// <summary>A sentry gun's `m_hBuilder`, resolved: its `GetOwner()`.</summary>
     internal int? Builder { get; set; }

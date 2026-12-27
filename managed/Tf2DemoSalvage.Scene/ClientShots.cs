@@ -452,6 +452,9 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         }
 
         // **A bullet into water splashes and does nothing else** (`FireBullet`, `tf_player_shared.cpp:10513`).
+        Func<float, float, float, int> contents =
+            (host.Entities is { } entities ? BrushWater.Now(at.Level, entities) : null) ?? (static (_, _, _) => 0);
+
         foreach (ShotImpact impact in stopped)
         {
             // A door's decal is shot into its model where the door stood at the fire (`R_DecalShoot`, model space).
@@ -462,7 +465,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
                     FrameTick = host.PlaybackTick,
                 },
                 shot.WeaponId,
-                Contents(at.Level)));
+                contents));
         }
     }
 
@@ -736,7 +739,4 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         at.Level.Trace(from, to, 0f) is { Fraction: < 1f, Texinfo: >= 0 } hit &&
         hit.Texinfo < at.Texinfo.Count &&
         (at.Texinfo[hit.Texinfo].Flags & SurfaceProperties.Sky) != 0;
-
-    private static Func<float, float, float, int> Contents(MapLevel level) =>
-        (x, y, z) => level.Leaves?.ContentsAt(x, y, z) ?? 0;
 }

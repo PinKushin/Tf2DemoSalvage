@@ -85,7 +85,7 @@ public static class ParticleSpriteTrails
 
         foreach (int index in ParticleDrawOrder.Of(particles, camera, forward, sorted))
         {
-            float alpha = particles.AlphaOf(index);
+            float alpha = particles.DrawnAlphaOf(index);
 
             if (alpha <= 0f)
             {
