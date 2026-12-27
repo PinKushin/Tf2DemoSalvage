@@ -51573,7 +51573,7 @@ From 48, TF2 would have 25 and 22: an echo 4 percent louder and the same direct 
 small, since a larger one would have made TF2's direct sound quieter than ours. *Not established*: where the 0.6 percent comes from: the distance, the wall's 0.394 or the turn of the head. TF2's dry film was made at another place and its shots scatter by 6 percent, so it cannot say. *To try*: `snd_show 1` in TF2 at that place, which
 lists each channel's volumes.
 
-## B1052 — parts of TF2's room effect are not built: TF2's own files reach none of them, a user's config or a recording can (`room_type`, `dsp_dist_*`) (2026-12-26) — OPEN
+## B1052 — parts of TF2's room effect are not built: TF2's own files reach none of them, a user's config or a recording can (`room_type`, `dsp_dist_*`) (2026-12-26) — OPEN, gated parts merge (D278)
 
 Every stage a preset can hold is built, with `duration`, and so is each preset of TF2's file (B1020). **Not built**:
 
@@ -51590,7 +51590,7 @@ What `dsp_room`, `dsp_player` or a map's own soundscape can name (32 to 37, 39, 
 film. **Voice chat** needs nothing: the engine plays it from the view entity at 60 dB (finding 31, `VoiceSE_StartChannel`), so it has that entity's 12 units and a quiet sound's share, and here
 by the same rule. TF2's own code sets `dsp_player` to 0 alone (*read*, `D:/ghidra-proj/b1020/b1020-engine.md` 3.3 to 3.5).
 
-## B1051 — after a seek, the loops of a soundscape take the echo of the room they land in, not of the one they began in (2026-12-26) — FIXED for the recorder's own eyes (branch `fix/b1020-room-echo`), OPEN for any other view
+## B1051 — after a seek, the loops of a soundscape take the echo of the room they land in, not of the one they began in (2026-12-26) — OPEN, gated parts merge (D278): fixed for the recorder's own eyes, not for any other view
 
 *Decompiled*: a sound keeps, for its whole life, the limits of the room that was current as it started (`I:0x18002a2de`), and a soundscape's loops start as the listener walks in, so under the room he came from. Playing
 there does the same here. A jump starts the loops again at its landing, under the room of the landing, so they differ from playing there (D270) by the difference between the two rooms' shares of a quiet
