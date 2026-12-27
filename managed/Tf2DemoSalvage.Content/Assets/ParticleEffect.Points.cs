@@ -282,8 +282,8 @@ public sealed partial class ParticleEffect
     }
 
     /// <summary>
-    /// Whether a `Simulate` with time in it has given the effect its box. Until then it is the constructor's, inside out
-    /// (`particles_new.cpp:64-65`), which no leaf and no frustum holds, so a view draws nothing of it (B1080).
+    /// Whether a `Simulate` with time in it has given the effect its box. Until then it is the constructor's, inside out from 1,000,000 to
+    /// −1,000,000 (`particles_new.cpp:64-65`), which `DrawModel` finds past any draw distance (`:528`), so nothing of it is drawn (B1080).
     /// </summary>
     public bool HasBounds { get; private set; }
 

@@ -57,12 +57,13 @@ public sealed class ParticleCollationConformanceTests
     /// <remarks>
     /// **An effect is not drawn in the frame it is made** (B1080). `CNewParticleEffect::Construct` leaves its box inside out, 1,000,000 to
     /// −1,000,000, and asks for no update of it (`particles_new.cpp:46-70`); that frame's `Simulate( 0.0f )` (`particlemgr.cpp:1572-1576`) makes
-    /// the initial particles and stops before `RecomputeBounds` (`particles.obj` `0xe62e0`), so no leaf and no frustum holds it. A view model's is
-    /// listed with neither.
+    /// the initial particles and stops before `RecomputeBounds` (`particles.obj` `0xe62e0`). `DrawModel` returns where `CalcSqrDistanceToAABB` of that
+    /// box is past the square of the draw distance (`particles_new.cpp:528-539`; `mathlib_base.cpp:3020`): 3,000,000,000,000 against 10,000,000,000
+    /// for the default of 100,000. It makes no exception for a view model's.
     /// </remarks>
-    [TestCase(false, 0)]
-    [TestCase(true, 1)]
-    public void Build_TheFrameAnEffectIsMadeIn_DrawsOnlyAViewModels(bool viewModel, int made)
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Build_TheFrameAnEffectIsMadeIn_DrawsNothingOfIt(bool viewModel)
     {
         ParticleEffects effects = new();
         ParticleSystem system = Drawing().System with
@@ -76,11 +77,11 @@ public sealed class ParticleCollationConformanceTests
         effects.Build(Vector3.Zero, Vector3.UnitY, Vector3.UnitZ, NoMaterials, Looking);
 
         effects.BurstParticles(1).ShouldNotBeNull().Count.ShouldBe(1, "the control: its initial particle is there");
-        effects.Gathered.ShouldBe(made);
+        effects.Gathered.ShouldBe(0);
 
         effects.Bursts([burst], Interval, null, 101);
         effects.Build(Vector3.Zero, Vector3.UnitY, Vector3.UnitZ, NoMaterials, Looking);
-        effects.Gathered.ShouldBe(made + 1, "the next frame has its box");
+        effects.Gathered.ShouldBe(1, "the next frame has its box");
     }
 
     /// <remarks>

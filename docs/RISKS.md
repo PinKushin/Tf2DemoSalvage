@@ -47929,17 +47929,20 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
-## B1080 — an effect was drawn in the frame it is made: a rocket fired by the recorder began with a puff over half the screen (2026-12-27) — OPEN until the fixed viewer's film is looked at (built on branch `fix/b1080-rocket-trail`)
+## B1080 — an effect was drawn in the frame it is made: a rocket fired by the recorder began with a puff over half the screen (2026-12-27) — FIXED (branch `fix/b1080-rocket-trail`)
 
-*Observed*, `b1026three.dem`, the recorder's own rocket: for one picture ours has an orange cloud over half the screen, in every film of it; neither of TF2's two films has it.
+*Observed*, `b1026three.dem`, the recorder's own rocket: for one picture ours had an orange cloud over half the screen, in every film of it; neither of TF2's two films has it.
+In the fixed viewer's film that picture has no cloud, and the two before and three after it look as they did. That film was made before the view model's effects were held back too.
 
 **Cause**: `rockettrail` states `initial_particles 1`, which the frame that makes the effect creates with no operator run, so at its raw radius of 10 and full alpha; a step
 later `Radius Scale` starts at a quarter and the fade in has begun. TF2 cannot draw that frame: `CNewParticleEffect::Construct` leaves the effect's box inside out and asks for
 no update of it (`particles_new.cpp:46-70`), and the frame's `Simulate( 0.0f )` (`particlemgr.cpp:1572-1576`) stops before `RecomputeBounds` (`particles.obj` `0xe62e0`,
-*read in the decompiler*), so no leaf and no frustum holds it (*inferred* from the inverted box; the films agree). Ours filed it by its particles.
+*read in the decompiler*). `DrawModel` then finds that box past any draw distance and returns (`particles_new.cpp:528-539`, published source; the
+arithmetic is in `docs/findings/58-an-explosion-sends-a-normal-not-a-trace.md`), for a view model's effect as for the world's. Ours filed it by its particles.
 
-**Fix**: `ParticleEffect.HasBounds`; an effect without is not filed for a view. A view model's effect is listed whole, by no box, and is drawn as before.
-*Tested*: `Build_TheFrameAnEffectIsMadeIn_DrawsOnlyAViewModels`. It holds for every world effect with initial particles; which of TF2's have them was not counted.
+**Fix**: `ParticleEffect.HasBounds`; an effect without is neither filed for a view nor listed for the view model.
+*Tested*: `Build_TheFrameAnEffectIsMadeIn_DrawsNothingOfIt`, both kinds. Which of TF2's systems have initial particles was not counted, and a view model's
+effect in its first frame was not looked at beside TF2.
 
 **What it was filed as, and is not known**: a fired rocket's smoke seemed much bigger here than in TF2. A second film by TF2 of the same demo, with `r_drawviewmodel 1`, has it as big
 as ours, picture for picture. Why its first film, with 0, had less is not explained: both were on Direct3D 9, and `cl_interp`, its ratio and `cl_updaterate` are the same in all.
