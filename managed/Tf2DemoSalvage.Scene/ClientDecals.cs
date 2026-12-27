@@ -141,6 +141,8 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
             return;
         }
 
+        SolidBrushEntities? doors = null;
+
         foreach ((ClientEntity entity, StudioEvent fired) in list.FiredEvents)
         {
             if (fired.Id != StudioEvent.FootstepId || !entity.IsPlayer || (asked ??= world()) is not { Level: { } level } at ||
@@ -151,7 +153,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
                 continue;
             }
 
-            SolidBrushEntities doors = DemoMoments.DoorsOf(host, level.BrushModels);
+            doors ??= DemoMoments.DoorsOf(host, level.BrushModels);
             BspTrace ground = level.GroundTrace((player.X, player.Y, player.Z), doors.Standing);
 
             // `t_pSurface`: nothing underfoot leaves nothing.

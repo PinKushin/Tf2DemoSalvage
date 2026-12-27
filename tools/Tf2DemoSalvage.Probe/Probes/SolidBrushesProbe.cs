@@ -57,39 +57,32 @@ public sealed class SolidBrushesProbe : IProbe
                 break;
             }
 
-            if (host.PlaybackTick % Step != 0 || host.Table is not { } table)
+            if (host.PlaybackTick % Step != 0 || host.Entities is not { } entities)
             {
                 continue;
             }
 
             looks++;
 
-            if (host.Entities is { } entities)
-            {
-                long started = Stopwatch.GetTimestamp();
-                standing += SolidBrushEntities.From(entities, models).Standing.Count;
-                spent += Stopwatch.GetElapsedTime(started);
-            }
+            long started = Stopwatch.GetTimestamp();
+            standing += SolidBrushEntities.From(entities, models).Standing.Count;
+            spent += Stopwatch.GetElapsedTime(started);
 
-            foreach (EntityState entity in table.All)
+            foreach (ClientEntity entity in entities.All)
             {
-                if (host.Entities?.Get(entity.EntityIndex)?.ModelPath is not ['*', ..])
+                if (entity.IsDormant || entity.ModelPath is not ['*', ..])
                 {
                     continue;
                 }
 
-                SceneCollision solid = entity.Collision() ?? default;
+                SceneCollision solid = entity.Collision ?? default;
                 (string, int, int, int) key = (entity.ClassName ?? "?", solid.SolidType, solid.SolidFlags, solid.CollisionGroup);
                 (HashSet<int> indices, int moved, int turned, int hidden, int met) = seen.TryGetValue(key, out (HashSet<int>, int, int, int, int) was) ? was : ([], 0, 0, 0, 0);
-                indices.Add(entity.EntityIndex);
+                indices.Add(entity.Index);
 
-                if (entity.Origin() is { } at)
-                {
-                    moved += first.TryAdd(entity.EntityIndex, at) || first[entity.EntityIndex] == at ? 0 : 1;
-                }
-
-                turned += entity.Angles() is { } angles && angles != default ? 1 : 0;
-                hidden += entity.IsDrawn ? 0 : 1;
+                moved += first.TryAdd(entity.Index, entity.AbsOrigin) || first[entity.Index] == entity.AbsOrigin ? 0 : 1;
+                turned += entity.AbsAngles == default ? 0 : 1;
+                hidden += entity.ShouldDraw ? 0 : 1;
                 met += solid.IsMet ? 1 : 0;
                 seen[key] = (indices, moved, turned, hidden, met);
             }

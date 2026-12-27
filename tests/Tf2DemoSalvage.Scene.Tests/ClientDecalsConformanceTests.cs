@@ -474,18 +474,27 @@ public sealed class ClientDecalsConformanceTests
 
     /// <remarks>`AddDecal` on a brush model is `AddBrushModelDecal`: a decal event on a door goes into the door's own model, in its own frame.</remarks>
     [Test]
-    public void Frame_ADecalEventOnADoor_IsInItsOwnFrame()
+    public void Frame_ADecalEventOnADoor_IsInItsOwnFrame() => DecalOnADoor(0f, 100f);
+
+    /// <remarks>Turned about, its own frame's y runs the other way: −60 in the world is 80 along from its origin at 20.</remarks>
+    [Test]
+    public void Frame_ADecalEventOnATurnedDoor_IsTurnedIntoItsFrame() => DecalOnADoor(180f, -60f);
+
+    private static void DecalOnADoor(float yaw, float y)
     {
         const int door = 61;
         BspModel whole = new(default, default, default, 0, 0, 0);
         ClientDecalWorld at = World() with { Level = Level() with { BrushModels = [whole, whole] } };
 
         using DemoHost host = Played(
-            [CastDecal(door, 0, 50f, 100f, 100f)],
+            [CastDecal(door, 0, 50f, y, 100f)],
             more:
             [
                 new SyntheticEffects.Placed(
-                    door, SyntheticEffects.DoorClass, Values(("m_nModelIndex", Int(1)), ("m_vecOrigin", PropertyValue.FromVector(50f, 20f, 0f)))),
+                    door, SyntheticEffects.DoorClass,
+                    Values(
+                        ("m_nModelIndex", Int(1)), ("m_vecOrigin", PropertyValue.FromVector(50f, 20f, 0f)),
+                        ("m_angRotation", PropertyValue.FromVector(0f, yaw, 0f)))),
             ],
             world: () => at);
 

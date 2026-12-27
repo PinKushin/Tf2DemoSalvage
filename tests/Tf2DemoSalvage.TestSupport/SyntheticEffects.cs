@@ -188,7 +188,7 @@ internal static class SyntheticEffects
                 [Int("m_iClass"), Int("m_iTeam"), Int("m_iPlayerIndex"), Vector("m_vecRagdollOrigin"), Vector("m_vecRagdollVelocity"), Int("m_bGib")]),
             new("DT_TFGameRulesProxy", NeedsDecoder: true, [Table("tf_gamerules_data", "DT_TFGameRules")]),
             new("DT_BaseDoor", NeedsDecoder: true,
-                [Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"), Vector("m_vecOrigin")]),
+                [Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"), Vector("m_vecOrigin"), Vector("m_angRotation")]),
             new("DT_CollisionProperty", NeedsDecoder: true,
                 [Vector("m_vecMins"), Vector("m_vecMaxs"), Int("m_nSolidType"), Int("m_usSolidFlags")]),
             new("DT_BaseObject", NeedsDecoder: true,

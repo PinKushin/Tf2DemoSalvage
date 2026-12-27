@@ -246,6 +246,7 @@ public sealed class MovementWorldConformanceTests
     [TestCase("blueprint", -1)]
     [TestCase("door", 50)]
     [TestCase("dormant door", -1)]
+    [TestCase("carried door", 50)]
     public void At_TheHostsEntities_AreWhatTheTraceMeets(string what, int hit)
     {
         System.ArgumentNullException.ThrowIfNull(what);
@@ -255,8 +256,18 @@ public sealed class MovementWorldConformanceTests
         };
         ClientEntityList list = new(_ => false);
         ClientEntity entity = list.Create(50);
+
+        // Carried by a train that stands 60 along: its own place is what is left, and the slab is turned with it to face the same way.
+        if (what == "carried door")
+        {
+            ClientEntity train = list.Create(51);
+            train.Origin[0] = 60f;
+            train.Angles[1] = 180f;
+            entity.MoveParent = train;
+        }
+
         entity.IsDormant = what.StartsWith("dormant", System.StringComparison.Ordinal);
-        entity.Origin[0] = 100f;
+        entity.Origin[0] = what == "carried door" ? -40f : 100f;
 
         // Where the last packet put it, far off: the trace meets the entity where it stands now, not where it was sent.
         entity.NetworkOrigin[0] = 1000f;

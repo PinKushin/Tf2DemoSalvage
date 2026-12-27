@@ -47889,7 +47889,7 @@ names any of them; beta.71 was not checked. Found while choosing B1023's picture
 *Decompiled* (`ClipRayToCollideable`, engine.dll of October 2026, `0x180191b00`): a line is traced against its brushes whatever its solid type; a box is swept against the hull compiled from them when
 it is `SOLID_VPHYSICS`, and against the brushes when not.
 
-*Measured* (`solid-brushes <demo> 12000`, eight demos). **Nearly every one is `SOLID_VPHYSICS`, doors too**, which this entry had not expected:
+*Measured* (`solid-brushes <demo> 12000`, eight demos, five of them real matches). **Nearly every one is `SOLID_VPHYSICS`, doors too**, which this entry had not expected:
 
 | demo | doors | `func_brush` and its like | trains | `func_lod` | spinning |
 |---|---|---|---|---|---|
@@ -47903,7 +47903,8 @@ So a shot at the payload cart's track piece, at a gate or at a `func_brush` wall
 prediction met no door and no cart (*inferred*: he was drawn a step too far until the server put him right).
 
 *Fixed*: one list of the map's brush entities, each where the client has it, interpolated, turned, and carried by what it hangs from; the solid ones stop a trace, and any of them keeps its decals, which
-now turn with it. The recorder's movement asks its own questions of the same list.
+now turn with it. The recorder's movement asks its own questions of the same pieces. A flame, a syringe and the taunt camera's first trace are of `COLLISION_GROUP_DEBRIS`, which passes a piece of
+any group but NONE and PUSHAWAY (`gamerules.cpp:692-717`): 13 of cp_steel's doors are of group 4.
 
 *Left*: a box against a `SOLID_VPHYSICS` piece walks its brushes and not the compiled hull. The two are the same shape but for the hull's own rounding (*interpolated*).
 

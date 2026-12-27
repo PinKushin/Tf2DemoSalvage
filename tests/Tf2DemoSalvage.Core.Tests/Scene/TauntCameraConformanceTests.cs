@@ -352,5 +352,5 @@ public sealed class TauntCameraConformanceTests
 
     /// <summary>A wall across the way back, <paramref name="distance"/> units behind the eye, which a hull meets with its side.</summary>
     private static TauntCameraTrace WallBehind(float distance) =>
-        (from, to, half) => from.X - to.X <= distance - half ? 1f : (distance - half) / (from.X - to.X);
+        (from, to, half, _) => from.X - to.X <= distance - half ? 1f : (distance - half) / (from.X - to.X);
 }

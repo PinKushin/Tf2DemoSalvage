@@ -24,6 +24,9 @@ public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entit
     /// <summary>`m_nRenderMode`, which `DamageDecal` picks its decal by.</summary>
     public int RenderMode { get; init; }
 
+    /// <summary>`m_CollisionGroup`, which decides whether a trace of `COLLISION_GROUP_DEBRIS` meets it (<see cref="BulletSolids.MetByDebris(int)"/>).</summary>
+    public int CollisionGroup { get; init; }
+
     /// <summary>`VectorITransform`: a point of the world in the model's own frame, which its decals are kept in.</summary>
     /// <param name="point">The point.</param>
     /// <returns>It, from the model's origin along its own axes.</returns>
@@ -56,7 +59,9 @@ public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entit
 /// </code>
 /// `CM_TransformedBoxTrace` walks the model from its own head node, the ray moved into its frame by `GetAbsOrigin()` and
 /// `GetAbsAngles()`: interpolated, and a brush hung from a train where the train carries it. Player movement asks other
-/// questions of the same brushes (<see cref="Prediction.MovementWorld"/>).
+/// questions of the same brushes (<see cref="Prediction.MovementWorld"/>). *Not carried*: one hung from an attachment stands in its parent's own
+/// frame (<see cref="ClientEntity.AbsOrigin"/>), and one of `COLLISION_GROUP_DEBRIS`, which only a mask with `CONTENTS_DEBRIS` meets; no demo counted
+/// had either.
 /// ponytail: the engine walks the brushes for a line, and for a box too unless it is `SOLID_VPHYSICS`, whose box it sweeps against the hull compiled
 /// from them (`ClipRayToCollideable`, engine.dll `0x180191b00`, October 2026); here a box walks the brushes of both.
 /// </remarks>
@@ -80,6 +85,9 @@ public sealed class SolidBrushEntities
     /// </summary>
     public IReadOnlyList<SolidBrush> Standing => _standing;
 
+    /// <summary>Those of them a trace of `COLLISION_GROUP_DEBRIS` meets: a flame's, a syringe's, the taunt camera's own.</summary>
+    public IReadOnlyList<SolidBrush> MetByDebris => _standing.FindAll(static brush => BulletSolids.MetByDebris(brush.CollisionGroup));
+
     /// <summary>Every brush entity as the client's entities stand now.</summary>
     /// <param name="entities">The client's entities.</param>
     /// <param name="models">The map's models, by index.</param>
@@ -94,7 +102,7 @@ public sealed class SolidBrushEntities
         List<SolidBrush> standing = [];
         foreach (ClientEntity entity in entities.All)
         {
-            if (!entity.IsDormant && Placed(entity, models) is { } brush)
+            if (Placed(entity, models) is { } brush)
             {
                 all.Add(brush);
 
@@ -110,7 +118,7 @@ public sealed class SolidBrushEntities
     }
 
     private static bool Stops(ClientEntity entity) =>
-        entity.Collision is { IsMet: true } collision && !BulletSolids.Passes(collision.CollisionGroup) &&
+        !entity.IsDormant && entity.Collision is { IsMet: true } collision && !BulletSolids.Passes(collision.CollisionGroup) &&
         entity.ClassName is not ("CFuncRespawnRoomVisualizer" or "CFuncForceField");
 
     /// <summary>An entity of a brush model where it stands, solid or not; null for any other model.</summary>
@@ -129,10 +137,11 @@ public sealed class SolidBrushEntities
         return new SolidBrush(head, new Vector3(x, y, z), entity.Index, new Vector3(pitch, yaw, roll))
         {
             RenderMode = entity.RenderMode,
+            CollisionGroup = entity.Collision?.CollisionGroup ?? 0,
 
             // And one whose blend is nothing is skipped (`clientleafsystem.cpp:1630`), which `kRenderNormal`'s never is
             // (`ComputeFxBlend`). *Not carried:* a blend that `m_nRenderFX` or a fade distance takes to nothing.
-            Drawn = entity.ShouldDraw && (entity.RenderMode == RenderModes.Normal || entity.RenderAlpha != 0),
+            Drawn = !entity.IsDormant && entity.ShouldDraw && (entity.RenderMode == RenderModes.Normal || entity.RenderAlpha != 0),
         };
     }
 

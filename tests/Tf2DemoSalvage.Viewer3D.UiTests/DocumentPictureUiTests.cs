@@ -59,7 +59,7 @@ public sealed class DocumentPictureUiTests
     }
 
     [Test]
-    public void Picture_OfARocketFight_ShowsTheWindowAndThenItsMenu()
+    public void Picture_OfAPlayersView_ShowsTheWindowAndThenItsMenu()
     {
         using ViewerApplication viewer = Open(Updating ? "65920" : "3000", []);
 

@@ -223,6 +223,24 @@ public sealed class DecalEffectsTests
         }).ShouldBe([300f, 372f]);
     }
 
+    /// <remarks>A gate that turns about its own origin does not move by it, and its decal does.</remarks>
+    [Test]
+    public void Step_ADoorCarryingADecalTurns_UploadsItAgain()
+    {
+        using DemoHost host = Played([20]);
+        WorldDecals pool = ClientDecals.Of(host).ShouldNotBeNull().World.ShouldNotBeNull();
+        pool.Shoot(Decals().Materials.Resolve(SyntheticEffects.DecalName).ShouldNotBeNull(), new Vector3(0f, 300f, 300f), 0, Door);
+        DecalEffects decals = new(new RecordingLogger());
+        FakeDecalUpload device = new();
+
+        foreach (int yaw in new[] { 0, 0, 90 })
+        {
+            decals.Step(ClientDecals.Of(host), Map with { Doors = DoorAt(0f, ("yaw", yaw)) }, device);
+        }
+
+        device.Uploads.Count.ShouldBe(2, "turned once");
+    }
+
     /// <remarks>
     /// Most of TF2's doors are a brush nobody sees, `kRenderNone` or `EF_NODRAW`, with a model hung from it: the engine takes a
     /// decal into the brush all the same and draws it with the brush, so never (`ShouldDraw`, `c_baseentity.cpp:1437-1451`). One
@@ -318,6 +336,9 @@ public sealed class DecalEffectsTests
                 {
                     case "m_nRenderMode":
                         door.RenderMode = value;
+                        break;
+                    case "yaw":
+                        door.Angles[1] = value;
                         break;
                     case "m_fEffects":
                         door.Effects = value;

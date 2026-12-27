@@ -62,8 +62,9 @@ public readonly record struct TauntCameraInput(
 /// <param name="from">The start.</param>
 /// <param name="to">The end.</param>
 /// <param name="half">Half the hull's side.</param>
+/// <param name="debris">Whether it is of `COLLISION_GROUP_DEBRIS`, and not `COLLISION_GROUP_NONE`.</param>
 /// <returns>`trace.fraction`.</returns>
-public delegate float TauntCameraTrace(Vector3 from, Vector3 to, float half);
+public delegate float TauntCameraTrace(Vector3 from, Vector3 to, float half, bool debris);
 
 /// <summary>The local player's view as his third-person camera leaves it (`ClientModeShared::OverrideView`).</summary>
 /// <param name="Offset">What is added to the eye.</param>
@@ -392,7 +393,7 @@ public sealed class TauntCamera
         _up = Toward(_up, _targetUp, step);
 
         (Vector3 forward, Vector3 _, Vector3 up) = AngleVectors(_offsetAngles.Pitch, _offsetAngles.Yaw, 0f);
-        float fraction = input.Trace?.Invoke(input.Eye, input.Eye - (forward * _distance) + (up * _up), TauntHull) ?? 1f;
+        float fraction = input.Trace?.Invoke(input.Eye, input.Eye - (forward * _distance) + (up * _up), TauntHull, debris: true) ?? 1f;
         if (fraction < 1f)
         {
             _distance *= fraction;
@@ -498,7 +499,7 @@ public sealed class TauntCamera
     {
         (Vector3 forward, Vector3 right, Vector3 up) = AngleVectors(angles.Pitch, angles.Yaw, angles.Roll);
         Vector3 back = input.Eye - (forward * _desired.X);
-        float fraction = input.Trace?.Invoke(input.Eye, back + (right * _desired.Y) + (up * _desired.Z), CameraHull) ?? 1f;
+        float fraction = input.Trace?.Invoke(input.Eye, back + (right * _desired.Y) + (up * _desired.Z), CameraHull, debris: false) ?? 1f;
         if (fraction != _targetFraction)
         {
             _lerpTime = input.CurTime;
@@ -517,7 +518,7 @@ public sealed class TauntCamera
             return;
         }
 
-        float straight = input.Trace!(input.Eye, back, CameraHull);
+        float straight = input.Trace!(input.Eye, back, CameraHull, debris: false);
         if (straight == 1f)
         {
             return;

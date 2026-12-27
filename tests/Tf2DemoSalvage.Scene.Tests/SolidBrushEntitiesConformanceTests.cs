@@ -41,16 +41,33 @@ public sealed class SolidBrushEntitiesConformanceTests
             .ShouldBe(stops ? [(Subject, 7)] : []);
     }
 
-    /// <summary>`UnlinkFromHierarchy` and out of the partition: "so we won't collide against it" (`c_baseentity.cpp:2116-2127`).</summary>
+    /// <summary>`COLLISION_GROUP_DEBRIS` meets NONE and PUSHAWAY alone (`gamerules.cpp:692-717`): a flame passes a door of group 4 or 15.</summary>
+    [TestCase(0, true)]
+    [TestCase(17, true)]
+    [TestCase(4, false)]
+    [TestCase(15, false)]
+    public void MetByDebris_ASolidPieceOfAGroup_IsByTheRule(int group, bool met)
+    {
+        ClientEntityList list = new(_ => false);
+        Placed(list, Subject).Collision = new SceneCollision(1, 0, group) { Maxs = (8f, 8f, 8f) };
+
+        SolidBrushEntities brushes = SolidBrushEntities.From(list, Models);
+
+        (brushes.Standing.Count, brushes.MetByDebris.Count).ShouldBe((1, met ? 1 : 0));
+    }
+
+    /// <summary>
+    /// Out of the partition: "so we won't collide against it" (`c_baseentity.cpp:2116-2127`), and not drawn. A decal sent for it still goes into its model.
+    /// </summary>
     [Test]
-    public void From_ADormantEntity_IsNotThere()
+    public void From_ADormantEntity_StopsNothingAndIsNotDrawn()
     {
         ClientEntityList list = new(_ => false);
         Placed(list, Subject).IsDormant = true;
 
         SolidBrushEntities brushes = SolidBrushEntities.From(list, Models);
 
-        (brushes.Standing.Count, brushes.Of(Subject)).ShouldBe((0, null));
+        (brushes.Standing.Count, brushes.Of(Subject)?.Drawn).ShouldBe((0, false));
     }
 
     /// <summary>A door that opened to `FSOLID_NOT_SOLID` stops nothing and still carries its decals.</summary>
