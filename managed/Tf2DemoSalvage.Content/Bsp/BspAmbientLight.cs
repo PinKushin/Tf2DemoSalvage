@@ -245,9 +245,9 @@ public static class BspAmbientLight
     /// it reads back an arbitrary survivor of that thinning. Two mirror-image capture points on a
     /// symmetric map came back 0.10 and 0.39.
     /// </remarks>
-    public static IReadOnlyList<AmbientSamples> Read(ReadOnlyMemory<byte> file) => Read(file, BspHdr.Enabled);
+    public static IReadOnlyList<AmbientSamples> Read(ReadOnlyMemory<byte> file) => Read(file, BspHdr.On(file.Span));
 
-    /// <summary><see cref="Read(ReadOnlyMemory{byte})"/> with HDR on or off stated — `mat_hdr_level` at least 2, or not (B537).</summary>
+    /// <summary><see cref="Read(ReadOnlyMemory{byte})"/> with HDR on or off stated (B537).</summary>
     /// <param name="file">The map's bytes.</param>
     /// <param name="hdrEnabled">Whether the HDR type is not `HDR_TYPE_NONE`.</param>
     /// <returns>The samples, leaf by leaf.</returns>

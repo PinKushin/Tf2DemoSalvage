@@ -353,6 +353,22 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary>
+    /// Where a prop stands: a gib where its physics object is (B409), whose origin and angles `C_PhysPropClientside` follows, and anything else
+    /// at its own pose.
+    /// </summary>
+    private ScenePose Stood(SceneProp prop) => RagdollProps.IsGib(prop.ClassName) && SimulatedShadow(prop) is { } placed
+        ? prop.Pose with
+        {
+            X = placed.Origin.X,
+            Y = placed.Origin.Y,
+            Z = placed.Origin.Z,
+            Pitch = placed.Angles.Pitch,
+            Yaw = placed.Angles.Yaw,
+            Roll = placed.Angles.Roll,
+        }
+        : prop.Pose;
+
+    /// <summary>
     /// The model's render bounds for the prop's sequence, scaled by its model scale — or, for a simulated corpse, its ragdoll's
     /// (<see cref="ProjectedShadows.ShadowPhysics.RagdollBounds"/>), the same box its shadow reads.
     /// </summary>

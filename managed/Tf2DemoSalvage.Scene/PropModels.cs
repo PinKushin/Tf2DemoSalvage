@@ -487,6 +487,7 @@ public static class PropModels
 
         // Which `.vhv` the engine reads, if any, is the map's to say (StudioVertexLighting.PathsFor).
         uint mapFlags = BspMapFlags.Read(map);
+        bool hdr = BspHdr.On(map.Span);
 
         for (int index = 0; index < placements.Count; index++)
         {
@@ -520,7 +521,7 @@ public static class PropModels
 
             PropTransform transform = new(placement);
 
-            PropLighting lighting = Lighting(props, pak, placed: index, model.Checksum, mapFlags);
+            PropLighting lighting = Lighting(props, pak, placed: index, model.Checksum, mapFlags, hdr);
 
             if (lighting.Colours is null)
             {
@@ -629,9 +630,9 @@ public static class PropModels
     /// counts it.
     /// </remarks>
     // The logger is a parameter because this is static (D83).
-    private static PropLighting Lighting(ILogger props, PakFile pak, int placed, int checksum, uint mapFlags)
+    private static PropLighting Lighting(ILogger props, PakFile pak, int placed, int checksum, uint mapFlags, bool hdr)
     {
-        foreach (string path in StudioVertexLighting.PathsFor(placed, mapFlags))
+        foreach (string path in StudioVertexLighting.PathsFor(placed, mapFlags, hdr))
         {
             byte[]? file;
 

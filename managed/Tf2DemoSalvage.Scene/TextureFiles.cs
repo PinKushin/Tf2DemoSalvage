@@ -21,7 +21,7 @@ internal sealed class TextureFiles
     private readonly ConcurrentDictionary<string, Lazy<IReadOnlyList<VtfTexture>?>> _files = new(StringComparer.Ordinal);
 
     /// <summary>Whether the map being loaded runs HDR, so a cube is asked for by its `.hdr` name (<see cref="CubemapFile"/>, B993).</summary>
-    public bool Hdr { get; init; } = Content.Bsp.BspHdr.Enabled;
+    public required bool Hdr { get; init; }
 
     /// <summary>The key one file goes by, however its name is spelled.</summary>
     /// <remarks>
