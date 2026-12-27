@@ -48016,9 +48016,13 @@ any group but NONE and PUSHAWAY (`gamerules.cpp:692-717`): 13 of cp_steel's door
 every piece is one. A piece of `COLLISION_GROUP_DEBRIS` under a mask with `CONTENTS_DEBRIS`: none in the eight demos. One hung from an attachment stands in its parent's own frame, and one of a translucent
 material in the normal mode stops the freeze panel's arrow: neither was counted.
 
-## B1077 — what a taunt holds in the other hand is not hung from that hand: an animation's local hierarchy is never applied (2026-12-27) — OPEN: built on `fix/b614-animation-rest`, never compiled
+## B1077 — what a taunt holds in the other hand is not hung from that hand: an animation's local hierarchy is never applied (2026-12-27) — FIXED (branch `fix/b614-animation-rest`)
 
 (Filed as B1074 in commit `7da78a940`, a number another entry has.)
+
+*Observed* 2026-12-27 in a recording made for it (`b1077spec.dem`, local: the scout's taunt with a scattergun, the pyro's with a flamethrower twice), filmed at 30 pictures a second in TF2 and here, before and after: 172 of 1,220 pictures change, in the
+taunts, by at most 15 of 255 in a few pixels. So the bone's ordinary track does put it in nearly the same place, as was inferred below, and nobody would see it in these three. The poses are TF2's by eye before and after; no picture shows the
+change itself beside TF2. The scattergun's reload in first person was not in it: the scout never fired.
 
 **Built** (2026-12-27): `StudioLocalHierarchy.Apply`, called by `SkinnedModel.PoseAt` on each animation's sample, which is where `CalcAnimation` ends. All that TF2 does with the sample comes after it and so has it: a grid's blend, local layers,
 `SlerpBones` whichever way it lays the sequence (over, added, or in world space), the IK locks and rules. `LocalsInto` is the one way every skeleton samples: players, viewmodels, props, layers, fades and corpses.
@@ -48104,7 +48108,7 @@ Rows are per animation, so an animation without any pays one test.
 `tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
 world does, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back. *Not looked at* beside TF2.
 
-## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — OPEN: fixed on `fix/b614-animation-rest` (2026-12-27), never compiled
+## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — FIXED (branch `fix/b614-animation-rest`)
 
 **Built**: `TauntCamera` holds the local player already, so it does to him what TF2 does at the same two places. `HandleTaunting` resets his scene gesture's slot, on each call while he is dead too, as TF2's does.
 `FinishTurningOff` sets `m_bForceAimYaw` through `PlayerAnimState.ForceAimYaw`, whichever way the camera came back: the taunt over, the match summary, or he himself gone.
@@ -71130,7 +71134,7 @@ Filed from P6 of `docs/measurements/2026-10-31-setup-bones-read.md` §3; fixed a
   `ActivityOverride` between two builds of the same frame range, assert the layer's sequence. Red on ours confirms the
   divergence; whether any real demo reaches it is a separate corpus count, via a probe.
 
-## B618 — duck-jump shifts every bone; the engine shifts only bones in `boneMask` (2026-10-31) — OPEN: fixed on `fix/b614-animation-rest` (2026-12-27), never compiled
+## B618 — duck-jump shifts every bone; the engine shifts only bones in `boneMask` (2026-10-31) — FIXED (branch `fix/b614-animation-rest`)
 
 **It still held, and the shift now skips a bone outside the mask** (`SkeletonPose.Build`), as TF2's loop does (`c_tf_player.cpp:8799-8800`, *read*). Test:
 `DuckJumpConformanceTests.Build_ADuckJump_LowersOnlyTheBonesInTheMask`. Nobody is thought to see it, for the reason below. The ramp is the host's now (`ClientEntity.KeepBoneState`), stepped once a frame.
