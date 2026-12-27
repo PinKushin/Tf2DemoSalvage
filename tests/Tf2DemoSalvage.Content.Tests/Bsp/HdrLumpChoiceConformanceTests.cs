@@ -32,9 +32,41 @@ public sealed class HdrLumpChoiceConformanceTests
             [LeafAmbientIndex] = [1, 0, 0, 0],
             [LeafAmbientLightingHdr] = Sample(x: 200),
             [LeafAmbientIndexHdr] = [1, 0, 0, 0],
+            [LightingHdr] = new byte[4],
+            [WorldLightsHdr] = new byte[BspStructLayout.WorldLightStride],
         });
 
         BspAmbientLight.Read(map)[0].Samples[0].X.ShouldBe(200f / 255f);
+    }
+
+    private const int LightingHdr = 53;
+
+    /// <summary>A map short of one of the three HDR lumps has no HDR at all (`Map_CheckForHDR`), so no loader takes an HDR lump it does carry (B514).</summary>
+    /// <remarks>*Read in disassembly*, `engine.dll` of 2026-12-23: every one of them asks `GetHDRType()` first (<see cref="BspHdr.On"/> has the addresses).</remarks>
+    [Test]
+    public void Read_AMapShortOfOneHdrLump_TakesTheLdrOneEverywhere()
+    {
+        byte[] noLighting = SyntheticBsp.Build(new Dictionary<int, byte[]>
+        {
+            [LeafAmbientLighting] = Sample(x: 10),
+            [LeafAmbientIndex] = [1, 0, 0, 0],
+            [LeafAmbientLightingHdr] = Sample(x: 200),
+            [LeafAmbientIndexHdr] = [1, 0, 0, 0],
+            [WorldLights] = new byte[BspStructLayout.WorldLightStride],
+            [WorldLightsHdr] = new byte[BspStructLayout.WorldLightStride * 2],
+        });
+        byte[] noWorldLights = SyntheticBsp.Build(new Dictionary<int, byte[]>
+        {
+            [7] = new byte[56],
+            [8] = new byte[4],
+            [58] = new byte[56 * 2],
+            [LightingHdr] = new byte[8],
+            [LeafAmbientLightingHdr] = Sample(x: 200),
+        });
+
+        BspAmbientLight.Read(noLighting)[0].Samples[0].X.ShouldBe(10f / 255f);
+        BspWorldLights.Read(noLighting).Count.ShouldBe(1);
+        BspLightmaps.ReadSamples(noWorldLights).Layout(1).ShouldBeNull("the one LDR face, not the two HDR ones");
     }
 
     [Test]
@@ -83,6 +115,8 @@ public sealed class HdrLumpChoiceConformanceTests
         {
             [WorldLights] = new byte[BspStructLayout.WorldLightStride],
             [WorldLightsHdr] = new byte[BspStructLayout.WorldLightStride * 2],
+            [LightingHdr] = new byte[4],
+            [LeafAmbientLightingHdr] = Sample(x: 200),
         });
 
         BspWorldLights.Read(map).Count.ShouldBe(2);

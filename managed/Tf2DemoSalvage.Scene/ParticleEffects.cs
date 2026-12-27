@@ -1829,6 +1829,12 @@ public sealed class ParticleEffects
     /// <summary>A view-model effect held for the main view's view-model pass; any other filed in the leaf system.</summary>
     private void FileOrHold(long key, ParticleEffect effect)
     {
+        // Neither in the frame it is made, whose `Simulate( 0.0f )` leaves it no box: `DrawModel` culls it by its distance (B1080).
+        if (!effect.HasBounds)
+        {
+            return;
+        }
+
         if (effect.MarkedViewModel || IsViewModelEffect(effect.System))
         {
             _viewModelKeys.Add(key);

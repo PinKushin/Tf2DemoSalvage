@@ -92,7 +92,7 @@ public sealed class BumpFaceProbe : IProbe
 
             // The light itself: the flat set against the three directional ones, mean green over the material's faces.
             // Twice, because they differ (B514 part 4): `light` is what `ReadAll` hands the atlas, whose directional
-            // sets are normalized to average the flat one; `raw` is style slot 0 as vrad wrote it, unclamped.
+            // sets are scaled to the flat one (to its gamma value on a map without HDR lighting); `raw` is style slot 0 as vrad wrote it, unclamped.
             double[] light = new double[4];
             double[] raw = new double[4];
             long luxels = 0;
@@ -119,11 +119,11 @@ public sealed class BumpFaceProbe : IProbe
 
                     if (lighting[index].Styles.Count > 0)
                     {
-                        float[] samples = lighting[index].Styles[0].Sets[set];
+                        ReadOnlySpan<byte> samples = lighting[index].Styles[0].Samples.Span.Slice(set * texels.Length, texels.Length);
 
-                        for (int at = 1; at < samples.Length; at += 3)
+                        for (int at = 0; at < samples.Length; at += 4)
                         {
-                            raw[set] += samples[at];
+                            raw[set] += samples[at + 1] * Math.Pow(2, (sbyte)samples[at + 3]);
                         }
                     }
                 }

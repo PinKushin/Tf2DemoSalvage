@@ -35,7 +35,7 @@ public sealed class GoldenImageUiTests
     /// 984x551 against TF2's 1280x720, which shifted region boundaries and gave a 0.9 gap. **Sabotage, 2026-10-14:**
     /// `LinearLightScale` times 1.05 in `Device3D` moved the worst region by 3.7 at level 0 and 5.2 at level 2, and both
     /// cases went red. The control, <see cref="GranaryYard_ViewerAtHdrLevel0AgainstTheLevel2Golden_IsOutsideTheTolerance"/>,
-    /// measures 17.6 — so two scenes this alike are still far apart on this measure.
+    /// measures 13.8 (17.6 before B514) — so two scenes this alike are still far apart on this measure.
     /// </remarks>
     private const double RegionTolerance = 1.0;
 
@@ -57,12 +57,10 @@ public sealed class GoldenImageUiTests
     /// no level-1 golden, and no level-1-minus-level-0 bloom delta. Level 0 was first a live switch too, and it was NOT
     /// what a loaded map draws (worst region 7.5 apart); its golden was retaken after a load (D219).
     ///
-    /// **Level 0 is red against the loaded golden, so it is explicit.** 2026-10-15: worst region 7.6 luma (59.8 against
-    /// 67.4, right of centre) and worst channel 9.0; the viewer still matches the SWITCHED capture to 0.3. So the viewer's
-    /// level 0 draws what TF2 draws after a live switch, not after a load — the light shafts on the right-hand wall are
-    /// missing. Why is not yet read from the engine.
+    /// **Level 0 was red until B514 (2026-12-27)**: 7.6 luma off right of center (59.8 against 67.4), since a map loaded with HDR off has its
+    /// lightmaps written another way, which a live switch does not do again.
     /// </remarks>
-    [TestCase(0, Explicit = true, Reason = "red: the viewer's level 0 matches TF2's live switch, not a map loaded at 0 (D219)")]
+    [TestCase(0)]
     [TestCase(2)]
     public void GranaryYard_AtHdrLevel_RegionMeansMatchTf2(int hdrLevel)
     {
@@ -104,12 +102,10 @@ public sealed class GoldenImageUiTests
             luma.ShouldBeGreaterThan(RegionTolerance, $"level 0 and level 2 measure alike, so the measure cannot separate them: {report}");
 
             // **Not a degenerate frame**: a black frame or a failed load is also "far". Level 0 is the same scene without
-            // HDR, so it keeps the yard's layout (its regions spread at least half as wide as the golden's) and no region
-            // is brighter than level 2's by more than RegionTolerance.
+            // HDR, so it keeps the yard's layout: its regions spread at least half as wide as the golden's. Some are brighter than level 2's,
+            // in TF2 too, which the level-0 case above holds.
             (actual.Max() - actual.Min()).ShouldBeGreaterThan(
                 (expected.Max() - expected.Min()) / 2, $"the level-0 frame has lost the yard's layout: {report}");
-            expected.Zip(actual, (e, a) => a - e).Max().ShouldBeLessThanOrEqualTo(
-                RegionTolerance, $"a level-0 region is brighter than level 2's: {report}");
         });
     }
 

@@ -40,6 +40,9 @@ public sealed partial class ModalFramesUiTests
         IntPtr window = viewer.Window.Properties.NativeWindowHandle.Value;
         uint thread = GetWindowThreadProcessId(window, out _);
 
+        // A command posted while the loop before this one is still being left is dropped, and Windows says it is gone a moment earlier: on GitHub's
+        // machine, at 15 frames a second, two of the three never began. Two reports of the viewer's own loop later it is left.
+        PausedSoundUiTests.AfterTwoReports(viewer);
         PostMessage(window, WmSysCommand, command, key).ShouldBeTrue();
 
         try

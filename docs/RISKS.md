@@ -37455,7 +37455,42 @@ run-to-run swing.
 
 **Owner-visible:** taunting and talking players' faces now move — a laughing soldier opens his mouth.
 
-## B514 — outdoors the frame is 25-35% darker than TF2; indoors it matches — OPEN 2026-10-09
+## B514 — outdoors the frame is 25-35% darker than TF2; indoors it matches — OPEN, gated parts merge (D278) 2026-10-09: level geometry with HDR off FIXED 2026-12-27; with HDR on it matches in the two places looked at; a chain-link fence is left
+
+**2026-12-27 (`fix/b514-brightness`): with HDR off every lightmapped surface was drawn as with HDR on, a third too dark.** The watcher's TF2 has `mat_hdr_level 0` and the viewer takes it from the same config, so this is
+the picture he sees on both sides. It is not the exposure: with HDR off neither side has one.
+
+*Measured in live TF2*, `b945swing.dem` on itemtest, a camera that stands still, mean color of a 40 by 40 box of floor at the middle of the screen:
+
+| | TF2 | before | now |
+|---|---|---|---|
+| HDR off | 110.8 97.9 83.5 | 87.4 77.1 64.8 | 111.0 97.9 83.6 |
+| HDR on, exposure free (TF2 0.80 by `mat_debug_autoexposure`, ours 0.801 by its log; the map's range is 0.5 to 0.8) | 83.2 72.4 60.1 | 81.0 71.0 58.8 | the same code |
+
+Itemtest's two lighting lumps are the same to the byte, so the 1.5 to 1.8 times between TF2's own two pictures, the one with HDR on at an exposure pinned to 1 and without bloom, is the way a lightmap page is written, nothing else (at the exposure of 0.8 TF2 settles at, more). *Read in disassembly* (`LdrLightmap` has the addresses): with HDR off light is stored as a gamma byte
+at half strength and read back through sRGB times 2^2.2, which lifts dark light; and a bump-lit face's three sets are scaled to the flat light's *gamma* value, which the sampler's curve then spreads apart, so the lit side gains more than the others lose. The same holds on a
+map without HDR lighting at any level: *read*, not compared. The one such map installed, `cp_cloak`, shows no exposure in TF2 at level 2, as read, but we have no demo on it to draw beside it.
+
+**Which light a map has is asked once, of the level and the map together** (*read in disassembly*, `BspHdr.On` has the six addresses). The lightmaps, the light at a point, the leaf ambient, the world lights, the `.vhv` colors and the cube maps all go by it; all but the
+first went by `mat_hdr_level` alone, so a map with only some of the three HDR lumps mixed the two.
+
+Linear light of ours over TF2's, the median tile of a 16 by 9 grid without its top and bottom rows:
+
+| view | TF2 | HDR | before | now |
+|---|---|---|---|---|
+| itemtest's supply room | Direct3D 9 | off | 69 | 101 |
+| `cp_process_f12` outdoors, -526 -422 575 0 15 | `-vulkan` | off | not taken | 100.0, 99 of 112 tiles within 5 percent |
+| the same | `-vulkan` | on, exposure free | the same code | 100.2, 89 of 112 |
+| `cp_process_f12` indoors, 146 -1831.6 728 -28.7 -36.5 | Direct3D 9 | off | not taken | 101.2 |
+
+*Measured*, the viewer's memory with HDR off, `f12.dem` played for 20 seconds, one run each on a busy machine: settled working set 2,883 MB before and 2,917 now, peak 2,982 and 3,046. Every face points into the lighting lump, which stays in memory for it.
+
+*Tested*: `LdrLightmapConformanceTests`, `LightmapAtlasStylesTests`, `HdrLumpChoiceConformanceTests`. Two maps are no census.
+
+**A wrong turn of a few hours, kept**: against TF2 on Direct3D 9 the containers, the dome and the trees outdoors were 4 to 23 percent too bright, and the supply room's pipes 11. That is this PC's NVIDIA driver, which adds ambient occlusion to TF2 (its setting read, 1); with
+`-vulkan` they are gone outdoors. The pipes were not looked at again.
+
+*Left*: outdoors three tiles where a wall is seen through a chain-link fence are 18 to 33 percent darker than TF2's, HDR on or off. *Not known*: why; how a fence's alpha is tested far away is the first suspect.
 
 *Measured by the golden comparison (B161, findings 76), f12, HDR on both sides.* Mean world colour TF2 → ours: indoor
 45000 102 96 85 → 106 102 93 and 75000 88 89 82 → 85 84 78 (agree); outdoor 60000 109 104 104 → 73 69 73, 91000
@@ -38825,8 +38860,7 @@ name), `ForTf2_AnHdrMapAtEachHdrLevel_IsThatLevelsType` (4 cases), `Candidates_W
 `HdrLevel_ByDefaultAndFromAConfig_IsValvesCvar`. All written before the code; red as compile failures, the readers
 having had no such argument.
 
-**Not looked at:** what an 8-bit lightmap page clamps that the 16-bit one does not, and whether the LDR page writer
-normalizes the bumped sets as the HDR one does (B514 part 4 read one writer).
+**Not looked at then, and it was a third of the light:** how the LDR page is written. Read and ported 2026-12-27, at the top of B514.
 
 **Measured, `+mat_hdr_level 0 +spec_autodirector 0`, exposure and bloom pinned, region means and TF2 over the viewer
 in linear light:**
@@ -47900,6 +47934,25 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
+## B1080 — an effect was drawn in the frame it is made: a rocket fired by the recorder began with a puff over half the screen (2026-12-27) — FIXED (branch `fix/b1080-rocket-trail`)
+
+*Observed*, `b1026three.dem`, the recorder's own rocket: for one picture ours had an orange cloud over half the screen, in every film of it; neither of TF2's two films has it.
+In the fixed viewer's film that picture has no cloud, and the two before and three after it look as they did. That film was made before the view model's effects were held back too.
+
+**Cause**: `rockettrail` states `initial_particles 1`, which the frame that makes the effect creates with no operator run, so at its raw radius of 10 and full alpha; a step
+later `Radius Scale` starts at a quarter and the fade in has begun. TF2 cannot draw that frame: `CNewParticleEffect::Construct` leaves the effect's box inside out and asks for
+no update of it (`particles_new.cpp:46-70`), and the frame's `Simulate( 0.0f )` (`particlemgr.cpp:1572-1576`) stops before `RecomputeBounds` (`particles.obj` `0xe62e0`,
+*read in the decompiler*). `DrawModel` then finds that box past any draw distance and returns (`particles_new.cpp:528-539`, published source; the
+arithmetic is in `docs/findings/58-an-explosion-sends-a-normal-not-a-trace.md`), for a view model's effect as for the world's. Ours filed it by its particles.
+
+**Fix**: `ParticleEffect.HasBounds`; an effect without is neither filed for a view nor listed for the view model.
+*Tested*: `Build_TheFrameAnEffectIsMadeIn_DrawsNothingOfIt`, both kinds. Which of TF2's systems have initial particles was not counted, and a view model's
+effect in its first frame was not looked at beside TF2.
+
+**What it was filed as, and is not known**: a fired rocket's smoke seemed much bigger here than in TF2. A second film by TF2 of the same demo, with `r_drawviewmodel 1`, has it as big
+as ours, picture for picture. Why its first film, with 0, had less is not explained: both were on Direct3D 9, and `cl_interp`, its ratio and `cl_updaterate` are the same in all.
+A test that began our film a tick later proved nothing, since that only picks which pictures are kept.
+
 ## B1076 — the chips an explosion throws stuck where they were made when a player or a building was close by (2026-12-27) — FIXED (branch `fix/b1026-model-effects`)
 
 *Observed*, a rocket jump of `b1026two.dem`, TF2's film beside ours: about 25 chips fly out past the jumper in TF2, and almost none in ours or in main's viewer. Fixed, they fly out as TF2's do, dark and orange, of the same sizes; where each goes is random, and they were not counted.
@@ -51211,6 +51264,13 @@ Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Rul
 no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
 arcs about a mount. The Bison sparks here with the Phlogistinator's effect and was not caught sparking in TF2; the Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
+## B1082 — a key pressed just after full screen is left can be lost (2026-12-27) — OPEN
+
+*Seen* in two of beta.75's window runs, 2026-12-27 at 02:46 and 09:42:05.9 (`SwitchCameraMode_PressedTwiceFromFree_ReachesThirdPerson`), and in none of three runs in the same company after them. *From the second run's log*: the frame
+that ended full screen came at 09:42:05.849, 954 ms after Escape; the test pressed Space some ten milliseconds later, the viewer holding the foreground before and after (the test says so when it does not); the window never heard it. The next
+Space, at 09:42:14.168 with the focus as it was, arrived. In the first run another window had the foreground, so the two may not be one fault. The code that leaves full screen is beta.74's (`MainForm.SetFullScreen`), and unlike the half that enters it
+it does not give the focus to anything. *Not known*: whether a person can meet it. *To try*: `ActiveControl = null; Focus()` at the end of leaving, as at the end of entering, and a run of a hundred turns of F11, Escape, Space.
+
 ## B1075 — what three readings of the whole of beta.75 found: the last map's physics, memory held, a map that ends the viewer (2026-12-27) — FIXED
 
 All *read in our own code* by three reviewers and then by the lead; none was seen in play. Not in any release but where it says so.
@@ -51571,7 +51631,18 @@ the rig then heard and marked a demoman's pan hitting a wall (tick 3368 of `tf2d
 impacts were taken with the old rig.** *Still so*: `ProbeInstall.Play`, `ShellProbe`, `SolidHitProbe`, `CorpseProbe`, `FlexExtentProbe`, probably
 `AnimationEventProbe` and `BodygroupProbe`, and two corpus tests (`CorpusEconParticleTests`, `CorpusMainThreadReadsInPlayTests`). The viewer is not affected.
 
-## B1034 — a Dragon's Fury shot passing close by makes no whoosh (2026-12-25) — OPEN
+## B1034 — a Dragon's Fury shot or an arrow passing close by makes no whoosh (2026-12-25) — FIXED 2026-12-27, not listened to
+
+**Ported 2026-12-27.** Both ask `UTIL_BPerformNearMiss` (`cdll_util.cpp:1327-1378`) every 0.05 seconds until it has an answer. The arrow's answer was here, since it ends its think, but not its sound (`Weapon_Arrow.Nearmiss`,
+`c_tf_projectile_arrow.cpp:146-160`); the fireball's was not here at all. The sound is made by the local player, so in a recorder's demo it is his, and only while he lives and the shot is another team's. A shot flying away,
+or about to hit something in the next 400 units, settles the question without a sound; the fireball asks within 200 units, and never for his own.
+**What it can hit is less than a bullet can**: the trace's mask is `CONTENTS_HITBOX|CONTENTS_MONSTER|CONTENTS_SOLID`, so glass, debris, what is transparent and what moves by `MOVETYPE_PUSH`, a door or a train, let it by
+(`StandardFilterRules`, `util_shared.cpp:259`, `:267`), and it passes over the projectile, its owner and what the projectile owns, not what its owner owns (`PassServerEntityFilter`, `:212-235`).
+The trace needs the level, so the think leaves the line (`ClientEntityList.NearMisses`) and `ClientShots.NearMiss` traces it when the think list has run. Tests: `PerformThinkFunctions_OnePassingNear_AsksForItsSoundOnce`,
+`PerformThinkFunctions_OneFlyingAwayOrHisOwn_AsksForNone`, `PerformThinkFunctions_AFireballThatLastAskedSoLongAgo_AsksAgain`, `NearMiss_AProjectilesLineAhead_SoundsOnlyWhereItHitsNothing`,
+`NearMiss_AnEntityAhead_IsMetByTheRule`, `NearMiss_ABrushEntityAhead_IsMetUnlessItPushes`, `NearMiss_AFireballFlyingAtTheLocalPlayer_IsHandedOnOnce`, `Frame_AProjectileThatJustMissesHim_IsHeardFromHimInTheThink`.
+
+*Not carried*: a model translucent by its materials (`c_baseentity.cpp:1825`) is met here, and TF2 passes over it. *Not listened to*, and not looked for in a demo. *As it was found*:
 
 *Read* (`tf_projectile_dragons_fury.cpp:532-536`): its think asks `UTIL_BPerformNearMiss( this, "Weapon_DragonsFury.Nearmiss", 200.f )` every 0.05 seconds until
 it has, for every one but the local player's own. *Read here*: nothing in `managed/` names the sound. Found with B1032; not listened to.
@@ -51617,7 +51688,7 @@ mean of about 25 units a second up, 19 and 28 to the left of 1000, inside what t
 - From outside him the recorder's syringe is put where the one from his muzzle stops, and the mark where the one from his eyes does: about as far apart as
   his muzzle is from them, more on a slanted wall. TF2 marks where the one it made stops.
 - `projectile_particle_name`, which could name a syringe's trail: no item TF2 ships has it (`items_game.txt` declares it once and uses it nowhere).
-- The passing whoosh of a fireball, B1034. Its light is only the recorder's own (`DynamicLights`).
+- ~~The passing whoosh of a fireball~~: B1034. Its light is only the recorder's own (`DynamicLights`).
 - **Cost**: none seen in the two pairs of runs at a like load, with 51 syringes in ten seconds from two medics; a few tenths of a millisecond would not show in
   them. `docs/measurements/2026-12-25-client-projectiles.md`.
 
@@ -51669,7 +51740,7 @@ systems are on this shader with `$vertexcolor`. "With" had B1072 and B1026 in it
 
 *Tested*: `Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight`. *Not looked at*: the flecks, sparks, tracer lines and other systems the same fix changes; the
 eight materials that state no `$vertexcolor` (`particles translucency` lists them), used by thirteen systems, unusual hats and Merasmus's among them.
-*Not known*: why that little is left, and why the floor itself is darker here than in TF2 at that hit, which is another fault.
+*Not known*: why that little is left. The floor itself being darker than TF2's was B514, fixed 2026-12-27.
 
 What was filed:
 

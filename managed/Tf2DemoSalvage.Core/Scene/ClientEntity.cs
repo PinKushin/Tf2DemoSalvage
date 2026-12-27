@@ -847,6 +847,9 @@ public sealed class ClientEntity
     /// <summary>The arrow's `m_nextNearMissCheck`.</summary>
     internal float NextNearMissCheck { get; set; }
 
+    /// <summary>The Dragon's Fury's fireball's `m_flLastNearMissCheck`, which it keeps in place of the next.</summary>
+    internal float LastNearMissCheck { get; set; }
+
     /// <summary>`m_flSimulationTime`, in seconds (`RecvProxy_SimulationTime`, `c_baseentity.cpp:344-370`).</summary>
     public float SimulationTime { get; set; }
 

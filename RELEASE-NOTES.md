@@ -1,9 +1,15 @@
 # Tf2DemoSalvage 0.1.0-beta.75
 
+## Changes in 0.1.0-beta.76
+
+- **A rocket the recorder fires no longer starts with an orange cloud over half the screen (B1080).** An effect was drawn one picture too early, before its first particles had taken their size. TF2 does not draw that picture, and now the viewer does not either, for effects in the world and on the weapon in hand.
+- **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. It follows TF2's published source, and nobody has listened to it beside TF2 yet.
+
 ## Changes in 0.1.0-beta.75
 
 **What was compared with TF2 and what was not.** One spawn room, one shot in a closed room and one fight were set beside TF2's own films of the same demos. Underwater sound, open places and the echoes a map asks for by name were not, and nobody has listened to any of it yet.
 
+- **With HDR off, walls, floors and ground are as bright as TF2's (B514).** Many players have `mat_hdr_level 0` in their config, and the viewer reads it from there. It then drew every surface of the map about a third too dark, and most of all what lies in the shade. TF2 stores a map's light in another way with HDR off, and the viewer now does the same; a map made without HDR light goes this way whatever your setting. Measured beside TF2 in one view outdoors and one indoors on `cp_process_f12` and two on `itemtest`: most of each picture is within a few percent of TF2's light, the middle value within about one. With HDR on nothing changes.
 - **Rooms echo as they do in TF2 (B1020).** TF2 measures the room you stand in and sends part of nearly every sound through an echo made for it, so a tunnel, a yard and a closet sound different, and everything is muffled under water. The viewer had none of that, and sounds indoors were louder and drier. It now does the same, in playback and in movies, with the echoes in your own TF2's files. In a spawn room every part of the sound, from the lowest hum to the highest hiss, is within 0.2 dB of TF2's and the echo comes at the same moment; a shot in a closed room echoes at TF2's time in each ear, 0.3 dB quieter than there (B1053); and a fight is within 0.3 dB of TF2's in all but its first two seconds (docs/measurements/2026-12-26-room-echo-beside-tf2.md).
 - **TF2's settings for it work.** `dsp_enhance_stereo`, which mastercomfig turns on, `dsp_slow_cpu`, `dsp_volume` and the rest are read from your config; the user guide lists them. A demo a player recorded sets most of them itself, as in TF2, and your own come back when it closes. Such a demo has no underwater effect; that is how TF2's program file reads, and it has not been checked in TF2. The echoes are made from your own TF2's `scripts/dsp_presets.txt`, so without one there are none.
 - **The viewer mixes its own sound now, as TF2 does (D304).** It prepares sound about a tenth of a second ahead, on a thread of its own, so a slow picture does not interrupt it. Only the whole program standing still for longer than that would leave a short gap; two minutes of play counted on the author's machine had none, nor did dragging, resizing or a jump (docs/measurements/2026-12-26-room-echo-beside-tf2.md). `snd_mix_async 0` gives TF2's own way, without the thread.
@@ -1271,6 +1277,8 @@ writes no log file; send its console output.
 
 Each claim below is a measurement, not an expectation.
 
+- **Merge gate (beta.75):** the release's own code (`eb5b5ae64`) read 26,777 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 103 passed, 2 failed. One of the two held that the picture with HDR off is darker everywhere than TF2's with HDR on, which B514's fix made untrue; TF2's own picture with HDR off is what the viewer is now held to there, within 1 step of 255 in twelve parts of the frame, a check that had been switched off as failing since October. The other lost one press of the space key just after full screen was left; it passed three times when run again in the same company, and why it was lost is not known (B1082). A medigun's beam was not compared with TF2 after B1072 changed the order in which effects are set up; a flame, a rocket, an explosion and a damaged sentry's smoke were.
+
 - **Merge gate (beta.74):** the release's own code (`d772e9147`) read 25,884 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 99 passed, 0 failed. Its first run found that a document named a test by a name it no longer had, which was fixed, and lost three UI tests to somebody using the desktop before it was stopped; the whole of both was run again. The movie file was read back with `ffmpeg` and Windows' own readers, picture for picture and sample for sample.
 
 - **Merge gate (beta.73):** each code merge since beta.72 (B894, the clip export, B1019) ran phase 1 with 0 failed, then the UI suite. The release's own code (`5ce34346d`) read 25,165 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 99 passed, 0 failed, 4 skipped. Its first gate run failed one test, which had found that the chosen sound mix was lost at a demo's second schema block; that was fixed and the whole gate run again. The clip export was run in the real viewer, by the command line and by `startmovie`: 9 seconds of a demo gave 540 pictures and 9.000 seconds of sound.
@@ -1428,7 +1436,6 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 - **Weapons and effects (beta.74), open:**
   the recorder's own shots are missing for the weapons the viewer does not predict yet, such as the Force-A-Nature (B947);
   smoke, fire and water effects end in a hard edge where they touch the ground, a wall or water, where TF2 fades them (B781);
-  a fired rocket's smoke starts nearer and sooner than in TF2, and so looks bigger (B1080);
   a taunt's prop, a broken Ullapool Caber and an item's other style are drawn as the plain weapon (B957).
 - **Sound, open:**
   after a jump, the map's hums take the echo of the room you land in, where playing there keeps that of the room they began in; in the recorder's own eyes this is right (B1051);

@@ -74,6 +74,12 @@ Measured 2026-10-11 (B378 pause-glow):
   `mat_colorcorrection`, `mat_bumpmap`, `mat_specular`, `mat_picmip`, `mat_fullbright`, plus `spec_autodirector`.
   The heal set: 0, 0, 1, 1, −1, 0, and 0.
 
+**Every TF2 picture for a comparison: launch with `extraArguments: -vulkan`** (the lead's order, 2026-12-27). On Direct3D 9 this PC's NVIDIA driver adds ambient occlusion,
+4 to 23% darker by every crease (B514, [[a-d3d9-reference-can-carry-a-driver-halo]]). The owner's driver setting stays as it is.
+
+- `mat_debug_autoexposure 1` prints the exposure on screen: range, target, `Actual`. Nothing printed = HDR off on that map.
+- `mat_hdr_level` takes a map load; read back inside a map it still shows the old value, `config.cfg` after quitting shows the new one.
+
 Measured 2026-12-27 (B1053, `b1023pyrostv`):
 
 - **`snd_show 1` + `cl_showpos 1` in a screenshot = each channel's left and right volume, whole numbers, and exact ears.** Direct oracle for
