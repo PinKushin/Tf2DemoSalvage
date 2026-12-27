@@ -70,4 +70,13 @@ Measured 2026-10-11 (B378 pause-glow):
   `mat_colorcorrection`, `mat_bumpmap`, `mat_specular`, `mat_picmip`, `mat_fullbright`, plus `spec_autodirector`.
   The heal set: 0, 0, 1, 1, −1, 0, and 0.
 
+Measured 2026-12-27 (B1053, `b1023pyrostv`):
+
+- **`snd_show 1` + `cl_showpos 1` in a screenshot = each channel's left and right volume, whole numbers, and exact ears.** Direct oracle for
+  gain, walls, pan; no film, no spectrum. Both cheats.
+- **The roaming camera moves in DEMO time.** `demo_timescale 0.02` = standstill, 0.1 crawls, 0.3 flies. One line: `sv_friction 4;
+  demo_timescale 0.3; +forward; wait 300; -forward; sv_friction 300; wait 15; demo_timescale 0.02; spec_pos`: 144 units, distance ~ frames².
+  Round trips are 2 to 4 s, too coarse to steer by. `spec_pos` comes back empty while a `wait` runs: ask again.
+- Seek back = camera at 0 0 0, angles exactly 0, `cl_showpos`/`snd_show` kept. Restore `sv_specspeed` (archived).
+
 **How to apply:** use the MCP tools, never manual RCON scripts — built for token savings.

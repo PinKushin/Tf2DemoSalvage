@@ -51713,12 +51713,16 @@ the next clear, and a queue run dry in that silence counts as a gap. Nobody can 
 *Measured* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`, "One shot in a closed room"): against TF2's shot with no effect, its echo is 0.148 in the left ear and 0.137 in the right in TF2, and 0.142 and 0.132 here, in each of
 four shots; the shot itself is the same, 0.176 and 0.177. A spawn room's hum, which goes through the same effect, is within 0.2 dB.
 
-**It is most likely one step of a whole number, not the effect** (2026-12-26, from a build that printed them): the shot's volume in the right ear comes to 47.72 of 255 here and is cut to 47. 135 of 256 parts go to the room, 24.79 and so 24, and 120 past it, 22.03 and so 22.
-From 48, TF2 would have 25 and 22: an echo 4 percent louder and the same direct sound, which is what its film has. The engine cuts at the same places (*disassembled*: `I:0x180042920`). *Arithmetic, not seen in TF2*: its volume has to be 0.6 percent above ours or more.
+**The shot's volumes are TF2's, so it is the effect's own gain** (*measured* in live TF2, 2026-12-27: `snd_show 1` prints each channel's two volumes, `cl_showpos 1` where the ears are). At five places, one in the open and four in that room, both ears are the whole numbers our code
+gives: 17 and 177, 12 and 50, 14 and 49, 15 and 48, 18 and 46 (`Quantize_AShotAsLiveTf2PlaysIt_IsTf2sOwnVolumes`). In that room they leave TF2's volume between 0.03 percent under and 0.3 percent over ours. So at the film's place it has 47 too, as here, where ours is 47.72.
+
+*What was believed for a day*: that TF2 had 48 there. 135 of 256 parts of 47 go to the room, 24.79 and so 24, and from 48 it would be 25, an echo 4 percent louder with the same direct sound, just as in its film. It needs a volume 0.6 percent above ours, and there is none. Nor can another share do
+it, by arithmetic: 25 for the room takes 137 parts of 47 or more, and then the direct sound is 21 and not 22.
+
+*To try*: the preset TF2 makes for that room beside ours. Its gain follows the room's size, and the walk that measures it goes by time and by where he came from.
 
 **Ruled out**: a filter, since the echo is 3 to 4 percent low at every pitch from 200 Hz to 12 kHz; the stage for the two ears, since both ears are low alike; the halved share of an output with 4 or more speakers, since both sides had two; and a share for the room that is too
-small, since a larger one would have made TF2's direct sound quieter than ours. *Not established*: where the 0.6 percent comes from: the distance, the wall's 0.394 or the turn of the head. TF2's dry film was made at another place and its shots scatter by 6 percent, so it cannot say. *To try*: `snd_show 1` in TF2 at that place, which
-lists each channel's volumes.
+small, since a larger one would have made TF2's direct sound quieter than ours.
 
 ## B1052 — parts of TF2's room effect are not built: TF2's own files reach none of them, a user's config or a recording can (`room_type`, `dsp_dist_*`) (2026-12-26) — OPEN, gated parts merge (D278)
 
