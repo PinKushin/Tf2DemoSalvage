@@ -52922,7 +52922,13 @@ health. An older demo's items, or a server's own, could still carry one.
 **Already whole**, with nothing refused but the shared paths: the Back Scatter, the Shortstop, the Loch-n-Load, the
 Quickiebomb Launcher, the Air Strike, the Direct Hit, the Liberty Launcher, the Family Business and the Panic Attack.
 
-**Ported on that branch, never compiled and never run** (the machine was full; each commit cites its lines): the shared paths
+**Tested once, 2026-12-27**, filtered to the classes touched, with release 139510b63 merged: Core 1105 of 1109 passed with 3 skipped, Scene
+831 of 834, Presentation 104 of 104. The four failures were tests the port had overtaken, each settled by the source (the list's field
+inventory, the refused shot's gun, the rocket launcher's `m_fFireDuration`, a minigun's standing wind-up). They are corrected and **not run
+again**. The `ownshots` probe names each weapon's item now and counts its shot sounds. It read one demo before it was stopped,
+`tf2-live-build11138802-spec-pov-cp_granary`: stock weapons, all twelve guns that fired as often as the server counts, so nothing ported here was measured.
+
+**Ported on that branch** (each commit cites its lines): the shared paths
 but the spy's cloak and an engineer's building in reach; every minigun's wind-up and wind-down; a disguised spy's shot; the
 rifles' zooms and the Classic; the Force-A-Nature with its push; the Beggar's Bazooka; the Frontier Justice, the Diamondback
 and the Manmelter's crits; the Soda Popper's hype; the Cleaner's Carbine; the Huntsman; the Cow Mangler, the Bison, the

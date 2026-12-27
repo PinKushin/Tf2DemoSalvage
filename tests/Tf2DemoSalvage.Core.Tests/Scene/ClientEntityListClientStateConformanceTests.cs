@@ -56,6 +56,9 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_ownShots", // the last prediction pass's shots, traced as it ends
         "_ownSmacks", // and its melee landings, likewise
         "_ownSyringes", // the frame's syringes of his, made by the shells the same frame (B1032)
+        "_knockbacks", // the outstanding shots that pushed him: `ApplyAbsVelocityImpulse` writes his own entity's velocity (`tf_weapon_shotgun.cpp:317-361`, B947)
+        "_knocked", // whether the command being run pushed him, false again as each begins
+        "<SwingTrace>k__BackingField", // the host's swing trace, there only while a command runs (B947)
         "_fireballs", // and the fireballs whose think asked for theirs
         "<PredictionTickCount>k__BackingField", // that pass's own clock
         "_fired", // the frame's animation events, forgotten as the next frame begins

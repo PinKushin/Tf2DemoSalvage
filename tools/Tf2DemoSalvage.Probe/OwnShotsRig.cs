@@ -63,6 +63,12 @@ public sealed class OwnShotsRig
             new TfWeaponPrediction(scripts, hooks, game.Weapons.Items));
     }
 
+    /// <summary>A weapon as its class and its item's own name, which tells a Force-A-Nature from a scattergun.</summary>
+    /// <param name="weapon">The weapon, or null.</param>
+    /// <returns>The name.</returns>
+    public string NameOf(ClientEntity? weapon) =>
+        weapon?.Item?.DefinitionIndex is { } item ? $"{weapon.ClassName} {_game.Weapons.Items?.ItemDefinitionName(item)}" : weapon?.ClassName ?? "none";
+
     /// <summary>The client's own sounds.</summary>
     public ClientFrameSounds Sounds { get; }
 

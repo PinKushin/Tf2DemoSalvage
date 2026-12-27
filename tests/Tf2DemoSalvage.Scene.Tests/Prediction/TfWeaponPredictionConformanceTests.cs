@@ -846,12 +846,13 @@ public sealed partial class TfWeaponPredictionConformanceTests
     /// (`tf_weapon_laser_pointer.cpp`, `PrimaryAttack`, `SecondaryAttack`). So the base frame runs (`m_fFireDuration`
     /// grows, a press resets the next attack to now) and the secondary is not a gun's refused one. Its `UsesClipsForAmmo1`
     /// is false whatever the script's clip, so an empty clip with reserve still attacks rather than firing on empty. The
-    /// control is the rocket launcher, whose secondary refuses.
+    /// control is the rocket launcher, whose held attack2 blocks the primary (`ShouldBlockPrimaryFire`,
+    /// `tf_weapon_rocketlauncher.cpp:283-286`) after `m_fFireDuration` has grown (`basecombatweapon_shared.cpp:1703`, `:1740`, `:1758`).
     /// </summary>
     [TestCase("CTFLaserPointer", InAttack, 4, 0.25f, 10f, false)]
     [TestCase("CTFLaserPointer", InAttack | InAttack2, 4, 0.25f, 10f, false)]
     [TestCase("CTFLaserPointer", InAttack, 0, 0.25f, 10f, false)]
-    [TestCase("CTFRocketLauncher", InAttack | InAttack2, 4, 0f, 5f, false)]
+    [TestCase("CTFRocketLauncher", InAttack | InAttack2, 4, 0.25f, 5f, false)]
     public void Run_AWranglerAttacking_RunsTheBaseFrameAndOrdersNothing(
         string className, int buttons, int clip, float fireDuration, float nextAttack, bool fireOnEmpty)
     {
