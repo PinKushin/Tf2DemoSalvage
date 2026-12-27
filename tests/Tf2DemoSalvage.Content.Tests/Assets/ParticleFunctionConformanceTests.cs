@@ -584,6 +584,37 @@ public sealed class ParticleFunctionConformanceTests
         BornOf([offset, Fn("Position Within Box Random")]).Position[0].ShouldBe(Turned.At + new Vector3(0f, 0f, 9f));
     }
 
+    /// <summary>
+    /// `C_OP_WorldTraceConstraint::InitParams` (B1076): "collision group" by its name in any case, and none for a name it does not know
+    /// (`particlesystemquery.cpp:551-572`). A wall the group's trace alone meets stops what flies at it.
+    /// </summary>
+    [TestCase("DEBRIS", true)]
+    [TestCase("debris", true)]
+    [TestCase("NONE", false)]
+    [TestCase("nonsense", false)]
+    public void Step_ACollisionOfAGroup_TracesAsThatGroup(string group, bool stopped)
+    {
+        ParticleFunction flying = Fn(
+            "Position Within Sphere Random",
+            ("speed_in_local_coordinate_system_min", At(900f, 0f, 0f)), ("speed_in_local_coordinate_system_max", At(900f, 0f, 0f)));
+        ParticleSystem system = Declaring([flying], [Fn("Movement Basic")]) with
+        {
+            Constraints = [Fn("Collision via traces", ("collision group", new DmxValue(DmxAttributeType.Text, Text: group)))],
+        };
+        ParticleEffect effect = new(system, seed: Seed, query: new ParticleQuery
+        {
+            Trace = static (_, _, _) => new BspTrace(1f, -1, default, false),
+            DebrisTrace = static (_, _, _) => new BspTrace(0f, -1, (0f, -1f, 0f), false),
+        });
+
+        for (int step = 0; step < 4; step++)
+        {
+            effect.Step(Turned, 0.05f);
+        }
+
+        (MathF.Abs(effect.Particles.Position[0].Y - Turned.At.Y) < 1f).ShouldBe(stopped);
+    }
+
     private static ParticleStore BornOf(ParticleFunction[] initializers)
     {
         ParticleStore store = new() { Seed = Seed };

@@ -1435,7 +1435,8 @@ public sealed partial class ParticleEffect
             ParticleConstraints.Distance => ParticleConstraints.KeepWithin(Particles, constraint, _pointOf),
             ParticleConstraints.Plane => ParticleConstraints.KeepOutside(Particles, constraint, _pointOf),
             ParticleConstraints.Collision => ParticleConstraints.Collide(
-                Particles, constraint, (Parent ?? Particles).CollisionCache, ControlPoint(0).At, _query.Trace),
+                Particles, constraint, (Parent ?? Particles).CollisionCache, ControlPoint(0).At,
+                ParticleConstraints.IsOfDebris(constraint) ? _query.DebrisTrace : _query.Trace),
             _ => false,
         };
 

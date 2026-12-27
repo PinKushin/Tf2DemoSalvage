@@ -47892,6 +47892,20 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
+## B1076 — the chips an explosion throws stuck where they were made when a player or a building was close by (2026-12-27) — OPEN until the fixed viewer's film is looked at (built on branch `fix/b1026-model-effects`)
+
+*Observed*, a rocket jump of `b1026two.dem`, TF2's film beside ours: about 25 chips fly out past the jumper in TF2, and almost none in ours or in main's viewer.
+
+**Cause**: `Explosion_Debris001` has `Collision via traces` in mode 1 with "collision group" DEBRIS. The engine looks that name up (`C_OP_WorldTraceConstraint::InitParams`,
+*read in the decompiler*; `particlesystemquery.cpp:551-572`) and hands it to every trace that makes the planes (`SetBaseTrace`), and debris meets the groups NONE and
+PUSHAWAY alone (`gamerules.cpp:676-717`), so no player and no building (`tf_obj.cpp:3375`). B984 had written that no shipped system names a group, and its traces met
+the players: the planes of the jumper's own box shut the chips in, since a plane has no edges.
+
+**Fix**: `ParticleQuery.DebrisTrace`, which such a constraint asks. *Tested*: `Step_ACollisionOfAGroup_TracesAsThatGroup`, `DebrisTrace_ThroughAPlayer_MeetsNothing`.
+*Not built*: the other five names of the table; how many systems state one was not counted.
+
+What it was first taken for, and is not: the large soft red smears of the same explosion. TF2 draws those as well, in the second jump; which way each flies is random.
+
 ## B1072 — two particle initializers that write one attribute both ran, so a damaged building's smoke was as big as a room (2026-12-27) — FIXED (branch `fix/b1026-model-effects`)
 
 **Cause** (*read in the decompiler*, `particles.obj` of the SDK's x64 library, `CParticleCollection::InitializeNewParticles` and the same lines in
