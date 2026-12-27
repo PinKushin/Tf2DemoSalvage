@@ -51692,7 +51692,7 @@ the rig then heard and marked a demoman's pan hitting a wall (tick 3368 of `tf2d
 impacts were taken with the old rig.** *Still so*: `ProbeInstall.Play`, `ShellProbe`, `SolidHitProbe`, `CorpseProbe`, `FlexExtentProbe`, probably
 `AnimationEventProbe` and `BodygroupProbe`, and two corpus tests (`CorpusEconParticleTests`, `CorpusMainThreadReadsInPlayTests`). The viewer is not affected.
 
-## B1034 — a Dragon's Fury shot or an arrow passing close by makes no whoosh (2026-12-25) — FIXED 2026-12-27, not listened to
+## B1034 — a Dragon's Fury shot or an arrow passing close by makes no whoosh (2026-12-25) — FIXED 2026-12-27
 
 **Ported 2026-12-27.** Both ask `UTIL_BPerformNearMiss` (`cdll_util.cpp:1327-1378`) every 0.05 seconds until it has an answer. The arrow's answer was here, since it ends its think, but not its sound (`Weapon_Arrow.Nearmiss`,
 `c_tf_projectile_arrow.cpp:146-160`); the fireball's was not here at all. The sound is made by the local player, so in a recorder's demo it is his, and only while he lives and the shot is another team's. A shot flying away,
@@ -51703,7 +51703,15 @@ The trace needs the level, so the think leaves the line (`ClientEntityList.NearM
 `PerformThinkFunctions_OneFlyingAwayOrHisOwn_AsksForNone`, `PerformThinkFunctions_AFireballThatLastAskedSoLongAgo_AsksAgain`, `NearMiss_AProjectilesLineAhead_SoundsOnlyWhereItHitsNothing`,
 `NearMiss_AnEntityAhead_IsMetByTheRule`, `NearMiss_ABrushEntityAhead_IsMetUnlessItPushes`, `NearMiss_AFireballFlyingAtTheLocalPlayer_IsHandedOnOnce`, `Frame_AProjectileThatJustMissesHim_IsHeardFromHimInTheThink`.
 
-*Not carried*: a model translucent by its materials (`c_baseentity.cpp:1825`) is met here, and TF2 passes over it. *Not listened to*, and not looked for in a demo. *As it was found*:
+*Not carried*: a model translucent by its materials (`c_baseentity.cpp:1825`) is met here, and TF2 passes over it. The fireball's was not listened to.
+
+*Heard* beside TF2, 2026-12-27: the arrow of tick 5362 in `rgl-pug-2026-08-10-pov` (local; `near-misses` lists them), found in the sound of a film of either program by matching the game's own `arrow_nearmiss` waves, and about as loud: a gain of 0.67 here,
+0.52 to 0.71 in TF2's films.
+**Whether one is heard can depend on the length of a frame, in TF2 too.** The next arrow, of tick 5494, has a prop in the last 3 of the 400 units ahead of it when it is asked in the frame it arrives in, at the very spot it was sent at: an entity is
+interpolated only from its second packet on, since it joins the list when a latch finds it visible (`c_baseentity.cpp:2834`, `:3029`), which it is not until `SetModelPointer` is done. A frame that reads two packets asks from a little farther back, and the prop is out of reach.
+So TF2 sounds it in a film of 30 pictures a second, 2.2 ticks each, and not in one of 200, which was foretold before it was made. Ours, by the probe: silent at frames of 0.22, 0.47, 1, 2.18, 2.2 and 2.2222 ticks, heard at 2.21, 2.23 and 2.26.
+
+*As it was found*:
 
 *Read* (`tf_projectile_dragons_fury.cpp:532-536`): its think asks `UTIL_BPerformNearMiss( this, "Weapon_DragonsFury.Nearmiss", 200.f )` every 0.05 seconds until
 it has, for every one but the local player's own. *Read here*: nothing in `managed/` names the sound. Found with B1032; not listened to.
