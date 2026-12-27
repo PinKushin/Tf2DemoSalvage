@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The local merge gate: every test project but the UI suite, with the count of each checked.
 #
-# **Why a filter of the solution (`gate.slnf`) rather than all of it.** The first is why the UI suite is out; the second is
-# why each .trx carries its project's name (`run_all`).
+# **Why a filter of the solution (`gate.slnf`) and a run for each assembly.** The first is why the UI suite is out; the second
+# is why each .trx carries its project's name (`run_all`).
 #
 #   - `dotnet test` on the solution runs test ASSEMBLIES concurrently, so Viewer3D.UiTests — which
 #     launches the viewer and drives a real window — competes with everything else. Measured
@@ -168,13 +168,15 @@ run() { suites+=("$1 $2 $3"); }
 
 # **One build, and the assemblies side by side** (2026-12-26). One `dotnet test` a project built the shared projects' tail
 # eleven times over: of a 36 minute run, 16 were between one assembly's end and the next one's start. `gate.slnf` lists what
-# phase 1 runs and leaves out the UI suite, which is what made a solution-wide run wrong (the head of this file); the other
-# reason, one .trx name for all, is gone with GateTrx (tests/Directory.Build.props), which names each after its project.
+# phase 1 runs and leaves out the UI suite, which is what made a solution-wide run wrong (the head of this file).
 #
-# `-m` is how many assemblies run at once, and builds with as many: Rendering alone has ten workers and 8.5 GB, and a second
-# gate may run beside this one, so two where less than 12 GB is free.
+# **The build and the tests are two commands**, since `dotnet test` on a filter builds and tests project by project: it ran the
+# assemblies one after another still, 26 minutes. A build that fails ends the gate, so no old .dll is ever tested.
+#
+# How many run at once: Rendering alone has ten workers and 8.5 GB, and a second gate may run beside this one, so two where
+# less than 12 GB is free. From the last listed to the first, which starts the longest ones first.
 run_all() {
-    local suite project name floor status=0 red=0 jobs=3 free
+    local suite project name floor red=0 jobs=3 free at dll
 
     free=$(awk '/^MemFree/ { print int($2 / 1048576) }' /proc/meminfo 2>/dev/null || true)
     [[ "${free:-12}" -lt 12 ]] && jobs=2
@@ -195,22 +197,36 @@ run_all() {
         rm -f "tests/$project/TestResults/$project.trx"
     done
 
-    # No --no-build, ever: without a compile step a compile error does not stop the run, and the
-    # runner tests whatever DLL was last written.
-    echo "one build, then $jobs assemblies at a time"
-    dotnet test build/gate.slnf "-m:$jobs" -p:GateTrx=true > "$logs/gate.log" 2>&1 || status=$?
+    echo "$(date +%T) building"
+    if ! dotnet build build/gate.slnf > "$logs/build.log" 2>&1; then
+        echo "the build failed; all of it: $logs/build.log" >&2
+        grep -aE 'error [A-Z]+[0-9]+' "$logs/build.log" | sort -u | head -40 >&2 || tail -40 "$logs/build.log" >&2
+        exit 1
+    fi
+
+    echo "$(date +%T) testing, $jobs assemblies at a time"
+    for (( at = ${#suites[@]} - 1; at >= 0; at-- )); do
+        read -r project name floor <<< "${suites[at]}"
+        dll=$(ls -t tests/"$project"/bin/Debug/*/"$project.dll" | head -1)
+        while [[ $(jobs -rp | grep -cvx "$cleaner") -ge $jobs ]]; do sleep 0.5; done
+        { dotnet test "$dll" --logger "trx;LogFileName=$project.trx" --results-directory "tests/$project/TestResults" > "$logs/gate-$name.log" 2>&1 \
+            || touch "$logs/$name.red"; } &
+    done
+
+    while [[ -n $(jobs -rp | grep -vx "$cleaner") ]]; do sleep 0.5; done
+    echo "$(date +%T) done"
 
     for suite in "${suites[@]}"; do
         read -r project name floor <<< "$suite"
-        "$here/assert-test-count.sh" "**/$project.trx" "$floor" "$name" || red=1
+        "$here/assert-test-count.sh" "**/$project.trx" "$floor" "$name" || touch "$logs/$name.red"
+        if [[ -e $logs/$name.red ]]; then
+            red=1
+            echo "$name is red; all of it: $logs/gate-$name.log" >&2
+            grep -aE '^ +Failed |error (TESTERROR|[A-Z]+[0-9]+)|[Aa]borted' "$logs/gate-$name.log" | head -40 >&2 || tail -25 "$logs/gate-$name.log" >&2
+        fi
     done
 
-    if [[ $status -ne 0 || $red -ne 0 ]]; then
-        echo "the run failed (dotnet test: $status); its errors and last lines follow; all of it: $logs/gate.log" >&2
-        grep -aE '^ +Failed |error (TESTERROR|[A-Z]+[0-9]+)|[Aa]borted' "$logs/gate.log" | head -60 >&2 || true
-        tail -40 "$logs/gate.log" >&2
-        exit 1
-    fi
+    if [[ $red -ne 0 ]]; then exit 1; fi
 }
 
 # One log directory per run: a shared /tmp/gate-*.log let two worktrees' gates overwrite and
@@ -2001,6 +2017,7 @@ run Tf2DemoSalvage.Viewer3D.Tests viewer    238
 
 # What finished worktrees left on the disk, in the background: none that anything was built or tested in for a day, and not this one.
 pwsh -NoProfile -File "$here/clean-worktrees.ps1" -Go > "$logs/clean-worktrees.log" 2>&1 &
+cleaner=$!
 
 run_all
 

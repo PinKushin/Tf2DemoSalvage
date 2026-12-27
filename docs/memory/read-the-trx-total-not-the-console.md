@@ -21,7 +21,7 @@ looked exactly like a regression when there was none.
 
 **A floor that hasn't been raised is not a guard.** Floors drifted an order of magnitude behind real
 suite sizes — a run that reported 50 of Viewer's 350 tests (B104) satisfied a floor of 34 without complaint.
-`build/gate.sh` runs `gate.slnf` in one command and names each `.trx` after its project (`GateTrx`): a plain
+`build/gate.sh` builds `gate.slnf` once, runs each assembly by itself and names each `.trx` after its project: a plain
 solution-wide run gives all the same name, indistinguishable afterward, and takes the UI suite along. `--filter` changes which tests EXIST (drops `[Explicit]` the moment any filter is
 present) — two invocations that look equivalent can report different totals for unrelated reasons.
 
