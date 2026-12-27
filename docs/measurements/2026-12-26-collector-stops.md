@@ -23,7 +23,8 @@ Three builds in 2 and 3: `7ed5b6181`; the same with the walk ahead and the recor
 
 ## Control
 
-Two of the stops in each run have the reason 17, a collection asked for: the two the viewer asks for as a demo loads (D199), at the times its log gives. The setting's arrival was read back in a small program with `GC.GetConfigurationVariables`, and shows in the number of collections.
+Two of the stops in each run have the reason 17, a collection asked for: the two the viewer asks for as a demo loads (D199), at the times its log gives. The setting's arrival was read back in a small program with `GC.GetConfigurationVariables`: `GCGen0MaxBudget=33554432`
+with `System.GC.Gen0MaxBudget` in its runtimeconfig, 209715200 without; `System.GC.Gen0Size` and `System.GC.Gen1MaxBudget` changed nothing. It shows in the number of collections too.
 
 ## Environment
 
@@ -54,6 +55,17 @@ These count from the program's start. None in play is of the oldest generation: 
 Five stops did it in the first: 447, 2,463, 1,798, 1,344 and 86 ms. The collections themselves took 8 to 38 ms of each. The viewer used 1.1 of the four processors there, and 1.4 to 1.8 with the walk at normal priority, and its frame rate, the mean of the log's lines, went from 46 to 33 a second
 (39 with 32 MB, 20 with 16): the walk was under way in all four.
 
+**Again, with beta.74 and a control** (review 5, one run each, in the order shown): from here on a gap is counted at whatever volume is set, since the window behind another is muted (`snd_mute_losefocus`), and a build of the shipped code with nothing but the two priorities put back has to show gaps,
+or the count is worth nothing.
+
+| SourceTV, 60 s, four held processors | gaps in the sound | stopped, all told | longest |
+|---|---|---|---|
+| the control, both threads below normal | 21 | 11,905 ms | 2,129 ms |
+| as shipped | 0 | 572 ms | 56 ms |
+| beta.74's released program | does not count them | 5,465 ms | 2,117 ms |
+
+The log's frame rate was 49 a second in the first, 56 in the second and 57 in beta.74, so what the walk took from the frame above does not show here.
+
 ### What it costs
 
 | mean ms a frame | the recorder's eyes | SourceTV |
@@ -69,7 +81,7 @@ The collector's share is 0.11 to 0.17 ms a frame in the first, 0.04 to 0.17 in t
 **The stops are the same in beta.74.** What is new is that the sound now stops with them.
 
 **With no processor free, the wait is for our own two background threads**, which ran below normal priority: a thread that gets no processor cannot come to where it can be stopped, and everything waits. At normal priority the wait is gone, and with it stops of up to 2.5 s. It costs frames while the
-walk is under way on such a machine, about a quarter there, and none that these runs show where a processor is free.
+walk is under way on such a machine, 28 percent there with the priority alone and 15 percent as shipped, with 32 MB (one run each), and none that these runs show where a processor is free.
 
 **With a processor free, a stop is as long as what it keeps**, and 32 MB a heap bounds that: no stop of 60 ms or more in that minute. 16 MB does no better for a sound painted 100 ms ahead.
 

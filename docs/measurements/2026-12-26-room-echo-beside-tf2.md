@@ -136,7 +136,15 @@ have no such stop: the frame itself was long, 135 to 790 ms, most of all while t
 | the recorder's eyes | 75 % | 0 | **0** | 0 | 0 | 0 | 0 | 0 |
 | SourceTV | 68 % | 0 | **0** | 0 | 0 | 0 | 0 | 0 |
 
-The opening's gaps above were in silence, before the demo's first sound, and are no longer counted. A minute on four processors held busy had none either (the other file).
+**That count is worth nothing by itself**: it took silence for what comes after the volume, and the window, off the screen, may have been muted. Counted before the volume, at `a8939640b`, one run each:
+
+| | load | opening | 60 s of play | dragged | resized by its edge | title bar's menu | a menu | a seek, 8 s |
+|---|---|---|---|---|---|---|---|---|
+| the recorder's eyes | 29 % | 0 | **0** | 0 | 0 | 0 | 0 | 0 |
+| SourceTV | 79 % | 0 | **0** | 0 | 0 | 0 | 0 | 0 |
+
+A control that has to gap, the same code with two threads' priorities put back, on four processors held busy, has 21 in a minute, and as shipped none there (the other file). The opening's gaps above are no longer counted: *inferred* to be silence, since the log names the demo's
+first soundscape only after them and the counter, which leaves out silence alone, finds none.
 
 ### Frame cost, `--measure 20`
 
