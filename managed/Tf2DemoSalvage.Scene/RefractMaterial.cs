@@ -10,7 +10,7 @@ namespace Tf2DemoSalvage.Scene;
 /// for the combination TF2's refracting trails select (B476).
 /// </summary>
 /// <param name="NormalMap"><c>$normalmap</c>, loaded as a bump map: read raw, never through the sRGB curve.</param>
-/// <param name="RefractAmount"><c>$refractamount</c>; <c>c5.x</c>.</param>
+/// <param name="RefractAmount"><c>$refractamount</c>; <c>c5.x</c>. 0 undeclared, whatever `refract.cpp:19` declares (B1067).</param>
 /// <param name="RefractTint"><c>$refracttint</c> as written, gamma; the shader is handed it linear (<c>:282</c>).</param>
 /// <param name="RefractTintTexture"><c>$refracttinttexture</c>, read through the sRGB curve; null when it is no texture.</param>
 /// <param name="BlurAmount">The <c>BLUR</c> combo, 0 or 1.</param>
@@ -36,9 +36,6 @@ public sealed record RefractMaterial(
 {
     /// <summary><c>#define MAXBLUR 1</c> (`refract_dx9_helper.cpp:16`).</summary>
     private const int MaximumBlur = 1;
-
-    /// <summary><c>SHADER_PARAM( REFRACTAMOUNT, SHADER_PARAM_TYPE_FLOAT, "2", "" )</c> (`refract.cpp:19`).</summary>
-    private const float DefaultRefractAmount = 2f;
 
     /// <summary>
     /// Parameters that select a combo this strip pass does not draw: <c>$basetexture</c> replaces the frame as the image,
@@ -86,7 +83,7 @@ public sealed record RefractMaterial(
 
         return new RefractMaterial(
             normalMap,
-            material.Number("$refractamount", DefaultRefractAmount),
+            material.Number("$refractamount", 0f),
             material.Colour("$refracttint"),
             tintTexture,
             Math.Clamp(Integer(material, "$bluramount"), 0, MaximumBlur),

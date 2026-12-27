@@ -51,12 +51,18 @@ public sealed class RefractMaterialConformanceTests
     }
 
     /// <remarks>
-    /// **An undeclared amount is the parameter's default, 2** — <c>SHADER_PARAM( REFRACTAMOUNT, …, "2", "" )</c>
-    /// (`refract.cpp:19`), which <c>InitParamsRefract_DX9</c> does not override.
+    /// **An undeclared amount is 0, not the parameter's 2** (B1067): <c>InitParamsRefract_DX9</c> does not set it
+    /// (`refract_dx9_helper.cpp:19-60`), and the material system gives a float still undefined 0 and a color white
+    /// (`materialsystem.dll` of 2026-12-16, `0x180050560` and `0x18005050d`), so the undeclared tint is white.
     /// </remarks>
     [Test]
-    public void Read_NoRefractAmount_IsTheParameterDefaultTwo() =>
-        Read("\"$normalmap\" \"effects/beam001_normal\"", null).ShouldNotBeNull().RefractAmount.ShouldBe(2f);
+    public void Read_NoRefractAmountAndNoTint_AreZeroAndWhite()
+    {
+        RefractMaterial read = Read("\"$normalmap\" \"effects/beam001_normal\"", null).ShouldNotBeNull();
+
+        read.RefractAmount.ShouldBe(0f);
+        read.RefractTint.ShouldBe((1f, 1f, 1f));
+    }
 
     /// <remarks>
     /// **An undeclared blur is 0, not the parameter's 1**: <c>InitParamsRefract_DX9</c> sets 0 when it is not defined
