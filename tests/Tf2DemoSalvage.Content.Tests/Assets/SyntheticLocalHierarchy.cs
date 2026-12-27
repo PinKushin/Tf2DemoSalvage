@@ -28,7 +28,7 @@ internal static class SyntheticLocalHierarchy
     private const int Track = 960;
 
     /// <summary>One <c>mstudiolocalhierarchy_t</c>.</summary>
-    internal readonly record struct Row(int Bone, int NewParent, float Start, float Peak, float Tail, float End, int FirstFrame = 0);
+    internal readonly record struct Row(int Moved, int NewParent, float Start, float Peak, float Tail, float End, int FirstFrame = 0);
 
     /// <summary>Two hands ten units out along X and Y, the weapon in the right one, and a tip that hangs from the root.</summary>
     internal static List<StudioBone> Skeleton() =>
@@ -66,7 +66,7 @@ internal static class SyntheticLocalHierarchy
             Row row = rows[index];
             int at = Rows + (index * StudioLocalHierarchy.Stride);
 
-            Write(file, at, row.Bone);
+            Write(file, at, row.Moved);
             Write(file, at + 4, row.NewParent);
             Write(file, at + 8, row.Start);
             Write(file, at + 12, row.Peak);
