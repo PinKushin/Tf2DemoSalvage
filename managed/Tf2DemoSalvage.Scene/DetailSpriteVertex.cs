@@ -58,4 +58,10 @@ public readonly record struct DetailSpriteVertex(
 {
     /// <summary>What a `$dualsequence` card's blend has added to it.</summary>
     public const float Dual = 2f;
+
+    /// <summary>
+    /// What a <c>SpriteCard</c> rope's blend has added to it, itself 0 (`splinecard_vsxx.fxc:61`): its vertex shader hands the pixel shader no place on the
+    /// screen, `o.vScreenPos = float4(0,0,0,0)` (`:62`), so it does not fade by its own depth (B1081).
+    /// </summary>
+    public const float Spline = 4f;
 }

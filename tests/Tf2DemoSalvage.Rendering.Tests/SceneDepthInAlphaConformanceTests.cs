@@ -43,8 +43,14 @@ public sealed class SceneDepthInAlphaConformanceTests
         /// <summary><c>$translucent</c>.</summary>
         Translucent,
 
-        /// <summary><c>$additive</c>.</summary>
+        /// <summary><c>$additive</c>, `BT_ADD`: <c>bFullyOpaque</c> too, and what it writes is added like its light.</summary>
         Additive,
+
+        /// <summary><c>$additive</c> and <c>$translucent</c>, `BT_BLENDADD`.</summary>
+        TranslucentAdditive,
+
+        /// <summary><c>$additive</c> and <c>$alphatest</c>.</summary>
+        AlphaTestedAdditive,
     }
 
     [TestCase("LightmappedGeneric", Made.Solid, DepthOf100)]
@@ -52,14 +58,17 @@ public sealed class SceneDepthInAlphaConformanceTests
     [TestCase("WorldVertexTransition", Made.AlphaTested, DepthOf100)]
     [TestCase("UnlitGeneric", Made.AlphaTested, Kept)]
     [TestCase("LightmappedGeneric", Made.Translucent, Kept)]
-    [TestCase("LightmappedGeneric", Made.Additive, Kept)]
+    [TestCase("LightmappedGeneric", Made.Additive, Kept + DepthOf100)]
+    [TestCase("LightmappedGeneric", Made.TranslucentAdditive, Kept)]
     public void DrawWorld_InTheMainView_LeavesDepthWhereTheShaderDoes(string shader, Made made, int expected) =>
         World(shader, made, depth: true, fog: null).ShouldBeInRange(expected - 1, expected + 1);
 
     [TestCase("VertexLitGeneric", Made.Solid, 1f, DepthOf100)]
     [TestCase("VertexLitGeneric", Made.AlphaTested, 1f, Kept)]
     [TestCase("VertexLitGeneric", Made.Translucent, 1f, Kept)]
-    [TestCase("VertexLitGeneric", Made.Additive, 1f, Kept)]
+    [TestCase("VertexLitGeneric", Made.Additive, 1f, Kept + DepthOf100)]
+    [TestCase("VertexLitGeneric", Made.AlphaTestedAdditive, 1f, Kept)]
+    [TestCase("VertexLitGeneric", Made.Additive, 0.5f, Kept)]
     [TestCase("VertexLitGeneric", Made.Solid, 0.5f, Kept)]
     [TestCase("LightmappedGeneric", Made.AlphaTested, 1f, DepthOf100)]
     public void DrawModel_InTheMainView_LeavesDepthWhereTheShaderDoes(string shader, Made made, float alpha, int expected)
@@ -87,9 +96,40 @@ public sealed class SceneDepthInAlphaConformanceTests
     [TestCase(Made.Solid, 32)]
     [TestCase(Made.AlphaTested, Kept)]
     [TestCase(Made.Translucent, Kept)]
+    [TestCase(Made.Additive, Kept + 32)]
     public void DrawWorld_InARefractionView_LeavesTheFogsFactorWhereOpaque(Made made, int expected) =>
         World("LightmappedGeneric", made, depth: false, fog: new VolumeFog(HeightFog: true, FogZ: 50f, Color: (1f, 1f, 1f), Start: 0f, End: 4f * 93.07f, 1f))
             .ShouldBeInRange(expected - 1, expected + 1);
+
+    /// <remarks>
+    /// An alpha-tested face that keeps alpha, a water face the view's flags leave out (`DF_RENDER_WATER`), then an opaque one before both: what the first
+    /// was drawn with ends with it, whatever the water did not draw.
+    /// </remarks>
+    [Test]
+    public void DrawWorld_AnOpaqueFaceAfterWaterNotDrawn_LeavesItsDepth()
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(16, 16);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        MapTexture grey = ModulateToneMapConformanceTests.Grey(200);
+        MapAssets assets = MapAssets.ForMaterials(
+            [grey with { IsTransparent = true }, null, grey],
+            ["UnlitGeneric", "Water", "LightmappedGeneric"],
+            [null, BrushEntityWaterConformanceTests.PlainWaterMaterial(), null]);
+
+        target.DepthToAlpha = true;
+        target.DrawWorld([.. Wall(180f), .. Wall(140f), .. Wall(100f)], [new WorldBatch(0, 0, 6), new WorldBatch(1, 6, 6), new WorldBatch(2, 12, 6)], Camera, assets);
+        target.BeginSimpleView(ViewDraws.RenderAboveWater, null);
+        target.Clear(0f, 0f, 0f, Kept / 255f);
+        target.RedrawWorld();
+
+        target.AlphaAt(8, 8).ShouldBeInRange(DepthOf100 - 1, DepthOf100 + 1);
+    }
 
     private static int World(string shader, Made made, bool depth, VolumeFog? fog)
     {
@@ -110,7 +150,12 @@ public sealed class SceneDepthInAlphaConformanceTests
     }
 
     private static MapAssets Assets(string shader, Made made) => MapAssets.ForMaterials(
-        [ModulateToneMapConformanceTests.Grey(200, additive: made is Made.Additive, translucent: made is Made.Translucent) with { IsTransparent = made is Made.AlphaTested }],
+        [
+            ModulateToneMapConformanceTests.Grey(
+                200,
+                additive: made is Made.Additive or Made.TranslucentAdditive or Made.AlphaTestedAdditive,
+                translucent: made is Made.Translucent or Made.TranslucentAdditive) with { IsTransparent = made is Made.AlphaTested or Made.AlphaTestedAdditive },
+        ],
         [shader]);
 
     /// <summary>A white-lit wall across the whole picture, so far from the camera.</summary>

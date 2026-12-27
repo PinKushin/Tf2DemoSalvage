@@ -2937,7 +2937,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
                 // "So immediately after opaques are done is the best time to snap off the depth buffer to a texture" (`viewrender.cpp:4511-4529`,
                 // B1081): what the main view's particles fade against, its view model's too, until the frame ends. No other view has any.
-                TakeSceneDepth();
+                TakeSceneDepth(viewmodelCamera is not null && viewmodels is { Count: > 0 });
 
                 if (worldLeaves is null)
                 {
@@ -3104,6 +3104,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 // plane that crosses the surface, under the volume's height fog.
                 if (view.Water.WaterDraw is { } crossing && _world.DrawWaterIntersection(_context, crossing))
                 {
+                    // It is drawn as `VIEW_NONE` (:6098), and the end of its opaques marks the depth's copy not valid (:4541): nothing fades after it.
+                    _sceneBehind = default;
                     _context.OMSetDepthStencilState(_depthOn, 0);
                     ReapplyCamera(view);
                 }
@@ -4949,11 +4951,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>What the main view's particles fade against (B1081); none before its opaques are drawn, and in every other view.</summary>
     private ComPtr<ID3D11ShaderResourceView> _sceneBehind;
 
-    /// <summary>Takes the depth as the opaques left it, where the main view has a particle to fade.</summary>
-    private void TakeSceneDepth()
+    /// <summary>Takes the depth as the opaques left it, where the main view has a card to fade.</summary>
+    /// <param name="viewmodel">Whether the view model is drawn, and so its effects.</param>
+    private void TakeSceneDepth(bool viewmodel)
     {
         bool particles = _mainPlaced.Used > 0 || _mainPlaced.Singletons.Count > 0 || _mainPlaced.IgnoringDepthUsed > 0 ||
-            _mainPlaced.ViewModel.Count > 0 || _particleBatches.Count > 0;
+            (viewmodel && _mainPlaced.ViewModel.Count > 0) || _particleBatches.Count > 0 || _playerSpriteBatches.Count > 0;
 
         _sceneBehind = particles ? _sceneDepth.Take(_device, _context, _backBufferView) : default;
     }

@@ -105,6 +105,37 @@ public sealed class SoftParticleConformanceTests
         }
     }
 
+    /// <remarks>
+    /// A rope's vertex shader hands over no place on the screen, `o.vScreenPos = float4(0,0,0,0)` (`splinecard_vsxx.fxc:62`): its own depth is 0 and it looks
+    /// at the first texel, so 5 units before a wall 100 away it is whole, where a card has a tenth; and before a wall 27 away, 20 past the near plane, it has
+    /// 20 of 50 wherever it is.
+    /// </remarks>
+    [TestCase(100f, 95f, 1f)]
+    [TestCase(27f, 20f, 0.4f)]
+    [TestCase(27f, 10f, 0.4f)]
+    public void DrawSprites_ARopeBeforeAWall_FadesByTheSceneAlone(float wall, float rope, float expected)
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(32, 32);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D on this machine");
+            return;
+        }
+
+        ParticleMaterial glow = MapCache.Effects().SpriteMaterials["sprites/light_glow03.vmt"].Material with { Blend = SpriteBlend.Additive, GammaSpace = false };
+
+        target.DepthToAlpha = true;
+        (Light(50f) / Light(0f)).ShouldBe(expected, 0.04f);
+
+        float Light(float feather) => CardBefore(
+            target,
+            wall,
+            new ParticleBatch(
+                Quad(rope, 0.05f).ConvertAll(static corner => corner with { Blend = DetailSpriteVertex.Spline }),
+                glow with { Adds = new SpriteAdds(0f) { Feather = feather } }));
+    }
+
     /// <summary>The light of a card over a black wall of the map, whose depth the wall's own draw leaves (B781).</summary>
     private static float CardBefore(OffscreenTarget target, float wall, ParticleBatch card)
     {
@@ -119,7 +150,7 @@ public sealed class SoftParticleConformanceTests
     }
 
     /// <summary>A square card across the whole picture, so far from the camera.</summary>
-    private static List<DetailSpriteVertex> Quad(float distance, float light)
+    internal static List<DetailSpriteVertex> Quad(float distance, float light)
     {
         return
         [

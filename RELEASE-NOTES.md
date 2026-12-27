@@ -1,5 +1,9 @@
 # Tf2DemoSalvage 0.1.0-beta.75
 
+## Changes in 0.1.0-beta.76
+
+- **Smoke, fire and splashes fade where they meet the ground, a wall or water (B1081).** They were cut off along a hard line. As in TF2, only what is within about 200 units of your eyes does, and not in a reflection. Compared with TF2 on a flame at a pool of `koth_toxic`.
+
 ## Changes in 0.1.0-beta.75
 
 **What was compared with TF2 and what was not.** One spawn room, one shot in a closed room and one fight were set beside TF2's own films of the same demos. Underwater sound, open places and the echoes a map asks for by name were not, and nobody has listened to any of it yet.
@@ -14,8 +18,7 @@
 - **Cheat settings work in a demo whose server allowed them (B1071).** TF2 turns `sv_cheats` on with such a demo, so a key bound to `cl_drawhud 0`, for example, works in it without more. The viewer waited for your own `sv_cheats 1`.
 - **The Bison, Pomson, Cow Mangler, Manmelter and Phlogistinator spark in the recorder's hands (B1073).** TF2 gives these to the player's own weapon now and then, and the Manmelter a hum each time it is ready again. When exactly a spark came is not in a demo, so it comes about as often, not at the same moment. Compared with TF2 on the Manmelter, the Phlogistinator and the Cow Mangler.
 - **Other players' flamethrowers burn green on Halloween (B1033).** A flamethrower with the Halloween spell looked like any other unless it was the recorder's own. Compared with TF2 in a recording made for it.
-- **Water that is a moving part of the map counts as water (B1033).** A flame goes out in it, a bullet splashes, a rocket leaves bubbles and the recorder swims. The viewer knew only the water built into the map. The flame was compared with TF2 at a pool of `koth_toxic`: it ends at the same place. The rest is tested, not seen.
-- **Smoke, fire and splashes fade where they meet the ground, a wall or water (B1081).** They were cut off along a hard line. As in TF2, only what is within about 190 units of you does, and not in a reflection.
+- **Water that is a moving part of the map counts as water (B1033).** A flame goes out in it, a bullet splashes, a rocket leaves bubbles and the recorder swims. The viewer knew only the water built into the map. The flame was compared with TF2 at a pool of `koth_toxic`: it ends at the same place, but TF2's fades softly there and ours is cut off. The rest is tested, not seen.
 - **A sapped building sparks, and so do the pieces of a broken one (B1026).** Some models list effects of their own, which the viewer never started: a sapper's blue arcs, the sparks of a building's pieces, a sentry rocket's trail, a candle's flame, and the blood a player's pieces trail. Sappers were set beside TF2's own film; candles and sentry rockets were not.
 - **A damaged building smokes, sparks and burns (B1043).** It gets worse as the building's health falls, and stops when it is mended.
 - **Particle effects are the size TF2 draws them (B1072).** Where an effect's file sets one thing twice, TF2 uses the first and the viewer used the last. 27 of TF2's effects have a value that was wrong for that, and many more have their random numbers dealt in TF2's order now.

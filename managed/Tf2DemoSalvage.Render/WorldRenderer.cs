@@ -80,7 +80,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>DecalModulate's `AlphaFunc( GREATER, 0 )` as a clip cutoff: half an 8-bit step, so alpha 1/255 survives.</summary>
     private const float DecalModulateAlphaCutoff = 0.5f / 255f;
 
-    private static readonly string ShaderSource = (ShaderText + WaterShaderText + ShadowShaderText + EyeShaderText)
+    private static readonly string ShaderSource = (SceneDepthCopy.Shader + ShaderText + WaterShaderText + ShadowShaderText + EyeShaderText)
         .Replace("MaxBones", MaxBones.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
     private const string ShaderText = """
@@ -186,7 +186,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         cbuffer WaterView : register(b4)
         {
             float4 clipPlane;
-            float4 heightFog;       // x on, y water z, z what opaque draws write to alpha, 1 the factor, 2 their depth; w 1 / (fogend - fogstart)
+            float4 heightFog;       // x on, y water z, z whether the view asks for depth in alpha (B781), w 1 / (fogend - fogstart)
             float4 heightFogColour; // rgb linear; w the modulating grey under height fog
             float4 refractTint;
             float4 reflectTint;
@@ -508,7 +508,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // w: 0 without `$selfillumfresnel`, 1 with it, 2 with it beside a `$detail`, which only the skin shader allows.
             float4 selfIllumFresnel;
 
-            // x: 1 for a draw that nothing blends, `bFullyOpaque`, whose alpha is the view's to use (B781); the rest unused.
+            // x: 1 for a draw that does not use its own alpha, `bFullyOpaque`, whose alpha is the view's to use (B781); the rest unused.
             float4 opaqueDraw;
         };
 
@@ -1157,10 +1157,16 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return saturate(f * projZ * heightFog.w);
         }
 
-        // What a draw writes to alpha: its own where it blends or the view asks nothing, else the height fog's factor in a refraction view
-        // (`WRITEWATERFOGTODESTALPHA`), or in the main view and the 3D sky its depth, `DepthToDestAlpha` (common_ps_fxc.h:335-342): clip z over 192
-        // units, 8192 under a float HDR this never has (shaderapidx9.dll `0x18001ffaf`; one over it is c29.w, `0x180025cee`).
-        // "can't write a special value to dest alpha if we're actually using as-intended alpha" (lightmappedgeneric_dx9_helper.cpp:907-918).
+        // FinalOutput's alpha (common_ps_fxc.h:364-367): in the main view and the 3D sky the depth, `DepthToDestAlpha`, and elsewhere what the shader made.
+        // `Eyes`, `Teeth` and `Water` end so whatever they draw over; none of them knows a water fog factor.
+        float DepthOr(float3 wpos, float own)
+        {
+            return heightFog.z > 0.5f ? saturate(SoftParticleDepth(mul(float4(wpos, 1.0f), viewProjection).z)) : own;
+        }
+
+        // The world's and the models' shaders have one more, `WRITEWATERFOGTODESTALPHA`: under a height fog its factor, and then no depth
+        // (lightmappedgeneric_ps2_3_x.h:570-577). Either is for a `bFullyOpaque` draw alone: "can't write a special value to dest alpha if we're
+        // actually using as-intended alpha" (lightmappedgeneric_dx9_helper.cpp:907-918).
         float DestinationAlpha(float3 wpos, float mode, float own)
         {
             if (opaqueDraw.x < 0.5f)
@@ -1168,12 +1174,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 return own;
             }
 
-            if (heightFog.z > 1.5f)
+            if (heightFog.x > 0.5f)
             {
-                return saturate(mul(float4(wpos, 1.0f), viewProjection).z / 192.0f);
+                return Fogs(mode) ? WaterFogAlpha(wpos) : own;
             }
 
-            return heightFog.z > 0.5f && Fogs(mode) ? WaterFogAlpha(wpos) : own;
+            return DepthOr(wpos, own);
         }
 
         // **FinalOutput's fog as the view sets it** (common_ps_fxc.h:345-373): in a refraction view under a water volume,
@@ -4210,6 +4216,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             BlendDesc opaque = BlendStates.OpaqueColour;
             SilkMarshal.ThrowHResult(device.CreateBlendState(in opaque, ref _opaqueColour));
 
+            BlendDesc addColour = BlendStates.AdditiveColour;
+            SilkMarshal.ThrowHResult(device.CreateBlendState(in addColour, ref _addColour));
+
             BlendDesc blendAdd = BlendStates.BlendAdd;
             SilkMarshal.ThrowHResult(device.CreateBlendState(in blendAdd, ref _blendAddBlend));
         }
@@ -5675,7 +5684,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // DF_RENDER_WATER, `MAT_SORT_GROUP_WATERSURFACE`. Its Plain fallback falls through to the white below.
             if (WaterBatch(context, batch))
             {
-                keeping = false;
+                // Its passes hand the plain state back, but a surface this view does not draw leaves what was there.
+                if (keeping)
+                {
+                    ResetBlend(context);
+                    keeping = false;
+                }
+
                 continue;
             }
 
@@ -7918,7 +7933,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         }
 
         // Nothing blends for being a decal (B976), so a marking that is not translucent writes alpha as the wall does.
-        ((float*)mapped.PData)[OpaqueDrawSlot] = BlendsColour(materialIndex, alpha, writes: modulate is not null) ? 0f : 1f;
+        ((float*)mapped.PData)[OpaqueDrawSlot] = UsesItsAlpha(materialIndex, alpha, writes: modulate is not null) ? 0f : 1f;
 
         context.Unmap(_material, 0);
         context.PSSetConstantBuffers(1, 1, ref _material);
@@ -8959,7 +8974,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         if (_additive.Contains(material))
         {
-            return translucent ? _blendAddBlend : _addBlend;
+            if (translucent)
+            {
+                return _blendAddBlend;
+            }
+
+            return KeepsAlpha(material) ? _addColour : _addBlend;
         }
 
         if (translucent)
@@ -8970,14 +8990,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         return KeepsAlpha(material) ? _opaqueColour : default;
     }
 
-    /// <summary>Whether a draw blends in any way, so its alpha is its own: not <c>bFullyOpaque</c>.</summary>
+    /// <summary>Whether a draw blends by its own alpha or multiplies, so its alpha is its own. **Not a plain additive one**: `BT_ADD` is
+    /// <c>bFullyOpaque</c> too (`vertexlitgeneric_dx9_helper.cpp:449`), and adds the view's value to alpha as it adds its light.</summary>
     /// <param name="material">The material index.</param>
     /// <param name="alpha">As for <see cref="BlendOf"/>.</param>
     /// <param name="writes">As for <see cref="BlendOf"/>.</param>
-    private bool BlendsColour(int material, float alpha, bool writes) =>
-        _modulate.ContainsKey(material) || _additive.Contains(material) || IsTranslucent(material, alpha, writes);
+    private bool UsesItsAlpha(int material, float alpha, bool writes) =>
+        _modulate.ContainsKey(material) || IsTranslucent(material, alpha, writes);
 
-    /// <summary>Whether an unblended draw leaves the target's alpha as it was (B781).</summary>
+    /// <summary>Whether a draw that does not use its own alpha leaves the target's as it was all the same (B781).</summary>
     /// <param name="material">The material index.</param>
     /// <remarks>
     /// An alpha-tested one, whose alpha is its shape: `EnableAlphaWrites( bFullyOpaque )` (`vertexlitgeneric_dx9_helper.cpp:449`, `:918`,
@@ -9002,6 +9023,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary><c>BT_NONE</c> with the target's alpha left alone.</summary>
     private ComPtr<ID3D11BlendState> _opaqueColour;
+
+    /// <summary><c>BT_ADD</c> with the target's alpha left alone.</summary>
+    private ComPtr<ID3D11BlendState> _addColour;
 
     /// <summary>Whether a material is <c>$nocull</c> — the engine's NOCULL surface bit (0x1800fa3d0, B457).</summary>
     /// <param name="material">The material index.</param>
@@ -9086,6 +9110,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _addBlend.Dispose();
         _blendAddBlend.Dispose();
         _opaqueColour.Dispose();
+        _addColour.Dispose();
         _alphaBlend.Dispose();
         _depthReadOnly.Dispose();
         _decalDepth.Dispose();

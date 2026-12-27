@@ -266,9 +266,7 @@ internal sealed unsafe partial class WorldRenderer
             }
 
             // `FinalOutput( …, WRITE_DEPTH_TO_DESTALPHA != 0, … )` (water_ps2x.fxc:111), alpha writes always on (water.cpp:265); else 1 (B781).
-            return float4(
-                PixelFog(result.rgb, input.wpos, tintControl.z, tintControl.w),
-                heightFog.z > 1.5f ? DestinationAlpha(input.wpos, tintControl.z, 1.0f) : 1.0f);
+            return float4(PixelFog(result.rgb, input.wpos, tintControl.z, tintControl.w), DepthOr(input.wpos, 1.0f));
         }
 
         float4 PsWaterCheap(VsOut input) : SV_TARGET
@@ -567,7 +565,7 @@ internal sealed unsafe partial class WorldRenderer
 
         view[4] = 1f;
         view[5] = fog.FogZ;
-        view[6] = 1f;
+        view[6] = 0f;
         view[7] = range != 0f ? 1f / range : 0f;
         view[8] = FogConstants.HeightFogChannel(fog.Color.Red, shaderSrgb);
         view[9] = FogConstants.HeightFogChannel(fog.Color.Green, shaderSrgb);
@@ -771,11 +769,7 @@ internal sealed unsafe partial class WorldRenderer
         c.Clear();
         _waterView.CopyTo(c);
 
-        // Not beside a height fog, whose factor alpha takes instead.
-        if (DepthToAlpha && c[4] < 0.5f)
-        {
-            c[6] = 2f;
-        }
+        c[6] = DepthToAlpha ? 1f : 0f;
 
         if (water is not null)
         {
@@ -1299,8 +1293,10 @@ internal sealed unsafe partial class WorldRenderer
 
     private void ExecuteView(ComPtr<ID3D11DeviceContext> context, WaterDraw frame, WaterView view)
     {
+        // `INT_RENDERPARM_WRITE_DEPTH_TO_DESTALPHA` is set with a view's id (`SetupCurrentView`, `viewrender.cpp:866-894`), which a reflection and a
+        // refraction do for themselves (:6003, :6056). The intersection does not (:6090-6101), so it keeps the main view's.
         bool depthToAlpha = DepthToAlpha;
-        DepthToAlpha = false;
+        DepthToAlpha = depthToAlpha && view.Kind == WaterViewKind.Intersection;
 
         SetWaterView(
             context, view.Clip,

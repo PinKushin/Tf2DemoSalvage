@@ -46,9 +46,6 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     /// <summary>The floats after the camera: the colour scale, `$addself` and the fade against the scene.</summary>
     private const int SpriteConstants = 12;
 
-    /// <summary>`m_DestAlphaDepthRange`, but for float HDR: 192 (*disassembled*, shaderapidx9.dll `0x18001ffaf`). The shader has it too.</summary>
-    private const float DepthRange = 192f;
-
     /// <summary>The scene's depth's slot.</summary>
     private const uint SceneDepthSlot = 4;
 
@@ -59,13 +56,13 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     /// **`row_major`, multiplied from the LEFT**, matching every other renderer here and
     /// `FreeCamera.ToMatrix`.
     /// </summary>
-    private const string ShaderSource = """
+    private const string ShaderSource = SceneDepthCopy.Shader + """
         cbuffer Camera : register(b4)
         {
             row_major float4x4 viewProjection;
             float4 colourScale;     // sprite_ps2x.fxc's GAMMA_LIGHT_SCALE for a gamma-space batch, else one (B521)
             float4 adds;            // spritecard_ps2x.fxc's combo, 1 ADDSELF, 2 ADDBASETEXTURE2, and what the vertex alpha weighs in it (B1023)
-            float4 soft;            // DEPTHBLEND (B1081): the range over $depthblendscale, 0 for none; 1 for UnlitGeneric's reversed z
+            float4 soft;            // DEPTHBLEND (B1081): one over $depthblendscale, 0 for none; 1 for UnlitGeneric's reversed z
         };
 
         // The frame as the opaques left it, its alpha their clip z over the range (B781).
@@ -93,7 +90,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             float4 wpos : TEXCOORD3;
             float4 second : TEXCOORD4;
             float2 adds : TEXCOORD5;
-            float2 soft : TEXCOORD6;
+            float3 soft : TEXCOORD6;
         };
 
         VsOut VsMain(VsIn input)
@@ -105,7 +102,14 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             output.next = input.next;
             output.second = input.second;
             output.adds = float2(adds.x, adds.y * input.col.a);
-            output.soft = float2(soft.x, soft.y > 0.5f ? output.pos.w - output.pos.z : output.pos.z);
+            output.soft = float3(soft.x, soft.y > 0.5f ? output.pos.w - output.pos.z : output.pos.z, 0.0f);
+
+            // splinecard_vsxx.fxc:62, "o.vScreenPos = float4(0,0,0,0)" (DetailSpriteVertex.Spline).
+            if (input.next.z > 3.5f)
+            {
+                output.next.z -= 4.0f;
+                output.soft.yz = float2(0.0f, 1.0f);
+            }
 
             // Refract_vs20.fxc: "Map projected position to the refraction texture", y inverted, divided per pixel.
             output.refract = float3(
@@ -201,8 +205,9 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             return float4(result, colorModulate.a * vNormal.a);
         }
 
-        // DepthFeathering (common_ps_fxc.h:769-816), its scene depth out of the depth buffer: z over the range of 192, in the eight bits of the
-        // alpha TF2 keeps it in. "as the sprite approaches the edge of our compressed depth space, the math stops working".
+        // DepthFeathering (common_ps_fxc.h:769-816). "as the sprite approaches the edge of our compressed depth space, the math stops working".
+        // A rope's screen position is all zeros, so its own depth is 0 and its lookup is at 0 / 0: the first texel, by Direct3D 9's rule that nothing
+        // times anything is nothing (interpolated; the shader leaves it to the card). So a rope fades all at once, by how near the first texel's scene is.
         float Feathered(VsOut input)
         {
             [branch]
@@ -211,10 +216,10 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
                 return 1.0f;
             }
 
-            float scene = sceneDepth.Load(int3(input.pos.xy, 0)).a;
-            float sprite = input.soft.y / 192.0f;
+            float scene = sceneDepth.Load(input.soft.z > 0.5f ? int3(0, 0, 0) : int3(input.pos.xy, 0)).a;
+            float sprite = SoftParticleDepth(input.soft.y);
 
-            return saturate(max(smoothstep(0.75f, 1.0f, scene), abs(scene - sprite) * input.soft.x));
+            return saturate(max(smoothstep(0.75f, 1.0f, scene), abs(scene - sprite) * input.soft.x * DestinationAlphaRange));
         }
 
         float4 PsMain(VsOut input) : SV_TARGET
@@ -655,9 +660,12 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     private ComPtr<ID3D11ShaderResourceView> _scene;
     private (float Units, float Reversed) _feather;
 
-    /// <summary>`SetDepthFeatheringPixelShaderConstant` (shaderapidx9.dll `0x180021c50`): the range over the scale; nothing where there is no scene or no scale.</summary>
+    /// <summary>
+    /// `SetDepthFeatheringPixelShaderConstant` (shaderapidx9.dll `0x180021c50`), one over the scale, which the shader multiplies by the range; nothing
+    /// where there is no scene or no scale.
+    /// </summary>
     private (float Slope, float Reversed) Soft =>
-        _scene.Handle is not null && _feather.Units > 0f ? (DepthRange / _feather.Units, _feather.Reversed) : default;
+        _scene.Handle is not null && _feather.Units > 0f ? (1f / _feather.Units, _feather.Reversed) : default;
 
     private (float Slope, float Reversed) _lastSoft;
 

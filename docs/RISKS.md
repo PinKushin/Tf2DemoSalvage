@@ -43835,14 +43835,17 @@ device.
 ## B781 — no draw writes its depth into destination alpha, where TF2's main view and 3D sky do for every opaque model (2026-11-20) — FIXED 2026-12-27
 
 **Ported 2026-12-27**, when B1081 gave it a reader. In the main view and its 3D sky (`WorldRenderer.DepthToAlpha`) an opaque draw leaves clip z over 192 in alpha: the world's, a model's, `Eyes`, `Teeth` and the water's.
-In a refraction view it leaves the height fog's factor, as before. **What is not opaque leaves alpha alone in every view**, where ours wrote it for each blended draw outside a refraction: *disassembled*, a shader's
+In a refraction view the world and the models leave the height fog's factor, as before, and eyes, teeth and water what they made themselves (`eyes_ps2x.fxc:58`, `teeth_ps2x.fxc:43`, `water_ps2x.fxc:111`).
+**What blends by its own alpha leaves the target's alone in every view**, where ours wrote it for each blended draw outside a refraction: *disassembled*, a shader's
 default is no alpha (`SetDefaultState`, shaderapidx9.dll `0x18002e770`, whose call at vtable `+0x70` is `EnableAlphaWrites( false )`), and those of materials ask with `bFullyOpaque`. So:
+- a plain additive one, `BT_ADD`, is `bFullyOpaque` too (`vertexlitgeneric_dx9_helper.cpp:449`) and *adds* its depth or its fog factor to what is there, one blend function for all four channels;
 - an alpha-tested model's mesh keeps what was drawn behind it (`vertexlitgeneric_dx9_helper.cpp:449`, `:918`), and a particle before it fades against that;
 - an alpha-tested surface of the map does write its depth in those two views, by a second pass at equal depth (`DrawEqualDepthToDestAlpha`, `lightmappedgeneric_dx9_helper.cpp:1001-1009`); ours at once;
 - `EyeRefract` and the cheap water pass, which never ask, write none. *The entry below says EyeRefract writes 1*: its shader returns it, and the default keeps it out.
 
-It also carries what the 3D skybox leaves where nothing else is drawn, at that view's own scale. Tests: `SceneDepthInAlphaConformanceTests`, `BlendState_WhatBlends_WritesEveryColorAndNoAlpha`.
-*Not carried*: an opaque rope writes alpha in TF2 (`cable_dx9.cpp:97`) and none here; which value was not read, nor whether a shipped one is opaque.
+It also carries what the 3D skybox leaves where nothing else is drawn, at that view's own scale, and the water's intersection view, which sets no view of its own and so goes on writing depth
+(`viewrender.cpp:6090-6101`). Tests: `SceneDepthInAlphaConformanceTests`, `BlendState_WhatUsesItsAlpha_WritesEveryColorAndNoAlpha`, `DrawModelPose_AFaceInARefractionView_LeavesItsOwnAlpha`.
+*Not carried*: an opaque rope writes its depth in TF2 (`cable_dx9.cpp:97`, `:129`, `cable_ps2x.fxc:54`) and none here, so a particle at one fades against what is behind it. Whether a shipped one is opaque was not read.
 *Not seen yet* beside TF2: an alpha-tested model behind a particle, a monitor, the 3D sky.
 
 *As it was found*:
@@ -51200,15 +51203,20 @@ robot destruction begins the animation the flag panel begins too.
 The reader's half of B781: smoke, flames and splashes lay in the world like cards. What TF2 does, whose materials ask for it and what each reading rests on: `docs/findings/127-a-particle-fades-before-it-touches.md`.
 
 **Ported** as `SpriteAdds.Feather` (what a material asks), `SceneDepthCopy` (what is behind) and `Feathered` in the sprite shader. The frame is copied once, after the opaque things of the main view
-and only when it has particles, for the depth in its alpha (B781); no other view has one, there and here. Tests: `SoftParticleConformanceTests`.
+and only when it has cards to draw, for the depth in its alpha (B781). Its translucent things and its view model's effects fade against that copy; a reflection, a refraction, a monitor and the 3D sky have none, nor has
+anything after the water's intersection view, which marks the copy not valid (`viewrender.cpp:6098`, `:4541`). A `SpriteCard` rope fades by the scene alone (`splinecard_vsxx.fxc:62`). Tests: `SoftParticleConformanceTests`,
+`DrawAndPresent_ACardBeforeAWall_FadesInTheMainView` (the window's own renderer).
 
 *Seen* beside TF2, 2026-12-27, before B781 and so against the depth buffer: a flame at the pool of `koth_toxic` (`b1033water`, local, ticks 158 and 963) was bright down to a hard line and is dim and frays out, as TF2's is. A rocket at a
 floor (`b1081rocket`, local, ticks 96, 103 and 113) hardly changes: the fire that ends in a line there does so in TF2 too. *Not measured*: what the copy costs a frame.
 
+*No test*: that nothing fades after the intersection view, and that this view writes depth on. Both need a camera whose near plane crosses a map's water.
+
 *Not carried*, none of it seen:
 - Direct3D 9 looks the depth up half a pixel off (`CalcScreenPos`'s constant is not read);
 - a particle of a HUD model panel fades against the main view's depth, whose flag is still set as the panels paint;
-- `mat_reduceparticles` and `-softparticlesdefaultoff`, which turn it off for materials that do not say (`spritecard.cpp:36-60`).
+- `mat_reduceparticles` and `-softparticlesdefaultoff`, which turn it off for materials that do not say (`spritecard.cpp:36-60`);
+- `ParticleSphere`, the smoke stacks' shader, which asks for it by default too (`particlesphere_dx9.cpp:38-48`, `:152`): it comes with `fix/b990-map-dust`, whose entry says that none fades yet.
 
 ## B1074 — an explosion and a loose body ask no water at all (2026-12-27) — OPEN
 

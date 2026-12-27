@@ -13,6 +13,20 @@ namespace Tf2DemoSalvage.Render;
 /// </remarks>
 internal sealed unsafe class SceneDepthCopy : IDisposable
 {
+    /// <summary>
+    /// `SoftParticleDepth` (`common_ps_fxc.h`), for the shaders that write the depth and the one that reads it: the range is 192, and 8192 under a float
+    /// HDR this never has (*disassembled*, shaderapidx9.dll `0x18001ffaf`; one over it is c29.w, `0x180025cee`).
+    /// </summary>
+    public const string Shader = """
+        static const float DestinationAlphaRange = 192.0f;
+
+        float SoftParticleDepth(float projZ)
+        {
+            return projZ / DestinationAlphaRange;
+        }
+
+        """;
+
     private ComPtr<ID3D11Texture2D> _texture;
     private ComPtr<ID3D11ShaderResourceView> _view;
     private (uint Width, uint Height) _size;

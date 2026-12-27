@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -46,6 +47,12 @@ public sealed class ParticleRopesConformanceTests
     [TestCase(false)]
     public void Build_ParticlesWithASecondAlpha_TakesNothingOfIt(bool spriteCard) =>
         Built(spriteCard, secondAlpha: 0.25f).ShouldBe(Built(spriteCard));
+
+    /// <summary>`splinecard_vsxx.fxc:62` gives a rope no place on the screen (B1081); a beam's cards are `spritecard`'s, or another shader's.</summary>
+    [TestCase(true, DetailSpriteVertex.Spline)]
+    [TestCase(false, 0f)]
+    public void Build_ASpriteCardsRope_SaysItIsASpline(bool spriteCard, float blend) =>
+        Built(spriteCard).ConvertAll(static corner => corner.Blend).Distinct().ShouldBe([blend]);
 
     /// <summary>One particle is no rope.</summary>
     [Test]

@@ -243,7 +243,6 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
         // A panel may be drawn into a picture of its own, which is then laid over another by its alpha.
         translucent.RenderTarget[0].RenderTargetWriteMask = (byte)ColorWriteEnable.All;
-        additive.RenderTarget[0].RenderTargetWriteMask = (byte)ColorWriteEnable.All;
         blendAdd.RenderTarget[0].RenderTargetWriteMask = (byte)ColorWriteEnable.All;
 
         SilkMarshal.ThrowHResult(device.CreateBlendState(in translucent, ref renderer._translucent));

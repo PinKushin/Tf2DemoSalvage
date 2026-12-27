@@ -93,17 +93,22 @@ public sealed class BlendStateConformanceTests
     }
 
     /// <remarks>
-    /// **What blends writes no alpha** (B781): `EnableAlphaWrites( bFullyOpaque )` (<c>vertexlitgeneric_dx9_helper.cpp:918</c>,
-    /// <c>lightmappedgeneric_dx9_helper.cpp:612</c>). Until then this asked for all four channels, with no source for the fourth. Each color is still asked
-    /// for: a mask short of one looks like a color bug rather than a state bug.
+    /// **What blends by its own alpha writes none** (B781): `EnableAlphaWrites( bFullyOpaque )` (<c>vertexlitgeneric_dx9_helper.cpp:918</c>,
+    /// <c>lightmappedgeneric_dx9_helper.cpp:612</c>), which is any blend but `BT_BLEND` and `BT_BLENDADD` (<c>:449</c>, <c>:296</c>), so plain `BT_ADD`
+    /// writes it, but for an alpha-tested one. Until then this asked for all four channels of both, with no source for the fourth. Each color is still asked for:
+    /// a mask short of one looks like a color bug rather than a state bug.
     /// </remarks>
     [Test]
-    public void BlendState_WhatBlends_WritesEveryColorAndNoAlpha()
+    public void BlendState_WhatUsesItsAlpha_WritesEveryColorAndNoAlpha()
     {
-        foreach (BlendDesc description in new[] { BlendStates.Additive, BlendStates.BlendAdd, BlendStates.Translucent })
+        const ColorWriteEnable Color = ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue;
+
+        foreach (BlendDesc description in new[] { BlendStates.BlendAdd, BlendStates.Translucent, BlendStates.AdditiveColour })
         {
-            description.RenderTarget[0].RenderTargetWriteMask.ShouldBe((byte)(ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue));
+            description.RenderTarget[0].RenderTargetWriteMask.ShouldBe((byte)Color);
         }
+
+        BlendStates.Additive.RenderTarget[0].RenderTargetWriteMask.ShouldBe((byte)ColorWriteEnable.All);
     }
 
     /// <remarks>
