@@ -52888,7 +52888,8 @@ that time (`ClientEntity.FirstPersonWorldModel`), and a prop takes it.
 - `m_hViewmodelAttachment` is made once and kept (4); ours is asked each frame, so a change of team or class while
   the weapon is held shows at once.
 - `DemoMoments.ModelOf`, `ClientDecals`, and `SoundOrigins` read the entity's own model, which is the hands for the recorder's
-  weapon in first person. Not read through.
+  weapon in first person. *Read* since, and right: it is the engine's `m_nModelIndex` there, which this change left as it was. A sound takes
+  its radius from it, a decal goes when it changes, and `ModelLoader.Reference` only asks whether it is the same as when last listed.
 - With no install the host cannot name a weapon's model and keeps the wire's (`ClientEntityPackets.UpdateModelIndex`). If the install
   comes after the demo is open and the demo is not opened again, a weapon keeps that until its next update, where the scene used to ask
   every frame. *Not read*: whether that can happen (`ViewerPresenter.DecodedWith`).
