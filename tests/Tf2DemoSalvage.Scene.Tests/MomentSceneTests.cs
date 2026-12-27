@@ -3258,15 +3258,12 @@ public sealed class MomentSceneTests
     }
 
     /// <remarks>
-    /// **The world-model question has to reach the resolver, and only the scene's own draw list can say it did** (RISKS
-    /// B105). `CTFWeaponBase::GetWorldModel` asks a valid item's `model_world` before its `model_player`
-    /// (tf_weaponbase.cpp:686-687); `WeaponWorldModelConformanceTests` pins that rule on `WeaponPropModels.Resolve`, which
-    /// `Build` runs. Were `Build` to stop handing it the question, every component test would stay green and a held Hot
-    /// Hand would draw the first-person glove, `c_slapping_glove.mdl`. The wire is the pyro's arms, which an
-    /// attach-to-hands weapon's `m_nModelIndex` holds (econ_entity.cpp:398-402).
+    /// **A weapon is drawn with the model the host gave it, whatever its item names** (B957). While its owner taunts with a
+    /// prop that model is the prop (`CTFWeaponBase::GetWorldModelIndex`, tf_weaponbase.cpp:3567-3595); the scene asked the
+    /// item again and drew the weapon in its place. The item here names two models, so either answer of its own would show.
     /// </remarks>
     [Test]
-    public void Build_AHeldWeaponWhoseItemNamesAModelWorld_DrawsTheModelWorld()
+    public void Build_AHeldWeaponWhoseItemNamesAnotherModel_DrawsTheHosts()
     {
         MomentScene scene = Scene();
 
@@ -3274,7 +3271,7 @@ public sealed class MomentSceneTests
 
         SceneProp glove = new(
             EntityIndex: 41,
-            ModelPath: "models/weapons/c_models/c_pyro_arms.mdl",
+            ModelPath: "models/player/items/taunts/a_prop.mdl",
             Kind: SceneModelKind.Studio,
             Pose: default,
             AttachedTo: 3,
@@ -3286,8 +3283,7 @@ public sealed class MomentSceneTests
 
         scene.Build([Soldier(entity: 3) with { PlayerClass = 7 }], [glove], Info());
 
-        scene.Drawn.Single(prop => prop.EntityIndex == 41).ModelPath
-            .ShouldBe("models/weapons/c_models/c_slapping_glove/w_slapping_glove.mdl");
+        scene.Drawn.Single(prop => prop.EntityIndex == 41).ModelPath.ShouldBe("models/player/items/taunts/a_prop.mdl");
     }
 
     /// <summary>The Hot Hand's two models, as `items_game.txt` names them.</summary>

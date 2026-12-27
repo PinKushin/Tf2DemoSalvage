@@ -47485,6 +47485,11 @@ items that ARE on the wire, and one the viewer can answer:
   where the engine reads the clock every frame: the two differ only for a viewing that crosses midnight into or out of a
   holiday window. Recorded, not changed.
 
+**2026-12-27, `fix/b957-weapon-models`: the models named above were in the host and not on the screen.** The scene put the item's plain
+model over each of them, so a taunt's prop, the bubble wand, the guitar and a broken Caber were never drawn. B957 has the reading, the change
+and what was checked. What a demo cannot answer, listed above, is unchanged and keeps this open; new to it is
+`C_MuzzleFlashModel::SetupBones`, which reads `GetWorldModelIndex()` (`tf_fx_muzzleflash.cpp:276-300`).
+
 ## B878 — a server-animated entity's cycle history resets on every update whose parity differs from the one at its last bone setup, which is a view-time event (2026-11-26) — FIXED
 
 Found in B871 reviews 5-6 (Fable, the cavecrew reviewer), *read*. `DemoTimeline.RecordProp` restarts an animation only
@@ -51464,6 +51469,12 @@ no demo says when a spark came; the times are the engine's ranges. *Seen* beside
 arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
 recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
+## B1090 — a demoman's upper body stands wrong and his head is not seen in the taunt Oblooterated (2026-12-27) — OPEN
+
+*Measured*, `tf2-2026-pub-pov-cheater` ticks 6016 and 6032 through the recorder's eyes, entity 3, `m_iTauntItemDefIndex` 1120: TF2's demoman stoops and drinks; ours has the same
+legs, an upright trunk whose neck and head bend out of sight, and his bottle at the hip in both pictures. Released beta.74 and beta.75 draw the same, so it is older than either. The cause is not known.
+Pictures: `F:/movie-try/b957/taunt-pairs.png`, `taunt-releases.png`.
+
 ## B1085 — on GitHub's machine a posted move, resize or menu command does not always begin Windows' loop (2026-12-27) — OPEN
 
 *Seen* in both of GitHub's runs of beta.75's `ModalFramesUiTests`: "the loop never began", for the move and the menu at `8cfe9f3d1`, for the move and the resize at `d615ad2f7`. Everything here passes on the owner's machine, and on GitHub's
@@ -53043,7 +53054,7 @@ skips; reverted (the lead, Fable). Tested by `RunFrame_ANetTickAheadWithoutASlam
 *Not tested*: that each `DemoHost` call hands `TickCount` on, rather than another tick. *Not ported*: `Untouch` (`:1643`) and
 `RemoveStalePredictedEntities` (`:1778`) in that window; *not checked*: whether the host runs either anywhere.
 
-## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN
+## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — FIXED (branch `fix/b957-weapon-models`)
 
 **Read** (this project; Fable, D294 reviews 5-6): two code paths choose a TF weapon's model. The build's is the client's
 pointer as `C_TFWeaponBase::ValidateModelIndex` sets it, through `TfWeaponModels` (Core) and the shared resolver
@@ -53061,6 +53072,92 @@ where the builder observes the walker host (finding 118). **Its test is the wiri
 D294 review 5): a weapon with an item driven through `MomentScene` and the model set to the track's drawn cycle, since
 every D294 test hands `OnNewModel` its path directly (D246: before group G merges). *Not checked*: how often a demo hits a styled or team-model
 weapon, and whether the view's other substitutions (vision, `ValidatedProps`) also duplicate the build.
+
+**2026-12-27, `fix/b957-weapon-models`: one builder, the host's.**
+
+*What TF2 does* (all *read*, published source; TF2's own functions).
+
+1. `CTFWeaponBase::PostDataUpdate` runs `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`): `m_iViewModelIndex` while
+   the owner's `ShouldDrawThisPlayer()` is false, else `GetWorldModelIndex()` with `SetSequence( 0 )`.
+2. `GetWorldModelIndex` (`:3562-3635`), in order: a taunt item's prop while the owner taunts `TAUNT_MISC_ITEM` or `TAUNT_LONG` and
+   the item has no prop scene for his class; `m_iCachedModelIndex`, asked once of `GetWorldModel()`; for a disguised owner
+   of another team than the local player's, the disguise weapon's own answer; else the base's, translated for the vision
+   filter (`c_basecombatweapon.cpp:104-118`). Overrides: the Caber (`tf_weapon_bottle.cpp:322-339`), the flamethrower's
+   bubble wand (`tf_weapon_flamethrower.cpp:2312-2327`), the Frontier Justice's guitar (`tf_weapon_shotgun.cpp:263-276`).
+3. `GetWorldModel` (`:681-701`): the item's `model_world`, else `GetPlayerDisplayModel( class, team )`, which asks the style's
+   per-class model, the style's own, the item's per-class one, then `model_player` (`econ_item_view.cpp:923-970`).
+4. In first person the weapon is a second model on the hands, `GetPlayerDisplayModel( class, owner's team )`, made in
+   `UpdateAttachmentModels` (`econ_entity.cpp:1137-1220`, the name at `:1167`) and kept until it is let go.
+5. `ShouldDraw` (`tf_weaponbase.cpp:3203-3264`, then `c_basecombatweapon.cpp:399-452`) never draws the local player's weapon
+   while his view model is drawn. To an enemy only the disguise weapon is drawn, so branch 2's disguise answer is on a
+   weapon he does not see: it changes that weapon's animation history and not the picture.
+6. A dropped weapon is no econ entity and has no model function: it draws `m_nModelIndex`, which the server set
+   (`tf_dropped_weapon.cpp:98`).
+7. `GetWorldModelIndex` has one more reader outside the weapon, `C_MuzzleFlashModel::SetupBones` (`tf_fx_muzzleflash.cpp:276-300`), which
+   puts the world model on for the length of the call when the flash is a third person one (*found with clangd's
+   index*). Not looked for here.
+
+*What the viewer did.* The host already held the model of 1 to 3 (B873, `TfWeaponModels`), and `MomentScene.Build` then overwrote it
+with the item's plain model on every weapon that names an item. So these were chosen right and drawn wrong: a taunt's prop, the
+bubble wand, the guitar, a broken Caber, a styled weapon. A dropped weapon was overwritten too.
+
+*What is in the installed file* (*measured*, `items_game.txt` of 23 December 2026, every item whose class is a weapon's): one
+weapon has a style with a model of its own, the Bat Outta Hell (939, four), and none has a model for each team. So style
+and team are visible on that bat alone; the taunt's prop and the broken Caber are what a watcher sees often.
+
+*What was changed.* `WeaponPropModels` is gone. A prop draws the model its host entity holds. What was left of it, D303's lost file of a worn
+item, is `WornItemFiles`. The model on the hands takes the holder's team and the item's style (`WeaponModels.For`). The level load
+now has the styled models, the taunt props (`CarriedItems.TauntItems`) and a builder's objects, all loaded with
+their bones, since they are carried in a hand (B1070's first cause).
+
+*One thing is above the engine.* The recorder's own weapon holds his hands while he looks through his eyes, and the free and chase
+cameras show him from outside, where the overwriting used to hide that. The entity keeps `GetWorldModelIndex()` beside it for
+that time (`ClientEntity.FirstPersonWorldModel`), and a prop takes it.
+
+*Known to be left.*
+- Seen from outside in that state, the recorder's weapon has the world model and still the sequence number of his view model. The
+  engine's switch sets 0 (`:3477`). It was so before.
+- `m_hViewmodelAttachment` is made once and kept (4); ours is asked each frame, so a change of team or class while
+  the weapon is held shows at once.
+- `DemoMoments.ModelOf`, `ClientDecals`, and `SoundOrigins` read the entity's own model, which is the hands for the recorder's
+  weapon in first person. *Read* since, and right: it is the engine's `m_nModelIndex` there, which this change left as it was. A sound takes
+  its radius from it, a decal goes when it changes, and `ModelLoader.Reference` only asks whether it is the same as when last listed.
+- With no install the host cannot name a weapon's model and keeps the wire's (`ClientEntityPackets.UpdateModelIndex`). An install that comes
+  after the demo cannot leave a weapon so: *read*, `ViewerPresenter` opens it before it decodes, and `LevelSystems.Install` answers the same one after.
+- B882's list of what a demo cannot answer is unchanged.
+
+*Three reviews (2026-12-27) added:*
+- *A taunt's prop stayed after the taunt.* Seen from outside, the recorder's weapon kept the prop when his camera came back and no packet
+  brought the weapon. The switch now asks `GetWorldModelIndex()` again. `PropsAt_TheRecordersTauntOver_IsHisWeaponAgain`.
+- *An item today's list no longer has* has no static data, so TF2 draws no weapon. Its own server had it and sent the model, which is drawn
+  now (D288). An item that is listed and has no model, the Gunslinger, still has none. `PropsAt_AWeaponWhoseItemIsNotListed_IsTheWiresModel`.
+- *An old demo's Caber* was drawn by a name nothing had loaded. `Needed_ACaberInHand_HasBothItsModels`.
+- An unindexed weapon that is put away is a hidden prop and no view is handed it. `HiddenProp_AWeaponPutAway_IsItAndNoViewIsHandedIt`.
+- *Left:* a weapon drawn by its unindexed name has no model in the host, so nothing of its own moves: a minigun's barrel does not turn.
+
+*Beside TF2 (2026-12-27, -vulkan).*
+- *Measured*, `demostf-pass_sanctum_a2a-1491285` tick 8752: the Caber of entity 7 is broken in TF2 and here.
+- *Measured*, `tf2-2026-pub-pov-cheater` ticks 6016 and 6032: a demoman in taunt 1120, picked from loadout slot 11, keeps his bottle in TF2 and here. The demo names
+  the item, but `UpdateTauntItem` asks the player's inventory for a slot (`c_tf_player.cpp:4898-4931`), which playback has not got. So a taunt's prop is seen only where the
+  slot is -1, and no recording found so far has one: `stand-ins --play` over six recordings lists every taunt with its slot. His pose is another matter, B1090.
+- *Not seen beside TF2:* a taunt's prop, the recorder's weapon from the free camera, a disguised enemy spy, and that TF2 leaves an unindexed weapon undrawn.
+
+*What was to check, as listed before the first build; done but for item 6's rest above and item 7, which goes with the release's own measurement.*
+1. That it builds without a warning, and the whole suite. New or changed: `PropsAt_AWeaponHeldInFirstPerson_IsItsWorldModel`,
+   `Build_AnOwnerTauntingAMiscItem_SetsItsPropOnlyOnceTheViewHasIt`, `Collect_APlayersTauntItem_IsListedWithHisClass`,
+   `Build_AHeldWeaponWhoseItemNamesAnotherModel_DrawsTheHosts`, `For_AHolderOfAStyledWeapon_IsHisTeamsModelOfTheStyle`,
+   `Worn_WhatTakesAHeldWeaponsPlace_IsIncluded`, `WornItemFilesTests`, `WeaponWorldModelConformanceTests`.
+2. The floor of `Tf2DemoSalvage.Scene.Tests` in `build/gate.sh`: about ten cases fewer, as the item route's tests went with it.
+3. `Resolve_EveryWearableInZ1800_DrawsItsWireModel` now runs with `Shipped`, as production does, and will name any hat of
+   z1800 whose file is gone.
+4. `weapon-models <demo>` on two or three matches: it lists each weapon whose model is not its item's own, and those with none. A
+   weapon with none that the old viewer drew is a regression.
+5. `CorpusHeldWeaponWorldModelTests`, which goes from a real demo to `MomentScene.Drawn`, now plays with the install (`CorpusPlay.With`). The
+   other corpus tests that build a scene play without one, so their weapons draw the wire's model: `CorpusEconParticleTests`,
+   `CorpusModelLightAverageTests` and `ViewmodelWearableCorpusTests` may move. No such test has a taunt's prop in it yet.
+6. Pictures beside TF2: a taunt with a prop in place of the weapon, a Caber after its blast, a recorder's weapon from the free
+   camera, an old demo's weapons (2007 to 2010, B1070), and a disguised enemy spy.
+7. The frame rate: the item lookup over every weapon each frame is gone.
 
 ## B956 — a chase camera's rebuild moves the host inside a paused frame (2026-12-17) — OPEN
 

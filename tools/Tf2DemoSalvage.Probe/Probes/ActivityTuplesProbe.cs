@@ -58,9 +58,6 @@ public sealed class ActivityTuplesProbe : IProbe
 
         List<SceneProp> props = [];
         played.PropsAt(tick, props);
-        List<ScenePlayer> players = [];
-        played.PlayersAt(tick, players);
-        new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
         LoadedMap map = LoadedMap.Read(File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(file), 0, NullLoggerFactory.Instance, mapPath);
 
         if (map.Assets is not { } assets)

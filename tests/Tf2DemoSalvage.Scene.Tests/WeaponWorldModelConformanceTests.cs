@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Text;
 
 using Microsoft.Extensions.Logging.Abstractions;
@@ -53,32 +52,12 @@ public sealed class WeaponWorldModelConformanceTests
     /// to refuse, on a weapon in hand.
     /// </remarks>
     [Test]
-    public void Resolve_ASpellbookWhoseItemsModelPlayerIsEmpty_DrawsNoWorldModel()
+    public void WorldModel_ASpellbookWhoseItemsModelPlayerIsEmpty_IsNoModel()
     {
         WeaponModels weapons = new(_ => Encoding.UTF8.GetBytes(Schema), new RecordingLogger());
 
-        List<SceneProp> drawn =
-        [
-            new(
-                EntityIndex: 40,
-                ModelPath: "models/weapons/c_models/c_engineer_arms.mdl",
-                Kind: SceneModelKind.Studio,
-                Pose: default,
-                AttachedTo: Engineer,
-                OwnedBy: Engineer,
-                WeaponState: EntityState.WeaponActive,
-                BoneMerged: true,
-                ItemDefinitionIndex: 1070,
-                ClassName: "CTFSpellBook"),
-        ];
-
-        new WeaponPropModels().Resolve(
-            drawn,
-            [new ScenePlayer(Engineer, 0f, 0f, 0f, Team: SceneTeams.Red, Health: 125, PlayerClass: 9)],
-            weapons.For,
-            weapons.WorldDisplayModel);
-
-        drawn[0].ModelPath.ShouldBe(string.Empty, "GetWorldModel hands back the item's \"\", which indexes no model");
+        Held(weapons, 1070, "CTFSpellBook", Engineer)
+            .ShouldBe(string.Empty, "GetWorldModel hands back the item's \"\", which indexes no model");
     }
 
     /// <remarks>
@@ -107,51 +86,28 @@ public sealed class WeaponWorldModelConformanceTests
     /// attach-to-hands weapon (econ_entity.cpp:398-402), so the rule is asked against both models it must refuse.
     /// </remarks>
     [Test]
-    public void Resolve_AHotHandInAPyrosHand_DrawsItsModelWorld()
+    public void WorldModel_AHotHandInAPyrosHand_IsItsModelWorld()
     {
         WeaponModels weapons = new(_ => Encoding.UTF8.GetBytes(HotHandSchema), new RecordingLogger());
 
-        List<SceneProp> drawn =
-        [
-            new(
-                EntityIndex: 41,
-                ModelPath: "models/weapons/c_models/c_pyro_arms.mdl",
-                Kind: SceneModelKind.Studio,
-                Pose: default,
-                AttachedTo: Holder,
-                OwnedBy: Holder,
-                WeaponState: EntityState.WeaponActive,
-                BoneMerged: true,
-                ItemDefinitionIndex: 1181,
-                ClassName: "CTFSlap"),
-        ];
-
-        new WeaponPropModels().Resolve(
-            drawn,
-            [new ScenePlayer(Holder, 0f, 0f, 0f, Team: SceneTeams.Blu, Health: 175, PlayerClass: Pyro)],
-            weapons.For,
-            weapons.WorldDisplayModel);
-
-        drawn[0].ModelPath.ShouldBe("models/weapons/c_models/c_slapping_glove/w_slapping_glove.mdl");
+        Held(weapons, 1181, "CTFSlap", Pyro).ShouldBe("models/weapons/c_models/c_slapping_glove/w_slapping_glove.mdl");
     }
 
     /// <remarks>
     /// **The four shipped `model_world` declarations, in a hand, off the installed game** — each row read by hand out of
     /// `items_game.txt` (2026-09-30: four `"model_world"` keys in the file, every one an item's own, none empty). The three
     /// sappers name their `model_player` again, so only the glove's row can tell `model_world` from `model_player`; the
-    /// sappers' rows say the rule reaches the class every sapper is drawn as. The wire is the carrier's arms, as
-    /// <see cref="Resolve_AHotHandInAPyrosHand_DrawsItsModelWorld"/> gives.
+    /// sappers' rows say the rule reaches the class every sapper is drawn as.
     /// </remarks>
-    [TestCase(933, "CTFWeaponSapper", Spy, SpyArms, "models/weapons/c_models/c_p2rec/c_p2rec.mdl")]
-    [TestCase(1080, "CTFWeaponSapper", Spy, SpyArms, "models/weapons/c_models/c_sapper/c_sapper_xmas.mdl")]
-    [TestCase(1102, "CTFWeaponSapper", Spy, SpyArms, "models/weapons/c_models/c_breadmonster_sapper/c_breadmonster_sapper.mdl")]
-    [TestCase(1181, "CTFSlap", Pyro, PyroArms, "models/weapons/c_models/c_slapping_glove/w_slapping_glove.mdl")]
-    public void Resolve_AShippedItemNamingAModelWorldInHand_DrawsIt(
-        int item, string weaponClass, int playerClass, string wire, string modelWorld)
+    [TestCase(933, "CTFWeaponSapper", Spy, "models/weapons/c_models/c_p2rec/c_p2rec.mdl")]
+    [TestCase(1080, "CTFWeaponSapper", Spy, "models/weapons/c_models/c_sapper/c_sapper_xmas.mdl")]
+    [TestCase(1102, "CTFWeaponSapper", Spy, "models/weapons/c_models/c_breadmonster_sapper/c_breadmonster_sapper.mdl")]
+    [TestCase(1181, "CTFSlap", Pyro, "models/weapons/c_models/c_slapping_glove/w_slapping_glove.mdl")]
+    public void WorldModel_AShippedItemNamingAModelWorld_IsIt(int item, string weaponClass, int playerClass, string modelWorld)
     {
         GameInstall.Require();
 
-        ResolveHeld(item, weaponClass, playerClass, wire).ShouldBe(modelWorld);
+        Held(Installed.Value.Weapons, item, weaponClass, playerClass).ShouldBe(modelWorld);
     }
 
     /// <remarks>
@@ -161,60 +117,29 @@ public sealed class WeaponWorldModelConformanceTests
     /// `c_sapper.mdl` — as the object's own `Playermodel` in `scripts/objects.txt` does for the owner, so neither route differs.
     /// </remarks>
     [Test]
-    public void Resolve_TheStockSapperInHand_DrawsItsModelPlayer()
+    public void WorldModel_TheStockSapper_IsItsModelPlayer()
     {
         GameInstall.Require();
 
-        ResolveHeld(735, "CTFWeaponBuilder", Spy, SpyArms).ShouldBe("models/weapons/c_models/c_sapper/c_sapper.mdl");
+        Held(Installed.Value.Weapons, 735, "CTFWeaponBuilder", Spy).ShouldBe("models/weapons/c_models/c_sapper/c_sapper.mdl");
     }
 
-    /// <summary>What production resolves a held weapon to, with the installed game's schema.</summary>
-    private static string ResolveHeld(int item, string weaponClass, int playerClass, string wire)
-    {
-        WeaponModels weapons = Installed.Value.Weapons;
-
-        List<SceneProp> drawn =
-        [
-            new(
-                EntityIndex: 41,
-                ModelPath: wire,
-                Kind: SceneModelKind.Studio,
-                Pose: default,
-                AttachedTo: Holder,
-                OwnedBy: Holder,
-                WeaponState: EntityState.WeaponActive,
-                BoneMerged: true,
-                ItemDefinitionIndex: item,
-                ClassName: weaponClass),
-        ];
-
-        new WeaponPropModels().Resolve(
-            drawn,
-            [new ScenePlayer(Holder, 0f, 0f, 0f, Team: SceneTeams.Blu, Health: 125, PlayerClass: playerClass)],
-            weapons.For,
-            weapons.WorldDisplayModel);
-
-        return drawn[0].ModelPath;
-    }
+    /// <summary>What the host's weapon is answered for its item, held by a blue player of a class (B957: the one route).</summary>
+    private static string? Held(WeaponModels weapons, int item, string weaponClass, int playerClass) =>
+        weapons.WeaponWorldModel(new WeaponModelQuestion(weaponClass, item, null, playerClass, SceneTeams.Blu, null, _ => null, 0))
+            .ShouldNotBeNull().Path;
 
     /// <summary>The installed game, opened as the viewer opens it; once, since the schema is eight megabytes.</summary>
     private static readonly Lazy<GameContent> Installed = new(() => GameContent.Open(GameInstall.Root, NullLoggerFactory.Instance));
 
-    /// <summary>The spellbook's carrier, an engineer.</summary>
-    private const int Engineer = 3;
-
-    /// <summary>Whoever holds the weapon in the model_world cases.</summary>
-    private const int Holder = 5;
+    /// <summary>`TF_CLASS_ENGINEER`, the spellbook's carrier.</summary>
+    private const int Engineer = 9;
 
     /// <summary>`TF_CLASS_PYRO`.</summary>
     private const int Pyro = 7;
 
     /// <summary>`TF_CLASS_SPY`.</summary>
     private const int Spy = 8;
-
-    private const string SpyArms = "models/weapons/c_models/c_spy_arms.mdl";
-
-    private const string PyroArms = "models/weapons/c_models/c_pyro_arms.mdl";
 
     /// <summary>The Hot Hand's block as `items_game.txt` ships it, less its sounds, attributes and descriptions.</summary>
     private const string HotHandSchema = """

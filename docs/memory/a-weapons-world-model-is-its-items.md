@@ -13,8 +13,10 @@ index is what a third-person weapon draws, and an item answering `""` draws NOTH
 
 **Why:** keeping the wire for a weapon whose item named "" resolved it to `m_nModelIndex`, the carrier's first-person
 hands (B105, 2026-09-30). The one corpus case was holstered, so `WeaponVisibility` hid it: resolved is not shown.
-**How to apply:** `WeaponPropModels.Resolve` tells weapon from wearable by `WeaponState`, and asks a weapon's
-`model_world` (`WeaponModels.WorldDisplayModel`) first; first person stays `For` = `model_player` (`econ_entity.cpp:1167`).
+**How to apply:** the host's `TfWeaponModels` chooses it and the scene draws what the entity holds (B957, 2026-12-27:
+a second rule in the scene had hidden every taunt prop the host chose). A name the demo never indexed is -1, no model in TF2; a view still draws it
+(`ClientEntity.UnindexedWorldModel`, above Valve), or most guns of a 2013 demo would be gone. So a host with no
+install draws a weapon by its wire: play a test with `ModelFacts`. First person is `WeaponModels.For`, by team and style (`econ_entity.cpp:1167`).
 Only the Hot Hand's `model_world` differs (`w_slapping_glove`): a pyro holds one in lcor `tf2-2026-pub-pov-clean`, 148
 ticks from 5133, wire already `w_`, where the port drew `c_` until 2026-09-30. `C_TFWeaponBuilder` (stock
 sapper) draws `objects.txt`'s `Playermodel` for its owner, its item otherwise — both `c_sapper.mdl`. A dropped weapon is

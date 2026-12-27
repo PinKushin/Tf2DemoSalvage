@@ -327,4 +327,5 @@ public sealed record WeaponModelQuestion(
 /// server's `Precache` indexed that same string into the networked `m_iWorldModelIndex`
 /// (`basecombatweapon_shared.cpp:248-318`), so the build prefers the demo's own wire to the install's script.
 /// </param>
-public readonly record struct WeaponModelAnswer(string? Path, bool FromScript);
+/// <param name="Undefined">Whether <paramref name="Path"/> is null because this install's item list has no such item, not because the item has no model (B957).</param>
+public readonly record struct WeaponModelAnswer(string? Path, bool FromScript, bool Undefined = false);

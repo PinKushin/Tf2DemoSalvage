@@ -17,7 +17,8 @@ namespace Tf2DemoSalvage.Core.Tests.Scene;
 /// </summary>
 /// <remarks>
 /// **The assertion on the output**: `MomentScene.Build` — the call the viewer makes each frame — over the props and players
-/// the demo holds at the tick, with the installed game's resolver, read back out of its draw list. The rule and its
+/// the host holds at the tick, played with the installed game, whose weapons chose their own models (B957), read back out of
+/// its draw list. The rule and its
 /// citations are `WeaponWorldModelConformanceTests`; `MomentSceneTests` pins the wiring on a synthetic Hot Hand.
 ///
 /// **The specimens are the census's** (`item-props 933,1080,1102,1181,735,736,810,831` over gcor and lcor, 2026-09-30).
@@ -91,13 +92,10 @@ public sealed class CorpusHeldWeaponWorldModelTests
         string demo, int holderClass, (int Entity, int Tick, int Item, string ClassName, string Model)[] moments)
     {
         string path = Corpus.Demo(demo);
-        string root = GameInstall.Require();
-        PlayedDemo played = CorpusPlay.Of(path);
+        GameContent game = GameContent.Open(GameInstall.Require(), NullLoggerFactory.Instance);
+        PlayedDemo played = CorpusPlay.With(path, game.ModelFacts);
 
-        MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance)
-        {
-            Weapons = GameContent.Open(root, NullLoggerFactory.Instance).Weapons,
-        };
+        MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), NullLogger.Instance) { Weapons = game.Weapons };
 
         List<SceneProp> props = [];
         List<ScenePlayer> players = [];

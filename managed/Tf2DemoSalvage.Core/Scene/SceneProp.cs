@@ -684,13 +684,8 @@ public sealed record SceneProp(
     // brushwork looking for a skeleton that does not exist.
     bool BoneMerged = false,
 
-    // **Which econ item this is, and which class it is, so a model-less weapon can still be
-    // named.** A weapon's model comes from `items_game.txt` rather than from the wire —
-    // `pItem->GetPlayerDisplayModel( iClass, team )`, `econ_entity.cpp:1167` — and measured on
-    // `cp_fulgur` every `CWeaponMedigun` networks neither `m_nModelIndex` nor
-    // `m_iWorldModelIndex` while stating item 211, the stock Medi Gun. `WeaponPropModels` turns
-    // the pair into a path; the item is the answer and the class name is the stock fallback for
-    // an item that has no `model_player` of its own.
+    // **Which econ item this is**, for its skin, paint, attachments and vision filter. Its model is <c>ModelPath</c>, which
+    // the host has already named from it (<c>TfWeaponModels</c>, B957).
     //
     // Appended, like OwnedBy and WeaponState above and for the same reason: every parameter here
     // is positional, so inserting one silently re-maps every call site.
