@@ -1919,21 +1919,40 @@ internal static class SyntheticPlayer
     /// </summary>
     /// <param name="owner">The entity the weapon's owner handle names, with that entity's own serial.</param>
     /// <param name="tfWeapon">Whether the weapon's table descends from `DT_TFWeaponBase`, or only from `DT_BaseCombatWeapon`.</param>
+    /// <param name="carriedModel">
+    /// When given, the weapon hangs off that entity (`moveparent`) with this model as its `m_iWorldModelIndex`, and has no item, as one of 2007 or
+    /// 2008 has none.
+    /// </param>
     /// <returns>A demo's bytes.</returns>
-    public static byte[] DemoWithOwnedWeapon(int owner, bool tfWeapon)
+    public static byte[] DemoWithOwnedWeapon(int owner, bool tfWeapon, string? carriedModel = null)
     {
         const int WeaponClassId = 1;
         DemoSchema baseline = Schema(OriginTable.NonLocal);
+        bool carried = carriedModel is not null;
         DemoSchema schema = new(
             [
-                .. baseline.Tables,
-                new SendTable("DT_BaseCombatWeapon", NeedsDecoder: true, [UnsignedInt("m_hOwner", bits: 21)]),
+                .. baseline.Tables.Select(table => carried && table.Name == "DT_BaseEntity"
+                    ? table with { Properties = [.. table.Properties, UnsignedInt("moveparent", bits: 21)] }
+                    : table),
+                new SendTable("DT_BaseCombatWeapon", NeedsDecoder: true,
+                [
+                    UnsignedInt("m_hOwner", bits: 21),
+                    .. carried ? [Table("baseclass", "DT_BaseEntity"), UnsignedInt("m_iWorldModelIndex", bits: 13)] : Array.Empty<SendProperty>(),
+                ]),
                 new SendTable("DT_TFWeaponBase", NeedsDecoder: true, [Table("baseclass", "DT_BaseCombatWeapon")]),
                 new SendTable("DT_TestWeapon", NeedsDecoder: true,
                     [Table("baseclass", tfWeapon ? "DT_TFWeaponBase" : "DT_BaseCombatWeapon")]),
             ],
             [.. baseline.ServerClasses, new ServerClass(WeaponClassId, "CTFShotgun", "DT_TestWeapon")]);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+        Dictionary<string, PropertyValue> weapon = new() { ["DT_BaseCombatWeapon.m_hOwner"] = LoadoutHandle(owner) };
+
+        if (carried)
+        {
+            weapon["moveparent"] = LoadoutHandle(owner);
+            weapon["m_iWorldModelIndex"] = PropertyValue.FromInt(1);
+        }
+
         List<DecodedEntity> entities =
         [
             Entity(decoder, PlayerClassId, 1, new Dictionary<string, PropertyValue>
@@ -1942,17 +1961,18 @@ internal static class SyntheticPlayer
                 ["m_vecOrigin[2]"] = PropertyValue.FromFloat(0f),
                 ["m_lifeState"] = PropertyValue.FromInt(0),
             }),
-            Entity(decoder, WeaponClassId, OwnedWeaponEntityIndex, new Dictionary<string, PropertyValue>
-            {
-                ["DT_BaseCombatWeapon.m_hOwner"] = LoadoutHandle(owner),
-            }),
+            Entity(decoder, WeaponClassId, OwnedWeaponEntityIndex, weapon),
         ];
 
         byte[] body = decoder.EncodeEntities(entities, [], isDelta: false, 0, out int bits);
 
         return SyntheticDemo.From(
             SyntheticDemo.DefaultProtocol,
-            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo()),
+            carriedModel is null
+                ? SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo())
+                : SyntheticDemo.Packet(
+                    SyntheticDemo.DefaultProtocol, 0, ServerInfo(),
+                    SyntheticDemo.StringTable(ModelPrecache.TableName, [string.Empty, carriedModel], maxEntries: 8)),
             SyntheticDemo.DataTables(schema),
             SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,

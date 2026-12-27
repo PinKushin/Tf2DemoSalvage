@@ -75,6 +75,31 @@ public sealed class ClientEntityAnimatingConformanceTests
         entity.Sequence.ShouldBe(expected);
     }
 
+    /// <remarks>
+    /// **A view model keeps its number whatever was received** (`C_BaseViewModel::ShouldResetSequenceOnNewModel`,
+    /// `baseviewmodel_shared.h:166`; B1070), unless its new model has not that many (`c_baseanimating.cpp:1172-1175`). A 2008 sniper's
+    /// rifle was on 2 and his machete's draw is 2, so the demo sends none, and the machete stood in its reference pose across the view. The
+    /// controls: any other entity, and a model whose count is not known.
+    /// </remarks>
+    [TestCase(true, 5, 2)]
+    [TestCase(true, 2, 0)]
+    [TestCase(true, 0, 2)]
+    [TestCase(false, 5, 0)]
+    public void PostDataUpdate_AViewModelsNewModelWithNoNumberSent_KeepsTheOneItHas(bool viewModel, int count, int expected)
+    {
+        ClientEntityList list = new(_ => true, _ => Facts() with { SequenceCount = count });
+        ClientEntity entity = list.Create(5, animating: true);
+        entity.AlwaysInterpolate = viewModel;
+        ClientEntityList.PreDataUpdate(entity, created: true);
+        entity.ModelPath = Path;
+        entity.Sequence = 2;
+        entity.SimulationTime = 1f;
+
+        list.PostDataUpdate(entity, created: true, Start);
+
+        entity.Sequence.ShouldBe(expected);
+    }
+
     [TestCase(true, false, 2f)]
     [TestCase(false, false, 1f)]
     [TestCase(true, true, 1f)]

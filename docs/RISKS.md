@@ -47920,7 +47920,7 @@ found by the old model's name for it as well as by today's (`StudioModelFacts.Re
 not been looked at: in the nine point-of-view demos held of 2008 to 2010 the sniper keeps his rifle out, and no bottle is broken at the ticks looked at. *Not known*: whether the 2009 and 2010 files
 still had the lists of 2008, and the number of the airblast, which came in June 2008: it is put after the three for protocols 14 and 15. Among several animations of one activity the
 pick is weighed by today's hands and not by the old file. A Backburner of 2008, which sends no item, is drawn as the stock flamethrower.
-With an old folder set, the machete's second swing plays as its first, since its list is written for today's hands.
+A demo of the machete and the bottle, and what it showed to be wrong: B1070.
 *Measured* for later years: June 2011's TF2 has two weapon models more than today's and October 2013's four, all of items, which draw what today's item list names; their hats, 87 in 2013, go by the paragraph above.
 *Left*: what else the 13 demos' lists name that nothing answers.
 
@@ -51005,6 +51005,28 @@ robot destruction begins the animation the flag panel begins too.
 `ViewerPresenter.ShowMoment`, which does too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
+
+## B1070 — a 2008 sniper's machete floats at his hip, and fills his own view while he draws it (2026-12-26) — FIXED
+
+*Seen* in two demos recorded with build 3420 of 19 March 2008 for this (`gone08stv`, `gone08pov`; local, not committed): from outside at tick 300 the machete stood at the sniper's hip and not in his hand; in his own view, with an
+old TF2 folder set, two dark sheets covered the picture from tick 121 to 231; and at tick 610 he swung another way with the folder than without. Three causes.
+
+**1. A weapon with no item was not known to be carried.** *Read here*: a model hung on a player is loaded with its bones only when the level's look-ahead names it, and for a TF2 weapon it left that to the item lists. A weapon of 2007 or
+2008 sends no item, so nothing named it; a model of one bone and one pose is then baked, and a baked one stands at the wearer's origin (the rule `WornModels` exists for). Today's machete and broken bottle are such models and the old
+machete is not, nor is the flamethrower, which is why those two were right. The look-ahead now names a weapon's own model too.
+
+**2. A view model's animation number was put to 0 when its model changed.** *Read* (published source): `C_BaseAnimating` does that when no number came with the model (`c_baseanimating.cpp:1170`, :6548), and `C_BaseViewModel` overrides it
+to never (`baseviewmodel_shared.h:166`). The override was missing here. The rifle was on number 2 and the machete's draw is 2, so the demo sends none, and the machete stood in number 0, its reference pose. **Not only old demos**: any
+change of view model whose first number is the last one's played number 0 until the next came. *Measured* in the same demo (`viewmodels`): the bottle and the flamethrower too. A number the new model has not is 0 now as well (:1172-1175).
+
+**3. An old copy's own file was put in the order of a list written for today's hands**, whose names it has not, so its second swing was found by activity and was its first. A file whose activities stand as the list's do, under none of
+the list's names, is taken as it stands (`StudioSequenceTable.InOrderOf`). So the swing at tick 610 is the old file's own `swing_b`.
+
+**The airblast** (asked with this): *searched*, build 3420's server has no `tf_flamethrower_burstammo` and its sound script no airblast, the old view model has three animations, and in the demo the pyro's second attack moves nothing. So that build has
+none. The list for protocol 14 keeps it at 3, for demos of the year after June 2008, which have the same protocol; it takes no number an earlier demo sends.
+
+Tests: `Collect_ACarriedWeaponWithNoItem_HoldsItsModel`, `PostDataUpdate_AViewModelsNewModelWithNoNumberSent_KeepsTheOneItHas`, `InOrderOf_AFileOfThatTimeUnderNamesOfItsOwn_KeepsItsNumbers`. *Seen* after: the machete in his hand at tick
+300 with no old folder. *Not compared* with the 2008 client itself.
 
 ## B1062 — a HUD chosen from the menu is not drawn until the window changes size (2026-12-26) — FIXED
 
