@@ -45,7 +45,7 @@ public sealed class LightStyleEffectsTests
         private static BspFaceLighting Face(params byte[] styles) =>
             new(new BspLightmap(1, 1, new byte[] { 1, 2, 3, 255 }), [])
             {
-                Styles = [.. Array.ConvertAll(styles, static style => new BspStyleLayer(style, [[40f, 0f, 0f]]))],
+                Styles = [.. Array.ConvertAll(styles, static style => new BspStyleLayer(style, 1, new byte[] { 40, 0, 0, 0 }))],
             };
 
         public LightStyleMap Data(bool lightmaps = true) => new(
@@ -71,7 +71,7 @@ public sealed class LightStyleEffectsTests
         lights.StepOver(Played.Styles, Played.Interval, map.Data(), tick, new DynamicLights(), [], device);
 
     [Test]
-    public void StepOver_TheFirstFrame_SetsEveryStyleFromTheDemosTableAndRebuildsEveryStyledFace()
+    public void StepOver_TheFirstFrame_SetsEveryStyleFromTheDemosTableAndRebuildsNoFaceHeldAtThem()
     {
         LightStyleEffects lights = new(new RecordingLogger());
         Map map = new();
@@ -89,8 +89,24 @@ public sealed class LightStyleEffectsTests
 
         pixels.ShouldBeSameAs(map.Atlas.Pixels);
         width.ShouldBe(map.Atlas.Width);
-        regions.Length.ShouldBe(2, "every style changed, so both faces were rebuilt");
+        regions.ShouldBeEmpty("every style is new, but both faces are packed as they are now: style 0 at full and style 3 off (B514)");
     }
+
+    /// <summary>Tick 7 is style 3's `z`: a first frame there finds the face packed without it.</summary>
+    [Test]
+    public void StepOver_AFirstFrameWithASwitchedStyleOn_RebuildsTheFaceItLights()
+    {
+        LightStyleEffects lights = new(new RecordingLogger());
+        Map map = new();
+        FakeFrameDevice device = new();
+
+        Step(lights, map, device, 7);
+
+        device.Lightmaps.ShouldHaveSingleItem().Regions.ShouldHaveSingleItem().X.ShouldBe(XOf(map, 1));
+    }
+
+    /// <summary>Where a face's lightmap begins in the atlas, in texels.</summary>
+    private static int XOf(Map map, int face) => (int)(map.Atlas.Rectangles[face].U * map.Atlas.Width);
 
     [Test]
     public void StepOver_AStyleThatStepsToItsNextLetter_RebuildsOnlyTheFacesItLights()
@@ -107,7 +123,7 @@ public sealed class LightStyleEffectsTests
 
         Step(lights, map, device, 7);
         lights.Scale(3).ShouldBe(550f / 264f);
-        device.Lightmaps[2].Regions.ShouldHaveSingleItem().ShouldBe(device.Lightmaps[0].Regions[1], "the face styles 0 and 3 light");
+        device.Lightmaps[2].Regions.ShouldHaveSingleItem().X.ShouldBe(XOf(map, 1), "the face styles 0 and 3 light");
     }
 
     [Test]

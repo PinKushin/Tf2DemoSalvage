@@ -26,15 +26,6 @@ namespace Tf2DemoSalvage.Scene;
 /// </remarks>
 public static class StaticPropVertexLighting
 {
-    /// <summary><c>mat_monitorgamma</c>'s 2.2, the gamma `BuildGammaTable` is called with (`0x400ccccd`).</summary>
-    private const float Gamma = 2.2f;
-
-    /// <summary><c>overbright == 2</c>: the table stores half the light, and the vertex-lit shader doubles it back.</summary>
-    private const float OverbrightFactor = 0.5f;
-
-    /// <summary><c>lineartovertex</c>: 4096 entries covering linear 0 to 4 in steps of 1/1024.</summary>
-    private static readonly float[] LinearToVertex = BuildLinearToVertex();
-
     /// <summary>Whether the engine lights this model's colour mesh on the CPU: compiled static.</summary>
     /// <param name="studioFlags">The model's <c>studiohdr_t.flags</c>.</param>
     /// <returns>True when <see cref="Colours"/> is the engine's answer.</returns>
@@ -75,16 +66,10 @@ public static class StaticPropVertexLighting
     public static float? ConstantDot(int studioFlags, byte dot) =>
         (studioFlags & ConstantDirectionalLightDot) != 0 ? dot / 255f : null;
 
-    /// <summary>One channel of light as the colour mesh stores it: `FUN_1800ee4a0`'s conversion.</summary>
+    /// <summary>One channel of light as the colour mesh stores it: `FUN_1800ee4a0`'s conversion, through the table a lightmap with HDR off shares.</summary>
     /// <param name="linear">The linear light <see cref="StudioPointLighting.At"/> returned.</param>
     /// <returns>The byte.</returns>
-    public static byte ToByte(float linear)
-    {
-        // `(uint)ROUND(x * 1024)` then `0xfff < u`: an unsigned compare, so a negative clamps to 0 and a large one to 0xfff.
-        int index = (int)Math.Clamp(MathF.Round(linear * 1024f), 0f, 4095f);
-
-        return (byte)MathF.Round(LinearToVertex[index] * 255f);
-    }
+    public static byte ToByte(float linear) => (byte)MathF.Round(LdrLightmap.LinearToVertex(linear) * 255f);
 
     /// <summary>A placement's colour mesh, one colour per corner in the order given, as the model draw binds it.</summary>
     /// <param name="corners">The model's corners, in its own space.</param>
@@ -115,18 +100,5 @@ public static class StaticPropVertexLighting
         }
 
         return colours;
-    }
-
-    private static float[] BuildLinearToVertex()
-    {
-        float[] table = new float[4096];
-
-        for (int i = 0; i < table.Length; i++)
-        {
-            // `(float)pow(...) * fVar12` in single precision, then clamped (`0x180279a40`).
-            table[i] = Math.Min(1f, (float)Math.Pow(i / 1024.0, 1.0 / Gamma) * OverbrightFactor);
-        }
-
-        return table;
     }
 }

@@ -26,7 +26,7 @@ public sealed class LightStyleLightmapConformanceTests
         face.Styles.Count.ShouldBe(2);
         face.Styles[0].Style.ShouldBe((byte)0);
         face.Styles[1].Style.ShouldBe((byte)32);
-        face.Styles[1].Sets[0][0].ShouldBe(40f);
+        face.Styles[1].Samples.ToArray().ShouldBe(new byte[] { 40, 0, 0, 0 });
     }
 
     [Test]
@@ -67,10 +67,11 @@ public sealed class LightStyleLightmapConformanceTests
         BspLightmaps.Load(BspLightmaps.Read(map)[0].Pixels.Span).Red.ShouldBe(100f, 1.6f);
     }
 
+    /// <remarks>With no HDR lighting TF2 has HDR off, so red 64, 0.251 of light, is byte 68 of the gamma page and draws as 0.2656 (<see cref="LdrLightmap"/>).</remarks>
     [Test]
-    public void ReadAll_AMapWithOnlyLdrLighting_IsLitByIt()
+    public void ReadAll_AMapWithOnlyLdrLighting_IsLitByItThroughTheGammaPage()
     {
-        BspLightmaps.Load(BspLightmaps.ReadAll(Map((0, 255, 255, 255)), HdrType.IntegerHdr)[0].Flat.Pixels.Span).Red.ShouldBe(64f, 1f);
+        (BspLightmaps.Load(BspLightmaps.ReadAll(Map((0, 255, 255, 255)))[0].Flat.Pixels.Span).Red / 255f).ShouldBe(0.2656f, 0.003f);
     }
 
     /// <summary>One face, one luxel, lit red 64 by the LDR pair and red 100 by the HDR pair at a different offset.</summary>

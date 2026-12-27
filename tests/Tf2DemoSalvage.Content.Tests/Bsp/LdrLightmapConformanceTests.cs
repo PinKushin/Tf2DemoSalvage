@@ -1,6 +1,8 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 
 using Tf2DemoSalvage.Content.Bsp;
 
@@ -82,6 +84,58 @@ public sealed class LdrLightmapConformanceTests
         Light(BspLightmaps.ReadAll(map)[0].Flat.Pixels.Span).ShouldBe(0.03446f, 0.0007f);
         Light(BspLightmaps.Read(map)[0].Pixels.Span).ShouldBe(0.03446f, 0.0007f);
         Light(BspLightmaps.ReadAll(map, HdrType.IntegerHdr)[0].Flat.Pixels.Span).ShouldBe(0.02f, 0.0004f, "the control: with HDR on it is the light");
+    }
+
+    /// <summary>
+    /// The output on a real map: itemtest's two lightings are the same to the byte, so what differs is the page alone. TF2 draws its supply room's floor 1.5 to 1.8 times
+    /// as light with HDR off as with HDR on at an exposure of 1 (live, 2026-12-27), and that floor is bump lit.
+    /// </summary>
+    [Test]
+    public void ReadAll_ItemtestWithHdrOffAndOn_LiftsItsBumpLitFacesAsMuchAsTf2Does()
+    {
+        string map = Path.Combine(GameInstall.Require(), "maps", "itemtest.bsp");
+
+        if (!File.Exists(map))
+        {
+            Assert.Ignore("itemtest is not installed");
+            return;
+        }
+
+        byte[] file = File.ReadAllBytes(map);
+        IReadOnlyList<BspFaceLighting> off = BspLightmaps.ReadAll(file, HdrType.None);
+        IReadOnlyList<BspFaceLighting> on = BspLightmaps.ReadAll(file, HdrType.IntegerHdr);
+        List<float> bumped = [];
+        List<float> flat = [];
+
+        for (int face = 0; face < off.Count; face++)
+        {
+            for (int at = 0; at < off[face].Flat.Pixels.Length; at += 4)
+            {
+                float light = Light(on[face].Flat.Pixels.Span[at..]);
+
+                // Light the floor's own range has, 0.05 to 1: below it the page's curve lifts far more, above it nothing.
+                if (light is < 0.05f or > 1f)
+                {
+                    continue;
+                }
+
+                if (off[face].IsBumped)
+                {
+                    bumped.Add(off[face].Directional.Sum(set => Light(set.Pixels.Span[at..])) / 3f / light);
+                }
+                else
+                {
+                    flat.Add(Light(off[face].Flat.Pixels.Span[at..]) / light);
+                }
+            }
+        }
+
+        bumped.Sort();
+        flat.Sort();
+        TestContext.Out.WriteLine($"bump lit {bumped.Count} median {bumped[bumped.Count / 2]:F3}; flat {flat.Count} median {flat[flat.Count / 2]:F3}");
+        bumped.Count.ShouldBeGreaterThan(5000);
+        bumped[bumped.Count / 2].ShouldBeInRange(1.2f, 1.9f);
+        flat[flat.Count / 2].ShouldBeInRange(1f, 1.4f);
     }
 
     private static float Light(ReadOnlySpan<byte> luxel) => BspLightmaps.Load(luxel).Red / 255f;

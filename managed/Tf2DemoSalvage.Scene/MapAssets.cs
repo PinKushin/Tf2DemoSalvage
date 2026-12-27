@@ -3029,6 +3029,7 @@ public sealed class MapAssets
             return [];
         }
 
+        bool hdr = BspHdr.On(map.Span);
         List<MapPlacedCubemap> loaded = new(placements.Count);
         int absent = 0;
         int refused = 0;
@@ -3040,7 +3041,7 @@ public sealed class MapAssets
             // this method — B410. The range form rather than 'disable once', which reaches only
             // the 'if' and left this one still triggering — the use is several statements later.
             // The HDR bake first, as TF2 loads it at its default HDR level (CubemapFile).
-            if (CubemapFile.Find(BspCubemaps.TextureName(mapName, placement), path => pak.ReadFile(path) is { } bytes ? new CubeFile(path, bytes) : null) is not { } file)
+            if (CubemapFile.Find(BspCubemaps.TextureName(mapName, placement), path => pak.ReadFile(path) is { } bytes ? new CubeFile(path, bytes) : null, hdr) is not { } file)
             {
                 // **Expected on some maps rather than a defect.** `Cubemap_AddUnreferencedCubemaps`
                 // keeps an env_cubemap entity in the lump even when nothing reflects it, and a map

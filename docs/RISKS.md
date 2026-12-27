@@ -37456,7 +37456,7 @@ run-to-run swing.
 
 **Owner-visible:** taunting and talking players' faces now move — a laughing soldier opens his mouth.
 
-## B514 — outdoors the frame is 25-35% darker than TF2; indoors it matches — OPEN 2026-10-09: level geometry FIXED, with HDR on and off (2026-12-27); some models are left
+## B514 — outdoors the frame is 25-35% darker than TF2; indoors it matches — OPEN 2026-10-09: level geometry with HDR off FIXED 2026-12-27; with HDR on it matches in the two places looked at; a chain-link fence is left
 
 **2026-12-27 (`fix/b514-brightness`): with HDR off every lightmapped surface was drawn as with HDR on, a third too dark.** The watcher's TF2 has `mat_hdr_level 0` and the viewer takes it from the same config, so this is
 the picture he sees on both sides. It is not the exposure: with HDR off neither side has one.
@@ -37468,14 +37468,28 @@ the picture he sees on both sides. It is not the exposure: with HDR off neither 
 | HDR off | 110.8 97.9 83.5 | 87.4 77.1 64.8 | 111.0 97.9 83.6 |
 | HDR on, exposure free (TF2 0.80 by `mat_debug_autoexposure`, ours 0.801 by its log; the map's range is 0.5 to 0.8) | 83.2 72.4 60.1 | 81.0 71.0 58.8 | the same code |
 
-Itemtest's two lighting lumps are the same to the byte, so TF2's 1.5 to 1.8 times between its own two pictures is the way a lightmap page is written, nothing else. *Read in disassembly* (`LdrLightmap` has the addresses): with HDR off light is stored as a gamma byte
+Itemtest's two lighting lumps are the same to the byte, so the 1.5 to 1.8 times between TF2's own two pictures, the one with HDR on at an exposure pinned to 1 and without bloom, is the way a lightmap page is written, nothing else (at the exposure of 0.8 TF2 settles at, more). *Read in disassembly* (`LdrLightmap` has the addresses): with HDR off light is stored as a gamma byte
 at half strength and read back through sRGB times 2^2.2, which lifts dark light; and a bump-lit face's three sets are scaled to the flat light's *gamma* value, which the sampler's curve then spreads apart, so the lit side gains more than the others lose. The same holds on a
-map without HDR lighting at any level.
+map without HDR lighting at any level: *read*, not compared. The one such map installed, `cp_cloak`, shows no exposure in TF2 at level 2, as read, but we have no demo on it to draw beside it.
 
-Linear light of ours over TF2's, HDR off, the median tile of a 16 by 9 grid without its top and bottom rows: itemtest's supply room 69 percent before and 101 now; `cp_process_f12` outdoors at -526 -422 575 0 15 101 now, its ground and grass 100. *Tested*: `LdrLightmapConformanceTests`.
-One picture on `cp_process_f12` and two on itemtest are no census of maps.
+**Which light a map has is asked once, of the level and the map together** (*read in disassembly*, `BspHdr.On` has the six addresses). The lightmaps, the light at a point, the leaf ambient, the world lights, the `.vhv` colors and the cube maps all go by it; all but the
+first went by `mat_hdr_level` alone, so a map with only some of the three HDR lumps mixed the two.
 
-*Left*: in that outdoor view tiles with the containers, the dome, the trees and the fence are 4 to 23 percent too bright. *Not known*: whether that is HDR off alone, since TF2's picture with HDR on was not taken there. In the supply room the gray pipes are up to 11 percent too bright.
+Linear light of ours over TF2's, the median tile of a 16 by 9 grid without its top and bottom rows:
+
+| view | TF2 | HDR | before | now |
+|---|---|---|---|---|
+| itemtest's supply room | Direct3D 9 | off | 69 | 101 |
+| `cp_process_f12` outdoors, -526 -422 575 0 15 | `-vulkan` | off | not taken | 100.0, 99 of 112 tiles within 5 percent |
+| the same | `-vulkan` | on, exposure free | the same code | 100.2, 89 of 112 |
+| `cp_process_f12` indoors, 146 -1831.6 728 -28.7 -36.5 | Direct3D 9 | off | not taken | 101.2 |
+
+*Tested*: `LdrLightmapConformanceTests`, `LightmapAtlasStylesTests`, `HdrLumpChoiceConformanceTests`. Two maps are no census.
+
+**A wrong turn of a few hours, kept**: against TF2 on Direct3D 9 the containers, the dome and the trees outdoors were 4 to 23 percent too bright, and the supply room's pipes 11. That is this PC's NVIDIA driver, which adds ambient occlusion to TF2 (its setting read, 1); with
+`-vulkan` they are gone outdoors. The pipes were not looked at again.
+
+*Left*: outdoors three tiles where a wall is seen through a chain-link fence are 18 to 33 percent darker than TF2's, HDR on or off. *Not known*: why; how a fence's alpha is tested far away is the first suspect.
 
 *Measured by the golden comparison (B161, findings 76), f12, HDR on both sides.* Mean world colour TF2 → ours: indoor
 45000 102 96 85 → 106 102 93 and 75000 88 89 82 → 85 84 78 (agree); outdoor 60000 109 104 104 → 73 69 73, 91000

@@ -131,7 +131,13 @@ public static class LdrLightmap
 
     private static float Largest(ReadOnlySpan<float> color) => MathF.Max(color[0], MathF.Max(color[1], color[2]));
 
-    private static float ToGamma(float sample) => Gamma[(int)Math.Clamp(MathF.Round(sample / 255f * 1024f), 0f, 4095f)];
+    // The flat writer clamps the index at 4091 (0x18002913f), the bumped one at 4095: both are byte 239, so one clamp does.
+    private static float ToGamma(float sample) => LinearToVertex(sample / 255f);
+
+    /// <summary><c>lineartovertex</c>: light as gamma at half strength, which a vertex color (`0x1800ee4a0` in engine.dll) and a lightmap both go through.</summary>
+    /// <param name="light">Linear light, 1 being full; 4 and above are the last entry.</param>
+    /// <returns>0 to 1.</returns>
+    public static float LinearToVertex(float light) => Gamma[(int)Math.Clamp(MathF.Round(light * 1024f), 0f, 4095f)];
 
     private static int Byte(float gamma) => (int)Math.Clamp(MathF.Round(gamma * 255f), 0f, 255f);
 
