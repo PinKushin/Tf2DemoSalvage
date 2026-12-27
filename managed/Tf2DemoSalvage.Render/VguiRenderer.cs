@@ -239,10 +239,14 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
         BlendDesc translucent = BlendStates.Translucent;
         BlendDesc additive = BlendStates.Additive;
+        BlendDesc blendAdd = BlendStates.BlendAdd;
+
+        // A panel may be drawn into a picture of its own, which is then laid over another by its alpha.
+        translucent.RenderTarget[0].RenderTargetWriteMask = (byte)ColorWriteEnable.All;
+        blendAdd.RenderTarget[0].RenderTargetWriteMask = (byte)ColorWriteEnable.All;
 
         SilkMarshal.ThrowHResult(device.CreateBlendState(in translucent, ref renderer._translucent));
         SilkMarshal.ThrowHResult(device.CreateBlendState(in additive, ref renderer._additive));
-        BlendDesc blendAdd = BlendStates.BlendAdd;
         SilkMarshal.ThrowHResult(device.CreateBlendState(in blendAdd, ref renderer._blendAdd));
 
         MapTexture white = new(1, 1, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }), IsTransparent: true);

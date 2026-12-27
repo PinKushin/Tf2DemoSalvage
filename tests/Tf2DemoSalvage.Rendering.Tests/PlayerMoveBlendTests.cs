@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -50,14 +49,7 @@ public sealed class PlayerMoveBlendTests
     [Test]
     public void MoveBlend_ForwardAndBackwardRunning_SelectDifferentAnimations()
     {
-        if (Environment.GetEnvironmentVariable("TF2_FOLDER") is not { Length: > 0 } folder ||
-            !Directory.Exists(folder))
-        {
-            Assert.Ignore("Team Fortress 2 is not installed; set TF2_FOLDER to run this.");
-            return;
-        }
-
-        GameArchives archives = GameArchives.Open(folder);
+        GameArchives archives = SharedGame.Archives;
 
         if (archives.Read("models/player/scout.mdl") is not { } baseFile)
         {

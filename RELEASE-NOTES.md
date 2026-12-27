@@ -5,6 +5,7 @@
 - **A rocket the recorder fires no longer starts with an orange cloud over half the screen (B1080).** An effect was drawn one picture too early, before its first particles had taken their size. TF2 does not draw that picture, and now the viewer does not either, for effects in the world and on the weapon in hand.
 - **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. It follows TF2's published source, and nobody has listened to it beside TF2 yet.
 - **With the weapon in hand hidden, the recorder's healing beam starts where TF2's does (B1083).** With `r_drawviewmodel 0` the beam came from the medigun other players see, too low and too close. The hidden weapon now stays in its place unseen, as in TF2. The recorder's own flamethrower and bullet tracers start at the hidden weapon too; the tracers were not checked beside TF2.
+- **Smoke, fire, explosions and splashes fade where they meet the ground, a wall or water (B1081).** They were cut off along a hard line, most plainly a rocket's glow on the floor before you. As in TF2, only what is within about 200 units of your eyes does, and not in a reflection. Compared with TF2 on a flame at a pool of `koth_toxic` and on rockets fired between shrubs.
 
 ## Changes in 0.1.0-beta.75
 
@@ -1436,7 +1437,6 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 
 - **Weapons and effects (beta.74), open:**
   the recorder's own shots are missing for the weapons the viewer does not predict yet, such as the Force-A-Nature (B947);
-  smoke, fire and water effects end in a hard edge where they touch the ground, a wall or water, where TF2 fades them (B781);
   a taunt's prop, a broken Ullapool Caber and an item's other style are drawn as the plain weapon (B957).
 - **Sound, open:**
   after a jump, the map's hums take the echo of the room you land in, where playing there keeps that of the room they began in; in the recorder's own eyes this is right (B1051);
@@ -1479,7 +1479,6 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   after the graphics device is lost, the map is read again on the window's thread, with the window not responding (B814; the largest phase of a demo switch took 13 to 18 seconds on a large map, B146; the reload itself is not timed), and the reload ends the level's sounds and state, where TF2 restores only the device (recalled, not read); a looping sound that was playing, such as a medigun heal loop, may stay silent until its next scheduled start (not traced; B819);
   a level's models reach the graphics card on the first frame after the load rather than during it, so that frame takes the load's cost (B815).
 - **Faces (beta.69), open:**
-  no draw writes its depth into destination alpha as TF2's main view and 3D sky do, and nothing here reads it yet, so no drawn value changes (B781);
   the shared eye target is set once a frame in our draw order, where TF2 sets it at every draw of every view (B780);
   the StatTrak module's eyes and target in a player model panel are not TF2's (B778), and the freeze panel's and spectator bar's item panels keep an eye target of their own instead of the one every face shares (B804);
   a resting worn item or corpse eases its slow face shapes in over its first frames in TF2 and shows them settled at once here (B805);

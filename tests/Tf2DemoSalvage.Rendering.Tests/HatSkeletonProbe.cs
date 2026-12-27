@@ -28,14 +28,7 @@ public sealed class HatSkeletonProbe
     [Test]
     public void HatSkeleton_TheCorpus_IsReported()
     {
-        if (Environment.GetEnvironmentVariable("TF2_FOLDER") is not { Length: > 0 } folder ||
-            !Directory.Exists(folder))
-        {
-            Assert.Ignore("Team Fortress 2 is not installed; set TF2_FOLDER to run this.");
-            return;
-        }
-
-        GameArchives archives = GameArchives.Open(folder);
+        GameArchives archives = SharedGame.Archives;
 
         string[] wanted =
         [

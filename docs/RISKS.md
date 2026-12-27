@@ -43866,7 +43866,26 @@ anywhere is the switch (the B671 and B720 shape). `r_shader_srgb`'s read point (
 declaration) is not read. **The fix**: three more `OnConVarSet` routes, each with a test that a bound key reaches the
 device.
 
-## B781 — no draw writes its depth into destination alpha, where TF2's main view and 3D sky do for every opaque model (2026-11-20) — OPEN
+## B781 — no draw writes its depth into destination alpha, where TF2's main view and 3D sky do for every opaque model (2026-11-20) — FIXED 2026-12-27
+
+**Ported 2026-12-27**, when B1081 gave it a reader. In the main view and its 3D sky (`WorldRenderer.DepthToAlpha`) an opaque draw leaves clip z over 192 in alpha: the world's, a model's, `Eyes`, `Teeth` and the water's.
+In a refraction view the world and the models leave the height fog's factor, as before, and eyes, teeth, water and `UnlitTwoTexture` what they made themselves (`eyes_ps2x.fxc:58`, `teeth_ps2x.fxc:43`, `water_ps2x.fxc:111`,
+`unlittwotexture_ps2x.fxc:73`). Asked for both, the world and the skin shader leave the factor and the generic model shader its depth (`lightmappedgeneric_ps2_3_x.h:570`, `skin_ps20b.fxc:377`, `vertexlit_and_unlit_generic_ps2x.fxc:502-504`).
+**What blends by its own alpha leaves the target's alone in every view**, where ours wrote it for each blended draw outside a refraction: *disassembled*, a shader's
+default is no alpha (`SetDefaultState`, shaderapidx9.dll `0x18002e770`, whose call at vtable `+0x70` is `EnableAlphaWrites( false )`), and those of materials ask with `bFullyOpaque`. So:
+- a plain additive one, `BT_ADD`, is `bFullyOpaque` too (`vertexlitgeneric_dx9_helper.cpp:449`) and *adds* its depth or its fog factor to what is there, one blend function for all four channels;
+- an alpha-tested model's mesh keeps what was drawn behind it (`vertexlitgeneric_dx9_helper.cpp:449`, `:918`), and a particle before it fades against that;
+- an alpha-tested surface of the map does write its depth in those two views, by a second pass at equal depth (`DrawEqualDepthToDestAlpha`, `lightmappedgeneric_dx9_helper.cpp:1001-1009`); ours at once;
+- `EyeRefract` and the cheap water pass, which never ask, write none. *The entry below says EyeRefract writes 1*: its shader returns it, and the default keeps it out.
+
+It also carries what the 3D skybox leaves where nothing else is drawn, at that view's own scale, and the water's intersection view, which sets no view of its own and so goes on writing depth
+(`viewrender.cpp:6090-6101`). Tests: `SceneDepthInAlphaConformanceTests`, `BlendState_WhatUsesItsAlpha_WritesEveryColorAndNoAlpha`, `DrawModelPose_AFaceInARefractionView_LeavesItsOwnAlpha`.
+*Not carried*: an opaque rope writes its depth in TF2 (`cable_dx9.cpp:97`, `:129`, `cable_ps2x.fxc:54`) and none here, so a particle at one fades against what is behind it. Whether a shipped one is opaque was not read.
+*Seen* beside TF2 on Direct3D 9, 2026-12-27: shrubs cut out by their alpha among two rockets' explosions, films of one recording a tick a picture (`b1081smoke2`, local, pictures 278, 332 and 450): the glow stands before and behind the
+leaves as in TF2, and on the floor below it fades where it ended in a line. The mirrors of `koth_boardwalk` (`b511_boardwalk_mirror`, tick 1000) look like TF2's and are the same with this and without. In two views of a map with a 3D sky
+(`rgl-pug-2026-08-10-pov`, ticks 5362 and 10100) this changes no pixel and three; TF2's pictures there are of other moments, so nothing in its 3D sky was compared.
+
+*As it was found*:
 
 Found in B725's review (round 1, item 7, Sonnet). `CRendering3dView::SetupCurrentView` sets
 `INT_RENDERPARM_WRITE_DEPTH_TO_DESTALPHA` for `VIEW_MAIN` and `VIEW_3DSKY` only (`viewrender.cpp:893`), and
@@ -43887,9 +43906,6 @@ refraction view and read back by the water shader — `WriteWaterFogToAlpha` in 
 — so an absence is the code's, not the
 search's. The engine's consumers are the
 depth-feathered particles; porting one of them is what makes this entry matter.
-
-**Perhaps seen, 2026-12-27**: where a flame meets the pool of `koth_toxic`, TF2's fades out softly and is dimmer, and ours is bright up to a hard line at the water (`b1033water`, ticks 161 to 963). *Interpolated*: that this is the
-missing feathering. The flame's materials were not read for `$depthblend`.
 
 ## B780 — the face view target follows our pass order, once a frame, where the engine sets it at every draw of every view (2026-11-20) — OPEN
 
@@ -51256,6 +51272,30 @@ robot destruction begins the animation the flag panel begins too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
 
+## B1081 — a particle is cut off hard where it meets the ground, a wall or water, where TF2 fades it (2026-12-27) — FIXED
+
+The reader's half of B781: smoke, flames and splashes lay in the world like cards. What TF2 does, whose materials ask for it and what each reading rests on: `docs/findings/127-a-particle-fades-before-it-touches.md`.
+
+**Ported** as `SpriteAdds.Feather` (what a material asks), `SceneDepthCopy` (what is behind) and `Feathered` in the sprite shader. The frame is copied once, after the opaque things of the main view
+and only when it has cards to draw, for the depth in its alpha (B781). Its translucent things and its view model's effects fade against that copy; a reflection, a refraction, a monitor and the 3D sky have none, nor has
+the water's intersection view or anything after it, since that view marks the copy not valid (`viewrender.cpp:6098`, `:4541`). A `SpriteCard` rope fades by the scene alone (`splinecard_vsxx.fxc:62`), **and which spot of the scene is a guess**: the shader looks
+at 0 / 0, which is no number, and what a card samples there is not in any source. Here it is the picture's first texel. *What settles it*: a medigun's beam in TF2 on Direct3D 9, once with a wall less than 50 units off in the top left
+corner of the picture and once without. Tests: `SoftParticleConformanceTests`,
+`DrawAndPresent_ACardBeforeAWall_FadesInTheMainView` (the window's own renderer).
+
+*Seen* beside TF2, 2026-12-27, before B781 and so against the depth buffer: a flame at the pool of `koth_toxic` (`b1033water`, local, ticks 158 and 963) was bright down to a hard line and is dim and frays out, as TF2's is. A rocket at a
+floor (`b1081rocket`, local, ticks 96, 103 and 113) hardly changes: the fire that ends in a line there does so in TF2 too.
+
+*Measured*, with B781: about a hundredth of a millisecond of the graphics card's time at a small window's size, and nothing to be seen in the mean frame of a match (`docs/measurements/2026-12-27-soft-particles-frame-cost.md`).
+
+*No test*: that nothing fades after the intersection view, and that this view writes depth on. Both need a camera whose near plane crosses a map's water.
+
+*Not carried*, none of it seen:
+- Direct3D 9 looks the depth up half a pixel off (`CalcScreenPos`'s constant is not read);
+- a particle of a HUD model panel fades against the main view's depth, whose flag is still set as the panels paint;
+- `mat_reduceparticles` and `-softparticlesdefaultoff`, which turn it off for materials that do not say (`spritecard.cpp:36-60`);
+- `ParticleSphere`, the smoke stacks' shader, which asks for it by default too (`particlesphere_dx9.cpp:38-48`, `:152`): it comes with `fix/b990-map-dust`, whose entry says that none fades yet.
+
 ## B1074 — an explosion and a loose body ask no water at all (2026-12-27) — OPEN
 
 *Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket, the recorder and a watcher's ears the water of the map and of its brush entities. Two more of the client's own questions have no answer here:
@@ -51275,7 +51315,8 @@ Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Rul
 
 **Ported** as one piece, `ClientWeaponSparks`, stepped on the recorder's own tick base, as his commands run the think. *Ours*: the dice. The client draws them from streams everything else on it draws from too, so
 no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
-arcs about a mount. The Bison sparks here with the Phlogistinator's effect and was not caught sparking in TF2; the Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
+arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
+recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
 ## B1085 — on GitHub's machine a posted move, resize or menu command does not always begin Windows' loop (2026-12-27) — OPEN
 
@@ -51616,8 +51657,8 @@ does not explain the flame's larger area: no shipped particle system uses any of
   place of the world's contents, not beside them (`0x18018fdb7` tests `0xfc0000`, `0x18018fdbe` moves 0x20 over them), and an entity's own come back as they are. *Read here*: the maps `koth_toxic`, `pd_farmageddon` and
   `pl_patagonia` name such water. *Measured* on live TF2, 2026-12-27, `koth_toxic` alone: its pools are sent as a `CBaseEntity` with solid flags of 32 and are not dormant.
   A bullet's splash, a rocket's trail and the recorder's own swimming asked the world alone as well, and have it now too. Each asks as it needs it, of the client whose entities it is handed, so a checkpoint's
-  copy asks its own. Tests: `BrushWaterConformanceTests`. *Seen* beside TF2 at a pool of `koth_toxic` (`b1033water`, local, ticks 161, 249, 862 and 963): a flame turned into it ends where TF2's does. The edge differs:
-  B781. The splash, the trail and the swimming were not looked at. Who still asks no water at all: B1074;
+  copy asks its own. Tests: `BrushWaterConformanceTests`. *Seen* beside TF2 at a pool of `koth_toxic` (`b1033water`, local, ticks 161, 249, 862 and 963): a flame turned into it ends where TF2's does. The edge differed:
+  B1081. The splash, the trail and the swimming were not looked at. Who still asks no water at all: B1074;
 - the recorder's minigun changes its sound as the frame's data arrives, where his TF2 begins the wind-up and wind-down in prediction (`WeaponSoundUpdate`, `tf_weapon_minigun.cpp:768`, `:868`). *Read again
   2026-12-27*: those two are its only calls there, and the prediction here refuses both (the minigun's part of B862), so it is that refusal's and goes with it.
 
