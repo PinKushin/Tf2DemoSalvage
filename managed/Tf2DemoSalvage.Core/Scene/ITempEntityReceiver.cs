@@ -41,8 +41,9 @@ public interface ITempEntityReceiver
 }
 
 /// <summary>A projectile that passes near the local player (B1034).</summary>
-/// <param name="Owner">Who fired it, whom its trace passes over.</param>
+/// <param name="Projectile">Its entity index: the entity its trace passes over, with what it owns.</param>
+/// <param name="Owner">`GetOwnerEntity()`, who fired it, whom the trace passes over too; null for none.</param>
 /// <param name="From">Where it is.</param>
 /// <param name="To">400 units ahead of it.</param>
 /// <param name="Sound">The sound script.</param>
-public readonly record struct NearMiss(int? Owner, Vector3 From, Vector3 To, string Sound);
+public readonly record struct NearMiss(int Projectile, int? Owner, Vector3 From, Vector3 To, string Sound);

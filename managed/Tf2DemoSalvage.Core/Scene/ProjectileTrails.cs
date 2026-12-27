@@ -188,8 +188,8 @@ public sealed class ProjectileTrails
     /// </summary>
     /// <remarks>
     /// **The wait is for a model with an `empty` attachment**, and the one TF2 sends is a rocket's, which has none: `OnDataChanged` then
-    /// leaves the time at 0, and the fireball is made on the first think after the entity. *Not here*: the recorder's own light
-    /// (`DynamicLights`), and the whoosh of one passing by (<see cref="ClientEntityList.NearMisses"/>).
+    /// leaves the time at 0, and the fireball is made on the first think after the entity. Elsewhere: the whoosh of one passing by
+    /// (<see cref="ClientEntityList.NearMisses"/>). *Not here*: the recorder's own light (`DynamicLights`).
     /// </remarks>
     /// <param name="list">The client's entities.</param>
     /// <param name="projectile">The projectile.</param>

@@ -51604,11 +51604,14 @@ impacts were taken with the old rig.** *Still so*: `ProbeInstall.Play`, `ShellPr
 
 **Ported 2026-12-27.** Both ask `UTIL_BPerformNearMiss` (`cdll_util.cpp:1327-1378`) every 0.05 seconds until it has an answer. The arrow's answer was here, since it ends its think, but not its sound (`Weapon_Arrow.Nearmiss`,
 `c_tf_projectile_arrow.cpp:146-160`); the fireball's was not here at all. The sound is made by the local player, so in a recorder's demo it is his, and only while he lives and the shot is another team's. A shot flying away,
-or with anything solid, a man or his hitbox in the next 400 units (whoever fired it passed over), settles the question without a sound; the fireball asks within 200 units, and never for his own.
+or about to hit something in the next 400 units, settles the question without a sound; the fireball asks within 200 units, and never for his own.
+**What it can hit is less than a bullet can**: the trace's mask is `CONTENTS_HITBOX|CONTENTS_MONSTER|CONTENTS_SOLID`, so glass, debris, what is transparent and what moves by `MOVETYPE_PUSH`, a door or a train, let it by
+(`StandardFilterRules`, `util_shared.cpp:259`, `:267`), and it passes over the projectile, its owner and what the projectile owns, not what its owner owns (`PassServerEntityFilter`, `:212-235`).
 The trace needs the level, so the think leaves the line (`ClientEntityList.NearMisses`) and `ClientShots.NearMiss` traces it when the think list has run. Tests: `PerformThinkFunctions_OnePassingNear_AsksForItsSoundOnce`,
-`PerformThinkFunctions_OneFlyingAwayOrHisOwn_AsksForNone`, `NearMiss_AProjectilesLineAhead_SoundsOnlyWhereItHitsNothing`, `NearMiss_AFireballFlyingAtTheLocalPlayer_IsHandedOnOnce`.
+`PerformThinkFunctions_OneFlyingAwayOrHisOwn_AsksForNone`, `PerformThinkFunctions_AFireballThatLastAskedSoLongAgo_AsksAgain`, `NearMiss_AProjectilesLineAhead_SoundsOnlyWhereItHitsNothing`,
+`NearMiss_AnEntityAhead_IsMetByTheRule`, `NearMiss_ABrushEntityAhead_IsMetUnlessItPushes`, `NearMiss_AFireballFlyingAtTheLocalPlayer_IsHandedOnOnce`, `Frame_AProjectileThatJustMissesHim_IsHeardFromHimInTheThink`.
 
-*Not listened to*, and not looked for in a demo. *As it was found*:
+*Not carried*: a model translucent by its materials (`c_baseentity.cpp:1825`) is met here, and TF2 passes over it. *Not listened to*, and not looked for in a demo. *As it was found*:
 
 *Read* (`tf_projectile_dragons_fury.cpp:532-536`): its think asks `UTIL_BPerformNearMiss( this, "Weapon_DragonsFury.Nearmiss", 200.f )` every 0.05 seconds until
 it has, for every one but the local player's own. *Read here*: nothing in `managed/` names the sound. Found with B1032; not listened to.

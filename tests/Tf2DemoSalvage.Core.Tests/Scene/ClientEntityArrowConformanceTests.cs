@@ -167,6 +167,27 @@ public sealed class ClientEntityArrowConformanceTests
         }
     }
 
+    /// <remarks>
+    /// `gpGlobals->curtime - m_flLastNearMissCheck >= 0.05f` (`tf_projectile_dragons_fury.cpp:530-533`), the time kept being the last check's. He stands out of
+    /// its reach at the first and in it from then on, so when he hears it is when it next asks.
+    /// </remarks>
+    [TestCase(0.03125f, false)]
+    [TestCase(0.0625f, true)]
+    public void PerformThinkFunctions_AFireballThatLastAskedSoLongAgo_AsksAgain(float later, bool asks)
+    {
+        (ClientEntityList list, ClientEntity shot) = Created(player: [150f, 300f, 0f]);
+        shot.Arrow = default;
+        shot.ClassName = ProjectileTrails.FireballClass;
+        shot.Trails = new ProjectileTrails();
+
+        list.PerformThinkFunctions(12f);
+        list.NearMisses.ShouldBeEmpty("the control: too far off");
+
+        list.Get(Local)!.Origin[1] = 100f;
+        list.PerformThinkFunctions(12f + later);
+        list.NearMisses.Count.ShouldBe(asks ? 1 : 0);
+    }
+
     [TestCase(false, -150f)]
     [TestCase(true, 150f)]
     public void PerformThinkFunctions_OneFlyingAwayOrHisOwn_AsksForNone(bool own, float ahead)

@@ -1147,17 +1147,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>
     /// `CTFProjectile_BallOfFire::ClientThink`'s last branch (`tf_projectile_dragons_fury.cpp:532-536`): every fireball but the local player's own
-    /// asks until it has its answer, every 0.05 seconds, 200 units off.
+    /// asks until it has its answer, 0.05 seconds or more after it last did, 200 units off.
     /// </summary>
     private void FireballThink(ClientEntity fireball, float curtime)
     {
-        if (fireball.Shot.Owner == LocalPlayer || fireball.NearMiss || curtime < fireball.NextNearMissCheck)
+        if (fireball.Shot.Owner != LocalPlayer && !fireball.NearMiss && curtime - fireball.LastNearMissCheck >= 0.05f)
         {
-            return;
+            fireball.NearMiss = PerformNearMiss(fireball, "Weapon_DragonsFury.Nearmiss", 200f);
+            fireball.LastNearMissCheck = curtime;
         }
-
-        fireball.NearMiss = PerformNearMiss(fireball, "Weapon_DragonsFury.Nearmiss", 200f);
-        fireball.NextNearMissCheck = curtime + 0.05f;
     }
 
     /// <summary>The projectiles that passed near the local player this frame, whose sound a trace has yet to allow; forgotten as the next begins.</summary>
@@ -1209,7 +1207,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         System.Numerics.Vector3 start = new(from[0], from[1], from[2]);
-        _nearMisses.Add(new NearMiss(arrow.Shot.Owner, start, start + (new System.Numerics.Vector3(forward[0], forward[1], forward[2]) * 400f), sound));
+        _nearMisses.Add(new NearMiss(arrow.Index, arrow.Shot.Owner, start, start + (new System.Numerics.Vector3(forward[0], forward[1], forward[2]) * 400f), sound));
         return true;
     }
 

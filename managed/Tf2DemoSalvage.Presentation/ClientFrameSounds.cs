@@ -330,7 +330,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             }
             else if (own.Script is { } script)
             {
-                Emit(host, own.FromWeapon ? weapon : shooter, script, fromAttachment: false, at, ClientSoundPhase.Prediction);
+                Emit(host, own.FromWeapon ? weapon : shooter, script, fromAttachment: false, at, own.Phase);
             }
             else if (!own.FromWeapon)
             {
