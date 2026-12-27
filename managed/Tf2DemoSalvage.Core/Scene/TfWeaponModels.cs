@@ -861,7 +861,15 @@ internal sealed class TfWeaponModels
 
         if (string.Equals(weapon.ClassName, StickBombClass, StringComparison.Ordinal))
         {
-            model = Index(weapon.Detonated() == 1 ? CaberBroken : CaberNormal, precache);
+            string caber = weapon.Detonated() == 1 ? CaberBroken : CaberNormal;
+            model = Index(caber, precache);
+
+            // An old demo's server indexed the file under the name it had then.
+            if (track is not null)
+            {
+                track.UnindexedWorldModel = model is null ? caber : null;
+            }
+
             return true;
         }
 
@@ -967,7 +975,7 @@ internal sealed class TfWeaponModels
             }
             else
             {
-                return Cache(track, Index(named, call.Context.Precache), out cached);
+                return Cache(track, named, call.Context.Precache, out cached);
             }
         }
 
@@ -977,18 +985,20 @@ internal sealed class TfWeaponModels
             return false;
         }
 
-        return Cache(track, Index(call.WorldModelNamed, call.Context.Precache), out cached);
+        return Cache(track, call.WorldModelNamed, call.Context.Precache, out cached);
     }
 
-    /// <summary>Keeps a computed index unless it is 0 (an empty name's), and answers it.</summary>
-    private static bool Cache(ClientEntity? track, string? index, out string? cached)
+    /// <summary>Indexes a name and keeps the answer unless it is 0 (an empty name's); a name with no index is kept beside it.</summary>
+    private static bool Cache(ClientEntity? track, string? named, ModelPrecache precache, out string? cached)
     {
-        if (index is not { Length: 0 } && track is not null)
+        cached = Index(named, precache);
+
+        if (cached is not { Length: 0 } && track is not null)
         {
-            track.CachedWorldModel = index ?? string.Empty;
+            track.CachedWorldModel = cached ?? string.Empty;
+            track.UnindexedWorldModel = cached is null ? named : null;
         }
 
-        cached = index;
         return true;
     }
 

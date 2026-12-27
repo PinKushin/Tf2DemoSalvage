@@ -52915,9 +52915,8 @@ that time (`ClientEntity.FirstPersonWorldModel`), and a prop takes it.
 - `DemoMoments.ModelOf`, `ClientDecals`, and `SoundOrigins` read the entity's own model, which is the hands for the recorder's
   weapon in first person. *Read* since, and right: it is the engine's `m_nModelIndex` there, which this change left as it was. A sound takes
   its radius from it, a decal goes when it changes, and `ModelLoader.Reference` only asks whether it is the same as when last listed.
-- With no install the host cannot name a weapon's model and keeps the wire's (`ClientEntityPackets.UpdateModelIndex`). If the install
-  comes after the demo is open and the demo is not opened again, a weapon keeps that until its next update, where the scene used to ask
-  every frame. *Not read*: whether that can happen (`ViewerPresenter.DecodedWith`).
+- With no install the host cannot name a weapon's model and keeps the wire's (`ClientEntityPackets.UpdateModelIndex`). An install that comes
+  after the demo cannot leave a weapon so: *read*, `ViewerPresenter` opens it before it decodes, and `LevelSystems.Install` answers the same one after.
 - B882's list of what a demo cannot answer is unchanged.
 
 *To check, by building, by a test or by a picture.*

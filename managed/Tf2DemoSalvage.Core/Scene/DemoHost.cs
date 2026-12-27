@@ -371,6 +371,7 @@ public sealed partial class DemoHost : IDisposable
             entity.ClientModelIndex = null;
             entity.CachedWorldModel = null;
             entity.FirstPersonWorldModel = null;
+            entity.UnindexedWorldModel = null;
         }
 
         WeaponCall call = new(state, entity, owner, firstPerson, WeaponContextFor(install));

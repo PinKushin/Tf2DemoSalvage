@@ -394,9 +394,17 @@ public sealed class ClientEntity
     /// <summary>
     /// The model a world view draws it with. The engine never draws a weapon that holds its view model
     /// (`C_BaseCombatWeapon::ShouldDraw`, `c_basecombatweapon.cpp:426-446`), so a camera of the viewer's own outside the
-    /// recorder's eyes takes what `ThirdPersonSwitch`'s `UpdateModelIndex` would set, its world model.
+    /// recorder's eyes takes what `ThirdPersonSwitch`'s `UpdateModelIndex` would set, its world model. A weapon left with no model
+    /// for want of an index takes <see cref="UnindexedWorldModel"/>.
     /// </summary>
-    internal string? WorldViewModelPath => FirstPersonWorldModel ?? ModelPath;
+    internal string? WorldViewModelPath =>
+        (FirstPersonWorldModel ?? ModelPath) is { Length: 0 } none ? UnindexedWorldModel ?? none : FirstPersonWorldModel ?? ModelPath;
+
+    /// <summary>
+    /// The name a TF weapon's own world model has when the demo indexes no such file, so that `GetModelIndex` is -1; else null. Above
+    /// the engine, which then draws none: today's item list names files an old demo's server never precached (B957).
+    /// </summary>
+    internal string? UnindexedWorldModel { get; set; }
 
     /// <summary>The `m_iViewModelIndex` a builder's creation set, "" for -1; null for none.</summary>
     internal string? CreatedViewModel { get; set; }

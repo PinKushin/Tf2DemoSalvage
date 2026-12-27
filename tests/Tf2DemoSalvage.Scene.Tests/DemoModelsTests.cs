@@ -289,10 +289,11 @@ public sealed class DemoModelsTests
     }
 
     [Test]
-    public void Worn_WithNoDemoOpen_IsEmpty()
+    public void Worn_WithNoDemoOpen_IsWhatAWeaponsClassNames()
     {
-        // Nothing is worn by nobody. Empty rather than null, so the caller hands it straight on.
-        DemoModels.Worn(items: [], Empty()).ShouldBeEmpty();
+        // Nothing is worn by nobody. What is left marks how four models are loaded IF one is needed (B957), and loads none by itself.
+        DemoModels.Worn(items: [], Empty()).ShouldBe(CarriedItems.NamedByClass, ignoreOrder: true);
+        DemoModels.Needed(precached: null, items: [], Empty()).ShouldNotContain(CarriedItems.NamedByClass[0]);
     }
 
     [Test]

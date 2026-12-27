@@ -364,6 +364,41 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **A weapon whose model the demo never indexed is drawn by its name** (B957; above the engine, `docs/ABOVE-VALVE.md`). Today's item
+    /// list names a file an old demo's server did not precache, so `GetModelIndex` is -1 and the engine sets no model
+    /// (`tf_weaponbase.cpp:3597-3607`). The host's weapon holds none either; what a view is handed is the name. The controls are the same
+    /// weapon with its model indexed, and an item whose own answer is "", which is no weapon to draw.
+    /// </summary>
+    /// <param name="named">The model today's item list names.</param>
+    /// <param name="recorders">Whether the weapon's owner is the recorder.</param>
+    /// <param name="holds">The model the weapon holds.</param>
+    /// <param name="drawn">The model a view is handed.</param>
+    [TestCase(Unprecached, false, "", Unprecached)]
+    [TestCase(Unprecached, true, WireModel, Unprecached)]
+    [TestCase(ItemModel, false, ItemModel, ItemModel)]
+    [TestCase("", false, "", "")]
+    public void PropsAt_AWeaponWhoseModelTheDemoNeverIndexed_IsDrawnByItsName(string named, bool recorders, string holds, string drawn)
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 5,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = recorders ? SyntheticAnimatingProp.OwnerSlot - 1 : null,
+                    ViewModelIndex = 1,
+                },
+                Frames(2)),
+            models: Facts().Naming(named));
+
+        string handed = played.PropsAt(10).Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath;
+
+        (Track(played).ModelPath, handed).ShouldBe((holds, drawn));
+    }
+
+    /// <summary>
     /// **A name the precache gains only later stays -1 in the cache** (review 3, items 6-7): `GetModelIndex` is a lookup
     /// (`engine.dll`, read 2026-11-27), -1 for a name no table holds, and `m_iCachedModelIndex` is recomputed only while it
     /// is 0 (`tf_weaponbase.cpp:3597-3601`). So the item model precached at frame 1 is never set. The control precaches it
