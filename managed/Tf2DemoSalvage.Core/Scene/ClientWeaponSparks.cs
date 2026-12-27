@@ -39,8 +39,8 @@ public sealed class ClientWeaponSparks
     /// <summary>`m_bEffectsThinking`.</summary>
     private bool _thinking;
 
-    /// <summary>`m_bReadyToFire`: the last shot, `m_flLastFireTime`, after which it hummed. The next shot clears it (`tf_weapon_flaregun.cpp:139-141`).</summary>
-    private float? _ready;
+    /// <summary>`m_bReadyToFire`: the last shot, `m_flLastFireTime`, after which it hummed; null for false. Every `PrimaryAttack` clears it (`tf_weapon_flaregun.cpp:139-141`).</summary>
+    internal float? Ready { get; set; }
 
     /// <summary>`SetContextThink`'s tick.</summary>
     private int _next;
@@ -76,7 +76,7 @@ public sealed class ClientWeaponSparks
     {
         if (weapon.WeaponOwner != list.LocalPlayer || weapon.Weapon.State != Active || list.PlayerAt(weapon.WeaponOwner) is not { } owner)
         {
-            (_thinking, _ready) = (false, null);
+            (_thinking, Ready) = (false, null);
             return;
         }
 
@@ -88,20 +88,27 @@ public sealed class ClientWeaponSparks
             _next = now + Ticks(list, First());
         }
 
-        if (now < _next)
+        // A frame can hold several commands, and each thinks on its own tick, so the next is counted from when this one was due (D270).
+        while (_next <= now)
         {
-            return;
+            Think(list, weapon, owner, _next);
         }
+    }
 
+    /// <summary>`PrimaryAttack` with his eyes under water, which fires nothing and still clears `m_bReadyToFire` (`tf_weapon_flaregun.cpp:125-141`): a held trigger hums at each think.</summary>
+    public void AttackedUnderWater() => Ready = null;
+
+    private void Think(ClientEntityList list, ClientEntity weapon, ClientEntity owner, int due)
+    {
         switch (_kind)
         {
             case Kind.Raygun or Kind.Pomson:
-                _next = now + Ticks(list, 2f + _random.RandomInt(0, 4));
+                _next = due + Ticks(list, 2f + _random.RandomInt(0, 4));
                 Spark(list, weapon, owner, _kind == Kind.Pomson ? Pomson : Bison, Muzzle);
                 break;
 
             case Kind.Cannon:
-                _next = now + Ticks(list, 2f + _random.RandomInt(0, 4));
+                _next = due + Ticks(list, 2f + _random.RandomInt(0, 4));
                 if (!owner.Conditions.Has(PlayerConditions.Taunting))
                 {
                     Spark(
@@ -112,8 +119,8 @@ public sealed class ClientWeaponSparks
                 break;
 
             case Kind.FlareGun:
-                _next = now + Ticks(list, FlarePause);
-                Manmelted(list, weapon, owner, now);
+                _next = due + Ticks(list, FlarePause);
+                Manmelted(list, weapon, owner, due);
                 break;
 
             default:
@@ -123,7 +130,7 @@ public sealed class ClientWeaponSparks
                     Spark(list, weapon, owner, Bison, Muzzle);
                 }
 
-                _next = now + Ticks(list, 0.1f + (_random.RandomFloat(1f, 5f) * calm));
+                _next = due + Ticks(list, 0.1f + (_random.RandomFloat(1f, 5f) * calm));
                 break;
         }
     }
@@ -145,9 +152,9 @@ public sealed class ClientWeaponSparks
         Spark(list, gun, owner, Bison, Muzzle);
         new WeaponEffect().Start(list, gun, Manmelter, Muzzle);
 
-        if (_ready is not { } heard || gun.Weapon.LastFireTime > heard)
+        if (Ready is not { } heard || gun.Weapon.LastFireTime > heard)
         {
-            _ready = gun.Weapon.LastFireTime;
+            Ready = gun.Weapon.LastFireTime;
             list.AddOwnSound(new OwnSound(gun.Index, string.Empty, "Weapon_SniperRailgun.NonScoped") { FromWeapon = true });
         }
     }

@@ -67,7 +67,10 @@ public readonly record struct FlameHit(float Fraction, bool StartSolid, Vector3 
 internal sealed class FlameWorld(Func<Func<Vector3, Vector3, float, FlameHit?>?>? build)
 {
     private Func<Vector3, Vector3, float, FlameHit?>? _trace;
+    private Func<Vector3, bool>? _water;
     private bool _built;
+
+    public Func<Vector3, bool> Water(ClientEntityList list) => _water ??= list.Water();
 
     public FlameHit? Trace(Vector3 from, Vector3 to, float half)
     {
@@ -277,7 +280,7 @@ public sealed class ClientFlameManager
             return;
         }
 
-        Func<Vector3, bool> water = list.Water();
+        Func<Vector3, bool> water = world?.Water(list) ?? list.Water();
 
         for (int index = _points.Count - 1; index >= 0; index--)
         {

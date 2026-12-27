@@ -973,6 +973,30 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// With his eyes under water the Manmelter's `PrimaryAttack` fires nothing and clears `m_bReadyToFire` (`tf_weapon_flaregun.cpp:125-141`), once
+    /// `CanAttack` lets it begin (`:479-484`) and its delay is over.
+    /// </summary>
+    [TestCase(3, InAttack, false, 0f, true)]
+    [TestCase(3, 0, false, 0f, false)]
+    [TestCase(3, InAttack, true, 0f, false)]
+    [TestCase(3, InAttack, false, 11f, false)]
+    [TestCase(2, InAttack, false, 0f, false)]
+    public void Run_AManmelterUnderWater_IsNoLongerReady(int water, int buttons, bool taunting, float next, bool cleared)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFFlareGun_Revenge", reloadsSingly: false, clip: 1);
+        player.PlayerClass = 7;
+        player.WaterLevel = water;
+        player.Conditions = new PlayerConditions(taunting ? 1 << PlayerConditions.Taunting : 0, 0, 0, 0, 0);
+        weapon.Weapon = weapon.Weapon with { Energy = 20f, NextPrimaryAttack = next };
+        weapon.Sparks = ClientWeaponSparks.For("CTFFlareGun_Revenge");
+        weapon.Sparks!.Ready = 5f;
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.Sparks.Ready is null).ShouldBe(cleared);
+    }
+
+    /// <summary>
     /// `CTFJar::PrimaryAttack` is the base attack while a jar is left (`tf_weapon_jar.cpp:114-128`). Its `FireJar` starts
     /// the effect bar's recharge and schedules `TossJarThink`, whose client body is the shoot sound (`:133-139`, `:163-221`).
     /// The timer is zero here, or the frame's `CheckEffectBarRegen` would have refused, so `StartEffectBarRegen` always

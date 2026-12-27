@@ -51119,14 +51119,14 @@ robot destruction begins the animation the flag panel begins too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
 
-## B1074 — an explosion, a dead or watching player's ears and a loose body ask no water at all (2026-12-27) — OPEN
+## B1074 — an explosion and a loose body ask no water at all (2026-12-27) — OPEN
 
-*Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket and the recorder the water of the map and of its brush entities. Three more of the client's own questions have no answer here:
+*Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket, the recorder and a watcher's ears the water of the map and of its brush entities. Two more of the client's own questions have no answer here:
 - an explosion in water takes its script's water effect (`bIsWater`, `tf_fx_explosions.cpp:73`), and `CTEExplosion` its own (`c_te_explosion.cpp:257`); `ExplosionEffects` is always told it is dry;
-- an observer hears as under water by where he looks from, not by his water level (`C_BasePlayer::AudioStateIsUnderwater`, `c_baseplayer.cpp:515-526`);
-- a loose body the client simulates splashes as it falls in (`physics.cpp:844`).
+- a loose body the client simulates splashes as it falls in, and asks there whether it is slime (`physics.cpp:844`).
 
-None of the three was looked for in a demo. `BrushWater.Now` is what each has to ask.
+Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Ruled out*: `PhysicsCheckWaterTransition` (`physics_main_shared.cpp:1559`), which plays a sound as a thing enters or leaves water. Its callers are
+`PhysicsToss` (:1694) and `PhysicsCustom` (`physics_main_client.cpp:182`) of an entity that simulates itself; the projectiles the client makes are temporary entities (`CTempEnts`), which move by their own `Frame` and never call it.
 
 ## B1073 — the Dr. Grordbort weapons do not spark in their owner's hands (2026-12-27) — FIXED
 
@@ -51430,7 +51430,10 @@ does not explain the flame's larger area: no shipped particle system uses any of
 - ~~the recorder's own Phlogistinator sparks~~: B1073;
 - ~~another player's Halloween flame is drawn as a plain one~~: **fixed 2026-12-27**. A server fires `recalculate_holidays` as it sets up each round
   (`tf_gamerules.cpp:4950`) and at the end of the map (:9727), and each flamethrower the client has works its flag out again: the holiday, and the item's `halloween_green_flames`
-  (`:2133-2142`, `:2170-2176`; `ClientEntityList.RecalculateHolidays`). So a flamethrower made after the round began burns plain for others until the next, there too.
+  (`:2133-2142`, `:2170-2176`; `ClientEntityList.RecalculateHolidays`). So a flamethrower made after the round began burns plain for others until the next, there too, and so does one that
+  went out of sight and came back: the kept entity takes its baseline again, which names the flag (`CL_CopyNewEntity`, B895).
+  *Measured* on TF2's own playback, 2026-12-27 (`b1033holiday2`, recorded for it, local): the event is read before a `tf_forced_holiday` that came in the same packet, so the flame stays plain (tick 850) until the next
+  event (green at 1400). Where the recorder typed it himself the two differ: B901.
   *Measured* on a recording made for it: the server sends the flag to the gun's holder alone, but the baseline of every flamethrower has it at 0, so it is written only when an update names it. Tests:
   `RecalculateHolidays_AnothersSpell_IsTheHolidaysAndHisItems`, `RunFrame_AHolidayEvent_WorksTheFlamethrowersOutAgain`,
   `Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt`. *Not seen in a demo yet*;
@@ -55499,7 +55502,8 @@ first word, which is `InCond` exactly for conditions below 32
 
 **Read, 2026-12-26: TF2 runs all of them.** *Decompiled*, `CDemoPlayer::ReadPacket` (engine.dll build 1007, `0x1800741e0`, case 4): the text goes to the command buffer and the buffer is run at once, whatever the
 text is and also while skipping. So a point-of-view demo begins by setting every `FCVAR_DEMO` ConVar to the recorder's value. **Obeyed here since B1020**: those of the room's echo alone (`RecordedRoomConVars`), because the
-echo cannot be right without them. Every other one is still only decoded; which of them should run is the question below. As it was filed:
+echo cannot be right without them. Every other one is still only decoded; which of them should run is the question below.
+**The first one seen on screen**, 2026-12-27 (`b1033green2`, local): a recorder on his own listen server typed `tf_forced_holiday 2`; TF2's playback runs it before the packet's `recalculate_holidays` and another pyro's flame burns green, here it burns plain (B1033). As it was filed:
 
 Raised by Grok in B876 review 13: `dem_consolecmd` is parsed and dumped as text, and production playback does not run it,
 where TF2's demo player is said to execute a recorded client command on playback and on a skip. *Not read*: the deciding
