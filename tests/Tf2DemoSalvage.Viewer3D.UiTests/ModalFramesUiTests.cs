@@ -10,21 +10,20 @@ namespace Tf2DemoSalvage.Viewer3D.UiTests;
 /// <summary>Frames go on in the real window while Windows runs a loop of its own over it (B1020): its move, its own menu, a file dialog.</summary>
 /// <remarks>
 /// `ModalFramesTests` has the timer; this has `MainForm`'s use of it, which needs a device. The loops are the system's own, begun by a posted
-/// `WM_SYSCOMMAND` and ended by a posted Escape, so nothing takes the mouse or the foreground.
+/// `WM_SYSCOMMAND` and ended by a posted `WM_CANCELMODE`, so nothing takes the mouse or the foreground.
 /// </remarks>
 public sealed partial class ModalFramesUiTests
 {
     private const uint WmSysCommand = 0x0112;
 
-    private const uint WmKeyDown = 0x0100;
+    /// <summary>Ends a move, a resize or a menu, whichever runs.</summary>
+    private const uint WmCancelMode = 0x001F;
 
     private const int ScSize = 0xF000;
 
     private const int ScMove = 0xF010;
 
     private const int ScKeyMenu = 0xF100;
-
-    private const int Escape = 0x1B;
 
     private const uint GuiInMoveSize = 0x2;
 
@@ -54,7 +53,8 @@ public sealed partial class ModalFramesUiTests
         }
         finally
         {
-            PostMessage(window, WmKeyDown, Escape, 0);
+            // Not Escape: one key goes to a popup or to the bar it hangs on, and closes that alone.
+            PostMessage(window, WmCancelMode, 0, 0);
             Retry.WhileTrue(() => (LoopOf(thread) & within) != 0, Timeout, ViewerSession.PollInterval, throwOnTimeout: true);
         }
     }
