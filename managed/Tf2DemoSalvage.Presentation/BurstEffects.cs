@@ -848,6 +848,21 @@ public sealed class BurstEffects
             }
         }
 
+        // And of a gib or a loose prop whose model has effects of its own (B1026), which no list of entities has either.
+        if (entities.Physics is ClientPhysics { Effecting.Count: > 0 } physics)
+        {
+            foreach ((int index, ClientEntity piece) in physics.Effecting)
+            {
+                if (physics.Standing(index) is { } stands)
+                {
+                    _drawn.KeepShot(tick, index, new DrawnShot(piece.Created!.Value, StandsAt(stands), null)
+                    {
+                        Points = posed && piece.EffectPoints is { Count: > 0 } points ? PointsNow(index, points) : null,
+                    });
+                }
+            }
+        }
+
         // And of those the client flies itself (B1032), which no list of entities has.
         // By index: an interface's enumerator is boxed, and a casing lies there for ten seconds of frames.
         if (entities.ClientTempModels is ClientShells { Shells: { } shells })
@@ -3030,6 +3045,11 @@ public sealed class BurstEffects
             return StandsAt(flown);
         }
 
+        if (_frame.Entities?.Physics is ClientPhysics physics && physics.Effecting.TryGetValue(dispatch.Entity, out ClientEntity? piece) && piece.Created == born)
+        {
+            return dispatch.DamageType == AttachPointFollow ? _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment) : _models.AbsOrigin(dispatch.Entity);
+        }
+
         return _drawn.LastShot(_frame.Tick, dispatch.Entity, born) is { } last ? HeldBy(dispatch, last) : null;
     }
 
@@ -3049,6 +3069,12 @@ public sealed class BurstEffects
     /// <summary>Where an entity with no model, so never posed, stands: its `GetAbsOrigin()` and the axes of its `GetAbsAngles()`.</summary>
     private static ParticleControlPoint StandsAt(ClientEntity entity) =>
         Turned(default(SceneEffectDispatch) with { Origin = entity.AbsOrigin, Angles = entity.AbsAngles });
+
+    /// <summary>The same of a piece in the client's physics.</summary>
+    private static ParticleControlPoint StandsAt(SceneProp piece) => Turned(default(SceneEffectDispatch) with
+    {
+        Origin = (piece.Pose.X, piece.Pose.Y, piece.Pose.Z), Angles = (piece.Pose.Pitch, piece.Pose.Yaw, piece.Pose.Roll),
+    });
 
     /// <summary>The same of a projectile the client flies itself.</summary>
     private static ParticleControlPoint StandsAt(ThrownShell shell) => Turned(default(SceneEffectDispatch) with

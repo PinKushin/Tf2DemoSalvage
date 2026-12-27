@@ -53,7 +53,40 @@ public sealed partial class ClientEntityList
         }
 
         entity.ModelEffects = entity.ModelEffects with { Delayed = false };
+        CreateModelEffects(entity, received);
+    }
 
+    /// <summary>
+    /// The same for a client entity no packet makes, a `C_PhysPropClientside`: a piece of one of the dead or of a prop, which bleeds, sparks or
+    /// smokes as it flies.
+    /// </summary>
+    /// <param name="index">The index it is drawn under.</param>
+    /// <param name="model">Its model.</param>
+    /// <param name="made">When and where it was made.</param>
+    /// <returns>It, holding what follows it; null for a model that lists nothing. To be given back to <see cref="EndPiece"/> as it goes.</returns>
+    public ClientEntity? StartPiece(int index, string model, (float CurTime, float X, float Y, float Z) made)
+    {
+        if (modelFacts?.Invoke(model) is not { Effects.Count: > 0 } facts)
+        {
+            return null;
+        }
+
+        ClientEntity piece = new(index, animating: true) { Model = facts, Created = made };
+        CreateModelEffects(piece, received: null);
+        return piece;
+    }
+
+    /// <summary>`~CParticleProperty`: what a piece's effects have made lives on.</summary>
+    /// <param name="piece">The piece.</param>
+    public void EndPiece(ClientEntity piece)
+    {
+        ArgumentNullException.ThrowIfNull(piece);
+        Particles.StopEmission(piece.Index, FrameTick);
+    }
+
+    /// <summary>The `Particles` block, started in its order (`:1296-1356`).</summary>
+    private void CreateModelEffects(ClientEntity entity, Func<ClientEntity, ScenePlayer?>? received)
+    {
         foreach (ModelEffect effect in entity.Model?.Effects ?? [])
         {
             int attach = AttachTypeOf(effect.AttachType);

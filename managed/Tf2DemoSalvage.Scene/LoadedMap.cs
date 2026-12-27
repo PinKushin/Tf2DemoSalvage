@@ -190,6 +190,9 @@ public sealed class LoadedMap
 
                 // And a damaged building on itself (B1043).
                 .. ClientBuilding.Systems,
+
+                // And what the models of a match list for themselves (B1026).
+                .. ModelEffect.Systems,
             ];
 
     /// <summary>Every distinct name one precache table's callback fired on.</summary>

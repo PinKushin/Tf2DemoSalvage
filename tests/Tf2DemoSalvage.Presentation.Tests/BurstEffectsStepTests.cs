@@ -878,6 +878,47 @@ public sealed class BurstEffectsStepTests
         bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(ended, "the next projectile there is not it");
     }
 
+    /// <remarks>
+    /// B1026, B1043: what a building's or a sapper's own effect follows is kept as a projectile's place is. A seek replays it where the
+    /// attachment was on a tick that posed it, and where it is now on one that did not, not at the building's feet; the building gone, its smoke
+    /// is where the attachment was last.
+    /// </remarks>
+    [Test]
+    public void StepOver_AnEffectABuildingsAttachmentHolds_IsThereWhenTheBuildingIsGone()
+    {
+        const int Building = 300, Vent = 2;
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        ClientEntity sentry = Projectile(entities, Building, born: 1.5f);
+        sentry.Projectile = ProjectileKind.None;
+        sentry.EffectPoints = [Vent];
+        feeds.Dispatches.Create(Building, "rocketjump_smoke", 4, Vent, 100, projectile: sentry.Created);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities };
+        models.Numbered[(Building, Vent)] = ParticleControlPoint.Unoriented(new Vector3(40f, 0f, 60f));
+
+        bursts.StepOver(frame, World());
+        bursts.StepOver(frame with { Tick = 110, ShownTick = 110 }, World());
+        bursts.Drawn.Keep(111, [], []);
+        bursts.KeepShotsOf(entities, 111, posed: false);
+        bursts.Drawn.Keep(112, [], []);
+        bursts.KeepShotsOf(entities, 112, posed: true);
+        models.Numbered[(Building, Vent)] = ParticleControlPoint.Unoriented(new Vector3(44f, 0f, 60f));
+        bursts.StepOver(frame with { Tick = 113, ShownTick = 113, Seeked = true }, World());
+
+        Func<int, (ParticleControlPoint At, ParticleControlPoint? End)> path = bursts.Bursts.ShouldHaveSingleItem().History.ShouldNotBeNull();
+        path(112).At.At.ShouldBe(new Vector3(40f, 0f, 60f));
+        path(111).At.At.ShouldBe(new Vector3(44f, 0f, 60f), "not posed then: where it is now");
+
+        feeds.Dispatches.StopEmission(Building, 114);
+        entities.Remove(Building);
+        models.Numbered.Clear();
+        bursts.StepOver(frame with { Tick = 115, ShownTick = 115 }, World());
+
+        ParticleBurst left = bursts.Bursts.ShouldHaveSingleItem();
+        (left.At.At, left.Undrawn).ShouldBe((new Vector3(40f, 0f, 60f), false));
+    }
+
     /// <summary>
     /// B1032: the trail of a projectile the client flies itself, which is no entity of its list, is where that is now, kept by each tick for a
     /// seek, and stays where it was last once it is gone.

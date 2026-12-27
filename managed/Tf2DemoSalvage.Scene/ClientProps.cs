@@ -103,6 +103,9 @@ public sealed class ClientProps
     /// <summary>How many there are.</summary>
     public int Count => _props.Length;
 
+    /// <summary>How many this client ever made.</summary>
+    internal int EverMade => _numbered;
+
     /// <summary>Whether any is awake.</summary>
     public bool Moving => _bodies.Values.Any(static body => body.AnyAwake);
 
