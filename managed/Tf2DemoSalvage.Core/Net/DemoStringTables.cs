@@ -81,10 +81,29 @@ public static class DemoStringTables
     public static IReadOnlyList<INetMessage>? MessagesOf(DemoCommand command, NetDecodeState state)
         => command.Type switch
         {
-            DemoCommandType.StringTables => AsCreates(command.Payload.Span),
+            DemoCommandType.StringTables => Rebuilt(command.Payload.Span, state),
             DemoCommandType.Signon or DemoCommandType.Packet => [.. NetMessageReader.Read(command.Payload.Span, state).Messages],
             _ => null,
         };
+
+    /// <summary><see cref="AsCreates"/>, with the decode state's own names of each table rebuilt from the block (B1087).</summary>
+    /// <param name="payload">The command's payload.</param>
+    /// <param name="state">The decode state, carried across the recording.</param>
+    /// <returns>As <see cref="AsCreates"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="state"/> is null.</exception>
+    public static IReadOnlyList<CreateStringTableMessage> Rebuilt(ReadOnlySpan<byte> payload, NetDecodeState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+
+        IReadOnlyList<CreateStringTableMessage> tables = AsCreates(payload);
+
+        foreach (CreateStringTableMessage table in tables)
+        {
+            state.ReplaceStringTable(table);
+        }
+
+        return tables;
+    }
 
     private static List<StringTableEntry> ReadEntries(ref BitReader reader)
     {

@@ -628,7 +628,8 @@ primitive was written.
 Entries are encoded against a **rolling history of the last 32 strings**: an entry may copy the
 first *n* bytes of a recent string and transmit only its differing tail. That makes the decoder
 stateful within a table — one wrong entry corrupts every later entry that back-references it,
-rather than failing where the mistake was.
+rather than failing where the mistake was. **An entry that changes user data alone, and so carries no text, is in that
+history too, under the name the table already has for it** (finding 127), so an update cannot be read without the table.
 
 Per entry: an `index follows` bit (else an explicit index), a `has text` bit, and a `has user
 data` bit. Fixed-size tables state their payload width in **bits**; variable-size ones state a

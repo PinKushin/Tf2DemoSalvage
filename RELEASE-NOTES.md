@@ -5,6 +5,7 @@
 - **A rocket the recorder fires no longer starts with an orange cloud over half the screen (B1080).** An effect was drawn one picture too early, before its first particles had taken their size. TF2 does not draw that picture, and now the viewer does not either, for effects in the world and on the weapon in hand.
 - **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. It follows TF2's published source, and nobody has listened to it beside TF2 yet.
 - **With the weapon in hand hidden, the recorder's healing beam starts where TF2's does (B1083).** With `r_drawviewmodel 0` the beam came from the medigun other players see, too low and too close. The hidden weapon now stays in its place unseen, as in TF2. The recorder's own flamethrower and bullet tracers start at the hidden weapon too; the tracers were not checked beside TF2.
+- **Some hats and sounds that arrive in the middle of a demo have their right names again (B1087).** The viewer read a few names without their beginning, or with another's, so it could not find the file. In 24 demos from 2007 to 2026 that was 31 names of 1,631: 25 weapon sounds in a demo of 2010, and six hats in one of 2011 and a later one. Nobody has looked at or listened to them in the viewer yet.
 
 ## Changes in 0.1.0-beta.75
 

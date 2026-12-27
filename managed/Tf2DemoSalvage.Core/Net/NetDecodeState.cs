@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Tf2DemoSalvage.Core.Net;
 
@@ -125,6 +126,7 @@ public sealed class NetDecodeState
         _stringTableNames.Add(name);
         _stringTableCapacities.Add(maxEntries);
         _stringTableUserDataBits.Add(userDataSizeBits);
+        _stringTableEntryNames.Add([]);
     }
 
     /// <summary>Records a table as its <c>svc_CreateStringTable</c> declared it.</summary>
@@ -136,7 +138,31 @@ public sealed class NetDecodeState
             table.Name,
             table.MaxEntries,
             table.Wire?.FixedUserDataSizeBytes is null ? null : table.Wire.FixedUserDataSizeBits);
+        _stringTableEntryNames[^1] = NamesOf(table);
     }
+
+    /// <summary>Each table's names by index: what an update's back-references may be to (<see cref="StringTableHistory"/>, B1087).</summary>
+    private readonly List<List<string>> _stringTableEntryNames = [];
+
+    /// <summary>The names of the table with the given id, which an update adds to; an empty list for one not seen.</summary>
+    /// <param name="tableId">Table id, by creation order.</param>
+    /// <returns>The live list.</returns>
+    internal List<string> StringTableEntryNames(int tableId) =>
+        tableId >= 0 && tableId < _stringTableEntryNames.Count ? _stringTableEntryNames[tableId] : [];
+
+    /// <summary>Takes a table's names from a <c>dem_stringtables</c> block, from which playback rebuilds each table.</summary>
+    /// <param name="table">The table as the block has it.</param>
+    internal void ReplaceStringTable(CreateStringTableMessage table)
+    {
+        int id = _stringTableNames.IndexOf(table.Name);
+
+        if (id >= 0)
+        {
+            _stringTableEntryNames[id] = NamesOf(table);
+        }
+    }
+
+    private static List<string> NamesOf(CreateStringTableMessage table) => [.. table.Entries.Select(static entry => entry.Text ?? string.Empty)];
 
     /// <summary>User data widths of the tables declared so far; <c>null</c> where variable.</summary>
     private readonly List<int?> _stringTableUserDataBits = [];

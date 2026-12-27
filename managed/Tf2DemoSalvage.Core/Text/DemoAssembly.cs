@@ -284,6 +284,12 @@ public static class DemoAssembly
             {
                 entities = BuildDecoder(command, (ushort)header.NetworkProtocol);
             }
+            else if (command.Type == DemoCommandType.StringTables)
+            {
+                // Both states take the block's names, as playback does: a later update may begin a name with one (B1087).
+                _ = DemoStringTables.Rebuilt(command.Payload.Span, state);
+                _ = DemoStringTables.Rebuilt(command.Payload.Span, check);
+            }
         }
 
         if (!tail.IsEmpty)
@@ -388,6 +394,10 @@ public static class DemoAssembly
                 // The same schema the writer had, from the same bytes. Rebuilt here rather than
                 // carried in the text, because the text is not where a schema belongs.
                 entities = BuildDecoder(command, state.NetworkProtocol);
+            }
+            else if (command.Type == DemoCommandType.StringTables)
+            {
+                _ = DemoStringTables.Rebuilt(command.Payload.Span, state);
             }
 
             emit(command);

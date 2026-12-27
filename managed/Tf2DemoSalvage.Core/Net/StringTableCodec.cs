@@ -20,9 +20,6 @@ internal static class StringTableCodec
     /// <summary>Width of the four-byte magic naming a payload's compression scheme.</summary>
     private const int MagicBytes = 4;
 
-    /// <summary>Strings remembered for back-references. Source keeps the last 32.</summary>
-    private const int HistorySize = 32;
-
     private const int HistoryIndexBits = 5;
     private const int SubstringLengthBits = 5;
     private const int UserDataLengthBits = 14;
@@ -103,7 +100,7 @@ internal static class StringTableCodec
         {
             BitReader bodyReader = new(body);
             IReadOnlyList<StringTableEntry> entries = ReadEntries(
-                ref bodyReader, entryCount, maxEntries, fixedUserData, userDataSizeBits);
+                ref bodyReader, entryCount, maxEntries, fixedUserData, userDataSizeBits, []);
 
             return new CreateStringTableMessage(
                 name, maxEntries, entries, compressed, null, wire);
@@ -140,7 +137,12 @@ internal static class StringTableCodec
             return new UpdateStringTableMessage(
                 tableId,
                 ReadEntries(
-                    ref bodyReader, entryCount, maxEntries, userDataBits is not null, userDataBits ?? 0),
+                    ref bodyReader,
+                    entryCount,
+                    maxEntries,
+                    userDataBits is not null,
+                    userDataBits ?? 0,
+                    state.StringTableEntryNames(tableId)),
                 null,
                 wire);
         }
@@ -237,10 +239,11 @@ internal static class StringTableCodec
         int entryCount,
         int maxEntries,
         bool fixedUserData,
-        int userDataSizeBits)
+        int userDataSizeBits,
+        List<string> names)
     {
         List<StringTableEntry> entries = new(entryCount);
-        List<string> history = new(HistorySize);
+        StringTableHistory history = new(names);
         int indexBits = WireWidths.StringTableIndex(maxEntries);
         int lastIndex = -1;
 
@@ -263,27 +266,15 @@ internal static class StringTableCodec
                     // read only the differing tail.
                     historyIndex = (int)reader.ReadUInt32(HistoryIndexBits);
                     copyLength = (int)reader.ReadUInt32(SubstringLengthBits);
-                    string source = historyIndex < history.Count ? history[historyIndex] : string.Empty;
-                    // Stryker disable once Equality: at copyLength == source.Length both
-                    // branches yield the same string, because source[..source.Length] is
-                    // source. Equivalent mutant, not a missing boundary test.
-                    string prefix = copyLength <= source.Length
-                        ? source[..copyLength]
-                        : source;
-
-                    text = prefix + NetBitReading.ReadString(ref reader);
+                    text = history.Front(historyIndex, copyLength) + NetBitReading.ReadString(ref reader);
                 }
                 else
                 {
                     text = NetBitReading.ReadString(ref reader);
                 }
-
-                history.Add(text);
-                if (history.Count > HistorySize)
-                {
-                    history.RemoveAt(0);
-                }
             }
+
+            history.Add(index, text);
 
             byte[] userData = [];
             if (reader.ReadBit())
@@ -308,23 +299,25 @@ internal static class StringTableCodec
     /// <param name="maxEntries">The table's capacity, which sizes an explicit index.</param>
     /// <param name="fixedUserData">Whether payloads are a fixed width.</param>
     /// <param name="userDataSizeBits">That width, in bits.</param>
+    /// <param name="names">The table's names before an update, which it adds to; null for a table being created.</param>
     /// <returns>The body's bits, and how many of them are meaningful.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="entries"/> is <c>null</c>.</exception>
     /// <remarks>
     /// The rolling history is rebuilt here rather than carried, because it is derivable: it is the
-    /// last 32 strings written, in order. What is not derivable — which of them an entry reused
+    /// names of the last 32 entries, in order (<see cref="StringTableHistory"/>). What is not derivable — which of them an entry reused
     /// and how much of it — travels on the entry itself.
     /// </remarks>
     internal static (byte[] Body, int BitCount) WriteEntries(
         IReadOnlyList<StringTableEntry> entries,
         int maxEntries,
         bool fixedUserData,
-        int userDataSizeBits)
+        int userDataSizeBits,
+        List<string>? names = null)
     {
         ArgumentNullException.ThrowIfNull(entries);
 
         BitWriter writer = new();
-        List<string> history = new(HistorySize);
+        StringTableHistory history = new(names ?? []);
         int indexBits = WireWidths.StringTableIndex(maxEntries);
 
         foreach (StringTableEntry entry in entries)
@@ -348,11 +341,7 @@ internal static class StringTableCodec
 
                 if (entry.HistoryIndex >= 0)
                 {
-                    string source = entry.HistoryIndex < history.Count
-                        ? history[entry.HistoryIndex]
-                        : string.Empty;
-
-                    int prefix = Math.Min(entry.CopyLength, source.Length);
+                    int prefix = history.Front(entry.HistoryIndex, entry.CopyLength).Length;
 
                     writer.Write((uint)entry.HistoryIndex, HistoryIndexBits)
                         .Write((uint)entry.CopyLength, SubstringLengthBits)
@@ -362,13 +351,9 @@ internal static class StringTableCodec
                 {
                     writer.WriteString(entry.Text);
                 }
-
-                history.Add(entry.Text);
-                if (history.Count > HistorySize)
-                {
-                    history.RemoveAt(0);
-                }
             }
+
+            history.Add(entry.Index, entry.Text);
 
             if (entry.UserData.Count == 0)
             {

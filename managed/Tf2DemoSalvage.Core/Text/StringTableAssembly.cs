@@ -184,7 +184,7 @@ public static class StringTableAssembly
         // index is sized from it, and an update does not carry it.
         int? userDataBits = state.StringTableUserDataBits(tableId);
         (byte[] body, int written) = StringTableCodec.WriteEntries(
-            entries, state.StringTableCapacity(tableId), userDataBits is not null, userDataBits ?? 0);
+            entries, state.StringTableCapacity(tableId), userDataBits is not null, userDataBits ?? 0, state.StringTableEntryNames(tableId));
 
         return new UpdateStringTableMessage(
             tableId,
