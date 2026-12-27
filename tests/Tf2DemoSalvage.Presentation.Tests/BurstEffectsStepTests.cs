@@ -919,6 +919,42 @@ public sealed class BurstEffectsStepTests
         (left.At.At, left.Undrawn).ShouldBe((new Vector3(40f, 0f, 60f), false));
     }
 
+    /// <remarks>
+    /// B1026, B1043: a building out of the PVS stops emitting (`CParticleProperty::OwnerSetDormantTo`, `CNewParticleEffect::SetDormant`,
+    /// `particles_new.cpp:197-200`), and what it had emitted is drawn on: `CNewParticleEffect::ShouldDraw` (`particles_new.h:201`) does not ask its owner.
+    /// Nothing poses the building then, and its attachment is where it last was, for as long as it is away.
+    /// </remarks>
+    [Test]
+    public void StepOver_AnEffectOfABuildingOutOfThePvs_StopsEmittingAndIsStillDrawn()
+    {
+        const int Building = 300, Vent = 2;
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        ClientEntity sentry = Projectile(entities, Building, born: 1.5f);
+        sentry.Projectile = ProjectileKind.None;
+        sentry.EffectPoints = [Vent];
+        feeds.Dispatches.Create(Building, "rocketjump_smoke", 4, Vent, 100, projectile: sentry.Created);
+        EntityDormancy dormancy = new();
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities, Dormancy = dormancy };
+        models.Numbered[(Building, Vent)] = ParticleControlPoint.Unoriented(new Vector3(40f, 0f, 60f));
+        bursts.StepOver(frame, World());
+        bursts.KeepShotsOf(entities, 100, posed: true);
+
+        dormancy.Observe(Building, EntityUpdateType.Leave, 101);
+        ClientEntityList.NotifyShouldTransmit(sentry, transmit: false);
+        models.Numbered.Clear();
+        bursts.StepOver(frame with { Tick = 102, ShownTick = 102 }, World());
+        bursts.KeepShotsOf(entities, 102, posed: true);
+        bursts.StepOver(frame with { Tick = 100 + FramePresenter.ShotTicks, ShownTick = 100 + FramePresenter.ShotTicks }, World());
+        bursts.KeepShotsOf(entities, 100 + FramePresenter.ShotTicks, posed: true);
+        bursts.StepOver(frame with { Tick = 103 + FramePresenter.ShotTicks, ShownTick = 103 + FramePresenter.ShotTicks }, World());
+
+        ParticleBurst burst = bursts.Bursts.ShouldHaveSingleItem();
+        Func<int, bool> dormant = burst.DormantAt.ShouldNotBeNull();
+        (burst.At.At, burst.Undrawn, dormant(100), dormant(103)).ShouldBe((new Vector3(40f, 0f, 60f), false, false, true));
+    }
+
     /// <summary>
     /// B1032: the trail of a projectile the client flies itself, which is no entity of its list, is where that is now, kept by each tick for a
     /// seek, and stays where it was last once it is gone.

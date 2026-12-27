@@ -50971,7 +50971,9 @@ a wave that carries it over 1 makes the card vanish and come back. That is repro
 0..1 first. A rope reads `ALPHA` alone (`C_OP_RenderRope::GetReadAttributes` is `0xc9`: place, radius, tint and alpha), so ropes are as they were.
 
 *Tested*: `OscillateScalar_OnTheSecondAlpha_GoesPastOneAndIsDrawnFromNothingAgain`, `RemapScalar_IntoTheSecondAlpha_IsMultipliedIntoWhatIsDrawn`,
-`Build_AParticleWithASecondAlpha_IsDrawnAtBothTogether`. *Not checked*: that TF2's own `client.dll` has the library's code here.
+`Build_AParticleWithASecondAlpha_IsDrawnAtBothTogether` for a card and for a trail, `Build_ParticlesWithASecondAlpha_TakesNothingOfIt` for a rope.
+*Not checked*: that TF2's own `client.dll` has the library's code here. *Not here*: the clamp that comes with a visibility proxy; a system with one
+whose product passes 1 would vanish here and be full in TF2. As a remap's INPUT the attribute is read too, though no shipped file asks.
 
 What was filed:
 
@@ -51490,8 +51492,15 @@ none, and nor is one here.
 An effect on anything but a player keeps where it was, as a projectile's trail does (`DrawnPlayerHistory`), so its particles outlive it and a seek
 places them (D270).
 
-*Tested*: `ModelEffectsConformanceTests` (19), `PieceEffectsConformanceTests`, `StepOver_AnEffectABuildingsAttachmentHolds_IsThereWhenTheBuildingIsGone`.
-*Not here*: the block's neighbor, `Cables`, which makes ropes. *Not known*: whether the viewer should hide what a cloaked or first-person owner's
+**Two faults of the first build, found by looking and by review**: a gib's blood hung where the gib was thrown from, since the attachment of a model
+with no bones was taken at the throw and not at its physics object (`EntityModelSet.Stood` is the one place now); and the smoke of a building that
+left the PVS vanished at once, where TF2 only stops its emission and draws what there is (`CNewParticleEffect::ShouldDraw`, `particles_new.h:201`).
+
+*Tested*: `ModelEffectsConformanceTests`, `StudioModelEffectsConformanceTests`, `PieceEffectsConformanceTests` (a gib's and a building's from a snapshot
+too), `AttachmentPoint_OnAThrownGib_IsWhereItsPhysicsObjectIs`, `StepOver_AnEffectABuildingsAttachmentHolds_IsThereWhenTheBuildingIsGone`,
+`StepOver_AnEffectOfABuildingOutOfThePvs_StopsEmittingAndIsStillDrawn`.
+*Not here*: the block's neighbor, `Cables`, which makes ropes; a corpse whose player model lists effects, as `bot_sentry_buster` does
+(`c_baseanimating.cpp:4831`). An entity is hidden by the base `ShouldDraw`, where a player and a wearable have their own; one shipped wearable lists an effect. *Not known*: whether the viewer should hide what a cloaked or first-person owner's
 hat does: a wearable's own `ShouldDraw` asks who watches (`tf_item_wearable.cpp:319-410`), and here an undrawn hat's effect is simply not drawn.
 
 What was filed:

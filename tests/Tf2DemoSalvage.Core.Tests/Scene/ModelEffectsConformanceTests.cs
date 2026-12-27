@@ -82,6 +82,8 @@ public sealed class ModelEffectsConformanceTests
     [TestCase("follow_attachment", "sapper_attach", PointFollow, 2)]
     [TestCase("start_at_attachment", "sapper_attach", Point, 2)]
     [TestCase("FOLLOW_ATTACHMENT", "3", PointFollow, 3)]
+    [TestCase("follow_attachment", "3rocket", PointFollow, 3)]
+    [TestCase("start_at_origin", "0rocket", AbsOrigin, 0)]
     [TestCase("follow_origin", "1", AbsOriginFollow, 1)]
     [TestCase("start_at_origin", "0", AbsOrigin, 0)]
     [TestCase("follow_rootbone", "0", RootBone, 0)]

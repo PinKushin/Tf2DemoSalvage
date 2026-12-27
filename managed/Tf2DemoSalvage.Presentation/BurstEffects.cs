@@ -839,7 +839,9 @@ public sealed class BurstEffects
                     (posed ? _models.AbsOrigin(entity.Index) : null) ?? StandsAt(entity),
                     posed && entity.Projectile == ProjectileKind.Rocket ? _models.AttachmentPoint(entity.Index, tail) : null)
                 {
-                    Points = posed && entity.EffectPoints is { Count: > 0 } points ? PointsNow(entity.Index, points) : null,
+                    Points = posed && entity.EffectPoints is { Count: > 0 } points
+                        ? PointsNow(tick, entity.Index, made, points, still: entity.Projectile == ProjectileKind.None)
+                        : null,
                 });
             }
             else if (posed && entity.FlameManager is { Effect: { } effect } flame)
@@ -857,7 +859,9 @@ public sealed class BurstEffects
                 {
                     _drawn.KeepShot(tick, index, new DrawnShot(piece.Created!.Value, StandsAt(stands), null)
                     {
-                        Points = posed && piece.EffectPoints is { Count: > 0 } points ? PointsNow(index, points) : null,
+                        Points = posed && piece.EffectPoints is { Count: > 0 } points
+                            ? PointsNow(tick, index, piece.Created.Value, points, still: false)
+                            : null,
                     });
                 }
             }
@@ -877,21 +881,36 @@ public sealed class BurstEffects
         }
     }
 
-    /// <summary>Where the attachments an entity's own effects follow are now, those that are posed (B1026).</summary>
-    private (int Attachment, ParticleControlPoint At)[] PointsNow(int entity, IReadOnlyList<int> attachments)
+    /// <summary>
+    /// Where the attachments an entity's own effects follow are now (B1026): what was kept for it last where nothing has moved, so a building at
+    /// rest costs nothing a frame.
+    /// </summary>
+    /// <param name="tick">The tick being kept.</param>
+    /// <param name="entity">The entity.</param>
+    /// <param name="born">When the client made it.</param>
+    /// <param name="attachments">The attachments.</param>
+    /// <param name="still">
+    /// Whether it stands where it is: one not posed, as a building out of the PVS is not, then has its attachments where they last were, since
+    /// what its effect emitted is drawn on (`CNewParticleEffect::ShouldDraw`, `particles_new.h:201`).
+    /// </param>
+    private (int Attachment, ParticleControlPoint At)[] PointsNow(
+        int tick, int entity, (float CurTime, float X, float Y, float Z) born, IReadOnlyList<int> attachments, bool still)
     {
-        List<(int Attachment, ParticleControlPoint At)> placed = new(attachments.Count);
+        (int Attachment, ParticleControlPoint At)[] last = _drawn.PointsBefore(tick, entity, born) ?? [];
+        _placedNow.Clear();
 
-        foreach (int attachment in attachments)
+        for (int index = 0; index < attachments.Count; index++)
         {
-            if (_models.AttachmentPoint(entity, attachment) is { } at)
+            if ((_models.AttachmentPoint(entity, attachments[index]) ?? (still ? DrawnShot.PointAt(last, attachments[index]) : null)) is { } at)
             {
-                placed.Add((attachment, at));
+                _placedNow.Add((attachments[index], at));
             }
         }
 
-        return [.. placed];
+        return last.AsSpan().SequenceEqual(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_placedNow)) ? last : [.. _placedNow];
     }
+
+    private readonly List<(int Attachment, ParticleControlPoint At)> _placedNow = [];
 
     /// <summary>Every flame's points, tick by tick (B1023).</summary>
     private readonly FlameHistory _flames = new();
@@ -3034,8 +3053,10 @@ public sealed class BurstEffects
     {
         if (_frame.Entities?.Get(dispatch.Entity) is { Created: { } made } entity && made == born)
         {
+            // Not posed, as out of the PVS: where it last was, if it stands still (`PointsNow`). This tick itself is kept only after this.
             return dispatch.DamageType == AttachPointFollow
-                ? _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment)
+                ? _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment) ??
+                    DrawnShot.PointAt(_drawn.PointsBefore(_frame.Tick + 1, dispatch.Entity, born) ?? [], dispatch.Attachment)
                 : _models.AbsOrigin(dispatch.Entity) ?? StandsAt(entity);
         }
 

@@ -80,6 +80,25 @@ internal sealed class DrawnPlayerHistory
         return found;
     }
 
+    /// <summary>Where the attachments an entity's own effects follow were on the last tick before this one that kept them; null for none.</summary>
+    /// <param name="tick">The tick being kept.</param>
+    /// <param name="entity">The entity.</param>
+    /// <param name="born">When the client made it.</param>
+    /// <returns>The points, not to be written.</returns>
+    public (int Attachment, ParticleControlPoint At)[]? PointsBefore(int tick, int entity, (float CurTime, float X, float Y, float Z) born)
+    {
+        // Nearly always the tick before: every frame that poses it keeps them, so the whole walk is a new entity's first frame.
+        for (int back = 1; back < _slots.Length; back++)
+        {
+            if (ShotAt(tick - back, entity, born)?.Points is { } points)
+            {
+                return points;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>What <see cref="LastShot"/> found of each entity's last one gone.</summary>
     private readonly Dictionary<int, FoundShot> _last = [];
 
@@ -135,9 +154,15 @@ internal readonly record struct DrawnShot(
     /// <summary>Where one of those was; null for one not kept.</summary>
     /// <param name="attachment">The attachment, one-based.</param>
     /// <returns>Where, or null.</returns>
-    public ParticleControlPoint? PointAt(int attachment)
+    public ParticleControlPoint? PointAt(int attachment) => PointAt(Points ?? [], attachment);
+
+    /// <summary>Where one of these is; null for one not among them.</summary>
+    /// <param name="points">The points.</param>
+    /// <param name="attachment">The attachment, one-based.</param>
+    /// <returns>Where, or null.</returns>
+    public static ParticleControlPoint? PointAt((int Attachment, ParticleControlPoint At)[] points, int attachment)
     {
-        foreach ((int number, ParticleControlPoint at) in Points ?? [])
+        foreach ((int number, ParticleControlPoint at) in points)
         {
             if (number == attachment)
             {

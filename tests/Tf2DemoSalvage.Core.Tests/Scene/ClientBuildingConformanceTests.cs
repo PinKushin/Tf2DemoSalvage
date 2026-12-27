@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
@@ -178,6 +179,29 @@ public sealed class ClientBuildingConformanceTests
         list.Particles.Created.Skip(1).Select(static made => (made.System, made.Attachment, made.Tick))
             .ShouldBe(again ? [("sentrydamage_2", 3, 120)] : []);
     }
+
+    /// <summary>`DT_BaseObject`'s own five, by their wire names (`c_baseobject.cpp:66-92`), each a value none of the others has.</summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void Apply_ABuildingsPacket_IsWhatItsClientHolds(bool building, bool redeploying)
+    {
+        ClientEntityList list = new(static _ => true);
+        EntityStateTable table = new(EntityBaselines.None);
+        table.SetClassName(1, "CObjectDispenser");
+        DecodedEntity sent = new(Thing, ClassId: 1, SerialNumber: 3, EntityUpdateType.Enter,
+        [
+            Sent(0, "m_iHealth", 40), Sent(1, "m_iMaxHealth", 150), Sent(2, "m_iUpgradeLevel", 2),
+            Sent(3, "m_bBuilding", building ? 1 : 0), Sent(4, "m_bCarryDeploy", redeploying ? 1 : 0),
+        ]);
+        table.Apply(sent);
+
+        new ClientEntityPackets(list, static _ => false).Apply([sent], table, Clock);
+
+        list.Get(Thing).ShouldNotBeNull().Building.ShouldNotBeNull().Sent.ShouldBe(new BuildingSent(40, 150, 2, building, redeploying));
+    }
+
+    private static DecodedProperty Sent(int index, string name, int value) =>
+        new(index, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseObject", null), PropertyValue.FromInt(value));
 
     [Test]
     public void Systems_EveryLevelOfEachBuilding_IsListed() => ClientBuilding.Systems.ShouldBe(

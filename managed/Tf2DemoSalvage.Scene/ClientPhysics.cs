@@ -176,9 +176,8 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
     }
 
     /// <summary>The pieces and loose props whose own model lists effects, by index, each with what follows it (B1026).</summary>
-    public IReadOnlyDictionary<int, ClientEntity> Effecting => _effecting;
-
-    private readonly Dictionary<int, ClientEntity> _effecting = [];
+    /// <remarks>The dictionary itself: walked every frame, and an interface's enumerator is boxed.</remarks>
+    public Dictionary<int, ClientEntity> Effecting { get; } = [];
 
     /// <summary>Every one of them, by index, and which it is of all ever made there.</summary>
     private readonly Dictionary<int, int> _known = [];
@@ -202,15 +201,15 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
 
         foreach (CorpseBody body in Corpses.Bodies.Values)
         {
-            if (body is { Gib: true, Prop: { } prop })
+            if (body is { Gib: true, Prop: not null })
             {
-                Look(prop.EntityIndex, body.Made, prop.ModelPath, new Vector3(prop.Pose.X, prop.Pose.Y, prop.Pose.Z));
+                Look(body.Entity, body.Made);
             }
         }
 
         foreach (LooseProp prop in Props.Props)
         {
-            Look(prop.Entity, prop.Number, prop.Model, prop.Origin);
+            Look(prop.Entity, prop.Number);
         }
 
         foreach (int entity in gone)
@@ -219,25 +218,26 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
             End(entity);
         }
 
-        void Look(int entity, int which, string model, Vector3 at)
+        void Look(int entity, int which)
         {
             gone.Remove(entity);
-            if (_known.TryGetValue(entity, out int known) && known == which)
+            if ((_known.TryGetValue(entity, out int known) && known == which) || Standing(entity) is not { } stands)
             {
                 return;
             }
 
             _known[entity] = which;
             End(entity);
-            if (entities.StartPiece(entity, model, (host.CurTime, at.X, at.Y, at.Z)) is { } piece)
+            ScenePose at = stands.Pose;
+            if (entities.StartPiece(entity, stands.ModelPath, (host.CurTime, at.X, at.Y, at.Z), (at.Pitch, at.Yaw, at.Roll)) is { } piece)
             {
-                _effecting[entity] = piece;
+                Effecting[entity] = piece;
             }
         }
 
         void End(int entity)
         {
-            if (_effecting.Remove(entity, out ClientEntity? piece))
+            if (Effecting.Remove(entity, out ClientEntity? piece))
             {
                 entities.EndPiece(piece);
             }

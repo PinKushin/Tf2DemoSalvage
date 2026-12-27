@@ -63,8 +63,10 @@ public sealed partial class ClientEntityList
     /// <param name="index">The index it is drawn under.</param>
     /// <param name="model">Its model.</param>
     /// <param name="made">When and where it was made.</param>
+    /// <param name="angles">How it was turned.</param>
     /// <returns>It, holding what follows it; null for a model that lists nothing. To be given back to <see cref="EndPiece"/> as it goes.</returns>
-    public ClientEntity? StartPiece(int index, string model, (float CurTime, float X, float Y, float Z) made)
+    public ClientEntity? StartPiece(
+        int index, string model, (float CurTime, float X, float Y, float Z) made, (float Pitch, float Yaw, float Roll) angles)
     {
         if (modelFacts?.Invoke(model) is not { Effects.Count: > 0 } facts)
         {
@@ -72,6 +74,10 @@ public sealed partial class ClientEntityList
         }
 
         ClientEntity piece = new(index, animating: true) { Model = facts, Created = made };
+
+        // Where an effect that does not follow it stays.
+        (piece.Origin[0], piece.Origin[1], piece.Origin[2]) = (made.X, made.Y, made.Z);
+        (piece.Angles[0], piece.Angles[1], piece.Angles[2]) = angles;
         CreateModelEffects(piece, received: null);
         return piece;
     }
@@ -91,9 +97,8 @@ public sealed partial class ClientEntityList
         {
             int attach = AttachTypeOf(effect.AttachType);
 
-            // `atoi`, then the name where that is 0 and it does not begin with one. Either failure is a `return`.
-            if (attach < 0 || (!int.TryParse(effect.Attachment, CultureInfo.InvariantCulture, out int attachment) &&
-                (attachment = entity.Model!.LookupAttachment?.Invoke(effect.Attachment) ?? 0) <= 0))
+            // Either failure is a `return`.
+            if (attach < 0 || !FindAttachment(entity, effect.Attachment, out int attachment))
             {
                 return;
             }
@@ -105,6 +110,30 @@ public sealed partial class ClientEntityList
             CreateOn(entity, system, attach, attachment);
             entity.ModelEffects = entity.ModelEffects with { Attached = true };
         }
+    }
+
+    /// <summary>
+    /// An attachment as a model's key values and an animation event name one (`:1318-1331`, `:3903-3916`): `atoi`, and where that is 0 and the text
+    /// does not begin with a 0, `LookupAttachment`, which finds none or fails.
+    /// </summary>
+    /// <remarks>`atoi` reads the digits a name begins with, so `1abc` is attachment 1.</remarks>
+    private static bool FindAttachment(ClientEntity entity, string named, out int attachment)
+    {
+        ReadOnlySpan<char> text = named.AsSpan().TrimStart();
+        int digits = text is ['-' or '+', ..] ? 1 : 0;
+        while (digits < text.Length && char.IsAsciiDigit(text[digits]))
+        {
+            digits++;
+        }
+
+        _ = int.TryParse(text[..digits], CultureInfo.InvariantCulture, out attachment);
+        if (attachment != 0 || named.StartsWith('0'))
+        {
+            return true;
+        }
+
+        attachment = entity.Model?.LookupAttachment?.Invoke(named) ?? 0;
+        return attachment > 0;
     }
 
     /// <summary>

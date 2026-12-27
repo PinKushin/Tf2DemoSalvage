@@ -399,7 +399,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public ClientEntity Create(int index, bool animating = false)
     {
         Remove(index);
-        ClientEntity entity = new(index, animating) { Fired = _fired };
+        ClientEntity entity = new(index, animating) { Fired = _fired, List = this };
         _entities[index] = entity;
         return entity;
     }
@@ -1289,7 +1289,6 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         if (entity.OldMoveParent != entity.NetworkMoveParent || entity.OldShouldDraw != entity.ShouldDraw)
         {
             UpdateVisibility(entity);
-            UpdateModelEffects(entity);
         }
 
         if (entity.IsAnimating)
@@ -1355,7 +1354,6 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         {
             OnNewModel(entity, curtime);
             UpdateVisibility(entity);
-            UpdateModelEffects(entity);
         }
     }
 
@@ -2726,6 +2724,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     private static void UpdateVisibility(ClientEntity entity)
     {
         entity.HasRenderHandle = entity.ShouldDraw && !entity.IsDormant;
+
+        // `C_BaseAnimating::UpdateVisibility` after its base (`c_baseanimating.cpp:3161-3182`).
+        entity.List?.UpdateModelEffects(entity);
         entity.DirtiesOwnerBody |= entity.IsTfWeapon;
     }
 

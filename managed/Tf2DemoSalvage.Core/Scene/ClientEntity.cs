@@ -174,6 +174,9 @@ public sealed class ClientEntity
     /// <summary>Where this entity's `FireEvent` goes: its list's <see cref="ClientEntityList.FiredEvents"/>.</summary>
     internal List<(ClientEntity Entity, StudioEvent Event)> Fired { get; init; } = [];
 
+    /// <summary>The list it is on, whose particles its visibility starts and stops; null for a piece, which is on none.</summary>
+    internal ClientEntityList? List { get; init; }
+
     /// <summary>
     /// `RunGestureSlotAnimEventsToCompletion` (`multiplayer_animstate.cpp:485-521`): the client events of a gesture's sequence
     /// past its previous cycle and up to its cycle. A sequence out of range is sequence 0 (`CStudioHdr::pSeqdesc`,

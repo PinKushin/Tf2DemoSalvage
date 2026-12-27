@@ -79,7 +79,6 @@ public sealed partial class ClientEntityList
             return;
         }
 
-        // `atoi`, else `LookupAttachment` by name, which refuses the event when the model has none.
         int? attachment = null;
         ViewModelEffect? viewModel = null;
         if (entity.IsViewModel)
@@ -94,12 +93,12 @@ public sealed partial class ClientEntityList
         }
         else if (name is not null)
         {
-            bool numbered = int.TryParse(name, CultureInfo.InvariantCulture, out int number);
-            attachment = numbered ? number : entity.Model?.LookupAttachment?.Invoke(name) ?? 0;
-            if (!numbered && attachment <= 0)
+            if (!FindAttachment(entity, name, out int number))
             {
                 return;
             }
+
+            attachment = number;
         }
 
         if (!creates)
@@ -365,7 +364,6 @@ public sealed partial class ClientEntityList
 
         SetEffects(weapon, visible ? weapon.Effects & ~ClientEntity.NoDrawEffect : weapon.Effects | ClientEntity.NoDrawEffect);
         UpdateVisibility(weapon);
-        UpdateModelEffects(weapon);
         PreDataUpdate(weapon, created: false, curtime);
         _queuedInUpdate = true;
     }
