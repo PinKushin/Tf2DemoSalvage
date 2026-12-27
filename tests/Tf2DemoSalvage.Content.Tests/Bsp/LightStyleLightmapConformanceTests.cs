@@ -32,7 +32,7 @@ public sealed class LightStyleLightmapConformanceTests
     [Test]
     public void ReadAll_AFaceLitByStyleZeroAlone_CarriesNoStyles()
     {
-        BspLightmaps.ReadAll(Map((0, 255, 255, 255)))[0].Styles.ShouldBeEmpty();
+        BspLightmaps.ReadAll(Map((0, 255, 255, 255)), HdrType.IntegerHdr)[0].Styles.ShouldBeEmpty();
     }
 
     /// <remarks>
@@ -70,7 +70,7 @@ public sealed class LightStyleLightmapConformanceTests
     [Test]
     public void ReadAll_AMapWithOnlyLdrLighting_IsLitByIt()
     {
-        BspLightmaps.Load(BspLightmaps.ReadAll(Map((0, 255, 255, 255)))[0].Flat.Pixels.Span).Red.ShouldBe(64f, 1f);
+        BspLightmaps.Load(BspLightmaps.ReadAll(Map((0, 255, 255, 255)), HdrType.IntegerHdr)[0].Flat.Pixels.Span).Red.ShouldBe(64f, 1f);
     }
 
     /// <summary>One face, one luxel, lit red 64 by the LDR pair and red 100 by the HDR pair at a different offset.</summary>
@@ -93,6 +93,10 @@ public sealed class LightStyleLightmapConformanceTests
             [LightingLump] = [64, 0, 0, 0],
             [FacesHdrLump] = Face(4),
             [LightingHdrLump] = [0, 0, 0, 0, 100, 0, 0, 0],
+
+            // `Map_CheckForHDR` asks for the HDR world lights and leaf ambient as well.
+            [54] = new byte[88],
+            [55] = new byte[28],
         });
     }
 

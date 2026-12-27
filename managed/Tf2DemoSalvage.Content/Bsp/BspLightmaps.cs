@@ -70,7 +70,10 @@ public readonly record struct BspFaceLighting(
     /// <summary>Whether the face carries directional lighting.</summary>
     public bool IsBumped => Directional.Count > 0;
 
-    /// <summary>Every style slot's samples as vrad wrote them, for a bump-lit face or one lit by anything but style 0 alone; empty otherwise.</summary>
+    /// <summary>
+    /// Every style slot's samples as vrad wrote them, for a bump-lit face, one lit by anything but style 0 alone, or any face with HDR off, whose
+    /// stored light is past a curve; empty otherwise.
+    /// </summary>
     /// <remarks>
     /// <see cref="Flat"/> and <see cref="Directional"/> are slot 0 as the engine would draw it alone. A face with styles
     /// draws as their sum by the styles' current values — <see cref="BspLightmaps.Compose"/> — which only a running light
@@ -84,7 +87,11 @@ public readonly record struct BspFaceLighting(
 /// <summary>One style slot's lighting for one face: the style it answers to, and its linear samples per bump set.</summary>
 /// <param name="Style">The light style, `dface_t.styles[k]`.</param>
 /// <param name="Sets">Per bump set, three floats a luxel: the stored byte times two to its exponent.</param>
-public sealed record BspStyleLayer(byte Style, IReadOnlyList<float[]> Sets);
+public sealed record BspStyleLayer(byte Style, IReadOnlyList<float[]> Sets)
+{
+    /// <summary>How the page these go to is written: <see cref="LdrLightmap"/> under <see cref="HdrType.None"/>.</summary>
+    public HdrType Hdr { get; init; } = HdrType.IntegerHdr;
+}
 
 public static class BspLightmaps
 {
@@ -117,14 +124,15 @@ public static class BspLightmaps
     /// <returns>One entry per face, empty where the face is unlit.</returns>
     /// <exception cref="InvalidDataException">A face's samples fall outside the lighting lump.</exception>
     /// <remarks>
-    /// **The HDR pair, as TF2 draws at its default HDR level** — see <see cref="Lit(ReadOnlyMemory{byte})"/>. This used to prefer LDR, on
+    /// **The HDR pair, as TF2 draws at its default HDR level** — see <see cref="Lit"/>. This used to prefer LDR, on
     /// the grounds that HDR "produced a map washed out to white"; the HDR fallback it kept read lump 53 through lump
     /// 7's offsets, and the two lightings measure identical on `koth_harvest_final` (the `lighting-lumps` probe,
     /// ratio 1.000 on 8,433 faces), so the wash-out was never the data.
     /// </remarks>
     public static IReadOnlyList<BspLightmap> Read(ReadOnlyMemory<byte> file)
     {
-        (ReadOnlyMemory<byte> facesLump, ReadOnlyMemory<byte> lightingLump) = Lit(file);
+        HdrType hdr = BspHdr.ForTf2(file.Span);
+        (ReadOnlyMemory<byte> facesLump, ReadOnlyMemory<byte> lightingLump) = Lit(file, hdr != HdrType.None);
         ReadOnlySpan<byte> faces = facesLump.Span;
         ReadOnlySpan<byte> lighting = lightingLump.Span;
 
@@ -160,7 +168,7 @@ public static class BspLightmaps
             }
 
             lightmaps.Add(new BspLightmap(
-                width, height, Decode(lighting.Slice(offset, (int)bytes), width * height)));
+                width, height, Decode(lighting.Slice(offset, (int)bytes), width * height, hdr)));
         }
 
         return lightmaps;
@@ -199,14 +207,21 @@ public static class BspLightmaps
     /// byte offset as an unbumped face's only set, so wrong arithmetic here still draws most of a
     /// map correctly and only a comparison against the older reader can see it.
     /// </remarks>
-    public static IReadOnlyList<BspFaceLighting> ReadAll(ReadOnlyMemory<byte> file)
+    public static IReadOnlyList<BspFaceLighting> ReadAll(ReadOnlyMemory<byte> file) => ReadAll(file, BspHdr.ForTf2(file.Span));
+
+    /// <summary><see cref="ReadAll(ReadOnlyMemory{byte})"/> with the HDR type stated: which lumps are read, and how the page is written.</summary>
+    /// <param name="file">The map's bytes.</param>
+    /// <param name="hdr">The type.</param>
+    /// <returns>One entry per face.</returns>
+    /// <exception cref="InvalidDataException">A face's samples fall outside the lighting lump.</exception>
+    public static IReadOnlyList<BspFaceLighting> ReadAll(ReadOnlyMemory<byte> file, HdrType hdr)
     {
         BspHeader header = BspHeader.Parse(file.Span);
 
         ReadOnlySpan<byte> texinfo = BspLumpData
             .ReadStructures(file, header.Lump(BspLumpIndex.Texinfo), TexinfoStride, "texinfo").Span;
 
-        (ReadOnlyMemory<byte> facesLump, ReadOnlyMemory<byte> lightingLump) = Lit(file);
+        (ReadOnlyMemory<byte> facesLump, ReadOnlyMemory<byte> lightingLump) = Lit(file, hdr != HdrType.None);
         ReadOnlySpan<byte> faces = facesLump.Span;
         ReadOnlySpan<byte> lighting = lightingLump.Span;
 
@@ -237,7 +252,7 @@ public static class BspLightmaps
             int sets = bumped ? BumpedSets : 1;
             int luxels = width * height;
 
-            BspLightmap flat = Set(lighting, offset, 0, luxels, sets, width, height, index);
+            BspLightmap flat = Set(lighting, offset, 0, luxels, sets, width, height, index, hdr);
             List<BspLightmap> directional = [];
 
             if (bumped)
@@ -251,7 +266,7 @@ public static class BspLightmaps
 
                 byte[] stored = new byte[BumpedSets * luxels * 4];
 
-                StoreSets(linear, BumpedSets, stored);
+                StoreSets(linear, BumpedSets, stored, hdr);
 
                 for (int set = 1; set < BumpedSets; set++)
                 {
@@ -261,7 +276,7 @@ public static class BspLightmaps
 
             read.Add(new BspFaceLighting(flat, directional)
             {
-                Styles = Layers(face, lighting, offset, luxels, sets, index),
+                Styles = Layers(face, lighting, offset, luxels, sets, index, hdr),
             });
         }
 
@@ -349,16 +364,20 @@ public static class BspLightmaps
             light[at] += added[at];
         }
 
-        StoreSets(light, sets, into);
+        StoreSets(light, sets, into, layers[0].Hdr);
     }
 
     /// <summary>The page writer: a face's linear sets, set after set, normalized when there are four and stored.</summary>
-    /// <remarks>The one place both the static read and a rebuild go through, so neither can store a raw directional set.</remarks>
-    private static void StoreSets(Span<float> light, int sets, Span<byte> into)
+    /// <remarks>The one place the static read of a bump-lit face and a rebuild go through, so neither can store a raw directional set.</remarks>
+    private static void StoreSets(Span<float> light, int sets, Span<byte> into, HdrType hdr)
     {
         int floats = light.Length / sets;
 
-        if (sets == BumpedSets)
+        if (hdr == HdrType.None)
+        {
+            LdrLightmap.Apply(light, sets);
+        }
+        else if (sets == BumpedSets)
         {
             NormalizeBumped(light[..floats], light.Slice(floats, floats), light.Slice(2 * floats, floats), light.Slice(3 * floats, floats));
         }
@@ -369,13 +388,13 @@ public static class BspLightmaps
         }
     }
 
-    /// <summary>Every style slot's linear samples, or none for an unbumped face lit by style 0 alone.</summary>
+    /// <summary>Every style slot's linear samples, or none for an unbumped face lit by style 0 alone with HDR on.</summary>
     private static List<BspStyleLayer> Layers(
-        ReadOnlySpan<byte> face, ReadOnlySpan<byte> lighting, int offset, int luxels, int sets, int index)
+        ReadOnlySpan<byte> face, ReadOnlySpan<byte> lighting, int offset, int luxels, int sets, int index, HdrType hdr)
     {
         List<BspStyleLayer> layers = [];
 
-        if (sets == 1 && face[FaceStylesOffset] == 0 && face[FaceStylesOffset + 1] == NoStyle)
+        if (hdr != HdrType.None && sets == 1 && face[FaceStylesOffset] == 0 && face[FaceStylesOffset + 1] == NoStyle)
         {
             return layers;
         }
@@ -389,7 +408,7 @@ public static class BspLightmaps
                 perSet.Add(Linear(lighting, offset, slot, set, luxels, sets, index));
             }
 
-            layers.Add(new BspStyleLayer(face[FaceStylesOffset + slot], perSet));
+            layers.Add(new BspStyleLayer(face[FaceStylesOffset + slot], perSet) { Hdr = hdr });
         }
 
         return layers;
@@ -543,7 +562,8 @@ public static class BspLightmaps
         int sets,
         int width,
         int height,
-        int face)
+        int face,
+        HdrType hdr)
     {
         long at = SetOffset(lightOffset, 0, set, luxels, sets);
         long bytes = (long)luxels * SampleBytes;
@@ -554,7 +574,7 @@ public static class BspLightmaps
                 $"Face {face} needs {bytes} lighting bytes at {at} of {lighting.Length} for set {set}.");
         }
 
-        return new BspLightmap(width, height, Decode(lighting.Slice((int)at, (int)bytes), luxels));
+        return new BspLightmap(width, height, Decode(lighting.Slice((int)at, (int)bytes), luxels, hdr));
     }
 
     /// <summary>How many light styles a face uses.</summary>
@@ -581,18 +601,15 @@ public static class BspLightmaps
         return Math.Max(1, styles);
     }
 
-    /// <summary>The faces and the lighting they index, as the engine pairs them at TF2's default HDR level.</summary>
+    /// <summary>The faces and the lighting they index, as the engine pairs them: off reads the LDR pair whatever the map carries (B537).</summary>
     /// <param name="file">The map's bytes.</param>
-    /// <returns>`LUMP_FACES_HDR` (58) when non-empty, else `LUMP_FACES`; `LUMP_LIGHTING_HDR` (53) when non-empty, else `LUMP_LIGHTING`.</returns>
+    /// <param name="hdrEnabled">Whether HDR is on.</param>
+    /// <returns>With HDR on, `LUMP_FACES_HDR` (58) when non-empty, else `LUMP_FACES`; `LUMP_LIGHTING_HDR` (53) when non-empty, else `LUMP_LIGHTING`.</returns>
     /// <remarks>
     /// **The pair matters, not only the lighting.** An HDR face's `lightofs` indexes the HDR lighting; reading lump 53
     /// through lump 7's offsets — the old fallback — only works while vrad happened to lay both out alike. vrad bakes
     /// the HDR pair from the lights' `_lightHDR`, which a map may set apart from `_light`; TF2 draws that one by default.
     /// </remarks>
-    private static (ReadOnlyMemory<byte> Faces, ReadOnlyMemory<byte> Lighting) Lit(ReadOnlyMemory<byte> file) =>
-        Lit(file, BspHdr.Enabled);
-
-    /// <summary><see cref="Lit(ReadOnlyMemory{byte})"/> with HDR on or off stated: off reads the LDR pair whatever the map carries (B537).</summary>
     private static (ReadOnlyMemory<byte> Faces, ReadOnlyMemory<byte> Lighting) Lit(ReadOnlyMemory<byte> file, bool hdrEnabled)
     {
         BspHeader header = BspHeader.Parse(file.Span);
@@ -617,16 +634,24 @@ public static class BspLightmaps
     /// sRGB render target, so applying it here put every later multiply in the wrong space (B54). Stored with an
     /// integer-HDR lightmap's range, <see cref="Store"/> — it used to be halved into a byte, which clipped sunlight (B514).
     /// </remarks>
-    private static byte[] Decode(ReadOnlySpan<byte> samples, int count)
+    private static byte[] Decode(ReadOnlySpan<byte> samples, int count, HdrType hdr)
     {
         byte[] pixels = new byte[count * 4];
+        Span<float> light = stackalloc float[3];
 
         for (int index = 0; index < count; index++)
         {
             ReadOnlySpan<byte> sample = samples.Slice(index * SampleBytes, SampleBytes);
             float scale = MathF.Pow(2f, (sbyte)sample[3]);
 
-            Store(pixels.AsSpan(index * 4, 4), sample[0] * scale, sample[1] * scale, sample[2] * scale);
+            (light[0], light[1], light[2]) = (sample[0] * scale, sample[1] * scale, sample[2] * scale);
+
+            if (hdr == HdrType.None)
+            {
+                LdrLightmap.Apply(light, 1);
+            }
+
+            Store(pixels.AsSpan(index * 4, 4), light[0], light[1], light[2]);
         }
 
         return pixels;
