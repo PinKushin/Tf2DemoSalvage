@@ -47,7 +47,7 @@ public sealed class SkyReadTests
         Read("sky_a", Path.Combine(_folder, "gone.bsp")).ShouldBe(10 + SkyFiles.Hdr, "the control: with no map's file it is the game's");
     }
 
-    /// <summary>A stranger's file is read in the frame, so whatever is wrong with it leaves the sky that is up.</summary>
+    /// <summary>A stranger's file is read in the frame, so whatever is wrong with it is no sky and no more than that.</summary>
     [TestCase("up.vmt", "\"Sky\" { \"$basetexture\" ")]
     [TestCase("up.vmt", "")]
     [TestCase("_bright.vtf", "VTF\0")]
@@ -79,6 +79,20 @@ public sealed class SkyReadTests
         Read("sky_b").ShouldBe(20 + SkyFiles.Hdr, "the control: the same sky where it belongs");
         Read(name).ShouldBeNull();
     }
+
+    /// <summary>A colon names a drive or, as here, a second stream of a file, which is as far outside the folder as `..` is.</summary>
+    [Test]
+    public void ReadSky_ANameWithAColon_IsNotRead()
+    {
+        SkyFiles.Write(_folder, SkyFiles.Of("sky_b:hidden", 20));
+
+        File.Exists(Path.Combine(_folder, "materials", "skybox", "sky_b:hiddenup.vmt")).ShouldBeTrue("the control: it is there to be read");
+        Read("sky_b:hidden").ShouldBeNull();
+    }
+
+    /// <summary>A server can set `sv_skyname ""`: no such sky, and nothing thrown.</summary>
+    [Test]
+    public void ReadSky_AnEmptyName_IsNoSky() => Read(string.Empty).ShouldBeNull();
 
     /// <summary>`R_LoadSkys` follows a name that is not to be had with `sky_urb01`, at the level's load too.</summary>
     [TestCase("sky_a", 10)]

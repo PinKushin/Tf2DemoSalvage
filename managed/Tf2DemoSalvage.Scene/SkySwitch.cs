@@ -10,7 +10,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <summary>Which 2D sky is loaded, and the change to another: the engine's <c>R_LoadSkys</c> (B1066), with the watcher's own choice ahead of it (D307).</summary>
 /// <remarks>
 /// **The engine asks at every sky it draws, not at the level's load.** `R_DrawSkyBox` (`gl_warp.cpp`; engine.dll build of
-/// 2026-10-05, `0x1800ea690` with `R_LoadSkys` inlined, and that function itself at `0x1800eb180`) compares `sv_skyname` with
+/// 2026-10-05, `0x1800ea68d` with `R_LoadSkys` inlined, and that function itself at `0x1800eb180`) compares `sv_skyname` with
 /// the name it last loaded and loads the new one there and then when they differ. That is how `skybox_swapper` and the
 /// `SetSkyboxTexture` script function change a sky in the middle of a match, by setting the ConVar alone
 /// (`server/skyboxswapper.cpp:75`, `server/vscript_server.cpp:2182`).

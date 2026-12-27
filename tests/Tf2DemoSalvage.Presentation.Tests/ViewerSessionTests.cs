@@ -2243,11 +2243,14 @@ public sealed class ViewerSessionTests
     /// <summary>
     /// **The whole way, a demo and a setting in and the device's sky out** (B1066, D307): the map's own on the first frame, the server's
     /// `sv_skyname` once the demo is past it and the map's again after a seek back over it, the watcher's choice over both, and the server's when
-    /// it is dropped. Each is read for the map's own lighting, which is not HDR: the HDR texture is a hundred shades up.
+    /// it is dropped. Each is read for the map's own lighting, where the HDR texture is a hundred shades up, and from the map's own files first:
+    /// the HDR map packs another `sky_b`, forty shades up.
     /// </summary>
-    [Test]
-    public async Task RenderFrame_AServersSkyAndAWatchersChoice_ReachTheDevice()
+    [TestCase(false, new[] { 10, 20, 10, 30, 20 })]
+    [TestCase(true, new[] { 110, 160, 110, 130, 160 })]
+    public async Task RenderFrame_AServersSkyAndAWatchersChoice_ReachTheDevice(bool hdrAndPacked, int[] shades)
     {
+        byte[] map = SkyFiles.Map("sky_a", hdrAndPacked, hdrAndPacked ? SkyFiles.Of("sky_b", 60) : null);
         using Rig rig = BuildWithAutoexec(string.Empty).WithDevice();
         SkyFiles.Write(_gameFolder!, SkyFiles.Of("sky_a", 10));
         SkyFiles.Write(_gameFolder!, SkyFiles.Of("sky_b", 20));
@@ -2255,9 +2258,14 @@ public sealed class ViewerSessionTests
         byte[] recorded = Core.Tests.SyntheticPlayer.DemoOfOnePlayerWithMessagesAt(
             (1, []), (60, [new Core.Net.SetConVarMessage([new("sv_skyname", "sky_b")])]), (120, []));
 
-        // With its `dem_synctick`, or every packet is the signon's and read at once.
-        recorded = DemoWriter.Write(DemoHeader.Parse(recorded.AsSpan(0, DemoHeader.SizeBytes)), Core.Tests.SyntheticDemo.Synced(recorded));
-        await File.WriteAllBytesAsync(Path.Combine(_folder, "maps", "cp_process_final.bsp"), SkyFiles.Map("sky_a", hdr: false)).ConfigureAwait(false);
+        // With its `dem_synctick`, or every packet is the signon's and read at once, and a server that names this very map.
+        List<DemoCommand> commands = Core.Tests.SyntheticDemo.Synced(recorded);
+        commands[commands.FindIndex(static command => command.Type == DemoCommandType.Packet)] = Core.Tests.SyntheticDemo.Packet(
+            Core.Tests.SyntheticDemo.DefaultProtocol,
+            0,
+            Core.Tests.SyntheticPlayer.ServerInfo(0.015f, playerSlot: 32) with { MapHash = Content.Bsp.BspMapChecksum.OfMap(map).Md5 });
+        recorded = DemoWriter.Write(DemoHeader.Parse(recorded.AsSpan(0, DemoHeader.SizeBytes)), commands);
+        await File.WriteAllBytesAsync(Path.Combine(_folder, "maps", "cp_process_final.bsp"), map).ConfigureAwait(false);
         string demo = await WriteDemoBesideTheMap("skies", recorded, 120).ConfigureAwait(false);
         SkyTaker device = new();
         rig.Session.Presenter.SkyDevice = device;
@@ -2274,7 +2282,7 @@ public sealed class ViewerSessionTests
         rig.Session.SetSkybox(null);
         To(100);
 
-        device.Shades.ShouldBe([10, 20, 10, 30, 20]);
+        device.Shades.ShouldBe(shades.Select(static shade => (int?)shade));
 
         void To(int tick)
         {

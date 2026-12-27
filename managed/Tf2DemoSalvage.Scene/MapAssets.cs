@@ -2669,17 +2669,15 @@ public sealed class MapAssets
         {
             return LoadSky(assets, archives, pak, maximumTextureSize, skyName, hdr);
         }
-        catch (Exception failure) when (
-            failure is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or ArithmeticException
-                or IndexOutOfRangeException or NotSupportedException)
+        catch (Exception failure) when (failure is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            // In the frame, where nothing above would catch it: a stranger's broken sky keeps the one that is up (B1066 review 1).
+            // In the frame, where nothing above would catch it: a stranger's broken sky is no sky, and `SkySwitch` goes on from there.
             assets.LogWarning(failure, "the sky {Name} could not be read", skyName);
             return [];
         }
     }
 
-    /// <summary>Whether a sky's name stays in `materials/skybox/`: a server may name any, and `..` would read from elsewhere.</summary>
+    /// <summary>Whether a sky's name stays in `materials/skybox/`: a server may name any, and `..` would read from elsewhere. Ours, not TF2's.</summary>
     private static bool StaysInItsFolder(string skyName) =>
         !skyName.Contains(':', StringComparison.Ordinal) && !skyName.Replace('\\', '/').Split('/').Contains("..", StringComparer.Ordinal);
 

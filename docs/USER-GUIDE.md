@@ -38,7 +38,8 @@ The window is dark. **View > Dark window** changes it to light and back, from th
 `custom` folder too, once a demo is open. The choice is seen at once, is remembered, and is in pictures and movies.
 **The map's own** goes back to the sky the demo's server used. On the command line it is `+cl_skybox sky_dustbowl_01`.
 Only the sky changes: the hills beyond the walls with their fog, the light, and what metal and glass mirror stay the
-map's, so some skies fit a map better than others. Water mirrors the new sky.
+map's, so some skies fit a map better than others. Water that draws its own reflection mirrors
+the new sky; other water keeps the map's.
 
 ## Play, pause and seek
 
