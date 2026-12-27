@@ -47433,6 +47433,11 @@ items that ARE on the wire, and one the viewer can answer:
   where the engine reads the clock every frame: the two differ only for a viewing that crosses midnight into or out of a
   holiday window. Recorded, not changed.
 
+**2026-12-27, `fix/b957-weapon-models`: the models named above were in the host and not on the screen.** The scene put the item's plain
+model over each of them, so a taunt's prop, the bubble wand, the guitar and a broken Caber were never drawn. B957 has the reading, the change
+(never compiled) and what to check. What a demo cannot answer, listed above, is unchanged and keeps this open; new to it is
+`C_MuzzleFlashModel::SetupBones`, which reads `GetWorldModelIndex()` (`tf_fx_muzzleflash.cpp:276-300`).
+
 ## B878 — a server-animated entity's cycle history resets on every update whose parity differs from the one at its last bone setup, which is a view-time event (2026-11-26) — FIXED
 
 Found in B871 reviews 5-6 (Fable, the cavecrew reviewer), *read*. `DemoTimeline.RecordProp` restarts an animation only
@@ -52582,6 +52587,76 @@ where the builder observes the walker host (finding 118). **Its test is the wiri
 D294 review 5): a weapon with an item driven through `MomentScene` and the model set to the track's drawn cycle, since
 every D294 test hands `OnNewModel` its path directly (D246: before group G merges). *Not checked*: how often a demo hits a styled or team-model
 weapon, and whether the view's other substitutions (vision, `ValidatedProps`) also duplicate the build.
+
+**2026-12-27, `fix/b957-weapon-models`: written, never compiled and never run.** Stays open until the list at the end is done.
+
+*What TF2 does* (all *read*, published source; TF2's own functions).
+
+1. `CTFWeaponBase::PostDataUpdate` runs `UpdateModelIndex` first (`tf_weaponbase.cpp:3455-3484`): `m_iViewModelIndex` while
+   the owner's `ShouldDrawThisPlayer()` is false, else `GetWorldModelIndex()` with `SetSequence( 0 )`.
+2. `GetWorldModelIndex` (`:3562-3635`), in order: a taunt item's prop while the owner taunts `TAUNT_MISC_ITEM` or `TAUNT_LONG` and
+   the item has no prop scene for his class; `m_iCachedModelIndex`, asked once of `GetWorldModel()`; for a disguised owner
+   of another team than the local player's, the disguise weapon's own answer; else the base's, translated for the vision
+   filter (`c_basecombatweapon.cpp:104-118`). Overrides: the Caber (`tf_weapon_bottle.cpp:322-339`), the flamethrower's
+   bubble wand (`tf_weapon_flamethrower.cpp:2312-2327`), the Frontier Justice's guitar (`tf_weapon_shotgun.cpp:263-276`).
+3. `GetWorldModel` (`:681-701`): the item's `model_world`, else `GetPlayerDisplayModel( class, team )`, which asks the style's
+   per-class model, the style's own, the item's per-class one, then `model_player` (`econ_item_view.cpp:923-970`).
+4. In first person the weapon is a second model on the hands, `GetPlayerDisplayModel( class, owner's team )`, made in
+   `UpdateAttachmentModels` (`econ_entity.cpp:1137-1220`, the name at `:1167`) and kept until it is let go.
+5. `ShouldDraw` (`tf_weaponbase.cpp:3203-3264`, then `c_basecombatweapon.cpp:399-452`) never draws the local player's weapon
+   while his view model is drawn. To an enemy only the disguise weapon is drawn, so branch 2's disguise answer is on a
+   weapon he does not see: it changes that weapon's animation history and not the picture.
+6. A dropped weapon is no econ entity and has no model function: it draws `m_nModelIndex`, which the server set
+   (`tf_dropped_weapon.cpp:98`).
+7. `GetWorldModelIndex` has one more reader outside the weapon, `C_MuzzleFlashModel::SetupBones` (`tf_fx_muzzleflash.cpp:276-300`), which
+   puts the world model on for the length of the call when the flash is a third person one (*found with clangd's
+   index*). Not looked for here.
+
+*What the viewer did.* The host already held the model of 1 to 3 (B873, `TfWeaponModels`), and `MomentScene.Build` then overwrote it
+with the item's plain model on every weapon that names an item. So these were chosen right and drawn wrong: a taunt's prop, the
+bubble wand, the guitar, a broken Caber, a styled weapon. A dropped weapon was overwritten too.
+
+*What is in the installed file* (*measured*, `items_game.txt` of 23 December 2026, every item whose class is a weapon's): one
+weapon has a style with a model of its own, the Bat Outta Hell (939, four), and none has a model for each team. So style
+and team are visible on that bat alone; the taunt's prop and the broken Caber are what a watcher sees often.
+
+*What was changed.* `WeaponPropModels` is gone. A prop draws the model its host entity holds. What was left of it, D303's lost file of a worn
+item, is `WornItemFiles`. The model on the hands takes the holder's team and the item's style (`WeaponModels.For`). The level load
+now has the styled models, the taunt props (`CarriedItems.TauntItems`) and a builder's objects, all loaded with
+their bones, since they are carried in a hand (B1070's first cause).
+
+*One thing is above the engine.* The recorder's own weapon holds his hands while he looks through his eyes, and the free and chase
+cameras show him from outside, where the overwriting used to hide that. The entity keeps `GetWorldModelIndex()` beside it for
+that time (`ClientEntity.FirstPersonWorldModel`), and a prop takes it.
+
+*Known to be left.*
+- Seen from outside in that state, the recorder's weapon has the world model and still the sequence number of his view model. The
+  engine's switch sets 0 (`:3477`). It was so before.
+- `m_hViewmodelAttachment` is made once and kept (4); ours is asked each frame, so a change of team or class while
+  the weapon is held shows at once.
+- `DemoMoments.ModelOf`, `ClientDecals`, and `SoundOrigins` read the entity's own model, which is the hands for the recorder's
+  weapon in first person. Not read through.
+- With no install the host cannot name a weapon's model and keeps the wire's (`ClientEntityPackets.UpdateModelIndex`). If the install
+  comes after the demo is open and the demo is not opened again, a weapon keeps that until its next update, where the scene used to ask
+  every frame. *Not read*: whether that can happen (`ViewerPresenter.DecodedWith`).
+- B882's list of what a demo cannot answer is unchanged.
+
+*To check, by building, by a test or by a picture.*
+1. That it builds without a warning, and the whole suite. New or changed: `PropsAt_AWeaponHeldInFirstPerson_IsItsWorldModel`,
+   `Build_AnOwnerTauntingAMiscItem_SetsItsPropOnlyOnceTheViewHasIt`, `Collect_APlayersTauntItem_IsListedWithHisClass`,
+   `Build_AHeldWeaponWhoseItemNamesAnotherModel_DrawsTheHosts`, `For_AHolderOfAStyledWeapon_IsHisTeamsModelOfTheStyle`,
+   `Worn_WhatTakesAHeldWeaponsPlace_IsIncluded`, `WornItemFilesTests`, `WeaponWorldModelConformanceTests`.
+2. The floor of `Tf2DemoSalvage.Scene.Tests` in `build/gate.sh`: about ten cases fewer, as the item route's tests went with it.
+3. `Resolve_EveryWearableInZ1800_DrawsItsWireModel` now runs with `Shipped`, as production does, and will name any hat of
+   z1800 whose file is gone.
+4. `weapon-models <demo>` on two or three matches: it lists each weapon whose model is not its item's own, and those with none. A
+   weapon with none that the old viewer drew is a regression.
+5. `CorpusHeldWeaponWorldModelTests`, which goes from a real demo to `MomentScene.Drawn`, now plays with the install (`CorpusPlay.With`). The
+   other corpus tests that build a scene play without one, so their weapons draw the wire's model: `CorpusEconParticleTests`,
+   `CorpusModelLightAverageTests` and `ViewmodelWearableCorpusTests` may move. No such test has a taunt's prop in it yet.
+6. Pictures beside TF2: a taunt with a prop in place of the weapon, a Caber after its blast, a recorder's weapon from the free
+   camera, an old demo's weapons (2007 to 2010, B1070), and a disguised enemy spy.
+7. The frame rate: the item lookup over every weapon each frame is gone.
 
 ## B956 — a chase camera's rebuild moves the host inside a paused frame (2026-12-17) — OPEN
 
