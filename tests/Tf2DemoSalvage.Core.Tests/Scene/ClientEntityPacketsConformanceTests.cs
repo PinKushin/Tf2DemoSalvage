@@ -1,3 +1,5 @@
+using System;
+
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
@@ -70,6 +72,29 @@ public sealed class ClientEntityPacketsConformanceTests
         list.Get(Prop).ShouldBeSameAs(entity);
         entity.WatcherOf(entity.Origin)!.ValuesAt(0)[0].ShouldBe(9f);
         entity.WatcherOf(entity.Origin)!.Count.ShouldBe(4);
+    }
+
+    /// <summary>
+    /// A brush that turns (`CFuncRotating`) sends its yaw as a number of its own (`bmodels.cpp:594`), which is latched and interpolated as any
+    /// rotation is, `m_iv_angRotation`'s `Lerp&lt;QAngle&gt;` the short way round (`lerp_functions.h:103-108`): halfway from 350 to 30 is 10 (B1089), not
+    /// 190, nor the 0 of a yaw nobody read.
+    /// </summary>
+    [Test]
+    public void Apply_AYawSentAsItsOwnNumber_TurnsTheShortWayBetweenPackets()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        Send(packets, table, Enter(3, Origin(7f), Yaw(350f)));
+        DecodedEntity delta = Delta(Yaw(30f));
+        table.Apply(delta);
+        packets.Apply([delta], table, Clock with { CurTime = 2f });
+
+        list.InterpolateServerEntities(Clock with { CurTime = 1.6f, LastTimeStamp = 2f }, interpolate: true, extrapolate: false);
+
+        MathF.IEEERemainder(list.Get(Prop).ShouldNotBeNull().Angles[1], 360f).ShouldBe(10f, 1e-2f);
+
+        static DecodedProperty Yaw(float degrees) =>
+            new(1, new FlatProperty(new SendProperty(SendPropType.Float, "m_angRotation[1]", 0, string.Empty, 0f, 0f, 13, 0), "DT_FuncRotating", null),
+                PropertyValue.FromFloat(degrees));
     }
 
     /// <summary>

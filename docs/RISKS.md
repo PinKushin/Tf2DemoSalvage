@@ -51395,6 +51395,35 @@ floor (`b1081rocket`, local, ticks 96, 103 and 113) hardly changes: the fire tha
 - `mat_reduceparticles` and `-softparticlesdefaultoff`, which turn it off for materials that do not say (`spritecard.cpp:36-60`);
 - `ParticleSphere`, the smoke stacks' shader, which asks for it by default too (`particlesphere_dx9.cpp:38-48`, `:152`): it comes with `fix/b990-map-dust`, whose entry says that none fades yet.
 
+## B1089 — a dropped ammo box and a turning brush stand unturned: they send their angles as three numbers (2026-12-27) — FIXED (branch `fix/b1089-split-angles`)
+
+*Seen* beside TF2 while filming B1008: a dead man's ammo box lay turned another way than in TF2, in the same demo at the same tick.
+
+*Read* on both sides. `CTFAmmoPack` and `CFuncRotating` leave `DT_BaseEntity`'s `m_angRotation` out and send `m_angRotation[0]` to `[2]` in their own tables (`tf_ammo_pack.cpp:25-28`, `bmodels.cpp:588-595`; received at
+`c_tf_ammo_pack.cpp:19-21`, `c_func_rotating.cpp:31-33`). `EntityState.Angles` knew a rotation only as one vector, in whatever table, and answered none, which is drawn as 0, 0, 0. **No brush of that class turned here by any other route**: `C_FuncRotating` has no motion of its own.
+
+*Read*, two more of the same classes:
+- a rotating brush sends its `m_flSimulationTime` in its own table too (`bmodels.cpp:590`, `:597`), so what times its interpolation was missing as well;
+- a new ammo box holds its origin once, dated 0.15 seconds back (`c_tf_ammo_pack.cpp:82-88`), where ours kept the base's three.
+
+**Who sends what**, *measured* with the `schema` probe on one SourceTV demo of each era (builds 3258, 3420, 3862, 4231, 4604, 1729296 and 11138802):
+
+| | 2007 to 2009 | 2010 on |
+|---|---|---|
+| `CTFAmmoPack`, `CFuncRotating` | one vector in their own table, which was read | three numbers, which were not |
+| `CTestTraceline`, a debug entity of Valve's | three numbers | three numbers |
+| `CTEBreakModel`, `CTEPhysicsProp`, temp entities | three numbers | three numbers |
+| `CFuncRotating`'s own simulation time | yes | yes |
+| *control*: the players' `m_vecOrigin[2]` | not there | from 2011's build 4604 |
+
+The published send tables (`SENDINFO_VECTORELEM( m_ang… )` over `game/server` and `game/shared`) name the same five and no more; the players' split `m_angEyeAngles` was read already.
+
+**Fixed** in `EntityState.Angles` and the simulation time's decode, so every reader has it: what is drawn, what shots strike, what hangs from it. The turn between packets is the one every entity has, a slerp the short way round 360
+(`lerp_functions.h:103-108`). Tests: `Angles_SentAsThreeNumbers_AreOneRotation`, `Angles_WhenOneOfThreeNumbersChanges_KeepsTheOthers`, `SimulationTick_OfARotatingBrush_IsReadFromItsOwnTable`,
+`Apply_AYawSentAsItsOwnNumber_TurnsTheShortWayBetweenPackets`, `ProcessOnDataChangedEvents_ACreatedAmmoPack_HoldsItsOriginOnceAMomentBack`.
+
+*Not carried*: the two temp entities, which nothing here reads at all.
+
 ## B1074 — an explosion and a loose body ask no water at all (2026-12-27) — OPEN
 
 *Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket, the recorder and a watcher's ears the water of the map and of its brush entities. Two more of the client's own questions have no answer here:

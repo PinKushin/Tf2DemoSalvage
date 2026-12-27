@@ -126,6 +126,21 @@ public sealed class ClientEntityProjectileConformanceTests
         entity.Created.ShouldBe((11f, Position[0] - 110f, Position[1], Position[2]));
     }
 
+    /// <summary>A dropped ammo box (`C_TFAmmoPack::OnDataChanged`, `c_tf_ammo_pack.cpp:82-88`, B1089) holds its origin once, 0.15 seconds back, and its angles as the base left them.</summary>
+    [Test]
+    public void ProcessOnDataChangedEvents_ACreatedAmmoPack_HoldsItsOriginOnceAMomentBack()
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(ProjectileKind.None);
+        entity.ClassName = "CTFAmmoPack";
+
+        list.ProcessOnDataChangedEvents(11f);
+
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        (origin.Count, origin.ChangeTimeAt(0)).ShouldBe((1, SimulationTime - 0.15f));
+        origin.ValuesAt(0).ToArray().ShouldBe(Position);
+        entity.WatcherOf(entity.Angles)!.Count.ShouldBe(3);
+    }
+
     /// <summary>`OnDataChanged( DATA_UPDATE_DATATABLE_CHANGED )` is not a creation: the history the packet latched stays.</summary>
     [Test]
     public void ProcessOnDataChangedEvents_AGrenadeOnlyChanged_KeepsItsHistory()
