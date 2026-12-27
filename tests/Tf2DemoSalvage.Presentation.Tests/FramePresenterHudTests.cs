@@ -110,7 +110,7 @@ public sealed class FramePresenterHudTests
                 {
                     Clocks++;
 
-                    return 2.5d;
+                    return Seconds;
                 },
                 static () => null,
                 () => Spectating));
@@ -118,6 +118,9 @@ public sealed class FramePresenterHudTests
 
         /// <summary>The picture's size.</summary>
         public (int Wide, int Tall) Size { get; set; } = (1280, 720);
+
+        /// <summary>Seconds since the window opened.</summary>
+        public double Seconds { get; set; } = 2.5d;
 
         /// <summary>What the HUD's fonts are made through.</summary>
         public FpsPanelTests.SolidGdi Gdi { get; } = new();
@@ -1661,14 +1664,22 @@ public sealed class FramePresenterHudTests
             window.Size = (1920, 1080);
         }
 
+        // At once with the new size, reset as TF2's is; an edge dragged gives a size every frame, and none of them owes a pre-roll yet.
         window.Overlay(target);
-        if (minMode)
-        {
-            window.Overlay(target);
-        }
+        window.Frames.Hud.FreezePanel.Visible.ShouldBeFalse();
+        window.Seconds += FramePresenter.HudSettleSeconds - 0.01;
+        window.Begin(target).ShouldBeFalse("the size may still change");
+        window.Overlay(target);
+        window.Frames.HudPreRolls.ShouldBe(preRolls);
 
+        window.Seconds += 0.02;
+        window.Begin(target).ShouldBe(paused);
+        window.Overlay(target);
         window.Frames.Hud.FreezePanel.Visible.ShouldBe(paused);
         window.Frames.HudPreRolls.ShouldBe(preRolls + (paused ? 1 : 0));
+
+        window.Seconds += 1;
+        window.Begin(target).ShouldBeFalse();
         window.Overlay(target);
         window.Frames.HudPreRolls.ShouldBe(preRolls + (paused ? 1 : 0), "once");
     }

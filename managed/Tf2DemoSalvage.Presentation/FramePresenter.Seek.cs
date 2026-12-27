@@ -198,6 +198,23 @@ public sealed partial class FramePresenter
             return true;
         }
 
+        // A paused HUD laid out anew has kept its size (D279): the exact one comes as a seek to the moment shown does, over frames. Played on
+        // before then, it fills by itself, as TF2's does.
+        if (_hudSettlesAt is { } settles && _window is { } window)
+        {
+            if (!frame.ViewerPaused)
+            {
+                _hudSettlesAt = null;
+            }
+            else if (window.RealSeconds() >= settles && frame.Demo is { } paused && ReferenceEquals(paused, _skipDemo))
+            {
+                _frame = frame;
+                BeginRebuild(paused, (int)frame.ShownTick, frame.ShownTick);
+
+                return true;
+            }
+        }
+
         // Reverse play has stopped on a cheap HUD (D276): the exact one it owes is run here, before this frame's camera and pose,
         // and lands on the moment shown (B966).
         if (_hudApproximate && frame.HudExact && frame.Demo is { } demo && ReferenceEquals(demo, _skipDemo))
