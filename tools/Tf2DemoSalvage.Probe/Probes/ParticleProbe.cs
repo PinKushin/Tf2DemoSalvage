@@ -1014,6 +1014,10 @@ public sealed class ParticleProbe : IProbe
 
             Dictionary<string, int> byShader = new(StringComparer.OrdinalIgnoreCase);
             List<string> unflagged = [];
+
+            // On `UnlitGeneric` a particle's color reaches the pixel only under `$vertexcolor` (B1030).
+            SortedDictionary<string, List<string>> untinted = new(StringComparer.OrdinalIgnoreCase);
+            int tinted = 0;
             int named = 0;
 
             foreach (ParticleSystem system in loaded.Values)
@@ -1031,6 +1035,22 @@ public sealed class ParticleProbe : IProbe
                 VmtMaterial parsed = VmtMaterial.Parse(vmt);
                 byShader[parsed.Shader] = byShader.GetValueOrDefault(parsed.Shader) + 1;
 
+                if (ParticleMaterial.Of(parsed, null, [], default).Unlit is { } takes)
+                {
+                    if (takes.Color)
+                    {
+                        tinted++;
+                    }
+                    else if (untinted.TryGetValue(material, out List<string>? users))
+                    {
+                        users.Add(system.Name);
+                    }
+                    else
+                    {
+                        untinted[material] = [system.Name];
+                    }
+                }
+
                 bool flagged = parsed.Shader.Contains("SpriteCard", StringComparison.OrdinalIgnoreCase) ||
                     BlendingFlags.Any(key => parsed.Value(key) is { Length: > 0 } v && v != "0") ||
                     (parsed.Value("$alpha") is { } alpha && float.TryParse(alpha, NumberStyles.Float, CultureInfo.InvariantCulture, out float a) && a < 1f);
@@ -1044,6 +1064,13 @@ public sealed class ParticleProbe : IProbe
             output.WriteLine(
                 $"  {loaded.Count} systems, {named} naming a material; by shader: " +
                 string.Join(", ", byShader.OrderByDescending(one => one.Value).Select(one => one.Key + " " + one.Value.ToString(CultureInfo.InvariantCulture))));
+            output.WriteLine($"  on UnlitGeneric {tinted} systems state $vertexcolor; the materials that do not:");
+
+            foreach ((string material, List<string> users) in untinted)
+            {
+                output.WriteLine($"    {material}: {string.Join(", ", users)}");
+            }
+
             // `view model effect` (definition +0x214) files an effect `RENDER_GROUP_VIEW_MODEL_TRANSLUCENT` (`particlemgr.cpp:1277`).
             List<string> viewModel = [.. loaded.Values
                 .Where(one => one.Parameters.TryGetValue("view model effect", out DmxValue flag) && flag.Number != 0d)

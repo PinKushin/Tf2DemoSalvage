@@ -72,10 +72,10 @@ public sealed class ImpactRenderablesConformanceTests
     /// <remarks>
     /// `vertexlit_and_unlit_generic_vs20.fxc:238`: `o.color.rgb = ( DONT_GAMMA_CONVERT_VERTEX_COLOR ) ? v.vColor.rgb : GammaToLinear( v.vColor.rgb )`,
     /// the alpha as it is, and nothing of a vertex the material does not ask for (B1030). The shipped dust's own parameters. In shade a
-    /// floor's color is about 0.4: 0.13 as light, where the puff was lit with the 0.4.
+    /// floor's color is about 0.4: 0.13 as light, where the puff was lit with the 0.4. Without the vertex's alpha there is the material's own, half.
     /// </remarks>
     [TestCase(1, 1, 0.13f, 200f / 255f)]
-    [TestCase(1, 0, 0.13f, 1f)]
+    [TestCase(1, 0, 0.13f, 0.5f)]
     [TestCase(0, 1, 1f, 200f / 255f)]
     public void Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight(int vertexColor, int vertexAlpha, float light, float alpha)
     {
@@ -92,10 +92,12 @@ public sealed class ImpactRenderablesConformanceTests
         renderables.Begin();
         renderables.Add(effect, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, _ => 1f, null, _ => 3, true, true);
 
-        DetailSpriteVertex corner = renderables.Batches(new Dictionary<string, ParticleMaterial>
+        Dictionary<string, ParticleMaterial> materials = new()
         {
-            ["dust"] = ParticleMaterial.Of(vmt, null, [], SpriteBlend.Translucent),
-        }).ShouldHaveSingleItem().Corners[0];
+            ["dust"] = ParticleMaterial.Of(vmt, null, [], SpriteBlend.Translucent) with { Alpha = 0.5f },
+        };
+        renderables.Batches(materials).ShouldHaveSingleItem();
+        DetailSpriteVertex corner = renderables.Batches(materials).ShouldHaveSingleItem("asked twice, and made the shader's once").Corners[0];
 
         corner.Red.ShouldBe(light, 0.005f);
         corner.Green.ShouldBe(light, 0.005f);
