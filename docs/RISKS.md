@@ -47949,7 +47949,18 @@ Rows are per animation, so an animation without any pays one test.
 `tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
 world does, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back. *Not looked at* beside TF2.
 
-## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — OPEN
+## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — OPEN: fixed on `fix/b614-animation-rest` (2026-12-27), never compiled
+
+**Built**: `TauntCamera` holds the local player already, so it does to him what TF2 does at the same two places. `HandleTaunting` resets his scene gesture's slot, on each call while he is dead too, as TF2's does.
+`FinishTurningOff` sets `m_bForceAimYaw` through `PlayerAnimState.ForceAimYaw`, whichever way the camera came back: the taunt over, the match summary, or he himself gone.
+`SetUpViews` runs before `UpdateClientSideAnimations` (`cdll_client_int.cpp:2184`, `:2189`; `StepCamera` in `DemoHost`), so his feet turn in the frame the camera is back. SourceTV follows no player here, so nothing changes there.
+
+*Who sees it*: a watcher with a camera of his own in a point-of-view demo, as the recorder's taunt ends: the gesture stops, and he faces where he looks at once instead of when he next moves.
+
+*To check*: build; `ClientEntityPlayerConformanceTests.HandleTaunting_TheTauntOver_DropsTheSceneGestureAndTurnsTheFeetToTheEyes`, red with either line out; `TauntCameraConformanceTests` and `DemoHostCameraConformanceTests`, whose seek compares the
+camera and not his feet. Then `b1042_soldier_taunt_2fort_pov.dem` from a free camera as the taunt ends. TF2 has no such camera, so there is no picture of its own to set beside it.
+
+**The entry as filed**, whose "Neither is built" was so until then:
 
 *Read*: `HandleTaunting` ends with `ResetGestureSlot( GESTURE_SLOT_VCD )` (`c_tf_player.cpp:5729`), and `TurnOffTauntCam_Finish` sets `m_bForceAimYaw` (`:5657`), which turns the feet to the eyes in one step
 (`multiplayer_animstate.cpp:1716-1720`). Neither is built. In his own eyes nobody sees his body from that frame on, which is all TF2 can show; from a camera the watcher places in such a demo, which TF2 has not, the gesture could run on for a
