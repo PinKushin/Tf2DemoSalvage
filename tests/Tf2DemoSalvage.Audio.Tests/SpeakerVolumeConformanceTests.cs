@@ -209,7 +209,10 @@ public sealed class SpeakerVolumeConformanceTests
     /// are. A flare gun of 94 dB fired at 224 -528 -191.875 in `b1023pyrostv.dem` on `itemtest`, two speakers: from the open, then from the closed room, where
     /// all of its edges are behind the wall. The distance's gain, the wall's, the mix group's 0.72 and each ear's share, made whole as the engine makes them.
     /// </summary>
-    /// <remarks>TF2 of 2026-12-23, played live on 2026-12-27.</remarks>
+    /// <remarks>
+    /// TF2 of 2026-12-23, played live on 2026-12-27. Ours are the distance's gain, the pan and the rounding; how many edges are hidden, what each costs and
+    /// the 0.72 are given here, their own tests being `SoundObscurance`'s and the mixer's.
+    /// </remarks>
     [TestCase(0f, 0f, 0f, -28.41f, 0, 17, 177)]
     [TestCase(665.28f, -272.94f, -127.44f, 0f, 3, 12, 50)]
     [TestCase(716.14f, -272.94f, -138.54f, 0f, 3, 14, 49)]
@@ -224,7 +227,6 @@ public sealed class SpeakerVolumeConformanceTests
             shot, (x, y, z), (sine, -cosine, 0f), mono: 0f, ChannelTraits.None, headphones: false);
         float volume = SoundGain.AtDistance(94, distance) * walls * 0.72f * 255f;
 
-        TestContext.Out.WriteLine($"{volume * l:F3} {volume * r:F3}");
         (SpeakerVolume.Quantize(volume * l), SpeakerVolume.Quantize(volume * r)).ShouldBe((left, right));
     }
 
