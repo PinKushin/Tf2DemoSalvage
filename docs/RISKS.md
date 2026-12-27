@@ -47936,7 +47936,7 @@ world does, in any version. Found in B1042's review, since the taunt camera call
 HUD's `TfKillStreakEyes` (`KillStreakEyes.ColorsOf`, `ItemSchema.EyeGlow`). The effects go through `EffectDispatchFeed.Create` like the Eyelander's eye, and `BurstEffects.AddOwned` gives a held one its player's color each frame.
 
 **What still differs**: the first-person test is where the view is now, not where it was at the last update, as every effect of a player's is here. The secondary wearable is not asked: its equipped slot comes from the watcher's own inventory
-(`GetEquippedPositionForClass`), which is *read* for the HUD's copy and not again here. A seek replays an eye's last seconds in one color. Which player's think turns the bool first is by our list, not the engine's (*inferred* to be alike).
+(`GetEquippedPositionForClass`, `shared/econ/econ_item_view.h:321`, *read*: no slot without the item's inventory data, which no demo carries). A seek replays an eye's last seconds in one color. Which player's think turns the bool first is by our list, not the engine's (*inferred* to be alike).
 The robots' eyes in Mann vs. Machine (`UpdateMVMEyeGlowEffect`, `:10612-10660`, `bot_eye_glow`) are another effect and are not built.
 
 **To check**: `KillStreakEyesConformanceTests`, `EyeGlowConformanceTests`, `StepOver_AKillStreaksGlow_HasItsPlayersColorWhileHeHoldsIt`, and the HUD's `TfKillStreakEyesConformanceTests`, whose class lost its own tables; that a real recording's streak arrives as
