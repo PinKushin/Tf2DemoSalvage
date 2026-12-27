@@ -43855,6 +43855,9 @@ refraction view and read back by the water shader — `WriteWaterFogToAlpha` in 
 search's. The engine's consumers are the
 depth-feathered particles; porting one of them is what makes this entry matter.
 
+**Perhaps seen, 2026-12-27**: where a flame meets the pool of `koth_toxic`, TF2's fades out softly and is dimmer, and ours is bright up to a hard line at the water (`b1033water`, ticks 161 to 963). *Interpolated*: that this is the
+missing feathering. The flame's materials were not read for `$depthblend`.
+
 ## B780 — the face view target follows our pass order, once a frame, where the engine sets it at every draw of every view (2026-11-20) — OPEN
 
 Filed from B725 5d, which ported the mechanism: one render-context view target, set by each C_BaseFlex face with flex
@@ -51137,7 +51140,8 @@ Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Rul
 - the Phlogistinator: `drg_bison_idle` while it holds any rage, more often the more it has, ten times a second when full (`tf_weapon_flamethrower.cpp:2650-2684`).
 
 **Ported** as one piece, `ClientWeaponSparks`, stepped on the recorder's own tick base, as his commands run the think. *Ours*: the dice. The client draws them from streams everything else on it draws from too, so
-no demo says when a spark came; the times are the engine's ranges. *Not verified by looking yet.* Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
+no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
+arcs about a mount. The Bison sparks here with the Phlogistinator's effect and was not caught sparking in TF2; the Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
 ## B1071 — `cl_drawhud 0` seemed to leave parts of the HUD, and a demo's own `sv_cheats` was not heard (2026-12-26) — FIXED
 
@@ -51433,16 +51437,17 @@ does not explain the flame's larger area: no shipped particle system uses any of
   (`:2133-2142`, `:2170-2176`; `ClientEntityList.RecalculateHolidays`). So a flamethrower made after the round began burns plain for others until the next, there too, and so does one that
   went out of sight and came back: the kept entity takes its baseline again, which names the flag (`CL_CopyNewEntity`, B895).
   *Measured* on TF2's own playback, 2026-12-27 (`b1033holiday2`, recorded for it, local): the event is read before a `tf_forced_holiday` that came in the same packet, so the flame stays plain (tick 850) until the next
-  event (green at 1400). Where the recorder typed it himself the two differ: B901.
+  event (green at 1400). *Seen*: ours is plain and green at the same ticks. Where the recorder typed it himself the two differ: B901.
   *Measured* on a recording made for it: the server sends the flag to the gun's holder alone, but the baseline of every flamethrower has it at 0, so it is written only when an update names it. Tests:
   `RecalculateHolidays_AnothersSpell_IsTheHolidaysAndHisItems`, `RunFrame_AHolidayEvent_WorksTheFlamethrowersOutAgain`,
-  `Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt`. *Not seen in a demo yet*;
+  `Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt`, `Apply_AFlamethrowerBackInSight_HasTheSpellOfItsBaseline`;
 - ~~a flame's point does not go out in a brush entity's water (`func_water_analog`), only in the map's own~~: **fixed 2026-12-27** (`BrushWater`). *Disassembled*
   (engine.dll of 2026-10-05, `0x18018fd80`, `0x1801925c0`): `GetPointContents` asks the world, then the entities with `FSOLID_VOLUME_CONTENTS`. A world current is water in
   place of the world's contents, not beside them (`0x18018fdb7` tests `0xfc0000`, `0x18018fdbe` moves 0x20 over them), and an entity's own come back as they are. *Read here*: the maps `koth_toxic`, `pd_farmageddon` and
   `pl_patagonia` name such water. *Measured* on live TF2, 2026-12-27, `koth_toxic` alone: its pools are sent as a `CBaseEntity` with solid flags of 32 and are not dormant.
   A bullet's splash, a rocket's trail and the recorder's own swimming asked the world alone as well, and have it now too. Each asks as it needs it, of the client whose entities it is handed, so a checkpoint's
-  copy asks its own. Tests: `BrushWaterConformanceTests`. Who still asks no water at all: B1074;
+  copy asks its own. Tests: `BrushWaterConformanceTests`. *Seen* beside TF2 at a pool of `koth_toxic` (`b1033water`, local, ticks 161, 249, 862 and 963): a flame turned into it ends where TF2's does. The edge differs:
+  B781. The splash, the trail and the swimming were not looked at. Who still asks no water at all: B1074;
 - the recorder's minigun changes its sound as the frame's data arrives, where his TF2 begins the wind-up and wind-down in prediction (`WeaponSoundUpdate`, `tf_weapon_minigun.cpp:768`, `:868`). *Read again
   2026-12-27*: those two are its only calls there, and the prediction here refuses both (the minigun's part of B862), so it is that refusal's and goes with it.
 
