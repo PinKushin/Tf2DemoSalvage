@@ -37455,7 +37455,7 @@ run-to-run swing.
 
 **Owner-visible:** taunting and talking players' faces now move — a laughing soldier opens his mouth.
 
-## B514 — outdoors the frame is 25-35% darker than TF2; indoors it matches — OPEN, gated parts merge (D278) 2026-10-09: level geometry with HDR off FIXED 2026-12-27; with HDR on it matches in the two places looked at; a chain-link fence is left
+## B514 — outdoors the frame is 25-35% darker than TF2; indoors it matches — OPEN, gated parts merge (D278) 2026-10-09: level geometry with HDR off FIXED 2026-12-27; with HDR on it matches in the two places looked at; far grass is left
 
 **2026-12-27 (`fix/b514-brightness`): with HDR off every lightmapped surface was drawn as with HDR on, a third too dark.** The watcher's TF2 has `mat_hdr_level 0` and the viewer takes it from the same config, so this is
 the picture he sees on both sides. It is not the exposure: with HDR off neither side has one.
@@ -37490,7 +37490,13 @@ Linear light of ours over TF2's, the median tile of a 16 by 9 grid without its t
 **A wrong turn of a few hours, kept**: against TF2 on Direct3D 9 the containers, the dome and the trees outdoors were 4 to 23 percent too bright, and the supply room's pipes 11. That is this PC's NVIDIA driver, which adds ambient occlusion to TF2 (its setting read, 1); with
 `-vulkan` they are gone outdoors. The pipes were not looked at again.
 
-*Left*: outdoors three tiles where a wall is seen through a chain-link fence are 18 to 33 percent darker than TF2's, HDR on or off. *Not known*: why; how a fence's alpha is tested far away is the first suspect.
+**And one of an hour, with the other renderer, kept**: against TF2 on Vulkan a wall behind a chain-link fence outdoors was 18 to 33 percent too dark, and beta.75's notes said so. It is not. *Measured*, which pixels are wire, in a box of 1,050 at 985,295: TF2 on Direct3D 9 399, ours 387, 375 of them
+the same ones; TF2 on Vulkan 130. **TF2 on Vulkan samples a far texture coarser than TF2 on Direct3D 9 does, and ours is the Direct3D 9 one's.** So light is compared on Vulkan and a far or cut-out texture on Direct3D 9; B680 was measured on Vulkan and is probably this. *Not known*: why it is coarser.
+
+**Cut-out materials that name no reference are cut at 0.7** (`fix/b514-models`, *read in disassembly*, `WorldRenderer.AlphaCutoff`): it was 0.5, a guess. 250 of the 281 shipped materials with `$alphatest` name none, nearly all leaves, grass and trees; the chain link names 0.25. *Tested*:
+`AlphaTestReferenceRenderTests`. *Not looked at beside TF2 yet.*
+
+*Left*: far grass and flowers are drawn outdoors at -526 -422 575 0 15, at the foot of the rocks and of the fence, where TF2 draws none on either renderer.
 
 *Measured by the golden comparison (B161, findings 76), f12, HDR on both sides.* Mean world colour TF2 → ours: indoor
 45000 102 96 85 → 106 102 93 and 75000 88 89 82 → 85 84 78 (agree); outdoor 60000 109 104 104 → 73 69 73, 91000
