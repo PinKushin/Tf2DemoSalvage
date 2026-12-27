@@ -122,12 +122,18 @@ public sealed class DemoHostConformanceTests
             {
                 commands.Add(Said(command, "dsp_mix_max \"0.9\""));
             }
+
+            // No limit, so the place stays where one was set.
+            if (command.Type == DemoCommandType.Packet && command.Tick == 70)
+            {
+                commands.Add(Said(command, "dsp_volume \"0.5\""));
+            }
         }
 
         using DemoHost host = new(commands, SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false));
         host.ReadToEnd();
 
-        host.RoomConVars.ShouldBe(new RecordedRoomConVars { MixMin = 0.3f, MixMax = 0.9f }, "the control: both were read");
+        host.RoomConVars.ShouldBe(new RecordedRoomConVars { MixMin = 0.3f, MixMax = 0.9f, Volume = 0.5f }, "the control: all three were read");
         (RecordedRoomConVars values, (float X, float Y, float Z) from) = host.RoomSet.ShouldNotBeNull();
         values.ShouldBe(new RecordedRoomConVars { MixMax = 0.9f });
         from.X.ShouldBeInRange(220f, 250f);

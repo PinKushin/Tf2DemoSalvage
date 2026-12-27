@@ -51558,7 +51558,8 @@ The other way round, a voice already speaking as `snd_mix_async` goes from 0 to 
 ## B1057 — with the sound device gone, every block counts as a gap and each frame says so in the log (2026-12-26) — OPEN
 
 *Read* (B1020 review 4), not tried: a source on a device that was unplugged stands still, so each block queued to it finds it silent, is counted as a gap and starts it again. The viewer stays silent until it is opened again, as every version has. *Not established*: whether
-OpenAL moves to the new default device by itself, and what TF2 does.
+OpenAL moves to the new default device by itself, and what TF2 does. By arithmetic (review 6), a second thing the count takes for sound: the echo's `>> 12` rounds down, so a negative tail stays at one part in 32,768 until
+the next clear, and a queue run dry in that silence counts as a gap. Nobody can hear either, and it can only make the count too high.
 
 ## B1053 — the echo of a shot in a closed room is 0.3 dB quieter than TF2's (2026-12-26) — OPEN
 

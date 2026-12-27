@@ -1471,7 +1471,7 @@ public sealed partial class DemoHost : IDisposable
     public RecordedRoomConVars RoomConVars { get; private set; }
 
     /// <summary>
-    /// Those of them set after the demo's opening, and where the recorder's view was as the last was: in that room they stand over the room's own, and a
+    /// The limits among them set after the demo's opening, and where the recorder's view was as the last was: in that room they stand over the room's own, and a
     /// change of room sets its own over them. Null where there are none.
     /// </summary>
     /// <remarks>ponytail: one place for them all, and coming back to that room counts as never having left. Few demos set one again after their opening.</remarks>
@@ -1493,11 +1493,10 @@ public sealed partial class DemoHost : IDisposable
 
         if (command.Type == DemoCommandType.ConsoleCmd)
         {
-            RecordedRoomConVars was = RoomConVars;
-            RoomConVars = was.After(command.Payload.Span);
+            RoomConVars = RoomConVars.After(command.Payload.Span);
 
-            // One set once he is there to see: those of the demo's opening are set before any packet, and the first room measured sets its own over them.
-            if (RoomConVars != was && _viewsRead.Count > 0)
+            // A limit set once he is there to see: those of the demo's opening are set before any packet, and the first room measured sets its own over them.
+            if (default(RecordedRoomConVars).After(command.Payload.Span).HasLimit && _viewsRead.Count > 0)
             {
                 RoomSet = ((RoomSet?.Values ?? default).After(command.Payload.Span), _viewsRead.Peek().Origin);
             }

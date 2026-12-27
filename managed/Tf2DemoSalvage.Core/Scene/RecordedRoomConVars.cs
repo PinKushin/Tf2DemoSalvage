@@ -44,6 +44,9 @@ public readonly record struct RecordedRoomConVars
     /// <summary>`dsp_volume`.</summary>
     public float? Volume { get; init; }
 
+    /// <summary>Whether one of the four limits is among them, which a room sets too.</summary>
+    public bool HasLimit => (MixMin ?? MixMax ?? DecibelsMin ?? MixDrop) is not null;
+
     /// <summary>These after one recorded command.</summary>
     /// <param name="command">Its text, such as <c>dsp_mix_min "0.3"</c>.</param>
     /// <returns>These with that one set, or as they were for any other command.</returns>

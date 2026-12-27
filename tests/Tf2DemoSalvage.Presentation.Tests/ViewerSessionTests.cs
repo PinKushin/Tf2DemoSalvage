@@ -4137,6 +4137,9 @@ public sealed class ViewerSessionTests
         commands.Insert(
             commands.FindIndex(static command => command.Type == DemoCommandType.SyncTick),
             new DemoCommand(DemoCommandType.ConsoleCmd, 0, "dsp_mix_max \"0.9\"\0"u8.ToArray()));
+        commands.Insert(
+            commands.FindIndex(static command => command.Type == DemoCommandType.Packet && command.Tick >= 30),
+            new DemoCommand(DemoCommandType.ConsoleCmd, 30, "dsp_db_min \"70\"\0"u8.ToArray()));
         byte[] synced = DemoWriter.Write(DemoHeader.Parse(unsynced.AsSpan(0, DemoHeader.SizeBytes)), commands);
         string demo = await WriteDemoBesideTheMap("frozen", synced, 90).ConfigureAwait(false);
         (await rig.Session.Presenter.LoadDemoAsync(demo).ConfigureAwait(false)).Loaded.ShouldBeTrue();
@@ -4216,6 +4219,8 @@ public sealed class ViewerSessionTests
         host.HostTime.ShouldBeGreaterThan(0f);
         sink.Mixer.ShouldNotBeNull().HostTime.ShouldBe(host.HostTime);
         room.HostTime.ShouldBe(host.HostTime);
+        host.RoomSet.ShouldNotBeNull("the control: a limit was set at tick 30").Values.DecibelsMin.ShouldBe(70f);
+        room.Set.ShouldBe(host.RoomSet);
         sink.Mixer.DuckingOff.ShouldBe(duckingOff, "snd_disable_mixer_duck");
     }
 
