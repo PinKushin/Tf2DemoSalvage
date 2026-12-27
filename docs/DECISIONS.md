@@ -9053,6 +9053,8 @@ Related: D172, D179.
 
 ## D181 — every corpse is simulated once, in the background, straight through; a seek is a lookup (2026-09-18)
 
+**Reversed by D305 (2026-12-26).**
+
 **Provenance: picked from offered options** (D183) — and all three missed that the corpse fade bounds a seek; see D183.
 
 **Supersedes D179's backward-seek replay** (its one-environment rule stands). Offered three ways to make a seek instant — precompute
@@ -11529,8 +11531,7 @@ at run time; keeping the corpse but skipping its simulation (posed at death, no 
 wearable gibs, which the same branch drops (`:1233-1265`). No reason was given.
 
 **Why it follows.** Parity never removes a feature (D246), and the owner keeps this one, so it is listed in
-`docs/ABOVE-VALVE.md`, held by `CorpsePhysicsWiringTests.Instances_ACorpseBornInsideAJumpsSkip_IsSimulatedFromItsDeathAtTheLanding`
-(red when a corpse born before the landing gets no simulation). B710 closes as kept. The landing's 360 ms stays in B708's open
+`docs/ABOVE-VALVE.md` with the test that holds it. Since D305 a jump lands by playing on from a snapshot, so a death on the way is simulated as it is in play. B710 closes as kept. The landing's 360 ms stays in B708's open
 landing frame.
 
 ## D251 — the main view collates over its pruned list, and B711's rest is done too (2026-11-08)
@@ -12722,6 +12723,43 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
   a picture, a sound or a feature that got worse still blocks. No figure was given for *massive*.
 - Speed is still worth fixing as it is found, before the release where it is cheap.
 
+## D304 — our own mixer paints every sound, and OpenAL only plays what it painted (2026-12-26)
+
+Written on B1020's branch, `fix/b1020-room-echo`, which is not merged yet. Its entry takes this one's place.
+
+## D305 — the client's physics is part of the client, and a snapshot copies it: no corpse record, no replay (2026-12-26)
+
+**The lead's direction for B1037, not the owner's words:** *"TF2's client has one physics environment; so should ours … then put them in one
+world."* It follows from D283, state lives where Valve keeps it, and D270, a seek lands on what the playthrough had.
+
+**Reverses D181** (every corpse simulated once in the background, and a seek reads the record), which was *picked from offered options* and marked in question by
+D183, **and D179's backward-seek replay**. D179's one environment for every corpse stands, and now holds a map's loose props too (`ClientPhysics`).
+
+**What changed the answer:** both decisions took it that an environment cannot be copied. It can. The copier goes into each object in turn, a map's shapes are
+shared, and a copy's own delegates call the copy (finding 126). A record made ahead also cannot know a prop that this playback's shots have
+moved, so with loose props it would have been wrong and not only slow.
+
+**What it costs:** with no dead 1.4 MB a snapshot on `cp_snakewater_final1` and 5.6 MB on `cppl_gavle`, the map with the most props, and 4.1 MB on granary with 25 dead, beside about 7 MB for the rest of a
+client (*measured*, `docs/measurements/2026-12-26-one-physics-environment.md` and `2026-12-26-loose-props-heap-and-frame.md`). It first put a match's snapshots 17 seconds apart in place of 10; since the
+copier stopped boxing it was 11.5. Since a snapshot keeps only what changed since a whole one (B1064), it adds a few hundred kilobytes to one that holds a part, and 5 MB to each of the few whole ones: on `cppl_gavle` 1.1 MB
+in the mean. All but the whole ones are smaller than before it.
+The spacing of snapshots takes it into account by itself (D283 Q6). **What it gives back:** the background pass, 53 seconds of a core
+after an f12 load (D181), and the fallback for a seek past what it had reached.
+
+## D306 — worktrees clean up after themselves (2026-12-26)
+
+**Owner-voiced**, passed on by another assistant of theirs after it measured the disk: *"tell it [to] clean itself up and make sure they start cleaning
+themselves up, especially if they are working on c"*. C: had 6.5 GB left of 931. This repository had 204 worktrees, 170 of them on C:, and theirs held 120 GB of
+`bin` and `obj`.
+
+**In force:**
+- `build/clean-worktrees.ps1` takes the build output of a worktree nothing was built, tested or committed in for a day, and the whole worktree once it has been still for three days, its
+  commit is in `main` and it holds nothing uncommitted, untracked or unknown. The gate starts it, so nobody has to remember. It touches no branch and none of T3's own, takes the link to the
+  shared demos off before it removes a worktree, and never removes one whose demos are a real folder. One kept on purpose is locked: `git worktree lock`.
+- Whoever makes a worktree ends it when the work is merged or dropped: build output first, then the worktree under the same checks.
+- A new worktree goes on `F:` (`git worktree add F:/wt-<name>`), and large output on `F:` or `D:`. The harness's own agent worktrees follow the main checkout, which is on C:; moving that is
+  a change of its own, put to the owner and not done.
+
 ## D303 — an old demo's lost models: today's by default, and a user's own old TF2 folder if they ask for it (2026-12-26)
 
 **The question.** An old demo names models today's TF2 no longer has, and each is drawn as the red ERROR sign (B1041).
@@ -12800,6 +12838,9 @@ integrates this"*. The lead put the order below to them as a question; the answe
    picture: the game's sounds, hitsounds, voice chat, the announcer, the map's ambience. The mixed sound stays in the AVI as it is. Added 2026-12-26, when the owner asked
    whether sound inside the AVI makes *"it harder to level sounds"*. It does not, since an editor splits the file into a picture track and a sound track; but one mixed track cannot be
    leveled by kind, in TF2's export either. The lead offered the tracks; the owner: *"yes"*. Above Valve: TF2 mixes one.
+   **What an editor who uses SparklyFX asks for** (2026-12-26, in this project's Discord): surface normals, depth as colors, and the effects apart from the rest: particles, a sentry's
+   bullets, ejected shells, tall grass (detail props), the trails of the demoman's charge and of the Bonk, the dispenser's screen. A list to build from, not yet an order from the owner. They also say that curing *"the
+   player stutter"* would please most editors; which stutter is not known, and they have not been asked yet.
 5. Motion blur and smooth cameras.
 
 **What SparklyFX and ReShade do is built here, not hooked in** (2026-12-26). Asked whether such a program could be loaded into the viewer, the owner:

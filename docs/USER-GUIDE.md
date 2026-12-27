@@ -83,6 +83,8 @@ screenshot taken seconds later is the same picture.
 
 **A point-of-view (POV) demo has no free camera and no third-person view.** You always see what the recorder
 saw: first person while they were alive, and whatever they were watching while they were dead or spectating.
+While they taunt, are stunned, have lost the round or are under a Halloween spell the view slides out behind them, as in
+TF2; `tf_taunt_first_person 1` keeps it in their eyes.
 `--spectate` is ignored on a POV demo. The viewer does this on purpose, as TF2 does (`docs/DECISIONS.md` D128).
 A SourceTV demo keeps the free camera. So does a demo recorded by a player watching through a SourceTV relay (the PC
 Gamer 2008 tournament demos): TF2 plays it as SourceTV, because the server info says so, and so does the viewer.

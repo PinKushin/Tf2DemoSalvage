@@ -51,6 +51,27 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
     /// <summary>`TF_COND_TAUNTING` (`tf_shareddefs.h:697`).</summary>
     public const int Taunting = 7;
 
+    /// <summary>`TF_COND_PHASE` (`tf_shareddefs.h:704`), Bonk! Atomic Punch.</summary>
+    public const int Phase = 14;
+
+    /// <summary>`TF_COND_HALLOWEEN_BOMB_HEAD` (`tf_shareddefs.h:743`).</summary>
+    public const int HalloweenBombHead = 53;
+
+    /// <summary>`TF_COND_HALLOWEEN_THRILLER` (`tf_shareddefs.h:744`), the forced dance.</summary>
+    public const int HalloweenThriller = 54;
+
+    /// <summary>`TF_COND_HALLOWEEN_GIANT` (`tf_shareddefs.h:764`).</summary>
+    public const int HalloweenGiant = 74;
+
+    /// <summary>`TF_COND_HALLOWEEN_TINY` (`tf_shareddefs.h:765`).</summary>
+    public const int HalloweenTiny = 75;
+
+    /// <summary>`TF_COND_MELEE_ONLY` (`tf_shareddefs.h:775`).</summary>
+    public const int MeleeOnly = 85;
+
+    /// <summary>`TF_COND_SWIMMING_CURSE` (`tf_shareddefs.h:776`).</summary>
+    public const int SwimmingCurse = 86;
+
     /// <summary>`TF_COND_HALLOWEEN_KART` (`tf_shareddefs.h:772`).</summary>
     public const int HalloweenKart = 82;
 

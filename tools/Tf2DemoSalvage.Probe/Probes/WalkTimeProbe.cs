@@ -5,6 +5,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
@@ -23,7 +25,7 @@ public sealed class WalkTimeProbe : IProbe
     public string Name => "walk-time";
 
     /// <inheritdoc/>
-    public string Summary => "seconds D284's walk ahead takes to play a whole demo, its ticks, and the HUD carry's share, or what one snapshot at a tick costs: walk-time <demo> [tick]";
+    public string Summary => "seconds D284's walk ahead takes to play a whole demo, its ticks, and the HUD carry's share, or what one snapshot at a tick costs: walk-time <demo> [tick] [physics, with the map's]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -31,11 +33,13 @@ public sealed class WalkTimeProbe : IProbe
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(arguments);
 
+        bool simulates = arguments.Count > 0 && arguments[^1] == "physics";
+        arguments = simulates ? [.. arguments.SkipLast(1)] : arguments;
         int? from = arguments.Count > 1 && int.TryParse(arguments[1], CultureInfo.InvariantCulture, out int tick) ? tick : null;
 
         if (arguments.Count == 0 || (arguments.Count > 1 && from is null) || DemoCorpus.Find(arguments[0], output) is not { } path)
         {
-            output.WriteLine("walk-time <demo> [tick]");
+            output.WriteLine("walk-time <demo> [tick] [physics]");
             return;
         }
 
@@ -46,12 +50,19 @@ public sealed class WalkTimeProbe : IProbe
 
         TimeSpan heard = TimeSpan.Zero;
         int frames = 0;
+        ClientPhysicsLevel? level = null;
+        if (simulates && ProbeInstall.Map(header.MapName) is { } mapPath)
+        {
+            byte[] map = File.ReadAllBytes(mapPath);
+            level = ClientPhysicsLevel.Of(
+                map, IvpMapWorld.CollideOf(map, game, NullLogger.Instance), game.Archives.Read, game.Surfaces, conVar: null, NullLogger.Instance);
+        }
 
         using DemoPlayback playback = new(
             DemoCommandReader.ReadFile(path),
             (ushort)header.NetworkProtocol,
             ProbeInstall.Interp(),
-            _ => new ClientEntityList(_ => false, facts.FactsOf),
+            _ => new ClientEntityList(_ => false, facts.FactsOf) { Physics = simulates ? new ClientPhysics(() => level) : null },
             SnapshotSpacing.ForMachine(header.PlaybackTimeSeconds),
             hud: () => new TimedHud(new HudCarry(() => game.Weapons.Items), took =>
             {
@@ -65,6 +76,7 @@ public sealed class WalkTimeProbe : IProbe
             return;
         }
 
+        long heldBefore = Held();
         (TimeSpan pausedBefore, long allocatedBefore) = (GC.GetTotalPauseDuration(), GC.GetTotalAllocatedBytes());
         Stopwatch walked = Stopwatch.StartNew();
         playback.WalkAhead().Wait();
@@ -76,6 +88,15 @@ public sealed class WalkTimeProbe : IProbe
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
             $"  collections paused {(GC.GetTotalPauseDuration() - pausedBefore).TotalSeconds:F1} s; {(GC.GetTotalAllocatedBytes() - allocatedBefore) / 1073741824d:F1} GB allocated, {GC.GetTotalMemory(false) / 1048576d:F0} MB held; snapshots {playback.SnapshotSeconds:F1} s apart at the end"));
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  {playback.WalkSnapshots} snapshots; after a full collection the walk keeps {(Held() - heldBefore) / 1e6:F0} MB more than before it{(level is null ? string.Empty : $", with {level.Spawns.Length} loose props")}"));
+        GC.KeepAlive(level);
+
+        // The rule keeps production from forcing a collection; what is kept is this probe's answer.
+#pragma warning disable S1215
+        static long Held() => GC.GetTotalMemory(forceFullCollection: true);
+#pragma warning restore S1215
     }
 
     /// <summary>What one snapshot at a tick costs: its time over forty, its bytes, and the types that hold them.</summary>
@@ -118,7 +139,33 @@ public sealed class WalkTimeProbe : IProbe
         allocated /= 40;
         Dictionary<Type, long> byType = [];
         HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
-        long bytes = StateCopy.Footprint(host.Checkpoint(), host.Shared(), seen, byType);
+        // Against the one before it, five seconds on: what each more of them keeps (B1064).
+        long before5 = host.Checkpoint().Footprint(seen);
+        for (double played = 0; played < 5; played += host.IntervalPerTick)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        seen.TrimExcess();
+        HashSet<object> earlier = new(seen, ReferenceEqualityComparer.Instance);
+        long bytes = host.Checkpoint().Footprint(seen, byType);
+        seen.ExceptWith(earlier);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"the snapshot before it, with the whole one it is taken against: {before5 / 1048576d:F1} MB"));
+
+        // What a seek waits for as it lands, on the thread that draws.
+        DemoHost kept = host.Checkpoint();
+        List<double> landings = [];
+        for (int run = 0; run < 20; run++)
+        {
+            Stopwatch landing = Stopwatch.StartNew();
+            using DemoHost resumed = DemoHost.FromCheckpoint(kept);
+            landings.Add(landing.Elapsed.TotalMilliseconds);
+        }
+
+        landings.Sort();
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"resumed from one, twenty times: {landings[10]:F1} ms in the middle, {landings[0]:F1} at best, {landings[^1]:F1} at worst"));
 
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,

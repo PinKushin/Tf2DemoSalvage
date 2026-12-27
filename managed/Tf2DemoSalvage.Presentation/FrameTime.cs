@@ -58,7 +58,8 @@ public sealed class FrameTime
     /// <returns>Seconds: the value, or its inverse above one; null at zero and below, which is real time.</returns>
     public static double? StepOf(float hostFramerate) => hostFramerate switch
     {
-        > 1f => 1d / hostFramerate,
+        // Divided as a float (`divss`, `0x1801a403f` in engine.dll of 2026-12-23), so that the clock and the host's float frame time are one number.
+        > 1f => 1f / hostFramerate,
         > 0f => hostFramerate,
         _ => null,
     };

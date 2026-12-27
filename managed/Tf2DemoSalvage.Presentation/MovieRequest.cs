@@ -138,5 +138,10 @@ public sealed record MovieRequest(string Name, MovieFiles Files)
     /// <param name="hostFramerate">The cvar's value.</param>
     /// <returns>The rate.</returns>
     /// <remarks>By the frame's length, which is what `host_framerate` sets: 0.5 is a frame each half second, two a second.</remarks>
-    public static double FrameRate(float hostFramerate) => FrameTime.StepOf(hostFramerate) is { } seconds ? 1d / seconds : 30d;
+    public static double FrameRate(float hostFramerate) => hostFramerate switch
+    {
+        > 1f => hostFramerate,
+        > 0f => 1d / hostFramerate,
+        _ => 30d,
+    };
 }

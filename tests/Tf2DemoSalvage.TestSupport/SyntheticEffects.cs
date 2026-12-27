@@ -53,6 +53,10 @@ internal static class SyntheticEffects
             Float("m_vecOrigin[0]"), Float("m_vecOrigin[1]"), Float("m_vecOrigin[2]"), Vector("m_vecNormal"),
             Int("m_iWeaponID"), Int("entindex"), Int("m_iCustomParticleIndex"),
         ])),
+        ("CTEExplosion", new SendTable("DT_TEExplosion", NeedsDecoder: true,
+        [
+            Float("m_vecOrigin[0]"), Float("m_vecOrigin[1]"), Float("m_vecOrigin[2]"), Int("m_nRadius"), Int("m_nMagnitude"),
+        ])),
         ("CTETFBlood", new SendTable("DT_TETFBlood", NeedsDecoder: true,
         [
             Float("m_vecOrigin[0]"), Float("m_vecOrigin[1]"), Float("m_vecOrigin[2]"), Vector("m_vecNormal"),
@@ -180,7 +184,8 @@ internal static class SyntheticEffects
                 [Table("m_iPlayerClass", "m_iPlayerClass"), Table("m_iMaxHealth", "m_iMaxHealth")]),
             new("DT_TFGameRules", NeedsDecoder: true, [Int("m_bPlayingMannVsMachine"), Int("m_bTruceActive")]),
             new("DT_TFPlayerShared", NeedsDecoder: true, [Int("m_nPlayerCond"), Int("m_nDisguiseClass"), Int("m_nDisguiseTeam")]),
-            new("DT_TFRagdoll", NeedsDecoder: true, [Int("m_iClass"), Int("m_iTeam"), Int("m_iPlayerIndex")]),
+            new("DT_TFRagdoll", NeedsDecoder: true,
+                [Int("m_iClass"), Int("m_iTeam"), Int("m_iPlayerIndex"), Vector("m_vecRagdollOrigin"), Vector("m_vecRagdollVelocity"), Int("m_bGib")]),
             new("DT_TFGameRulesProxy", NeedsDecoder: true, [Table("tf_gamerules_data", "DT_TFGameRules")]),
             new("DT_BaseDoor", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin")]),
             new("DT_CollisionProperty", NeedsDecoder: true,
@@ -292,6 +297,19 @@ internal static class SyntheticEffects
         }
 
         return host;
+    }
+
+    /// <summary>A demo of <see cref="Demo"/>'s whose server says more in its signon.</summary>
+    /// <param name="demo">The demo's bytes.</param>
+    /// <param name="signon">What it says, after its string tables.</param>
+    /// <returns>The demo's bytes.</returns>
+    public static byte[] Saying(byte[] demo, params INetMessage[] signon)
+    {
+        ArgumentNullException.ThrowIfNull(demo);
+
+        List<DemoCommand> read = [.. DemoCommandReader.Read(demo.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        read.Insert(1, SyntheticDemo.PacketAfter(ServerInfo(Schema().ServerClasses.Count, sourceTv: false), 0, signon));
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. read]);
     }
 
     /// <summary>A demo with an empty packet at every tick its own packets leave out, up to its last.</summary>

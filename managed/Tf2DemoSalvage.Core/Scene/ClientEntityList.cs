@@ -185,6 +185,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public IClientFrameStep? ClientTempModels { get; init; }
 
     /// <summary>
+    /// The client's physics, `physenv`: its corpses and gibs, and the props a map leaves to each client (B1037). Copied with the list; null keeps none.
+    /// </summary>
+    public IClientFrameStep? Physics { get; init; }
+
+    /// <summary>
     /// The install's model facts as the client has them loaded: what the attribute provision and vision step reads (D283
     /// group G). Asked, not held, since the install can arrive after the demo; null before one.
     /// </summary>
@@ -232,6 +237,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>`cl.viewangles` (engine.dll `0x18053f4e4`), what `engine->GetViewAngles` answers: set by <see cref="SetView"/> and <see cref="SetEngineViewAngles"/>.</summary>
     private (float Pitch, float Yaw, float Roll) _engineViewAngles;
+
+    /// <summary>`engine->GetViewAngles`.</summary>
+    internal (float Pitch, float Yaw, float Roll) EngineViewAngles => _engineViewAngles;
 
     /// <summary>
     /// `CPrediction::SetViewOrigin` and `SetViewAngles` (`prediction.cpp:1837-1847`, `:1870-1878`), which
@@ -642,7 +650,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
 
             // `C_TFPlayer::OnDataChanged`, after the base, on an update that is not the creation (`c_tf_player.cpp:4455-4458`).
-            if (!created && entity.IsPlayer && entity.PrevTauntItem != (entity.ActiveTauntSlot, entity.TauntItemDefIndex))
+            if (entity.IsPlayer && entity.TauntItemChanged)
             {
                 UpdateTauntItem(entity);
             }
@@ -943,15 +951,35 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="player">The player whose taunt item changed.</param>
     private void UpdateTauntItem(ClientEntity player)
     {
-        const int LoadoutPositionInvalid = -1;
-        const int InvalidItemDefIndex = 65535;
-
-        if (player.ActiveTauntSlot == LoadoutPositionInvalid && player.TauntItemDefIndex != InvalidItemDefIndex)
+        if (ParsedTauntItem(player) is { } item)
         {
-            int raw = ItemDefinitionAttribute?.Invoke(player.TauntItemDefIndex, "taunt turn acceleration time") ?? 0;
+            int raw = ItemDefinitionAttribute?.Invoke(item, "taunt turn acceleration time") ?? 0;
             player.TauntTurnAccelerationTime = BitConverter.Int32BitsToSingle(raw);
         }
     }
+
+    /// <summary>The taunt item whose data `UpdateTauntItem` parses, by its definition; null for none a demo can name.</summary>
+    internal static int? ParsedTauntItem(ClientEntity player)
+    {
+        const int LoadoutPositionInvalid = -1;
+        const int InvalidItemDefIndex = 65535;
+
+        return player.ActiveTauntSlot == LoadoutPositionInvalid && player.TauntItemDefIndex != InvalidItemDefIndex
+            ? player.TauntItemDefIndex
+            : null;
+    }
+
+    /// <summary>A taunt item's `camera_dist` and `camera_dist_up` (`tf_item_schema.cpp:860-867`), each 0 where it names none; null for no items.</summary>
+    public Func<int, (float Back, float Up)>? ItemTauntCamera { get; init; }
+
+    /// <summary>What the taunt camera is kept out of on a host (B1042): asked only in a frame whose camera is out. Null for no map.</summary>
+    public Func<DemoHost, TauntCameraTrace?>? CameraTrace { get; init; }
+
+    /// <summary>
+    /// How many times this frame's HUD calls the local player's `CalcView` as it paints: once for each flag arrow
+    /// (`CTFArrowPanel::GetAngleRotation`, `tf_hud_flagstatus.cpp:167-180`). Null for none.
+    /// </summary>
+    public Func<DemoHost, int>? PaintedCalcViews { get; init; }
 
     /// <summary>
     /// `CClientThinkList::PerformThinkFunctions`, from `SimulateEntities` before any `Simulate` (`cdll_client_int.cpp:2005`):

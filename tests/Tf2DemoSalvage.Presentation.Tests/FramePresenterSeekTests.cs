@@ -143,7 +143,7 @@ public sealed class FramePresenterSeekTests
         public List<double> Shown { get; } = [];
 
         /// <summary>What was held still each time the window was asked to show a tick.</summary>
-        public List<(bool Corpses, bool EntitiesOnly)> Held { get; } = [];
+        public List<bool> Held { get; } = [];
 
         /// <summary>Called each time the window is asked to show a tick, for a test that reads the presenter there.</summary>
         public Action? InShow { get; set; }
@@ -174,7 +174,7 @@ public sealed class FramePresenterSeekTests
 
                     InFlight.Add(Queue?.InFlight ?? false);
                     Shown.Add(shown);
-                    Held.Add((Models.HoldsCorpses, Moment.EntitiesOnly));
+                    Held.Add(Moment.EntitiesOnly);
                     InShow?.Invoke();
 
                     return Frame(shown, demoFrameSeconds);
@@ -270,13 +270,12 @@ public sealed class FramePresenterSeekTests
         seek.Frames.SkipsAcrossFrames = true;
         seek.Show(500d);
         seek.Step();
-        seek.Models.HoldsCorpses.ShouldBeTrue("the control: the pre-roll holds them");
+        seek.Frames.Skipping.ShouldBeTrue("the control: under way");
 
         seek.Frames.DropSkip();
 
         seek.Frames.Skipping.ShouldBeFalse();
         seek.Render.Count(FramePresenter.RewindRebuiltLine).ShouldBe(0);
-        seek.Models.HoldsCorpses.ShouldBeFalse();
         seek.Step().ShouldBeFalse("nothing is left to step");
     }
 
@@ -306,10 +305,10 @@ public sealed class FramePresenterSeekTests
 
     /// <remarks>
     /// The frame drawn between pre-roll batches shows nothing of its own (B876 review 8, item 3: it showed the tick posed last,
-    /// whose pose advanced what only a bone setup advances), and corpses stay held until the landing (B708).
+    /// whose pose advanced what only a bone setup advances).
     /// </remarks>
     [Test]
-    public void StepSkip_TheFrameBetweenBatches_ShowsNothingWithCorpsesHeld()
+    public void StepSkip_TheFrameBetweenBatches_ShowsNothing()
     {
         Seeking seek = new();
 
@@ -327,12 +326,10 @@ public sealed class FramePresenterSeekTests
         seek.Shown.ShouldBe(
             [.. Enumerable.Range(500 - FramePresenter.PreRollTicks, seek.Shown.Count).Select(static tick => (double)tick)],
             "the batch's ticks, and the frame shows nothing of its own");
-        seek.Models.HoldsCorpses.ShouldBeTrue("held for the pose that follows it in the camera stage");
 
         seek.Frames.FinishSkip();
 
-        seek.Models.HoldsCorpses.ShouldBeFalse("released at the landing");
-        seek.Held[^1].ShouldBe((false, false));
+        seek.Held[^1].ShouldBeFalse();
     }
 
     /// <summary>
@@ -504,10 +501,10 @@ public sealed class FramePresenterSeekTests
 
         // A paused seek's window ends on its target, the played frame before the paused landing (review 7 C).
         preRoll.ShouldBe([.. Enumerable.Range(400 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + 1).Select(static tick => (double)tick)]);
-        seek.Held[..^1].ShouldAllBe(held => held.EntitiesOnly && held.Corpses);
+        seek.Held[..^1].ShouldAllBe(static held => held);
 
-        // Everything put back as it was before the rewind: the target is shown whole, its corpses stepped.
-        seek.Held[^1].ShouldBe((false, false), "the target is shown with nothing held");
+        // Everything put back as it was before the rewind: the target is shown whole.
+        seek.Held[^1].ShouldBeFalse("the target is shown with nothing held");
     }
 
     /// <remarks>
@@ -574,7 +571,7 @@ public sealed class FramePresenterSeekTests
         // A drawn frame between two batches shows the tick its batch posed last, so the window's ticks repeat but never go back.
         seek.Shown[posed..].ShouldBeInOrder();
         seek.Shown[posed..].Distinct().ShouldBe([.. Enumerable.Range(410 - FramePresenter.PreRollTicks, FramePresenter.PreRollTicks + 1).Select(static tick => (double)tick)]);
-        seek.Held[^1].ShouldBe((false, false), "the target is shown with nothing held");
+        seek.Held[^1].ShouldBeFalse("the target is shown with nothing held");
         seek.Frames.Skipping.ShouldBeFalse();
     }
 
@@ -630,7 +627,7 @@ public sealed class FramePresenterSeekTests
         });
 
         seek.Frames.Skipping.ShouldBeFalse();
-        (seek.Models.HoldsCorpses, seek.Moment.EntitiesOnly).ShouldBe((false, false));
+        seek.Moment.EntitiesOnly.ShouldBeFalse();
         seek.Shown.Clear();
 
         seek.Show(300d, jump: false);
@@ -755,14 +752,14 @@ public sealed class FramePresenterSeekTests
     }
 
     [Test]
-    public void ShowMomentOver_APreRollsShows_AreShownWithCorpsesHeldAndEntitiesOnlyAndTheMomentIsNot()
+    public void ShowMomentOver_APreRollsShows_AreOfEntitiesOnlyAndTheMomentIsNot()
     {
         Seeking seek = new();
 
         seek.Show(500d);
 
-        seek.Held.Take(seek.Held.Count - 1).Distinct().ShouldBe([(true, true)], "every window show");
-        seek.Held[^1].ShouldBe((false, false), "and the moment itself is shown with nothing held");
+        seek.Held.Take(seek.Held.Count - 1).Distinct().ShouldBe([true], "every window show");
+        seek.Held[^1].ShouldBeFalse("and the moment itself is shown whole");
     }
 
     [Test]

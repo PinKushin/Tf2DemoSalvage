@@ -74,8 +74,12 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<TempEntities>k__BackingField",
         "<ClientSounds>k__BackingField",
         "<FlameTrace>k__BackingField",
+        "<ItemTauntCamera>k__BackingField",
+        "<CameraTrace>k__BackingField",
+        "<PaintedCalcViews>k__BackingField",
         "<ClientDecals>k__BackingField",
         "<ClientTempModels>k__BackingField",
+        "<Physics>k__BackingField", // `physenv`, which a level's end destroys and the next level's start makes anew (`physics.cpp:382, 404-410`)
         "<LocalPrediction>k__BackingField",
         "<CommandSimulation>k__BackingField",
         "<ScenePlans>k__BackingField",

@@ -57,7 +57,9 @@ public sealed class CorpusDrawnFrameTests
                 continue;
             }
 
-            using DemoHost copy = host.Checkpoint();
+            // Resumed and not read as it lies: a snapshot's own fields may lead into an earlier one's (B1064).
+            using DemoHost kept = host.Checkpoint();
+            using DemoHost copy = DemoHost.FromCheckpoint(kept);
             copy.PropsInto(fresh);
             AssertSame(props, fresh, frame);
             AssertSame(host.PlayersNow(), copy.PlayersNow(), frame);

@@ -16,11 +16,14 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="ImpactSound">The struck surface's `bulletimpact` script name, or null when it declares none.</param>
 /// <param name="Ricochets">Whether its damage is exactly `DMG_BULLET`, which offers the shrapnel ricochet. Every landing is
 /// TAKEN as a hit `Impact` returned true for, so every landing draws the ricochet's number either way (B786); the hits
-/// `Impact` refuses are not modelled (B795).</param>
+/// `Impact` refuses are not modelled (B795), but for <see cref="Refused"/>.</param>
 public readonly record struct BulletLanding(int Tick, (float X, float Y, float Z) At, string? ImpactSound, bool Ricochets)
 {
     /// <summary>Where on its tick's frame its temp entity fires (B505); its sounds carry it.</summary>
     public ClientSoundOrder Order { get; init; }
+
+    /// <summary>Whether `Impact` answered false for a corpse in the way (<see cref="ShotImpact.MetRagdoll"/>): no ricochet, nor a draw for one.</summary>
+    public bool Refused { get; init; }
 }
 
 /// <summary>The sounds a bullet makes where it lands — `ImpactCallback`'s (`tf_fx_impacts.cpp:51-134`), which no demo carries (B415).</summary>
@@ -71,7 +74,7 @@ public static class ImpactSounds
 
         // `random->RandomInt( 1, 10 ) <= 3 && ( iDamageType == DMG_BULLET )`, left to right: every hit `Impact` accepted
         // takes the number, and only then is the damage type tested (B786). Every landing is taken as accepted (B795).
-        if (random.RandomInt(1, 10) <= 3 && landing.Ricochets &&
+        if (!landing.Refused && random.RandomInt(1, 10) <= 3 && landing.Ricochets &&
             scripts.TryGetValue(Shrapnel, out SoundScriptEntry bounce) && bounce.Waves.Count > 0)
         {
             sounds.Add(ExplosionSounds.FromWorldAt(bounce, random, landing.Tick, landing.At, emitted: true, leads: impact is not null) with

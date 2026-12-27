@@ -48,6 +48,9 @@ public sealed class DemoSystems
     private readonly ILogger _audioLog;
     private readonly ILogger _demoLog;
 
+    /// <summary><see cref="PlaybackPresenter.FixedStep"/>, for the playback that plays by it.</summary>
+    public double? FixedStep => _playback.FixedStep;
+
     /// <summary>Binds the systems that will be told about demos.</summary>
     /// <param name="spectator">Whose eyes can be borrowed.</param>
     /// <param name="moment">The scene rebuilt for each tick.</param>
@@ -326,6 +329,7 @@ public sealed class DemoSystems
             // `DemoSystemsTests` could not have caught it either way: its existing case asserts
             // `HasDemo` is false on a presenter that was never loaded, so the precondition already
             // equalled the assertion.
+            _playback.Drawn = null;
             _playback.Load(null);
 
             return;
@@ -338,7 +342,8 @@ public sealed class DemoSystems
         // **Played on until the host reads `dem_stop`** (B937): the engine has no stop at a tick count.
         PlaybackClock clock = new(demo.IntervalPerTick, lastTick, () => demo.Playback.Host.Stopped);
 
-        // The presenter owns playback over this clock from here (D62).
+        // The presenter owns playback over this clock from here (D62), and under a fixed step keeps it with this host (B1042).
+        _playback.Drawn = () => demo.Playback.Host.DrawnTick;
         _playback.Load(clock);
 
         // **Autoplay lives INSIDE this method because its ordering was a real bug, twice.** It has

@@ -4,6 +4,13 @@
 
 - **You can choose the sky (D307).** *View > Sky* lists the skies of your TF2, your own `custom` ones too, and draws the one you pick on every map, at once and in movies as well. *The map's own* goes back, and is what you get until you choose. The hills beyond the walls, the light and the reflections stay the map's.
 - **The sky is the one the demo's server set (B1066).** Usually that is the map's own, but a server or a map can change it, also in the middle of a match. The viewer only looked at the map. A sky that cannot be found is replaced with TF2's default one, as TF2 does, instead of none.
+- **A recorder's taunt is seen from outside, as in TF2 (B1042).** In a demo a player recorded, the view now slides out behind him while he taunts, is stunned, has lost the round or is under one of the Halloween spells, and shows his body, weapon and hats, where you used to stay inside his head. Compared with TF2's own film of one soldier's taunt on `ctf_2fort`; the stun, the lost round, the high five and the Halloween spells follow TF2's published source and were not seen beside it. `tf_taunt_first_person 1`, TF2's own setting, keeps you in his eyes.
+- **Every frame of a movie lasts exactly as long as TF2's (B1042).** A frame could be a hair short, so something timed to the first frame of an animation, such as a taunt hiding the weapon, came one picture late. This holds for `host_framerate` too.
+- **Behind a player you hear from where the camera is (B1042).** In third person the sounds were placed as if you stood where the free camera had last been.
+- **Highlights have their material's color again where TF2 gives them that (B1054).** The ball in 2fort's spawn room was nearly white and is green and orange, and so are the highlights of about 370 hats and clothes, which were white too. A few materials lose a highlight or a bright edge that TF2 never gave them, three of the Spy's coats among them, and 28 have a softer, wider edge.
+- **The bottles, cans and cones a map leaves lying about are there (B1037).** TF2 gives these to each player's own game, so no demo holds them and the viewer showed none. They now stand and lie where the map puts them, fall over and clatter when shot, hit or fallen on by a body, and are in the same place after a jump as after playing. A cone was compared with TF2's own film and matches; nobody has listened to the clatter yet.
+- **Dead bodies fall the same after a jump as after playing, everywhere (B1037, B1044).** They are part of what the viewer saves as it plays, so a jump no longer has to work them out again. What it saves takes far less memory than before (B1064), so on a long match it can save more often and a jump has less to catch up on. A body no longer lies on a brush that TF2's own game lets it fall through.
+- **Shots push the dead (B1061).** A bullet that crosses a body, one of its pieces or a loose bottle on its way to a wall or a player pushes it, and marks the wall without throwing up dust, as in TF2. The bottle or the piece gets its own mark and sound. A melee swing or a syringe does it too when it marks something behind. Nobody has compared it with TF2 on screen yet.
 - **The viewer no longer closes by itself after its window was resized (B1060).** If the picture had changed size while a demo was open, the first voice heard after that could end the viewer without a word. Every version since beta.66 could do it. After a change of size the HUD's icons and cut-off texts are also measured again for the new size, as TF2 does, and the "You were killed by" panel no longer appears by itself.
 - **A HUD picked from the *Hud* menu is drawn at once (B1062).** It used to wait until the window changed size, and then came mixed with the old HUD's icons and fonts. The picture stands still for a moment while it changes, as after a jump, and the latest chat and kill feed lines stay on screen.
 - **The window is dark (D302).** The menus, buttons and the list of demos are dark now. *View > Dark window* changes that to light and back, from the next start.
@@ -1401,12 +1408,10 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 
 - **Weapons and effects (beta.74), open:**
   the recorder's own shots are missing for the weapons the viewer does not predict yet, such as the Force-A-Nature (B947);
-  a taunting recorder is watched from inside his head, where TF2 moves the camera out (B1042);
   a damaged building does not smoke or burn (B1043);
   other players' green Halloween flame and a Phlogistinator's sparks in the recorder's own hands are missing (B1033);
   51 effects are drawn as if one of their two fades were always full, most likely a Phlogistinator's stream, a rocket jump's smoke and the Loose Cannon's charge (B1040);
-  the dust a bullet throws up is too bright (B1030);
-  the loose bottles, cans and cones a map leaves to each player's own TF2 are not there (B1037).
+  the dust a bullet throws up is too bright (B1030).
 - **Sound (beta.73), open:**
   the echo of the room is missing: TF2 plays nearly every sound through the reverb of the room you are in, so indoors the viewer is drier: 1.3 dB louder in one spawn room (docs/measurements/2026-12-25-spawn-room-mix.md), and a shot in a closed room comes straight at you more than twice as loud as in TF2, which sends the rest of it round the room (B1020, docs/measurements/2026-12-25-sound-behind-a-wall.md);
   `snd_soundmixer` typed or bound while a demo plays does nothing (B1022).
