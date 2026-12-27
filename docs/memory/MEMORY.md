@@ -1,5 +1,6 @@
 - [[merge-gated-parts-as-they-land]] (D278) READ FIRST.
 - [[a-movie-is-the-sound-oracle]] (B1019) — TF2's `startmovie` WAV beside our `--movie`; run the real exe once per entry point.
+- [[record-with-an-old-client-unattended]] (B1041) — `steam-mode.ps1`, commands by window message, never `wait`.
 - [[movie-makers-need-it-to-look-right]] (D300) — looks before new export steps; skybox choice missing.
 - [[a-film-must-cover-the-moment]] (B1042) — event's ticks first, then film; [[renumber-the-model-not-the-numbers]] (B380).
 - [[playback-runs-on-the-servers-clock]] (B880) — slams only >10 ticks off; ONE stamp offset; `ClientTickAt` vs `CurTickAt`.
