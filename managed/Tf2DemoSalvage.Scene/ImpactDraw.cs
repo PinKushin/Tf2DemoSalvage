@@ -184,17 +184,20 @@ public static class ImpactDraw
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
     /// <param name="materialAlpha">The material's own `$alpha`.</param>
+    /// <param name="sphere">Whether the material's shader is `ParticleSphere` (<see cref="SpriteAdds.Sphere"/>), which lights each pixel by its normal map.</param>
     /// <param name="into">The material's corners, added to.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// <code>
     /// t = lifetime · m_InvLifetime;   alpha = cos( 2π t − π ) · 0.5 + 0.5, squared past half its life, · m_clrRender.a;   size = lerp( start, end, t )
-    /// color = m_clrRender, with no light on it (CParticleSphereRenderer::RenderParticle, particlesphererenderer.h:155-190);   turned by m_flAngle
+    /// color = m_clrRender + ambient / dist², and + directional / dist² where the shader is not ParticleSphere;   scaled down to 1 at its most
+    ///         (CParticleSphereRenderer::RenderParticle, particlesphererenderer.h:90-190);   turned by m_flAngle
     /// </code>
-    /// Farthest first, as <see cref="Dust"/>.
+    /// Farthest first, as <see cref="Dust"/>. *Not carried*: the round to a 255th of a lit color, a 510th at most.
     /// </remarks>
     public static void Smoke(
-        ClientSmokeStack stack, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha, List<DetailSpriteVertex> into)
+        ClientSmokeStack stack, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha, bool sphere,
+        List<DetailSpriteVertex> into)
     {
         ArgumentNullException.ThrowIfNull(stack);
         ArgumentNullException.ThrowIfNull(into);
@@ -230,13 +233,63 @@ public static class ImpactDraw
             float size = stack.Size.Start + ((stack.Size.End - stack.Size.Start) * t);
             (float sa, float ca) = MathF.SinCos(float.DegreesToRadians(puff.Angle));
 
+            Vector3 color = (new Vector3(stack.Color.Red, stack.Color.Green, stack.Color.Blue) / 255f) + stack.AmbientLight.At(puff.Position);
+
+            if (!sphere)
+            {
+                color += stack.DirectionalLight.At(puff.Position);
+            }
+
+            // `ClampColor`.
+            color /= MathF.Max(1f, MathF.Max(color.X, MathF.Max(color.Y, color.Z)));
+
+            int from = into.Count;
+
             Square(
                 puff.Position,
                 ((right * ca) + (up * sa)) * size,
                 ((up * ca) - (right * sa)) * size,
-                (stack.Color.Red / 255f, stack.Color.Green / 255f, stack.Color.Blue / 255f, MathF.Round(alpha) / 255f * materialAlpha),
+                (color.X, color.Y, color.Z, MathF.Round(alpha) / 255f * materialAlpha),
                 into);
+
+            for (int at = from; sphere && at < into.Count; at++)
+            {
+                into[at] = OnSphere(into[at], stack.DirectionalLight, eye, forward, right, up);
+            }
         }
+    }
+
+    /// <summary>
+    /// `particlesphere_vs20.fxc:92-131` for one corner: the way to the light in the normal map's space, halved and raised by a half, in
+    /// <see cref="DetailSpriteVertex.NextU"/> to <see cref="DetailSpriteVertex.Blend"/>, and the light there in the second image's first three.
+    /// </summary>
+    /// <remarks>
+    /// The shader's own four-part arithmetic, its `w` with it. The camera's space is X right, Y up and Z behind. `ParticleSphereProxy` hands it
+    /// the light there and its color by its intensity (`particle_proxies.cpp:39-63`), which the shader's code splits again.
+    /// </remarks>
+    internal static DetailSpriteVertex OnSphere(
+        DetailSpriteVertex corner, ParticleLight light, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up)
+    {
+        Vector3 InView(Vector3 place) =>
+            new(Vector3.Dot(place - eye, right), Vector3.Dot(place - eye, up), -Vector3.Dot(place - eye, forward));
+
+        Vector3 at = InView(new Vector3(corner.X, corner.Y, corner.Z));
+        Vector3 toLight = InView(light.Position) - at;
+        Vector4 ahead = Vector4.Normalize(new Vector4(at.X, at.Y, -at.Z, 1f));
+        Vector4 above = Vector4.Normalize(new Vector4(0f, ahead.Z, -ahead.Y, ahead.W));
+        Vector4 aside = new(
+            (above.Y * ahead.Z) - (above.Z * ahead.Y),
+            (above.Z * ahead.X) - (above.X * ahead.Z),
+            (above.X * ahead.Y) - (above.Y * ahead.X),
+            0f);
+        Vector4 tangent = (aside * toLight.X) + (above * toLight.Y) + (ahead * toLight.Z);
+        Vector4 way = (Vector4.Normalize(tangent) * 0.5f) + new Vector4(0.5f);
+
+        Vector3 total = light.Color * light.Intensity;
+        float most = MathF.Max(0.01f, MathF.Max(total.X, MathF.Max(total.Y, total.Z)));
+        Vector3 lit = total / most * MathF.Min(1f, most / tangent.LengthSquared());
+
+        return corner with { NextU = way.X, NextV = way.Y, Blend = way.Z, SecondU = lit.X, SecondV = lit.Y, SecondNextU = lit.Z };
     }
 
     private static void FarthestFirst(List<(float Depth, int Mote)> depths) =>

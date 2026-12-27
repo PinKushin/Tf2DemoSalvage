@@ -15,6 +15,28 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="Roll">`m_flRollDelta`, degrees a second.</param>
 public readonly record struct SmokePuff(Vector3 Position, Vector3 Velocity, Vector3 Wind, float Lifetime, float Angle, float Roll);
 
+/// <summary>`CParticleLightInfo` (`particlemgr.h:600-606`): an `env_particlelight` as the server handed it to a smoke stack (`smokestack.cpp:127-160`).</summary>
+/// <param name="Position">`m_vPos`.</param>
+/// <param name="Color">`m_vColor`, 0 to 1.</param>
+/// <param name="Intensity">`m_flIntensity`, by the distance squared; 0 for none, which is every stack TF2's own maps place.</param>
+public readonly record struct ParticleLight(Vector3 Position, Vector3 Color, float Intensity)
+{
+    /// <summary>`CParticleSphereRenderer::AddLightColor` (`particlesphererenderer.h:90-108`): what it adds at a place.</summary>
+    /// <param name="at">The place.</param>
+    /// <returns>The light; none from a light of no intensity.</returns>
+    public Vector3 At(Vector3 at)
+    {
+        if (Intensity is 0f)
+        {
+            return Vector3.Zero;
+        }
+
+        float distance = Vector3.DistanceSquared(at, Position);
+
+        return Color * (distance > 0.0001f ? Intensity / distance : 1000f);
+    }
+}
+
 /// <summary>`C_SmokeStack` (`c_smokestack.cpp`): a map's `env_smokestack`, a jet of puffs, which its maps use for torches as much as for smoke (B990).</summary>
 /// <remarks>
 /// <code>
@@ -28,7 +50,6 @@ public readonly record struct SmokePuff(Vector3 Position, Vector3 Velocity, Vect
 /// `:325`, `:449`), and it goes on from there when seen again. What a view drew is not the demo's, and a stack that stood still looks like
 /// one that did not.
 ///
-/// *Not built*: the light an `env_particlelight` puts on it (`m_AmbientLight`, `m_DirLight`), which no map TF2 ships places.
 /// </remarks>
 /// <param name="index">The entity's index, which seeds its rolls.</param>
 public sealed class ClientSmokeStack(int index)
@@ -70,6 +91,12 @@ public sealed class ClientSmokeStack(int index)
     /// <summary>`m_clrRender`, sent as the bytes lie, red lowest (`baseentity.cpp:279`).</summary>
     public (byte Red, byte Green, byte Blue, byte Alpha) Color { get; private set; } = (0, 0, 0, 255);
 
+    /// <summary>`m_AmbientLight`.</summary>
+    public ParticleLight AmbientLight { get; private set; }
+
+    /// <summary>`m_DirLight`.</summary>
+    public ParticleLight DirectionalLight { get; private set; }
+
     /// <summary>The material `m_iMaterialModel` named as it was made, without its `.vmt`; null for none.</summary>
     public string? Material { get; private set; }
 
@@ -105,8 +132,11 @@ public sealed class ClientSmokeStack(int index)
         _baseSpread = Number(state, "m_flBaseSpread");
         _twist = Number(state, "m_flTwist");
         _rollSpeed = Number(state, "m_flRollSpeed");
-        (float x, float y, float z) = state.Vector($"{Table}.m_vWind") ?? default;
-        _wind = new Vector3(x, y, z);
+        _wind = Place(state, "m_vWind");
+        AmbientLight = new ParticleLight(
+            Place(state, "m_AmbientLight.m_vPos"), Place(state, "m_AmbientLight.m_vColor"), Number(state, "m_AmbientLight.m_flIntensity"));
+        DirectionalLight = new ParticleLight(
+            Place(state, "m_DirLight.m_vPos"), Place(state, "m_DirLight.m_vColor"), Number(state, "m_DirLight.m_flIntensity"));
         Material ??= material is null ? null : MaterialOf(material);
     }
 
@@ -228,4 +258,11 @@ public sealed class ClientSmokeStack(int index)
     }
 
     private static float Number(EntityState state, string name) => state.Number($"{Table}.{name}") ?? 0f;
+
+    private static Vector3 Place(EntityState state, string name)
+    {
+        (float x, float y, float z) = state.Vector($"{Table}.{name}") ?? default;
+
+        return new Vector3(x, y, z);
+    }
 }

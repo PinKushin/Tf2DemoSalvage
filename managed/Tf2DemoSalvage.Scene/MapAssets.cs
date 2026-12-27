@@ -2167,10 +2167,16 @@ public sealed class MapAssets
 
             VmtMaterial? vmt = ReadVmt(name, pak, archives);
 
-            // A smoke stack's own shader, which nothing here is: left out, as its base texture is only what a card without pixel shaders
-            // drew (`particlesphere_dx9.cpp:67-80`; B990).
-            if (string.Equals(vmt?.Shader, "ParticleSphere", StringComparison.OrdinalIgnoreCase))
+            // A smoke stack's own shader (B990), which draws its normal map: its base texture is only what a card without pixel shaders drew
+            // (`particlesphere_dx9.cpp:67-80`).
+            if (string.Equals(vmt?.Shader, ParticleMaterial.SphereShader, StringComparison.OrdinalIgnoreCase))
             {
+                if (vmt?.Value("$bumpmap") is { } bumps)
+                {
+                    allParticleMaterials[name] = ParticleMaterial.OfSphere(
+                        LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + bumps.Replace('\\', '/') + ".vtf"));
+                }
+
                 continue;
             }
 

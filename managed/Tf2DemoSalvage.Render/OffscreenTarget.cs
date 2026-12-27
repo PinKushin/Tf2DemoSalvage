@@ -792,8 +792,9 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
         // The world's tone-map scale, one until a world pass sets one, through the same rule `Device3D` draws by (B378);
         // SpriteCard's `$overbrightfactor` is one for every material that states none (B523). Refract takes none.
+        // ParticleSphere writes stored values by the linear scale (B990).
         _sprites.SetColourScale(SpriteLightScale.For(
-            batch.Material.GammaSpace,
+            batch.Material.GammaSpace && !batch.Material.Adds.Sphere,
             batch.Material.ScalesByToneMap ? ToneMapScale : 1f,
             batch.Material.Overbright));
         _sprites.Upload(_device, _context, batch.Corners);

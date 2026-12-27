@@ -52104,7 +52104,7 @@ client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `I
   the shared `random` for its roll.
 - *Steps* (`:427-501`): twist about the stack, speed, wind, roll. A life is the jet's length over the speed.
 - *Out of view*: from 5 s after its creation it neither makes nor moves any on a frame after one it was not drawn in (`:288-296`, `:325`, `:449`).
-- *Draws* (`:396-424`): `m_clrRender`, plus `env_particlelight`'s light, which none of the 244 maps places (*measured*).
+- *Draws* (`:396-424`): `m_clrRender`, plus an `env_particlelight`'s light, which none of the 244 maps places (*measured*).
 - *Material* (*measured*): 315 of the 369, all on `cp_egypt_final`, `koth_lakeside_final` and `arena_perks`, are 24 to 32 units tall and orange:
   torches, on `particle/smokesprites_0001`, `UnlitGeneric`. The other 54 use `particle/SmokeStack`, whose shader is `ParticleSphere`.
 
@@ -52117,9 +52117,14 @@ client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `I
 - Far-to-near order is exact, where TF2's only nears it; a stack's rolls come from a stream of its own.
 - Impacts' and sparks' particles do not count toward the 2,048.
 - `GetPointContents_Collideable` is *inferred* to ask the brushes of the model's own leaf. Not found in `engine.dll`.
-- **The 54 stacks on `ParticleSphere` are not drawn.** With no light the shader comes to the vertex color, unconverted, by the alpha of
-  `particle/BillowNormalMap` and the vertex's (`particlesphere_ps2x.fxc`). So: in `MapAssets`' effect materials, for that shader, take `$bumpmap`'s
-  texture with its colors made white, and leave `Unlit` null. Unread: `$depthblend`'s default (`spritecard.cpp`), which fades it near a wall.
+- No smoke fades near what is behind it: `$depthblend` is on by default for `ParticleSphere` and `SpriteCard` (`spritecard.cpp:30-70`, *read*), and
+  reads the depth a `WRITE_DEPTH_TO_DESTALPHA` pass left in the frame's alpha, which nothing here writes (filed from B725's review).
+
+**The `ParticleSphere` shader** (*read*: `particlesphere_dx9.cpp`, `_vs20.fxc`, `_ps2x.fxc`, `particle_proxies.cpp`), for the 54 stacks, written the
+same day. Its texture is a normal map whose alpha is the puff's shape. It adds the light on that map to the vertex color, and works on stored
+values with no sRGB curve either way, but scales by the linear tone-map scale. The vertex shader's part is worked out in `ImpactDraw.OnSphere` and
+carried in the corner's animation fields, which that shader has no use for; the pixel's part is one branch of `DetailSpriteRenderer`'s shader
+(`SpriteAdds.Sphere`). The light is the one an `env_particlelight` hands the stack; no map of TF2's has one, so there each puff is its own color.
 
 **Wind, `env_wind`: `ClientWind`, written the same day** (*read*, `env_wind_shared.cpp:101-375`, `c_effects.cpp:1175-1242`). 25 maps, one each. The
 server sends its settings, a seed and a start time, and each client works the same wind out from them: two streams with that seed, drawn by the
@@ -52140,7 +52145,8 @@ A smoke stack does **not** read it: its `m_vWind` is a key of its own (`smokesta
 **To check, by building:** all of it, zero warnings first (`ImpactDraw` and `ImpactEffects` gained `using Tf2DemoSalvage.Core.Scene`: name clashes).
 **By a test:** `ClientFuncDustConformanceTests`, `ClientSmokeStackConformanceTests`, `MapDustDrawConformanceTests`, `ClientWindConformanceTests`, `EntityRopesConformanceTests`,
 `ClientEntityListClientStateConformanceTests` (it names every member of the list), the send property suites, and the seek-equals-play suites; a test of
-`MapLevel.SolidInModel` on a brush model is not written; nor is one of `ImpactDraw.Smoke`; what a checkpoint of a map with 2,000 motes costs.
+`MapLevel.SolidInModel` on a brush model is not written; `SmokeStackDrawConformanceTests`; `ParticleSphereRenderTests` and every other sprite's
+render test, as they share the shader; what a checkpoint of a map with 2,000 motes costs.
 **By a picture beside TF2:** motes on `cp_sunshine` (23 volumes) or `pl_upward` (1), the 3D sky and a water view with them; the torches of
 `koth_lakeside_final`; a spark close by a wall. **By `--measure`:** the same views before and after.
 

@@ -124,7 +124,8 @@ public sealed partial class EntityState
             [ClientSmokeStack.Table] =
             [
                 "m_SpreadSpeed", "m_Speed", "m_StartSize", "m_EndSize", "m_Rate", "m_JetLength", "m_bEmit", "m_flBaseSpread", "m_flTwist",
-                "m_flRollSpeed", "m_iMaterialModel", "m_vWind",
+                "m_flRollSpeed", "m_iMaterialModel", "m_vWind", "m_AmbientLight.m_vPos", "m_AmbientLight.m_vColor",
+                "m_AmbientLight.m_flIntensity", "m_DirLight.m_vPos", "m_DirLight.m_vColor", "m_DirLight.m_flIntensity",
             ],
             [ClientWind.Table] =
             [

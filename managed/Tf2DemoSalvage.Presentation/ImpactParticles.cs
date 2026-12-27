@@ -455,7 +455,10 @@ public sealed class ImpactParticles
                 }
                 else if (entity.SmokeStack is { } stack)
                 {
-                    into.Add(stack, eye, forward, right, up, _alphaOf, sees, place);
+                    bool sphere = stack.Material is { } named && _map?.ParticleMaterials is { } known &&
+                        known.TryGetValue(named, out ParticleMaterial drawn) && drawn.Adds.Sphere;
+
+                    into.Add(stack, eye, forward, right, up, _alphaOf, sees, place, sphere);
                 }
             }
         }

@@ -170,6 +170,7 @@ public sealed class ImpactRenderables
     /// <param name="materialAlpha">A material's own <c>$alpha</c>.</param>
     /// <param name="sees">Whether the view collates a box; null collates every one.</param>
     /// <param name="placeOf">The view's place for a collated box; null places none.</param>
+    /// <param name="sphere">Whether its material's shader is `ParticleSphere`.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public void Add(
         ClientSmokeStack stack,
@@ -179,7 +180,8 @@ public sealed class ImpactRenderables
         Vector3 up,
         Func<string, float> materialAlpha,
         Func<(Vector3 Min, Vector3 Max), bool>? sees,
-        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf,
+        bool sphere)
     {
         ArgumentNullException.ThrowIfNull(stack);
         ArgumentNullException.ThrowIfNull(materialAlpha);
@@ -187,7 +189,7 @@ public sealed class ImpactRenderables
         if (stack is { Material: { } material, Puffs.Count: > 0 } &&
             Collates(BoxOf(stack.Puffs, static puff => puff.Position), stack.SortOrigin, sees, placeOf))
         {
-            ImpactDraw.Smoke(stack, eye, forward, right, up, materialAlpha(material), CornersFor(material));
+            ImpactDraw.Smoke(stack, eye, forward, right, up, materialAlpha(material), sphere, CornersFor(material));
         }
     }
 

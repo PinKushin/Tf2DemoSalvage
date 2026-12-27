@@ -58,7 +58,8 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         {
             row_major float4x4 viewProjection;
             float4 colourScale;     // sprite_ps2x.fxc's GAMMA_LIGHT_SCALE for a gamma-space batch, else one (B521)
-            float4 adds;            // spritecard_ps2x.fxc's combo, 1 ADDSELF, 2 ADDBASETEXTURE2, and what the vertex alpha weighs in it (B1023)
+            float4 adds;            // spritecard_ps2x.fxc's combo, 1 ADDSELF, 2 ADDBASETEXTURE2, and what the vertex alpha weighs in it (B1023);
+                                    // 3 is ParticleSphere (B990)
         };
 
         Texture2D sheet : register(t0);
@@ -94,6 +95,12 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             output.next = input.next;
             output.second = input.second;
             output.adds = float2(adds.x, adds.y * input.col.a);
+
+            // ParticleSphere's light is added to the vertex color before FinalOutput scales both.
+            if (adds.x > 2.5f)
+            {
+                output.second.rgb *= colourScale.rgb;
+            }
 
             // Refract_vs20.fxc: "Map projected position to the refraction texture", y inverted, divided per pixel.
             output.refract = float3(
@@ -193,6 +200,14 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         {
             float4 first = sheet.Sample(sheetSampler, input.uv);
             float4 second = sheet.Sample(sheetSampler, input.next.xy);
+
+            // particlesphere_ps2x.fxc:41-78 (B990): the normal map less a half, by the way to the light, and a half; times the light there, on
+            // the vertex color; the map's alpha is the puff's shape. What the vertex shader worked out is in the corner (ImpactDraw.OnSphere).
+            if (input.adds.x > 2.5f)
+            {
+                float facing = dot(first.rgb - 0.5f, (input.next - 0.5f) * 2.0f) + 0.5f;
+                return float4((facing * input.second.rgb) + input.col.rgb, first.a * input.col.a);
+            }
 
             // spritecard_ps2x.fxc's DUALSEQUENCE (B984), for what every shipped material asks of it: SEQUENCE_BLEND_MODE 1, the
             // first sequence's alpha over the second's color, and MAXLUMFRAMEBLEND2, whichever of its two frames is the brighter,
@@ -608,6 +623,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         _mode = mode;
         _adds = adds switch
         {
+            { Sphere: true } => (3f, 0f),
             { Second: not 0f } => (2f, adds.Second),
             { Self: not 0f } => (1f, adds.Self * overbright),
             _ => default,

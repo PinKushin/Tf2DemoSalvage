@@ -183,6 +183,20 @@ public readonly record struct ParticleMaterial(
             IsTranslucent = IsTranslucentOf(vmt, sheet?.IsTransparent ?? false),
         };
 
+    /// <summary>A `ParticleSphere` material, a smoke stack's (`particlesphere_dx9.cpp`; B990).</summary>
+    /// <param name="normals">Its `$bumpmap`, which it reads as stored, and whose alpha is the puff's shape.</param>
+    /// <returns>The material.</returns>
+    /// <remarks>
+    /// Blended by alpha and written with no curve: its shadow state asks for neither `EnableSRGBRead` nor `EnableSRGBWrite` (`:85-118`), so it
+    /// draws on the stored values, as the Sprite shader does under `$nosrgb`; but its scale is `TONEMAP_SCALE_LINEAR` (`particlesphere_ps2x.fxc:77`).
+    /// *Not built*: `$depthblend`, on by default, which fades a puff near what is behind it; no sprite here has that.
+    /// </remarks>
+    public static ParticleMaterial OfSphere(MapTexture? normals) =>
+        new(normals, [], SpriteBlend.Translucent) { Adds = new SpriteAdds(0f, Sphere: true), GammaSpace = true, Shader = SphereShader };
+
+    /// <summary>The shader's name.</summary>
+    public const string SphereShader = "ParticleSphere";
+
     /// <summary>The material's shader name, or null when its VMT did not resolve.</summary>
     public string? Shader { get; init; }
 
@@ -276,7 +290,11 @@ public readonly record struct ParticleMaterial(
 /// <c>$addbasetexture2</c>: the frame's second image from the same texture (<see cref="SheetFrame.Second"/>), by this and the vertex's alpha
 /// (`:157-178`). It has the pixel before <paramref name="Self"/> does.
 /// </param>
-public readonly record struct SpriteAdds(float Self, float Second = 0f)
+/// <param name="Sphere">
+/// Not SpriteCard's: `ParticleSphere` (B990), whose texture is a normal map and which adds the light on it to the vertex color
+/// (`particlesphere_ps2x.fxc:41-78`), from what <see cref="ImpactDraw.OnSphere"/> left in the corner. Here as one more way to make the pixel.
+/// </param>
+public readonly record struct SpriteAdds(float Self, float Second = 0f, bool Sphere = false)
 {
     /// <summary>What a material states.</summary>
     /// <param name="vmt">The material, or null when it did not resolve.</param>
