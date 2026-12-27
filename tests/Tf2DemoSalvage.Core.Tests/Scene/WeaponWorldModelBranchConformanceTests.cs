@@ -391,7 +391,7 @@ public sealed class WeaponWorldModelBranchConformanceTests
                     ViewModelIndex = 1,
                 },
                 Frames(2)),
-            models: Facts().Naming(named));
+            models: Facts().Answering(_ => new WeaponModelAnswer(named, FromScript: false)));
 
         string handed = played.PropsAt(10).Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath;
 
