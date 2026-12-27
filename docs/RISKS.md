@@ -51034,11 +51034,17 @@ highlight at all; `$rimlightexponent` was 4 and is 1 (28); `$rimlightboost` was 
 *Seen* after the fix: the ball at the same moment of the same taunt is green with orange spots here as in TF2's picture 200. Before beta.71 too: B334 built the map's tint in September.
 *Not compared with TF2*: the hats, and the materials that lost a highlight.
 
-## B1067 — a teeth or refracting material that leaves a parameter out reads its declared default where TF2 has zero (2026-12-26) — OPEN
+## B1067 — a teeth or refracting material that leaves a parameter out reads its declared default where TF2 has zero (2026-12-26) — FIXED, but for a proxy's zero tint
 
 *Read* in B1054's review, the same mistake in two more shaders. `teeth.cpp:47-64` sets only `$intro`, so an unset `$phongexponent` is 0 (the exponent then comes from the bump map's alpha, `:247`), `$illumfactor` 0 unless
-`MouthShader` writes it, and `$forward` zeros; `EyeMaterial` reads 100, 1 and (1, 0, 0). `InitParamsRefract_DX9` (`refract_dx9_helper.cpp:19-60`) never sets `$refractamount`, so 0; `RefractMaterial` reads 2. *Not
-established*: how many shipped materials leave them out, and so whether anybody sees it. The two notes marked *Interpolated* in `EyeMaterial` are settled by B1054's reading. A narrower one beside it: a proxy that writes zeros into
+`MouthShader` writes it, and `$forward` zeros; `EyeMaterial` read 100, 1 and (1, 0, 0). `InitParamsRefract_DX9` (`refract_dx9_helper.cpp:19-60`) never sets `$refractamount`, so 0; `RefractMaterial` read 2. Both read zero now. An unset
+`$refracttint` stays white: the same loop gives a COLOR parameter ones and a VEC3 zeros (`materialsystem.dll` of 2026-12-16, `0x18005050d` and `0x180050532`).
+
+*Counted* over the 31,350 materials TF2 mounts (`vmt-param`): **nothing drawn changes today.** 15 are `Teeth`, all of HL2's characters, and none states `$illumfactor` or `$forward`; all 15 are `MouthShader`, so a model with a mouth writes both, and
+only one without would be darker. The one with a `$bumpmap`, Alyx's, states its exponent. No `Refract` material with a `$normalmap` leaves `$refractamount` out. It counts for a custom file.
+Tests: `Read_TeethStatingNothingButHalfLambert_IsForwardAndIllumZeroAndNeverWraps`, `Read_ABumpMapAndPhongExponent_AreTeethsAlone`, `Read_NoRefractAmountAndNoTint_AreZeroAndWhite`.
+
+*Left open*, a narrower one beside it: a proxy that writes zeros into
 `$phongtint` over a constant tint gives white here (`WorldRenderer`, `ApplyProxies`' tint) and the material's own color in TF2.
 
 ## B1060 — the viewer dies at the first voice after its window has changed size: a panel draws with a font that was given back (2026-12-26) — FIXED
