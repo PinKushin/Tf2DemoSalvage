@@ -258,8 +258,10 @@ public sealed class ClientCorpses
         {
             if (body.Waiting is { } waiting)
             {
-                Changes++;
                 Begin(frame, bodies, world, body, waiting);
+
+                // One whose death animation still plays waits on, and is no change.
+                Changes += body.Waiting is null ? 1 : 0;
             }
         }
     }

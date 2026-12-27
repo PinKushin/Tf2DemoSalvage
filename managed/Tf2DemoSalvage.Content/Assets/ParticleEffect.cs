@@ -889,7 +889,7 @@ public sealed partial class ParticleEffect
 
         // **Every lifetime writer ParticleSystems runs, and no other** (review): an initializer the viewer does not run writes
         // no lifetime here, so the bound is the viewer's.
-        foreach (ParticleFunction initializer in system.Initializers)
+        foreach (ParticleFunction initializer in ParticleInitializers.Running(system.Initializers))
         {
             if (string.Equals(initializer.Function, "Lifetime Random", StringComparison.Ordinal))
             {

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace Tf2DemoSalvage.Content.Assets;
@@ -11,8 +12,8 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// each in order:  if ( left &amp; GetWrittenAttributes() ) and not InitMultipleOverride():  run it;  left &amp;= ~GetWrittenAttributes()
 /// each in order:  if InitMultipleOverride():                                             run it;  left &amp;= ~GetWrittenAttributes()
 /// </code>
-/// So of two that write one attribute the first alone runs, unless the second is made to change what is there, and those come last. A name not
-/// in <see cref="Written"/> is one of them: an offset, a velocity, a warp, an age, a rotation's speed, every remap but the noise's.
+/// So of two that write one attribute the first alone runs, unless the second is made to change what is there, and those come last
+/// (<see cref="Modifiers"/>): an offset, a velocity, a warp, an age, a rotation's speed, every remap but the noise's.
 /// </remarks>
 internal static class ParticleInitializers
 {
@@ -43,6 +44,26 @@ internal static class ParticleInitializers
         ["Remap Noise to Scalar"] = Noise,
     };
 
+    /// <summary>Those whose `InitMultipleOverride` answers true: each changes what is there, `Lifetime From Sequence` and its like too.</summary>
+    private static readonly HashSet<string> Modifiers = new(System.StringComparer.Ordinal)
+    {
+        "Position Modify Offset Random", "Position Modify Warp Random", "Velocity Random", "Velocity Noise", "Velocity Inherit from Control Point",
+        "Velocity Repulse from World", "Lifetime Pre-Age Noise", "Lifetime From Sequence", "Lifetime From Control Point Life Time",
+        "Lifetime from Time to Impact", "Rotation Speed Random", "Rotation Yaw Flip Random", "Remap Initial Scalar",
+        ParticleRemaps.InitialDistance, ParticleRemaps.PointToScalar, ParticleRemaps.PointToTint, ParticleRemaps.ScalarToVector,
+    };
+
+    /// <summary>The names in neither table, which nothing here runs: whether each would hold another back is not known, so a map's load says so.</summary>
+    /// <param name="declared">A system's initializers.</param>
+    /// <returns>Their names.</returns>
+    /// <remarks>
+    /// `C_INIT_CreateFromPlaneCache` (it writes 7, with no override) and `C_INIT_DistanceToCPToVector` (override) are two the library has under
+    /// names that were not read.
+    /// </remarks>
+    public static IEnumerable<string> Unknown(IReadOnlyList<ParticleFunction> declared) => declared
+        .Select(static one => one.Function)
+        .Where(static name => !Written.ContainsKey(name) && !Modifiers.Contains(name));
+
     private static readonly ConditionalWeakTable<IReadOnlyList<ParticleFunction>, ParticleFunction[]> Orders = [];
 
     /// <summary>Those that run, in the order they run in.</summary>
@@ -59,7 +80,11 @@ internal static class ParticleInitializers
         {
             if (!Written.TryGetValue(one.Function, out int writes))
             {
-                last.Add(one);
+                if (Modifiers.Contains(one.Function))
+                {
+                    last.Add(one);
+                }
+
                 continue;
             }
 

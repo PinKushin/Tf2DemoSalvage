@@ -935,7 +935,7 @@ public sealed class BurstEffectsStepTests
         sentry.EffectPoints = [Vent];
         feeds.Dispatches.Create(Building, "rocketjump_smoke", 4, Vent, 100, projectile: sentry.Created);
         EntityDormancy dormancy = new();
-        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        (BurstEffects bursts, FakePosedEntities models, ParticleEffects particles) = Presenter();
         BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities, Dormancy = dormancy };
         models.Numbered[(Building, Vent)] = ParticleControlPoint.Unoriented(new Vector3(40f, 0f, 60f));
         bursts.StepOver(frame, World());
@@ -952,7 +952,71 @@ public sealed class BurstEffectsStepTests
 
         ParticleBurst burst = bursts.Bursts.ShouldHaveSingleItem();
         Func<int, bool> dormant = burst.DormantAt.ShouldNotBeNull();
-        (burst.At.At, burst.Undrawn, dormant(100), dormant(103)).ShouldBe((new Vector3(40f, 0f, 60f), false, false, true));
+        (burst.Unplaced, burst.Undrawn, dormant(100), dormant(103)).ShouldBe((true, false, false, true));
+        particles.BurstEffect(burst.Key).ShouldNotBeNull().ControlPoint(0).At.ShouldBe(new Vector3(40f, 0f, 60f), "the effect's own last point");
+    }
+
+    /// <summary>
+    /// D270: a landing three ticks after a building left the PVS, or was removed, has its smoke where playing there has it, each puff where the
+    /// vent was as it was born, and the effect's point where the vent last was.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StepOver_ALandingJustAfterABuildingLeft_HasItsSmokeWherePlayingHasIt(bool removed)
+    {
+        (Vector3 Point, Vector3[] Puffs) played = Smoke(removed, landing: false);
+
+        played.Puffs.Length.ShouldBeGreaterThan(2, "the control");
+        played.Point.ShouldBe(new Vector3(130f, 0f, 60f), "the last tick that posed it");
+        (Vector3 Point, Vector3[] Puffs) landed = Smoke(removed, landing: true);
+        landed.Point.ShouldBe(played.Point);
+        landed.Puffs.ShouldBe(played.Puffs);
+    }
+
+    /// <summary>Smoke from tick 100 at a vent as far along x as the tick, of a building that leaves at 131, as tick 133 has it.</summary>
+    private static (Vector3 Point, Vector3[] Puffs) Smoke(bool removed, bool landing)
+    {
+        const int Building = 300, Vent = 2, Left = 131, Shown = 133;
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        ClientEntity sentry = Projectile(entities, Building, born: 1.5f);
+        sentry.Projectile = ProjectileKind.None;
+        sentry.EffectPoints = [Vent];
+        feeds.Dispatches.Create(Building, "rocketjump_smoke", 4, Vent, 100, projectile: sentry.Created);
+        EntityDormancy dormancy = new();
+        (BurstEffects bursts, FakePosedEntities models, ParticleEffects particles) = Presenter();
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities, Dormancy = dormancy };
+
+        // From the tick before it is made: the first step of a demo forgets every other demo's ticks, as opening one does.
+        for (int tick = 99; tick <= Shown; tick++)
+        {
+            models.Numbered[(Building, Vent)] = ParticleControlPoint.Unoriented(new Vector3(tick, 0f, 60f));
+            if (tick == Left)
+            {
+                dormancy.Observe(Building, EntityUpdateType.Leave, tick);
+                feeds.Dispatches.StopEmission(Building, tick);
+                if (removed)
+                {
+                    entities.Remove(Building);
+                }
+            }
+
+            if (tick >= Left)
+            {
+                models.Numbered.Clear();
+            }
+
+            if (!landing || tick is 99 or Shown)
+            {
+                bursts.StepOver(frame with { Tick = tick, ShownTick = tick, Seeked = landing && tick == Shown }, World());
+            }
+
+            bursts.Drawn.Keep(tick, [], []);
+            bursts.KeepShotsOf(entities, tick, posed: true);
+        }
+
+        ParticleEffect effect = particles.BurstEffect(bursts.Bursts.ShouldHaveSingleItem().Key).ShouldNotBeNull();
+        return (effect.ControlPoint(0).At, [.. Enumerable.Range(0, effect.Particles.Count).Select(effect.Particles.PositionOf)]);
     }
 
     /// <summary>

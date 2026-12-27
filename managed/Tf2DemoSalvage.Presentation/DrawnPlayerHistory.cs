@@ -90,7 +90,7 @@ internal sealed class DrawnPlayerHistory
         // Nearly always the tick before: every frame that poses it keeps them, so the whole walk is a new entity's first frame.
         for (int back = 1; back < _slots.Length; back++)
         {
-            if (ShotAt(tick - back, entity, born)?.Points is { } points)
+            if (ShotAt(tick - back, entity, born)?.Points is { Length: > 0 } points)
             {
                 return points;
             }

@@ -840,7 +840,7 @@ public sealed class BurstEffects
                     posed && entity.Projectile == ProjectileKind.Rocket ? _models.AttachmentPoint(entity.Index, tail) : null)
                 {
                     Points = posed && entity.EffectPoints is { Count: > 0 } points
-                        ? PointsNow(tick, entity.Index, made, points, still: entity.Projectile == ProjectileKind.None)
+                        ? PointsNow(tick, entity.Index, made, points)
                         : null,
                 });
             }
@@ -860,7 +860,7 @@ public sealed class BurstEffects
                     _drawn.KeepShot(tick, index, new DrawnShot(piece.Created!.Value, StandsAt(stands), null)
                     {
                         Points = posed && piece.EffectPoints is { Count: > 0 } points
-                            ? PointsNow(tick, index, piece.Created.Value, points, still: false)
+                            ? PointsNow(tick, index, piece.Created.Value, points)
                             : null,
                     });
                 }
@@ -889,19 +889,16 @@ public sealed class BurstEffects
     /// <param name="entity">The entity.</param>
     /// <param name="born">When the client made it.</param>
     /// <param name="attachments">The attachments.</param>
-    /// <param name="still">
-    /// Whether it stands where it is: one not posed, as a building out of the PVS is not, then has its attachments where they last were, since
-    /// what its effect emitted is drawn on (`CNewParticleEffect::ShouldDraw`, `particles_new.h:201`).
-    /// </param>
+    /// <returns>Those that are posed.</returns>
     private (int Attachment, ParticleControlPoint At)[] PointsNow(
-        int tick, int entity, (float CurTime, float X, float Y, float Z) born, IReadOnlyList<int> attachments, bool still)
+        int tick, int entity, (float CurTime, float X, float Y, float Z) born, IReadOnlyList<int> attachments)
     {
         (int Attachment, ParticleControlPoint At)[] last = _drawn.PointsBefore(tick, entity, born) ?? [];
         _placedNow.Clear();
 
         for (int index = 0; index < attachments.Count; index++)
         {
-            if ((_models.AttachmentPoint(entity, attachments[index]) ?? (still ? DrawnShot.PointAt(last, attachments[index]) : null)) is { } at)
+            if (_models.AttachmentPoint(entity, attachments[index]) is { } at)
             {
                 _placedNow.Add((attachments[index], at));
             }
@@ -2946,7 +2943,8 @@ public sealed class BurstEffects
             return;
         }
 
-        ParticleControlPoint? point = definition is null ? null : DispatchedPoint(key, dispatch);
+        bool unplaced = false;
+        ParticleControlPoint? point = definition is null ? null : DispatchedPoint(key, dispatch, out unplaced);
 
         if (dispatch.OnViewModel?.Attachment is not null)
         {
@@ -2973,13 +2971,15 @@ public sealed class BurstEffects
         // **An owned effect whose owner is not posed is offered undrawn** rather than not at all: unoffered, it would fade,
         // be retired, and be replayed from its dispatch tick when the owner is posed again — tens of thousands of steps for
         // a long-lived effect. Its point is a placeholder that an undrawn effect never reads.
-        bool undrawn = definition is not null && point is null && owner is not null;
+        // One that runs and is only without a point this frame keeps its own (`Unplaced`).
+        bool runs = unplaced && !_frame.Seeked && _particles.BurstParticles(key) is not null;
+        bool undrawn = definition is not null && point is null && owner is not null && !runs;
 
         bool skipped = dispatch.WhoeverWatches && _frame.FirstPerson && _frame.Followed is { } eyes && SkipsAView(definition, dispatch, eyes);
 
-        if (undrawn)
+        if (undrawn || runs)
         {
-            point = ParticleControlPoint.Unoriented(Vector3.Zero);
+            point ??= ParticleControlPoint.Unoriented(Vector3.Zero);
         }
 
         if (definition is not null && point is { } at)
@@ -2989,6 +2989,7 @@ public sealed class BurstEffects
                 DormantAt = owner?.DormantAt,
                 Model = owner?.Model,
                 Undrawn = undrawn || skipped,
+                Unplaced = unplaced,
                 Standing = dispatch.Standing,
                 Skip = dispatch.Skip,
                 Points = dispatch.Points is null ? owner?.Colours ?? ColoursOf(dispatch) : PointsOf(dispatch),
@@ -3038,6 +3039,12 @@ public sealed class BurstEffects
             return shot.Stands;
         }
 
+        // Out of the PVS on that tick, it had no attachment: where it is now, which is where it last was.
+        if (shot.Points is { Length: 0 })
+        {
+            return null;
+        }
+
         // A building stands still, so on such a tick its attachment is better where it is now than at its feet: null.
         return shot.PointAt(dispatch.Attachment) ?? shot.Tail ??
             (_frame.Entities?.Get(dispatch.Entity) is { Projectile: ProjectileKind.None } still && still.Created == shot.Born
@@ -3049,15 +3056,28 @@ public sealed class BurstEffects
     /// A projectile's effect: on it while it is there, and where it was last drawn once it is gone, as `CNewParticleEffect` keeps its last
     /// points when its owner dies (B1025). An entity made since in its place is not it.
     /// </summary>
-    private ParticleControlPoint? ShotPoint(SceneEffectDispatch dispatch, (float CurTime, float X, float Y, float Z) born)
+    /// <param name="dispatch">The effect.</param>
+    /// <param name="born">When the client made its owner.</param>
+    /// <param name="unplaced">Whether its owner gives it no point this frame (<see cref="ParticleBurst.Unplaced"/>).</param>
+    private ParticleControlPoint? ShotPoint(SceneEffectDispatch dispatch, (float CurTime, float X, float Y, float Z) born, out bool unplaced)
     {
+        unplaced = false;
+
         if (_frame.Entities?.Get(dispatch.Entity) is { Created: { } made } entity && made == born)
         {
-            // Not posed, as out of the PVS: where it last was, if it stands still (`PointsNow`). This tick itself is kept only after this.
-            return dispatch.DamageType == AttachPointFollow
-                ? _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment) ??
-                    DrawnShot.PointAt(_drawn.PointsBefore(_frame.Tick + 1, dispatch.Entity, born) ?? [], dispatch.Attachment)
-                : _models.AbsOrigin(dispatch.Entity) ?? StandsAt(entity);
+            if (dispatch.DamageType != AttachPointFollow)
+            {
+                return _models.AbsOrigin(dispatch.Entity) ?? StandsAt(entity);
+            }
+
+            if (_models.AttachmentPoint(dispatch.Entity, dispatch.Attachment) is { } posed)
+            {
+                return posed;
+            }
+
+            // Not posed, as out of the PVS. This tick itself is kept only after this.
+            unplaced = true;
+            return LastPoint(dispatch, born);
         }
 
         if (ClientShells.IsShell(dispatch.Entity) &&
@@ -3071,8 +3091,16 @@ public sealed class BurstEffects
             return dispatch.DamageType == AttachPointFollow ? _models.AttachmentPoint(dispatch.Entity, dispatch.Attachment) : _models.AbsOrigin(dispatch.Entity);
         }
 
-        return _drawn.LastShot(_frame.Tick, dispatch.Entity, born) is { } last ? HeldBy(dispatch, last) : null;
+        unplaced = true;
+        return LastPoint(dispatch, born) ??
+            (_drawn.LastShot(_frame.Tick, dispatch.Entity, born) is { } last ? HeldBy(dispatch, last) ?? last.Stands : null);
     }
+
+    /// <summary>Where an attachment an effect follows was on the last tick that posed it, for one a landing replays; null for another effect.</summary>
+    private ParticleControlPoint? LastPoint(SceneEffectDispatch dispatch, (float CurTime, float X, float Y, float Z) born) =>
+        dispatch.DamageType == AttachPointFollow && _drawn.PointsBefore(_frame.Tick + 1, dispatch.Entity, born) is { } points
+            ? DrawnShot.PointAt(points, dispatch.Attachment)
+            : null;
 
     /// <summary>`m_nSkipRenderControlPoint` (particles_new.cpp:541-571): a view from the entity that point is on does not draw the effect.</summary>
     private static bool SkipsAView(ParticleSystem? definition, SceneEffectDispatch dispatch, int eyes)
@@ -3178,8 +3206,12 @@ public sealed class BurstEffects
     }
 
     /// <summary>Control point 0 of a dispatched effect, or null when the callback would create nothing here.</summary>
-    private ParticleControlPoint? DispatchedPoint(long index, SceneEffectDispatch dispatch)
+    /// <param name="index">Its key.</param>
+    /// <param name="dispatch">The effect.</param>
+    /// <param name="unplaced">Whether its owner gives it no point this frame (<see cref="ParticleBurst.Unplaced"/>).</param>
+    private ParticleControlPoint? DispatchedPoint(long index, SceneEffectDispatch dispatch, out bool unplaced)
     {
+        unplaced = false;
         bool fromEntity = (dispatch.Flags & DispatchFromEntity) != 0;
 
         if (dispatch.OnViewModel is { } held)
@@ -3199,7 +3231,7 @@ public sealed class BurstEffects
 
         if (dispatch.Projectile is { } born)
         {
-            return ShotPoint(dispatch, born);
+            return ShotPoint(dispatch, born, out unplaced);
         }
 
         // One made by the client that stays where it was made knows where: no pose is asked, so a seek past it agrees.

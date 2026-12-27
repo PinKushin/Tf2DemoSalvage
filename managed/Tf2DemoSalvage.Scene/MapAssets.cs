@@ -3213,6 +3213,7 @@ public sealed class MapAssets
         HashSet<string> wanted = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> asked = new(StringComparer.OrdinalIgnoreCase);
         List<string> inOrder = [];
+        SortedSet<string> unknown = new(StringComparer.Ordinal);
         Queue<string> pending = new();
 
         foreach (string one in used)
@@ -3233,6 +3234,8 @@ public sealed class MapAssets
 
             // Stryker restore all
 
+            unknown.UnionWith(ParticleInitializers.Unknown(one.Initializers));
+
             foreach (ParticleChild child in one.Children)
             {
                 pending.Enqueue(child.Name);
@@ -3244,6 +3247,11 @@ public sealed class MapAssets
             {
                 inOrder.Add(named);
             }
+        }
+
+        if (unknown.Count > 0)
+        {
+            Warn($"particle initializers nothing here runs, so what they would hold back runs as well: {string.Join(", ", unknown)}");
         }
 
         // Their textures read ahead on every core, then the materials made in the order asked (B968).

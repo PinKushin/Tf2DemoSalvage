@@ -575,6 +575,21 @@ public sealed class ParticleFunctionConformanceTests
         (store.Radius[0], store.Alpha[0]).ShouldBe((radius, 0.5f));
     }
 
+    /// <summary>The bound a landing replays by counts the lifetime that runs, the first, and not one that never does (B1072).</summary>
+    [Test]
+    public void LongestParticle_TwoLifetimes_IsTheFirst() => ParticleEffect.LongestParticle(
+        Declaring([Fn("Lifetime Random", ("lifetime_max", Of(9d))), Fn("Lifetime Random", ("lifetime_max", Of(2d)))], [Fn("Lifespan Decay")]), null).ShouldBe(9d);
+
+    /// <summary>A name in neither table is told of, and neither runs nor counts as a modifier.</summary>
+    [Test]
+    public void Unknown_ANameNothingHereRuns_IsNamed()
+    {
+        ParticleFunction[] declared = [Fn("Radius Random"), Fn("Lifetime From Sequence"), Fn("Something New")];
+
+        ParticleInitializers.Unknown(declared).ShouldBe(["Something New"]);
+        ParticleInitializers.Running(declared).ShouldBe(declared[..2]);
+    }
+
     /// <summary>One with `InitMultipleOverride` changes what is there, so it runs after all without, wherever it is declared (B1072).</summary>
     [Test]
     public void Initialize_AnOffsetDeclaredBeforeThePlace_IsAddedToThePlace()

@@ -47914,7 +47914,10 @@ with `InitMultipleOverride` (offsets, velocities, a warp, an age, a rotation's s
 ran each as declared. `buildingdamage_smoke1`, `3` and `4` state `Radius Random` and then `Remap Noise to Scalar` from 0 to 111 on the radius: TF2
 never runs the second. B495 had listed the second pass as not built and had not seen what the first one leaves out.
 
-**Fix**: `ParticleInitializers.Running`, worked out once for each system.
+**Fix**: `ParticleInitializers.Running`, worked out once for each system. A name in neither of its two tables runs nothing, as before, and a map's load
+warns of it: the library also has `C_INIT_CreateFromPlaneCache` (writes 7, no override) and `C_INIT_DistanceToCPToVector`, whose registered names were not
+read. `Lifetime From Sequence` and `Lifetime From Control Point Life Time` do answer `InitMultipleOverride` with true. *Not read*: whether an initializer
+that writes several attributes leaves alone those already written, by the mask it is handed (`0xe2d90`).
 
 *Measured* (`particles initializers`, 9,737 systems of the manifest): 27 declare one that never runs (`Sequence Random` 11, `Remap Noise to Scalar` 8,
 `Lifetime Random` 7, `Radius Random` 1), and 4,837 more run theirs in another order than they are declared. In those, each particle's random numbers fall
@@ -51639,8 +51642,15 @@ pieces and for a map's loose props and theirs. Then 20 placed sappers, the build
 barrel and one engineer's cigar. 15 name an attachment their model has not, 14 of them the intelligence's `player_intel_papertrail`: TF2 starts
 none, and nor is one here.
 
+`ModelEffect.Systems` names the nine of these a map loads whatever the demo says: the sappers', the sparks, the rocket's two, the blood, the fuses and the
+candles. The rest of that list, robots', Halloween's, the taunt's and the cigar, starts only where the demo's own `ParticleEffectNames` names its system.
+
 An effect on anything but a player keeps where it was, as a projectile's trail does (`DrawnPlayerHistory`), so its particles outlive it and a seek
-places them (D270).
+places them (D270). One whose owner gives it no point, out of the PVS or gone, stays at its own last one (`ParticleBurst.Unplaced`), which a landing's window
+rebuilds with the rest of it.
+
+*Left, from its review*: three counters tell `StartEffects` that something came or went, where a call at each making and removing would; `Standing` clones a
+prop to ask where it stands; and no snapshot test has a map level set.
 
 **Two faults of the first build, found by looking and by review**: a gib's blood hung where the gib was thrown from, since the attachment of a model
 with no bones was taken at the throw and not at its physics object (`EntityModelSet.Stood` is the one place now); and the smoke of a building that
