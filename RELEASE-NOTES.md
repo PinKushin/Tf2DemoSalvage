@@ -12,6 +12,7 @@
 - **You can choose the sky (D307).** *View > Sky* lists the skies of your TF2, your own `custom` ones too, and draws the one you pick on every map, at once and in movies as well. *The map's own* goes back to the sky the demo's server used, and is what you get until you choose. A night sky on a day map changes the sky and nothing else: the light, the hills beyond the walls and their fog stay the map's. Water that draws its own reflection mirrors the new sky; other water, shiny metal and glass mirror the old one.
 - **The sky is the one the demo's server set (B1066).** Usually that is the map's own, but a server or a map can change it, also in the middle of a match. The viewer only looked at the map. A sky that cannot be found is replaced with TF2's default one, as TF2 does, instead of none.
 - **Cheat settings work in a demo whose server allowed them (B1071).** TF2 turns `sv_cheats` on with such a demo, so a key bound to `cl_drawhud 0`, for example, works in it without more. The viewer waited for your own `sv_cheats 1`.
+- **The dust a hit throws up has the ground's color (B1030).** A bullet or a bat on a floor in the shade made a white puff; it is now about as dark as the floor, as in TF2. Checked beside TF2's own film of one hit, where TF2's dust shows even a little less.
 - **A recorder's taunt is seen from outside, as in TF2 (B1042).** In a demo a player recorded, the view now slides out behind him while he taunts, is stunned, has lost the round or is under one of the Halloween spells, and shows his body, weapon and hats, where you used to stay inside his head. Compared with TF2's own film of one soldier's taunt on `ctf_2fort`; the stun, the lost round, the high five and the Halloween spells follow TF2's published source and were not seen beside it. `tf_taunt_first_person 1`, TF2's own setting, keeps you in his eyes.
 - **Every frame of a movie lasts exactly as long as TF2's (B1042).** A frame could be a hair short, so something timed to the first frame of an animation, such as a taunt hiding the weapon, came one picture late. This holds for `host_framerate` too.
 - **Behind a player you hear from where the camera is (B1042).** In third person the sounds were placed as if you stood where the free camera had last been.
@@ -1420,8 +1421,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   the recorder's own shots are missing for the weapons the viewer does not predict yet, such as the Force-A-Nature (B947);
   a damaged building does not smoke or burn (B1043);
   other players' green Halloween flame and a Phlogistinator's sparks in the recorder's own hands are missing (B1033);
-  51 effects are drawn as if one of their two fades were always full, most likely a Phlogistinator's stream, a rocket jump's smoke and the Loose Cannon's charge (B1040);
-  the dust a bullet throws up is too bright (B1030).
+  51 effects are drawn as if one of their two fades were always full, most likely a Phlogistinator's stream, a rocket jump's smoke and the Loose Cannon's charge (B1040).
 - **Sound, open:**
   after a jump, the map's hums take the echo of the room you land in, where playing there keeps that of the room they began in; in the recorder's own eyes this is right (B1051);
   a few parts of TF2's room echo that none of its own files use are missing, so a custom `dsp_presets.txt` that does can sound different (B1052);

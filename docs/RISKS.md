@@ -51518,7 +51518,25 @@ animation events' walk. *Not measured*: when it shows. A full update that sends 
 
 Before B945 set `LevelSystems.Client` no sound followed anything. *Not heard* beside TF2.
 
-## B1030 — the dust an impact throws is too bright (2026-12-25) — OPEN
+## B1030 — the dust an impact throws is too bright (2026-12-25) — FIXED (branch `fix/b1030-impact-dust`)
+
+**Cause** (*read*, published source): the puff's color is right and was used as light. `UnlitGeneric`'s vertex shader takes a vertex's color from
+gamma, `GammaToLinear( v.vColor.rgb )` (`vertexlit_and_unlit_generic_vs20.fxc:238`), and here only `SpriteCard`'s cards did. A floor in shade is
+about 0.4, which is 0.13 as light: the puff was lit three times over, the darker the ground the more. B995 had fixed the same thing for entity
+sprites alone.
+
+**Fix**: `ParticleMaterial.ToShader`, once for each batch of an `UnlitGeneric` material: an impact's dust, flecks and blood puffs, sparks, tracer
+lines, and any particle system drawn on that shader, as a card, a trail or a rope. A material that states no `$vertexcolor` or no `$vertexalpha`
+takes neither. `SpriteCard` is as it was, and its trails take the color as it is, as `splinecard_vsxx.fxc:60` does.
+
+*Observed and measured*, old viewer and new over the same film (`b945swing.dem`, ticks 155 to 195): the white puff is gone and the dust is the ground's
+color. Over 120 by 100 pixels at the hit the ground is (92, 81, 68); at the hit the old viewer has (142, 135, 124) and the new (102, 91, 76). TF2's, from
+the film below, goes from (119, 106, 91) to (117, 105, 90), so ours still brightens a little where TF2's does not.
+
+*Tested*: `Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight`. *Not looked at*: the flecks, sparks, tracer lines and other systems the same fix changes.
+*Not known*: why that little is left, and why the floor itself is darker here than in TF2 at that hit, which is another fault.
+
+What was filed:
 
 *Observed and measured*, a bat on itemtest's sandy floor in the shade, TF2's film beside `--movie` (`b945swing.dem`, tick 164): over the 120 by 100
 pixels round the hit TF2's picture goes from (119, 106, 91) to (117, 105, 90), so its dust is the ground's color or not there at all, while

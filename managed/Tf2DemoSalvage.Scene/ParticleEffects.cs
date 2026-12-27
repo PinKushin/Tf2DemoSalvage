@@ -2061,6 +2061,7 @@ public sealed class ParticleEffects
         }
 
         List<DetailSpriteVertex> corners = into.Next(named);
+        int first = corners.Count;
         bool sorted = ParticleSystems.Declared(effect.System, "Sort particles", 1d) != 0d;
 
         // **EVERY renderer the system declares runs, in its own order** — the engine walks the definition's
@@ -2134,6 +2135,8 @@ public sealed class ParticleEffects
                     break;
             }
         }
+
+        material.ToShader(corners, first);
     }
 
     /// <summary>The velocity-stretched renderer — <c>C_OP_RenderSpriteTrail</c>'s own name.</summary>
