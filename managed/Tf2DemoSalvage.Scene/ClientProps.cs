@@ -79,7 +79,7 @@ public sealed class ClientProps
     private const int Vphysics = 6;
 
     /// <summary>`DMG_BULLET`.</summary>
-    private const int DamageBullet = 1 << 1;
+    internal const int DamageBullet = 1 << 1;
 
     /// <summary>`FADEOUT_TIME`.</summary>
     private const float FadeOut = 1f;

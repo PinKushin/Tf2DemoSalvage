@@ -152,7 +152,7 @@ public static class ImpactSounds
             impact.DamageType == DamageBullet);
     }
 
-    /// <summary>`DMG_BULLET` — the only damage type `ImpactCallback` offers the ricochet, which no TF gun has.</summary>
+    /// <summary>`DMG_BULLET` — the only damage type `ImpactCallback` offers the ricochet, a sniper rifle's out of its scope alone (`ClientShots.DamageOf`, B799).</summary>
     internal const int DamageBullet = 1 << 1;
 
     /// <summary>The seed of the landing numbered <paramref name="index"/>.</summary>

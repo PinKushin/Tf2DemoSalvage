@@ -155,6 +155,65 @@ public sealed partial class ClientShotsPlayerConformanceTests
         impact.Texinfo.ShouldBe(-1, "nothing of the world's surface");
     }
 
+    /// <summary>
+    /// `CTFSniperRifle::GetDamageType` (`tf_weapon_sniperrifle.cpp:907-917`) is `DMG_BULLET` and nothing else out of the scope, which is 2,
+    /// `TF_TEAM_RED`: `ImpactCallback` (`tf_fx_impacts.cpp:36`) then does nothing on a RED man (B799).
+    /// </summary>
+    /// <param name="weapon">`m_iWeaponID`.</param>
+    /// <param name="condition">A condition of the shooter's, or -1 for none.</param>
+    /// <param name="critical">`m_bCritical`, which adds a bit.</param>
+    /// <param name="holding">Whether he holds a weapon, whose bits they are (`tf_fx_shared.cpp:269-275`).</param>
+    /// <param name="damage">What his impacts carry.</param>
+    [TestCase(17, -1, false, true, 2)]
+    [TestCase(77, -1, false, true, 2)]
+    [TestCase(17, PlayerConditions.Zoomed, false, true, 0)]
+    [TestCase(17, PlayerConditions.Aiming, false, true, 2)]
+    [TestCase(17, -1, true, true, 0)]
+    [TestCase(17, -1, false, false, 0)]
+    [TestCase(99, -1, false, true, 0)]
+    [TestCase(18, -1, false, true, 0)]
+    public void DamageOf_AShot_IsDmgBulletAloneForASniperRifleOutOfItsScope(int weapon, int condition, bool critical, bool holding, int damage)
+    {
+        SceneShot shot = new(
+            100, Shooter, (0f, 0f, 40f), 0f, 0f, weapon, 0, 0, 0f, critical, new ShotShooter(Blue, holding ? 30 : null, null));
+
+        ClientShots.DamageOf(shot, new PlayerConditions(condition < 0 ? 0 : 1 << condition, 0, 0, 0, 0)).ShouldBe(damage);
+    }
+
+    /// <summary>The same through the host (B799): the impact on him is stopped there and carries it, and it comes to no `Impact`.</summary>
+    /// <param name="weapon">`m_iWeaponID`.</param>
+    /// <param name="victim">The struck man's team; the shooter is on the other.</param>
+    /// <param name="damage">What the impact carries.</param>
+    /// <param name="dispatches">Whether anything comes of it.</param>
+    [TestCase(17, Red, 2, false)]
+    [TestCase(17, Blue, 2, true)]
+    [TestCase(0, Red, 0, true)]
+    public void Shoot_ASniperRifleOutOfItsScope_MarksNoRedMan(int weapon, int victim, int damage, bool dispatches)
+    {
+        HitscanTracers tracing = new(path =>
+            string.Equals(path, "scripts/" + TfWeaponAliases.Of(weapon) + ".txt", StringComparison.Ordinal)
+                ? Encoding.UTF8.GetBytes("WeaponData\n{\n\"BulletsPerShot\"\t\"1\"\n\"Range\"\t\"1000\"\n}\n")
+                : null);
+        ShotWorld world = new(Empty, tracing, []) { Bodies = new HostBodies(static _ => Model()) };
+        StubAppearance appearance = new();
+        int team = victim == Red ? Blue : Red;
+        DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo([Standing(Shooter, 0f, team), Standing(Scout, 300f, victim), Scouts], [], [], []),
+            list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
+        ClientShots shots = DemoMoments.ShotsOf(host).ShouldNotBeNull();
+
+        shots.Shoot(host, new OwnShot(
+            new SceneShot(0, Shooter, (0f, 0f, 40f), 0f, 0f, weapon, 0, 0, 0f, false, new ShotShooter(team, 30, null))
+            {
+                Own = new OwnShotWeapon(1, 0f, false, 0f, new Vector3(0f, -1f, 0f)),
+            },
+            FirstTime: true));
+
+        ShotImpact impact = shots.Impacts.ShouldHaveSingleItem();
+        (impact.Struck, impact.DamageType).ShouldBe((Scout, damage));
+        ClientShots.Dispatches(host, world, impact).ShouldBe(dispatches);
+    }
+
     /// <remarks>`CTraceFilterSimple( this, … )`: a teammate stops a bullet outside Mann vs. Machine.</remarks>
     [Test]
     public void Receive_AShotAtATeammate_StopsOnHim() =>

@@ -42524,7 +42524,15 @@ lands on the surface behind or is dropped. The mask is fixed inside the `MapLeve
 trace that takes one. Predates B797 for world impacts; the mask `AddDecalToStaticProp` uses is closed engine and not
 read. *Read from published source; not measured.*
 
-## B801 — a server impact on an entity the client does not have still sounds; `ImpactCallback` returns at a null entity (2026-11-21) — OPEN
+## B801 — a server impact on an entity the client does not have still sounds; `ImpactCallback` returns at a null entity (2026-11-21) — FIXED before this was looked at again (2026-12-27)
+
+The host did it. An impact on an entity now carries what the client's list held at that index as it fired, null for nothing
+(`SceneEffectDispatch.Struck`, `StruckEntity.Of( list.Get( … ) )`), and `ServerImpacts.Impacts( dispatch )` refuses a null one. The list holds every
+entity, a door or a dormant one included, so the "not tracked" half of the question below is gone with the timeline. The sounds
+(`ClientFrameSounds.Landed`) and the decals (`ClientDecals.ShootDispatch`) both ask it. Held by
+`ServerImpactsConformanceTests.Impacts_AHostImpactThatStruckNoEntity_IsRefused`.
+
+**As filed:**
 
 Found in B796's review (round 1, Fable and Sonnet). `ImpactCallback` (`tf_fx_impacts.cpp:30-33`) returns at once when
 `ParseImpactData` finds no entity for the dispatch — nothing at all. Ours (`ServerImpacts.Impacts( dispatch, timeline )`)
@@ -42533,7 +42541,25 @@ reads an entity with no player in the frame and no track alive at the tick as te
 door), so a null answer may also mean "not tracked" rather than "not present"; the fix must tell the two apart. *Read
 from published source; not measured.*
 
-## B799 — the client's own bullets carry damage type 0, where `FireBullet` dispatches the weapon's damage bits (2026-11-21) — OPEN
+## B799 — the client's own bullets carry damage type 0, where `FireBullet` dispatches the weapon's damage bits (2026-11-21) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+
+**One gun differs, and it shows: a sniper rifle out of its scope.** *Read* (published source): `CTFSniperRifle::GetDamageType`
+(`tf_weapon_sniperrifle.cpp:907-917`) takes `DMG_USE_HITLOCATIONS` off without `TF_COND_ZOOMED`, which leaves `DMG_BULLET`, 2, and nothing else.
+- 2 is `TF_TEAM_RED`, so `ImpactCallback`'s gate (`tf_fx_impacts.cpp:36`) is shut on every RED entity: such a shot at a RED man or building
+  makes no impact sound, no flesh decal and pushes no corpse in its way. On BLU ones it does. Ours made them on both.
+- Exactly `DMG_BULLET` is what `Bounce.Shrapnel` asks for (`:85`), so three in ten of such shots at the world or a BLU man ricochet. Ours never did.
+- A loose prop takes 30 from it where any other bullet deals 50 (`physpropclientside.cpp:566-573`).
+
+**For every other gun 0 is no difference.** Their bits are two or more, a critical adds one, and every reader compares the whole: `DamageDecal`
+with `DMG_SLASH` (`baseentity_shared.cpp:708-722`), `C_TFRagdoll`, `C_ClientRagdoll` and `C_PhysPropClientside::ImpactTrace` with `DMG_BLAST` and
+`DMG_BULLET`. A hat's piece alone tests a bit, `& DMG_BLAST` (`econ_wearable.cpp:755`), which no hitscan gun has. The Classic keeps its bits
+(`:1970-1973`). The entry below overlooked the override: it read the table and not the virtual.
+
+**Now** `ClientShots.DamageOf`, asked as the shot fires, by the shooter's conditions then. *Interpolated*: the weapon he holds is the one the shot
+names, as for the rest of `TraceShot`. **To check by building**: `DamageOf_AShot_*`, `Shoot_ASniperRifleOutOfItsScope_MarksNoRedMan`, and beside TF2 a
+no-scope into a RED man, silent there. *Not verified by looking or listening.*
+
+**As filed:**
 
 Found implementing B796. `ShotImpact.DamageType` is 0 for a bullet the client fires itself: the weapon's `GetDamageType`
 bits are not built. `FireBullet` hands them to `UTIL_ImpactTrace( &trace, nDamageType )` (`tf_player_shared.cpp:10526`),
