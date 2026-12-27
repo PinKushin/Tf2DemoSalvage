@@ -520,6 +520,7 @@ public sealed class ClientEntityPackets(
 
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
+            entity.ServerRing = state.Integer("DT_WeaponRaygun.m_bUseNewProjectileCode") is > 0;
             entity.MuzzleFlashParity = state.Integer(MuzzleFlashFeed.ParityKey) ?? 0;
             entity.PipebombCount = state.Integer("DT_PipebombLauncherLocalData.m_iPipebombCount") ?? entity.PipebombCount;
             if (sent.ConsecutiveShots)

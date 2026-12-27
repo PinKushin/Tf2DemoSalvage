@@ -985,6 +985,12 @@ public sealed class ClientEntity
     /// <summary>A TF weapon's `m_nKillComboCount` (`DT_TFWeaponBase`), which `ApplyFireDelay` reads.</summary>
     public int KillComboCount { get; set; }
 
+    /// <summary>
+    /// A Righteous Bison's or Pomson's `m_bUseNewProjectileCode` (`tf_weapon_raygun.cpp:28-34`): the ring it fires is the server's
+    /// entity. False in an old demo, whose client made its own (`tf_projectile_energy_ring.cpp:146-172`).
+    /// </summary>
+    public bool ServerRing { get; set; }
+
     /// <summary>A TF player's `m_iCritMult` (`DT_TFPlayerShared`, `tf_player_shared.cpp:362`), 0 until sent.</summary>
     public int CritMult { get; set; }
 

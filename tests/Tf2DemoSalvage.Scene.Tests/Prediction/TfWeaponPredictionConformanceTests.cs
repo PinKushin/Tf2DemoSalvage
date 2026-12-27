@@ -486,21 +486,20 @@ public sealed partial class TfWeaponPredictionConformanceTests
     /// <summary>
     /// An energy weapon's charge is `m_flEnergy` (`tf_weaponbase.cpp:6356-6420`): the most is `ENERGY_WEAPON_MAX_CHARGE` 20
     /// over the shot cost, 5 for `CTFRaygun` (`tf_weapon_raygun.h`), as whole shots times `mult_clipsize_upgrade`, times
-    /// the cost. Short of it, `ItemPostFrame` presses reload and `ReloadSinglyPostFrame` reloads (`:2451`, `:2663-2669`), a
-    /// recharge this port does not run, so the frame refuses and is left as it came. At the most, a frame with no button
+    /// the cost. Short of it, `ItemPostFrame` presses reload and the recharge begins (`:2451`, `:1812-1815`). At the most, a frame with no button
     /// idles. The fixture's attribute adds: 1.5 makes 5.5 shots, held as 5, so 25 and not 27.5. An empty clip with no
     /// reserve still idles, since `UsesPrimaryAmmo` is false (`:640-646`) and so `HasAnyAmmo` is true: no switch. The
     /// Manmelter's `CTFFlareGun_Revenge` keeps the base's shot cost, 4 (`tf_weaponbase.h:509`), so 1.5 makes 6.5 shots, held
     /// as 6: 24, which a cost of 5 would leave short.
     /// </summary>
     [TestCase("CTFFlareGun_Revenge", 1, 20f, 0f, Idle)]
-    [TestCase("CTFFlareGun_Revenge", 1, 16f, 0f, 0)]
+    [TestCase("CTFFlareGun_Revenge", 1, 16f, 0f, ReloadStart)]
     [TestCase("CTFFlareGun_Revenge", 1, 24f, 1.5f, Idle)]
     [TestCase("CTFRaygun", 4, 20f, 0f, Idle)]
     [TestCase("CTFDRGPomson", 4, 20f, 0f, Idle)]
     [TestCase("CTFParticleCannon", 4, 20f, 0f, Idle)]
-    [TestCase("CTFRaygun", 4, 15f, 0f, 0)]
-    [TestCase("CTFRaygun", 4, 20f, 1.5f, 0)]
+    [TestCase("CTFRaygun", 4, 15f, 0f, ReloadStart)]
+    [TestCase("CTFRaygun", 4, 20f, 1.5f, ReloadStart)]
     [TestCase("CTFRaygun", 4, 25f, 1.5f, Idle)]
     [TestCase("CTFRaygun", 0, 20f, 0f, Idle)]
     public void Run_AnEnergyWeaponDueItsIdle_IdlesOnlyFullyCharged(string className, int clip, float energy, float upgrade, int sequence)
@@ -515,16 +514,17 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// A fully charged energy weapon's `Reload` is the base's (`tf_weaponbase.cpp:1812-1836`), but `GetMaxClip1` is its most
-    /// charge, 20 (`:563-569`), so four rounds of reserve-backed clip are short of it and the reload starts. The control is
-    /// the rocket launcher, whose four of four are full.
+    /// A fully charged energy weapon does not reload (`tf_weaponbase.cpp:1812-1836`): `Clip1()` is its charge (`tf_weaponbase.h:301`) and
+    /// `GetMaxClip1` its most (`:563-569`), whatever `m_iClip1` holds. The controls are the same gun a shot short, and a rocket launcher,
+    /// whose four of four are full.
     /// </summary>
-    [TestCase("CTFRaygun", ReloadStart)]
-    [TestCase("CTFRocketLauncher", 0)]
-    public void Run_AReloadFullyCharged_TakesTheChargeAsTheClip(string className, int sequence)
+    [TestCase("CTFRaygun", 20f, 0)]
+    [TestCase("CTFRaygun", 15f, ReloadStart)]
+    [TestCase("CTFRocketLauncher", 0f, 0)]
+    public void Run_AReloadFullyCharged_TakesTheChargeAsTheClip(string className, float energy, int sequence)
     {
         (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly: true, clip: 4, ammo: 32);
-        weapon.Weapon = weapon.Weapon with { Energy = 20f };
+        weapon.Weapon = weapon.Weapon with { Energy = energy };
 
         Prediction().Run(list, Command(10f, 1 << 13), firstTime: true);
 
@@ -2352,14 +2352,11 @@ public sealed partial class TfWeaponPredictionConformanceTests
         BannerHorn,
         EnergyShot,
         EnergyNoDrain,
-        EnergyInReload,
-        ParticleCannonCharging,
         FlameBallAirblast,
         FlameBallShot,
         ManmelterCharging,
         ManmelterVacuum,
         LunchboxDrop,
-        MetalAmmo,
         RocketPackTransition,
         RocketPackWaiting,
         RocketPackLaunch,
@@ -2404,14 +2401,11 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.BannerHorn)]
     [TestCase(Refusal.EnergyShot)]
     [TestCase(Refusal.EnergyNoDrain)]
-    [TestCase(Refusal.EnergyInReload)]
-    [TestCase(Refusal.ParticleCannonCharging)]
     [TestCase(Refusal.FlameBallAirblast)]
     [TestCase(Refusal.FlameBallShot)]
     [TestCase(Refusal.ManmelterCharging)]
     [TestCase(Refusal.ManmelterVacuum)]
     [TestCase(Refusal.LunchboxDrop)]
-    [TestCase(Refusal.MetalAmmo)]
     [TestCase(Refusal.RocketPackTransition)]
     [TestCase(Refusal.RocketPackWaiting)]
     [TestCase(Refusal.RocketPackLaunch)]
@@ -2446,8 +2440,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                     Refusal.CaberSmack => "CTFStickBomb",
                     Refusal.SandmanBall => "CTFBat_Wood",
                     Refusal.BannerHorn => "CTFBuffItem",
-                    Refusal.EnergyShot or Refusal.EnergyNoDrain or Refusal.EnergyInReload => "CTFRaygun",
-                    Refusal.ParticleCannonCharging => "CTFParticleCannon",
+                    Refusal.EnergyShot or Refusal.EnergyNoDrain => "CTFRaygun",
                     Refusal.FlameBallAirblast or Refusal.FlameBallShot => "CTFWeaponFlameBall",
                     Refusal.ManmelterCharging or Refusal.ManmelterVacuum => "CTFFlareGun_Revenge",
                     Refusal.LunchboxDrop => "CTFLunchBox",
@@ -2515,13 +2508,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         int buttons = 0, select = 0, impulse = 0;
         switch (refusal)
         {
-            case Refusal.MetalAmmo:
-                // `CTFWeaponBaseGun::RemoveProjectileAmmo` takes metal from the owner on both sides
-                // (`tf_weaponbase_gun.cpp:376-410`); only the Short Circuit's frame is ported with metal. The primary is
-                // held, so an unrefused frame would fire.
-                buttons = InAttack;
-                weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = TfWeaponData.AmmoMetal };
-                break;
             case Refusal.RocketPackTransition:
                 // A toggle running: the frame zeroes `m_flLaunchTime`, and at its end `ResetTransition`
                 // (`tf_weapon_rocketpack.cpp`, `ItemPostFrame`).
@@ -2722,8 +2708,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 weapon.Weapon = weapon.Weapon with { Clip1 = -1, PrimaryAmmoType = -1 };
                 break;
             case Refusal.EnergyShot:
-                // Fully charged, the shot fires an energy ring, a client projectile, and drains the charge through
-                // `ModifyProjectile` (`tf_weaponbase_gun.cpp:332-338`, `tf_weapon_raygun.cpp:98-120`).
+                // An old demo's ring is the client's own (`tf_projectile_energy_ring.cpp:146-172`): `m_bUseNewProjectileCode` is not set.
                 buttons = InAttack;
                 weapon.Weapon = weapon.Weapon with { Energy = 20f };
                 break;
@@ -2732,18 +2717,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 // (`tf_weapon_raygun.h`, `tf_weaponbase.cpp:6356-6366`). Due its idle, so an unrefused frame would send it.
                 weapon.Weapon = weapon.Weapon with { Energy = 20f };
                 hooks = OwnAttribute(player, "energy_weapon_no_drain", 1f);
-                break;
-            case Refusal.EnergyInReload:
-                // Fully charged mid-reload, `CheckReload`'s energy branch finishes the reload and resets both attacks to now
-                // (`tf_weaponbase.cpp:6466-6497`), so an unrefused frame would end the reload.
-                weapon.Weapon = weapon.Weapon with { Energy = 20f };
-                weapon.WeaponLocal = weapon.WeaponLocal with { InReload = true };
-                break;
-            case Refusal.ParticleCannonCharging:
-                // A charged shot under way: `CTFParticleCannon::ItemPostFrame` fires it when the charge runs out, a client
-                // projectile, and `m_flChargeBeginTime` is received and not predicted (`tf_weapon_particle_cannon.cpp`).
-                // Fully charged and due its idle, so an unrefused frame would send it.
-                weapon.Weapon = weapon.Weapon with { Energy = 20f, ChargeBeginTime = 5f };
                 break;
             case Refusal.FlameBallAirblast:
                 // The secondary airblasts at full pressure, and the pressure, `m_flItemChargeMeter`, is not held here

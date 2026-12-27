@@ -393,6 +393,89 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The Widowmaker (`tf_weaponbase_gun.cpp:122-130`, `:376-412`): a shot takes `mod_ammo_per_shot` of metal, 30, on the client too, and
+    /// short of it says it is empty and waits a shot's time. Its clip is none.
+    /// </summary>
+    [TestCase(30, 0, Fire, "single_shot")]
+    [TestCase(29, 29, 0, "empty")]
+    public void Run_AWidowmakerFiring_TakesItsMetalOrSaysItIsEmpty(int metal, int left, int sequence, string slot)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFShotgun_Soldier", reloadsSingly: true, clip: -1);
+        AmmoCounts ammo = default;
+        ammo[TfWeaponData.AmmoMetal] = metal;
+        player.PlayerNetworked = player.PlayerNetworked with { Ammo = ammo };
+        player.PlayerClass = ClassEngineer;
+        weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = TfWeaponData.AmmoMetal };
+        TfWeaponData scripts = new(path => path.Contains("shotgun_soldier", StringComparison.Ordinal)
+            ? Encoding.UTF8.GetBytes("""WeaponData { "clip_size" "-1" "primary_ammo" "TF_AMMO_METAL" "TimeFireDelay" "0.625" "BulletsPerShot" "10" "ProjectileType" "projectile_bullet" }""")
+            : null);
+
+        new TfWeaponPrediction(scripts, OwnAttribute(player, "mod_ammo_per_shot", 30f), items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        (player.PlayerNetworked.Ammo[TfWeaponData.AmmoMetal], weapon.Sequence, weapon.Weapon.NextPrimaryAttack).ShouldBe((left, sequence, 10.625f));
+        list.OwnSounds[0].Slot.ShouldBe(slot);
+    }
+
+    /// <summary>
+    /// An energy weapon's shot takes its 5 of charge and no clip (`tf_weapon_raygun.cpp:104-118`, `tf_weapon_particle_cannon.cpp:287-308`),
+    /// and short of one it begins its recharge instead (`CheckReload`, `tf_weaponbase.cpp:6466-6476`), half a second here. The Bison's ring
+    /// is the server's by `m_bUseNewProjectileCode`.
+    /// </summary>
+    [TestCase("CTFRaygun", 20f, 15f, 10.8f)]
+    [TestCase("CTFParticleCannon", 5f, 0f, 10.8f)]
+    [TestCase("CTFRaygun", 4f, 4f, 10.5f)]
+    public void Run_AnEnergyWeaponFiring_SpendsItsCharge(string className, float energy, float left, float nextAttack)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly: true, clip: 4);
+        weapon.ServerRing = true;
+        weapon.Weapon = weapon.Weapon with { Energy = energy, ReloadMode = 0 };
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Energy, weapon.Weapon.Clip1, weapon.Weapon.NextPrimaryAttack).ShouldBe((left, 4, nextAttack));
+    }
+
+    /// <summary>
+    /// The recharge's step (`ReloadSingly`, `tf_weaponbase.cpp:2057-2075`, and `Energy_Recharge`, `:6416-6426`): 5 a time, finishing at the
+    /// most.
+    /// </summary>
+    [TestCase(10f, 15f, 1)]
+    [TestCase(15f, 20f, 3)]
+    public void Run_AnEnergyWeaponRecharging_AddsAShotATime(float energy, float after, int mode)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build("CTFParticleCannon", reloadsSingly: true, clip: 4);
+        weapon.Weapon = weapon.Weapon with { Energy = energy, ReloadMode = 2, TimeWeaponIdle = 10f, NextPrimaryAttack = 10f };
+        weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.Weapon.Energy, weapon.Weapon.ReloadMode).ShouldBe((after, mode));
+    }
+
+    /// <summary>
+    /// The Cow Mangler's charged shot (`tf_weapon_particle_cannon.cpp:195-285`): attack2 at a full charge begins it, aiming, with its
+    /// sound; two seconds on it goes, in silence, with all of the charge, and he aims no more. In between the primary does nothing.
+    /// </summary>
+    [Test]
+    public void Run_ACowManglersAttack2_FiresAChargedShotTwoSecondsOn()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFParticleCannon", reloadsSingly: true, clip: 4);
+        weapon.Weapon = weapon.Weapon with { Energy = 20f };
+        TfWeaponPrediction prediction = Prediction();
+
+        prediction.Run(list, Command(10f, InAttack2), firstTime: true);
+        (weapon.Weapon.ChargeBeginTime, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((10f, true));
+        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, "special1")]);
+
+        prediction.Run(list, Command(11f, InAttack), firstTime: true);
+        weapon.Weapon.Energy.ShouldBe(20f);
+
+        prediction.Run(list, Command(12f, InAttack), firstTime: true);
+        (weapon.Weapon.Energy, weapon.Weapon.ChargeBeginTime, weapon.Weapon.NextPrimaryAttack, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((0f, 0f, 12.8f, false));
+        list.OwnSounds.Count.ShouldBe(1);
+    }
+
+    /// <summary>
     /// A gun that keeps revenge crits spends one a shot (`SetRevengeCrits`, `tf_player_shared.cpp:14472-14488`), this shot still critting,
     /// and loses the boost with the last; one with none left loses a boost from anywhere, but the revolver, which asks for one first
     /// (`tf_weapon_revolver.cpp:159-171`). A gun without the attribute spends its count and keeps the boost (`CanHaveRevengeCrits`).
