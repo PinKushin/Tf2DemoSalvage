@@ -43847,7 +43847,9 @@ default is no alpha (`SetDefaultState`, shaderapidx9.dll `0x18002e770`, whose ca
 It also carries what the 3D skybox leaves where nothing else is drawn, at that view's own scale, and the water's intersection view, which sets no view of its own and so goes on writing depth
 (`viewrender.cpp:6090-6101`). Tests: `SceneDepthInAlphaConformanceTests`, `BlendState_WhatUsesItsAlpha_WritesEveryColorAndNoAlpha`, `DrawModelPose_AFaceInARefractionView_LeavesItsOwnAlpha`.
 *Not carried*: an opaque rope writes its depth in TF2 (`cable_dx9.cpp:97`, `:129`, `cable_ps2x.fxc:54`) and none here, so a particle at one fades against what is behind it. Whether a shipped one is opaque was not read.
-*Not seen yet* beside TF2: an alpha-tested model behind a particle, a monitor, the 3D sky.
+*Seen* beside TF2 on Direct3D 9, 2026-12-27: shrubs cut out by their alpha among two rockets' explosions, films of one recording a tick a picture (`b1081smoke2`, local, pictures 278, 332 and 450): the glow stands before and behind the
+leaves as in TF2, and on the floor below it fades where it ended in a line. The mirrors of `koth_boardwalk` (`b511_boardwalk_mirror`, tick 1000) look like TF2's and are the same with this and without. In two views of a map with a 3D sky
+(`rgl-pug-2026-08-10-pov`, ticks 5362 and 10100) this changes no pixel and three; TF2's pictures there are of other moments, so nothing in its 3D sky was compared.
 
 *As it was found*:
 
@@ -51213,7 +51215,7 @@ corner of the picture and once without. Tests: `SoftParticleConformanceTests`,
 *Seen* beside TF2, 2026-12-27, before B781 and so against the depth buffer: a flame at the pool of `koth_toxic` (`b1033water`, local, ticks 158 and 963) was bright down to a hard line and is dim and frays out, as TF2's is. A rocket at a
 floor (`b1081rocket`, local, ticks 96, 103 and 113) hardly changes: the fire that ends in a line there does so in TF2 too.
 
-*Measured*, with B781: no cost found in the mean frame of a match (`docs/measurements/2026-12-27-soft-particles-frame-cost.md`).
+*Measured*, with B781: about a hundredth of a millisecond of the graphics card's time at a small window's size, and nothing to be seen in the mean frame of a match (`docs/measurements/2026-12-27-soft-particles-frame-cost.md`).
 
 *No test*: that nothing fades after the intersection view, and that this view writes depth on. Both need a camera whose near plane crosses a map's water.
 
@@ -51242,7 +51244,8 @@ Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Rul
 
 **Ported** as one piece, `ClientWeaponSparks`, stepped on the recorder's own tick base, as his commands run the think. *Ours*: the dice. The client draws them from streams everything else on it draws from too, so
 no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
-arcs about a mount. The Bison sparks here with the Phlogistinator's effect and was not caught sparking in TF2; the Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
+arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
+recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
 ## B1075 — what three readings of the whole of beta.75 found: the last map's physics, memory held, a map that ends the viewer (2026-12-27) — FIXED
 

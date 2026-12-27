@@ -2,7 +2,7 @@
 
 ## Changes in 0.1.0-beta.76
 
-- **Smoke, fire and splashes fade where they meet the ground, a wall or water (B1081).** They were cut off along a hard line. As in TF2, only what is within about 200 units of your eyes does, and not in a reflection. Compared with TF2 on a flame at a pool of `koth_toxic`.
+- **Smoke, fire, explosions and splashes fade where they meet the ground, a wall or water (B1081).** They were cut off along a hard line, most plainly a rocket's glow on the floor before you. As in TF2, only what is within about 200 units of your eyes does, and not in a reflection. Compared with TF2 on a flame at a pool of `koth_toxic` and on rockets fired between shrubs.
 
 ## Changes in 0.1.0-beta.75
 
