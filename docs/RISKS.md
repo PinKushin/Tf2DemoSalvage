@@ -51410,7 +51410,8 @@ floor (`b1081rocket`, local, ticks 96, 103 and 113) hardly changes: the fire tha
 
 | | 2007 to 2009 | 2010 on |
 |---|---|---|
-| `CTFAmmoPack`, `CFuncRotating` | one vector in their own table, which was read | three numbers, which were not |
+| `CTFAmmoPack` | the base's one vector, which was read | three numbers, which were not |
+| `CFuncRotating` | one vector in its own table, which was read | three numbers, which were not |
 | `CTestTraceline`, a debug entity of Valve's | three numbers | three numbers |
 | `CTEBreakModel`, `CTEPhysicsProp`, temp entities | three numbers | three numbers |
 | `CFuncRotating`'s own simulation time | yes | yes |

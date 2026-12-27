@@ -2942,7 +2942,7 @@ public sealed partial class EntityState
 
     /// <summary>
     /// The same, sent as `m_angRotation[0]` to `[2]` (B1089): a dropped ammo box and a rotating brush, which leave the base's out
-    /// (`tf_ammo_pack.cpp:25-28`, `bmodels.cpp:588-595`), in every demo from 2010's build 4231 on; the older ones send their own as one vector.
+    /// (`tf_ammo_pack.cpp:25-28`, `bmodels.cpp:588-595`), in every schema seen from 2010's build 4231 on; the older ones send one vector.
     /// </summary>
     /// <returns>The rotation, a number not sent yet at the new object's 0; null when none was.</returns>
     private (float Pitch, float Yaw, float Roll)? SplitAngles()
