@@ -222,6 +222,8 @@ public sealed class ClientEntityPackets(
                 entity.Minigun = entity.IsMinigun ? new ClientMinigun() : null;
                 entity.Flamethrower = string.Equals(state.ClassName, "CTFFlameThrower", StringComparison.Ordinal) ? new ClientFlamethrower() : null;
 
+                entity.Sparks = ClientWeaponSparks.For(state.ClassName);
+
                 entity.FlameManager = string.Equals(state.ClassName, ClientFlameManager.ClassName, StringComparison.Ordinal)
                     ? new ClientFlameManager(clock.CurTime)
                     : null;
@@ -532,7 +534,12 @@ public sealed class ClientEntityPackets(
                     entity.HitTarget = state.Integer("DT_WeaponFlameThrower.m_bHitTarget") is > 0;
                 }
 
-                entity.HalloweenFlame = state.Integer("DT_LocalFlameThrower.m_bHasHalloweenSpell") is > 0;
+                // Sent to its holder alone, but its baseline is everybody's: another's keeps what `RecalculateHolidays` worked out.
+                if (sent.HalloweenSpell)
+                {
+                    entity.HalloweenFlame = state.Integer("DT_LocalFlameThrower.m_bHasHalloweenSpell") is > 0;
+                }
+
                 entity.Flames = (
                     state.Integer("DT_LocalFlameThrower.m_iActiveFlames") ?? 0, state.Integer("DT_LocalFlameThrower.m_iDamagingFlames") ?? 0);
             }

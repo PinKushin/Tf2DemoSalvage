@@ -157,7 +157,7 @@ public sealed class ClientSmokeVolumeConformanceTests
 
     private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) Fixture(Func<float, float, float, bool>? solid)
     {
-        ClientEntityList list = new(_ => true) { PointContents = (x, y, z) => solid?.Invoke(x, y, z) == true ? 1 : 0 };
+        ClientEntityList list = new(_ => true) { PointContents = _ => (x, y, z) => solid?.Invoke(x, y, z) == true ? 1 : 0 };
         EntityStateTable table = new(EntityBaselines.None);
         table.SetClassName(1, ClientSmokeVolume.ClassName);
 

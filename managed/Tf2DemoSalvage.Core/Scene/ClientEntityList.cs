@@ -827,12 +827,37 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     internal bool HalloweenOrFullMoon() =>
         GameRules.Exists && ConVars is { } server && Install?.Invoke() is { } install && install.HalloweenOrFullMoon(server.Value, GameRules.MapHoliday);
 
+    /// <summary>
+    /// `CTFFlameThrower::FireGameEvent` on `recalculate_holidays`, which a server fires as each round is set up (`tf_gamerules.cpp:4950`):
+    /// `CalculateHalloweenSpell` (`tf_weapon_flamethrower.cpp:2133-2142`, `:2170-2176`) for every flamethrower the client has, dormant or not (B1033).
+    /// </summary>
+    internal void RecalculateHolidays()
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (entity.Flamethrower is not null)
+            {
+                entity.HalloweenFlame = HalloweenOrFullMoon() && WeaponAttribute(entity, "halloween_green_flames") > 0;
+            }
+        }
+    }
+
     /// <summary>`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` on a player from 0, which only the item schema answers; null for no install.</summary>
     public Func<ScenePlayer, string, float>? PlayerAttribute { get; init; }
 
-    /// <summary>`enginetrace->GetPointContents` of the loaded map's world; null for no map, where nothing is water.</summary>
-    /// <remarks>Not asked of a brush entity's water, which the engine's walks too (`func_water_analog`).</remarks>
-    public Func<float, float, float, int>? PointContents { get; init; }
+    /// <summary>
+    /// `enginetrace->GetPointContents` with the entities of the list given, where they stand as it is asked; null for no map. The list is given each
+    /// time, since every checkpoint's copy shares this and has entities of its own (B1033).
+    /// </summary>
+    public Func<ClientEntityList, Func<float, float, float, int>?>? PointContents { get; init; }
+
+    /// <summary>`MASK_WATER` (`bspflags.h:112`) at a place now, for a frame's use; with no map nothing is water.</summary>
+    /// <returns>Whether a place is in it.</returns>
+    internal Func<System.Numerics.Vector3, bool> Water()
+    {
+        const int Mask = 0x20 | 0x4000 | 0x10; // CONTENTS_WATER, CONTENTS_MOVEABLE, CONTENTS_SLIME
+        return PointContents?.Invoke(this) is { } contents ? at => (contents(at.X, at.Y, at.Z) & Mask) != 0 : static _ => false;
+    }
 
     /// <summary>
     /// `enginetrace->GetPointContents_Collideable( … ) &amp; CONTENTS_SOLID` of a brush model, `*N`, standing unturned at the map's origin: what a
@@ -1082,6 +1107,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:170-179`, `:223-229`).
             entity.FlameManager?.Think(this, entity, curtime, world ??= new FlameWorld(flames));
+
+            // `ClientEffectsThink`, a context think his own commands run.
+            entity.Sparks?.Think(this, entity);
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));

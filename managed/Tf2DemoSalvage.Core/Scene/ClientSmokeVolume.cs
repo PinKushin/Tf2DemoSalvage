@@ -147,6 +147,7 @@ public sealed class ClientSmokeVolume
         int count = Cells.X * Cells.Y * Cells.Z;
         int room = list.ParticleRoom();
         List<VolumePuff> puffs = [];
+        Func<float, float, float, int>? contents = list.PointContents?.Invoke(list);
 
         _puffOf = new int[count];
         _tradesWith = new int[count];
@@ -164,8 +165,8 @@ public sealed class ClientSmokeVolume
                     int cell = CellOf(x, y, z);
                     Vector3 at = CellAt(cell);
 
-                    // `CONTENTS_SOLID` of the world alone, as `ClientEntityList.PointContents` answers.
-                    if (((list.PointContents?.Invoke(at.X, at.Y, at.Z) ?? 0) & 1) != 0 || puffs.Count >= room)
+                    // `CONTENTS_SOLID`.
+                    if (((contents?.Invoke(at.X, at.Y, at.Z) ?? 0) & 1) != 0 || puffs.Count >= room)
                     {
                         continue;
                     }

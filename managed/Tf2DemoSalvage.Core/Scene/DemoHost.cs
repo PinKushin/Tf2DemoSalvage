@@ -2597,6 +2597,11 @@ public sealed partial class DemoHost : IDisposable
                 };
                 HudHeard.Add(heard);
                 Entities?.BodiesHear(heard);
+                if (string.Equals(eventName, "recalculate_holidays", StringComparison.Ordinal))
+                {
+                    Entities?.RecalculateHolidays();
+                }
+
                 break;
 
             case ChatMessage or UserMessage when ClientReads.HudMessageOf(message, tick) is { } kept:

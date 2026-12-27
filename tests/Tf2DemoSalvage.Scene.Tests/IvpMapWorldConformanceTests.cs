@@ -45,7 +45,12 @@ public sealed class IvpMapWorldConformanceTests
         byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_granary.bsp"));
         VphysicsSurfaceProps surfaces = LoosePropFixture.Silent();
         IvpMapWorld.Collide collide = IvpMapWorld.CollideOf(map, null, NullLogger.Instance);
-        ClientPhysicsLevel level = ClientPhysicsLevel.Of(map, collide, static _ => null, surfaces, conVar: null, NullLogger.Instance);
+        ClientPhysicsLevel level = ClientPhysicsLevel.Of(
+            map, collide, static path => path == "models/broken.mdl" ? throw new InvalidDataException("a malformed entry") : null, surfaces, conVar: null,
+            NullLogger.Instance);
+
+        // Asked for in a frame, as a prop breaks (B1075).
+        level.Model("models/broken.mdl").ShouldBeNull();
 
         List<Vector3> afresh = Fallen(IvpMapWorld.Factory(collide, surfaces)(0.015f));
         List<Vector3> first = Fallen(level.Environment(0.015f));

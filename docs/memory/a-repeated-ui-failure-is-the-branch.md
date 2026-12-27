@@ -27,3 +27,5 @@ flake."*
   outside cause.
 - A change to what the presenter shows or waits on (stages, load order, skip batching): run the UI tests that read it
   in the same round, under the lock, by filter.
+- A timeout that repeats can be a real stall a person would feel. beta.75: full screen while paused took 3.5 to 5.4 s
+  (B1060) and a file dialog 69 s, both first read as flakes. Time the step in the log before touching the test.
