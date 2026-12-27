@@ -92,16 +92,17 @@ public sealed class BlendStateConformanceTests
         modulate.RenderTarget[0].BlendEnable.Value.ShouldBe(1u);
     }
 
+    /// <remarks>
+    /// **What blends writes no alpha** (B781): `EnableAlphaWrites( bFullyOpaque )` (<c>vertexlitgeneric_dx9_helper.cpp:918</c>,
+    /// <c>lightmappedgeneric_dx9_helper.cpp:612</c>). Until then this asked for all four channels, with no source for the fourth. Each color is still asked
+    /// for: a mask short of one looks like a color bug rather than a state bug.
+    /// </remarks>
     [Test]
-    public void BlendState_AdditiveAndTranslucent_WriteEveryChannel()
+    public void BlendState_WhatBlends_WritesEveryColorAndNoAlpha()
     {
-        // A write mask short of All silently drops a channel, which looks like a colour bug rather
-        // than a state bug. Asserted across both because it is the kind of field that gets
-        // copied correctly twice and wrongly once.
-        foreach (BlendDesc description in new[] { BlendStates.Additive, BlendStates.Translucent })
+        foreach (BlendDesc description in new[] { BlendStates.Additive, BlendStates.BlendAdd, BlendStates.Translucent })
         {
-            description.RenderTarget[0].RenderTargetWriteMask.ShouldBe((byte)ColorWriteEnable.All);
-            description.RenderTarget[0].BlendOpAlpha.ShouldBe(BlendOp.Add);
+            description.RenderTarget[0].RenderTargetWriteMask.ShouldBe((byte)(ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue));
         }
     }
 

@@ -36,7 +36,7 @@ Two things follow.
 
 - **Only the main view has soft particles.** For any other the copy is marked not valid, and a white texture stands in for it: `BindStandardTexture` (*disassembled*, materialsystem.dll
   `0x180030cb0`, case 0x15) binds one made at `0x18001119d` with alpha 255, which reads as "too far to fade". A reflection in water has hard edges.
-- **What is blended or alpha-tested is not in it**, since its alpha is in use (`EnableAlphaWrites( false )`, `vertexlitgeneric_dx9_helper.cpp:449`, `:918`). The world's alpha-tested surfaces are put in
+- **What is blended or alpha-tested is not in it**, since its alpha is in use. Writing alpha is off until a shader asks (*disassembled*, `SetDefaultState`, shaderapidx9.dll `0x18002e770`), and these do not (`EnableAlphaWrites( false )`, `vertexlitgeneric_dx9_helper.cpp:449`, `:918`). The world's alpha-tested surfaces are put in
   by a second pass at equal depth (`DrawEqualDepthToDestAlpha`, `lightmappedgeneric_dx9_helper.cpp:1001-1009`); a model's are not, and smoke at one fades against what is behind the model.
   *Believed first*: that a chain-link fence of the map is missing too. The second pass was found only when the claim was checked before it was built.
 
@@ -47,5 +47,5 @@ is the near plane, 7 units, wherever the particle is. So such a particle does no
 
 ## Ours
 
-Direct3D 11 can read a depth buffer, so nothing is written in alpha: the buffer is copied at the moment TF2 copies its picture, and the shader turns the stored depth back to clip z with two numbers of the
-view's own matrix. What still differs is in `docs/RISKS.md`, B1081 and B781.
+The same, alpha and all (B781). *Tried first*: Direct3D 11 can read a depth buffer, so a copy of that stood in for the alpha, and at a pool's water it gives the same picture. But a depth buffer holds an
+alpha-tested model and TF2's alpha does not, so it would have been right except where it was not. What still differs is in `docs/RISKS.md`, B1081.

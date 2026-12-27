@@ -65,10 +65,11 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             row_major float4x4 viewProjection;
             float4 colourScale;     // sprite_ps2x.fxc's GAMMA_LIGHT_SCALE for a gamma-space batch, else one (B521)
             float4 adds;            // spritecard_ps2x.fxc's combo, 1 ADDSELF, 2 ADDBASETEXTURE2, and what the vertex alpha weighs in it (B1023)
-            float4 soft;            // DEPTHBLEND (B1081): the range over $depthblendscale, 0 for none; the scene's clip z over w, scale and offset; 1 for UnlitGeneric's reversed z
+            float4 soft;            // DEPTHBLEND (B1081): the range over $depthblendscale, 0 for none; 1 for UnlitGeneric's reversed z
         };
 
-        Texture2D<float> sceneDepth : register(t4);
+        // The frame as the opaques left it, its alpha their clip z over the range (B781).
+        Texture2D<float4> sceneDepth : register(t4);
 
         Texture2D sheet : register(t0);
         SamplerState sheetSampler : register(s0);
@@ -92,7 +93,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             float4 wpos : TEXCOORD3;
             float4 second : TEXCOORD4;
             float2 adds : TEXCOORD5;
-            float4 soft : TEXCOORD6;
+            float2 soft : TEXCOORD6;
         };
 
         VsOut VsMain(VsIn input)
@@ -104,7 +105,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             output.next = input.next;
             output.second = input.second;
             output.adds = float2(adds.x, adds.y * input.col.a);
-            output.soft = float4(soft.xyz, soft.w > 0.5f ? output.pos.w - output.pos.z : output.pos.z);
+            output.soft = float2(soft.x, soft.y > 0.5f ? output.pos.w - output.pos.z : output.pos.z);
 
             // Refract_vs20.fxc: "Map projected position to the refraction texture", y inverted, divided per pixel.
             output.refract = float3(
@@ -210,10 +211,8 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
                 return 1.0f;
             }
 
-            float stored = sceneDepth.Load(int3(input.pos.xy, 0));
-            float sceneZ = stored * input.soft.z / (stored - input.soft.y);
-            float scene = round(saturate(sceneZ / 192.0f) * 255.0f) / 255.0f;
-            float sprite = input.soft.w / 192.0f;
+            float scene = sceneDepth.Load(int3(input.pos.xy, 0)).a;
+            float sprite = input.soft.y / 192.0f;
 
             return saturate(max(smoothstep(0.75f, 1.0f, scene), abs(scene - sprite) * input.soft.x));
         }
@@ -308,7 +307,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     /// <summary>How many corners the last upload put in it.</summary>
     private int _corners;
 
-    /// <summary>One blend state, since the three differ only in two fields.</summary>
+    /// <summary>One blend state, since the three differ only in two fields. No alpha: `EnableAlphaWrites( false )` (`spritecard.cpp:228`).</summary>
     private static ComPtr<ID3D11BlendState> MakeBlend(
         ComPtr<ID3D11Device> device, Blend source, Blend destination)
     {
@@ -321,7 +320,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         description.RenderTarget[0].SrcBlendAlpha = Blend.One;
         description.RenderTarget[0].DestBlendAlpha = Blend.InvSrcAlpha;
         description.RenderTarget[0].BlendOpAlpha = BlendOp.Add;
-        description.RenderTarget[0].RenderTargetWriteMask = (byte)ColorWriteEnable.All;
+        description.RenderTarget[0].RenderTargetWriteMask = (byte)(ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
 
         ComPtr<ID3D11BlendState> blend = default;
         SilkMarshal.ThrowHResult(device.CreateBlendState(in description, ref blend));
@@ -650,17 +649,17 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     }
 
     /// <summary>What the next draws fade against, or none: no view but the main one has any (`viewrender.cpp:4511-4529`, B1081).</summary>
-    /// <param name="scene">It.</param>
-    public void SetSceneDepth(SceneDepth scene) => _scene = scene;
+    /// <param name="scene">The frame as its opaques left it, depth in its alpha (<see cref="SceneDepthCopy"/>).</param>
+    public void SetSceneDepth(ComPtr<ID3D11ShaderResourceView> scene) => _scene = scene;
 
-    private SceneDepth _scene;
+    private ComPtr<ID3D11ShaderResourceView> _scene;
     private (float Units, float Reversed) _feather;
 
     /// <summary>`SetDepthFeatheringPixelShaderConstant` (shaderapidx9.dll `0x180021c50`): the range over the scale; nothing where there is no scene or no scale.</summary>
-    private (float Slope, float Scale, float Offset, float Reversed) Soft =>
-        _scene.View.Handle is not null && _feather.Units > 0f ? (DepthRange / _feather.Units, _scene.Scale, _scene.Offset, _feather.Reversed) : default;
+    private (float Slope, float Reversed) Soft =>
+        _scene.Handle is not null && _feather.Units > 0f ? (DepthRange / _feather.Units, _feather.Reversed) : default;
 
-    private (float Slope, float Scale, float Offset, float Reversed) _lastSoft;
+    private (float Slope, float Reversed) _lastSoft;
 
     /// <summary>Which depth state this pass draws with — an entity sprite's render mode's (B391).</summary>
     /// <param name="depth">The depth state; particles and detail sprites keep the default, tested and unwritten.</param>
@@ -816,7 +815,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
 
         if (Soft.Slope > 0f)
         {
-            ComPtr<ID3D11ShaderResourceView> behind = _scene.View;
+            ComPtr<ID3D11ShaderResourceView> behind = _scene;
             context.PSSetShaderResources(SceneDepthSlot, 1, ref behind);
         }
 
@@ -1040,9 +1039,9 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         }
 
         // `colourScale`, after the matrix: rgb the scale, alpha untouched. Then `adds` and `soft`.
-        (float Slope, float Scale, float Offset, float Reversed) soft = Soft;
+        (float Slope, float Reversed) soft = Soft;
         Span<float> scale =
-            [_colourScale, _colourScale, _colourScale, 1f, _adds.Combo, _adds.Weight, 0f, 0f, soft.Slope, soft.Scale, soft.Offset, soft.Reversed];
+            [_colourScale, _colourScale, _colourScale, 1f, _adds.Combo, _adds.Weight, 0f, 0f, soft.Slope, soft.Reversed, 0f, 0f];
 
         fixed (float* first = scale)
         {

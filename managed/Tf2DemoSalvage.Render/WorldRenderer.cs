@@ -186,7 +186,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         cbuffer WaterView : register(b4)
         {
             float4 clipPlane;
-            float4 heightFog;       // x on, y water z, z write the factor to alpha (opaque draws), w 1 / (fogend - fogstart)
+            float4 heightFog;       // x on, y water z, z what opaque draws write to alpha, 1 the factor, 2 their depth; w 1 / (fogend - fogstart)
             float4 heightFogColour; // rgb linear; w the modulating grey under height fog
             float4 refractTint;
             float4 reflectTint;
@@ -507,6 +507,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // **`$selfillumfresnelminmaxexp`, as the material states it or a proxy left it** (B991): xyz min, max, exponent.
             // w: 0 without `$selfillumfresnel`, 1 with it, 2 with it beside a `$detail`, which only the skin shader allows.
             float4 selfIllumFresnel;
+
+            // x: 1 for a draw that nothing blends, `bFullyOpaque`, whose alpha is the view's to use (B781); the rest unused.
+            float4 opaqueDraw;
         };
 
         // **Valve's overbright, for the fullbright substitute only.** The lightmap itself is now stored as its light
@@ -1152,6 +1155,25 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float projZ = mul(float4(wpos, 1.0f), viewProjection).z;
 
             return saturate(f * projZ * heightFog.w);
+        }
+
+        // What a draw writes to alpha: its own where it blends or the view asks nothing, else the height fog's factor in a refraction view
+        // (`WRITEWATERFOGTODESTALPHA`), or in the main view and the 3D sky its depth, `DepthToDestAlpha` (common_ps_fxc.h:335-342): clip z over 192
+        // units, 8192 under a float HDR this never has (shaderapidx9.dll `0x18001ffaf`; one over it is c29.w, `0x180025cee`).
+        // "can't write a special value to dest alpha if we're actually using as-intended alpha" (lightmappedgeneric_dx9_helper.cpp:907-918).
+        float DestinationAlpha(float3 wpos, float mode, float own)
+        {
+            if (opaqueDraw.x < 0.5f)
+            {
+                return own;
+            }
+
+            if (heightFog.z > 1.5f)
+            {
+                return saturate(mul(float4(wpos, 1.0f), viewProjection).z / 192.0f);
+            }
+
+            return heightFog.z > 0.5f && Fogs(mode) ? WaterFogAlpha(wpos) : own;
         }
 
         // **FinalOutput's fog as the view sets it** (common_ps_fxc.h:345-373): in a refraction view under a water volume,
@@ -2390,10 +2412,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // `CalcWaterFogAlpha` (common_ps_fxc.h:213) blended unsquared (:297), and the factor written to
             // alpha — `WRITEWATERFOGTODESTALPHA` (lightmappedgeneric_ps2_3_x.h:575), which is the depth the
             // water shader reads back out of `_rt_WaterRefraction`.
-            // "can't write a special value to dest alpha if we're actually using as-intended alpha"
-            // (lightmappedgeneric_dx9_helper.cpp:907-918): only a fully opaque draw writes the factor. A modulating
-            // material reaches the height fog since B637 and keeps its scale exemption through ToneMapScale.
-            bool writesWaterFog = heightFog.x > 0.5f && Fogs(tintControl.z) && heightFog.z > 0.5f;
+            // A modulating material reaches the height fog since B637 and keeps its scale exemption through ToneMapScale.
 
             // **The base's alpha is no coverage where the material uses it as a mask** (B973): the output is then
             // g_DiffuseModulation.a alone — self-illumination, $blendtintbybasealpha, $basealphaenvmapmask
@@ -2402,7 +2421,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 (envmapControl.y > 0.5f && envmapControl.y < 1.5f);
             float4 result = float4(
                 ViewFog(lit, input.wpos, tintControl.z, tintControl.w),
-                writesWaterFog ? WaterFogAlpha(input.wpos) : alphaIsMask ? modulation.a : albedo.a);
+                DestinationAlpha(input.wpos, tintControl.z, alphaIsMask ? modulation.a : albedo.a));
 
             // **A modulating material works in GAMMA values from sample to blend, on every path** (B641). Valve's
             // DecalModulate and Modulate read their texture and write the target with sRGB off
@@ -4188,6 +4207,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
             _addBlend = state;
 
+            BlendDesc opaque = BlendStates.OpaqueColour;
+            SilkMarshal.ThrowHResult(device.CreateBlendState(in opaque, ref _opaqueColour));
+
             BlendDesc blendAdd = BlendStates.BlendAdd;
             SilkMarshal.ThrowHResult(device.CreateBlendState(in blendAdd, ref _blendAddBlend));
         }
@@ -4563,6 +4585,18 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             if (texture is { IsTransparent: true })
             {
                 _alphaTested.Add(index);
+            }
+
+            string named = index < assets.Shaders.Count ? assets.Shaders[index] : string.Empty;
+
+            if (named.StartsWith("LightmappedGeneric", StringComparison.OrdinalIgnoreCase) ||
+                named.StartsWith("WorldVertexTransition", StringComparison.OrdinalIgnoreCase))
+            {
+                _lightmapped.Add(index);
+            }
+            else if (named.StartsWith("EyeRefract", StringComparison.OrdinalIgnoreCase))
+            {
+                _eyeRefracts.Add(index);
             }
 
             // **Recorded separately from the blend kinds, because it decides DEPTH rather than
@@ -5162,6 +5196,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     tintByBaseAlpha, tintOverBase, fogMode, toneMapScaleNone,
 
                     glowRange.Min, glowRange.Max, glowRange.Exponent, glowByAngle,
+
+                    // opaqueDraw, a placeholder: per draw, so SetMaterial writes it (B781).
+                    0f, 0f, 0f, 0f,
                 ]
                 :
                 [
@@ -5225,6 +5262,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     tintByBaseAlpha, tintOverBase, fogMode, toneMapScaleNone,
 
                     glowRange.Min, glowRange.Max, glowRange.Exponent, glowByAngle,
+
+                    // opaqueDraw, a placeholder: per draw, so SetMaterial writes it (B781).
+                    0f, 0f, 0f, 0f,
                 ]);
         }
 
@@ -5603,6 +5643,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         float[] factor = [1f, 1f, 1f, 1f];
 
         context.OMSetBlendState(default(ComPtr<ID3D11BlendState>), factor, 0xFFFFFFFF);
+        bool keeping = false;
 
         foreach (WorldBatch batch in batches)
         {
@@ -5634,7 +5675,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // DF_RENDER_WATER, `MAT_SORT_GROUP_WATERSURFACE`. Its Plain fallback falls through to the white below.
             if (WaterBatch(context, batch))
             {
+                keeping = false;
                 continue;
+            }
+
+            // An alpha-tested face leaves alpha alone, but where that takes the depth (B781).
+            if (KeepsAlpha(batch.MaterialIndex) != keeping)
+            {
+                keeping = !keeping;
+                context.OMSetBlendState(keeping ? _opaqueColour : default, factor, 0xFFFFFFFF);
             }
 
             // **The fallback is the chequer for a MISSING texture and plain white for a shader that
@@ -5723,6 +5772,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             {
                 context.RSSetState(Raster(_bothSides));
             }
+        }
+
+        if (keeping)
+        {
+            ResetBlend(context);
         }
 
         DrawQueuedWireframes(context, _worldOutline);
@@ -6005,6 +6059,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // selfIllumFresnel: the declared 0, 1, 1, and w = 0 for no `$selfillumfresnel` (B991).
         0f, 1f, 1f, 0f,
+
+        // opaqueDraw: written per draw (B781).
+        0f, 0f, 0f, 0f,
     ];
 
     /// <summary>The model matrix for geometry already in world space.</summary>
@@ -6577,8 +6634,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private const int ModulationAlpha = 35;
     private const int PhongTintRed = 56;
 
-    /// <summary>Where <c>selfIllumFresnel</c>, the struct's last float4, starts: min, max, exponent (B991).</summary>
+    /// <summary>Where <c>selfIllumFresnel</c> starts: min, max, exponent (B991).</summary>
     private const int SelfIllumFresnelMin = 72;
+
+    /// <summary>Where <c>opaqueDraw</c>, the struct's last float4, starts (B781).</summary>
+    private const int OpaqueDrawSlot = SelfIllumFresnelMin + 4;
 
     /// <summary>Runs a material's proxies for the current playback time.</summary>
     /// <param name="contents">The material's constants, already copied.</param>
@@ -7786,11 +7846,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         //
         // Cheap, and it is a comparison against the one array that IS the struct's shape rather
         // than a second hardcoded number that could drift the same way.
-        if (SelfIllumFresnelMin + 4 != NoDetail.Length)
+        if (OpaqueDrawSlot + 4 != NoDetail.Length)
         {
             throw new InvalidOperationException(
-                $"categoryColour is declared at float {CategoryColourRed} and selfIllumFresnel at {SelfIllumFresnelMin} of {NoDetail.Length}, "
-                + "which are no longer the third float4 from the end and the last; the shader struct has changed "
+                $"categoryColour is declared at float {CategoryColourRed} and opaqueDraw at {OpaqueDrawSlot} of {NoDetail.Length}, "
+                + "which are no longer the fourth float4 from the end and the last; the shader struct has changed "
                 + "and the named offsets have not");
         }
 
@@ -7856,6 +7916,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             ((float*)mapped.PData)[ModulationAlpha] *= alpha;
         }
+
+        // Nothing blends for being a decal (B976), so a marking that is not translucent writes alpha as the wall does.
+        ((float*)mapped.PData)[OpaqueDrawSlot] = BlendsColour(materialIndex, alpha, writes: modulate is not null) ? 0f : 1f;
 
         context.Unmap(_material, 0);
         context.PSSetConstantBuffers(1, 1, ref _material);
@@ -8899,8 +8962,46 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return translucent ? _blendAddBlend : _addBlend;
         }
 
-        return translucent ? _alphaBlend : default;
+        if (translucent)
+        {
+            return _alphaBlend;
+        }
+
+        return KeepsAlpha(material) ? _opaqueColour : default;
     }
+
+    /// <summary>Whether a draw blends in any way, so its alpha is its own: not <c>bFullyOpaque</c>.</summary>
+    /// <param name="material">The material index.</param>
+    /// <param name="alpha">As for <see cref="BlendOf"/>.</param>
+    /// <param name="writes">As for <see cref="BlendOf"/>.</param>
+    private bool BlendsColour(int material, float alpha, bool writes) =>
+        _modulate.ContainsKey(material) || _additive.Contains(material) || IsTranslucent(material, alpha, writes);
+
+    /// <summary>Whether an unblended draw leaves the target's alpha as it was (B781).</summary>
+    /// <param name="material">The material index.</param>
+    /// <remarks>
+    /// An alpha-tested one, whose alpha is its shape: `EnableAlphaWrites( bFullyOpaque )` (`vertexlitgeneric_dx9_helper.cpp:449`, `:918`,
+    /// `lightmappedgeneric_dx9_helper.cpp:612`). **Not one of the map's where alpha takes the depth**: `DrawEqualDepthToDestAlpha` draws those a
+    /// second time for it (`:1001-1009`), which writing it at once equals. And <c>EyeRefract</c>, which asks for nothing
+    /// (`eye_refract_helper.cpp:111-235`), where the default is no alpha (`SetDefaultState`, shaderapidx9.dll `0x18002e770`).
+    /// </remarks>
+    private bool KeepsAlpha(int material) =>
+        (_alphaTested.Contains(material) && !(DepthToAlpha && _lightmapped.Contains(material))) || _eyeRefracts.Contains(material);
+
+    /// <summary>
+    /// Whether the views drawn are a main view and its 3D sky, whose opaque draws leave their depth in alpha
+    /// (`INT_RENDERPARM_WRITE_DEPTH_TO_DESTALPHA`, `viewrender.cpp:893`, B781). A water view or a monitor turns it off for itself.
+    /// </summary>
+    public bool DepthToAlpha { get; set; }
+
+    /// <summary>Those of the shaders the map's own surfaces have, `DrawLightmappedGeneric_DX9`'s.</summary>
+    private readonly HashSet<int> _lightmapped = [];
+
+    /// <summary>The <c>EyeRefract</c> ones.</summary>
+    private readonly HashSet<int> _eyeRefracts = [];
+
+    /// <summary><c>BT_NONE</c> with the target's alpha left alone.</summary>
+    private ComPtr<ID3D11BlendState> _opaqueColour;
 
     /// <summary>Whether a material is <c>$nocull</c> — the engine's NOCULL surface bit (0x1800fa3d0, B457).</summary>
     /// <param name="material">The material index.</param>
@@ -8984,6 +9085,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     {
         _addBlend.Dispose();
         _blendAddBlend.Dispose();
+        _opaqueColour.Dispose();
         _alphaBlend.Dispose();
         _depthReadOnly.Dispose();
         _decalDepth.Dispose();
@@ -9116,6 +9218,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _alphaDriven.Clear();
         _translucent.Clear();
         _alphaTested.Clear();
+        _lightmapped.Clear();
+        _eyeRefracts.Clear();
 
         // **Every per-material class, not only two** (B635 review): these were kept across a re-upload, so after a second
         // map an index the old map had as a Modulate or $nocull was still one, now routed into the blended pass.

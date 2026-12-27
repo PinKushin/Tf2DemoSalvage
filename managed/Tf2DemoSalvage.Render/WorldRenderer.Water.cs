@@ -265,7 +265,10 @@ internal sealed unsafe partial class WorldRenderer
                 result = float4(0.0f, 0.0f, 0.0f, 0.0f);
             }
 
-            return float4(PixelFog(result.rgb, input.wpos, tintControl.z, tintControl.w), 1.0f);
+            // `FinalOutput( …, WRITE_DEPTH_TO_DESTALPHA != 0, … )` (water_ps2x.fxc:111), alpha writes always on (water.cpp:265); else 1 (B781).
+            return float4(
+                PixelFog(result.rgb, input.wpos, tintControl.z, tintControl.w),
+                heightFog.z > 1.5f ? DestinationAlpha(input.wpos, tintControl.z, 1.0f) : 1.0f);
         }
 
         float4 PsWaterCheap(VsOut input) : SV_TARGET
@@ -737,18 +740,6 @@ internal sealed unsafe partial class WorldRenderer
     internal (float Red, float Green, float Blue)? MainViewRadialFogClear((float Red, float Green, float Blue)? fogColor) =>
         RadialVisFogClear(fogColor, LinearLightScale, HdrType == HdrType.IntegerHdr);
 
-    /// <summary>Whether the draws that follow write the height fog factor to alpha — only fully opaque ones do.</summary>
-    /// <param name="context">The context.</param>
-    /// <param name="opaque">True before the opaque draws, false before the blended ones.</param>
-    public void WriteWaterFogToAlpha(ComPtr<ID3D11DeviceContext> context, bool opaque)
-    {
-        if (_waterView[4] > 0.5f)
-        {
-            _waterView[6] = opaque ? 1f : 0f;
-            WriteWater(context, null, -1);
-        }
-    }
-
     private void BindWaterView(ComPtr<ID3D11DeviceContext> context)
     {
         if (_waterBuffer.Handle is null)
@@ -779,6 +770,12 @@ internal sealed unsafe partial class WorldRenderer
 
         c.Clear();
         _waterView.CopyTo(c);
+
+        // Not beside a height fog, whose factor alpha takes instead.
+        if (DepthToAlpha && c[4] < 0.5f)
+        {
+            c[6] = 2f;
+        }
 
         if (water is not null)
         {
@@ -1098,13 +1095,9 @@ internal sealed unsafe partial class WorldRenderer
 
         if ((passes & WaterPass.Cheap) != 0)
         {
-            // EnableAlphaBlending( SRC_ALPHA, ONE_MINUS_SRC_ALPHA ) when bBlend (water.cpp:384).
-            if (!forceCheap)
-            {
-                float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
-
-                context.OMSetBlendState(_alphaBlend, factor, 0xFFFFFFFF);
-            }
+            // EnableAlphaBlending( SRC_ALPHA, ONE_MINUS_SRC_ALPHA ) when bBlend (water.cpp:384); alpha is never asked for, so not written (B781).
+            float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
+            context.OMSetBlendState(forceCheap ? _opaqueColour : _alphaBlend, factor, 0xFFFFFFFF);
 
             context.PSSetShader(_cheapWaterShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
             DrawCorners(context, vertexCount, firstVertex);
@@ -1306,6 +1299,9 @@ internal sealed unsafe partial class WorldRenderer
 
     private void ExecuteView(ComPtr<ID3D11DeviceContext> context, WaterDraw frame, WaterView view)
     {
+        bool depthToAlpha = DepthToAlpha;
+        DepthToAlpha = false;
+
         SetWaterView(
             context, view.Clip,
             view.Fog == WaterViewFog.VolumeHeight ? WaterViews.VolumeFogFor(Water(frame.Surface), frame.WaterHeight, true) : null);
@@ -1336,8 +1332,6 @@ internal sealed unsafe partial class WorldRenderer
 
             if (!drewTranslucent)
             {
-                WriteWaterFogToAlpha(context, opaque: false);
-
                 if (TranslucentLeaves is not null && frame.PrunedLeaves?.Invoke(view) is { } pruned)
                 {
                     DrawTranslucentWorldInLeaves(context, pruned);
@@ -1346,12 +1340,11 @@ internal sealed unsafe partial class WorldRenderer
                 {
                     DrawTranslucentWorld(context);
                 }
-
-                WriteWaterFogToAlpha(context, opaque: true);
             }
         }
         finally
         {
+            DepthToAlpha = depthToAlpha;
             ViewDraws = drawn;
             _shadowWorldList = shadows;
 

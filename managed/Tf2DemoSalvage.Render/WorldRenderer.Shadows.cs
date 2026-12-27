@@ -748,6 +748,7 @@ internal sealed unsafe partial class WorldRenderer
 
         // ShadowBuild: `EnableAlphaBlending( SHADER_BLEND_ONE, SHADER_BLEND_ONE )` with alpha writes — BT_ADD.
         BlendDesc build = BlendStates.Additive;
+        build.RenderTarget[0].RenderTargetWriteMask = (byte)ColorWriteEnable.All;
         BlendDesc shadow = BlendStates.Shadow;
 
         SilkMarshal.ThrowHResult(_device.CreateBlendState(in build, ref _shadowBuildBlend));

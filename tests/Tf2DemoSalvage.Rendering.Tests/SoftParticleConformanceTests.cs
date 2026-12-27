@@ -22,7 +22,7 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// </remarks>
 public sealed class SoftParticleConformanceTests
 {
-    private const float Near = 7f, Far = 10000f;
+    private static readonly MapAssets Black = MapAssets.ForMaterials([ModulateToneMapConformanceTests.Grey(0)], ["LightmappedGeneric"]);
 
     [TestCase("\"SpriteCard\" { }", 50f)]
     [TestCase("\"SpriteCard\" { \"$depthblend\" \"0\" }", 0f)]
@@ -59,7 +59,7 @@ public sealed class SoftParticleConformanceTests
 
         MapAssets assets = MapCache.Effects();
         ParticleMaterial glow = assets.SpriteMaterials["sprites/light_glow03.vmt"].Material with { Blend = SpriteBlend.Additive, GammaSpace = false };
-        ParticleBatch solid = new(Quad(wall, 0f), glow with { Blend = SpriteBlend.Opaque, Depth = SpriteDepth.TestAndWrite });
+        target.DepthToAlpha = true;
 
         float whole = Light(glow);
         whole.ShouldBeGreaterThan(0.001f, "the control: the card must draw at all");
@@ -68,10 +68,7 @@ public sealed class SoftParticleConformanceTests
 
         float Light(ParticleMaterial material)
         {
-            StripPicture.Draw(target, Camera, assets, [solid, new ParticleBatch(Quad(card, 0.05f), material)]);
-            float stored = target.PixelAt(16, 16).Red / 255f;
-
-            return stored <= 0.04045f ? stored / 12.92f : MathF.Pow((stored + 0.055f) / 1.055f, 2.4f);
+            return CardBefore(target, wall, new ParticleBatch(Quad(card, 0.05f), material));
         }
     }
 
@@ -94,7 +91,7 @@ public sealed class SoftParticleConformanceTests
 
         MapAssets assets = MapCache.Effects();
         ParticleMaterial glow = assets.SpriteMaterials["sprites/light_glow03.vmt"].Material with { Blend = SpriteBlend.AddOver, GammaSpace = false };
-        ParticleBatch solid = new(Quad(100f, 0f), glow with { Blend = SpriteBlend.Opaque, Depth = SpriteDepth.TestAndWrite });
+        target.DepthToAlpha = true;
 
         float whole = Light(0f);
 
@@ -103,14 +100,22 @@ public sealed class SoftParticleConformanceTests
 
         float Light(float feather)
         {
-            StripPicture.Draw(
-                target, Camera, assets,
-                [solid, new ParticleBatch(Quad(75f, 0.02f), glow with { Adds = new SpriteAdds(self, second) { Feather = feather } })]);
-
-            float stored = target.PixelAt(16, 16).Red / 255f;
-
-            return stored <= 0.04045f ? stored / 12.92f : MathF.Pow((stored + 0.055f) / 1.055f, 2.4f);
+            return CardBefore(
+                target, 100f, new ParticleBatch(Quad(75f, 0.02f), glow with { Adds = new SpriteAdds(self, second) { Feather = feather } }));
         }
+    }
+
+    /// <summary>The light of a card over a black wall of the map, whose depth the wall's own draw leaves (B781).</summary>
+    private static float CardBefore(OffscreenTarget target, float wall, ParticleBatch card)
+    {
+        target.Clear(0f, 0f, 0f);
+        target.DrawWorld(
+            SceneDepthInAlphaConformanceTests.Wall(wall), [new WorldBatch(0, 0, 6)], SceneDepthInAlphaConformanceTests.Camera, Black);
+        target.DrawSprites(card, SceneDepthInAlphaConformanceTests.Camera);
+
+        float stored = target.PixelAt(16, 16).Red / 255f;
+
+        return stored <= 0.04045f ? stored / 12.92f : MathF.Pow((stored + 0.055f) / 1.055f, 2.4f);
     }
 
     /// <summary>A square card across the whole picture, so far from the camera.</summary>
@@ -125,13 +130,4 @@ public sealed class SoftParticleConformanceTests
         DetailSpriteVertex Corner(float x, float y, float u, float v) =>
             new(x * distance, y * distance, distance, u, v, light, light, light, 1f, u, v, 0f, u, v);
     }
-
-    /// <summary>At the origin looking along z, a right angle wide.</summary>
-    private static float[] Camera =>
-    [
-        1f, 0f, 0f, 0f,
-        0f, 1f, 0f, 0f,
-        0f, 0f, Far / (Far - Near), 1f,
-        0f, 0f, -Near * Far / (Far - Near), 0f,
-    ];
 }
