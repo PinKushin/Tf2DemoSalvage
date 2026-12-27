@@ -252,4 +252,115 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
         player.Conditions.Has(PlayerConditions.MarkedForDeathSilent).ShouldBe(marked);
     }
+
+    /// <summary>A sniper zoomed in as the packet has him: both conditions and `TF_WEAPON_ZOOM_FOV`.</summary>
+    private static void ZoomIn(ClientEntity player) =>
+        player.PlayerNetworked = player.PlayerNetworked with { Conditions = new PlayerConditions(Aiming | Zoomed, 0, 0, 0, 0), Fov = 20 };
+
+    /// <summary>
+    /// `CTFSniperRifle::Zoom` (`tf_weapon_sniperrifle.cpp:479-494`) over `ToggleZoom` (`tf_weaponbase_gun.cpp:1023-1041`): in to 20 with
+    /// both conditions, or out to none, a tenth of a second to a shot and three to the next zoom. In mid jump he may only zoom out,
+    /// and then `ItemPostFrame` has him out already (`:367-379`); a zoom refused so moves no time.
+    /// </summary>
+    [TestCase(false, false, true, 10.1f, 10.3f)]
+    [TestCase(true, false, false, 10.1f, 10.3f)]
+    [TestCase(false, true, false, 0f, 0f)]
+    public void Run_ASniperPressingAttack2_ZoomsInOrOut(bool zoomed, bool jumping, bool after, float nextPrimary, float nextSecondary)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper();
+        if (zoomed)
+        {
+            ZoomIn(player);
+        }
+
+        player.PlayerNetworked = player.PlayerNetworked with { Jumping = jumping };
+
+        Prediction().Run(list, Command(10f, InAttack2), firstTime: true);
+
+        player.Conditions.ShouldBe(new PlayerConditions(after ? Aiming | Zoomed : 0, 0, 0, 0, 0));
+        (player.PlayerNetworked.Fov, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.NextSecondaryAttack).ShouldBe((after ? 20 : 0, nextPrimary, nextSecondary));
+    }
+
+    /// <summary>
+    /// A shot's unzoom come due (`HandleZooms`, `:283-305`): `ZoomOutIn` (`:499-518`) puts the rezoom 0.9 on, or with `cl_autorezoom` off
+    /// holds the next zoom a second; the last round's `ZoomOut` leaves both. Each is out of the zoom with its charge gone.
+    /// </summary>
+    [TestCase(true, true, 10.9f, 0f)]
+    [TestCase(true, false, -1f, 11f)]
+    [TestCase(false, true, -1f, 0f)]
+    public void Run_ASniperRiflesUnzoomDue_LeavesTheZoomAndTimesTheNext(bool rezooms, bool auto, float rezoomTime, float nextSecondary)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper();
+        ZoomIn(player);
+        weapon.Weapon = weapon.Weapon with { ChargedDamage = 50f };
+        weapon.WeaponLocal = weapon.WeaponLocal with { UnzoomTime = 9.5f, RezoomAfterShot = rezooms };
+
+        new TfWeaponPrediction(Scripts(), hooks: null, items: null) { AutoRezoom = () => auto }.Run(list, Command(10f, 0), firstTime: true);
+
+        (player.Conditions, player.PlayerNetworked.Fov, weapon.Weapon.ChargedDamage).ShouldBe((default(PlayerConditions), 0, 0f));
+        (weapon.WeaponLocal.UnzoomTime, weapon.WeaponLocal.RezoomTime, weapon.WeaponLocal.RezoomAfterShot, weapon.Weapon.NextSecondaryAttack)
+            .ShouldBe((-1f, rezoomTime, false, nextSecondary));
+    }
+
+    /// <summary>
+    /// A rezoom come due zooms in (`:298-305`) and the same frame starts the charge, a quarter of a second at 50 a second; a zoomed
+    /// jump leaves the zoom (`:367-379`), as a taunt does (`:341-348`), each with `ToggleZoom`'s 1.2 to the next.
+    /// </summary>
+    [TestCase(true, false, false, true, 12.5f, 0f)]
+    [TestCase(false, true, false, false, 0f, 11.2f)]
+    [TestCase(false, false, true, false, 0f, 11.2f)]
+    public void Run_ASniperRezoomingJumpingOrTaunting_ZoomsAsTheFrameSays(
+        bool rezoom, bool jumping, bool taunting, bool zoomed, float charged, float nextSecondary)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper();
+        if (rezoom)
+        {
+            weapon.WeaponLocal = weapon.WeaponLocal with { RezoomTime = 9.5f };
+        }
+        else
+        {
+            ZoomIn(player);
+        }
+
+        player.PlayerNetworked = player.PlayerNetworked with { Jumping = jumping };
+        player.Conditions = player.Conditions.With(PlayerConditions.Taunting, taunting);
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (player.Conditions.Has(PlayerConditions.Zoomed), player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((zoomed, zoomed));
+        (weapon.Weapon.ChargedDamage, weapon.WeaponLocal.RezoomTime, weapon.Weapon.NextSecondaryAttack).ShouldBe((charged, -1f, nextSecondary));
+    }
+
+    /// <summary>
+    /// The Classic (`tf_weapon_sniperrifle.cpp:1870-1965`) aims and charges while the attack is held, zoomed or not, and on its release
+    /// fires from the ground, or in the air only says no; either way `WeaponReset` (`:1998-2027`) spends the charge and the aim.
+    /// </summary>
+    [TestCase(true, "single_shot", null, 24)]
+    [TestCase(false, "", "Player.DenyWeaponSelection", 25)]
+    public void Run_AClassicHeldThenReleased_ChargesThenFiresFromTheGroundAlone(bool grounded, string slot, string? script, int left)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper("CTFSniperRifleClassic");
+        player.GroundEntity = grounded ? 0 : null;
+        TfWeaponPrediction prediction = Prediction();
+
+        prediction.Run(list, Command(10f, InAttack), firstTime: true);
+        (weapon.Weapon.Charging, weapon.Weapon.ChargedDamage, player.Conditions.Has(PlayerConditions.Aiming), list.OwnSounds.Count).ShouldBe((true, 12.5f, true, 0));
+
+        prediction.Run(list, Command(10.25f, 0), firstTime: true);
+        (weapon.Weapon.Charging, weapon.Weapon.ChargedDamage, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((false, 0f, false));
+        player.PlayerNetworked.Ammo[PrimaryAmmo].ShouldBe(left);
+        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, slot, script)]);
+    }
+
+    /// <summary>The Classic's zoom (`:1807-1830`) does not aim, and waits three tenths of a second with the shot's time left alone.</summary>
+    [Test]
+    public void Run_AClassicPressingAttack2_ZoomsWithoutAiming()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildSniper("CTFSniperRifleClassic");
+
+        Prediction().Run(list, Command(10f, InAttack2), firstTime: true);
+
+        player.Conditions.ShouldBe(new PlayerConditions(Zoomed, 0, 0, 0, 0));
+        (player.PlayerNetworked.Fov, weapon.Weapon.NextPrimaryAttack, weapon.Weapon.NextSecondaryAttack).ShouldBe((20, 0f, 10.3f));
+    }
 }

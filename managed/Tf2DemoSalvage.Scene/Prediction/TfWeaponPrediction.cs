@@ -70,8 +70,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// <c>StickyPrimaryAttack</c>; its subclass the bow is below. And `CTFMinigun`, whose state machine is
     /// <c>SharedAttack</c>. And `CTFFlameThrower`, whose frame is <c>FlamePostFrame</c>: its airblasts and idles, while
     /// a due flame refuses at its wall trace. And `CTFSniperRifle` with the Bazaar Bargain's `CTFSniperRifleDecap`, whose
-    /// frame is <c>SniperPostFrame</c>: the charge, the shot and the rezoom's timers, while every zoom refuses;
-    /// `CTFSniperRifleClassic` has its own frame and is not run. And `CWeaponMedigun`, whose frame is <c>MedigunPostFrame</c>:
+    /// frame is <c>SniperPostFrame</c>: the zooms, the charge and the shot;
+    /// `CTFSniperRifleClassic`'s is <c>ClassicPostFrame</c>. And `CWeaponMedigun`, whose frame is <c>MedigunPostFrame</c>:
     /// detaching, the autoheal latch, the übercharge's denial and the idle, while a heal refuses at its trace and a release
     /// at its conditions. And `CTFCompoundBow`, whose frame is <c>BowPostFrame</c>: a held or lowered arrow, while
     /// nocking, releasing and lowering a drawn arrow refuse at `TF_COND_AIMING`. And `CTFKnife`, whose frame is
@@ -92,8 +92,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     /// Assassin's `CTFBat_Giftwrap`, whose ball in hand asks for `_SPECIAL` activities and whose launch refuses. And the
     /// banners' `CTFBuffItem`, whose horn refuses, as does an idle or attack in the hands. And the Righteous Bison's
     /// `CTFRaygun`, the Pomson's `CTFDRGPomson` and the Cow Mangler's `CTFParticleCannon`, energy weapons predicted only
-    /// at a full charge, the Mangler's only with no charged shot under way. And the Classic's `CTFSniperRifleClassic`,
-    /// predicted only idling: its zoom, charge and shot refuse. And the Dragon's Fury's `CTFWeaponFlameBall`, likewise
+    /// at a full charge, the Mangler's only with no charged shot under way. And the Dragon's Fury's `CTFWeaponFlameBall`,
     /// predicted only idling. And the Manmelter's `CTFFlareGun_Revenge`, an energy weapon at the base's shot cost whose
     /// flare is the flare gun's, and whose vacuum and revenge crit refuse. And the Gas Passer's `CTFJarGas`, predicted only
     /// with both attacks up. And the Wrangler's `CTFLaserPointer`, whose attacks order the sentry on the server alone.
@@ -208,6 +207,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
     /// <summary>`ShouldAutoReload()`: the watcher's `cl_autoreload`, 1 by default.</summary>
     public Func<bool> AutoReload { get; init; } = static () => true;
+
+    /// <summary>`ShouldAutoRezoom()`: the watcher's `cl_autorezoom`, 1 by default (`c_tf_player.cpp:208`, `c_tf_player.h:298`).</summary>
+    public Func<bool> AutoRezoom { get; init; } = static () => true;
 
     /// <summary>
     /// `TeamFortress_ShouldFlipClientViewModel()` for a player who is not spectating: the watcher's `cl_flipviewmodels`,
@@ -413,6 +415,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         ["CTFMinigun"] = "TF_WEAPON_MINIGUN",
         ["CTFSniperRifle"] = "TF_WEAPON_SNIPERRIFLE",
         ["CTFSniperRifleDecap"] = "TF_WEAPON_SNIPERRIFLE_DECAP",
+        ["CTFSniperRifleClassic"] = "TF_WEAPON_SNIPERRIFLE_CLASSIC",
     }.ToFrozenDictionary(static pair => pair.Key, static pair => TfWeaponAliases.All.ToList().IndexOf(pair.Value), StringComparer.Ordinal);
 
 
@@ -543,6 +546,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private readonly bool _minigun;
         private readonly bool _flame;
         private readonly bool _sniper;
+
+        /// <summary>A `CTFSniperRifle` of any kind: those <see cref="_sniper"/> frames, and the Classic with a frame of its own.</summary>
+        private bool Rifle => _sniper || _className == "CTFSniperRifleClassic";
+
         private readonly bool _medigun;
         private readonly bool _bow;
         private readonly bool _knife;
@@ -2335,10 +2342,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>
-        /// `CTFSniperRifleClassic::ItemPostFrame` (`tf_weapon_sniperrifle.cpp`), which calls no base. A frame that cannot
-        /// attack (a taunt among them) toggles the zoom and runs `WeaponReset`, `HandleZooms`' `Zoom` toggles it, a due attack
-        /// starts the charge with `TF_COND_AIMING`, and a release mid-charge (`m_bCharging`, received) fires a hitscan shot:
-        /// each refuses. Anything else idles, the attack held or not.
+        /// `CTFSniperRifleClassic::ItemPostFrame` (`tf_weapon_sniperrifle.cpp:1870-1965`), which calls no base: its own zooms
+        /// (`:1824-1856`), a charge that builds while the attack is held, and on its release a shot from the ground or a denial from the
+        /// air. Its taunt branches are behind `CanAttack`, which a taunt fails. The full-charge bell and the beam of its laser are not
+        /// made here.
         /// </summary>
         private void ClassicPostFrame()
         {
@@ -2347,28 +2354,126 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            if (!CanAttack() || ((_buttons.Buttons & InAttack2) != 0 && _sent.NextSecondaryAttack <= _now)
-                || ((_buttons.Buttons & InAttack) != 0 && _sent.NextPrimaryAttack <= _now) || _sent.Charging)
+            if (!CanAttack())
             {
-                Refuse();
+                if (Conditions.Has(Zoomed))
+                {
+                    ToggleZoom();
+                }
+
+                ClassicReset();
                 return;
             }
 
-            if (!ReloadOrSwitchWeapons() && !_local.InReload)
+            if ((_buttons.Buttons & InAttack2) != 0 && _sent.NextSecondaryAttack <= _now)
+            {
+                ToggleZoom();
+                _sent.NextSecondaryAttack = _now + ZoomTime;
+            }
+
+            if ((_buttons.Buttons & InAttack) != 0 && _sent.NextPrimaryAttack <= _now)
+            {
+                AddCond(Aiming);
+                _sent.Charging = true;
+                _sent.ChargedDamage = Math.Min(_sent.ChargedDamage + (_frameTime * SniperChargeRate()), ChargedDamageMax);
+            }
+            else if (_sent.Charging)
+            {
+                if (_player.GroundEntity is not null)
+                {
+                    SniperFire();
+                }
+                else
+                {
+                    _sounds.Add(new OwnSound(_weapon.Index, string.Empty, "Player.DenyWeaponSelection"));
+                }
+
+                ClassicReset();
+            }
+            else if (!ReloadOrSwitchWeapons() && !_local.InReload)
             {
                 WeaponIdle();
             }
         }
 
+        /// <summary>`CTFSniperRifleClassic::WeaponReset` (`:1998-2027`) over `CTFWeaponBase`'s (`tf_weaponbase.cpp:2986-2993`).</summary>
+        private void ClassicReset()
+        {
+            _sent.ChargedDamage = 0f;
+            _sent.Charging = false;
+            RemoveCond(Aiming);
+            _sent.ReloadMode = ReloadStart;
+            _sent.Energy = MaxEnergy();
+        }
+
         /// <summary>
-        /// `CTFSniperRifle::ItemPostFrame` (`tf_weapon_sniperrifle.cpp:329-432`), which calls no base. Every zoom adds or
-        /// removes `TF_COND_ZOOMED` and `TF_COND_AIMING` and moves the field of view, none of which this port predicts, so
-        /// each refuses. The sniper dot is the server's, and the full-charge bell an effect.
+        /// `CTFWeaponBaseGun::ToggleZoom` (`tf_weaponbase_gun.cpp:1023-1041`), in or out by `GetFOV() >= 75`: `m_iFOV`, or with none his
+        /// default, which the server keeps at 75 or more. In prediction the client lerps nothing (`c_baseplayer.cpp:2473-2475`).
         /// </summary>
-        /// <remarks>
-        /// A zoomed rifle that cannot attack toggles its zoom and refuses; that refusal has no output to tell it apart, since
-        /// the frame returns there either way.
-        /// </remarks>
+        private void ToggleZoom()
+        {
+            if (!ZoomedIn)
+            {
+                ZoomIn();
+            }
+            else
+            {
+                ZoomOut();
+            }
+
+            _sent.NextSecondaryAttack = (float)(_now + 1.2);
+        }
+
+        private bool ZoomedIn => _playerSent.Fov is > 0 and < 75;
+
+        /// <summary>
+        /// `CTFSniperRifle::ZoomIn` (`tf_weapon_sniperrifle.cpp:523-545`) over `CTFWeaponBaseGun`'s (`tf_weaponbase_gun.cpp:1046-1067`); the
+        /// Classic's aims only as it charges (`:1807-1819`). The view itself still zooms with the packet, as its field of view is read
+        /// from there (B947).
+        /// </summary>
+        private void ZoomIn()
+        {
+            const int ZoomFov = 20; // TF_WEAPON_ZOOM_FOV
+
+            if (AmmoCount(_sent.PrimaryAmmoType) <= 0)
+            {
+                return;
+            }
+
+            _playerSent.Fov = ZoomFov;
+            AddCond(Zoomed);
+            if (_sniper)
+            {
+                AddCond(Aiming);
+            }
+        }
+
+        /// <summary>
+        /// `CTFSniperRifle::ZoomOut` (`tf_weapon_sniperrifle.cpp:575-602`) over `CTFWeaponBaseGun`'s (`tf_weaponbase_gun.cpp:1072-1090`), which
+        /// is all of the Classic's (`:1799-1802`): the aim, the timers and the charge go with the zoom.
+        /// </summary>
+        private void ZoomOut()
+        {
+            if (Conditions.Has(Zoomed))
+            {
+                _playerSent.Fov = 0;
+                RemoveCond(Zoomed);
+            }
+
+            if (_sniper)
+            {
+                RemoveCond(Aiming);
+                _local.UnzoomTime = -1f;
+                _local.RezoomTime = -1f;
+                _local.RezoomAfterShot = false;
+                _sent.ChargedDamage = 0f;
+            }
+        }
+
+        /// <summary>
+        /// `CTFSniperRifle::ItemPostFrame` (`tf_weapon_sniperrifle.cpp:329-432`), which calls no base. The sniper dot is the server's,
+        /// and the full-charge bell an effect.
+        /// </summary>
         private void SniperPostFrame()
         {
             if (_sent.Lowered)
@@ -2376,29 +2481,23 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            bool zoomed = Conditions.Has(Zoomed);
             if (!CanAttack())
             {
-                if (zoomed)
+                if (Conditions.Has(Zoomed))
                 {
-                    Refuse();
+                    ToggleZoom();
                 }
 
                 return;
             }
 
             SniperHandleZooms();
-            if (_refused)
-            {
-                return;
-            }
-
             if (_playerSent.Jumping)
             {
-                // "Unzoom if we're jumping" toggles the zoom.
-                if (zoomed && Refuse())
+                // "Unzoom if we're jumping".
+                if (Conditions.Has(Zoomed))
                 {
-                    return;
+                    ToggleZoom();
                 }
 
                 _sent.ChargedDamage = 0f;
@@ -2427,7 +2526,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             if ((_buttons.Buttons & InAttack) != 0)
             {
-                SniperFire(zoomed);
+                SniperFire();
                 if (_refused)
                 {
                     return;
@@ -2439,35 +2538,36 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 WeaponIdle();
             }
 
-            // The Hitman's Heatmaker's `ActivateRageBuff` adds conditions, and `GetRageMeter` is not held, so a reload with
-            // the attribute refuses whatever the meter says.
-            if ((_buttons.Buttons & InReload) != 0 && Int(OnWeapon("set_buff_type", 0f)) > 0)
+            // The Hitman's Heatmaker's `ActivateRageBuff` with any rage to spend: its conditions and its drain are not ported.
+            if ((_buttons.Buttons & InReload) != 0 && _player.RageMeter > 1f && Int(OnWeapon("set_buff_type", 0f)) > 0)
             {
                 Refuse();
             }
         }
 
         /// <summary>
-        /// `CTFSniperRifle::HandleZooms` (`:267-324`). Its taunt branch is behind `CanAttack`, which a taunt fails. A due unzoom
-        /// (`ZoomOutIn` or `ZoomOut`) and a due rezoom with ammo (`ZoomIn`, `:523-545`) refuse; so does `Zoom` (`:479-494`),
-        /// which toggles, or for a jump returns by a field of view this port does not hold.
+        /// `CTFSniperRifle::HandleZooms` (`:267-324`) with `ZoomOutIn` (`:499-518`) and `Zoom` (`:479-494`). Its taunt branch is behind
+        /// `CanAttack`, which a taunt fails.
         /// </summary>
         private void SniperHandleZooms()
         {
             if (_local.UnzoomTime > 0f && _now > _local.UnzoomTime)
             {
-                Refuse();
-                return;
+                bool rezooms = _local.RezoomAfterShot;
+                ZoomOut();
+                if (rezooms && _owner.AutoRezoom())
+                {
+                    _local.RezoomTime = _now + (UsesClipsForAmmo1() ? 0.9f : ScopeSpeed(0.9f));
+                }
+                else if (rezooms)
+                {
+                    _sent.NextSecondaryAttack = _now + 1f;
+                }
             }
 
             if (_local.RezoomTime > 0f && _now > _local.RezoomTime)
             {
-                if (AmmoCount(_sent.PrimaryAmmoType) > 0)
-                {
-                    Refuse();
-                    return;
-                }
-
+                ZoomIn();
                 _local.RezoomTime = -1f;
             }
 
@@ -2479,9 +2579,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     _sent.NextSecondaryAttack = _local.RezoomTime + ZoomTime;
                     _local.RezoomTime = -1f;
                 }
-                else
+                else if (!_playerSent.Jumping || ZoomedIn)
                 {
-                    Refuse();
+                    // `Zoom`: "don't allow the player to zoom in while jumping".
+                    ToggleZoom();
+                    _sent.NextPrimaryAttack = Math.Max(_sent.NextPrimaryAttack, (float)(_now + 0.1));
+                    _sent.NextSecondaryAttack = _now + ZoomTime;
                 }
             }
         }
@@ -2540,15 +2643,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// `CTFSniperRifle::Fire` (`:784-854`): the gun's shot, then a zoomed rifle's unzoom and rezoom (`SetRezoom`,
         /// `:859-865`; the jump it disables is the server's), or an unzoomed one's zoom held off for the fire animation.
         /// </summary>
-        private void SniperFire(bool zoomed)
+        private void SniperFire()
         {
+            bool zoomed = Conditions.Has(Zoomed);
             if (AmmoCount(_sent.PrimaryAmmoType) <= 0)
             {
                 HandleFireOnEmpty();
                 return;
             }
 
-            if (Int(OnWeapon("sniper_only_fire_zoomed", 0f)) != 0 && !zoomed)
+            // `MustBeZoomedToFire`, which the Classic answers no (`tf_weapon_sniperrifle.h:256`).
+            if (_sniper && Int(OnWeapon("sniper_only_fire_zoomed", 0f)) != 0 && !zoomed)
             {
                 // `HandleNoScopeFireDeny` (`:718-731`). `curtime + 0.5` in double is the float sum, since both are floats.
                 if (_local.NextEmptySoundTime < _now)
@@ -3113,7 +3218,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// `m_bCurrentAttackIsCrit` is overwritten by the caller's result.
         /// </summary>
         private bool CanFireCriticalShot() =>
-            _sniper ? IsCritBoosted() : _className is not ("CTFSMG" or "CTFChargedSMG" or "CTFRevolver") || IsCritBoosted() || Int(OnWeapon("set_weapon_mode", 0f)) != 1;
+            Rifle ? IsCritBoosted() : _className is not ("CTFSMG" or "CTFChargedSMG" or "CTFRevolver") || IsCritBoosted() || Int(OnWeapon("set_weapon_mode", 0f)) != 1;
 
         /// <summary>`CBaseCombatWeapon::AddToCritBucket` (`basecombatweapon_shared.cpp:1589-1600`).</summary>
         private void AddToCritBucket(float amount)
@@ -3257,12 +3362,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            if (_sniper)
+            if (Rifle)
             {
                 UpgradedShootSound();
             }
 
-            bool uncharged = _sniper && _sent.ChargedDamage < ChargedDamageMax && OnWeapon("sniper_full_charge_damage_bonus", 1f) > 1f;
+            bool uncharged = Rifle && _sent.ChargedDamage < ChargedDamageMax && OnWeapon("sniper_full_charge_damage_bonus", 1f) > 1f;
             string slot = _local.CurrentAttackIsCrit ? "burst" : "single_shot";
             WeaponSound(uncharged ? "special3" : slot);
             if (_className == "CTFPistol_ScoutPrimary" || ScatterGuns.Contains(_className) || _className.StartsWith("CTFShotgun", StringComparison.Ordinal))
@@ -3338,7 +3443,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// </summary>
         private (string System, Vector3 From)? Beam(Vector3 right)
         {
-            if (!WeaponHook("sniper_fires_tracer") && !WeaponHook("sniper_fires_tracer_HIDDEN") && !(_sniper && Conditions.Has(SniperChargeRage)))
+            if (!WeaponHook("sniper_fires_tracer") && !WeaponHook("sniper_fires_tracer_HIDDEN") && !(Rifle && Conditions.Has(SniperChargeRage)))
             {
                 return null;
             }
@@ -3981,7 +4086,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// `Energy_GetShotCost`: 5 for `CTFRaygun` and `CTFParticleCannon` (`tf_weapon_raygun.h`,
         /// `tf_weapon_particle_cannon.h`), the base's 4 for the Manmelter (`tf_weaponbase.h:509`).
         /// </summary>
-        private float ShotCost() => _className == "CTFFlareGun_Revenge" ? BaseShotCost : RaygunShotCost;
+        private float ShotCost() => _className is "CTFRaygun" or "CTFDRGPomson" or "CTFParticleCannon" ? RaygunShotCost : BaseShotCost;
 
         /// <summary>`GetAmmoCount`: 0 for an index outside the slots (`basecombatcharacter_shared.cpp:173`).</summary>
         private int AmmoCount(int ammoType) => ammoType is >= 0 and < ClientEntity.MaxAmmoSlots ? _playerSent.Ammo[ammoType] : 0;

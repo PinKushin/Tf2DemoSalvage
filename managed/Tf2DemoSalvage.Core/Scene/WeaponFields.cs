@@ -338,9 +338,13 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// replaces it. *Interpolated:* the condition list's `TF_COND_CRITBOOSTED`, in the first word here, is restored with them, where the
 /// engine's list is in no prediction table.
 /// </param>
+/// <param name="Fov">
+/// `m_iFOV`, predicted and sent (`c_baseplayer.cpp:365`): the zoom a rifle sets, 0 for his default. *Not held:* `m_iFOVStart` and
+/// `m_flFOVTime`, which only the view's lerp reads, and that reads the packet's (B947).
+/// </param>
 public record struct PlayerSent(
     float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default,
-    PlayerConditions Conditions = default);
+    PlayerConditions Conditions = default, int Fov = 0);
 
 /// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
 /// <param name="Buttons">`m_nButtons`.</param>

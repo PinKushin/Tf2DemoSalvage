@@ -666,6 +666,7 @@ public sealed class ClientEntityPackets(
     {
         player.NextAttack = state.Number("DT_BCCLocalPlayerExclusive.m_flNextAttack") ?? player.NextAttack;
         player.Jumping = state.Integer("DT_TFPlayerShared.m_bJumping") is { } jumping ? jumping != 0 : player.Jumping;
+        player.Fov = state.Integer("DT_BasePlayer.m_iFOV") ?? player.Fov;
         AmmoCounts ammo = player.Ammo;
         for (int slot = 0; slot < ClientEntity.MaxAmmoSlots; slot++)
         {

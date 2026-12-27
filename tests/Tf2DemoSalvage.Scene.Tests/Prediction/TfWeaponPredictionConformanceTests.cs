@@ -2261,10 +2261,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         AmmoWhileAiming,
         FlameSpinUp,
         FlameRage,
-        SniperZoom,
-        SniperUnzoom,
-        SniperRezoom,
-        SniperJumpWhileZoomed,
         SniperEnemyUnderCrosshair,
         SniperRage,
         MedigunHeal,
@@ -2305,10 +2301,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         EnergyNoDrain,
         EnergyInReload,
         ParticleCannonCharging,
-        ClassicCannotAttack,
-        ClassicZoom,
-        ClassicCharge,
-        ClassicFire,
         FlameBallAirblast,
         FlameBallShot,
         ManmelterRevengeCrit,
@@ -2332,10 +2324,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.AmmoWhileAiming)]
     [TestCase(Refusal.FlameSpinUp)]
     [TestCase(Refusal.FlameRage)]
-    [TestCase(Refusal.SniperZoom)]
-    [TestCase(Refusal.SniperUnzoom)]
-    [TestCase(Refusal.SniperRezoom)]
-    [TestCase(Refusal.SniperJumpWhileZoomed)]
     [TestCase(Refusal.SniperEnemyUnderCrosshair)]
     [TestCase(Refusal.SniperRage)]
     [TestCase(Refusal.MedigunHeal)]
@@ -2376,10 +2364,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.EnergyNoDrain)]
     [TestCase(Refusal.EnergyInReload)]
     [TestCase(Refusal.ParticleCannonCharging)]
-    [TestCase(Refusal.ClassicCannotAttack)]
-    [TestCase(Refusal.ClassicZoom)]
-    [TestCase(Refusal.ClassicCharge)]
-    [TestCase(Refusal.ClassicFire)]
     [TestCase(Refusal.FlameBallAirblast)]
     [TestCase(Refusal.FlameBallShot)]
     [TestCase(Refusal.ManmelterRevengeCrit)]
@@ -2405,7 +2389,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                     Refusal.FullClipAllAtOnce => "CTFGrenadeLauncher",
                     Refusal.RingOfFire or Refusal.AmmoWhileAiming => "CTFMinigun",
                     Refusal.FlameSpinUp or Refusal.FlameRage => "CTFFlameThrower",
-                    >= Refusal.SniperZoom and <= Refusal.SniperRage => "CTFSniperRifle",
+                    Refusal.SniperEnemyUnderCrosshair or Refusal.SniperRage => "CTFSniperRifle",
                     Refusal.MedigunHeal or Refusal.MedigunAutoHealing => "CWeaponMedigun",
                     >= Refusal.BowDraw and <= Refusal.BowShotPlaying => "CTFCompoundBow",
                     >= Refusal.KnifeStab and <= Refusal.KnifeDisguiseImpulse => "CTFKnife",
@@ -2426,7 +2410,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                     Refusal.BannerHorn => "CTFBuffItem",
                     Refusal.EnergyShot or Refusal.EnergyNoDrain or Refusal.EnergyInReload => "CTFRaygun",
                     Refusal.ParticleCannonCharging => "CTFParticleCannon",
-                    >= Refusal.ClassicCannotAttack and <= Refusal.ClassicFire => "CTFSniperRifleClassic",
                     Refusal.FlameBallAirblast or Refusal.FlameBallShot => "CTFWeaponFlameBall",
                     >= Refusal.ManmelterRevengeCrit and <= Refusal.ManmelterVacuum => "CTFFlareGun_Revenge",
                     Refusal.LunchboxDrop => "CTFLunchBox",
@@ -2434,7 +2417,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
-        if (refusal is >= Refusal.SniperZoom and <= Refusal.SniperRage)
+        if (refusal is Refusal.SniperEnemyUnderCrosshair or Refusal.SniperRage)
         {
             // A charge, so the frame each refusal stops would uncharge it; the timers at `ResetTimers`' -1.
             player.PlayerClass = 2;
@@ -2448,14 +2431,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
             player.PlayerClass = 5;
             weapon.Weapon = weapon.Weapon with { Clip1 = -1, State = WeaponIsActive };
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false, CanChangeTarget = true };
-        }
-
-        if (refusal is >= Refusal.ClassicCannotAttack and <= Refusal.ClassicFire)
-        {
-            // A sniper's Classic due its idle, so an unrefused frame would send it.
-            player.PlayerClass = 2;
-            weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
-            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
         if (refusal is >= Refusal.RocketPackTransition and <= Refusal.RocketPackPress)
@@ -2557,23 +2532,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 buttons = InAttack2;
                 hooks = OwnAttribute(player, "set_buff_type", 1f);
                 break;
-            case Refusal.SniperZoom:
-                // `Zoom` toggles the zoom's conditions and the field of view (`tf_weapon_sniperrifle.cpp:479-494`).
-                buttons = InAttack2;
-                break;
-            case Refusal.SniperUnzoom:
-                // A shot's unzoom come due (`:283-296`).
-                weapon.WeaponLocal = weapon.WeaponLocal with { UnzoomTime = 9.5f };
-                break;
-            case Refusal.SniperRezoom:
-                // A rezoom come due with ammo (`:298-305`, `ZoomIn` `:523-545`).
-                weapon.WeaponLocal = weapon.WeaponLocal with { RezoomTime = 9.5f };
-                break;
-            case Refusal.SniperJumpWhileZoomed:
-                // A zoomed jump toggles the zoom (`:367-379`).
-                player.Conditions = new PlayerConditions(Zoomed | Aiming, 0, 0, 0, 0);
-                player.PlayerNetworked = player.PlayerNetworked with { Jumping = true };
-                break;
             case Refusal.SniperEnemyUnderCrosshair:
                 // The charge rate's trace for an enemy (`:643-664`), which this machine does not run.
                 player.Conditions = new PlayerConditions(Aiming, 0, 0, 0, 0);
@@ -2628,8 +2586,9 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_ITEM2_VM_PRIMARYATTACK") };
                 break;
             case Refusal.SniperRage:
-                // `ActivateRageBuff` adds conditions, and `GetRageMeter` is not held (`:419-431`).
+                // `ActivateRageBuff`, with more than 1 of rage to spend (`:419-431`).
                 buttons = 1 << 13;
+                player.RageMeter = 2f;
                 hooks = OwnAttribute(player, "set_buff_type", 1f);
                 break;
             case Refusal.KnifeStab:
@@ -2802,23 +2761,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 // projectile, and `m_flChargeBeginTime` is received and not predicted (`tf_weapon_particle_cannon.cpp`).
                 // Fully charged and due its idle, so an unrefused frame would send it.
                 weapon.Weapon = weapon.Weapon with { Energy = 20f, ChargeBeginTime = 5f };
-                break;
-            case Refusal.ClassicCannotAttack:
-                // A taunt fails `CanAttack`, and the frame toggles a zoom and runs `WeaponReset`, whose conditions and
-                // field of view are not held here (`CTFSniperRifleClassic::ItemPostFrame`, `WeaponReset`).
-                player.Conditions = new PlayerConditions(1 << Taunting, 0, 0, 0, 0);
-                break;
-            case Refusal.ClassicZoom:
-                // `CTFSniperRifleClassic::HandleZooms`' `Zoom` toggles the zoom.
-                buttons = InAttack2;
-                break;
-            case Refusal.ClassicCharge:
-                // A due attack starts the charge, adding `TF_COND_AIMING`.
-                buttons = InAttack;
-                break;
-            case Refusal.ClassicFire:
-                // The attack released mid-charge fires, a hitscan shot this port does not trace.
-                weapon.Weapon = weapon.Weapon with { Charging = true };
                 break;
             case Refusal.FlameBallAirblast:
                 // The secondary airblasts at full pressure, and the pressure, `m_flItemChargeMeter`, is not held here
