@@ -244,6 +244,7 @@ public sealed class ClientEntityPackets(
                 entity.SmokeStack = string.Equals(state.ClassName, ClientSmokeStack.ClassName, StringComparison.Ordinal)
                     ? new ClientSmokeStack(index)
                     : null;
+                entity.Wind = string.Equals(state.ClassName, ClientWind.ClassName, StringComparison.Ordinal) ? new ClientWind() : null;
                 entity.SniperDot = string.Equals(state.ClassName, ClientSniperDot.ClassName, StringComparison.Ordinal) ? new ClientSniperDot() : null;
 
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
@@ -376,6 +377,7 @@ public sealed class ClientEntityPackets(
         // `SendPropIntWithMinusOneFlag` sends the index plus one (`smokestack.cpp:41`).
         entity.SmokeStack?.Receive(
             state, state.Integer($"{ClientSmokeStack.Table}.m_iMaterialModel") is > 0 and int smoke ? models?.Path(smoke - 1) : null);
+        entity.Wind?.Receive(state);
         entity.SniperDot?.Receive(state);
 
         (float x, float y, float z) = state.Origin() ?? default;

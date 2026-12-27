@@ -624,6 +624,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.LightGlow?.DataChanged(entity);
             entity.Dust?.DataChanged(this, created);
             entity.SmokeStack?.DataChanged(created);
+            entity.Wind?.DataChanged();
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
@@ -842,11 +843,28 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
     internal void SimulateMapParticles(float frameTime)
     {
+        System.Numerics.Vector3 wind = Windspeed();
+
         foreach (ClientEntity entity in _entities.Values)
         {
-            entity.Dust?.Simulate(frameTime);
+            entity.Dust?.Simulate(frameTime, wind);
             entity.SmokeStack?.Update(this, entity, frameTime);
         }
+    }
+
+    /// <summary>`GetWindspeedAtTime` (`env_wind_shared.cpp:363-375`): the first `env_wind`'s wind, whatever the time asked; none without one.</summary>
+    /// <returns>Units a second.</returns>
+    public System.Numerics.Vector3 Windspeed()
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (entity.Wind is { } wind)
+            {
+                return wind.Current;
+            }
+        }
+
+        return System.Numerics.Vector3.Zero;
     }
 
     /// <summary>`MAX_TOTAL_PARTICLES` (`particle_iterators.h:21`), what `CParticleMgr` allows every effect of the old kind together.</summary>
@@ -1068,6 +1086,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `C_Func_Dust::ClientThink`, always from its creation (`c_func_dust.cpp:164`, `:180-202`).
             entity.Dust?.Think(this, frameTime);
+
+            // `C_EnvWind::ClientThink` (`c_effects.cpp:1237-1242`).
+            entity.Wind?.Think(curtime);
         }
     }
 

@@ -286,7 +286,7 @@ public sealed class EffectEntities
 
         RopeView ropeView = new(view.Origin, forward, Math.Max(1, _frame.ViewportWidth));
 
-        _ropes.Think(_frame.Drawn, ropeView, _ropeEnd, _ropeLight, _ropeCollide, elapsed);
+        _ropes.Think(_frame.Drawn, ropeView, _ropeEnd, _ropeLight, _ropeCollide, elapsed, _frame.Host?.Entities?.Windspeed() ?? Vector3.Zero);
         _sniperDots.Place(_frame.Host, _sniperLines, _frame.OwnEyes);
         Lap("think");
 

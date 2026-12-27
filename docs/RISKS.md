@@ -52113,7 +52113,6 @@ client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `I
 `rand()` is the host's own (`ClientEntityList.Rand`). Drawn by `ImpactDraw.Dust` and `Smoke` through `ImpactRenderables`, in every view.
 
 **What differs from TF2 as written:**
-- No wind: motes drift to a stop where a map has `env_wind` (69 of the 683 volumes).
 - A smoke stack goes on out of view (*interpolated*: what a view drew is not the demo's; one that stood still looks like one that did not).
 - Far-to-near order is exact, where TF2's only nears it; a stack's rolls come from a stream of its own.
 - Impacts' and sparks' particles do not count toward the 2,048.
@@ -52122,12 +52121,24 @@ client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `I
   `particle/BillowNormalMap` and the vertex's (`particlesphere_ps2x.fxc`). So: in `MapAssets`' effect materials, for that shader, take `$bumpmap`'s
   texture with its colors made white, and leave `Unlit` null. Unread: `$depthblend`'s default (`spritecard.cpp`), which fades it near a wall.
 
-**The rest, a line each.** Wind (`env_wind_shared.cpp:101-308`, *read*): a stepper with two seeded streams on the server's start time, kept on its
-entity; dust would read its `m_currentWindVector`. Smoke volumes (`c_func_smokevolume.cpp`, *unread*): a class and its material per volume. Rain
-volumes (`c_effects.cpp`, *unread*): drops made round the view, so the watcher's and not the host's.
+**Wind, `env_wind`: `ClientWind`, written the same day** (*read*, `env_wind_shared.cpp:101-375`, `c_effects.cpp:1175-1242`). 25 maps, one each. The
+server sends its settings, a seed and a start time, and each client works the same wind out from them: two streams with that seed, drawn by the
+time and never by the frame, everything started again at any packet. Every client reader (*read*, clangd's references with a text search as control):
+
+| reader | what it does with the wind | here |
+|---|---|---|
+| dust (`c_func_dust.cpp:91`) | speed goes to it by 50 a second | given |
+| ropes (`c_rope.cpp:892-908`) | ten times it on each node, in place of the random gusts | given; 1,111 ropes stand on those 25 maps, 354 refuse it |
+| snowfall (`c_effects.cpp:1544`) | 0.0035 of it added a frame | with the snow |
+| ash (`:1005`, through `particles_simple.cpp:309`) | speed goes to it by 50 a second | no map has ash |
+| smoke sprites (`c_te_legacytempents.cpp:598-622`, `:1663`) | the same | those sprites are not here |
+| `$treesway` materials (`vertexlitgeneric_dx9_helper.cpp:1300`) | the trunk's lean | the sway is not here at all; 6 of TF2's materials, `props_island`, 5 of them `$treeswaystatic`, which leaves the wind out |
+
+A smoke stack does **not** read it: its `m_vWind` is a key of its own (`smokestack.cpp:267-274`). Rain has a wind of its own too
+(`cl_winddir`, `cl_windspeed`).
 
 **To check, by building:** all of it, zero warnings first (`ImpactDraw` and `ImpactEffects` gained `using Tf2DemoSalvage.Core.Scene`: name clashes).
-**By a test:** `ClientFuncDustConformanceTests`, `ClientSmokeStackConformanceTests`, `MapDustDrawConformanceTests`,
+**By a test:** `ClientFuncDustConformanceTests`, `ClientSmokeStackConformanceTests`, `MapDustDrawConformanceTests`, `ClientWindConformanceTests`, `EntityRopesConformanceTests`,
 `ClientEntityListClientStateConformanceTests` (it names every member of the list), the send property suites, and the seek-equals-play suites; a test of
 `MapLevel.SolidInModel` on a brush model is not written; nor is one of `ImpactDraw.Smoke`; what a checkpoint of a map with 2,000 motes costs.
 **By a picture beside TF2:** motes on `cp_sunshine` (23 volumes) or `pl_upward` (1), the 3D sky and a water view with them; the torches of

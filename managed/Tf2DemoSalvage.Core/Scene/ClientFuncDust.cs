@@ -28,8 +28,6 @@ public readonly record struct DustMote(Vector3 Position, Vector3 Velocity, float
 /// the collision bounds as they are. A volume with an origin brush therefore fills the room round the map's origin, in TF2 too.
 ///
 /// Every draw is `rand()` (`Vector::Random`, `vector.h:556-562`; `RemapVal( rand(), … )`), the client's one stream (<see cref="ClientEntityList.Rand"/>).
-///
-/// *Not built*: the wind (`GetWindspeedAtTime`), which no `env_wind` gives here and is taken as none.
 /// </remarks>
 public sealed class ClientFuncDust
 {
@@ -159,7 +157,8 @@ public sealed class ClientFuncDust
 
     /// <summary>`CParticleMgr::UpdateAllEffects`' pass over it, with `CDustEffect::SimulateParticles`.</summary>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
-    internal void Simulate(float frameTime)
+    /// <param name="wind">`GetWindspeedAtTime` (<see cref="ClientEntityList.Windspeed"/>).</param>
+    internal void Simulate(float frameTime, Vector3 wind)
     {
         if (_firstFrame)
         {
@@ -188,16 +187,16 @@ public sealed class ClientFuncDust
                 continue;
             }
 
-            Vector3 velocity = new(Toward(mote.Velocity.X, change), Toward(mote.Velocity.Y, change), mote.Velocity.Z);
+            Vector3 velocity = new(Toward(mote.Velocity.X, wind.X, change), Toward(mote.Velocity.Y, wind.Y, change), mote.Velocity.Z);
             _motes[kept++] = mote with { Lifetime = lifetime, Velocity = velocity, Position = mote.Position + (velocity * step) };
         }
 
         _motes.RemoveRange(kept, _motes.Count - kept);
     }
 
-    /// <summary>A speed taken toward the wind's, which is none here, and not past it.</summary>
-    private static float Toward(float speed, float change) =>
-        speed < 0f ? MathF.Min(speed + change, 0f) : MathF.Max(speed - change, 0f);
+    /// <summary>A speed taken toward the wind's and not past it.</summary>
+    private static float Toward(float speed, float wind, float change) =>
+        speed < wind ? MathF.Min(speed + change, wind) : MathF.Max(speed - change, wind);
 
     /// <summary>`AttemptSpawnNewParticle`.</summary>
     private void AttemptSpawn(ClientEntityList list)

@@ -126,6 +126,11 @@ public sealed partial class EntityState
                 "m_SpreadSpeed", "m_Speed", "m_StartSize", "m_EndSize", "m_Rate", "m_JetLength", "m_bEmit", "m_flBaseSpread", "m_flTwist",
                 "m_flRollSpeed", "m_iMaterialModel", "m_vWind",
             ],
+            [ClientWind.Table] =
+            [
+                "m_iMinWind", "m_iMaxWind", "m_iMinGust", "m_iMaxGust", "m_flMinGustDelay", "m_flMaxGustDelay", "m_iGustDirChange",
+                "m_iWindSeed", "m_iInitialWindDir", "m_flInitialWindSpeed", "m_flStartTime", "m_flGustDuration",
+            ],
             [ClientSniperDot.Table] = ["m_flChargeStartTime"],
             ["DT_Sprite"] = ["m_hAttachedToEntity", "m_nAttachment", "m_flScaleTime", "m_flBrightnessTime"],
             ["DT_RopeKeyframe"] =
