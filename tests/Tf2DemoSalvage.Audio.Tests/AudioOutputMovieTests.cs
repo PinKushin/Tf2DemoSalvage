@@ -84,6 +84,8 @@ public sealed class AudioOutputMovieTests
                 speakers.MasterGain = 0.5f;
                 speakers.Painting = new SoundPainting(0.1f, apart);
                 speakers.Update(SpeechDucking.Engine, 0.01f);
+                long before = speakers.Painted;
+                SpinWait.SpinUntil(() => speakers.Painted != before, apart ? 20_000 : 100).ShouldBe(apart, "the control: the thread paints until the movie begins");
                 AudioOutput movie = AudioOutput.OpenMovie(speakers, NullLogger.Instance);
                 movie.Play(AudioOutputDeviceTests.Tone(44100) with { Loops = true }, 1f, 0.5f, entity: 1, channel: 1);
                 List<float> sound = [];

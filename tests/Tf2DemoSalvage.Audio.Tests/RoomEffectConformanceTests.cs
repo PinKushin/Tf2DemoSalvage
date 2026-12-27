@@ -383,10 +383,43 @@ public sealed class RoomEffectConformanceTests
         effect.Poll();
         effect.Limits(90).Far.ShouldBe(0.9f, "the control: playing on");
 
+        effect.Automatic.ShouldBeGreaterThan(0, "the control: a room was measured");
+
         effect.Landing = true;
         effect.Land((10f, 0f, 64f));
 
         effect.Limits(90).Far.ShouldBe(0.9f);
+    }
+
+    /// <summary>
+    /// A limit the recording set once he was in a room stands there after a seek, back or ahead, as it does in playing there (D270), and not in another room,
+    /// whose own were set over it as he came in.
+    /// </summary>
+    [TestCase(true, 0f, 0.9f)]
+    [TestCase(false, 0f, 0.9f)]
+    [TestCase(true, 5000f, 0.7f)]
+    [TestCase(false, 5000f, 0.7f)]
+    public void Land_WhereTheRecordingSetALimit_KeepsItInThatRoomAlone(bool back, float setAt, float most)
+    {
+        RoomEffect effect = Boxes();
+        RecordedRoomConVars set = new() { MixMax = 0.9f };
+        effect.Obey(new RoomSettings(false, false, false, 1f), set, Heard(1, 1));
+        effect.Set = (set, (setAt, 0f, 64f));
+        effect.Land((5000f, 0f, 64f));
+        effect.Poll();
+
+        if (back)
+        {
+            effect.Clear();
+        }
+        else
+        {
+            effect.Landing = true;
+        }
+
+        effect.Land((0f, 0f, 64f));
+
+        effect.Limits(90).Far.ShouldBe(most);
     }
 
     /// <summary>

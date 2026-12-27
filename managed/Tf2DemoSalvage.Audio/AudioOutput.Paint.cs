@@ -165,7 +165,7 @@ public sealed partial class AudioOutput
     /// <remarks>
     /// Taken a call at a time, as the engine takes it, and never across the decoding of a sound. Whoever sets the room, which the paint reads,
     /// takes it too. Not taken for <see cref="MasterGain"/>, <see cref="RoomEffect.Landing"/> and the room's settings, each a word the paint sees now or a
-    /// block later, nor by <see cref="Render"/>, beside which the thread does not paint.
+    /// block later, nor by <see cref="Render"/> and <see cref="ExtraUpdate"/>, beside which the thread does not paint.
     /// </remarks>
     public static Lock Mutex { get; } = new();
 
@@ -264,7 +264,7 @@ public sealed partial class AudioOutput
         for (int left = SoundPaint.Buffers(ahead, speaker.Queued()); left > 0; left--)
         {
             Paint(SoundPaint.BufferSamples);
-            speaker.Queue(_block);
+            speaker.Queue(_block, _sounds);
         }
     }
 
@@ -415,6 +415,7 @@ public sealed partial class AudioOutput
         Span<int> facing = _facing.Frames(frames);
         Span<int> dry = _dry.Frames(frames);
         float gain = MasterGain;
+        int sounds = 0;
 
         _roomEffect?.Process(room);
 
@@ -429,7 +430,13 @@ public sealed partial class AudioOutput
         for (int at = 0; at < room.Length; at++)
         {
             int sum = room[at] + dry[at];
+            sounds |= sum;
             _block[at] = (short)Math.Clamp(gain is 1f ? sum : (int)(sum * gain), -Loudest, Loudest);
         }
+
+        _sounds = sounds != 0;
     }
+
+    /// <summary>Whether <see cref="_block"/> held any sound before <see cref="MasterGain"/>, which is 0 while the window is behind another.</summary>
+    private bool _sounds;
 }

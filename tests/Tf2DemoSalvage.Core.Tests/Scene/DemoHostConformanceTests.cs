@@ -96,6 +96,43 @@ public sealed class DemoHostConformanceTests
         host.SoundscapeFrom.ShouldBe(from is { } x ? (x, 0f, 64f) : null);
     }
 
+    /// <summary>
+    /// What a recording sets of the room after its opening, and where its recorder was then (B1020 review 5): the opening's own go to the room, which sets
+    /// its limits over them. He is at 10 x his tick, and what is set at tick 40 is told by the view of a quarter second before, as his room is.
+    /// </summary>
+    [Test]
+    public void RoomSet_ACommandInTheMiddle_IsKeptWithItsPlaceAndTheOpeningsIsNot()
+    {
+        static DemoCommand Said(DemoCommand at, string text) =>
+            at with { Type = DemoCommandType.ConsoleCmd, Payload = System.Text.Encoding.ASCII.GetBytes(text), View = null };
+
+        byte[] demo = SyntheticPlayer.DemoOfSoundMixers([.. Enumerable.Range(1, 80).Select(static _ => ((int?)3, 5, 0))]);
+        List<DemoCommand> commands = [];
+
+        foreach (DemoCommand command in SyntheticDemo.Synced(demo))
+        {
+            if (command.Type == DemoCommandType.Packet && !commands.Exists(static earlier => earlier.Type == DemoCommandType.Packet))
+            {
+                commands.Add(Said(command, "dsp_mix_min \"0.3\""));
+            }
+
+            commands.Add(command.Type == DemoCommandType.Packet ? command with { View = new ViewInfo(0, command.Tick * 10f, 0f, 64f, 0f, 0f, 0f) } : command);
+
+            if (command.Type == DemoCommandType.Packet && command.Tick == 40)
+            {
+                commands.Add(Said(command, "dsp_mix_max \"0.9\""));
+            }
+        }
+
+        using DemoHost host = new(commands, SyntheticDemo.DefaultProtocol, TwoTicks, _ => new ClientEntityList(_ => false));
+        host.ReadToEnd();
+
+        host.RoomConVars.ShouldBe(new RecordedRoomConVars { MixMin = 0.3f, MixMax = 0.9f }, "the control: both were read");
+        (RecordedRoomConVars values, (float X, float Y, float Z) from) = host.RoomSet.ShouldNotBeNull();
+        values.ShouldBe(new RecordedRoomConVars { MixMax = 0.9f });
+        from.X.ShouldBeInRange(220f, 250f);
+    }
+
     private static DemoHost Host(byte[] demo, ClientInterp client, IModelFacts? models = null)
     {
         ReadOnlyMemory<byte> file = demo;

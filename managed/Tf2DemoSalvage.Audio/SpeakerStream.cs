@@ -105,7 +105,8 @@ internal sealed unsafe class SpeakerStream : IDisposable
 
     /// <summary>Queues a block, and plays on if the queue had run dry.</summary>
     /// <param name="block">Left and right in turn.</param>
-    public void Queue(ReadOnlySpan<short> block)
+    /// <param name="sounds">Whether it holds any sound, at whatever volume it is played.</param>
+    public void Queue(ReadOnlySpan<short> block, bool sounds)
     {
         uint buffer = _al.GenBuffer();
 
@@ -124,7 +125,7 @@ internal sealed unsafe class SpeakerStream : IDisposable
             _al.SourcePlay(_source);
         }
 
-        _sounding = block.ContainsAnyExcept((short)0);
+        _sounding = sounds;
     }
 
     /// <summary>How often it has been played dry in the middle of a sound: each is a silence, heard, until the block that ended it.</summary>

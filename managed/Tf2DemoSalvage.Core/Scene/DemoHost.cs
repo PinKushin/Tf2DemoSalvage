@@ -1402,6 +1402,13 @@ public sealed class DemoHost : IDisposable
     /// <summary>The room effect's ConVars as the recording has set them so far (B1020).</summary>
     public RecordedRoomConVars RoomConVars { get; private set; }
 
+    /// <summary>
+    /// Those of them set after the demo's opening, and where the recorder's view was as the last was: in that room they stand over the room's own, and a
+    /// change of room sets its own over them. Null where there are none.
+    /// </summary>
+    /// <remarks>ponytail: one place for them all, and coming back to that room counts as never having left. Few demos set one again after their opening.</remarks>
+    public (RecordedRoomConVars Values, (float X, float Y, float Z) From)? RoomSet { get; private set; }
+
     /// <summary>One command: `dem_datatables` builds the schema; any other is its messages, in order.</summary>
     private void Process(DemoCommand command)
     {
@@ -1418,7 +1425,15 @@ public sealed class DemoHost : IDisposable
 
         if (command.Type == DemoCommandType.ConsoleCmd)
         {
-            RoomConVars = RoomConVars.After(command.Payload.Span);
+            RecordedRoomConVars was = RoomConVars;
+            RoomConVars = was.After(command.Payload.Span);
+
+            // One set once he is there to see: those of the demo's opening are set before any packet, and the first room measured sets its own over them.
+            if (RoomConVars != was && _viewsRead.Count > 0)
+            {
+                RoomSet = ((RoomSet?.Values ?? default).After(command.Payload.Span), _viewsRead.Peek().Origin);
+            }
+
             return;
         }
 

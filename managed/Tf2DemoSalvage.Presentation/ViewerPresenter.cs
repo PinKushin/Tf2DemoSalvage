@@ -1872,10 +1872,20 @@ public sealed partial class ViewerPresenter : IDisposable
         // **And after the scripts of every sound the client emits and no demo carries** (B415), set here by the load alone (B814
         // review 1): the map read opens the install whose scripts name them, and the walk's host sounds each as it fires.
         _demoSystems.AddEffectSounds(_game, _items.Carried);
+        long walkAt = Stopwatch.GetTimestamp();
         _playback?.WalkAhead().ContinueWith(
-            ended => _demoLog.LogError(ended.Exception, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here"),
+            ended =>
+            {
+                if (ended.Exception is { } failed)
+                {
+                    _demoLog.LogError(failed, "{Message}", "The walk ahead of playback failed; a jump past its snapshots replays here");
+                    return;
+                }
+
+                _demoLog.LogInformation("{Message}", $"the walk ahead of playback ended after {Stopwatch.GetElapsedTime(walkAt).TotalSeconds:0.0} s");
+            },
             CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
+            TaskContinuationOptions.None,
             TaskScheduler.Default);
 
         // **Here as well as on the load worker, because there are TWO load paths and only one of

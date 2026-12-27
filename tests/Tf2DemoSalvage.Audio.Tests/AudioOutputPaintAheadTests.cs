@@ -120,13 +120,16 @@ public sealed class AudioOutputPaintAheadTests
     }
 
     /// <summary>A gap is counted and said with the part of the frame that was longest. In silence, as while a demo loads, there is none to hear.</summary>
-    [TestCase(true, 1)]
-    [TestCase(false, 0)]
-    public void Update_AfterTheSpeakerRanDry_SaysSoAndWhichPartWasLong(bool sounding, int gaps)
+    /// <remarks>Muted, as while another window is in front, it is a gap all the same, or a count taken with the window behind another would say nothing.</remarks>
+    [TestCase(true, 1f, 1)]
+    [TestCase(true, 0f, 1)]
+    [TestCase(false, 1f, 0)]
+    public void Update_AfterTheSpeakerRanDry_SaysSoAndWhichPartWasLong(bool sounding, float volume, int gaps)
     {
         Lines log = new();
         HeldClock clock = new();
         using AudioOutput output = Open(clock, log);
+        output.MasterGain = volume;
 
         if (sounding)
         {

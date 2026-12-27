@@ -356,10 +356,14 @@ public sealed class RoomEffect
             began = MixBegan(level);
         }
 
+        // Before the landing's own room is found, which is then the one measured last.
+        int setIn = Set is { } set && Asked == AutomaticRoom && !SlowCpu ? RoomAt(set.From, level) : 0;
+
         if (_cleared)
         {
             Walk(listener);
             Poll();
+            Keep(setIn, Automatic);
         }
         else
         {
@@ -383,6 +387,7 @@ public sealed class RoomEffect
             if (!SlowCpu && landing != asker.Applied && landing > 0 && landing < Presets.Count)
             {
                 _mix = MixOf(landing);
+                Keep(setIn, landing);
             }
         }
 
@@ -393,18 +398,35 @@ public sealed class RoomEffect
     /// <summary>The limits current where the soundscape began: its room's, or where none is found those of `dsp_room`'s own preset and the recording.</summary>
     private (float Near, float Far, float Quiet, float Drop) MixBegan(RoomTrace level)
     {
+        int there = Began.From is { } from ? RoomAt(from, level) : 0;
+
+        return there > 0 && there < Presets.Count ? MixOf(there) : MixUnmeasured();
+    }
+
+    /// <summary>The preset of the room at another place, which does not become the one measured; 0 where none is found.</summary>
+    private int RoomAt((float X, float Y, float Z) from, RoomTrace level)
+    {
         int here = Automatic;
         Automatic = 0;
-
-        if (Began.From is { } from)
-        {
-            _walk.Settle(new Vector3(from.X, from.Y, from.Z), HostTime, level);
-        }
-
+        _walk.Settle(new Vector3(from.X, from.Y, from.Z), HostTime, level);
         int there = Automatic;
         Automatic = here;
 
-        return there > 0 && there < Presets.Count ? MixOf(there) : MixUnmeasured();
+        return there;
+    }
+
+    /// <summary>What a recording set of the limits after its opening, and where: in that room it stands over the room's own (`DemoHost.RoomSet`).</summary>
+    public (RecordedRoomConVars Values, (float X, float Y, float Z) From)? Set { get; set; }
+
+    /// <summary>A landing's limits: its room's, but for what the recording set in that same room, as playing there leaves them (D270).</summary>
+    /// <param name="setIn">The room it was set in, or 0.</param>
+    /// <param name="landing">The room landed in.</param>
+    private void Keep(int setIn, int landing)
+    {
+        if (setIn > 0 && setIn == landing && Set is { } set)
+        {
+            _mix = (set.Values.MixMin ?? _mix.Near, set.Values.MixMax ?? _mix.Far, set.Values.DecibelsMin ?? _mix.Quiet, set.Values.MixDrop ?? _mix.Drop);
+        }
     }
 
     /// <summary>`CheckNewDspPresets`, as each paint begins: each slot is changed whose number is not the one last applied.</summary>
