@@ -47921,7 +47921,8 @@ material in the normal mode stops the freeze panel's arrow: neither was counted.
 `SlerpBones` whichever way it lays the sequence (over, added, or in world space), the IK locks and rules. `LocalsInto` is the one way every skeleton samples: players, viewmodels, props, layers, fades and corpses.
 What differs from the design below: it is its own class; the chains are built beside it, as `BoneChain` is in an assembly it cannot see; `StudioRemap.Skeleton` gives the posed skeleton's parents, since a seed's are numbered in the included model.
 
-*Left out*: rows held in an `.ani` block (none of the 49); the bone mask (every bone is sampled here); rows of an animation with no track (its sample is empty, B650). A model with no includes whose row names -1 reads TF2's bone flags before their
+*Left out*: rows held in an `.ani` block (none of the 49); the bone mask (every bone is sampled here); rows of an animation with no track, whose sample is empty here (B650). Twelve of the 49 have none, and TF2 skips
+those too: each has `STUDIO_ALLZEROS`, for which `CalcPoseSingle` samples nothing (`PoseIsAllZeros`, `bone_setup.cpp:1816-1829`, `:1994`). One without that flag would have its rows in TF2 and not here; none ships. A model with no includes whose row names -1 reads TF2's bone flags before their
 start (`:1149`): taken as the model itself, as a model with includes takes it.
 
 Found by the census for B617 and B627. `StudioAnimation.Unimplemented` has counted it since finding 30, which looked at one viewmodel's idle, found none there and let it be.
@@ -47937,7 +47938,10 @@ frame, and the bone's track in that parent's space). `CalcAnimation` and `CalcVi
   place and goes back to the old one as the weight grows. Valve's own, to be kept.
 
 *Measured* 2026-12-27 in `tf2_misc`: 49 animations of 17 models have one, each played by a sequence of its model. The weapon or taunt is from the game's own words, `scripts/talker/tf.txt` and `items_game.txt` (*read*), but where marked *inferred*, from the name alone.
-A name with `layer_` is the autolayer of the sequence without it.
+A name with `layer_` is the autolayer of the sequence without it (*inferred* from the names).
+
+**Twelve of them show nothing in TF2 either**, being `STUDIO_ALLZEROS` with no track (*measured*, 2026-12-27; all 49 are in the `.mdl` itself, their 100 rows and tracks inside the file): `taunt_yetipunch`, `taunt_bumpkins_banjo`, the four
+`taunt_tex_support` without `layer_`, `taunt_tuefort_tango_intro` and `_outro`, and the four skeleton swings. So 37 are left to see.
 
 | model | animation | what it is | the bone, its new parent | when, in the cycle |
 |---|---|---|---|---|

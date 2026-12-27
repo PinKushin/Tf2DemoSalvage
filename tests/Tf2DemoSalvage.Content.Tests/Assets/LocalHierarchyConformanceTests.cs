@@ -117,6 +117,19 @@ public sealed class LocalHierarchyConformanceTests
         ShouldBeAt(Sampled(0.5f, StudioRemap.Onto(skeleton, SyntheticLocalHierarchy.Skeleton()), ToTheLeftHand)[2], 1f, 0f, 0f);
     }
 
+    /// <summary>
+    /// An animation with rows and no track, as twelve shipped ones are, stays without a pose: each has `STUDIO_ALLZEROS`, for which
+    /// `CalcPoseSingle` samples nothing (<c>:1816-1829</c>, <c>:1994</c>), so nothing is laid on the pose under it.
+    /// </summary>
+    [Test]
+    public void Apply_AnAnimationWithNoTrack_StaysWithoutAPose()
+    {
+        byte[] model = SyntheticLocalHierarchy.Model(ToTheLeftHand);
+        model[SyntheticLocalHierarchy.Chain] = byte.MaxValue;
+
+        Sampled(model, 0.5f, StudioRemap.Own(SyntheticLocalHierarchy.Skeleton())).ShouldBeEmpty();
+    }
+
     /// <summary>A model is a file from anywhere: rows past its end, a track out of it or a bone it has not are left alone, and nothing throws.</summary>
     [TestCase(SyntheticLocalHierarchy.Description + StudioLayout.AnimationLocalHierarchyCountOffset, int.MaxValue)]
     [TestCase(SyntheticLocalHierarchy.Description + StudioLayout.AnimationLocalHierarchyIndexOffset, int.MaxValue)]

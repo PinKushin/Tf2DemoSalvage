@@ -22,10 +22,10 @@ internal static class SyntheticLocalHierarchy
     /// <summary>`BONE_USED_BY_HITBOX` (`studio.h`): a use, so a build asked for it sets every bone up.</summary>
     internal const int Used = 0x100;
 
-    /// <summary>Where the animation's description and its rows are in the file.</summary>
-    internal const int Description = 512, Rows = 672;
+    /// <summary>Where the animation's description, its bone tracks and its rows are in the file.</summary>
+    internal const int Description = 512, Chain = 640, Rows = 672;
 
-    private const int Chain = 640, Track = 960;
+    private const int Track = 960;
 
     /// <summary>One <c>mstudiolocalhierarchy_t</c>.</summary>
     internal readonly record struct Row(int Bone, int NewParent, float Start, float Peak, float Tail, float End, int FirstFrame = 0);
