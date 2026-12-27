@@ -705,27 +705,36 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     /// <summary>
     /// A smack whose client effect needs the swing's trace (`OnSwingHit`, `DoMeleeDamage`, `m_bConnected`,
-    /// `tf_weaponbase_melee.cpp:553-694`, `:959-966`) is refused, so the smack time stays: a bottle that crits breaks on a
+    /// `tf_weaponbase_melee.cpp:553-694`, `:959-966`) is refused, once: a bottle that crits breaks on a
     /// `ConnectedHit` (`CTFBreakableMelee::Smack`, `tf_weapon_bottle.cpp:176-184`), and a bonesaw with `add_head_on_hit` or
     /// `ubercharge_preserved_on_spawn_max` counts a head on an enemy hit (`CTFBonesaw::DoMeleeDamage`,
-    /// `tf_weapon_bonesaw.cpp:81-118`). The controls are each class's plain smack, which runs as the bat's.
+    /// `tf_weapon_bonesaw.cpp:81-118`), as a Gunslinger does its combo (`tf_weapon_wrench.cpp:490-527`), which neither can with no enemy
+    /// in reach. The controls are each class's plain smack, which runs as the bat's. Refused or not the smack is over: its time
+    /// left standing would refuse every command after it.
     /// </summary>
-    [TestCase("CTFBottle", true, null, 10.2f)]
-    [TestCase("CTFBottle", false, null, -1f)]
-    [TestCase("CTFBonesaw", false, "add_head_on_hit", 10.2f)]
-    [TestCase("CTFBonesaw", false, "ubercharge_preserved_on_spawn_max", 10.2f)]
-    [TestCase("CTFBonesaw", true, null, -1f)]
-    public void Run_ASmackThatNeedsTheTrace_IsRefused(string className, bool crit, string? attribute, float smackTime)
+    [TestCase("CTFBottle", true, null, false, 0)]
+    [TestCase("CTFBottle", false, null, true, 1)]
+    [TestCase("CTFBonesaw", false, "add_head_on_hit", true, 0)]
+    [TestCase("CTFBonesaw", false, "add_head_on_hit", false, 1)]
+    [TestCase("CTFBonesaw", false, "ubercharge_preserved_on_spawn_max", true, 0)]
+    [TestCase("CTFBonesaw", true, null, true, 1)]
+    [TestCase("CTFRobotArm", false, null, true, 0)]
+    [TestCase("CTFRobotArm", false, null, false, 1)]
+    public void Run_ASmackThatNeedsTheTrace_IsRefusedOnce(string className, bool crit, string? attribute, bool enemy, int smacks)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 5, className: className);
         AttributeHooks? hooks = attribute is null ? null : OwnAttribute(player, attribute, 1f);
         weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 10.2f };
         weapon.WeaponLocal = weapon.WeaponLocal with { CurrentAttackIsCrit = crit };
         weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 10.5f, TimeWeaponIdle = 11.5f };
+        if (enemy)
+        {
+            Enemy(list, player, new System.Numerics.Vector3(40f, 0f, 0f), yaw: 180f);
+        }
 
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10.3f, 0), firstTime: true);
 
-        weapon.WeaponUnpredicted.SmackTime.ShouldBe(smackTime);
+        (weapon.WeaponUnpredicted.SmackTime, list.OwnSmacks.Count).ShouldBe((-1f, smacks));
     }
 
     /// <summary>
@@ -2590,11 +2599,13 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 hooks = OwnAttribute(player, "set_buff_type", 1f);
                 break;
             case Refusal.KnifeStab:
-                // `CTFKnife::PrimaryAttack` traces for a backstab and removes the disguise (`tf_weapon_knife.cpp:176-290`).
+                // `CTFKnife::PrimaryAttack` crits on the back its trace finds (`tf_weapon_knife.cpp:193-216`), and one is in reach.
                 buttons = InAttack;
+                Enemy(list, player, new System.Numerics.Vector3(40f, 0f, 0f), yaw: 0f);
                 break;
             case Refusal.KnifeBackstabTrace:
-                // An idling knife that can attack traces for a backstab every frame (`:650-686`).
+                // An idling knife that can attack traces for a backstab every frame (`:650-686`), and one is in reach.
+                Enemy(list, player, new System.Numerics.Vector3(40f, 0f, 0f), yaw: 0f);
                 weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_VM_IDLE") };
                 break;
             case Refusal.KnifeCloak:
@@ -2614,7 +2625,8 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 impulse = 221;
                 break;
             case Refusal.RobotArmSmack:
-                // `CTFRobotArm::Smack` counts the combo from its swing trace (`tf_weapon_wrench.cpp:490-527`).
+                // `CTFRobotArm::Smack` counts the combo from its swing trace (`tf_weapon_wrench.cpp:490-527`), and an enemy is in reach.
+                Enemy(list, player, new System.Numerics.Vector3(40f, 0f, 0f), yaw: 180f);
                 weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 9.5f };
                 break;
             case Refusal.RobotArmTeleport:

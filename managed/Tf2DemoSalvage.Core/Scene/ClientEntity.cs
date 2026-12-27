@@ -553,6 +553,9 @@ public sealed class ClientEntity
     /// </summary>
     internal float[] EyeAngles { get; } = new float[3];
 
+    /// <summary>A player's `EyeAngles().y`, which a knife asks which way its victim faces (B947).</summary>
+    public float EyeYaw => EyeAngles[1];
+
     /// <summary>`C_TFPlayer`'s constructor half of the var map: `m_iv_angEyeAngles` (`c_tf_player.cpp:3874`).</summary>
     internal void AddPlayerVars()
     {

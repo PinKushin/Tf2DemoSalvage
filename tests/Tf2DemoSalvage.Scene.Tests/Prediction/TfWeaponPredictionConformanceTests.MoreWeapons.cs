@@ -392,6 +392,43 @@ public sealed partial class TfWeaponPredictionConformanceTests
         (weapon.Sequence, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((BowLowering, false));
     }
 
+    /// <summary>A living enemy of a RED recorder, standing and facing as told.</summary>
+    private static void Enemy(ClientEntityList list, ClientEntity player, Vector3 at, float yaw)
+    {
+        player.Team = Red;
+        ClientEntity enemy = list.Create(2);
+        enemy.IsPlayer = true;
+        enemy.IsDormant = false;
+        enemy.Team = Blue;
+        enemy.EyeAngles[1] = yaw;
+        Place(enemy, at);
+    }
+
+    /// <summary>
+    /// A knife's stab (`tf_weapon_knife.cpp:176-290`) with no back to find: it swings, lands at once with no smack left to come, hears
+    /// nothing of a crit, and its disguise goes. An enemy past the swing's reach, one facing him (`IsBehindAndFacingTarget`,
+    /// `:439-481`) and one of his own team are none of them a backstab.
+    /// </summary>
+    [TestCase(40f, 180f, Blue)]
+    [TestCase(200f, 0f, Blue)]
+    [TestCase(40f, 0f, Red)]
+    public void Run_AKnifeWithNobodyToBackstab_SwingsAndLandsAtOnce(float away, float yaw, int team)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildKnife();
+        Enemy(list, player, new Vector3(away, 0f, 0f), yaw);
+        list.Get(2)!.Team = team;
+        player.DisguiseTeam = Blue;
+        player.Conditions = default(PlayerConditions).With(PlayerConditions.Disguised, set: true);
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.NextPrimaryAttack, weapon.Sequence, weapon.WeaponUnpredicted.SmackTime, weapon.WeaponLocal.CurrentAttackIsCrit)
+            .ShouldBe((10.5f, HitCenter, -1f, false));
+        player.Conditions.Has(PlayerConditions.Disguised).ShouldBeFalse();
+        list.OwnSmacks.Count.ShouldBe(1);
+        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, "melee_miss"), new OwnSound(WeaponIndex, string.Empty, "Player.Spy_Disguise")]);
+    }
+
     /// <summary>
     /// The Widowmaker (`tf_weaponbase_gun.cpp:122-130`, `:376-412`): a shot takes `mod_ammo_per_shot` of metal, 30, on the client too, and
     /// short of it says it is empty and waits a shot's time. Its clip is none.
