@@ -51036,15 +51036,19 @@ highlight at all; `$rimlightexponent` was 4 and is 1 (28); `$rimlightboost` was 
 
 ## B1067 — a teeth or refracting material that leaves a parameter out reads its declared default where TF2 has zero (2026-12-26) — FIXED, but for a proxy's zero tint
 
-*Read* in B1054's review, the same mistake in two more shaders. `teeth.cpp:47-64` sets only `$intro`, so an unset `$phongexponent` is 0 (the exponent then comes from the bump map's alpha, `:247`), `$illumfactor` 0 unless
+*Read* in B1054's review, the same mistake in two more shaders. `teeth.cpp:47-64` sets only `$intro` of these, so an unset `$phongexponent` is 0 (the exponent then comes from the bump map's alpha, `:247`), `$illumfactor` 0 unless
 `MouthShader` writes it, and `$forward` zeros; `EyeMaterial` read 100, 1 and (1, 0, 0). `InitParamsRefract_DX9` (`refract_dx9_helper.cpp:19-60`) never sets `$refractamount`, so 0; `RefractMaterial` read 2. Both read zero now. An unset
 `$refracttint` stays white: the same loop gives a COLOR parameter ones and a VEC3 zeros (`materialsystem.dll` of 2026-12-16, `0x18005050d` and `0x180050532`).
 
 *Counted* over the 31,350 materials TF2 mounts (`vmt-param`): **nothing drawn changes today.** 15 are `Teeth`, all of HL2's characters, and none states `$illumfactor` or `$forward`; all 15 are `MouthShader`, so a model with a mouth writes both, and
-only one without would be darker. The one with a `$bumpmap`, Alyx's, states its exponent. No `Refract` material with a `$normalmap` leaves `$refractamount` out. It counts for a custom file.
+only one without would be unlit. The one with a `$bumpmap`, Alyx's, states its exponent. None of the 122 `Refract` materials with a `$normalmap` leaves `$refractamount` out. It counts for a custom file.
+*The count's limit*: `vmt-param` goes by a file's own shader, so a `patch` material that includes one of these is not in it; the control for `include` found none, where 46 patches are known (finding 12), so the probe cannot see them.
+
+*Beside it, in review*: an unset `$dilation` was 0.5 for `Eyes` too. `Eyes` zeroes it (`eyes_dx8_dx9_helper.cpp:65-69`), and only `EyeRefract` gives 0.5 (`eye_refract_helper.cpp:49-52`). Fixed; `Eyes` is HL2's shader.
 Tests: `Read_TeethStatingNothingButHalfLambert_IsForwardAndIllumZeroAndNeverWraps`, `Read_ABumpMapAndPhongExponent_AreTeethsAlone`, `Read_NoRefractAmountAndNoTint_AreZeroAndWhite`.
 
-*Left open*, a narrower one beside it: a proxy that writes zeros into
+*Left open*: a `Refract` material that names no `$normalmap` is given the declared `models/shadertest/shader1_normal` here (`MapAssets.ReadRefract`). The material system gives an unset texture 0 (`0x1800504fd`), and what `BindTexture` then
+binds is not read. One shipped material does it, `models/shadertest/shader1`, a test of Valve's. And a narrower one: a proxy that writes zeros into
 `$phongtint` over a constant tint gives white here (`WorldRenderer`, `ApplyProxies`' tint) and the material's own color in TF2.
 
 ## B1060 — the viewer dies at the first voice after its window has changed size: a panel draws with a font that was given back (2026-12-26) — FIXED

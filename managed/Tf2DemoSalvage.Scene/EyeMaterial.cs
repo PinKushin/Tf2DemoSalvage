@@ -26,14 +26,14 @@ public enum EyeShader
 /// <param name="Cornea">EyeRefract's <c>$corneatexture</c>, read raw; null otherwise.</param>
 /// <param name="AmbientOcclusion">EyeRefract's <c>$ambientoccltexture</c>, sRGB; null otherwise.</param>
 /// <param name="Iris">Eyes' <c>$iris</c>, sRGB; null otherwise (EyeRefract's iris is the base slot).</param>
-/// <param name="Dilation"><c>$dilation</c>, 0.5 unstated.</param>
+/// <param name="Dilation"><c>$dilation</c>, 0.5 unstated for EyeRefract and 0 for Eyes.</param>
 /// <param name="Glossiness"><c>$glossiness</c>, 1 unstated.</param>
 /// <param name="CorneaBumpStrength"><c>$corneabumpstrength</c>, 1 unstated.</param>
 /// <param name="AmbientOcclusionColour"><c>$ambientocclcolor</c>, 0.33 grey unstated, sent raw (<c>c5</c>).</param>
 /// <param name="EyeballRadius"><c>$eyeballradius</c>, 0.5 unstated.</param>
 /// <param name="ParallaxStrength"><c>$parallaxstrength</c>, 0.25 unstated.</param>
 /// <param name="Forward">Teeth's <c>$forward</c> as the material states it, zeros unstated: <c>Teeth</c>'s init sets
-/// <c>$intro</c> alone (<c>teeth.cpp:47-64</c>), and the material system zeroes what is still undefined (B1067).</param>
+/// <c>$intro</c> alone of these (<c>teeth.cpp:47-64</c>), and the material system zeroes what is still undefined (B1067).</param>
 /// <param name="IllumFactor">Teeth's <c>$illumfactor</c>, 0 unstated by the same rule.</param>
 /// <param name="RaytraceSphere">EyeRefract's <c>$raytracesphere</c>, the <c>RAYTRACESPHERE</c> combo; off unstated.</param>
 /// <param name="SphereTexKill"><c>$spheretexkillcombo</c> under the ray cast.</param>
@@ -137,7 +137,9 @@ public sealed record EyeMaterial(
             cornea,
             occlusion,
             iris,
-            material.Number("$dilation", DefaultDilation),
+
+            // `Eyes` zeroes it (`eyes_dx8_dx9_helper.cpp:65-69`), where `EyeRefract`'s helper gives 0.5.
+            material.Number("$dilation", shader == EyeShader.EyeRefract ? DefaultDilation : 0f),
             material.Number("$glossiness", 1f),
             material.Number("$corneabumpstrength", 1f),
             occlusionColour,

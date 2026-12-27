@@ -8,7 +8,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// <remarks>
 /// **Read**: `InitParams_Eyes_Refract` sets each parameter the material leaves undefined (`eye_refract_helper.cpp:43-87`) to
 /// `eye_refract_helper.h:50-62`'s value — dilation 0.5, glossiness 1, sphere texkill 0, ray trace 0, occlusion colour 0.33,
-/// eyeball radius 0.5, parallax 0.25, cornea bump 1. Teeth's own init sets `$intro` alone
+/// eyeball radius 0.5, parallax 0.25, cornea bump 1. Teeth's own init sets `$intro` alone of these
 /// (`teeth.cpp:47-64`), so its `$forward`, `$illumfactor` and `$phongexponent` are the zeros
 /// `CShaderSystem::InitShaderParameters` gives what is still undefined (B521, B1067), whatever `:38-41` declares; and `teeth_vs20` lights without half-Lambert whatever the flag (`teeth_vs20.fxc:109`).
 /// </remarks>
@@ -90,6 +90,12 @@ public sealed class EyeMaterialConformanceTests
         teeth.IllumFactor.ShouldBe(0f);
         teeth.HalfLambert.ShouldBeFalse();
     }
+
+    /// <remarks>`eye_refract_helper.cpp:49-52` gives an unset `$dilation` 0.5; `eyes_dx8_dx9_helper.cpp:65-69`: "Be sure dilation is zeroed if undefined".</remarks>
+    [TestCase(EyeShader.EyeRefract, 0.5f)]
+    [TestCase(EyeShader.Eyes, 0f)]
+    public void Read_NoDilation_IsWhatThatShadersInitGives(EyeShader shader, float expected) =>
+        EyeMaterial.Read(Parse("\"" + shader + "\" { }"), shader, null, null, null).Dilation.ShouldBe(expected);
 
     [Test]
     public void Read_TeethStatingForwardAndIllumFactor_TakesThem()
