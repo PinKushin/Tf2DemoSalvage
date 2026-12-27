@@ -178,9 +178,14 @@ public sealed class FallenHatsConformanceTests
     {
         CorpseBodies bodies = Bodies();
         ClientPhysicsLevel level = ClientPhysicsLevel.Bare(new VphysicsSurfaceProps([])) with { Corpses = bodies };
+        List<ClientPhysics> clients = [];
         DemoMoments moments = OpenedDemo.Moments(
             SyntheticPlayer.DemoOfACorpse(3, string.Empty, gear: true, turnsLater: [(110, 0f)]),
-            () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
+            () =>
+            {
+                clients.Add(new ClientPhysics(() => level));
+                return new ClientEntityList(_ => false) { Physics = clients[^1] };
+            });
         moments.ClassModels = bodies.ClassModels;
         moments.Items = bodies.Items;
         using DemoPlayback playback = moments.Playback;
@@ -197,6 +202,42 @@ public sealed class FallenHatsConformanceTests
         props.Where(static prop => prop.ClassName == RagdollProps.WearableGibClassName).Select(static prop => prop.ModelPath).ShouldBe([SyntheticPlayer.CorpseHat]);
         props.Where(static prop => prop.AttachedTo == RagdollProps.FirstCorpseEntityIndex).Select(static prop => prop.ModelPath)
             .ShouldBe([SyntheticPlayer.CorpseSecondHat], "the control: what stays on");
+        clients.SelectMany(static client => client.Corpses.Bodies.Values).Where(static body => body.Wearable).Select(static body => body.FadeTime).Distinct()
+            .ShouldBe([15f], "StartFadeOut( 15.0f )");
+    }
+
+    /// <summary>
+    /// It starts tilted as the wearable was, `pEntity->SetAbsAngles( pItem->GetAbsAngles() )` (`c_tf_player.cpp:7595`), and not only turned: a player
+    /// pitched straight down has its forward axis pointing at the ground.
+    /// </summary>
+    [Test]
+    public void Seed_AHatOfAManPitchedDown_IsPitchedAsHeWas()
+    {
+        CorpseBodies bodies = Bodies();
+        SceneProp hat = Thrown(Corpse(Worn(Falls))).ShouldHaveSingleItem();
+
+        CorpseSeed seed = bodies.Seed(hat with { Pose = hat.Pose with { Pitch = 90f, Yaw = 0f } }, Killed, Interval, ClientClock.None).ShouldNotBeNull();
+
+        Vector3.Distance(Vector3.Transform(Vector3.UnitX, seed.Start[0].Orientation), -Vector3.UnitZ).ShouldBeLessThan(1e-3f);
+    }
+
+    /// <summary>
+    /// It is still the player's (`SetOwnerEntity( this )`, `c_tf_player.cpp:7596`), so it is lit at his middle, wherever he now is (`econ_entity.cpp:1949-1962`),
+    /// and without him where it lies.
+    /// </summary>
+    [TestCase(true, 500f, 341f)]
+    [TestCase(false, 10f, 100f)]
+    public void IlluminationPoint_AFallenHat_IsItsOwnersMiddle(bool present, float x, float z)
+    {
+        SceneProp hat = Thrown(Corpse(Worn(Falls))).ShouldHaveSingleItem();
+        SceneProp owner = new(Wearer, Man, SceneModelKind.Studio, new ScenePose { X = 500f, Y = 20f, Z = 300f }, Collision: PlayerHull.Collision(0));
+        SceneProp[] props = present ? [owner, hat] : [hat];
+        EntityModelSet models = new();
+        models.Add(props, Bodies().Geometry);
+        models.Instances(props, [], seconds: 0d);
+
+        (float atX, float _, float atZ) = models.IlluminationPoint(hat, hat.Pose);
+        (atX, atZ).ShouldBe((x, z));
     }
 
     private const float Interval = 0.015f;
