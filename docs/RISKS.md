@@ -51894,6 +51894,15 @@ the flag and had no such return. Found while fixing B1002 and first filed as a r
 **Not in it**: the angles of one with an attached effect; the Bombinomicon's force; a player out of the recorder's sight, whose hats TF2 throws from where he was last drawn and ours from the corpse's origin; an item only Pyrovision shows (`ShouldHideForVisionFilterFlags`), which ours draws for everyone; one hung on nothing its wearer
 has, which starts at a standing man's middle even if he crouched.
 
+**Written on `fix/b1008-hats-fall`, never compiled.** To check, in this order:
+
+1. *Build*, then `FallenHatsConformanceTests` (Scene), `PlayerGibsConformanceTests`, `RunFrame_ACorpseThatWasDisguised_WearsItsDisguiseOnlyWhileDrawnAsIt` (Core), and every suite of corpses and gibs: a decapitated head too now leaves
+   out the force of a death animation, and `RagdollProps.AsHeStood` was taken out of the corpse's own pose.
+2. *No test yet*: `FlameTraces.InSolid` against a brush, a static prop and a door, for a hull that goes nowhere (only an entity's box has one); a snapshot taken while a hat falls (D270); the light of one whose owner has respawned.
+3. *By a probe* on a real demo: how many hats fall, that each has a body, and that none was refused as in a wall where it should not be. The box asked about is the model's as if at the bone, so one modeled at a man's feet is asked about, and drawn, that much higher: as TF2 has it by the
+   source, and the first thing to doubt if hats jump up as they fall.
+4. *Beside TF2*, one film of a death in a hat with `drop_type` `drop`, of either team, and one of a man blown up: where the hat starts, how far it goes, its color, and that it goes after 15 seconds.
+
 ## B1004 — a corpse's hats lose their paint and class shape (2026-12-24) — FIXED (branch `fix/b1004-corpse-gear`)
 
 *Read*: a corpse's copy of each wearable, a `C_EconWearableGib`, is given the item (`GetAttributeContainer()->SetItem( pEconItemView )`) and the ragdoll's team, and

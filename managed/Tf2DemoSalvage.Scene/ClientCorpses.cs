@@ -78,6 +78,9 @@ public sealed class CorpseBody
     /// <summary>Whether it is a physics prop and no ragdoll.</summary>
     public bool Gib { get; internal set; }
 
+    /// <summary>Whether it is a hat that fell off, a `C_EconWearableGib` and no `C_PhysPropClientside` (B1008).</summary>
+    public bool Wearable => Prop?.ClassName == RagdollProps.WearableGibClassName;
+
     /// <summary>The tick its physics began: its death, or the end of its death animation.</summary>
     public int Born { get; internal set; }
 
@@ -108,6 +111,7 @@ public sealed class CorpseBody
 /// C_TFRagdoll::CreateTFRagdoll (c_tf_player.cpp:719-1027)   from OnDataChanged, before the frame's PhysicsSimulate; the bones are the player's
 /// FrameAdvance (:1035-1058)                                 one with a death animation is a ragdoll when it is over, from its last frame, at rest
 /// CreateGibsFromList, BreakModelCreateSingle (physpropclientside.cpp:707-805)   each piece thrown with AddVelocity
+/// C_TFPlayer::DropWearable (c_tf_player.cpp:7542-7621)      each hat that falls off, the same (B1008)
 /// CRagdoll::VPhysicsUpdate (ragdoll.cpp:189-225)            the bounds, then CheckSettleStationaryRagdoll, for one the active list has
 /// </code>
 /// *Interpolated*: one leaves the environment when its entity does. TF2 takes it out as it finishes fading, which depends on where the watcher looks
@@ -145,6 +149,7 @@ public sealed class ClientCorpses
         _refused.Clear();
         _corpses = 0;
         _thrown = 0;
+        _wearables = 0;
     }
 
     /// <summary>Makes what the frame's packets killed and the last frame's animations threw, and those whose death animation is over.</summary>
@@ -199,9 +204,57 @@ public sealed class ClientCorpses
 
                 Join(frame, bodies, body, _corpses, fade);
             }
+
+            // "Drop wearables (hats, etc)", last of all (`c_tf_player.cpp:1262-1264`), and past every limit on pieces: those are
+            // `C_PhysPropClientside::CreateNew`'s and `CreateGibsFromList`'s, and a hat is neither's (B1008).
+            IReadOnlyList<SceneProp> hats = bodies.Thrown(host, dead[_corpses], _wearables, frame.Clock);
+            _wearables += hats.Count;
+            foreach (SceneProp hat in hats)
+            {
+                Join(frame, bodies, hat, _corpses, RagdollProps.WearableFadeTime);
+            }
         }
 
         Begin(frame, bodies, world);
+    }
+
+    /// <summary>Where the indices of fallen hats start, past the map's loose props (B1008).</summary>
+    public const int FirstWearableEntityIndex = ClientProps.FirstEntityIndex + ClientShells.Slots;
+
+    /// <summary>How many hats have fallen, which each is numbered by.</summary>
+    private int _wearables;
+
+    /// <summary>`kRenderTransTexture`.</summary>
+    private const int TransTexture = 2;
+
+    /// <summary>
+    /// Adds the fallen hats to a frame's props, each where its body is, through its last second fading (`C_EconWearableGib::ClientThink`,
+    /// `econ_wearable.cpp:714-734`). A piece is the corpse list's to draw (<see cref="RagdollProps.Fill"/>); a hat is nobody's but this one's.
+    /// </summary>
+    /// <param name="into">The props.</param>
+    /// <param name="host">The host, for its clock.</param>
+    public void Fill(ICollection<SceneProp> into, DemoHost host)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        ArgumentNullException.ThrowIfNull(host);
+        Fill(into, PhysicsFrame.Of(host));
+    }
+
+    /// <summary>The same, at a frame.</summary>
+    internal void Fill(ICollection<SceneProp> into, PhysicsFrame frame)
+    {
+        foreach (CorpseBody body in _bodies.Values)
+        {
+            if (!body.Wearable || body.Standing() is not { } hat)
+            {
+                continue;
+            }
+
+            float left = RagdollProps.Fading(body.FadeTime, (frame.Clock.CurTickAt(frame.Tick) - frame.Clock.CurTickAt(body.Died)) * (double)frame.Interval);
+            into.Add(left >= 1f
+                ? hat
+                : hat with { Pose = hat.Pose with { RenderMode = TransTexture, RenderAlpha = (byte)Math.Clamp(left * 256f, 0f, 255f) } });
+        }
     }
 
     /// <summary>The pieces and thrown props `CreateNew` had no room for, which there are none of and nothing draws.</summary>
@@ -229,7 +282,7 @@ public sealed class ClientCorpses
     }
 
     /// <summary>How many of them are a `C_PhysPropClientside`: the pieces and what an animation threw.</summary>
-    internal int Pieces => _bodies.Values.Count(static body => body.Gib);
+    internal int Pieces => _bodies.Values.Count(static body => body.Gib && !body.Wearable);
 
     /// <summary>Takes one in, to be put in the environment by <see cref="Begin(PhysicsFrame, CorpseBodies, IvpRagdollWorld)"/>.</summary>
     internal void Join(PhysicsFrame frame, CorpseBodies bodies, SceneProp body, int corpse, float fade)

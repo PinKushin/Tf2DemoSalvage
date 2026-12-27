@@ -50,8 +50,9 @@ public sealed class CorpseBodies
     /// <summary>An install's.</summary>
     /// <param name="game">It.</param>
     /// <param name="geometry">A model's frames by its path, asked from any thread.</param>
+    /// <param name="world"><see cref="World"/>.</param>
     /// <returns>It.</returns>
-    public static CorpseBodies Of(GameContent game, Func<string, PropModels.ModelFrames?> geometry)
+    public static CorpseBodies Of(GameContent game, Func<string, PropModels.ModelFrames?> geometry, Func<ShotWorld?>? world = null)
     {
         ArgumentNullException.ThrowIfNull(game);
         ArgumentNullException.ThrowIfNull(geometry);
@@ -63,6 +64,7 @@ public sealed class CorpseBodies
             ClassModels = () => game.Classes is { } classes ? classes.Model : null,
             Items = () => game.Weapons.Items,
             Gibs = model => pieces.GetOrAdd(model, asked => DemoModels.BreakPiecesOf(asked, game)),
+            World = world,
         };
     }
 
@@ -71,6 +73,90 @@ public sealed class CorpseBodies
         ClassModels() is { } classes
             ? RagdollProps.BodiesOf(host.Corpses.All, corpse, classes, Items?.Invoke(), Gibs, host.IntervalPerTick, clock)
             : [];
+
+    /// <summary>The loaded map to ask whether a falling hat would start in a wall; null before one, when none does.</summary>
+    public Func<ShotWorld?>? World { get; init; }
+
+    /// <summary>What falls off one of the dead, as it starts, asked of the loaded map (B1008).</summary>
+    internal IReadOnlyList<SceneProp> Thrown(DemoHost host, SceneRagdoll dead, int first, ClientClock clock) => Thrown(
+        dead, first, host.IntervalPerTick, clock,
+        World?.Invoke() is { } at ? (owner, position, mins, maxs) => FlameTraces.InSolid(at, host, owner, position, mins, maxs) : null);
+
+    /// <summary>
+    /// What falls off one of the dead: `CreateWearableGibs` (`c_tf_player.cpp:1140-1151`), `CreatePlayerGibs`' second half (`:7508-7536`) and
+    /// `DropWearable` (`:7542-7621`), B1008.
+    /// </summary>
+    /// <param name="dead">The corpse.</param>
+    /// <param name="first">The number of the first.</param>
+    /// <param name="interval">Seconds a tick.</param>
+    /// <param name="clock">The client's clock.</param>
+    /// <param name="inSolid">Whether a box stands in something solid, for an owner, a place and the box's corners; null for no map.</param>
+    /// <returns>Each, in the order they are made; one whose model has no physics is among them and gets no body.</returns>
+    internal IReadOnlyList<SceneProp> Thrown(
+        SceneRagdoll dead, int first, float interval, ClientClock clock, Func<int, Vector3, Vector3, Vector3, bool>? inSolid)
+    {
+        if (dead.Gear is not { Count: > 0 } gear || Items?.Invoke() is not { } items || ClassModels() is not { } classes ||
+            !RagdollProps.HasPieces(dead, classes, Gibs))
+        {
+            return [];
+        }
+
+        List<SceneProp> thrown = [];
+
+        // `GetWearable( i )` from the first; the list is kept from the last, as the ones that stay on are walked.
+        for (int item = gear.Count - 1; item >= 0; item--)
+        {
+            SceneWornItem worn = gear[item];
+            if (worn.ItemDefinitionIndex is not { } definition || items.DropType(definition) != ItemSchema.DropTypeDrop)
+            {
+                continue;
+            }
+
+            (int vision, int weaponVision) = dead.GearVision ?? (0, 0);
+            string model = worn.Vision is { } choices ? choices.Resolve(worn.Model, vision, weaponVision, worn.ParachuteActive) : worn.Model;
+            if (Geometry(model) is not { } frames)
+            {
+                continue;
+            }
+
+            Vector3 at = RootOf(dead, model, classes, first + thrown.Count, interval, clock);
+            StudioBox box = frames.HeaderBounds;
+            if (Reasonable(at) &&
+                inSolid?.Invoke(dead.PlayerIndex ?? -1, at, new Vector3(box.MinX, box.MinY, box.MinZ), new Vector3(box.MaxX, box.MaxY, box.MaxZ)) is not true)
+            {
+                thrown.Add(RagdollProps.ThrownWearable(dead, worn, item, model, first + thrown.Count, at));
+            }
+        }
+
+        return thrown;
+    }
+
+    /// <summary>`IsEntityPositionReasonable` (`baseentity_shared.h:291-298`): within `MAX_COORD_FLOAT` on every axis.</summary>
+    private static bool Reasonable(Vector3 at) =>
+        MathF.Abs(at.X) < MaximumCoordinate && MathF.Abs(at.Y) < MaximumCoordinate && MathF.Abs(at.Z) < MaximumCoordinate;
+
+    private const float MaximumCoordinate = 16384f;
+
+    /// <summary>
+    /// Where a worn model's root bone was as its wearer died, on the model he was drawn as; where it shares no bone with him, his middle, which is a
+    /// fast-culled merge's own origin (`c_baseanimating.cpp:5989-5993`). *Interpolated:* a standing man's.
+    /// </summary>
+    private Vector3 RootOf(SceneRagdoll dead, string model, Func<int, string?> classes, int number, float interval, ClientClock clock)
+    {
+        // Two slots of the set's own, a new occupant each time.
+        const int WearerEntity = 1, ItemEntity = 2;
+        string wearing = dead.Died?.ModelPath ?? RagdollAppearance.Of(dead, classes).Model ?? string.Empty;
+        SceneProp wearer = new(
+            WearerEntity, wearing, SceneModelKind.Studio, RagdollProps.AsHeStood(dead, wearing), ClassName: RagdollProps.RagdollClassName, SerialNumber: number + 1);
+        SceneProp item = new(
+            ItemEntity, model, SceneModelKind.Studio, new ScenePose(), AttachedTo: WearerEntity, BoneMerged: true, SerialNumber: number + 1, BoneMergeFastCull: true);
+
+        EntityModelSet poser = Rent(wearer, dead.FirstTick, interval, clock);
+        poser.Add([item], Geometry);
+        Vector3? root = poser.WornRoot(wearer, item, clock.CurTickAt(dead.FirstTick) * (double)interval);
+        _posers.Add(poser);
+        return root ?? new Vector3(dead.X, dead.Y, dead.Z + PlayerHull.CenterHeight(flags: null));
+    }
 
     /// <summary>How long a corpse plays its death animation before it is a ragdoll, in seconds; null for one that plays none.</summary>
     internal float? DeathSeconds(SceneProp body)
@@ -93,13 +179,19 @@ public sealed class CorpseBodies
     /// <param name="clock">The client's clock.</param>
     internal CorpseSeed? Seed(SceneProp body, int tick, float interval, ClientClock clock)
     {
+        EntityModelSet poser = Rent(body, tick, interval, clock);
+        CorpseSeed? seed = poser.SeedCorpse(body, clock.CurTickAt(tick) * (double)interval);
+        _posers.Add(poser);
+        return seed;
+    }
+
+    private EntityModelSet Rent(SceneProp body, int tick, float interval, ClientClock clock)
+    {
         EntityModelSet poser = Rent(body);
         poser.IntervalPerTick = interval;
         poser.CurrentTick = tick;
         poser.Corpses.Clock = clock;
-        CorpseSeed? seed = poser.SeedCorpse(body, clock.CurTickAt(tick) * (double)interval);
-        _posers.Add(poser);
-        return seed;
+        return poser;
     }
 
     private EntityModelSet Rent(SceneProp body)
