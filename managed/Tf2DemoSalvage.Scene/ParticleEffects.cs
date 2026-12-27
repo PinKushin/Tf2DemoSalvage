@@ -1835,7 +1835,11 @@ public sealed class ParticleEffects
             return;
         }
 
-        FileEffect(key, effect);
+        // Not in the frame it is made, whose `Simulate( 0.0f )` leaves it no box (B1080).
+        if (effect.HasBounds)
+        {
+            FileEffect(key, effect);
+        }
     }
 
     /// <summary>The live effects whose definition is a <c>view model effect</c> (B734).</summary>
