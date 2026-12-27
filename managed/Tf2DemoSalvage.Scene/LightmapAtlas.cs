@@ -221,7 +221,8 @@ public sealed class LightmapAtlas
             for (int slot = 0; slot < layers.Count; slot++)
             {
                 // The very value it was built at, so equality is the question.
-                if (changed.Contains(layers[slot].Style) && !scale(layers[slot].Style).Equals(_built[(face * StyleSlots) + slot]))
+                if (changed.Contains(layers[slot].Style) &&
+                    BitConverter.SingleToInt32Bits(scale(layers[slot].Style)) != BitConverter.SingleToInt32Bits(_built[(face * StyleSlots) + slot]))
                 {
                     return true;
                 }

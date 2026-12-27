@@ -38,19 +38,23 @@ public sealed class WeaponEffect
     /// <param name="weapon">The weapon.</param>
     /// <param name="system">The system.</param>
     /// <param name="attachment">The attachment, by name.</param>
-    internal void Start(ClientEntityList list, ClientEntity weapon, string system, string attachment)
+    /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null where the code sets neither.</param>
+    internal void Start(
+        ClientEntityList list, ClientEntity weapon, string system, string attachment,
+        ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null)
     {
         Stop(list, weapon);
 
         // By name, found as it is placed: the client's own weapon has the view model for its model (`UpdateModelIndex`,
         // `tf_weaponbase.cpp:3462-3484`), where a watcher outside his eyes sees the world's.
-        _world = list.Particles.Create(weapon.Index, system, PointFollow, -1, list.FrameTick, bearer: weapon.WeaponOwner, named: attachment);
+        _world = list.Particles.Create(weapon.Index, system, PointFollow, -1, list.FrameTick, bearer: weapon.WeaponOwner, colours: colours, named: attachment);
 
         if (weapon.WeaponOwner is { } owner)
         {
             _view = list.Particles.Create(
                 weapon.Index, system, PointFollow, -1, list.FrameTick,
-                new ViewModelEffect(owner, weapon.ClassName, weapon.Item?.DefinitionIndex, weapon.Team, attachment));
+                new ViewModelEffect(owner, weapon.ClassName, weapon.Item?.DefinitionIndex, weapon.Team, attachment),
+                colours: colours);
         }
     }
 

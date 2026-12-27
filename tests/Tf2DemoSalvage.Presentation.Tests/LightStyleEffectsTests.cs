@@ -253,14 +253,16 @@ public sealed class LightStyleEffectsTests
         Map map = new();
         FakeFrameDevice device = new();
 
-        Step(lights, map, device, 0);
+        Step(lights, map, device, 7);
         lights.ClearMap();
 
         lights.Scale(0).ShouldBe(0f, "a new map's styles start unset");
 
-        Step(lights, map, device, 0);
+        Map next = new();
 
-        map.Walked.ShouldBe(2);
-        device.Lightmaps[1].Regions.Length.ShouldBe(2, "and every style counts as changed again");
+        Step(lights, next, device, 7);
+
+        next.Walked.ShouldBe(1);
+        device.Lightmaps[1].Regions.ShouldHaveSingleItem().X.ShouldBe(XOf(next, 1), "style 3 is where it was, and the new map has not been built at it");
     }
 }

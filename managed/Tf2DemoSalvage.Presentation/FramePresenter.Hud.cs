@@ -361,6 +361,15 @@ public sealed partial class FramePresenter
     /// <summary>How long a paused window keeps one size before its HUD is worked out for it.</summary>
     internal const double HudSettleSeconds = 0.5;
 
+    /// <summary>Starts that wait again, if one runs: an edge held still in the middle of a drag is not a size kept.</summary>
+    public void HoldHudSettle()
+    {
+        if (_hudSettlesAt is not null && _window is { } window)
+        {
+            _hudSettlesAt = window.RealSeconds() + HudSettleSeconds;
+        }
+    }
+
     /// <summary>Whether the HUD on screen came from a cheap reset (D276), so the first frame after reverse play runs the pre-roll.</summary>
     private bool _hudApproximate;
 
