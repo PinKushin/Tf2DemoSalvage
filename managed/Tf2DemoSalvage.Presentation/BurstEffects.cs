@@ -1853,6 +1853,11 @@ public sealed class BurstEffects
 
         public ParticleControlPoint? HeadBone(int entity) => null;
 
+        public void SetUpUnposed(int entity)
+        {
+            // One weapon, posed as it is made.
+        }
+
         public ParticleControlPoint? RootBone(int entity) => null;
 
         public ParticleControlPoint ViewModelEffectPoint(ParticleControlPoint point) => point;
@@ -2373,7 +2378,7 @@ public sealed class BurstEffects
                 _ when run.HeadOrigin && owner == run.Entity => head,
 
                 // An extra wearable holding control point 0 asks its OWN hook and stands on its own head bone (B69 review 3).
-                _ when run.OwnerHeadOrigin && owner != run.Entity => HeadPoint(owner, run.OwnerVerticalOffset),
+                _ when run.OwnerHeadOrigin && owner != run.Entity => HeadPoint(owner, run.OwnerVerticalOffset, run.MetRunning),
                 { Attachment: { } attachment } => ViewModelFormatted(_models.AttachmentPoint(run.AttachmentsOf(owner), attachment), formatted),
                 { Attach: EconParticleAttach.RootBoneFollow } => _models.RootBone(owner),
                 _ => _models.AbsOrigin(owner),
@@ -2522,11 +2527,20 @@ public sealed class BurstEffects
     /// The item's head bone with its vertical offset added to the height — <c>vecOrigin + Vector( 0, 0, flOffset )</c>, the
     /// orientation the bone's (particle_property.cpp:583-588, :661-665; B69 review K) — or null when it cannot be placed.
     /// </summary>
-    private ParticleControlPoint? HeadPoint(in EconParticleRun run) => HeadPoint(run.Entity, run.VerticalOffset);
+    private ParticleControlPoint? HeadPoint(in EconParticleRun run) => HeadPoint(run.Entity, run.VerticalOffset, run.MetRunning);
 
     /// <summary><see cref="HeadPoint(in EconParticleRun)"/> for any entity holding a point, with its own offset.</summary>
-    private ParticleControlPoint? HeadPoint(int entity, float offset) =>
-        _models.HeadBone(entity) is { } head ? head with { At = head.At + new Vector3(0f, 0f, offset) } : null;
+    private ParticleControlPoint? HeadPoint(int entity, float offset, bool metRunning)
+    {
+        // One made while playing stands at the map's origin until something draws it, as in TF2; one a seek met was drawn
+        // before the seek's window, which poses only what its camera sees (B1014).
+        if (metRunning)
+        {
+            _models.SetUpUnposed(entity);
+        }
+
+        return _models.HeadBone(entity) is { } head ? head with { At = head.At + new Vector3(0f, 0f, offset) } : null;
+    }
 
     /// <summary>A point-attached control point, through <see cref="IPosedEntities.ViewModelEffectPoint"/> for a view-model effect.</summary>
     private ParticleControlPoint? ViewModelFormatted(ParticleControlPoint? point, bool viewModel) =>

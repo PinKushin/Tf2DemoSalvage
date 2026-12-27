@@ -51780,7 +51780,27 @@ another point of its swing by each route: its phase is a sum since the view mode
 *Observed* on `z1800.dem` at 20000, printed: `superrare_plasma1` on a player outside the view is offered at (0, 0, 0) on the landing frame and at his head (781, -1509, 120)
 from the next. `HeadBone` answers a hat never set up with TF2's identity (c_baseanimating.cpp:1085-1094), which is right for one never drawn; playing through, his
 shadow's cell had posed it (B723), and a seek's window poses no shadow caster. So its two seconds of particles stand at the map's origin until they die. Seen only
-with that origin in view. The same by every route, so it is not B1013; beta.71 was not checked. *Fix to try*: pose a landing's casters before its effects are placed.
+with that origin in view. The same by every route, so it is not B1013; beta.71 was not checked.
+
+**What TF2 does**, *read* in the SDK of 2025 (`F:/src/source-sdk-2013/src/game`):
+
+- `C_EconEntity::UpdateParticleSystems` (`shared/econ/econ_entity.cpp:1224-1262`) asks whether the item is drawn and its owner alive, awake and a player. It never asks whether anything has posed it.
+- `CParticleProperty::UpdateControlPoint` (`shared/particle_property.cpp:523-672`) places an effect in one of four ways, and only one can be stale:
+  - the item's `particle_effect_use_head_origin` (`:558-594`): `GetBone` of `bip_head`, `prp_helmet`, `prp_hat` or bone 0, a plain read. Nothing is set up.
+  - `PATTACH_POINT_FOLLOW` (`:598-630`): `GetAttachment`, which sets the attachment bones up on demand (`client/c_baseanimating.cpp:2088-2094`).
+  - `PATTACH_ROOTBONE_FOLLOW`: `GetRootBone`. The rest: `GetAbsOrigin`, through the entity it is merged on.
+- The bone read is the last one set up, by a view that drew the hat or by its wearer's shadow (`DrawShadowHierarchy`, `client/clientshadowmgr.cpp:3774`). A hat nothing has drawn since the client made it is at the map's origin in TF2 too (`c_baseanimating.cpp:1085-1094`).
+
+**What the viewer did**: a seek forgets every entity and poses 133 ticks again for what its camera sees (`FramePresenter.Seek.cs`, `StepRebuild`), and no shadow. The landing then offers the effect two seconds old at `HeadBone`,
+the identity (`EntityModels.Queries.cs`). *Inferred*: the landing's own shadows, stepped before its effects, do not help because their views are the last drawn frame's, from before the seek.
+
+**The fix**, never compiled: an effect a seek met running (`EconParticleRun.MetRunning`) sets its hat's bones up once if nothing has (`IPosedEntities.SetUpUnposed`), as an attachment's question does. An effect made while playing still starts where TF2 starts it.
+
+**What still differs from playing through**: the pose is the landing's, where TF2 keeps the last one a view or shadow made; and a hat the window drew and then lost stands where the window last drew it, though his shadow may have
+posed it since. Both only move an effect whose hat is out of view. Posing each window tick's shadow casters would end both, for the cost of working the shadows out 133 times a seek; not done.
+
+**To check**: `SetUpUnposed_AnEntityEveryViewCulled_HasItsHeadBone` (its control assumes a culled pass sets no bone up) and `DrawEconParticles_AHeadNothingHasPosed_IsSetUpOnlyWhenASeekMetIt`; the printed place of `superrare_plasma1` on `z1800.dem` at 20000 on
+the landing frame; a seek's time before and after, since each such hat now builds one skeleton.
 
 ## B1013 — after a scrub forward, effects are drawn from where their players stood before it (2026-12-24) — FIXED (branch `fix/release-scrub`)
 
