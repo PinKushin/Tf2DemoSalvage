@@ -1070,10 +1070,15 @@ public sealed record ViewerSettings
     public const string DisableBloomCommand = "mat_disable_bloom";
 
     /// <summary>
-    /// <c>r_lightmap_bicubic</c>, default 0 (`lightmappedgeneric_dx9_helper.cpp:24`): every lightmap sample through
-    /// `LightMapSample`'s bicubic branch (`common_lightmappedgeneric_fxc.h:195-224`) rather than bilinear (B679).
+    /// <c>r_lightmap_bicubic</c>: every lightmap sample through `LightMapSample`'s bicubic branch
+    /// (`common_lightmappedgeneric_fxc.h:195-224`) rather than bilinear (B679); ON, as in TF2 on a machine with DirectX 9.5.
     /// </summary>
-    public bool BicubicLightmap { get; init; }
+    /// <remarks>
+    /// The ConVar's own default is 0 (`lightmappedgeneric_dx9_helper.cpp:24`), but the client sets it to 1 on a first start where the card has DirectX 9.5
+    /// or later (`cdll_client_int.cpp:1187-1195`), and the viewer needs a newer one than that. TF2 keeps it with its video settings in the registry
+    /// (`engine.dll` of 2026-12-23, `0x1800f9fe0`), not in `config.cfg`. A config's own value wins (B1084).
+    /// </remarks>
+    public bool BicubicLightmap { get; init; } = true;
 
     /// <summary>Command name for <see cref="BicubicLightmap"/>.</summary>
     public const string BicubicLightmapCommand = "r_lightmap_bicubic";
