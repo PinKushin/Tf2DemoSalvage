@@ -281,17 +281,6 @@ public sealed class FaceFlexDemoRenderTests
             flexRange: range,
             indices: byCorner ? default : mesh.Indices);
 
-        int[] sums = new int[Size * Size];
-
-        for (int y = 0; y < Size; y++)
-        {
-            for (int x = 0; x < Size; x++)
-            {
-                (int r, int g, int b) = target.PixelAt(x, y);
-                sums[(y * Size) + x] = r + g + b;
-            }
-        }
-
-        return sums;
+        return [.. target.Pixels().Select(static pixel => pixel.Red + pixel.Green + pixel.Blue)];
     }
 }

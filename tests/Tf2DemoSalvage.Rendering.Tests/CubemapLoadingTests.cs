@@ -85,7 +85,7 @@ public sealed class CubemapLoadingTests
         //
         // Loaded WITH the model, because a map's own material table does not contain a prop's
         // materials; those are appended when the model is registered.
-        MapAssets assets = MapCache.Load(entityModels: [CapturePoint]);
+        MapAssets assets = MapCache.Load(entityModels: [CapturePoint], mapName: MapCache.DefaultMap);
 
         int local = assets.LocalReflections.Count(shading => shading is not null);
 
@@ -159,7 +159,7 @@ public sealed class CubemapLoadingTests
         //
         // Named rather than counted, because "some material is masked" would pass with the capture
         // point still shining uniformly, which is the object this was built for.
-        MapAssets assets = MapCache.Load(entityModels: [CapturePoint]);
+        MapAssets assets = MapCache.Load(entityModels: [CapturePoint], mapName: MapCache.DefaultMap);
 
         string[] masked =
         [

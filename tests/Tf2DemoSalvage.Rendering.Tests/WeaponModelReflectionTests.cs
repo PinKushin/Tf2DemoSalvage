@@ -245,7 +245,7 @@ public sealed class WeaponModelReflectionTests
                 return null;
             }
 
-            MapAssets assets = MapCache.Load(entityModels: [WeaponModel]);
+            MapAssets assets = MapCache.Load(entityModels: [WeaponModel], mapName: MapCache.DefaultMap);
 
             EntityModelSet models = new();
 
@@ -304,12 +304,14 @@ public sealed class WeaponModelReflectionTests
             specular: specular);
 
         (int R, int G, int B) brightest = (0, 0, 0);
+        (int Red, int Green, int Blue)[] pixels = target.Pixels();
+        int width = pixels.Length / 128;
 
         for (int y = 0; y < 128; y += 2)
         {
             for (int x = 0; x < 128; x += 2)
             {
-                (int R, int G, int B) pixel = target.PixelAt(x, y);
+                (int R, int G, int B) pixel = pixels[(y * width) + x];
 
                 if (pixel.R + pixel.G + pixel.B > brightest.R + brightest.G + brightest.B)
                 {

@@ -1476,11 +1476,19 @@ public sealed class MapAssets
     {
         lock (_lateGate)
         {
-            EachImage(static image =>
+            // Materials that name one file hold one image, by which the device shares the texture (`WorldRenderer.Sharing`).
+            Dictionary<object, TextureImage> read = new(ReferenceEqualityComparer.Instance);
+
+            EachImage(image =>
             {
+                if (read.TryGetValue(image.Levels, out TextureImage held))
+                {
+                    return held;
+                }
+
                 try
                 {
-                    return image.Loaded();
+                    return read[image.Levels] = image.Loaded();
                 }
                 catch (InvalidDataException)
                 {

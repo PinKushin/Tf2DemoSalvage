@@ -23,7 +23,7 @@ public sealed class AppendedMaterialUploadTests
             return;
         }
 
-        byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp"));
+        byte[] map = File.ReadAllBytes(GameInstall.RequireFile($"maps/{MapCache.SmallMap}.bsp"));
         MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64);
 
         int asked = assets.Textures.Count;
@@ -56,6 +56,7 @@ public sealed class AppendedMaterialUploadTests
             return;
         }
 
+        // A large map, for files that several of its materials name; loaded by itself, as the shared one holds its images another way.
         MapAssets assets = MapAssets.Load(
             File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp")), SharedGame.Archives, maximumTextureSize: 64);
 
@@ -84,7 +85,7 @@ public sealed class AppendedMaterialUploadTests
     [Category(TestCategories.MutationHeavy)]
     public void UnderLateGate_ALateLoadOnAnotherThread_AppendsOnlyAfterIt()
     {
-        byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp"));
+        byte[] map = File.ReadAllBytes(GameInstall.RequireFile($"maps/{MapCache.SmallMap}.bsp"));
         MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64);
         int level = assets.Textures.Count;
         System.Threading.Tasks.Task? load = null;
@@ -125,7 +126,7 @@ public sealed class AppendedMaterialUploadTests
             return;
         }
 
-        byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp"));
+        byte[] map = File.ReadAllBytes(GameInstall.RequireFile($"maps/{MapCache.SmallMap}.bsp"));
         MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64);
         (int level, nint _, int _) = target.UploadMaterials(assets, appended: false);
         assets.LoadModel("models/player/items/all_class/all_class_oculus_soldier.mdl", mustSkin: true).ShouldNotBeNull();
@@ -158,7 +159,7 @@ public sealed class AppendedMaterialUploadTests
             return;
         }
 
-        byte[] map = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp"));
+        byte[] map = File.ReadAllBytes(GameInstall.RequireFile($"maps/{MapCache.SmallMap}.bsp"));
         MapAssets assets = MapAssets.Load(map, SharedGame.Archives, maximumTextureSize: 64);
         (int level, nint _, int _) = target.UploadMaterials(assets, appended: false);
 
