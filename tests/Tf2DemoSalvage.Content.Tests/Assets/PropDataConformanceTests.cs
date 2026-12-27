@@ -69,6 +69,17 @@ public sealed class PropDataConformanceTests
         Parsed(block, map, there: there).ShouldBe((expected, map));
     }
 
+    /// <summary>Not the engine's, which follows them for ever: a map's own file must not end the program.</summary>
+    [Test]
+    public void Parse_ABaseThatNamesItself_IsABaseItDoesNotHave()
+    {
+        PropData data = PropData.Read(static path => path == "scripts/propdata.txt" ? "\"p\" { \"A\" { \"base\" \"A\" \"health\" \"3\" } }"u8.ToArray() : null);
+        PropSettings prop = new() { Health = 90 };
+
+        data.Parse("\"m\" { \"prop_data\" { \"base\" \"A\" } }"u8, ref prop, default).ShouldBe(PropDataResult.FailedBadData);
+        prop.Health.ShouldBe(90);
+    }
+
     /// <summary>`:410-418`.</summary>
     [TestCase("\"prop_data\" { \"base\" \"Still\" }", PropDataResult.SucceededAllowedStatic)]
     [TestCase("\"prop_data\" { \"allowstatic\" \"1\" }", PropDataResult.SucceededAllowedStatic)]

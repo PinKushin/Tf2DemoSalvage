@@ -716,7 +716,12 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
             MinSize = ViewerSession.NarrowestPlaylist,
             MinExtra = 320,
         };
-        playlistEdge.SplitterMoved += (_, _) => _session.SetPlaylistWidth(playlistPanel.Width);
+        playlistEdge.SplitterMoved += (_, _) =>
+        {
+            // No wider than is remembered.
+            _session.SetPlaylistWidth(playlistPanel.Width);
+            playlistPanel.Width = _session.PlaylistWidth;
+        };
         _playlist.Resize += (_, _) => _playlist.Columns[0].Width = Math.Max(
             100, _playlist.ClientSize.Width - _playlist.Columns[1].Width);
 
@@ -2175,7 +2180,8 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
             InitialDirectory = _session.Settings.GameFolder ?? string.Empty,
         };
 
-        if (ShowModal(dialog) != DialogResult.OK)
+        // At startup no frame runs behind it: the launch line's plan waits for the folder.
+        if ((atStartup ? dialog.ShowDialog(this) : ShowModal(dialog)) != DialogResult.OK)
         {
             if (atStartup)
             {

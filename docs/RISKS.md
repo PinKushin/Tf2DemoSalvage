@@ -51106,7 +51106,8 @@ theirs is not ported: `CHudMessage` (`message.cpp:232`), the escort panels and t
 weapon selection, menu, close caption, hints, the stat panel, annotations, the win panels and the spectator's glows. The spectator bar's `Reset` is a viewport panel's, which `ResetHUD` does not reach.
 
 **While paused** a new size, or `cl_hud_minmode` turned, ends in the HUD's own pre-roll (D279, D275): the picture stays what it was, made for the new size. The frame of the new size itself is laid out and
-reset as while playing, at once; the pre-roll follows when the size has stood still for half a second, over frames as a seek's is and with the picture left standing (`WorksUnseen`), since its last two seconds pose the scene again. A size changed once more meanwhile, or the view, draws what is posed then, and the HUD of the last size follows. *Measured* in beta.75's UI run, a paused full match in a debug build: it ran in the
+reset as while playing, at once; the pre-roll follows when the size has stood still for half a second, over frames as a seek's is and with the picture left standing (`WorksUnseen`), since its last two seconds pose the scene again. An edge held still in a drag, or a dialog over the window, starts the half second again
+(`HoldHudSettle`). Play pressed while it runs waits for its landing: what it poses is half a rebuilt scene, not one to play from, and to draw it would be to show the last two seconds again. A size changed once more meanwhile, or the view, draws what is posed then, and the HUD of the last size follows. *Measured* in beta.75's UI run, a paused full match in a debug build: it ran in the
 frame of the new size at first, and full screen on and off took 5.2, 5.4, 4.3 and 3.5 seconds each (the viewer's own `full screen on took`), where beta.74 had no such wait; an edge dragged would have owed one a step. A movie's pictures keep the size of the first
 (`ViewerSession.Movie.cs`), so a window resized while one records reloads nothing; a HUD picked then is in the next picture whole, which only takes longer to make (*read here*, not tried).
 
@@ -51118,6 +51119,26 @@ robot destruction begins the animation the flag panel begins too.
 `ViewerPresenter.ShowMoment`, which does too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
+
+## B1075 — what three readings of the whole of beta.75 found: the last map's physics, memory held, a map that ends the viewer (2026-12-27) — FIXED
+
+All *read in our own code* by three reviewers and then by the lead; none was seen in play. Not in any release but where it says so.
+
+- **A demo without its map had the last map's physics.** The level's physics was set by a map read and by nothing else, so after a demo whose map is absent or unreadable the dead landed on the last map's floors
+  and its loose props stood in the void. It is forgotten now, and such a demo gets the one with no map. `PhysicsLevel_AfterALostDeviceAndAnotherDemo_IsTheOpenDemosOwn`.
+- **The map read again after a lost device started the physics over** (B814's reload): every host and snapshot holds the level by reference (`ClientPhysics.Frame`), so each made its environment anew, with the loose props back
+  where the map put them and the dead falling again. The same map read again for the open demo keeps its level. Same test.
+- **The map's whole file was kept for as long as the level**: the pakfile its models are read from was a slice of it. It is opened by its directory now (`PakFile.ReadDirectory`), which holds the listing alone.
+- **A drawn corpse kept the client it was drawn from.** After a seek the next client's bodies are other objects, and a ragdoll kept from the last one keeps that client's environment, about 5 MB on `cppl_gavle`
+  (`docs/measurements/2026-12-26-one-physics-environment.md`), until the same corpse is drawn again. `PropsInto_APauseAsPiecesFall_HoldsEachWhereItWasWhateverTheWalkReaches`.
+- **A map could end the program.** A `propdata.txt` in its pakfile with a base that names itself ran the stack out. The engine does the same (`props_shared.cpp:275-281`); a map is not to be trusted here (D32), so
+  32 bases are the most. `Parse_ABaseThatNamesItself_IsABaseItDoesNotHave`.
+- **A second movie began with up to three samples of the first's last block.** `OpenMovie_AfterOneThatEndedInsideABlock_StartsWithItsOwnPaint`.
+- **Device objects released by nothing**, older than beta.75: the buffer of the bullet holes on models, one a level; and at the device's end the sky's faces and renderer, the particles' renderer and a depth state, and one
+  object left keeps the device, and with it every texture made on it (`OffscreenTargetReleaseTests`). The model decals' is tested (`Dispose_AfterDrawingASkinnedModel_LeavesNoDeviceReference`); the window's device has no such test.
+
+*Left*: a hat drawn under another name in an old demo (B1041) is a new object each frame it moves, and is looked up again each time; not measured. A `.phy`'s break offset and a corpse's force are not checked for being numbers, and what
+the solver does with one that is not was not read.
 
 ## B1071 — `cl_drawhud 0` seemed to leave parts of the HUD, and a demo's own `sv_cheats` was not heard (2026-12-26) — FIXED
 
