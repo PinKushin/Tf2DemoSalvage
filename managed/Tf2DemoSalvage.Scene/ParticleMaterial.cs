@@ -287,11 +287,25 @@ public readonly record struct SpriteAdds(float Self, float Second = 0f)
     /// </summary>
     public float Feather { get; init; }
 
+    /// <summary>
+    /// Whether it fades by the scene's depth alone, wherever it is itself: an <c>UnlitGeneric</c> with <c>$depthblend</c> on hands its own depth over
+    /// as clip w less clip z (`vertexlit_and_unlit_generic_ps2x.fxc:489`), the console's reversed one, which on a PC is the near plane whatever
+    /// the card's distance. Six shipped materials do, five of them unusual effects'.
+    /// </summary>
+    public bool FeathersBySceneAlone { get; init; }
+
     /// <summary>What a material states.</summary>
     /// <param name="vmt">The material, or null when it did not resolve.</param>
     /// <returns>Its weights.</returns>
     public static SpriteAdds Of(VmtMaterial? vmt)
     {
+        // Off unless it says so, `InitIntParam( info.m_nDepthBlend, params, 0 )` (`vertexlitgeneric_dx9_helper.cpp:225`).
+        if (vmt is not null && vmt.Shader.StartsWith("UnlitGeneric", System.StringComparison.OrdinalIgnoreCase))
+        {
+            float feather = FeatherOf(vmt.Value("$depthblend") ?? "0", vmt.Value("$depthblendscale"));
+            return new SpriteAdds(0f) { Feather = feather, FeathersBySceneAlone = feather > 0f };
+        }
+
         return vmt is not null && ParticleMaterial.TintIsGammaOf(vmt.Shader)
             ? new SpriteAdds(Stated(vmt.Value("$addself")), Stated(vmt.Value("$addbasetexture2")))
             {

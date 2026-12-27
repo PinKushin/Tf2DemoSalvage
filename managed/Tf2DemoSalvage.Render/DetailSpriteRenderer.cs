@@ -65,7 +65,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             row_major float4x4 viewProjection;
             float4 colourScale;     // sprite_ps2x.fxc's GAMMA_LIGHT_SCALE for a gamma-space batch, else one (B521)
             float4 adds;            // spritecard_ps2x.fxc's combo, 1 ADDSELF, 2 ADDBASETEXTURE2, and what the vertex alpha weighs in it (B1023)
-            float4 soft;            // DEPTHBLEND (B1081): the range over $depthblendscale, 0 for none; the scene's clip z over w, scale and offset
+            float4 soft;            // DEPTHBLEND (B1081): the range over $depthblendscale, 0 for none; the scene's clip z over w, scale and offset; 1 for UnlitGeneric's reversed z
         };
 
         Texture2D<float> sceneDepth : register(t4);
@@ -104,7 +104,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             output.next = input.next;
             output.second = input.second;
             output.adds = float2(adds.x, adds.y * input.col.a);
-            output.soft = float4(soft.xyz, output.pos.z);
+            output.soft = float4(soft.xyz, soft.w > 0.5f ? output.pos.w - output.pos.z : output.pos.z);
 
             // Refract_vs20.fxc: "Map projected position to the refraction texture", y inverted, divided per pixel.
             output.refract = float3(
@@ -646,7 +646,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             { Self: not 0f } => (1f, adds.Self * overbright),
             _ => default,
         };
-        _feather = adds.Feather;
+        _feather = (adds.Feather, adds.FeathersBySceneAlone ? 1f : 0f);
     }
 
     /// <summary>What the next draws fade against, or none: no view but the main one has any (`viewrender.cpp:4511-4529`, B1081).</summary>
@@ -654,13 +654,13 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     public void SetSceneDepth(SceneDepth scene) => _scene = scene;
 
     private SceneDepth _scene;
-    private float _feather;
+    private (float Units, float Reversed) _feather;
 
     /// <summary>`SetDepthFeatheringPixelShaderConstant` (shaderapidx9.dll `0x180021c50`): the range over the scale; nothing where there is no scene or no scale.</summary>
-    private (float Slope, float Scale, float Offset) Soft =>
-        _scene.View.Handle is not null && _feather > 0f ? (DepthRange / _feather, _scene.Scale, _scene.Offset) : default;
+    private (float Slope, float Scale, float Offset, float Reversed) Soft =>
+        _scene.View.Handle is not null && _feather.Units > 0f ? (DepthRange / _feather.Units, _scene.Scale, _scene.Offset, _feather.Reversed) : default;
 
-    private (float Slope, float Scale, float Offset) _lastSoft;
+    private (float Slope, float Scale, float Offset, float Reversed) _lastSoft;
 
     /// <summary>Which depth state this pass draws with — an entity sprite's render mode's (B391).</summary>
     /// <param name="depth">The depth state; particles and detail sprites keep the default, tested and unwritten.</param>
@@ -1040,9 +1040,9 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         }
 
         // `colourScale`, after the matrix: rgb the scale, alpha untouched. Then `adds` and `soft`.
-        (float Slope, float Scale, float Offset) soft = Soft;
+        (float Slope, float Scale, float Offset, float Reversed) soft = Soft;
         Span<float> scale =
-            [_colourScale, _colourScale, _colourScale, 1f, _adds.Combo, _adds.Weight, 0f, 0f, soft.Slope, soft.Scale, soft.Offset, 0f];
+            [_colourScale, _colourScale, _colourScale, 1f, _adds.Combo, _adds.Weight, 0f, 0f, soft.Slope, soft.Scale, soft.Offset, soft.Reversed];
 
         fixed (float* first = scale)
         {

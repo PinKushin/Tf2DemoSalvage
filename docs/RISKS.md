@@ -43854,8 +43854,8 @@ refraction view and read back by the water shader — `WriteWaterFogToAlpha` in 
 search's. The engine's consumers are the
 depth-feathered particles; porting one of them is what makes this entry matter.
 
-**Perhaps seen, 2026-12-27**: where a flame meets the pool of `koth_toxic`, TF2's fades out softly and is dimmer, and ours is bright up to a hard line at the water (`b1033water`, ticks 161 to 963). *Interpolated*: that this is the
-missing feathering. The flame's materials were not read for `$depthblend`.
+**A reader exists since 2026-12-27**: B1081, which reads the depth buffer in its place. So what is left to see is where the two differ, an alpha-tested model: `EnableAlphaWrites( false )`
+(`vertexlitgeneric_dx9_helper.cpp:449`, `:918`). The world's own alpha-tested surfaces do not differ: a second pass at equal depth writes theirs (`DrawEqualDepthToDestAlpha`, `lightmappedgeneric_dx9_helper.cpp:1001-1009`).
 
 ## B780 — the face view target follows our pass order, once a frame, where the engine sets it at every draw of every view (2026-11-20) — OPEN
 
@@ -51185,6 +51185,20 @@ robot destruction begins the animation the flag panel begins too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
 
+## B1081 — a particle is cut off hard where it meets the ground, a wall or water, where TF2 fades it (2026-12-27) — FIXED
+
+The reader's half of B781: smoke, flames and splashes lay in the world like cards. What TF2 does, whose materials ask for it and what each reading rests on: `docs/findings/127-a-particle-fades-before-it-touches.md`.
+
+**Ported** as `SpriteAdds.Feather` (what a material asks), `SceneDepth` (what is behind) and `Feathered` in the sprite shader. The scene's depth is copied once a frame, after the opaque things of the main view
+and only when the frame has particles, where TF2 copies its color buffer; no other view has one, there and here. Tests: `SoftParticleConformanceTests`.
+
+*Not carried*, none of it seen:
+- the depth is the depth buffer's, not what TF2's opaque draws left in alpha. The two differ behind an alpha-tested model, which writes no depth there, so TF2 fades against what was drawn before it: B781;
+- where nothing but the 3D skybox was drawn, TF2 reads the depth the skybox view left, at that view's own scale;
+- Direct3D 9 looks the depth up half a pixel off (`CalcScreenPos`'s constant is not read);
+- a particle of a HUD model panel fades against the main view's depth, whose flag is still set as the panels paint;
+- `mat_reduceparticles` and `-softparticlesdefaultoff`, which turn it off for materials that do not say (`spritecard.cpp:36-60`).
+
 ## B1074 — an explosion and a loose body ask no water at all (2026-12-27) — OPEN
 
 *Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket, the recorder and a watcher's ears the water of the map and of its brush entities. Two more of the client's own questions have no answer here:
@@ -51531,8 +51545,8 @@ does not explain the flame's larger area: no shipped particle system uses any of
   place of the world's contents, not beside them (`0x18018fdb7` tests `0xfc0000`, `0x18018fdbe` moves 0x20 over them), and an entity's own come back as they are. *Read here*: the maps `koth_toxic`, `pd_farmageddon` and
   `pl_patagonia` name such water. *Measured* on live TF2, 2026-12-27, `koth_toxic` alone: its pools are sent as a `CBaseEntity` with solid flags of 32 and are not dormant.
   A bullet's splash, a rocket's trail and the recorder's own swimming asked the world alone as well, and have it now too. Each asks as it needs it, of the client whose entities it is handed, so a checkpoint's
-  copy asks its own. Tests: `BrushWaterConformanceTests`. *Seen* beside TF2 at a pool of `koth_toxic` (`b1033water`, local, ticks 161, 249, 862 and 963): a flame turned into it ends where TF2's does. The edge differs:
-  B781. The splash, the trail and the swimming were not looked at. Who still asks no water at all: B1074;
+  copy asks its own. Tests: `BrushWaterConformanceTests`. *Seen* beside TF2 at a pool of `koth_toxic` (`b1033water`, local, ticks 161, 249, 862 and 963): a flame turned into it ends where TF2's does. The edge differed:
+  B1081. The splash, the trail and the swimming were not looked at. Who still asks no water at all: B1074;
 - the recorder's minigun changes its sound as the frame's data arrives, where his TF2 begins the wind-up and wind-down in prediction (`WeaponSoundUpdate`, `tf_weapon_minigun.cpp:768`, `:868`). *Read again
   2026-12-27*: those two are its only calls there, and the prediction here refuses both (the minigun's part of B862), so it is that refusal's and goes with it.
 

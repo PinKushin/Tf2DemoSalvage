@@ -28,6 +28,7 @@ public sealed class SoftParticleConformanceTests
     [TestCase("\"SpriteCard\" { \"$depthblend\" \"0\" }", 0f)]
     [TestCase("\"SpriteCard\" { \"$DEPTHBLEND\" \"1\" \"$depthblendscale\" \"10\" }", 10f)]
     [TestCase("\"UnlitGeneric\" { }", 0f)]
+    [TestCase("\"UnlitGeneric\" { \"$depthblend\" \"1\" }", 50f)]
     [TestCase("\"Sprite\" { }", 0f)]
     public void FeatherOf_AMaterial_IsTheScaleItFadesOver(string vmt, float expected) =>
         ParticleMaterial.Of(VmtMaterial.Parse(Encoding.UTF8.GetBytes(vmt)), null, [], SpriteBlend.Translucent).Adds.Feather.ShouldBe(expected);
@@ -35,7 +36,10 @@ public sealed class SoftParticleConformanceTests
     /// <remarks>
     /// A card at one distance before a wall at another, both square to the camera. The control is the same card with its fade off. The last three:
     /// past three quarters of the range the fade is let go, the scene at 170 by <c>smoothstep( 0.75, 1, 163 / 192 )</c>, and at 220 altogether.
+    /// An <c>UnlitGeneric</c>'s goes by the wall alone, 27 away: 20 past the near plane, less the 7 it takes for its own depth, wherever the card is.
     /// </remarks>
+    [TestCase(27f, 20f, 50f, 0.26f, true)]
+    [TestCase(27f, 10f, 50f, 0.26f, true)]
     [TestCase(100f, 95f, 50f, 0.1f)]
     [TestCase(100f, 90f, 50f, 0.2f)]
     [TestCase(100f, 75f, 50f, 0.5f)]
@@ -43,7 +47,7 @@ public sealed class SoftParticleConformanceTests
     [TestCase(100f, 95f, 10f, 0.5f)]
     [TestCase(170f, 160f, 50f, 0.346f)]
     [TestCase(220f, 219f, 50f, 1f)]
-    public void DrawSprites_ACardBeforeAWall_FadesByTheDistance(float wall, float card, float feather, float expected)
+    public void DrawSprites_ACardBeforeAWall_FadesByTheDistance(float wall, float card, float feather, float expected, bool unlit = false)
     {
         using OffscreenTarget? target = OffscreenTarget.TryCreate(32, 32);
 
@@ -60,7 +64,7 @@ public sealed class SoftParticleConformanceTests
         float whole = Light(glow);
         whole.ShouldBeGreaterThan(0.001f, "the control: the card must draw at all");
 
-        (Light(glow with { Adds = new SpriteAdds(0f) { Feather = feather } }) / whole).ShouldBe(expected, 0.04f);
+        (Light(glow with { Adds = new SpriteAdds(0f) { Feather = feather, FeathersBySceneAlone = unlit } }) / whole).ShouldBe(expected, 0.04f);
 
         float Light(ParticleMaterial material)
         {
