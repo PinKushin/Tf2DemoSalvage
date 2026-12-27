@@ -94,7 +94,8 @@ internal sealed class ModalFrames : IDisposable
 
         public MenuLoop(Form window, Action begin, Action end)
         {
-            (_begin, _end) = (begin, end);
+            _begin = begin;
+            _end = end;
 
             if (window.IsHandleCreated)
             {
