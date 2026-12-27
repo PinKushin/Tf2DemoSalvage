@@ -51494,7 +51494,21 @@ places them (D270).
 
 **Two faults of the first build, found by looking and by review**: a gib's blood hung where the gib was thrown from, since the attachment of a model
 with no bones was taken at the throw and not at its physics object (`EntityModelSet.Stood` is the one place now); and the smoke of a building that
-left the PVS vanished at once, where TF2 only stops its emission and draws what there is (`CNewParticleEffect::ShouldDraw`, `particles_new.h:201`).
+left the PVS vanished at once, where TF2 goes on drawing it.
+
+*Read*, what an owner going dormant does to its effects, the same for every effect in its `CParticleProperty`:
+
+- `C_BaseEntity::SetDormant` (`c_baseentity.cpp:4016-4025`): `m_bDormant = bDormant; // Kill drawing if we became dormant. UpdateVisibility();
+  ParticleProp()->OwnerSetDormantTo( bDormant );`. What "kill drawing" ends is the ENTITY's model: `UpdateVisibility` takes its own render handle.
+  The animating half stops the model's effects only where `ShouldDraw()` is false, which being dormant does not make it.
+- `OwnerSetDormantTo` (`particle_property.cpp:465-476`): `//m_ParticleEffects[i].pParticleEffect->SetShouldSimulate( !bDormant );`, commented out,
+  then `m_ParticleEffects[i].pParticleEffect->SetDormant( bDormant );`, which is `CParticleCollection::SetDormant` (`particles_new.cpp:197-200`), in the
+  library `StopEmission( false, false, false )`, and `StartEmission( false )` on the wake (finding 79).
+- `CNewParticleEffect::ShouldDraw` (`particles_new.h:201-204`): `return true;`. An effect is a renderable of its own and asks nothing of its owner.
+
+So NEW particles stop: none is born while the owner is away. LIVING ones go on: simulated, drawn, and gone as each one's life ends. A review read the
+first place as hiding them, and it does not; but looking for the proof showed that ours did hide them. The one removal at once, an effect told to
+stop in the very frame its owner comes or goes (`bRemoveInstantly`, `particle_property.cpp:255`), is still not modeled for these: B1032's entry has it.
 
 *Tested*: `ModelEffectsConformanceTests`, `StudioModelEffectsConformanceTests`, `PieceEffectsConformanceTests` (a gib's and a building's from a snapshot
 too), `AttachmentPoint_OnAThrownGib_IsWhereItsPhysicsObjectIs`, `StepOver_AnEffectABuildingsAttachmentHolds_IsThereWhenTheBuildingIsGone`,
