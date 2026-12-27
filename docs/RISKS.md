@@ -51592,23 +51592,84 @@ wave loops, has a sentence, or answers its source's `+0x68` (not read). A static
 distance is dropped since B1038 (`SoundPresenter.Start`), but not one that the mix groups (B1019) take there: at a freeze cam's 0.01 a sound below about 0.6 of full rounds to 0 (by arithmetic, `SpeakerVolume.Quantize`), holds its channel, and a long one is heard when the
 freeze cam ends, where TF2 plays nothing. *Next*: read `+0x68`, then refuse it in `AudioOutput.Start` after the channel is taken; music at `snd_musicvolume 0` (B545) is the case to settle.
 
-## B1020 — TF2 plays nearly every sound through the reverb of the room, and the viewer plays none (2026-12-25) — OPEN
+## B1069 — with other programs on every processor the viewer stood still for up to 2.5 s at a time: its two background threads ran below normal priority (2026-12-26) — FIXED (branch `fix/b1020-room-echo`)
 
-*Measured* (`docs/measurements/2026-12-25-spawn-room-mix.md`): with B1019 fixed our spawn room is 1.3 dB louder than TF2's. TF2 plays each loop at 0.76 of ours and sends echoes after it, the first
-58 ms behind; ours has none.
+*Observed* first as gaps in the sound (B1020), then *traced* with the runtime's own events (`docs/measurements/2026-12-26-collector-stops.md`), in beta.74 too: .NET's collector stops every thread before it collects, and has to wait until each has come to a point where it can stop. The walk
+ahead of playback (D284) and the recorder (B940) ran below normal priority, so with every processor taken by other programs they got none to come there with, and the picture and the sound waited for them. B1000 had met the same from the side of a jump, and raised the walk only while one waited.
 
-*Decompiled* (engine.dll x64 build 1007; what it means is in finding 31):
+*Fix*: both run at normal priority, always. While the walk is under way on a machine with no processor to spare, the frame can get less of it than before: 39 frames a second for 46 in one pair of runs, and 56 for beta.74's 57 in another.
 
-- **`dsp 1` is not "off".** A soundscape's `dsp` sets `dsp_room`. At 1 the mixer uses `dsp_automatic`'s processor in its place (`0x18003ac20`), and 1 is what 101 of TF2's 150 `dsp` lines ask for. The
-  rest name fixed presets in `scripts/dsp_presets.txt`, which are not here either. `dsp_slow_cpu` and `dsp_off` turn it off.
-- **The room is measured**, every quarter second at most, three traces a frame (`0x180022650`, `0x180024000`): twenty rays, their lengths and how much each surface reflects, reduced to a width, length,
-  height and wall count (`0x180021d80`), and sorted into room, duct, hall, tunnel, street, alley, courtyard or open (`0x180032040`).
-- **The preset is built** between two templates named by `adsp_room_min` and its ten like (`0x180035b50`, `0x180032720`), kept in 40 slots and found again near where it was made (`0x180022d50`, `0x180023410`).
-- **Each channel is split** as it is painted (`0x180041fb0`): a share by distance (`dsp_mix_min` 0.2 to `dsp_mix_max` 0.8 over 0 to 1,440 units, less for a quiet sound) goes to the room's buffer, the rest
-  is dry. The room's buffer is made mono, run through the processors (`0x18003fca0`), and added back.
+**And the stops themselves were long in play**, up to 250 ms on a quiet machine: about 1 ms for each MB kept, and the young generation took 200 MB a heap between two (2026-12-24, `docs/measurements/2026-12-24-collector-budget.md`). It takes 32 now. *Not the cause*: the memory in use, 68 to 87 percent
+throughout, below where the runtime turns to full collections. No full collection came in play but the two the viewer asks for as a demo loads (D199).
 
-*Not known*: how a dry share of 0.76 comes out of those numbers, which processors the built preset holds, and their arithmetic. *What it needs here*: OpenAL mixes our voices one gain a source, so a shared
-room buffer means mixing in software or its effects extension, whose reverb is not TF2's. That is a design to settle before any of it is ported.
+## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — OPEN
+
+*Read* in our own code (B1020 review 4), not heard: with the paint's own thread a voice starts five blocks of 512 behind the paint, since its reader and the thread go by two clocks, and one block without it. A movie starts a voice with no such wait, as it paints
+exactly what it asks for, but one that was already speaking keeps its five, four more than before the thread: 46 ms by arithmetic (2,048 samples at 44,100). *To fix*: move its source on by them as the movie begins.
+
+The other way round, a voice already speaking as `snd_mix_async` goes from 0 to 1, or as `snd_mixahead` is raised, keeps the one block it began with, where the thread can ask for more than its reader has: it can break up until he stops.
+
+## B1057 — with the sound device gone, every block counts as a gap and each frame says so in the log (2026-12-26) — OPEN
+
+*Read* (B1020 review 4), not tried: a source on a device that was unplugged stands still, so each block queued to it finds it silent, is counted as a gap and starts it again. The viewer stays silent until it is opened again, as every version has. *Not established*: whether
+OpenAL moves to the new default device by itself, and what TF2 does. By arithmetic (review 6), a second thing the count takes for sound: the echo's `>> 12` rounds down, so a negative tail stays at one part in 32,768 until
+the next clear, and a queue run dry in that silence counts as a gap. Nobody can hear either, and it can only make the count too high.
+
+## B1053 — the echo of a shot in a closed room is 0.3 dB quieter than TF2's (2026-12-26) — OPEN
+
+*Measured* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`, "One shot in a closed room"): against TF2's shot with no effect, its echo is 0.148 in the left ear and 0.137 in the right in TF2, and 0.142 and 0.132 here, in each of
+four shots; the shot itself is the same, 0.176 and 0.177. A spawn room's hum, which goes through the same effect, is within 0.2 dB.
+
+**It is most likely one step of a whole number, not the effect** (2026-12-26, from a build that printed them): the shot's volume in the right ear comes to 47.72 of 255 here and is cut to 47. 135 of 256 parts go to the room, 24.79 and so 24, and 120 past it, 22.03 and so 22.
+From 48, TF2 would have 25 and 22: an echo 4 percent louder and the same direct sound, which is what its film has. The engine cuts at the same places (*disassembled*: `I:0x180042920`). *Arithmetic, not seen in TF2*: its volume has to be 0.6 percent above ours or more.
+
+**Ruled out**: a filter, since the echo is 3 to 4 percent low at every pitch from 200 Hz to 12 kHz; the stage for the two ears, since both ears are low alike; the halved share of an output with 4 or more speakers, since both sides had two; and a share for the room that is too
+small, since a larger one would have made TF2's direct sound quieter than ours. *Not established*: where the 0.6 percent comes from: the distance, the wall's 0.394 or the turn of the head. TF2's dry film was made at another place and its shots scatter by 6 percent, so it cannot say. *To try*: `snd_show 1` in TF2 at that place, which
+lists each channel's volumes.
+
+## B1052 — parts of TF2's room effect are not built: TF2's own files reach none of them, a user's config or a recording can (`room_type`, `dsp_dist_*`) (2026-12-26) — OPEN, gated parts merge (D278)
+
+Every stage a preset can hold is built, with `duration`, and so is each preset of TF2's file (B1020). **Not built**:
+
+- **A chain that is not `LINEAR`**: stages side by side, fed back or moving one another (nine ways; `PSET_GetNext`, `G:0x18003c630`). No preset in TF2's file asks for one, and one in a user's own file plays in a row.
+- **`dsp_facingaway`**, off by default: a second effect for sounds that face away. No sound TF2 is known to send has the character it needs beside it.
+- **`dsp_speaker`**: its preset, 50, is empty in TF2's file, so a sound from a speaker only misses two volumes, 0.7 dry and 0.43 into the room.
+- **A four-tap line inside a moving one**, whose taps the engine moves differently (`I:0x180035720`), in no preset either.
+- **`room_type` where a config has `dsp_room` too**: TF2 obeys whichever came last, the viewer `dsp_room`. Alone it is `dsp_room`.
+- **`dsp_dist_min` and `dsp_dist_max`**, 0 and 1,440: cheats, and a recording that says others is not obeyed. Nor are its `dsp_vol_2ch`, `dsp_facingaway` and `dsp_speaker`.
+- **A measured room's chorus, pitch slice, envelope, wave and gate** are the template's own; the engine blends those too, by the room's size. No template of TF2's has one.
+- **`COM_Parse`'s breaks**: the engine's reader of the presets' file also ends a word at `( ) ' :` and takes a quoted brace for a word; ours reads it as every other script. TF2's file has neither.
+
+What `dsp_room`, `dsp_player` or a map's own soundscape can name (32 to 37, 39, 44 to 48, 101, 134, 135) is held by hand arithmetic from the disassembly (`DspEffectsConformanceTests`) and was not compared with a
+film. **Voice chat** needs nothing: the engine plays it from the view entity at 60 dB (finding 31, `VoiceSE_StartChannel`), so it has that entity's 12 units and a quiet sound's share, and here
+by the same rule. TF2's own code sets `dsp_player` to 0 alone (*read*, `D:/ghidra-proj/b1020/b1020-engine.md` 3.3 to 3.5).
+
+## B1051 — after a seek, the loops of a soundscape take the echo of the room they land in, not of the one they began in (2026-12-26) — OPEN, gated parts merge (D278): fixed for the recorder's own eyes, not for any other view
+
+*Decompiled*: a sound keeps, for its whole life, the limits of the room that was current as it started (`I:0x18002a2de`), and a soundscape's loops start as the listener walks in, so under the room he came from. Playing
+there does the same here. A jump starts the loops again at its landing, under the room of the landing, so they differ from playing there (D270) by the difference between the two rooms' shares of a quiet
+sound: 0.4 of a loop goes through a room indoors and 0.24 through a street.
+
+*Measured* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): a spawn room after a seek was up to 1.0 dB under TF2's above 300 Hz and is now within 0.2 dB, as it is played through.
+
+*Fixed for the recorder's own eyes*: the host notes where his view was a quarter second before his soundscape changed (`DemoHost.SoundscapeFrom`), since TF2's walk has not yet noticed the room he spawned in, and a landing, ahead or
+back, measures that room first and starts the loops under it. The quarter second is *interpolated*: the walk's own time depends on the frame rate.
+**Left open**: a free camera and another player's eyes, whose soundscape no recording holds; a jump of theirs keeps the landing room's share. Rooms already met are also remembered by the path taken, in TF2 as here,
+so which of two near rooms is found again can differ after a jump; that is not measured.
+
+## B1020 — TF2 plays nearly every sound through the reverb of the room, and the viewer played none (2026-12-25) — FIXED (branch `fix/b1020-room-echo`), what is left is B1051 and B1052
+
+Every sound now goes in part through the room the listener stands in, as TF2's does: the room is measured round him, its preset built from the user's own `scripts/dsp_presets.txt`, and each sound's share of it goes by
+its distance. Under water everything goes through TF2's water preset. The mixer is our own for it (D304). `dsp_enhance_stereo`, which TF2 keeps in its config and mastercomfig turns on, delays the
+room in each ear by how far the wall on that side is.
+
+*Beside TF2* (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): a spawn room's hum is within 0.2 dB in every band from 20 Hz to 20 kHz with its echoes at the same times, a shot in a closed room has its echo at 62.6 ms in one ear and 85.7 in the other as TF2's has, 0.3 dB quieter (B1053),
+and a fight is within 0.3 dB a second from its third second on. Nobody has listened to it.
+
+The rules and their addresses are in `DspPartsConformanceTests`, `DspStagesConformanceTests`, `DspSlotConformanceTests`, `RoomEffectConformanceTests`, `RoomWalkConformanceTests` and `RoomSidesConformanceTests`; how it was
+worked out is in finding 31. What it was before: each loop of a spawn room played at 1.3 times TF2's level with no echo.
+
+**A point-of-view demo in TF2 has no water effect and no `dsp_enhance_stereo`**, because it begins by setting `dsp_water` and `dsp_spatial` to 0, and it plays so here (*inferred* from TF2's film of one; finding 31). A SourceTV demo has both.
 
 ## B1019 — a spawn room's hum is about 4 dB louder than TF2's (2026-12-24) — FIXED (branch `fix/b1019-sound-mixers`), the reverb is B1020
 
@@ -55335,7 +55396,11 @@ first word, which is `InCond` exactly for conditions below 32
 (`PlayerConditionConformanceTests.Conditions_ACritBoostOnlyInTheConditionList_IsCritBoosted`, controls
 `…Conditions_TheListsBits_AnswerOnlyTheFirstWordsConditions`). No production reader asks for crit-boost yet; the glow is B903.
 
-## B901 — a demo's recorded client console commands are decoded and never executed on playback (2026-12-02) — OPEN, needs an engine read
+## B901 — a demo's recorded client console commands are decoded and never executed on playback (2026-12-02) — OPEN, needs the owner's decision (D190)
+
+**Read, 2026-12-26: TF2 runs all of them.** *Decompiled*, `CDemoPlayer::ReadPacket` (engine.dll build 1007, `0x1800741e0`, case 4): the text goes to the command buffer and the buffer is run at once, whatever the
+text is and also while skipping. So a point-of-view demo begins by setting every `FCVAR_DEMO` ConVar to the recorder's value. **Obeyed here since B1020**: those of the room's echo alone (`RecordedRoomConVars`), because the
+echo cannot be right without them. Every other one is still only decoded; which of them should run is the question below. As it was filed:
 
 Raised by Grok in B876 review 13: `dem_consolecmd` is parsed and dumped as text, and production playback does not run it,
 where TF2's demo player is said to execute a recorded client command on playback and on a skip. *Not read*: the deciding

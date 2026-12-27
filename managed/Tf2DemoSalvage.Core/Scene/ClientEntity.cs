@@ -677,6 +677,9 @@ public sealed class ClientEntity
     /// <summary>`GetObserverMode()` and `GetObserverTarget()` as last received.</summary>
     internal (int Mode, int? Target) Observing { get; set; }
 
+    /// <summary>`GetObserverMode()`, 0 (`OBS_MODE_NONE`) for one who plays.</summary>
+    public int ObserverMode => Observing.Mode;
+
     /// <summary>`m_iOldObserverMode` and `m_hOldObserverTarget`, as `OnPreDataChanged` found them (`c_tf_player.cpp:4397-4398`).</summary>
     internal (int Mode, int? Target) OldObserving { get; set; }
 

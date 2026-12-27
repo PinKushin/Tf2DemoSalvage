@@ -969,6 +969,9 @@ public sealed partial class ViewerSession
         PlaySounds();
     }
 
+    /// <inheritdoc/>
+    public void MoreSound(string part) => _presenter.MoreSound(part);
+
     /// <summary>Rebuild the projected world, if anything invalidated it.</summary>
     /// <remarks>
     /// **Reprojected here rather than in the resize handler**, which is what coalesces a burst of

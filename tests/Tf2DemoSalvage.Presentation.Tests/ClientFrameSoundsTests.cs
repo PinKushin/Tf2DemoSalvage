@@ -406,7 +406,7 @@ public sealed class ClientFrameSoundsTests
         void Hear(SoundPresenter presenter, AudioOutput output) => presenter.Update(
             output, host.PlaybackTick, (host.PlaybackTick * UnitsPerTick, 0f, 0f), (0f, -1f, 0f), host.PlaybackTick * interval, host: HostReads.Of(host));
 
-        static AudioOutput Loopback() => AudioOutput.TryCreateLoopback(44100, NullLogger.Instance).ShouldNotBeNull();
+        static AudioOutput Loopback() => AudioOutput.InMemory(NullLogger.Instance);
     }
 
     /// <summary>

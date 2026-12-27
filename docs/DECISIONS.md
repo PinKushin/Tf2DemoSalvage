@@ -12725,7 +12725,38 @@ old beta, since i think tf2 is still faster than us"*, *"but that doesnt hold th
 
 ## D304 — our own mixer paints every sound, and OpenAL only plays what it painted (2026-12-26)
 
-Written on B1020's branch, `fix/b1020-room-echo`, which is not merged yet. Its entry takes this one's place.
+**Provenance: decided by the assistant from standing rules, with the owner asleep; not a pick of theirs.** The rules are parity (D89), one
+builder for one thing (D293), and the engine's structure where it holds state (D283). The lead's brief for B1020 named the engine's
+own shape as the answer unless something real stands against it. Nothing found does.
+
+**The question.** TF2 sends a share of every sound through one effect for the room (B1020). OpenAL mixes our voices, one gain a source, so
+there is no shared bus to put an effect on.
+
+**So: the mix is made here, as the engine makes it.** `AudioOutput` keeps its voices, channels, volumes and ducks, and paints them itself: three
+passes at 11,025, 22,050 and 44,100, each lower one doubled in rate, into a room, a facing and a dry (`#`) buffer; the room's goes
+through its effect; the three are summed and clipped. Whole numbers throughout, by the engine's rules.
+
+- **What stays OpenAL's**: one stereo source, which plays the finished blocks. It no longer knows what a voice is, so its limit of 256
+  sources and its own resampling go.
+- **A movie is the same mixer** with the finished blocks going to the file and not to the speakers. The second output, the loopback device
+  and the hand-over of playing voices between the two are deleted. A machine without OpenAL has sound in its movies.
+- **Latency** is TF2's own: a block of 512 samples at a time, painted ahead of the speaker by `snd_mixahead` (0.1 s) and the mean frame
+  time, by `SoundPaint`'s rule and at most 13 blocks. Before, a sound reached OpenAL at once.
+- **The paint has a thread of its own, TF2's `snd_mix_async`, on by default here and off in TF2** (`I:0x180001bbe`; the lead's rule, 2026-12-26). In the
+  frame a long frame leaves a gap, which no release had, since OpenAL used to play on by itself, and nothing gets worse than what is released (D285); our
+  frames can be longer than TF2's. Every 33 ms the thread paints up to `snd_mixahead` more than its last turn took (`I:0x1800320f0`), under a lock each call into the mixer takes for itself, as the engine's do. So two sounds started in one frame can fall on either side of a paint and begin a block or more apart, 12 to 150 ms by arithmetic, as with TF2's own thread. A gap is left only where the thread itself is
+  late: a frame's sounds taking that long, the collector stopping every thread, or no processor free. The collector's stops were the gaps that were left, and are short since B1069 (`docs/measurements/2026-12-26-collector-stops.md`): none is left in the runs counted.
+- **`snd_mix_async 0` gives TF2's own way**: the frame paints, and between its parts paints on where nine tenths of `snd_mixahead` have passed, as
+  `S_ExtraUpdate` does (`I:0x18002ba60`). TF2 calls that from seven places inside its render, ours is called between the frame's stages, so here a gap is left where one stage is longer than what is painted ahead.
+- **`snd_surround_speakers`** goes on choosing between the headphone and the two-speaker pan. The engine halves the wet share for a device of 4 or
+  more speakers; ours is always two, so it is not halved, whatever the setting.
+- **Kept above the engine**: a sound at another rate than the three plays, resampled, where the engine warns and leaves it silent.
+- **What it costs** (`docs/measurements/2026-12-26-room-echo-beside-tf2.md`): 9 ms of a thread for each second of sound with 32 voices and a room, 14.5 ms with 128 asked for; the room is about 3.5 ms of either. So
+  under 1.5 percent of one core, the paint's own thread's. With `snd_mix_async 0` it is the frame's: one that paints one block of 512 pays about 0.17 ms at the most, and at 300 frames a second most frames paint none.
+
+**Not chosen**: playing each voice dry through OpenAL and mixing it a second time here for the wet share alone. It keeps more of the old code,
+but the two would have to agree to a sample or two for the room's image to hold, and it is two builders of one mix (D293). OpenAL's
+own reverb was not chosen because it is not TF2's.
 
 ## D305 — the client's physics is part of the client, and a snapshot copies it: no corpse record, no replay (2026-12-26)
 

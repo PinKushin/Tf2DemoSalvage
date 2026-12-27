@@ -66,6 +66,18 @@ public sealed class ViewerSettingsTests
         ViewerSettings.Load(file).FullScreenMode.ShouldBe(FullScreenMode.Exclusive);
     }
 
+    /// <summary>`room_type` is another name of `dsp_room`, which has the last word where a file has both (B1020).</summary>
+    [TestCase("room_type 14", 14)]
+    [TestCase("room_type 14\ndsp_room 1", 1)]
+    [TestCase("", 0)]
+    public void Load_ARoomByItsOlderName_IsTheRoom(string config, int room)
+    {
+        string file = Path.Combine(_folder, "settings.cfg");
+        File.WriteAllText(file, config);
+
+        ViewerSettings.Load(file).RoomEffectRoom.ShouldBe(room);
+    }
+
     [Test]
     public void Save_IntoAMissingNestedFolder_CreatesTheFolder()
     {
@@ -559,6 +571,7 @@ public sealed class ViewerSettingsTests
         defaults.DuckerReleaseTime.ShouldBe(2.5f);
         defaults.DuckerThreshold.ShouldBe(0.15f);
         defaults.DisableMixerDuck.ShouldBeFalse();
+        (defaults.RoomEffectOff, defaults.RoomEffectSlowCpu, defaults.RoomEffectStereo, defaults.RoomEffectVolume).ShouldBe((false, false, false, 1f));
 
         File.WriteAllText(
             file,
@@ -572,6 +585,26 @@ public sealed class ViewerSettingsTests
         set.DuckerReleaseTime.ShouldBe(4f);
         set.DuckerThreshold.ShouldBe(0.5f);
         set.DisableMixerDuck.ShouldBeTrue();
+
+        // The paint's thread is on, where TF2's `snd_mix_async` is 0 (D304).
+        (defaults.MixAhead, defaults.MixAsync).ShouldBe((0.1f, true));
+        File.WriteAllText(file, "snd_mixahead 0.05\nsnd_mix_async 0\n");
+        ViewerSettings paint = ViewerSettings.Load(file);
+        (paint.MixAhead, paint.MixAsync).ShouldBe((0.05f, false));
+
+        File.WriteAllText(file, "dsp_off 1\n");
+        ViewerSettings off = ViewerSettings.Load(file);
+        (off.RoomEffectOff, off.RoomEffectSlowCpu).ShouldBe((true, false));
+
+        File.WriteAllText(file, "dsp_slow_cpu 1\n");
+        ViewerSettings slow = ViewerSettings.Load(file);
+        (slow.RoomEffectOff, slow.RoomEffectSlowCpu).ShouldBe((false, true));
+
+        File.WriteAllText(file, "dsp_enhance_stereo 1\ndsp_volume 0.5\ndsp_room 1\ndsp_water 0\ndsp_spatial 41\n");
+        ViewerSettings stereo = ViewerSettings.Load(file);
+        (stereo.RoomEffectStereo, stereo.RoomEffectVolume, stereo.RoomEffectSlowCpu).ShouldBe((true, 0.5f, false));
+        (stereo.RoomEffectRoom, stereo.RoomEffectWater, stereo.RoomEffectSpatial).ShouldBe((1, 0, 41));
+        (slow.RoomEffectRoom, slow.RoomEffectWater, slow.RoomEffectSpatial).ShouldBe((0, 14, 40));
     }
 
     /// <summary>

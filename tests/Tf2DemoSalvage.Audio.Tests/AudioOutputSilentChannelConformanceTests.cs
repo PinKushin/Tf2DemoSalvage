@@ -243,7 +243,7 @@ public sealed class AudioOutputSilentChannelConformanceTests
         int loop = Heard(speakers, Tone(loops: true));
         Hush(speakers, loop);
 
-        using AudioOutput movie = AudioOutput.OpenMovie(speakers, 44100, NullLogger.Instance).ShouldNotBeNull();
+        using AudioOutput movie = AudioOutput.OpenMovie(speakers, NullLogger.Instance);
         movie.Update(default, Frame);
         _ = movie.Render(4096);
         movie.OffsetOf(loop).ShouldBe(1024);
