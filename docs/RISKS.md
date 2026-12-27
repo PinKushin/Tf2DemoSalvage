@@ -48050,13 +48050,112 @@ any group but NONE and PUSHAWAY (`gamerules.cpp:692-717`): 13 of cp_steel's door
 every piece is one. A piece of `COLLISION_GROUP_DEBRIS` under a mask with `CONTENTS_DEBRIS`: none in the eight demos. One hung from an attachment stands in its parent's own frame, and one of a translucent
 material in the normal mode stops the freeze panel's arrow: neither was counted.
 
+## B1077 — what a taunt holds in the other hand is not hung from that hand: an animation's local hierarchy is never applied (2026-12-27) — FIXED (branch `fix/b614-animation-rest`)
+
+(Filed as B1074 in commit `7da78a940`, a number another entry has.)
+
+*Observed* 2026-12-27 in a recording made for it (`b1077spec.dem`, local: the scout's taunt with a scattergun, the pyro's with a flamethrower twice), filmed at 30 pictures a second in TF2 and here, before and after: 172 of 1,220 pictures change, in the
+taunts, by at most 15 of 255 in a few pixels. So the bone's ordinary track does put it in nearly the same place, as was inferred below, and nobody would see it in these three. The poses are TF2's by eye before and after; no picture shows the
+change itself beside TF2. The scattergun's reload in first person, filmed here before and after at two pictures a tick (`25500_sneakythecat_scout3v1`, local, ticks 4880 to 5150): 377 of 540 pictures change, by at most 14 of 255 in a few pixels. TF2's film of
+it was not had: it filmed its menu.
+
+**Built** (2026-12-27): `StudioLocalHierarchy.Apply`, called by `SkinnedModel.PoseAt` on each animation's sample, which is where `CalcAnimation` ends. All that TF2 does with the sample comes after it and so has it: a grid's blend, local layers,
+`SlerpBones` whichever way it lays the sequence (over, added, or in world space), the IK locks and rules. A `SkeletonPose` samples through `LocalsInto`: players, viewmodels, animated props, layers, fades and corpses.
+*Not through it*: the frames `PropModels` bakes for a model drawn without a skeleton (`StudioAnimation.Pose`), which get no local hierarchy; the 17 models that have one are not drawn so.
+What differs from the design below: it is its own class; the chains are built beside it, as `BoneChain` is in an assembly it cannot see; `StudioRemap.Skeleton` gives the posed skeleton's parents, since a seed's are numbered in the included model.
+
+*Left out*: rows held in an `.ani` block (none of the 49); rows of an animation with no track, whose sample is empty here (B650). Twelve of the 49 have none, and TF2 skips
+those too: each has `STUDIO_ALLZEROS`, for which `CalcPoseSingle` samples nothing (`PoseIsAllZeros`, `bone_setup.cpp:1816-1829`, `:1994`). One without that flag would have its rows in TF2 and not here; none ships. A model with no includes whose row names -1 reads TF2's bone flags before their
+start (`:1149`): taken as the model itself, as a model with includes takes it.
+
+Found by the census for B617 and B627. `StudioAnimation.Unimplemented` has counted it since finding 30, which looked at one viewmodel's idle, found none there and let it be.
+
+*Read*: an animation may name bones that hang from another parent while it plays (`mstudiolocalhierarchy_t`: the bone, its new parent or -1 for the model itself, a ramp of start, peak, tail and end in cycles, a first
+frame, and the bone's track in that parent's space). `CalcAnimation` and `CalcVirtualAnimation` apply each after the tracks and before the pose is blended with any other (`bone_setup.cpp:1134-1157`,
+`:990-1022`), through `CalcLocalHierarchyAnimation` (`:664-767`):
+
+- **The weight** is 1 unless `tail - peak < 1`. Then it is 0 outside start to end (with a cycle below the start counted one on where the end is past 1), ramps up to the peak and down from the tail, and goes through `SimpleSpline`.
+- **The place**: the track at `iFrame - iStart` and the frame's fraction (`CalcDecompressedAnimation`, `:618-658`), in the new parent's space, put in the model's space by building both bone chains, and brought back into
+  the space of the bone's own parent.
+- **At a weight of exactly 1** it replaces the bone. Between, the rotation slerps toward it by the weight, but the position is `Lerp( weight, p1, pos[iBone] )`, whose arguments run the other way: it starts at the new
+  place and goes back to the old one as the weight grows. Valve's own, to be kept.
+
+*Measured* 2026-12-27 in `tf2_misc`: 49 animations of 17 models have one, each played by a sequence of its model. The weapon or taunt is from the game's own words, `scripts/talker/tf.txt` and `items_game.txt` (*read*), but where marked *inferred*, from the name alone.
+A name with `layer_` is the autolayer of the sequence without it (*inferred* from the names).
+
+**Twelve of them show nothing in TF2 either**, being `STUDIO_ALLZEROS` with no track (*measured*, 2026-12-27; all 49 are in the `.mdl` itself, their 100 rows and tracks inside the file): `taunt_yetipunch`, `taunt_bumpkins_banjo`, the four
+`taunt_tex_support` without `layer_`, `taunt_tuefort_tango_intro` and `_outro`, and the four skeleton swings. So 37 are left to see.
+
+| model | animation | what it is | the bone, its new parent | when, in the cycle |
+|---|---|---|---|---|
+| `c_scout_animations` | `sg_reload_loop` | **the scattergun's reload in first person**, each shell | `weapon_bone`, `weapon_bone_1`: left hand | all of it |
+| `scout_animations` | `layer_taunt01` | the taunt with a Scattergun | `weapon_bone`: left hand | 0 to 1, full 0.06 to 0.89 |
+| | `layer_taunt01_Alt` | the taunt with a Force-A-Nature | the same | full 0.06 to 0.94 |
+| | `layer_taunt_chicken` | Deep Fried Desire (*inferred*) | `weapon_bone` and three more: the model | 0 to 0.98 |
+| `pyro_animations` | `layer_taunt01` | the taunt with a flamethrower | `weapon_bone`: left hand | full 0.07 to 0.93 |
+| | `layer_taunt03` | the taunt with a melee weapon | the same | full 0.10 to 0.90 |
+| `sniper_animations` | `layer_taunt04` | the Huntsman's | `weapon_bone` and three more: left hand | 0 to 0.78 |
+| `soldier_animations` | `layer_taunt_coffee` | Fresh Brewed Victory | `effect_hand_L`: `bip_toe_L` | 0.23 to 1 |
+| | `taunt_yetipunch` | Yeti Punch | `prop_bone_1`: `bip_toe_R` | all |
+| `demo_animations` | `layer_taunt_nuke` | Spent Well Spirits | `weapon_bone`, `_L`, `_1`: the model | 0.51 to 1 |
+| | `layer_taunt_woohoo` | Oblooterated | `effect_hand_L` and three weapon bones: the model | all |
+| `heavy_animations` | `selectionMenu_Anim01`, `selectionMenu_Idle` | the class menu's (*inferred*) | `weapon_bone`: left hand | all |
+| | `competitive_winnerstate_idle` | the match summary's (*inferred*) | the same | all |
+| `spy_animations` | `layer_taunt_headbutt_success` | Skullcracker | `prp_cig`: the model | 0.29 to 1 |
+| | `layer_taunt_buy_a_life` | Buy A Life | `weapon_bone_1` to `_3`: the model | 0.53 to 0.79 |
+| `engineer_workshop_animations` | `taunt_bumpkins_banjo`, `layer_taunt_bumpkins_banjo`, `…_fastloop`, `…_slowloop`, `layer_…_outro` | The Dueling Banjo | `prop_bone`, `_1`, `_2`: left foot | all |
+| | `layer_taunt_tex_support`, `…_loop`, `…_a1`, `…_a2`, `…_outro` | Tex Support | `weapon_bone`: `prop_bone_6` | all |
+| | `taunt_tex_support`, `…_a1`, `…_a2`, `…_outro` | the same | the same | 0 to 0: never |
+| `spy_workshop_animations` | `layer_taunt_tuefort_tango`, `taunt_tuefort_tango_intro`, `…_a1`, `…_a2`, `…_outro` | Tuefort Tango | `weapon_bone` and three more: `prop_bone` | all |
+| `pyro_workshop_animations` | `layer_taunt_sear_you_later` | Sear You Later | `weapon_bone_L`: `weapon_bone` | all |
+| `bot_scout_animations` | `taunt01` to `taunt05` | an MvM scout's | `weapon_bone`: left hand (01, 02), right (03 to 05) | full 0.05 to 0.85 |
+| `bot_pyro_animations` | `layer_taunt01`, `layer_taunt03` | an MvM pyro's | `weapon_bone`: left hand | full 0.07 to 0.93, 0.09 to 0.85 |
+| `bot_pyro_boss_animations` | `layer_taunt01` | a giant's | the same | full 0.07 to 0.93 |
+| `merasmus_animations` | `layer_taunt04` | nothing known plays it | as the sniper's | 0 to 0.78 |
+| `skeleton_sniper_animations` | `MELEE_swing3` | a skeleton's swing, his head in his hand | `bip_head`: left hand | full 0.07 to 0.99 |
+| `skeleton_sniper_boss_animations` | `MELEE_swing5` to `MELEE_swing7` | the giant one's | the same | full 0.10 to 0.93, 0.21 to 0.79, 0.21 to 1.17 |
+
+*Read*: nothing under `managed/` applied one. **How far off it is on screen is not measured.** The bone still has its ordinary track, which may well put it in the same place at each whole frame (*inferred*); then what is missing is the
+hold between frames and through a blend, a weapon sliding in the hand, and not a weapon elsewhere.
+
+*The design it was built from*: read the rows beside the tracks in `StudioAnimation` (48 bytes each; from the animation, or from its block where it has one); the track is a compressed IK error's, which `StudioIkRules.Error` already decodes; `BoneChain`
+builds the two chains. It goes in `PoseBetweenInto`, after the tracks and before the grid's blend, in the posed skeleton's numbering (`StudioRemap.Tracks`), and needs the cycle, which that method is not handed today.
+Rows are per animation, so an animation without any pays one test.
+
+*To check, by building*:
+
+- `LocalHierarchyConformanceTests` (Content): before, at each point of both ramps, full, after; an end past one; the model as the parent; a second row on the first's bone; an included model of another order; a broken file.
+- `LocalHierarchyWiringTests` (Scene), through `SkinnedModel.NewSkeleton`, which the drawing uses: the main sequence, a grid, a layer half in, an added layer, a cycle out of range. Five of its seven cases go red with the call in `PoseAt` out; the other two expect the pose as sampled, before the row begins and after it ends.
+- `IkRuleConformanceTests`, since `StudioIkRules.Error` gave its body to `Decompressed`; `FramePairDifferentialTests`, `RemappedPoseConformanceTests` and `GridCornerFrameConformanceTests`, which must not move; `StudioStructTests`, for the
+  new offset, 76. The golden pictures: only a frame with one of the 49 may change.
+- *Not covered by a test*: a `STUDIO_WORLD` layer, which takes the same sample.
+
+*To film, beside TF2*. No demo was played for this list; what is marked *named* is by its file's name alone.
+
+1. **The scattergun's reload, first person**: `tools/corpus/local/20130518_0313_cp_granary_blu_blu.dem`, recorded by a scout (`docs/measurements/2026-12-26-hands-by-date.md`, *measured*). Look for `weapon_bone` between the shells: the gun should lie still in the
+   left hand. Find the tick by the recorder's viewmodel's sequence being `sg_reload_loop`. With today's list of animations: `scout_5k__55700_and_6k_68500_snakewater.dem` (*named*), about ticks 55700 and 68500, five and six kills with reloads among them.
+2. **A taunt**: none of the demos at hand is known to hold one of these. The surest is a specimen made as `b1042_soldier_taunt_2fort_pov.dem` was: a scout with the stock Scattergun taunts, which is `layer_taunt01` with no item needed; then a pyro with the stock
+   flamethrower. The taunt camera shows it in the recorder's own view.
+3. **Without a specimen**: a probe over the matches for a player whose sequence or layer is one in the table.
+
 ## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
 
 *Read*: `C_TFPlayer::UpdateKillStreakEffects` (`c_tf_player.cpp`) puts a particle system at `eyeglow_R` and `eyeglow_L` of a player whose weapon has `killstreak_effect` and `killstreak_idleeffect` once his streak reaches
 `tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
 world does, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back. *Not looked at* beside TF2.
 
-## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — OPEN
+## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — FIXED (branch `fix/b614-animation-rest`)
+
+**Built**: `TauntCamera` holds the local player already, so it does to him what TF2 does at the same two places. `HandleTaunting` resets his scene gesture's slot, on each call while he is dead too, as TF2's does.
+`FinishTurningOff` sets `m_bForceAimYaw` through `PlayerAnimState.ForceAimYaw`, whichever way the camera came back: the taunt over, the match summary, or he himself gone.
+`SetUpViews` runs before `UpdateClientSideAnimations` (`cdll_client_int.cpp:2184`, `:2189`; `StepCamera` in `DemoHost`), so his feet turn in the frame the camera is back. SourceTV follows no player here, so nothing changes there.
+
+*Who sees it*: a watcher with a camera of his own in a point-of-view demo, as the recorder's taunt ends: the gesture stops, and he faces where he looks at once instead of when he next moves.
+
+*To check*: build; `ClientEntityPlayerConformanceTests.HandleTaunting_TheTauntOver_DropsTheSceneGestureAndTurnsTheFeetToTheEyes`, red with either line out; `TauntCameraConformanceTests` and `DemoHostCameraConformanceTests`, whose seek compares the
+camera and not his feet or his gesture: no test compares those between a seek and playing on. Then `b1042_soldier_taunt_2fort_pov.dem` from a free camera as the taunt ends. TF2 has no such camera, so there is no picture of its own to set beside it.
+
+**The entry as filed**, whose "Neither is built" was so until then:
 
 *Read*: `HandleTaunting` ends with `ResetGestureSlot( GESTURE_SLOT_VCD )` (`c_tf_player.cpp:5729`), and `TurnOffTauntCam_Finish` sets `m_bForceAimYaw` (`:5657`), which turns the feet to the eyes in one step
 (`multiplayer_animstate.cpp:1716-1720`). Neither is built. In his own eyes nobody sees his body from that frame on, which is all TF2 can show; from a camera the watcher places in such a demo, which TF2 has not, the gesture could run on for a
@@ -69874,7 +69973,13 @@ code, not measured.**
 - **Doubtful:** a modulating material whose `$basetexture` is `_rt_Camera` would read the camera target's sRGB view as gamma
   (`~3415`); no such material is known.
 
-## B651 — the main sequence's per-bone weights are ignored: the base is copied whole, where the engine keeps bind on a weight-0 bone (2026-11-01) — OPEN, unmeasured
+## B651 — the main sequence's per-bone weights are ignored: the base is copied whole, where the engine keeps bind on a weight-0 bone (2026-11-01) — FIXED by B740 (2026-11-15), the same bug filed twice
+
+**Checked against the code 2026-12-27** (*read*): `SkeletonPose.Accumulate` asks for the main sequence's own blend (`SkeletonPose.cs:1142`), seeds the bind when that blend is
+no copy (`:1164-1167`) and composes the sample bone by bone at the sequence's weights (`:1219`), so a bone weighed 0 keeps the bind. Held by
+`MainSequenceBlendConformanceTests`, weights 0, a half, 1 and 2. The census this entry asks for is B740's: 6,893 shipped non-delta sequences weigh some bone other than one.
+
+**The entry as filed:**
 
 Found during B634's review batch (`docs/measurements/2026-11-01-layer-order-plan.md` §4, "Not changed").
 
@@ -69899,7 +70004,25 @@ Found during B634's review batch (`docs/measurements/2026-11-01-layer-order-plan
     gesture does (B284).
   - Then a synthetic `SkeletonPose` test: a main sequence weighting one bone 0 leaves it at bind.
 
-## B650 — a non-local layer sampled exactly on a frame composes only the bones its sparse sample names; the engine blends every weighted bone (2026-11-01) — OPEN, unmeasured
+## B650 — a non-local layer sampled exactly on a frame composes only the bones its sparse sample names; the engine blends every weighted bone (2026-11-01) — FIXED by B621 (2026-11-15), but for an animation with no track at all, which none of TF2's own models shows
+
+**Checked against the code 2026-12-27** (*read*): a frame read alone now comes back with one entry a bone, seeded as `CalcVirtualAnimation` seeds it (`StudioAnimation.Seeded`,
+called at `StudioAnimation.cs:444`), so a layer on a whole frame pulls an untracked weighted bone to the bind as one between frames does. Held by `RemappedPoseConformanceTests`.
+
+*What is left* (*read*): an animation that names no bone still comes back empty (`Seeded` returns an empty pose as it is, and so does the pair at `named == 0`), and a layer of it does nothing. TF2
+does nothing only under `STUDIO_ALLZEROS` (`PoseIsAllZeros`, `bone_setup.cpp:1994`); any other such animation is the bind on every weighted bone.
+
+*Measured* 2026-12-27, over the 16,928 models of `tf2_misc` and `hl2_misc` read straight from the archives: 4,330 whole-in-the-file animations have no track, no delta bit and no `STUDIO_ALLZEROS`,
+nearly all of them the one pose of a model with one sequence. Seven sequences of five `tf2_misc` models with more than one sequence play one:
+
+- `teleporter_light`'s `layer_direction`, the arrow to the exit: its one weighted bone's bind is the identity, so nothing and the bind are the same.
+- `c_rocketpack`'s three `hook_*`: the one weighted bone, `prp_hook`, has no track in the sequences read either, so it is at the bind already.
+- `bucking_bronco`, `grandfather_clock_01` and `spooky_eyes_01`: every bone weighed, played alone. The empty pose is the bind there.
+
+So nothing on screen differs (*inferred* from those), and it was left. `hl2_misc` has six more, of Half-Life 2's buggy, gravity guns and a smokestack: not looked into. *Not counted*: animations in sections or in an
+`.ani` block.
+
+**The entry as filed:**
 
 Found while settling the sparse-local question in B634's review batch (plan doc §9).
 
@@ -70641,7 +70764,21 @@ mask that leaves a foot out.
 - **What would settle it:** list every `boneMask` value the pose build passes (or that we model), and test each against
   the foot effectors' flags. Control: a mask of all ones must keep every lock.
 
-## B627 — the captured knee direction is not carried to the solve (2026-10-31) — OPEN, latent
+## B627 — the captured knee direction is not carried to the solve (2026-10-31) — OPEN, and none of TF2's own models reaches it
+
+**Checked against the code 2026-12-27: it still holds, and no player, bot or boss shows it.** *Read*: `IkLocks.Capture` keeps a position and a rotation and no knee direction, and `IkLocks.Solve` hands the
+chain to `IkContext.SolveChain`, which turns the model's direction by the thigh as the sequence LEFT it and takes the knee where it is now. TF2 turned it as the lock was taken
+(`bone_setup.cpp:3438-3441`) and gives a knee position of zero.
+
+*Measured* 2026-12-27, the census asked for below, over every chain link of the 16,928 models in `tf2_misc` and `hl2_misc`: 167 models state a knee direction, which is the control it wanted.
+
+- **In `tf2_misc` each is either an `*_animations` model or one with no locks, no IK rules and no included model.** The engine takes the chain from the model it poses (`m_pStudioHdr->pIKChain`, `:3419`, `:4411`), and no
+  player, bot or boss body states one. So both sides take the plain solve on them.
+- **In `hl2_misc` Half-Life 2's people, zombies and Combine state one**, and their gestures lock. A TF2 map can stand one up as a prop. It would show only while a locking sequence plays, and no demo at hand is known to have one.
+
+To fix it: keep the turned direction in `_held`, and give `SolveChain` that and a zero knee position.
+
+**The entry as filed:**
 
 **Evidence class: read from published source on both sides; latent by measurement on three classes.** D6 of the IK-lock bracket read. Nothing is fixed here.
 
@@ -71067,7 +71204,14 @@ Filed from P6 of `docs/measurements/2026-10-31-setup-bones-read.md` §3; fixed a
   `ActivityOverride` between two builds of the same frame range, assert the layer's sequence. Red on ours confirms the
   divergence; whether any real demo reaches it is a separate corpus count, via a probe.
 
-## B618 — duck-jump shifts every bone; the engine shifts only bones in `boneMask` (2026-10-31) — OPEN, believed inert
+## B618 — duck-jump shifts every bone; the engine shifts only bones in `boneMask` (2026-10-31) — FIXED (branch `fix/b614-animation-rest`)
+
+**It still held, and the shift now skips a bone outside the mask** (`SkeletonPose.Build`), as TF2's loop does (`c_tf_player.cpp:8799-8800`, *read*). Test:
+`DuckJumpConformanceTests.Build_ADuckJump_LowersOnlyTheBonesInTheMask`. Nobody is thought to see it, for the reason below. The ramp is the host's now (`ClientEntity.KeepBoneState`), stepped once a frame.
+
+*To check*: build; that test, red with the two new lines out; the Animation and Scene suites. No picture.
+
+**The entry as filed:**
 
 **Evidence class: read from published source on both sides; the "inert" reading is *interpolated*.** Filed from P5 of
 `docs/measurements/2026-10-31-setup-bones-read.md` §3.
@@ -71083,7 +71227,13 @@ Filed from P6 of `docs/measurements/2026-10-31-setup-bones-read.md` §3; fixed a
 - **What would settle it:** a probe that counts, over a real POV demo's frames, bones with no use flags that the draw
   reads (expected zero). Not run.
 
-## B617 — bone flex drivers (`mstudioboneflexdriver_t`) are not implemented — OPEN, content check first
+## B617 — bone flex drivers (`mstudioboneflexdriver_t`) are not implemented — CLOSED 2026-12-27: no shipped model has one
+
+*Measured* 2026-12-27, the content check asked for below: of the 16,928 models in `tf2_misc` and `hl2_misc`, 14,561 have the second header and **none declares a bone flex driver**
+(`m_nBoneFlexDriverCount`, 24 bytes into `studiohdr2_t`). No model is known to declare any, so the control is its neighbor in the same header: `linearboneindex`, 8 bytes before, is set in 6,763 of them.
+`C_BaseFlex::BuildTransformations`' loop therefore runs no times on anything TF2 ships. Reopen for a community model that has one.
+
+**The entry as filed:**
 
 **Evidence class: read from published source (Valve) and from our tree (absence); whether it matters is *not measured*.**
 Filed from P4 of `docs/measurements/2026-10-31-setup-bones-read.md` §3.

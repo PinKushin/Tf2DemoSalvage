@@ -66,6 +66,7 @@
   -->
   <ItemGroup>
     <Compile Include="..\Tf2DemoSalvage.Content.Tests\Assets\SyntheticStudioAnimation.cs" Link="SyntheticStudioAnimation.cs" />
+    <Compile Include="..\Tf2DemoSalvage.Content.Tests\Assets\SyntheticLocalHierarchy.cs" Link="SyntheticLocalHierarchy.cs" />
   </ItemGroup>
 
   <!--
