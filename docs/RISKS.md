@@ -47888,6 +47888,20 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
+## B1072 — two particle initializers that write one attribute both ran, so a damaged building's smoke was as big as a room (2026-12-27) — FIXED (branch `fix/b1026-model-effects`)
+
+**Cause** (*read in the decompiler*, `particles.obj` of the SDK's x64 library, `CParticleCollection::InitializeNewParticles` and the same lines in
+`SimulateFirstFrame`): an initializer runs only while an attribute of its `GetWrittenAttributes` is still unwritten, in the order declared, and those
+with `InitMultipleOverride` (offsets, velocities, a warp, an age, a rotation's speed, the remaps) run after all of these whatever their place. Ours
+ran each as declared. `buildingdamage_smoke1`, `3` and `4` state `Radius Random` and then `Remap Noise to Scalar` from 0 to 111 on the radius: TF2
+never runs the second. B495 had listed the second pass as not built and had not seen what the first one leaves out.
+
+**Fix**: `ParticleInitializers.Running`, worked out once for each system.
+
+*Observed*, TF2's film of `b1026spec.dem`: a small grey wisp over the sentry's vent, where ours had a pale haze across the hall with a straight edge at the
+floor. *Tested*: `Initialize_TwoThatWriteOneAttribute_RunsTheFirst`, `Initialize_AnOffsetDeclaredBeforeThePlace_IsAddedToThePlace`. *Older than the damaged
+buildings' effects*: by the code every version since the particles were ported has it. *Not read*: that TF2's own `client.dll` has the library's code here.
+
 ## B1068 — of a map's moving and switched solid pieces only doors stop a shot, a flame or the taunt camera (2026-12-26) — OPEN
 
 *Read* by all three reviewers of B1042: `SolidBrushEntities.From` takes `CBaseDoor` alone. `StandardFilterRules` (`util_shared.cpp:252-256`) lets a trace meet every entity with a brush model
