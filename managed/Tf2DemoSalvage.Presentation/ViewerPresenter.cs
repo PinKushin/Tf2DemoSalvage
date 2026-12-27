@@ -188,6 +188,9 @@ public sealed partial class ViewerPresenter : IDisposable
     /// </remarks>
     private LoadedMap? _loaded;
 
+    /// <summary><see cref="_loaded"/>'s file, whose pakfile a sky changed later is looked for in first.</summary>
+    private string? _loadedFrom;
+
     /// <summary>Said at the end of a load whose map drew nothing and gave no other reason.</summary>
     public const string MapNotFound = "map not found";
 
@@ -923,6 +926,7 @@ public sealed partial class ViewerPresenter : IDisposable
             // BSP tree was fine. `LoadedMap` separates the two: the lumps are read or they throw,
             // and the content is a nullable beside them.
             _loaded = map;
+            _loadedFrom = path;
 
             _effects.LevelInit(map, _settings.DoPixelVisibility);
 

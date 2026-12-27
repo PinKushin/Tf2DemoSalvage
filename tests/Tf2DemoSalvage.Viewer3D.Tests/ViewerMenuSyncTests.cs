@@ -102,7 +102,35 @@ public sealed class ViewerMenuSyncTests
         SwitchOldGameFolder: () => called.Add("old folder"),
         SetVolume: _ => called.Add("volume"),
         SetMuteLoseFocus: _ => called.Add("mute"),
-        SetDarkWindow: dark => called.Add("dark " + dark));
+        SetDarkWindow: dark => called.Add("dark " + dark),
+        Skies: static () => [new MenuChoice(null, "The map's own", true)],
+        SetSkybox: sky => called.Add("sky " + (sky ?? "own")));
+
+    /// <remarks>The install opens after the menu is made, so the list is asked for at each opening (D307).</remarks>
+    [Test]
+    public void SkyMenu_FilledAgainOnceTheInstallIsOpen_OffersItsSkiesAndAsksForTheOnePicked()
+    {
+        List<string> called = [];
+        List<MenuChoice> skies = [new MenuChoice(null, "The map's own", true)];
+        ViewerMenuActions actions = Actions(called) with { Skies = () => skies };
+        using ViewerMenu menu = new(actions, State(showPosition: false, volume: "50", mute: true), new KeyBindings());
+        menu.View.DropDownItems.Contains(menu.Sky).ShouldBeTrue();
+        menu.Sky.DropDownItems.Count.ShouldBe(1, "the control: no install open yet");
+
+        // Opened, as a click opens it: the list is made then. Nothing is put on the screen.
+        menu.Sky.DropDown.Opening += static (_, opening) => opening.Cancel = true;
+        skies = [new MenuChoice(null, "The map's own", false), new MenuChoice("sky_a&b", "sky_a&b", true)];
+        menu.Sky.ShowDropDown();
+
+        menu.Sky.DropDownItems.OfType<ToolStripMenuItem>().Select(item => (item.Text, item.Checked))
+            .ShouldBe([("The map's own", false), ("sky_a&&b", true)]);
+        called.ShouldBeEmpty("listing sets nothing");
+
+        menu.Sky.DropDownItems[1].PerformClick();
+        menu.Sky.DropDownItems[0].PerformClick();
+
+        called.ShouldBe(["sky sky_a&b", "sky own"]);
+    }
 
     [Test]
     public void DarkWindowItem_Clicked_AsksForALightOne()
