@@ -78,6 +78,10 @@ public sealed partial class EntityState
             // that never sends it.
             ["DT_WeaponMinigun"] = ["m_iWeaponState"],
 
+            // Their own angles, a number each, and a turning brush's own simulation time (B1089).
+            ["DT_AmmoPack"] = [$"{AnglesProperty}[0]", $"{AnglesProperty}[1]", $"{AnglesProperty}[2]"],
+            ["DT_FuncRotating"] = [$"{AnglesProperty}[0]", $"{AnglesProperty}[1]", $"{AnglesProperty}[2]", SimulationTimeProperty],
+
             // The chamber's two tube numbers (B348), which say both where it is and whether it is
             // turning. Listed for the same reason as the line above.
             ["DT_WeaponGrenadeLauncher"] = ["m_iCurrentTube", "m_iGoalTube"],

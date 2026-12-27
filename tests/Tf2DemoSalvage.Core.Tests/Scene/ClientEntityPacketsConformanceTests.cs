@@ -76,7 +76,7 @@ public sealed class ClientEntityPacketsConformanceTests
 
     /// <summary>
     /// A brush that turns (`CFuncRotating`) sends its yaw as a number of its own (`bmodels.cpp:594`), which is latched and interpolated as any
-    /// rotation is, `m_iv_angRotation`'s `Lerp&lt;QAngle&gt;` the short way round (`lerp_functions.h:103-108`): halfway from 350 to 30 is 10 (B1089), not
+    /// rotation is, `m_iv_angRotation`'s `Lerp&lt;QAngle&gt;` the short way round (`mathlib.h:661`): halfway from 350 to 30 is 10 (B1089), not
     /// 190, nor the 0 of a yaw nobody read.
     /// </summary>
     [Test]

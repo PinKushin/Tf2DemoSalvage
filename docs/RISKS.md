@@ -51420,7 +51420,7 @@ floor (`b1081rocket`, local, ticks 96, 103 and 113) hardly changes: the fire tha
 The published send tables (`SENDINFO_VECTORELEM( m_ang… )` over `game/server` and `game/shared`) name the same five and no more; the players' split `m_angEyeAngles` was read already.
 
 **Fixed** in `EntityState.Angles` and the simulation time's decode, so every reader has it: what is drawn, what shots strike, what hangs from it. The turn between packets is the one every entity has, a slerp the short way round 360
-(`lerp_functions.h:103-108`). Tests: `Angles_SentAsThreeNumbers_AreOneRotation`, `Angles_WhenOneOfThreeNumbersChanges_KeepsTheOthers`, `SimulationTick_OfARotatingBrush_IsReadFromItsOwnTable`,
+(`mathlib.h:661`; no hermite for angles, `lerp_functions.h:103-108`). Tests: `Angles_SentAsThreeNumbers_AreOneRotation`, on z1800 `PropsAt_TheAmmoBoxesOfAMatch_StandTurned`, `Angles_WhenOneOfThreeNumbersChanges_KeepsTheOthers`, `SimulationTick_OfARotatingBrush_IsReadFromItsOwnTable`,
 `Apply_AYawSentAsItsOwnNumber_TurnsTheShortWayBetweenPackets`, `ProcessOnDataChangedEvents_ACreatedAmmoPack_HoldsItsOriginOnceAMomentBack`.
 
 *Seen* beside TF2, 2026-12-27, each at two moments of one recording and with the old build between: the dish on `lower_dish_spin` of `cp_steel` (`b1089dish`, local, ticks 70 and 330) stood still and now turns with TF2's, two pictures of 33 a second
