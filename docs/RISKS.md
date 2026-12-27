@@ -51469,11 +51469,27 @@ no demo says when a spark came; the times are the engine's ranges. *Seen* beside
 arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
 recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
-## B1090 — a demoman's upper body stands wrong and his head is not seen in the taunt Oblooterated (2026-12-27) — OPEN
+## B1091 — a Caber that has gone off, a broken bottle and a bitten Sandvich were whole in the player's own hands (2026-12-27) — FIXED (branch `fix/b1091-caber-in-hand`)
 
-*Measured*, `tf2-2026-pub-pov-cheater` ticks 6016 and 6032 through the recorder's eyes, entity 3, `m_iTauntItemDefIndex` 1120: TF2's demoman stoops and drinks; ours has the same
-legs, an upright trunk whose neck and head bend out of sight, and his bottle at the hip in both pictures. Released beta.74 and beta.75 draw the same, so it is older than either. The cause is not known.
-Pictures: `F:/movie-try/b957/taunt-pairs.png`, `taunt-releases.png`.
+*Seen* beside TF2, `demostf-pass_sanctum_a2a-1491285` from tick 8703 in entity 7's eyes: TF2's Caber is the burst one, ours the whole one, while the same Caber seen from outside was right (B957).
+
+*Read*, published source. The model on the hands is the weapon's own `m_hViewmodelAttachment`, made with the item's model. `CTFStickBomb::SwitchBodyGroups` (`tf_weapon_bottle.cpp:294-309`) sets the whole or
+the burst model on it by `m_iDetonated`; `CTFBreakableMelee`'s (`:140-167`: bottles and signs) and `CTFLunchBox`'s (`tf_weapon_lunchbox.cpp:450-480`) set body group 0 of `GetAppropriateWorldOrViewModel()` by
+`m_bBroken`. They run at the receive, and again from `UpdateBodygroups` whenever the hands are drawn with their groups dirty (`tf_viewmodel.cpp:241-246`, `tf_weaponbase.cpp:6229`), so the hands follow the
+weapon's state as it stands: no history of their own, and the host reads it where it answers the view model (`DemoHost.ViewmodelOf`).
+
+*Measured*: `m_bBroken` is declared by `DT_TFWeaponBottle` in one demo of each year from 2007 to 2013, and by `DT_TFWeaponBreakableMelee` and `DT_WeaponLunchBox` today. All three are read. Where the view model is the weapon
+itself, as in 2008, its own group is set.
+
+*Tests*: `MainHandAt_HoldingABrokenWeapon_SaysHowItShows`, `Build_ABrokenWeapon_IsBrokenInTheHands`, `Build_AWeaponThatNamesItsOwnModel_HangsThatOnTheHands`; each seen red with its part taken out. *Seen after*: the Caber
+in his eyes at 8752, as TF2's. *Not seen*: a bottle, a sign, a Sandvich; the old demos' view model.
+*Not carried*: `CTFMechanicalArm::UpdateBodygroups` (`tf_weapon_mechanical_arm.cpp:511-530`) sets group 1 of the hands themselves while the Short Circuit is held; whether ours shows that arm is not looked at.
+
+## B1090 — a demoman's upper body seemed wrong in the taunt Oblooterated (2026-12-27) — NOT A FAULT, the comparison was
+
+TF2 was asked for tick 6016 of `tf2-2026-pub-pov-cheater` by `demo_gototick`, and a taunt under way at the landing starts there from its first frame: it stooped where ours leaned back with the head out of sight.
+*Measured* two ways since: the animation file, decoded apart from the viewer, leans back so at that moment (`layer_taunt_woohoo`, frame 21), and TF2 played into it from tick 5900 draws the same as ours. The same trap made a haze of
+the smoke of skipped blasts. `docs/memory/driving-tf2-demo-playback.md` has the rule.
 
 ## B1085 — on GitHub's machine a posted move, resize or menu command does not always begin Windows' loop (2026-12-27) — OPEN
 
@@ -53139,7 +53155,7 @@ that time (`ClientEntity.FirstPersonWorldModel`), and a prop takes it.
 - *Measured*, `demostf-pass_sanctum_a2a-1491285` tick 8752: the Caber of entity 7 is broken in TF2 and here.
 - *Measured*, `tf2-2026-pub-pov-cheater` ticks 6016 and 6032: a demoman in taunt 1120, picked from loadout slot 11, keeps his bottle in TF2 and here. The demo names
   the item, but `UpdateTauntItem` asks the player's inventory for a slot (`c_tf_player.cpp:4898-4931`), which playback has not got. So a taunt's prop is seen only where the
-  slot is -1, and no recording found so far has one: `stand-ins --play` over six recordings lists every taunt with its slot. His pose is another matter, B1090.
+  slot is -1, and no recording found so far has one: `stand-ins --play` over six recordings lists every taunt with its slot. (These two are TF2 just after a jump, B1090; the weapon in his hand is the same played through.)
 - *Not seen beside TF2:* a taunt's prop, the recorder's weapon from the free camera, a disguised enemy spy, and that TF2 leaves an unindexed weapon undrawn.
 
 *What was to check, as listed before the first build; done but for item 6's rest above and item 7, which goes with the release's own measurement.*

@@ -2501,6 +2501,11 @@ public sealed partial class DemoHost : IDisposable
             Cycle = entity.CurrentCycle,
             AgeSeconds = Math.Max(CurTime - entity.AnimTime, 0f),
             HandsBodyEdits = gun?.HandsBodyEdits ?? [],
+
+            // As the weapon stands now: the hands' draw has its owner's items set their groups again whenever they may have changed
+            // (`CTFViewModel::DrawModel`, `tf_viewmodel.cpp:241-246`, to `SwitchBodyGroups`), its receive besides.
+            HandsModel = carried is null ? null : TfWeaponModels.CaberModel(carried),
+            HandsBroken = carried is { } broken && TfWeaponModels.CaberModel(broken) is null && broken.Broken(),
             BarrelAngle = gun is { IsMinigun: true } ? gun.Barrel.Angle : null,
             Chamber = gun is not null && carried!.ChamberTubes() is { } tubes
                 ? (tubes.Current, tubes.Goal, gun.ChamberStartedSeconds)

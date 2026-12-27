@@ -422,6 +422,55 @@ public sealed class ViewmodelSceneTests
         scene.Props.Select(static prop => prop.Pose.Body).ShouldBe([0, 4], "`reload` is the model's, `shell` is not");
     }
 
+    /// <summary>
+    /// B1091: a broken bottle, or a bitten Sandvich, is so on the hands too, by the first group of the model `GetAppropriateWorldOrViewModel`
+    /// answers (`tf_weapon_bottle.cpp:140-167`): the one hung on the arms, or a view model that is the weapon, as in demos of 2008. The control is a
+    /// whole one.
+    /// </summary>
+    /// <param name="attached">Whether the weapon hangs on arms.</param>
+    /// <param name="broken">Whether it is broken.</param>
+    /// <param name="bodies">Each model's body, the view model's first.</param>
+    [TestCase(true, true, new[] { 0, 1 })]
+    [TestCase(true, false, new[] { 0, 0 })]
+    [TestCase(false, true, new[] { 1 })]
+    [TestCase(false, false, new[] { 0 })]
+    public void Build_ABrokenWeapon_IsBrokenInTheHands(bool attached, bool broken, int[] bodies)
+    {
+        const string Arms = "models/weapons/c_models/c_demo_arms.mdl";
+        ViewmodelSceneResult scene = new ViewmodelScene().Build(
+            new FakeViewmodels { MainHand = Weapon(attached ? Arms : "models/weapons/v_models/v_bottle_demoman.mdl") with { HandsBroken = broken } },
+            Player,
+            At,
+            hands: Arms,
+            heldWeapon: "models/weapons/c_models/c_bottle/c_bottle.mdl",
+            bodygroups: new FirstGroup());
+
+        scene.Props.Select(static prop => prop.Pose.Body).ShouldBe(bodies);
+    }
+
+    /// <summary>B1091: a weapon that names the model on the hands itself, the Caber, gets it in place of its item's (`tf_weapon_bottle.cpp:294-309`).</summary>
+    [Test]
+    public void Build_AWeaponThatNamesItsOwnModel_HangsThatOnTheHands()
+    {
+        const string Arms = "models/weapons/c_models/c_demo_arms.mdl";
+        ViewmodelSceneResult scene = new ViewmodelScene().Build(
+            new FakeViewmodels { MainHand = Weapon(Arms) with { HandsModel = "models/exploded.mdl" } },
+            Player,
+            At,
+            hands: Arms,
+            heldWeapon: "models/whole.mdl");
+
+        scene.Props.Select(static prop => prop.ModelPath).ShouldBe([Arms, "models/exploded.mdl"]);
+    }
+
+    /// <summary>Models whose first group is at the place of 1.</summary>
+    private sealed class FirstGroup : IModelBodygroups
+    {
+        public int FindBodygroup(string modelPath, string group) => -1;
+
+        public int SetBodygroup(string modelPath, int group, int value, int body) => group == 0 ? value : body;
+    }
+
     /// <summary>A model whose one group is `reload`, at the place of 4.</summary>
     private sealed class ReloadGroup : IModelBodygroups
     {
