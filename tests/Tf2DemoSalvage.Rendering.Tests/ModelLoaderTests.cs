@@ -49,6 +49,26 @@ public sealed class ModelLoaderTests
     }
 
     /// <summary>
+    /// The same for a corpse (B1037): the client that kills him is the first to ask for his model, on whatever thread it runs, and has his ragdoll and the
+    /// length of his death in that call, so none is left without physics for a model not read yet. A corpse's model is his class's, which the server
+    /// precached (`CreateTFRagdoll`, `c_tf_player.cpp:719`), never a dynamic one.
+    /// </summary>
+    [Test]
+    [Category(TestCategories.MutationHeavy)]
+    public void Geometry_ACorpseWhoseModelNothingHasRead_HasItsRagdollInTheAskingCall()
+    {
+        const string soldier = "models/player/soldier.mdl";
+        MapAssets assets = Level();
+        CorpseBodies bodies = new() { Geometry = new ModelLoader(assets).Geometry, ClassModels = static () => static _ => soldier };
+        SceneProp dead = new(
+            9, soldier, SceneModelKind.Studio, new ScenePose(), ClassName: RagdollProps.RagdollClassName) { DeathSequence = RagdollDeath.HeadshotSequence };
+
+        assets.Geometry(soldier).ShouldBeNull("the control: the level did not load it");
+        bodies.DeathSeconds(dead).ShouldNotBeNull().ShouldBeGreaterThan(1f);
+        bodies.Seed(dead with { DeathSequence = null }, 1, 0.015f, ClientClock.None).ShouldNotBeNull().Shape.Elements.Count.ShouldBeGreaterThan(10);
+    }
+
+    /// <summary>
     /// `AddRefDynamicModel` (0x1801ca720) queues and starts the load; `UpdateDynamicModels` finds it finished on the next
     /// frame, one model at a time. A non-item model, as the rule is the <c>DynamicModels</c> table's.
     /// </summary>

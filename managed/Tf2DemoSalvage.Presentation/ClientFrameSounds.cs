@@ -51,7 +51,7 @@ public sealed record ClientSoundWorld(
 ///
 /// **And so is the deck** (B503, D270): a script's `available` flags are what every wave dealt since the level loaded left, so
 /// no window before a seek rebuilds them, and a sound's wave is settled here, as `EmitSoundByHandle` settles it before the
-/// engine asks who hears it. What only a view decides (a tracer's whiz, a corpse's impacts, a HUD line) is the sound
+/// engine asks who hears it. What only a view decides (a tracer's whiz, a HUD line) is the sound
 /// presenter's.
 ///
 /// *Not here:* an event that is no sound, which the entity list and <see cref="ClientDecals"/> take (B963).
@@ -64,6 +64,9 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
     /// <summary>The shot whose pellets are landing now, and the impact sounds it has played.</summary>
     private readonly ShotSoundGroup _shotSounds = new();
+
+    /// <summary>The scrape loops of the client's physics (`friction_t`).</summary>
+    private readonly PhysicsFrictionSounds _scrapes = new();
 
     /// <summary>The frame's sounds before they are dealt; empty between frames.</summary>
     private readonly List<SceneSound> _frame = [];
@@ -142,7 +145,8 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         CountProgress(host.PlaybackTick);
         Ramp(weapons);
         bool silent = weapons.Acts.Count == 0 && spark == _sparks && blast == _blasts && act == _acts && corpse == _corpses && impact == _impacts && dispatch == _dispatches &&
-            list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0;
+            list.Landings.Count == 0 && list.OwnSounds.Count == 0 && list.FiredEvents.Count == 0 &&
+            _scrapes.Playing == 0 && ClientPhysics.Of(host) is null or { Impacts.Count: 0, Frictions.Count: 0 };
         if (silent || world() is not { } at)
         {
             return;
@@ -157,6 +161,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         Weapons(host, list, weapons.Acts, at);
         _frame.AddRange(DecapitationSounds.For(corpses, at.Scripts, corpse));
         Simulated(host, list, at);
+        Tumbled(host, at);
         Landed(host, list, at, impacts, impact, dispatches, dispatch);
         _frame.AddRange(ImpactSounds.OfRicochets(sparks, spark, at.Scripts));
 
@@ -174,13 +179,18 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             SceneSound made = dealt with { Tick = host.PlaybackTick };
             _made.Add(made);
 
-            // Of what this client makes only a medigun's and a weapon's patches are named again; a stop is its start's draw.
+            // Of what this client makes only a medigun's, a weapon's and a scrape's patches are named again; a stop is its start's draw.
             if (made.WaveDraw is { Kept: true } patch && !MedigunSounds.IsDetach(patch.Script))
             {
                 if (made.IsStop)
                 {
                     _loops.Remove(patch);
                     _progress.Remove(patch);
+                }
+                else if (made.ChangesVolume && _loops.TryGetValue(patch, out SceneSound playing))
+                {
+                    // A scrape's change, heard already: the same loop, as far in as it was.
+                    _loops[patch] = playing with { Volume = made.Volume, Pitch = made.Pitch };
                 }
                 else
                 {
@@ -191,6 +201,29 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         _frame.Clear();
+    }
+
+    /// <summary>
+    /// `UpdateFrictionSounds`, then `PlayImpactSounds` from the back of the frame's list (`physics.cpp:465-476`, `vphysics_sound.h:40`): what the
+    /// corpses, the gibs and the map's loose props are heard to do (B172, B1037).
+    /// </summary>
+    private void Tumbled(DemoHost host, ClientSoundWorld at)
+    {
+        if (at.Surfaces is not { } surfaces || ClientPhysics.Of(host) is not { } physics)
+        {
+            return;
+        }
+
+        IReadOnlyList<PhysicsImpactSound> struck = physics.Impacts;
+        _frame.AddRange(_scrapes.Step(host.PlaybackTick, host.CurTime, physics.Frictions, physics.PlaceOf, surfaces, at.Scripts));
+
+        for (int index = struck.Count - 1; index >= 0; index--)
+        {
+            if (PhysicsImpactSounds.For(host.PlaybackTick, struck[index], surfaces, at.Scripts) is { } sound)
+            {
+                _frame.Add(sound);
+            }
+        }
     }
 
     /// <summary>
@@ -489,7 +522,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         _frame.AddRange(ImpactSounds.For(
-            landing with { Order = BulletStrikes.ShotOrder(bullet.Place, bullet.Bullet) },
+            landing with { Order = BulletStrikes.ShotOrder(bullet.Place, bullet.Bullet), Refused = bullet.MetRagdoll },
             ImpactSounds.SeedFor((bullet.Shot * 32) + bullet.Bullet),
             at.Scripts));
     }

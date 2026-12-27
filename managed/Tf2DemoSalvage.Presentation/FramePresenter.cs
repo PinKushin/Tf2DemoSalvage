@@ -624,9 +624,7 @@ public sealed partial class FramePresenter
 
         partAt = Part("camera particles/decals", partAt);
 
-        _sound.StepClientSounds(tick, _frame.DemoFrameSeconds, _models);
-
-        partAt = Part("camera particles/sounds", partAt);
+        _sound.PosedEntities = _models;
 
         ImpactFrame impacts = new(
             _frame.Demo, _frame.Loaded, tick, new BulletScene(Host), viewing, _frame.ViewportWidth, _styleScale, _walk, device.DrawMonitors,

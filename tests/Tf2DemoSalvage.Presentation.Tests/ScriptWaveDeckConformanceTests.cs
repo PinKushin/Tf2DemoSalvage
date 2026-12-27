@@ -416,38 +416,6 @@ public sealed class ScriptWaveDeckConformanceTests
     }
 
     /// <remarks>
-    /// A reload's `S_StopAllSounds` (B550) silences the corpse scrapes with everything else, and the deck forgets their
-    /// patches; the friction slots must go too, whichever way the reload lands. A slot left behind would send its next
-    /// change against a patch nothing holds.
-    /// </remarks>
-    [Test]
-    public void Update_AReloadLandingBehind_ForgetsTheScrapeLoops()
-    {
-        SoundPresenter presenter = PresenterWithAScrape();
-
-        presenter.Update(new Silent(), 10, Listener, Right, now: 1d);
-        presenter.FrictionSounds.Playing.ShouldBe(0);
-    }
-
-    /// <remarks>
-    /// A level change frees every friction slot: `CHLClient::LevelShutdown` releases the client entity list
-    /// (`cdll_client_int.cpp:1734-1735`; that a ragdoll's `Release` reaches its destructor is inferred), and `C_TFRagdoll::~C_TFRagdoll`
-    /// (`c_tf_player.cpp:590-593`) calls `PhysCleanupFrictionSounds` (`physics.cpp:1024-1031`) → `ShutdownFriction`
-    /// (`:711-717`), which destroys the patch and empties the slot; `CSoundControllerImp::SystemReset`
-    /// (`soundenvelope.cpp:862-878`) shuts down whatever patch is left.
-    /// </remarks>
-    [Test]
-    public void Scripts_ALevelChange_ForgetsTheScrapeLoops()
-    {
-        SoundPresenter presenter = PresenterWithAScrape();
-
-        SoundScriptCatalog? level = presenter.Scripts;
-        presenter.Scripts = level;
-
-        presenter.FrictionSounds.Playing.ShouldBe(0);
-    }
-
-    /// <remarks>
     /// A level change STOPS the scrape, it does not only forget it: `ShutdownFriction` → `SoundDestroy`
     /// (`physics.cpp:711-717`) and `SystemReset` → `Shutdown` (`soundenvelope.cpp:862-878`) end the patch's channel. The
     /// stop names its wave, as every stop does (`S_AlterChannel`, B416): the patch's own channel and nothing else on the
@@ -575,10 +543,7 @@ public sealed class ScriptWaveDeckConformanceTests
         return (presenter, sink);
     }
 
-    /// <summary>A presenter played to tick 25 with one corpse scrape loop playing.</summary>
-    private static SoundPresenter PresenterWithAScrape() => PresenterWithAScrape(out _);
-
-    /// <summary>A presenter played to tick 25 with one corpse scrape loop playing, and that loop's start.</summary>
+    /// <summary>A presenter played to tick 25, and the start of a corpse's scrape there, as the client's host makes it.</summary>
     private static SoundPresenter PresenterWithAScrape(
         out SceneSound scrape, bool[]? arrived = null, int channel = 1, ActiveLoops? loops = null)
     {
@@ -600,8 +565,7 @@ public sealed class ScriptWaveDeckConformanceTests
 
         presenter.Update(new Silent(), 0, Listener, Right, now: 0d, host: host);
         presenter.Update(new Silent(), 25, Listener, Right, now: 0.4d, host: host);
-        scrape = presenter.FrictionSounds.Step(25, 0.4, [friction], static (entity, tick) => (entity, tick, 0f), surfaces, scripts).ShouldHaveSingleItem();
-        presenter.FrictionSounds.Playing.ShouldBe(1, "the condition: a scrape loop plays");
+        scrape = new PhysicsFrictionSounds().Step(25, 0.4, [friction], static (entity, tick) => (entity, tick, 0f), surfaces, scripts).ShouldHaveSingleItem();
 
         return presenter;
     }

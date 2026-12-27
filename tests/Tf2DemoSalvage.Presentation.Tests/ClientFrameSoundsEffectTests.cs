@@ -192,6 +192,35 @@ public sealed class ClientFrameSoundsEffectTests
             .ShouldBe(Enumerable.Repeat((FleshScript, 276f, 40f), expected));
     }
 
+    /// <remarks>
+    /// B1061: a bullet that goes through a loose prop on its way sounds on the man behind it, and `Impact`'s false leaves the ricochet's number undrawn
+    /// (`tf_fx_impacts.cpp:79-90`). The can hangs asleep beside the shot in the control.
+    /// </remarks>
+    [TestCase(0f, 0)]
+    [TestCase(50f, 1)]
+    public void Frame_AClientBulletThroughALooseProp_DrawsNoRicochetNumber(float up, int drawn)
+    {
+        ClientPhysicsLevel level = Scene.Tests.LoosePropFixture.World(
+            Scene.Tests.LoosePropFixture.Silent(), Scene.Tests.LoosePropFixture.Spawn(150f, 40f + up, flags: 1));
+        ShotWorld world = new(Empty, Tracing(1), [])
+        {
+            Collide = static _ => new Animation.Animating.IvpStaticPropCollide(
+                Animation.Tests.IvpTestSurface.Boxes((System.Numerics.Vector3.Zero, new System.Numerics.Vector3(0.1f))), "default"),
+        };
+        using DemoHost host = SyntheticEffects.Played(
+            ShotDemo(Blue, Shot(100)),
+            list: () => new ClientEntityList(static _ => false)
+            {
+                TempEntities = new ClientShots(() => world, static () => DemoAppearance.None),
+                ClientSounds = new ClientFrameSounds(static () => World),
+                Physics = new ClientPhysics(() => level),
+            });
+
+        SceneSound sound = SoundsOf(host).Made.Single(static sound => sound.WaveDraw?.Script == FleshScript);
+        sound.OriginX.ShouldBe(276f);
+        sound.WaveDraw!.Stream.Drawn.ShouldBe(drawn);
+    }
+
     /// <remarks>B964: on the building where its hitbox stopped the bullet, by that hitbox's bone's surface; a teammate's is silent.</remarks>
     [TestCase(Blue, 1, TestName = "Frame_AClientBulletAnEnemyBuildingStopped_SoundsOnIt")]
     [TestCase(Red, 0, TestName = "Frame_AClientBulletAFriendlyBuildingStopped_IsSilent")]

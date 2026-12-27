@@ -77,6 +77,9 @@ public sealed class WeaponWorldModelBranchConformanceTests
     /// <summary>The owner's handle, as a property carries it.</summary>
     private const int OwnerHandle = (SyntheticAnimatingProp.OwnerSerialNumber << 11) | SyntheticAnimatingProp.OwnerSlot;
 
+    /// <summary>The weapon's handle: the specimen enters it with serial 3.</summary>
+    private const int WeaponHandle = (3 << 11) | SyntheticAnimatingProp.EntityIndex;
+
     private static readonly string[] Models =
         [string.Empty, WireModel, ItemModel, BubbleWand, Guitar, TauntProp, DisguiseModel, Rainblower, Flamethrower];
 
@@ -656,6 +659,43 @@ public sealed class WeaponWorldModelBranchConformanceTests
             models: facts);
 
         facts.FactsAsked.ShouldBe(setsTheProp ? [ItemModel, TauntProp] : [ItemModel]);
+    }
+
+    /// <summary>
+    /// **The recorder's own weapon takes its world model in the frame his taunt camera leaves his head, and his viewmodel's again in the one it
+    /// returns** (B1042): `C_TFPlayer::ThirdPersonSwitch` runs `UpdateModelIndex` on it (`c_tf_player.cpp:9861-9864`, `:9952-9957`). The packet's own
+    /// `PostDataUpdate` had run before the camera, in first person. The control does not taunt.
+    /// </summary>
+    /// <param name="taunts">Whether he taunts from tick 10 to 20.</param>
+    /// <param name="during">The model at 10.</param>
+    [TestCase(true, ItemModel)]
+    [TestCase(false, WireModel)]
+    public void At_TheRecordersTauntCameraLeavingAndReturning_SwitchesHisWeaponsModelInThatFrame(bool taunts, string during)
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 3,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = SyntheticAnimatingProp.OwnerSlot - 1,
+                    ViewModelIndex = 1,
+                    OwnerFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int> { ["m_hActiveWeapon"] = WeaponHandle },
+                        1 when taunts => Owner(Taunting, tauntIndex: 0),
+                        2 => Owner(0, tauntIndex: 0),
+                        _ => null,
+                    },
+                },
+                Frames(4)),
+            models: Facts());
+
+        string? At(int tick) => played.At(tick).Entities!.Get(SyntheticAnimatingProp.EntityIndex)!.ModelPath;
+
+        (At(5), At(10), At(20)).ShouldBe((WireModel, during, WireModel));
     }
 
     /// <summary>

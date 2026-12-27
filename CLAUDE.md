@@ -27,6 +27,7 @@ The lookup table; reasoning lives in the sections below, not here. Every path is
 | full corpus superset — **never run by an agent or asked for in a brief**: a pass takes days (owner, 2026-11-27); sizes in the memory entry | `TF2DEMOSALVAGE_GCOR_ONLY=0 bash build/gate.sh` — the owner's call only; a decode change is measured on a chosen sample via a probe or `Corpus.Demo("name")` (`docs/memory/full-corpus-at-most-once-a-day.md`) |
 | one test project | `dotnet test tests/Tf2DemoSalvage.Core.Tests` |
 | end leftover dotnet processes (after ad-hoc `dotnet` commands or a run stopped by force) | `pwsh build/reap-dotnet.ps1` — orphans by parentage; `-WhatIf` lists without stopping |
+| a new worktree · finished ones cleared (the gate does it too) | `git worktree add F:/wt-<name>`, never on C: · `pwsh build/clean-worktrees.ps1` lists, `-Go` clears (D306) |
 | one test | `dotnet test tests/<proj> --filter "FullyQualifiedName~<Name>"` — NOTE: any filter silently drops every `[Explicit]` test |
 | list the probes / run one | `dotnet run --project tools/Tf2DemoSalvage.Probe -c Release --` &nbsp;·&nbsp; `… -- carried <demo> <tick> [class]` |
 | decompile a demo to text | `dotnet run --project managed/Tf2DemoSalvage.Cli -c Release -- <demo> -t -e -o out.txt -q` |

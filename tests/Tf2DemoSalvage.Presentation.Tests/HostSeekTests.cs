@@ -371,7 +371,6 @@ public sealed partial class HostSeekTests
         jumps = 1;
         seek.Show(450);
         seek.Frames.Holding.ShouldBeTrue("the control: held");
-        seek.Models.HoldsCorpses.ShouldBeFalse("the control: nothing held them before");
 
         System.Threading.Tasks.Task walk = System.Threading.Tasks.Task.Run(() =>
         {
@@ -383,7 +382,7 @@ public sealed partial class HostSeekTests
         seek.Frames.HudPreRollBefore(moments, 300);
         walk.Wait();
 
-        (seek.Frames.Holding, seek.Frames.Skipping, seek.Models.HoldsCorpses).ShouldBe((false, false, false));
+        (seek.Frames.Holding, seek.Frames.Skipping).ShouldBe((false, false));
     }
 
     /// <summary>

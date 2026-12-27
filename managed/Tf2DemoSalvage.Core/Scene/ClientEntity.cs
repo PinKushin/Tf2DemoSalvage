@@ -759,6 +759,18 @@ public sealed class ClientEntity
     /// <summary>`m_nPrevTauntSlot` and `m_iPrevTauntItemDefIndex`, taken in `OnPreDataChanged` (`c_tf_player.cpp:4392-4393`).</summary>
     internal (int Slot, int Definition) PrevTauntItem { get; set; }
 
+    /// <summary>Whether his `OnDataChanged` will run `UpdateTauntItem` (`c_tf_player.cpp:4455-4458`): never the one that creates him.</summary>
+    internal bool TauntItemChanged => !DataChangeEventCreated && PrevTauntItem != (ActiveTauntSlot, TauntItemDefIndex);
+
+    /// <summary>`m_bIsReadyToHighFive` (`c_tf_player.cpp:3794`), false when unsent.</summary>
+    public bool ReadyToHighFive { get; set; }
+
+    /// <summary>`m_nForceTauntCam` (`c_tf_player.cpp:3796`), 0 when unsent.</summary>
+    public int ForceTauntCam { get; set; }
+
+    /// <summary>`m_iSpawnCounter`, 0 when unsent: a change runs `ClientPlayerRespawn` (`c_tf_player.cpp:4543`).</summary>
+    public int SpawnCounter { get; set; }
+
     /// <summary>`m_flTauntTurnAccelerationTime`, parsed off the taunt item by `UpdateTauntItem`; 0 until it is.</summary>
     public float TauntTurnAccelerationTime { get; internal set; }
 

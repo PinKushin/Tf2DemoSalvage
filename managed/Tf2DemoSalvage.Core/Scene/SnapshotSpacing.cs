@@ -30,6 +30,9 @@ public sealed class SnapshotSpacing
     private readonly bool _fixed;
     private readonly Lock _lock = new();
     private long _largestCopy;
+    private long _largestPart;
+    private long _copied;
+    private int _copies;
     private double _replayedDemo;
     private double _replayedWall;
     private double _seconds;
@@ -63,7 +66,7 @@ public sealed class SnapshotSpacing
     public double Seconds => Volatile.Read(ref _seconds);
 
     /// <summary>
-    /// The spacing with what it was picked from, read together: the free memory read, the largest copy, and demo seconds
+    /// The spacing with what it was picked from, read together: the free memory read, the largest copy or the mean of all, and demo seconds
     /// replayed a wall second.
     /// </summary>
     public (double Seconds, long FreeBytes, long LargestCopyBytes, double ReplayRate) Inputs
@@ -101,13 +104,17 @@ public sealed class SnapshotSpacing
         return new SnapshotSpacing(demoSeconds, memory.TotalAvailableMemoryBytes - memory.MemoryLoadBytes);
     }
 
-    /// <summary>One snapshot's size; the largest seen decides.</summary>
+    /// <summary>One snapshot's size; the largest seen decides, a whole one's spread over all (B1064).</summary>
     /// <param name="bytes">What its copy allocated.</param>
-    public void Copied(long bytes)
+    /// <param name="whole">Whether it is one that others are taken against: few are, and each is several times the size of those.</param>
+    public void Copied(long bytes, bool whole = false)
     {
         lock (_lock)
         {
-            _largestCopy = Math.Max(_largestCopy, bytes);
+            _copied += bytes;
+            _copies++;
+            _largestPart = whole ? _largestPart : Math.Max(_largestPart, bytes);
+            _largestCopy = Math.Max(_largestPart, _copied / _copies);
             Pick();
         }
     }

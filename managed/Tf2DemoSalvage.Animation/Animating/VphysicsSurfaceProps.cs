@@ -15,6 +15,7 @@ public readonly record struct SurfacePhysicsParams(float Friction, float Elastic
 /// <param name="name">The surface's name.</param>
 /// <param name="physics">Its parameters.</param>
 /// <param name="hasSecondFriction">The dword at <c>+0xc</c>.</param>
+[Core.Scene.SharedByCopies]
 public sealed class VphysicsSurface(string name, SurfacePhysicsParams physics, bool hasSecondFriction) : IIvpMaterial
 {
     /// <summary>The surface's name, found through the symbol at <c>+0x10</c>.</summary>
@@ -111,6 +112,7 @@ public readonly record struct SurfaceAudio(float HardnessFactor, float HardThres
 /// elasticity a contact gets comes from here**: the product of the two surfaces' values, clamped to `[0, 1]`, unless vphysics'
 /// friction override zeroes it.
 /// </remarks>
+[Core.Scene.SharedByCopies]
 public sealed class VphysicsSurfaceProps : IIvpMaterialManager
 {
     /// <summary><c>MATERIAL_INDEX_SHADOW</c>: what <see cref="GetSurfaceIndex"/> answers for <c>$MATERIAL_INDEX_SHADOW</c>.</summary>
