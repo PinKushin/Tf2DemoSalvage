@@ -37,7 +37,7 @@ public sealed class OwnShotsRig
         scripts.Precache();
 
         Scripts = SoundScriptCatalog.Load(game.Archives.Read);
-        BrushModels = level.Level.BrushModels;
+        BrushModels = level.Level.BrushModels ?? [];
         ClientSoundWorld world = new(Scripts.Entries, level.Level, level.ImpactDecals, game.Surfaces)
         {
             WeaponSound = game.WeaponSound,

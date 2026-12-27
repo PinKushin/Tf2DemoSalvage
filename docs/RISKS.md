@@ -42545,7 +42545,7 @@ before it. *Read* for the engine; ours *read* from the code, not measured. The f
 that an item panel's draw moves the viewport cache's target. Whether any shipped item model has eyes, which decides
 whether the panel's own draw could look different, is not counted.
 
-## B802 — a server world impact's stand-in trace stops at grates, where `Impact`'s clip uses `MASK_SHOT` (2026-11-21) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+## B802 — a server world impact's stand-in trace stops at grates, where `Impact`'s clip uses `MASK_SHOT` (2026-11-21) — WRITTEN, its tests green and each seen red without it, not compared with TF2 (branch `fix/b1028-sound-places`)
 
 **Now** `ClientShots.Dispatch` clips one on the world with `MASK_SHOT` against brushes and terrain alone, which is what `AddBrushModelDecal`'s
 `ClipRayToEntity( ray, MASK_SHOT, world )` meets (*read*, `c_baseentity.cpp:3700-3714`, `:3720-3746`): no grate, and no static prop either, which the old
@@ -42585,7 +42585,7 @@ reads an entity with no player in the frame and no track alive at the tick as te
 door), so a null answer may also mean "not tracked" rather than "not present"; the fix must tell the two apart. *Read
 from published source; not measured.*
 
-## B799 — the client's own bullets carry damage type 0, where `FireBullet` dispatches the weapon's damage bits (2026-11-21) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+## B799 — the client's own bullets carry damage type 0, where `FireBullet` dispatches the weapon's damage bits (2026-11-21) — WRITTEN, its tests green and each seen red without it, not compared with TF2 (branch `fix/b1028-sound-places`)
 
 **One gun differs, and it shows: a sniper rifle out of its scope.** *Read* (published source): `CTFSniperRifle::GetDamageType`
 (`tf_weapon_sniperrifle.cpp:907-917`) takes `DMG_USE_HITLOCATIONS` off without `TF_COND_ZOOMED`, which leaves `DMG_BULLET`, 2, and nothing else.
@@ -42697,7 +42697,7 @@ entities (`DecalEffects.LandingsOver`, `:658-666`) are ungated, and the client's
 `victim.Team == bullet.Team`, which is `FireBullet`'s teammate rule (`tf_player_shared.cpp:10524`), not this gate.
 *Read from published source; not measured on the corpus.*
 
-## B795 — a landing `Impact` refuses still draws the ricochet number and can ricochet (2026-11-21) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+## B795 — a landing `Impact` refuses still draws the ricochet number and can ricochet (2026-11-21) — WRITTEN, its tests green and each seen red without it, not compared with TF2 (branch `fix/b1028-sound-places`)
 
 **Now** a landing is refused (`BulletLanding.Refused`), which plays its impact and neither draws the number nor ricochets, where:
 - the struck man is stealthed, disguised, a giant or invulnerable, or his surface has no decal, or a flesh one is skipped in Pyrovision or a truce
@@ -42774,7 +42774,7 @@ fallback, the config's bind claims the action so the fallback is not offered, an
 TF2's own outcome, but the menu still shows that key as the item's shortcut (B791 review 5, Fable). Only the menu click
 works then.
 
-## B798 — a stop of a patch the deck does not hold names the producer's wave, which can stop another voice (2026-11-21) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+## B798 — a stop of a patch the deck does not hold names the producer's wave, which can stop another voice (2026-11-21) — WRITTEN, its tests green and each seen red without it, not compared with TF2 (branch `fix/b1028-sound-places`)
 
 **Now** `ScriptWaveDeck.Dealt` answers nothing for a stop, or a change, of a patch it does not hold (`ScriptWaveDraw.Kept`): `CSoundPatch::Shutdown`
 asks `m_isPlaying` first (*read*, `soundenvelope.cpp:477-492`), and a patch is changed only by the `Update` of one on the controller's list. A stop
@@ -42894,7 +42894,7 @@ of that script. The draws are interpolated in any case (the engine's global stre
 defect is that the interpolation is not repeatable, which `ExplosionSounds`' remark names as its point ("so a seek
 replays the same draws"). A stable hash (FNV over the name, or the script's index) would fix it.
 
-## B783 — a bullet impact beyond 1024 units deals its wave; the engine's never emits it (2026-11-20) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+## B783 — a bullet impact beyond 1024 units deals its wave; the engine's never emits it (2026-11-20) — WRITTEN, its tests green and each seen red without it, not compared with TF2 (branch `fix/b1028-sound-places`)
 
 **Now the view deals an impact, once it is near enough.** The gate is the camera's, and the host that makes the sounds has none: it also runs behind
 playback for the seek's snapshots, where nobody looks. So the host leaves a sound with a gate undealt (`ClientFrameSounds.Frame`), and
@@ -51802,7 +51802,7 @@ Ours compares the same two (`ClientEntityList.ProcessQueued`, `ClientMedigun`).
 
 What was believed first: that the flip was "in code both sides run". The file is shared, the half of it is not, and nothing near the function says so.
 
-## B1028 — a player's voice comes from his feet and the payload cart's sound from its middle (2026-12-25) — cart WRITTEN, not built (branch `fix/b1028-sound-places`); the voice was no difference
+## B1028 — a player's voice comes from his feet and the payload cart's sound from its middle (2026-12-25) — cart WRITTEN, its tests green and each seen red without it, not compared with TF2 (branch `fix/b1028-sound-places`); the voice was no difference
 
 **What TF2 does.** `SND_Spatialize` asks the client where a channel's entity is every frame, with the listener of that frame in the question and
 the radius only while the channel has none (*decompiled*, engine.dll `0x180029440`, the September build). Every override of
@@ -51826,6 +51826,9 @@ one beside it heard it further away and panned less than TF2 does. **Now** `Soun
 **To check by building**: `SoundOriginsConformanceTests.OfTrain_*`, `SoundPresenterChannelPlaceTests.Listener_WhenAnEntitysPlaceIsAsked_IsThePassesOwn`,
 and that a real payload demo's cart has the class `CFuncTrackTrain` and a box on the host (`sound start` lines of its rolling sound: a radius of
 half the cross-section). *Not heard* beside TF2.
+
+*Measured* with the `sound-places` probe on `demostf-pl_upward_f12-1491354.dem`: the cart is a `CFuncTrackTrain` with a box of 90 by 52 by 70. Its sounds are up to 45 units nearer its nearer end than before, and the radius is 44 where it was 81.
+*And for B783*, a jump to tick 60000 there walks 7,138 impacts, 1,937 of them near: 8.8 ms in the median against 5.9 with no sound made (25 landings each, one demo).
 
 ## B1030 — the dust an impact throws is too bright (2026-12-25) — FIXED (branch `fix/b1030-impact-dust`)
 
@@ -52005,7 +52008,7 @@ that much later in both, by the engine's rule.
 *Not done*: a move child hung on an attachment of a still-posed model is still placed at its origin (`PosedAttachmentMatrix`), and no
 demo was searched for one.
 
-## B1022 — `snd_soundmixer` typed or bound while a demo plays is ignored (2026-12-25) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+## B1022 — `snd_soundmixer` typed or bound while a demo plays is ignored (2026-12-25) — WRITTEN, its tests green and each seen red without it, not compared with TF2 (branch `fix/b1028-sound-places`)
 
 **Now**: the host counts each write of its client, one of the same value included (`ClientEntityList.SoundMixerWrites`), the settings count each set of
 the watcher's (`SettingsPresenter.SoundMixerSets`), and `ViewerPresenter.TypedMixer` holds the typed name until a writer that is heard writes again: his
@@ -52046,7 +52049,7 @@ ahead of playback (D284) and the recorder (B940) ran below normal priority, so w
 **And the stops themselves were long in play**, up to 250 ms on a quiet machine: about 1 ms for each MB kept, and the young generation took 200 MB a heap between two (2026-12-24, `docs/measurements/2026-12-24-collector-budget.md`). It takes 32 now. *Not the cause*: the memory in use, 68 to 87 percent
 throughout, below where the runtime turns to full collections. No full collection came in play but the two the viewer asks for as a demo loads (D199).
 
-## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — WRITTEN, its tests green and each seen red without it, not compared with TF2 (branch `fix/b1028-sound-places`)
 
 **Now** how far a voice is kept behind the paint is one number (`AudioOutput.WaitNow`): none in a movie, a block on the speaker, five with the paint's
 thread. When it changes, as a movie begins or ends or `snd_mix_async` turns, every voice that speaks is brought to it (`MoveVoices`).
@@ -52070,7 +52073,7 @@ exactly what it asks for, but one that was already speaking keeps its five, four
 
 The other way round, a voice already speaking as `snd_mix_async` goes from 0 to 1, or as `snd_mixahead` is raised, keeps the one block it began with, where the thread can ask for more than its reader has: it can break up until he stops.
 
-## B1057 — with the sound device gone, every block counts as a gap and each frame says so in the log (2026-12-26) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+## B1057 — with the sound device gone, every block counts as a gap and each frame says so in the log (2026-12-26) — WRITTEN, its tests green and each seen red without it, not compared with TF2 (branch `fix/b1028-sound-places`)
 
 **Worse than filed**: headphones pulled out, or another default chosen, and the viewer is silent until it is opened again. And it runs ahead: a source on a
 device that is gone counts everything queued as played (*recalled* of OpenAL Soft, not read), so each frame and each turn of the paint's thread painted a
