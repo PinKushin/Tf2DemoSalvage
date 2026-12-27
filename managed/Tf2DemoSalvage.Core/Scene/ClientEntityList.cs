@@ -387,6 +387,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         WeaponSounds.ForgetActs();
         _ownSyringes.Clear();
         _fireballs.Clear();
+        _nearMisses.Clear();
         Particles.BeginFrame();
         _acted = 0;
         _brokenGuitars.Clear();
@@ -1039,6 +1040,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             entity.Trails?.Think(this, entity, curtime, interpolation);
 
+            if (entity.Trails is not null && string.Equals(entity.ClassName, ProjectileTrails.FireballClass, StringComparison.Ordinal))
+            {
+                FireballThink(entity, curtime);
+            }
+
             // A player's `ClientThink` for his overhead icons, dormant or not (`c_tf_player.cpp:6109-6111`, B765).
             entity.Overhead?.Think(entity.OverheadInputs, tick);
 
@@ -1132,22 +1138,40 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return;
         }
 
-        if (PerformNearMiss(arrow))
+        if (PerformNearMiss(arrow, "Weapon_Arrow.Nearmiss", NearMissThreshold))
         {
             arrow.ThinksAlways = false;
             arrow.NearMiss = true;
         }
     }
 
+    /// <summary>
+    /// `CTFProjectile_BallOfFire::ClientThink`'s last branch (`tf_projectile_dragons_fury.cpp:532-536`): every fireball but the local player's own
+    /// asks until it has its answer, 0.05 seconds or more after it last did, 200 units off.
+    /// </summary>
+    private void FireballThink(ClientEntity fireball, float curtime)
+    {
+        if (fireball.Shot.Owner != LocalPlayer && !fireball.NearMiss && curtime - fireball.LastNearMissCheck >= 0.05f)
+        {
+            fireball.NearMiss = PerformNearMiss(fireball, "Weapon_DragonsFury.Nearmiss", 200f);
+            fireball.LastNearMissCheck = curtime;
+        }
+    }
+
+    /// <summary>The projectiles that passed near the local player this frame, whose sound a trace has yet to allow; forgotten as the next begins.</summary>
+    public IReadOnlyList<NearMiss> NearMisses => _nearMisses;
+
+    private readonly List<NearMiss> _nearMisses = [];
+
     /// <summary>`MOVETYPE_NONE`.</summary>
     private const int MoveTypeNone = 0;
 
     /// <summary>
     /// `UTIL_BPerformNearMiss` (`cdll_util.cpp:1327-1378`), its answer: both outcomes of its trace return true, so the trace
-    /// only chooses whether the near-miss sound plays, which is not ported. A networked arrow is never parented (the server
+    /// only chooses whether the near-miss sound plays, which <see cref="ITempEntityReceiver.NearMiss"/> does. A networked arrow is never parented (the server
     /// parents only the grappling hook, `tf_projectile_arrow.cpp:1436`), nor is a player, so each origin is its abs origin.
     /// </summary>
-    private bool PerformNearMiss(ClientEntity arrow)
+    private bool PerformNearMiss(ClientEntity arrow, string sound, float threshold)
     {
         // `!pLocalPlayer || !pLocalPlayer->IsAlive()`; `IsAlive` is `m_lifeState == LIFE_ALIVE`.
         if (Get(LocalPlayer) is not { IsPlayer: true } local || local.LifeState != 0 || local.Team == arrow.Team)
@@ -1177,7 +1201,14 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         float t = divisor < 0.00001f ? 0f : (Dot(direction, player) - Dot(direction, from)) / divisor;
         t = Math.Clamp(t, 0f, 1f);
         float[] closest = [from[0] + (direction[0] * t), from[1] + (direction[1] * t), from[2] + (direction[2] * t)];
-        return MathF.Sqrt(DistanceSquared(player, closest)) <= NearMissThreshold;
+        if (MathF.Sqrt(DistanceSquared(player, closest)) > threshold)
+        {
+            return false;
+        }
+
+        System.Numerics.Vector3 start = new(from[0], from[1], from[2]);
+        _nearMisses.Add(new NearMiss(arrow.Index, arrow.Shot.Owner, start, start + (new System.Numerics.Vector3(forward[0], forward[1], forward[2]) * 400f), sound));
+        return true;
     }
 
     private static float Dot(float[] a, float[] b) => (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]);

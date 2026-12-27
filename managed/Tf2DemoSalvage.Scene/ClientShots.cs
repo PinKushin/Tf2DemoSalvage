@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
@@ -57,6 +58,9 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
 {
     /// <summary>`tf_use_fixed_weaponspreads`.</summary>
     public const string FixedSpreadConVar = "tf_use_fixed_weaponspreads";
+
+    /// <summary>A trace filter's pass entity where it is `NULL`.</summary>
+    private const int Nobody = -1;
 
     /// <summary>`MASK_SHOT` (`bspflags.h:126`): solid, window, moveable, monster, debris and hitbox, no grate.</summary>
     internal const int MaskShot = 0x1 | 0x2 | 0x4000 | 0x2000000 | 0x4000000 | 0x40000000;
@@ -142,7 +146,6 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         }
 
         // `UTIL_TraceLine( …, MASK_SHOT_HULL, NULL, … )`: the world, every player's box and every solid entity, which what it asks about never is.
-        const int Nobody = -1;
         Stand stand = StandOf(host);
         Func<Vector3, Vector3, Vector3, MeleeHit?> boxes = BoxesOf(
             at, DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing, TargetsOf(stand, Nobody), BulletSolids.Of(stand.Solids, Nobody, spared: null, debris: true));
@@ -228,6 +231,55 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
 
         // `DoMeleeDamage`'s `UTIL_ImpactTrace` (`:959-966`), whose test of his own team is the impact's readers', as a bullet's is.
         Impact(host, at, ImpactOf(host, at, _shots++, smack.Shooter, smack.Team, DamageClub, smack.Start, hit));
+    }
+
+    /// <summary>`CONTENTS_HITBOX|CONTENTS_MONSTER|CONTENTS_SOLID`: a window, a grate and debris let it by, and by what it lacks so do more (<see cref="NearMiss"/>).</summary>
+    private const int NearMissMask = 0x40000000 | 0x2000000 | BspLeafTree.ContentsSolid;
+
+    /// <summary>`MOVETYPE_PUSH`.</summary>
+    private const int MoveTypePush = 7;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// `CTraceFilterSimple( the projectile, COLLISION_GROUP_NONE )` (`util_shared.cpp:288-314`) under a mask without `CONTENTS_WINDOW`, `CONTENTS_MOVEABLE`
+    /// and `CONTENTS_DEBRIS`:
+    /// <code>
+    /// StandardFilterRules       nothing transparent, IsTransparent(), and nothing that moves by MOVETYPE_PUSH: no door, no train    :259, :267
+    /// PassServerEntityFilter    not the projectile, its owner or what the projectile owns; what its owner owns is met            :212-235
+    /// ShouldCollide             not COLLISION_GROUP_DEBRIS                                                   baseentity_shared.cpp:619-626
+    /// </code>
+    /// *Not carried*: a model translucent by its materials (`modelinfo->IsTranslucent`, `c_baseentity.cpp:1825`) counts as met here.
+    /// </remarks>
+    public void NearMiss(DemoHost host, NearMiss miss)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        if (world() is not { } at || host.Entities is not { } list)
+        {
+            return;
+        }
+
+        BspTrace ahead = at.Level.Trace(
+            Tuple(miss.From), Tuple(miss.To), (0f, 0f, 0f), NearMissMask,
+            [.. DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing.Where(brush => Meets(brush.Entity))]);
+
+        if (ahead.Fraction < 1f || ahead.StartSolid)
+        {
+            return;
+        }
+
+        Stand stand = StandOf(host);
+        List<BulletTarget> men = TargetsOf(stand, miss.Owner ?? Nobody);
+        List<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids =
+            [.. BulletSolids.Of(stand.Solids, miss.Projectile, spared: null).Where(solid => Meets(solid.Prop.EntityIndex))];
+
+        if (EntitiesAmong(at, stand.Poses, men, solids, bullet: false)?.Invoke(miss.From, miss.To, ahead) is null)
+        {
+            list.AddOwnSound(new OwnSound(list.LocalPlayer, string.Empty, miss.Sound) { FromWeapon = true, Phase = ClientSoundPhase.Simulate });
+        }
+
+        bool Meets(int entity) =>
+            entity != miss.Owner && list.Get(entity) is not { RenderMode: not RenderModes.Normal } and not { MoveType: MoveTypePush };
     }
 
     /// <summary>The impact of a line that met a box, a solid entity or the world.</summary>
@@ -331,7 +383,6 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         Vector3 end = smack.Start + (smack.Forward * smack.Range);
 
         // `CTraceFilterIgnorePlayers( NULL, … )`, which passes over nobody's own things.
-        const int Nobody = -1;
         Func<Vector3, Vector3, Vector3, MeleeHit?> unmanned = BoxesOf(at, doors, [], BulletSolids.Of(stand.Solids, Nobody, spared: null));
         if (smack.Wrench)
         {
@@ -533,17 +584,17 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// Whether it is a bullet's, `MASK_SOLID` with a look 40 units past the world for a player poking through it; a plain line's is `MASK_SHOT`,
     /// which debris stops, and has no such look.
     /// </param>
-    private static Func<Vector3, Vector3, BspTrace, BulletStop?>? EntitiesFor(ShotWorld at, Stand stand, int shooter, int? spared, bool bullet)
-    {
-        List<BulletTarget> targets = TargetsOf(stand, shooter);
-        IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids = BulletSolids.Of(stand.Solids, shooter, spared, debris: !bullet);
+    private static Func<Vector3, Vector3, BspTrace, BulletStop?>? EntitiesFor(ShotWorld at, Stand stand, int shooter, int? spared, bool bullet) =>
+        EntitiesAmong(at, stand.Poses, TargetsOf(stand, shooter), BulletSolids.Of(stand.Solids, shooter, spared, debris: !bullet), bullet);
 
+    /// <summary>The first of these men and entities a line meets before what stopped it, or null where there is none to meet.</summary>
+    private static Func<Vector3, Vector3, BspTrace, BulletStop?>? EntitiesAmong(
+        ShotWorld at, ShotPoses poses, List<BulletTarget> targets, IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids, bool bullet)
+    {
         if (targets.Count + solids.Count == 0)
         {
             return null;
         }
-
-        ShotPoses poses = stand.Poses;
 
         return (start, end, stopped) =>
         {
@@ -675,7 +726,6 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         }
 
         (Vector3 from, Vector3 to) = (new(start.X, start.Y, start.Z), new(end.X, end.Y, end.Z));
-        const int Nobody = -1;
         List<SceneProp> loose = [];
         physics.Props.SolidsAlong(from, to, loose);
         ShotPoses poses = new([], appearance(), host.CurTime) { Entity = index => BulletSolids.Placed(host, index) };
