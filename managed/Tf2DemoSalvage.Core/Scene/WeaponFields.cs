@@ -317,9 +317,9 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 }
 
 /// <summary>
-/// The player's predicted fields in his send table that the weapons read: `C_BaseCombatCharacter`'s
-/// (`c_basecombatcharacter.cpp`, `BEGIN_PREDICTION_DATA`), sent to him alone (`DT_BCCLocalPlayerExclusive`), and
-/// `m_Shared.m_bJumping`.
+/// The player's predicted fields in his send table that the weapons and the anim state read: `C_BaseCombatCharacter`'s
+/// (`c_basecombatcharacter.cpp`, `BEGIN_PREDICTION_DATA`), sent to him alone (`DT_BCCLocalPlayerExclusive`),
+/// `m_Shared.m_bJumping` and `m_flTauntYaw`.
 /// </summary>
 /// <param name="NextAttack">`m_flNextAttack`.</param>
 /// <param name="Ammo">`m_iAmmo`.</param>
@@ -332,8 +332,10 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// `playerlocaldata.cpp:39-51`): every bullet leaves along it (`tf_weaponbase_gun.cpp:500`).
 /// </param>
 /// <param name="PunchVelocity">`m_Local.m_vecPunchAngleVel`, likewise.</param>
+/// <param name="TauntYaw">`m_flTauntYaw`, predicted and sent to everyone (`c_tf_player.cpp:3797`, `:3852`).</param>
 public record struct PlayerSent(
-    float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default);
+    float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default,
+    float TauntYaw = 0f);
 
 /// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
 /// <param name="Buttons">`m_nButtons`.</param>

@@ -127,6 +127,28 @@ public sealed class MovementWorld
         return new MovementWorld(level, brushes, host.GameRules.Exists ? host.GameRules.RoundState : null, boxes);
     }
 
+    /// <summary>
+    /// What <c>CTFPlayerAnimState::Update</c> stands a kart on (<c>tf_playeranimstate.cpp:447-453</c>): <c>UTIL_TraceLine</c> from
+    /// his origin to 64 below it, <c>MASK_SOLID</c>, <c>COLLISION_GROUP_PLAYER_MOVEMENT</c>, past himself. A player stops none of
+    /// it: <c>C_TFPlayer::ShouldCollide</c> asks that mask for his team's contents.
+    /// </summary>
+    /// <param name="host">The host's entity list.</param>
+    /// <param name="level">The map.</param>
+    /// <param name="kart">The player in the kart.</param>
+    /// <returns>`tr.plane.normal` where `tr.DidHit()`, zero for a start inside something solid; null for nothing met.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static Vector3? GroundUnder(ClientEntityList host, MapLevel level, ClientEntity kart)
+    {
+        ArgumentNullException.ThrowIfNull(kart);
+
+        Vector3 origin = Position(kart.AbsOrigin);
+        return At(host, level, RecorderInputs.From(kart, host, items: null))
+            .Trace(origin, origin - new Vector3(0f, 0f, 64f), Vector3.Zero, Vector3.Zero, BspLeafTree.MaskSolid) is { } met &&
+            (met.Fraction < 1f || met.StartSolid || met.AllSolid)
+                ? new Vector3(met.Normal.X, met.Normal.Y, met.Normal.Z)
+                : null;
+    }
+
     private static Vector3 Position((float X, float Y, float Z) value) => new(value.X, value.Y, value.Z);
 
     /// <summary>The buildings, by server class.</summary>

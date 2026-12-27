@@ -1661,6 +1661,8 @@ public sealed partial class ViewerPresenter : IDisposable
 
                     FlameTrace = host => _loaded?.Shots is { } shots ? FlameTraces.Through(shots, host) : null,
 
+                    KartGround = (list, kart) => _loaded?.Level is { } ground ? Scene.Prediction.MovementWorld.GroundUnder(list, ground, kart) : null,
+
                     // The taunt camera (B1042): what stops it, a taunt item's own distances, and the HUD compasses that step it again.
                     CameraTrace = host => _loaded?.Level is { } around ? FlameTraces.ForCamera(around, host) : null,
                     ItemTauntCamera = definition => _game?.Weapons.Items?.TauntCamera(definition) ?? default,

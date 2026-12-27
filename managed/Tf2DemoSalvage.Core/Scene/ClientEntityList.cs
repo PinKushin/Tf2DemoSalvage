@@ -836,15 +836,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>
     /// `CTFPlayerShared::OnDataChanged`'s stun half (`tf_player_shared.cpp:1440-1450`): when the parity moved, the fade and
     /// the end are stamped from this curtime, a control stun's end 1.5 s later (`CONTROL_STUN_ANIM_TIME`,
-    /// `tf_player_shared.h:202`) while its animation has not begun, and `UpdateLegacyStunSystem` mirrors the networked amount
-    /// and flags into the active stun (`:7458-7463`).
+    /// `tf_player_shared.h:202`) while its animation has not begun (`m_iStunAnimState == STUN_ANIM_NONE`), and
+    /// `UpdateLegacyStunSystem` mirrors the networked amount and flags into the active stun (`:7458-7463`).
     /// </summary>
     /// <param name="player">The player updated.</param>
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
-    /// <remarks>
-    /// ponytail: `m_iStunAnimState` is taken as `STUN_ANIM_NONE`. The animation state machine that moves it, and that
-    /// rewrites the end as the stun animation finishes (`tf_playeranimstate.cpp:673-716`), is not ported (B961).
-    /// </remarks>
     internal static void StunDataChanged(ClientEntity player, float curtime)
     {
         // Unsent is the zeroed entity's 0.
@@ -853,9 +849,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return;
         }
 
-        // `m_flStunFade`, read only by the stun animation (`tf_playeranimstate.cpp:693`), which is not ported.
-        float fade = curtime + (player.MovementStunTime ?? 0f);
-        float end = fade + (IsControlStunned(player, player.Conditions) ? ControlStunAnimTime : 0f);
+        player.StunFade = curtime + (player.MovementStunTime ?? 0f);
+        bool animates = player.StunAnim == StunAnimState.None && IsControlStunned(player, player.Conditions);
+        float end = player.StunFade + (animates ? ControlStunAnimTime : 0f);
         player.ActiveStun = (end, player.MovementStunAmount ?? 0, player.StunFlags);
     }
 
@@ -875,6 +871,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         PlayerConditions now = landed;
         bool local = player.Index == LocalPlayer;
         WeaponConditions(player, was, landed, curtime);
+        if (was.Has(PlayerConditions.HalloweenKart) && !landed.Has(PlayerConditions.HalloweenKart))
+        {
+            player.AnimState?.ResetTilt();
+        }
+
         if (was.Has(PlayerConditions.Disguised) != landed.Has(PlayerConditions.Disguised))
         {
             // `SetBodygroupsDirty()` (`c_tf_player.cpp:4591-4597`).
@@ -923,7 +924,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         player.ConditionParticles ??= new ConditionParticles();
-        player.ConditionParticles.DataChanged(this, player, was, landed, now, disguise != player.SharedDisguise, curtime);
+        player.ConditionParticles.DataChanged(this, player, was, landed, now, disguise != player.SharedDisguise);
 
         Shields.DataChanged(this, player, was, now, disguise != player.SharedDisguise);
 
@@ -942,8 +943,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>
-    /// `C_TFPlayer::UpdateTauntItem` (`c_tf_player.cpp:4899-4926`) with `ParseSharedTauntDataFromEconItemView`'s turn
-    /// acceleration (`tf_player_shared.cpp:13176-13181`), the one value the anim state reads: a view `Init` from
+    /// `C_TFPlayer::UpdateTauntItem` (`c_tf_player.cpp:4899-4926`) with `ParseSharedTauntDataFromEconItemView`'s move and turn
+    /// acceleration times (`tf_player_shared.cpp:13168-13181`), the two values the anim state reads: a view `Init` from
     /// `m_iTauntItemDefIndex` while `m_nActiveTauntSlot` is `LOADOUT_POSITION_INVALID`, an absent attribute reading 0. A
     /// loadout slot names the GC inventory's item, which no demo carries, and an invalidated view parses nothing: both keep
     /// the previous value, as a view left as it was re-parses to the same one.
@@ -953,8 +954,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         if (ParsedTauntItem(player) is { } item)
         {
-            int raw = ItemDefinitionAttribute?.Invoke(item, "taunt turn acceleration time") ?? 0;
-            player.TauntTurnAccelerationTime = BitConverter.Int32BitsToSingle(raw);
+            player.TauntMoveAccelerationTime = Attribute("taunt move acceleration time");
+            player.TauntTurnAccelerationTime = Attribute("taunt turn acceleration time");
+
+            float Attribute(string name) => BitConverter.Int32BitsToSingle(ItemDefinitionAttribute?.Invoke(item, name) ?? 0);
         }
     }
 
@@ -971,6 +974,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>A taunt item's `camera_dist` and `camera_dist_up` (`tf_item_schema.cpp:860-867`), each 0 where it names none; null for no items.</summary>
     public Func<int, (float Back, float Up)>? ItemTauntCamera { get; init; }
+
+    /// <summary>
+    /// The normal of what stands within 64 units under a player in a kart (`tf_playeranimstate.cpp:447-453`): `MASK_SOLID`,
+    /// `COLLISION_GROUP_PLAYER_MOVEMENT`, past himself. A null answer for nothing met, and null for no map (B899).
+    /// </summary>
+    public Func<ClientEntityList, ClientEntity, System.Numerics.Vector3?>? KartGround { get; init; }
 
     /// <summary>What the taunt camera is kept out of on a host (B1042): asked only in a frame whose camera is out. Null for no map.</summary>
     public Func<DemoHost, TauntCameraTrace?>? CameraTrace { get; init; }
@@ -1816,6 +1825,19 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                     local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
                 }
 
+                // `SetTauntYaw` (`tf_player_shared.cpp:13201-13209`), whose `SetLocalAngles` the pass's end writes over, and
+                // `Vehicle_LeanAccel`: what the move left the anim state, a command run again among them (B899).
+                if (command.TauntYaw is { } tauntYaw)
+                {
+                    local.PrevTauntYaw = local.TauntYaw;
+                    local.TauntYaw = tauntYaw;
+                }
+
+                if (command.VehicleLeanAccel is { } lean)
+                {
+                    local.AnimState?.VehicleLeanAccel(lean, command.Paused ? 0f : IntervalPerTick);
+                }
+
                 // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its
                 // effects only the first time it is predicted (`:1208`, `:1632`, `:1675`).
                 bool first = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
@@ -2336,7 +2358,14 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             {
                 AnimStateFrame? frame = entities is not null &&
                     ClientReads.PlayerBodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
-                        ? new AnimStateFrame(body, Gestures, clock.CurTime, tick, TranslateActivity, WeaponPoseParameters)
+                        ? new AnimStateFrame(
+                            body,
+                            Gestures,
+                            clock.CurTime,
+                            tick,
+                            TranslateActivity,
+                            WeaponPoseParameters,
+                            entity.Conditions.Has(PlayerConditions.HalloweenKart) ? KartGround?.Invoke(this, entity) : null)
                         : null;
                 (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);

@@ -76,6 +76,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<FlameTrace>k__BackingField",
         "<ItemTauntCamera>k__BackingField",
         "<CameraTrace>k__BackingField",
+        "<KartGround>k__BackingField",
         "<PaintedCalcViews>k__BackingField",
         "<ClientDecals>k__BackingField",
         "<ClientTempModels>k__BackingField",
