@@ -1428,7 +1428,6 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 - **Weapons and effects (beta.74), open:**
   the recorder's own shots are missing for the weapons the viewer does not predict yet, such as the Force-A-Nature (B947);
   smoke, fire and water effects end in a hard edge where they touch the ground, a wall or water, where TF2 fades them (B781);
-  a fired rocket's smoke starts nearer and sooner than in TF2, and so looks bigger (B1080);
   a taunt's prop, a broken Ullapool Caber and an item's other style are drawn as the plain weapon (B957).
 - **Sound, open:**
   after a jump, the map's hums take the echo of the room you land in, where playing there keeps that of the room they began in; in the recorder's own eyes this is right (B1051);
