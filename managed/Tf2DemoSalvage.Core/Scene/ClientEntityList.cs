@@ -2356,6 +2356,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             if (entity.AnimState is { } animState)
             {
+                System.Numerics.Vector3? ground = entity.Conditions.Has(PlayerConditions.HalloweenKart) ? KartGround?.Invoke(this, entity) : null;
                 AnimStateFrame? frame = entities is not null &&
                     ClientReads.PlayerBodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
                         ? new AnimStateFrame(
@@ -2365,7 +2366,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                             tick,
                             TranslateActivity,
                             WeaponPoseParameters,
-                            entity.Conditions.Has(PlayerConditions.HalloweenKart) ? KartGround?.Invoke(this, entity) : null)
+                            ground)
                         : null;
                 (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);
