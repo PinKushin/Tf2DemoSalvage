@@ -258,4 +258,9 @@ taunt's prop, the bubble wand and the broken Caber with it, and every test of it
 put its answer on top, so none of those was ever drawn. The rule in the scene is gone, and `WeaponPropModels` in the sections above
 with it.
 
-*Evidence class: read from published source and from this project's own code. The change is not yet compiled or seen.*
+Taking the scene's rule away showed what it had hidden. The engine looks a weapon's model up in the demo's own list, and today's item list names
+files a server of 2013 never put there, so the engine's own answer is no gun at all in most hands of an old demo. The scene had drawn them by name
+without anyone deciding to. The viewer still does, now on purpose and written down (`docs/ABOVE-VALVE.md`), and an item that is gone from today's
+list altogether is drawn from the model its server sent.
+
+*Evidence class: read from published source and from this project's own code; tested on made demos. What was compared by eye is in RISKS B957.*

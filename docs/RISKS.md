@@ -51469,6 +51469,12 @@ no demo says when a spark came; the times are the engine's ranges. *Seen* beside
 arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
 recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
+## B1090 — a demoman's upper body stands wrong and his head is not seen in the taunt Oblooterated (2026-12-27) — OPEN
+
+*Measured*, `tf2-2026-pub-pov-cheater` ticks 6016 and 6032 through the recorder's eyes, entity 3, `m_iTauntItemDefIndex` 1120: TF2's demoman stoops and drinks; ours has the same
+legs, an upright trunk whose neck and head bend out of sight, and his bottle at the hip in both pictures. Released beta.74 and beta.75 draw the same, so it is older than either. The cause is not known.
+Pictures: `F:/movie-try/b957/taunt-pairs.png`, `taunt-releases.png`.
+
 ## B1085 — on GitHub's machine a posted move, resize or menu command does not always begin Windows' loop (2026-12-27) — OPEN
 
 *Seen* in both of GitHub's runs of beta.75's `ModalFramesUiTests`: "the loop never began", for the move and the menu at `8cfe9f3d1`, for the move and the resize at `d615ad2f7`. Everything here passes on the owner's machine, and on GitHub's
@@ -53048,7 +53054,7 @@ skips; reverted (the lead, Fable). Tested by `RunFrame_ANetTickAheadWithoutASlam
 *Not tested*: that each `DemoHost` call hands `TickCount` on, rather than another tick. *Not ported*: `Untouch` (`:1643`) and
 `RemoveStalePredictedEntities` (`:1778`) in that window; *not checked*: whether the host runs either anywhere.
 
-## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — OPEN
+## B957 — the view chooses a weapon's model apart from the build, without its team or style (2026-12-17) — FIXED (branch `fix/b957-weapon-models`)
 
 **Read** (this project; Fable, D294 reviews 5-6): two code paths choose a TF weapon's model. The build's is the client's
 pointer as `C_TFWeaponBase::ValidateModelIndex` sets it, through `TfWeaponModels` (Core) and the shared resolver
@@ -53067,7 +53073,7 @@ D294 review 5): a weapon with an item driven through `MomentScene` and the model
 every D294 test hands `OnNewModel` its path directly (D246: before group G merges). *Not checked*: how often a demo hits a styled or team-model
 weapon, and whether the view's other substitutions (vision, `ValidatedProps`) also duplicate the build.
 
-**2026-12-27, `fix/b957-weapon-models`: one builder, the host's.** Stays open until the list at the end is done.
+**2026-12-27, `fix/b957-weapon-models`: one builder, the host's.**
 
 *What TF2 does* (all *read*, published source; TF2's own functions).
 
@@ -53129,7 +53135,14 @@ that time (`ClientEntity.FirstPersonWorldModel`), and a prop takes it.
 - An unindexed weapon that is put away is a hidden prop and no view is handed it. `HiddenProp_AWeaponPutAway_IsItAndNoViewIsHandedIt`.
 - *Left:* a weapon drawn by its unindexed name has no model in the host, so nothing of its own moves: a minigun's barrel does not turn.
 
-*To check, by building, by a test or by a picture.*
+*Beside TF2 (2026-12-27, -vulkan).*
+- *Measured*, `demostf-pass_sanctum_a2a-1491285` tick 8752: the Caber of entity 7 is broken in TF2 and here.
+- *Measured*, `tf2-2026-pub-pov-cheater` ticks 6016 and 6032: a demoman in taunt 1120, picked from loadout slot 11, keeps his bottle in TF2 and here. The demo names
+  the item, but `UpdateTauntItem` asks the player's inventory for a slot (`c_tf_player.cpp:4898-4931`), which playback has not got. So a taunt's prop is seen only where the
+  slot is -1, and no recording found so far has one: `stand-ins --play` over six recordings lists every taunt with its slot. His pose is another matter, B1090.
+- *Not seen beside TF2:* a taunt's prop, the recorder's weapon from the free camera, a disguised enemy spy, and that TF2 leaves an unindexed weapon undrawn.
+
+*What was to check, as listed before the first build; done but for item 6's rest above and item 7, which goes with the release's own measurement.*
 1. That it builds without a warning, and the whole suite. New or changed: `PropsAt_AWeaponHeldInFirstPerson_IsItsWorldModel`,
    `Build_AnOwnerTauntingAMiscItem_SetsItsPropOnlyOnceTheViewHasIt`, `Collect_APlayersTauntItem_IsListedWithHisClass`,
    `Build_AHeldWeaponWhoseItemNamesAnotherModel_DrawsTheHosts`, `For_AHolderOfAStyledWeapon_IsHisTeamsModelOfTheStyle`,

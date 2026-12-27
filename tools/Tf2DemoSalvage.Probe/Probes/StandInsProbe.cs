@@ -19,7 +19,8 @@ public sealed class StandInsProbe : IProbe
     public string Name => "stand-ins";
 
     /// <inheritdoc/>
-    public string Summary => "taunt props and Cabers a demo's players hold in a weapon's place: stand-ins <demo> [demo ...]";
+    public string Summary =>
+        "taunt props and Cabers a demo's players hold in a weapon's place; with --play, each such moment and what is drawn: stand-ins [--play] <demo> [demo ...]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -31,6 +32,11 @@ public sealed class StandInsProbe : IProbe
 
         foreach (string fragment in arguments)
         {
+            if (fragment == Play)
+            {
+                continue;
+            }
+
             if (DemoCorpus.Find(fragment, output) is not { } path)
             {
                 output.WriteLine($"No demo named '{fragment}'.");
@@ -49,6 +55,52 @@ public sealed class StandInsProbe : IProbe
             foreach (string prop in props)
             {
                 output.WriteLine($"   {prop}");
+            }
+
+            if (arguments.Contains(Play))
+            {
+                Moments(output, ProbeInstall.Play(File.ReadAllBytes(path), game));
+            }
+        }
+    }
+
+    private const string Play = "--play";
+
+    /// <summary>Every change of a taunting player's weapon, or of a held Caber: what the host holds and what a view is handed.</summary>
+    private static void Moments(TextWriter output, PlayedDemo played)
+    {
+        const int Stride = 5;
+        Dictionary<int, string> last = [];
+        List<SceneProp> props = [];
+
+        for (int tick = played.FirstTick; tick <= played.LastTick; tick += Stride)
+        {
+            if (played.At(tick).Entities is not { } list)
+            {
+                continue;
+            }
+
+            props.Clear();
+            played.PropsAt(tick, props);
+
+            foreach (ClientEntity player in list.All.Where(static entity => entity is { IsPlayer: true, IsDormant: false }))
+            {
+                ClientEntity? weapon = player.ActiveWeapon is { } held ? list.Get(held) : null;
+                bool taunts = player.Conditions.Has(PlayerConditions.Taunting);
+                if (!taunts && weapon?.ClassName != "CTFStickBomb")
+                {
+                    last.Remove(player.Index);
+                    continue;
+                }
+
+                string drawn = props.Where(prop => prop.EntityIndex == weapon?.Index).Select(static prop => prop.ModelPath).FirstOrDefault() ?? "not drawn";
+                string said = $"player {player.Index} class {player.PlayerClass} taunts {taunts} index {player.TauntIndex} slot {player.ActiveTauntSlot} "
+                    + $"item {player.TauntItemDefIndex}, {weapon?.ClassName} {weapon?.Index} holds '{weapon?.ModelPath}', handed '{drawn}'";
+                if (last.GetValueOrDefault(player.Index) != said)
+                {
+                    output.WriteLine($"   {tick}: {said}");
+                    last[player.Index] = said;
+                }
             }
         }
     }
