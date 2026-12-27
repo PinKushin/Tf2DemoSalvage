@@ -597,8 +597,8 @@ public sealed class SettingsPresenter
             setFullbright(_settings.Fullbright);
         }
 
-        // `r_3dsky`, `cl_detaildist` and `cl_detailfade`: a config's `r_3dsky 0` or `cl_detaildist 0` (which
-        // `tf/cfg/low.cfg` ships: no grass) is otherwise dropped under the device's Valve default (see the table).
+        // `r_3dsky`: a config's 0 is otherwise dropped under the device's Valve default (see the table). `cl_detaildist` and `cl_detailfade` too, for a
+        // device made while a demo is open; a level start sets them over (`LevelInit`).
         Hand(device, ViewerSettings.ThreeDimensionalSkyCommand);
         Hand(device, ViewerSettings.DetailDistanceCommand);
         Hand(device, ViewerSettings.DetailFadeCommand);
@@ -617,14 +617,14 @@ public sealed class SettingsPresenter
     /// </summary>
     /// <remarks>
     /// **Each is handed over at creation for the reason `mat_phong` is**: the device defaults it to Valve's value, so a
-    /// config's `r_3dsky 0` or `cl_detaildist 0` (which `tf/cfg/low.cfg` ships: no grass) would be silently dropped — the
+    /// config's `r_3dsky 0` would be silently dropped — the
     /// null-object shape in `docs/memory/logs-are-the-debugger.md#a-null-object-default-hides-a-missed-wiring`. **And each
     /// is the switch when set later**, because the engine reads it at its use: `r_lightmap_bicubic` in the shader's dynamic
     /// combo (`lightmappedgeneric_dx9_helper.cpp:932`), `mat_disable_bloom` and `mat_force_tonemap_scale` in the
     /// post-process pass (`viewpostprocess.cpp:1435`, `:1136`), `cl_drawmonitors` and `r_3dsky` in the view
     /// (`viewrender.cpp:2075`, `:4845-4849`), `cl_drawhud` each frame (`clientmode_shared.cpp:620-622`), `cl_detaildist` and
-    /// `cl_detailfade` in the detail props' frame (`detailobjectsystem.cpp:2057-2060`, `:2821-2822`; their level-load
-    /// rewrite is B800). `r_shader_srgb`'s read point (`shaderapidx9.dll`) is not read; it is taken as read at use like the
+    /// `cl_detailfade` in the detail props' frame (`detailobjectsystem.cpp:2057-2060`, `:2821-2822`; each level
+    /// start sets both, <see cref="LevelInit"/>). `r_shader_srgb`'s read point (`shaderapidx9.dll`) is not read; it is taken as read at use like the
     /// rest (interpolated). Not here: `mat_vsync` and `mat_queue_mode`, which a device takes at its creation (their read
     /// points are in the closed material system, not read).
     /// </remarks>
@@ -660,6 +660,29 @@ public sealed class SettingsPresenter
         }
 
         return true;
+    }
+
+    /// <summary>`CDetailObjectSystem::LevelInitPostEntity`: every level starts at Valve's `cl_detaildist` and `cl_detailfade`, or a map's smaller ones (B800).</summary>
+    /// <param name="entities">The level's entities, for its `env_detail_controller`.</param>
+    /// <remarks>
+    /// The engine sets the two ConVars themselves to the pair its `Init` captured (`detailobjectsystem.cpp:370-371`, `:1524-1534`), and it captured them **before any config
+    /// ran**: `Host_Init` starts the client DLL and only then queues `exec valve.rc` (`engine.dll` `0x1801a5cf5`, `0x1801a5e4a`). So a config's `cl_detaildist`, `ultra.cfg`'s
+    /// 8592 or `low.cfg`'s 0, counts for no level; one typed, bound or executed while a demo is open counts until the next, above a map's own cap too. As with
+    /// every set at run time, nothing is saved.
+    /// </remarks>
+    internal void LevelInit(IReadOnlyList<Content.Bsp.BspEntity> entities)
+    {
+        (float distance, float fade) = DetailFade.ForLevel(
+            ViewerSettings.DefaultDetailDistance, ViewerSettings.DefaultDetailFade, Content.Bsp.BspEntities.DetailController(entities));
+
+        Start(ViewerSettings.DetailDistanceCommand, distance);
+        Start(ViewerSettings.DetailFadeCommand, fade);
+
+        void Start(string name, float value)
+        {
+            SetConVar(name, value.ToString(CultureInfo.InvariantCulture));
+            ApplyLive(name);
+        }
     }
 
     /// <summary>The device is going away: no later set reaches it.</summary>

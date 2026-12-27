@@ -263,8 +263,9 @@ and `CTRL+w` do not.
 `r_3dsky`, `cl_detaildist` and `cl_detailfade` take effect the moment they are set, from your config, the console, an
 exec'd cfg or a key, as do `r_lightmap_bicubic`, `mat_disable_bloom`, `r_shader_srgb`, `cl_drawmonitors`,
 `mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
-A live `cl_detaildist` or `cl_detailfade` stays under a map's own detail cap and lasts until the next level load, where
-TF2's overrides the cap and reverts at the next level (B800).
+`cl_detaildist` and `cl_detailfade`, how far grass is drawn, start at 1200 and 400 with every demo, as in TF2 with every map:
+a value in your `autoexec.cfg` is overwritten there too. One you type, bind to a key or `exec` while a demo is open lasts
+until you open the next.
 
 Sound settings are read from your TF2 config, or from `settings.cfg`, or for one run from the command line
 (`tf2demoview <demo> +cl_voice_filter bob`). `snd_surround_speakers` defaults to `-1`, TF2's headphone panning; `2`

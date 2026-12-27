@@ -1339,7 +1339,8 @@ run Tf2DemoSalvage.Audio.Tests    audio    1129
 # arrives, and must not give up when nobody asked for a capture. One of the four replaced an
 # assertion that had the defect written down as an expectation.
 # 2996 -> 2997 on 2026-12-27: a first frame with a switched lamp on rebuilds the one face it lights (B514).
-run Tf2DemoSalvage.Presentation.Tests presentation 3016
+# 3016 -> 3018 on 2026-12-27: each demo starts at Valve's cl_detaildist, in the settings and through the presenter (B800).
+run Tf2DemoSalvage.Presentation.Tests presentation 3018
 # Raised from 606 on 2026-08-21: OverlayLumpConformanceTests adds five (the overlay lump's packed
 # field, each constant compared against Valve's own #define) and OverlayRenderOrderProbe one.
 # 613: SoundFormatProbe, [Explicit], which measured the shipped audio formats before a decoder existed.

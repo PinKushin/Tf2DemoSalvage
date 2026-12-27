@@ -329,6 +329,40 @@ public sealed class SettingsPresenterTests
         (settings.ApplyLive("r_3dsky"), settings.ApplyLive("mat_phong"), device.Set.Count - handed).ShouldBe((true, false, 1));
     }
 
+    /// <summary>
+    /// **B800: every level starts at 1200 and 400, whatever a config said**, and a value set while it is up stands until the next one starts.
+    /// </summary>
+    /// <remarks>
+    /// `CDetailObjectSystem::LevelInitPostEntity` sets both ConVars (`detailobjectsystem.cpp:1524-1534`) to what `Init` captured, and `Host_Init` runs that before `exec valve.rc`
+    /// (`engine.dll` `0x1801a5cf5`, `0x1801a5e4a`). A map's `env_detail_controller` can only lower them, and a set after that goes above it.
+    /// </remarks>
+    [Test]
+    public void LevelInit_AfterAConfigAndAfterALiveSet_StartsEachLevelAtValvesDistances()
+    {
+        (SettingsPresenter settings, _) = Owner(new ViewerSettings { DetailDistance = 8592f, DetailFade = 250f });
+        FakeViewerDevice device = new();
+        settings.ApplyOver(device, static () => { }, static _ => { });
+        device.Set.ShouldContain("DetailDistance 8592", "the control: the config's value was on the device");
+        int before = device.Set.Count;
+
+        settings.LevelInit([]);
+
+        device.Set.Skip(before).ShouldBe(["DetailDistance 1200", "DetailFadeWidth 400"]);
+        settings.Current.ConVarText("cl_detaildist").ShouldBe("1200", "and the console reads it back");
+
+        settings.SetConVar("cl_detaildist", "5000");
+        settings.ApplyLive("cl_detaildist");
+        settings.Current.DetailDistance.ShouldBe(5000f);
+
+        settings.LevelInit(Content.Bsp.BspEntities.Parse("{\n\"classname\" \"env_detail_controller\"\n\"fademindist\" \"100\"\n\"fademaxdist\" \"300\"\n}"u8.ToArray()));
+        (settings.Current.DetailDistance, settings.Current.DetailFade).ShouldBe((300f, 100f), "the map's own, which are smaller");
+
+        settings.SetConVar("cl_detaildist", "2000");
+        settings.ApplyLive("cl_detaildist");
+        device.Set[^1].ShouldBe("DetailDistance 2000", "a live set goes above the map's");
+        File.Exists(File_).ShouldBeFalse("nothing is saved");
+    }
+
     [Test]
     public void ApplyTo_WithReflectionsOnAndNormalLighting_LeavesTheMenuAlone()
     {

@@ -4,6 +4,7 @@
 
 - **A rocket the recorder fires no longer starts with an orange cloud over half the screen (B1080).** An effect was drawn one picture too early, before its first particles had taken their size. TF2 does not draw that picture, and now the viewer does not either, for effects in the world and on the weapon in hand.
 - **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. It follows TF2's published source, and nobody has listened to it beside TF2 yet.
+- **Grass ends where TF2 ends it (B800).** Every demo starts with `cl_detaildist` at 1200, as every map does in TF2, whatever your `autoexec.cfg` says: TF2 puts its own value back when a map starts, so a line like mastercomfig's 8592 or 0 never counted there. The viewer took it, and drew grass and flowers far across the map where TF2 has none. A value you type, bind to a key or `exec` while a demo is open works as before, until you open the next one.
 
 ## Changes in 0.1.0-beta.75
 

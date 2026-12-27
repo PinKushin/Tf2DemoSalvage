@@ -1258,6 +1258,29 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <summary>B800: opening a demo is a level start, which puts `cl_detaildist` back; its map read again after a lost device is not.</summary>
+    [Test]
+    public void LoadDemo_WithADetailDistanceFromAConfigOrSetLive_StartsAtValvesAndAReloadKeepsTheLiveOne()
+    {
+        WriteMap();
+        SettingsPresenter settings = new(
+            NullLoggerFactory.Instance, new ViewerSettings { DetailDistance = 8592f }, Path.Combine(_folder, "settings.cfg"));
+        (ViewerPresenter loader, _, _) = Loader(settings);
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("first")).Loaded.ShouldBeTrue();
+            settings.Current.DetailDistance.ShouldBe(1200f, "the config's value counts for no level");
+
+            settings.SetConVar("cl_detaildist", "3000");
+            loader.LoadMap(Map);
+            settings.Current.DetailDistance.ShouldBe(3000f, "the same level, read again");
+
+            loader.LoadDemo(WriteDemo("second")).Loaded.ShouldBeTrue();
+            settings.Current.DetailDistance.ShouldBe(1200f);
+        }
+    }
+
     /// <remarks>
     /// **The reload after a lost world precaches the open demo again and keeps its schedule** (B814): the reload resets
     /// the packed models (level shutdown) and the sound cache's list (the map read), so it runs the demo's precache again,

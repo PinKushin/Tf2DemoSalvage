@@ -1804,6 +1804,9 @@ public sealed partial class ViewerPresenter : IDisposable
         // and reads it here.
         (bool haveMap, IReadOnlyList<string> mapSaid) = read ?? ReadDemoMap(_demo.MapName);
 
+        // Here, once a demo and on the UI thread, not at the map's read: a reload after a lost device is no level start (B800).
+        _settingsOwner.LevelInit(_loaded?.Level.Entities ?? []);
+
         // The walk ahead (D284), so a jump past what has played lands from a snapshot near it rather than replaying up to
         // it on this thread. A failure is logged; a jump then lands from the snapshots it made, else replays here.
         // **After the map read** (D283 group G, step (C)): the walk's host traces each shot against the level as it fires

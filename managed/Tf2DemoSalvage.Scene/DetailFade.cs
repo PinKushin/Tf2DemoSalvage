@@ -62,8 +62,8 @@ public readonly record struct DetailFade(
     }
 
     /// <summary>What the two detail cvars become when a level loads.</summary>
-    /// <param name="distance">The config's <c>cl_detaildist</c>, captured before any map loaded.</param>
-    /// <param name="fade">The config's <c>cl_detailfade</c>, captured with it.</param>
+    /// <param name="distance">The captured <c>cl_detaildist</c>: Valve's 1200, since no config has run by then (B800).</param>
+    /// <param name="fade">The captured <c>cl_detailfade</c>, 400 likewise.</param>
     /// <param name="controller">
     /// The map's <c>env_detail_controller</c> — its <c>fademindist</c> and <c>fademaxdist</c> — or
     /// null when the map carries none.
@@ -88,10 +88,8 @@ public readonly record struct DetailFade(
     /// </code>
     ///
     /// **`MIN` runs one way only.** A map can cut a player's detail distance and can never raise
-    /// it, so a mapper cannot force grass onto a machine whose owner set `cl_detaildist 0`. The
-    /// pair it is taken against is captured once in `Init()` (`detailobjectsystem.cpp:370`) —
-    /// before any map loads — which is what makes a config value survive a map that overrode it and
-    /// what the <c>else</c> branch above restores.
+    /// it above Valve's default. The pair it is taken against is captured once in `Init()`
+    /// (`detailobjectsystem.cpp:370`), before any config runs, and is what the <c>else</c> branch above restores.
     ///
     /// **`fademindist` becomes a WIDTH, and that is Valve's rather than a transcription slip.** A
     /// mapper reads the key as "the distance at which fading begins"; it is assigned to

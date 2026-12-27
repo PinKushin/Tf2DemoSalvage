@@ -5289,8 +5289,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// a map's grass and its grass models disagree about where the viewer is.
     ///
     /// **The instances are built here rather than in the scene** for the same reason the sprites
-    /// are: the fade is <see cref="LiveDetailFade"/>, which is the config's value after the map's
-    /// `env_detail_controller` has had its say, and that pair lives on this side.
+    /// are: the fade is <see cref="LiveDetailFade"/>, and that pair lives on this side.
     /// </remarks>
     private void RebuildDetailModels(DetailBuild build, (float X, float Y, float Z) eye, DetailFade fade, bool report)
     {
@@ -5416,27 +5415,18 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <c>ConVar cl_detaildist( "cl_detaildist", "1200", 0, "Distance at which detail props are no
     /// longer visible" );</c> — `detailobjectsystem.cpp:52`.
     ///
-    /// **Settable, because it is a default and not a constant**
-    /// (`docs/memory/a-default-is-not-a-constant.md`). The game's own quality configs move it a
-    /// long way: `tf/cfg/low.cfg` sets **0**, which draws no detail props at all, and
-    /// `tf/cfg/ultra.cfg` sets **8592**. A user pasting either in must get what TF2 gives them,
-    /// which is D69.
+    /// **The value in force**, as the engine's frame reads the ConVar: each level start sets it and a set after that stands until the next
+    /// (`SettingsPresenter.LevelInit`, B800).
     ///
     /// **Zero is a real value here**, not a disabled state to guard against: `DetailFade.For`
     /// reaches "draw nothing" through Valve's own arithmetic rather than through a special case.
-    ///
-    /// **This is the CONFIG's value and not necessarily the one in force**, because a map may cut
-    /// it — see <see cref="LiveDetailFade"/>. It is the engine's `m_flDefaultFadeEnd`, captured in
-    /// `CDetailObjectSystem::Init` (`detailobjectsystem.cpp:371`) before any map loads, which is
-    /// what lets a config value survive a map that overrode it.
     /// </remarks>
     public float DetailDistance { get; set { Lock(); field = value; } } = 1200f;
 
     /// <summary><c>cl_detailfade</c> — how wide the band they fade across is.</summary>
     /// <remarks>
     /// <c>ConVar cl_detailfade( "cl_detailfade", "400", 0, "Distance across which detail props fade
-    /// in" );</c> — `detailobjectsystem.cpp:53`. The engine's `m_flDefaultFadeStart`; the same
-    /// distinction <see cref="DetailDistance"/> draws applies.
+    /// in" );</c> — `detailobjectsystem.cpp:53`. In force as <see cref="DetailDistance"/> is.
     /// </remarks>
     public float DetailFadeWidth { get; set { Lock(); field = value; } } = 400f;
 
@@ -5451,18 +5441,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <remarks>Handed to the world at the draw (<see cref="DrawFrame"/>), beside <see cref="ProxySeconds"/>.</remarks>
     public double ShaderSeconds { get; set { Lock(); field = value; } }
 
-    /// <summary>The two distances actually in force, after the loaded map has had its say.</summary>
-    /// <remarks>
-    /// **`CDetailObjectSystem::LevelInitPostEntity` (`detailobjectsystem.cpp:1524`) writes the
-    /// cvars themselves**; here the config pair is kept and the map's `MIN` is applied on the way
-    /// out, which reaches the same numbers without a map load being able to destroy what the
-    /// config said. `DetailFade.ForLevel` holds the branch and its citation.
-    ///
-    /// **Read by everything that draws or reports**, including the rebuild key — so a map with a
-    /// controller rebuilds its sprites at the map's distance rather than at the config's.
-    /// </remarks>
-    internal (float Distance, float Fade) LiveDetailFade =>
-        DetailFade.ForLevel(DetailDistance, DetailFadeWidth, _detailController);
+    /// <summary>The two distances in force, read by everything that draws or reports, the rebuild key included.</summary>
+    /// <remarks>A map's own smaller pair is already in them: the level start set them so (`SettingsPresenter.LevelInit`), and a later set goes above it, as in the engine (B800).</remarks>
+    internal (float Distance, float Fade) LiveDetailFade => (DetailDistance, DetailFadeWidth);
 
     /// <summary>Gives the device the map's visibility, or takes it away.</summary>
     /// <param name="culling">The map's culling, or null for a map that cannot be culled.</param>
