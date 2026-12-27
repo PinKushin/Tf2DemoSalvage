@@ -1958,6 +1958,21 @@ public sealed class ViewerSessionTests
         host.Waits.ShouldBeEmpty("nothing ended a burst before this one");
     }
 
+    /// <remarks>Inside a file dialog's own loop, which waits on more than the messages this one looks for (B1020). The test above is the control.</remarks>
+    [Test]
+    public void Idle_ForOneFrame_GivesTheThreadBackWithNoMessageWaiting()
+    {
+        using Rig rig = Build();
+        FakeIdleHost host = new();
+        host.Queue.Enqueue(null);
+        host.Queue.Enqueue(null);
+        host.Queue.Enqueue(0x0200);
+
+        rig.Session.Idle(host, oneFrame: true);
+
+        host.Looks.ShouldBe(1);
+    }
+
     [Test]
     public void Idle_WithoutFocusAndANoFocusSleepSet_SleepsThatLongBeforeEachFrame()
     {

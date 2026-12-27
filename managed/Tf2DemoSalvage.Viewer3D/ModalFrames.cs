@@ -7,6 +7,7 @@ namespace Tf2DemoSalvage.Viewer3D;
 /// <remarks>
 /// A window held by its title bar or its edge is moved in such a loop, its own menu (Alt+Space, or a right click on the title bar) and a file dialog run
 /// one. Without this the demo stands still in each. A timer draws there and nowhere else: beside the idle loop it would only be in its way.
+/// One frame a tick, about sixty a second, and the time between is the loop's own.
 /// </remarks>
 internal sealed class ModalFrames : IDisposable
 {
@@ -19,7 +20,7 @@ internal sealed class ModalFrames : IDisposable
 
     /// <summary>Watches a window for being moved, and for its menu.</summary>
     /// <param name="window">The window.</param>
-    /// <param name="draw">Draws until a message waits, as the idle loop does.</param>
+    /// <param name="draw">Draws one frame.</param>
     public ModalFrames(Form window, Action draw)
     {
         ArgumentNullException.ThrowIfNull(window);

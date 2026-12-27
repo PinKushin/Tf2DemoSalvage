@@ -44,7 +44,12 @@ public sealed partial class ViewerSession
     /// this one was the opposite — a timer invalidating the viewport, which queued paint messages
     /// faster than the pump could drain them and made the mouse sluggish over the transport bar.
     /// </remarks>
-    public void Idle(IIdleHost host)
+    /// <param name="host">The window's thread.</param>
+    /// <param name="oneFrame">
+    /// Back after one frame, a message or none: inside a loop of Windows' own. A file dialog waits on more than messages, for which this one does not
+    /// look, and with frames one after another it opened and closed in half a minute (B1020).
+    /// </param>
+    public void Idle(IIdleHost host, bool oneFrame = false)
     {
         ArgumentNullException.ThrowIfNull(host);
 
@@ -52,7 +57,7 @@ public sealed partial class ViewerSession
 
         try
         {
-            IdleLoop(host);
+            IdleLoop(host, oneFrame);
         }
         finally
         {
@@ -60,9 +65,10 @@ public sealed partial class ViewerSession
         }
     }
 
-    private void IdleLoop(IIdleHost host)
+    private void IdleLoop(IIdleHost host, bool oneFrame)
     {
         uint? waiting;
+        bool due;
 
         // A cross-thread caller (UI Automation, over COM) sends its next call right after our reply.
         // Serve it before drawing, or each call waits a whole frame.
@@ -107,7 +113,9 @@ public sealed partial class ViewerSession
             // system timer's tick, about 16 ms: a view turned meanwhile waits that long, and so does the landing.
             bool awaitsWalk = _presenter.Effects.AwaitsWalk;
 
-            if (_clock.IsDue(_settingsOwner.FrameRateLimit))
+            due = _clock.IsDue(_settingsOwner.FrameRateLimit);
+
+            if (due)
             {
                 // **Counted only when something was drawn.** RenderFrame declines during a map
                 // read, and counting those turned the per-second report into a measurement of how
@@ -145,9 +153,9 @@ public sealed partial class ViewerSession
             // Null, not zero: a WM_NULL is a message to yield to, see MessageQueue.Waiting.
             waiting = host.Waiting();
         }
-        while (waiting is null);
+        while (waiting is null && !(oneFrame && due));
 
-        _idleEndedBy = waiting.Value;
+        _idleEndedBy = waiting ?? 0;
         _frames.Yielded();
     }
 

@@ -537,7 +537,7 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
             // As the idle loop: not before there is a device, nor once it is going.
             if (_rendering)
             {
-                _session.Idle(this);
+                _session.Idle(this, oneFrame: true);
             }
         });
 
