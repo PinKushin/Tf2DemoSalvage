@@ -116,6 +116,16 @@ public sealed partial class EntityState
                 "m_clrRender", "m_nHorizontalSize", "m_nVerticalSize", "m_nMinDist", "m_nMaxDist", "m_nOuterMaxDist", "m_spawnflags",
                 "m_flGlowProxySize", "HDRColorScale", OriginProperty, AnglesProperty, ParentProperty,
             ],
+            [ClientFuncDust.Table] =
+            [
+                "m_Color", "m_SpawnRate", "m_flSizeMin", "m_flSizeMax", "m_SpeedMax", "m_LifetimeMin", "m_LifetimeMax", "m_DistMax",
+                "m_FallSpeed", "m_DustFlags", ModelIndexProperty,
+            ],
+            [ClientSmokeStack.Table] =
+            [
+                "m_SpreadSpeed", "m_Speed", "m_StartSize", "m_EndSize", "m_Rate", "m_JetLength", "m_bEmit", "m_flBaseSpread", "m_flTwist",
+                "m_flRollSpeed", "m_iMaterialModel", "m_vWind",
+            ],
             [ClientSniperDot.Table] = ["m_flChargeStartTime"],
             ["DT_Sprite"] = ["m_hAttachedToEntity", "m_nAttachment", "m_flScaleTime", "m_flBrightnessTime"],
             ["DT_RopeKeyframe"] =

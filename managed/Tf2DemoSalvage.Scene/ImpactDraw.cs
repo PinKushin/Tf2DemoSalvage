@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -110,6 +111,151 @@ public static class ImpactDraw
                 Quad(quad, materialAlpha(quad.Material), Corners(into, quad.Material));
             }
         }
+    }
+
+    [ThreadStatic]
+    private static List<(float Depth, int Mote)>? _depths;
+
+    /// <summary>A map's dust, `CDustEffect::RenderParticles` (`c_func_dust.cpp:44-86`) and `RenderParticle_Color255Size` (`particle_util.h:106-147`; B990).</summary>
+    /// <param name="dust">The volume.</param>
+    /// <param name="eye">The camera's position.</param>
+    /// <param name="forward">Its forward.</param>
+    /// <param name="right">Its right.</param>
+    /// <param name="up">Its up.</param>
+    /// <param name="materialAlpha">The material's own `$alpha`.</param>
+    /// <param name="into">The material's corners, added to.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>
+    /// <code>
+    /// alpha = FROZEN ? 1 : sin( 2π · life / die − π/2 ) · 0.5 + 0.5;   depth &lt;= m_DistMax:  alpha · ( 1 − depth / m_DistMax ) · m_Color.a
+    /// size  = SCALEMOTES ? m_flSize · depth : m_flSize;                under half a 255th: not drawn
+    /// </code>
+    /// **Farthest first**, which the engine's list only nears: it moves each a step a draw and sorts into 32 buckets on a draw in nine
+    /// (`particlemgr.cpp:335`, `particle_iterators.h:158-187`), by its client's own random numbers. *Interpolated*: the order that comes to.
+    /// </remarks>
+    public static void Dust(
+        ClientFuncDust dust, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha, List<DetailSpriteVertex> into)
+    {
+        ArgumentNullException.ThrowIfNull(dust);
+        ArgumentNullException.ThrowIfNull(into);
+
+        List<(float Depth, int Mote)> depths = _depths ??= [];
+        depths.Clear();
+
+        for (int each = 0; each < dust.Motes.Count; each++)
+        {
+            float depth = Vector3.Dot(dust.Motes[each].Position - eye, forward);
+
+            // One behind the eye passes the engine's test and is clipped.
+            if (depth > 0f && depth <= dust.DistMax)
+            {
+                depths.Add((depth, each));
+            }
+        }
+
+        FarthestFirst(depths);
+
+        float r = dust.Color.Red / 255f;
+        float g = dust.Color.Green / 255f;
+        float b = dust.Color.Blue / 255f;
+
+        foreach ((float depth, int each) in depths)
+        {
+            DustMote mote = dust.Motes[each];
+            float alpha = dust.Frozen ? 1f : (MathF.Sin((mote.Lifetime / mote.DieTime * MathF.PI * 2f) - (MathF.PI * 0.5f)) * 0.5f) + 0.5f;
+
+            alpha *= (1f - (depth / dust.DistMax)) * dust.Color.Alpha;
+
+            if (!(alpha >= 0.5f))
+            {
+                continue;
+            }
+
+            float size = dust.ScalesMotes ? mote.Size * depth : mote.Size;
+
+            Square(mote.Position, right * size, up * size, (r, g, b, MathF.Round(alpha) / 255f * materialAlpha), into);
+        }
+    }
+
+    /// <summary>A smoke stack's puffs, `C_SmokeStack::RenderParticles` (`c_smokestack.cpp:396-424`; B990).</summary>
+    /// <param name="stack">The stack.</param>
+    /// <param name="eye">The camera's position.</param>
+    /// <param name="forward">Its forward.</param>
+    /// <param name="right">Its right.</param>
+    /// <param name="up">Its up.</param>
+    /// <param name="materialAlpha">The material's own `$alpha`.</param>
+    /// <param name="into">The material's corners, added to.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>
+    /// <code>
+    /// t = lifetime · m_InvLifetime;   alpha = cos( 2π t − π ) · 0.5 + 0.5, squared past half its life, · m_clrRender.a;   size = lerp( start, end, t )
+    /// color = m_clrRender, with no light on it (CParticleSphereRenderer::RenderParticle, particlesphererenderer.h:155-190);   turned by m_flAngle
+    /// </code>
+    /// Farthest first, as <see cref="Dust"/>.
+    /// </remarks>
+    public static void Smoke(
+        ClientSmokeStack stack, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha, List<DetailSpriteVertex> into)
+    {
+        ArgumentNullException.ThrowIfNull(stack);
+        ArgumentNullException.ThrowIfNull(into);
+
+        List<(float Depth, int Mote)> depths = _depths ??= [];
+        depths.Clear();
+
+        for (int each = 0; each < stack.Puffs.Count; each++)
+        {
+            float depth = Vector3.Dot(stack.Puffs[each].Position - eye, forward);
+
+            if (depth > 0f)
+            {
+                depths.Add((depth, each));
+            }
+        }
+
+        FarthestFirst(depths);
+
+        foreach ((float _, int each) in depths)
+        {
+            SmokePuff puff = stack.Puffs[each];
+            float t = puff.Lifetime * stack.InverseLifetime;
+            float alpha = (MathF.Cos((t * MathF.PI * 2f) - MathF.PI) * 0.5f) + 0.5f;
+
+            alpha *= (t > 0.5f ? alpha : 1f) * stack.Color.Alpha;
+
+            if (!(alpha >= 0.5f))
+            {
+                continue;
+            }
+
+            float size = stack.Size.Start + ((stack.Size.End - stack.Size.Start) * t);
+            (float sa, float ca) = MathF.SinCos(float.DegreesToRadians(puff.Angle));
+
+            Square(
+                puff.Position,
+                ((right * ca) + (up * sa)) * size,
+                ((up * ca) - (right * sa)) * size,
+                (stack.Color.Red / 255f, stack.Color.Green / 255f, stack.Color.Blue / 255f, MathF.Round(alpha) / 255f * materialAlpha),
+                into);
+        }
+    }
+
+    private static void FarthestFirst(List<(float Depth, int Mote)> depths) =>
+        depths.Sort(static (left, other) =>
+            left.Depth.CompareTo(other.Depth) is not 0 and int farther ? -farther : left.Mote.CompareTo(other.Mote));
+
+    /// <summary>`RenderParticle_Color255Size` and its turned twin: a quad half <paramref name="across"/> and half <paramref name="along"/> each way.</summary>
+    private static void Square(
+        Vector3 centre, Vector3 across, Vector3 along, (float R, float G, float B, float A) color, List<DetailSpriteVertex> into)
+    {
+        DetailSpriteVertex c0 = Corner(centre - across - along, 0f, 1f);
+        DetailSpriteVertex c1 = Corner(centre - across + along, 0f, 0f);
+        DetailSpriteVertex c2 = Corner(centre + across + along, 1f, 0f);
+        DetailSpriteVertex c3 = Corner(centre + across - along, 1f, 1f);
+
+        into.AddRange((ReadOnlySpan<DetailSpriteVertex>)[c0, c1, c2, c0, c2, c3]);
+
+        DetailSpriteVertex Corner(Vector3 at, float u, float v) =>
+            new(at.X, at.Y, at.Z, u, v, color.R, color.G, color.B, color.A, u, v, 0f);
     }
 
     /// <summary>One particle, by its emitter's kind.</summary>

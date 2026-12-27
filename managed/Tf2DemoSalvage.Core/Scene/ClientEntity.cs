@@ -1083,6 +1083,12 @@ public sealed class ClientEntity
     /// <summary>A `C_LightGlow`'s overlay, set on creation; null for every other class (B988).</summary>
     public ClientLightGlow? LightGlow { get; internal set; }
 
+    /// <summary>A `C_Func_Dust`'s motes, set on creation; null for every other class (B990).</summary>
+    public ClientFuncDust? Dust { get; internal set; }
+
+    /// <summary>A `C_SmokeStack`'s smoke, set on creation; null for every other class (B990).</summary>
+    public ClientSmokeStack? SmokeStack { get; internal set; }
+
     /// <summary>A `CSniperDot`'s own fields, set on creation; null for every other class (B989).</summary>
     public ClientSniperDot? SniperDot { get; internal set; }
 

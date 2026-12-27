@@ -444,6 +444,22 @@ public sealed class ImpactParticles
         _impactEffects.Render(into, eye, forward, right, up, _alphaOf, sees, place, clientEffects, singletons);
         _sparkEffects.Render(into, eye, forward, right, up, _alphaOf, sees, place, clientEffects, singletons);
 
+        // A map's own dust and smoke (B990), the host's: dormant or not, as the effect is in the leaf system and not the entity.
+        if (_frame.Host?.Entities is { } entities)
+        {
+            foreach (ClientEntity entity in entities.All)
+            {
+                if (entity.Dust is { } dust)
+                {
+                    into.Add(dust, eye, forward, right, up, _alphaOf, sees, place);
+                }
+                else if (entity.SmokeStack is { } stack)
+                {
+                    into.Add(stack, eye, forward, right, up, _alphaOf, sees, place);
+                }
+            }
+        }
+
         if (clientEffects)
         {
             AddTracerLines(into, eye, forward, halfWidth);

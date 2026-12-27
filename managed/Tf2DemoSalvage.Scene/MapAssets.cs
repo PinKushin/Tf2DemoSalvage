@@ -2166,6 +2166,14 @@ public sealed class MapAssets
             }
 
             VmtMaterial? vmt = ReadVmt(name, pak, archives);
+
+            // A smoke stack's own shader, which nothing here is: left out, as its base texture is only what a card without pixel shaders
+            // drew (`particlesphere_dx9.cpp:67-80`; B990).
+            if (string.Equals(vmt?.Shader, "ParticleSphere", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             (IReadOnlyList<SheetSequence> frames, SpriteBlend how) = Sequences(vmt, pak, archives);
             float alpha = float.TryParse(
                 vmt?.Value("srgb?$alpha") ?? vmt?.Value("$alpha"),

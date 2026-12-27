@@ -240,6 +240,10 @@ public sealed class ClientEntityPackets(
                     : null;
 
                 entity.LightGlow = string.Equals(state.ClassName, ClientLightGlow.ClassName, StringComparison.Ordinal) ? new ClientLightGlow() : null;
+                entity.Dust = string.Equals(state.ClassName, ClientFuncDust.ClassName, StringComparison.Ordinal) ? new ClientFuncDust() : null;
+                entity.SmokeStack = string.Equals(state.ClassName, ClientSmokeStack.ClassName, StringComparison.Ordinal)
+                    ? new ClientSmokeStack(index)
+                    : null;
                 entity.SniperDot = string.Equals(state.ClassName, ClientSniperDot.ClassName, StringComparison.Ordinal) ? new ClientSniperDot() : null;
 
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
@@ -363,6 +367,15 @@ public sealed class ClientEntityPackets(
 
         entity.ParticleSystem?.Receive(state);
         entity.LightGlow?.Receive(state);
+
+        // Its own table's index, which `EntityState.ModelIndex` leaves out: the class draws no model (`c_func_dust.cpp:205-208`).
+        entity.Dust?.Receive(
+            state,
+            state.Integer($"{ClientFuncDust.Table}.m_nModelIndex") is { } brush ? models?.Path(ModelPrecache.Unpack(brush, protocol)) : null);
+
+        // `SendPropIntWithMinusOneFlag` sends the index plus one (`smokestack.cpp:41`).
+        entity.SmokeStack?.Receive(
+            state, state.Integer($"{ClientSmokeStack.Table}.m_iMaterialModel") is > 0 and int smoke ? models?.Path(smoke - 1) : null);
         entity.SniperDot?.Receive(state);
 
         (float x, float y, float z) = state.Origin() ?? default;

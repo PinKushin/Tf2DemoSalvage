@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -43,9 +46,24 @@ public static class ImpactEffects
     /// <summary>The electric spark's glow.</summary>
     public const string YellowFlareNoZ = "effects/yellowflare_noz";
 
-    /// <summary>Every material these effects draw with, for loading with the map.</summary>
+    /// <summary>Every material these effects draw with, and a map's own dust (B990), for loading with the map.</summary>
     public static readonly string[] Materials =
-        [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ];
+        [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ, ClientFuncDust.Material];
+
+    /// <summary>What a map's smoke stacks draw with (`CSmokeStack::KeyValue`, `smokestack.cpp:188-224`; B990).</summary>
+    /// <param name="entities">The map's entities.</param>
+    /// <returns>Each stack's material, without its `.vmt`.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="entities"/> is null.</exception>
+    public static IEnumerable<string> SmokeStackMaterials(IEnumerable<BspEntity> entities)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+
+        return entities
+            .Where(static entity => string.Equals(entity.ClassName, ClientSmokeStack.MapClassName, StringComparison.OrdinalIgnoreCase))
+            .Select(static entity => entity.TryGetValue("SmokeMaterial", out string named) ? named : "particle/SmokeStack.vmt")
+            .Select(ClientSmokeStack.MaterialOf)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>`PerformCustomEffects( vecOrigin, tr, shotDir, iMaterial, 1 )`.</summary>
     /// <param name="gameMaterial">`iMaterial`, the struck surface's `game.material`.</param>

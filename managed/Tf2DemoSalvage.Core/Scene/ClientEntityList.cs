@@ -622,6 +622,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             CheckInitPredictable(entity);
             entity.LightGlow?.DataChanged(entity);
+            entity.Dust?.DataChanged(this, created);
+            entity.SmokeStack?.DataChanged(created);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
@@ -830,6 +832,42 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <remarks>Not asked of a brush entity's water, which the engine's walks too (`func_water_analog`).</remarks>
     public Func<float, float, float, int>? PointContents { get; init; }
 
+    /// <summary>
+    /// `enginetrace->GetPointContents_Collideable( … ) &amp; CONTENTS_SOLID` of a brush model, `*N`, standing unturned at the map's origin: what a
+    /// dust volume asks of itself (B990). Null for no map, where nothing is solid.
+    /// </summary>
+    public Func<string, System.Numerics.Vector3, bool>? SolidInModel { get; init; }
+
+    /// <summary>`ParticleMgr()->Simulate( gpGlobals->frametime )` for the effects of the old kind that map entities hold (B990).</summary>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    internal void SimulateMapParticles(float frameTime)
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            entity.Dust?.Simulate(frameTime);
+            entity.SmokeStack?.Update(this, entity, frameTime);
+        }
+    }
+
+    /// <summary>`MAX_TOTAL_PARTICLES` (`particle_iterators.h:21`), what `CParticleMgr` allows every effect of the old kind together.</summary>
+    private const int MaximumParticles = 2048;
+
+    /// <summary>`CParticleMgr::AllocParticle` (`particlemgr.cpp:1173-1184`): whether another may be made.</summary>
+    /// <returns>False at the limit.</returns>
+    /// <remarks>*Not counted*: impacts' and sparks', which are the view's here.</remarks>
+    internal bool HasRoomForParticle()
+    {
+        // ponytail: walks the entities once a particle made, some tens a second; a running count if a map ever makes thousands.
+        int held = 0;
+
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0);
+        }
+
+        return held < MaximumParticles;
+    }
+
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
     internal const float ControlStunAnimTime = 1.5f;
 
@@ -1027,6 +1065,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
+
+            // `C_Func_Dust::ClientThink`, always from its creation (`c_func_dust.cpp:164`, `:180-202`).
+            entity.Dust?.Think(this, frameTime);
         }
     }
 
