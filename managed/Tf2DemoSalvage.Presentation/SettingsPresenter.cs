@@ -678,9 +678,12 @@ public sealed class SettingsPresenter
         Start(ViewerSettings.DetailDistanceCommand, distance);
         Start(ViewerSettings.DetailFadeCommand, fade);
 
+        // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
+        _log.LogInformation("{Message}", $"the level starts with cl_detaildist {distance} and cl_detailfade {fade}");
+
         void Start(string name, float value)
         {
-            SetConVar(name, value.ToString(CultureInfo.InvariantCulture));
+            _settings = _settings.Set(name, value.ToString(CultureInfo.InvariantCulture));
             ApplyLive(name);
         }
     }

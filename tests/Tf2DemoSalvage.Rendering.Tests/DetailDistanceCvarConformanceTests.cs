@@ -1,17 +1,12 @@
 namespace Tf2DemoSalvage.Rendering.Tests;
 
 /// <summary>
-/// That <c>cl_detaildist</c> and <c>cl_detailfade</c> are Valve's, and reachable from a config.
+/// That <c>cl_detaildist</c> and <c>cl_detailfade</c> are Valve's, and that a config line of either is read.
 /// </summary>
 /// <remarks>
-/// **These are the two settings the game's own quality configs move furthest.** `tf/cfg/low.cfg`
-/// ships `cl_detaildist 0` — which draws no detail props at all — and `tf/cfg/ultra.cfg` ships
-/// `cl_detaildist 8592`, seven times the default. So the shipped range of one setting spans zero to
-/// 8592, and a viewer that hardcoded 1200 would ignore both files.
-///
-/// D69 is that a real TF2 config must work wholesale, and this is its exact failure mode: the
-/// default and the ignored setting agree everywhere except on the machine that set it, so nothing
-/// looks wrong.
+/// `tf/cfg/low.cfg` ships `cl_detaildist 0`, which draws no detail props at all, and `tf/cfg/ultra.cfg` ships 8592. Run
+/// while a demo is open, each takes effect; run before, it is read and then overwritten at the level's start, as in TF2
+/// (B800, `SettingsPresenter.LevelInit`).
 ///
 /// **The arithmetic half is asserted elsewhere.** `DetailFadeConformanceTests` covers what the
 /// numbers DO — the FOV factor's asymmetry, the `MIN(fade, max − 1)` that makes zero draw nothing,

@@ -17,7 +17,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// **A map can cut `cl_detaildist` and `cl_detailfade`, and only cut them.** An
 /// `env_detail_controller` in the entity lump makes
 /// `CDetailObjectSystem::LevelInitPostEntity` (<c>detailobjectsystem.cpp:1524</c>) write both
-/// cvars as <c>MIN(the config's value, the map's)</c>.
+/// cvars as <c>MIN(their own default, the map's)</c>, whatever a config said (B800).
 ///
 /// **This probe exists because the census decides whether the feature is visible.** The entity is
 /// not in any FGD TF2 ships, so a mapper cannot pick it out of Hammer's list — which makes "how
@@ -25,8 +25,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// argument it reads every installed map and reports only those that carry one; with a map name it
 /// reports that map alone, including the absence.
 ///
-/// **The reported numbers are the map's own keys, not the resulting cvars**, because the cvars
-/// depend on a config this probe is not reading. The `MIN` is stated beside them so a wrong
+/// **The reported numbers are the map's own keys, not the resulting cvars.** The `MIN` is stated beside them so a wrong
 /// reading of which value wins is recognisable.
 ///
 /// <code>
@@ -136,7 +135,7 @@ public sealed class DetailControllerProbe : IProbe
             {
                 output.WriteLine(
                     $"{name}: no {BspEntities.DetailControllerClass} — cl_detaildist and " +
-                    "cl_detailfade keep whatever the config set." +
+                    "cl_detailfade start at 1200 and 400." +
                     $" ({entities.Count} entities read; worldspawn {(worldspawn ? "present" : "MISSING")})");
             }
 
@@ -149,7 +148,7 @@ public sealed class DetailControllerProbe : IProbe
         output.WriteLine(
             $"{name}: fademindist {controller.FadeStart.ToString(CultureInfo.InvariantCulture)} " +
             $"-> cl_detailfade, fademaxdist {controller.FadeEnd.ToString(CultureInfo.InvariantCulture)} " +
-            $"-> cl_detaildist, each MIN'd against the config's value" +
+            $"-> cl_detaildist, each MIN'd against 400 and 1200" +
             $"{(count > 1 ? $" ({count} controllers; the last one wins)" : string.Empty)}");
 
         return (true, worldspawn);

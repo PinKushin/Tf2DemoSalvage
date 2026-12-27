@@ -43848,7 +43848,7 @@ puts those back. **So a config's `cl_detaildist` counts for no map in TF2**, `ul
 
 **Built on `fix/b800-detaildist`, not to merge before the owner has seen both pictures**, since far grass goes (D246). `SettingsPresenter.LevelInit`, once for each demo opened, sets both ConVars
 as the engine does; a set after that stands until the next demo, above a map's own cap too, and a map read again after a lost device is no level start. *Tested*: `LevelInit_AfterAConfigAndAfterALiveSet_StartsEachLevelAtValvesDistances`,
-`LoadDemo_WithADetailDistanceFromAConfigOrSetLive_StartsAtValvesAndAReloadKeepsTheLiveOne`. *Not the engine's*: TF2 loads the level again for a jump back in a demo, and so starts it at 1200 again; ours jumps within one level and keeps a live value.
+`LoadDemo_WithADetailDistanceFromAConfigOrSetLive_StartsAtTheMapsAndAReloadKeepsTheLiveOne`. *Not the engine's*: TF2 loads the level again for a jump back in a demo, and so starts it at 1200 again; ours jumps within one level and keeps a live value.
 
 ## B790 — `r_lightmap_bicubic`, `mat_disable_bloom` and `r_shader_srgb` set mid-demo never reach the device (2026-11-20) — FIXED 2026-11-21
 

@@ -21,9 +21,8 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 ///   }
 /// </code>
 ///
-/// **The `MIN` is the whole mechanism and it runs one way**: a map cannot force grass onto a
-/// machine whose owner turned it off, and the pair it is measured against was captured in `Init()`
-/// before any map loaded — which is what makes a config value outlive the map that overrode it.
+/// **The `MIN` is the whole mechanism and it runs one way**: a map can only shorten the range. The pair it is measured
+/// against was captured in `Init()`, before any config ran, so it is Valve's 1200 and 400 whatever a config says (B800).
 ///
 /// **Measured: no map TF2 ships carries one.** 0 of 234 installed maps, with `worldspawn` found in
 /// 234 of 234 as the control — the `detail-controller` probe. The class is still live in the game

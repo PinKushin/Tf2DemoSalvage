@@ -4085,10 +4085,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <param name="props">The detail props, from <see cref="MapAssets.DetailProps"/>.</param>
     /// <param name="rectangles">The sprite dictionary they index.</param>
     /// <param name="sheet">The one material they are all drawn from, or null.</param>
-    /// <param name="controller">
-    /// The map's <c>env_detail_controller</c> distances, or null when it carries none — see
-    /// <see cref="LiveDetailFade"/>.
-    /// </param>
     /// <param name="models">
     /// The detail model dictionary — one path per entry, indexed by a model-type prop's
     /// <see cref="BspDetailProp.DetailModel"/> (B363). Empty for a map that scatters only sprites.
@@ -4109,7 +4105,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         IReadOnlyList<BspDetailProp> props,
         IReadOnlyList<BspDetailSprite> rectangles,
         MapTexture? sheet,
-        (float FadeStart, float FadeEnd)? controller,
         IReadOnlyList<string> models)
     {
         ArgumentNullException.ThrowIfNull(props);
@@ -4125,11 +4120,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _detailRectangles = rectangles;
         _detailReach = new DetailReach(props, rectangles);
         _detailModelNames = models;
-
-        // **Set before the early return below, not after it.** A map with no detail props still
-        // has a controller, and the next map's props would otherwise be drawn at this one's
-        // distance — the stale-pairing fault `SetWorldCulling` documents.
-        _detailController = controller;
 
         // Both halves: either could draw next.
         foreach (ViewHalf half in _views.Both)
@@ -5129,7 +5119,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>The detail props by leaf run, so a rebuild visits only the runs near the eye (B580).</summary>
     private DetailReach? _detailReach;
     private IReadOnlyList<BspDetailSprite> _detailRectangles = [];
-    private (float FadeStart, float FadeEnd)? _detailController;
 
     /// <summary>The map's detail model dictionary — one path per entry (B363).</summary>
     private IReadOnlyList<string> _detailModelNames = [];
@@ -6785,8 +6774,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _render.LogDebug(
             "{Message}",
             $"detail sprites: {frame.Built} quads of {_detailProps.Count} props " +
-            $"({frame.Fast} fast, {frame.Aligned} turned toward the eye, {frame.Faded} in view beyond {LiveDetailFade.Distance:0}" +
-            $"{(_detailController is null ? string.Empty : ", the map's own")}), " +
+            $"({frame.Fast} fast, {frame.Aligned} turned toward the eye, {frame.Faded} in view beyond {LiveDetailFade.Distance:0}), " +
             $"{half.Detail.Corners.Count} corners");
     }
 

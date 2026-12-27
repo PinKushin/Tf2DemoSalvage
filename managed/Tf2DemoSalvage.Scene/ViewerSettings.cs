@@ -2166,9 +2166,9 @@ public sealed record ViewerSettings
             TextureQuality == Defaults.TextureQuality);
         text.AppendLine();
         text.AppendLine("// How far detail props -- the scattered grass -- are drawn, and how wide");
-        text.AppendLine("// the band is that they fade out across. TF2's own quality configs move");
-        text.AppendLine("// these a long way: low.cfg sets the distance to 0, which draws no grass");
-        text.AppendLine("// at all, and ultra.cfg sets it to 8592.");
+        text.AppendLine("// the band is that they fade out across. Every demo starts at 1200 and 400,");
+        text.AppendLine("// as every map does in TF2, so a value here or in autoexec.cfg does not last:");
+        text.AppendLine("// type it, or bind it to a key, while the demo is open.");
         // Compared with a tolerance for the reason the viewmodel field of view is: these are floats
         // that round-trip through the text of a config, and an exact comparison would call 1200
         // "chosen" the first time the file is written back.

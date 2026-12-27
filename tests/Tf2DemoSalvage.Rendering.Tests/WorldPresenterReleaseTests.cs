@@ -145,7 +145,6 @@ public sealed class WorldPresenterReleaseTests
             IReadOnlyList<Content.Bsp.BspDetailProp> props,
             IReadOnlyList<Content.Bsp.BspDetailSprite> rectangles,
             MapTexture? sheet,
-            (float FadeStart, float FadeEnd)? controller,
             IReadOnlyList<string> models)
         {
         }

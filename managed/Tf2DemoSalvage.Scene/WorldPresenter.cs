@@ -226,7 +226,6 @@ public sealed class WorldPresenter(ILogger render)
                 level.Assets?.DetailProps ?? [],
                 level.Assets?.DetailSpriteRectangles ?? [],
                 level.Assets?.DetailSpriteSheet,
-                BspEntities.DetailController(level.Level.Entities),
                 level.Assets?.DetailModelNames ?? []);
 
             // Stryker disable all : the String mutator wraps the interpolated literal in a

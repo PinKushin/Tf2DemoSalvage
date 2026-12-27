@@ -1258,11 +1258,19 @@ public sealed class ViewerPresenterTests
         }
     }
 
-    /// <summary>B800: opening a demo is a level start, which puts `cl_detaildist` back; its map read again after a lost device is not.</summary>
+    /// <summary>
+    /// B800: opening a demo is a level start, which puts `cl_detaildist` back; its map read again after a lost device is not. The map has a controller, so
+    /// what it starts at is the smaller of Valve's 1200 and the map's 1000: a start that never saw the map's entities gives 1200.
+    /// </summary>
     [Test]
-    public void LoadDemo_WithADetailDistanceFromAConfigOrSetLive_StartsAtValvesAndAReloadKeepsTheLiveOne()
+    public void LoadDemo_WithADetailDistanceFromAConfigOrSetLive_StartsAtTheMapsAndAReloadKeepsTheLiveOne()
     {
-        WriteMap();
+        File.WriteAllBytes(
+            Path.Combine(_folder, "maps", Map + ".bsp"),
+            SyntheticBsp.Build(new Dictionary<int, byte[]>
+            {
+                [0] = "{\n\"classname\" \"env_detail_controller\"\n\"fademindist\" \"700\"\n\"fademaxdist\" \"1000\"\n}\n\0"u8.ToArray(),
+            }));
         SettingsPresenter settings = new(
             NullLoggerFactory.Instance, new ViewerSettings { DetailDistance = 8592f }, Path.Combine(_folder, "settings.cfg"));
         (ViewerPresenter loader, _, _) = Loader(settings);
@@ -1270,14 +1278,15 @@ public sealed class ViewerPresenterTests
         using (loader)
         {
             loader.LoadDemo(WriteDemo("first")).Loaded.ShouldBeTrue();
-            settings.Current.DetailDistance.ShouldBe(1200f, "the config's value counts for no level");
+            settings.Current.DetailDistance.ShouldBe(1000f, "the config's value counts for no level");
+            settings.Current.DetailFade.ShouldBe(400f, "Valve's own is the smaller one here");
 
             settings.SetConVar("cl_detaildist", "3000");
             loader.LoadMap(Map);
             settings.Current.DetailDistance.ShouldBe(3000f, "the same level, read again");
 
             loader.LoadDemo(WriteDemo("second")).Loaded.ShouldBeTrue();
-            settings.Current.DetailDistance.ShouldBe(1200f);
+            settings.Current.DetailDistance.ShouldBe(1000f);
         }
     }
 

@@ -2369,7 +2369,6 @@ public sealed class ViewerSessionTests
             IReadOnlyList<Content.Bsp.BspDetailProp> props,
             IReadOnlyList<Content.Bsp.BspDetailSprite> rectangles,
             Scene.MapTexture? sheet,
-            (float FadeStart, float FadeEnd)? controller,
             IReadOnlyList<string> models) => throw new InvalidOperationException("only skies come here");
 
         public void SetCamera(float[] matrix, bool surfaceColours = false) => throw new InvalidOperationException("only skies come here");
