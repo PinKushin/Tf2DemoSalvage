@@ -70380,7 +70380,7 @@ mask that leaves a foot out.
 
 ## B627 — the captured knee direction is not carried to the solve (2026-10-31) — OPEN, and none of TF2's own models reaches it
 
-**Checked against the code 2026-12-27: it still holds, and nobody can see it.** *Read*: `IkLocks.Capture` keeps a position and a rotation and no knee direction, and `IkLocks.Solve` hands the
+**Checked against the code 2026-12-27: it still holds, and no player, bot or boss shows it.** *Read*: `IkLocks.Capture` keeps a position and a rotation and no knee direction, and `IkLocks.Solve` hands the
 chain to `IkContext.SolveChain`, which turns the model's direction by the thigh as the sequence LEFT it and takes the knee where it is now. TF2 turned it as the lock was taken
 (`bone_setup.cpp:3438-3441`) and gives a knee position of zero.
 
@@ -70818,7 +70818,14 @@ Filed from P6 of `docs/measurements/2026-10-31-setup-bones-read.md` §3; fixed a
   `ActivityOverride` between two builds of the same frame range, assert the layer's sequence. Red on ours confirms the
   divergence; whether any real demo reaches it is a separate corpus count, via a probe.
 
-## B618 — duck-jump shifts every bone; the engine shifts only bones in `boneMask` (2026-10-31) — OPEN, believed inert
+## B618 — duck-jump shifts every bone; the engine shifts only bones in `boneMask` (2026-10-31) — OPEN: fixed on `fix/b614-animation-rest` (2026-12-27), never compiled
+
+**It still held, and the shift now skips a bone outside the mask** (`SkeletonPose.Build`), as TF2's loop does (`c_tf_player.cpp:8799-8800`, *read*). Test:
+`DuckJumpConformanceTests.Build_ADuckJump_LowersOnlyTheBonesInTheMask`. Nobody is thought to see it, for the reason below. The ramp is the host's now (`ClientEntity.KeepBoneState`), stepped once a frame.
+
+*To check*: build; that test, red with the two new lines out; the Animation and Scene suites. No picture.
+
+**The entry as filed:**
 
 **Evidence class: read from published source on both sides; the "inert" reading is *interpolated*.** Filed from P5 of
 `docs/measurements/2026-10-31-setup-bones-read.md` §3.
