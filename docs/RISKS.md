@@ -51427,7 +51427,7 @@ to run when a movie was started; an airblast within the flame's first 0.2 second
 numbers were read, so the 133 shipped systems that turn it off (*measured*) were sorted; and `$addbasetexture2`, which three materials set, was not drawn. That one
 does not explain the flame's larger area: no shipped particle system uses any of the three (*measured*, the `particle-functions` probe).
 
-## B1033 — what the minigun and flamethrower still do not do (2026-12-25) — OPEN
+## B1033 — what the minigun and flamethrower still do not do (2026-12-25) — OPEN, gated parts merge (D278): left are a spin-up sound no shipped item has, and the minigun's prediction (B862)
 
 *Read* (published source), found with B1023, none of it looked for in a demo:
 - a flamethrower with `mod_flamethrower_spinup_time` plays a rising sound before it fires, for the recorder alone (`tf_weapon_flamethrower.cpp:675-698`);
