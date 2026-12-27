@@ -51240,6 +51240,13 @@ Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Rul
 no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
 arcs about a mount. The Bison sparks here with the Phlogistinator's effect and was not caught sparking in TF2; the Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
+## B1082 — a key pressed just after full screen is left can be lost (2026-12-27) — OPEN
+
+*Seen* in two of beta.75's window runs, 2026-12-27 at 02:46 and 09:42:05.9 (`SwitchCameraMode_PressedTwiceFromFree_ReachesThirdPerson`), and in none of three runs in the same company after them. *From the second run's log*: the frame
+that ended full screen came at 09:42:05.849, 954 ms after Escape; the test pressed Space some ten milliseconds later, the viewer holding the foreground before and after (the test says so when it does not); the window never heard it. The next
+Space, at 09:42:14.168 with the focus as it was, arrived. In the first run another window had the foreground, so the two may not be one fault. The code that leaves full screen is beta.74's (`MainForm.SetFullScreen`), and unlike the half that enters it
+it does not give the focus to anything. *Not known*: whether a person can meet it. *To try*: `ActiveControl = null; Focus()` at the end of leaving, as at the end of entering, and a run of a hundred turns of F11, Escape, Space.
+
 ## B1075 — what three readings of the whole of beta.75 found: the last map's physics, memory held, a map that ends the viewer (2026-12-27) — FIXED
 
 All *read in our own code* by three reviewers and then by the lead; none was seen in play. Not in any release but where it says so.
