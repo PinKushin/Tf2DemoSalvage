@@ -323,6 +323,7 @@ internal static partial class ClientReads
         bool gibGhost = false;
         bool gibDispenser = false;
         int? wearerTeam = null;
+        int playerSkin = 0;
 
         if (deadIndex is { } modelled && entities.TryGet(modelled, out EntityState? owning))
         {
@@ -332,6 +333,7 @@ internal static partial class ClientReads
             int? localTeam = LocalTeam(entities, resource, recorderSlot);
             int? deadTeam = PlayerTeam(owning, resource);
             customModel = owning.CustomModel();
+            playerSkin = owning.Skin() ?? 0;
             drawnAsDisguise = DrawnAsDisguise(owning, localTeam, deadTeam);
 
             // **What `ValidateModelIndex` drew him as**, which his pieces break from (B766): the dispenser crouched on a
@@ -373,7 +375,7 @@ internal static partial class ClientReads
             carried, corpse.RagdollCloaked(), customModel, drawnAsDisguise, gibDisguiseClass, gibGhost, gibDispenser, revalidated, Died: died)
         {
             Gear = paired,
-            PlayerSkin = deadIndex is { } dead && entities.TryGet(dead, out EntityState? player) ? player.Skin() ?? 0 : 0,
+            PlayerSkin = playerSkin,
         };
     }
 
