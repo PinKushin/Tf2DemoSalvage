@@ -51424,6 +51424,12 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Not known*: whether the command is lost before the window hears it, or the loop begins and is ended at once. *Now*: the viewer logs each loop `ModalFrames` watches as it begins and ends, with how many run (a move or resize, the window's menu, a file dialog; not the start's question for TF2's folder), and the test's failure gives both counts, what Windows says
 and the viewer's last twenty lines.
 
+## B1086 — a corpus test finds an unusual hat undrawn that the viewer draws (2026-12-27) — OPEN, the test's fault
+
+`DrawEconParticles_AHeadOriginUnusualOnAMatch_StandsOnItsHeadBone` fails on its own control, "the hat is drawn, so set up", for entity 578 of `serveme-627619-stv-2026-08-07` (local) at tick 661. It fails at beta.75's `d615ad2f7` as well; the gate leaves
+local demos out, so nobody saw it. *Seen*: beta.75's released viewer draws that hat with its effect on the scout's head at that tick (`TF2VIEW_CAMERA="-3745 508 -38 8 287"`). So the test puts the scene together otherwise than the viewer does.
+*Not known*: which part it leaves out, and since when. *To do*: build it by the viewer's own composition, as `OwnShotsRig` does for the probes; until then nothing holds that an unusual stands on the head bone in a real match.
+
 ## B1082 — a key pressed just after full screen is left can be lost (2026-12-27) — OPEN
 
 *Seen* in two of beta.75's window runs, 2026-12-27 at 02:46 and 09:42:05.9 (`SwitchCameraMode_PressedTwiceFromFree_ReachesThirdPerson`), and in none of three runs in the same company after them. *From the second run's log*: the frame
