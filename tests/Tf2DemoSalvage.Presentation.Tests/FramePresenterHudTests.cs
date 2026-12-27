@@ -1665,6 +1665,28 @@ public sealed class FramePresenterHudTests
         }
     }
 
+    /// <summary>An edge held still in the middle of a drag, with frames going on (B1020), owes nothing until it is let go.</summary>
+    [Test]
+    public void HoldHudSettle_AnEdgeHeldStill_WaitsUntilItIsLetGo()
+    {
+        int target = Timeline.FirstTick + 800;
+        Window window = Watched(target, SchemeHud());
+        window.ViewerPaused = true;
+        window.Overlay(target);
+        window.Size = (1920, 1080);
+        window.Overlay(target);
+        window.Seconds += FramePresenter.HudSettleSeconds + 1;
+
+        window.Frames.HoldHudSettle();
+        window.Begin(target).ShouldBeFalse("held");
+
+        window.Seconds += FramePresenter.HudSettleSeconds + 0.01;
+        window.Begin(target).ShouldBeTrue("let go");
+        window.Seconds += 1;
+        window.Frames.HoldHudSettle();
+        window.Begin(target).ShouldBeFalse("and nothing is owed again");
+    }
+
     private static Window ANewSize(bool paused, bool minMode, bool spread, bool staysPaused = true)
     {
         int target = Timeline.FirstTick + 800;

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Numerics;
 
@@ -80,7 +81,19 @@ public sealed record ClientPhysicsLevel(
             kept, Model, data,
             (step, gravity) => made.GetOrAdd((step, gravity), asked => new Prototype<IvpRagdollWorld>(() => make(asked.Step, asked.Gravity))).Copy());
 
-        ClientPropModel? Model(string path) => models.GetOrAdd(path, asked => ClientPropModel.Read(asked, open, log));
+        // A piece's model is first asked for in the frame that breaks the prop, where nothing above would catch what a map's own broken file throws.
+        ClientPropModel? Model(string path) => models.GetOrAdd(path, asked =>
+        {
+            try
+            {
+                return ClientPropModel.Read(asked, open, log);
+            }
+            catch (Exception failure) when (failure is IOException or InvalidDataException)
+            {
+                log.LogWarning(failure, "reading {Path}", asked);
+                return null;
+            }
+        });
     }
 
     /// <summary>One with no map: what falls falls for ever.</summary>

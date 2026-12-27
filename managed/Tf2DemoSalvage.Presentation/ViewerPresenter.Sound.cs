@@ -316,7 +316,7 @@ public sealed partial class ViewerPresenter
             room.Set = host?.RoomSet;
             room.HostTime = host?.HostTime ?? room.HostTime;
             room.Underwater = RoomTraces.Underwater(
-                new Vector3(ears.Origin.X, ears.Origin.Y, ears.Origin.Z), his is { ObserverMode: 0 } ? his : null, _loaded?.Level);
+                new Vector3(ears.Origin.X, ears.Origin.Y, ears.Origin.Z), his is { ObserverMode: 0 } ? his : null, _loaded?.Level, host?.Entities);
             AskRoom();
         }
 

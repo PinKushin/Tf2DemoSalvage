@@ -54,6 +54,9 @@ public sealed partial class AudioOutput
             movie.Recording = true;
             movie._speaker?.Clear();
             movie.MoveVoices();
+
+            // What a movie before this one had left of its last block, painted over since by the speaker's.
+            movie._over = 0;
         }
 
         return movie;
