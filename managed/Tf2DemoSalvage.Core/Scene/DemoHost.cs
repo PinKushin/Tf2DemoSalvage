@@ -2738,6 +2738,7 @@ public sealed partial class DemoHost : IDisposable
         Entities.CritBoosts = CritBoosts;
         Entities.Shields = Shields;
         Entities.Particles = Effects.Dispatches;
+        Entities.PointContents = Entities.ContentsOf?.Invoke(this) ?? Entities.PointContents;
         Entities.IntervalPerTick = IntervalPerTick;
         Entities.MaxClients = _maxClients;
         Entities.FlagLayout = PlayerFlagLayout.For(schema);

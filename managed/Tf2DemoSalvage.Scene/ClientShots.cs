@@ -462,7 +462,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
                     FrameTick = host.PlaybackTick,
                 },
                 shot.WeaponId,
-                Contents(at.Level)));
+                host.Entities?.PointContents ?? Contents(at.Level)));
         }
     }
 

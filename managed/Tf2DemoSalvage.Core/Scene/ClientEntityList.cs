@@ -841,9 +841,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` on a player from 0, which only the item schema answers; null for no install.</summary>
     public Func<ScenePlayer, string, float>? PlayerAttribute { get; init; }
 
-    /// <summary>`enginetrace->GetPointContents` of the loaded map's world; null for no map, where nothing is water.</summary>
-    /// <remarks>Not asked of a brush entity's water, which the engine's walks too (`func_water_analog`).</remarks>
-    public Func<float, float, float, int>? PointContents { get; init; }
+    /// <summary>`enginetrace->GetPointContents`; null for no map, where nothing is water.</summary>
+    public Func<float, float, float, int>? PointContents { get; set; }
+
+    /// <summary><see cref="PointContents"/> of a host, the brush entities' among them, which the host binds as it takes the list; null for none.</summary>
+    public Func<DemoHost, Func<float, float, float, int>>? ContentsOf { get; init; }
 
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
     internal const float ControlStunAnimTime = 1.5f;

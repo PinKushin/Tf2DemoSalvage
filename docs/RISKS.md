@@ -51388,9 +51388,11 @@ does not explain the flame's larger area: no shipped particle system uses any of
   (`:2133-2142`, `:2170-2176`; `ClientEntityList.RecalculateHolidays`). So a flamethrower made after the round began burns plain for others until the next, there too. Tests:
   `RecalculateHolidays_AnothersSpell_IsTheHolidaysAndHisItems`, `RunFrame_AHolidayEvent_WorksTheFlamethrowersOutAgain`,
   `Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt`. *Not seen in a demo yet*;
-- a flame's point does not go out in a brush entity's water (`func_water_analog`), only in the map's own;
-- the recorder's minigun changes its sound as the frame's data arrives, where his TF2 changes it in prediction: the same frame, except one that read no
-  packet.
+- ~~a flame's point does not go out in a brush entity's water (`func_water_analog`), only in the map's own~~: **fixed 2026-12-27** (`BrushWater`). *Disassembled*
+  (engine.dll of 2026-10-05, `0x18018fd80`, `0x1801925c0`): `GetPointContents` asks the world, then the entities with `FSOLID_VOLUME_CONTENTS`. `koth_toxic`, `pd_farmageddon` and `pl_patagonia` have such
+  water. A bullet's splash, a rocket's trail and the recorder's own swimming asked the world alone as well, and have it now too. Tests: `BrushWaterConformanceTests`. *Not seen on a map yet*;
+- the recorder's minigun changes its sound as the frame's data arrives, where his TF2 begins the wind-up and wind-down in prediction (`WeaponSoundUpdate`, `tf_weapon_minigun.cpp:768`, `:868`). *Read again
+  2026-12-27*: those two are its only calls there, and the prediction here refuses both (the minigun's part of B862), so it is that refusal's and goes with it.
 
 A Phlogistinator's stream is also drawn without its second alpha, as many other effects are: B1040.
 

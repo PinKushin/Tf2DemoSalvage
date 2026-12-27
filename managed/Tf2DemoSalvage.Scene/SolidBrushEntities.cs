@@ -91,7 +91,7 @@ public sealed class SolidBrushEntities
     }
 
     /// <summary>A brush model's head node from its `*N` path, or null for any other path.</summary>
-    private static int? HeadNode(string path, IReadOnlyList<BspModel> models) =>
+    internal static int? HeadNode(string path, IReadOnlyList<BspModel> models) =>
         path.Length > 1 && path[0] == '*' &&
         int.TryParse(path.AsSpan(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int model) &&
         model > 0 && model < models.Count
