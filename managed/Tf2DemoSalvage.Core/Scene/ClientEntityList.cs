@@ -537,8 +537,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         entity.OldInterpolationFrame = entity.InterpolationFrame;
         entity.OldShouldDraw = entity.ShouldDraw;
 
-        // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`).
+        // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`), and `C_BaseObject`'s (`c_baseobject.cpp:153-165`).
         entity.Scene?.PreDataUpdate();
+        entity.Building?.PreDataUpdate();
     }
 
     /// <summary>
@@ -622,6 +623,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             CheckInitPredictable(entity);
             entity.LightGlow?.DataChanged(entity);
+            entity.Building?.DataChanged(this, entity);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
             // ShutdownPredictable()` (`tf_weaponbase.cpp:3509-3512`, `c_baseentity.cpp:4547-4556`), an owner no longer his.
@@ -1370,6 +1372,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         // `C_TFPlayer::OnNewModel` after `BaseClass::OnNewModel()` (`c_tf_player.cpp:5345-5361`).
         entity.AnimState?.OnNewModel(entity, Gestures);
+
+        // `C_ObjectSentrygun::OnNewModel` (`c_obj_sentrygun.cpp:609-613`).
+        entity.Building?.NewModel(this, entity);
     }
 
     private void AnimatingOnNewModel(ClientEntity entity, float curtime)

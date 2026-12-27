@@ -1136,6 +1136,9 @@ public sealed class ClientEntity
     /// <summary>The particles its class started on it; null for no projectile (B1025).</summary>
     internal ProjectileTrails? Trails { get; set; }
 
+    /// <summary>An Engineer building's smoke and fire; null for anything else (B1043).</summary>
+    public ClientBuilding? Building { get; internal set; }
+
     /// <summary>A sentry gun's `m_hBuilder`, resolved: its `GetOwner()`.</summary>
     internal int? Builder { get; set; }
 

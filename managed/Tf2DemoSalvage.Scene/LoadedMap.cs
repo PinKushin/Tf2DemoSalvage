@@ -187,6 +187,9 @@ public sealed class LoadedMap
 
                 // And what a minigun and a flamethrower make on themselves (B1023).
                 .. WeaponEffect.Systems,
+
+                // And a damaged building on itself (B1043).
+                .. ClientBuilding.Systems,
             ];
 
     /// <summary>Every distinct name one precache table's callback fired on.</summary>
