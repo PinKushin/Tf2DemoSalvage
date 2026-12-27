@@ -51211,7 +51211,9 @@ corner of the picture and once without. Tests: `SoftParticleConformanceTests`,
 `DrawAndPresent_ACardBeforeAWall_FadesInTheMainView` (the window's own renderer).
 
 *Seen* beside TF2, 2026-12-27, before B781 and so against the depth buffer: a flame at the pool of `koth_toxic` (`b1033water`, local, ticks 158 and 963) was bright down to a hard line and is dim and frays out, as TF2's is. A rocket at a
-floor (`b1081rocket`, local, ticks 96, 103 and 113) hardly changes: the fire that ends in a line there does so in TF2 too. *Not measured*: what the copy costs a frame.
+floor (`b1081rocket`, local, ticks 96, 103 and 113) hardly changes: the fire that ends in a line there does so in TF2 too.
+
+*Measured*, with B781: no cost found in the mean frame of a match (`docs/measurements/2026-12-27-soft-particles-frame-cost.md`).
 
 *No test*: that nothing fades after the intersection view, and that this view writes depth on. Both need a camera whose near plane crosses a map's water.
 
