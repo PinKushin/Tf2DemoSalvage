@@ -214,6 +214,37 @@ public sealed partial class ClientShotsPlayerConformanceTests
         ClientShots.Dispatches(host, world, impact).ShouldBe(dispatches);
     }
 
+    /// <summary>
+    /// The server's impact on the world is clipped with `MASK_SHOT` (`c_baseentity.cpp:3703-3710`, B802): debris stops it, and a grate, which
+    /// stopped the server's bullet, does not, so nothing is marked.
+    /// </summary>
+    /// <param name="contents">What the brush from x 200 on is made of.</param>
+    /// <param name="struck">How many impacts the client has of it.</param>
+    [TestCase(0x1, 1)]
+    [TestCase(0x4000000, 1)]
+    [TestCase(0x8, 0)]
+    public void Receive_AServersImpactOnTheWorld_IsStoppedByWhatMaskShotHolds(int contents, int struck)
+    {
+        ShotWorld world = new(Empty with { Leaves = SniperDotsConformanceTests.Wall(contents) }, Tracing, []);
+        StubAppearance appearance = new();
+        SyntheticEffects.Effect impact = new(
+            100,
+            "CTEEffectDispatch",
+            new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+            {
+                ["m_iEffectName"] = PropertyValue.FromInt(1),
+                ["m_nSurfaceProp"] = PropertyValue.FromInt(1),
+                ["m_vOrigin[0]"] = PropertyValue.FromFloat(200f),
+                ["m_vOrigin[2]"] = PropertyValue.FromFloat(40f),
+                ["m_vStart[2]"] = PropertyValue.FromFloat(40f),
+            });
+        DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo([Standing(Shooter, 0f, Red), Scouts], [string.Empty, "Impact"], [], [], impact),
+            list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
+
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.Count.ShouldBe(struck);
+    }
+
     /// <remarks>`CTraceFilterSimple( this, … )`: a teammate stops a bullet outside Mann vs. Machine.</remarks>
     [Test]
     public void Receive_AShotAtATeammate_StopsOnHim() =>

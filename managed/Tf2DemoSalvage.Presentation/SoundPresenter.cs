@@ -827,30 +827,38 @@ public sealed partial class SoundPresenter(
             starting = [.. starting, .. loopsNow];
         }
 
-        // **Dealt before the camera gate**, since `GetParametersForSoundEx` deals in `EmitSoundByHandle` before the engine
-        // decides anything about audibility: the host's when it made them, the view's own now.
+        if (landed)
+        {
+            DealImpacts(host, HostReads.HeardThrough(host, tick), listener);
+        }
+
+        // **`ImpactCallback`'s camera gate comes before the deal** (`tf_fx_impacts.cpp:75-92`, B783): beyond it nothing is emitted, so no wave
+        // of the script is used up. Every other sound is dealt whoever hears it, since `GetParametersForSoundEx` deals in
+        // `EmitSoundByHandle` before the engine decides anything about audibility: the host's when it made them, the view's own now.
         foreach ((SceneSound next, bool scheduled) in InFrameOrder(starting, Jumped ? [] : _emitted))
         {
-            if ((scheduled ? next : Dealt(next)) is not { } live)
+            if (!InRange(next, listener))
+            {
+                if (audio.IsEnabled(LogLevel.Debug))
+                {
+                    audio.LogDebug(
+                        "{Message}",
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"sound out of range tick {next.Tick} {next.WaveDraw?.Script ?? next.Name} at ({next.OriginX:0} {next.OriginY:0} {next.OriginZ:0}), " +
+                            $"listener ({listener.X:0} {listener.Y:0} {listener.Z:0})"));
+                }
+
+                continue;
+            }
+
+            if ((scheduled && next.AudibleWithin <= 0f ? next : Dealt(next)) is not { } live)
             {
                 NotInCatalog(next);
                 continue;
             }
 
-            if (InRange(live, listener))
-            {
-                Start(output, live, listener, right);
-            }
-            else if (audio.IsEnabled(LogLevel.Debug))
-            {
-                // Beyond its own camera gate — `ImpactCallback`'s 1024 — so it never starts at all.
-                audio.LogDebug(
-                    "{Message}",
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"sound out of range tick {live.Tick} {live.Name} at ({live.OriginX:0} {live.OriginY:0} {live.OriginZ:0}), " +
-                        $"listener ({listener.X:0} {listener.Y:0} {listener.Z:0})"));
-            }
+            Start(output, live, listener, right);
         }
 
         _emitted.Clear();
@@ -1101,7 +1109,7 @@ public sealed partial class SoundPresenter(
         return dispatched;
     }
 
-    /// <summary>Logs a sound <see cref="Dealt"/> dropped: its script is not in the level's catalog, so `EmitSoundByHandle` emits nothing (B789).</summary>
+    /// <summary>Logs a sound <see cref="Dealt"/> dropped: its script is not in the level's catalog, so `EmitSoundByHandle` emits nothing (B789), or it stops a patch that is not playing (B798).</summary>
     private void NotInCatalog(SceneSound sound)
     {
         if (audio.IsEnabled(LogLevel.Debug))
@@ -1110,12 +1118,45 @@ public sealed partial class SoundPresenter(
 
             audio.LogDebug(
                 "{Message}",
-                $"'{sound.WaveDraw?.Script}' is not in the catalog: dropped, {(sound.IsStop ? "a stop" : kind)} (tick {sound.Tick.ToString(CultureInfo.InvariantCulture)})");
+                $"'{sound.WaveDraw?.Script}' is not in the catalog, or its patch is not playing: dropped, {(sound.IsStop ? "a stop" : kind)} (tick {sound.Tick.ToString(CultureInfo.InvariantCulture)})");
         }
     }
 
-    /// <summary>One of the view's sounds with what the deck deals it now (<see cref="ScriptWaveDeck.Dealt"/>); as it is with no catalog.</summary>
-    private SceneSound? Dealt(SceneSound sound) => Scripts is { } scripts ? _deck.Dealt(sound, scripts.Entries) : sound;
+    /// <summary>One of the view's sounds with what its deck deals it now (<see cref="ScriptWaveDeck.Dealt"/>); as it is with no catalog.</summary>
+    private SceneSound? Dealt(SceneSound sound) =>
+        Scripts is { } scripts ? (sound.AudibleWithin > 0f ? _impacts : _deck).Dealt(sound, scripts.Entries) : sound;
+
+    /// <summary>
+    /// The wave flags of the scripts only `ImpactCallback` plays, a surface's `bulletimpact` and `Bounce.Shrapnel`, which only a view near
+    /// enough uses up (B783). Its own deck, since a landing remakes it whole.
+    /// </summary>
+    private readonly ScriptWaveDeck _impacts = new();
+
+    /// <summary>The impacts' wave flags as text, for a test comparing a seek's with a playthrough's.</summary>
+    internal string ImpactFingerprint => _impacts.Fingerprint();
+
+    /// <summary>
+    /// The impacts' flags as playing here would have left them (D270), had the camera stood where it is now the whole way: every impact the
+    /// host made so far that is near enough, dealt and not heard.
+    /// </summary>
+    private void DealImpacts(HostReads? host, int through, (float X, float Y, float Z) listener)
+    {
+        _impacts.ForgetWaves();
+
+        if (host?.Made is not { } made || Scripts is not { } scripts)
+        {
+            return;
+        }
+
+        for (int index = 0; index < made.Count && made[index].Tick <= through; index++)
+        {
+            SceneSound sound = made[index];
+            if (sound.AudibleWithin > 0f && InRange(sound, listener))
+            {
+                _ = _impacts.Dealt(sound, scripts.Entries);
+            }
+        }
+    }
 
     /// <summary>
     /// `SND_Spatialize` over every followed channel (B724): each moved to where its entity now is, then re-gained and

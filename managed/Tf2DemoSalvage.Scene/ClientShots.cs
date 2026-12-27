@@ -660,8 +660,14 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             AffectRagdolls(host, at, dispatch.Start, dispatch.Origin, dispatch.DamageType);
 
         // The server's own impacts and a bolt's `UTIL_ImpactTrace` join the client's bullets in one list, as the decal
-        // pool is one ring whichever side traced the bullet.
-        if (ServerImpacts.Impact(index, dispatch, name, (from, to) => level.Trace(from, to, 0f)) is { } impact)
+        // pool is one ring whichever side traced the bullet. `ClipRayToEntity( ray, MASK_SHOT, world )` (`c_baseentity.cpp:3703-3710`) meets the
+        // brushes and terrain, no grate and no prop (B802). *Interpolated:* a static prop's own trace (`AddDecalToStaticProp`, closed) takes the
+        // same mask, and here what stands before the prop as well.
+        if (ServerImpacts.Impact(
+                index, dispatch, name,
+                (from, to) => dispatch.HitBox == 0
+                    ? level.TraceBrushOnly(from, to, 0f, MaskShot)
+                    : level.Trace(from, to, (0f, 0f, 0f), MaskShot, [])) is { } impact)
         {
             _impacts.Add(impact with { FrameTick = host.PlaybackTick, MetRagdoll = met });
         }

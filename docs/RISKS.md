@@ -42512,7 +42512,18 @@ before it. *Read* for the engine; ours *read* from the code, not measured. The f
 that an item panel's draw moves the viewport cache's target. Whether any shipped item model has eyes, which decides
 whether the panel's own draw could look different, is not counted.
 
-## B802 — a server world impact's stand-in trace stops at grates, where `Impact`'s clip uses `MASK_SHOT` (2026-11-21) — OPEN
+## B802 — a server world impact's stand-in trace stops at grates, where `Impact`'s clip uses `MASK_SHOT` (2026-11-21) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+
+**Now** `ClientShots.Dispatch` clips one on the world with `MASK_SHOT` against brushes and terrain alone, which is what `AddBrushModelDecal`'s
+`ClipRayToEntity( ray, MASK_SHOT, world )` meets (*read*, `c_baseentity.cpp:3700-3714`, `:3720-3746`): no grate, and no static prop either, which the old
+trace could stop at. One on a static prop takes the same mask, *interpolated*: `AddDecalToStaticProp` is closed and was not decompiled.
+
+So a grate the server's bullet stopped at now has no mark and no dust here, as in TF2, **and keeps its sound**: the clip meets nothing or what is behind,
+`Impact` answers false for nothing, and `PlayImpactSound` plays from the server's origin (B795's second half, without which this fix would have
+silenced it). **To check by building**: `Receive_AServersImpactOnTheWorld_IsStoppedByWhatMaskShotHolds`. *Not measured*: how often a match has one.
+*Not verified by looking.*
+
+**As filed:**
 
 Found in B797's review (rounds 2 and 3, Fable and Sonnet). `ServerImpacts.From` traces each server world impact with
 `MapLevel.Trace`'s `MaskSolid` (`MapLevel.cs:227`; `BspLeafTree.cs:107-108`), which holds `CONTENTS_GRATE` and lacks
@@ -42653,7 +42664,23 @@ entities (`DecalEffects.LandingsOver`, `:658-666`) are ungated, and the client's
 `victim.Team == bullet.Team`, which is `FireBullet`'s teammate rule (`tf_player_shared.cpp:10524`), not this gate.
 *Read from published source; not measured on the corpus.*
 
-## B795 — a landing `Impact` refuses still draws the ricochet number and can ricochet (2026-11-21) — OPEN
+## B795 — a landing `Impact` refuses still draws the ricochet number and can ricochet (2026-11-21) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+
+**Now** a landing is refused (`BulletLanding.Refused`), which plays its impact and neither draws the number nor ricochets, where:
+- the struck man is stealthed, disguised, a giant or invulnerable, or his surface has no decal, or a flesh one is skipped in Pyrovision or a truce
+  (`ClientDecals.Marks`, the decals' own two questions, asked of an own bullet's victim and of a server impact's entity);
+- the world's surface has no decal (`ImpactDecals.For`), or a corpse is in the way (B1061).
+
+And a server impact on the world that the client's trace misses now sounds, at the server's origin by the server's surface (`fx_impact.cpp:378-390`);
+it made nothing before.
+
+**Heard only where a ricochet can be**, which is a landing of exactly `DMG_BULLET`: an unscoped sniper rifle's (B799) and the server's own of that type.
+
+**Still open**: a server impact on an entity whose hitboxes the client's longer ray misses is taken as accepted, as the sounds have no bodies to ask;
+`ClientDecals` knows it and could hand it over. **To check by building**: `Frame_AClientBulletOnAManWhoTakesNoMark_SoundsAndDrawsNoRicochetNumber`,
+`Frame_AServerImpactOnTheWorldTheClientsTraceMisses_SoundsAtTheServersOrigin`. *Not verified by listening.*
+
+**As filed:**
 
 Found in B785/B786's review (rounds 1 and 2, Fable and Sonnet). `ImpactCallback` (`tf_fx_impacts.cpp:79-90`) draws
 `RandomInt( 1, 10 )` and offers `Bounce.Shrapnel` only inside `if ( Impact( … ) )`, while the impact sound
@@ -42714,7 +42741,14 @@ fallback, the config's bind claims the action so the fallback is not offered, an
 TF2's own outcome, but the menu still shows that key as the item's shortcut (B791 review 5, Fable). Only the menu click
 works then.
 
-## B798 — a stop of a patch the deck does not hold names the producer's wave, which can stop another voice (2026-11-21) — OPEN
+## B798 — a stop of a patch the deck does not hold names the producer's wave, which can stop another voice (2026-11-21) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+
+**Now** `ScriptWaveDeck.Dealt` answers nothing for a stop, or a change, of a patch it does not hold (`ScriptWaveDraw.Kept`): `CSoundPatch::Shutdown`
+asks `m_isPlaying` first (*read*, `soundenvelope.cpp:477-492`), and a patch is changed only by the `Update` of one on the controller's list. A stop
+that is no patch's still names its own wave. **To check by building**: `Update_AStopOfAPatchNotPlaying_SilencesNothing`, and that
+`CritPowerSoundsConformanceTests` and the seek tests stay green. *Not verified by listening.*
+
+**As filed:**
 
 Found in B789's review (round 3, Fable). `ScriptWaveDeck.Named` (`ScriptWaveDeck.cs`, ~:182-185) returns a stop
 unchanged when its patch is not held — a start never dealt, or a patch `ForgetPlaying` forgot on a reload or on a swap
@@ -42827,7 +42861,26 @@ of that script. The draws are interpolated in any case (the engine's global stre
 defect is that the interpolation is not repeatable, which `ExplosionSounds`' remark names as its point ("so a seek
 replays the same draws"). A stable hash (FNV over the name, or the script's index) would fix it.
 
-## B783 — a bullet impact beyond 1024 units deals its wave; the engine's never emits it (2026-11-20) — OPEN
+## B783 — a bullet impact beyond 1024 units deals its wave; the engine's never emits it (2026-11-20) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+
+**Now the view deals an impact, once it is near enough.** The gate is the camera's, and the host that makes the sounds has none: it also runs behind
+playback for the seek's snapshots, where nobody looks. So the host leaves a sound with a gate undealt (`ClientFrameSounds.Frame`), and
+`SoundPresenter.Update` asks the gate first and then deals it from a deck of its own. That deck shares no script with the host's: only
+`ImpactCallback` plays a surface's `bulletimpact` or `Bounce.Shrapnel`.
+
+**A seek** (D270) remakes that deck at its landing from every impact the host made so far that is near where the camera now is: what playing there
+leaves for a camera that stood still. TF2's own answer depends on where the camera was all the way, which a seek does not know.
+
+**Still open**, each a pellet at the very edge of the 1024 and none of them heard: a shot's sound group (`ImpactSoundGroup`) is kept by the host, so a pellet
+beyond the gate can hush one within it that lies less than 300 units off, where TF2 never groups the far one. And the gate is measured from the ears
+of this frame, where `MainViewOrigin()` is still the last frame's as the temp entities fire. Mann vs. Machine's robots, whose impacts have no gate
+(`:68-72`), sound as their surface here.
+
+**To check by building**: `Update_AnImpactBeyondItsGate_UsesUpNoWave`, `Update_ALanding_LeavesTheImpactsWavesAsPlayingDoes`,
+`Frame_AServerImpactOnAPlayer_SoundsOnceInTheFrameThatFiredIt`; `Checkpoint_MidwayThroughAScriptsWaves_DealsThePlaythroughsRest` was moved from impacts to
+blasts, which the host still deals; and the time a landing takes late in a long match, which walks every sound made. *Not verified by listening.*
+
+**As filed:**
 
 Found while fixing B782. **Not fixed here.**
 
