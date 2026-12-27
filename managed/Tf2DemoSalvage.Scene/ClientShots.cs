@@ -230,6 +230,21 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         Impact(host, at, ImpactOf(host, at, _shots++, smack.Shooter, smack.Team, DamageClub, smack.Start, hit));
     }
 
+    /// <inheritdoc />
+    public SwingStruck? Struck(DemoHost host, OwnSmack smack)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(smack);
+
+        if (world() is not { } at)
+        {
+            return null;
+        }
+
+        MeleeHit? hit = StruckBy(host, at, smack);
+        return new SwingStruck(hit is not null, hit?.Player);
+    }
+
     /// <summary>The impact of a line that met a box, a solid entity or the world.</summary>
     private static ShotImpact ImpactOf(DemoHost host, ShotWorld at, int shot, int shooter, int team, int damage, Vector3 start, MeleeHit hit)
     {

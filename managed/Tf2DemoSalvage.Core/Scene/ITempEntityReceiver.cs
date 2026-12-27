@@ -28,4 +28,18 @@ public interface ITempEntityReceiver
     /// <param name="host">The host predicting, as it stands when `CL_RunPrediction` returns.</param>
     /// <param name="smack">The swing.</param>
     public void Smack(DemoHost host, OwnSmack smack);
+
+    /// <summary>
+    /// What a swing of the local player's would meet, asked while his command is predicted: `DoSwingTrace`, whose answer some weapons'
+    /// state hangs on (B947).
+    /// </summary>
+    /// <param name="host">The host predicting.</param>
+    /// <param name="smack">The swing.</param>
+    /// <returns>What it meets, or null where this receiver cannot say, as before a map.</returns>
+    public SwingStruck? Struck(DemoHost host, OwnSmack smack) => null;
 }
+
+/// <summary>What a swing's trace met.</summary>
+/// <param name="Hit">Whether anything (`trace.fraction &lt; 1`).</param>
+/// <param name="Player">The player it met; null for anything else.</param>
+public readonly record struct SwingStruck(bool Hit, int? Player);

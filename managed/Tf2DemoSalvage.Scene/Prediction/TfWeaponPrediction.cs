@@ -573,6 +573,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`AutoFiresFullClip()` and `CanOverload()` (`tf_weaponbase.cpp:1867-1893`), the Beggar's Bazooka's.</summary>
         private bool _autoFires, _overloads;
 
+        /// <summary>`IsBackstab()`: this command's stab has a back to go in.</summary>
+        private bool _backstab;
+
         public WeaponCommand(
             TfWeaponPrediction owner, ClientEntityList list, ClientEntity player, ClientEntity weapon, SceneItem item,
             TfWeaponScript script, SequenceFacts facts, (float Now, float FrameTime) time, int seed, bool firstTime)
@@ -889,10 +892,11 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 // sent and not predicted (`:83-92`, `:219-274`); once detonated its smack is the base's,
                 // but `m_iDetonated` is not received, so every one refuses. `CTFBonesaw::DoMeleeDamage` takes a head on an enemy hit
                 // (`tf_weapon_bonesaw.cpp:81-118`), and `CTFRobotArm::Smack` counts its combo on one
-                // (`tf_weapon_wrench.cpp:490-527`), which with no enemy in reach neither can.
-                bool counts = _robotArm
-                    || (_className == "CTFBonesaw" && (WeaponHook("add_head_on_hit") || OnWeapon("ubercharge_preserved_on_spawn_max", 0f) is not 0f));
-                if ((Breakable.Contains(_className) && _local.CurrentAttackIsCrit) || _className == "CTFStickBomb" || (counts && EnemiesInReach().Any()))
+                // (`tf_weapon_wrench.cpp:490-527`).
+                bool heads = _className == "CTFBonesaw" && (WeaponHook("add_head_on_hit") || OnWeapon("ubercharge_preserved_on_spawn_max", 0f) is not 0f);
+                bool breaks = (Breakable.Contains(_className) && _local.CurrentAttackIsCrit) || _className == "CTFStickBomb";
+                (bool known, bool? hit, ClientEntity? enemy) = heads || breaks || _robotArm ? SwingMeets() : (true, null, null);
+                if ((breaks && hit is not false) || !known || (heads && enemy is not null))
                 {
                     // The smack is over all the same: left standing, its time would refuse every command after this one.
                     _weapon.WeaponUnpredicted = _weapon.WeaponUnpredicted with { SmackTime = -1f };
@@ -902,7 +906,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
                 if (_robotArm)
                 {
-                    _local.ComboCount = 0;
+                    _local.ComboCount = enemy is null ? 0 : (_local.ComboCount + 1) % 3;
+                    _local.LastComboHit = enemy is null ? _local.LastComboHit : _now;
                 }
 
                 _unpredicted = _unpredicted with { SmackTime = -1f };
@@ -3036,13 +3041,19 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// </remarks>
         private void Smack()
         {
-            const float Charging = 128f, Sword = 72f, Fist = 48f, HalfBox = 18f;
-
             bool wrench = _className is "CTFWrench" or "CTFRobotArm";
             if (wrench && !CanAttack())
             {
                 return;
             }
+
+            _smacks.Add(Swung() with { Wrench = wrench });
+        }
+
+        /// <summary>What `DoSwingTrace` sweeps.</summary>
+        private OwnSmack Swung()
+        {
+            const float Charging = 128f, Sword = 72f, Fist = 48f, HalfBox = 18f;
 
             float range = _className is "CTFSword" or "CTFKatana" || WeaponHook("is_a_sword") ? Sword : Fist;
             if (Conditions.Has(PlayerConditions.ShieldCharge))
@@ -3052,14 +3063,28 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             float scale = Math.Max(_player.ModelScale, 1f);
             (float x, float y, float z) = AngleVectors.Forward(ViewAngles.X, ViewAngles.Y);
-            _smacks.Add(new OwnSmack(
+            return new OwnSmack(
                 _player.Index, _player.Team, _weapon.Index, Eye, new Vector3(x, y, z),
                 OnWeapon("melee_range_multiplier", range * scale), OnWeapon("melee_bounds_multiplier", HalfBox) * scale)
             {
-                Wrench = wrench,
                 Sappers = WeaponHook("set_dmg_apply_to_sapper"),
                 Sounds = SlapSounds(),
-            });
+            };
+        }
+
+        /// <summary>
+        /// The enemy player a swing now would meet, asked of the host's trace; and where it cannot say, whether there is one it could be.
+        /// </summary>
+        /// <returns>Whether the enemy is known; whether the swing meets anything, null for not known; and the enemy, null for none.</returns>
+        private (bool Known, bool? Hit, ClientEntity? Enemy) SwingMeets()
+        {
+            if (_list.SwingTrace?.Invoke(Swung()) is not { } struck)
+            {
+                return (!EnemiesInReach().Any(), null, null);
+            }
+
+            ClientEntity? met = struck.Player is { } index ? _list.Get(index) : null;
+            return (true, struck.Hit, met is not null && met.Team != _player.Team ? met : null);
         }
 
         /// <summary>`CTFSlap::GetShootSound` (`tf_weapon_slap.cpp:231-243`), asked before `CTFSlap::Smack` clears `m_bFirstHit`.</summary>
@@ -3134,38 +3159,77 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 }
             }
 
-            // Only an idling knife thinks (`:657-691`), and one that can attack asks its swing's trace what it meets. The answer changes
-            // nothing with the hand down and nobody to raise it for; a raised one comes down for a miss and stays for a wall.
             if (KnifeIdles.Contains(_local.Activity))
             {
-                bool able = CanAttack();
-                if (able && (_sent.ReadyToBackstab || SomeoneToBackstab()) && Refuse())
-                {
-                    return;
-                }
-
-                if (!able && _sent.ReadyToBackstab)
-                {
-                    SendWeaponAnim("ACT_BACKSTAB_VM_DOWN");
-                    _sent.ReadyToBackstab = false;
-                }
+                BackstabThink();
             }
 
-            ItemPostFrame();
+            if (!_refused)
+            {
+                ItemPostFrame();
+            }
         }
 
         /// <summary>
-        /// `CTFKnife::PrimaryAttack` (`tf_weapon_knife.cpp:176-290`) with nobody to backstab: a swing that never crits (`:487-500`), landing at
+        /// `BackstabVMThink` of an idling knife (`tf_weapon_knife.cpp:657-691`): the hand goes up for a back in reach, and comes down for an
+        /// enemy who shows none and for a swing that would meet nothing. For a wall or a friend it stays as it is.
+        /// </summary>
+        private void BackstabThink()
+        {
+            if (CanAttack())
+            {
+                (bool known, bool? hit, ClientEntity? enemy) = SwingMeets();
+                bool? back = Backstab(known, enemy);
+                if (back is null || (hit is null && _sent.ReadyToBackstab))
+                {
+                    Refuse();
+                    return;
+                }
+
+                if (back is true)
+                {
+                    if (!_sent.ReadyToBackstab)
+                    {
+                        SendWeaponAnim("ACT_BACKSTAB_VM_UP");
+                        _sent.ReadyToBackstab = true;
+                    }
+
+                    return;
+                }
+
+                if (enemy is null && hit is not false)
+                {
+                    return;
+                }
+            }
+
+            if (_sent.ReadyToBackstab)
+            {
+                SendWeaponAnim("ACT_BACKSTAB_VM_DOWN");
+                _sent.ReadyToBackstab = false;
+            }
+        }
+
+        /// <summary>
+        /// `CTFKnife::PrimaryAttack` (`tf_weapon_knife.cpp:176-290`): a swing that crits on a back and never else (`:487-500`), landing at
         /// once, the hand down and the disguise gone. Your Eternal Reward keeps it for a victim already dead (`:250-268`), which one
         /// just stabbed is not on the client.
         /// </summary>
         private void KnifeStab()
         {
-            if (!CanAttack() || (SomeoneToBackstab() && Refuse()))
+            if (!CanAttack())
             {
                 return;
             }
 
+            (bool known, _, ClientEntity? enemy) = SwingMeets();
+            if (Backstab(known, enemy) is not { } back)
+            {
+                Refuse();
+                return;
+            }
+
+            _backstab = back;
             Swing(secondaryMode: false);
             Smack();
             _unpredicted = _unpredicted with { SmackTime = -1f };
@@ -3174,24 +3238,44 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>
-        /// Whether the swing's trace could find a victim: an enemy near enough for it to reach, whom he is behind and facing
-        /// (`IsBehindAndFacingTarget`, `:439-481`). With none, `CanPerformBackstabAgainstTarget` is no whatever the trace meets.
+        /// `CanPerformBackstabAgainstTarget` (`:390-434`) of the enemy the swing met, or where that is not known of every enemy it could.
         /// </summary>
-        /// <remarks>
-        /// Wider than the engine's answer, never narrower: it asks neither what stands between nor what shields a back
-        /// (`cannot_be_backstabbed`, a grapple), and in Mann vs. Machine, where a sapped robot is stabbed from any side, only the reach.
-        /// </remarks>
-        private bool SomeoneToBackstab()
+        /// <returns>
+        /// Whether it is a backstab; null where that hangs on what is not held: which enemy it met, a grappling hook of powerup mode, and in
+        /// Mann vs. Machine whether a sapped robot is a giant.
+        /// </returns>
+        /// <remarks>*Not asked:* `cannot_be_backstabbed`, which no shipped item has; the Razorback's is the server's.</remarks>
+        private bool? Backstab(bool known, ClientEntity? enemy)
+        {
+            const int Sapped = 50, RadioWave = 71; // TF_COND_SAPPED, TF_COND_MVM_BOT_STUN_RADIOWAVE
+
+            if (!known)
+            {
+                return EnemiesInReach().Any(near => _list.GameRules.MannVsMachine || BehindAndFacing(near)) ? null : false;
+            }
+
+            if (enemy is null)
+            {
+                return false;
+            }
+
+            if (BehindAndFacing(enemy))
+            {
+                return _list.GameRules.PowerupMode ? null : true;
+            }
+
+            bool disabled = _list.GameRules.MannVsMachine && (enemy.Conditions.Has(Sapped) || enemy.Conditions.Has(RadioWave));
+            return disabled ? null : false;
+        }
+
+        /// <summary>`IsBehindAndFacingTarget` (`:439-481`), all of it on the level.</summary>
+        private bool BehindAndFacing(ClientEntity other)
         {
             Vector2 facing = Facing(ViewAngles.Y);
-            return EnemiesInReach().Any(other =>
-            {
-                Vector2 toward = new(other.LocalOrigin.X - _player.LocalOrigin.X, other.LocalOrigin.Y - _player.LocalOrigin.Y);
-                toward = toward == Vector2.Zero ? toward : Vector2.Normalize(toward);
-                Vector2 theirs = Facing(other.EyeYaw);
-                return _list.GameRules.MannVsMachine
-                    || (Vector2.Dot(toward, theirs) > 0f && Vector2.Dot(toward, facing) > 0.5f && Vector2.Dot(theirs, facing) > -0.3f);
-            });
+            Vector2 theirs = Facing(other.EyeYaw);
+            Vector2 toward = new(other.LocalOrigin.X - _player.LocalOrigin.X, other.LocalOrigin.Y - _player.LocalOrigin.Y);
+            toward = toward == Vector2.Zero ? toward : Vector2.Normalize(toward);
+            return Vector2.Dot(toward, theirs) > 0f && Vector2.Dot(toward, facing) > 0.5f && Vector2.Dot(theirs, facing) > -0.3f;
 
             static Vector2 Facing(float yaw)
             {
@@ -3308,10 +3392,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CTFWeaponBaseMelee::CalcIsAttackCriticalHelperNoCrits` (`tf_weaponbase_melee.cpp:1040-1063`).</summary>
         private bool MeleeCriticalNoCrits()
         {
-            // `CTFKnife`'s own two: "always crit from behind, never from front" (`tf_weapon_knife.cpp:487-500`). A backstab refused.
+            // `CTFKnife`'s own two: "always crit from behind, never from front" (`tf_weapon_knife.cpp:487-500`).
             if (_knife)
             {
-                return false;
+                return _backstab;
             }
 
             if (MeleeCriticals > 1)

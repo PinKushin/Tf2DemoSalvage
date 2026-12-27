@@ -175,6 +175,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <remarks>Copied with the list: what it made is this client's state, and a checkpoint keeps it.</remarks>
     public ITempEntityReceiver? TempEntities { get; init; }
 
+    /// <summary>
+    /// What a swing of the local player's meets, while a host predicts (<see cref="ITempEntityReceiver.Struck"/>, B947); null outside it, and
+    /// its answer null where nothing can say.
+    /// </summary>
+    public Func<OwnSmack, SwingStruck?>? SwingTrace { get; set; }
+
     /// <summary>The sounds the client's entities make each frame (D283 group G), copied with the list; null makes none.</summary>
     public IClientSounds? ClientSounds { get; init; }
 

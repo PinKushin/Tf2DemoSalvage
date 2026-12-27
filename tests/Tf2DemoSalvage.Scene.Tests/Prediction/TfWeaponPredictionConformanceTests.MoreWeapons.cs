@@ -430,6 +430,67 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// With the host's trace to ask, a stab that meets a back crits on `ACT_VM_SWINGHARD` with the crit's sound, and one that meets his
+    /// front, or a wall before his back, does not (`tf_weapon_knife.cpp:193-240`, `:487-500`).
+    /// </summary>
+    [TestCase(true, 0f, true)]
+    [TestCase(true, 180f, false)]
+    [TestCase(false, 0f, false)]
+    public void Run_AStabThatMeetsAnEnemy_CritsOnHisBackAlone(bool met, float yaw, bool crits)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildKnife();
+        Enemy(list, player, new Vector3(40f, 0f, 0f), yaw);
+        list.SwingTrace = _ => new SwingStruck(true, met ? 2 : null);
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.WeaponLocal.CurrentAttackIsCrit, weapon.Sequence).ShouldBe((crits, crits ? SwingHard : HitCenter));
+        list.OwnSounds.ShouldBe([new OwnSound(WeaponIndex, crits ? "burst" : "melee_miss")]);
+    }
+
+    /// <summary>
+    /// `BackstabVMThink` (`:657-691`): an idling knife's hand goes up for a back, comes down for a front and for nothing at all, and for a
+    /// wall stays as it was.
+    /// </summary>
+    [TestCase(true, true, 0f, false, true)]
+    [TestCase(true, true, 180f, true, false)]
+    [TestCase(false, false, 0f, true, false)]
+    [TestCase(true, false, 0f, true, true)]
+    [TestCase(true, false, 0f, false, false)]
+    public void Run_AnIdlingKnife_RaisesItsHandForABackAlone(bool hit, bool met, float yaw, bool ready, bool after)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildKnife();
+        Enemy(list, player, new Vector3(40f, 0f, 0f), yaw);
+        list.SwingTrace = _ => new SwingStruck(hit, met ? 2 : null);
+        weapon.Weapon = weapon.Weapon with { ReadyToBackstab = ready, TimeWeaponIdle = 20f };
+        weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_VM_IDLE") };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        weapon.Weapon.ReadyToBackstab.ShouldBe(after);
+    }
+
+    /// <summary>
+    /// The Gunslinger's combo (`tf_weapon_wrench.cpp:490-527`) counts a smack on an enemy player, starting over at the third, and ends on
+    /// anything else.
+    /// </summary>
+    [TestCase(1, true, 2, 10.3f)]
+    [TestCase(2, true, 0, 10.3f)]
+    [TestCase(2, false, 0, 9.5f)]
+    public void Run_ARobotArmsSmack_CountsItsComboOnEnemies(int combo, bool met, int after, float lastHit)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: ClassEngineer, className: "CTFRobotArm");
+        Enemy(list, player, new Vector3(40f, 0f, 0f), yaw: 180f);
+        list.SwingTrace = _ => new SwingStruck(true, met ? 2 : null);
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 10.2f };
+        weapon.WeaponLocal = weapon.WeaponLocal with { ComboCount = combo, LastComboHit = 9.5f };
+
+        Prediction().Run(list, Command(10.3f, 0), firstTime: true);
+
+        (weapon.WeaponLocal.ComboCount, weapon.WeaponLocal.LastComboHit, list.OwnSmacks.Count).ShouldBe((after, lastHit, 1));
+    }
+
+    /// <summary>
     /// The Widowmaker (`tf_weaponbase_gun.cpp:122-130`, `:376-412`): a shot takes `mod_ammo_per_shot` of metal, 30, on the client too, and
     /// short of it says it is empty and waits a shot's time. Its clip is none.
     /// </summary>

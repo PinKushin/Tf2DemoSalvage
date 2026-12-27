@@ -914,7 +914,17 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     private void Predict(ClientEntityList list)
     {
-        list.RunPrediction(PlaybackTick, TickCount);
+        // Held for the pass alone: a checkpoint shares delegates, and one kept would ask this host for a resumed copy (B947).
+        list.SwingTrace = smack => list.TempEntities?.Struck(this, smack);
+        try
+        {
+            list.RunPrediction(PlaybackTick, TickCount);
+        }
+        finally
+        {
+            list.SwingTrace = null;
+        }
+
         foreach (OwnShot shot in list.OwnShots)
         {
             list.TempEntities?.Shoot(this, shot);
