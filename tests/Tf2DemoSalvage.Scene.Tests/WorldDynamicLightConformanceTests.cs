@@ -348,7 +348,9 @@ public sealed class WorldDynamicLightConformanceTests
         AtlasRect rect = atlas.Rectangles[0];
         int x = (int)MathF.Round((rect.U * atlas.Width) - 0.5f);
         int y = (int)MathF.Round((rect.V * atlas.Height) - 0.5f);
-        int at = (((y + row) * atlas.Width) + x + (set * size) + column) * 4;
+        // The step the shader takes from one set to the next, a border on each side of a set (B1084).
+        int step = (int)MathF.Round(atlas.DirectionalSteps[0] * atlas.Width);
+        int at = (((y + row) * atlas.Width) + x + (set * step) + column) * 4;
 
         return (byte)Math.Min(255f, BspLightmaps.Load(atlas.Pixels.AsSpan(at, 4)).Red / 2f);
     }
