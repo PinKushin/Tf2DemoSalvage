@@ -177,7 +177,7 @@ public sealed class PlaybackPresenter
 
     private void SeekTo(PlaybackClock clock, int tick)
     {
-        if (tick < clock.Position)
+        if (tick < clock.Tick)
         {
             Readings++;
         }

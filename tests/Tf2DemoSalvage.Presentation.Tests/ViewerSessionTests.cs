@@ -2549,14 +2549,14 @@ public sealed class ViewerSessionTests
     /// <remarks>
     /// **The server's `sv_cheats` counts again where its message is read again** (B1071 review): TF2 skips forward by reading on, so the watcher's
     /// `sv_cheats 0` stands; it goes back by playing the demo from its start, and opens another from its start, so there the server's 1 is
-    /// set again, and not by a step back to before the message. A server's 0 takes the watcher's cheats back as a typed one does. The game folder chosen with the demo open runs the configs from cheats off,
+    /// set again, and not by a step back to before the message. A second message of the same 1 is another set. A server's 0 takes the watcher's cheats back as a typed one does. The game folder chosen with the demo open runs the configs from cheats off,
     /// and the server's comes after them.
     /// </remarks>
     [Test]
     public async Task RenderFrame_TheWatchersCheatsAfterTheServers_StandUntilTheMessageIsReadAgain()
     {
         byte[] bytes = Core.Tests.SyntheticPlayer.DemoWithMessagesAt(
-            (2, []), (20, [new Core.Net.SetConVarMessage([new("sv_cheats", "1")])]), (100, []), (300, []), (400, [new Core.Net.SetConVarMessage([new("sv_cheats", "0")])]), (500, []));
+            (2, []), (20, Cheats("1")), (100, []), (300, []), (320, Cheats("1")), (400, Cheats("0")), (500, []));
         bytes = Core.Tests.SyntheticDemo.SyncedFile(bytes);
         string demo = await WriteDemoBesideTheMap("cheats-again", bytes, 500).ConfigureAwait(false);
         using Rig rig = BuildWithAutoexec(CheatKeys).WithDevice();
@@ -2564,9 +2564,18 @@ public sealed class ViewerSessionTests
         bool midway = false;
 
         await Open().ConfigureAwait(false);
+
+        // The window's opening state seeks to the launch's tick, 0 here, some 40 frames after it opens: not in the middle of the steps.
+        for (int frame = 0; frame < 60; frame++)
+        {
+            rig.Session.RenderFrame();
+        }
+
         To("past it", 100);
         Off("off");
         To("forward", 300);
+        To("its second", 350);
+        Off("off a second time");
         To("back", 50);
         Off("off again");
         To("before it", 10);
@@ -2576,10 +2585,13 @@ public sealed class ViewerSessionTests
 
         seen.ShouldBe(
         [
-            ("past it", Fullbright.NoLighting), ("off", Fullbright.Off), ("forward", Fullbright.Off), ("back", Fullbright.NoLighting),
+            ("past it", Fullbright.NoLighting), ("off", Fullbright.Off), ("forward", Fullbright.Off),
+            ("its second", Fullbright.NoLighting), ("off a second time", Fullbright.Off), ("back", Fullbright.NoLighting),
             ("off again", Fullbright.Off), ("before it", Fullbright.Off), ("another demo", Fullbright.NoLighting), ("the server's 0", Fullbright.Off),
         ]);
         midway.ShouldBeTrue("the control: a frame was drawn while a seek was under way");
+
+        static Core.Net.INetMessage[] Cheats(string value) => [new Core.Net.SetConVarMessage([new("sv_cheats", value)])];
 
         async Task Open()
         {
@@ -2600,6 +2612,7 @@ public sealed class ViewerSessionTests
             rig.Session.Presenter.FinishSkip();
             rig.Session.RenderFrame();
             Asked(what);
+            rig.Session.PlaybackPosition.ShouldBe(tick, what);
         }
 
         void Off(string what)

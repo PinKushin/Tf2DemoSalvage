@@ -865,17 +865,17 @@ public sealed partial class ViewerSession
     private void ExecuteConsole()
     {
         // Set once for each time the server's message is read, so a later `sv_cheats` of the watcher's stands until it is read again.
-        if (_presenter.ServerCheats is { } served && served != _servedCheats)
+        if (_presenter.ServerCheats is { } served && served.Set != _servedCheats)
         {
-            _servedCheats = served;
+            _servedCheats = served.Set;
             _console.SetCheats(served.Value);
         }
 
         _console.Execute(ConfigConsole.WaitAllowed(_presenter.ServerConVars?.Value(ConfigConsole.AllowWaitConVar)));
     }
 
-    /// <summary>The server's `sv_cheats` the console was last given (<see cref="ViewerPresenter.ServerCheats"/>).</summary>
-    private (int Reading, int Read, string Value)? _servedCheats;
+    /// <summary>Which of the server's sets of `sv_cheats` the console was last given (<see cref="ViewerPresenter.ServerCheats"/>).</summary>
+    private (int Reading, int Read)? _servedCheats;
 
     /// <summary>What runs before each tick a frame plays, made once so a played tick allocates nothing (B839 review 1, Gemini).</summary>
     private Action<int>? _beforeEachTick;

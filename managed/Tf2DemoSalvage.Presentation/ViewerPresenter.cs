@@ -572,9 +572,9 @@ public sealed partial class ViewerPresenter : IDisposable
     /// The server's `sv_cheats`, with which reading of the demo and which read of it set it (B1071); null where it sent none, and while a seek is
     /// under way, whose host is not yet where the watcher asked to be.
     /// </summary>
-    internal (int Reading, int Read, string Value)? ServerCheats =>
+    internal ((int Reading, int Read) Set, string Value)? ServerCheats =>
         !Skipping && _playback is { Host: { CheatsSetAt: > 0 } host } && host.ConVars.Value(ConfigConsole.CheatsConVar) is { } value
-            ? (_jumps.Readings, host.CheatsSetAt, value)
+            ? ((_jumps.Readings, host.CheatsSetAt), value)
             : null;
 
     /// <summary>The install, once a map read or a decode has opened it.</summary>

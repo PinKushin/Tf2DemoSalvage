@@ -113,6 +113,25 @@ public sealed class PlaybackPresenterTests
         void Note() => read.Add(presenter.Readings - first);
     }
 
+    /// <summary>A clock part of the way into a tick stands at that tick: asked for again, it is no way back (B1071 review 2).</summary>
+    [Test]
+    public void Readings_ASeekToTheTickPlayedInto_CountsNone()
+    {
+        (PlaybackPresenter presenter, FakePlaybackView view, FakeElapsedTime time) = Wired(lastTick: 1000);
+        view.PressPlayPause(true);
+        time.Seconds = 0.1;
+        presenter.Advance();
+        double at = presenter.Position.ShouldNotBeNull();
+        (at % 1d).ShouldBeGreaterThan(0d, "the control: between two ticks");
+        int before = presenter.Readings;
+
+        presenter.Seek((int)at);
+        presenter.Readings.ShouldBe(before);
+
+        presenter.Seek((int)at - 1);
+        presenter.Readings.ShouldBe(before + 1);
+    }
+
     [Test]
     public void Jumps_ASeekAgainstAPlayedFrame_CountsOnlyTheSeek()
     {
