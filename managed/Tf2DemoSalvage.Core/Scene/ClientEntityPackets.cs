@@ -732,6 +732,9 @@ public sealed class ClientEntityPackets(
         entity.ClassModelParity = state.ClassModelParity() ?? 0;
         entity.ActiveTauntSlot = state.ActiveTauntSlot() ?? 0;
         entity.TauntItemDefIndex = state.TauntItemDefIndex() ?? 0;
+        entity.ReadyToHighFive = state.Integer("DT_TFPlayer.m_bIsReadyToHighFive") is > 0;
+        entity.ForceTauntCam = state.Integer("DT_TFPlayer.m_nForceTauntCam") ?? 0;
+        entity.SpawnCounter = state.Integer("DT_TFPlayer.m_iSpawnCounter") ?? 0;
         entity.CurrentTauntMoveSpeed = state.CurrentTauntMoveSpeed();
         entity.VehicleReverseTime = state.VehicleReverseTime();
         entity.MaxSpeed = state.MaxSpeed();

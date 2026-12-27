@@ -94,6 +94,46 @@ public sealed class CameraPresenterTests
         window.Names.ShouldBe([nameof(ICameraView.CameraChanged)]);
     }
 
+    /// <summary>The ears are at the camera drawn through (B1042): behind a player they were at the free camera, left at the map's middle.</summary>
+    [Test]
+    public void Ears_BehindAPlayer_AreAtTheChaseCameraAndNobodys()
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+        camera.EnterCamera(CameraMode.ThirdPerson);
+
+        camera.Ears()!.Origin.ShouldBe(camera.ViewCameraNow(0d).Origin);
+        camera.Ears()!.Origin.ShouldNotBe(camera.FreeLookCamera().Origin);
+        camera.EarsIn().ShouldBeNull("a SourceTV watcher's own entity is not the player he follows");
+    }
+
+    /// <summary>
+    /// In a point-of-view demo the recorder's own sounds are at the ears in his view, and while his taunt's camera is out behind him; a camera
+    /// placed elsewhere in that demo hears him from where it stands.
+    /// </summary>
+    [TestCase(false, false, true)]
+    [TestCase(false, true, true)]
+    [TestCase(true, false, false)]
+    public void EarsIn_InAPointOfViewDemo_IsTheRecorderOnlyInHisOwnView(bool placed, bool taunting, bool his)
+    {
+        DemoMoments played = Hosted.Build(SyntheticPlayer.DemoOfConditionListOverTicks(
+            0.015f, playerSlot: 0, sourceTv: false,
+            [.. Enumerable.Range(100, 41).Select(static tick => (tick, tick is >= 110 and < 130 ? 1 << PlayerConditions.Taunting : 0, 0))]));
+        (CameraPresenter camera, _, _) = Camera(played, tick: taunting ? 120 : 105);
+
+        if (!placed)
+        {
+            camera.DemoOpening(spectateWho: null);
+        }
+
+        camera.EffectiveMode.ShouldBe((placed, taunting) switch
+        {
+            (true, _) => CameraMode.Free,
+            (_, true) => CameraMode.ThirdPerson,
+            _ => CameraMode.FirstPerson,
+        });
+        camera.EarsIn().ShouldBe(his ? 1 : null);
+    }
+
     [Test]
     public void CycleCameraMode_FromFree_GoesThroughTheEyesThenTheChaseThenBack()
     {

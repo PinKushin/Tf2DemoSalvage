@@ -18,6 +18,7 @@ public interface IIvpSurfaceManager
 
 /// <summary>The polygon surface manager, table <c>1800eae60</c>, over a compact surface's ledge tree (B369).</summary>
 /// <param name="Tree">The surface's ledge tree.</param>
+[Core.Scene.SharedByCopies]
 public sealed record IvpPolygonSurfaceManager(PhysicsLedgeTree Tree) : IIvpSurfaceManager
 {
     /// <inheritdoc/>

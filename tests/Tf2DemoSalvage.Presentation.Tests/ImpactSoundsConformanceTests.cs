@@ -56,6 +56,26 @@ public sealed class ImpactSoundsConformanceTests
         impact.WaveDraw!.Stream.ShouldBe(new RandomStreamPosition(7, 1));
     }
 
+    /// <remarks>
+    /// B1061: `Impact` answers false for a corpse in the way (`fx_impact.cpp:181-184`), so the ricochet inside `if ( Impact( … ) )` neither plays nor
+    /// takes a number; `PlayImpactSound` after it is not inside (`tf_fx_impacts.cpp:128`).
+    /// </remarks>
+    [Test]
+    public void For_ALandingBehindACorpse_IsHeardAndNeverRicochets()
+    {
+        Dictionary<string, SoundScriptEntry> scripts = Scripts("Concrete.BulletImpact", "Bounce.Shrapnel");
+
+        SceneSound[] sounds =
+        [
+            .. Enumerable.Range(0, 100).SelectMany(seed => ImpactSounds.For(
+                new BulletLanding(50, default, "Concrete.BulletImpact", Ricochets: true) { Refused = true }, seed, scripts)),
+        ];
+
+        sounds.Length.ShouldBe(100);
+        sounds.ShouldAllBe(static sound => sound.Name == "Concrete.BulletImpact.wav");
+        sounds[7].WaveDraw!.Stream.ShouldBe(new RandomStreamPosition(7, 0));
+    }
+
     /// <remarks>`UTIL_ImpactTrace` lets nothing through on the sky; the fixture's texinfo 1 is sky and 0 is a wall.</remarks>
     [TestCase(0, "default.bulletimpact")]
     [TestCase(1, null)]

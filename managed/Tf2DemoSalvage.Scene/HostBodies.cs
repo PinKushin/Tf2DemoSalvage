@@ -107,6 +107,69 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
     }
 
     /// <summary>
+    /// One of the dead against a ray, as its physics has it now: a ragdoll's hitboxes on its own bones, a piece's on its one place
+    /// (`C_BaseAnimating::TestHitboxes`, `c_baseanimating.cpp:5206-5251`), with the body the hitbox struck belongs to, `tr.physicsbone`.
+    /// </summary>
+    /// <param name="body">It.</param>
+    /// <param name="from">The ray's start.</param>
+    /// <param name="delta">Its extent.</param>
+    /// <param name="seconds">`gpGlobals->curtime`.</param>
+    /// <returns>The fraction, 1 for a miss, the side struck and its surface, and the body; null for one whose hitboxes cannot be tested.</returns>
+    internal (float Fraction, Vector3 Normal, string? SurfaceProp, int Element)? StrikeDead(CorpseBody body, Vector3 from, Vector3 delta, double seconds)
+    {
+        if (body is not { Prop.ModelPath: { } model, Ragdoll: { } ragdoll } || models(model) is not { } frames)
+        {
+            return null;
+        }
+
+        // The partition finds it by its bounds, a cube this far from its root either way (`CRagdoll::BuildRagdollBounds`, `ragdoll.cpp:80-91`).
+        Vector3 root = ragdoll.State()[0].Position;
+        Vector3 reach = new(frames.RagdollRadius);
+        if ((frames.RagdollRadius > 0f && PlayerBulletTrace.SegmentHitsBox(from, from + delta, root - reach, root + reach) is null) ||
+            body.Standing() is not { } prop)
+        {
+            return (1f, default, null, 0);
+        }
+
+        lock (_gate)
+        {
+            _posed = null;
+            _asked.Clear();
+            _bodies.BeginTracePoses();
+            _bodies.PoseForTrace(prop, models, seconds);
+
+            if (!body.Gib)
+            {
+                _bodies.PoseByRagdoll(prop.EntityIndex, ragdoll);
+            }
+
+            if (_bodies.HitboxHit(prop.EntityIndex, from, delta, BulletStrikes.BulletMask) is { } hit)
+            {
+                return (hit.Fraction, hit.Normal, hit.Box.SurfaceProp, ElementOf(body.Shape, frames.Skinned?.Bones, hit.Box.Bone));
+            }
+
+            return _bodies.TestsHitboxes(prop.EntityIndex) ? (1f, default, null, 0) : null;
+        }
+    }
+
+    /// <summary>`mstudiobone_t::physicsbone`: a bone's own body, or the nearest above it that has one, as studiomdl numbers it.</summary>
+    private static int ElementOf(Animation.Animating.RagdollBody? shape, IReadOnlyList<StudioBone>? bones, int bone)
+    {
+        for (; shape is not null && bones is not null && bone >= 0 && bone < bones.Count; bone = bones[bone].Parent)
+        {
+            for (int element = 0; element < shape.Elements.Count; element++)
+            {
+                if (shape.Elements[element].BoneIndex == bone)
+                {
+                    return element;
+                }
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>
     /// A player's model for a decal: `CModelRender::AddDecal` sets up his bones itself, drawn or not, and hands
     /// `CStudioRender::AddDecal` his `m_nBody`.
     /// </summary>

@@ -1190,7 +1190,7 @@ public sealed class MapAssets
     }
 
     /// <summary>
-    /// Concurrent because the corpse record (D181) reads and loads models over these assets on its own thread while the
+    /// Concurrent because the walk ahead's client (<see cref="CorpseBodies"/>) reads and loads models over these assets on its own thread while the
     /// window's frame does (D283 group D); its lookups read here unlocked.
     /// </summary>
     private readonly ConcurrentDictionary<string, PropModels.ModelFrames> _entityModels = new(StringComparer.OrdinalIgnoreCase);
@@ -4214,13 +4214,9 @@ public sealed class MapAssets
                 material.PhongBoost,
                 material.PhongFresnelRanges,
 
-                // **An all-zero `$phongtint` is a REQUEST rather than a colour** when there is an
-                // exponent map to read it from, so it must not travel as black. The helper's own
-                // `else` is white (`skin_dx9_helper.cpp:869-873`), and `TintFromAlbedo` beside it
-                // says which of the two happened.
-                material.PhongTintFromAlbedo
-                    ? (1f, 1f, 1f)
-                    : material.PhongTint ?? (1f, 1f, 1f),
+                // White where there is none (`skin_dx9_helper.cpp:869-873`), unless `TintFromAlbedo` beside it says it is the
+                // albedo's.
+                material.PhongTint ?? (1f, 1f, 1f),
                 material.UsesBaseMapAlphaAsPhongMask,
 
                 // **Only reachable through phong**, which is the engine's dispatch: the rim lives in

@@ -17,6 +17,7 @@ namespace Tf2DemoSalvage.Content.Bsp;
 /// two triangles. The runtime handler reads exactly this (`engine.dll` `FUN_18017cb00`: <c>2·4^power</c> triangles from
 /// <c>m_aTris</c>, each vertex index <c>&amp; 0x1ff</c>).
 /// </remarks>
+[Core.Scene.SharedByCopies]
 public sealed class DisplacementCollisionTree
 {
     private readonly (Vector3[] Mins, Vector3[] Maxs)[] _nodes;

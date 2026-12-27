@@ -426,7 +426,7 @@ public sealed partial class ClientEntityList
     }
 
     /// <summary>`m_Shared.IsLoser()` on the client's own copy of the rules (<see cref="LoserState.IsLoser"/>).</summary>
-    private bool IsLoser(ClientEntity player, PlayerConditions conditions) =>
+    internal bool IsLoser(ClientEntity player, PlayerConditions conditions) =>
         LoserState.IsLoser(
             ConVars?.GetBool(LoserState.AlwaysLoserConVar) ?? false,
             SceneGameRules.MatchTypeCompetitive(GameRules.MatchGroup),

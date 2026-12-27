@@ -23,7 +23,8 @@ namespace Tf2DemoSalvage.Scene;
 /// player another sniper's is whatever his baseline said as he entered, as the client that recorded it had it.
 /// The dot of the local player is his own view's only while the watcher looks through his eyes; from a camera of the viewer's own, which TF2
 /// does not have for a demo a player recorded, he is anyone else.
-/// *Not built*: `CAM_IsThirdPerson()`, a taunt's camera in his own recording; the laser of Mann vs. Machine's robots (`ClientThink`).
+/// While his taunt's camera is out no dot is drawn, anyone's: `CAM_IsThirdPerson()` is the watcher's own (B1042).
+/// *Not built*: the laser of Mann vs. Machine's robots (`ClientThink`).
 /// </remarks>
 public sealed class SniperDots
 {
@@ -57,7 +58,7 @@ public sealed class SniperDots
 
         Func<int, int, Func<Vector3, Vector3, Vector3>>? line = null;
 
-        if (host?.Entities is not { } entities)
+        if (host?.Entities is not { } entities || host.ThirdPersonView is not null)
         {
             return;
         }
