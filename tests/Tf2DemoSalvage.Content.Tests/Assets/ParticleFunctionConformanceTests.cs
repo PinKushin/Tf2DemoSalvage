@@ -558,6 +558,40 @@ public sealed class ParticleFunctionConformanceTests
 
     private static readonly ParticleControlPoint Turned = new(new Vector3(10f, 20f, 30f), Vector3.UnitY, Vector3.UnitX, Vector3.UnitZ);
 
+    /// <summary>
+    /// `InitializeNewParticles` (B1072): of a radius's two initializers the first alone runs, as a damaged building's smoke, 1 to 2 across and
+    /// then a noise of 0 to 111, needs; two that write different attributes both do.
+    /// </summary>
+    [TestCase(true, 3f)]
+    [TestCase(false, 50f)]
+    public void Initialize_TwoThatWriteOneAttribute_RunsTheFirst(bool drawnFirst, float radius)
+    {
+        ParticleFunction drawn = Fn("Radius Random", ("radius_min", Of(3d)), ("radius_max", Of(3d)));
+        ParticleFunction noise = Fn("Remap Noise to Scalar", ("output field", Of(3d)), ("output minimum", Of(50d)), ("output maximum", Of(50d)));
+        ParticleFunction alpha = Fn("Remap Noise to Scalar", ("output field", Of(7d)), ("output minimum", Of(0.5d)), ("output maximum", Of(0.5d)));
+
+        ParticleStore store = BornOf(drawnFirst ? [drawn, noise, alpha] : [noise, alpha, drawn]);
+
+        (store.Radius[0], store.Alpha[0]).ShouldBe((radius, 0.5f));
+    }
+
+    /// <summary>One with `InitMultipleOverride` changes what is there, so it runs after all without, wherever it is declared (B1072).</summary>
+    [Test]
+    public void Initialize_AnOffsetDeclaredBeforeThePlace_IsAddedToThePlace()
+    {
+        ParticleFunction offset = Fn("Position Modify Offset Random", ("offset min", At(0f, 0f, 9f)), ("offset max", At(0f, 0f, 9f)));
+
+        BornOf([offset, Fn("Position Within Box Random")]).Position[0].ShouldBe(Turned.At + new Vector3(0f, 0f, 9f));
+    }
+
+    private static ParticleStore BornOf(ParticleFunction[] initializers)
+    {
+        ParticleStore store = new() { Seed = Seed };
+        store.Add(Vector3.Zero, 3f);
+        ParticleSystems.Initialize(Declaring(initializers), store, 0, 1, static _ => (Turned, null), 0.05f, null);
+        return store;
+    }
+
     private static ParticleStore Born(ParticleFunction one, BirthSources? sources = null, Vector3 offset = default)
     {
         ParticleStore store = new() { Seed = Seed };

@@ -344,7 +344,7 @@ public static class ParticleSystems
     {
         sources ??= new BirthSources(static _ => Vector3.Zero, Parent: null, Step: 0f, []);
 
-        foreach (ParticleFunction one in system.Initializers)
+        foreach (ParticleFunction one in ParticleInitializers.Running(system.Initializers))
         {
             for (int index = first; index < first + count; index++)
             {
