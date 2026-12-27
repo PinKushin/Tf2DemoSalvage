@@ -51797,7 +51797,23 @@ ahead of playback (D284) and the recorder (B940) ran below normal priority, so w
 **And the stops themselves were long in play**, up to 250 ms on a quiet machine: about 1 ms for each MB kept, and the young generation took 200 MB a heap between two (2026-12-24, `docs/measurements/2026-12-24-collector-budget.md`). It takes 32 now. *Not the cause*: the memory in use, 68 to 87 percent
 throughout, below where the runtime turns to full collections. No full collection came in play but the two the viewer asks for as a demo loads (D199).
 
-## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — OPEN
+## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — WRITTEN, not built (branch `fix/b1028-sound-places`)
+
+**Now** how far a voice is kept behind the paint is one number (`AudioOutput.VoiceWait`): none in a movie, a block on the speaker, five with the paint's
+thread. When it changes, as a movie begins or ends or `snd_mix_async` turns, every voice that speaks is brought to it (`MoveVoices`).
+- *Less*, a movie's start or the thread's end: its source is moved on by the difference, 58 ms with the thread and 12 without. That much of his speech is not in
+  the file, as what the speaker had yet to play is not either.
+- *More*, the thread's start or a movie's end: moving it on would make it worse, as it has read no further than it had, so it waits the difference once, a pause
+  of 46 or 58 ms in his speech, instead of breaking up until he stops. A source cannot go back: what it has played it no longer holds.
+
+A raised `snd_mixahead` needs nothing of its own: with the thread the five blocks already allow for a full queue, and without it the reader reads the new
+length in the same frame, before the paint.
+
+**To check by building**: `OpenMovie_WhileAVoiceSpeaks_BringsItUpToThePaint`, `Painting_WhileAVoiceSpeaks_KeepsItAsFarBehindAsItsPaintNeeds`,
+`Painting_WhileASoundPlays_LeavesItWhereItIs`, and the movie and voice presenter tests. *Not verified by listening*: a movie begun in the middle of a voice line,
+and `snd_mix_async` turned 0, 1, 0 during one.
+
+**As filed:**
 
 *Read* in our own code (B1020 review 4), not heard: with the paint's own thread a voice starts five blocks of 512 behind the paint, since its reader and the thread go by two clocks, and one block without it. A movie starts a voice with no such wait, as it paints
 exactly what it asks for, but one that was already speaking keeps its five, four more than before the thread: 46 ms by arithmetic (2,048 samples at 44,100). *To fix*: move its source on by them as the movie begins.

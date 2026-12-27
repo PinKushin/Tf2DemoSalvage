@@ -239,7 +239,7 @@ public sealed class SpeakerStreamTests
     }
 
     /// <summary>One source on one device: a device that is gone has played all it was handed, and plays no more.</summary>
-    private sealed class FakeDevice : ISpeakerDevice
+    internal sealed class FakeDevice : ISpeakerDevice
     {
         public const string First = "the first";
 

@@ -53,6 +53,7 @@ public sealed partial class AudioOutput
         {
             movie.Recording = true;
             movie._speaker?.Clear();
+            movie.MoveVoices();
         }
 
         return movie;
@@ -64,11 +65,59 @@ public sealed partial class AudioOutput
         lock (Mutex)
         {
             Recording = false;
+            MoveVoices();
         }
 
         if (_speaker is null)
         {
             Dispose();
+        }
+    }
+
+    /// <summary>How far behind the paint a player's voice is kept, in output samples.</summary>
+    /// <remarks>
+    /// ponytail: a block, because its reader steps by the wall clock and this paint by the device's, and a reader a block short would leave a
+    /// gap. One clock for both would need the voice presenter to ask this sink what it is about to paint. With the paint's own thread, four
+    /// more: it can have the queue full, thirteen blocks, where the reader keeps nine ahead. None in a movie, which paints what it asks for.
+    /// </remarks>
+    private int VoiceWait => _speaker is null || Recording ? 0 : SoundPaint.BufferSamples * (Painting.Apart ? 5 : 1);
+
+    /// <summary><see cref="VoiceWait"/> as every voice that speaks now has it.</summary>
+    private int _voiceWait;
+
+    /// <summary>
+    /// Brings the voices that are speaking to <see cref="VoiceWait"/> where it has changed (B1058): less, and each is moved on by the
+    /// difference, which nobody hears; more, and each waits that long once, as what it has read is all it has.
+    /// </summary>
+    private void MoveVoices()
+    {
+        int more = VoiceWait - _voiceWait;
+        _voiceWait += more;
+
+        if (more == 0)
+        {
+            return;
+        }
+
+        foreach (Voice voice in _playing)
+        {
+            if (!voice.Stream)
+            {
+                continue;
+            }
+
+            long starts = (_startAt.TryGetValue(voice.Id, out long at) ? at : Painted) + more;
+            voice.Source.Running = starts <= Painted;
+
+            if (voice.Source.Running)
+            {
+                _startAt.Remove(voice.Id);
+                voice.Source.MoveOn((int)((Painted - starts) * voice.Sound.SampleRate / SoundPaint.OutputRate));
+            }
+            else
+            {
+                _startAt[voice.Id] = starts;
+            }
         }
     }
 
@@ -170,7 +219,15 @@ public sealed partial class AudioOutput
     public static Lock Mutex { get; } = new();
 
     /// <summary>The watcher's settings of the paint.</summary>
-    public SoundPainting Painting { get; set; } = SoundPainting.Default;
+    public SoundPainting Painting
+    {
+        get;
+        set
+        {
+            field = value;
+            MoveVoices();
+        }
+    } = SoundPainting.Default;
 
     /// <inheritdoc/>
     void IAudioSink.PaintBy(SoundPainting painting)
