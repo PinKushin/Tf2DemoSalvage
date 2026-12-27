@@ -51092,6 +51092,17 @@ robot destruction begins the animation the flag panel begins too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
 
+## B1073 — the Dr. Grordbort weapons do not spark in their owner's hands (2026-12-27) — FIXED
+
+*Read* (published source), found with B1033: five weapons run `ClientEffectsThink` for the local player alone, so in a recorder's demo and nowhere else. None of it was here.
+- the Righteous Bison and the Pomson: `drg_bison_idle` or `drg_pomson_idle` at the muzzle every 2 to 6 seconds (`tf_weapon_raygun.cpp:153-208`);
+- the Cow Mangler: `drg_cow_idle` in its team's color at one of four mounts, as often, and not in a taunt (`tf_weapon_particle_cannon.cpp:383-425`);
+- the Manmelter: `drg_bison_idle` and `drg_manmelter_idle` four times a second once it can fire again, and a hum the first time since it was drawn (`tf_weapon_flaregun.cpp:287-330`);
+- the Phlogistinator: `drg_bison_idle` while it holds any rage, more often the more it has, ten times a second when full (`tf_weapon_flamethrower.cpp:2650-2684`).
+
+**Ported** as one piece, `ClientWeaponSparks`, stepped on the recorder's own tick base, as his commands run the think. *Ours*: the dice. The client draws them from streams everything else on it draws from too, so
+no demo says when a spark came; the times are the engine's ranges. *Not verified by looking yet.* Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
+
 ## B1071 — `cl_drawhud 0` seemed to leave parts of the HUD, and a demo's own `sv_cheats` was not heard (2026-12-26) — FIXED
 
 *Seen*: pictures taken with `+cl_drawhud 0 +sv_cheats 1` still had the SourceTV bars, the key hints, "WAITING FOR PLAYERS" and the control points.
@@ -51371,16 +51382,19 @@ does not explain the flame's larger area: no shipped particle system uses any of
 
 *Read* (published source), found with B1023, none of it looked for in a demo:
 - a flamethrower with `mod_flamethrower_spinup_time` plays a rising sound before it fires, for the recorder alone (`tf_weapon_flamethrower.cpp:675-698`);
-- the recorder's own Phlogistinator sparks (`drg_bison_idle`) now and then while it holds any rage (`ClientEffectsThink`, `:2650`);
-- another player's Halloween flame is drawn as a plain one: his client flag is set on a `recalculate_holidays` event, which is not read here
-  (`:2133`, `:2170`);
+- ~~the recorder's own Phlogistinator sparks~~: B1073;
+- ~~another player's Halloween flame is drawn as a plain one~~: **fixed 2026-12-27**. A server fires `recalculate_holidays` as it sets up each round
+  (`tf_gamerules.cpp:4950`) and at the end of the map (:9727), and each flamethrower the client has works its flag out again: the holiday, and the item's `halloween_green_flames`
+  (`:2133-2142`, `:2170-2176`; `ClientEntityList.RecalculateHolidays`). So a flamethrower made after the round began burns plain for others until the next, there too. Tests:
+  `RecalculateHolidays_AnothersSpell_IsTheHolidaysAndHisItems`, `RunFrame_AHolidayEvent_WorksTheFlamethrowersOutAgain`,
+  `Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt`. *Not seen in a demo yet*;
 - a flame's point does not go out in a brush entity's water (`func_water_analog`), only in the map's own;
 - the recorder's minigun changes its sound as the frame's data arrives, where his TF2 changes it in prediction: the same frame, except one that read no
   packet.
 
 A Phlogistinator's stream is also drawn without its second alpha, as many other effects are: B1040.
 
-*Fix to try*: the first two are one more patch and effect on `ClientFlamethrower`; the third needs the event.
+*Searched*: no item of today's `items_game.txt` has the spin-up attribute (the control, `halloween_green_flames`, is there once), so only a server's own plugin could give it.
 
 ## B1036 — a stopped trail is kept and offered for 660 ticks, where the engine removes it as its last particle dies (2026-12-25) — FIXED
 

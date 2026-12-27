@@ -67,6 +67,31 @@ public sealed class WeaponPacketsConformanceTests
         held.Playing.ShouldContain(Hit);
     }
 
+    /// <summary>The spell is sent to its holder alone, so an update without it leaves another's as the holiday's event left it (B1033).</summary>
+    [Test]
+    public void Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt()
+    {
+        Held held = new("CTFFlameThrower");
+        held.Gun.HalloweenFlame = true;
+
+        held.Update(("DT_WeaponFlameThrower", "m_iWeaponState", Firing));
+        held.Gun.HalloweenFlame.ShouldBeTrue();
+
+        held.Update(("DT_LocalFlameThrower", "m_bHasHalloweenSpell", 0));
+        held.Gun.HalloweenFlame.ShouldBeFalse();
+    }
+
+    /// <summary>A weapon with an idle effect has its think from the packet that makes it (B1073).</summary>
+    [TestCase("CTFRaygun", true)]
+    [TestCase("CTFDRGPomson", true)]
+    [TestCase("CTFParticleCannon", true)]
+    [TestCase("CTFFlareGun", true)]
+    [TestCase("CTFFlareGun_Revenge", true)]
+    [TestCase("CTFFlameThrower", true)]
+    [TestCase("CTFMinigun", false)]
+    public void Apply_AWeaponsCreation_GivesItsClassItsSparks(string className, bool sparks) =>
+        (new Held(className).Gun.Sparks is not null).ShouldBe(sparks);
+
     /// <summary>
     /// Out of the packet's sight (`SetDormant`): a flamethrower's sounds end (`tf_weapon_flamethrower.cpp:2291-2307`); a minigun's play on and
     /// its effects stop (`tf_weapon_minigun.cpp:1168-1190`).

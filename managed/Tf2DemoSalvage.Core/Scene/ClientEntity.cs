@@ -1065,7 +1065,12 @@ public sealed class ClientEntity
     /// <summary>A flamethrower's `m_iActiveFlames` and `m_iDamagingFlames`, sent to its owner alone.</summary>
     public (int Active, int Damaging) Flames { get; internal set; }
 
-    /// <summary>A flamethrower's `m_bHasHalloweenSpell`, sent to its owner alone.</summary>
+    /// <summary>What a weapon gives off now and then in the local player's hands, set on creation; null for a class with no such think (B1073).</summary>
+    public ClientWeaponSparks? Sparks { get; internal set; }
+
+    /// <summary>
+    /// A flamethrower's `m_bHasHalloweenSpell`: sent to its owner alone, and worked out for everyone's by <see cref="ClientEntityList.RecalculateHolidays"/>.
+    /// </summary>
     public bool HalloweenFlame { get; internal set; }
 
     /// <summary>A player's `m_Shared.m_flRageMeter`, 0 to 100, sent to him alone.</summary>

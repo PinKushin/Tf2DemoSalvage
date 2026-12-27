@@ -823,6 +823,21 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     internal bool HalloweenOrFullMoon() =>
         GameRules.Exists && ConVars is { } server && Install?.Invoke() is { } install && install.HalloweenOrFullMoon(server.Value, GameRules.MapHoliday);
 
+    /// <summary>
+    /// `CTFFlameThrower::FireGameEvent` on `recalculate_holidays`, which a server fires as each round is set up (`tf_gamerules.cpp:4950`):
+    /// `CalculateHalloweenSpell` (`tf_weapon_flamethrower.cpp:2133-2142`, `:2170-2176`) for every flamethrower the client has, dormant or not (B1033).
+    /// </summary>
+    internal void RecalculateHolidays()
+    {
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (entity.Flamethrower is not null)
+            {
+                entity.HalloweenFlame = HalloweenOrFullMoon() && WeaponAttribute(entity, "halloween_green_flames") > 0;
+            }
+        }
+    }
+
     /// <summary>`CALL_ATTRIB_HOOK_FLOAT_ON_OTHER` on a player from 0, which only the item schema answers; null for no install.</summary>
     public Func<ScenePlayer, string, float>? PlayerAttribute { get; init; }
 
@@ -1024,6 +1039,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `C_TFPointManager::ClientThink`, always from its creation (`tf_point_manager.cpp:170-179`, `:223-229`).
             entity.FlameManager?.Think(this, entity, curtime, world ??= new FlameWorld(flames));
+
+            // `ClientEffectsThink`, a context think his own commands run.
+            entity.Sparks?.Think(this, entity);
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
