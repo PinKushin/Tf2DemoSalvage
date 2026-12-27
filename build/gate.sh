@@ -2003,7 +2003,8 @@ run Tf2DemoSalvage.Corpus.Tests   corpus     245
 # it had never been (its AssemblyTestPolicy.cs was left in Viewer3D.Tests by B184): 19 minutes to 5.
 # 2090 -> 2093 on 2026-12-27: three LightmapAtlasStylesTests, the first frame and HDR off through the atlas (B514).
 # 2095 -> 2097 on 2026-12-27: a lightmap's border, as packed and as lit again (B1084).
-run Tf2DemoSalvage.Rendering.Tests rendering 2097
+# 2097 -> 2104 on 2026-12-27: seven AlphaTestReferenceRenderTests, the 0.7 a cut-out without a reference takes (B514).
+run Tf2DemoSalvage.Rendering.Tests rendering 2104
 # 101 -> 103 on 2026-08-29: LaunchOptionWiringTests (B223, D118). Two tests, and they cost about
 # seventeen seconds EACH, because each builds a real MainForm and loads a corpus demo — which reads
 # cp_badlands.bsp when Team Fortress 2 is installed. That is the most expensive pair in this file

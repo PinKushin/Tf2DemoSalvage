@@ -92,7 +92,7 @@ public readonly record struct WireframeMaterial(int Material, bool IgnoresZ);
 /// </param>
 /// <param name="AlphaTestReference">
 /// The alpha value at and above which an alpha-tested texel is kept, or 0 when the material named
-/// none and the shader API's own default of half applies. Valve overrides the reference only when
+/// none and the shader API's own default of 0.7 applies. Valve overrides the reference only when
 /// the material states one above zero.
 /// </param>
 /// <param name="Modulation">

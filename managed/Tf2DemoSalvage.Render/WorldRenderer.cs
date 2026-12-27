@@ -65,17 +65,19 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// </remarks>
     private const int MaxBones = 128;
 
-    /// <summary>The cutoff an alpha-tested material gets when it names none.</summary>
+    /// <summary>The reference an alpha-tested material gets when it names none.</summary>
     /// <remarks>
-    /// **Half, and it is the API's default rather than a choice made here.** Valve calls
-    /// <c>AlphaFunc</c> only when <c>$alphatestreference</c> is above zero
-    /// (<c>BaseVSShader.cpp:927</c>), so a material that states nothing keeps whatever the shader
-    /// API was already set to. That value is not in <c>source-sdk-2013</c> — the shader API is
-    /// closed — so this one number is INTERPOLATED where the rest of the alpha-test behaviour is
-    /// read from published source, and it is the historical Direct3D default that Source's own
-    /// documentation and every reimplementation agree on.
+    /// *Read in disassembly*, <c>shaderapidx9.dll</c> of 2026-12-16: <c>SetDefaultState</c> calls <c>AlphaFunc( SHADER_ALPHAFUNC_GEQUAL, 0.7 )</c>
+    /// (<c>0x18002e856</c>), and a shader calls it again only for a <c>$alphatestreference</c> above zero (<c>BaseVSShader.cpp:927</c>).
+    /// It was 0.5 here, a guess. 250 of TF2's 281 materials with <c>$alphatest</c> name none, nearly all of them leaves, grass and trees.
     /// </remarks>
-    private const float DefaultAlphaTestReference = 0.5f;
+    private const float DefaultAlphaTestReference = 0.7f;
+
+    /// <summary>Where the shader clips: <c>AlphaFunc</c> keeps <c>(int)( reference * 255 )</c> (<c>0x18002c8fd</c>), and GEQUAL compares an eight-bit alpha with it.</summary>
+    /// <param name="stated">The material's <c>$alphatestreference</c>, 0 for none.</param>
+    /// <returns>Half a step below the whole number, so an alpha that rounds to it stays. *Interpolated*: that the comparison rounds, as the device writes alpha.</returns>
+    private static float AlphaCutoff(float stated) =>
+        ((int)((stated > 0f ? stated : DefaultAlphaTestReference) * 255f) - 0.5f) / 255f;
 
     /// <summary>DecalModulate's `AlphaFunc( GREATER, 0 )` as a clip cutoff: half an 8-bit step, so alpha 1/255 survives.</summary>
     private const float DecalModulateAlphaCutoff = 0.5f / 255f;
@@ -4730,9 +4732,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
             else if (surface is { IsTransparent: true, IsTranslucent: false })
             {
-                alphaTested = surface.Value.AlphaTestReference > 0f
-                    ? surface.Value.AlphaTestReference
-                    : DefaultAlphaTestReference;
+                alphaTested = AlphaCutoff(surface.Value.AlphaTestReference);
             }
 
             // **Which of the two combines the shader should use.** UnLitTwoTexture multiplies its
