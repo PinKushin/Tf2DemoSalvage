@@ -47929,6 +47929,24 @@ origin (`c_obj_dispenser.cpp:286-323`, `c_obj_teleporter.cpp:368-400`), `sentryd
 (`c_obj_sentrygun.cpp:630-672`). A sentry starts it again with a new model, and each level stops the one before. So no demo holds it, and nothing in `managed/`
 names any of them; beta.71 was not checked. Found while choosing B1023's pictures. *Fix to try*: one more client half beside `ClientMinigun`, on the building.
 
+## B1083 — with the view model hidden, the recorder's healing beam started at the gun other players see (2026-12-27) — FIXED (branch `fix/b1083-hidden-gun-muzzle`)
+
+*Observed*, `b1080six.dem`, a medic healing a bot, `r_drawviewmodel 0` in both programs: TF2's beam leaves from beside the patient at mid height, ours from below the
+picture. beta.74 has it in the same place as today's build.
+
+**Cause**: `MomentScene.AddViewmodel` returned on `r_drawviewmodel 0` before it posed the hands and the weapon, so the medigun had no muzzle there and `WeaponMuzzle`
+fell back to the world model's. TF2 reads the setting only where it draws (`viewrender.cpp:976-984`, `clientmode_tf.cpp:584-599`): `CWeaponMedigun::UpdateEffects`
+(`tf_weapon_medigun.cpp:2352`) takes `GetRenderedWeaponModel()`, which in the medic's own eyes is `GetViewModel()` (`c_baseplayer.cpp:1861-1872`).
+
+**Fix**: the view model is posed whenever the view is in the player's eyes, and only its camera waits for the setting; no camera, no view-model pass, its effects included.
+*Tested*: `Pose_WithTheViewModelHidden_PosesItWhereItWouldBeDrawn`. *Observed*: with `viewmodel_fov_demo 54` the beam of four pictures starts and ends where TF2's does, with
+the same curl. At our own default of 70 (D43) it ends about a fifth nearer the middle of the picture; TF2 uses 54 in playback (`clientmode_tf.cpp:570-575`).
+
+The recorder's flame asks the same muzzle (`tf_flame.cpp:893-918`) and changed its start too: at 54, with the gun hidden in both, four pictures of `b1026four.dem` at the
+same ammunition have the fire and its blue wisps where TF2's film has them. A missing view-model source is now reported with the gun hidden too.
+
+*Not looked at*: the recorder's bullet tracers, which ask it as well (`tf_player_shared.cpp:10556-10592`), and the beam beside TF2 with the gun shown.
+
 ## B1080 — an effect was drawn in the frame it is made: a rocket fired by the recorder began with a puff over half the screen (2026-12-27) — FIXED (branch `fix/b1080-rocket-trail`)
 
 *Observed*, `b1026three.dem`, the recorder's own rocket: for one picture ours had an orange cloud over half the screen, in every film of it; neither of TF2's two films has it.
