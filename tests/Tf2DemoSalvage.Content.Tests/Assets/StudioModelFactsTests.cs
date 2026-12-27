@@ -87,6 +87,8 @@ public sealed class StudioModelFactsTests
                 facts => facts.CreatedViewModel(question).ShouldBe("view 211"),
                 facts => facts.TauntProp(30000, 6).ShouldBe("prop 30000 6"),
                 facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(2f),
+                facts => facts.LoadoutSlot(10, 3).ShouldBe(13),
+                facts => facts.EyeGlow(2002, 5, 3).ShouldBe("glow 2002 5 3"),
                 facts => facts.HalloweenOrFullMoon(_ => null, 2).ShouldBeTrue("forwarded"),
                 facts => facts.HalloweenOrFullMoon(_ => null, 0).ShouldBeFalse("forwarded, with its argument"));
 
@@ -97,6 +99,8 @@ public sealed class StudioModelFactsTests
             facts => facts.CreatedViewModel(question).ShouldBeNull(),
             facts => facts.TauntProp(30000, 6).ShouldBeNull(),
             facts => facts.AttributeHook("set_weapon_mode", 1f, []).ShouldBe(1f, "the value unchanged"),
+            facts => facts.LoadoutSlot(10, 3).ShouldBe(0),
+            facts => facts.EyeGlow(2002, 5, 3).ShouldBeNull(),
             facts => facts.HalloweenOrFullMoon(_ => null, 2).ShouldBeFalse("no install: no holiday"));
     }
 
@@ -113,6 +117,10 @@ public sealed class StudioModelFactsTests
         public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) => value + 1f;
 
         public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => mapHolidayType == 2;
+
+        public int LoadoutSlot(int item, int playerClass) => item + playerClass;
+
+        public string? EyeGlow(int effect, int count, int team) => $"glow {effect} {count} {team}";
     }
 
     /// <summary>

@@ -370,6 +370,12 @@ public sealed partial class WeaponModels : IWeaponModelFacts
     public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
         TfHolidays.IsHalloweenOrFullMoonActive(serverConVar, mapHolidayType, Clock());
 
+    /// <inheritdoc/>
+    public int LoadoutSlot(int item, int playerClass) => Schema()?.LoadoutSlot(item, playerClass) ?? ItemSchema.LoadoutSlotPrimary;
+
+    /// <inheritdoc/>
+    public string? EyeGlow(int effect, int count, int team) => Schema()?.EyeGlow(effect, count, team);
+
     /// <summary>A class's first-person hands (`GetHandModelName( 0 )`), from its class script; null without one.</summary>
     public Func<int, string?>? Hands { get; init; }
 

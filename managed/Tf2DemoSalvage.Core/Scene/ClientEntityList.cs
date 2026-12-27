@@ -1015,6 +1015,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // A player's `ClientThink` for his overhead icons, dormant or not (`c_tf_player.cpp:6109-6111`, B765).
             entity.Overhead?.Think(entity.OverheadInputs, tick);
 
+            // And for his kill streak's eyes, later in the same think (`:6074`, B1056).
+            if (entity.IsPlayer)
+            {
+                entity.KillStreakEyes ??= new KillStreakEyes();
+                entity.KillStreakEyes.Think(this, entity);
+            }
+
             // `C_SceneEntity::ClientThink`, at `CLIENT_THINK_ALWAYS` from its creation (`c_sceneentity.cpp:317`, `:995-998`).
             entity.Scene?.DoThink(this, frameTime);
 
@@ -1029,6 +1036,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
         }
     }
+
+    /// <summary>`ClientKillStreakBuffThink`'s `static bool bAlternate` (`tf_player_shared.cpp:6536`), one for every player (<see cref="KillStreakEyes"/>).</summary>
+    internal bool EyeColorsTurn { get; set; }
 
     /// <summary>What the mediguns' sound patches did (<see cref="ClientMedigun"/>), handed by the host.</summary>
     public MedigunSoundFeed MedigunSounds { get; set; } = new();

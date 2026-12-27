@@ -1040,6 +1040,41 @@ public sealed class BurstEffectsStepTests
             .ShouldBe([(9, new Vector3(0.1f, 0.2f, 0.3f)), (10, new Vector3(0.4f, 0.5f, 0.6f))]);
     }
 
+    /// <summary>
+    /// B1056: a kill streak's glow has the color its player's think left (`tf_player_shared.cpp:6535-6546`), one stopped the color it was made
+    /// with, and neither is drawn from his own eyes (`c_tf_player.cpp:10575`).
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StepOver_AKillStreaksGlow_HasItsPlayersColorWhileHeHoldsIt(bool stopped)
+    {
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        entities.Create(Scout).KillStreakEyes = new KillStreakEyes();
+        int glow = feeds.Dispatches.Create(Scout, "rocketjump_smoke", 4, 2, 100, colours: ((0.1f, 0.2f, 0.3f), default), eyeGlow: true);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Numbered[(Scout, 2)] = ParticleControlPoint.Unoriented(new Vector3(0f, 0f, 70f));
+
+        if (stopped)
+        {
+            feeds.Dispatches.StopCreated(Scout, glow, 100);
+        }
+
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities };
+        bursts.StepOver(frame, World());
+
+        ParticleBurst burst = bursts.Bursts.ShouldHaveSingleItem();
+        burst.Undrawn.ShouldBeFalse();
+        burst.Points.ShouldNotBeNull()[0].ShouldBe((9, ParticleControlPoint.Unoriented(stopped ? new Vector3(0.1f, 0.2f, 0.3f) : Vector3.Zero)));
+
+        // Stopped before it emitted, it is gone by a second frame.
+        if (!stopped)
+        {
+            bursts.StepOver(frame with { FirstPerson = true, Followed = Scout }, World());
+            bursts.Bursts.ShouldHaveSingleItem().Undrawn.ShouldBeTrue();
+        }
+    }
+
     private static ClientEntity Projectile(ClientEntityList entities, int index, float born)
     {
         ClientEntity made = entities.Create(index);

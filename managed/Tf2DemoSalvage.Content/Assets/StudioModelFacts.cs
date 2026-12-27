@@ -60,6 +60,12 @@ public sealed class StudioModelFacts(
         weapons?.HalloweenOrFullMoon(serverConVar, mapHolidayType) ?? false;
 
     /// <inheritdoc/>
+    public int LoadoutSlot(int item, int playerClass) => weapons?.LoadoutSlot(item, playerClass) ?? 0;
+
+    /// <inheritdoc/>
+    public string? EyeGlow(int effect, int count, int team) => weapons?.EyeGlow(effect, count, team);
+
+    /// <inheritdoc/>
     public ModelFacts? FactsOf(string modelPath)
     {
         if (Cache.TryGetValue(modelPath, out ModelFacts? known))

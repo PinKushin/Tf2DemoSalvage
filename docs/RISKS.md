@@ -47919,6 +47919,29 @@ material in the normal mode stops the freeze panel's arrow: neither was counted.
 `tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
 world does, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back. *Not looked at* beside TF2.
 
+**What TF2 does**, *read* (`F:/src/source-sdk-2013/src/game`; `c_tf_player.cpp` and `tf_player_shared.cpp`):
+
+- **When**: each player's `ClientThink` runs `ClientKillStreakBuffThink` (`c_tf_player.cpp:6074`, `tf_player_shared.cpp:6520-6552`). `UpdateKillStreakEffects` runs when his streak or his weapon's loadout slot changed, with the flash if the
+  streak grew, and with 0 every think he is dead. A cloak going on or off runs it (`:7036`, `:7124`), a respawn runs it with 0 (`:7988`), and so does the recorder's camera going to third person and back (`:5576`, `:5642`).
+- **What** (`c_tf_player.cpp:10414-10610`): both eyes are stopped, to fade. No active weapon ends it. A disguised spy has his target's streak, or none. A weapon without both `killstreak_effect` and `killstreak_idleeffect` ends it, but
+  for a Soldier or Demoman, whose equipped secondary wearable is asked instead. Then `killstreak_t0_lvl1_flash` at each eye if he scored; then, from 5 kills and not cloaked, the effect's own system, from 10 kills the one 20,000 above it.
+  Effect 2001 has none. A Demoman has the right eye alone.
+- **Color**: control point 9 of each. The sheen's color 1 as it is made (`:336-353`; the first sheen alone has one for BLU). After that each think gives it color 1 or 2 by one `static bool` that every living player's think turns over, so
+  with an odd number of such players an eye alternates every frame, and with an even number each keeps one color.
+- **First person**: neither is made while `IsFirstPersonView()`, the recorder in his own eyes or whom he watches in eye.
+- *Measured* in the installed game (`items_game.txt` of 2026-12-23, `particles/class_fx_dx80.pcf`): effects 2002 to 2008 are `killstreak_t1` to `_t7`, `_lvl1` and `_lvl2`, and those opened read point 9 only in `Remap Control Point to Vector`
+  to the tint, which a particle takes as it is born.
+
+**What the viewer does now**, never compiled: `KillStreakEyes` (Core), one a player, stepped in `ClientEntityList.PerformThinkFunctions`, with the engine's old streak, old slot, two handles and two colors. The colors and the system's name are one rule with the
+HUD's `TfKillStreakEyes` (`KillStreakEyes.ColorsOf`, `ItemSchema.EyeGlow`). The effects go through `EffectDispatchFeed.Create` like the Eyelander's eye, and `BurstEffects.AddOwned` gives a held one its player's color each frame.
+
+**What still differs**: the first-person test is where the view is now, not where it was at the last update, as every effect of a player's is here. The secondary wearable is not asked: its equipped slot comes from the watcher's own inventory
+(`GetEquippedPositionForClass`), which is *read* for the HUD's copy and not again here. A seek replays an eye's last seconds in one color. Which player's think turns the bool first is by our list, not the engine's (*inferred* to be alike).
+The robots' eyes in Mann vs. Machine (`UpdateMVMEyeGlowEffect`, `:10612-10660`, `bot_eye_glow`) are another effect and are not built.
+
+**To check**: `KillStreakEyesConformanceTests`, `EyeGlowConformanceTests`, `StepOver_AKillStreaksGlow_HasItsPlayersColorWhileHeHoldsIt`, and the HUD's `TfKillStreakEyesConformanceTests`, whose class lost its own tables; that a real recording's streak arrives as
+`m_nStreaks.000` on an entity as it does on a player; that every player model used has `eyeglow_R` and `eyeglow_L`; a picture beside TF2 of a player past 5 and past 10 kills with a professional kit's weapon.
+
 ## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — OPEN
 
 *Read*: `HandleTaunting` ends with `ResetGestureSlot( GESTURE_SLOT_VCD )` (`c_tf_player.cpp:5729`), and `TurnOffTauntCam_Finish` sets `m_bForceAimYaw` (`:5657`), which turns the feet to the eyes in one step

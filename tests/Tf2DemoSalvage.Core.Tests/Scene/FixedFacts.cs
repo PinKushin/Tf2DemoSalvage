@@ -18,7 +18,15 @@ internal sealed class FixedFacts(IReadOnlyDictionary<string, ModelFacts> facts) 
     public string? TauntProp(int tauntItem, int playerClass) => null;
 
     public float AttributeHook(string attributeClass, float value, IReadOnlyList<AttributeSource> sources) =>
-        attributeClass == Hooked ? Answer : value;
+        attributeClass == Hooked ? Answer : Hooks?.GetValueOrDefault(attributeClass, value) ?? value;
+
+    /// <summary>What every source answers for each attribute class, for a test of more than one.</summary>
+    public IReadOnlyDictionary<string, float>? Hooks { get; init; }
+
+    public int LoadoutSlot(int item, int playerClass) => 0;
+
+    /// <summary>The effect, and whether the streak is ten or more.</summary>
+    public string? EyeGlow(int effect, int count, int team) => $"glow {effect}{(count >= 10 ? " high" : string.Empty)}";
 
     /// <summary>The attribute class every source answers <see cref="Answer"/> for, or null for none.</summary>
     public string? Hooked { get; init; }

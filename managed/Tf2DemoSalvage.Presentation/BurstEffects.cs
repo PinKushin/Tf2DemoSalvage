@@ -2835,6 +2835,13 @@ public sealed class BurstEffects
                     ColoursOf(dispatch));
             }
 
+            // `ClientKillStreakBuffThink` moves the color of the eyes he holds (`tf_player_shared.cpp:6539-6546`, B1056).
+            if (dispatch.EyeGlow && stopped is null && asked.Colours is { } colors &&
+                _frame.Entities?.Get(dispatch.Entity)?.KillStreakEyes?.Color is { } eyes)
+            {
+                colors[0] = (colors[0].Point, ParticleControlPoint.Unoriented(new Vector3(eyes.X, eyes.Y, eyes.Z)));
+            }
+
             AddParticleEffect(walk.Keys + index, dispatch, names, systems, stopped, asked);
         }
 
