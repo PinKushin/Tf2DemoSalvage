@@ -1,6 +1,4 @@
-using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -33,7 +31,7 @@ public sealed class WeaponSlotAnimationTests
     {
         if (Model() is not { } model)
         {
-            Assert.Ignore("Team Fortress 2 is not installed; set TF2_FOLDER to run this.");
+            Assert.Ignore("medic.mdl not found in the install.");
             return;
         }
 
@@ -55,7 +53,7 @@ public sealed class WeaponSlotAnimationTests
         // resolve to one.
         if (Model() is not { } model)
         {
-            Assert.Ignore("Team Fortress 2 is not installed; set TF2_FOLDER to run this.");
+            Assert.Ignore("medic.mdl not found in the install.");
             return;
         }
 
@@ -81,14 +79,7 @@ public sealed class WeaponSlotAnimationTests
         // test above proves the slot changes the sequence; this proves the slot a medigun produces
         // is the one that does it. Split because they fail for different reasons — a broken script
         // read and a broken lookup are not the same defect.
-        if (Environment.GetEnvironmentVariable("TF2_FOLDER") is not { Length: > 0 } folder ||
-            !Directory.Exists(folder))
-        {
-            Assert.Ignore("Team Fortress 2 is not installed; set TF2_FOLDER to run this.");
-            return;
-        }
-
-        GameArchives archives = GameArchives.Open(folder);
+        GameArchives archives = SharedGame.Archives;
 
         const int medic = 5;
 
@@ -99,7 +90,7 @@ public sealed class WeaponSlotAnimationTests
     }
 
     /// <summary>The medic, loaded the way the viewer loads a player model.</summary>
-    /// <returns>The model, or null when the game is not installed.</returns>
+    /// <returns>The model, or null when the install has none.</returns>
     /// <remarks>
     /// **Through the real merge**, including the pose parameters, because a model built any other
     /// way would not resolve the activities these tests ask for — the movement parameters live in
@@ -107,13 +98,7 @@ public sealed class WeaponSlotAnimationTests
     /// </remarks>
     private static PropModels.SkinnedModel? Model()
     {
-        if (Environment.GetEnvironmentVariable("TF2_FOLDER") is not { Length: > 0 } folder ||
-            !Directory.Exists(folder))
-        {
-            return null;
-        }
-
-        GameArchives archives = GameArchives.Open(folder);
+        GameArchives archives = SharedGame.Archives;
 
         if (archives.Read("models/player/medic.mdl") is not { } baseFile)
         {

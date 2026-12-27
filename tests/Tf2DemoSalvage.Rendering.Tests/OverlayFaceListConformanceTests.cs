@@ -52,11 +52,6 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// </remarks>
 public sealed class OverlayFaceListConformanceTests
 {
-    /// <summary>cp_process_f12, which is where the 108 refused faces were counted.</summary>
-    private static string MapPath => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Tf2DemoSalvage", "maps", "cp_process_f12.bsp");
-
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void ClipFaceToOverlay_AFaceAtAnAngleToTheBasis_StillProducesAFragment()
@@ -70,13 +65,8 @@ public sealed class OverlayFaceListConformanceTests
         // 0.2 and 0.9 is roughly 25 to 78 degrees off the overlay's basis — the band the old filter
         // rejected wholesale, and where 90 of those 108 faces sat, on chamfered corners the
         // projection handles perfectly well.
-        if (!System.IO.File.Exists(MapPath))
-        {
-            Assert.Ignore("cp_process_f12.bsp is not on this machine");
-            return;
-        }
-
-        byte[] bytes = System.IO.File.ReadAllBytes(MapPath);
+        // cp_process_f12, which is where the 108 refused faces were counted.
+        byte[] bytes = MapCache.Bytes("cp_process_f12");
 
         Dictionary<int, BspSurface> byFace = [];
 
