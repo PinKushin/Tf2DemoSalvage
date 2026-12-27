@@ -198,8 +198,8 @@ public sealed partial class FramePresenter
             return true;
         }
 
-        // A paused HUD laid out anew has kept its size (D279): the exact one comes as a seek to the moment shown does, over frames. Played on
-        // before then, it fills by itself, as TF2's does.
+        // A paused HUD laid out anew has kept its size (D279): the exact one comes as a seek to the moment shown does, over frames, and under the
+        // picture on the screen (`WorksUnseen`). Played on before then, it fills by itself, as TF2's does.
         if (_hudSettlesAt is { } settles && _window is { } window)
         {
             if (!frame.ViewerPaused)
@@ -209,7 +209,13 @@ public sealed partial class FramePresenter
             else if (window.RealSeconds() >= settles && frame.Demo is { } paused && ReferenceEquals(paused, _skipDemo))
             {
                 _frame = frame;
+                _hudSettlesAt = null;
                 BeginRebuild(paused, (int)frame.ShownTick, frame.ShownTick);
+
+                if (_rebuild is { } spread)
+                {
+                    spread.Unseen = true;
+                }
 
                 return true;
             }
@@ -410,6 +416,9 @@ public sealed partial class FramePresenter
         /// <summary>The next tick to pose.</summary>
         public int Next { get; set; } = first;
 
+        /// <summary>Whether nothing is drawn until it lands (<see cref="WorksUnseen"/>).</summary>
+        public bool Unseen { get; set; }
+
         /// <summary>The HUD's reach in ticks, which its clock lands after (`HudClockAt`).</summary>
         public int HudReach { get; init; }
 
@@ -563,6 +572,12 @@ public sealed partial class FramePresenter
     /// <summary>Whether a seek, begun or not, can do nothing until the walk reaches its jump: a frame now draws what is on the screen (B1000).</summary>
     public bool AwaitsWalk =>
         (_heldSeek is { } held && JumpWaits(PreRollFirst(held.Demo, held.Target))) || (_rebuild is { } rebuilding && JumpWaits(rebuilding.First));
+
+    /// <summary>
+    /// Whether what runs is the pre-roll of a paused HUD laid out anew, which nobody asked to see: the picture stays on the screen until it lands. Its
+    /// window poses the last two seconds again, and a frame drawn between them would play them, without a particle.
+    /// </summary>
+    public bool WorksUnseen => _rebuild is { Unseen: true };
 
     /// <summary>Begins a seek held while its jump waited, if one is.</summary>
     private void BeginHeld()
