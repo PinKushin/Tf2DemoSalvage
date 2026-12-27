@@ -51014,7 +51014,9 @@ inlined) and loads another there and then. All six faces or none (`R_LoadNamedSk
 (`server/skyboxswapper.cpp:75`, `server/vscript_server.cpp:2182`). The ConVar is replicated, so a demo carries it. *Read here*: the viewer read the map's key at its load and never the ConVar, and drew no sky where TF2 falls back.
 
 **Fixed** (`SkySwitch`, `WorldPresenter.FollowSky`, `MapAssets.ReadSky`): asked before each frame is drawn. A demo that sent no `sv_skyname` keeps the map's own. *Interpolated:* TF2's client would then have its own default,
-or the last map's. Tests: `SkySwitchConformanceTests`, `FollowSky_AChoiceThenTheServersThenTheMaps_ShowsEachOnce`. Reproduce: `skies <demo>...` prints both names.
+or the last map's.
+
+*Measured* with `skies` on 17 demos (15 committed, two matches of 2013 and 2021): 10 sent `sv_skyname` once, in the signon, and it is their map's own; the 7 first-person specimens, recorded by the player hosting the game, sent none, though 6 of them sent other ConVars. None of them changes it, so no specimen shows the difference; the rule is held by the tests alone. Tests: `SkySwitchConformanceTests`, `FollowSky_AChoiceThenTheServersThenTheMaps_ShowsEachOnce`. Reproduce: `skies <demo>...` prints both names.
 
 ## B1062 — a HUD chosen from the menu is not drawn until the window changes size (2026-12-26) — FIXED
 

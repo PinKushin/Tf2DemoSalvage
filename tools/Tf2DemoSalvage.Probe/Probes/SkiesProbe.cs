@@ -58,10 +58,11 @@ public sealed class SkiesProbe : IProbe
                 }
             }
 
-            bool same = sent.Count == 1 && sent[0].EndsWith(" " + own, StringComparison.OrdinalIgnoreCase);
+            string agreement = sent.TrueForAll(one => one.EndsWith(" " + own, StringComparison.OrdinalIgnoreCase)) ? "same  " : "DIFFER";
+            string verdict = sent.Count == 0 ? "unsent" : agreement;
 
             output.WriteLine(
-                $"{(same ? "same  " : "DIFFER")} {Path.GetFileName(path)}  {map}: map {own}; sent {(sent.Count == 0 ? "none" : string.Join(", ", sent))}" +
+                $"{verdict} {Path.GetFileName(path)}  {map}: map {own}; sent {(sent.Count == 0 ? "none" : string.Join(", ", sent))}" +
                 $" ({sentAtAll.ToString(CultureInfo.InvariantCulture)} net_SetConVar)");
         }
     }
