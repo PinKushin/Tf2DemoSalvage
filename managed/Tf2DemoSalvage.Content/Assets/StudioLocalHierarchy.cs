@@ -88,8 +88,9 @@ internal static class StudioLocalHierarchy
     /// <summary>One row: <c>CalcVirtualAnimation</c>'s two bone maps (<c>:1002-1017</c>), then <c>CalcLocalHierarchyAnimation</c>.</summary>
     /// <remarks>
     /// **-1 is the model itself**, in a virtual model as written (<c>:1014-1017</c>). A model with no includes looks that -1 up in its bone flags
-    /// (<c>:1149</c>), before the array's start; taken here as the virtual model takes it. *Not modeled*: <c>boneMask</c>, since a sample here has every
-    /// bone; a bone nobody asked for is built and not read.
+    /// (<c>:1149</c>), before the array's start; taken here as the virtual model takes it. Such a model also hands on a <c>pbone</c> its own loop has walked
+    /// to the end (<c>:1095</c>, <c>:1151</c>), so its back solve reads a parent past the bones; the bone's own is taken here. A row whose bone or new
+    /// parent is outside <c>boneMask</c> is skipped (<c>:1006</c>, <c>:1011</c>): the mask is "used by anything", which every build here asks for.
     /// </remarks>
     private static void ApplyRow(
         ReadOnlySpan<byte> bytes,
@@ -237,7 +238,7 @@ internal static class StudioLocalHierarchy
         StudioBones.Concatenate(workspace.BoneToWorld[parent], local, workspace.BoneToWorld[bone]);
     }
 
-    /// <summary><c>masterBone[ bone ]</c>: a bone of the animation's model as one of the posed skeleton's, or -1.</summary>
+    /// <summary><c>masterBone[ bone ]</c>: a bone of the animation's model as one of the posed skeleton's, or -1 where it has none or nothing uses it.</summary>
     private static int Posed(int bone, StudioRemap group, int count)
     {
         if (group.Tracks is { } tracks)
@@ -245,7 +246,7 @@ internal static class StudioLocalHierarchy
             bone = bone >= 0 && bone < tracks.Length ? tracks[bone] : -1;
         }
 
-        return bone >= 0 && bone < count ? bone : -1;
+        return bone >= 0 && bone < count && (group.Skeleton[bone].Flags & StudioBoneFlags.UsedByAnything) != 0 ? bone : -1;
     }
 
     private static int Int(ReadOnlySpan<byte> bytes, long at) => BinaryPrimitives.ReadInt32LittleEndian(bytes[(int)at..]);

@@ -117,6 +117,17 @@ public sealed class LocalHierarchyConformanceTests
         ShouldBeAt(Sampled(0.5f, StudioRemap.Onto(skeleton, SyntheticLocalHierarchy.Skeleton()), ToTheLeftHand)[2], 1f, 0f, 0f);
     }
 
+    /// <summary>`boneFlags( … ) &amp; boneMask` (<c>:1006</c>, <c>:1011</c>): a row whose bone or new parent nothing uses is skipped.</summary>
+    [TestCase(SyntheticLocalHierarchy.Weapon)]
+    [TestCase(SyntheticLocalHierarchy.LeftHand)]
+    public void Apply_ABoneNothingUses_LeavesTheBone(int unused)
+    {
+        List<StudioBone> skeleton = SyntheticLocalHierarchy.Skeleton();
+        skeleton[unused] = skeleton[unused] with { Flags = 0 };
+
+        ShouldBeAt(Sampled(0.5f, StudioRemap.Own(skeleton), ToTheLeftHand)[SyntheticLocalHierarchy.Weapon], 1f, 0f, 0f);
+    }
+
     /// <summary>
     /// An animation with rows and no track, as twelve shipped ones are, stays without a pose: each has `STUDIO_ALLZEROS`, for which
     /// `CalcPoseSingle` samples nothing (<c>:1816-1829</c>, <c>:1994</c>), so nothing is laid on the pose under it.
@@ -126,6 +137,7 @@ public sealed class LocalHierarchyConformanceTests
     {
         byte[] model = SyntheticLocalHierarchy.Model(ToTheLeftHand);
         model[SyntheticLocalHierarchy.Chain] = byte.MaxValue;
+        model[SyntheticLocalHierarchy.Description + StudioLayout.AnimationFlagsOffset] = 0x20;
 
         Sampled(model, 0.5f, StudioRemap.Own(SyntheticLocalHierarchy.Skeleton())).ShouldBeEmpty();
     }

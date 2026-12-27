@@ -48025,10 +48025,11 @@ taunts, by at most 15 of 255 in a few pixels. So the bone's ordinary track does 
 change itself beside TF2. The scattergun's reload in first person was not in it: the scout never fired.
 
 **Built** (2026-12-27): `StudioLocalHierarchy.Apply`, called by `SkinnedModel.PoseAt` on each animation's sample, which is where `CalcAnimation` ends. All that TF2 does with the sample comes after it and so has it: a grid's blend, local layers,
-`SlerpBones` whichever way it lays the sequence (over, added, or in world space), the IK locks and rules. `LocalsInto` is the one way every skeleton samples: players, viewmodels, props, layers, fades and corpses.
+`SlerpBones` whichever way it lays the sequence (over, added, or in world space), the IK locks and rules. A `SkeletonPose` samples through `LocalsInto`: players, viewmodels, animated props, layers, fades and corpses.
+*Not through it*: the frames `PropModels` bakes for a model drawn without a skeleton (`StudioAnimation.Pose`), which get no local hierarchy; the 17 models that have one are not drawn so.
 What differs from the design below: it is its own class; the chains are built beside it, as `BoneChain` is in an assembly it cannot see; `StudioRemap.Skeleton` gives the posed skeleton's parents, since a seed's are numbered in the included model.
 
-*Left out*: rows held in an `.ani` block (none of the 49); the bone mask (every bone is sampled here); rows of an animation with no track, whose sample is empty here (B650). Twelve of the 49 have none, and TF2 skips
+*Left out*: rows held in an `.ani` block (none of the 49); rows of an animation with no track, whose sample is empty here (B650). Twelve of the 49 have none, and TF2 skips
 those too: each has `STUDIO_ALLZEROS`, for which `CalcPoseSingle` samples nothing (`PoseIsAllZeros`, `bone_setup.cpp:1816-1829`, `:1994`). One without that flag would have its rows in TF2 and not here; none ships. A model with no includes whose row names -1 reads TF2's bone flags before their
 start (`:1149`): taken as the model itself, as a model with includes takes it.
 
@@ -48089,7 +48090,7 @@ Rows are per animation, so an animation without any pays one test.
 *To check, by building*:
 
 - `LocalHierarchyConformanceTests` (Content): before, at each point of both ramps, full, after; an end past one; the model as the parent; a second row on the first's bone; an included model of another order; a broken file.
-- `LocalHierarchyWiringTests` (Scene), through `SkinnedModel.NewSkeleton`, which the drawing uses: the main sequence, a grid, a layer half in, an added layer, a cycle out of range. Each goes red with the call in `PoseAt` out.
+- `LocalHierarchyWiringTests` (Scene), through `SkinnedModel.NewSkeleton`, which the drawing uses: the main sequence, a grid, a layer half in, an added layer, a cycle out of range. Five of its seven cases go red with the call in `PoseAt` out; the other two expect the pose as sampled, before the row begins and after it ends.
 - `IkRuleConformanceTests`, since `StudioIkRules.Error` gave its body to `Decompressed`; `FramePairDifferentialTests`, `RemappedPoseConformanceTests` and `GridCornerFrameConformanceTests`, which must not move; `StudioStructTests`, for the
   new offset, 76. The golden pictures: only a frame with one of the 49 may change.
 - *Not covered by a test*: a `STUDIO_WORLD` layer, which takes the same sample.
@@ -48117,7 +48118,7 @@ world does, in any version. Found in B1042's review, since the taunt camera call
 *Who sees it*: a watcher with a camera of his own in a point-of-view demo, as the recorder's taunt ends: the gesture stops, and he faces where he looks at once instead of when he next moves.
 
 *To check*: build; `ClientEntityPlayerConformanceTests.HandleTaunting_TheTauntOver_DropsTheSceneGestureAndTurnsTheFeetToTheEyes`, red with either line out; `TauntCameraConformanceTests` and `DemoHostCameraConformanceTests`, whose seek compares the
-camera and not his feet. Then `b1042_soldier_taunt_2fort_pov.dem` from a free camera as the taunt ends. TF2 has no such camera, so there is no picture of its own to set beside it.
+camera and not his feet or his gesture: no test compares those between a seek and playing on. Then `b1042_soldier_taunt_2fort_pov.dem` from a free camera as the taunt ends. TF2 has no such camera, so there is no picture of its own to set beside it.
 
 **The entry as filed**, whose "Neither is built" was so until then:
 
