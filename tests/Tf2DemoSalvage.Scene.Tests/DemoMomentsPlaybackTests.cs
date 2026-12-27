@@ -90,6 +90,57 @@ public sealed class DemoMomentsPlaybackTests
     }
 
     /// <summary>
+    /// The hands a paused view draws are at the whole tick, as TF2's are under `demo_pause` (B951), and playing on draws them as if
+    /// there had been no pause (D279). An animation begun at tick 30 with no model known here, whose rate is then ten cycles a
+    /// second (`c_baseanimating.cpp:5590-5594`): 0.375 drawn at 32.5, 0.3 paused, 0.45 at 33. Asked again while paused, the same.
+    /// </summary>
+    [Test]
+    public void MainHandAt_PausedBetweenTicks_DrawsTheHandsAtTheWholeTick()
+    {
+        const int Owner = 3;
+        const int Hands = 71;
+        byte[] demo = SyntheticEffects.Demo(
+            [
+                new SyntheticEffects.Placed(Owner, SyntheticEffects.PlayerClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2),
+                }),
+                new SyntheticEffects.Placed(Hands, SyntheticEffects.ViewmodelClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["m_hOwner"] = PropertyValue.FromInt(Owner),
+                }),
+            ],
+            [],
+            [],
+            [new SyntheticEffects.Change(60, Owner, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2) })]);
+
+        // Everything is interpolated: the hands have no model when they come, and an entity without one stays off that list.
+        DemoMoments moments = OpenedDemo.Moments(demo, () => new ClientEntityList(_ => true) { InterpolateAll = true });
+        using DemoPlayback playback = moments.Playback;
+        moments.Run(30d, playing: true);
+        DemoHost host = moments.Host.ShouldNotBeNull();
+        ClientEntity hands = host.Entities.ShouldNotBeNull().Get(Hands).ShouldNotBeNull();
+        hands.ModelPath = "models/weapons/c_models/c_soldier_arms.mdl";
+        hands.ViewModelDrawn();
+        hands.AnimTime = host.CurTime;
+        HostViewmodels viewmodels = new(playback);
+        float Drawn() => viewmodels.MainHandAt(Owner).ShouldNotBeNull().Cycle;
+
+        moments.Run(32.5, playing: true);
+        float played = Drawn();
+        moments.Run(32d, playing: false);
+        float paused = Drawn();
+        moments.Run(32d, playing: false);
+        float still = Drawn();
+        moments.Run(33d, playing: true);
+
+        played.ShouldBe(0.375f, 0.0001f);
+        paused.ShouldBe(0.3f, 0.0001f);
+        still.ShouldBe(paused);
+        Drawn().ShouldBe(0.45f, 0.0001f);
+    }
+
+    /// <summary>
     /// The recorder's eyes for the observer views are `EyeAngles()` (`baseplayer_shared.cpp:312-321`, B936): on a parent
     /// turned 180, a `pl.v_angle` yaw of 10 is −170 in the world, roll kept, and a paused frame turns them by the parent as
     /// the frame drawn holds it (B944). Before the first frame the angles come back as they went in.
@@ -754,15 +805,14 @@ public sealed class DemoMomentsPlaybackTests
     }
 
     /// <summary>
-    /// A paused read of the tick a jump landed on is the frame drawn even where the float frame time lands a hair short of
-    /// it (B944 review 3): the last received is tick 20's 400 on a landing at 20 and tick 19's 380 on a landing short, which
-    /// is B954's defect, pinned until it is fixed. The control is that some rate here does land short, or the test proves
-    /// nothing.
+    /// A paused read of the tick a jump landed on shows that tick's packet, 400 at 20, whatever rate was played before it
+    /// (B954): on some rates here the float frame time stopped the jump a hair short, and the pause showed tick 19's 380.
+    /// The control is that some rate does land on the tick rather than past it, or the test proves nothing.
     /// </summary>
     [Test]
-    public void PropsInto_APausedReadOfAJumpLandedShort_IsTheLastReceived()
+    public void PropsInto_APausedReadOfAJumpToAWholeTick_IsThatTicksPacket()
     {
-        int shortOf = 0;
+        int onTheTick = 0;
         for (int rate = 1; rate <= 40; rate++)
         {
             int jumps = 0;
@@ -775,14 +825,12 @@ public sealed class DemoMomentsPlaybackTests
 
             jumps++;
             DrawnX(moments, 20d);
-            bool landedShort = playback.Host.DrawnTick < 20d;
-            shortOf += landedShort ? 1 : 0;
+            onTheTick += Math.Abs(playback.Host.DrawnTick - 20d) < 0.0001 ? 1 : 0;
 
-            DrawnX(moments, 20d, playing: false).ShouldBe(
-                landedShort ? 380f : 400f, $"at {rate} hundredths, drawn {playback.Host.DrawnTick:R}");
+            DrawnX(moments, 20d, playing: false).ShouldBe(400f, $"at {rate} hundredths, drawn {playback.Host.DrawnTick:R}");
         }
 
-        shortOf.ShouldBeGreaterThan(0, "no rate landed short: the condition is not reached");
+        onTheTick.ShouldBeGreaterThan(0, "every rate landed past the tick: the condition is not reached");
     }
 
     /// <summary>

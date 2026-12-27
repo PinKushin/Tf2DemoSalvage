@@ -53034,7 +53034,21 @@ left the jump pending on any read of the tick drawn, and review 4 found that it 
 tick already drawn and that a decal replay behind took it instead. Which read is the jump's own show is the presenter's
 to say: goes with the seek path (D283 group G).
 
-## B954 — a jump that lands a hair short of a whole tick has not read that tick's packet (2026-12-17) — OPEN
+## B954 — a jump that lands a hair short of a whole tick has not read that tick's packet (2026-12-17) — FIXED 2026-12-27
+
+**The fix, where the landing's time is made.** `DemoPlayback.AdvanceTo` works a frame's time out as the way to the tick asked, and `DemoHost`
+adds it as a float (`Host_FilterTime`, `0x1801a1920`), so the remainder could stop a hair below a whole tick with that tick not run.
+`DemoHost.TimeOntoWholeTick` gives such a frame the least float that reaches the tick; the played frame takes it, and so does the frame a
+replay lands on. The host's own count of ticks and every reader are as they were.
+- **How often it was**: *arithmetic*, a copy of the two rules over 1,500 seeks at each rate, a jump and then its window of whole ticks. Landings
+  short before: 0 at 60 frames a second, 165 at 144, 352 at 300, 508 at 1000. After: none at any.
+- **Left alone**: a movie's fixed step, which must stay the one float `host_framerate` gives (B1042). A frame it recorded a hair short of a tick is
+  still short, for the film and for a seek back onto it.
+- **To check by building**: `AdvanceTo_AWholeTickAfterFractionalFrames_HasReadThatTick` at 60, 144, 300 and 1000, red before at all but 60;
+  `TimeOntoWholeTick_AFrameNearATick_MovesOnlyOneAHairShort`; `PropsInto_APausedReadOfAJumpToAWholeTick_IsThatTicksPacket`, which was the pin of
+  the defect; then the rest of `DemoPlaybackConformanceTests`, whose digests compare frame times to the bit.
+
+As it was filed:
 
 **Measured** (synthetic, `PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts`'s fixture, a host stepping 20 units a tick):
 after play at a fractional rate from tick 5, a jump to 20 leaves `DrawnTick` a few hundred-millionths short of 20 on some
@@ -53076,7 +53090,21 @@ cannot fail; it has to record what the cameras ask (`SpectatorView.Interpolating
 cameras asked nothing while paused (the control failed), since that demo has no player for a camera to follow. A
 working test needs a demo with a followed player (first person or chase) in the session rig. Nothing was kept.
 
-## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — OPEN
+## B951 — a paused viewmodel keeps its played cycle, which `C_BaseViewModel::Interpolate` recomputes (2026-12-17) — FIXED 2026-12-27, not seen beside TF2
+
+**The fix.** `ClientEntityList.HoldPaused` takes the paused frame's curtime, the client tick with no remainder (`DemoHost.WholeTickTime`), and
+works each listed viewmodel's cycle out again by the one rule the played frame uses (`ViewModelCycle`; *read*, `c_baseviewmodel.cpp:173-218`).
+`ReleasePaused` gives the played cycle back before the next frame runs.
+- **D279 holds**: the hands move once, on the frame that pauses, with the bodies that go to their last received places on that same frame, and
+  then stand: a hold already held does nothing. Playing on is the same as with no pause.
+- **B541 holds**: events are walked by `Simulate` alone, which a paused frame never runs, and the walk goes on from the cycle given back, so
+  none fires twice and none is lost.
+- **Not moved**: the animation's start. A viewmodel begun inside the tick stands at its start, as the engine takes a time below 0 as 0.
+- **To check by building**: `HoldPaused_AViewmodelBetweenTicks_StandsAtTheWholeTickAndIsGivenBack` (the paused value is red before),
+  `HoldPaused_AViewmodelBegunInsideTheTick_StandsAtItsStart`, `MainHandAt_PausedBetweenTicks_DrawsTheHandsAtTheWholeTick`; then
+  `Screenshot_TwiceWhilePausedSecondsApart_IsTheSamePicture`. By a picture beside TF2: a reload paused between two ticks.
+
+As it was filed:
 
 **Read** (published source): while paused, `C_BaseViewModel::Interpolate` recomputes the cycle and drops the partial tick
 (`c_baseviewmodel.cpp:182-218`). `TimelineMoments.HostViewmodel` hands over the host's cycle as the last played frame left
@@ -53588,7 +53616,29 @@ takes the base for every parent, because the host has no bones and no render ang
 `LocalEyeAngles_OnABoneMergedParent_TakeItsAimEntitysTurn`. Needs a way for the host to read a model's bones (B942 needs
 the same). Split from B936 (D289).
 
-## B942 — a parent hung on an attachment takes `GetParentToWorldTransform`'s fall-through (2026-12-14) — OPEN
+## B942 — a parent hung on an attachment takes `GetParentToWorldTransform`'s fall-through (2026-12-14) — OPEN, gated parts merge (D278): a brush's half is fixed
+
+**A brush hung from an attachment, for everything that traces.** *Read*: `CalcAbsolutePosition` (`c_baseentity.cpp:4350-4427`) returns through
+`MoveToAimEnt` for a bone-merged entity, and for any other joins its own offset to `GetParentToWorldTransform` (`:4320-4343`): the attachment's
+place when `GetAttachment` answers, else the parent's own. `GetAttachment` answers false for a number outside the model's list or bones that
+cannot be set up (`c_baseanimating.cpp:2148-2158`), and sets the bones up on demand (`:2088-2095`).
+- **What was wrong**: `SolidBrushEntities.Placed` stood such a brush by the prop's own place, while the draw (`ParentChain`) stood it by the
+  attachment. Bullets, their marks, flames, shells, the taunt camera and the recorder's movement met it where it was not drawn.
+- **The fix**: `ClientEntityList.PlaceOnAttachments` asks, once a frame after the animation and before `SimulateEntities`, where each hung brush's
+  attachment stands, and keeps the answer on the brush (`ClientEntity.AttachmentFrame`). `AbsOrigin` and `AbsAngles` read it, so every reader of
+  `Placed` has it. `HostBodies.AttachmentToWorld` poses the prop as it does for a bullet; a brush for a parent has no bones and falls through.
+- **Still open**: an entity that is no brush. The recorder's eyes on such a parent and an effect at an entity with no model still take the
+  fall-through, and so does a solid model hung from an attachment (`BulletSolids.Placed`). A brush
+  under a hung brush is carried with it. A prop that is itself bone-merged is posed alone, not on its wearer's bones.
+- **Limits**: a trace before the asking, prediction's among them, meets the brush where the frame before left it. While the viewer is paused the
+  prop moves to its last received place and the kept attachment does not. No shot is traced then, but a mark on such a brush is
+  placed by the kept one (`SolidBrushEntities.Of`), and so stands off it by at most the way the prop goes in that moment.
+- **Not known**: whether any map in the corpus hangs a brush from an attachment. To count: brush entities with `m_iParentAttachment` above 0.
+- **To check by building**: `From_ABrushHungFromAnAttachment_StandsWhereTheAttachmentCarriesIt` (its first case is red before),
+  and the snapshot digests of `DemoPlaybackConformanceTests`. *No test* has a snapshot with a hung brush in it: that `StateCopy` takes the kept
+  place along was read, not tried.
+
+As it was filed:
 
 **Read** (published source): `GetParentToWorldTransform` (`c_baseentity.cpp:4320-4343`) reads a named attachment through
 `GetAttachment`, which needs the parent's bones, and falls through to the parent's `EntityToWorldTransform()` only when the
