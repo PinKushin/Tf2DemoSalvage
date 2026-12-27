@@ -1,3 +1,5 @@
+using System;
+
 using Tf2DemoSalvage.Audio;
 
 namespace Tf2DemoSalvage.Audio.Tests;
@@ -200,6 +202,30 @@ public sealed class SpeakerVolumeConformanceTests
         volume.Aim(1.5f);
 
         volume.Target.ShouldBe(1);
+    }
+
+    /// <summary>
+    /// **TF2's own two numbers for a shot, at five places** (B1053): `snd_show 1` prints each channel's volumes as it plays, and `cl_showpos 1` where the ears
+    /// are. A flare gun of 94 dB fired at 224 -528 -191.875 in `b1023pyrostv.dem` on `itemtest`, two speakers: from the open, then from the closed room, where
+    /// all of its edges are behind the wall. The distance's gain, the wall's, the mix group's 0.72 and each ear's share, made whole as the engine makes them.
+    /// </summary>
+    /// <remarks>TF2 of 2026-12-23, played live on 2026-12-27.</remarks>
+    [TestCase(0f, 0f, 0f, -28.41f, 0, 17, 177)]
+    [TestCase(665.28f, -272.94f, -127.44f, 0f, 3, 12, 50)]
+    [TestCase(716.14f, -272.94f, -138.54f, 0f, 3, 14, 49)]
+    [TestCase(746.15f, -272.94f, -138.54f, 0f, 3, 15, 48)]
+    [TestCase(796.34f, -289.19f, -124.24f, 0f, 3, 18, 46)]
+    public void Quantize_AShotAsLiveTf2PlaysIt_IsTf2sOwnVolumes(float x, float y, float z, float yaw, int edges, int left, int right)
+    {
+        (float X, float Y, float Z) shot = (224f, -528f, -191.875f);
+        (float sine, float cosine) = MathF.SinCos(yaw * MathF.PI / 180f);
+        float walls = MathF.Pow(MathF.Pow(10f, -2.7f / 20f), edges);
+        (float distance, float l, float r) = SpeakerPan.Spatialize(
+            shot, (x, y, z), (sine, -cosine, 0f), mono: 0f, ChannelTraits.None, headphones: false);
+        float volume = SoundGain.AtDistance(94, distance) * walls * 0.72f * 255f;
+
+        TestContext.Out.WriteLine($"{volume * l:F3} {volume * r:F3}");
+        (SpeakerVolume.Quantize(volume * l), SpeakerVolume.Quantize(volume * r)).ShouldBe((left, right));
     }
 
     /// <summary>A channel past its first pass, at <paramref name="at"/>.</summary>
