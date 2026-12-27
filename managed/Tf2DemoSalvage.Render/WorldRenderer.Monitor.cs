@@ -101,6 +101,8 @@ internal sealed unsafe partial class WorldRenderer
         UnbindShaderResources(context);
 
         ViewDraws drawn = ViewDraws;
+        bool depthToAlpha = DepthToAlpha;
+        DepthToAlpha = false;
 
         // **Its own water views first** (B711): `ViewDrawScene( …, VIEW_MONITOR )` reaches `DrawWorldAndEntities`, which adds
         // the reflection and refraction from this camera ahead of its world view, into the one `_rt_WaterReflection` and
@@ -165,6 +167,7 @@ internal sealed unsafe partial class WorldRenderer
 
         endView?.Invoke();
         ViewDraws = drawn;
+        DepthToAlpha = depthToAlpha;
 
         // The main view sets its own after: through its water views, or none for a simple one.
         SetWaterView(context, HeightClip.None);

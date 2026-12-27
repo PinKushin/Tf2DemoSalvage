@@ -78,7 +78,8 @@ public sealed class SpriteCardOverbrightConformanceTests
     [TestCase("\"SpriteCard\" { }", 0f, 0f)]
     [TestCase("\"UnlitGeneric\" { \"$addself\" \"0.5\" \"$addbasetexture2\" \"2.5\" }", 0f, 0f)]
     public void SpriteAddsOf_AMaterial_IsWhatASpriteCardStates(string vmt, float self, float second) =>
-        ParticleMaterial.Of(VmtMaterial.Parse(System.Text.Encoding.UTF8.GetBytes(vmt)), null, [], SpriteBlend.AddOver).Adds.ShouldBe(new SpriteAdds(self, second));
+        (ParticleMaterial.Of(VmtMaterial.Parse(System.Text.Encoding.UTF8.GetBytes(vmt)), null, [], SpriteBlend.AddOver).Adds with { Feather = 0f })
+            .ShouldBe(new SpriteAdds(self, second));
 
     /// <remarks>
     /// `spritecard_ps2x.fxc:157-178` with `$addbasetexture2` (B1023): `rgb = tex · overbright · a + overbright · weight · vertex alpha · second
@@ -144,7 +145,7 @@ public sealed class SpriteCardOverbrightConformanceTests
         IReadOnlyDictionary<string, ParticleMaterial> loaded = MapCache.Effects().ParticleMaterials;
 
         loaded.Values.ShouldContain(static material => material.Adds.Self > 0f && material.Blend == SpriteBlend.AddOver);
-        loaded.Values.ShouldContain(static material => material.Adds == default && material.Sheet != null);
+        loaded.Values.ShouldContain(static material => !(material.Adds.Self > 0f) && !(material.Adds.Second > 0f) && material.Sheet != null);
     }
 
     /// <remarks>

@@ -65,6 +65,24 @@ public sealed class AudioOutputMovieTests
         }
     }
 
+    /// <summary>A second movie begins with a block of its own, not with what the first left of its last.</summary>
+    [Test]
+    public void OpenMovie_AfterOneThatEndedInsideABlock_StartsWithItsOwnPaint()
+    {
+        using AudioOutput playing = AudioOutputDeviceTests.OpenLoopback();
+        AudioOutput first = AudioOutput.OpenMovie(playing, NullLogger.Instance);
+        _ = first.Play(AudioOutputDeviceTests.Tone(), 1f, 1f, entity: 1, channel: 1);
+
+        // A block is whole fours, so one frame leaves three.
+        _ = first.Render(1);
+        long painted = first.Painted;
+        painted.ShouldBe(4);
+
+        _ = AudioOutput.OpenMovie(playing, NullLogger.Instance).Render(1);
+
+        playing.Painted.ShouldBe(painted + 4);
+    }
+
     /// <summary>A movie's sound is the same with the paint's thread running as without: the thread leaves the paint to it (D304).</summary>
     [Test]
     public void Render_WhileTheThreadRuns_IsTheSameSound()

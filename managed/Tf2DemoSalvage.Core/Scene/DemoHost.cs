@@ -855,7 +855,12 @@ public sealed partial class DemoHost : IDisposable
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
         Entities?.PerformThinkFunctions(
             frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames);
-        Entities?.Simulate(frame, FrameTime);
+        foreach (NearMiss miss in Entities?.NearMisses ?? [])
+        {
+            Entities!.TempEntities?.NearMiss(this, miss);
+        }
+
+        Entities?.Simulate(frame, FrameTime, _received);
         if (Entities is { } flashing)
         {
             ObservePredictedFlashes(flashing);
@@ -2594,6 +2599,11 @@ public sealed partial class DemoHost : IDisposable
                 };
                 HudHeard.Add(heard);
                 Entities?.BodiesHear(heard);
+                if (string.Equals(eventName, "recalculate_holidays", StringComparison.Ordinal))
+                {
+                    Entities?.RecalculateHolidays();
+                }
+
                 break;
 
             case ChatMessage or UserMessage when ClientReads.HudMessageOf(message, tick) is { } kept:

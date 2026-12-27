@@ -92,6 +92,12 @@ internal static class ParticleConstraints
         string.Equals(one.Function, Collision, StringComparison.Ordinal) &&
         (one.Number(Bounce, 0d) != 0d || one.Number(Slide, 0d) != 0d);
 
+    /// <summary>
+    /// Whether it traces as `COLLISION_GROUP_DEBRIS` (B1076): `InitParams` looks "collision group" up by name, case folded, and
+    /// `COLLISION_GROUP_NONE` is what no name has (`particlesystemquery.cpp:551-572`).
+    /// </summary>
+    public static bool IsOfDebris(ParticleFunction one) => string.Equals(one.Text("collision group"), "DEBRIS", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>`C_OP_WorldTraceConstraint::EnforceConstraint` (`builtin_constraints.obj`): no particle goes through what it meets.</summary>
     /// <param name="particles">The live collection.</param>
     /// <param name="one">The declared constraint.</param>
@@ -112,7 +118,7 @@ internal static class ParticleConstraints
     /// **A bounce is of the unit direction and not of the step**, so it leaves at one unit a step whatever it came in at, times the bounce.
     ///
     /// "collision mode" 0 (and 4) traces each particle; 1 and 2 meet planes instead (<see cref="CollisionPlanes"/>).
-    /// *Not built*: mode 3, which no shipped system asks for, and the collision group, which none names.
+    /// *Not built*: mode 3, which no shipped system asks for, and a group but NONE and DEBRIS (<see cref="IsOfDebris"/>).
     /// </remarks>
     public static bool Collide(
         ParticleStore particles,

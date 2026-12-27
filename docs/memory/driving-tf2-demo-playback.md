@@ -8,6 +8,10 @@ metadata:
   modified: 2026-09-23T09:07:00.631Z
 ---
 
+**`mcp__tf2__launch` does NOT take the machine's lock** unless `TF2MCP_DESKTOP_MUTEX` is set (`DesktopLock.cs`), and it usually is not. On
+2026-12-27 a launch came up in the middle of a release's window tests. Hold the lock first: a background script under `run-exclusive.ps1`
+that writes a `held` file, and ends when a `release` file appears, when `tf_win64` has gone, or at its deadline. Launch only once `held` is there.
+
 Measured 2026-09-23 driving `f12.dem` through the `tf2` MCP server:
 
 - **TF2 cannot rewind** — `demo_gototick` to an earlier tick reloads and replays up to it. Seek
@@ -69,5 +73,20 @@ Measured 2026-10-11 (B378 pause-glow):
 - **Every reference lists its client's `mat_*` values**, read back in that session: `mat_hdr_level`,
   `mat_colorcorrection`, `mat_bumpmap`, `mat_specular`, `mat_picmip`, `mat_fullbright`, plus `spec_autodirector`.
   The heal set: 0, 0, 1, 1, −1, 0, and 0.
+
+**Every TF2 picture for a comparison: launch with `extraArguments: -vulkan`** (the lead's order, 2026-12-27). On Direct3D 9 this PC's NVIDIA driver adds ambient occlusion,
+4 to 23% darker by every crease (B514, [[a-d3d9-reference-can-carry-a-driver-halo]]). The owner's driver setting stays as it is.
+
+- `mat_debug_autoexposure 1` prints the exposure on screen: range, target, `Actual`. Nothing printed = HDR off on that map.
+- `mat_hdr_level` takes a map load; read back inside a map it still shows the old value, `config.cfg` after quitting shows the new one.
+
+Measured 2026-12-27 (B1053, `b1023pyrostv`):
+
+- **`snd_show 1` + `cl_showpos 1` in a screenshot = each channel's left and right volume, whole numbers, and exact ears.** Direct oracle for
+  gain, walls, pan; no film, no spectrum. Both cheats.
+- **The roaming camera moves in DEMO time.** `demo_timescale 0.02` = standstill, 0.1 crawls, 0.3 flies. One line: `sv_friction 4;
+  demo_timescale 0.3; +forward; wait 300; -forward; sv_friction 300; wait 15; demo_timescale 0.02; spec_pos`: 144 units, distance ~ frames².
+  Round trips are 2 to 4 s, too coarse to steer by. `spec_pos` comes back empty while a `wait` runs: ask again.
+- Seek back = camera at 0 0 0, angles exactly 0, `cl_showpos`/`snd_show` kept. Restore `sv_specspeed` (archived).
 
 **How to apply:** use the MCP tools, never manual RCON scripts — built for token savings.

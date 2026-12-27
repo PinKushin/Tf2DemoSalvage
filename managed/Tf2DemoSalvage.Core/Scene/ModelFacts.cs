@@ -104,6 +104,9 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
 
     /// <summary>`m_Attachments.Count()`, past which `GetAttachment( number )` finds none.</summary>
     public int AttachmentCount { get; init; }
+
+    /// <summary>The effects its own key values list (`c_baseanimating.cpp:1296-1306`), in their order; empty for none.</summary>
+    public IReadOnlyList<ModelEffect> Effects { get; init; } = [];
 }
 
 /// <summary>One merged pose parameter, as `mstudioposeparamdesc_t` declares it.</summary>
