@@ -43855,6 +43855,9 @@ refraction view and read back by the water shader — `WriteWaterFogToAlpha` in 
 search's. The engine's consumers are the
 depth-feathered particles; porting one of them is what makes this entry matter.
 
+**Perhaps seen, 2026-12-27**: where a flame meets the pool of `koth_toxic`, TF2's fades out softly and is dimmer, and ours is bright up to a hard line at the water (`b1033water`, ticks 161 to 963). *Interpolated*: that this is the
+missing feathering. The flame's materials were not read for `$depthblend`.
+
 ## B780 — the face view target follows our pass order, once a frame, where the engine sets it at every draw of every view (2026-11-20) — OPEN
 
 Filed from B725 5d, which ported the mechanism: one render-context view target, set by each C_BaseFlex face with flex
@@ -51119,6 +51122,27 @@ robot destruction begins the animation the flag panel begins too.
 
 **In every release from beta.66 to beta.74, by the code**: the first with the voice panel (`068c2f727`), fonts being given back since B428. Not B1027, which had the same last two frames of stack and a window that was closing.
 
+## B1074 — an explosion and a loose body ask no water at all (2026-12-27) — OPEN
+
+*Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket, the recorder and a watcher's ears the water of the map and of its brush entities. Two more of the client's own questions have no answer here:
+- an explosion in water takes its script's water effect (`bIsWater`, `tf_fx_explosions.cpp:73`), and `CTEExplosion` its own (`c_te_explosion.cpp:257`); `ExplosionEffects` is always told it is dry;
+- a loose body the client simulates splashes as it falls in, and asks there whether it is slime (`physics.cpp:844`).
+
+Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Ruled out*: `PhysicsCheckWaterTransition` (`physics_main_shared.cpp:1559`), which plays a sound as a thing enters or leaves water. Its callers are
+`PhysicsToss` (:1694) and `PhysicsCustom` (`physics_main_client.cpp:182`) of an entity that simulates itself; the projectiles the client makes are temporary entities (`CTempEnts`), which move by their own `Frame` and never call it.
+
+## B1073 — the Dr. Grordbort weapons do not spark in their owner's hands (2026-12-27) — FIXED
+
+*Read* (published source), found with B1033: five weapons run `ClientEffectsThink` for the local player alone, so in a recorder's demo and nowhere else. None of it was here.
+- the Righteous Bison and the Pomson: `drg_bison_idle` or `drg_pomson_idle` at the muzzle every 2 to 6 seconds (`tf_weapon_raygun.cpp:153-208`);
+- the Cow Mangler: `drg_cow_idle` in its team's color at one of four mounts, as often, and not in a taunt (`tf_weapon_particle_cannon.cpp:383-425`);
+- the Manmelter: `drg_bison_idle` and `drg_manmelter_idle` four times a second once it can fire again, and a hum the first time since it was drawn or fired (`tf_weapon_flaregun.cpp:287-330`, `:139-141`);
+- the Phlogistinator: `drg_bison_idle` while it holds any rage, more often the more it has, ten times a second when full (`tf_weapon_flamethrower.cpp:2650-2684`).
+
+**Ported** as one piece, `ClientWeaponSparks`, stepped on the recorder's own tick base, as his commands run the think. *Ours*: the dice. The client draws them from streams everything else on it draws from too, so
+no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
+arcs about a mount. The Bison sparks here with the Phlogistinator's effect and was not caught sparking in TF2; the Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
+
 ## B1071 — `cl_drawhud 0` seemed to leave parts of the HUD, and a demo's own `sv_cheats` was not heard (2026-12-26) — FIXED
 
 *Seen*: pictures taken with `+cl_drawhud 0 +sv_cheats 1` still had the SourceTV bars, the key hints, "WAITING FOR PLAYERS" and the control points.
@@ -51403,20 +51427,33 @@ to run when a movie was started; an airblast within the flame's first 0.2 second
 numbers were read, so the 133 shipped systems that turn it off (*measured*) were sorted; and `$addbasetexture2`, which three materials set, was not drawn. That one
 does not explain the flame's larger area: no shipped particle system uses any of the three (*measured*, the `particle-functions` probe).
 
-## B1033 — what the minigun and flamethrower still do not do (2026-12-25) — OPEN
+## B1033 — what the minigun and flamethrower still do not do (2026-12-25) — OPEN, gated parts merge (D278): left are a spin-up sound no shipped item has, and the minigun's prediction (B862)
 
 *Read* (published source), found with B1023, none of it looked for in a demo:
 - a flamethrower with `mod_flamethrower_spinup_time` plays a rising sound before it fires, for the recorder alone (`tf_weapon_flamethrower.cpp:675-698`);
-- the recorder's own Phlogistinator sparks (`drg_bison_idle`) now and then while it holds any rage (`ClientEffectsThink`, `:2650`);
-- another player's Halloween flame is drawn as a plain one: his client flag is set on a `recalculate_holidays` event, which is not read here
-  (`:2133`, `:2170`);
-- a flame's point does not go out in a brush entity's water (`func_water_analog`), only in the map's own;
-- the recorder's minigun changes its sound as the frame's data arrives, where his TF2 changes it in prediction: the same frame, except one that read no
-  packet.
+- ~~the recorder's own Phlogistinator sparks~~: B1073;
+- ~~another player's Halloween flame is drawn as a plain one~~: **fixed 2026-12-27**. A server fires `recalculate_holidays` as it sets up each round
+  (`tf_gamerules.cpp:4950`) and at the end of the map (:9727), and each flamethrower the client has works its flag out again: the holiday, and the item's `halloween_green_flames`
+  (`:2133-2142`, `:2170-2176`; `ClientEntityList.RecalculateHolidays`). So a flamethrower made after the round began burns plain for others until the next, there too, and so does one that
+  went out of sight and came back: the kept entity takes its baseline again, which names the flag (`CL_CopyNewEntity`, B895).
+  *Measured* on TF2's own playback, 2026-12-27 (`b1033holiday2`, recorded for it, local): the event is read before a `tf_forced_holiday` that came in the same packet, so the flame stays plain (tick 850) until the next
+  event (green at 1400). *Seen*: ours is plain and green at the same ticks. Where the recorder typed it himself the two differ: B901.
+  *Measured* on a recording made for it: the server sends the flag to the gun's holder alone, but the baseline of every flamethrower has it at 0, so it is written only when an update names it. Tests:
+  `RecalculateHolidays_AnothersSpell_IsTheHolidaysAndHisItems`, `RunFrame_AHolidayEvent_WorksTheFlamethrowersOutAgain`,
+  `Apply_AnUpdateWithoutTheSpell_LeavesItAsTheHolidayLeftIt`, `Apply_AFlamethrowerBackInSight_HasTheSpellOfItsBaseline`;
+- ~~a flame's point does not go out in a brush entity's water (`func_water_analog`), only in the map's own~~: **fixed 2026-12-27** (`BrushWater`). *Disassembled*
+  (engine.dll of 2026-10-05, `0x18018fd80`, `0x1801925c0`): `GetPointContents` asks the world, then the entities with `FSOLID_VOLUME_CONTENTS`. A world current is water in
+  place of the world's contents, not beside them (`0x18018fdb7` tests `0xfc0000`, `0x18018fdbe` moves 0x20 over them), and an entity's own come back as they are. *Read here*: the maps `koth_toxic`, `pd_farmageddon` and
+  `pl_patagonia` name such water. *Measured* on live TF2, 2026-12-27, `koth_toxic` alone: its pools are sent as a `CBaseEntity` with solid flags of 32 and are not dormant.
+  A bullet's splash, a rocket's trail and the recorder's own swimming asked the world alone as well, and have it now too. Each asks as it needs it, of the client whose entities it is handed, so a checkpoint's
+  copy asks its own. Tests: `BrushWaterConformanceTests`. *Seen* beside TF2 at a pool of `koth_toxic` (`b1033water`, local, ticks 161, 249, 862 and 963): a flame turned into it ends where TF2's does. The edge differs:
+  B781. The splash, the trail and the swimming were not looked at. Who still asks no water at all: B1074;
+- the recorder's minigun changes its sound as the frame's data arrives, where his TF2 begins the wind-up and wind-down in prediction (`WeaponSoundUpdate`, `tf_weapon_minigun.cpp:768`, `:868`). *Read again
+  2026-12-27*: those two are its only calls there, and the prediction here refuses both (the minigun's part of B862), so it is that refusal's and goes with it.
 
 A Phlogistinator's stream is also drawn without its second alpha, as many other effects are: B1040.
 
-*Fix to try*: the first two are one more patch and effect on `ClientFlamethrower`; the third needs the event.
+*Searched*: no item of today's `items_game.txt` has the spin-up attribute (the control, `halloween_green_flames`, is there once), so only a server's own plugin could give it.
 
 ## B1036 — a stopped trail is kept and offered for 660 ticks, where the engine removes it as its last particle dies (2026-12-25) — FIXED
 
@@ -55470,7 +55507,8 @@ first word, which is `InCond` exactly for conditions below 32
 
 **Read, 2026-12-26: TF2 runs all of them.** *Decompiled*, `CDemoPlayer::ReadPacket` (engine.dll build 1007, `0x1800741e0`, case 4): the text goes to the command buffer and the buffer is run at once, whatever the
 text is and also while skipping. So a point-of-view demo begins by setting every `FCVAR_DEMO` ConVar to the recorder's value. **Obeyed here since B1020**: those of the room's echo alone (`RecordedRoomConVars`), because the
-echo cannot be right without them. Every other one is still only decoded; which of them should run is the question below. As it was filed:
+echo cannot be right without them. Every other one is still only decoded; which of them should run is the question below.
+**The first one seen on screen**, 2026-12-27 (`b1033green2`, local): a recorder on his own listen server typed `tf_forced_holiday 2`; TF2's playback runs it before the packet's `recalculate_holidays` and another pyro's flame burns green, here it burns plain (B1033). As it was filed:
 
 Raised by Grok in B876 review 13: `dem_consolecmd` is parsed and dumped as text, and production playback does not run it,
 where TF2's demo player is said to execute a recorded client command on playback and on a skip. *Not read*: the deciding

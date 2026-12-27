@@ -1673,7 +1673,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     // arrive after the demo.
                     PlayerAttribute = (player, name) =>
                         _game?.Weapons.Items is { } hooked ? new AttributeHooks(hooked).OnPlayer(player, name, 0f) : 0f,
-                    PointContents = (x, y, z) => _loaded?.Level?.Leaves?.ContentsAt(x, y, z) ?? 0,
+                    PointContents = entities => BrushWater.Now(_loaded?.Level, entities),
 
                     // Asked per update of a boosted player, the walk behind playback's too, so nothing is shared (B903).
                     CritRules = new CritWeaponRules(

@@ -7,6 +7,7 @@ using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Audio;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation.Tests;
@@ -48,10 +49,28 @@ public sealed class RoomTracesTests
     [TestCase(-10f, Solid, false)]
     [TestCase(10f, WaterContents, false)]
     public void Underwater_AFreeCamera_IsWhatItStandsIn(float x, int contents, bool under) =>
-        RoomTraces.Underwater(new Vector3(x, 0f, 0f), null, Level(contents)).ShouldBe(under);
+        RoomTraces.Underwater(new Vector3(x, 0f, 0f), null, Level(contents), new ClientEntityList(static _ => false)).ShouldBe(under);
 
     [Test]
-    public void Underwater_WithNoLevel_IsNot() => RoomTraces.Underwater(default, null, null).ShouldBeFalse();
+    public void Underwater_WithNoLevel_IsNot() => RoomTraces.Underwater(default, null, null, new ClientEntityList(static _ => false)).ShouldBeFalse();
+
+    /// <summary>A brush entity's water is water to the ears too (B1033): here the map's model 1 is the world's own tree, moved 100 along x.</summary>
+    [TestCase(90f, true)]
+    [TestCase(110f, false)]
+    public void Underwater_AFreeCameraInABrushsWater_Is(float x, bool under)
+    {
+        MapLevel level = Level(WaterContents);
+        ClientEntityList list = new(static _ => false);
+        ClientEntity pool = list.Create(60);
+        pool.IsDormant = false;
+        pool.ModelPath = "*1";
+        pool.LoadedModelPath = "*1";
+        pool.Origin[0] = 100f;
+        pool.Collision = new SceneCollision(6, 0x20, 0) { Maxs = (8f, 8f, 8f) };
+
+        RoomTraces.Underwater(new Vector3(x, 0f, 0f), null, level with { BrushModels = [new(default, default, default, 0, 0, 0), new(default, default, default, 0, 0, 0)] }, list)
+            .ShouldBe(under);
+    }
 
     private static RoomHit Trace(MapLevel level, bool props) =>
         RoomTraces.Of(level, null, new VphysicsSurfaceProps([]))(new Vector3(100f, 0f, 0f), new Vector3(-100f, 0f, 0f), props);

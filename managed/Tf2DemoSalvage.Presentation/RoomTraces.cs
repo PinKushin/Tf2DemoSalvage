@@ -59,9 +59,10 @@ internal static class RoomTraces
     /// <param name="listener">Where the ears are.</param>
     /// <param name="living">Whose eyes they are in, the recording's own player and alive; null for a free camera or anyone else's.</param>
     /// <param name="level">The level, or null.</param>
+    /// <param name="entities">The client's entities, whose brushes can hold water too; null before there are any.</param>
     /// <returns>Whether the ears are under water.</returns>
-    public static bool Underwater(Vector3 listener, ClientEntity? living, MapLevel? level) =>
+    public static bool Underwater(Vector3 listener, ClientEntity? living, MapLevel? level, ClientEntityList? entities) =>
         living is not null
             ? living.WaterLevel >= ToTheEyes
-            : ((level?.Leaves?.ContentsAt(listener.X, listener.Y, listener.Z) ?? 0) & Water) != 0;
+            : entities is not null && ((BrushWater.Now(level, entities)?.Invoke(listener.X, listener.Y, listener.Z) ?? 0) & Water) != 0;
 }

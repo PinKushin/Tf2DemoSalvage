@@ -1064,7 +1064,13 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 }
                 else if (_player.WaterLevel == 3)
                 {
-                    // `m_bFiresUnderwater` is a script key this port does not read.
+                    // Every TF weapon has `m_bFiresUnderwater` (`tf_weaponbase.cpp:295`), so TF2 attacks here; this port does not. All a Manmelter's
+                    // attack does there is to clear `m_bReadyToFire`, and to click.
+                    if (_className == "CTFFlareGun_Revenge" && CanAttack())
+                    {
+                        _weapon.Sparks?.AttackedUnderWater();
+                    }
+
                     Refuse();
                     return;
                 }
