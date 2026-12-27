@@ -1,3 +1,4 @@
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -180,6 +181,73 @@ public sealed class ClientEntityPacketsConformanceTests
 
         list.Get(Prop)!.AlwaysInterpolate.ShouldBe(viewModel);
     }
+
+    /// <summary>
+    /// `RecvProxy_SequenceNum` runs for a number that was sent (`baseviewmodel_shared.cpp:622-633`; B1070). A view model on 7 takes a model of
+    /// three animations with no number sent, and the client puts it to 0 (`c_baseanimating.cpp:1172-1175`): two updates later it is still 0, and its
+    /// animation goes on from where the client had it. A number that is sent starts it again.
+    /// </summary>
+    [TestCase(false, 0, 0.4f)]
+    [TestCase(true, 2, 0f)]
+    public void Apply_UpdatesAfterAModelWithFewerAnimations_ApplyTheNumberOnlyWhenSent(bool sent, int sequence, float cycle)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = ViewModelFixture();
+        Send(packets, table, Enter(3, OfViewModel(0, "m_nModelIndex", 1), OfViewModel(1, "m_nSequence", 7)));
+        ClientEntity entity = list.Get(Prop)!;
+        entity.Sequence.ShouldBe(7, "the control: the first model has eight");
+
+        Send(packets, table, Delta(OfViewModel(0, "m_nModelIndex", 2)));
+        entity.Sequence.ShouldBe(0);
+        PlayTo(entity, 0.4f);
+        Send(packets, table, Delta(OfViewModel(2, "m_nSkin", 1)));
+        Send(packets, table, Delta(sent ? OfViewModel(1, "m_nSequence", 2) : OfViewModel(2, "m_nSkin", 0)));
+
+        (entity.Sequence, entity.Cycle[0]).ShouldBe((sequence, cycle));
+    }
+
+    /// <summary>
+    /// `RecvProxy_Weapon` (`baseviewmodel_shared.cpp:533-548`; B1070): another `m_hWeapon`, by its serial too, starts the animation again at the
+    /// packet's time; the same handle does not, nor one that names nothing where nothing was named.
+    /// </summary>
+    [TestCase(12, 5, 13, 6, true, TestName = "Apply_AViewModelsNextWeapon_StartsItsAnimationAgain")]
+    [TestCase(12, 5, 12, 6, true, TestName = "Apply_AViewModelsNextWeaponInTheSameSlot_StartsItsAnimationAgain")]
+    [TestCase(12, 5, 12, 5, false, TestName = "Apply_AViewModelsSameWeapon_LeavesItsAnimation")]
+    [TestCase(20, 5, 21, 5, false, TestName = "Apply_AViewModelsWeaponThatIsNotHere_LeavesItsAnimation")]
+    public void Apply_AViewModelsWeapon_RestartsWhenItIsAnother(int slot, int serial, int nextSlot, int nextSerial, bool restarts)
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = ViewModelFixture();
+        Send(
+            packets, table, new DecodedEntity(12, ClassId: 1, 5, EntityUpdateType.Enter, []), new DecodedEntity(13, ClassId: 1, 6, EntityUpdateType.Enter, []),
+            Enter(3, OfViewModel(0, "m_nModelIndex", 1), OfViewModel(3, "m_hWeapon", slot | (serial << 11))));
+        ClientEntity entity = list.Get(Prop)!;
+        PlayTo(entity, 0.4f);
+        entity.AnimTime = 0.25f;
+
+        Send(packets, table, Delta(OfViewModel(3, "m_hWeapon", nextSlot | (nextSerial << 11))));
+
+        (entity.Cycle[0], entity.AnimTime).ShouldBe(restarts ? (0f, Clock.CurTime) : (0.4f, 0.25f));
+    }
+
+    /// <summary>The animation as far as <paramref name="cycle"/>, latched too, which a packet restores before it is read.</summary>
+    private static void PlayTo(ClientEntity entity, float cycle)
+    {
+        entity.Cycle[0] = cycle;
+        entity.WatcherOf(entity.Cycle)!.NoteChanged(Clock.CurTime, Clock.CurTime, 0f, entity.Cycle, Clock.CurTime);
+    }
+
+    /// <summary>A view model is <see cref="Prop"/>; model 1 has eight animations and model 2 three.</summary>
+    private static (ClientEntityList List, ClientEntityPackets Packets, EntityStateTable Table) ViewModelFixture()
+    {
+        ModelPrecache models = new();
+        models.Replace([new StringTableEntry(1, "eight", []), new StringTableEntry(2, "three", [])]);
+        ClientEntityList list = new(_ => true, path => new ModelFacts([], StaticProp: false, SequenceLoops: null) { SequenceCount = path == "eight" ? 8 : 3 });
+        ClientEntityPackets packets = new(
+            list, _ => false, state => state.EntityIndex == Prop, models, protocol: 24, viewModel: state => state.EntityIndex == Prop);
+        return (list, packets, new EntityStateTable(EntityBaselines.None));
+    }
+
+    private static DecodedProperty OfViewModel(int index, string name, int value) =>
+        new(index, new FlatProperty(new SendProperty(SendPropType.Int, name, 0, string.Empty, 0f, 0f, 32, 0), "DT_BaseViewModel", null), PropertyValue.FromInt(value));
 
     [Test]
     public void Apply_ALeave_WritesNothing()

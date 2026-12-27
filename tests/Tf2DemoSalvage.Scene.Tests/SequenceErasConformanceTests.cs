@@ -148,7 +148,7 @@ public sealed class SequenceErasConformanceTests
         IReadOnlyList<EraSequence> list =
         [
             new("m_idle", string.Empty), new("m_idle", "ACT_VM_IDLE"), new("m_draw", "ACT_VM_DRAW"),
-            new("m_swing_a", "ACT_VM_HITCENTER"), new("m_swing_b", "ACT_VM_HITCENTER"), new("later", "ACT_VM_SECONDARYATTACK"),
+            new("m_swing_a", "ACT_VM_HITCENTER"), new("m_swing_b", "ACT_VM_HITCENTER"),
         ];
 
         EraSequence[] file =
@@ -157,7 +157,14 @@ public sealed class SequenceErasConformanceTests
             new("swing_a", "ACT_VM_HITCENTER"), new("swing_b", "ACT_VM_HITCENTER"),
         ];
 
-        Enumerable.Range(0, list.Count).Select(number => Translate(list, number, file)).ShouldBe([0, 1, 2, 3, 4, 0]);
+        int[] Numbers(IReadOnlyList<EraSequence> of, IReadOnlyList<EraSequence> model) => [.. of.Select((_, number) => Translate(of, number, model))];
+
+        Numbers(list, file).ShouldBe([0, 1, 2, 3, 4]);
+        Numbers([.. list, new("later", "ACT_VM_SECONDARYATTACK")], file).ShouldBe([0, 1, 2, 3, 4, 0], "the file has fewer");
+        Numbers(list, [.. file, new("swing_c", "ACT_VM_HITCENTER")]).ShouldBe([0, 1, 2, 3, 4], "the file has more");
+
+        // Not in the list's order: by activity, as before.
+        Numbers(list, [file[0], file[2], file[1], file[3], file[4]]).ShouldBe([0, 2, 1, 3, 3]);
 
         file[3] = new("m_swing_b", "ACT_VM_HITCENTER");
         Translate(list, 4, file).ShouldBe(3);

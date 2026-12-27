@@ -195,11 +195,10 @@ public sealed class StudioSequenceTable
 
         // A user's old copy of the flamethrower or the machete (D303) is already in the list's order, under names of its own (`swing_b`): their lists
         // are written with the names of the hands that stand in for them today, and by activity alone its second swing was its first (B1070).
+        // One with more animations than the list, of a later year, is in its order as far as the list goes.
         bool IsOfThatTime() =>
-            _entries.Count <= era.Count
-            && _entries.Index().All(at =>
-                string.Equals(Sequence(at.Item).Activity, era[at.Index].Activity, StringComparison.OrdinalIgnoreCase)
-                && !era.Any(old => string.Equals(old.Label, Sequence(at.Item).Label, StringComparison.OrdinalIgnoreCase)));
+            _entries.Zip(era).All(pair => string.Equals(Sequence(pair.First).Activity, pair.Second.Activity, StringComparison.OrdinalIgnoreCase))
+            && !_entries.Exists(entry => era.Any(old => string.Equals(old.Label, Sequence(entry).Label, StringComparison.OrdinalIgnoreCase)));
 
         (int Group, int Local)? Today(EraSequence old)
         {

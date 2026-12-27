@@ -1017,6 +1017,9 @@ public sealed class ClientEntity
     /// <summary>A viewmodel's `m_hWeapon.Get()`'s index; null for none.</summary>
     public int? ViewModelWeapon { get; set; }
 
+    /// <summary>A viewmodel's `m_hWeapon` as received, serial and all (B1070).</summary>
+    public int? ViewModelWeaponHandle { get; set; }
+
     /// <summary>
     /// `C_BaseViewModel::DrawModel`'s `STUDIO_RENDER` tail (`c_baseviewmodel.cpp:364-369`): a drawn viewmodel's old parity
     /// catches up, so `UpdateAnimationParity` stops restarting it.

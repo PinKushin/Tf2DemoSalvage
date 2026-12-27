@@ -4978,6 +4978,7 @@ internal static class SyntheticPlayer
     /// Restate the player and main hand whole at <see cref="HiddenTick"/>, the main hand without `m_nNewSequenceParity`.
     /// </param>
     /// <param name="playerSlot">Who records: 0 the player (entity 1), whose own view model the client predicts.</param>
+    /// <param name="modelAloneLater">When given, a delta at <see cref="HiddenTick"/> sends the main hand this model index and nothing else.</param>
     public static byte[] DemoWithViewmodel(
         int? owner,
         int? offHandModelIndex = null,
@@ -4988,7 +4989,8 @@ internal static class SyntheticPlayer
         bool offHandStowedLater = false,
         bool ownerFlips = false,
         bool parityOmittedLater = false,
-        byte playerSlot = 0)
+        byte playerSlot = 0,
+        int? modelAloneLater = null)
     {
         DemoSchema schema = SchemaWithViewmodel();
         EntityDecoder decoder = new(
@@ -5077,6 +5079,31 @@ internal static class SyntheticPlayer
                     LengthBits: againBits,
                     UpdateBaseline: false,
                     Body: againBody)));
+        }
+
+        // The next weapon's model and nothing else, as when its first animation has the last one's number (B1070).
+        if (modelAloneLater is { } next)
+        {
+            DecodedEntity changed = Entity(
+                decoder, ViewmodelClassId, ViewmodelEntityIndex, new Dictionary<string, PropertyValue> { ["m_nModelIndex"] = PropertyValue.FromInt(next) })
+                with
+            {
+                UpdateType = EntityUpdateType.Delta,
+            };
+            byte[] changedBody = decoder.EncodeEntities([changed], [], isDelta: true, 0, out int changedBits);
+
+            later.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol,
+                HiddenTick,
+                new PacketEntitiesMessage(
+                    MaxEntries: 64,
+                    IsDelta: true,
+                    DeltaFromTick: 66,
+                    BaselineIndex: false,
+                    UpdatedEntries: 1,
+                    LengthBits: changedBits,
+                    UpdateBaseline: false,
+                    Body: changedBody)));
         }
 
         List<DemoCommand> commands =

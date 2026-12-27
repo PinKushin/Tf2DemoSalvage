@@ -156,6 +156,29 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// `C_BaseViewModel::ShouldResetSequenceOnNewModel` is false (`baseviewmodel_shared.h:166`; B1070), through the host: a view model on 7 whose
+    /// next weapon's model comes with no number is still on 7.
+    /// </summary>
+    [Test]
+    public void RunFrame_AViewModelsNextModelWithNoNumberSent_KeepsTheNumber()
+    {
+        const string First = "models/weapons/v_scattergun.mdl", Next = "models/weapons/v_watch.mdl";
+        ModelFacts eight = new([], StaticProp: false, SequenceLoops: null) { SequenceCount = 8 };
+        using DemoHost host = Host(
+            SyntheticPlayer.DemoWithViewmodel(owner: 1, modelAloneLater: 3), TwoTicks, new FixedFacts(new Dictionary<string, ModelFacts> { [First] = eight, [Next] = eight }));
+
+        ClientEntity? viewModel = null;
+        for (int frame = 0; frame < 300 && viewModel?.ModelPath != Next; frame++)
+        {
+            host.RunFrame(host.IntervalPerTick);
+            viewModel = host.Entities?.All.FirstOrDefault(static entity => entity.IsViewModel);
+        }
+
+        ClientEntity after = viewModel.ShouldNotBeNull();
+        (after.ModelPath, after.Sequence).ShouldBe((Next, 7));
+    }
+
+    /// <summary>
     /// The HUD reads `TFGameRules()` where it stands as received (D283 group B): once the packet carrying the game rules is
     /// read, <see cref="DemoHost.Frame"/> holds its round state and winning team.
     /// </summary>
