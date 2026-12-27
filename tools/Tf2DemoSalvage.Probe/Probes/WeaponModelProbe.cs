@@ -27,7 +27,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 ///
 /// **A weapon with no model here is a weapon that does not draw.** The report is each distinct (class, item, owner class,
 /// model), which ended with an empty path, and which hold another model than the item's plain one: a style's, a taunt's prop,
-/// a disguise's weapon, a broken Caber.
+/// a disguise's weapon, a broken Caber. <c>WIRE</c> is a weapon with no item, or one the host could not name.
 /// </remarks>
 public sealed class WeaponModelProbe : IProbe
 {
@@ -69,7 +69,7 @@ public sealed class WeaponModelProbe : IProbe
         PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), game);
 
         // Reporting per tick would print the same weapon a thousand times.
-        Dictionary<string, string> seen = new(StringComparer.Ordinal);
+        Dictionary<string, (string Verdict, string Own, int First, int Samples, int Held)> seen = new(StringComparer.Ordinal);
 
         List<ScenePlayer> players = [];
         List<SceneProp> props = [];
@@ -82,7 +82,7 @@ public sealed class WeaponModelProbe : IProbe
             props.Clear();
             played.PropsAt(tick, props);
 
-            foreach (SceneProp prop in props.Where(prop => prop is { ItemDefinitionIndex: not null, WeaponState: not null }))
+            foreach (SceneProp prop in props.Where(static prop => prop.WeaponState is not null))
             {
                 int? owner = prop.AttachedTo ?? prop.OwnedBy;
                 // `ScenePlayer` is a struct, so `FirstOrDefault(...)?.PlayerClass` does not
@@ -97,8 +97,9 @@ public sealed class WeaponModelProbe : IProbe
                     CultureInfo.InvariantCulture,
                     $"{prop.ClassName} item {prop.ItemDefinitionIndex} class {ownerClass} model '{prop.ModelPath}'");
 
-                string? own = game.Weapons.WorldDisplayModel(prop.ItemDefinitionIndex!.Value)
-                    ?? game.Weapons.For(prop.ItemDefinitionIndex, prop.ClassName, ownerClass);
+                string? own = prop.ItemDefinitionIndex is { } item
+                    ? game.Weapons.WorldDisplayModel(item) ?? game.Weapons.For(item, prop.ClassName, ownerClass)
+                    : null;
 
                 string verdict = "ok      ";
 
@@ -106,28 +107,44 @@ public sealed class WeaponModelProbe : IProbe
                 {
                     verdict = NoModel;
                 }
+                else if (own is null || played.At(tick).Entities?.Get(prop.EntityIndex)?.ClientModelIndex is null)
+                {
+                    // No item, so the script's model as the server indexed it; or a weapon the host could not name.
+                    verdict = Wire;
+                }
                 else if (!string.Equals(own, prop.ModelPath, StringComparison.OrdinalIgnoreCase))
                 {
                     verdict = Another;
                 }
 
-                seen.TryAdd(key, $"{verdict} {key} item's own '{own}' first at {tick.ToString(CultureInfo.InvariantCulture)}");
+                (string Verdict, string Own, int First, int Samples, int Held) held =
+                    seen.TryGetValue(key, out (string Verdict, string Own, int First, int Samples, int Held) before)
+                        ? before
+                        : (verdict, own ?? string.Empty, tick, 0, 0);
+                seen[key] = held with
+                {
+                    Samples = held.Samples + 1,
+                    Held = held.Held + (prop.WeaponState == EntityState.WeaponActive ? 1 : 0),
+                };
             }
         }
 
-        foreach (string line in seen.Values.Order(StringComparer.Ordinal))
+        foreach ((string key, (string Verdict, string Own, int First, int Samples, int Held) weapon) in seen
+            .OrderBy(static pair => pair.Value.Verdict, StringComparer.Ordinal).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
         {
-            output.WriteLine(line);
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{weapon.Verdict} {key} item's own '{weapon.Own}' first at {weapon.First}, {weapon.Samples} samples, {weapon.Held} in hand"));
         }
 
-        int missing = seen.Values.Count(line => line.StartsWith(NoModel, StringComparison.Ordinal));
-        int another = seen.Values.Count(line => line.StartsWith(Another, StringComparison.Ordinal));
+        int Count(string verdict) => seen.Values.Count(weapon => weapon.Verdict == verdict);
 
-        output.WriteLine(
-            $"WEAPONS {seen.Count.ToString(CultureInfo.InvariantCulture)} distinct, "
-            + $"{missing.ToString(CultureInfo.InvariantCulture)} with no model, "
-            + $"{another.ToString(CultureInfo.InvariantCulture)} with another than their item's own");
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"WEAPONS {seen.Count} distinct, {Count(NoModel)} with no model, {Count(Another)} with another than their item's own, {Count(Wire)} the wire's"));
     }
+
+    private const string Wire = "WIRE    ";
 
     private const string NoModel = "NO MODEL";
 
