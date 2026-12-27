@@ -76,6 +76,9 @@ public sealed partial class ModalFramesUiTests
         {
             dialog.Patterns.Window.Pattern.Close();
             Retry.WhileNotNull(() => Dialog(viewer), Timeout, ViewerSession.PollInterval, throwOnTimeout: true, ignoreException: true);
+
+            // The dialog is gone a moment before its owner takes messages again, and a command posted in between is dropped.
+            Retry.WhileFalse(() => viewer.Window.IsEnabled, Timeout, ViewerSession.PollInterval, throwOnTimeout: true);
         }
     }
 
