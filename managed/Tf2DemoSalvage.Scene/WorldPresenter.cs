@@ -76,7 +76,7 @@ public sealed class WorldPresenter(ILogger render)
     /// <param name="map">The loaded level, or null when none is open.</param>
     /// <param name="upload">The device, or null before one exists.</param>
     /// <param name="chosen">The watcher's choice, or null for none.</param>
-    /// <param name="server">The demo's `sv_skyname` as it stands, or null when it sent none: the map's own name then.</param>
+    /// <param name="server">The demo's `sv_skyname` as it stands, from its `svc_ServerInfo` on; null before that and with no demo: the map's own name then.</param>
     /// <param name="read">Reads a sky's six faces, or none.</param>
     /// <returns>What to tell the watcher, or null.</returns>
     /// <remarks>With no world up nothing is asked, and what goes up brings the map's own sky with it.</remarks>

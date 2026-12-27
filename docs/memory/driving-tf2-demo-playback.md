@@ -8,6 +8,10 @@ metadata:
   modified: 2026-09-23T09:07:00.631Z
 ---
 
+**`mcp__tf2__launch` does NOT take the machine's lock** unless `TF2MCP_DESKTOP_MUTEX` is set (`DesktopLock.cs`), and it usually is not. On
+2026-12-27 a launch came up in the middle of a release's window tests. Hold the lock first: a background script under `run-exclusive.ps1`
+that writes a `held` file, and ends when a `release` file appears, when `tf_win64` has gone, or at its deadline. Launch only once `held` is there.
+
 Measured 2026-09-23 driving `f12.dem` through the `tf2` MCP server:
 
 - **TF2 cannot rewind** — `demo_gototick` to an earlier tick reloads and replays up to it. Seek

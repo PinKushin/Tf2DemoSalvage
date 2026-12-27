@@ -84,6 +84,54 @@ public sealed class PlaybackPresenterTests
         presenter.Jumps.ShouldBe(before + 1);
     }
 
+    /// <summary>
+    /// TF2 reads a demo from its start for a load and for a way back, by a seek or a scrub, and reads on for a way forward (B1071). To the tick it
+    /// stands at is neither.
+    /// </summary>
+    [Test]
+    public void Readings_ByEachMove_CountsALoadAndEachWayBack()
+    {
+        (PlaybackPresenter presenter, FakePlaybackView view, _) = Wired(lastTick: 1000);
+        int first = presenter.Readings;
+        List<int> read = [];
+
+        presenter.Seek(400);
+        Note();
+        view.Scrub(600);
+        Note();
+        view.Scrub(600);
+        Note();
+        view.Scrub(500);
+        Note();
+        presenter.Seek(499);
+        Note();
+        presenter.Load(Clock(500));
+        Note();
+
+        read.ShouldBe([0, 0, 0, 1, 2, 3]);
+
+        void Note() => read.Add(presenter.Readings - first);
+    }
+
+    /// <summary>A clock part of the way into a tick stands at that tick: asked for again, it is no way back (B1071 review 2).</summary>
+    [Test]
+    public void Readings_ASeekToTheTickPlayedInto_CountsNone()
+    {
+        (PlaybackPresenter presenter, FakePlaybackView view, FakeElapsedTime time) = Wired(lastTick: 1000);
+        view.PressPlayPause(true);
+        time.Seconds = 0.1;
+        presenter.Advance();
+        double at = presenter.Position.ShouldNotBeNull();
+        (at % 1d).ShouldBeGreaterThan(0d, "the control: between two ticks");
+        int before = presenter.Readings;
+
+        presenter.Seek((int)at);
+        presenter.Readings.ShouldBe(before);
+
+        presenter.Seek((int)at - 1);
+        presenter.Readings.ShouldBe(before + 1);
+    }
+
     [Test]
     public void Jumps_ASeekAgainstAPlayedFrame_CountsOnlyTheSeek()
     {

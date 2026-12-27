@@ -313,6 +313,55 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// `CBaseClientState::ProcessServerInfo` (engine.dll x64 of 2026-10-05, `0x18006ad70`) sets `sv_skyname` to the sky `svc_ServerInfo`
+    /// names, and a `net_SetConVar` read after it has the last word (B1066). A message whose tick interval the client refuses sets nothing.
+    /// </summary>
+    [TestCase(0.015f, false, "sky_of_the_server")]
+    [TestCase(0.015f, true, "sky_sent_later")]
+    [TestCase(0f, false, null)]
+    public void RunFrame_AServerInfosSky_IsSvSkynameUntilAConVarSaysOther(float interval, bool sentLater, string? expected)
+    {
+        List<INetMessage> messages = [SyntheticPlayer.ServerInfo(interval) with { Skybox = "sky_of_the_server" }];
+
+        if (sentLater)
+        {
+            messages.Add(new SetConVarMessage([new KeyValuePair<string, string>("sv_skyname", "sky_sent_later")]));
+        }
+
+        using DemoHost host = Host(
+            SyntheticDemo.From(SyntheticDemo.DefaultProtocol, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, [.. messages])), TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(0.015f);
+        }
+
+        host.ConVars.Value("sv_skyname").ShouldBe(expected);
+    }
+
+    /// <summary>There is one `sv_cheats`: the watcher's console holds it, and the server's word counts where it has none (B1071).</summary>
+    [TestCase("1", null, true)]
+    [TestCase("1", "0", false)]
+    [TestCase(null, "1", true)]
+    [TestCase(null, null, false)]
+    public void CheatsOn_TheServersAndTheConsoles_IsTheConsolesWhereItHasOne(string? server, string? console, bool on)
+    {
+        SetConVarMessage[] sent = server is null ? [] : [new SetConVarMessage([new KeyValuePair<string, string>("sv_cheats", server)])];
+        using DemoHost host = Host(
+            SyntheticDemo.From(
+                SyntheticDemo.DefaultProtocol, SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, [SyntheticPlayer.ServerInfo(), .. sent])),
+            TwoTicks);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(0.015f);
+        }
+
+        host.CheatsOn(name => name == "sv_cheats" ? console : null).ShouldBe(on);
+        (host.CheatsSetAt > 0).ShouldBe(server is not null);
+    }
+
+    /// <summary>
     /// The HUD's streams are delivered as they are read (D283 group C): `CClientState::ProcessGameEvent` (engine.dll x64
     /// `0x1801f9510`) fires each event and `ProcessUserMessage` (`0x1801fa010`) dispatches each message, neither with a skip
     /// check. The host keeps what it read for the HUD: each item's tick, fields, roster and

@@ -1,4 +1,6 @@
+using System;
 using System.Numerics;
+using Tf2DemoSalvage.Core.Net;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -152,6 +154,12 @@ public sealed partial class DemoHost
     private bool InFirstPerson(int? owner) =>
         !_tauntCamera.IsThirdPerson && TfWeaponModels.OwnerInFirstPerson(owner, _table!, _playerSlot, _isSourceTv);
 
+    /// <summary>`sv_cheats`: the watcher's console holds the one there is, the server's sets among them (B1071); with no word there, the server's.</summary>
+    /// <param name="watcher">The watcher's ConVars by name.</param>
+    /// <returns>Whether cheats are on.</returns>
+    internal bool CheatsOn(Func<string, string?>? watcher) =>
+        watcher?.Invoke(CheatsConVar) is { } held ? ConVarNumber.GetBool(held) : _conVars.GetBool(CheatsConVar);
+
     private TauntCameraInput CameraInput(ClientEntityList list, ClientEntity? local)
     {
         SceneGameRules rules = Frame?.Rules ?? SceneGameRules.Unsent;
@@ -169,7 +177,7 @@ public sealed partial class DemoHost
         {
             Medieval = rules.Medieval,
             ShowMatchSummary = rules.ShowMatchSummary,
-            Cheats = _conVars.GetBool(CheatsConVar),
+            Cheats = CheatsOn(list.ClientConVars),
             ConVars = list.ClientConVars,
         };
 

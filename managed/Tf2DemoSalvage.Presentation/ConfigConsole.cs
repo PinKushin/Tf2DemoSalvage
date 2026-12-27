@@ -2153,28 +2153,13 @@ public sealed class ConfigConsole
     /// </summary>
     public void StartCheatsOff() => _conVars[CheatsConVar] = "0";
 
-    /// <summary>What the demo's server last said of <c>sv_cheats</c>.</summary>
-    private string? _servedCheats;
-
     /// <summary>
-    /// **The demo's server sets the same <c>sv_cheats</c> the watcher does** (B1071, measured on live TF2: 0 before
-    /// <c>playdemo</c> and 1 after it, for a server that ran with cheats). Whoever set it last is in force, and it outlives the demo.
+    /// Sets <c>sv_cheats</c>, which takes every client cheat back to its default when it goes to 0. **The demo's server sets the same one the
+    /// watcher does** (B1071, measured on live TF2: 0 before <c>playdemo</c> and 1 after it, for a server that ran with cheats). Whoever set it
+    /// last is in force, and it outlives the demo.
     /// </summary>
-    /// <param name="sent">The value the demo player holds, or null when its server has sent none.</param>
-    /// <remarks>By reference: a message read again, by another demo or by a seek back over it, sets the value again as it does in TF2.</remarks>
-    public void ServerSaysCheats(string? sent)
-    {
-        if (sent is null || ReferenceEquals(sent, _servedCheats))
-        {
-            return;
-        }
-
-        _servedCheats = sent;
-        SetCheats(sent);
-    }
-
-    /// <summary>Sets <c>sv_cheats</c>, which takes every client cheat back to its default when it goes to 0.</summary>
-    private void SetCheats(string value)
+    /// <param name="value">The value as written.</param>
+    public void SetCheats(string value)
     {
         bool wereOn = CheatsOn;
 

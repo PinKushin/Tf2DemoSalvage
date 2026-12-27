@@ -563,9 +563,19 @@ public sealed partial class ViewerPresenter : IDisposable
     public DemoMoments? Client => _client;
 
     /// <summary>
-    /// The server's replicated ConVars, every `net_SetConVar` the demo player has read (D283 group G); null with no demo.
+    /// The server's replicated ConVars: every `net_SetConVar` the demo player has read, and the sky its `svc_ServerInfo` named (D283 group G,
+    /// B1066); null with no demo.
     /// </summary>
     internal Core.Net.ServerConVars? ServerConVars => _playback?.Host.ConVars;
+
+    /// <summary>
+    /// The server's `sv_cheats`, with which reading of the demo and which read of it set it (B1071); null where it sent none, and while a seek is
+    /// under way, whose host is not yet where the watcher asked to be.
+    /// </summary>
+    internal ((int Reading, int Read) Set, string Value)? ServerCheats =>
+        !Skipping && _playback is { Host: { CheatsSetAt: > 0 } host } && host.ConVars.Value(ConfigConsole.CheatsConVar) is { } value
+            ? ((_jumps.Readings, host.CheatsSetAt), value)
+            : null;
 
     /// <summary>The install, once a map read or a decode has opened it.</summary>
     public GameContent? Game => _game;
