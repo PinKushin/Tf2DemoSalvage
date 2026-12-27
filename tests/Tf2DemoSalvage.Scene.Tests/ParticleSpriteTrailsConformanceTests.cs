@@ -186,7 +186,7 @@ public sealed class ParticleSpriteTrailsConformanceTests
 
         DetailSpriteVertex corner = Build(store)[0];
 
-        (corner.Red, corner.Green, corner.Blue, corner.Alpha).ShouldBe((1f, 1f, 1f, 0.5f));
+        (corner.Red, corner.Green, corner.Blue, corner.Alpha).ShouldBe((1f, 1f, 1f, 128f / 255f), "the byte of a half (B1040)");
         corner.Blend.ShouldBe(0f, "the trail writes one frame and no second to mix toward");
     }
 

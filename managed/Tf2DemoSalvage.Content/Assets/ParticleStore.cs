@@ -97,6 +97,9 @@ public sealed class ParticleStore
     /// </remarks>
     internal float[] AlphaAtBirth = new float[Initial];
 
+    /// <summary>What the renderers multiply <see cref="Alpha"/> by, 1 unless written — <c>ALPHA2</c>, attribute 16 (B1040); and what it was at spawn.</summary>
+    internal float[] SecondAlpha = new float[Initial], SecondAlphaAtBirth = new float[Initial];
+
     /// <summary>Each particle's rotation, in radians — <c>ROTATION</c>.</summary>
     internal float[] Rotation = new float[Initial];
 
@@ -289,6 +292,18 @@ public sealed class ParticleStore
     /// <returns>Its alpha, 0..1.</returns>
     public float AlphaOf(int index) => Alpha[index];
 
+    /// <summary>
+    /// `ParticleRenderData_t::m_nAlpha`, what a card or a trail is drawn at: `ALPHA` times `ALPHA2` as a byte (`particles.h:944`, B1040).
+    /// </summary>
+    /// <param name="index">Which particle.</param>
+    /// <returns>It, 0..1 in steps of a 255th.</returns>
+    /// <remarks>
+    /// `s_GenerateData` (`particle_sort.obj`) multiplies by 255, adds 2²³ and keeps the lowest byte. So it rounds, and **past 1 it starts again
+    /// from 0**: nothing clamps an `ALPHA2` that an oscillation takes there, and it flickers.
+    /// </remarks>
+    public float DrawnAlphaOf(int index) =>
+        (BitConverter.SingleToInt32Bits((Alpha[index] * SecondAlpha[index] * 255f) + 8388608f) & 0xFF) / 255f;
+
     /// <summary>How long one particle lives.</summary>
     /// <param name="index">Which particle.</param>
     /// <returns>Its duration in seconds.</returns>
@@ -365,6 +380,7 @@ public sealed class ParticleStore
         Radius[Count] = 1f;
         Tint[Count] = new Vector3(255f, 255f, 255f);
         Alpha[Count] = 1f;
+        SecondAlpha[Count] = 1f;
         Rotation[Count] = 0f;
         RotationSpeed[Count] = 0f;
         Yaw[Count] = 0f;
@@ -571,6 +587,8 @@ public sealed class ParticleStore
         TintAtBirth[to] = TintAtBirth[from];
         Alpha[to] = Alpha[from];
         AlphaAtBirth[to] = AlphaAtBirth[from];
+        SecondAlpha[to] = SecondAlpha[from];
+        SecondAlphaAtBirth[to] = SecondAlphaAtBirth[from];
         Rotation[to] = Rotation[from];
         RotationSpeed[to] = RotationSpeed[from];
         RotationSpeedAtBirth[to] = RotationSpeedAtBirth[from];
@@ -593,6 +611,7 @@ public sealed class ParticleStore
         RadiusAtBirth[index] = Radius[index];
         TintAtBirth[index] = Tint[index];
         AlphaAtBirth[index] = Alpha[index];
+        SecondAlphaAtBirth[index] = SecondAlpha[index];
         RotationSpeedAtBirth[index] = RotationSpeed[index];
         TrailLengthAtBirth[index] = TrailLength[index];
     }
@@ -615,6 +634,8 @@ public sealed class ParticleStore
         Array.Resize(ref TintAtBirth, size);
         Array.Resize(ref Alpha, size);
         Array.Resize(ref AlphaAtBirth, size);
+        Array.Resize(ref SecondAlpha, size);
+        Array.Resize(ref SecondAlphaAtBirth, size);
         Array.Resize(ref Rotation, size);
         Array.Resize(ref RotationSpeed, size);
         Array.Resize(ref Yaw, size);

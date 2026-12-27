@@ -726,6 +726,44 @@ public sealed class ParticleOperatorConformanceTests
         particles.AlphaOf(0).ShouldBe(1f);
     }
 
+    /// <remarks>
+    /// `ALPHA2` (16) is not clamped here, and `s_GenerateData` (`particle_sort.obj`) draws the lowest byte of `ALPHA` · `ALPHA2` · 255: past 1
+    /// it starts again from 0 (B1040). The wave's top for half a second at rate 2 adds 1.
+    /// </remarks>
+    [Test]
+    public void OscillateScalar_OnTheSecondAlpha_GoesPastOneAndIsDrawnFromNothingAgain()
+    {
+        ParticleStore particles = new();
+
+        particles.Add(Vector3.Zero, lives: 4f);
+        particles.Tick(1f);
+        particles.SecondAlpha[0] = 0.25f;
+
+        Step(particles, "Oscillate Scalar", Oscillation(field: 16, frequency: 0.5d, proportional: false),
+            seconds: 0.5f, previous: null);
+
+        particles.SecondAlpha[0].ShouldBe(1.25f, 1e-5f);
+        particles.DrawnAlphaOf(0).ShouldBe(63f / 255f, "318.75 rounds to 319, which is 256 and 63");
+    }
+
+    /// <remarks>What a card is drawn at is both alphas, to the nearest 255th (`particles.h:944`); one nothing writes is 1, a new particle's too.</remarks>
+    [Test]
+    public void RemapScalar_IntoTheSecondAlpha_IsMultipliedIntoWhatIsDrawn()
+    {
+        ParticleStore particles = new();
+
+        particles.Add(Vector3.Zero, lives: 10f);
+        particles.Fade(0, 0.5f);
+        particles.DrawnAlphaOf(0).ShouldBe(128f / 255f, "the control: 127.5 to the even byte");
+
+        Step(particles, "Remap Scalar", Remap(8, 0f, 1f, 16, 0.4f, 3f), seconds: 0f, previous: null);
+
+        particles.AlphaOf(0).ShouldBe(0.5f);
+        particles.DrawnAlphaOf(0).ShouldBe(51f / 255f, "half of 0.4");
+        particles.Add(Vector3.Zero, lives: 10f);
+        particles.DrawnAlphaOf(1).ShouldBe(1f);
+    }
+
     /// <summary>`Oscillate Scalar` with rate 2, multiplier 1 and phase 0, and a start/end window as life fractions.</summary>
     private static Dictionary<string, DmxValue> Oscillation(
         double field, double frequency, bool proportional, double start = 0d) =>
