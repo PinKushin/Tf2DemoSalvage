@@ -55,6 +55,36 @@ public sealed class ParticleCollationConformanceTests
     }
 
     /// <remarks>
+    /// **An effect is not drawn in the frame it is made** (B1080). `CNewParticleEffect::Construct` leaves its box inside out, 1,000,000 to
+    /// −1,000,000, and asks for no update of it (`particles_new.cpp:46-70`); that frame's `Simulate( 0.0f )` (`particlemgr.cpp:1572-1576`) makes
+    /// the initial particles and stops before `RecomputeBounds` (`particles.obj` `0xe62e0`). `DrawModel` returns where `CalcSqrDistanceToAABB` of that
+    /// box is past the square of the draw distance (`particles_new.cpp:528-539`; `mathlib_base.cpp:3020`): 3,000,000,000,000 against 10,000,000,000
+    /// for the default of 100,000. It makes no exception for a view model's.
+    /// </remarks>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Build_TheFrameAnEffectIsMadeIn_DrawsNothingOfIt(bool viewModel)
+    {
+        ParticleEffects effects = new();
+        ParticleSystem system = Drawing().System with
+        {
+            Parameters = new Dictionary<string, DmxValue>(StringComparer.Ordinal) { ["initial_particles"] = new(DmxAttributeType.Whole, 1d) },
+        };
+        ParticleBurst burst = new(1, system, At(-100f), 100) { ViewModel = viewModel };
+
+        effects.Bursts([], Interval, null, 99);
+        effects.Bursts([burst], Interval, null, 100);
+        effects.Build(Vector3.Zero, Vector3.UnitY, Vector3.UnitZ, NoMaterials, Looking);
+
+        effects.BurstParticles(1).ShouldNotBeNull().Count.ShouldBe(1, "the control: its initial particle is there");
+        effects.Gathered.ShouldBe(0);
+
+        effects.Bursts([burst], Interval, null, 101);
+        effects.Build(Vector3.Zero, Vector3.UnitY, Vector3.UnitZ, NoMaterials, Looking);
+        effects.Gathered.ShouldBe(1, "the next frame has its box");
+    }
+
+    /// <remarks>
     /// **A water view collates its own effects** (B711): an effect behind the main camera that a water view looking the
     /// other way lists is drawn by that view, so it stays awake, and the main view does not gather it.
     /// </remarks>

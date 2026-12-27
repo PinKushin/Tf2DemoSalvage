@@ -1,5 +1,9 @@
 # Tf2DemoSalvage 0.1.0-beta.75
 
+## Changes in 0.1.0-beta.76
+
+- **A rocket the recorder fires no longer starts with an orange cloud over half the screen (B1080).** An effect was drawn one picture too early, before its first particles had taken their size. TF2 does not draw that picture, and now the viewer does not either, for effects in the world and on the weapon in hand.
+
 ## Changes in 0.1.0-beta.75
 
 **What was compared with TF2 and what was not.** One spawn room, one shot in a closed room and one fight were set beside TF2's own films of the same demos. Underwater sound, open places and the echoes a map asks for by name were not, and nobody has listened to any of it yet.
