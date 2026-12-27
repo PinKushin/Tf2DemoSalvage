@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
-# The local merge gate: every test project, one at a time, with the count of each checked.
+# The local merge gate: every test project but the UI suite, with the count of each checked.
 #
-# **Why per project rather than one solution-wide `dotnet test`.** Two reasons, and the second is
-# the one that bites.
+# **Why a filter of the solution (`gate.slnf`) and a run for each assembly.** The first is why the UI suite is out; the second
+# is why each .trx carries its project's name (`run_all`).
 #
 #   - `dotnet test` on the solution runs test ASSEMBLIES concurrently, so Viewer3D.UiTests — which
 #     launches the viewer and drives a real window — competes with everything else. Measured
 #     2026-08-16: that suite passes in 2 seconds alone and failed one of eight at 10 seconds inside
 #     a single-invocation run.
 #   - A solution-wide run writes one .trx per project, all with the same file name, so a count check
-#     cannot tell them apart. Running one project at a time is what makes the floors below
-#     meaningful.
+#     cannot tell them apart.
 #
 # **The floors are the point.** "Passed!" is not the result; the COUNT is. Observed 2026-08-17
 # (B104): a solution-wide run reported
@@ -46,7 +45,7 @@
 # them as soon as any filter is present. Measured on Content.Tests — 441 unfiltered against 436
 # with `--filter 'FullyQualifiedName!~UiTests'`, the five being the diagnostic probes. Two
 # invocations that look equivalent therefore report different totals, which is the same class of
-# trap as the truncation above. Running whole projects one at a time needs no filter at all.
+# trap as the truncation above. `gate.slnf` picks whole projects, which drops no test in any of them.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -163,20 +162,77 @@ verify_guard() {
 # is relative to the repository root.
 ( verify_guard )
 
-run() {
-    local project=$1 name=$2 floor=$3
+# Each `run` line below names a project and its floor; `run_all`, at the foot, runs them together and then counts each.
+suites=()
+run() { suites+=("$1 $2 $3"); }
 
-    echo "=== $name"
+# **One build, and the assemblies side by side** (2026-12-26). One `dotnet test` a project built the shared projects' tail
+# eleven times over: of a 36 minute run, 16 were between one assembly's end and the next one's start. `gate.slnf` lists what
+# phase 1 runs and leaves out the UI suite, which is what made a solution-wide run wrong (the head of this file).
+#
+# **The build and the tests are two commands**, since `dotnet test` on a filter builds and tests project by project: it ran the
+# assemblies one after another still, 26 minutes. A build that fails ends the gate, so no old .dll is ever tested.
+#
+# How many run at once: Rendering alone has ten workers and 8.5 GB, and a second gate may run beside this one, so two where
+# less than 12 GB is free. From the last listed to the first, which starts the longest ones first.
+run_all() {
+    local suite project name floor red=0 jobs=3 free at dll
 
-    # No --no-build, ever: without a compile step a compile error does not stop the run, and the
-    # runner tests whatever DLL was last written.
-    dotnet test "tests/$project" --logger "trx;LogFileName=$name.trx" > "$logs/gate-$name.log" 2>&1 || {
-        echo "$name: the run itself failed; last lines follow" >&2
-        tail -25 "$logs/gate-$name.log" >&2
+    free=$(awk '/^MemFree/ { print int($2 / 1048576) }' /proc/meminfo 2>/dev/null || true)
+    [[ "${free:-12}" -lt 12 ]] && jobs=2
+    jobs=${TF2DEMOSALVAGE_GATE_JOBS:-$jobs}
+
+    # A test project nobody listed is one nobody runs.
+    for project in tests/*.Tests; do
+        project=${project#tests/}
+        if [[ " ${suites[*]} " != *" $project "* ]] || ! grep -qF "/$project.csproj" build/gate.slnf; then
+            echo "$project has no floor here or is not in build/gate.slnf: it would not be run or counted." >&2
+            exit 1
+        fi
+    done
+
+    # A host that dies writes no .trx, and the last run's would then answer for it.
+    for suite in "${suites[@]}"; do
+        read -r project name floor <<< "$suite"
+        rm -f "tests/$project/TestResults/$project.trx"
+    done
+
+    echo "$(date +%T) building"
+    if ! dotnet build build/gate.slnf > "$logs/build.log" 2>&1; then
+        echo "the build failed; all of it: $logs/build.log" >&2
+        grep -aE 'error [A-Z]+[0-9]+' "$logs/build.log" | sort -u | head -40 >&2 || tail -40 "$logs/build.log" >&2
         exit 1
-    }
+    fi
 
-    "$here/assert-test-count.sh" "**/$name.trx" "$floor" "$name"
+    echo "$(date +%T) testing, $jobs assemblies at a time"
+    for (( at = ${#suites[@]} - 1; at >= 0; at-- )); do
+        read -r project name floor <<< "${suites[at]}"
+        dll=(tests/"$project"/bin/Debug/*/"$project.dll")
+        if [[ ${#dll[@]} -ne 1 || ! -e ${dll[0]} ]]; then
+            echo "$name: which of these was just built is a guess, so delete the old folder: ${dll[*]}" > "$logs/gate-$name.log"
+            touch "$logs/$name.red"
+            continue
+        fi
+        while [[ $(jobs -rp | grep -cvx "$cleaner") -ge $jobs ]]; do sleep 0.5; done
+        { dotnet test "${dll[0]}" --logger "trx;LogFileName=$project.trx" --results-directory "tests/$project/TestResults" > "$logs/gate-$name.log" 2>&1 \
+            || touch "$logs/$name.red"; } &
+    done
+
+    while [[ -n $(jobs -rp | grep -vx "$cleaner") ]]; do sleep 0.5; done
+    echo "$(date +%T) done"
+
+    for suite in "${suites[@]}"; do
+        read -r project name floor <<< "$suite"
+        "$here/assert-test-count.sh" "**/$project.trx" "$floor" "$name" || touch "$logs/$name.red"
+        if [[ -e $logs/$name.red ]]; then
+            red=1
+            echo "$name is red; all of it: $logs/gate-$name.log" >&2
+            grep -aE '^ +Failed |error (TESTERROR|[A-Z]+[0-9]+)|[Aa]borted' "$logs/gate-$name.log" | head -40 >&2 || true
+            tail -25 "$logs/gate-$name.log" >&2 || true
+        fi
+    done
+
+    if [[ $red -ne 0 ]]; then exit 1; fi
 }
 
 # One log directory per run: a shared /tmp/gate-*.log let two worktrees' gates overwrite and
@@ -185,12 +241,12 @@ logs=$(mktemp -d)
 
 # **Leave nothing running, and clean up on FAILURE too — hence the trap rather than a last line.**
 # MSBuild's node reuse and the Roslyn `VBCSCompiler` both outlive the build that spawned them, on
-# purpose, so eleven `dotnet test` invocations leave a pile behind: measured 2026-08-25 after one
+# purpose: measured 2026-08-25 after one
 # gate run, eight MSBuild nodes at ~110 MB each plus a VBCSCompiler holding 502 MB and 547 seconds
 # of CPU — about 1.4 GB still resident with the gate long finished.
 #
 # **Shut down rather than disabled.** `MSBUILDDISABLENODEREUSE=1` would prevent them existing at
-# all, but node reuse is worth having ACROSS the eleven projects while the gate runs; the defect is
+# all, but node reuse is worth having between a gate's build and the next; the defect is
 # only that they persist afterwards. Measured cost of the leftovers on the run itself was small —
 # the viewer stage went 2m18s standalone to 2m30s here — so the reason to do this is the memory,
 # not the seconds.
@@ -208,7 +264,9 @@ logs=$(mktemp -d)
 # the compiler server down under a build that is running right now would break it; an orphan, by
 # contrast, has no living parent to break. The full shutdown stays at exit, where it always was, with
 # the old command as the fallback if pwsh is missing.
-trap 'pwsh -NoProfile -File "$here/reap-dotnet.ps1" >/dev/null 2>&1 || dotnet build-server shutdown >/dev/null 2>&1 || true' EXIT
+# And the cleaner's words, on a red run too: a script that deletes has them read.
+trap 'pwsh -NoProfile -File "$here/reap-dotnet.ps1" >/dev/null 2>&1 || dotnet build-server shutdown >/dev/null 2>&1 || true
+      wait; cat "$logs/clean-worktrees.log" 2>/dev/null || true' EXIT
 
 pwsh -NoProfile -File "$here/reap-dotnet.ps1" -SkipBuildServers || echo "reap-dotnet: could not run at start; continuing" >&2
 
@@ -524,11 +582,14 @@ pwsh -NoProfile -File "$here/reap-dotnet.ps1" -SkipBuildServers || echo "reap-do
 # are built from (B395). Written because CI's coverage floor caught the gap the gate cannot see —
 # Core branch coverage fell 85.2% -> 84.7% against a floor of 85 when those branches shipped
 # untested. The floor was right and the tests are the answer, not a lower floor.
-run Tf2DemoSalvage.Core.Tests     core     1888
+#
+# **All twelve set to the counts of 2026-12-26** (a full run of 771c3ffab), when the gate came to run them together: most stood at a third of their suite or
+# less, so a host that died half way would have passed. The notes above each say why an older number was what it was.
+run Tf2DemoSalvage.Core.Tests     core     4775
 
 # Raised to 74: UndeclaredHeaderReportingTests, six cases covering each clause of the CLI's
 # "did the header state a length" check plus the finalised-header control.
-run Tf2DemoSalvage.Cli.Tests      cli        74
+run Tf2DemoSalvage.Cli.Tests      cli        75
 
 # 16: the file logging provider (9) plus FileRetention (7), which moved here with the type it covers.
 # Every case is a regression test before it is a unit test — each guarantee in the sink was paid for
@@ -536,7 +597,7 @@ run Tf2DemoSalvage.Cli.Tests      cli        74
 # lines into 37 MB, retention that raced its siblings into 207 files against a limit of 50, and an
 # IO failure that must cost its lines and nothing else. Device-free and net10.0, so it runs on the
 # Linux measurement boxes — which is half the reason the sink left the viewer at all.
-run Tf2DemoSalvage.Logging.Tests  logging    17
+run Tf2DemoSalvage.Logging.Tests  logging    37
 
 # 4: GdiVgui, the GDI half of CWin32Font (vguimatsurface.dll). Only what needs a real face — that
 # EnumFontFamiliesExA tells a family from an invented one, that an antialiased glyph comes from the
@@ -547,7 +608,7 @@ run Tf2DemoSalvage.Logging.Tests  logging    17
 # **Lowered from 7 on 2026-09-26, by deletion:** GdiGlyphRasteriser and its seven tests went with the
 # System.Drawing overlay it served, replaced by the ported CWin32Font (D180 — unread by production is
 # dead). Arial is on every Windows, so nothing here skips.
-run Tf2DemoSalvage.Fonts.Tests    fonts       4
+run Tf2DemoSalvage.Fonts.Tests    fonts       7
 
 # 15: the bone pipeline's denominator (B182) and the tests for the instrument that produces it.
 #
@@ -729,7 +790,7 @@ run Tf2DemoSalvage.Fonts.Tests    fonts       4
 # FUN_180097440 (B369). Synthetic.
 # 567 -> 572 on 2026-09-13: IvpExactPhasesConformanceTests (5), the PSI's walks over the exact mindists FUN_1800983e0,
 # FUN_180098610 and FUN_1800985a0 (B369). Synthetic.
-run Tf2DemoSalvage.Animation.Tests animation 572
+run Tf2DemoSalvage.Animation.Tests animation 5509
 
 # 23: the scene layer's first test project of its own, and the reason it exists is B184 — Scene is
 # plain net10.0 and holds the densest behaviour in the renderer, but every test of it lived in the
@@ -1105,7 +1166,7 @@ run Tf2DemoSalvage.Animation.Tests animation 572
 # 736 -> 737 on 2026-09-12: DemoModelsTests, a loose .phy too short for its header costs BreakPiecesOf its gib
 # list instead of escaping its catch (B405) — the output-level case beside Content's two, with a well-formed
 # .phy in the same folder as the control that the folder is read at all.
-run Tf2DemoSalvage.Scene.Tests    scene     737
+run Tf2DemoSalvage.Scene.Tests    scene    6685
 # Raised 28 -> 68 on 2026-08-22: RiffConformance (8), SoundScriptConformance (9),
 # SoundScriptCatalogConformance (10), SoundScriptProbe (1) moved in from Content.Tests, and
 # SoundAttenuationConformance (7) from Core.Tests — 40 in total, against -33 and -7 there. Sound
@@ -1152,7 +1213,7 @@ run Tf2DemoSalvage.Scene.Tests    scene     737
 # a three-channel refusal (1) — synthetic, so the mutation box, which has no TF2, runs them.
 # Six SoundSampleReadTests were then deleted as duplicates of SoundSampleReaderTests; 206 again with
 # SoundScriptTests (5).
-run Tf2DemoSalvage.Audio.Tests    audio     206
+run Tf2DemoSalvage.Audio.Tests    audio     899
 
 # The presenter suite (D62). Sixteen tests, ~24 ms, no window and no desktop lock — which is the
 # whole point: this logic lived in MainForm and could only be reached by driving a real form, so
@@ -1275,7 +1336,7 @@ run Tf2DemoSalvage.Audio.Tests    audio     206
 # opening state rather than share its clock, must give up rather than wait for ever when no demo
 # arrives, and must not give up when nobody asked for a capture. One of the four replaced an
 # assertion that had the defect written down as an expectation.
-run Tf2DemoSalvage.Presentation.Tests presentation 454
+run Tf2DemoSalvage.Presentation.Tests presentation 2955
 # Raised from 606 on 2026-08-21: OverlayLumpConformanceTests adds five (the overlay lump's packed
 # field, each constant compared against Valve's own #define) and OverlayRenderOrderProbe one.
 # 613: SoundFormatProbe, [Explicit], which measured the shipped audio formats before a decoder existed.
@@ -1552,7 +1613,7 @@ run Tf2DemoSalvage.Presentation.Tests presentation 454
 # 1186 -> 1188 on 2026-09-12: PhysicsModelConformanceTests, a .phy too short for its header and one declaring a
 # header size of 20 both refuse with InvalidDataException, the type every Scene caller catches (B405).
 # 1188 -> 1189 on 2026-09-12: PhysicsHullConformanceTests, a triangle header's bits 12-23 (B369). Synthetic.
-run Tf2DemoSalvage.Content.Tests  content   1189
+run Tf2DemoSalvage.Content.Tests  content   2466
 # 96: SoundCharProbe, [Explicit], which measured the prefix population before SoundName was written.
 # 97: SoundResolutionProbe, [Explicit]. It harvests the precached names real demos carry so the fast
 # synthetic suite can be built from them, and it is a probe rather than a test because it needs a TF2
@@ -1643,7 +1704,7 @@ run Tf2DemoSalvage.Content.Tests  content   1189
 # 211 -> 212 on 2026-10-29: MEASURED (212 total, 143 passed, 69 skipped, 0 failed, gcor only). Review of this swap split
 # the Damage sweep from its lcor witness into its own test, so the sweep reports what it asserted on CI and the witness
 # reads as a skip: +1.
-run Tf2DemoSalvage.Corpus.Tests   corpus     212
+run Tf2DemoSalvage.Corpus.Tests   corpus     245
 # Lowered from 523 on 2026-08-21, and the arithmetic is the justification: FIVE stale gap markers
 # were deleted (Cubemaps_AreNotRead, EnvironmentMaps_AreNotImplemented, AttachmentPoints_AreNot-
 # Implemented, Attachments_AreNotRead, ViewModels_AreNotDrawn — every one claiming a feature that
@@ -1936,7 +1997,7 @@ run Tf2DemoSalvage.Corpus.Tests   corpus     212
 # `world-culling`. No test was deleted and none stopped asserting: the fourteen tests that opened a
 # real demo were converted in place and still run. The same branch made this assembly parallel, which
 # it had never been (its AssemblyTestPolicy.cs was left in Viewer3D.Tests by B184): 19 minutes to 5.
-run Tf2DemoSalvage.Rendering.Tests rendering 781
+run Tf2DemoSalvage.Rendering.Tests rendering 2088
 # 101 -> 103 on 2026-08-29: LaunchOptionWiringTests (B223, D118). Two tests, and they cost about
 # seventeen seconds EACH, because each builds a real MainForm and loads a corpus demo — which reads
 # cp_badlands.bsp when Team Fortress 2 is installed. That is the most expensive pair in this file
@@ -1958,7 +2019,13 @@ run Tf2DemoSalvage.Rendering.Tests rendering 781
 # 109 -> 135 on 2026-10-13: closed DRIFT. The floor sat 26 below the suite, so a run that lost the three
 # ThinViewConformanceTests (D214) would have passed. Measured: 135 locally and 135 in CI's viewer.trx (run
 # 38416241601). The same number is in .github/workflows/test.yml.
-run Tf2DemoSalvage.Viewer3D.Tests viewer    135
+run Tf2DemoSalvage.Viewer3D.Tests viewer    238
+
+# What finished worktrees left on the disk, in the background: none that anything was built or tested in for a day, and not this one.
+pwsh -NoProfile -File "$here/clean-worktrees.ps1" -Go > "$logs/clean-worktrees.log" 2>&1 &
+cleaner=$!
+
+run_all
 
 echo
 echo "Phase 2 is NOT run here: it takes over the desktop and belongs inside run-exclusive.ps1."

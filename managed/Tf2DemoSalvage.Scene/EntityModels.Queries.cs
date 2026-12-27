@@ -644,6 +644,19 @@ public sealed partial class EntityModelSet
         return true;
     }
 
+    /// <summary>Has a corpse posed for a trace take its bones from its ragdoll.</summary>
+    /// <param name="entity">The corpse.</param>
+    /// <param name="ragdoll">It.</param>
+    internal void PoseByRagdoll(int entity, IvpRagdoll ragdoll)
+    {
+        if (_entities.TryGetValue(entity, out AnimatingEntity? animating))
+        {
+            animating.Ragdoll = ragdoll.PoseHook;
+            animating.RagdollOrigin = ragdoll.State()[0].Position;
+            animating.InvalidateBoneCache();
+        }
+    }
+
     /// <summary>Holds a model for its bones, hitboxes and body parts, with no vertex packed.</summary>
     /// <param name="modelPath">The model.</param>
     /// <param name="models">A model's frames by its path, or null for none.</param>

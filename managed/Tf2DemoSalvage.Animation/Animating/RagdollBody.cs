@@ -181,6 +181,7 @@ public readonly record struct RagdollElement(
 /// - The joints are ball joints with three independent angular limits and a friction torque per
 ///   axis. There is no spring, no motor and no soft constraint to reproduce.
 /// </remarks>
+[Core.Scene.SharedByCopies]
 public sealed class RagdollBody
 {
     /// <summary>Valve's cap on how many bodies one ragdoll may have.</summary>
@@ -638,6 +639,14 @@ public sealed class RagdollBody
         if (MassInBoneSpace(physics, 0) is not (Vector3 massCenter, Vector3 hullInertia))
         {
             // No mass properties is no collide (B403): `FUN_18000a100` made none, so there is no object to copy.
+            return null;
+        }
+
+        // Not the engine's, which makes it: a solid with no size turns by a division by nothing, and a stranger's file can say `nan`. It would be no
+        // number in the one environment everything else falls in.
+        if (!(float.IsFinite(solid.Mass) && float.IsFinite(massCenter.Length()) && float.IsFinite(hullInertia.Length()) &&
+            hullInertia is { X: > 0f, Y: > 0f, Z: > 0f }))
+        {
             return null;
         }
 

@@ -307,8 +307,9 @@ public sealed partial class VphysicsDropProbe
 
         byte[] map = File.ReadAllBytes(mapPath);
         LoadedMap loaded = LoadedMap.Read(map, game, played.Precached, ItemLookAhead.Collect(bytes), 0, NullLoggerFactory.Instance, mapPath);
-        SceneProp? corpse = RagdollProps.Recorded(played.Corpses, playerClass => game.Classes?.Model(playerClass))
-            .Select(static recorded => recorded.Corpse)
+        SceneProp? corpse = Enumerable.Range(0, played.Corpses.Count)
+            .SelectMany(at => RagdollProps.BodiesOf(played.Corpses, at, playerClass => game.Classes?.Model(playerClass)))
+            .Select(static one => one.Body)
             .FirstOrDefault(prop => prop.ClassName == RagdollProps.RagdollClassName && prop.FirstTick == died);
 
         if (loaded.Assets is not { } assets || corpse is null)
@@ -317,27 +318,17 @@ public sealed partial class VphysicsDropProbe
             return null;
         }
 
-        EntityModelSet models = new() { Geometry = assets.Geometry, IntervalPerTick = played.IntervalPerTick };
-        List<Seeded> made = [];
-        models.Corpses.Surfaces = game.Surfaces;
-        models.Corpses.CreateWorld = IvpMapWorld.Factory(map, game, game.Surfaces, NullLogger.Instance);
-        models.Corpses.Placed = (request, start) => made.Add(new Seeded(corpse.ModelPath, request.Ragdoll, start, map, game));
-        List<SceneProp> drawn = [corpse];
-        models.Add(drawn, assets.Geometry);
+        CorpseBodies bodies = CorpseBodies.Of(game, assets.Geometry);
+        int begins = bodies.DeathSeconds(corpse) is { } lasts ? died + (int)MathF.Ceiling(lasts / played.IntervalPerTick) : died;
 
-        // A death animation is a few seconds; a corpse with none is made on its first frames.
-        for (int tick = died; made.Count == 0 && tick < died + 660; tick++)
+        if (bodies.Seed(corpse, begins, played.IntervalPerTick, ClientClock.None) is not { } seed)
         {
-            models.CurrentTick = tick;
-            models.Occupy(drawn);
-            models.Instances(drawn, [], seconds: tick * (double)played.IntervalPerTick);
+            output.WriteLine("The corpse never became a ragdoll.");
+            return null;
         }
 
-        output.WriteLine(made.Count == 0
-            ? "The corpse never became a ragdoll."
-            : $"{made[0].Model}: {made[0].Start.Length} bodies, root at {made[0].Start[0].Position}");
-
-        return made.Count == 0 ? null : made[0];
+        output.WriteLine($"{corpse.ModelPath}: {seed.Start.Length} bodies, root at {seed.Start[0].Position}");
+        return new Seeded(corpse.ModelPath, seed.Shape, seed.Start, map, game);
     }
 
     /// <summary>The world model's static solids — <c>PhysCreateWorld_Shared</c>, <c>physics_shared.cpp:588-690</c>, the solid ones only.</summary>

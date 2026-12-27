@@ -350,33 +350,97 @@ public sealed class DemoMomentsPlaybackTests
         props.Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath.ShouldBe(expected);
     }
 
+    /// <summary>
+    /// D279, B1063: a pause in the middle of a gibbed man's fall holds each piece and the loose prop beside him to the bit, frame after frame, and still once the
+    /// walk behind has read the whole demo, which was when a paused piece jumped.
+    /// </summary>
+    [Test]
+    public void PropsInto_APauseAsPiecesFall_HoldsEachWhereItWasWhateverTheWalkReaches()
+    {
+        const int Paused = LoosePropFixture.Death + 12;
+        CorpseBodies whole = LoosePropFixture.Bodies();
+        PhysicsBreakPiece[] broken = [new("shard", 0f, 10f), new("shard", 0f, 10f), new("shard", 0f, 10f)];
+        ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent(), LoosePropFixture.Spawn(4f, 20f)) with
+        {
+            Corpses = new CorpseBodies { Geometry = whole.Geometry, ClassModels = whole.ClassModels, Gibs = _ => broken },
+        };
+        DemoMoments moments = OpenedDemo.Moments(
+            LoosePropFixture.DemoOfADeath(60f, 200f, gib: true), () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
+        using DemoPlayback playback = moments.Playback;
+        CorpsePhysics drawing = new() { Source = () => ClientPhysics.Of(playback.Host) };
+
+        Play(moments, 0, Paused);
+        (int, System.Numerics.Vector3, float, float)[] held = Pieces(playing: true);
+        held.Length.ShouldBe(4, "three pieces and the can");
+        for (int frame = 0; frame < 5; frame++)
+        {
+            Pieces(playing: false).ShouldBe(held);
+        }
+
+        playback.WalkAhead().Wait();
+        playback.WalkedTick.ShouldBeGreaterThan(Paused, "the control: the walk went past the pause");
+        for (int frame = 0; frame < 5; frame++)
+        {
+            Pieces(playing: false).ShouldBe(held);
+        }
+
+        Show(moments, Paused + 1);
+        Pieces(playing: true, Paused + 1).Intersect(held).Select(static one => one.Item1).ShouldBe([-1], "the control: the pieces were falling, beside a can that lay still");
+
+        // A step back is a seek of one tick: the snapshot before it, played on to it.
+        Show(moments, Paused);
+        Pieces(playing: true).ShouldBe(held);
+
+        (int, System.Numerics.Vector3, float, float)[] Pieces(bool playing, double tick = Paused)
+        {
+            moments.Run(tick, playing);
+            drawing.Advance([.. ClientPhysics.Of(playback.Host)!.Corpses.Bodies.Keys.Select(static piece => new CorpseRequest(piece, null))], playback.Host.CurTime);
+            List<SceneProp> props = [];
+            moments.PropsInto(props);
+            ScenePose can = props.Single(static prop => prop.EntityIndex == ClientProps.FirstEntityIndex).Pose;
+            return
+            [
+                .. drawing.Placements.OrderBy(static at => at.Key).Select(static at => (at.Key, at.Value.Origin, at.Value.Angles.Pitch, at.Value.Angles.Yaw)),
+                (-1, new System.Numerics.Vector3(can.X, can.Y, can.Z), can.Pitch, can.Yaw),
+            ];
+        }
+    }
+
+    /// <summary>A map's loose prop is among what is drawn (B1037), and a jump to a tick, forward or back, finds it where playing there does (D270).</summary>
+    [TestCase(15)]
+    [TestCase(200)]
+    public void PropsInto_AMapsLooseProp_IsWherePlayingThereLeavesIt(int tick)
+    {
+        SceneProp played = Drawn(moments => Play(moments, 0, tick));
+
+        played.ModelPath.ShouldBe(LoosePropFixture.Can);
+        played.Pose.Z.ShouldBeInRange(0f, 59f, "it has fallen");
+        Drawn(moments => Show(moments, tick)).Pose.ShouldBe(played.Pose);
+        Drawn(moments =>
+        {
+            Play(moments, 0, 300);
+            Show(moments, tick);
+        }).Pose.ShouldBe(played.Pose);
+
+        static SceneProp Drawn(Action<DemoMoments> to)
+        {
+            ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent(), LoosePropFixture.Spawn(0f, 60f));
+            DemoMoments moments = OpenedDemo.Moments(
+                LoosePropFixture.Demo(), () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
+            using DemoPlayback playback = moments.Playback;
+            to(moments);
+            List<SceneProp> props = [];
+            moments.PropsInto(props);
+            return props.Single(static prop => prop.EntityIndex == ClientProps.FirstEntityIndex);
+        }
+    }
+
     private static float? DrawnX(DemoMoments moments, double tick, bool playing = true)
     {
         List<SceneProp> props = [];
         moments.Run(tick, playing);
         moments.PropsInto(props);
         return props.SingleOrDefault(prop => prop.EntityIndex == Prop)?.Pose.X;
-    }
-
-    /// <summary>
-    /// A corpse still there when the demo stops is recorded to its last tick. The client never learns when it would have
-    /// gone (<see cref="CorpseFeed.Open"/>), and a record sized to that is two thousand million ticks: 32 GB, at once.
-    /// </summary>
-    [Test]
-    public void RecordedCorpses_ACorpseThereWhenTheDemoStops_EndsWithTheDemo()
-    {
-        DemoMoments moments = OpenedDemo.Moments(SyntheticPlayer.DemoOfACorpse(5, string.Empty));
-        using DemoPlayback playback = moments.Playback;
-        moments.ClassModels = () => _ => "models/player/medic.mdl";
-
-        while (playback.Walked is null)
-        {
-            playback.WalkFrame();
-        }
-
-        playback.Walked.Value.Corpses.ShouldHaveSingleItem().LastTick.ShouldBe(CorpseFeed.Open, "the control: nothing ended it");
-        moments.StopTick.ShouldBeGreaterThan(0);
-        moments.RecordedCorpses().ShouldHaveSingleItem().LastTick.ShouldBe(moments.StopTick);
     }
 
     /// <summary>
@@ -400,7 +464,7 @@ public sealed class DemoMomentsPlaybackTests
 
         TeamAt(12d).ShouldBeNull("the control: nothing walked");
 
-        while (playback.Walked is null)
+        while (playback.WalkedRoster is null)
         {
             playback.WalkFrame();
         }
@@ -431,7 +495,7 @@ public sealed class DemoMomentsPlaybackTests
 
         playback.Host.PlayersBuilds.ShouldBe(builds, "the same frame is built once");
 
-        while (playback.Walked is null)
+        while (playback.WalkedRoster is null)
         {
             playback.WalkFrame();
         }

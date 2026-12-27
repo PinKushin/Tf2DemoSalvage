@@ -34,7 +34,33 @@ public static class FlameTraces
         return Through(at, DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing, BulletSolids.Standing(host));
     }
 
-    /// <summary>The same, over solid entities a test can supply.</summary>
+    /// <summary>
+    /// The taunt camera's traces (B1042): the world, its static props and its brush entities, and no other entity.
+    /// </summary>
+    /// <param name="level">What to trace against.</param>
+    /// <param name="host">The host.</param>
+    /// <returns>The trace.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <remarks>
+    /// The one's mask is `MASK_SOLID_BRUSHONLY` (`c_tf_player.cpp:5773`) and `PositionCamera`'s `MASK_SOLID &amp; ~CONTENTS_MONSTER`
+    /// (`cam_thirdperson.cpp:166`), the same bits, and `StandardFilterRules` (`util_shared.cpp:252-257`) refuses every entity that is no brush
+    /// model where a mask lacks `CONTENTS_MONSTER`. So a player, a building, a cart or a solid prop stops neither. Their collision groups
+    /// differ, which only a brush entity in a group of its own would show; the traces here know no group.
+    /// </remarks>
+    public static TauntCameraTrace ForCamera(MapLevel level, DemoHost host)
+    {
+        ArgumentNullException.ThrowIfNull(level);
+        ArgumentNullException.ThrowIfNull(host);
+
+        return ForCamera(level, DemoMoments.DoorsOf(host, level.BrushModels).Standing);
+    }
+
+    /// <summary>The same, over brush entities a test can supply.</summary>
+    internal static TauntCameraTrace ForCamera(MapLevel level, IReadOnlyList<SolidBrush> doors) =>
+        (from, to, half) => level.TraceHull(
+            (from.X, from.Y, from.Z), (to.X, to.Y, to.Z), (-half, -half, -half), (half, half, half), BspLeafTree.MaskSolid, doors)?.Fraction ?? 1f;
+
+    /// <summary>The same as <see cref="Through(ShotWorld, DemoHost)"/>, over solid entities a test can supply.</summary>
     internal static Func<Vector3, Vector3, float, FlameHit?> Through(ShotWorld at, IReadOnlyList<SolidBrush> doors, IReadOnlyList<SceneProp> props)
     {
         List<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids =

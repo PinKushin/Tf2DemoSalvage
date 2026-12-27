@@ -323,7 +323,7 @@ public sealed class PhongExponentTextureConformanceTests
             }
             """).RimLightExponent.ShouldBe(1f);
 
-        // The control, at both ends: the clamp is one-sided, and the declared default survives it.
+        // The control, at both ends: the clamp is one-sided, and an unset one is zero, clamped.
         Material("""
             "VertexLitGeneric"
             {
@@ -340,7 +340,37 @@ public sealed class PhongExponentTextureConformanceTests
             	"$bumpmap" "models/player/heavy_normal"
             	"$phong" "1"  "$rimlight" "1"
             }
-            """).RimLightExponent.ShouldBe(4f, "its own declared default, which is above the clamp");
+            """).RimLightExponent.ShouldBe(1f, "unset is zero (B1054), which the helper raises to one");
+    }
+
+    /// <remarks>
+    /// **A phong parameter the material leaves out is ZERO, not what `SHADER_PARAM` declares** (B1054). After the shader's own
+    /// `InitShaderParams`, `CShaderSystem::InitShaderParameters` gives every float and vector still undefined a zero (TF2's
+    /// `materialsystem.dll` of 2026-12-16, loop `0x1800504ae`, jump table `0x1800505d4`), and `InitParamsSkin_DX9` sets none of
+    /// these. So an unwritten `$phongtint` is the all-zero one that asks for the albedo tint, as Valve's comment says: "If it's
+    /// all zeros, there was no constant tint in the vmt" (`skin_dx9_helper.cpp:863`). `ball001_smissmas`, on `ctf_2fort`, is
+    /// green in TF2 and was nearly white here.
+    /// </remarks>
+    [Test]
+    public void Phong_WithItsParametersUnset_ReadsThemAsZero()
+    {
+        VmtMaterial ball = Material("""
+            "VertexLitGeneric"
+            {
+            	"$basetexture" "models/props_gameplay/ball001_smissmas"
+            	"$bumpmap" "models/props_gameplay/ball001_smissmas_normal"
+            	"$phong" "1"  "$rimlight" "1"
+            	"$phongalbedotint" "1"
+            	"$phongexponenttexture" "models/props_gameplay/ball001_smissmas_exp"
+            }
+            """);
+
+        ball.PhongTintFromAlbedo.ShouldBeTrue();
+        ball.PhongTint.ShouldBeNull();
+        Material("\"VertexLitGeneric\"\n{\n\"$phong\" \"1\"\n\"$phongtint\" \"[0 0 0]\"\n}\n").PhongTint.ShouldBeNull("white, not black, with no map to ask");
+        ball.PhongBoost.ShouldBe(0f);
+        ball.PhongFresnelRanges.ShouldBe((0f, 0f, 0f));
+        ball.RimLightBoost.ShouldBe(0f);
     }
 
     private static VmtMaterial Material(string text) =>

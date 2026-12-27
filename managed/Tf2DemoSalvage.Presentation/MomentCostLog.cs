@@ -85,7 +85,6 @@ public sealed class MomentCostLog
     private long _advance;
     private long _undrawn;
     private UndrawnCensus _census;
-    private int _corpseRebuilds;
     private long _buildsSimulating;
     private long _buildsDrawing;
     private long _buildsCorpses;
@@ -101,7 +100,6 @@ public sealed class MomentCostLog
 
     /// <summary>The parts of <see cref="_placeFlex"/>, summed as each rebuild carried them.</summary>
     private FlexCounters _flex;
-    private long _corpseBuilding;
 
     /// <summary><see cref="MomentPhases.PoseRest"/>, summed as each rebuild computed it — carried, not re-derived here.</summary>
     private long _rest;
@@ -188,7 +186,6 @@ public sealed class MomentCostLog
         _census = new(
             _census.SunWorld + c.SunWorld, _census.SunUndrawn + c.SunUndrawn, _census.Props + c.Props,
             _census.Instances + c.Instances);
-        _corpseRebuilds += phases.Counters.CorpseRebuilds;
         _buildsSimulating += phases.Counters.BuildsSimulating;
         _buildsDrawing += phases.Counters.BuildsDrawing;
         _buildsCorpses += phases.Counters.BuildsCorpses;
@@ -202,7 +199,6 @@ public sealed class MomentCostLog
         _placeSwap += phases.Counters.PlaceSwap;
         _placeFlex += phases.Counters.PlaceFlex;
         _flex = _flex.Add(phases.Counters.Flex);
-        _corpseBuilding += phases.Counters.CorpseBuilding;
         _rest += phases.PoseRest;
 
         // **The MOST it held over the window, not the mean** (B413). This is a level rather than a cost, and it exists to
@@ -299,8 +295,9 @@ public sealed class MomentCostLog
             + $", {_census.Instances / (double)over:0.#} instances, sun {_census.SunUndrawn / (double)over:0.##}"
             + $" vs world {_census.SunWorld / (double)over:0.##})"
             + $", advance {Mean(_advance, over):0.#}"
-            + $" (corpses {Mean(_corpses, over):0.#} over {_corpseSteps / (double)over:0.#} steps, {_corpsesHeld} held"
-            + $", {_corpseRebuilds} rebuilt in {Mean(_corpseBuilding, over):0.#})"
+
+            // The client's physics is the host's, outside the pose: beside what drawing its corpses costs, not in it (B1037).
+            + $" (physics {Mean(_corpses, over):0.#} over {_corpseSteps / (double)over:0.#} steps, {_corpsesHeld} corpses held)"
             + $", rest {Mean(_rest, over):0.#}"
             // **Builds against posed is the number that says WHICH fps problem this is.** Roughly
             // equal means the readable-bone cache works and the cost is bone math; builds far above
@@ -359,7 +356,6 @@ public sealed class MomentCostLog
         _advance = 0;
         _undrawn = 0;
         _census = default;
-        _corpseRebuilds = 0;
         _buildsSimulating = 0;
         _buildsDrawing = 0;
         _buildsCorpses = 0;
@@ -373,7 +369,6 @@ public sealed class MomentCostLog
         _placeSwap = 0;
         _placeFlex = 0;
         _flex = default;
-        _corpseBuilding = 0;
         _rest = 0;
         _poseBuilds = 0;
         _report = 0;

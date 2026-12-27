@@ -92,6 +92,16 @@ public static class BulletSolids
     {
         ArgumentNullException.ThrowIfNull(host);
 
+        if (ClientProps.Is(entity))
+        {
+            return ClientProps.Of(host)?.PropAt(entity);
+        }
+
+        if (ClientPhysics.Of(host)?.Corpses.Bodies.GetValueOrDefault(entity) is { Gib: true } piece)
+        {
+            return piece.Standing();
+        }
+
         if (host.PropAt(entity) is not { } prop)
         {
             return null;
@@ -155,6 +165,8 @@ public static class BulletSolids
             }
         }
 
+        // Not the client's own props, corpses and gibs: a client's trace asks for `PARTITION_CLIENT_SOLID_EDICTS` alone
+        // (`CEngineTraceClient::SpatialPartitionMask`, engine.dll 0x1800185b0, asked at 0x180192780), and those are on the responsive list.
         return placed;
     }
 

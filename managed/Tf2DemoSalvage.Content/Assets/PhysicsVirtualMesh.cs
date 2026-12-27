@@ -26,6 +26,7 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// virtual ledge is decoded by the same code as every other ledge. A ledge here has no tree node, so its centre and radius are zero —
 /// the ported driver reads neither.
 /// </remarks>
+[Core.Scene.SharedByCopies]
 public sealed class PhysicsVirtualMesh
 {
     /// <summary><c>DAT_18011f000</c>, <c>0x3cd013a9</c>: inches to metres.</summary>

@@ -95,12 +95,7 @@ public sealed partial class ViewerPresenter
     /// <summary>Steps the sound for this frame, with the ears wherever the camera is and in whoever's eyes it is (B483).</summary>
     /// <param name="tick">The transport's tick.</param>
     /// <param name="focused">Whether the window has focus, for `snd_mute_losefocus`.</param>
-    public void PlaySounds(int tick, bool focused) =>
-        PlaySounds(
-            () => _camera.FirstPerson ? _camera.FirstPersonCamera() : _camera.FreeLookCamera(),
-            () => _camera.FirstPerson ? _camera.FollowedEntity() : null,
-            tick,
-            focused);
+    public void PlaySounds(int tick, bool focused) => PlaySounds(_camera.Ears, _camera.EarsIn, tick, focused);
 
     /// <summary>Starts whatever the recording plays at this tick.</summary>
     /// <remarks>

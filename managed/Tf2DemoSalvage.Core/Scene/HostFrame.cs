@@ -178,6 +178,9 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// <summary>`ShowMatchSummary()`: `m_bShowMatchSummary` (:1540).</summary>
     public bool ShowMatchSummary { get; init; }
 
+    /// <summary>`IsInMedievalMode()`: `m_bPlayingMedieval` (tf_gamerules.cpp:1508).</summary>
+    public bool Medieval { get; init; }
+
     /// <summary>`ObjectiveResource()->GetTimerToShowInHUD()`: `m_iTimerToShowInHUD` (team_objectiveresource.cpp:25), 0 for none.</summary>
     public int TimerToShowInHud { get; init; }
 

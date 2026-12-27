@@ -790,8 +790,6 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
         long Baked = 0,
         long Place = 0,
         long Advance = 0,
-        int CorpseRebuilds = 0,
-        long CorpseBuilding = 0,
         int BuildsSimulating = 0,
         int BuildsDrawing = 0,
         int BuildsCorpses = 0,
@@ -847,8 +845,6 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
                 Baked - before.Baked,
                 Place - before.Place,
                 Advance - before.Advance,
-                CorpseRebuilds - before.CorpseRebuilds,
-                CorpseBuilding - before.CorpseBuilding,
                 BuildsSimulating - before.BuildsSimulating,
                 BuildsDrawing - before.BuildsDrawing,
                 BuildsCorpses - before.BuildsCorpses,
@@ -892,6 +888,8 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
         SkeletonPose.AnimationCalls,
         EntitiesBuilt,
         SkeletonPose.PoseBuilds,
+
+        // The host's, spent before this pose, reported beside what it costs to draw them.
         Corpses.SteppingTicks,
         Corpses.Steps,
         Corpses.Count,
@@ -899,8 +897,6 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
         BakedTicks,
         PlaceTicks,
         AdvanceTicks,
-        Corpses.Rebuilds,
-        Corpses.BuildingTicks,
         BuildsSimulating,
         BuildsDrawing,
         BuildsCorpses,
@@ -958,9 +954,9 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// first and measured: its dependent handles are scanned by every collection, and the collector's pause went from
     /// 2.3 to 17.8 ms a frame on f12.
     ///
-    /// **And swept every frame of every set, the corpse record's included.** The first dictionary version measured worse —
+    /// **And swept every frame of every set.** The first dictionary version measured worse —
     /// GC pause about 1 ms a frame higher on f12, in each of three alternating pairs, GC heap 4.5 GB against 3.8 — because
-    /// only the world collation swept it, and the D181 record's private set has none: it held every corpse object of every
+    /// only the world collation swept it, and the background corpse pass of the time had a set with none: it held every corpse object of every
     /// tick it had recorded. Two maps swapped each frame keep only the objects asked for this frame and the last.
     /// </remarks>
     private Dictionary<SceneProp, ResolvedModel> _resolved = new(ReferenceEqualityComparer.Instance);

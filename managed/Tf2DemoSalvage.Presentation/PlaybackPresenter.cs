@@ -139,6 +139,19 @@ public sealed class PlaybackPresenter
     /// <summary>What says a frame's length is fixed, or null for never.</summary>
     internal FrameTime? Time { get; init; }
 
+    /// <summary>
+    /// The demo seconds the last frame moved on by where `host_framerate` fixes them, or null: the step times the speed, multiplied as floats, as
+    /// `Host_FilterTime` multiplies them (engine.dll of 2026-12-23, <c>0x1801a4085</c>). The clock moves by the same number from where the host stands
+    /// (<see cref="Drawn"/>), so the two never drift apart (B1042).
+    /// </summary>
+    public double? FixedStep { get; private set; }
+
+    /// <summary>The tick the host has drawn, fraction and all, or null for no host.</summary>
+    public Func<double?>? Drawn { get; set; }
+
+    /// <summary>How near the clock, in ticks, the host is still the frame before's: farther is a seek or a stop.</summary>
+    private const double SameTick = 0.001;
+
     /// <summary>Where a frame of a given length leaves playback, before it is played: null with no demo open.</summary>
     /// <param name="seconds">The frame's length.</param>
     /// <returns>The position, in ticks, within the demo.</returns>
@@ -258,6 +271,21 @@ public sealed class PlaybackPresenter
 
         // The cap is for a frame that ran long: `Host_FilterTime` (0x1801a1920) clamps no `host_framerate` step.
         double left = Time?.Step is null ? Math.Min(seconds, MaximumFrameSeconds) : seconds;
+        FixedStep = null;
+
+        if (Time?.Step is { } step && clock.TimeScale != 0d)
+        {
+            double speed = Math.Abs(clock.TimeScale);
+            double demoSeconds = (float)step * (float)speed;
+            FixedStep = demoSeconds;
+            left = demoSeconds / speed;
+
+            // From where the host stands, which is a rounding away from here: it drops its ticks as an int times a float, as the engine does.
+            if (Drawn?.Invoke() is { } drawn && clock.TimeScale > 0d && Math.Abs(drawn - clock.Position) < SameTick)
+            {
+                left += (drawn - clock.Position) * clock.IntervalPerTick / speed;
+            }
+        }
 
         // **The frame's ticks are counted at the speed it began with** (B832 review 2, Sonnet): `_Host_RunFrame` (FUN_1801a5eb0)
         // fixes how many host ticks the frame runs from its frame time before the loop, so a speed a command sets inside
