@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
@@ -15,9 +14,6 @@ namespace Tf2DemoSalvage.Scene;
 /// </remarks>
 public static class FlameTraces
 {
-    /// <summary>`COLLISION_GROUP_NONE` and `COLLISION_GROUP_PUSHAWAY` (`const.h:398-424`).</summary>
-    private const int Ungrouped = 0, PushAway = 17;
-
     /// <summary>`CTraceFilterSimple( the manager, … )`, which owns nothing solid.</summary>
     private const int Nobody = -1;
 
@@ -31,7 +27,7 @@ public static class FlameTraces
         ArgumentNullException.ThrowIfNull(at);
         ArgumentNullException.ThrowIfNull(host);
 
-        return Through(at, DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing, BulletSolids.Standing(host));
+        return Through(at, DemoMoments.DoorsOf(host, at.Level.BrushModels).MetByDebris, BulletSolids.Standing(host));
     }
 
     /// <summary>
@@ -44,27 +40,28 @@ public static class FlameTraces
     /// <remarks>
     /// The one's mask is `MASK_SOLID_BRUSHONLY` (`c_tf_player.cpp:5773`) and `PositionCamera`'s `MASK_SOLID &amp; ~CONTENTS_MONSTER`
     /// (`cam_thirdperson.cpp:166`), the same bits, and `StandardFilterRules` (`util_shared.cpp:252-257`) refuses every entity that is no brush
-    /// model where a mask lacks `CONTENTS_MONSTER`. So a player, a building, a cart or a solid prop stops neither. Their collision groups
-    /// differ, which only a brush entity in a group of its own would show; the traces here know no group.
+    /// model where a mask lacks `CONTENTS_MONSTER`. So a player, a building or a solid prop stops neither. The first is of
+    /// `COLLISION_GROUP_DEBRIS`, which a door of a group of its own passes, and `PositionCamera`'s of `COLLISION_GROUP_NONE`.
     /// </remarks>
     public static TauntCameraTrace ForCamera(MapLevel level, DemoHost host)
     {
         ArgumentNullException.ThrowIfNull(level);
         ArgumentNullException.ThrowIfNull(host);
 
-        return ForCamera(level, DemoMoments.DoorsOf(host, level.BrushModels).Standing);
+        SolidBrushEntities brushes = DemoMoments.DoorsOf(host, level.BrushModels);
+        return ForCamera(level, brushes.Standing, brushes.MetByDebris);
     }
 
     /// <summary>The same, over brush entities a test can supply.</summary>
-    internal static TauntCameraTrace ForCamera(MapLevel level, IReadOnlyList<SolidBrush> doors) =>
-        (from, to, half) => level.TraceHull(
-            (from.X, from.Y, from.Z), (to.X, to.Y, to.Z), (-half, -half, -half), (half, half, half), BspLeafTree.MaskSolid, doors)?.Fraction ?? 1f;
+    internal static TauntCameraTrace ForCamera(MapLevel level, IReadOnlyList<SolidBrush> standing, IReadOnlyList<SolidBrush> metByDebris) =>
+        (from, to, half, debris) => level.TraceHull(
+            (from.X, from.Y, from.Z), (to.X, to.Y, to.Z), (-half, -half, -half), (half, half, half), BspLeafTree.MaskSolid, debris ? metByDebris : standing)?.Fraction ?? 1f;
 
     /// <summary>The same as <see cref="Through(ShotWorld, DemoHost)"/>, over solid entities a test can supply.</summary>
     internal static Func<Vector3, Vector3, float, FlameHit?> Through(ShotWorld at, IReadOnlyList<SolidBrush> doors, IReadOnlyList<SceneProp> props)
     {
         List<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids =
-            [.. BulletSolids.Of(props, Nobody, spared: null).Where(static solid => solid.Prop.Collision?.CollisionGroup is Ungrouped or PushAway)];
+            [.. BulletSolids.MetByDebris(BulletSolids.Of(props, Nobody, spared: null))];
 
         return (from, to, half) =>
         {

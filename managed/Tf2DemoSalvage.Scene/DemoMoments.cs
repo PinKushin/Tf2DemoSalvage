@@ -106,8 +106,8 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
     /// <param name="models">The map's models, or null with no map.</param>
     /// <returns>The doors; none without a host or a map.</returns>
     public static SolidBrushEntities DoorsOf(DemoHost? host, IReadOnlyList<Content.Bsp.BspModel>? models) =>
-        host is { Table: { } table } && models is not null
-            ? SolidBrushEntities.From(table, entity => host.Entities?.Get(entity)?.ModelPath, models)
+        host?.Entities is { } entities && models is not null
+            ? SolidBrushEntities.From(entities, models)
             : SolidBrushEntities.None;
 
     /// <summary>

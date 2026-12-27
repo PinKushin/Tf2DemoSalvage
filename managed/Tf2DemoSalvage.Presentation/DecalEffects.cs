@@ -111,7 +111,7 @@ public sealed class DecalEffects(ILogger render)
             map.Assets.Lightmaps,
             _vertices,
             _batches,
-            entity => map.Doors.Of(entity) is { Drawn: true } door ? door.Origin : null,
+            entity => map.Doors.Of(entity) is { Drawn: true } door ? door : null,
             _entityBatches);
 
         device.UploadShotDecals(_vertices, _batches, _entityBatches);
@@ -129,7 +129,7 @@ public sealed class DecalEffects(ILogger render)
         {
             if (placed.Entity >= 0 && doors.Of(placed.Entity) is { Drawn: true } door)
             {
-                at.Add((door.Entity, door.Origin));
+                at.Add((door.Entity, door.Origin, door.Angles));
             }
         }
 

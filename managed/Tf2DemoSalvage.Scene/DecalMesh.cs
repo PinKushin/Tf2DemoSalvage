@@ -14,7 +14,7 @@ public static class DecalMesh
     /// <param name="lightmaps">Where each face's lightmap sits in the atlas, by face index.</param>
     /// <param name="vertices">Cleared, then filled.</param>
     /// <param name="batches">Cleared, then filled: one run per material.</param>
-    /// <param name="entityOrigin">Where a brush entity carrying decals stands now, or null when it is gone.</param>
+    /// <param name="entity">A brush entity carrying decals where it stands now, or null when it is gone.</param>
     /// <param name="entityBatches">
     /// Cleared, then filled with the runs of decals on brush entities, which draw with their entity after the world's —
     /// `R_DrawBrushModel` draws a model's decals right after its surfaces; null folds them into <paramref name="batches"/>.
@@ -35,7 +35,7 @@ public static class DecalMesh
         IReadOnlyList<AtlasRect> lightmaps,
         ICollection<WorldVertex> vertices,
         ICollection<WorldBatch> batches,
-        Func<int, Vector3?>? entityOrigin = null,
+        Func<int, SolidBrush?>? entity = null,
         ICollection<WorldBatch>? entityBatches = null)
     {
         ArgumentNullException.ThrowIfNull(decals);
@@ -82,7 +82,7 @@ public static class DecalMesh
                 {
                     if (decal.Entity >= 0 == onEntity)
                     {
-                        Fan(decal, white, lightmaps, entityOrigin, vertices);
+                        Fan(decal, white, lightmaps, entity, vertices);
                     }
                 }
 
@@ -96,20 +96,15 @@ public static class DecalMesh
 
     /// <summary>One placed decal as a triangle fan — the clip keeps the polygon convex.</summary>
     private static void Fan(
-        PlacedDecal decal, bool white, IReadOnlyList<AtlasRect> lightmaps, Func<int, Vector3?>? entityOrigin, ICollection<WorldVertex> vertices)
+        PlacedDecal decal, bool white, IReadOnlyList<AtlasRect> lightmaps, Func<int, SolidBrush?>? entity, ICollection<WorldVertex> vertices)
     {
         // A decal on a brush entity is in its model's frame and draws where the entity now stands; one whose entity is gone
         // draws nothing.
-        Vector3 offset = Vector3.Zero;
+        SolidBrush? on = decal.Entity >= 0 ? entity?.Invoke(decal.Entity) : null;
 
-        if (decal.Entity >= 0)
+        if (decal.Entity >= 0 && on is null)
         {
-            if (entityOrigin?.Invoke(decal.Entity) is not { } origin)
-            {
-                return;
-            }
-
-            offset = origin;
+            return;
         }
 
         AtlasRect face = !white && decal.Face >= 0 && decal.Face < lightmaps.Count ? lightmaps[decal.Face] : default;
@@ -117,17 +112,19 @@ public static class DecalMesh
 
         for (int corner = 1; corner + 1 < polygon.Count; corner++)
         {
-            vertices.Add(Corner(polygon[0], face, offset));
-            vertices.Add(Corner(polygon[corner], face, offset));
-            vertices.Add(Corner(polygon[corner + 1], face, offset));
+            vertices.Add(Corner(polygon[0], face, on));
+            vertices.Add(Corner(polygon[corner], face, on));
+            vertices.Add(Corner(polygon[corner + 1], face, on));
         }
     }
 
-    private static WorldVertex Corner(DecalVertex corner, AtlasRect face, Vector3 offset) =>
-        new(
-            corner.Position.X + offset.X,
-            corner.Position.Y + offset.Y,
-            corner.Position.Z + offset.Z,
+    private static WorldVertex Corner(DecalVertex corner, AtlasRect face, SolidBrush? on)
+    {
+        Vector3 at = on?.ToWorld(corner.Position) ?? corner.Position;
+        return new(
+            at.X,
+            at.Y,
+            at.Z,
             corner.U,
             corner.V,
             face.U + (Math.Clamp(corner.LightU, 0f, 1f) * face.Width),
@@ -136,4 +133,5 @@ public static class DecalMesh
             1f,
             1f,
             1f);
+    }
 }

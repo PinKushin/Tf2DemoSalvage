@@ -611,6 +611,7 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
                     Property(0, "DT_CollisionProperty", "m_nSolidType", PropertyValue.FromInt(1)),
                     Property(1, "DT_CollisionProperty", "m_usSolidFlags", PropertyValue.FromInt(4)),
                     Property(2, "DT_BaseEntity", "m_CollisionGroup", PropertyValue.FromInt(15)),
+                    Property(3, "DT_BaseEntity", "m_clrRender", PropertyValue.FromInt(0x40FFFFFF)),
                 ]
                 : []);
         table.SetClassName(1, "CBaseDoor");
@@ -618,6 +619,7 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
         packets.Apply([door], table, Clock);
 
         list.Get(60).ShouldNotBeNull().Collision.ShouldBe(sent ? new SceneCollision(1, 4, 15) : null);
+        list.Get(60)!.RenderAlpha.ShouldBe(sent ? (byte)0x40 : (byte)255);
     }
 
     /// <summary>
