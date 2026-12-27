@@ -745,15 +745,14 @@ public sealed class DemoMomentsPlaybackTests
     }
 
     /// <summary>
-    /// A paused read of the tick a jump landed on is the frame drawn even where the float frame time lands a hair short of
-    /// it (B944 review 3): the last received is tick 20's 400 on a landing at 20 and tick 19's 380 on a landing short, which
-    /// is B954's defect, pinned until it is fixed. The control is that some rate here does land short, or the test proves
-    /// nothing.
+    /// A paused read of the tick a jump landed on shows that tick's packet, 400 at 20, whatever rate was played before it
+    /// (B954): on some rates here the float frame time stopped the jump a hair short, and the pause showed tick 19's 380.
+    /// The control is that some rate does land on the tick rather than past it, or the test proves nothing.
     /// </summary>
     [Test]
-    public void PropsInto_APausedReadOfAJumpLandedShort_IsTheLastReceived()
+    public void PropsInto_APausedReadOfAJumpToAWholeTick_IsThatTicksPacket()
     {
-        int shortOf = 0;
+        int onTheTick = 0;
         for (int rate = 1; rate <= 40; rate++)
         {
             int jumps = 0;
@@ -766,14 +765,12 @@ public sealed class DemoMomentsPlaybackTests
 
             jumps++;
             DrawnX(moments, 20d);
-            bool landedShort = playback.Host.DrawnTick < 20d;
-            shortOf += landedShort ? 1 : 0;
+            onTheTick += Math.Abs(playback.Host.DrawnTick - 20d) < 0.0001 ? 1 : 0;
 
-            DrawnX(moments, 20d, playing: false).ShouldBe(
-                landedShort ? 380f : 400f, $"at {rate} hundredths, drawn {playback.Host.DrawnTick:R}");
+            DrawnX(moments, 20d, playing: false).ShouldBe(400f, $"at {rate} hundredths, drawn {playback.Host.DrawnTick:R}");
         }
 
-        shortOf.ShouldBeGreaterThan(0, "no rate landed short: the condition is not reached");
+        onTheTick.ShouldBeGreaterThan(0, "every rate landed past the tick: the condition is not reached");
     }
 
     /// <summary>

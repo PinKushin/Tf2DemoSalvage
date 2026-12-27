@@ -687,6 +687,36 @@ public sealed partial class DemoHost : IDisposable
     /// </remarks>
     internal static bool AcceptsTickInterval(float interval) => (double)interval is >= MinimumTickInterval and <= MaximumTickInterval;
 
+    /// <summary>
+    /// A frame's time, made to end on the whole tick it would end a hair short of (B954). The caller works the time out as the way
+    /// to a tick, and the float `host_frametime` can round it below what the remainder still needs: the frame then draws at the
+    /// tick with the tick itself, and its packet, not run. `demo_gototick` lands on whole ticks, so it has no such frame.
+    /// </summary>
+    /// <param name="frameTime">The frame's time in seconds.</param>
+    /// <param name="within">How far short of a tick, in seconds, still counts as meant for it.</param>
+    /// <returns>The time to run: the frame's own unless it ends that little short, then the least float that reaches the tick.</returns>
+    internal double TimeOntoWholeTick(double frameTime, double within)
+    {
+        float time = (float)frameTime;
+        double end = _remainder + time;
+
+        // Exact in a double, as is the host's own count: a whole number of ticks times the float interval.
+        double whole = Math.Round(end / IntervalPerTick) * IntervalPerTick;
+        double left = whole - end;
+        if (left <= 0d || left >= within)
+        {
+            return frameTime;
+        }
+
+        time = (float)(whole - _remainder);
+        while (_remainder + time < whole)
+        {
+            time = MathF.BitIncrement(time);
+        }
+
+        return time;
+    }
+
     /// <summary>One host frame (`_Host_RunFrame`).</summary>
     /// <param name="frameTime">The frame's time in seconds, as <see cref="RequireFrameTime"/> takes it.</param>
     public void RunFrame(double frameTime)

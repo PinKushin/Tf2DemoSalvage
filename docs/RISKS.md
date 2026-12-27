@@ -52602,7 +52602,21 @@ left the jump pending on any read of the tick drawn, and review 4 found that it 
 tick already drawn and that a decal replay behind took it instead. Which read is the jump's own show is the presenter's
 to say: goes with the seek path (D283 group G).
 
-## B954 — a jump that lands a hair short of a whole tick has not read that tick's packet (2026-12-17) — OPEN
+## B954 — a jump that lands a hair short of a whole tick has not read that tick's packet (2026-12-17) — FIXED IN CODE 2026-12-27, never compiled
+
+**The fix, where the landing's time is made.** `DemoPlayback.AdvanceTo` works a frame's time out as the way to the tick asked, and `DemoHost`
+adds it as a float (`Host_FilterTime`, `0x1801a1920`), so the remainder could stop a hair below a whole tick with that tick not run.
+`DemoHost.TimeOntoWholeTick` gives such a frame the least float that reaches the tick; the played frame takes it, and so does the frame a
+replay lands on. The host's own count of ticks and every reader are as they were.
+- **How often it was**: *arithmetic*, a copy of the two rules over 1,500 seeks at each rate, a jump and then its window of whole ticks. Landings
+  short before: 0 at 60 frames a second, 165 at 144, 352 at 300, 508 at 1000. After: none at any.
+- **Left alone**: a movie's fixed step, which must stay the one float `host_framerate` gives (B1042). A frame it recorded a hair short of a tick is
+  still short, for the film and for a seek back onto it.
+- **To check by building**: `AdvanceTo_AWholeTickAfterFractionalFrames_HasReadThatTick` at 60, 144, 300 and 1000, red before at all but 60;
+  `TimeOntoWholeTick_AFrameNearATick_MovesOnlyOneAHairShort`; `PropsInto_APausedReadOfAJumpToAWholeTick_IsThatTicksPacket`, which was the pin of
+  the defect; then the rest of `DemoPlaybackConformanceTests`, whose digests compare frame times to the bit.
+
+As it was filed:
 
 **Measured** (synthetic, `PropsAt_APausedReadOfAJumpLandedShort_IsTheHosts`'s fixture, a host stepping 20 units a tick):
 after play at a fractional rate from tick 5, a jump to 20 leaves `DrawnTick` a few hundred-millionths short of 20 on some
