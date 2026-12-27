@@ -145,6 +145,9 @@ public sealed partial class SoundPresenter(
     /// </remarks>
     public Func<int, double, (float X, float Y, float Z, float Radius)?> EntityOrigin { get; set; } = static (_, _) => null;
 
+    /// <summary>Where the ears are this pass, which `SND_Spatialize` hands the client with each question (`vListenerOrigin`, B1028).</summary>
+    public (float X, float Y, float Z) Listener { get; private set; }
+
     /// <summary>The level's walls, which a sound behind them is turned down by (<see cref="SoundObscurance"/>, B1039); null for none.</summary>
     public WallTrace? Walls
     {
@@ -630,6 +633,7 @@ public sealed partial class SoundPresenter(
     {
         ArgumentNullException.ThrowIfNull(output);
 
+        Listener = listener;
         StopLevelPatches(output, listener, right);
         output.Reclaim();
         Attenuate(output, listener, right);
@@ -690,6 +694,7 @@ public sealed partial class SoundPresenter(
         ArgumentNullException.ThrowIfNull(output);
 
         long began = Stopwatch.GetTimestamp();
+        Listener = listener;
         StopLevelPatches(output, listener, right);
         _originTick = tick;
         loops.Headphones = Headphones();

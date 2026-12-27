@@ -51504,22 +51504,40 @@ mean of about 25 units a second up, 19 and 28 to the left of 1000, inside what t
 
 *Next*: a film of a demo recorded over a real delay shows whether TF2 plays those twice.
 
-## B1029 — the client resets a weapon on every second of the server's resets only (2026-12-25) — OPEN
+## B1029 — the client resets a weapon on every second of the server's resets only (2026-12-25) — NOT A BUG, misread (2026-12-27)
 
-*Read* (`tf_weaponbase.cpp:2990`, `:3493`, `:3520-3523`): `WeaponReset` flips `m_bResetParity`, in code both sides run, and the client runs it when a
-packet moves the parity. So the client's own flip puts its copy one ahead, and the server's next flip arrives as no change. Ours resets on
-every change: the minigun's barrel and a melee swing (`ClientEntityList.ProcessQueued`), the medigun's sound (`ClientMedigun`) and the
-animation events' walk. *Not measured*: when it shows. A full update that sends the parity again resets there too.
+**The client's `WeaponReset` flips nothing, so it resets on every change, as ours does.** *Read* (published source): `tf_weaponbase.cpp` defines
+`CTFWeaponBase::WeaponReset` twice. The one that flips `m_bResetParity` (`:2986-2993`) stands inside `#if !defined( CLIENT_DLL )` (`:2887`), whose
+`#else` is at `:3051`; the client's (`:3446-3449`) is `UpdateVisibility()` alone. `OnPreDataChanged` keeps the parity as it stood (`:3493`) and
+`OnDataChanged` resets when the packet moved it (`:3520-3523`). A full update that sends the same value again moves nothing and resets nothing.
+Ours compares the same two (`ClientEntityList.ProcessQueued`, `ClientMedigun`).
 
-## B1028 — a player's voice comes from his feet and the payload cart's sound from its middle (2026-12-25) — OPEN
+What was believed first: that the flip was "in code both sides run". The file is shared, the half of it is not, and nothing near the function says so.
 
-*Read* (published source), two overrides of `GetSoundSpatialization` that `SoundOrigins` does not have:
-- `C_BaseFlex` puts `CHAN_VOICE` and `CHAN_VOICE2` at the model's mouth attachment (`c_baseflex.cpp:281-305`); ours are at the abs origin, a
-  player's feet.
-- `C_FuncTrackTrain`, the payload cart, answers the point of its long axis nearest the listener, and half its cross-section's diagonal as
-  the radius (`c_func_tracktrain.cpp:48-119`); ours is the middle of its bounds and the bounds' radius, so a rider hears it off to a side.
+## B1028 — a player's voice comes from his feet and the payload cart's sound from its middle (2026-12-25) — cart WRITTEN, not built (branch `fix/b1028-sound-places`); the voice was no difference
 
-Before B945 set `LevelSystems.Client` no sound followed anything. *Not heard* beside TF2.
+**What TF2 does.** `SND_Spatialize` asks the client where a channel's entity is every frame, with the listener of that frame in the question and
+the radius only while the channel has none (*decompiled*, engine.dll `0x180029440`, the September build). Every override of
+`GetSoundSpatialization` in the client (*read*, published source):
+- `C_BaseEntity` (`c_baseentity.cpp:1864-1911`): B724, what `SoundOrigins` had.
+- `C_BaseAnimating` (`c_baseanimating.cpp:2264-2286`): the middle of the model's bounds for `IsNPC() && m_pIk`. Not ported and not looked into:
+  which of TF2's bosses that is.
+- `C_BaseFlex` (`c_baseflex.cpp:281-305`): `CHAN_VOICE` and `CHAN_VOICE2` at `m_iMouthAttachment` when above 0, which is
+  `LookupAttachment( "mouth" )` (`:218`).
+  **No model TF2 ships has one**: *measured* over the 14,727 models of `tf2_misc_dir.vpk`, none has an attachment with "mouth" in its name, where the
+  control, `head`, is on 41, all nine classes among them. So a player's voice comes from his feet in TF2 too, and nothing is to do. This entry
+  called it a difference from the source alone. A map that packs its own model with a `mouth` would show one.
+- `C_FuncTrackTrain` (`c_func_tracktrain.cpp:48-119`), the payload cart: the point of its long axis nearest the listener, no further than its ends,
+  and half its cross-section's diagonal as the radius. The axis is X when X is longer than both, else Y when longer than Z, else Z, measured
+  once when the entity is made. No dormant answer.
+- `C_NPC_Hydra`: not in TF2.
+
+**What the viewer did**: the middle of the cart's bounds and the bounds' radius (`SoundOrigins.For`), so a rider at one end heard it off to a side, and
+one beside it heard it further away and panned less than TF2 does. **Now** `SoundOrigins.OfTrain`, by `SoundPresenter.Listener`.
+
+**To check by building**: `SoundOriginsConformanceTests.OfTrain_*`, `SoundPresenterChannelPlaceTests.Listener_WhenAnEntitysPlaceIsAsked_IsThePassesOwn`,
+and that a real payload demo's cart has the class `CFuncTrackTrain` and a box on the host (`sound start` lines of its rolling sound: a radius of
+half the cross-section). *Not heard* beside TF2.
 
 ## B1030 — the dust an impact throws is too bright (2026-12-25) — FIXED (branch `fix/b1030-impact-dust`)
 
