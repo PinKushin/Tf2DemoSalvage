@@ -48022,7 +48022,8 @@ material in the normal mode stops the freeze panel's arrow: neither was counted.
 
 *Observed* 2026-12-27 in a recording made for it (`b1077spec.dem`, local: the scout's taunt with a scattergun, the pyro's with a flamethrower twice), filmed at 30 pictures a second in TF2 and here, before and after: 172 of 1,220 pictures change, in the
 taunts, by at most 15 of 255 in a few pixels. So the bone's ordinary track does put it in nearly the same place, as was inferred below, and nobody would see it in these three. The poses are TF2's by eye before and after; no picture shows the
-change itself beside TF2. The scattergun's reload in first person was not in it: the scout never fired.
+change itself beside TF2. The scattergun's reload in first person, filmed here before and after at two pictures a tick (`25500_sneakythecat_scout3v1`, local, ticks 4880 to 5150): 377 of 540 pictures change, by at most 14 of 255 in a few pixels. TF2's film of
+it was not had: it filmed its menu.
 
 **Built** (2026-12-27): `StudioLocalHierarchy.Apply`, called by `SkinnedModel.PoseAt` on each animation's sample, which is where `CalcAnimation` ends. All that TF2 does with the sample comes after it and so has it: a grid's blend, local layers,
 `SlerpBones` whichever way it lays the sequence (over, added, or in world space), the IK locks and rules. A `SkeletonPose` samples through `LocalsInto`: players, viewmodels, animated props, layers, fades and corpses.
