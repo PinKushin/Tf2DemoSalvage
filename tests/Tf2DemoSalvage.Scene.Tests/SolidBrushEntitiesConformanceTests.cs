@@ -1,8 +1,11 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Tests;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -102,6 +105,60 @@ public sealed class SolidBrushEntitiesConformanceTests
         Vector3.Distance(brush.Origin, new Vector3(80f, 10f, 30f)).ShouldBeLessThan(0.001f);
         Vector3.Distance(brush.Angles, new Vector3(0f, 90f, 0f)).ShouldBeLessThan(0.001f);
     }
+
+    /// <summary>
+    /// `GetParentToWorldTransform` (`c_baseentity.cpp:4330-4342`, B942): a brush hung from a prop's attachment is carried by the
+    /// attachment's own bone, not by where the prop stands. The attachment is one unit along the prop's X and turned a quarter to the
+    /// left, so a brush ten along its X stands one along and ten to the left of the prop, turned with it. The host plays a real frame,
+    /// and the bones are posed as the viewer's bullets pose them. The controls each differ by one thing: a number the model has no
+    /// attachment for, no attachment named, and no map's models to ask, all of which stand by the prop's own place.
+    /// </summary>
+    /// <param name="attachment">`m_iParentAttachment`.</param>
+    /// <param name="models">Whether the map's models are there to be asked.</param>
+    /// <param name="carried">Whether the attachment carries it.</param>
+    [TestCase(1, true, true)]
+    [TestCase(2, true, false)]
+    [TestCase(0, true, false)]
+    [TestCase(1, false, false)]
+    public void From_ABrushHungFromAnAttachment_StandsWhereTheAttachmentCarriesIt(int attachment, bool models, bool carried)
+    {
+        const int Prop = SyntheticProp.PropEntityIndex;
+        HostBodies bodies = new(path => path == SyntheticProp.ModelPath ? Hinged() : null);
+        DemoMoments moments = OpenedDemo.Moments(
+            SyntheticProp.DemoWithMotion([.. Enumerable.Range(0, 20).Select(tick => (tick, 1000 + tick, (int?)(1000 + tick), (float?)(tick * 20f), true))]),
+            () => new ClientEntityList(_ => false) { AttachmentToWorld = models ? bodies.AttachmentToWorld : null });
+        using DemoPlayback playback = moments.Playback;
+        moments.Run(8d, playing: true);
+        ClientEntityList list = moments.Host.ShouldNotBeNull().Entities.ShouldNotBeNull();
+        ClientEntity brush = Placed(list, Subject);
+        (brush.Origin[0], brush.Origin[1], brush.Origin[2]) = (10f, 0f, 0f);
+        brush.MoveParent = list.Get(Prop);
+        brush.ParentAttachment = attachment;
+
+        moments.Run(9.5, playing: true);
+
+        (float x, float y, float z) = list.Get(Prop).ShouldNotBeNull().LocalOrigin;
+        SolidBrush standing = SolidBrushEntities.From(list, Models).Standing.ShouldHaveSingleItem();
+        Vector3.Distance(standing.Origin, new Vector3(x, y, z) + (carried ? new Vector3(1f, 10f, 0f) : new Vector3(10f, 0f, 0f))).ShouldBeLessThan(0.001f);
+        Vector3.Distance(standing.Angles, new Vector3(0f, carried ? 90f : 0f, 0f)).ShouldBeLessThan(0.001f);
+    }
+
+    /// <summary>A model of one bone with one attachment, a unit along X and turned a quarter to the left.</summary>
+    private static PropModels.ModelFrames Hinged() =>
+        new(
+            [
+                new PropVertex[]
+                {
+                    new(1f, 0f, 0f, 0f, 0f, MaterialIndex: 3),
+                    new(0f, 1f, 0f, 1f, 0f, MaterialIndex: 3),
+                    new(0f, 0f, 1f, 0f, 1f, MaterialIndex: 3),
+                },
+            ],
+            new Dictionary<int, (int Start, int Frames, float CyclesPerSecond)> { [0] = (0, 1, 0f) },
+            [0],
+            [true],
+            Skinned: SyntheticSkinnedModel.WithBones("root"),
+            Attachments: [new StudioAttachment("hinge", 0, 0, [0f, -1f, 0f, 1f, 1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f])]);
 
     [Test]
     public void Standing_SeveralEntities_AreInEntityOrder()

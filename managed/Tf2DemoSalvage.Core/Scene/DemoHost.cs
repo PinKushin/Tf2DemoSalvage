@@ -887,6 +887,9 @@ public sealed partial class DemoHost : IDisposable
                 Corpses.Building ? SceneRagdoll.FadeTimeOf(Entities?.ClientConVars) : SceneRagdoll.DefaultFadeTime);
         }
 
+        // The place of a brush hung from a model's attachment, which what follows traces against (B942).
+        Entities?.PlaceOnAttachments(this);
+
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
         Entities?.PerformThinkFunctions(

@@ -1661,6 +1661,9 @@ public sealed partial class ViewerPresenter : IDisposable
 
                     FlameTrace = host => _loaded?.Shots is { } shots ? FlameTraces.Through(shots, host) : null,
 
+                    // What a brush hung from a prop's attachment is carried by (B942), from the map's own models.
+                    AttachmentToWorld = (host, entity, number) => _loaded?.Shots?.Bodies?.AttachmentToWorld(host, entity, number),
+
                     // The taunt camera (B1042): what stops it, a taunt item's own distances, and the HUD compasses that step it again.
                     CameraTrace = host => _loaded?.Level is { } around ? FlameTraces.ForCamera(around, host) : null,
                     ItemTauntCamera = definition => _game?.Weapons.Items?.TauntCamera(definition) ?? default,

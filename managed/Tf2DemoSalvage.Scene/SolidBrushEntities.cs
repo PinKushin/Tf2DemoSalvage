@@ -58,9 +58,8 @@ public readonly record struct SolidBrush(int HeadNode, Vector3 Origin, int Entit
 /// GameRules()->ShouldCollide  the groups BulletSolids.Passes                    gamerules.cpp:676
 /// </code>
 /// `CM_TransformedBoxTrace` walks the model from its own head node, the ray moved into its frame by `GetAbsOrigin()` and
-/// `GetAbsAngles()`: interpolated, and a brush hung from a train where the train carries it. Player movement asks other
-/// questions of the same brushes (<see cref="Prediction.MovementWorld"/>). *Not carried*: one hung from an attachment stands in its parent's own
-/// frame (<see cref="ClientEntity.AbsOrigin"/>), and one of `COLLISION_GROUP_DEBRIS`, which only a mask with `CONTENTS_DEBRIS` meets (no demo counted
+/// `GetAbsAngles()`: interpolated, and a brush hung from a train, or from a model's attachment (B942), where that carries it. Player movement asks other
+/// questions of the same brushes (<see cref="Prediction.MovementWorld"/>). *Not carried*: one of `COLLISION_GROUP_DEBRIS`, which only a mask with `CONTENTS_DEBRIS` meets (no demo counted
 /// had one).
 /// ponytail: the engine walks the brushes for a line, and for a box too unless it is `SOLID_VPHYSICS`, whose box it sweeps against the hull compiled
 /// from them (`ClipRayToCollideable`, engine.dll `0x180191b00`, October 2026); here a box walks the brushes of both.

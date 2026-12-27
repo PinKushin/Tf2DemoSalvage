@@ -53184,7 +53184,27 @@ takes the base for every parent, because the host has no bones and no render ang
 `LocalEyeAngles_OnABoneMergedParent_TakeItsAimEntitysTurn`. Needs a way for the host to read a model's bones (B942 needs
 the same). Split from B936 (D289).
 
-## B942 — a parent hung on an attachment takes `GetParentToWorldTransform`'s fall-through (2026-12-14) — OPEN
+## B942 — a parent hung on an attachment takes `GetParentToWorldTransform`'s fall-through (2026-12-14) — OPEN, a brush's half fixed in code 2026-12-27, never compiled
+
+**A brush hung from an attachment, for everything that traces.** *Read*: `CalcAbsolutePosition` (`c_baseentity.cpp:4350-4427`) returns through
+`MoveToAimEnt` for a bone-merged entity, and for any other joins its own offset to `GetParentToWorldTransform` (`:4320-4343`): the attachment's
+place when `GetAttachment` answers, else the parent's own. `GetAttachment` answers false for a number outside the model's list or bones that
+cannot be set up (`c_baseanimating.cpp:2148-2158`), and sets the bones up on demand (`:2088-2095`).
+- **What was wrong**: `SolidBrushEntities.Placed` stood such a brush by the prop's own place, while the draw (`ParentChain`) stood it by the
+  attachment. Bullets, their marks, flames, shells, the taunt camera and the recorder's movement met it where it was not drawn.
+- **The fix**: `ClientEntityList.PlaceOnAttachments` asks, once a frame after the animation and before `SimulateEntities`, where each hung brush's
+  attachment stands, and keeps the answer on the brush (`ClientEntity.AttachmentFrame`). `AbsOrigin` and `AbsAngles` read it, so every reader of
+  `Placed` has it. `HostBodies.AttachmentToWorld` poses the prop as it does for a bullet; a brush for a parent has no bones and falls through.
+- **Still open**: an entity that is no brush. The recorder's eyes on such a parent and an effect at an entity with no model still take the
+  fall-through, and so does a solid model hung from an attachment (`BulletSolids.Placed`). So does a brush whose parent is a brush that is hung
+  from one only through a third entity: only the hung brush itself is asked for.
+- **Limits**: a trace before the asking, prediction's among them, meets the brush where the frame before left it. While the viewer is paused the
+  prop moves to its last received place and the kept attachment does not; nothing is traced then.
+- **Not known**: whether any map in the corpus hangs a brush from an attachment. To count: brush entities with `m_iParentAttachment` above 0.
+- **To check by building**: `From_ABrushHungFromAnAttachment_StandsWhereTheAttachmentCarriesIt` (its first case is red before),
+  `Fields_EveryMember_IsOnOneSide`, and the snapshot digests of `DemoPlaybackConformanceTests`, since a snapshot now holds the kept place.
+
+As it was filed:
 
 **Read** (published source): `GetParentToWorldTransform` (`c_baseentity.cpp:4320-4343`) reads a named attachment through
 `GetAttachment`, which needs the parent's bones, and falls through to the parent's `EntityToWorldTransform()` only when the

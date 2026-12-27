@@ -1039,6 +1039,35 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// </summary>
     public Func<DemoHost, Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>?>? FlameTrace { get; init; }
 
+    /// <summary>
+    /// `C_BaseAnimating::GetAttachment( number, matrix )` (`c_baseanimating.cpp:2148-2158`) of an entity on a host: the attachment's
+    /// place in the world, twelve floats, from bones set up on demand; null where it answers false. The entity's index, then the
+    /// attachment's number, from 1. Null for no map, whose models hold the bones.
+    /// </summary>
+    public Func<DemoHost, int, int, float[]?>? AttachmentToWorld { get; init; }
+
+    /// <summary>
+    /// Asks where the attachment of each brush hung from one stands this frame, which every trace of the brush then reads
+    /// (<see cref="ClientEntity.AbsOrigin"/>; B942). `GetParentToWorldTransform` (`c_baseentity.cpp:4330-4338`) asks it as the
+    /// brush's place is next wanted after its parent moved, and keeps the answer until the parent moves again.
+    /// </summary>
+    /// <param name="host">The host whose list this is.</param>
+    /// <remarks>
+    /// Run once the frame's animation is where its bones are asked for, before anything is traced in `SimulateEntities`. A trace
+    /// before that, prediction's among them, meets it where the last frame left it, as it meets the prop it hangs from.
+    /// *Not here yet*: any other entity hung from an attachment, whose parent is most often a player, whom
+    /// <see cref="AttachmentToWorld"/> does not pose. Drawn, it is placed by its own draw (`ParentChain`).
+    /// </remarks>
+    internal void PlaceOnAttachments(DemoHost host)
+    {
+        foreach (ClientEntity entity in All)
+        {
+            entity.AttachmentFrame = entity is { ParentAttachment: > 0, IsDormant: false, MoveParent: { } parent, ModelPath: ['*', ..] }
+                ? AttachmentToWorld?.Invoke(host, parent.Index, entity.ParentAttachment)
+                : null;
+        }
+    }
+
     /// <summary>The miniguns' and flamethrowers' sound patches (B1023).</summary>
     public SoundPatches WeaponSounds { get; } = new();
 

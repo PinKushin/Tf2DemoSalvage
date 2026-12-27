@@ -398,6 +398,12 @@ public sealed partial class EntityModelSet
     private (float X, float Y, float Z)? Attachment(int entity, AttachmentPick pick) =>
         AttachmentMatrix(entity, pick) is { } placement ? (placement[3], placement[7], placement[11]) : null;
 
+    /// <summary>`GetAttachment( number, matrix3x4_t )`: an attachment's place in the world, 3×4 row-major, by its number from 1.</summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="number">The attachment number.</param>
+    /// <returns>The matrix, or null when the entity is not posed here or has no such attachment.</returns>
+    internal float[]? AttachmentToWorld(int entity, int number) => AttachmentMatrix(entity, AttachmentPick.Numbered(number));
+
     /// <summary>The attachment's world matrix, 3×4 row-major, for the attachment <paramref name="pick"/> chooses.</summary>
     private float[]? AttachmentMatrix(int entity, AttachmentPick pick) =>
         InScene(entity) is not { } prop ? null : BakedAttachmentMatrix(prop, pick) ?? PosedAttachmentMatrix(entity, pick);
