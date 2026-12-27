@@ -43843,7 +43843,10 @@ revert half is every map. *Read from published source; not measured.*
 the owner's `autoexec.cfg`. *Read in disassembly*, `engine.dll` of 2026-12-23: `Host_Init` (`0x1801a5780`) starts the client DLL (`0x1801a5cf5`) before it queues `exec valve.rc` (`0x1801a5e4a`), so `CDetailObjectSystem::Init` captures 1200 and 400 before any config is read, and every level start
 puts those back. **So a config's `cl_detaildist` counts for no map in TF2**, `ultra.cfg`'s 8592 and `low.cfg`'s 0 alike, unless something runs it while the map is up; ours took it for every map.
 
-**Built on `fix/b800-detaildist`, not to merge before two things**: `cl_detaildist` read back in TF2 on a map with that `autoexec.cfg` in place, and the owner has seen both pictures, since far grass goes (D246). `SettingsPresenter.LevelInit`, once for each demo opened, sets both ConVars
+**Proved in TF2, 2026-12-27**, on Direct3D 9 with that `autoexec.cfg` in place: `cl_detaildist` reads 8592 in the menu, and 1200 on `cp_process_f12` once the level is up (still 8592 while the player spawns, before the level start). `cl_detaildist 8592` typed on the map brings the far grass at once, and after a second
+`map cp_process_f12` it reads 1200 again. From -526 -422 575 0 15, HDR off, TF2 at 1200 and ours after the change both have no grass at the rocks and the fence, and TF2 at 8592 has what ours drew before.
+
+**Built on `fix/b800-detaildist`, not to merge before the owner has seen both pictures**, since far grass goes (D246). `SettingsPresenter.LevelInit`, once for each demo opened, sets both ConVars
 as the engine does; a set after that stands until the next demo, above a map's own cap too, and a map read again after a lost device is no level start. *Tested*: `LevelInit_AfterAConfigAndAfterALiveSet_StartsEachLevelAtValvesDistances`,
 `LoadDemo_WithADetailDistanceFromAConfigOrSetLive_StartsAtValvesAndAReloadKeepsTheLiveOne`. *Not the engine's*: TF2 loads the level again for a jump back in a demo, and so starts it at 1200 again; ours jumps within one level and keeps a live value.
 
