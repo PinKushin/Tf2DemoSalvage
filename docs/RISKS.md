@@ -51447,8 +51447,12 @@ sprites alone.
 lines, and any particle system drawn on that shader, as a card, a trail or a rope. A material that states no `$vertexcolor` or no `$vertexalpha`
 takes neither. `SpriteCard` is as it was, and its trails take the color as it is, as `splinecard_vsxx.fxc:60` does.
 
-*Tested*: `Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight`. *Not known*: the floor itself is darker here than in TF2 at that hit (94 against 119
-of 255), which is another fault and is not explained.
+*Observed and measured*, old viewer and new over the same film (`b945swing.dem`, ticks 155 to 195): the white puff is gone and the dust is the ground's
+color. Over 120 by 100 pixels at the hit the ground is (92, 81, 68); at the hit the old viewer has (142, 135, 124) and the new (102, 91, 76). TF2's, from
+the film below, goes from (119, 106, 91) to (117, 105, 90), so ours still brightens a little where TF2's does not.
+
+*Tested*: `Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight`. *Not known*: why that little is left, and why the floor itself is darker here than in TF2
+at that hit, which is another fault.
 
 What was filed:
 
