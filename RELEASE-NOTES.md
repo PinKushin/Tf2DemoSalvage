@@ -12,6 +12,9 @@
 - **You can choose the sky (D307).** *View > Sky* lists the skies of your TF2, your own `custom` ones too, and draws the one you pick on every map, at once and in movies as well. *The map's own* goes back to the sky the demo's server used, and is what you get until you choose. A night sky on a day map changes the sky and nothing else: the light, the hills beyond the walls and their fog stay the map's. Water that draws its own reflection mirrors the new sky; other water, shiny metal and glass mirror the old one.
 - **The sky is the one the demo's server set (B1066).** Usually that is the map's own, but a server or a map can change it, also in the middle of a match. The viewer only looked at the map. A sky that cannot be found is replaced with TF2's default one, as TF2 does, instead of none.
 - **Cheat settings work in a demo whose server allowed them (B1071).** TF2 turns `sv_cheats` on with such a demo, so a key bound to `cl_drawhud 0`, for example, works in it without more. The viewer waited for your own `sv_cheats 1`.
+- **The Bison, Pomson, Cow Mangler, Manmelter and Phlogistinator spark in the recorder's hands (B1073).** TF2 gives these to the player's own weapon now and then, and the Manmelter a hum each time it is ready again. When exactly a spark came is not in a demo, so it comes about as often, not at the same moment. Compared with TF2 on the Manmelter, the Phlogistinator and the Cow Mangler.
+- **Other players' flamethrowers burn green on Halloween (B1033).** A flamethrower with the Halloween spell looked like any other unless it was the recorder's own. Compared with TF2 in a recording made for it.
+- **Water that is a moving part of the map counts as water (B1033).** A flame goes out in it, a bullet splashes, a rocket leaves bubbles and the recorder swims. The viewer knew only the water built into the map. The flame was compared with TF2 at a pool of `koth_toxic`: it ends at the same place, but TF2's fades softly there and ours is cut off. The rest is tested, not seen.
 - **The dust a hit throws up has the ground's color (B1030).** A bullet or a bat on a floor in the shade made a white puff; it is now about as dark as the floor, as in TF2. Checked beside TF2's own film of one hit, where TF2's dust shows even a little less.
 - **A recorder's taunt is seen from outside, as in TF2 (B1042).** In a demo a player recorded, the view now slides out behind him while he taunts, is stunned, has lost the round or is under one of the Halloween spells, and shows his body, weapon and hats, where you used to stay inside his head. Compared with TF2's own film of one soldier's taunt on `ctf_2fort`; the stun, the lost round, the high five and the Halloween spells follow TF2's published source and were not seen beside it. `tf_taunt_first_person 1`, TF2's own setting, keeps you in his eyes.
 - **Every frame of a movie lasts exactly as long as TF2's (B1042).** A frame could be a hair short, so something timed to the first frame of an animation, such as a taunt hiding the weapon, came one picture late. This holds for `host_framerate` too.
@@ -1425,7 +1428,12 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 - **Sound, open:**
   after a jump, the map's hums take the echo of the room you land in, where playing there keeps that of the room they began in; in the recorder's own eyes this is right (B1051);
   a few parts of TF2's room echo that none of its own files use are missing, so a custom `dsp_presets.txt` that does can sound different (B1052);
+  two sounds of the same moment, a shot's two layers for example, can start 12 to 150 thousandths of a second apart, since sound is prepared on its own thread; `snd_mix_async 0` avoids it (D304);
+  a player who is already speaking as a movie starts is about 0.05 seconds late in it until he stops (B1058);
+  unplug the sound device and the viewer stays silent until you open it again, as in every version (B1057);
   `snd_soundmixer` typed or bound while a demo plays does nothing (B1022).
+- **A new window size while paused (beta.75), open:** half a second after the size stops changing, the viewer works out what the HUD showed. Late in a full match that takes
+  a few seconds, during which the picture stands and play does not start (B1060).
 - **Jumps and playback (beta.72), open:**
   a first jump into a part of the demo the viewer has not read yet freezes the last frame until it has read it, as TF2's does (D292); on `z1800` that is up to 30 to 34 seconds at the start of a 57,551-tick match, and TF2's own skip is faster (docs/measurements/2026-12-22-d292-jump-ahead.md);
   how much memory a very large demo needs, such as the 1.3 GB and 2 GB specimens, has not been measured on the new player;
@@ -1535,8 +1543,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   missing option is unmeasured (docs/RISKS.md B701 to B705). `cl_detaildist` is 1200, TF2's own default; the owner's capture config uses 8592
   (docs/measurements/2026-10-27-defaults-vs-max-quality.md).
 - **Demo voice is mostly ported** (B549): as of beta.66 the viewer lowers other sounds while someone speaks, lists
-  speakers on the HUD, draws the speaking label and reads `cl_voice_filter`. The output device resamples where the
-  game does it itself, and after a seek voice resumes at the next packet. The speaking label draws after the viewmodels' translucent
+  speakers on the HUD, draws the speaking label and reads `cl_voice_filter`. After a seek voice resumes at the next packet. The speaking label draws after the viewmodels' translucent
   parts where the game draws it before (docs/RISKS.md, B549).
 - **Some HUD materials' texture transforms, addressing modes and `$vertexcolor` are not read** (B553); the half-texel
   sampling offset is.

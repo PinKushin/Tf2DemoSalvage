@@ -2252,7 +2252,15 @@ public sealed class BspLeafTree
     /// one that surrounds everything — and that leaf carries no light, which is the right answer
     /// for something outside the world rather than an error.
     /// </remarks>
-    public int LeafAt(float x, float y, float z)
+    public int LeafAt(float x, float y, float z) => LeafUnder(0, x, y, z);
+
+    /// <summary><see cref="LeafAt"/> under a model's own head node, the point in the model's frame.</summary>
+    /// <param name="headNode">`dmodel_t::headnode`: a node, or a leaf as −1 − leaf.</param>
+    /// <param name="x">Position.</param>
+    /// <param name="y">Position.</param>
+    /// <param name="z">Position.</param>
+    /// <returns>The leaf index, or −1 when there is none.</returns>
+    public int LeafUnder(int headNode, float x, float y, float z)
     {
         if (IsEmpty)
         {
@@ -2262,7 +2270,7 @@ public sealed class BspLeafTree
         ReadOnlySpan<byte> nodes = _nodes.Span;
         ReadOnlySpan<byte> planes = _planes.Span;
 
-        int node = 0;
+        int node = headNode;
 
         // Bounded by the node count as well as by the sign: a malformed tree can otherwise loop
         // for ever, and a viewer that hangs on one map is worse than one that draws it unlit.

@@ -1261,12 +1261,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                     }
                     else if (UnderWater && _className is "CTFFlareGun" or "CTFFlareGun_Revenge")
                     {
-                        // `CTFFlareGun::PrimaryAttack` under water (`tf_weapon_flaregun.cpp:115-142`) sounds a denial once a second;
-                        // the Manmelter's asks `CanAttack` before it (`:480-483`).
-                        if (_now > _unpredicted.LastDenySoundTime && (_className == "CTFFlareGun" || CanAttack()))
+                        // `CTFFlareGun::PrimaryAttack` under water (`tf_weapon_flaregun.cpp:115-142`) sounds a denial once a second and
+                        // clears `m_bReadyToFire`; the Manmelter's asks `CanAttack` before it (`:480-483`).
+                        if (_className == "CTFFlareGun" || CanAttack())
                         {
-                            WeaponSound("special2");
-                            _unpredicted = _unpredicted with { LastDenySoundTime = _now + 1f };
+                            if (_now > _unpredicted.LastDenySoundTime)
+                            {
+                                WeaponSound("special2");
+                                _unpredicted = _unpredicted with { LastDenySoundTime = _now + 1f };
+                            }
+
+                            _weapon.Sparks?.AttackedUnderWater();
                         }
                     }
                     else if (UnderWater && Jars.Contains(_className))

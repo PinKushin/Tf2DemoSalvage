@@ -102,6 +102,28 @@ public sealed partial class ClientShotsPlayerConformanceTests
         return DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts;
     }
 
+    /// <summary>What a shot along x into a man at 300 left in another map, <paramref name="add"/> having put its brushes on the client's list.</summary>
+    internal static IReadOnlyList<ShotImpact> FiredIn(MapLevel level, Action<ClientEntityList> add)
+    {
+        ShotWorld world = new(level, Tracing, []);
+        StubAppearance appearance = new();
+        bool added = false;
+        DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo([Standing(Shooter, 0f, Red), Standing(Scout, 300f, Blue), Scouts], [], [], [], Shot(100)),
+            eachFrame: played =>
+            {
+                // After the first packet, which puts whatever it does not name out of sight.
+                if (!added && played is { Frame: not null, Entities: { } list })
+                {
+                    added = true;
+                    add(list);
+                }
+            },
+            list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
+
+        return DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts;
+    }
+
     /// <summary>
     /// The recorder's own shot (B945) through the same `FX_FireBullets` as anyone's: stopped by the man's hitbox, on the
     /// host's tick, and numbered after the shot the wire carried. Predicted again it leaves nothing, but its bullet still

@@ -37,8 +37,8 @@ namespace Tf2DemoSalvage.Scene;
 ///
 /// **What is NOT evaluated here, stated rather than hidden:**
 ///
-/// - **`bIsWater`** is `UTIL_PointContents( vecOrigin ) &amp; CONTENTS_WATER`, and this project does not evaluate BSP
-///   contents at a point. The caller passes `false`, so a blast in water takes the air or wall effect.
+/// - **`bIsWater`** is `UTIL_PointContents( vecOrigin ) &amp; CONTENTS_WATER`, which <see cref="BrushWater"/>
+///   can answer and nobody asks here yet (B1074). The caller passes `false`, so a blast in water takes the air or wall effect.
 /// - **`GameRules()->TranslateEffectForVisionFilter( "particles", pszEffect )`**, which `TFExplosionCallback`
 ///   applies last. Unread.
 ///
@@ -88,7 +88,7 @@ public sealed class ExplosionEffects
     /// <summary>The particle system a blast draws.</summary>
     /// <param name="blast">The explosion.</param>
     /// <param name="struckPlayer">`bIsPlayer` — whether the entity it names is a player.</param>
-    /// <param name="inWater">`bIsWater`. See the type's remarks: nothing computes this yet.</param>
+    /// <param name="inWater">`bIsWater`. See the type's remarks: nothing asks for it yet (B1074).</param>
     /// <param name="customParticleName">
     /// `GetParticleSystemNameFromIndex`, or null when the `ParticleEffectNames` table is not to hand. Measured on
     /// `demostf-cp_process_f12`: **not one** of its 2,786 explosions sets `m_iCustomParticleIndex`, so this is the
