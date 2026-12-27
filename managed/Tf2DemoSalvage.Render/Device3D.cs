@@ -2940,6 +2940,10 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 // culled has no leaves to interleave by and draws it all here.
                 TranslucentLeafRuns? worldLeaves = view.Culling is not null ? view.TranslucentLeaves : null;
 
+                // "So immediately after opaques are done is the best time to snap off the depth buffer to a texture" (`viewrender.cpp:4511-4529`,
+                // B1081): what the main view's particles fade against, its view model's too, until the frame ends. No other view has any.
+                TakeSceneDepth(view.WorldCamera?.Matrix);
+
                 if (worldLeaves is null)
                 {
                     _world.DrawTranslucentWorld(_context);
@@ -3134,6 +3138,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
                 Passed(profile, RenderPass.PlayerSprites);
                 DrawViewmodels(viewmodels, viewmodelCamera);
+                _sceneBehind = default;
                 Passed(profile, RenderPass.Viewmodels);
 
                 // **`DrawUnderwaterOverlay`, right after the viewmodels** (viewrender.cpp:2160-2162, :1300-1340, B658): the
@@ -4855,6 +4860,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
 
         _particleSprites ??= DetailSpriteRenderer.Create(_device);
+        _particleSprites.SetSceneDepth(_sceneBehind);
 
         foreach ((ComPtr<ID3D11ShaderResourceView> sheet,
                   SpriteBlend blend,
@@ -4937,6 +4943,23 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     private DetailSpriteRenderer? _particleSprites;
+
+    private readonly SceneDepthCopy _sceneDepth = new();
+
+    /// <summary>What the main view's particles fade against (B1081); none before its opaques are drawn, and in every other view.</summary>
+    private SceneDepth _sceneBehind;
+
+    /// <summary>Takes the depth as the opaques left it, where the main view has a particle to fade.</summary>
+    /// <param name="camera">The camera they were drawn through, or null for none.</param>
+    private void TakeSceneDepth(float[]? camera)
+    {
+        bool particles = _mainPlaced.Used > 0 || _mainPlaced.Singletons.Count > 0 || _mainPlaced.IgnoringDepthUsed > 0 ||
+            _mainPlaced.ViewModel.Count > 0 || _particleBatches.Count > 0;
+
+        _sceneBehind = particles && camera is not null
+            ? SceneDepth.Of(_sceneDepth.Take(_device, _context, _depthBuffer), camera)
+            : default;
+    }
 
     /// <summary>
     /// Draws the sprite renderer's batch through the non-sRGB twin of whatever target the pass has bound, with its depth, and
@@ -8105,6 +8128,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _points?.Dispose();
         _worldLines?.Dispose();
         _occlusion?.Dispose();
+        _sceneDepth.Dispose();
         _profiler?.Dispose();
         _detailSprites?.Dispose();
         _reflectionDetail.Buffer?.Dispose();

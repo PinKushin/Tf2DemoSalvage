@@ -43,8 +43,14 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     /// <summary>Sixteen floats of camera, in the slot the other renderers use.</summary>
     private const int CameraConstants = 16;
 
-    /// <summary>The floats after the camera: the colour scale and `$addself`.</summary>
-    private const int SpriteConstants = 8;
+    /// <summary>The floats after the camera: the colour scale, `$addself` and the fade against the scene.</summary>
+    private const int SpriteConstants = 12;
+
+    /// <summary>`m_DestAlphaDepthRange`, but for float HDR: 192 (*disassembled*, shaderapidx9.dll `0x18001ffaf`). The shader has it too.</summary>
+    private const float DepthRange = 192f;
+
+    /// <summary>The scene's depth's slot.</summary>
+    private const uint SceneDepthSlot = 4;
 
     /// <summary>The constant buffer slot, matching <c>WorldRenderer</c>'s.</summary>
     private const uint CameraSlot = 4;
@@ -59,7 +65,10 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             row_major float4x4 viewProjection;
             float4 colourScale;     // sprite_ps2x.fxc's GAMMA_LIGHT_SCALE for a gamma-space batch, else one (B521)
             float4 adds;            // spritecard_ps2x.fxc's combo, 1 ADDSELF, 2 ADDBASETEXTURE2, and what the vertex alpha weighs in it (B1023)
+            float4 soft;            // DEPTHBLEND (B1081): the range over $depthblendscale, 0 for none; the scene's clip z over w, scale and offset
         };
+
+        Texture2D<float> sceneDepth : register(t4);
 
         Texture2D sheet : register(t0);
         SamplerState sheetSampler : register(s0);
@@ -83,6 +92,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             float4 wpos : TEXCOORD3;
             float4 second : TEXCOORD4;
             float2 adds : TEXCOORD5;
+            float4 soft : TEXCOORD6;
         };
 
         VsOut VsMain(VsIn input)
@@ -94,6 +104,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             output.next = input.next;
             output.second = input.second;
             output.adds = float2(adds.x, adds.y * input.col.a);
+            output.soft = float4(soft.xyz, output.pos.z);
 
             // Refract_vs20.fxc: "Map projected position to the refraction texture", y inverted, divided per pixel.
             output.refract = float3(
@@ -189,8 +200,31 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             return float4(result, colorModulate.a * vNormal.a);
         }
 
+        // DepthFeathering (common_ps_fxc.h:769-816), its scene depth out of the depth buffer: z over the range of 192, in the eight bits of the
+        // alpha TF2 keeps it in. "as the sprite approaches the edge of our compressed depth space, the math stops working".
+        float Feathered(VsOut input)
+        {
+            [branch]
+            if (input.soft.x <= 0.0f)
+            {
+                return 1.0f;
+            }
+
+            float stored = sceneDepth.Load(int3(input.pos.xy, 0));
+            float sceneZ = stored * input.soft.z / (stored - input.soft.y);
+            float scene = round(saturate(sceneZ / 192.0f) * 255.0f) / 255.0f;
+            float sprite = input.soft.w / 192.0f;
+
+            return saturate(max(smoothstep(0.75f, 1.0f, scene), abs(scene - sprite) * input.soft.x));
+        }
+
         float4 PsMain(VsOut input) : SV_TARGET
         {
+            // "i.argbcolor.a *= fDepthBlend" (spritecard_ps2x.fxc:147-154), which the second image's share is weighed by too.
+            float feathered = Feathered(input);
+            input.col.a *= feathered;
+            input.adds.y *= feathered;
+
             float4 first = sheet.Sample(sheetSampler, input.uv);
             float4 second = sheet.Sample(sheetSampler, input.next.xy);
 
@@ -612,7 +646,21 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             { Self: not 0f } => (1f, adds.Self * overbright),
             _ => default,
         };
+        _feather = adds.Feather;
     }
+
+    /// <summary>What the next draws fade against, or none: no view but the main one has any (`viewrender.cpp:4511-4529`, B1081).</summary>
+    /// <param name="scene">It.</param>
+    public void SetSceneDepth(SceneDepth scene) => _scene = scene;
+
+    private SceneDepth _scene;
+    private float _feather;
+
+    /// <summary>`SetDepthFeatheringPixelShaderConstant` (shaderapidx9.dll `0x180021c50`): the range over the scale; nothing where there is no scene or no scale.</summary>
+    private (float Slope, float Scale, float Offset) Soft =>
+        _scene.View.Handle is not null && _feather > 0f ? (DepthRange / _feather, _scene.Scale, _scene.Offset) : default;
+
+    private (float Slope, float Scale, float Offset) _lastSoft;
 
     /// <summary>Which depth state this pass draws with — an entity sprite's render mode's (B391).</summary>
     /// <param name="depth">The depth state; particles and detail sprites keep the default, tested and unwritten.</param>
@@ -765,6 +813,12 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         context.VSSetConstantBuffers(CameraSlot, 1, ref _camera);
         context.PSSetShader(_pixelShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         BindTexture(device, context, 0, 0, _sheet);
+
+        if (Soft.Slope > 0f)
+        {
+            ComPtr<ID3D11ShaderResourceView> behind = _scene.View;
+            context.PSSetShaderResources(SceneDepthSlot, 1, ref behind);
+        }
 
         if (_refract is { } refract)
         {
@@ -970,7 +1024,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         // Identity, not nearness: whether the buffer already holds these very floats (`float.Equals` per element, which
         // calls +0 and −0 the same — the same matrix to the GPU).
         if (!created &&
-            BitConverter.SingleToInt32Bits(_colourScale) == BitConverter.SingleToInt32Bits(_lastScale) && _adds == _lastAdds &&
+            BitConverter.SingleToInt32Bits(_colourScale) == BitConverter.SingleToInt32Bits(_lastScale) && _adds == _lastAdds && Soft == _lastSoft &&
             viewProjection.AsSpan().SequenceEqual(_lastCamera))
         {
             return;
@@ -985,8 +1039,10 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             Unsafe.CopyBlock(mapped.PData, first, CameraConstants * sizeof(float));
         }
 
-        // `colourScale`, after the matrix: rgb the scale, alpha untouched. Then `adds`.
-        Span<float> scale = [_colourScale, _colourScale, _colourScale, 1f, _adds.Combo, _adds.Weight, 0f, 0f];
+        // `colourScale`, after the matrix: rgb the scale, alpha untouched. Then `adds` and `soft`.
+        (float Slope, float Scale, float Offset) soft = Soft;
+        Span<float> scale =
+            [_colourScale, _colourScale, _colourScale, 1f, _adds.Combo, _adds.Weight, 0f, 0f, soft.Slope, soft.Scale, soft.Offset, 0f];
 
         fixed (float* first = scale)
         {
@@ -999,5 +1055,6 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         viewProjection.AsSpan().CopyTo(_lastCamera);
         _lastScale = _colourScale;
         _lastAdds = _adds;
+        _lastSoft = soft;
     }
 }

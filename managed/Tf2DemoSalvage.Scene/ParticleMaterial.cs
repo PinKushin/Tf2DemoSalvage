@@ -278,6 +278,15 @@ public readonly record struct ParticleMaterial(
 /// </param>
 public readonly record struct SpriteAdds(float Self, float Second = 0f)
 {
+    /// <summary>`INIT_FLOAT_PARM( DEPTHBLENDSCALE, 50.0 )` (`spritecard.cpp:109`).</summary>
+    private const float DepthBlendScale = 50f;
+
+    /// <summary>
+    /// How far from what is behind it a card is whole again, in units: <c>$depthblendscale</c> where <c>$depthblend</c> is on, as it is for a
+    /// <c>SpriteCard</c> that does not state it (`spritecard.cpp:36-60`, `:115-118`); 0 for a hard edge (B1081).
+    /// </summary>
+    public float Feather { get; init; }
+
     /// <summary>What a material states.</summary>
     /// <param name="vmt">The material, or null when it did not resolve.</param>
     /// <returns>Its weights.</returns>
@@ -285,7 +294,20 @@ public readonly record struct SpriteAdds(float Self, float Second = 0f)
     {
         return vmt is not null && ParticleMaterial.TintIsGammaOf(vmt.Shader)
             ? new SpriteAdds(Stated(vmt.Value("$addself")), Stated(vmt.Value("$addbasetexture2")))
+            {
+                Feather = FeatherOf(vmt.Value("$depthblend"), vmt.Value("$depthblendscale")),
+            }
             : default;
+
+        static float FeatherOf(string? on, string? scale)
+        {
+            if (on is not null && (int)Stated(on) == 0)
+            {
+                return 0f;
+            }
+
+            return scale is null ? DepthBlendScale : Stated(scale);
+        }
 
         static float Stated(string? text) =>
             float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float weight)

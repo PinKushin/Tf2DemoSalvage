@@ -733,6 +733,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     }
 
     private DetailSpriteRenderer? _sprites;
+    private readonly SceneDepthCopy _sceneDepth = new();
     private ComPtr<ID3D11ShaderResourceView> _spriteSheet;
     private ComPtr<ID3D11ShaderResourceView> _refractNormal;
     private ComPtr<ID3D11ShaderResourceView> _refractTint;
@@ -787,6 +788,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             : default;
         _sprites.SetCableBump(_cableBump);
 
+        // What was drawn before this batch is what it fades against (B1081).
+        _sprites.SetSceneDepth(batch.Material.Adds.Feather > 0f ? SceneDepth.Of(_sceneDepth.Take(_device, _context, _depthTexture), camera) : default);
         _sprites.SetBlend(batch.Material.Blend, batch.Material.Adds, batch.Material.Overbright);
         _sprites.SetDepth(batch.Material.Depth);
 
@@ -1564,6 +1567,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         _detail?.Dispose();
         _detailSheet.Dispose();
         _sprites?.Dispose();
+        _sceneDepth.Dispose();
         _spriteSheet.Dispose();
         _refractNormal.Dispose();
         _refractTint.Dispose();
