@@ -105,7 +105,8 @@ Without a config, the defaults apply. A bind in your config replaces the default
 |---|---|
 | `SPACE` | `+jump`: switch camera mode |
 | `MOUSE1`, `MOUSE2` | `+attack`, `+attack2`: next and previous player |
-| `CTRL+e`, `CTRL+b` | `firstperson`, `thirdperson` |
+| `CTRL+e`, `CTRL+b` | `firstperson`, `thirdperson` (`spec_mode 4` and `spec_mode 5` do the same) |
+| `CTRL+g` | `spec_mode 7`: the free camera |
 | `CTRL+r` | `resetcamera` |
 | `w`, `s`, `a`, `d` | `+forward`, `+back`, `+moveleft`, `+moveright` |
 | `'`, `/` | `+moveup`, `+movedown` |

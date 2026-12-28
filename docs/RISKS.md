@@ -46569,7 +46569,14 @@ handles them client-side); the viewer's cycles and switches (B844 reviews 2 and 
 alias or compound bind that runs `+attack`, `+attack2` or `+jump` moved the camera on every demo before B844 and now only
 sets the button, as TF2's does; **decided by the owner: TF2's way (D266)**. *Not fixed* (the rest of this entry).
 
-## B851 — `spec_mode <n>` does nothing, where TF2 sets that observer mode (2026-11-25) — OPEN
+## B851 — `spec_mode <n>` does nothing, where TF2 sets that observer mode (2026-11-25) — FIXED 2026-12-28
+
+**Fixed**: with exactly one argument, read by `Q_atoi`, 4 is first person, 5 third person and 7 the free camera
+(`OBS_MODE_IN_EYE`, `OBS_MODE_CHASE`, `OBS_MODE_ROAMING`, `shareddefs.h:491-501`). Any other number does nothing and the log
+says so once; TF2 stores it, and `CalcView` has no case for most of them (`hltvcamera.cpp:531-544`). That covers the
+`spec_mode 21` a bind such as `bind k "+use; spec_mode"` runs. A key bound to one of the three replaces that key's default,
+and a key bound to another number keeps it. The free camera had no action of its own, so it has one now, on `CTRL+g`.
+`SetAutoDirector( false )`, which ends every `spec_mode`, is B855's. As it was filed:
 
 Found in B844 review 1 (Fable). `spec_mode` with an argument sets `mode = Q_atoi( args[1] )` rather than cycling
 (`SpectatorGUI.cpp:847-851`), when SourceTV is not PVS-locked (locked, it only swaps in eye and chase: B853); a recorded
@@ -46932,6 +46939,13 @@ Found in B844 review 6 (Fable). On SourceTV, cycling the target ends with `SetAu
 leaves `spec_autodirector` as it was (it is set only from settings and `+strafe`). *Read*, not measured. Fix shape: the
 cycle and the mode switch turn the director off on a SourceTV demo, then a test of `spec_autodirector` after each. *Not
 fixed*.
+
+Read for B851 (2026-12-28), and why it was not done there: a set of `spec_autodirector` while a demo plays reaches the
+settings and not the camera, which takes it once at the start (`ViewerPresenter.ApplyTheConfiguredSettings`), so `+strafe`
+turns nothing on that can be seen either. Wired through, the first press of SPACE or a mouse button on a SourceTV demo
+would put the third-person camera at the recording's own zero angles for the rest of the demo, looking along world +X
+while the player turns under it (B535: that is TF2's camera with the director off), where today it follows the player's
+yaw. TF2's way, and a change everyone who watches a SourceTV demo sees.
 
 ## B853 — `spec_next`, `spec_prev` and `spec_mode` ignore SourceTV's PVS lock (2026-11-25) — OPEN
 

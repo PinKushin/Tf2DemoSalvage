@@ -194,6 +194,10 @@ public sealed partial class ViewerSession
                 _ = _camera.EnterThirdPerson();
                 break;
 
+            case ViewerAction.FreeView:
+                _ = _camera.EnterFreeCamera();
+                break;
+
             case ViewerAction.ResetSpeed:
                 _transport.ResetSpeed();
                 break;
@@ -370,6 +374,11 @@ public sealed partial class ViewerSession
         if (Chord(ViewerAction.ThirdPersonView))
         {
             return !press || _camera.EnterThirdPerson();
+        }
+
+        if (Chord(ViewerAction.FreeView))
+        {
+            return !press || _camera.EnterFreeCamera();
         }
 
         // **The first binding added through B214's mechanism rather than as a literal** (B216). It

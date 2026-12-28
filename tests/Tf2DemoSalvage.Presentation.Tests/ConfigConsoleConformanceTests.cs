@@ -2936,12 +2936,55 @@ public sealed class ConfigConsoleConformanceTests
     }
 
     /// <remarks>
-    /// **A key with no default bound to `spec_mode 5` does nothing and is not taken** (B844 review 15, Sonnet): the mode
-    /// TF2 would set is not implemented here (B851), so the key answers false as any command this viewer does not implement
-    /// does, and raises nothing. A clause after it still runs.
+    /// **`spec_mode` with a number sets that mode** (B851, `SpectatorGUI.cpp:847-851`; `OBS_MODE_IN_EYE` 4, `OBS_MODE_CHASE` 5, `OBS_MODE_ROAMING` 7,
+    /// `shareddefs.h:491-501`), read by `Q_atoi`, so what follows the digits is nothing.
     /// </remarks>
-    [TestCase("spec_mode 5", false, 0)]
-    [TestCase("spec_mode 5; spec_next", true, 1)]
+    [TestCase("spec_mode 4", ViewerAction.FirstPersonView)]
+    [TestCase("SPEC_MODE 5", ViewerAction.ThirdPersonView)]
+    [TestCase("spec_mode 7", ViewerAction.FreeView)]
+    [TestCase("spec_mode 5x", ViewerAction.ThirdPersonView)]
+    [TestCase("spec_mode 7 1", ViewerAction.SwitchCameraMode)]
+    public void KeyDown_AKeyBoundToSpecModeWithAMode_AsksForThatView(string command, ViewerAction expected)
+    {
+        ConfigConsole console = new() { Spectating = static () => true };
+        List<ViewerAction> raised = [];
+        console.Triggered += (_, e) => raised.Add(e.Action);
+        console.Load($"unbindall\nbind k \"{command}\"");
+
+        console.KeyDown("k").ShouldBeTrue();
+
+        raised.ShouldBe([expected]);
+
+        // The settings screen and the unbound report say the same as the press.
+        console.Unbound().Contains(expected).ShouldBeFalse();
+    }
+
+    /// <summary>A mode without a camera here does nothing and says so once, however often its key is pressed (B851).</summary>
+    [Test]
+    public void KeyDown_AKeyBoundToSpecModeWithAModeWithoutACamera_SaysSoOnce()
+    {
+        RecordingLogger log = new();
+        ConfigConsole console = new() { Spectating = static () => true, Log = log };
+        console.Load("bind k \"spec_mode 3\"\nbind j \"spec_mode 6\"\nbind l \"spec_mode 4\"");
+
+        console.KeyDown("l");
+        log.Count("no such view").ShouldBe(0, "the control: 4 is one");
+
+        console.KeyDown("k");
+        console.KeyUp("k");
+        console.KeyDown("k");
+        console.KeyDown("j");
+
+        log.Count("no such view").ShouldBe(1);
+    }
+
+    /// <remarks>
+    /// **A key with no default bound to a `spec_mode` without a camera here does nothing and is not taken** (B844 review 15,
+    /// Sonnet; B851), so the key answers false as any command this viewer does not implement does, and raises nothing. A clause
+    /// after it still runs.
+    /// </remarks>
+    [TestCase("spec_mode 3", false, 0)]
+    [TestCase("spec_mode 6; spec_next", true, 1)]
     public void KeyDown_AKeyWithNoDefaultBoundToSpecModeWithAnArgument_IsNotTakenAndRaisesNothing(string bind, bool taken, int raisedCount)
     {
         ConfigConsole console = new() { Spectating = static () => true };
@@ -2990,9 +3033,8 @@ public sealed class ConfigConsoleConformanceTests
     }
 
     /// <remarks>
-    /// **A key bound to `spec_mode 5` keeps its default** (B844 review 10, Sonnet): `spec_mode` with one argument sets a mode
-    /// this viewer does not implement (B851), so the bind does nothing here and SPACE's `+jump` still switches the camera,
-    /// as before B844, rather than SPACE falling silent.
+    /// **A key bound to a mode without a camera here keeps its default** (B844 review 10, Sonnet; B851): `spec_mode 3`, a fixed
+    /// camera, does nothing, so SPACE's `+jump` still switches the camera rather than SPACE falling silent.
     /// </remarks>
     [Test]
     public void KeyDown_AKeyWithADefaultBoundToSpecModeWithAnArgument_RunsItsDefault()
@@ -3001,7 +3043,7 @@ public sealed class ConfigConsoleConformanceTests
         console.Spectating = static () => true;
         List<ViewerAction> raised = [];
         console.Triggered += (_, e) => raised.Add(e.Action);
-        console.Load("bind SPACE \"spec_mode 5\"");
+        console.Load("bind SPACE \"spec_mode 3\"");
 
         console.KeyDown("SPACE");
 
@@ -3012,8 +3054,8 @@ public sealed class ConfigConsoleConformanceTests
     }
 
     /// <remarks>
-    /// **The claim counts only what a bind fires** (B844 review 3, Fable, Sonnet): `spec_mode 5` sets a mode this viewer
-    /// does not implement, so it does not claim the camera switch and SPACE keeps its `+jump` default after `unbindall`; an
+    /// **The claim counts only what a bind fires** (B844 review 3, Fable, Sonnet): `spec_mode 3` sets a mode this viewer
+    /// has no camera for, so it does not claim the camera switch and SPACE keeps its `+jump` default after `unbindall`; an
     /// alias that runs `+attack` only sets the button, so MOUSE1 keeps cycling, which the press shows. The settings screen
     /// naming MOUSE1 says only that the alias's key was not credited (B858; review 14, Sonnet).
     /// </remarks>
@@ -3024,7 +3066,7 @@ public sealed class ConfigConsoleConformanceTests
         console.Spectating = static () => true;
         List<ViewerAction> raised = [];
         console.Triggered += (_, e) => raised.Add(e.Action);
-        console.Load("unbindall\nbind k \"spec_mode 5\"\nalias +m2 +attack\nalias -m2 -attack\nbind MOUSE2 +m2");
+        console.Load("unbindall\nbind k \"spec_mode 3\"\nalias +m2 +attack\nalias -m2 -attack\nbind MOUSE2 +m2");
 
         console.KeyDown("SPACE");
         console.KeyDown("MOUSE1");
@@ -3273,10 +3315,11 @@ public sealed class ConfigConsoleConformanceTests
 
     /// <remarks>
     /// **A spectator command bound to a key with a default replaces the default** (B844 review 1, Fable, Sonnet): MOUSE1's
-    /// default is `+attack`, and `bind MOUSE1 spec_prev` must cycle backwards. `spec_mode 5` keeps the default instead:
+    /// default is `+attack`, and `bind MOUSE1 spec_prev` must cycle backwards. `spec_mode 3` keeps the default instead:
     /// `KeyDown_AKeyWithADefaultBoundToSpecModeWithAnArgument_RunsItsDefault` (review 11, Fable).
     /// </remarks>
     [TestCase("spec_prev", new[] { ViewerAction.CycleTargetReverse })]
+    [TestCase("spec_mode 5", new[] { ViewerAction.ThirdPersonView })]
     public void KeyDown_AKeyWithADefaultBoundToASpectatorCommand_RunsTheCommand(string command, ViewerAction[] expected)
     {
         ConfigConsole console = ConfigConsole.WithDefaults();
@@ -3332,6 +3375,8 @@ public sealed class ConfigConsoleConformanceTests
     [TestCase("wait; spec_next", 1)]
     [TestCase("wait; spec_prev", 1)]
     [TestCase("wait; spec_mode", 1)]
+    [TestCase("spec_mode 7", 0)]
+    [TestCase("wait; spec_mode 7", 1)]
     public void Execute_AConfigsSpectatorCommand_ActsOnlyWhenAWaitPutItOff(string config, int expected)
     {
         ConfigConsole console = new();

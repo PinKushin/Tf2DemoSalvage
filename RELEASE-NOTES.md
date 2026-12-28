@@ -34,6 +34,7 @@
 - **Pull out your headphones and the sound goes on (B1057).** The viewer fell silent until it was opened again. It now follows Windows' default output within about two seconds. Tested without a real device so far.
 - **Small sound faults (B1022, B1058, B783, B795, B798, B799, B802).** `snd_soundmixer` works while a demo plays. A player who is speaking as a movie starts is in time in it. A far bullet, or one that hits a player it leaves no mark on, no longer uses up sounds or bounces where TF2's does not, a sniper's shot without the scope makes no flesh sound on a RED player, as in TF2, and a bullet goes through a grate before it sounds. These follow TF2's source and were not compared by ear.
 - **Hats fall off the dead (B1008).** A hat, a mask or a Chargin' Targe that TF2 throws from a dying player was gone the moment he died. It now flies off, falls, lies there for 15 seconds and fades, as in TF2, also from a player who is blown up. Compared with TF2's film of two deaths: it starts in the same place and has the same color, and the one that was filmed to its end went at the same time to about a fifth of a second. A hat only Pyrovision shows falls for everyone here. A player backstabbed into gold no longer plays a death animation first, and one backstabbed into ice always does, as TF2's source has it; neither was compared by eye. Which way it flies TF2 rolls anew each time it plays a demo, so that cannot be the same; in the viewer it is the same each time.
+- **`spec_mode` with a number picks a view (B851).** `spec_mode 4` is first person, `spec_mode 5` third person and `spec_mode 7` the free camera, as in TF2, on a key or in a config. Any other number does nothing, and the log says so once. The free camera has a key of its own now, `CTRL+g`.
 
 ## Changes in 0.1.0-beta.75
 
@@ -1480,7 +1481,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   a few models that change with the moment are not chosen as TF2 chooses, because a demo does not hold what TF2 asks (B882);
   an old demo on a map TF2 has changed since without renaming it is drawn on the version you have installed when the recorded one cannot be found; of the 120 map versions this project's demos recorded, it holds 45 only in another version and has not searched for them yet; the status bar says so, and doors and players can then look wrong (B894, B1018);
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
-  `spec_mode <n>` does nothing, where TF2 sets that observer mode (B851).
+  on a SourceTV demo, switching the camera or the player leaves the auto-director on, where TF2 turns it off (B855).
 - **Effects, hats and corpses (beta.72), open:**
   a map's snow and its `env_steam` are not drawn (B990), nor text a map hangs in the world, `point_worldtext` (B1201);
   a taunt's kart throws its dust over its own rim, where TF2's stays clean (B1206), and a parachute over a Halloween kart is missing (B1097);
