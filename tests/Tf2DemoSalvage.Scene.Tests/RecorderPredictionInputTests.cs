@@ -405,6 +405,48 @@ public sealed class RecorderPredictionInputTests
         recorder.PlayerNetworked.Jumping.ShouldBe(after);
     }
 
+    /// <summary>
+    /// The mover's eye height is the server's in every state it stands in, so an acknowledgement finds no error in it (B1106) and only the new
+    /// command runs: a player of another scale, and one in the match summary, among them. One that was never sent stays unsent.
+    /// </summary>
+    [TestCase(1f, false, 65f)]
+    [TestCase(2f, false, 130f)]
+    [TestCase(1f, true, 0f)]
+    [TestCase(1f, false, null)]
+    public void RunPrediction_HisEyeHeight_AgreesWithTheServers(float scale, bool summary, float? sent)
+    {
+        CommandBuffer input = new();
+        input.ReadPacket(100, 5);
+        input.ReadUserCmd(Command(101, 6));
+        input.ReadUserCmd(Command(102, 7));
+        ClientEntityList list = WithRecorder(
+            new(_ => false) { Input = input, ClientPredicts = true, GameRules = new GameRulesState(4, 0, false, Exists: true, ShowMatchSummary: summary) },
+            flags: 1);
+        ClientEntity recorder = list.Get(Recorder.EntityIndex)!;
+        recorder.NetworkOrigin[2] = 0.03125f;
+        recorder.ModelScale = scale;
+        recorder.ViewOffsetZ = sent;
+        recorder.Predictable = true;
+        List<int?> ran = [];
+        list.CommandSimulation = (_, command, _) => ran.Add(command.Sequence);
+        RecorderPrediction prediction = Prediction(level: Floor());
+        list.PostNetworkDataReceived(5, (0f, 0f, 0.03125f), (0f, 0f, 0f), 100);
+        list.RunPrediction(() => prediction.FrameThrough(102, input, list));
+        ran.ShouldBe([6, 7]);
+        recorder.ViewOffsetZ.ShouldBe(sent);
+
+        // The server's answer to 6: he stood still, and his eyes are where they were.
+        ran.Clear();
+        recorder.ViewOffsetZ = sent;
+        input.ReadPacket(101, 6);
+        input.ReadUserCmd(Command(103, 8));
+        list.PostNetworkDataReceived(6, (0f, 0f, 0.03125f), (0f, 0f, 0f), 101);
+        list.RunPrediction(() => prediction.FrameThrough(103, input, list));
+
+        ran.ShouldBe([8]);
+        recorder.ViewOffsetZ.ShouldBe(sent);
+    }
+
     /// <summary>A floor: everything below z = 0 is solid.</summary>
     private static MapLevel Floor() => new(
         null, null, null, new Dictionary<int, string>(), TfGameMovementConformanceTests.HalfSpace(0f, 0f, 1f, 0f), null, null,

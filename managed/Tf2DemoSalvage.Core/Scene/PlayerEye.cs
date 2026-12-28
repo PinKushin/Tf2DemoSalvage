@@ -63,7 +63,7 @@ public static class PlayerEye
         System.ArgumentNullException.ThrowIfNull(player);
 
         const int ducking = 1 << 1;
-        float height = player.ViewOffsetZ ?? ((player.Flags & ducking) != 0 ? Ducking(player.PlayerClass) : Standing(player.PlayerClass));
+        float height = player.ShownEyeHeight ?? ((player.Flags & ducking) != 0 ? Ducking(player.PlayerClass) : Standing(player.PlayerClass));
 
         return new System.Numerics.Vector3(player.Origin[0], player.Origin[1], player.Origin[2] + height);
     }

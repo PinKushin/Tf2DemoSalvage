@@ -98,6 +98,15 @@ public sealed class ViewmodelViewConformanceTests
         new ViewmodelBob().Add(eye).ShouldBe(eye);
     }
 
+    /// <remarks>`vieweffects->ApplyShake( vmorigin, vmangles, 0.1 )` (`baseviewmodel_shared.cpp:413-414`, B1106): a tenth of the shake, its angle on the roll.</remarks>
+    [Test]
+    public void Shaken_ByAShake_MovesByATenthOfIt()
+    {
+        ViewmodelPlacement placed = new ViewmodelPlacement(100f, 200f, 300f, 1f, 2f, 3f).Shaken((new System.Numerics.Vector3(10f, -20f, 5f), 4f));
+
+        placed.ShouldBe(new ViewmodelPlacement(101f, 198f, 300.5f, 1f, 2f, 3.4f));
+    }
+
     /// <remarks>
     /// `UTIL_StringToVector` over the item's `min_viewmodel_offset` — the stock rocket launcher's is `"10 -3 -10"` —
     /// laid along the eye's forward, right and up. Looking along +X that is 10 forward, 3 to the LEFT (right is −Y)

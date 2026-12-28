@@ -2243,6 +2243,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
         }
 
+        // `SetViewOffset` as he ducks (`gamemovement.cpp`), into the predicted `m_vecViewOffset` (`c_baseentity.cpp:505`).
+        // One that was never sent stays unsent: the mover had to assume it.
+        if (local.ViewOffsetZ is { } sent)
+        {
+            local.ViewOffsetZ = command.EyeHeight ?? sent;
+        }
+
         // The boost is the client's condition list's and no move's: the mover may hold it from a slot older than the packet.
         if (command.Conditions is { } conditions)
         {
@@ -3038,6 +3045,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         float? lastTimeStamp = omitLastNetworked ? null : clock.LastTimeStamp;
+        if ((flags & ClientEntity.LatchSimulationVar) != 0)
+        {
+            entity.ShowPlayerSent();
+        }
+
         foreach (VarMapEntry entry in entity.Vars)
         {
             if ((entry.Type & flags) != 0

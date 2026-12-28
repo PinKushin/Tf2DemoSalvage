@@ -129,6 +129,11 @@ public static class EngineConVars
         new("sv_maxvelocity", "3500", Replicated: true, Cheat: false),
         new("sv_stepsize", "18", Replicated: true, Cheat: false),
 
+        // **What CalcPlayerView reads** (B1106): movevars_shared.cpp:81-82 and baseplayer_shared.cpp:1440.
+        new("sv_rollangle", "0", Replicated: true, Cheat: false),
+        new("sv_rollspeed", "200", Replicated: true, Cheat: false),
+        new("smoothstairs", "1", Replicated: true, Cheat: false),
+
         // CTFGameMovement::DuckOverrides' gate on the duck timer and the one-duck-per-air rule (tf_gamemovement.cpp:49, :3190).
         new("tf_clamp_airducks", "1", Replicated: true, Cheat: false),
 

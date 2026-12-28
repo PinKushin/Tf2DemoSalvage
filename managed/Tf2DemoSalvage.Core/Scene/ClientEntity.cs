@@ -614,10 +614,33 @@ public sealed class ClientEntity
     /// <summary>A player's `EyeAngles().y`, which a knife asks which way its victim faces (B947).</summary>
     public float EyeYaw => EyeAngles[1];
 
+    /// <summary>
+    /// `m_vecViewOffset[2]` and `m_Local.m_vecPunchAngle` as a frame shows them, interpolated (B1106). TF2 has one member for both this and
+    /// what was received or predicted, which <see cref="PlayerNetworked"/> is here: prediction and the shots read that one unblended.
+    /// </summary>
+    internal float[] ShownViewOffset { get; } = new float[1];
+
+    /// <summary>`GetViewOffset().z` as anything outside prediction reads it; null when his was never sent, as nobody else's is.</summary>
+    public float? ShownEyeHeight => ViewOffsetZ is null ? null : ShownViewOffset[0];
+
+    /// <inheritdoc cref="ShownViewOffset"/>
+    internal float[] ShownPunch { get; } = new float[3];
+
+    /// <summary>A packet, a restore or a command wrote the two: what is shown is that until it is interpolated.</summary>
+    internal void ShowPlayerSent()
+    {
+        ShownViewOffset[0] = _player.ViewOffsetZ ?? 0f;
+        (ShownPunch[0], ShownPunch[1], ShownPunch[2]) = (_player.PunchAngle.X, _player.PunchAngle.Y, _player.PunchAngle.Z);
+    }
+
     /// <summary>`C_TFPlayer`'s constructor half of the var map: `m_iv_angEyeAngles` (`c_tf_player.cpp:3874`).</summary>
     internal void AddPlayerVars()
     {
         AddVar(new InterpolatedVar(3) { Angles = true }, EyeAngles, LatchSimulationVar);
+
+        // `C_BasePlayer`'s (`c_baseplayer.cpp:420-422`). *Not kept:* `m_vecPunchAngleVel`'s, which nothing reads interpolated.
+        AddVar(new InterpolatedVar(1), ShownViewOffset, LatchSimulationVar);
+        AddVar(new InterpolatedVar(3) { Angles = true }, ShownPunch, LatchSimulationVar);
 
         // `m_PlayerAnimState = CreateTFPlayerAnimState( this )` in the constructor (`c_tf_player.cpp`).
         AnimState = new PlayerAnimState();
@@ -798,7 +821,11 @@ public sealed class ClientEntity
     public int? PlayerState { get; set; }
 
     /// <summary>`m_vecViewOffset[2]`, the eye height, sent only to the player himself; null when unsent.</summary>
-    public float? ViewOffsetZ { get; set; }
+    public float? ViewOffsetZ
+    {
+        get => _player.ViewOffsetZ;
+        set => _player.ViewOffsetZ = value;
+    }
 
     /// <summary>`m_Shared.m_iMovementStunAmount`; null when unsent.</summary>
     public int? MovementStunAmount { get; set; }
@@ -1739,6 +1766,8 @@ public sealed class ClientEntity
             (Origin[0], Origin[1], Origin[2]) = from.Origin;
             (Angles[0], Angles[1], Angles[2]) = from.Angles;
         }
+
+        ShowPlayerSent();
     }
 
     /// <summary>`SaveData( i, PC_EVERYTHING )` (`StorePredictionResults`, `prediction.cpp:1646`): slot <paramref name="slot"/> now.</summary>

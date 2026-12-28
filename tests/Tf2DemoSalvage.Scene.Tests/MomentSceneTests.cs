@@ -287,12 +287,21 @@ public sealed class MomentSceneTests
         (IReadOnlyList<float[]> At, (float X, float Y, float Z)? Muzzle, bool Camera) shown = Hands(drawn: true);
         (IReadOnlyList<float[]> At, (float X, float Y, float Z)? Muzzle, bool Camera) hidden = Hands(drawn: false);
 
+        // `ApplyShake( vmorigin, vmangles, 0.1 )` (`baseviewmodel_shared.cpp:413-414`, B1106): the hands go up with a shake and the muzzle
+        // with them, twice as far for twice the shake. Not by a tenth exactly: `FormatViewModelAttachment` puts a muzzle where the world's field
+        // of view shows it.
+        float rest = shown.Muzzle.ShouldNotBeNull().Z;
+        float Raised(float shake) => Hands(drawn: true, new System.Numerics.Vector3(0f, 0f, shake)).Muzzle.ShouldNotBeNull().Z - rest;
+        float once = Raised(20f);
+        once.ShouldBeGreaterThan(0.5f);
+        Raised(40f).ShouldBe(once * 2f, 0.001f);
+
         (shown.At.Count, shown.Camera).ShouldBe((2, true), "the control: arms and weapon");
         hidden.Camera.ShouldBeFalse("no camera, no view-model pass");
         hidden.Muzzle.ShouldNotBeNull("what a beam, a flame and a tracer start at").ShouldBe(shown.Muzzle.ShouldNotBeNull());
         hidden.At.ShouldBe(shown.At);
 
-        static (IReadOnlyList<float[]> At, (float X, float Y, float Z)? Muzzle, bool Camera) Hands(bool drawn)
+        static (IReadOnlyList<float[]> At, (float X, float Y, float Z)? Muzzle, bool Camera) Hands(bool drawn, System.Numerics.Vector3 shake = default)
         {
             EntityModelSet models = new();
             MomentScene scene = SkinnedScene(models);
@@ -307,7 +316,7 @@ public sealed class MomentSceneTests
                 MainHand = new SceneViewmodel(
                     "models/weapons/c_models/c_soldier_arms.mdl", Sequence: 0, PlaybackRate: 1f, OwnerEntityIndex: 3, Slot: SceneViewmodel.MainHand),
             };
-            MomentInfo info = Info() with { FirstPerson = true, Followed = 3, EyeCamera = Eye(), DrawViewmodel = drawn };
+            MomentInfo info = Info() with { FirstPerson = true, Followed = 3, EyeCamera = Eye(), DrawViewmodel = drawn, Shake = (shake, 0f) };
 
             scene.Build([Soldier(entity: 3) with { WeaponItem = 205 }], [], info);
             scene.Pose(info);

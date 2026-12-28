@@ -127,6 +127,33 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// His eye height and his punch are blended between his commands as his origin is (`AddVar( &amp;m_vecViewOffset, … )`,
+    /// `AddVar( &amp;m_Local.m_vecPunchAngle, … )`, `c_baseplayer.cpp:420-422`; B1106): ducking from 65 by 10 a command and kicked down 2 more each,
+    /// halfway between the last two he is shown at 50 and -5. What he sent and what his next command starts from stays unblended.
+    /// </summary>
+    [Test]
+    public void InterpolateServerEntities_HisEyeHeightAndHisPunch_AreShownBetweenHisCommands()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        entity.ViewOffsetZ = 65f;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.CommandSimulation = (_, _, _) => entity.PlayerNetworked.PunchAngle += new System.Numerics.Vector3(-2f, 0f, 0f);
+        list.RunPrediction(new PredictedFrame(
+        [
+            new PredictedCommand(100, (0f, 0f, 0f), 10) { EyeHeight = 65f }, new PredictedCommand(101, (0f, 0f, 0f), 11) { EyeHeight = 55f },
+            new PredictedCommand(102, (0f, 0f, 0f), 12) { EyeHeight = 45f },
+        ]));
+        list.InterpolationFraction = 0.5f;
+
+        list.InterpolateServerEntities(new ClientFrameClock(2f, 0.1f, 2f), interpolate: true, extrapolate: true);
+
+        entity.ShownViewOffset[0].ShouldBe(50f, 0.001f);
+        entity.ShownPunch[0].ShouldBe(-5f, 0.001f);
+        (entity.ViewOffsetZ, entity.PlayerNetworked.PunchAngle.X).ShouldBe(((float?)45f, -6f));
+    }
+
+    /// <summary>
     /// Three commands at ticks 100, 101 and 102 leave x = 100, 200 and 300, and his tick base at 103. Half a tick into the
     /// frame he is sampled at 103 − 1 + 0.5 ticks, one tick behind: 101.5, halfway from 200 to 300. Collinear, evenly spaced
     /// samples make the hermite exactly linear, so 250.
@@ -432,13 +459,15 @@ public sealed class ClientEntityPredictionConformanceTests
         PunchWithin,
         PunchVelocityPastTolerance,
         PunchVelocityWithin,
+        EyeHeightPastTolerance,
+        EyeHeightWithin,
     }
 
     /// <summary>
     /// His other predicted and sent fields are compared at the acknowledgement as his origin is (`c_baseentity.cpp:4694-4709`): exact
     /// (`tf_player_shared.cpp:445-481`, `c_basecombatcharacter.cpp:192-193`, `c_baseplayer.cpp:365`), the punch within 0.125
-    /// (`c_baseplayer.cpp:333-337`). One that differs is an error, so 11 and 12 both run again and from the packet's value; with none the
-    /// prediction's own value stands and 12 alone runs. The boost is the condition list's, in no prediction table: it is no error, and no
+    /// (`c_baseplayer.cpp:333-337`) and his eye height within 0.25 (`c_baseentity.cpp:505`). One that differs is an error,
+    /// so 11 and 12 both run again and from the packet's value; with none the prediction's own value stands and 12 alone runs. The boost is the condition list's, in no prediction table: it is no error, and no
     /// slot's restore takes it away or gives it back.
     /// </summary>
     [TestCase(Changed.Nothing, 1, false)]
@@ -455,6 +484,8 @@ public sealed class ClientEntityPredictionConformanceTests
     [TestCase(Changed.PunchWithin, 1, false)]
     [TestCase(Changed.PunchVelocityPastTolerance, 2, true)]
     [TestCase(Changed.PunchVelocityWithin, 1, false)]
+    [TestCase(Changed.EyeHeightPastTolerance, 2, true)]
+    [TestCase(Changed.EyeHeightWithin, 1, false)]
     public void RunPrediction_APacketThatChangesAFieldOfHis_RunsAgainFromIt(Changed changed, int runs, bool taken)
     {
         (ClientEntityList list, _, _) = Entered(Local);
@@ -480,7 +511,8 @@ public sealed class ClientEntityPredictionConformanceTests
     private static PlayerSent Before(Changed changed)
     {
         PlayerConditions held = default(PlayerConditions).With(PlayerConditions.Aiming, set: true);
-        return new PlayerSent(1f, default, Conditions: changed is Changed.CritBoostEnded ? held.With(PlayerConditions.CritBoosted, set: true) : held);
+        return new PlayerSent(
+            1f, default, Conditions: changed is Changed.CritBoostEnded ? held.With(PlayerConditions.CritBoosted, set: true) : held, ViewOffsetZ: 65f);
     }
 
     private static PlayerSent Apply(Changed changed, PlayerSent player)
@@ -502,6 +534,8 @@ public sealed class ClientEntityPredictionConformanceTests
             Changed.PunchWithin => player with { PunchAngle = new(-0.12f, 0.12f, 0.12f) },
             Changed.PunchVelocityPastTolerance => player with { PunchVelocity = new(-0.13f, 0f, 0f) },
             Changed.PunchVelocityWithin => player with { PunchVelocity = new(0.12f, -0.12f, 0f) },
+            Changed.EyeHeightPastTolerance => player with { ViewOffsetZ = 64.7f },
+            Changed.EyeHeightWithin => player with { ViewOffsetZ = 65.25f },
             _ => player,
         };
     }

@@ -247,10 +247,10 @@ public sealed class RecorderPrediction
 
         // m_isPassingThroughEnemies is the movement object's own and is not networked; the client carries it from the
         // last CheckStuck. *Interpolated:* the restore takes what that check would conclude here — inside an enemy or not.
-        Vector3 maxs = new(24f, 24f, player.Ducked ? 62f : 82f);
+        Vector3 maxs = new Vector3(24f, 24f, player.Ducked ? 62f : 82f) * own.ModelScale;
 
         player.PassingThroughEnemies =
-            world.Trace(player.Origin, player.Origin, new Vector3(-24f, -24f, 0f), maxs, MovementWorld.MaskPlayerSolid | EnemyContents(player.Team))
+            world.Trace(player.Origin, player.Origin, new Vector3(-24f, -24f, 0f) * own.ModelScale, maxs, MovementWorld.MaskPlayerSolid | EnemyContents(player.Team))
             is { StartSolid: true, BrushEntity: > 0 and int entity } && entity <= host.MaxClients;
 
         // The movement modes' inputs (B450).
@@ -276,7 +276,11 @@ public sealed class RecorderPrediction
 
         player = player with
         {
-            ViewOffsetZ = recorder.ViewOffsetZ ?? 0f,
+            // Unsent, his class's: the shots start there, and nothing takes it for his (`ClientEntityList.Moved`).
+            ViewOffsetZ = recorder.ViewOffsetZ ??
+                ((player.Ducked ? PlayerEye.Ducking(player.PlayerClass) : PlayerEye.Standing(player.PlayerClass)) * own.ModelScale),
+            ModelScale = own.ModelScale,
+            MatchSummary = host.GameRules.ShowMatchSummary,
             WaterJumpUnknown = WaterJumping(flags, host.FlagLayout),
             StunActive = stunActive,
             StunAmount = activeStun.Amount,

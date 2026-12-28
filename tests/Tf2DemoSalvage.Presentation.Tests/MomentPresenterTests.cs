@@ -124,6 +124,19 @@ public sealed class MomentPresenterTests
         presenter.BuiltFor.ShouldNotBeNull().RoundState.ShouldBe(RespawnRoomVisibility.TeamWin, "the scene cannot derive the round; it must be asked for");
     }
 
+    /// <summary>The scene shakes the hands by what the host's view left (`baseviewmodel_shared.cpp:413-414`, B1106), so the frame carries it.</summary>
+    [Test]
+    public void Show_WithASource_HandsItsShakeToTheScene()
+    {
+        (System.Numerics.Vector3 Offset, float Angle) shake = (new(1f, -2f, 3f), 4f);
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = new StubSource { Shake = shake };
+
+        presenter.Show(tick: 123.5, View());
+
+        presenter.BuiltFor.ShouldNotBeNull().Shake.ShouldBe(shake);
+    }
+
     /// <remarks>
     /// **The frame's vision flags have to ARRIVE at the scene, not merely be asked for** (B354; B873 review 7, item 3).
     /// Asserted through the SCENE: the source's flags for the frame decide both whether the Pyroland item is drawn and
@@ -736,6 +749,9 @@ public sealed class MomentPresenterTests
         public bool SawOneBufferThroughout { get; private set; } = true;
 
         public float IntervalPerTick => Interval;
+
+        /// <summary>The shake every frame answers with (B1106).</summary>
+        public (System.Numerics.Vector3 Offset, float Angle) Shake { get; init; }
 
         /// <summary>The dormant players the source answers with (B725).</summary>
         public IReadOnlyList<SceneDormantPlayer> Dormant { get; init; } = [];

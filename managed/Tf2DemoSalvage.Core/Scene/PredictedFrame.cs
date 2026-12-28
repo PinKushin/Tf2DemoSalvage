@@ -56,8 +56,11 @@ public readonly record struct PredictedCommand(
     /// </summary>
     public bool? OnGround { get; init; }
 
-    /// <summary>`GetViewOffset().z` as its move left it, ducking included: his `Weapon_ShootPosition` is this above <see cref="Origin"/> (B945).</summary>
-    public float EyeHeight { get; init; }
+    /// <summary>
+    /// `GetViewOffset().z` as its move left it, ducking included: his `Weapon_ShootPosition` is this above <see cref="Origin"/> (B945), and
+    /// his eyes, once interpolated (B1106). Null where a test states none.
+    /// </summary>
+    public float? EyeHeight { get; init; }
 
     /// <summary>
     /// The roll its landing set the punch angle to, `m_flFallVelocity * 0.013` (`PlayerRoughLandingEffects`,

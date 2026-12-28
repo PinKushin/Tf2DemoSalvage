@@ -183,6 +183,40 @@ public sealed class TfGameMovementDuckConformanceTests
         player.ViewOffsetZ.ShouldBe(after);
     }
 
+    /// <summary>
+    /// His eyes and his hulls are times his model's scale (`shareddefs.h:88-99`, `GetClassEyeHeight`, `tf_player_shared.cpp:12748`): a soldier
+    /// twice the size stands with his eyes at 136 and ducks to 90, and letting go in the air lifts him down by twice 20.
+    /// </summary>
+    [Test]
+    public void ProcessMovement_APlayerOfAnotherScale_HasHisEyesAndHullsByIt()
+    {
+        PredictedPlayer standing = Standing() with { PlayerClass = 3, ModelScale = 2f, ViewOffsetZ = 136f };
+        Run(ref standing, Move());
+        standing.ViewOffsetZ.ShouldBe(136f);
+
+        PredictedPlayer ducking = standing with { ViewOffsetZ = 100f, Ducking = true, DuckTime = 615f };
+        Run(ref ducking, Move(InDuck), InDuck);
+        ducking.ViewOffsetZ.ShouldBe(90f);
+
+        PredictedPlayer falling = Airborne() with { PlayerClass = 3, ModelScale = 2f, ViewOffsetZ = 90f, FlDucking = true, Ducked = true };
+        PredictedPlayer own = falling with { ModelScale = 1f };
+        Run(ref falling, Move(), InDuck);
+        Run(ref own, Move(), InDuck);
+        falling.ViewOffsetZ.ShouldBe(136f);
+        (falling.Origin.Z - own.Origin.Z).ShouldBe(-20f, 0.001f);
+    }
+
+    /// <summary>In the match summary the server has put his eyes at his feet (`tf_gamerules.cpp:21261`), and they are not put back (`tf_gamemovement.cpp:3454`).</summary>
+    [Test]
+    public void ProcessMovement_InTheMatchSummary_LeavesHisEyesAtHisFeet()
+    {
+        PredictedPlayer player = Standing() with { PlayerClass = 3, ViewOffsetZ = 0f, MatchSummary = true };
+
+        Run(ref player, Move());
+
+        player.ViewOffsetZ.ShouldBe(0f);
+    }
+
     private static PredictedPlayer Airborne() =>Standing() with { Origin = new Vector3(0f, 0f, 500f), OnGround = false };
 
     private static UserCommand Move(uint buttons = 0) => Command(buttons: buttons);

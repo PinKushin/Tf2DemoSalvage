@@ -25,8 +25,10 @@ public sealed partial class DemoHost
     /// <summary>`input->CAM_Think()` (`cdll_client_int.cpp:2179`), then `SetUpViews`' `CalcView` and `OverrideView` (`view.cpp:676`, `:704`).</summary>
     private void StepCamera()
     {
+        RecorderEyes = null;
         if (_isSourceTv || Entities is not { } list)
         {
+            Shake = default;
             return;
         }
 
@@ -35,6 +37,7 @@ public sealed partial class DemoHost
         _tauntCamera.Follow(local, input);
         if (local is null)
         {
+            Shake = default;
             return;
         }
 
@@ -43,7 +46,62 @@ public sealed partial class DemoHost
         _tauntCamera.Think(input);
         _tauntCamera.CalcView(input);
         SwitchedView(local, wasOut);
+        RecorderEyes = CalcPlayerView(list, local);
+
+        // While he observes nothing calls `CalcShake`, so what it last left stays, as in the engine.
+        Shake = (_eyes.Shakes.Offset, _eyes.Shakes.Angle);
     }
+
+    /// <summary>What his eyes keep between frames, copied with the host as the taunt camera is.</summary>
+    private RecorderEyes _eyes = new();
+
+    /// <summary>
+    /// The recorder's own eyes this frame (B1106): `C_BasePlayer::CalcView`'s `CalcPlayerView`, before `OverrideView`. Null for SourceTV, and
+    /// while he observes, when the view is `CalcObserverView`'s.
+    /// </summary>
+    public EyeView? RecorderEyes { get; private set; }
+
+    /// <summary>`vieweffects`' shake as the last view left it, a tenth of which `CalcViewModelView` gives the hands (`baseviewmodel_shared.cpp:414`).</summary>
+    public (Vector3 Offset, float Angle) Shake { get; private set; }
+
+    /// <summary>The recorder's `GetPunchAngle()` as this frame shows it.</summary>
+    public Vector3 RecorderPunch =>
+        !_isSourceTv && Entities?.Get(_playerSlot + 1) is { } local ? new Vector3(local.ShownPunch[0], local.ShownPunch[1], local.ShownPunch[2]) : default;
+
+    /// <summary>`CBasePlayer::CalcPlayerView` on him, or null where another view is his.</summary>
+    /// <remarks>His feet are the demo player's `SetViewOrigin`, the recorded place interpolated to this frame, and not his entity's own origin.</remarks>
+    private EyeView? CalcPlayerView(ClientEntityList list, ClientEntity local)
+    {
+        const int NoClip = 8, None = 0; // MOVETYPE_NOCLIP, MOVETYPE_NONE
+
+        if (Viewpoint is not { } viewpoint || local.ViewOffsetZ is null || Observes(local))
+        {
+            return null;
+        }
+
+        bool stands = local.GroundEntity is { } ground && (ground == 0 || list.Get(ground) is { MoveType: None });
+        return _eyes.CalcPlayerView(new RecorderEyesInput(
+            new Vector3(viewpoint.Origin.X, viewpoint.Origin.Y, viewpoint.Origin.Z),
+            local.Origin[2],
+            local.ShownViewOffset[0],
+            ClientEntityList.EyeAngles(local, list.LocalViewAngles))
+        {
+            PunchAngle = RecorderPunch,
+            AbsAngles = (local.Angles[0], local.Angles[1], local.Angles[2]),
+            AbsVelocity = local.AbsVelocity,
+            NoClip = local.MoveType == NoClip,
+            StandsStill = stands,
+            SmoothStairs = _conVars.GetBool("smoothstairs"),
+            RollAngle = _conVars.Number("sv_rollangle"),
+            RollSpeed = _conVars.Number("sv_rollspeed"),
+            CurTime = CurTime,
+            FrameTime = FrameTime,
+        });
+    }
+
+    /// <summary>`GetObserverMode()` past `OBS_MODE_NONE`.</summary>
+    private bool Observes(ClientEntity local) =>
+        _table is not null && _table.TryGet(local.Index, out EntityState? state) && state.ObserverMode() is > ObserverModes.None;
 
     /// <summary>
     /// `C_TFPlayer::OnDataChanged`'s camera, in its order (`c_tf_player.cpp:4455-4589`): the taunt item's distances, a new class, a
@@ -115,6 +173,9 @@ public sealed partial class DemoHost
         for (int arrow = 0; arrow < painted; arrow++)
         {
             _tauntCamera.HandleTaunting(input);
+
+            // The whole `CalcView`, whose answer the arrow alone reads: his stairs and his shakes step again.
+            _ = CalcPlayerView(list, local);
         }
 
         SwitchedView(local, wasOut);
@@ -176,7 +237,7 @@ public sealed partial class DemoHost
             Loser: local is not null && list.IsLoser(local, local.Conditions),
             ReadyToHighFive: local is { ReadyToHighFive: true },
             ForceTauntCam: local?.ForceTauntCam ?? 0,
-            local is null ? default : new Vector3(local.Origin[0], local.Origin[1], local.Origin[2] + (local.ViewOffsetZ ?? 0f)),
+            local is null ? default : new Vector3(local.Origin[0], local.Origin[1], local.Origin[2] + local.ShownViewOffset[0]),
             (list.EngineViewAngles.Pitch, list.EngineViewAngles.Yaw),
             CurTime,
             FrameTime)

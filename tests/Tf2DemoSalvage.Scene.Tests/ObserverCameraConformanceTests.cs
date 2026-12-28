@@ -320,6 +320,17 @@ public sealed class ObserverCameraConformanceTests
         ShouldBe(view.Angles, (10f, 20f, 0f));
     }
 
+    /// <summary>`VectorAdd( eyeAngles, GetPunchAngle(), eyeAngles )` (`c_baseplayer.cpp:1759`, B1106): the recorder's own punch on another's eyes.</summary>
+    [Test]
+    public void InEye_WithThePunchOfTheRecorder_TurnsTheTargetsEyesByIt()
+    {
+        ObserverInput death = Death(curTime: 10d, frameTime: 0f);
+
+        ObserverView view = Camera().Calc(death with { Mode = ObserverModes.InEye, Self = death.Self with { PunchAngle = new Vector3(-3f, 1f, 2f) } });
+
+        ShouldBe(view.Angles, (7f, 21f, 2f));
+    }
+
     [Test]
     public void InEye_OnADeadTarget_ChasesHimAtTheLastViewsAngles()
     {

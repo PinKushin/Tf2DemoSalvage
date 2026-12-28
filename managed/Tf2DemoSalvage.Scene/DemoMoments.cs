@@ -396,6 +396,9 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
     /// <inheritdoc />
     public float? LocalChargeGlow => Host?.ChargeGlow;
 
+    /// <inheritdoc/>
+    public (System.Numerics.Vector3 Offset, float Angle) Shake => Host?.Shake ?? default;
+
     /// <inheritdoc />
     public SceneProp? HiddenProp(int entity) => Host?.HiddenProp(entity);
 

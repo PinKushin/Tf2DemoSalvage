@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
@@ -233,6 +234,42 @@ public sealed class DemoMomentsPlaybackTests
         eyes.Yaw.ShouldBe(-170f, 0.001f);
         eyes.Roll.ShouldBe(5f, 0.001f);
         paused.ShouldBe(-170f, 0.001f);
+    }
+
+    /// <summary>
+    /// His punch and a shake of the demo's go from the host to the camera that is drawn, and to what the hands are shaken by (B1106): the view is
+    /// the host's, kicked and moved, tick after tick and in a paused frame.
+    /// </summary>
+    [Test]
+    public void Eye_OfADemoWithAPunchAndAShake_IsTheHostsView()
+    {
+        DemoMoments moments = OpenedDemo.Moments(
+            SyntheticPlayer.DemoOfRecorderEyes(60, sourceTv: false, static tick => new SyntheticPlayer.RecorderEyesTick(
+                65f, (-3f, 0.5f, 2f), Messages: tick == 20 ? [SyntheticPlayer.ShakeStart(16f, 40f, 0.3f)] : null)),
+            view: true);
+        using DemoPlayback playback = moments.Playback;
+        DemoEyes eyes = new(moments);
+        SpectatorView view = new(new RecordingLogger()) { Eyes = eyes, SecondsPerTick = 0.015f };
+        float most = 0f;
+
+        for (int tick = 15; tick <= 35; tick++)
+        {
+            foreach (bool playing in (bool[])[true, false])
+            {
+                moments.Run(tick, playing);
+                FreeCamera camera = view.Eye(tick, aspect: 1f).ShouldNotBeNull();
+                EyeView own = playback.Host.RecorderEyes.ShouldNotBeNull();
+
+                (camera.Origin, camera.Angles).ShouldBe(((own.Origin.X, own.Origin.Y, own.Origin.Z), own.Angles), $"tick {tick}, playing {playing}");
+                camera.Angles.Pitch.ShouldBe(-3f, 0.001f);
+                Vector3 moved = new Vector3(camera.Origin.X, camera.Origin.Y, camera.Origin.Z) - new Vector3(100f, 200f, 65f);
+                Vector3.Distance(moved, moments.Shake.Offset).ShouldBeLessThan(0.001f);
+                most = MathF.Max(most, moved.Length());
+            }
+        }
+
+        most.ShouldBeGreaterThan(1f, "the control: it shook");
+        eyes.RecorderPunch.ShouldBe(new Vector3(-3f, 0.5f, 2f));
     }
 
     /// <summary>A demo opened with the install's facts, whose client reads <c>tf_spectate_pyrovision</c> from <paramref name="pyrovision"/>.</summary>

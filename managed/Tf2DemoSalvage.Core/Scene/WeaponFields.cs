@@ -252,9 +252,10 @@ public readonly record struct WeaponUnpredicted(
 /// <param name="MannVsMachine">`m_bPlayingMannVsMachine` (`tf_gamerules.cpp:1517`).</param>
 /// <param name="ForceUpgrades">`m_nForceUpgrades` (`tf_gamerules.cpp:1480`): 1 a map's logic turned upgrades off, 2 on, 0 the mode decides.</param>
 /// <param name="MapHoliday">`m_nMapHolidayType` (`tf_gamerules.h:595`).</param>
+/// <param name="ShowMatchSummary">`m_bShowMatchSummary` (`tf_gamerules.cpp:1540`).</param>
 public readonly record struct GameRulesState(
     int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false, bool MannVsMachine = false, int ForceUpgrades = 0,
-    int MapHoliday = 0)
+    int MapHoliday = 0, bool ShowMatchSummary = false)
 {
     /// <summary>`GameModeUsesUpgrades()` (`tf_gamerules.cpp:2156`); `IsBountyMode()` is always false (`tf_gamerules.h:716`).</summary>
     public bool UsesUpgrades => Upgrades(ForceUpgrades, MannVsMachine);
@@ -350,13 +351,15 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// </param>
 /// <param name="StunIndex">`m_Shared.m_iStunIndex`, predicted and sent (`tf_player_shared.cpp:480`): -1 for no active stun.</param>
 /// <param name="TauntYaw">`m_flTauntYaw`, predicted and sent to everyone (`c_tf_player.cpp:3797`, `:3852`).</param>
+/// <param name="ViewOffsetZ">`m_vecViewOffset[2]`, predicted and sent to him alone (`c_baseentity.cpp:505`, `c_baseplayer.cpp:229`); null when unsent.</param>
 public record struct PlayerSent(
     float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default,
-    PlayerConditions Conditions = default, int Fov = 0, int StunIndex = -1, float TauntYaw = 0f)
+    PlayerConditions Conditions = default, int Fov = 0, int StunIndex = -1, float TauntYaw = 0f, float? ViewOffsetZ = null)
 {
     /// <summary>
     /// `CPredictionCopy`'s compare of them (`predictioncopy.cpp:900-934`): the punch and its velocity within 0.125 a component
-    /// (`c_baseplayer.cpp:336-337`), the rest exactly. The condition list's boost is not compared, being in no prediction table.
+    /// (`c_baseplayer.cpp:336-337`), the eye height within 0.25 (`c_baseentity.cpp:505`), the rest exactly. The condition list's boost is
+    /// not compared, being in no prediction table.
     /// </summary>
     /// <param name="networked">What the packet left.</param>
     /// <returns>Whether nothing differs.</returns>
@@ -366,6 +369,7 @@ public record struct PlayerSent(
         {
             PunchAngle = networked.PunchAngle,
             PunchVelocity = networked.PunchVelocity,
+            ViewOffsetZ = MathF.Abs((ViewOffsetZ - networked.ViewOffsetZ) ?? float.MaxValue) <= 0.25f ? networked.ViewOffsetZ : ViewOffsetZ,
             Conditions = Conditions.With(PlayerConditions.CritBoosted, networked.Conditions.Has(PlayerConditions.CritBoosted)),
         }) == networked;
 
