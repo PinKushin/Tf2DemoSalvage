@@ -51607,17 +51607,44 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
-## B1099 — the no-entry sign of a spawn door is missing from one place (2026-12-28) — OPEN
+## B1203 — the recorder's own jump had no step sound (2026-12-28) — FIXED (branch `fix/b1097-halloween-kart`)
 
-*Seen* beside TF2's film of `b899spec` (local, recorded for B899), ticks 1560 to 1570: the recorder turns past the black spawn door of `pl_upward`, and TF2 draws the red sign on it where ours is plain black. From behind him, ticks 1170 to 1260, ours has it.
-*Not known* why. To look at first: the order in which the door and the sign are drawn, both see-through, and what the eye's own leaf sees.
+*Found* reading a kart's jump. *Read*: `CTFGameMovement::CheckJumpButton` plays the step sound of the ground he leaves at full volume, a scout's too (`tf_gamemovement.cpp:1265-1266`), and the server leaves him out of it, so his client is the only one that can. Ours played his landings alone (B172). And `CTFPlayer::PlayStepSound`
+(`tf_player_shared.cpp:12826-12832`) plays none he predicts while he is seen from outside, as in a taunt or a kart: ours played the landings there. *Not compared* by ear. Tests: `ProcessMovement_AJump_PlaysTheStepAtFullVolume`, `Frame_APredictedLandingSeenFromOutside_IsSilent`.
+
+## B1202 — particles of the `Sprite` shader were painted over what is behind them instead of added to it (2026-12-28) — FIXED (branch `fix/b1097-halloween-kart`)
+
+*Seen* on the kart's wheel trails beside TF2's film: a flat blue where TF2's let the ground through, brighter. *Read*: the `Sprite` shader blends by its material's own `$spriterendermode` (`sprite_dx9.cpp:227-441`), 5 being additive, and in gamma space unless `$nosrgb 0` (`:63-67`); ours asked `$additive`, which these leave out, and blended in
+linear light. A map's sprites had it right already (B391, B521), from their entity's mode. *Measured* (`vmt-param`, `particle-functions`): 45 shipped materials state a mode, 26 of them 5; `effects/electro_beam` is in 55 particle systems, `beam_generic01` in 24, `beam_generic_2` in 16, `beam_generic02` (mode 4, blended) in 11 and `bendibeam` in 6: unusual and
+taunt effects, teleporters' and torches' among them. *Seen* after: the kart's trails are TF2's. The others were not looked at. *Not built*: mode 8's second draw, in no particle system. *Measured*: each of the 23 materials of this shader that a `.pcf` names states its mode, 5 or 4, so none turned opaque for want of one. Tests: `ParticleSpriteShaderConformanceTests`.
+
+## B1201 — `point_worldtext` is not drawn (2026-12-28) — OPEN
+
+*Found* while reading which shipped materials use `$distancealpha` (B1099): `editor/worldtextsheet_*`, the letters of TF2's `CPointWorldText`, text a map hangs in the world. Nothing here names the class. No demo with one has been looked for.
+
+## B1099 — the no-entry sign of a spawn door was never drawn (2026-12-28) — FIXED (branch `fix/b1097-halloween-kart`)
+
+*Seen* beside TF2's film of `b899spec` (local, recorded for B899), ticks 1560 to 1570: the recorder turns past the black spawn door of `pl_upward`, and TF2 draws the red sign on it where ours was plain black. No version of the viewer had it on any map (*checked*
+with beta.71 and beta.74 at the same tick).
+**Cause**: a face of `overlays/no_entry` is marked `SURF_TRIGGER`, which ours took for "not drawn" since B381. *Read*: `vbsp` gives every `%compileTrigger` material that mark and `SURF_NODRAW` only under `-nodrawtriggers` (`utils/vbsp/textures.cpp:140-150`); a trigger is unseen because its entity
+has `EF_NODRAW`. *Measured* (`trigger-faces`, eight demos): on a demo's own map the only such faces of a drawn entity are the signs. *Checked* in TF2 on `cp_process_final`: `showtriggers_toggle` clears that effect and the orange faces appear.
+**On another version of its map** a demo names other submodels: `20150119_2240_cp_process_final_(ovo)_blu` on today's map gives 11 doors and signs a trigger's. The viewer plays it all the same (D162), so it leaves `TOOLS/TOOLSTRIGGER` out of a brush entity by its name (`docs/ABOVE-VALVE.md`).
+**The sign's own look**: `$distancealpha` with its soft edge and outline (`vertexlit_and_unlit_generic_ps2x.fxc:281-329`), one HLSL function with the HUD's (`DistanceAlphaShader`); and `PlayerProximity` and `PlayerTeamMatch` (`proxyplayer.cpp:46-108`), which make it fade from 400 units to nothing at 800. The local player
+of a SourceTV recording is SourceTV's own, so there a sign shows near where he stands, as in TF2, and not near the camera. HL2's combine shields, the only other shipped materials with `PlayerProximity`, have it too.
+*Not compared*: a SourceTV recording beside TF2. Tests: `NoEntrySignRenderTests`, `WatcherWiringTests`, `BrushEntityToolSurfaceConformanceTests`, `BrushModels_ARealMapsBrushEntities_ReachTheEntityModelTable`.
 
 ## B1098 — a taunt kart's landing dust hides behind the kart (2026-12-28) — OPEN
 
 *Seen* in the same film, tick 1017 on: TF2 has a brown cloud about the kart on the ground for some 60 pictures, ours the dark ring alone, for 15. The effect is `taunt_flip_land`, `follow_origin`, from the taunt's sequence at cycle 0.28, and is made at that tick. *Measured* (`particle-system taunt_fx.pcf
 taunt_flip_land run`): its `_dust` child makes two particles that rise straight up to 33 units, 17 to 32 across, so the kart covers them. The files that declare it agree. TF2's spread must come of a place, a velocity or a size we take otherwise; *not known* which. The Halloween kart's own effects are B1097.
 
-## B1097 — the Halloween kart is not drawn (2026-12-28) — OPEN
+## B1097 — the Halloween kart was not drawn (2026-12-28) — FIXED (branch `fix/b1097-halloween-kart`), but for a parachute over it and the driver's flinch at a wall
+
+**Fixed**: `HalloweenKart` (Core), one a player, does what the lines below say, stepped where the engine's `SharedThink` is: before each packet is read into him, and before each command of the recorder's own. His kart is a prop on his bones like a hat, so it casts into his shadow. The recorder's own jump, landing and bump of a
+wall sound and spark from his predicted move (`tf_gamemovement.cpp:1271`, `:1981-2025`, `:2943`); a bump's way is traced with the movement's own solids, where TF2 asks for debris' (*interpolated*). *Seen* beside TF2's film of `b899spec`, ticks 1716 to 2370: car, skin, trails and shadow are the same. *Measured* in both sounds: the engine adds about as much below 300 Hz, and the
+bump of a wall comes at the same tick, one of eight TF2 draws at random. A command predicted again sounds again and the server's own jump and landing come beside the recorder's: `EmitSound( name )`'s filter has no prediction rules on either side (`SoundEmitterSystem.cpp:1128-1141`, `c_recipientfilter.cpp:91-109`); in that
+recording no command with a bump ran twice. A brake sent with the condition throws no sparks, for the kart is made after the question (`c_tf_player.cpp:4460-4467`, `:4589`). A sound patch now starts at `SoundCreate`'s pitch of 100 and not the script's (`soundenvelope.cpp:581`), which holds for every patch. The sparks of braking, the smoke past 150 and the cage are in no recording yet. *Left*: the parachute (`tf_player_shared.cpp:3716-3747`), which hangs from a bone, and `ACT_KART_IMPACT` at a wall. Tests: `HalloweenKartConformanceTests`,
+`ProcessMovement_AKartThatLands_PlaysItsLanding`, `ProcessMovement_AKartAgainstAWall_Bumps`. As it was found:
 
 A player in a bumper car of the Halloween maps (condition 82) sits in the air. *Read*: the client makes the car itself (`C_TFPlayer::CreateKart`, `c_tf_player.cpp:8279-8317`, from `OnAddHalloweenKart`, `tf_player_shared.cpp:5522`), a `bumpercar.mdl` that follows him by bone merge, skin 0 or 1 by team; a trail
 at each wheel from 20 units a second (`VehicleThink`, `tf_player_shared.cpp:13587-13637`), sparks as he brakes (`UpdateKartState`), the engine's loop with its pitch by the speed (`UpdateKartSounds`, `c_tf_player.cpp:4974-4998`), smoke past 150 damage, and a cage (`:5688-5718`). None of it is here. His pose, his lean and

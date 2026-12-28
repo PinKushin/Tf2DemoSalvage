@@ -199,6 +199,9 @@ public readonly record struct MapTexture(
     /// <summary><c>$selfillumfresnelminmaxexp</c> of a material whose glow is by the angle seen at (<c>$selfillumfresnel</c>, B991); else null.</summary>
     public (float Min, float Max, float Exponent)? SelfIllumFresnel { get; init; }
 
+    /// <summary><c>$distancealpha</c> of a surface of the world or a model (B1099); null without it. The HUD's is <c>Vgui</c>'s.</summary>
+    public VguiDistanceAlpha? DistanceAlpha { get; init; }
+
     /// <summary>Whether <c>IsTranslucent</c>, where it is so, comes of the material's own <c>$alpha</c> alone, which a model's draw writes over (B974).</summary>
     public bool IsOpaqueAtFullAlpha { get; init; }
 
@@ -2208,7 +2211,9 @@ public sealed class MapAssets
         {
             foreach ((string name, PropModels.ModelFrames geometry) in brushes)
             {
-                models[name] = geometry;
+                models[name] = PropModels.WearsAWatchersMaterial(geometry.Geometry[0].Select(static corner => corner.MaterialIndex), table)
+                    ? geometry with { AsksTheWatcher = true }
+                    : geometry;
             }
 
             assets.LogInformation(
@@ -5021,6 +5026,9 @@ public sealed class MapAssets
                 Flags = decoded.Flags,
                 SecondColourFactor = material.SecondColourFactor,
                 SelfIllumFresnel = VertexLitGeneric() && material.HasSelfIllumFresnel ? material.SelfIllumFresnelMinMaxExp : null,
+
+                // `UnlitGeneric` alone declares it (`unlitgeneric_dx9.cpp:47`).
+                DistanceAlpha = material.Shader.Equals("UnlitGeneric", StringComparison.OrdinalIgnoreCase) ? VguiDistanceAlpha.Read(material.Value) : null,
             };
         }
     }

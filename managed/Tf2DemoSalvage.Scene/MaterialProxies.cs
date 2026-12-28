@@ -778,11 +778,20 @@ public static class MaterialProxies
             : fallback;
 }
 
-/// <summary>What the übercharge and resist bubble proxies write for one entity (B991); null on an instance is both proxies' 1.</summary>
+/// <summary>
+/// What the proxies that ask about the entity drawn write for it (B991, B1099); null on an instance is the first two's 1, and nothing
+/// from the last two.
+/// </summary>
 /// <param name="InvulnLevel"><c>CProxyInvulnLevel</c> (`c_tf_player.cpp:1772-1819`): 0 while his übercharge wears off, else 1.</param>
 /// <param name="ShieldFalloff"><c>CProxyResistShield</c> (`:2389-2421`), <c>ResistShields.Falloff</c>.</param>
+/// <param name="WatcherDistance">
+/// <c>CPlayerProximityProxy</c>'s (`proxyplayer.cpp:46-64`) before its scale: from the entity's <c>WorldSpaceCenter()</c> to the local
+/// player's; null with no local player, where neither it nor the next writes.
+/// </param>
+/// <param name="OnWatchersTeam"><c>CPlayerTeamMatchProxy</c>'s (`:91-108`): whether the entity's team is the local player's.</param>
 /// <remarks>A reference for the instance's size budget, as <see cref="GlowTint"/> is.</remarks>
-public sealed record ConditionProxies(float InvulnLevel = 1f, float ShieldFalloff = 1f)
+public sealed record ConditionProxies(
+    float InvulnLevel = 1f, float ShieldFalloff = 1f, float? WatcherDistance = null, bool OnWatchersTeam = false)
 {
     /// <summary>An übercharge wearing off.</summary>
     public static readonly ConditionProxies WearingOff = new(InvulnLevel: 0f);

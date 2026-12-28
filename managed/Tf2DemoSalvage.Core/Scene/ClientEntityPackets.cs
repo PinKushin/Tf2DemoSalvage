@@ -791,6 +791,8 @@ public sealed class ClientEntityPackets(
         entity.SpawnCounter = state.Integer("DT_TFPlayer.m_iSpawnCounter") ?? 0;
         entity.CurrentTauntMoveSpeed = state.CurrentTauntMoveSpeed();
         entity.VehicleReverseTime = state.VehicleReverseTime();
+        entity.KartHealth = state.Integer("DT_TFPlayer.m_iKartHealth") ?? 0;
+        entity.KartState = state.Integer("DT_TFPlayer.m_iKartState") ?? 0;
         entity.MaxSpeed = state.MaxSpeed();
         entity.Gravity = state.Gravity() ?? 0f;
         entity.HypeMeter = state.HypeMeter();

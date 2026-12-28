@@ -23,10 +23,10 @@ namespace Tf2DemoSalvage.Scene.Tests;
 ///   TOOLSBLACK                   80 faces,  80 visible, flags None
 /// </code>
 ///
-/// Trigger and sky carry flags, so a visibility check excludes them — and the world path has one while
-/// the brush-entity path does not. That the bug is not visible on every map is because a networked
-/// trigger usually carries `EF_NODRAW` and the runtime hides it, which is a second gate doing the first
-/// one's job: per entity, per demo, and absent whenever a trigger is networked without the flag.
+/// Sky carries a flag that hides it, so a visibility check excludes it — and the world path has one while
+/// the brush-entity path did not. **A trigger's flag hides nothing** (B1099): what hides it in TF2 is the
+/// `EF_NODRAW` of its entity, and the first version of this rule, which took the flag for it, hid every
+/// spawn door's no-entry sign too.
 ///
 /// **`TOOLSBLACK` must survive, and it is why the name filter stays narrow.** It carries no flags
 /// because the engine really does draw it — the void behind a window, under a grate, inside a vent.
@@ -36,16 +36,21 @@ namespace Tf2DemoSalvage.Scene.Tests;
 public sealed class BrushEntityToolSurfaceConformanceTests
 {
     [Test]
-    public void Build_ATriggerBrushEntity_ProducesNoGeometry()
+    public void Build_ATriggerMarkedBrushEntity_KeepsItsGeometry()
     {
-        // **The manipulation: one brush entity whose faces carry `SurfaceProperties.Trigger`.** That is
-        // what `TOOLSTRIGGER` compiles to, measured on cp_process_final, and the engine draws none of
-        // its 318 faces.
-        IReadOnlyDictionary<string, PropModels.ModelFrames> built = Build(SurfaceProperties.Trigger);
-
-        built.ShouldNotContainKey(
-            "*1", "a trigger's faces carry SurfaceProperties.Trigger and the engine draws none of them");
+        // SURF_TRIGGER hides nothing (utils/vbsp/textures.cpp:140-150, B1099): the no-entry sign carries it. A trigger's own
+        // entity is what has EF_NODRAW. `-nodrawtriggers` adds SURF_NODRAW, which does hide it.
+        Build(SurfaceProperties.Trigger).ShouldContainKey("*1", "the engine draws a face SURF_TRIGGER alone marks");
+        Build(SurfaceProperties.Trigger | SurfaceProperties.NoDraw).ShouldNotContainKey("*1");
     }
+
+    /// <summary>
+    /// Ours (B1099): a demo played on another version of its map names a trigger's submodel for a door, and its orange faces stay out.
+    /// </summary>
+    [TestCase("TOOLS/TOOLSTRIGGER", false)]
+    [TestCase("OVERLAYS/NO_ENTRY", true)]
+    public void Build_TheTriggerTool_IsLeftOutByItsName(string material, bool drawn) =>
+        Build(SurfaceProperties.Trigger, material).ContainsKey("*1").ShouldBe(drawn);
 
     [Test]
     public void Build_ANodrawBrushEntity_ProducesNoGeometry()
@@ -74,7 +79,7 @@ public sealed class BrushEntityToolSurfaceConformanceTests
     /// **Two models, because index 0 is the world and `Build` starts at one.** A fixture with a single
     /// model would test nothing: the loop would never reach it.
     /// </remarks>
-    private static IReadOnlyDictionary<string, PropModels.ModelFrames> Build(SurfaceProperties flags)
+    private static IReadOnlyDictionary<string, PropModels.ModelFrames> Build(SurfaceProperties flags, string? material = null)
     {
         SurfaceVertex[] corners =
         [
@@ -105,6 +110,7 @@ public sealed class BrushEntityToolSurfaceConformanceTests
         return BrushModels.Build(
             models,
             [world, entity],
-            LightmapAtlas.Pack([new BspLightmap(0, 0, ReadOnlyMemory<byte>.Empty)]));
+            LightmapAtlas.Pack([new BspLightmap(0, 0, ReadOnlyMemory<byte>.Empty)]),
+            materialName: material is null ? null : _ => material);
     }
 }

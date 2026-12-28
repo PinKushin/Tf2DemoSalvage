@@ -759,6 +759,15 @@ public sealed class ClientEntity
     /// <summary>`m_flCurrentTauntMoveSpeed`, a moving taunt's speed; null when unsent.</summary>
     public float? CurrentTauntMoveSpeed { get; set; }
 
+    /// <summary>`m_iKartHealth` and `m_iKartState` (`c_tf_player.cpp:3825-3826`), 0 when unsent.</summary>
+    public int KartHealth { get; set; }
+
+    /// <inheritdoc cref="KartHealth"/>
+    public int KartState { get; set; }
+
+    /// <summary>His Halloween kart and what is on it (B1097), made at the first condition of its two; null before.</summary>
+    public HalloweenKart? Kart { get; internal set; }
+
     /// <summary>`m_flVehicleReverseTime`, when a kart began reversing; null when unsent.</summary>
     public float? VehicleReverseTime { get; set; }
 

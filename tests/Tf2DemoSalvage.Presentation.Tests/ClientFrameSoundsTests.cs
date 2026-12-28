@@ -579,6 +579,30 @@ public sealed class ClientFrameSoundsTests
     }
 
     /// <summary>
+    /// `CTFPlayer::PlayStepSound` (`tf_player_shared.cpp:12826-12832`): none of his own in third person, as in a taunt (B1203). The control: before it
+    /// each landing sounds.
+    /// </summary>
+    [Test]
+    public void Frame_APredictedLandingSeenFromOutside_IsSilent()
+    {
+        const int Taunts = 20;
+        byte[] demo = SyntheticPlayer.DemoOfConditionListOverTicks(
+            0.015f, playerSlot: 0, sourceTv: false, [.. Enumerable.Range(First, 40).Select(static tick => (tick, tick >= Taunts ? 1 << PlayerConditions.Taunting : 0, 0))]);
+        using DemoHost host = Host(demo, StudioEvent.FootstepId, predictsLandings: true);
+
+        Play(host, Taunts - 4);
+        int before = Made(host).Count;
+        Play(host, Taunts - 1);
+        Made(host).Count.ShouldBe(before + 3, "the control: in his own eyes");
+        Play(host, Taunts + 2);
+        host.ThirdPersonView.ShouldNotBeNull();
+        int outside = Made(host).Count;
+        Play(host, Taunts + 8);
+
+        Made(host).Count.ShouldBe(outside);
+    }
+
+    /// <summary>
     /// **A host resumed from a checkpoint steps the playthrough's feet** (D270): waist-deep, whose wade skips every fourth step
     /// and whose feet alternate, played on from a checkpoint after the original already ran to the end. The controls: the
     /// wade skipped, and a walk begun at the checkpoint's tick steps other feet.

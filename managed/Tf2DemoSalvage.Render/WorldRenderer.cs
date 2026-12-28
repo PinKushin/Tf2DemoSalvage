@@ -513,7 +513,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
             // x: 1 for a draw that does not use its own alpha, `bFullyOpaque`, whose alpha is the view's to use (B781).
             // y: what its shader writes there under a height fog (`AlphaUnderFog`): 0 the fog's factor, but its depth where the view asks for that,
-            //    1 the fog's factor even so, 2 no fog's factor ever. The rest unused.
+            //    1 the fog's factor even so, 2 no fog's factor ever.
+            // z: 1 where the base's alpha is a distance and b9 holds its shape (`$distancealpha`, B1099). w unused.
             float4 opaqueDraw;
         };
 
@@ -1279,6 +1280,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float4 gammaOutput;
         };
 
+        // `$distancealpha`'s c5 to c9 (B1099), bound with a material that has it.
+        cbuffer DistanceAlphaShape : register(b9)
+        {
+        """ + DistanceAlphaShader.Fields + """
+        };
+        """ + DistanceAlphaShader.Source + """
+
         cbuffer ScreenOverlay : register(b6)
         {
             float4 overlayBump0;
@@ -1504,6 +1512,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float4 albedo = combine.x > 0.5f
                 ? first * second
                 : lerp(first, second, blendfactor);
+
+            // `#if DISTANCEALPHA`, before `g_DiffuseModulation` (B1099). No shipped material but the HUD's has a `$detail` beside it,
+            // so the combine that would come first is the HUD shader's alone.
+            if (opaqueDraw.z > 0.5f)
+            {
+                float glowAlpha = Switches.w > 0.5f ? albedoMap.Sample(baseSampler, input.uv + GlowParams.xy).a : 0.0f;
+
+                albedo = DistanceAlpha(albedo, first.a, glowAlpha, false);
+            }
 
             // **Every material, not only the two-texture ones.** The multiply above used to carry
             // `* modulation` inside its branch, which meant $color and $alpha reached exactly the
@@ -4608,6 +4625,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 _alphaTested.Add(index);
             }
 
+            if (texture is { DistanceAlpha: { } shape })
+            {
+                _distanceAlphas[index] = shape;
+            }
+
             string named = index < assets.Shaders.Count ? assets.Shaders[index] : string.Empty;
 
             if (named.StartsWith("LightmappedGeneric", StringComparison.OrdinalIgnoreCase) ||
@@ -6821,6 +6843,20 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             {
                 PublishResult(contents, variables, proxy, conditions?.ShieldFalloff ?? 1f, materialIndex);
             }
+            else if (proxy.Name.Equals("PlayerProximity", StringComparison.OrdinalIgnoreCase))
+            {
+                if (conditions?.WatcherDistance is { } distance)
+                {
+                    PublishResult(contents, variables, proxy, distance * MaterialProxies.Number(proxy.Argument("scale"), 0.002f), materialIndex);
+                }
+            }
+            else if (proxy.Name.Equals("PlayerTeamMatch", StringComparison.OrdinalIgnoreCase))
+            {
+                if (conditions?.WatcherDistance is not null)
+                {
+                    PublishResult(contents, variables, proxy, conditions.OnWatchersTeam ? 1f : 0f, materialIndex);
+                }
+            }
             else if (proxy.Name.Equals("LessOrEqual", StringComparison.OrdinalIgnoreCase))
             {
                 ApplyLessOrEqual(contents, variables, proxy, materialIndex);
@@ -7164,7 +7200,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         if (result.Equals("$alpha", StringComparison.OrdinalIgnoreCase))
         {
-            contents[ModulationAlpha] = value.Red;
+            // As `VmtMaterial.Modulation` clamps the resting one: the no-entry sign's chain reaches 2 close by (B1099).
+            contents[ModulationAlpha] = Math.Clamp(value.Red, 0f, 1f);
             return;
         }
 
@@ -7958,8 +7995,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // Nothing blends for being a decal (B976), so a marking that is not translucent writes alpha as the wall does.
         ((float*)mapped.PData)[OpaqueDrawSlot] = UsesItsAlpha(materialIndex, alpha, writes: modulate is not null) ? 0f : 1f;
         ((float*)mapped.PData)[OpaqueDrawSlot + 1] = AlphaUnderFog(materialIndex, skin: contents[PhongSlot] > 0.5f);
+        ((float*)mapped.PData)[OpaqueDrawSlot + 2] = _distanceAlphas.ContainsKey(materialIndex) ? 1f : 0f;
 
         context.Unmap(_material, 0);
+        BindDistanceAlpha(context, materialIndex);
         context.PSSetConstantBuffers(1, 1, ref _material);
 
         // **And to the vertex stage, which now reads it too.** The texture transforms are applied
@@ -9287,6 +9326,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _lightmapped.Clear();
         _eyeRefracts.Clear();
         _twoTextures.Clear();
+        _distanceAlphas.Clear();
 
         // **Every per-material class, not only two** (B635 review): these were kept across a re-upload, so after a second
         // map an index the old map had as a Modulate or $nocull was still one, now routed into the blended pass.
