@@ -51607,6 +51607,12 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
+## B1204 — sounds in Microsoft ADPCM were silent (2026-12-28) — FIXED (branch `fix/b1096-overview-camera`)
+
+*Found* fitting waves to TF2's film of a kart's bump: it rang near 950 Hz where ours did not, and that is `player/pl_impact_stun.wav`, which the server sends in the same packet. *Measured* over every `.wav` in TF2's packs: 12 are format 2, that one and `player/medic_charged_death.wav` TF2's own and ten Half-Life 2's; ours refused them by name in the log
+and played nothing (`docs/findings/31-game-audio.md` left them "until something asks"). *Read* in `engine.dll`: mono at `0x18004f880`, stereo at `0x18004faf0`; `MsAdpcm` is that. *Measured* after: the frames are what the file's `fact` states, 99,764, and the ringing is there in the film at TF2's strength. Tests:
+`Read_AdpcmWave_IsUnpackedBlockByBlock`, `Read_AStereoAdpcmWave_TakesItsChannelsByTurns`, `Read_AnAdpcmSamplePastTheRange_IsHeld`, `Read_AnAdpcmHeaderThatDoesNotFit_IsRefusedByName`.
+
 ## B1203 — the recorder's own jump had no step sound (2026-12-28) — FIXED (branch `fix/b1097-halloween-kart`)
 
 *Found* reading a kart's jump. *Read*: `CTFGameMovement::CheckJumpButton` plays the step sound of the ground he leaves at full volume, a scout's too (`tf_gamemovement.cpp:1265-1266`), and the server leaves him out of it, so his client is the only one that can. Ours played his landings alone (B172). And `CTFPlayer::PlayStepSound`
@@ -51650,7 +51656,9 @@ A player in a bumper car of the Halloween maps (condition 82) sits in the air. *
 at each wheel from 20 units a second (`VehicleThink`, `tf_player_shared.cpp:13587-13637`), sparks as he brakes (`UpdateKartState`), the engine's loop with its pitch by the speed (`UpdateKartSounds`, `c_tf_player.cpp:4974-4998`), smoke past 150 damage, and a cage (`:5688-5718`). None of it is here. His pose, his lean and
 his tilt are (B899). *Seen* in `b899spec`, ticks 1716 to 2370.
 
-## B1096 — a recorder who has not joined a team sees through his own eyes (2026-12-28) — OPEN
+## B1096 — a recorder who has not joined a team sees through his own eyes (2026-12-28) — FIXED (branch `fix/b1096-overview-camera`)
+
+**Fixed**: the target of `OBS_MODE_FIXED` and `OBS_MODE_ROAMING` was asked only among players and buildings; it is any entity now (`ObserverRagdolls.EntityOf`), its place and its angles. Tests: `Eye_ARecorderFixedOnAMapsCamera_SeesFromIt`, `EntityOf_ASentryRebuiltAtAReusedIndexWithTheLandedHost_IsWhereTheHostDrawsIt`. As it was found:
 
 *Seen* in a recording made before the recorder joined: TF2 shows the map's overview camera, ours stands where he was put. His mode is `OBS_MODE_FIXED` and his observer target the map's camera. *Read*: that mode is `CalcRoamingView`, the eyes of the target (`baseplayer_shared.cpp:1698-1700`, `c_baseplayer.cpp:1612-1625`). Where ours
 leaves that is not looked at.
