@@ -126,14 +126,14 @@ public sealed class ExplosionEffectsConformanceTests
     }
 
     /// <remarks>
-    /// An index the demo's table lacks answers the default rather than the weapon's, because the engine had already overwritten `pszEffect` by then.
+    /// An index the demo's table lacks is "error" and no effect, neither the weapon's nor the default: the engine had already overwritten `pszEffect` by then.
     /// </remarks>
     [Test]
-    public void NameFor_ACustomIndexThatCannotBeResolved_IsTheDefault()
+    public void NameFor_ACustomIndexThatCannotBeResolved_IsNoEffect()
     {
         Effects(RocketLauncherAlias, wall: "wall_fx", player: "air_fx")
             .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f), custom: 12), NoNames)
-            .ShouldBe(ExplosionEffects.DefaultEffect);
+            .ShouldBe("error");
     }
 
     /// <remarks>

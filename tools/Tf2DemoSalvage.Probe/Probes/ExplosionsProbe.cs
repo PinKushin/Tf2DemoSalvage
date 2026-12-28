@@ -45,7 +45,6 @@ public sealed class ExplosionsProbe : IProbe
         }
 
         int own = 0;
-        int wet = 0;
 
         foreach (SceneExplosion blast in blasts)
         {
@@ -53,7 +52,6 @@ public sealed class ExplosionsProbe : IProbe
             string? named = blast.HasCustomParticle ? host.Effects.Dispatches.ParticleNames.Name(blast.CustomParticleIndex) : null;
 
             own += blast.HasCustomParticle ? 1 : 0;
-            wet += blast.InWater ? 1 : 0;
 
             if (blast.Tick >= from && blast.Tick <= to)
             {
@@ -62,6 +60,7 @@ public sealed class ExplosionsProbe : IProbe
             }
         }
 
-        output.WriteLine($"{shown} of {blasts.Count} blasts; of all, {own} name their own effect and {wet} are in water");
+        // Not how many are in water: this host is given no map to ask.
+        output.WriteLine($"{shown} of {blasts.Count} blasts; of all, {own} name their own effect");
     }
 }

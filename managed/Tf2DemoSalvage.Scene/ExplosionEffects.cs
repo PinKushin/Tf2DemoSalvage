@@ -45,6 +45,9 @@ public sealed class ExplosionEffects
     /// <summary>What every explosion starts as, before a script or a custom index can change it.</summary>
     public const string DefaultEffect = "ExplosionCore_wall";
 
+    /// <summary>What `GetParticleSystemNameFromIndex` calls an index the table has not (`cdll_client_int.cpp:833-838`): no system, so nothing is drawn.</summary>
+    public const string UnknownEffect = "error";
+
     /// <summary>What every explosion SOUNDS like before a script or an item changes it.</summary>
     public const string DefaultSound = "BaseExplosionEffect.Sound";
 
@@ -95,7 +98,7 @@ public sealed class ExplosionEffects
 
         if (blast.HasCustomParticle)
         {
-            return particleName(blast.CustomParticleIndex) is { Length: > 0 } named ? named : DefaultEffect;
+            return particleName(blast.CustomParticleIndex) is { Length: > 0 } named ? named : UnknownEffect;
         }
 
         // Stryker disable all : emptying the guard body, or the Logical mutator turning '||' into '&&', leaves
