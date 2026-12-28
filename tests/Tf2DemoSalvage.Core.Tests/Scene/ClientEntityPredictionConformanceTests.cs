@@ -127,6 +127,31 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
+    /// His eye height and his punch are blended between his commands as his origin is (`AddVar( &amp;m_vecViewOffset, … )`,
+    /// `AddVar( &amp;m_Local.m_vecPunchAngle, … )`, `c_baseplayer.cpp:420-422`; B1106): ducking from 65 by 10 a command and kicked down 2 more each,
+    /// halfway between the last two he is shown at 50 and -5. What he sent and what his next command starts from stays unblended.
+    /// </summary>
+    [Test]
+    public void InterpolateServerEntities_HisEyeHeightAndHisPunch_AreShownBetweenHisCommands()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.CommandSimulation = (_, _, _) => entity.PlayerNetworked.PunchAngle += new System.Numerics.Vector3(-2f, 0f, 0f);
+        list.RunPrediction(new PredictedFrame(
+        [
+            new PredictedCommand(100, (0f, 0f, 0f), 10) { EyeHeight = 65f }, new PredictedCommand(101, (0f, 0f, 0f), 11) { EyeHeight = 55f },
+            new PredictedCommand(102, (0f, 0f, 0f), 12) { EyeHeight = 45f },
+        ]));
+        list.InterpolationFraction = 0.5f;
+
+        list.InterpolateServerEntities(new ClientFrameClock(2f, 0.1f, 2f), interpolate: true, extrapolate: true);
+
+        entity.ShownViewOffset[0].ShouldBe(50f, 0.001f);
+        entity.ShownPunch[0].ShouldBe(-5f, 0.001f);
+        (entity.ViewOffsetZ, entity.PlayerNetworked.PunchAngle.X).ShouldBe(((float?)45f, -6f));
+    }
+
+    /// <summary>
     /// Three commands at ticks 100, 101 and 102 leave x = 100, 200 and 300, and his tick base at 103. Half a tick into the
     /// frame he is sampled at 103 − 1 + 0.5 ticks, one tick behind: 101.5, halfway from 200 to 300. Collinear, evenly spaced
     /// samples make the hermite exactly linear, so 250.

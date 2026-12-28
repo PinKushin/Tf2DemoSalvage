@@ -115,5 +115,6 @@ public sealed class OwnShotsRig
     /// <returns>The walk, as <see cref="HostTicks"/> plays it.</returns>
     public IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(Func<int, float>? ticksPerFrame = null) => HostTicks.Frames(
         _file, ProbeInstall.LevelFacts(_file, _game), ProbeInstall.Interp(), Shots, sounds: Sounds,
-        players: (_game, _appearance), thrown: Shells, prediction: _prediction, ticksPerFrame: ticksPerFrame, physics: Physics);
+        players: (_game, _appearance), thrown: Shells, prediction: _prediction, ticksPerFrame: ticksPerFrame, physics: Physics,
+        view: DemoPreRead.Read(_file) is { } read ? new DemoPlayer(read, read.Interpolation(ProbeInstall.Interp())) : null);
 }

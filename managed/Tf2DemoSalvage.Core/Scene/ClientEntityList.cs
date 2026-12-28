@@ -2056,6 +2056,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         {
             local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
         }
+
+        // `SetViewOffset` as he ducks (`gamemovement.cpp`), into the predicted `m_vecViewOffset` (`c_baseentity.cpp:505`).
+        local.ViewOffsetZ = command.EyeHeight ?? local.ViewOffsetZ;
     }
 
     /// <summary>
@@ -2839,6 +2842,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         float? lastTimeStamp = omitLastNetworked ? null : clock.LastTimeStamp;
+        if ((flags & ClientEntity.LatchSimulationVar) != 0)
+        {
+            entity.ShowPlayerSent();
+        }
+
         foreach (VarMapEntry entry in entity.Vars)
         {
             if ((entry.Type & flags) != 0

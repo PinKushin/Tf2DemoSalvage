@@ -67,6 +67,9 @@ public interface IMomentSource
     /// <summary>The local player's charge-glow cool-down (<see cref="Core.Scene.LocalChargeGlow"/>), or null.</summary>
     public float? LocalChargeGlow => null;
 
+    /// <summary>`vieweffects`' shake as the frame's view left it (<see cref="Core.Scene.DemoHost.Shake"/>); none for a source with no view.</summary>
+    public (System.Numerics.Vector3 Offset, float Angle) Shake => default;
+
     /// <summary>A no-draw entity's prop, such as a holstered weapon, which the props leave out.</summary>
     /// <param name="entity">The entity's slot.</param>
     /// <returns>Its prop, hidden, or null when nothing occupies the slot.</returns>

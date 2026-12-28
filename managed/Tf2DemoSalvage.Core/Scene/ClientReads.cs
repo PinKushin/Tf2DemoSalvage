@@ -336,6 +336,21 @@ internal static partial class ClientReads
             ? menu.Any(field => field is { Key: "show", Value: true })
             : null;
 
+    /// <summary>What a `Shake` user message says, or null for any other (`view_effects.cpp:147-157`).</summary>
+    internal static (int Command, float Amplitude, float Frequency, float Duration)? ShakeOf(UserMessage message)
+    {
+        if (message is not { Name: "Shake", Fields: { } fields })
+        {
+            return null;
+        }
+
+        Dictionary<string, object?> values = fields.ToDictionary(static field => field.Key, static field => field.Value, StringComparer.Ordinal);
+        return values["command"] is int command && values["amplitude"] is float amplitude && values["frequency"] is float frequency &&
+            values["duration"] is float duration
+            ? (command, amplitude, frequency, duration)
+            : null;
+    }
+
     private const string ControlPointStartTouch = "controlpoint_starttouch";
 
     private const string ControlPointEndTouch = "controlpoint_endtouch";

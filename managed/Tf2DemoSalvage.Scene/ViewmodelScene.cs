@@ -407,6 +407,14 @@ public sealed class ViewmodelScene
 public readonly record struct ViewmodelPlacement(
     float X, float Y, float Z, float Pitch, float Yaw, float Roll)
 {
+    /// <summary>`vieweffects->ApplyShake( vmorigin, vmangles, 0.1 )` (`baseviewmodel_shared.cpp:413-414`), over what the eye itself took.</summary>
+    /// <param name="shake">The frame's shake.</param>
+    /// <returns>The placement after it.</returns>
+    public ViewmodelPlacement Shaken((System.Numerics.Vector3 Offset, float Angle) shake) => this with
+    {
+        X = X + (shake.Offset.X * 0.1f), Y = Y + (shake.Offset.Y * 0.1f), Z = Z + (shake.Offset.Z * 0.1f), Roll = Roll + (shake.Angle * 0.1f),
+    };
+
     /// <summary>The pose a viewmodel prop gets: this placement, playing that sequence.</summary>
     /// <param name="sequence">What the demo says the weapon is playing.</param>
     /// <param name="playbackRate">How fast, as the wire sent it.</param>

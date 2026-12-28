@@ -383,7 +383,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         return new WeaponCommand(this, list, player, active, item, script, new SequenceFacts(select, transition, duration, weight), time, seed, firstTime)
         {
-            Eye = new Vector3(command.Origin.X, command.Origin.Y, command.Origin.Z + command.EyeHeight),
+            Eye = new Vector3(command.Origin.X, command.Origin.Y, command.Origin.Z + (command.EyeHeight ?? 0f)),
             ViewAngles = new Vector3(usercmd.Pitch, usercmd.Yaw, usercmd.Roll),
         };
     }

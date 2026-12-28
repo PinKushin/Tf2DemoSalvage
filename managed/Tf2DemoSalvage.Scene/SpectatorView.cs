@@ -88,6 +88,12 @@ public interface IEyeSource
 
     /// <summary>The recorder's third-person camera this frame (<see cref="DemoHost.ThirdPersonView"/>); null while the view is his eyes' own.</summary>
     public TauntCameraView? ThirdPersonView => null;
+
+    /// <summary>The recorder's own eyes this frame (<see cref="DemoHost.RecorderEyes"/>); null where the source does not know them.</summary>
+    public EyeView? RecorderEyes => null;
+
+    /// <summary>The recorder's `GetPunchAngle()`, which a view through another's eyes takes too (`c_baseplayer.cpp:1759`).</summary>
+    public Vector3 RecorderPunch => Vector3.Zero;
 }
 
 /// <summary>An open demo's client as a source of eyes: every answer is where the frame drawn left it, whatever tick is named.</summary>
@@ -133,6 +139,12 @@ public sealed class DemoEyes(DemoMoments moments) : IEyeSource
 
     /// <inheritdoc/>
     public TauntCameraView? ThirdPersonView => moments.Host?.ThirdPersonView;
+
+    /// <inheritdoc/>
+    public EyeView? RecorderEyes => moments.Host?.RecorderEyes;
+
+    /// <inheritdoc/>
+    public Vector3 RecorderPunch => moments.Host?.RecorderPunch ?? Vector3.Zero;
 }
 
 /// <summary>Whose eyes the first-person view is using, and where they are.</summary>
@@ -833,11 +845,12 @@ public sealed class SpectatorView
         }
         else
         {
-            // Only the eye height is added, because the recorded origin is the feet.
+            // `CalcPlayerView` (B1106); a source that cannot say, his class's eye height above the recorded feet.
             FreeCamera camera = FreeCamera.AtEye(recorded, recorder?.PlayerClass ?? 0, Ducking(recorder), aspect);
+            EyeView own = eyes.RecorderEyes ?? new EyeView(new Vector3(camera.Origin.X, camera.Origin.Y, camera.Origin.Z), camera.Angles);
 
-            origin = new Vector3(camera.Origin.X, camera.Origin.Y, camera.Origin.Z);
-            angles = camera.Angles;
+            origin = own.Origin;
+            angles = own.Angles;
             Observer.Remember(origin, angles);
 
             // `PostDataUpdate` ends a freeze cam whatever the mode it leaves for, playing included (B745 review).
@@ -949,7 +962,10 @@ public sealed class SpectatorView
             recorder.ModelScale ?? 1f,
             eyes.RecorderEyeAngles(tick, recorded.LocalAngles, Interpolating?.Invoke() ?? true),
             recorder.ViewOffsetZ ?? PlayerEye.Standing(recorder.PlayerClass ?? 0),
-            RagdollOf?.Invoke(recorder.EntityIndex, whole));
+            RagdollOf?.Invoke(recorder.EntityIndex, whole))
+        {
+            PunchAngle = eyes.RecorderPunch,
+        };
 
         // **The players as drawn this frame, the fraction included** (B747): `GetAbsOrigin()` and `GetRenderOrigin()` are
         // the interpolated ones, so a camera on a target follows him at the frame rate, not the tick rate.

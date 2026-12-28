@@ -349,9 +349,10 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// `m_flFOVTime`, which only the view's lerp reads, and that reads the packet's (B947).
 /// </param>
 /// <param name="StunIndex">`m_Shared.m_iStunIndex`, predicted and sent (`tf_player_shared.cpp:480`): -1 for no active stun.</param>
+/// <param name="ViewOffsetZ">`m_vecViewOffset[2]`, predicted and sent to him alone (`c_baseentity.cpp:505`, `c_baseplayer.cpp:229`); null when unsent.</param>
 public record struct PlayerSent(
     float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default,
-    PlayerConditions Conditions = default, int Fov = 0, int StunIndex = -1);
+    PlayerConditions Conditions = default, int Fov = 0, int StunIndex = -1, float? ViewOffsetZ = null);
 
 /// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
 /// <param name="Buttons">`m_nButtons`.</param>

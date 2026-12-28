@@ -319,7 +319,11 @@ public readonly record struct ObserverSubject(
     float ModelScale,
     (float Pitch, float Yaw, float Roll) EyeAngles,
     float ViewOffsetZ = 0f,
-    ObserverRagdoll? Ragdoll = null);
+    ObserverRagdoll? Ragdoll = null)
+{
+    /// <summary><c>GetPunchAngle()</c>, which is the recorder's alone: no one else's is sent (B1106).</summary>
+    public Vector3 PunchAngle { get; init; }
+}
 
 /// <summary>What one frame's observer view is computed from.</summary>
 /// <param name="Mode">The recorder's <c>m_iObserverMode</c>.</param>
@@ -712,7 +716,11 @@ public sealed class ObserverCamera
         _chaseDistance = 0f;
 
         // `eyeOrigin += GetViewOffset()`: the recorder's own offset on the target's origin, Valve's "hack hack".
-        return new ObserverView(target.Origin + new Vector3(0f, 0f, input.Self.ViewOffsetZ), target.EyeAngles);
+        // And his own punch on the target's eyes (`:1759`).
+        Vector3 punch = input.Self.PunchAngle;
+        return new ObserverView(
+            target.Origin + new Vector3(0f, 0f, input.Self.ViewOffsetZ),
+            (target.EyeAngles.Pitch + punch.X, target.EyeAngles.Yaw + punch.Y, target.EyeAngles.Roll + punch.Z));
     }
 
     /// <summary><c>C_BasePlayer::CalcRoamingView</c> (<c>c_baseplayer.cpp:1612</c>); a playing demo smooths nothing.</summary>

@@ -3,6 +3,7 @@
 ## Changes in 0.1.0-beta.76
 
 - **The recorder's own shots are there for many more weapons (B947).** In a demo a player recorded, his TF2 makes his gunfire itself, and the viewer did not know how for the Force-A-Nature, the Beggar's Bazooka, the Widowmaker, the Cleaner's Carbine, the Huntsman, the Classic, the Cow Mangler, the Bison, the Pomson and others: no sound, no tracer, no bullet hole. A disguised spy's gun was silent too, and so was any gun while attack2 was held or while a Mad Milk, a Jarate or a ball recharged. They are there now, each as often as the server counted it in two demos made for this, and the Force-A-Nature pushes the scout as in TF2. A minigun's sound was compared with TF2's and is the same to about 1 dB. Demos of a match with these weapons were not looked at.
+- **The recorder's view moves as his own did (B1106).** In a demo a player recorded, the picture now kicks up when he fires and rolls when he lands hard, sinks into a crouch instead of jumping to it, glides up and down stairs, and shakes where the map or the game shakes it. The viewer kept it still for all of these. The kick was compared with TF2 on the same demo, frame by frame.
 - **The shadows baked into a map have soft edges, as in TF2 (B1084).** TF2 turns `r_lightmap_bicubic` on by itself the first time it starts, on any card with DirectX 9.5 or newer. The viewer had it off, so the edge of a shadow on the ground was angular, with corners you could see. It is on now, and a `r_lightmap_bicubic 0` in your `autoexec.cfg` turns it off, as there. `mat_filterlightmaps 0`, TF2's switch for blocky light, works too. The ground beside a shadow is now within a fifth of a brightness step of TF2's in the view it was compared in.
 - **Leaves and branches end where TF2 ends them (B514).** Their shape is cut out of a picture by how solid each point of it is. The viewer kept everything more than half solid, TF2 only what is more than 70 percent, so ours had a thin dark rim around them.
 - **Dropped ammo boxes lie the way they fell, and rotating parts of a map turn (B1089).** Demos from 2010 on send the angles of these two in a form the viewer did not read, so every box stood square to the map and what a map spins, like the radar dishes of `cp_steel`, stood still. Both were compared with TF2.
@@ -1447,8 +1448,7 @@ Each claim below is a measurement, not an expectation.
 Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the repository.
 
 - **Weapons and effects (beta.74), open:**
-  the recorder's own shots are missing for the few weapons the viewer does not predict yet, such as the Dragon's Fury, and between a switch of weapons and the server's answer to it (B947);
-  the recorder's view does not kick when he shoots or lands hard, as TF2's does (B1106).
+  the recorder's own shots are missing for the few weapons the viewer does not predict yet, such as the Dragon's Fury, and between a switch of weapons and the server's answer to it (B947).
 - **Sound, open:**
   after a jump, the map's hums take the echo of the room you land in, where playing there keeps that of the room they began in; in the recorder's own eyes this is right (B1051);
   a few parts of TF2's room echo that none of its own files use are missing, so a custom `dsp_presets.txt` that does can sound different (B1052);

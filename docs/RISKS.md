@@ -53534,7 +53534,7 @@ known with a second `dem_datatables`; every corpus demo read so far has one, at 
 The fix is to keep the list and its entities across the block and rebuild only what the schema feeds, the decoder and
 its caches.
 
-## B1106 — the recorder's view does not kick when he shoots or lands hard (2026-12-28) — OPEN
+## B1106 — the recorder's view does not kick when he shoots or lands hard (2026-12-28) — FIXED (branch `fix/b1106-view-punch`)
 
 *Measured* on a film of B947's Force-A-Nature beside TF2's of the same demo: at each of his shots TF2's picture drops in one frame, some 8 rows of 225, and comes back over about 20. Ours stands still. *Not this gun's
 alone*: a scattergun's script has `PunchAngle` 3 (*measured*), and every gun with one kicks. Older than B947.
@@ -53543,8 +53543,22 @@ alone*: a scattergun's script has `PunchAngle` 3 (*measured*), and every gun wit
 script's angle, one more or less, off the pitch (`tf_weaponbase_gun.cpp:473-485`); a hard landing sets the roll (`gamemovement.cpp:4001-4006`); every move damps it (`:1211-1241`). It is interpolated: `AddVar( &m_Local.m_vecPunchAngle, …, LATCH_SIMULATION_VAR )`
 (`c_baseplayer.cpp:422`).
 
-**What is here**: `PlayerSent.PunchAngle` is predicted, damped and received, and a shot is aimed by it. No view reads it: `SpectatorView.Eye` takes the recorded viewpoint alone. *The fix*: the var on the local player's var map, and its value added
-there and in `ObserverCamera`'s in-eye view, before `OverrideView`. The same function adds `CalcViewRoll`, the screen shakes and the prediction error's smoothing, *not looked at here*.
+**What was here**: `PlayerSent.PunchAngle` was predicted, damped and received, and a shot was aimed by it. No view read it: `SpectatorView.Eye` took the recorded feet, his class's eye height and nothing else.
+
+**What is ported**: the whole of `CalcPlayerView`, stepped where the host's frame makes the view (`DemoHost.CalcPlayerView`, `RecorderEyes`), so a checkpoint holds it.
+
+- His eye height and his punch, interpolated between his commands. He sinks into a duck and rises out of it, where the view jumped from one class height to the other.
+- The stairs (`SmoothViewOnStairs`): a step of up to 18 is climbed at 150 units a second. A flag arrow the HUD paints makes a `CalcView` of its own and steps it again, as in TF2.
+- `CalcViewRoll`, which is nothing on a server that keeps `sv_rollangle` at 0, as TF2's do.
+- The `Shake` user message (`view_effects.cpp:215-430`), and a tenth of it on the hands (`baseviewmodel_shared.cpp:413-414`). *Interpolated:* a shake's jolts are drawn from the client's random stream, which no demo holds, so they are as strong and as long as the recorder's and not the same.
+- His punch on another's eyes while he watches through them (`c_baseplayer.cpp:1759`).
+
+*Not ported*: the prediction error's smoothing, which is nothing while a demo plays (`c_baseplayer.cpp:2718-2722`); a shake's rumble in a gamepad; a view from a vehicle, which TF2 has none of.
+
+**Beside TF2** (*measured* on two films of `b947guns.dem`, ticks 100 to 320, four Force-A-Nature shots, 1280x720; no record kept beyond this line): each kick comes in the same frame, and over 219 frames our picture stands above or below TF2's by 0.04 rows of 360 in
+the middle case, 0.13 at 95 in 100 and 1.09 at most. The few frames past half a row are single ones where a move begins, *probably* the two films' frames falling at slightly different parts of a tick.
+
+**Not compared with TF2**: a shake, since neither demo has one; stairs; and the hands and the muzzle under a kick, since these demos turn the view model off in TF2. The hands are placed from the kicked view, as `CalcViewModelView` places them, and a muzzle goes with them (tests).
 
 ## B947 — the recorder's weapon prediction refuses some of the paths the engine predicts (2026-12-16) — OPEN for the table "Still refused", the rest FIXED (branch `fix/b947-more-weapons`)
 

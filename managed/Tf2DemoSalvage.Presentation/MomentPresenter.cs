@@ -472,6 +472,7 @@ public sealed class MomentPresenter
             Clock = source.Clock,
 
             LocalChargeGlow = source.LocalChargeGlow,
+            Shake = source.Shake,
 
             // Above Valve, D279: nothing drawn moves while the viewer is paused (B912).
             HoldsJiggle = view.ViewerPaused,

@@ -2326,6 +2326,8 @@ public sealed class MomentScene : IGameSystemPerFrame
             eye = _viewmodelBob.Add(eye);
         }
 
+        eye = eye.Shaken(info.Shake);
+
         long buildAt = Stopwatch.GetTimestamp();
 
         Func<SceneViewmodel, bool, int>? skinOf = Weapons.Skins is { } skins

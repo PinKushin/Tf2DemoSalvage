@@ -783,6 +783,7 @@ public sealed class ClientEntityPackets(
         (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]) = state.LocalVelocity() ?? default;
         entity.TickBase = state.TickBase() ?? 0;
         ReceivePlayerExclusive(ref entity.PlayerNetworked, state);
+        entity.ShowPlayerSent();
     }
 
     /// <summary>The local player's own attribute list, which his items' hooks read after their own (B862); null for anyone else.</summary>

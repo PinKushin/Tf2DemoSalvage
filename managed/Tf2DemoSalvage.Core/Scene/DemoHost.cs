@@ -1673,6 +1673,9 @@ public sealed partial class DemoHost : IDisposable
                 _isSourceTv = info.IsSourceTv;
                 LocalPlayer = info.PlayerSlot + 1;
                 LevelName = info.Map;
+
+                // A new level: his entity is another, and `CViewEffects::LevelInit` ends the shakes (`view_effects.cpp:195-199`).
+                _eyes = new RecorderEyes();
                 _viewEntity = info.PlayerSlot + 1;
                 _maxClients = info.MaxPlayers;
                 if (Entities is not null)
@@ -1747,6 +1750,11 @@ public sealed partial class DemoHost : IDisposable
             // `CHudControlPointIcons::Reset` (:753) at `CHud::ResetHUD`.
             case UserMessage { Name: ClientReads.ResetHudMessage }:
                 TouchedPoint = -1;
+                break;
+
+            // `__MsgFunc_Shake` (`view_effects.cpp:147-157`, B1106), at the packet's curtime.
+            case UserMessage shook when ClientReads.ShakeOf(shook) is { } shake:
+                _eyes.Shakes.Shake(shake.Command, shake.Amplitude, shake.Frequency, shake.Duration, LastTimeStamp);
                 break;
 
             // `__MsgFunc_VGUIMenu` for `specgui` (B516).
