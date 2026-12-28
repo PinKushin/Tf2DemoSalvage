@@ -4308,7 +4308,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
             depth.DepthEnable = 1;
             depth.DepthWriteMask = DepthWriteMask.Zero;
-            depth.DepthFunc = ComparisonFunc.LessEqual;
+            depth.DepthFunc = DefaultDepth.Func;
 
             ComPtr<ID3D11DepthStencilState> state2 = default;
 
@@ -4319,7 +4319,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         if (_depthWrite.Handle is null)
         {
-            // Tested and written, nearer wins — what an opaque pass needs, so the props pass can
+            // Tested and written, nearer or equal wins — what an opaque pass needs, so the props pass can
             // establish it rather than inherit whatever the overlay pass left behind.
             DepthStencilDesc writing = default;
 
@@ -5698,7 +5698,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         float[] factor = [1f, 1f, 1f, 1f];
 
         context.OMSetBlendState(default(ComPtr<ID3D11BlendState>), factor, 0xFFFFFFFF);
-        context.OMSetDepthStencilState(_depthWrite, 0);
         bool keeping = false;
 
         foreach (WorldBatch batch in batches)

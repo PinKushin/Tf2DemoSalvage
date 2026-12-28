@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
 
 namespace Tf2DemoSalvage.Rendering.Tests;
 
@@ -36,6 +37,30 @@ public sealed class NearCutConformanceTests
 
         (target.PixelAt(32, 32).Red > 0).ShouldBe(drawn);
     }
+
+    /// <remarks>A model as well, B1212's own subject: a rocket's tail 5.65 units ahead.</remarks>
+    [TestCase(6f, false)]
+    [TestCase(8f, true)]
+    public void DrawModelPose_AFaceFromAbove_IsDrawnPastTheNearPlaneOnly(float height, bool drawn)
+    {
+        using OffscreenTarget? target = OffscreenTarget.TryCreate(64, 64);
+
+        if (target is null)
+        {
+            Assert.Ignore("no Direct3D device on this machine");
+            return;
+        }
+
+        FreeCamera above = new() { Origin = (0f, 0f, height), Angles = (89f, 0f, 0f), Aspect = 1f };
+        float[] identity = [1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f];
+
+        target.Clear(0f, 0f, 0f);
+        target.DrawModelPose([.. Floor], [new WorldBatch(0, 0, Floor.Count)], above.ToMatrix(), identity, Assets, light: Lit);
+
+        (target.PixelAt(32, 32).Red > 0).ShouldBe(drawn);
+    }
+
+    private static readonly AmbientCube Lit = new((1f, 1f, 1f), (1f, 1f, 1f), (1f, 1f, 1f), (1f, 1f, 1f), (1f, 1f, 1f), (1f, 1f, 1f));
 
     private static IReadOnlyList<WorldVertex> Floor { get; } =
     [

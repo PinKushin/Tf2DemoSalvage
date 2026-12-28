@@ -51703,24 +51703,36 @@ some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 2
 picker took a table; the presenter gave it none, so each was the default, `ExplosionCore_wall`, the largest there is. It had been left so on purpose, because the demo then measured held no such blast. The names have been the host's since the dispatches needed them.
 Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 
+## B1223 — with `mat_hdr_level 0` water's reflection is paler than TF2's (2026-12-28) — OPEN
+
+*Seen* beside TF2 once B1221 was fixed (`b1074water.dem`, tick 510, both at `mat_hdr_level 0`): the same waves and the same blue of the sky, but the dark bank in ours is silver where TF2's is brown. *Read*: the reflection's draw reads its cube raw and writes through the sRGB curve only while HDR is on (`water.cpp:400-453`), so without it the blend is of
+stored values; ours blends in linear light either way, which is brighter by *reasoning*. *To do*: that draw through the frame's view without the curve, as the `Sprite` shader's has it (`DrawThroughGammaTwin`, B521); then the same place with HDR on, both sides, which was not compared. With it: `r_cheapwaterstart` and `r_cheapwaterend` are commands
+of TF2's that the viewer does not know (`viewrender.cpp:2957-2965`).
+
 ## B1221 — water reflected nothing: the second draw of a surface was thrown away (2026-12-28) — FIXED (branch `fix/b1212-own-rocket`)
 
 *Seen* beside TF2 while B1212 was measured (`b1074water.dem`, tick 510, `ctf_2fort`): TF2's water has waves with the sky and the banks in them, ours was clear to the ground. Beta.71 has it so too; since when is not known. *Not a setting*: `r_waterforceexpensive 1` and the distances of the TF2 beside it changed nothing here.
 *Read*: the `Water` shader draws its surface twice, what is seen through it and then its `$envmap` over that by the angle (`water.cpp:534-584`). Both lie at the same depth, and our opaque pass asked for "nearer". TF2's default for every material is "nearer or equal": `SetDefaultState` begins with `DepthFunc( 3 )` (shaderapidx9.dll `0x18002e770`; `ishadershadow.h:31-41`).
-It is one constant now, `DefaultDepth.Func`, for the world, models and the sprites that write depth, and the opaque pass sets it itself. So where two faces lie in one place the later one shows, as there. *Observed*: the same place beside TF2, waves and reflections alike; the waves move, and TF2 had its water forced expensive, so no pixel was compared.
+It is one constant now, `DefaultDepth.Func`, for the world, models and the sprites that write depth. So where two faces lie in one place the later one shows, as there; *not checked*: that of two world faces of different materials in one place the engine draws the same one last. `$znearer`, which asks for "nearer" alone, is in no TF2 material that uses it (31,536 read). *Observed*: the same place beside TF2, waves and reflections alike; the waves move, and TF2 had its water forced expensive, so no pixel was compared.
 Tests: `EqualDepthConformanceTests`.
 
 ## B1220 — a material that patches a patch was read one step deep (2026-12-28) — FIXED (branch `fix/b1212-own-rocket`)
 
 *Found* while B1221 was looked for. vbsp makes such a one for water with a depth (`water_2fort_…_depth_132` includes the patch that names the baked cube, which includes `water_2fort`). `VmtMaterial.Load` followed one `include`, so what it made had the shader `patch`. *Decompiled* (materialsystem.dll `0x180005670`, `0x180008740`): the engine follows up to ten and lays each one's keys over those
-before it, so the inner one stands where both say something. *Not seen* to change a picture: on `ctf_2fort` the faces looked at name the inner one. *Left*: a `replace` key that the material does not have is dropped there (`InsertKeyValues`, `materialpatch.cpp:290-315`, vbsp's own copy) and set here, as before.
-Tests: `Load_APatchOfAPatch_IsTheMaterialAtItsEndWithBothLaidOver`, `Load_APatchThatIncludesItself_StopsAfterTen`.
+before it, so the inner one stands where both say something in the same block; then every `insert` goes into the material, and after them every `replace` of what it has by then (`0x180005a50`, `0x180008080`). So it is here now. *Not seen* to change a picture: on `ctf_2fort` the faces looked at name the inner one.
+*Left*: a block inside `replace` (vbsp writes one where a material names its `$envmap` in a block of its own, `LightmappedGeneric_DX9`) is not read.
+Tests: `Load_APatchOfAPatch_IsTheMaterialAtItsEndWithBothLaidOver`, `Load_InsertsAndReplacesAcrossPatches_AreAllInsertsThenAllReplaces`, `Load_APatchThatIncludesItself_StopsAfterTen`.
+
+## B1222 — a material that a map patched lost its proxies, so nothing in it moved (2026-12-28) — FIXED (branch `fix/b1212-own-rocket`)
+
+*Found* while B1220 was reviewed. vbsp patches every world material that reflects, to name its baked cube, and `VmtMaterial.ApplyPatch` made the merged one without the proxies of the material it patches. So water stood still (`AnimatedTexture` on `$normalmap`), took no cheap distances from the map (`WaterLOD`), and a moving or blinking wall that reflects did not.
+*Decompiled*: the patch's own `"Proxies" { }` under `replace` goes through the block and changes nothing in it (materialsystem.dll `0x180008080`). *Not known*: since when; it reads as if always. *Left*: a proxy that a patch itself names is not read; vbsp writes none. Test: `Load_APatchWithAnEmptyProxiesBlock_KeepsTheMaterialsProxies`.
 
 ## B1212 — the recorder's own rocket shows its tail for its first 0.1 second, where TF2's is cut away by the near plane (2026-12-28) — FIXED (branch `fix/b1212-own-rocket`)
 
 **What was wrong**: nothing of the world or a model was cut at the near plane at all. A Direct3D 11 rasterizer state made of zeros has `DepthClipEnable` off, and then what is nearer is drawn with its depth held at the end; Direct3D 9 cuts unless told not to. `VIEW_NEARZ` is 7 (`view.h:26`). *Measured*: the eye is the same in both to
 0.01 (`cl_showpos`, 450 -350 168), the host holds the rocket where the demo puts it (probe `held-path`: 450 -332 152), and its tail is then 5.65 units ahead, so the entry's guess below, a place some units apart, was wrong: it took the view for 90 degrees wide, and it is 106. The state every other of the world's is made from has it on now, so anything
-within 7 units of the eye is cut, a wall as well as a rocket. The view model has a near plane of its own, 1. Tests: `NearCutConformanceTests`. As it was filed:
+within 7 units of the eye is cut, a wall as well as a rocket. The view model has a near plane of its own, 1. *Observed* after, tick 545 beside TF2: the same cut shape. Tests: `NearCutConformanceTests`. As it was filed:
 
 *Seen* beside TF2 in B1074's comparison (`b1074water.dem`, frame 533 of our film from tick 10, frame 301 of TF2's): the Original fires from the middle of the view, and until its first step the rocket stands before the eye. In TF2 its tail is nearer than 7 units and gone, and one looks into the hollow of
 the body; ours is just beyond them, so a dark disk covers half the screen for 7 frames. *By the picture* the two stand less than a unit apart. *To do*: look again once the view's kick and eye height are TF2's (B1106); if it stays, compare the eye and the rocket's place at that tick.

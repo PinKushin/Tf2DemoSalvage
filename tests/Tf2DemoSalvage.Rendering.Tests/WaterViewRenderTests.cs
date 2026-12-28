@@ -196,13 +196,19 @@ public sealed class WaterViewRenderTests
     public void DrawWaterWorld_ATranslucentFloorUnderWater_ShowsThroughTheSurface()
     {
         // DrawExecute draws the translucent world in every water view (viewrender.cpp:5537 with entities, :5553 without).
-        if (!Direct3DApi.IsAvailable || Assets is not { } assets)
+        if (!Direct3DApi.IsAvailable || Assets is not { } loaded)
         {
             Assert.Ignore("needs Direct3D and TF2's ctf_2fort");
             return;
         }
 
-        (int water, _) = Materials(assets);
+        (int water, _) = Materials(loaded);
+
+        // By its own distances, 500 to 1000: by a view's that no map set, 0 to 0.1, the reflection covers all that is under it (B1222).
+        MapWater?[] waters = [.. loaded.Waters];
+        waters[water] = waters[water]! with { FollowsViewLod = false };
+        MapAssets assets = MapAssets.ForMaterials(loaded.Textures, loaded.Shaders, waters, loaded.Hdr, loaded.Bumps);
+
         int glass = Enumerable.Range(0, assets.Textures.Count)
             .First(index => assets.Textures[index] is { IsTranslucent: true } && assets.Waters[index] is null);
 

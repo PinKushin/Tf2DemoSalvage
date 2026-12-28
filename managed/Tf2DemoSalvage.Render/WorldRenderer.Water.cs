@@ -1554,7 +1554,7 @@ internal sealed unsafe partial class WorldRenderer
 
             depth.DepthEnable = 1;
             depth.DepthWriteMask = DepthWriteMask.All;
-            depth.DepthFunc = ComparisonFunc.LessEqual;
+            depth.DepthFunc = DefaultDepth.Func;
 
             SilkMarshal.ThrowHResult(_device.CreateDepthStencilState(in depth, ref _cloakDepth));
         }
