@@ -24,9 +24,6 @@ public sealed partial class ParticleEffect
     /// <summary>What a control point carries beside its place and axes, or what the constructor leaves one never given any.</summary>
     private CarriedPoint CarriedBy(int number) => _carried.GetValueOrDefault(number, CarriedPoint.Unset);
 
-    /// <summary>The box when the last `Simulate` call ended (<see cref="KeepBounds"/>); 0 to 0 before one.</summary>
-    private (Vector3 Min, Vector3 Max) _bounds;
-
     /// <summary>`SetControlPoint`: a point's place alone, on this collection and every one under it.</summary>
     private void MovePoint(int number, Vector3 at)
     {
@@ -91,7 +88,7 @@ public sealed partial class ParticleEffect
                     // A box nothing is in is FLT_MAX to −FLT_MAX, whose middle is 0: the offset alone, in the world.
                     MovePoint(
                         (int)one.Number("Control Point Number to Set", 1d),
-                        ((_bounds.Min + _bounds.Max) * 0.5f) + one.Axes("Center Offset", Vector3.Zero));
+                        ((Particles.Bounds.Min + Particles.Bounds.Max) * 0.5f) + one.Axes("Center Offset", Vector3.Zero));
                     break;
 
                 default:
@@ -287,7 +284,7 @@ public sealed partial class ParticleEffect
     /// </summary>
     public bool HasBounds { get; private set; }
 
-    /// <summary>The end of `Simulate`: `RecomputeBounds`, then the points the definition reads, then the children.</summary>
+    /// <summary>The end of `Simulate`: `BloatBoundsUsingControlPoint` (particles.obj `0xdd560`), so `RecomputeBounds`, then the points the definition reads, then the children.</summary>
     /// <remarks>
     /// The particles' places grown by the definition's box and not by their radius; with none, FLT_MAX to −FLT_MAX. From the second
     /// call on (the counter at +0x272c above 2, which the first frame starts at 1) every point read is taken in, and always every child: one still waiting too, whose box the
@@ -296,11 +293,6 @@ public sealed partial class ParticleEffect
     private void KeepBounds()
     {
         HasBounds = true;
-
-        if (!_keepsBounds)
-        {
-            return;
-        }
 
         Vector3 min = new(float.MaxValue);
         Vector3 max = new(float.MinValue);
@@ -328,11 +320,11 @@ public sealed partial class ParticleEffect
 
         foreach (ParticleEffect child in Children)
         {
-            min = Vector3.Min(min, child._bounds.Min);
-            max = Vector3.Max(max, child._bounds.Max);
+            min = Vector3.Min(min, child.Particles.Bounds.Min);
+            max = Vector3.Max(max, child.Particles.Bounds.Max);
         }
 
-        _bounds = (min, max);
+        Particles.Bounds = (min, max);
 
         Vector3 Stated(string named, float otherwise) =>
             System.Parameters.TryGetValue(named, out DmxValue value) && value.Type is DmxAttributeType.Vector3
@@ -340,19 +332,6 @@ public sealed partial class ParticleEffect
                 : new Vector3(otherwise);
     }
 
-    /// <summary>Whether this definition or one above it asks for the particles' center, the one reader of <see cref="_bounds"/>.</summary>
-    private bool _keepsBounds;
-
     /// <summary>How many times it has simulated, a bounds-only call apart: the counter at +0x272c, which starts at 1 where this starts at 0.</summary>
     private int _calls;
-
-    private void AskForBounds()
-    {
-        _keepsBounds = true;
-
-        foreach (ParticleEffect child in Children)
-        {
-            child.AskForBounds();
-        }
-    }
 }

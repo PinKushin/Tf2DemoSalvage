@@ -1468,7 +1468,6 @@ public sealed class ParticleEffects
 
             if (view is null || _mainKeys.Contains(key))
             {
-                Gathered += running.Effect.Empty ? 0 : 1;
                 GatherRenderable(key, running.Effect, eye, right, up, materials, _mainGather);
             }
         }
@@ -1563,9 +1562,19 @@ public sealed class ParticleEffects
             return;
         }
 
+        (Vector3 min, Vector3 max) = _collating && _boxOfKey.TryGetValue(key, out (Vector3, Vector3) filed) ? filed : effect.Bounds();
+        float limit = ParticleEffect.DrawDistance(effect.System);
+
+        // **An effect whose box is past its definition's draw distance from this view's camera is not drawn, children and all, and stays awake**
+        // (`CNewParticleEffect::DrawModel`, `particles_new.cpp:523-539`; B1209). A model panel renders its own without that call.
+        if (!ReferenceEquals(view, _panelGather) && Vector3.DistanceSquared(eye, Vector3.Clamp(eye, min, max)) > limit * limit)
+        {
+            return;
+        }
+
+        Gathered += effect.Empty || !ReferenceEquals(view, _mainGather) ? 0 : 1;
         Gather(effect, eye, right, up, materials, target);
 
-        (Vector3 min, Vector3 max) = _collating && _boxOfKey.TryGetValue(key, out (Vector3, Vector3) filed) ? filed : effect.Bounds();
         Vector3 centre = (min + max) * 0.5f;
         // `SetSortOrigin` follows each control point `UpdateControlPoint` sets (`particle_property.cpp:665`); point 0 is
         // the one every effect has. *Interpolated:* an effect with several points takes the last one updated.
