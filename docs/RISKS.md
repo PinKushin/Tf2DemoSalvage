@@ -51579,10 +51579,11 @@ apart at both moments; a dead soldier's ammo box (`b1008hat`, local, ticks 370 a
 
 *Not carried*: the two temp entities, which nothing here reads at all.
 
-## B1074 — an explosion and a loose body ask no water at all (2026-12-27) — OPEN
+## B1074 — a loose body splashes in no water, and an `env_explosion` in it has its dry effect (2026-12-27) — OPEN, gated parts merge (D278): a weapon's blast in water FIXED (branch `fix/b1074-water-blast`)
 
 *Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket, the recorder and a watcher's ears the water of the map and of its brush entities. Two more of the client's own questions have no answer here:
-- an explosion in water takes its script's water effect (`bIsWater`, `tf_fx_explosions.cpp:73`), and `CTEExplosion` its own (`c_te_explosion.cpp:257`); `ExplosionEffects` is always told it is dry;
+- an explosion in water takes its script's water effect (`bIsWater`, `tf_fx_explosions.cpp:73`): *fixed* 2026-12-28, asked by the host as the blast fires (`SceneExplosion.InWater`), of water and not of slime
+  (`StepOver_AnExplosionInWater_IsItsWeaponsWaterEffect`). `CTEExplosion`, a map's `env_explosion`, has its own (`c_te_explosion.cpp:257`), and here it has no fireball of either kind yet;
 - a loose body the client simulates splashes as it falls in, and asks there whether it is slime (`physics.cpp:844`).
 
 Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Ruled out*: `PhysicsCheckWaterTransition` (`physics_main_shared.cpp:1559`), which plays a sound as a thing enters or leaves water. Its callers are
@@ -51610,6 +51611,13 @@ fill what the viewer has never saved, which `settings.cfg` can tell, since it wr
 
 *Measured* on `koth_overcast_final` from one place (`b990snow3`; small bright dots a frame in the upper middle of a 1280 by 720 picture, over 40 frames): beta.75 has 243, all of this effect's; TF2 has 235 with the engine's own snow among them (B990), which adds
 some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 255 above what is behind it, ours 69. Older than beta.76. *Next*: TF2's film of the same demo with `r_SnowEnable 0`, for the effect alone; then its operators.
+
+## B1207 — a blast that names its own effect was drawn as a full explosion: a Rocket Jumper's, a Sticky Jumper's, a Halloween spell's (2026-12-28) — FIXED (branch `fix/b1074-water-blast`)
+
+*Read* while B1074 was fixed. `CTETFExplosion.m_iCustomParticleIndex` names a system in `ParticleEffectNames`, before the weapon's script is asked (`tf_fx_explosions.cpp:93-101`). The server sends one for each blast of a weapon with
+`no_self_blast_dmg`, `ExplosionCore_Wall_Jumper` (`tf_weaponbase_rocket.cpp:461-470`, `tf_weaponbase_grenadeproj.cpp:345-351`), for the pumpkin spell at Halloween, `halloween_explosion`, and for a Merasmus bomb. The feed had the index and the
+picker took a table; the presenter gave it none, so each was the default, `ExplosionCore_wall`, the largest there is. It had been left so on purpose, because the demo then measured held no such blast. The names have been the host's since the dispatches needed them.
+Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 
 ## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
 

@@ -1245,9 +1245,13 @@ public sealed partial class DemoHost : IDisposable
             index => ShotShooter.Of(table, index),
             Frame?.RecorderTeam,
             PlaybackTick,
-            entities.Get);
+            entities.Get,
+            (x, y, z) => ((entities.PointContents?.Invoke(entities)?.Invoke(x, y, z) ?? 0) & ContentsWater) != 0);
         Entities.TempEntities?.Receive(this, name, effect);
     }
+
+    /// <summary>`CONTENTS_WATER` (`bspflags.h`).</summary>
+    private const int ContentsWater = 0x20;
 
     /// <summary>How many temp entities this host has fired: the place of the one firing among them (B505).</summary>
     public int Fired => Effects.Offered;

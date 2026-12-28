@@ -44,15 +44,23 @@ public sealed class ExplosionsProbe : IProbe
             }
         }
 
+        int own = 0;
+
         foreach (SceneExplosion blast in blasts)
         {
+            // The name the demo's table has for a blast's own effect, as the draw asks it (B1207).
+            string? named = blast.HasCustomParticle ? host.Effects.Dispatches.ParticleNames.Name(blast.CustomParticleIndex) : null;
+
+            own += blast.HasCustomParticle ? 1 : 0;
+
             if (blast.Tick >= from && blast.Tick <= to)
             {
                 shown++;
-                output.WriteLine(blast);
+                output.WriteLine($"{blast} {named}");
             }
         }
 
-        output.WriteLine($"{shown} of {blasts.Count} blasts");
+        // Not how many are in water: this host is given no map to ask.
+        output.WriteLine($"{shown} of {blasts.Count} blasts; of all, {own} name their own effect");
     }
 }

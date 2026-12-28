@@ -132,12 +132,61 @@ public sealed class BurstEffectsStepTests
     private static BurstWorld World(IReadOnlyList<ShotTracer>? tracers = null, IReadOnlyList<ShotImpact>? impacts = null) =>
         new(Systems, tracers, impacts, null, static path => Files.GetValueOrDefault(path), Items, Scripts);
 
-    private static SyntheticEffects.Effect Explosion(int tick) => Effect(
+    private static SyntheticEffects.Effect Explosion(int tick, int weapon = 0, int custom = 65535) => Effect(
         tick,
         "CTETFExplosion",
         Real("m_vecOrigin[0]", 100f), Real("m_vecOrigin[1]", 200f), Real("m_vecOrigin[2]", 300f),
-        Triple("m_vecNormal", 0f, 0f, 1f), Number("m_iWeaponID", 0), Number("entindex", 2047),
-        Number("m_iCustomParticleIndex", 65535));
+        Triple("m_vecNormal", 0f, 0f, 1f), Number("m_iWeaponID", weapon), Number("entindex", 2047),
+        Number("m_iCustomParticleIndex", custom));
+
+    /// <summary>A blast that names its own effect, as a Rocket Jumper's does (`tf_weaponbase_rocket.cpp:468`), draws that one out of the demo's table (B1207).</summary>
+    [Test]
+    public void StepOver_AnExplosionThatNamesItsEffect_IsThatEffect()
+    {
+        DemoMoments whole = Timeline(Explosion(100, custom: 3));
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Explosions.All.ShouldHaveSingleItem().Tick;
+        (BurstEffects bursts, _, _) = Presenter();
+
+        bursts.StepOver(Frame(whole, fired), World());
+
+        bursts.Bursts.ShouldHaveSingleItem().Definition.Name.ShouldBe("test_finished");
+    }
+
+    /// <summary>
+    /// A blast where the client's map has water as it fires takes its weapon's water effect (`tf_fx_explosions.cpp:73`, `:100-107`; B1074): asked by the
+    /// host at the blast's own place, and of water alone.
+    /// </summary>
+    [TestCase(0x20, "water_bulletsplash01")]
+    [TestCase(0x10, ExplosionEffects.DefaultEffect, Description = "slime")]
+    public void StepOver_AnExplosionInWater_IsItsWeaponsWaterEffect(int contents, string effect)
+    {
+        const int rocketLauncher = 22;
+        byte[] demo = SyntheticEffects.Demo(Players, EffectNames, ParticleNames, [], Explosion(100, rocketLauncher));
+        DemoMoments whole = Hosted.Build(demo);
+        EffectFeeds feeds = SyntheticEffects.Played(
+            demo,
+            list: () => new ClientEntityList(static _ => false)
+            {
+                PointContents = _ => (x, y, z) => (x, y, z) == (100f, 200f, 300f) ? contents : 0,
+            }).Effects;
+        SceneExplosion blast = feeds.Explosions.All.ShouldHaveSingleItem();
+        blast.ShouldSatisfyAllConditions(
+            () => blast.WeaponId.ShouldBe(rocketLauncher),
+            () => (blast.X, blast.Y, blast.Z).ShouldBe((100f, 200f, 300f)),
+            () => blast.InWater.ShouldBe(contents == 0x20));
+        int fired = blast.Tick;
+        (BurstEffects bursts, _, _) = Presenter();
+        BurstWorld world = new(
+            Systems, null, null, null,
+            static path => path.Equals("scripts/tf_weapon_rocketlauncher.txt", StringComparison.OrdinalIgnoreCase)
+                ? Encoding.UTF8.GetBytes("WeaponData\n{\n\"ExplosionWaterEffect\" \"water_bulletsplash01\"\n}\n")
+                : null,
+            Items, Scripts);
+
+        bursts.StepOver(Frame(whole, fired) with { Effects = feeds }, world);
+
+        bursts.Bursts.ShouldHaveSingleItem().Definition.Name.ShouldBe(effect);
+    }
 
     /// <remarks>
     /// **The bursts step on the frame's clock** (B876 session 5m): after a seek, `gpGlobals->curtime` runs on the clock the
