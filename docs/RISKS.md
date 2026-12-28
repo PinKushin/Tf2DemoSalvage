@@ -53205,6 +53205,8 @@ adds it as a float (`Host_FilterTime`, `0x1801a1920`), so the remainder could st
 replay lands on. The host's own count of ticks and every reader are as they were.
 - **How often it was**: *arithmetic*, a copy of the two rules over 1,500 seeks at each rate, a jump and then its window of whole ticks. Landings
   short before: 0 at 60 frames a second, 165 at 144, 352 at 300, 508 at 1000. After: none at any.
+- **The end of a demo**, found by the lead before beta.76's gate: the clock may pass the last tick while the host has yet to read `dem_stop`, by a whole tick then, and a frame that used to end a hair short of that tick was moved onto it, so
+  the host stood one tick past the demo. It may pass by half a tick now (`PlaybackClock.ForwardEnd`; `RenderFrame_PlayedToTheEnd_StopsAtDemStop`).
 - **Left alone**: a movie's fixed step, which must stay the one float `host_framerate` gives (B1042). A frame it recorded a hair short of a tick is
   still short, for the film and for a seek back onto it.
 - **To check by building**: `AdvanceTo_AWholeTickAfterFractionalFrames_HasReadThatTick` at 60, 144, 300 and 1000, red before at all but 60;
