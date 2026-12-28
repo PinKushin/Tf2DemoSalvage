@@ -2826,7 +2826,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Back faces culled, for models — Source culls them and their materials expect it.</summary>
     private ComPtr<ID3D11RasterizerState> _modelCull;
 
-    /// <summary>Back faces culled for the <c>Water</c> shader's draws, which no model-cull experiment reaches (B657).</summary>
+    /// <summary>Back faces culled for the world's surfaces (B1208), water's first (B657); no model-cull experiment reaches it.</summary>
     private ComPtr<ID3D11RasterizerState> _waterCull;
 
     /// <summary>The same state wound the other way, for a mirrored viewmodel.</summary>
@@ -3843,6 +3843,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         AddPolyOffset(bothSides, rasterizer);
         AddPolyOffset(culled, modelRasterizer);
+        AddPolyOffset(waterCull, waterRasterizer);
         AddPolyOffset(mirrored, mirroredRasterizer);
 
         return new WorldRenderer(
@@ -5814,22 +5815,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             BindOwnCube(context, batch.MaterialIndex);
             BindBlendModulation(context, batch.MaterialIndex);
 
-            // A face whose own material is `Wireframe` draws in its line fill (B808), and hands the solid state back after.
-            bool lines = DrawsLines(batch.MaterialIndex);
-
-            if (lines)
-            {
-                context.RSSetState(Raster(_bothSides, batch.MaterialIndex));
-            }
-
+            // Set for each run: a `$nocull` one shows both sides, a face whose own material is `Wireframe` draws in its line fill (B808), and
+            // a water material's Plain fallback comes with the Water shader's (WaterBatch).
+            context.RSSetState(WorldRaster(batch.MaterialIndex));
             DrawCorners(context, batch.VertexCount, batch.FirstVertex);
-
-            // A water material's Plain fallback drew under the Water shader's cull (WaterBatch); the rest stay two-sided.
-            if (lines || IsWater(batch.MaterialIndex))
-            {
-                context.RSSetState(Raster(_bothSides));
-            }
         }
+
+        context.RSSetState(Raster(_bothSides));
 
         if (keeping)
         {
@@ -8926,12 +8918,14 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             if (_additive.Contains(batch.MaterialIndex))
             {
                 context.OMSetBlendState(BlendOf(batch.MaterialIndex), factor, 0xFFFFFFFF);
+                context.RSSetState(BlendedRaster(batch.MaterialIndex));
                 DrawBlendedBatch(context, batch);
             }
         }
 
         // Back to ordinary painting, or every later frame keeps adding.
         context.OMSetBlendState(default(ComPtr<ID3D11BlendState>), factor, 0xFFFFFFFF);
+        context.RSSetState(Raster(_bothSides));
     }
 
     /// <summary>Binds one blended world run's material and textures and draws it; the caller set the blend state.</summary>
@@ -9009,14 +9003,23 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>The rasteriser a translucent-world run draws with: the decal polygon offset for a shader that asks for it.</summary>
     /// <param name="material">The material index.</param>
-    /// <returns>The both-sided state with `SHADER_POLYOFFSET_DECAL` added for DecalModulate (DecalModulate_dx9.cpp:67), else
-    /// both-sided.</returns>
+    /// <returns>The run's cull (<see cref="SideOf"/>) with `SHADER_POLYOFFSET_DECAL` added for DecalModulate (DecalModulate_dx9.cpp:67).</returns>
     /// <remarks>
     /// **A DecalModulate brush face** (B635 review): the shader's own offset is what keeps a face flush with another in
-    /// front of it. Only DecalModulate asks for it; plain Modulate does not, on this path or the overlay path. The world's
-    /// translucent pass draws both-sided, so its offset twin is both-sided too.
+    /// front of it. Only DecalModulate asks for it; plain Modulate does not, on this path or the overlay path.
     /// </remarks>
-    private ComPtr<ID3D11RasterizerState> BlendedRaster(int material) => Raster(WithDecalOffset(_bothSides, material), material);
+    private ComPtr<ID3D11RasterizerState> BlendedRaster(int material) => Raster(WithDecalOffset(SideOf(material), material), material);
+
+    /// <summary>The rasteriser an opaque world run draws with (B1208).</summary>
+    /// <param name="material">The material index.</param>
+    private ComPtr<ID3D11RasterizerState> WorldRaster(int material) => Raster(SideOf(material), material);
+
+    /// <summary>
+    /// Which sides of a world surface show: the one it faces, as `MATERIAL_CULLMODE_CCW` leaves it (`imaterialsystem.h:180`) and `R_DrawLeaf`'s plane
+    /// test does before it, or both for `$nocull` (`MATERIAL_VAR_NOCULL`, `imaterial.h:369`). A camera inside a wall sees out through it.
+    /// </summary>
+    /// <param name="material">The material index.</param>
+    private ComPtr<ID3D11RasterizerState> SideOf(int material) => _noCull.Contains(material) ? _bothSides : _waterCull;
 
     /// <summary>The blend a material declares, on every path that draws one: world, model, overlay and decal (B976).</summary>
     /// <param name="material">The material index.</param>

@@ -865,7 +865,7 @@ internal sealed unsafe partial class WorldRenderer
     /// model cull, so <c>TF2VIEW_MODEL_CULL</c> leaves water alone.
     /// </remarks>
     private ComPtr<ID3D11RasterizerState> WaterRaster(int material) =>
-        Raster(_noCull.Contains(material) ? _bothSides : _waterCull);
+        Raster(SideOf(material));
 
     /// <summary>Draws one water batch with the <c>Water</c> shader's passes.</summary>
     /// <returns>True when handled here; false for the Plain fallback, which the opaque loop draws white.</returns>

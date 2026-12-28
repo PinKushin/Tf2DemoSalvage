@@ -12522,7 +12522,7 @@ Known members so far:
 | decal constant bias | ortho depth linear in world height | fixed, B70 |
 | brush-outline overlay | an overhead radar view | removed, B152 |
 | `MainBounds` play-area cull | camera framed to the play area | removed, B151 |
-| `_bothSides` — culling off because normals already dropped back faces | that build-time cull existed | **live, premise deleted** |
+| `_bothSides` — culling off because normals already dropped back faces | that build-time cull existed | fixed, B1208 |
 | `clip(SV_POSITION.z - cut)` — "the cut is on depth, which is height" | looking straight down | **live, inert at 0** |
 
 If the sweep returns thirty entries the rewrite argument is evidence-backed and should win. If it
@@ -51605,6 +51605,20 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
+
+## B1208 — a wall showed its back: a camera inside one saw its inside, where TF2 sees out through it (2026-12-28) — OPEN, being fixed (branch `fix/b1208-world-backfaces`)
+
+*Seen* by accident in B990's comparison: a `setpos` had put the recorder inside a building of `koth_overcast_final`. TF2 shows the square before it; ours showed the bricks of the wall from within.
+
+*Why*. A world surface is drawn from the side it faces alone: `R_DrawLeaf` tests its plane, and its material culls (`MATERIAL_CULLMODE_CCW`, `imaterialsystem.h:180`), `$nocull` apart. Ours drew the world with no cull since 2026-08-12 (B41):
+terrain was wound the other way round then and vanished, and the cull was taken off for the whole world. The audit of B155 listed it as still live. The walk for overlays and outlines has the plane test (`VisibleWorld.Surfaces`); the draw goes by whole runs and had neither.
+
+*Fix*: each world run is culled by the material's own rule (`WorldRenderer.SideOf`), opaque, translucent and additive. `WorldWindingConformanceTests` holds every triangle of three real maps to its surface's side.
+
+## B1210 — with the camera inside a wall TF2 draws no props and no sky (2026-12-28) — OPEN
+
+*Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500, `koth_overcast_final`): the eye stands in a solid part of the map. TF2 draws the world's surfaces, the 3D sky's crane and the players' weapons over black; ours adds the static props (a rock, trees, lamps,
+a black figure cut out for a window), the sky's picture and the snow. *Not read* why: likely the leaf of a solid has no cluster, and what asks for the eye's cluster or leaf gets nothing. A free camera flown through a wall is where a viewer would see it, for the moment it is in the wall.
 
 ## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
 
