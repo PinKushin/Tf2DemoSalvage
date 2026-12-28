@@ -25,7 +25,7 @@ public static class SoundLength
     /// <summary>A RIFF/WAVE file: the <c>data</c> chunk's bytes over the block size, in sample frames.</summary>
     private static float? Wave(ReadOnlySpan<byte> file)
     {
-        int at = 12, rate = 0, blockAlign = 0, samplesPerBlock = 0, format = 0;
+        int at = 12, rate = 0, channels = 0, blockAlign = 0, samplesPerBlock = 0, format = 0;
         long dataSize = -1;
 
         while (at + 8 <= file.Length)
@@ -44,6 +44,7 @@ public static class SoundLength
             {
                 format = BinaryPrimitives.ReadUInt16LittleEndian(file.Slice(body, 2));
                 rate = BinaryPrimitives.ReadInt32LittleEndian(file.Slice(body + 4, 4));
+                channels = BinaryPrimitives.ReadUInt16LittleEndian(file.Slice(body + 2, 2));
                 blockAlign = BinaryPrimitives.ReadUInt16LittleEndian(file.Slice(body + 12, 2));
 
                 // WAVE_FORMAT_ADPCM: wSamplesPerBlock follows cbSize.
@@ -68,6 +69,12 @@ public static class SoundLength
         long samples = format == 2 && samplesPerBlock > 0
             ? dataSize / blockAlign * samplesPerBlock
             : dataSize / blockAlign;
+
+        // A last block that is short holds two samples fewer for each byte it lacks (`engine.dll` `0x18004f880`, B1204).
+        if (format == 2 && samplesPerBlock > 0 && channels > 0 && dataSize % blockAlign >= 7 * channels)
+        {
+            samples += samplesPerBlock - ((blockAlign - (dataSize % blockAlign)) * 2 / channels);
+        }
 
         return (float)samples / rate;
     }

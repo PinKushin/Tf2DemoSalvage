@@ -122,6 +122,23 @@ public sealed class SoundSampleReaderTests
         Adpcm(channels: 2, blockAlign: 16, blockFrames: 4, [1, 0, 16, 0, 16, 0, 100, 0, 10, 0, 50, 0, 20, 0, 0x12, 0xF1])
             .ShouldBe([50, 20, 100, 10, 166, 42, 216, 58]);
 
+    /// <summary>A stereo block a byte short has a frame less; a rest too short for a header has none; and a block may hold less than it could.</summary>
+    [Test]
+    public void Read_AnAdpcmBlockThatIsNotFull_GivesWhatItHolds()
+    {
+        byte[] stereo = [1, 0, 16, 0, 16, 0, 100, 0, 10, 0, 50, 0, 20, 0, 0x12];
+        byte[] mono = [1, 16, 0, 100, 0, 50, 0, 0x1F, 0x80];
+
+        Adpcm(channels: 2, blockAlign: 16, blockFrames: 4, stereo).ShouldBe([50, 20, 100, 10, 166, 42]);
+        Adpcm(channels: 1, blockAlign: 9, blockFrames: 6, [.. mono, 1, 16, 0]).ShouldBe([50, 100, 166, 216, 138, 60]);
+        Adpcm(channels: 1, blockAlign: 9, blockFrames: 5, mono).ShouldBe([50, 100, 166, 216, 138]);
+    }
+
+    /// <summary>A format chunk that ends before its predictors.</summary>
+    [Test]
+    public void Read_AnAdpcmWaveWithoutPredictors_IsRefusedByName() =>
+        SoundSampleReader.Read(WaveBytes(4, 1, 22050, [1, 16, 0, 100, 0, 50, 0], format: 2)).Refusal.ShouldNotBeNull().ShouldContain("Adpcm");
+
     /// <summary>A step of 2,000 times 7 and −8 from the ends of the range stays in it.</summary>
     [TestCase(0x70, 32000, 32767)]
     [TestCase(0x80, -32000, -32768)]

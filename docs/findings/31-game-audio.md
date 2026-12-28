@@ -75,7 +75,8 @@ frequency the WAVs likely dominate. Both are needed; neither is a corner.
 Of the WAVs, **2,815 of 2,817 are plain PCM** and two are ADPCM. So the WAV reader is a RIFF walk
 and a copy, and ADPCM can be left until something asks for it — provided it is *reported* rather
 than silently skipped. **Something did** (2026-12-28, B1204): one of the two is what a stunned player hears, and it had been
-silent since. A refusal in a log is a report nobody reads.
+silent since. A refusal in a log is a report nobody reads. Ten more are in Half-Life 2's archives, which TF2 reads too. The
+engine's own unpacking is Microsoft's, to the bit (`MsAdpcm`).
 
 ## The mixer is closed, and the string map is most of a specification
 

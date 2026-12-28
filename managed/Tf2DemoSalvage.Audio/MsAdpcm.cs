@@ -40,13 +40,13 @@ internal static class MsAdpcm
         int blockFrames = BinaryPrimitives.ReadUInt16LittleEndian(format[18..]);
         ReadOnlySpan<byte> coefficients = format[CoefficientsAt..];
 
-        if (blockAlign < header || blockFrames != ((blockAlign - header) * 2 / channels) + 2)
+        if (blockAlign < header || blockFrames < 2 || blockFrames > ((blockAlign - header) * 2 / channels) + 2)
         {
             return null;
         }
 
         int last = data.Length % blockAlign;
-        int lastFrames = last < header ? 0 : ((last - header) * 2 / channels) + 2;
+        int lastFrames = last < header ? 0 : Math.Max(2, FramesOf(last));
         short[] samples = new short[((data.Length / blockAlign * blockFrames) + lastFrames) * channels];
         int at = 0;
         Span<int> coefficient1 = stackalloc int[2], coefficient2 = stackalloc int[2], step = stackalloc int[2];
@@ -75,7 +75,7 @@ internal static class MsAdpcm
             }
 
             at += channels * 2;
-            int count = (block.Length - header) * 2 / channels * channels;
+            int count = (FramesOf(block.Length) - 2) * channels;
 
             for (int index = 0; index < count; index++)
             {
@@ -92,6 +92,8 @@ internal static class MsAdpcm
         }
 
         return samples;
+
+        int FramesOf(int bytes) => blockFrames - ((blockAlign - bytes) * 2 / channels);
 
         int Word(ReadOnlySpan<byte> block, int word, int channel) =>
             BinaryPrimitives.ReadInt16LittleEndian(block[(channels + (((word * channels) + channel) * 2))..]);

@@ -5,7 +5,9 @@ using System.Numerics;
 
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Scene.Prediction;
+using Tf2DemoSalvage.Scene.ProjectedShadows;
 
 using static Tf2DemoSalvage.Core.Scene.ObserverModes;
 
@@ -25,6 +27,18 @@ public enum ObserverSubjectKind
 
     /// <summary>Anything else: <c>VEC_DEAD_VIEWHEIGHT</c>, "assume it's the players ragdoll".</summary>
     Other,
+
+    /// <summary>Anything else that is a <c>C_BaseAnimating</c>, whose scale the views read.</summary>
+    Animating,
+
+    /// <summary><c>IsBaseTrain()</c>: chased from 2.5 times as far (<c>c_baseplayer.cpp:1561-1565</c>).</summary>
+    Train,
+
+    /// <summary><c>IsNextBot()</c>: animating, and chased from 2.5 times as far at once (<c>:1579-1584</c>).</summary>
+    Boss,
+
+    /// <summary>What neither animates nor has a model, a camera of some kind: <c>CalcRoamingView</c> in place of a chase (<c>:1502-1506</c>).</summary>
+    Point,
 }
 
 /// <summary>A player's corpse as the death view sees it.</summary>
@@ -290,14 +304,28 @@ public static class ObserverRagdolls
             return null;
         }
 
-        ObserverSubjectKind kind = ObserverSubjectKind.Other;
+        (float x, float y, float z) = drawn.AbsOrigin;
+        return (new Vector3(x, y, z), drawn.AbsAngles, KindOf(state, drawn), state.ModelScale() ?? 1f);
+    }
+
+    private static ObserverSubjectKind KindOf(EntityState state, ClientEntity drawn)
+    {
         if (SceneBuilding.IsBuilding(state.ClassName))
         {
-            kind = state.Integer("DT_BaseObject.m_bMiniBuilding") is > 0 ? ObserverSubjectKind.MiniBuilding : ObserverSubjectKind.Building;
+            return state.Integer("DT_BaseObject.m_bMiniBuilding") is > 0 ? ObserverSubjectKind.MiniBuilding : ObserverSubjectKind.Building;
         }
 
-        (float x, float y, float z) = drawn.AbsOrigin;
-        return (new Vector3(x, y, z), drawn.AbsAngles, kind, state.ModelScale() ?? 1f);
+        if (string.Equals(state.ClassName, SchemaClasses.TrainClass, StringComparison.Ordinal))
+        {
+            return ObserverSubjectKind.Train;
+        }
+
+        if (drawn.IsAnimating)
+        {
+            return ShadowEntities.IsNextBot(state.ClassName) ? ObserverSubjectKind.Boss : ObserverSubjectKind.Animating;
+        }
+
+        return drawn.ModelPath is null ? ObserverSubjectKind.Point : ObserverSubjectKind.Other;
     }
 }
 
@@ -377,7 +405,7 @@ public readonly record struct ObserverView(
 /// <c>CViewRender::m_View</c>, the last frame's view, which <c>SetUpViews</c> hands to <c>CalcView</c> as its starting
 /// <c>eyeOrigin</c> and <c>eyeAngles</c> (<c>view.cpp:628-1775</c>).
 ///
-/// *Not built:* a train's or a boss's longer chase; <c>spec_track</c>; the punch angle in eye.
+/// *Not built:* <c>spec_track</c>; the punch angle in eye.
 /// </remarks>
 public sealed class ObserverCamera
 {
@@ -550,7 +578,7 @@ public sealed class ObserverCamera
         float minimum = ChaseDistanceMin;
         float maximum = ChaseDistanceMax;
 
-        if (killer is { } animating && animating.Kind != ObserverSubjectKind.Other)
+        if (killer is { } animating && Animates(animating))
         {
             float scaleSquared = animating.ModelScale * animating.ModelScale;
             minimum *= scaleSquared;
@@ -666,6 +694,11 @@ public sealed class ObserverCamera
             return new ObserverView(EyePosition(input.Self, input), input.Self.EyeAngles);
         }
 
+        if (target.Kind == ObserverSubjectKind.Point)
+        {
+            return RoamingView(input);
+        }
+
         Vector3 origin = ObserverCamOrigin(target) + ChaseCamViewOffset(target);
 
         (float Pitch, float Yaw, float Roll) angles = input.Mode == InEye ? LastAngles : input.ViewAngles;
@@ -673,9 +706,9 @@ public sealed class ObserverCamera
         _chaseDistance += input.FrameTime * ChaseGrowth;
 
         float minimum = ChaseDistanceMin;
-        float maximum = ChaseDistanceMax;
+        float maximum = target.Kind is ObserverSubjectKind.Train or ObserverSubjectKind.Boss ? ChaseDistanceMax * 2.5f : ChaseDistanceMax;
 
-        if (target.Kind != ObserverSubjectKind.Other)
+        if (Animates(target))
         {
             float scaleSquared = target.ModelScale * target.ModelScale;
             minimum *= scaleSquared;
@@ -723,7 +756,8 @@ public sealed class ObserverCamera
     /// <summary><c>C_BasePlayer::CalcRoamingView</c> (<c>c_baseplayer.cpp:1612</c>); a playing demo smooths nothing.</summary>
     private ObserverView RoamingView(in ObserverInput input)
     {
-        ObserverSubject target = input.Target ?? input.Self;
+        // `GetObserverTarget()` answers NULL in `OBS_MODE_ROAMING` whatever the handle holds (`c_baseplayer.cpp:556-559`).
+        ObserverSubject target = input.Mode == Roaming ? input.Self : input.Target ?? input.Self;
 
         _chaseDistance = 0f;
 
@@ -782,9 +816,12 @@ public sealed class ObserverCamera
         _ => new Vector3(0f, 0f, DeadViewHeight),
     };
 
+    /// <summary><c>GetBaseAnimating()</c> is not null.</summary>
+    private static bool Animates(in ObserverSubject subject) =>
+        subject.Kind is not (ObserverSubjectKind.Other or ObserverSubjectKind.Train or ObserverSubjectKind.Point);
+
     /// <summary>The scale the <c>_SCALED</c> view vectors use, or one for something that is not animating.</summary>
-    private static float Scale(in ObserverSubject subject) =>
-        subject.Kind == ObserverSubjectKind.Other ? 1f : subject.ModelScale;
+    private static float Scale(in ObserverSubject subject) => Animates(subject) ? subject.ModelScale : 1f;
 
     private static float Trace(in ObserverInput input, Vector3 start, Vector3 end, int ignore, bool passPlayers) =>
         input.Sweep is { } sweep ? Math.Clamp(sweep(start, end, ignore, passPlayers), 0f, 1f) : 1f;

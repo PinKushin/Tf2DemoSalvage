@@ -51658,7 +51658,9 @@ his tilt are (B899). *Seen* in `b899spec`, ticks 1716 to 2370.
 
 ## B1096 — a recorder who has not joined a team sees through his own eyes (2026-12-28) — FIXED (branch `fix/b1096-overview-camera`)
 
-**Fixed**: the target of `OBS_MODE_FIXED` and `OBS_MODE_ROAMING` was asked only among players and buildings; it is any entity now (`ObserverRagdolls.EntityOf`), its place and its angles. Tests: `Eye_ARecorderFixedOnAMapsCamera_SeesFromIt`, `EntityOf_ASentryRebuiltAtAReusedIndexWithTheLandedHost_IsWhereTheHostDrawsIt`. As it was found:
+**Fixed**: an observer's target was asked only among players and buildings; it is any entity now (`ObserverRagdolls.EntityOf`), its place and its angles, and nobody once its slot has changed hands. *Seen* beside TF2, `b1028cart` tick 600: the same view, to the framing. With any entity a target, `ObserverCamera` now also asks what `CalcChaseCamView` does
+(`c_baseplayer.cpp:1498-1588`): what has no model and does not animate is looked from and not orbited, a train and a boss are chased from 2.5 times as far, and what animates by its scale. And `OBS_MODE_ROAMING` has no target whatever the handle holds (`:556-559`), where ours took the player's. *Not seen*: a chased train or boss.
+Tests: `Eye_ARecorderFixedOnAMapsCamera_SeesFromIt`, `EntityOf_WhatIsNoBuilding_IsWhereItStandsAndLooks`, `Chase_OnWhatIsNoPlayer_IsAsFarAsItsKindSays`, `Roaming_OrFixedWithNoTarget_IsTheRecordersEye`. As it was found:
 
 *Seen* in a recording made before the recorder joined: TF2 shows the map's overview camera, ours stands where he was put. His mode is `OBS_MODE_FIXED` and his observer target the map's camera. *Read*: that mode is `CalcRoamingView`, the eyes of the target (`baseplayer_shared.cpp:1698-1700`, `c_baseplayer.cpp:1612-1625`). Where ours
 leaves that is not looked at.
