@@ -3697,10 +3697,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // coordinates run well outside 0..1 and must wrap. A lightmap coordinate never should, and
         // wrapping one would pull in a completely unrelated face's light from the far side of the
         // atlas.
+        //
+        // **What is nearer than the near plane is cut away** (B1212), as Direct3D 9 does unless told not to; every state below is made from this one.
         RasterizerDesc rasterizer = new()
         {
             FillMode = FillMode.Solid,
             CullMode = CullMode.None,
+            DepthClipEnable = 1,
         };
 
         ComPtr<ID3D11RasterizerState> bothSides = default;
@@ -4322,7 +4325,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
             writing.DepthEnable = 1;
             writing.DepthWriteMask = DepthWriteMask.All;
-            writing.DepthFunc = ComparisonFunc.Less;
+            writing.DepthFunc = DefaultDepth.Func;
 
             ComPtr<ID3D11DepthStencilState> writingState = default;
 
@@ -5695,6 +5698,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         float[] factor = [1f, 1f, 1f, 1f];
 
         context.OMSetBlendState(default(ComPtr<ID3D11BlendState>), factor, 0xFFFFFFFF);
+        context.OMSetDepthStencilState(_depthWrite, 0);
         bool keeping = false;
 
         foreach (WorldBatch batch in batches)

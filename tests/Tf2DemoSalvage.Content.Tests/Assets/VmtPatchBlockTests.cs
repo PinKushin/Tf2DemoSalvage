@@ -207,6 +207,67 @@ public sealed class VmtPatchBlockTests
         material.SpriteOrigin.ShouldBe((0.5f, 0f));
     }
 
+    /// <remarks>
+    /// **A patch of a patch**, which is what vbsp makes of a map's water (B1220): ctf_2fort's faces name the outer one, for the depth, and it includes the one that
+    /// names the baked cube. The engine follows up to ten and lays each one's keys over those before it, so where two say the same the inner one stands
+    /// (materialsystem.dll `0x180005670`, `0x180008740`).
+    /// </remarks>
+    [Test]
+    public void Load_APatchOfAPatch_IsTheMaterialAtItsEndWithBothLaidOver()
+    {
+        Dictionary<string, string> files = new()
+        {
+            ["materials/maps/ctf_2fort/water/water_2fort_-528_-1520_-128.vmt"] = """
+                "patch"
+                {
+                	"include"		"materials/WATER/WATER_2FORT.vmt"
+                	"replace"
+                	{
+                		"$envmap"		"maps/ctf_2fort/c-528_-1520_-128"
+                		"Proxies"
+                		{
+                		}
+                	}
+                }
+                """,
+            ["materials/WATER/WATER_2FORT.vmt"] = "\"Water\"\n{\n\"$envmap\" \"env_cubemap\"\n\"$fogend\" \"400\"\n}",
+        };
+
+        VmtMaterial material = VmtMaterial.Load(
+            Bytes("""
+                "patch"
+                {
+                	"include"		"materials/maps/ctf_2fort/water/water_2fort_-528_-1520_-128.vmt"
+                	"insert"
+                	{
+                		"$waterdepth"		"132"
+                		"$envmap"		"the outer one's"
+                	}
+                }
+                """),
+            path => files.TryGetValue(path, out string? text) ? Bytes(text) : null);
+
+        material.Shader.ShouldBe("Water");
+        material.EnvMap.ShouldBe("maps/ctf_2fort/c-528_-1520_-128");
+        material.Value("$waterdepth").ShouldBe("132");
+        material.Value("$fogend").ShouldBe("400");
+    }
+
+    /// <remarks>The engine gives up after ten, with "Infinite recursion in patch file?", and does not hang.</remarks>
+    [Test]
+    public void Load_APatchThatIncludesItself_StopsAfterTen()
+    {
+        int asked = 0;
+
+        VmtMaterial.Load(Bytes(RealPatch), _ =>
+        {
+            asked++;
+            return Bytes(RealPatch);
+        }).IsPatch.ShouldBeTrue();
+
+        asked.ShouldBe(10);
+    }
+
     [Test]
     public void Load_APatchWhoseIncludeIsMissing_IsThePatchItself()
     {

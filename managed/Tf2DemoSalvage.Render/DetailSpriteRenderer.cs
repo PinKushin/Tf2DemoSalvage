@@ -369,7 +369,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         {
             DepthEnable = enable,
             DepthWriteMask = write,
-            DepthFunc = ComparisonFunc.Less,
+            DepthFunc = DefaultDepth.Func,
         };
 
         ComPtr<ID3D11DepthStencilState> depth = default;

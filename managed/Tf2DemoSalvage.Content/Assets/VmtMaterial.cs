@@ -1998,9 +1998,30 @@ public sealed class VmtMaterial
 
         VmtMaterial material = Parse(content);
 
-        return material.IsPatch && material.Include is { } include && find(include) is { } based
-            ? ApplyPatch(material, Parse(based))
-            : material;
+        for (int followed = 0; followed < MostPatches && material.IsPatch && material.Include is { } include && find(include) is { } file; followed++)
+        {
+            VmtMaterial based = Parse(file);
+
+            material = based.IsPatch ? Accumulated(material, based) : ApplyPatch(material, based);
+        }
+
+        return material;
+    }
+
+    /// <summary>How many patches of patches the engine follows before "Infinite recursion in patch file?" (materialsystem.dll `0x180005670`).</summary>
+    private const int MostPatches = 10;
+
+    /// <summary>A patch with the keys of the patch it includes laid over its own, that one's `include` among them (`0x180008740`; B1220).</summary>
+    private static VmtMaterial Accumulated(VmtMaterial outer, VmtMaterial inner)
+    {
+        Dictionary<string, string> merged = new(outer._values, StringComparer.OrdinalIgnoreCase);
+
+        foreach (KeyValuePair<string, string> pair in inner._values)
+        {
+            merged[pair.Key] = pair.Value;
+        }
+
+        return new VmtMaterial(inner.Shader, merged);
     }
 
     /// <summary>Reads a float parameter.</summary>
