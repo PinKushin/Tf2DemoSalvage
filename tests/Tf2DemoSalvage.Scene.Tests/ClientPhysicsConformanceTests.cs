@@ -41,6 +41,24 @@ public sealed class ClientPhysicsConformanceTests
         ClientPhysics.Of(struck)!.Corpses.Fell.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// A corpse starts as its player moved, by his places at `curtime` and 0.05 seconds before (`GetRagdollInitBoneArrays`,
+    /// `c_baseanimating.cpp:4775-4782`, B1093), and not by `m_vecRagdollVelocity`, which says 900 up.
+    /// </summary>
+    [TestCase(600f)]
+    [TestCase(0f)]
+    public void Frame_ACorpse_StartsAsItsPlayerMoved(float speed)
+    {
+        using DemoHost host = Played(DemoOfADeath(60f, speed), null);
+        SceneRagdoll corpse = host.Corpses.All.ShouldHaveSingleItem();
+
+        (float x, float y, float z) = corpse.Motion.ShouldNotBeNull();
+        x.ShouldBe(speed, 1f);
+        y.ShouldBe(0f, 1f);
+        z.ShouldBe(0f, 1f);
+        corpse.Velocity.ShouldNotBeNull().Z.ShouldBe(900f, 1f, "the control: what the server said");
+    }
+
     /// <summary>A gib is `COLLISION_GROUP_DEBRIS` and meets a loose prop too, as another gib it does not.</summary>
     [TestCase(true)]
     [TestCase(false)]

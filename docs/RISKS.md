@@ -29215,7 +29215,7 @@ RecvPropInt( RECVINFO( m_nForceBone ) ),
 - **`m_vecRagdollVelocity`** is the player's OWN motion, slammed on whole with
   `SetAbsVelocity( m_vecRagdollVelocity )` in both branches of `CreateTFRagdoll`. Not the same thing
   as `RagdollApplyAnimationAsVelocity`, which gives each LIMB its own velocity from two poses 0.05 s
-  apart.
+  apart. **And that one is all the ragdoll ever gets** (B1093): the entity's own velocity reaches no body.
 - **`m_nForceBone`** is an ELEMENT index by the time the solver reads it — `ragdoll.list[forceBone]`
   under `if ( forceBone >= 0 && forceBone < ragdoll.listCount )`. **Negative is a real value meaning
   "no bone"**, and the centre-of-mass push is simply skipped; the `Assert` above that guard is
@@ -51477,7 +51477,17 @@ no demo says when a spark came; the times are the engine's ranges. *Seen* beside
 arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
 recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
-## B1093 — a corpse may fly off faster than TF2's (2026-12-27) — OPEN
+## B1094 — one corpse still rises where TF2's does not (2026-12-27) — OPEN
+
+*Measured* after B1093, the same death (`tf2-2026-pub-pov-clean` tick 21417, struck in the air under the edge of an upper floor): ours leaves at some 180 a second upward and TF2's at 40, and a tick after its making ours is 17 units higher. TF2's goes sideways a little faster. So the upward part of the blow
+(14306 of 24000) does not reach it. *Not known* why. Candidates: something above that stops it at once (ours has 4 to 10 contacts in its first 8 ticks, with what is not looked at), and where the body is put to begin with: TF2 poses it at `PhysGetSyncCreateTime()` (`physics.cpp:1038-1052`,
+`c_baseanimating.cpp:4784-4793`), before the frame's end, so that it reaches the player's place at `curtime`; ours starts it there and steps on, up to a frame too far.
+*Also left of B1093*: the recorder's own corpse, whose limbs swing by his animation's cycle set 0.05 seconds back (`c_baseplayer.cpp:2666-2686`), has his velocity alone; foot IK.
+
+## B1093 — a corpse was flung off with the killing blow counted twice (2026-12-27) — FIXED (branch `fix/b1093-corpse-speed`)
+
+**Every corpse.** Now each limb starts with its player's own movement (`ClientEntityList.MotionOfTheDead`): his place at `curtime` less his place 0.05 seconds before, his animation being the same in both poses. *Seen* beside TF2's film, `b1008hat` tick 332, a BLU Soldier shot by a rocket on the flat: he folds up and lands
+where TF2's does, picture for picture through the first second, where he had flown down the hall. A dormant player's corpse starts at rest, as in TF2. The fixtures that slid a corpse along by `m_vecRagdollVelocity` now have a man who runs. Test: `Frame_ACorpse_StartsAsItsPlayerMoved`. How it was found:
 
 *Seen* once, beside TF2's film for B1092: `tf2-2026-pub-pov-clean` tick 21417, a RED Soldier backstabbed in the air. His body is in TF2's picture for some 25 ticks and has left ours after 8, upward. *Measured* in ours: force (−17770, −7454, 14306), velocity
 (−162, 117, 204), force bone 0; the root bone moves 7 to 10 units a tick, about 480 a second up and as much along x. *Measured* in TF2's, by the pelvis's place in its pictures against the recorded view: sideways as ours (−506, −16 against −522, −7), and upward some 40 a second where ours has 471: it stays at 135 and falls to 112 in 19 ticks.

@@ -218,6 +218,12 @@ public readonly record struct SceneRagdoll(
     /// </summary>
     public IReadOnlyList<SceneWornItem>? Gear { get; init; }
 
+    /// <summary>
+    /// How its player moved as it was made, units a second, which each of its limbs starts with
+    /// (<see cref="ClientEntityList.MotionOfTheDead"/>, B1093); null for one no client made.
+    /// </summary>
+    public (float X, float Y, float Z)? Motion { get; init; }
+
     /// <summary>`m_bElectrocuted`: killed by a medic's charged attack, whose sparks it is made with (`c_tf_player.cpp:934-940`, B1092).</summary>
     public bool Electrocuted { get; init; }
 

@@ -348,7 +348,9 @@ public static class RagdollProps
             // reader was written and read by nothing until the simulation existed to want it.
             Force: corpse.Force,
             ForceBone: corpse.ForceBone,
-            RagdollVelocity: corpse.Velocity,
+
+            // How he moved, and not `m_vecRagdollVelocity`, which has the blow in it already (B1093).
+            RagdollVelocity: corpse.Motion,
 
             // **A Your Eternal Reward victim fades out over a second** — `m_bCloaked`, ramped by
             // `ClientThink` from the corpse's creation (`PlayerInvisibility.Ragdoll`). Zero without a clock.
