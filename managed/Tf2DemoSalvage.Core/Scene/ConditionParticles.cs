@@ -64,8 +64,9 @@ internal sealed class ConditionParticles
     /// <param name="landed">His conditions as they left them.</param>
     /// <param name="now">The same once `InvisibilityThink` has uncloaked one who cannot be cloaked.</param>
     /// <param name="disguised">Whether his disguise's class or team changed.</param>
+    /// <param name="curtime">`gpGlobals->curtime`.</param>
     public void DataChanged(
-        ClientEntityList list, ClientEntity player, PlayerConditions was, PlayerConditions landed, PlayerConditions now, bool disguised)
+        ClientEntityList list, ClientEntity player, PlayerConditions was, PlayerConditions landed, PlayerConditions now, bool disguised, float curtime)
     {
         Player him = new(list, player, landed);
 

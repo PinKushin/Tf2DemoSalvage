@@ -51477,6 +51477,33 @@ no demo says when a spark came; the times are the engine's ranges. *Seen* beside
 arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
 recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
+## B1099 — the no-entry sign of a spawn door is missing from one place (2026-12-28) — OPEN
+
+*Seen* beside TF2's film of `b899spec` (local, recorded for B899), ticks 1560 to 1570: the recorder turns past the black spawn door of `pl_upward`, and TF2 draws the red sign on it where ours is plain black. From behind him, ticks 1170 to 1260, ours has it.
+*Not known* why. To look at first: the order in which the door and the sign are drawn, both see-through, and what the eye's own leaf sees.
+
+## B1098 — a taunt kart's landing dust hides behind the kart (2026-12-28) — OPEN
+
+*Seen* in the same film, tick 1017 on: TF2 has a brown cloud about the kart on the ground for some 60 pictures, ours the dark ring alone, for 15. The effect is `taunt_flip_land`, `follow_origin`, from the taunt's sequence at cycle 0.28, and is made at that tick. *Measured* (`particle-system taunt_fx.pcf
+taunt_flip_land run`): its `_dust` child makes two particles that rise straight up to 33 units, 17 to 32 across, so the kart covers them. The files that declare it agree. TF2's spread must come of a place, a velocity or a size we take otherwise; *not known* which. The Halloween kart's own effects are B1097.
+
+## B1097 — the Halloween kart is not drawn (2026-12-28) — OPEN
+
+A player in a bumper car of the Halloween maps (condition 82) sits in the air. *Read*: the client makes the car itself (`C_TFPlayer::CreateKart`, `c_tf_player.cpp:8279-8317`, from `OnAddHalloweenKart`, `tf_player_shared.cpp:5522`), a `bumpercar.mdl` that follows him by bone merge, skin 0 or 1 by team; a trail
+at each wheel from 20 units a second (`VehicleThink`, `tf_player_shared.cpp:13587-13637`), sparks as he brakes (`UpdateKartState`), the engine's loop with its pitch by the speed (`UpdateKartSounds`, `c_tf_player.cpp:4974-4998`), smoke past 150 damage, and a cage (`:5688-5718`). None of it is here. His pose, his lean and
+his tilt are (B899). *Seen* in `b899spec`, ticks 1716 to 2370.
+
+## B1096 — a recorder who has not joined a team sees through his own eyes (2026-12-28) — OPEN
+
+*Seen* in a recording made before the recorder joined: TF2 shows the map's overview camera, ours stands where he was put. His mode is `OBS_MODE_FIXED` and his observer target the map's camera. *Read*: that mode is `CalcRoamingView`, the eyes of the target (`baseplayer_shared.cpp:1698-1700`, `c_baseplayer.cpp:1612-1625`). Where ours
+leaves that is not looked at.
+
+## B1095 — a taunt's prop came late and stayed on, and other changes of a weapon's model waited for a packet (2026-12-28) — FIXED (branch `fix/b899-moving-taunts`)
+
+A weapon asks for its world model in its `OnDataChanged` (`c_basecombatweapon.cpp:134-164`). Ours asked only a weapon a packet had updated. TF2 queues the call from two more places: `SetWeaponVisible`, which a taunt's start and end, a stun and a kart run (`tf_weaponbase.cpp:2747-2750`, `c_baseentity.cpp:2153-2157`), and every predicted
+command, for everything the recorder predicts (`prediction.cpp:1249-1252`). *Seen* in `b899spec`: the taunt's kart came 45 to 75 pictures after TF2's, a bonesaw or a launcher in the hands until then, and stayed one picture on a man already standing. Now both agree to the picture (`DemoHost.WeaponDataChanged`,
+`ClientEntityList.AddDataChangeEvent`). In a demo of a real match the server marks the weapon as the taunt's own, so it is updated in that packet and only the end could show. Tests: `At_AWeaponQueuedByItsOwnersTaunt_HoldsThePropUntilItsEndWithNoUpdateOfItsOwn`, `RunPrediction_AnotherPredictable_IsLatchedAtEachCommand`.
+
 ## B1094 — one corpse still rises where TF2's does not (2026-12-27) — OPEN
 
 *Measured* after B1093, the same death (`tf2-2026-pub-pov-clean` tick 21417, struck in the air under the edge of an upper floor): ours leaves at some 180 a second upward and TF2's at 40, and a tick after its making ours is 17 units higher. TF2's goes sideways a little faster. So the upward part of the blow
@@ -53066,7 +53093,7 @@ on screen. Tested by `Update_ToAFixedUserDataTable_ReadsPayloadsAtTheCreatedWidt
 `BuildUpdate_ToAFixedUserDataTable_WritesPayloadsAtTheCreatedWidth`, each reddened by its own sabotage. Findings:
 `03-string-tables.md`.
 
-## B961 — the stun animation state machine is not ported, so a control stun's end is never moved (2026-12-18) — OPEN, BUILT BLIND
+## B961 — the stun animation state machine is not ported, so a control stun's end is never moved (2026-12-18) — FIXED 2026-12-28 (branch `fix/b899-moving-taunts`)
 
 Filed under D283 because the old timeline had the same gap (owner, 2026-12-18: a bug the old timeline shared is filed).
 
@@ -53107,20 +53134,18 @@ output reaches a demo"; that row is corrected.
 prediction, the recorder's slow from a control stun that also slows movement ends with the end animation and not 1.5 s past
 the fade.
 
-**Built blind (2026-12-27), never compiled and not seen running:** `PlayerAnimState.CheckStunAnimation` over
-`ClientEntity.StunAnim`, `StunMid` and `StunFade`, on the player, so a checkpoint copies them.
+**What it is now:** `PlayerAnimState.CheckStunAnimation` over `ClientEntity.StunAnim`, `StunMid` and `StunFade`, on the player, so
+a checkpoint copies them. Tests: `StunAnimationConformanceTests`, `ClientEntityPlayerConformanceTests`.
 
-**Unread or not ported:** whether the shipped client's branches match the SDK's; the pass-time and ConTracker machines beside
-it (B1079); the stun stars, which this entry's change made wrong and B1078 corrects.
+**Seen (2026-12-28)** beside TF2's film of a recording made for it (`b899spec`, local: a listen server, `StunPlayer` with both flags from
+a script, on a bot and on the recorder): the begin, the loop and the end match in form for both. *When* the end begins did not: on the
+bot ours was 12 pictures early, on the recorder some 45 late. That is the clocks, not this machine (`stun b899spec`). The script held the
+server up, so the client's tick stood 8 from the packets' in ours, within the 10 it may drift, and past them in TF2, whose seek had left its
+clock elsewhere. One tick decides whether the client ends a stun or the server's new stamp keeps it in the loop.
 
-**To check:**
-1. *Build:* Core, Core.Tests with no warnings.
-2. *Test:* `StunAnimationConformanceTests` and `ClientEntityPlayerConformanceTests`; then break one branch at a time.
-3. *Test:* a checkpoint taken in LOOP and resumed ends as playing through does (`a-seek-draws-the-playthrough`).
-4. *Picture:* a control stun beside TF2 at the same tick, in the begin, the loop and the end.
-   *Not measured*: which demo of the local pool has one; `TF_STUN_CONTROLS` in `m_iStunFlags` finds it.
+**Not ported:** the pass-time and ConTracker machines beside it (B1079). The shipped client's branches were compared by picture alone.
 
-## B1078 — a control stun's stars go 1.5 s before TF2 takes them (2026-12-27) — OPEN, BUILT BLIND
+## B1078 — a control stun's stars go 1.5 s before TF2 takes them (2026-12-27) — FIXED 2026-12-28 (branch `fix/b899-moving-taunts`)
 
 **Read** while B961 was read. `CTFPlayerShared::ConditionThink` stops the stars early by `ControlStunFading` in an `else if (
 curtime > flStartFadeTime )`, behind `if ( curtime > flExpireTime )` (`tf_player_shared.cpp:3180-3217`). On the client
@@ -53130,9 +53155,9 @@ curtime > flStartFadeTime )`, behind `if ( curtime > flExpireTime )` (`tf_player
 `ControlStunFading` is empty (`:7410-7419`).
 
 The viewer took the end less `CONTROL_STUN_ANIM_TIME` as the fade (`ConditionParticles.FadeStun`), so the stars went 1.5 s
-early. B961 moves the end to the end animation's, which would have made that earlier still. *Built blind*: the branch is
-deleted, and its test now asserts that the stars stay until the condition leaves. *Not checked in the shipped `client.dll`*,
-where a later build could differ. *To check:* the test, then a picture of a stunned player in his last second beside TF2.
+early. B961 moves the end to the end animation's, which would have made that earlier still. The branch is deleted, and its test
+asserts that the stars stay until the condition leaves. *Seen (2026-12-28)* in `b899spec` beside TF2: both have the stars through the
+end animation.
 
 ## B1079 — a pass-time throw and a player reading his ConTracker have no animation (2026-12-27) — OPEN
 
@@ -56321,7 +56346,7 @@ Found by B876 fix round 8 (the synthetic scout was never posed because the gestu
 client (`IsPlayerClass`, the anim state) is the same member. *Read*, not measured: where the two can differ on a real demo
 (a class change between resource updates, a resource lagging the entity) is unmeasured. *Not fixed*.
 
-## B899 — a moving taunt's `move_x`/`move_y`, the kart's lean and the kart's ground smoothing are not implemented (2026-11-30) — OPEN, BUILT BLIND
+## B899 — a moving taunt's `move_x`/`move_y`, the kart's lean and the kart's ground smoothing are not implemented (2026-11-30) — FIXED 2026-12-28 (branch `fix/b899-moving-taunts`)
 
 Found in B876 part 2 (session 5m), out of its scope. Since then the host's anim state took `m_flTauntMoveY` (finding 118).
 
@@ -56371,22 +56396,24 @@ legs' `move_x` and `move_y` came from the velocity, and the body stayed upright.
 straight when TF2 has him straight, where he was thrown full forward by his speed; the recorder's own leans. A kart on a
 slope is drawn along it, slowly: 0.2 a second.
 
-**Built blind (2026-12-27), never compiled and not seen running:** the state in `PlayerAnimState`; `m_flTauntYaw` in
-`PlayerSent`, so the slots restore it; the yaw and the lean's input on `PredictedCommand`, applied where
-`ClientEntityList.Perform` runs a command; the ground by `ClientEntityList.KartGround`, which `MovementWorld.GroundUnder` answers.
+**What it is now:** the state in `PlayerAnimState`; `m_flTauntYaw` in `PlayerSent`, so the slots restore it; the yaw and the lean's
+input on `PredictedCommand`, applied where `ClientEntityList.Perform` runs a command; the ground by `ClientEntityList.KartGround`, which
+`MovementWorld.GroundUnder` answers. Tests: `TauntAndKartAnimStateConformanceTests`, `TfGameMovementBranchConformanceTests`,
+`MovementWorldConformanceTests`, `ClientEntityListClientStateConformanceTests`.
 
-**Unread or not ported:** `CanMoveDuringTaunt`'s competitive refusals. `CL_Move` and `CL_ExtraMouseUpdate` in `engine.dll`, which
-would settle the inference above. A taunt from a loadout slot names an item no demo carries: its times stay at 0, which snaps,
-and prediction declines the move (`RecorderPrediction.TauntMovementOf`), so the recorder's buttons and yaw then hold.
-`ForcePlayerViewAngles` (`clientmode_tf.cpp:2426-2446`), which turns a teleported kart. The kart model itself.
+**Seen (2026-12-28)** beside TF2's film of a recording made for it (`b899spec`, local; no demo of the pool has a moving taunt of its
+recorder with its item, nor a kart): the recorder's Victory Lap, backward, forward and turning, matches picture for picture, his lean
+with it. In a Halloween kart his pose, lean and tilt up a slope look the same; the kart under him is missing, which is B1097.
 
-**To check:**
-1. *Build:* Core, Scene, Presentation and their tests with no warnings.
-2. *Test:* `TauntAndKartAnimStateConformanceTests`, `TfGameMovementBranchConformanceTests`, `MovementWorldConformanceTests`,
-   `ClientEntityListClientStateConformanceTests`; then break one term at a time.
-3. *Test:* a checkpoint resumed in a kart on a slope draws what playing through draws.
-4. *Picture:* a recorder's Conga beside TF2 in third person, a step after it starts; a kart demo on a slope and on the flat.
-   *Not measured*: which demo of the local pool has a kart (condition 82).
+**His view as the taunt ends (2026-12-28).** TF2 turns from the way the taunt had faced him to the way he looks now; ours was there at
+once. `CalcPlayerView` looks along `pl.v_angle` (`baseplayer_shared.cpp:1592-1604`), the recording's local angles, and ours took the view
+angles beside them (`SpectatorView.Eye`). *Measured* over the pool's point-of-view demos: the two differ for a packet at a respawn or a
+teleport, and for as long as a taunt has turned him.
+
+**Not ported:** `CanMoveDuringTaunt`'s competitive refusals. `ForcePlayerViewAngles` (`clientmode_tf.cpp:2426-2446`), which turns a
+teleported kart. A taunt from a loadout slot names an item no demo carries: its times stay at 0, which snaps, and prediction declines the
+move (`RecorderPrediction.TauntMovementOf`), so the recorder's buttons and yaw then hold. **Unread:** `CL_Move` and `CL_ExtraMouseUpdate` in
+`engine.dll`, which would settle the inference above.
 
 ## B898 — a settled animation variable is drawn from its history, where the engine draws the value last received (2026-11-29) — OPEN, ITS MOTIVATING CASE WITHDRAWN
 

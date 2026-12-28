@@ -536,6 +536,51 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **The taunt's own animation event is enough for its prop to take the weapon's place** (B1095). No packet brings the weapon after the taunt's
+    /// first, as it changed nothing of it; `AE_WPN_UNHIDE` runs `SetWeaponVisible`, whose `PreDataUpdate` queues the weapon's `OnDataChanged`
+    /// (`c_tf_player.cpp:9147-9152`, `tf_weaponbase.cpp:2747-2750`, `c_baseentity.cpp:2153-2157`), which asks for the model
+    /// (`c_basecombatweapon.cpp:157-164`). The taunt's end does the same from his own `OnDataChanged` (`tf_player_shared.cpp:4110-4115`). The control is
+    /// not queued.
+    /// </summary>
+    /// <param name="queued">Whether the weapon is queued as the event does it.</param>
+    /// <param name="during">What he holds in the taunt.</param>
+    [TestCase(true, TauntProp)]
+    [TestCase(false, ItemModel)]
+    public void At_AWeaponQueuedByItsOwnersTaunt_HoldsThePropUntilItsEndWithNoUpdateOfItsOwn(bool queued, string during)
+    {
+        RecordingWeaponFacts facts = new(ItemModel, FactsByModel()) { Props = new Dictionary<int, string> { [TauntItem] = TauntProp } };
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                Item = Item,
+                OwnerClass = 6,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                Unlisted = [false, true, true, true],
+                OwnerFrames = frame => frame switch
+                {
+                    0 => new Dictionary<string, int>(Taunt(NoTauntItem, taunting: false, tauntIndex: 3)) { ["m_hActiveWeapon"] = WeaponHandle },
+                    1 => Taunt(TauntItem, taunting: true, tauntIndex: 3),
+                    2 => Taunt(TauntItem, taunting: false, tauntIndex: 3),
+                    _ => null,
+                },
+            },
+            Frames(4));
+        PlayedDemo played = PlayedDemo.Build(demo, models: facts);
+
+        string? At(int tick) => played.At(tick).Entities!.Get(SyntheticAnimatingProp.EntityIndex)!.ModelPath;
+
+        At(12).ShouldBe(ItemModel, "the taunt alone changes no weapon");
+        if (queued)
+        {
+            ClientEntityList.PreDataUpdate(played.At(12).Entities!.Get(SyntheticAnimatingProp.EntityIndex)!, created: false);
+        }
+
+        (At(13), At(19), At(20)).ShouldBe((during, during, ItemModel));
+    }
+
+    /// <summary>
     /// **A name the precache gains only later stays -1 in the cache** (review 3, items 6-7): `GetModelIndex` is a lookup
     /// (`engine.dll`, read 2026-11-27), -1 for a name no table holds, and `m_iCachedModelIndex` is recomputed only while it
     /// is 0 (`tf_weaponbase.cpp:3597-3601`). So the item model precached at frame 1 is never set. The control precaches it

@@ -497,28 +497,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         entity.OldSequence = entity.Sequence;
         entity.EncodedControllers.CopyTo(entity.OldEncodedControllers, 0);
         entity.PoseParameters.CopyTo(entity.OldPoseParameters, 0);
-
-        // `AddDataChangeEvent` (`cdll_client_int.cpp:2020-2041`) queues once per entity until `ProcessOnDataChangedEvents`,
-        // and only a queuing call runs `OnPreDataChanged` (`c_baseentity.cpp:2153-2157`).
-        if (!entity.DataChangeEventQueued)
-        {
-            entity.DataChangeEventQueued = true;
-            entity.OldMoveParent = entity.NetworkMoveParent;
-            entity.OldParentAttachment = entity.ParentAttachment;
-
-            // `C_BaseAnimating::OnPreDataChanged` (`c_baseanimating.cpp:4756-4761`).
-            entity.LastClientSideFrameReset = entity.ClientSideFrameReset;
-
-            // `C_TFPlayer::OnPreDataChanged` (`c_tf_player.cpp:4390-4393`).
-            entity.PrevTauntYaw = entity.TauntYaw;
-            entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
-            entity.OldObserving = entity.Observing;
-            entity.OldWaterLevel = entity.WaterLevel;
-
-            // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1424`).
-            entity.OldMovementStunParity = entity.MovementStunParity;
-            entity.SharedThinkTime = curtime;
-        }
+        AddDataChangeEvent(entity, curtime);
 
         // "DATA_UPDATE_CREATED always overrides DATA_UPDATE_CHANGED." (`cdll_client_int.cpp:2028-2030`)
         entity.DataChangeEventCreated |= created;
@@ -541,6 +520,37 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`), and `C_BaseObject`'s (`c_baseobject.cpp:153-165`).
         entity.Scene?.PreDataUpdate();
         entity.Building?.PreDataUpdate();
+    }
+
+    /// <summary>
+    /// `AddDataChangeEvent` (`cdll_client_int.cpp:2020-2041`) queues once per entity until `ProcessOnDataChangedEvents`, and only a queuing call
+    /// runs `OnPreDataChanged` (`c_baseentity.cpp:2153-2157`, `prediction.cpp:1249-1252`).
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="curtime">`gpGlobals->curtime` as the packet is read; null in prediction, where no `SharedThink` runs here.</param>
+    private static void AddDataChangeEvent(ClientEntity entity, float? curtime)
+    {
+        if (entity.DataChangeEventQueued)
+        {
+            return;
+        }
+
+        entity.DataChangeEventQueued = true;
+        entity.OldMoveParent = entity.NetworkMoveParent;
+        entity.OldParentAttachment = entity.ParentAttachment;
+
+        // `C_BaseAnimating::OnPreDataChanged` (`c_baseanimating.cpp:4756-4761`).
+        entity.LastClientSideFrameReset = entity.ClientSideFrameReset;
+
+        // `C_TFPlayer::OnPreDataChanged` (`c_tf_player.cpp:4390-4393`).
+        entity.PrevTauntYaw = entity.TauntYaw;
+        entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
+        entity.OldObserving = entity.Observing;
+        entity.OldWaterLevel = entity.WaterLevel;
+
+        // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1405-1430`), whose `SharedThink` waits for his own `PreThink` in prediction.
+        entity.OldMovementStunParity = entity.MovementStunParity;
+        entity.SharedThinkTime = curtime ?? entity.SharedThinkTime;
     }
 
     /// <summary>
@@ -960,7 +970,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         player.ConditionParticles ??= new ConditionParticles();
-        player.ConditionParticles.DataChanged(this, player, was, landed, now, disguise != player.SharedDisguise);
+        player.ConditionParticles.DataChanged(this, player, was, landed, now, disguise != player.SharedDisguise, curtime);
 
         Shields.DataChanged(this, player, was, now, disguise != player.SharedDisguise);
 
@@ -1922,6 +1932,16 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             if (local.Predictable)
             {
                 local.SimulationTick = -1;
+            }
+
+            // Every predictable has its `OnDataChanged` this frame, whatever the packets brought (`:1249-1252`): so his weapons ask for their
+            // models again, as a taunt's prop taken by one he no longer holds has to be given back.
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable)
+                {
+                    AddDataChangeEvent(entity, curtime: null);
+                }
             }
 
             bool runsHim = reachesHim && local.SimulationTick != tickCount;
