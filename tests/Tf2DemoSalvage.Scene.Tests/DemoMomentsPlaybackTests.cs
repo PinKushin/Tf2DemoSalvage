@@ -90,6 +90,58 @@ public sealed class DemoMomentsPlaybackTests
     }
 
     /// <summary>
+    /// B1091: a viewmodel is handed that the weapon it names is broken on the hands: by the group, and a Caber by its burst model, which has no such
+    /// group set on it (`tf_weapon_bottle.cpp:140-167`, `:294-309`). The controls are the same weapons whole.
+    /// </summary>
+    /// <param name="weaponClass">The weapon's class.</param>
+    /// <param name="broken">Whether it is broken on the hands.</param>
+    /// <param name="byGroup">Whether its group says so.</param>
+    /// <param name="model">The model it names for the hands, or null for its item's.</param>
+    [TestCase("CTFBottle", false, false, null)]
+    [TestCase("CTFBottle", true, true, null)]
+    [TestCase("CTFStickBomb", false, false, null)]
+    [TestCase("CTFStickBomb", true, false, "models/workshop/weapons/c_models/c_caber/c_caber_exploded.mdl")]
+    public void MainHandAt_HoldingABrokenWeapon_SaysHowItShows(string weaponClass, bool broken, bool byGroup, string? model)
+    {
+        const int Owner = 3;
+        const int Gun = 70;
+        const int Hands = 71;
+        byte[] demo = SyntheticEffects.Demo(
+            [
+                new SyntheticEffects.Placed(Owner, SyntheticEffects.PlayerClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2),
+                }),
+                new SyntheticEffects.Placed(Gun, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["m_hOwnerEntity"] = PropertyValue.FromInt(Owner),
+                }),
+                new SyntheticEffects.Placed(Hands, SyntheticEffects.ViewmodelClass, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["m_hWeapon"] = PropertyValue.FromInt(Gun), ["m_hOwner"] = PropertyValue.FromInt(Owner),
+                }),
+            ],
+            [],
+            [],
+            [new SyntheticEffects.Change(60, Owner, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(2) })]);
+        DemoMoments moments = OpenedDemo.Moments(demo);
+        using DemoPlayback playback = moments.Playback;
+        moments.Run(30d, playing: true);
+        DemoHost host = moments.Host.ShouldNotBeNull();
+        host.Entities.ShouldNotBeNull().Get(Hands).ShouldNotBeNull().ModelPath = "models/weapons/c_models/c_demo_arms.mdl";
+        host.Table.ShouldNotBeNull().TryGet(Gun, out EntityState? state).ShouldBeTrue();
+        state.ClassName = weaponClass;
+        state.Set("DT_TFWeaponStickBomb.m_iDetonated", PropertyValue.FromInt(broken ? 1 : 0));
+        ClientEntity gun = host.Entities.Get(Gun).ShouldNotBeNull();
+        gun.StepHands(active: true, broken: false, local: false);
+        gun.StepHands(active: true, broken, local: false);
+
+        SceneViewmodel held = new HostViewmodels(playback).MainHandAt(Owner).ShouldNotBeNull();
+
+        (held.HandsBroken, held.HandsModel).ShouldBe((byGroup, model));
+    }
+
+    /// <summary>
     /// The hands a paused view draws are at the whole tick, as TF2's are under `demo_pause` (B951), and playing on draws them as if
     /// there had been no pause (D279). An animation begun at tick 30 with no model known here, whose rate is then ten cycles a
     /// second (`c_baseanimating.cpp:5590-5594`): 0.375 drawn at 32.5, 0.3 paused, 0.45 at 33. Asked again while paused, the same.

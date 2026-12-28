@@ -342,6 +342,33 @@ public sealed class ClientEntity
     /// <summary>The attachment released, as its weapon leaves the hands (`UpdateAttachmentModels`, `econ_entity.cpp:1203-1208`).</summary>
     internal void HandsReleased() => HandsBodyEdits = [];
 
+    /// <summary>Whether its model on the hands is the broken one (B1091), as <see cref="StepHands"/> last left it.</summary>
+    internal bool HandsBroken { get; private set; }
+
+    private bool _onHands;
+    private bool _broken;
+
+    /// <summary>
+    /// A breakable weapon's model on the hands over one update of it (`CEconEntity::UpdateAttachmentModels`, `econ_entity.cpp:1138-1208`, from its
+    /// `OnDataChanged`): there while it is the active weapon (`tf_weaponbase.h:588`), and made anew, whole, each time it becomes that.
+    /// </summary>
+    /// <remarks>
+    /// `SwitchBodyGroups` breaks it as the news is received, where there is one (`tf_weapon_bottle.cpp:140-167`, `:193-202`, `:294-309`, `:344-353`). The
+    /// local player's own is set again with his body groups whenever his hands are drawn after a change (`tf_viewmodel.cpp:237-246`), so his is always as the
+    /// weapon stands. That asks the local player and nobody watched: *seen* in TF2, a watched player's spent Caber is whole when he draws it again.
+    /// Taken as watched all along: who begins to watch later sees it whole in TF2.
+    /// </remarks>
+    /// <param name="active">Whether it is the active weapon, and not lent to a taunt: `AttachmentModelsShouldBeVisible()`.</param>
+    /// <param name="broken">Whether it is broken.</param>
+    /// <param name="local">Whether its owner is the local player.</param>
+    internal void StepHands(bool active, bool broken, bool local)
+    {
+        bool received = _onHands && broken != _broken;
+        HandsBroken = active && (local || received ? broken : _onHands && HandsBroken);
+        _onHands = active;
+        _broken = broken;
+    }
+
     /// <summary>A sent body with the edits in it.</summary>
     private int BodyOver(int body)
     {

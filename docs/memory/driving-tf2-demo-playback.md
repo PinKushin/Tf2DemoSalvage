@@ -41,6 +41,9 @@ Measured 2026-10-09 for the golden comparison (B161, findings 76):
   `mat_disable_bloom`. Read every cvar before changing it and read all back after restoring.
 - Never play a 2009 demo in live TF2 — it wedges the client.
 
+**A picture taken right after `demo_gototick` is not what playing shows** (2026-12-27, B1090, twice in one evening): a taunt begun before the landing starts there from its
+first frame, and the blasts skipped over smoke all at once. Seek at least 5 s before the moment, let it play, then `startmovie`. Ours draws the playthrough (D270).
+
 Measured 2026-10-11 (B378 pause-glow):
 
 - **Capturing while PAUSED works in one chained line**: RCON dies on pause, so send

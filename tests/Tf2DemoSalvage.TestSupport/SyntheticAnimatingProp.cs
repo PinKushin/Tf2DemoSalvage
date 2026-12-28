@@ -888,7 +888,7 @@ internal static class SyntheticAnimatingProp
             properties.Add(Property(flat, "m_iWorldModelIndex", PropertyValue.FromInt(world)));
         }
 
-        if (weapon.State is { } weaponState)
+        if ((weapon.StateFrames?[index] ?? weapon.State) is { } weaponState)
         {
             properties.Add(Property(flat, "m_iState", PropertyValue.FromInt(weaponState)));
         }
@@ -1440,6 +1440,9 @@ internal sealed record TfWeaponSpec
 
     /// <summary>The frame the owner is remade at as a new object, its serial one more; null for never (B873 review 10).</summary>
     public int? OwnerRemadeAt { get; init; }
+
+    /// <summary>Each frame's `m_iState`, null where unsent; overrides <see cref="State"/>.</summary>
+    public IReadOnlyList<int?>? StateFrames { get; init; }
 
     /// <summary>Each frame's `m_nSequence`, null where unsent; overrides <see cref="Sequence"/>.</summary>
     public IReadOnlyList<int?>? SequenceFrames { get; init; }
