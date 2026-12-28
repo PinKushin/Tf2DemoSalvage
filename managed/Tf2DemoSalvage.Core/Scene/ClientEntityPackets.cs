@@ -244,6 +244,9 @@ public sealed class ClientEntityPackets(
 
                 entity.LightGlow = string.Equals(state.ClassName, ClientLightGlow.ClassName, StringComparison.Ordinal) ? new ClientLightGlow() : null;
                 entity.Dust = string.Equals(state.ClassName, ClientFuncDust.ClassName, StringComparison.Ordinal) ? new ClientFuncDust() : null;
+                entity.Precipitation = string.Equals(state.ClassName, ClientPrecipitation.ClassName, StringComparison.Ordinal)
+                    ? new ClientPrecipitation(state)
+                    : null;
                 entity.SmokeStack = string.Equals(state.ClassName, ClientSmokeStackEntity.ClassName, StringComparison.Ordinal)
                     ? new ClientSmokeStackEntity(index)
                     : null;

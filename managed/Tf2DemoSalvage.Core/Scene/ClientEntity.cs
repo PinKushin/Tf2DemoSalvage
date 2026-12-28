@@ -1189,6 +1189,9 @@ public sealed class ClientEntity
     /// <summary>A `C_Func_Dust`'s motes, set on creation; null for every other class (B990).</summary>
     public ClientFuncDust? Dust { get; internal set; }
 
+    /// <summary>What a `CClient_Precipitation` was made with, set on creation; null for every other class (B990).</summary>
+    public ClientPrecipitation? Precipitation { get; internal set; }
+
     /// <summary>A `C_SmokeStack`'s smoke, set on creation; null for every other class (B990).</summary>
     public ClientSmokeStackEntity? SmokeStack { get; internal set; }
 

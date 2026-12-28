@@ -67,6 +67,9 @@ public readonly record struct ViewFrame(
     /// </summary>
     public required bool TransportPaused { get; init; }
 
+    /// <summary>The view's field of view beside the default one: a zoom, for the falling snow (B990); null for a view of neither.</summary>
+    public ViewFov? Fov { get; init; }
+
     /// <summary>Whether this frame's HUD is to be the playthrough's: false only while reverse play runs under D276's default.</summary>
     public bool HudExact { get; init; } = true;
 
@@ -628,7 +631,13 @@ public sealed partial class FramePresenter
 
         ImpactFrame impacts = new(
             _frame.Demo, _frame.Loaded, tick, new BulletScene(Host), viewing, _frame.ViewportWidth, _styleScale, _walk, device.DrawMonitors,
-            Host, Host?.Effects);
+            Host, Host?.Effects)
+        {
+            Fov = _frame.Fov,
+            Moving = _frame.FirstPerson && Host?.Entities is { LocalMotion: { } motion } own && _frame.Followed == own.LocalPlayer
+                ? new Vector3(motion.Velocity.X, motion.Velocity.Y, motion.Velocity.Z)
+                : Vector3.Zero,
+        };
 
         _impacts.Step(impacts);
 

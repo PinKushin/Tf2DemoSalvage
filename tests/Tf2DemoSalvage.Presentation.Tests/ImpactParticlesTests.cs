@@ -161,6 +161,63 @@ public sealed class ImpactParticlesTests
             played, null, tick, default, Camera, width, static _ => 1f,
             static _ => DecalWorld.Empty, drawMonitors, Hosted.Host(played), Hosted.Fired(played));
 
+    /// <summary>
+    /// The falling snow through a frame's own path (B990): full as a map is met and after a seek (D270), moved by the frames between, still where
+    /// the host's time stands (D279), round a free camera wherever it is, and gone with the map.
+    /// </summary>
+    [Test]
+    public void WithOver_AMapWithSnowfall_SnowsRoundTheCamera()
+    {
+        DemoMoments played = Timeline(
+            [
+                new(
+                    50,
+                    ClientPrecipitation.ClassName,
+                    new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                    {
+                        ["m_nPrecipType"] = PropertyValue.FromInt(3),
+                        ["m_vecMins"] = PropertyValue.FromVector(-4000f, -4000f, -200f),
+                        ["m_vecMaxs"] = PropertyValue.FromVector(4000f, 4000f, 400f),
+                    }),
+            ],
+            [],
+
+            // Only so the demo is this long.
+            Effect(600, "CTETFBlood"));
+        Hosted.Walk walk = new(Hosted.DemoOf(played)!);
+        (ImpactParticles impacts, _) = Presenter();
+        ImpactMap map = new Map().Data();
+
+        List<DetailSpriteVertex> At(int tick, FreeCamera camera)
+        {
+            ImpactFrame frame = Frame(played, tick) with { Host = walk.To(tick), Viewing = camera };
+
+            impacts.StepOver(frame, map);
+            return Quads(impacts.WithOver([], frame, map));
+        }
+
+        List<DetailSpriteVertex> met = At(120, Camera);
+
+        // From outside every brush (the map has none) it is the volume's own, within 1,024 of the point ahead of the eye.
+        met.ShouldNotBeEmpty();
+        met.ShouldAllBe(static corner => Vector3.Distance(new Vector3(corner.X, corner.Y, corner.Z), new Vector3(500f, -236f, 64f)) < 1200f);
+
+        At(120, Camera).ShouldBe(met, "no time has passed");
+
+        List<DetailSpriteVertex> next = At(121, Camera);
+
+        next.ShouldNotBe(met);
+
+        // A camera flown elsewhere, 5 s of the demo on: there and nowhere else.
+        List<DetailSpriteVertex> landed = At(500, new FreeCamera { Origin = (-3000f, -3000f, 64f), Angles = (0f, 90f, 0f) });
+
+        landed.ShouldNotBeEmpty();
+        landed.ShouldAllBe(static corner => corner.X < -1700f && corner.Y < -1700f);
+
+        impacts.ClearMap();
+        Quads(impacts.WithOver([], Frame(played, 500), map)).ShouldBeEmpty();
+    }
+
     private static (ImpactParticles Impacts, FakePosedEntities Models) Presenter()
     {
         FakePosedEntities models = new();

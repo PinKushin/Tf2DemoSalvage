@@ -448,6 +448,33 @@ public sealed record MapLevel(
         SolidBrushEntities.HeadNode(model, BrushModels ?? []) is { } head && Leaves is { } tree &&
         tree.Trace(at.X, at.Y, at.Z, at.X, at.Y, at.Z, 0f, head, BspLeafTree.ContentsSolid).StartSolid;
 
+    /// <summary>`IsRenderableInPVS` (`clientleafsystem.cpp:843-853`): whether any leaf a box is in may be seen from a point, whichever way it looks (B990).</summary>
+    /// <param name="eye">The point.</param>
+    /// <param name="min">The box's lower corner.</param>
+    /// <param name="max">Its upper corner.</param>
+    /// <returns>True for one that may be, and for every box where the map has no tree or no visibility, or the point is outside it.</returns>
+    public bool BoxInPvs(Vector3 eye, Vector3 min, Vector3 max)
+    {
+        if (Leaves is not { IsEmpty: false } tree || Visibility is not { HasData: true } pvs || tree.ClusterAt(eye.X, eye.Y, eye.Z) is not (>= 0 and int from))
+        {
+            return true;
+        }
+
+        List<int> leaves = [];
+
+        tree.EnumerateLeavesInBox((min.X, min.Y, min.Z), (max.X, max.Y, max.Z), leaves);
+
+        foreach (int leaf in leaves)
+        {
+            if (pvs.Visible(from, tree.Cluster(leaf)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The solid static props a line meets, set once their models are read; empty until then.</summary>
     public StaticPropCollision StaticProps { get; init; } = StaticPropCollision.Empty;
 

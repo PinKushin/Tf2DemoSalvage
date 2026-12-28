@@ -51638,6 +51638,7 @@ taunt effects, teleporters' and torches' among them. *Seen* after: the kart's tr
 ## B1201 — `point_worldtext` is not drawn (2026-12-28) — OPEN
 
 *Found* while reading which shipped materials use `$distancealpha` (B1099): `editor/worldtextsheet_*`, the letters of TF2's `CPointWorldText`, text a map hangs in the world. Nothing here names the class. No demo with one has been looked for.
+*Measured* over the entity lumps of the 246 maps installed here: one places it, `cppl_gavle`, and that one with no text. So it waits for a map that shows it.
 
 ## B1099 — the no-entry sign of a spawn door was never drawn (2026-12-28) — FIXED (branch `fix/b1097-halloween-kart`)
 
@@ -53066,7 +53067,7 @@ from the map's origin and was culled. Any entity is such an end, a player too, b
 **How many** (*measured*, `particles manifest`): of the 959 materials TF2's 9,737 particle systems name, 225 are `UnlitGeneric` and one states an `$alpha`: `particle/particle_smokegrenade`, .27. Five systems use it: `impact_concrete_child_base` and
 `impact_metal_child_base`, a bullet's smoke on concrete and metal, `bonzo_vomit2_red` and `_blue`, and `utaunt_cash_trail2`. They are about a quarter as thick now as they were. None names a `ParticleSphere`.
 
-## B990 — a map's snow is not drawn, nor its `env_steam`; its dust, smoke stacks, smoke volumes and wind are (2026-12-23) — OPEN, gated parts merge (D278): what is drawn FIXED (branch `fix/b990-map-dust`)
+## B990 — a map's `env_steam` is not drawn; its dust, smoke stacks, smoke volumes, wind and snow are (2026-12-23) — OPEN, gated parts merge (D278): what is drawn FIXED (branches `fix/b990-map-dust`, `fix/b990-snow`)
 
 Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place one / how many): `func_dustmotes` 87 / 680, `env_spark` 67 /
 303, `env_wind` 25 / 25, `env_smokestack` 11 / 369, `env_steam` 9 / 22, `func_smokevolume` 8 / 15, `func_precipitation` 4 / 41,
@@ -53074,7 +53075,7 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 `CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
 
 **Dust, smoke stacks, smoke volumes and wind are drawn since `fix/b990-map-dust` (2026-12-28), and were set beside TF2: see "Checked" at the end. Sparks were
-drawn already (B415). Snow is a design below; `env_steam` and `env_shake` are not looked at.**
+drawn already (B415). Snow is drawn since `fix/b990-snow`, the same day: its own part below; `env_steam` and `env_shake` are not looked at.**
 Paths are under `game/client` of the SDK unless they say otherwise.
 
 **The old particle manager, which both are effects of** (*read*). `UpdateAllEffects` (`particlemgr.cpp:1938-2024`) runs once a frame, after
@@ -53140,7 +53141,7 @@ time and never by the frame, everything started again at any packet. Every clien
 |---|---|---|
 | dust (`c_func_dust.cpp:91`) | speed goes to it by 50 a second | given |
 | ropes (`c_rope.cpp:892-908`) | ten times it on each node, in place of the random gusts | given; 1,111 ropes stand on those 25 maps, 354 refuse it |
-| snowfall (`c_effects.cpp:1544`) | 0.0035 of it added a frame | with the snow |
+| snowfall (`c_effects.cpp:1544`) | 0.0035 of it added a frame | given (`koth_overcast_final` has both) |
 | ash (`:1005`, through `particles_simple.cpp:309`) | speed goes to it by 50 a second | no map has ash |
 | smoke sprites (`c_te_legacytempents.cpp:598-622`, `:1663`) | the same | those sprites are not here |
 | `$treesway` materials (`vertexlitgeneric_dx9_helper.cpp:1300`) | the trunk's lean | the sway is not here at all; 6 of TF2's materials, `props_island`, 5 of them `$treeswaystatic`, which leaves the wind out |
@@ -53167,7 +53168,7 @@ light cache is that thread's. *Differs*: a client keeps the light styles as they
 Above Valve: a grid of more than 65,536 cells is none, where the engine asks for the memory; a frozen dust volume asks for 4,096 motes at most, as many as TF2's
 own field holds; and a stack of no speed and no length has puffs of no age, where the engine divides nothing by nothing.
 
-**Snow, `func_precipitation`: a design, not built** (*read*, `c_effects.cpp:92-1137`, `:1520-2224`, `game/server/effects.cpp:1475-1522`). *Measured*: 4 maps,
+**Snow, `func_precipitation`: built 2026-12-28, `ClientPrecipitation` and `Snowfall`** (*read*, `c_effects.cpp:92-1137`, `:1520-2224`, `game/server/effects.cpp:1475-1522`). *Measured*: 4 maps,
 41 volumes (`pl_chilly` 30, `koth_overcast_final` 6, `ctf_snowfall_final` 4, `pl_wutville_event` 1), and **every one is type 3, `SNOWFALL`**. Rain
 (0), the old snow (1) and ash (2) are on none, so their code, their streaks and their splashes are not worth writing until a map asks.
 
@@ -53178,19 +53179,16 @@ What TF2 does: one `CSnowFallManager` for all volumes, with one emitter on `part
 - *A flake* (`:2165-2194`): falls 37.5 to 52.5 a second, dies at the volume's floor or in a solid, 1 unit wide going to 0, its alpha 25 going to 255,
   color (150, 175, 200). Its speed loses one a second, wanders at random and takes 0.0035 of the wind each frame, so by the frame rate.
 - *His eye* (`baseplayer_shared.cpp:332-356`): his own place and view offset, but the main view's when he spectates in chase. So in a SourceTV demo it
-  falls round the SourceTV client's own entity, not round a free camera: *inferred*, to be looked at in TF2 before it is built.
+  falls round the SourceTV client's own entity, not round a free camera: *inferred*. Ours falls round whoever looks (`docs/ABOVE-VALVE.md`).
 
-So it follows the one who watches and is not the demo's: no state on the host, none in a checkpoint. After a seek it starts empty, and is full a
-second later at 500 a second. Built from what is here:
-- `ClientPrecipitation` in Core: type and collision bounds, on the entity, received as the dust's are. No step.
-- `Snowfall` in Scene: the manager. It holds an `ImpactEmitter` of kind `Simple` (its fade near the eye, alpha, size and roll are `CSimpleEmitter`'s
-  as they stand), a new `ImpactEmitterKind.Snow` for its speed, two `TimedEvent`s, the active volumes and a random stream of its own. Its step takes the frame
-  time, the eye, the forward, the speed, the zoom, `Windspeed()`, `PointContents`, `SolidInModel` and "is this box in the PVS" as `sees`.
-- `ImpactParticles.Step` runs it once a frame, `BuildView` draws it with the rest, its box the union of all volumes (`:1777-1796`).
-- Tests: the count at 1 s, the four edges of a volume, a flake's end at the floor and in a solid, the wind's share.
-- *The owner's word is needed* for a free camera: TF2's place, or round the camera, which would be above Valve.
-
-About 250 lines. Not written blind, as its place depends on that look.
+So it follows the one who watches and is not the demo's: no state on the host, none in a checkpoint.
+- `ClientPrecipitation` in Core: whether it is snow, and its box, on the entity. The box has no origin added (`WorldAlignMins`); its brushes have.
+- `Snowfall` in Scene: the manager, over an `ImpactEmitter` of kind `Simple`, whose draw is `CSimpleEmitter`'s as it stands. It moves its flakes itself.
+- `ImpactParticles.StepSnow` runs it once a frame by the host's own clock, so a pause stops it. After a seek it lets five seconds of it fall first (D270).
+- The PVS is asked of the map (`MapLevel.BoxInPvs`) and not of the last view, so what is behind the camera has snow as TF2 has it.
+- *Two oddities kept*: a look for volumes takes its time out of that frame's flakes, as `NextEvent` is handed the frame time by reference; and a zoom widens the
+  snow and never moves it, as `vecZoomEmitOrigin` is worked out and never read (`:2068-2071`).
+- *Differs*: the flakes' random stream is their own, they do not count toward the 2,048 of the particle manager, and `IsInAir` asks brushes and terrain and no prop.
 
 **What a checkpoint pays** (*arithmetic*). A mote is two vectors and three floats, 36 bytes; a list grown to the limit of 2,048 is 73,728 bytes, 72 KB.
 A smoke stack's puff is 48 bytes, so 96 KB at the limit; the 247 torches of `cp_egypt_final` would hold 12 each, 2,964, and meet it. A volume's puff is 24 and its cell 16: 21.6 KB for `cp_steel`'s 540.

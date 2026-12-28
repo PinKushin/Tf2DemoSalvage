@@ -35,7 +35,14 @@ public readonly record struct ImpactFrame(
     Func<LoadedMap, DecalWorld> Walk,
     bool DrawMonitors,
     DemoHost? Host = null,
-    EffectFeeds? Effects = null);
+    EffectFeeds? Effects = null)
+{
+    /// <summary>The view's field of view beside the default one, for the falling snow (B990); null for no zoom.</summary>
+    public ViewFov? Fov { get; init; }
+
+    /// <summary>How fast the one it snows round moves (B990): the recorder where the view is from his eyes, and nothing elsewhere.</summary>
+    public Vector3 Moving { get; init; }
+}
 
 /// <summary>What a loaded map holds that the impact effects read, as data (D214): a test supplies it by hand.</summary>
 /// <param name="Level">The map's geometry.</param>
@@ -210,6 +217,71 @@ public sealed class ImpactParticles
         _sparkEffects.Clear();
         _tracerLines.Clear();
         _smokeCells.Clear();
+        _snowfall.Clear();
+        _snowedTo = null;
+    }
+
+    /// <summary>The falling snow of the map's `func_precipitation`s, round this view (B990).</summary>
+    private readonly Snowfall _snowfall = new();
+
+    /// <summary>The map's volumes of it, read from the host each frame, reused.</summary>
+    private readonly List<SnowVolume> _snowVolumes = [];
+
+    /// <summary>`curtime` as the snow was last stepped; null where it has not been.</summary>
+    private float? _snowedTo;
+
+    /// <summary>Longer than any frame that is played, so what passed was a seek and the air is filled again (D270).</summary>
+    private const float LongestPlayedFrame = 1f;
+
+    /// <summary>`CSnowFallManager::ClientThink` and its effect's step, by the time the host's frame took: none while paused (D279).</summary>
+    /// <remarks>
+    /// Above Valve: it falls round whoever looks. TF2's falls round the local player, who in a SourceTV recording is the camera only while it
+    /// chases (`baseplayer_shared.cpp:332-356`), so a free camera would leave the snow behind.
+    /// </remarks>
+    private void StepSnow()
+    {
+        if (_frame.Host is not { Entities: { } entities } host || _map?.Level is not { } level)
+        {
+            return;
+        }
+
+        _snowVolumes.Clear();
+
+        foreach (ClientEntity entity in entities.All)
+        {
+            if (entity.Precipitation is { IsSnowfall: true } snow)
+            {
+                (float x, float y, float z) = entity.AbsOrigin;
+
+                _snowVolumes.Add(new SnowVolume(entity.ModelPath, new Vector3(x, y, z), snow.Min, snow.Max));
+            }
+        }
+
+        float? passed = host.CurTime - _snowedTo;
+
+        _snowedTo = host.CurTime;
+
+        if (_snowVolumes.Count == 0 || passed is 0f)
+        {
+            return;
+        }
+
+        (float X, float Y, float Z) eye = _frame.Viewing.Origin;
+        ViewFov fov = _frame.Fov ?? default;
+        SnowWatcher watcher = new(new Vector3(eye.X, eye.Y, eye.Z), _frame.Viewing.Angles.Yaw, _frame.Moving, fov.World, fov.Default);
+        SnowWorld world = new(
+            at => !level.TraceBrushOnly((at.X, at.Y, at.Z), (at.X, at.Y, at.Z), 0f).StartSolid,
+            (volume, at) => level.SolidInModel(volume.Model, at - volume.Origin),
+            (volume, at) => level.BoxInPvs(at, volume.Min + volume.Origin, volume.Max + volume.Origin));
+
+        if (passed is not (> 0f and <= LongestPlayedFrame))
+        {
+            _snowfall.Settle(_snowVolumes, watcher, entities.Windspeed(), world);
+        }
+        else
+        {
+            _snowfall.Step(passed.Value, _snowVolumes, watcher, entities.Windspeed(), world);
+        }
     }
 
     /// <summary>Starts and steps every impact effect and spark in the frame's windows.</summary>
@@ -226,6 +298,7 @@ public sealed class ImpactParticles
 
         StepImpactEffects(frame.Tick);
         StepSparks(frame.Tick);
+        StepSnow();
     }
 
     /// <summary>The impact effects' quads added to the frame's particle batches, one per material.</summary>
@@ -464,6 +537,8 @@ public sealed class ImpactParticles
                 }
             }
         }
+
+        into.Add(_snowfall.Effect, eye, forward, right, up, sees, place, clientEffects, singletons);
 
         if (clientEffects)
         {
