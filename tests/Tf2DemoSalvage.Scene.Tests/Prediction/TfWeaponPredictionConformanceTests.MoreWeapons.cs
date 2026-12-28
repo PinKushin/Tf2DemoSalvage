@@ -54,6 +54,26 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// The Bison and the Pomson are rocket launchers and override neither rule (`tf_weapon_raygun.h`): with the secondary due nothing leaves,
+    /// and with it waiting a shot of 5 does.
+    /// </summary>
+    [TestCase("CTFRaygun", 0f, 20f)]
+    [TestCase("CTFRaygun", 10.5f, 15f)]
+    [TestCase("CTFDRGPomson", 0f, 20f)]
+    [TestCase("CTFDRGPomson", 10.5f, 15f)]
+    public void Run_ARaygunWithAttack2Held_FiresOnlyWhileTheSecondaryWaits(string className, float nextSecondary, float energy)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: true, clip: 4);
+        player.PlayerClass = ClassSoldier;
+        weapon.ServerRing = true;
+        weapon.Weapon = weapon.Weapon with { Energy = 20f, ReloadMode = 0, NextSecondaryAttack = nextSecondary };
+
+        Prediction().Run(list, Command(10f, InAttack | InAttack2), firstTime: true);
+
+        weapon.Weapon.Energy.ShouldBe(energy);
+    }
+
+    /// <summary>
     /// The Soda Popper's secondary short of a full meter does nothing at all (`tf_weapon_shotgun.cpp:484-494`), and the Cleaner's
     /// Carbine's is not asked (`CanPerformSecondaryAttack`, `tf_weapon_smg.cpp:101-104`): neither latches and both shoot.
     /// </summary>
@@ -171,22 +191,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         player.Conditions.ShouldBe(removed ? default(PlayerConditions).With(PlayerConditions.DisguiseWearingOff, set: true) : disguised);
         OwnSound[] heard = removed ? [Shot, new OwnSound(WeaponIndex, string.Empty, "Player.Spy_Disguise")] : [Shot];
         list.OwnSounds.ShouldBe(firstTime ? heard : []);
-    }
-
-    /// <summary>
-    /// A condition a weapon wrote is his prediction's: the next restore of the packet's state takes it back, as it takes back his ammo
-    /// (`DEFINE_PRED_FIELD( m_nPlayerCond, …, FTYPEDESC_INSENDTABLE )`, `tf_player_shared.cpp:446`).
-    /// </summary>
-    [Test]
-    public void Conditions_OnThePlayer_AreHisPredictedField()
-    {
-        (_, ClientEntity player, _, _) = Build("CTFRevolver", reloadsSingly: false);
-        PlayerSent packet = player.PlayerNetworked;
-        player.Conditions = default(PlayerConditions).With(PlayerConditions.Aiming, set: true);
-
-        player.PlayerNetworked.Conditions.Has(PlayerConditions.Aiming).ShouldBeTrue();
-        player.PlayerNetworked = packet;
-        player.Conditions.ShouldBe(default);
     }
 
     /// <summary>`AddCond` and `RemoveCond`'s bit in each of the five words, the top bit of one among them, and none past the last.</summary>
@@ -378,6 +382,24 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// A bow let go with its idle due launches in place of the idle (`CTFPipebombLauncher::WeaponIdle`, `tf_weapon_pipebomblauncher.cpp:251-273`):
+    /// the view model is sent the shot alone. The control has nothing nocked, and idles.
+    /// </summary>
+    [TestCase(9.5f, Fire)]
+    [TestCase(0f, Idle)]
+    public void Run_ABowReleasedWithItsIdleDue_SendsOneAnimation(float chargeBegin, int sequence)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = BuildBow();
+        weapon.Weapon = weapon.Weapon with { ChargeBeginTime = chargeBegin, TimeWeaponIdle = 9f };
+        player.PlayerLocal = player.PlayerLocal with { Buttons = InAttack };
+        int parity = viewModel.AnimationParity;
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (weapon.Sequence, viewModel.AnimationParity - parity).ShouldBe((sequence, 1));
+    }
+
+    /// <summary>
     /// `LowerBow` (`:338-358`), on attack2 or because he may not attack: the arrow comes off with no more aim, a second to the next draw,
     /// and none until both buttons are up.
     /// </summary>
@@ -452,6 +474,34 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// A disabled robot is a backstab from the front too (`tf_weapon_knife.cpp:430-440`): by the radio wave (71) whatever its size, by a
+    /// sapper (50) unless it is a giant, in Mann vs. Machine and on the robots' team.
+    /// </summary>
+    [TestCase(true, 71, false, Blue, true)]
+    [TestCase(true, 71, true, Blue, true)]
+    [TestCase(true, 50, false, Blue, true)]
+    [TestCase(true, 50, true, Blue, false)]
+    [TestCase(true, 24, false, Blue, false)]
+    [TestCase(false, 71, false, Blue, false)]
+    [TestCase(true, 71, false, Red, false)]
+    public void Run_AStabFromTheFrontOfADisabledRobot_Crits(bool machine, int condition, bool giant, int team, bool crits)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildKnife();
+        Enemy(list, player, new Vector3(40f, 0f, 0f), yaw: 180f);
+        player.Team = team == Blue ? Red : Blue;
+        ClientEntity robot = list.Get(2)!;
+        robot.Team = team;
+        robot.IsMiniBoss = giant;
+        robot.Conditions = default(PlayerConditions).With(condition, set: true);
+        list.GameRules = new GameRulesState(0, 0, PowerupMode: false, MannVsMachine: machine);
+        list.SwingTrace = _ => new SwingStruck(true, 2);
+
+        Prediction().Run(list, Command(10f, InAttack), firstTime: true);
+
+        weapon.WeaponLocal.CurrentAttackIsCrit.ShouldBe(crits);
+    }
+
+    /// <summary>
     /// `BackstabVMThink` (`:657-691`): an idling knife's hand goes up for a back, comes down for a front and for nothing at all, and for a
     /// wall stays as it was.
     /// </summary>
@@ -471,6 +521,31 @@ public sealed partial class TfWeaponPredictionConformanceTests
         Prediction().Run(list, Command(10f, 0), firstTime: true);
 
         weapon.Weapon.ReadyToBackstab.ShouldBe(after);
+    }
+
+    /// <summary>
+    /// The trace is asked each command only where its answer can matter: with an enemy near enough for any of its lines, twice 48 and on to a
+    /// ducked player's corner (`tf_weaponbase.cpp:113-153`), or a hand to bring down.
+    /// </summary>
+    [TestCase(180f, false, 1)]
+    [TestCase(200f, false, 0)]
+    [TestCase(200f, true, 1)]
+    public void Run_AnIdlingKnife_TracesOnlyWhereItCanMatter(float away, bool ready, int traces)
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildKnife();
+        Enemy(list, player, new Vector3(away, 0f, 0f), yaw: 0f);
+        int asked = 0;
+        list.SwingTrace = _ =>
+        {
+            asked++;
+            return new SwingStruck(false, null);
+        };
+        weapon.Weapon = weapon.Weapon with { ReadyToBackstab = ready, TimeWeaponIdle = 20f };
+        weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_VM_IDLE") };
+
+        Prediction().Run(list, Command(10f, 0), firstTime: true);
+
+        (asked, weapon.Weapon.ReadyToBackstab).ShouldBe((traces, false));
     }
 
     /// <summary>
@@ -578,16 +653,15 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     /// <summary>
     /// A gun that keeps revenge crits spends one a shot (`SetRevengeCrits`, `tf_player_shared.cpp:14472-14488`), this shot still critting,
-    /// and loses the boost with the last; one with none left loses a boost from anywhere, but the revolver, which asks for one first
-    /// (`tf_weapon_revolver.cpp:159-171`). A gun without the attribute spends its count and keeps the boost (`CanHaveRevengeCrits`).
+    /// but the boost is the condition list's, which a client neither adds to nor takes from (`tf_condition.cpp:48-55`, `:98-111`): the last
+    /// one spent leaves it to the server.
     /// </summary>
-    [TestCase("CTFShotgun_Revenge", "sentry_killed_revenge", 2, 1, true)]
-    [TestCase("CTFShotgun_Revenge", "sentry_killed_revenge", 1, 0, false)]
-    [TestCase("CTFShotgun_Revenge", "sentry_killed_revenge", 0, 0, false)]
-    [TestCase("CTFShotgun_Revenge", "mult_dmg_unused", 1, 0, true)]
-    [TestCase("CTFRevolver", "sapper_kills_collect_crits", 1, 0, false)]
-    [TestCase("CTFRevolver", "sapper_kills_collect_crits", 0, 0, true)]
-    public void Run_AGunWithRevengeCritsFiring_SpendsOne(string className, string attribute, int crits, int left, bool boosted)
+    [TestCase("CTFShotgun_Revenge", "sentry_killed_revenge", 2, 1)]
+    [TestCase("CTFShotgun_Revenge", "sentry_killed_revenge", 1, 0)]
+    [TestCase("CTFShotgun_Revenge", "sentry_killed_revenge", 0, 0)]
+    [TestCase("CTFRevolver", "sapper_kills_collect_crits", 1, 0)]
+    [TestCase("CTFRevolver", "mult_dmg_unused", 1, 1)]
+    public void Run_AGunWithRevengeCritsFiring_SpendsOneAndKeepsTheBoost(string className, string attribute, int crits, int left)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: 6);
         player.RevengeCrits = crits;
@@ -596,7 +670,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         new TfWeaponPrediction(Scripts(), OwnAttribute(player, attribute, 1f), items: null).Run(list, Command(10f, InAttack), firstTime: true);
 
         (weapon.Weapon.Clip1, weapon.WeaponLocal.CurrentAttackIsCrit).ShouldBe((5, true));
-        (player.RevengeCrits, player.Conditions.Has(PlayerConditions.CritBoosted)).ShouldBe((left, boosted));
+        (player.RevengeCrits, player.Conditions.Has(PlayerConditions.CritBoosted)).ShouldBe((left, true));
     }
 
     /// <summary>

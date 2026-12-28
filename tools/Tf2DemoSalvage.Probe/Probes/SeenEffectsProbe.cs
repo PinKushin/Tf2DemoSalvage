@@ -32,7 +32,7 @@ public sealed class SeenEffectsProbe : IProbe
     public string Name => "seen-effects";
 
     /// <inheritdoc/>
-    public string Summary => "ticks a POV demo's recorder looks at an explosion or a burning, invulnerable or crit-boosted player: seen-effects <demo> [distance=700] [toTick]";
+    public string Summary => "ticks a POV demo's recorder looks at an explosion, a kill streak's glowing eyes or a burning, invulnerable or crit-boosted player: seen-effects <demo> [distance=700] [toTick]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -49,13 +49,17 @@ public sealed class SeenEffectsProbe : IProbe
         float reach = arguments.Count > 1 ? float.Parse(arguments[1], CultureInfo.InvariantCulture) : 700f;
         int to = arguments.Count > 2 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : int.MaxValue;
         List<ScenePlayer> players = [];
-        int explosions = 0;
+        int explosions = 0, made = 0;
+        List<int> glows = [];
 
-        using IEnumerator<(DemoHost Host, HostFrame Frame)> walk = HostTicks.Walk(path);
-
-        while (walk.MoveNext())
+        // With the install, which a kill streak's effect is named by.
+        if (OwnShotsRig.Open(File.ReadAllBytes(path), output) is not { } rig)
         {
-            DemoHost host = walk.Current.Host;
+            return;
+        }
+
+        foreach ((DemoHost host, HostFrame _) in rig.Frames())
+        {
             int tick = host.PlaybackTick;
 
             if (tick > to)
@@ -67,10 +71,32 @@ public sealed class SeenEffectsProbe : IProbe
             host.PlayersInto(players);
             ScenePlayer recorder = players.Find(player => player.EntityIndex == host.Entities?.LocalPlayer);
 
-            for (IReadOnlyList<SceneExplosion> made = host.Effects.Explosions.All; explosions < made.Count; explosions++)
+            for (IReadOnlyList<SceneExplosion> all = host.Effects.Explosions.All; explosions < all.Count; explosions++)
             {
-                SceneExplosion one = made[explosions];
+                SceneExplosion one = all[explosions];
                 Saw(output, tick, $"explosion of weapon {one.WeaponId}", explosions, Seen(recorder, new Vector3(one.X, one.Y, one.Z), reach));
+            }
+
+            // A kill streak's eyes (B1056), from the front alone.
+            if (host.Entities?.Particles is { } particles)
+            {
+                for (; made < particles.Created.Count; made++)
+                {
+                    if (particles.Created[made].EyeGlow)
+                    {
+                        glows.Add(made);
+                    }
+                }
+
+                glows.RemoveAll(glow => particles.CreatedStops[glow] is not null);
+
+                foreach (SceneEffectDispatch glow in glows.Select(glow => particles.Created[glow]))
+                {
+                    ScenePlayer his = players.Find(player => player.EntityIndex == glow.Entity);
+                    Vector3 eyes = new(his.X, his.Y, his.Z + StandingEye);
+                    bool faces = Seen(his, new Vector3(recorder.X, recorder.Y, recorder.Z + StandingEye), reach) is not null;
+                    Saw(output, tick, $"eyes {glow.System}", glow.Entity, faces ? Seen(recorder, eyes, reach) : null);
+                }
             }
 
             foreach (ScenePlayer player in players.Where(static player => player.IsAlive))

@@ -845,9 +845,12 @@ public sealed class SpectatorView
         }
         else
         {
-            // `CalcPlayerView` (B1106); a source that cannot say, his class's eye height above the recorded feet.
+            // `CalcPlayerView` (B1106); a source that cannot say, his class's eye height above the recorded feet. Either looks along
+            // `EyeAngles()`, his `pl.v_angle` (`baseplayer_shared.cpp:1592-1604`), and not the view angles beside it in the recording: a
+            // taunt that turned him leaves the two apart until his view is his own again (B899).
             FreeCamera camera = FreeCamera.AtEye(recorded, recorder?.PlayerClass ?? 0, Ducking(recorder), aspect);
-            EyeView own = eyes.RecorderEyes ?? new EyeView(new Vector3(camera.Origin.X, camera.Origin.Y, camera.Origin.Z), camera.Angles);
+            EyeView own = eyes.RecorderEyes ?? new EyeView(
+                new Vector3(camera.Origin.X, camera.Origin.Y, camera.Origin.Z), eyes.RecorderEyeAngles(tick, recorded.LocalAngles, interpolating));
 
             origin = own.Origin;
             angles = own.Angles;
@@ -932,9 +935,9 @@ public sealed class SpectatorView
     /// </remarks>
     public Func<bool>? Interpolating { get; set; }
 
-    /// <summary>A non-player observer target — a building that killed the recorder — by entity index and tick.</summary>
+    /// <summary>A non-player observer target — a building that killed the recorder, a map's own camera (B1096) — by entity index and tick.</summary>
     /// <remarks>Its scale is its own <c>m_flModelScale</c>, which a mini building carries below one.</remarks>
-    public Func<int, int, (Vector3 Origin, ObserverSubjectKind Kind, float Scale)?>? EntityOf { get; set; }
+    public Func<int, int, (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale)?>? EntityOf { get; set; }
 
     /// <summary>
     /// The view the last frame computed: its tick, whether it was asked playing, its recorded viewpoint, and what
@@ -1018,7 +1021,7 @@ public sealed class SpectatorView
         }
 
         return EntityOf?.Invoke(index, whole) is { } entity
-            ? new ObserverSubject(index, entity.Origin, entity.Kind, IsAlive: true, Ducking: false, entity.Scale, (0f, 0f, 0f))
+            ? new ObserverSubject(index, entity.Origin, entity.Kind, IsAlive: true, Ducking: false, entity.Scale, entity.Angles)
             : null;
     }
 

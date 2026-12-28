@@ -57,6 +57,12 @@ internal sealed class SyntheticInstall : IModelFacts
     /// <inheritdoc/>
     public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => false;
 
+    /// <inheritdoc/>
+    public int LoadoutSlot(int item, int playerClass) => 0;
+
+    /// <inheritdoc/>
+    public string? EyeGlow(int effect, int count, int team) => null;
+
     private int SequenceOf(string activity)
     {
         int known = _activities.IndexOf(activity);

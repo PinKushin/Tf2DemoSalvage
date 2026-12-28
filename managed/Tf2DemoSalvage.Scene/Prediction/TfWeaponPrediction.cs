@@ -180,10 +180,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
     private static readonly FrozenSet<string> ScatterGuns =
         new[] { "CTFScatterGun", "CTFPEPBrawlerBlaster", "CTFSodaPopper" }.ToFrozenSet(StringComparer.Ordinal);
 
-    /// <summary>`CTFRocketLauncher` and the classes run that inherit its `FireProjectile` (`tf_weapon_rocketlauncher.h`, `tf_weapon_particle_cannon.h:28`).</summary>
+    /// <summary>
+    /// `CTFRocketLauncher` and the classes run that inherit its `FireProjectile` and `ShouldBlockPrimaryFire` (`tf_weapon_rocketlauncher.h`,
+    /// `tf_weapon_particle_cannon.h:28`, `tf_weapon_raygun.h`).
+    /// </summary>
     private static readonly FrozenSet<string> Rockets = new[]
     {
-        "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFCrossbow", "CTFParticleCannon",
+        "CTFRocketLauncher", "CTFRocketLauncher_DirectHit", "CTFRocketLauncher_AirStrike", "CTFCrossbow", "CTFParticleCannon", "CTFRaygun",
+        "CTFDRGPomson",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     private const int LifeAlive = 0;
@@ -381,7 +385,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             return null;
         }
 
-        return new WeaponCommand(this, list, player, active, item, script, new SequenceFacts(select, transition, duration, weight), time, seed, firstTime)
+        return new WeaponCommand(
+            this, list, player, (active, weapons), item, script, new SequenceFacts(select, transition, duration, weight), time, seed, firstTime)
         {
             Eye = new Vector3(command.Origin.X, command.Origin.Y, command.Origin.Z + (command.EyeHeight ?? 0f)),
             ViewAngles = new Vector3(usercmd.Pitch, usercmd.Yaw, usercmd.Roll),
@@ -576,10 +581,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`IsBackstab()`: this command's stab has a back to go in.</summary>
         private bool _backstab;
 
+        /// <summary>His `m_hMyWeapons`.</summary>
+        private readonly List<ClientEntity> _weapons;
+
         public WeaponCommand(
-            TfWeaponPrediction owner, ClientEntityList list, ClientEntity player, ClientEntity weapon, SceneItem item,
+            TfWeaponPrediction owner, ClientEntityList list, ClientEntity player, (ClientEntity Active, List<ClientEntity> All) weapons, SceneItem item,
             TfWeaponScript script, SequenceFacts facts, (float Now, float FrameTime) time, int seed, bool firstTime)
         {
+            (ClientEntity weapon, _weapons) = weapons;
             (float now, _frameTime) = time;
             _firstTime = firstTime;
             _crits = weapon.WeaponCrits;
@@ -898,8 +907,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 (bool known, bool? hit, ClientEntity? enemy) = heads || breaks || _robotArm ? SwingMeets() : (true, null, null);
                 if ((breaks && hit is not false) || !known || (heads && enemy is not null))
                 {
-                    // The smack is over all the same: left standing, its time would refuse every command after this one.
+                    // The smack is over all the same, and the crit owed to it: left standing, its time would refuse every command after this one.
                     _weapon.WeaponUnpredicted = _weapon.WeaponUnpredicted with { SmackTime = -1f };
+                    _player.NextMeleeCrit = MeleeNoCrit;
                     Refuse();
                     return;
                 }
@@ -1271,7 +1281,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                                 _unpredicted = _unpredicted with { LastDenySoundTime = _now + 1f };
                             }
 
-                            _weapon.Sparks?.AttackedUnderWater();
+                            _viewModelSends.Add(() => _weapon.Sparks?.AttackedUnderWater());
                         }
                     }
                     else if (Jars.Contains(_className) && (UnderWater || AmmoCount(_sent.PrimaryAmmoType) == 0))
@@ -1328,8 +1338,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>
         /// `SetRevengeCrits( n - 1 )` (`tf_player_shared.cpp:14472-14488`) after the attack of a gun that keeps them: the Frontier Justice's
         /// (`tf_weapon_shotgun.cpp:132-146`), the Manmelter's (`tf_weapon_flaregun.cpp:480-494`), and the Diamondback's with any left
-        /// (`tf_weapon_revolver.cpp:159-171`), each behind its `CanAttack`. The boost lasts as long as they do: a last one spent takes
-        /// `TF_COND_CRITBOOSTED` off, whoever gave it.
+        /// (`tf_weapon_revolver.cpp:159-171`), each behind its `CanAttack`. A last one spent asks `TF_COND_CRITBOOSTED` off, which on a
+        /// client does nothing: the boost is the condition list's, whose `Add` and `Remove` leave it to the server (`tf_condition.cpp:48-55`,
+        /// `:98-111`).
         /// </summary>
         /// <remarks>`m_iRevengeCrits` is received and in no prediction table, so no restore gives one back.</remarks>
         private void SpendRevengeCrit()
@@ -1344,13 +1355,6 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             }
 
             int left = Math.Clamp(_player.RevengeCrits - 1, 0, Most);
-
-            // `CanHaveRevengeCrits` (`tf_weaponbase.cpp:6647-6665`), by the item and not by the class.
-            if (WeaponHook("sapper_kills_collect_crits") || WeaponHook("extinguish_revenge") || WeaponHook("sentry_killed_revenge"))
-            {
-                _playerSent.Conditions = Conditions.With(PlayerConditions.CritBoosted, set: left > 0);
-            }
-
             _viewModelSends.Add(() => _player.RevengeCrits = left);
         }
 
@@ -1473,7 +1477,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// confirms it says nothing, as it returns first for a predictable player.
         /// </summary>
         /// <remarks>
-        /// *Not ported:* `TeamFortress_SetSpeed`, as every command's movement here has run before its weapons do (B947).
+        /// *Not ported:* `TeamFortress_SetSpeed` (B1107).
         /// </remarks>
         private void RemoveDisguise()
         {
@@ -2005,7 +2009,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
             SendWeaponAnim("ACT_MP_ATTACK_STAND_PREFIRE");
             _sent.WeaponState = MinigunStarting;
             AddCond(Aiming);
-            Spin(MinigunBarrel.FullSpinVelocity);
+            _viewModelSends.Add(() => _list.WindBarrel(_weapon, MinigunBarrel.FullSpinVelocity, stopsFiring: false));
             _unpredicted = _unpredicted with { StartedWindUpAt = _unpredicted.StartedWindUpAt ?? _now };
         }
 
@@ -2016,15 +2020,15 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private void WindDown()
         {
             SendWeaponAnim("ACT_MP_ATTACK_STAND_POSTFIRE");
+            bool fired = _sent.WeaponState == MinigunBarrel.Firing;
             _sent.WeaponState = MinigunIdle;
             RemoveCond(Aiming);
             _sent.TimeWeaponIdle = _now + 2f;
-            Spin(0f);
+
+            // Once the state is on the entity, which its sounds read.
+            _viewModelSends.Add(() => _list.WindBarrel(_weapon, 0f, stopsFiring: fired));
             _unpredicted = _unpredicted with { StartedWindUpAt = null };
         }
-
-        /// <summary>The barrel's target speed and `WeaponSoundUpdate`, once the state is on the entity; the sound only the first time.</summary>
-        private void Spin(float target) => _viewModelSends.Add(() => _list.WindBarrel(_weapon, target, _firstTime));
 
         /// <summary>
         /// `CTFMinigun::WeaponIdle` (`tf_weapon_minigun.cpp:899-920`): "always wind down if we've hit here".
@@ -2285,8 +2289,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return;
             }
 
-            // The release (`CTFPipebombLauncher::ItemPostFrame`, and its `WeaponIdle`, `:251-273`).
-            if (_sent.ChargeBeginTime > 0f && _sent.Clip1 > 0 && (_buttons.Buttons & InAttack) == 0 && (_buttons.ButtonReleased & InAttack) != 0)
+            // The release the base's idle did not reach (`CTFPipebombLauncher::ItemPostFrame`).
+            if (BowReleased())
             {
                 BowLaunch();
             }
@@ -2302,6 +2306,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 WeaponIdle();
             }
         }
+
+        /// <summary>A nocked arrow let go of in this command.</summary>
+        private bool BowReleased() =>
+            _sent.ChargeBeginTime > 0f && _sent.Clip1 > 0 && (_buttons.Buttons & InAttack) == 0 && (_buttons.ButtonReleased & InAttack) != 0;
 
         /// <summary>
         /// `CTFCompoundBow::PrimaryAttack` (`:179-264`). A held arrow changes nothing, its maximum being commented out.
@@ -3184,6 +3192,12 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         {
             if (CanAttack())
             {
+                // A lowered hand with nobody to meet stays down whatever the trace says, and one costs half a millisecond.
+                if (!_sent.ReadyToBackstab && !EnemiesInReach().Any())
+                {
+                    return;
+                }
+
                 (bool known, bool? hit, ClientEntity? enemy) = SwingMeets();
                 bool? back = Backstab(known, enemy);
                 if (back is null || (hit is null && _sent.ReadyToBackstab))
@@ -3247,8 +3261,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// `CanPerformBackstabAgainstTarget` (`:390-434`) of the enemy the swing met, or where that is not known of every enemy it could.
         /// </summary>
         /// <returns>
-        /// Whether it is a backstab; null where that hangs on what is not held: which enemy it met, a grappling hook of powerup mode, and in
-        /// Mann vs. Machine whether a sapped robot is a giant.
+        /// Whether it is a backstab; null where that hangs on what is not held: which enemy it met, and a grappling hook of powerup mode.
         /// </returns>
         /// <remarks>*Not asked:* `cannot_be_backstabbed`, which no shipped item has; the Razorback's is the server's.</remarks>
         private bool? Backstab(bool known, ClientEntity? enemy)
@@ -3257,7 +3270,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
             if (!known)
             {
-                return EnemiesInReach().Any(near => _list.GameRules.MannVsMachine || BehindAndFacing(near)) ? null : false;
+                return EnemiesInReach().Any(near => Backstab(known: true, near) is not false) ? null : false;
             }
 
             if (enemy is null)
@@ -3270,8 +3283,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 return _list.GameRules.PowerupMode ? null : true;
             }
 
-            bool disabled = _list.GameRules.MannVsMachine && (enemy.Conditions.Has(Sapped) || enemy.Conditions.Has(RadioWave));
-            return disabled ? null : false;
+            // A robot disabled (`:430-440`).
+            return _list.GameRules.MannVsMachine && enemy.Team == SceneTeams.Blu
+                && (enemy.Conditions.Has(RadioWave) || (enemy.Conditions.Has(Sapped) && !enemy.IsMiniBoss));
         }
 
         /// <summary>`IsBehindAndFacingTarget` (`:439-481`), all of it on the level.</summary>
@@ -3292,14 +3306,17 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         /// <summary>
         /// The living enemies a swing could meet: `DoSwingTraceInternal`'s box (`tf_weaponbase_melee.cpp:392-425`), 18 each way, swept
-        /// `GetSwingRange`'s 48, ends no farther from his eyes than its far corner.
+        /// `GetSwingRange`'s 48, ends no farther from his eyes than its far corner; and where the world stopped it, `FindHullIntersection`'s
+        /// lines go twice as far and on to a ducked player's corners (`tf_weaponbase.cpp:113-153`).
         /// </summary>
         private IEnumerable<ClientEntity> EnemiesInReach()
         {
             const float HalfWidth = 24f, Height = 82f; // VEC_HULL_MIN, VEC_HULL_MAX
+            const float Corner = 70.7f; // the length of VEC_DUCK_HULL_MAX, (24, 24, 62)
 
             float scale = Math.Max(_player.ModelScale, 1f);
-            float reach = OnWeapon("melee_range_multiplier", 48f * scale) + (OnWeapon("melee_bounds_multiplier", 18f) * scale * MathF.Sqrt(3f));
+            float reach = (2f * OnWeapon("melee_range_multiplier", 48f * scale))
+                + Math.Max(OnWeapon("melee_bounds_multiplier", 18f) * scale * MathF.Sqrt(3f), Corner);
             return _list.All.Where(other =>
             {
                 if (!other.IsPlayer || other.IsDormant || other.LifeState != LifeAlive || other.Team == _player.Team)
@@ -3731,8 +3748,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
 
         /// <summary>
         /// `CTFScatterGun::FireBullet` before the base's (`tf_weapon_shotgun.cpp:317-361`): with `set_scattergun_has_knockback`, the first
-        /// shot since he left the ground pushes him back (<see cref="ScattergunKnockback"/>). The push itself is the movement's, which the
-        /// list asks for again (<see cref="ClientEntityList.KnockBack"/>).
+        /// shot since he left the ground pushes him back (<see cref="ScattergunKnockback"/>), and the next command's move starts from there
+        /// (<see cref="ClientEntityList.LocalAfter"/>).
         /// </summary>
         /// <returns>Whether the bullets fly: a knockback gun fires none in a round's freeze (`:327-329`).</returns>
         private bool ScattergunFires()
@@ -3758,7 +3775,8 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 _playerSent.StunIndex = stun.Index;
                 _viewModelSends.Add(() =>
                 {
-                    _list.KnockBack();
+                    // `SetAbsVelocity` and `ApplyAbsVelocityImpulse` (`:343-356`), which his next move starts from.
+                    _player.AbsVelocity = ScattergunKnockback.Push(_player.AbsVelocity, ViewAngles);
 
                     // `if ( prediction->IsFirstTimePredicted() ) m_ActiveStunInfo = stunEvent` (`tf_player_shared.cpp:9851-9854`).
                     if (_firstTime)
@@ -4356,6 +4374,14 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// <summary>`CTFWeaponBase::WeaponIdle` (`:2758-2796`), with `WeaponShouldBeLowered` (`:2679-2690`).</summary>
         private void WeaponIdle()
         {
+            // `CTFPipebombLauncher::WeaponIdle` (`tf_weapon_pipebomblauncher.cpp:251-273`), the bow's: a release launches and does not idle.
+            // It asks for no button held, which its callers have.
+            if (_bow && BowReleased())
+            {
+                BowLaunch();
+                return;
+            }
+
             int ideal = _unpredicted.IdealActivity;
             bool lowered = _sent.Lowered && (ideal == ActVmIdleLowered || ideal == ActVmIdle || ideal == ActVmIdleToLowered || ideal == ActVmLoweredToIdle);
             if (lowered)
@@ -4492,10 +4518,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         /// </summary>
         private void HolsterFrames()
         {
-            foreach (ClientEntity weapon in _list.All)
+            foreach (ClientEntity weapon in _weapons)
             {
-                if (weapon.IsTfWeapon && weapon.WeaponOwner == _player.Index && weapon != _weapon && weapon.Item is { } item
-                    && weapon.Weapon.EffectBarRegenTime is not 0f)
+                if (weapon != _weapon && weapon.Item is { } item && weapon.Weapon.EffectBarRegenTime is not 0f)
                 {
                     float regen = EffectBarRegen(weapon.Weapon, item);
                     _viewModelSends.Add(() => weapon.Weapon.EffectBarRegenTime = regen);
@@ -4553,7 +4578,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         }
 
         /// <summary>`CTFPlayer::GetMaxAmmo`.</summary>
-        private int MaxAmmo(int ammoType) => TfAmmo.MaxAmmo(Conditions, _player.PlayerClass, ammoType, _owner._scripts, OnPlayer);
+        private int MaxAmmo(int ammoType) => TfAmmo.MaxAmmo(Conditions, _player.PlayerClass, ammoType, _owner._scripts, _onPlayer ??= OnPlayer);
+
+        /// <summary><see cref="OnPlayer"/> as a delegate, made once a command at most.</summary>
+        private Func<string, float, float>? _onPlayer;
 
         /// <summary>`CTFWeaponBase::NeedsReloadForAmmo1` (`:2154-2170`).</summary>
         private bool NeedsReloadForAmmo1(int clipSize1) =>
@@ -4628,7 +4656,7 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
         private float OnPlayer(string attributeClass, float value) =>
             _owner._hooks?.OnOwner(
                 _player.OwnAttributes,
-                _list.All.Where(entity => entity.IsTfWeapon && entity.WeaponOwner == _player.Index).Select(entity => entity.Item).OfType<SceneItem>(),
+                _weapons.Select(static weapon => weapon.Item).OfType<SceneItem>(),
                 attributeClass,
                 value) ?? value;
     }

@@ -42,6 +42,9 @@ public static class SchemaClasses
     /// </remarks>
     public const string CombatWeaponTable = "DT_BaseCombatWeapon";
 
+    /// <summary>The payload cart's class, and every other <c>func_tracktrain</c>'s.</summary>
+    public const string TrainClass = "CFuncTrackTrain";
+
     /// <summary><c>CNextBotCombatCharacter</c>'s network table — <c>NextBot.cpp:72</c>.</summary>
     public const string NextBotTable = "DT_NextBot";
 

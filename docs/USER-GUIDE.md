@@ -276,9 +276,12 @@ to the delay of a sound the server timed.
 
 Every sound plays at the level TF2's own mix gives its kind (`scripts/soundmixers.txt`, read through your TF2 install and its
 `custom` folder), and during the recorder's freeze cam almost everything goes quiet, as in TF2. A voice line turns some of the
-map's ambience down; `snd_disable_mixer_duck 1` stops that. The viewer chooses the mix itself and ignores `snd_soundmixer`. In a
-config that is no difference, since TF2 resets it as a demo starts; typed or bound while a demo plays, it changes TF2's mix for a while
-and not the viewer's.
+map's ambience down; `snd_disable_mixer_duck 1` stops that. `snd_soundmixer`, typed or bound
+while a demo plays, chooses the mix until the demo chooses its own again (a new soundscape, a freeze cam) or you seek back, as in TF2.
+In a config it changes nothing, since TF2 resets it as a demo starts.
+
+Sound follows Windows' default output: pull your headphones out, plug them in or choose another output while a demo plays, and within
+about two seconds it goes on there. A viewer started with no output at all stays silent until it is opened again.
 
 Sounds fall off with distance as TF2's do, and a wall between you and a sound turns it down, by up to 8 dB.
 

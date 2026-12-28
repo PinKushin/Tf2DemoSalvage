@@ -84,7 +84,7 @@ public sealed partial class DemoHost
         {
             PunchAngle = RecorderPunch,
             AbsAngles = (local.Angles[0], local.Angles[1], local.Angles[2]),
-            AbsVelocity = new Vector3(local.Velocity[0], local.Velocity[1], local.Velocity[2]),
+            AbsVelocity = local.AbsVelocity,
             NoClip = local.MoveType == NoClip,
             StandsStill = stands,
             SmoothStairs = _conVars.GetBool("smoothstairs"),

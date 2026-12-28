@@ -709,8 +709,8 @@ public sealed record SceneProp(
     // compares against the local player, and in a recording that is whoever recorded it — which
     // only the host knows.
     //
-    // **Not `IsEnemy`, and the difference matters.** With no local player at all — a SourceTV
-    // recording — the engine's `pLocalPlayer &&` short-circuits and the visualizer DRAWS. "On the
+    // **Not `IsEnemy`, and the difference matters.** With no local player at all, or SourceTV's own on
+    // no team that has a wall, the engine's `pLocalPlayer &&` short-circuits and the visualizer DRAWS. "On the
     // recorder's team" is false there, which is the same answer; "is an enemy" would also be false
     // and would give the opposite one.
     bool OfRecordersTeam = false,

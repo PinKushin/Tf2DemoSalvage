@@ -97,8 +97,17 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>For one a weapon keeps on itself, its attachment by name, asked of the model drawn; null where <see cref="Attachment"/> says it.</summary>
     public string? AttachmentName { get; init; }
 
+    /// <summary>`Create`'s `vecOriginOffset` for one that follows an entity's origin, of which only a height is used (B1097).</summary>
+    public float Raised { get; init; }
+
     /// <summary>Whether it is a flamethrower's flame, drawn along the points of the manager at <see cref="Entity"/> while that one holds it.</summary>
     public bool Flame { get; init; }
+
+    /// <summary>
+    /// Whether it is a kill streak's glow, whose `CUSTOM_COLOR_CP1` its player's <see cref="KillStreakEyes.Color"/> moves each frame while it
+    /// runs (B1056).
+    /// </summary>
+    public bool EyeGlow { get; init; }
 
     /// <summary>Whether `StopEmissionAndDestroyImmediately` has taken it, particles and all.</summary>
     public bool Removed { get; init; }
@@ -284,6 +293,8 @@ public sealed class EffectDispatchFeed
     /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null for neither.</param>
     /// <param name="named"><see cref="SceneEffectDispatch.AttachmentName"/>.</param>
     /// <param name="flame"><see cref="SceneEffectDispatch.Flame"/>.</param>
+    /// <param name="eyeGlow"><see cref="SceneEffectDispatch.EyeGlow"/>.</param>
+    /// <param name="raised"><see cref="SceneEffectDispatch.Raised"/>.</param>
     /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
     internal int Create(
         int entity,
@@ -301,7 +312,9 @@ public sealed class EffectDispatchFeed
         ((float X, float Y, float Z) One, (float X, float Y, float Z) Two)? colours = null,
         string? named = null,
         bool flame = false,
-        int? inEyesOf = null)
+        int? inEyesOf = null,
+        bool eyeGlow = false,
+        float raised = 0f)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0,
@@ -318,6 +331,8 @@ public sealed class EffectDispatchFeed
             AttachmentName = named,
             Flame = flame,
             InEyesOf = inEyesOf,
+            EyeGlow = eyeGlow,
+            Raised = raised,
         });
         int index = _created.Count - 1;
         Run(entity, created: true, index, system, tick);

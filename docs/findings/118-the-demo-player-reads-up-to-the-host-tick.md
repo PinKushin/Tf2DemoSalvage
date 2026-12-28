@@ -835,7 +835,9 @@ process. The code was right; the test's expectation was changed.
 - `m_flPrevTauntYaw` is taken in `OnPreDataChanged` (`c_tf_player.cpp:4390`), so the difference holds between packets.
 - The acceleration is the taunt item's `taunt turn acceleration time`. `UpdateTauntItem` parses it when the taunt slot or
   item definition changes, on any update but the creation (`c_tf_player.cpp:4455-4458`, `:4899-4926`).
-- `move_x` steps on `m_nButtons`. A demo plays without prediction, so the buttons stay 0 and `move_x` never leaves 0.
+- `move_x` steps on `m_nButtons`, which only prediction fills. **Wrong here until 2026-12-27:** this said that a demo plays
+  without prediction, so `move_x` never leaves 0. A demo's client predicts its recorder (D205), so his steps; everyone
+  else's stays 0 (B899).
 - **A trap that cost one run:** the engine's `Sign` is 1 at zero (`mathlib.h:736-739`). `MathF.Sign` is 0 there, which
   makes the decay step 0 whenever the yaw holds and an acceleration is set. The conformance test caught it.
 

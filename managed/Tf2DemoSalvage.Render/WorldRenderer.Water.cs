@@ -495,6 +495,7 @@ internal sealed unsafe partial class WorldRenderer
         _gammaTwins.Clear();
         _gammaOutputOn.Dispose();
         _gammaOutputOff.Dispose();
+        _distanceAlphaBuffer.Dispose();
         _powerOfTwoView.Dispose();
         _refractModelShader.Dispose();
         _refractModelConstants.Dispose();

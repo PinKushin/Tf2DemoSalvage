@@ -273,9 +273,12 @@ public sealed class ConditionParticlesConformanceTests
         client.Running.ShouldBe(["warp_version"]);
     }
 
-    /// <summary>`:3212-3216`: a control stun's stars go at its fade, a second and a half before it ends.</summary>
+    /// <summary>
+    /// `:3183-3217`: the stars' early end is behind `else if ( curtime > flStartFadeTime )`, after `curtime > flExpireTime`, and the
+    /// client has both at `m_flStunEnd` (`:7460-7461`), so a control stun keeps its stars until the condition goes (B1078).
+    /// </summary>
     [Test]
-    public void DataChanged_AControlStunPastItsFade_LosesItsStarsBeforeItEnds()
+    public void DataChanged_AControlStunPastItsFade_KeepsItsStarsUntilTheConditionGoes()
     {
         Client client = new();
 
@@ -283,6 +286,8 @@ public sealed class ConditionParticlesConformanceTests
         client.Frame(160, Red, [PlayerConditions.Stunned], stunFlags: 1 << 1, stunSeconds: 1f, stunParity: 1);
         client.Running.ShouldBe(["conc_stars"]);
         client.Frame(170, Red, [PlayerConditions.Stunned], stunFlags: 1 << 1, stunSeconds: 1f, stunParity: 1);
+        client.Running.ShouldBe(["conc_stars"]);
+        client.Frame(180, Red, []);
         client.Running.ShouldBeEmpty();
     }
 

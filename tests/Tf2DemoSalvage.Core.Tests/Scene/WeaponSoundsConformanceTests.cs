@@ -73,6 +73,68 @@ public sealed class WeaponSoundsConformanceTests
         client.Heard.ShouldBeEmpty();
     }
 
+    /// <remarks>
+    /// The local player's predicted `WindDown` from firing (`:858-863`), before any packet says so: a gun with no spin sounds ends on the stop
+    /// sound, which its idle state then keeps, one with them on the wind-down its state asks for. Wound down from spinning, neither says more.
+    /// </remarks>
+    [TestCase(true, true, "-double_shot +special2")]
+    [TestCase(true, false, "")]
+    [TestCase(false, true, "-double_shot +special2")]
+    [TestCase(false, false, "-special3 +special2")]
+    public void WindBarrel_ToRest_StopsTheFireWithItsOwnSound(bool silent, bool firing, string heard)
+    {
+        Client client = new(minigun: true, Local, silent ? "minigun_no_spin_sounds" : null);
+        client.Frame(Firing);
+        client.Gun.Barrel = new BarrelSpin(20f, 1f, 1f);
+        client.Frame(firing ? Firing : Spinning);
+        client.Frame(firing ? Firing : Spinning);
+
+        client.Gun.Weapon.WeaponState = Idle;
+        client.List.WindBarrel(client.Gun, 0f, stopsFiring: firing);
+
+        string.Join(' ', client.Heard).ShouldBe(heard);
+        client.Gun.Barrel.Target.ShouldBe(0f);
+    }
+
+    /// <remarks>`WeaponSoundUpdate` has no first-time guard, and a wind-up run again finds its sound already playing.</remarks>
+    [Test]
+    public void WindBarrel_UpTwice_StartsItsSoundOnce()
+    {
+        Client client = new(minigun: true, Local);
+        client.Frame(Idle);
+        client.Gun.Weapon.WeaponState = Starting;
+
+        client.List.WindBarrel(client.Gun, 1f, stopsFiring: false);
+        client.List.WindBarrel(client.Gun, 1f, stopsFiring: false);
+
+        client.Heard.ShouldBe(["+special1"]);
+    }
+
+    /// <remarks>
+    /// `OnAddSodaPopperHype` and `OnRemoveSodaPopperHype` (`tf_player_shared.cpp:7619-7637`), as the packet brings the condition and takes it:
+    /// his own ears alone.
+    /// </remarks>
+    [TestCase(Local, "DisciplineDevice.PowerUp", "DisciplineDevice.PowerDown")]
+    [TestCase(Holder, null, null)]
+    public void OnDataChanged_TheHypeComingAndGoing_IsHeardByHimAlone(int player, string? up, string? down)
+    {
+        Client client = new(minigun: false, player);
+        client.Frame(Idle);
+        client.Owner.DataChangeEventQueued = true;
+        client.Owner.Conditions = Conditions(PlayerConditions.SodaPopperHype);
+        client.Frame(Idle);
+        client.List.OwnSounds.ShouldBe(up is null ? [] : [new OwnSound(player, string.Empty, up)]);
+
+        client.Owner.DataChangeEventQueued = true;
+        client.Frame(Idle);
+        client.List.OwnSounds.ShouldBeEmpty("the control: it lasts");
+
+        client.Owner.DataChangeEventQueued = true;
+        client.Owner.Conditions = default;
+        client.Frame(Idle);
+        client.List.OwnSounds.ShouldBe(down is null ? [] : [new OwnSound(player, string.Empty, down)]);
+    }
+
     /// <remarks>`RemapValClamped( 0.5, 1.5, 0.5, 80, 120 )` under haste: 120, over 0.3 s on a sound already playing (`:1449-1473`).</remarks>
     [Test]
     public void Minigun_UnderHaste_RampsItsPitchTo120()

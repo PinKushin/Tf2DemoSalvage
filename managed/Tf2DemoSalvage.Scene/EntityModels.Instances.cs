@@ -841,6 +841,17 @@ public sealed partial class EntityModelSet
             (float Red, float Green, float Blue) urine = UrineTint?.Invoke(prop) ?? (1f, 1f, 1f);
             GlowTint? glow = GlowColor?.Invoke(prop);
             ConditionProxies? conditions = Conditions?.Invoke(prop);
+
+            if (frames is { AsksTheWatcher: true } && Watcher is { } watcher)
+            {
+                conditions = (conditions ?? new ConditionProxies()) with
+                {
+                    WatcherDistance = Vector3.Distance(
+                        WorldSpaceCenter.Of(Absolute(prop, AnimatingEntity.MaximumFollowDepth), prop.Collision), watcher),
+                    OnWatchersTeam = prop.OfRecordersTeam,
+                };
+            }
+
             string? invulnerable = InvulnerableMaterial?.Invoke(prop);
             long boundAt = System.Diagnostics.Stopwatch.GetTimestamp();
             PlaceBindsTicks += boundAt - buildingAt;

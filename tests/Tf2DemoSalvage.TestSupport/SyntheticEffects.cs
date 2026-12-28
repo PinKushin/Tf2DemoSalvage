@@ -175,7 +175,15 @@ internal static class SyntheticEffects
             new(PointCameraFeed.Table, NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Float("m_FOV"), Int("m_bActive")]),
 
             // A rope, which takes `SetForce`'s entity message as its impulse (B478).
-            new("DT_RopeKeyframe", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity")]),
+            new("DT_RopeKeyframe", NeedsDecoder: true,
+                [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Int("m_nSegments"), Int("m_RopeFlags"), Int("m_iRopeMaterialModelIndex")]),
+
+            // A map's smoke stack, which the client moves by itself (B990).
+            new(ClientSmokeStackEntity.Table, NeedsDecoder: true,
+            [
+                Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Float("m_SpreadSpeed"), Float("m_Speed"), Float("m_Rate"), Float("m_JetLength"),
+                Int("m_bEmit"), Float("m_flTwist"), Float("m_flRollSpeed"),
+            ]),
 
             // The first players' classes, which name their models, and the rules a bullet's trace filter asks.
             new("m_iPlayerClass", NeedsDecoder: true, [Int("000"), Int("001"), Int("002"), Int("003")]),
@@ -246,6 +254,7 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 10 + EffectTables.Length, RifleClass, "DT_TFScattergun"),
                 new ServerClass(players.ServerClasses.Count + 11 + EffectTables.Length, FireballClass, "DT_TFProjectile_BallOfFire"),
                 new ServerClass(players.ServerClasses.Count + 12 + EffectTables.Length, CombatItemClass, "DT_ObjectDispenser"),
+                new ServerClass(players.ServerClasses.Count + 13 + EffectTables.Length, ClientSmokeStackEntity.ClassName, ClientSmokeStackEntity.Table),
             ]);
     }
 
@@ -423,9 +432,10 @@ internal static class SyntheticEffects
             SyntheticDemo.StringTable(DecalFeed.TableName, [string.Empty, DecalName], maxEntries: 64),
         ];
 
-        if (entities.Any(static entity => entity.ClassName is DoorClass or SolidClass))
+        if (entities.Any(static entity => entity.ClassName is DoorClass or SolidClass or RopeImpulseFeed.RopeClassName))
         {
-            signon.Add(SyntheticDemo.StringTable("modelprecache", [string.Empty, "*1", "models/solid.mdl", "models/other.mdl"], maxEntries: 64));
+            signon.Add(SyntheticDemo.StringTable(
+                "modelprecache", [string.Empty, "*1", "models/solid.mdl", "models/other.mdl", "cable/cable.vmt"], maxEntries: 64));
         }
 
         if (roster is not null)

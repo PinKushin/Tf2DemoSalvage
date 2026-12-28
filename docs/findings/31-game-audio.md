@@ -74,7 +74,9 @@ frequency the WAVs likely dominate. Both are needed; neither is a corner.
 
 Of the WAVs, **2,815 of 2,817 are plain PCM** and two are ADPCM. So the WAV reader is a RIFF walk
 and a copy, and ADPCM can be left until something asks for it — provided it is *reported* rather
-than silently skipped.
+than silently skipped. **Something did** (2026-12-28, B1204): one of the two is what a stunned player hears, and it had been
+silent since. A refusal in a log is a report nobody reads. Ten more are in Half-Life 2's archives, which TF2 reads too. The
+engine's own unpacking is Microsoft's, to the bit (`MsAdpcm`).
 
 ## The mixer is closed, and the string map is most of a specification
 
@@ -817,8 +819,7 @@ lost between finding a file and turning it into samples.
   whole range is affected, which is precisely why it needs a test rather than an ear.
 - **8-bit WAV is UNSIGNED and centred on 128**, where every wider depth is signed. Read as signed it
   comes out inverted and offset — a click and a hum, not an exception.
-- **ADPCM is refused by name.** Two of TF2's 2,817 WAVs are ADPCM and deferring it was agreed only
-  *"provided it is reported rather than silently skipped"*. A bare null would make "not implemented"
+- **A format not read is refused by name** (ADPCM's two files were, until B1204). A bare null would make "not implemented"
   indistinguishable from "corrupt file" and from "nothing was playing", and silence that reports
   nothing is this area's characteristic failure. The probe now counts refusals **by reason** for the
   same purpose: "12 sounds would not decode" cannot say whether that is two ADPCM files or a broken

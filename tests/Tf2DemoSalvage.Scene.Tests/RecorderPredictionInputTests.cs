@@ -290,31 +290,119 @@ public sealed class RecorderPredictionInputTests
     }
 
     /// <summary>
-    /// A Force-A-Nature's shot in the air (`CTFScatterGun::FireBullet`, `tf_weapon_shotgun.cpp:317-361`; B947), whose weapon ran with command 6:
-    /// 300 back along his view and 50 up over the 12 he had fallen, and command 7 moves on from there. The control pushes nothing.
+    /// A command's weapons run after its move and before the next's (`RunCommand`, `prediction.cpp:925-961`; B947): one that pushes him with
+    /// command 6, 300 back and 50 up over the 12 he had fallen, has command 7 move on from there. The next frame skips 6, whose weapon
+    /// does not run again, and 7 still starts from what its slot holds. The control pushes nothing.
     /// </summary>
     [TestCase(true, -300f, 26f)]
     [TestCase(false, 0f, -24f)]
-    public void RunPrediction_AShotThatPushesHim_MovesTheNextCommandFromIt(bool pushes, float back, float up)
+    public void RunPrediction_AWeaponThatPushesHim_MovesTheNextCommandFromIt(bool pushes, float back, float up)
     {
         CommandBuffer input = Buffer(6, 7);
         ClientEntityList list = WithRecorder(new(_ => false) { Input = input, ClientPredicts = true });
         list.Get(Recorder.EntityIndex)!.Predictable = true;
         list.PostNetworkDataReceived(5, (0f, 0f, Recorder.Z), (0f, 0f, 0f), 100);
         RecorderPrediction prediction = Prediction();
-        list.CommandSimulation = (host, command, _) =>
+        ClientEntity recorder = list.Get(Recorder.EntityIndex)!;
+        List<int?> ran = [];
+        list.CommandSimulation = (_, command, _) =>
         {
+            ran.Add(command.Sequence);
             if (pushes && command.Sequence == 6)
             {
-                host.KnockBack();
+                recorder.AbsVelocity += new System.Numerics.Vector3(-300f, 0f, 50f);
             }
         };
 
-        list.RunPrediction(() => prediction.FrameThrough(102, input, list));
+        for (int frame = 0; frame < 2; frame++)
+        {
+            list.RunPrediction(() => prediction.FrameThrough(102, input, list));
+            recorder.Velocity[0].ShouldBe(back, 0.01f);
+            recorder.Velocity[2].ShouldBe(up, 0.01f);
+        }
 
+        ran.ShouldBe([6, 7, 7]);
+    }
+
+    /// <summary>
+    /// A condition a weapon gives or takes with command 6 is on him or off him as command 7 moves. A step adds 60 (`sv_accelerate` 10 × 0.015
+    /// × 400) after friction has taken `sv_friction` 4 × 0.015 of his speed, or of `sv_stopspeed` 100 when he is slower: 60, 114, 167.16. A full
+    /// stun has him add nothing: 60, 54, 48. Taken off, it fades over 0.2 s from the command that finds it gone (`StunMove`,
+    /// `tf_gamemovement.cpp:563-608`), so 7 is held yet and 8 asks for 0.075 of 400, 30, which being under 40 accelerates by
+    /// 100 × 4 / 30 + 1 (`WalkMove`, `:1780-1790`): 6.45.
+    /// </summary>
+    [TestCase(false, false, 60f, 114f, 167.16f)]
+    [TestCase(false, true, 60f, 54f, 48f)]
+    [TestCase(true, true, 0f, 0f, 0f)]
+    [TestCase(true, false, 0f, 0f, 6.45f)]
+    public void RunPrediction_AWeaponThatMovesACondition_MovesTheNextCommandByIt(bool before, bool after, float six, float seven, float eight)
+    {
+        CommandBuffer input = new();
+        input.ReadPacket(100, 5);
+        foreach (int sequence in (int[])[6, 7, 8])
+        {
+            RecordedUserCommand command = Command(95 + sequence, sequence);
+            input.ReadUserCmd(command with { Command = command.Command with { ForwardMove = 400f } });
+        }
+
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input, ClientPredicts = true }, flags: 1);
         ClientEntity recorder = list.Get(Recorder.EntityIndex)!;
-        recorder.Velocity[0].ShouldBe(back, 0.01f);
-        recorder.Velocity[2].ShouldBe(up, 0.01f);
+        recorder.NetworkOrigin[2] = 0.03125f;
+        recorder.Movement = new SceneLocalMovement { TickBase = 1000 };
+        recorder.StunFlags = 1;
+        recorder.Predictable = true;
+        Stun(before);
+        list.PostNetworkDataReceived(5, (0f, 0f, 0.03125f), (0f, 0f, 0f), 1000);
+        RecorderPrediction prediction = Prediction(level: Floor());
+        List<float> speeds = [];
+        list.CommandSimulation = (_, command, _) =>
+        {
+            speeds.Add(recorder.Velocity[0]);
+            if (command.Sequence == 6)
+            {
+                Stun(after);
+            }
+        };
+
+        list.RunPrediction(() => prediction.FrameThrough(103, input, list));
+
+        speeds[0].ShouldBe(six, 0.01f);
+        speeds[1].ShouldBe(seven, 0.01f);
+        speeds[2].ShouldBe(eight, 0.01f);
+
+        void Stun(bool on)
+        {
+            recorder.Conditions = recorder.Conditions.With(PlayerConditions.Stunned, on);
+            recorder.StunIndex = on ? 0 : -1;
+            recorder.ActiveStun = (100f, on ? 255 : 0, 1);
+        }
+    }
+
+    /// <summary>
+    /// `m_bJumping` is the move's (`tf_gamemovement.cpp:1267`, `:2564`): a jump sets it on him, the ground clears what the packet left, and in the
+    /// air it stands as it was.
+    /// </summary>
+    [TestCase(true, 1u << 1, false, true)]
+    [TestCase(true, 0u, true, false)]
+    [TestCase(false, 0u, true, true)]
+    [TestCase(false, 0u, false, false)]
+    public void RunPrediction_AJump_IsOnHimForHisWeapons(bool grounded, uint buttons, bool before, bool after)
+    {
+        CommandBuffer input = new();
+        input.ReadPacket(100, 5);
+        RecordedUserCommand command = Command(101, 6);
+        input.ReadUserCmd(command with { Command = command.Command with { Buttons = buttons } });
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input, ClientPredicts = true }, flags: grounded ? 1 : 0);
+        ClientEntity recorder = list.Get(Recorder.EntityIndex)!;
+        recorder.NetworkOrigin[2] = grounded ? 0.03125f : 1000f;
+        recorder.PlayerNetworked.Jumping = before;
+        recorder.Predictable = true;
+        list.PostNetworkDataReceived(5, (0f, 0f, recorder.NetworkOrigin[2]), (0f, 0f, 0f), 100);
+        RecorderPrediction prediction = Prediction(level: Floor());
+
+        list.RunPrediction(() => prediction.FrameThrough(101, input, list));
+
+        recorder.PlayerNetworked.Jumping.ShouldBe(after);
     }
 
     /// <summary>A floor: everything below z = 0 is solid.</summary>

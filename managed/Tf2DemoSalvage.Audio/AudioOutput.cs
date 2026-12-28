@@ -254,6 +254,7 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
     {
         _speaker = speaker;
         _log = log;
+        _voiceWait = WaitNow();
     }
 
     /// <summary>Opens the default output, or answers null when there is none.</summary>
@@ -283,6 +284,9 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
 
         return new AudioOutput(null, log);
     }
+
+    /// <summary>For a test: an output through a speaker of its own, by its own clock.</summary>
+    internal static AudioOutput Through(SpeakerStream speaker, ILogger log, TimeProvider clock) => new(speaker, log) { Clock = clock };
 
     /// <summary>How many sounds are still playing.</summary>
     public int Playing => _playing.Count;
@@ -549,12 +553,9 @@ public sealed partial class AudioOutput : IAudioSink, IDisposable
         {
             level.Stands = true;
         }
-        else if (stream && _speaker is not null && !Recording)
+        else if (stream && _voiceWait > 0)
         {
-            // ponytail: a block behind, because its reader steps by the wall clock and this paint by the device's, and a reader a block
-            // short would leave a gap. One clock for both would need the voice presenter to ask this sink what it is about to paint.
-            // With the paint's own thread, four more: it can have the queue full, thirteen blocks, where the reader keeps nine ahead.
-            _startAt[id] = Painted + (SoundPaint.BufferSamples * (Painting.Apart ? 5 : 1));
+            _startAt[id] = Painted + _voiceWait;
         }
         else
         {
