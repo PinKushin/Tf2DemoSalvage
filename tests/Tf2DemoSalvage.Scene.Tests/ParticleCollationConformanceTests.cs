@@ -87,18 +87,19 @@ public sealed class ParticleCollationConformanceTests
     /// <remarks>
     /// **An effect past its draw distance is not drawn, its children neither, and does not sleep** (B1209): `DrawModel` compares the box's distance
     /// from the camera with `m_flMaxDrawDistance` of the root alone, and pushes the sleep time where it returns (`particles_new.cpp:523-539`). The
-    /// child's own limit is not asked, "not bothering to cull children individually". The particles stand at 100 units, and the box is 10 about them.
+    /// child's own limit, 1 here, is not asked, "not bothering to cull children individually". The particles stand at 100 units, and the box is 10 about them.
     /// </remarks>
     [TestCase(91d, 2)]
     [TestCase(89d, 0)]
     public void Build_AnEffectAndItsDrawDistance_IsDrawnWithinItOnly(double limit, int batches)
     {
-        ParticleSystem kid = Coloured("kid", "b");
-        ParticleSystem coloured = Coloured("parent", "a", "kid");
-        ParticleSystem parent = coloured with
+        static ParticleSystem To(ParticleSystem system, double limit) => system with
         {
-            Parameters = new Dictionary<string, DmxValue>(coloured.Parameters, StringComparer.Ordinal) { ["maximum draw distance"] = new(DmxAttributeType.Real, limit) },
+            Parameters = new Dictionary<string, DmxValue>(system.Parameters, StringComparer.Ordinal) { ["maximum draw distance"] = new(DmxAttributeType.Real, limit) },
         };
+
+        ParticleSystem kid = To(Coloured("kid", "b"), 1d);
+        ParticleSystem parent = To(Coloured("parent", "a", "kid"), limit);
         Dictionary<string, ParticleMaterial> materials = new(StringComparer.OrdinalIgnoreCase)
         {
             [ParticleEffects.MaterialOf(parent)] = new ParticleMaterial(null, [], SpriteBlend.Translucent),
@@ -116,6 +117,30 @@ public sealed class ParticleCollationConformanceTests
 
         drawn.Count.ShouldBe(batches);
         effects.BurstSteps(1).ShouldBe(40, "awake either way");
+    }
+
+    /// <remarks>A model panel renders its own list and never calls `DrawModel` (`basemodel_panel.cpp:904-912`), so no distance is asked there (B1209).</remarks>
+    [Test]
+    public void Build_APanelsEffectPastItsDrawDistance_IsDrawn()
+    {
+        ParticleSystem coloured = Coloured("far", "a");
+        ParticleSystem system = coloured with
+        {
+            Parameters = new Dictionary<string, DmxValue>(coloured.Parameters, StringComparer.Ordinal) { ["maximum draw distance"] = new(DmxAttributeType.Real, 1d) },
+        };
+        Dictionary<string, ParticleMaterial> materials = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [ParticleEffects.MaterialOf(system)] = new ParticleMaterial(null, [], SpriteBlend.Translucent),
+        };
+        ParticleEffect effect = new(system);
+        ParticleControlPoint point = new(new Vector3(-100f, 0f, 0f), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
+
+        for (int step = 0; step < 40; step++)
+        {
+            effect.Step(point, 1f / 66f);
+        }
+
+        new ParticleEffects().Build([effect], Vector3.Zero, Vector3.UnitY, Vector3.UnitZ, materials).ShouldHaveSingleItem();
     }
 
     /// <remarks>

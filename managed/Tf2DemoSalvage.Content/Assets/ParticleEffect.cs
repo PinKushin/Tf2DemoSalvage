@@ -292,7 +292,7 @@ public sealed partial class ParticleEffect
     /// storm with clouds of 611 units was always near enough to be drawn (B1209).
     /// </remarks>
     public (Vector3 Min, Vector3 Max) Bounds() =>
-        !HasBounds || _bounds.Min.X > _bounds.Max.X ? (ControlPoint(0).At, ControlPoint(0).At) : _bounds;
+        !HasBounds || Particles.Bounds.Min.X > Particles.Bounds.Max.X ? (ControlPoint(0).At, ControlPoint(0).At) : Particles.Bounds;
 
     /// <summary>Starts an instance of one system.</summary>
     /// <param name="system">The definition.</param>

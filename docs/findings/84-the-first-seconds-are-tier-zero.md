@@ -287,7 +287,8 @@ their radius, the children's, and control point 0 (`BloatBoundsUsingControlPoint
 radius growth is interpolated**: the per-particle box is computed inside the closed library. Two gaps from the engine's
 shape, both deliberate: an effect is re-filed by its exact box every frame where `DetectChanges` waits for a move past
 `cl_particleeffect_aabb_buffer` (particles_new.cpp:376-404), and the too-far exit's push (`m_flMaxDrawDistance`) is not
-modelled, so an effect collated but beyond its max draw distance is drawn here.
+modelled, so an effect collated but beyond its max draw distance is drawn here. **Both the box and the far exit are the engine's since
+2026-12-28 (B1209)**: the library was read, and no radius is in the box.
 
 **Measured after** (f12 tick 30000, first person, `--measure 60`, one run each way on one machine, quiet at the gate and
 in the in-lock check):

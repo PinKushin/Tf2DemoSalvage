@@ -17,8 +17,8 @@ namespace Tf2DemoSalvage.Scene;
 /// the one collection, which walks that collection's own arrays to its own active count (+0x38) and writes the particle's number as the
 /// index, no child ever read. Each collection is drawn by itself.
 ///
-/// `C_OP_RenderSprites` and `C_OP_RenderSpritesTrail` both ask. *Interpolated*: the box is the particles grown by their radii
-/// (<see cref="ParticleEffect.Bounds"/>).
+/// `C_OP_RenderSprites` and `C_OP_RenderSpritesTrail` both ask. The box is <see cref="ParticleStore.Bounds"/>, `m_MinBounds` to `m_MaxBounds`, its
+/// ends included (particle_sort.obj, `GetRenderList` +0x64 to +0xb6; B1209).
 /// </remarks>
 internal static class ParticleDrawOrder
 {
@@ -45,7 +45,7 @@ internal static class ParticleDrawOrder
         }
 
         Vector3 eye = camera ?? Vector3.Zero;
-        bool inside = camera is not null && Holds(particles, eye);
+        bool inside = camera is not null && Holds(particles.Bounds, eye);
         int kept = 0;
 
         for (int index = count - 1; index >= 0; index--)
@@ -69,17 +69,5 @@ internal static class ParticleDrawOrder
         return _order.AsSpan(0, kept);
     }
 
-    private static bool Holds(ParticleStore particles, Vector3 camera)
-    {
-        Vector3 least = new(float.MaxValue), most = new(float.MinValue);
-
-        for (int index = 0; index < particles.Count; index++)
-        {
-            Vector3 reach = new(particles.RadiusOf(index));
-            least = Vector3.Min(least, particles.PositionOf(index) - reach);
-            most = Vector3.Max(most, particles.PositionOf(index) + reach);
-        }
-
-        return Vector3.Min(least, camera) == least && Vector3.Max(most, camera) == most;
-    }
+    private static bool Holds((Vector3 Min, Vector3 Max) box, Vector3 camera) => Vector3.Clamp(camera, box.Min, box.Max) == camera;
 }

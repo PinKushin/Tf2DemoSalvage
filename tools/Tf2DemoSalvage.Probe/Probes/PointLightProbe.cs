@@ -9,12 +9,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Presentation;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Probe.Probes;
 
 /// <summary>What light a rope's nodes would take along a line, with the world lights nearest each (B1211).</summary>
-/// <remarks>`LevelLighting.ComputeLighting`, the production path, its cube's faces averaged as `rope_averagelight 1` has them.</remarks>
+/// <remarks>`EffectEntities.LightAt`, the one a rope is hung with.</remarks>
 public sealed class PointLightProbe : IProbe
 {
     /// <inheritdoc/>
@@ -45,20 +46,17 @@ public sealed class PointLightProbe : IProbe
         for (int point = 0; point < points; point++)
         {
             Vector3 at = Vector3.Lerp(from, to, points > 1 ? point / (points - 1f) : 0f);
-            AmbientCube cube = lighting.ComputeLighting(at.X, at.Y, at.Z);
-            (float Red, float Green, float Blue)[] faces = [cube.PositiveX, cube.NegativeX, cube.PositiveY, cube.NegativeY, cube.PositiveZ, cube.NegativeZ];
+            Vector3 light = EffectEntities.LightAt(lighting, at);
 
-            output.WriteLine(string.Create(
-                CultureInfo.InvariantCulture,
-                $"{at.X:0} {at.Y:0} {at.Z:0}: {faces.Average(static face => face.Red):0.0000} {faces.Average(static face => face.Green):0.0000} {faces.Average(static face => face.Blue):0.0000}"));
+            output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{at.X:0} {at.Y:0} {at.Z:0}: {light.X:0.0000} {light.Y:0.0000} {light.Z:0.0000}"));
 
-            foreach (BspWorldLight light in level.WorldLights
-                         .Where(static light => light.Kind is WorldLightKind.Point or WorldLightKind.Spotlight or WorldLightKind.Surface)
-                         .OrderBy(light => Vector3.Distance(at, new Vector3(light.Origin.X, light.Origin.Y, light.Origin.Z))).Take(3))
+            foreach (BspWorldLight lamp in level.WorldLights
+                         .Where(static lamp => lamp.Kind is WorldLightKind.Point or WorldLightKind.Spotlight or WorldLightKind.Surface)
+                         .OrderBy(lamp => Vector3.Distance(at, new Vector3(lamp.Origin.X, lamp.Origin.Y, lamp.Origin.Z))).Take(3))
             {
                 output.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"    {light.Kind} at{light.Origin.X:0} {light.Origin.Y:0} {light.Origin.Z:0}, {Vector3.Distance(at, new Vector3(light.Origin.X, light.Origin.Y, light.Origin.Z)):0} away, {light.Intensity.Red:0.###} {light.Intensity.Green:0.###} {light.Intensity.Blue:0.###}"));
+                    $"    {lamp.Kind} at {lamp.Origin.X:0} {lamp.Origin.Y:0} {lamp.Origin.Z:0}, {Vector3.Distance(at, new Vector3(lamp.Origin.X, lamp.Origin.Y, lamp.Origin.Z)):0} away, {lamp.Intensity.Red:0.###} {lamp.Intensity.Green:0.###} {lamp.Intensity.Blue:0.###}"));
             }
         }
     }

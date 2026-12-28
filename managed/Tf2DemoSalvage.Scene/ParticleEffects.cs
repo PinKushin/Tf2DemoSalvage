@@ -1468,7 +1468,6 @@ public sealed class ParticleEffects
 
             if (view is null || _mainKeys.Contains(key))
             {
-                Gathered += running.Effect.Empty ? 0 : 1;
                 GatherRenderable(key, running.Effect, eye, right, up, materials, _mainGather);
             }
         }
@@ -1573,6 +1572,7 @@ public sealed class ParticleEffects
             return;
         }
 
+        Gathered += effect.Empty || !ReferenceEquals(view, _mainGather) ? 0 : 1;
         Gather(effect, eye, right, up, materials, target);
 
         Vector3 centre = (min + max) * 0.5f;

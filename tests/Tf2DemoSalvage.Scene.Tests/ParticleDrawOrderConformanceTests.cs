@@ -49,12 +49,19 @@ public sealed class ParticleDrawOrderConformanceTests
     public void Build_UnsortedCards_AreDrawnLastMadeFirst() =>
         Drawn(At(50f, 200f, 100f), camera: 0f, sorted: false).ShouldBe([100f, 200f, 50f]);
 
-    /// <remarks>At −20 the camera is outside the box, whose nearest end is −11, and nothing is dropped; at 0 it is inside, and what is behind is.</remarks>
-    [Test]
-    public void Build_ACameraInsideTheCollection_DrawsNoneBehindIt()
+    /// <remarks>
+    /// The box is the one the collection keeps, −20 to 55 here, its ends included, and no particle's radius is asked: at 55 the camera is inside, and what is
+    /// behind it is dropped; at 56 it is outside, and nothing is.
+    /// </remarks>
+    [TestCase(0f, new[] { 50f })]
+    [TestCase(55f, new float[0])]
+    [TestCase(56f, new[] { -10f, 50f })]
+    public void Build_ACameraInsideTheCollectionsBox_DrawsNoneBehindIt(float camera, float[] drawn)
     {
-        Drawn(At(-10f, 50f), camera: 0f, sorted: true).ShouldBe([50f]);
-        Drawn(At(-10f, 50f), camera: 60f, sorted: true).ShouldBe([-10f, 50f], "behind it, and outside");
+        ParticleStore particles = At(-10f, 50f);
+        particles.Bounds = (new Vector3(-20f, -1f, -1f), new Vector3(55f, 1f, 1f));
+
+        Drawn(particles, camera, sorted: true).ShouldBe(drawn);
     }
 
     /// <summary>The definition's own say, by both renderers that ask: "Sort particles", 1 by default.</summary>
