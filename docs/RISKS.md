@@ -42912,6 +42912,8 @@ playback for the seek's snapshots, where nobody looks. So the host leaves a soun
 **A seek** (D270) remakes that deck at its landing from every impact the host made so far that is near where the camera now is: what playing there
 leaves for a camera that stood still. TF2's own answer depends on where the camera was all the way, which a seek does not know.
 
+So after a jump which of a script's sounds comes next can differ from the playthrough's, in the recorder's eyes too.
+
 **Still open**, each a pellet at the very edge of the 1024 and none of them heard: a shot's sound group (`ImpactSoundGroup`) is kept by the host, so a pellet
 beyond the gate can hush one within it that lies less than 300 units off, where TF2 never groups the far one. And the gate is measured from the ears
 of this frame, where `MainViewOrigin()` is still the last frame's as the temp entities fire. Mann vs. Machine's robots, whose impacts have no gate
@@ -52174,7 +52176,7 @@ the radius only while the channel has none (*decompiled*, engine.dll `0x18002944
   called it a difference from the source alone. A map that packs its own model with a `mouth` would show one.
 - `C_FuncTrackTrain` (`c_func_tracktrain.cpp:48-119`), the payload cart: the point of its long axis nearest the listener, no further than its ends,
   and half its cross-section's diagonal as the radius. The axis is X when X is longer than both, else Y when longer than Z, else Z, measured
-  once when the entity is made. No dormant answer.
+  once when the entity is made. A dormant one answers nothing (`:85`).
 - `C_NPC_Hydra`: not in TF2.
 
 **What the viewer did**: the middle of the cart's bounds and the bounds' radius (`SoundOrigins.For`), so a rider at one end heard it off to a side, and

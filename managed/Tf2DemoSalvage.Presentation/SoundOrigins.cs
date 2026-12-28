@@ -79,9 +79,9 @@ internal static class SoundOrigins
     /// <param name="read">The level's file reader, for a studio model's header; read once a model.</param>
     /// <returns>The lookup.</returns>
     /// <remarks>
-    /// **Of the engine's overrides, the train's alone changes an answer in TF2** (B1028): `C_BaseFlex` moves `CHAN_VOICE` to a
+    /// **Of the engine's overrides, the train's alone is here** (B1028): `C_BaseFlex` moves `CHAN_VOICE` to a
     /// `mouth` attachment (`c_baseflex.cpp:281-305`), which none of the game's models has, `C_BaseAnimating` moves an NPC with IK
-    /// (`c_baseanimating.cpp:2273`), and the hydra is not in TF2.
+    /// (`c_baseanimating.cpp:2273`; which of TF2's bosses that is has not been looked into), and the hydra is not in TF2.
     ///
     /// Null for an entity the client does not hold and a dormant one (the client answers false, `c_baseentity.cpp:1873`, so the
     /// channel keeps the origin its message carried). *Interpolated*: that a brush model's <c>model_t</c> radius is its

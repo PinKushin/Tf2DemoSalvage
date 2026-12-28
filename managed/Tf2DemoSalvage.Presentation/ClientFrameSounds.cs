@@ -526,7 +526,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         {
             // No decal on the surface, or a skipped one, and `Impact` traced nothing (B795).
             return at.Surfaces is { } props && ImpactSounds.OnWorld(bullet, surfaces, props) is { } landing
-                ? landing with { Refused = bullet.MetRagdoll || surfaces.For(bullet, ClientDecals.IsBloodless(host)) is null }
+                ? landing with { Refused = bullet.MetRagdoll || !surfaces.Takes(bullet, ClientDecals.IsBloodless(host)) }
                 : null;
         }
 

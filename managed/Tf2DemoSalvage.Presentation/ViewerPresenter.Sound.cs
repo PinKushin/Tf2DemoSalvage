@@ -254,7 +254,10 @@ public sealed partial class ViewerPresenter
         StallReport.Sounds(phases with { Voice = voiced - voiceAt }, voiced - soundAt, _audioLog);
     }
 
-    /// <summary>The demo and tick <see cref="TypedMixer"/> was last asked at, and the watcher's sets it had seen by then.</summary>
+    /// <summary>
+    /// The demo and tick <see cref="TypedMixer"/> was last asked at, and the watcher's sets it had seen by then. The tick and not the sound side's
+    /// reload count, which this pass has yet to move and a landing already plays under this mix.
+    /// </summary>
     private (DemoMoments? Client, int Tick, int Sets) _mixerAsked;
 
     /// <summary>How often each writer had written `snd_soundmixer` when the watcher set it, or null once one has written since.</summary>

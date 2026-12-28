@@ -137,11 +137,8 @@ internal sealed class SpeakerStream : IDisposable
             if (connected && (now.Length == 0 || string.Equals(now, _default, StringComparison.Ordinal)))
             {
                 // The paint took a move for a loss, or it came back by itself.
-                if (_lost)
-                {
-                    _found = true;
-                }
-
+                _found |= _lost;
+                _refused = false;
                 return;
             }
 
@@ -161,9 +158,14 @@ internal sealed class SpeakerStream : IDisposable
                 _found = true;
                 _log.LogInformation("{Message}", $"sound: it plays through '{now}' now, {(connected ? "the machine's new default" : "as the device before it is gone")}");
             }
-            else if (!_refused)
+            else
             {
-                _log.LogWarning("{Message}", $"sound: '{now}' would not open; it is tried again every second");
+                // The paint can have taken the try for a loss, and the device it had is still there to play on.
+                _found |= connected;
+                if (!_refused)
+                {
+                    _log.LogWarning("{Message}", $"sound: '{now}' would not open; it is tried again every second");
+                }
             }
 
             _refused = !moved;

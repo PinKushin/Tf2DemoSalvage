@@ -163,6 +163,35 @@ public sealed class SpeakerStreamTests
         _log.Lines.Count(static line => line.Contains("would not open", StringComparison.Ordinal)).ShouldBe(1);
     }
 
+    /// <summary>
+    /// The paint takes a move under way for a loss. Where the new default then will not open, the device it had plays on: it was there all along. A
+    /// default chosen back is no refusal any more, so the next one that will not open is said again.
+    /// </summary>
+    [Test]
+    public void Watch_WhereANewDefaultWillNotOpen_PlaysOnThroughTheOneItHad()
+    {
+        using SpeakerStream speaker = Playing();
+        _device.Default = "a second";
+        _device.Opens = false;
+        _device.Drain();
+        _device.WhileMoving = () => speaker.Queue(Samples, sounds: true);
+
+        // The paint asks to play and is refused while the device moves.
+        _device.Refuses = true;
+        speaker.Watch();
+        _device.Refuses = false;
+        _device.WhileMoving = null;
+        speaker.Queue(Samples, sounds: true);
+
+        (_device.Queued, _device.IsPlaying).ShouldBe((1, true));
+
+        _device.Default = FakeDevice.First;
+        speaker.Watch();
+        _device.Default = "a third";
+        speaker.Watch();
+        _log.Lines.Count(static line => line.Contains("would not open", StringComparison.Ordinal)).ShouldBe(2);
+    }
+
     /// <summary>While a move is under way nobody asks whether the device is connected, which would hold the paint until it ends.</summary>
     [Test]
     public void Queue_WhileTheDeviceIsBeingMoved_AsksItNothing()
@@ -285,9 +314,12 @@ public sealed class SpeakerStreamTests
             return IsPlaying;
         }
 
+        /// <summary>Whether it is being moved, and plays nothing meanwhile.</summary>
+        public bool Refuses { get; set; }
+
         public bool Play()
         {
-            IsPlaying = IsConnected;
+            IsPlaying = IsConnected && !Refuses;
             Queued = IsConnected ? Queued : 0;
             return IsPlaying;
         }
