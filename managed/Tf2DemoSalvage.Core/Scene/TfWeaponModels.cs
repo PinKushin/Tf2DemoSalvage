@@ -487,8 +487,12 @@ internal sealed class TfWeaponModels
         bool known = WorldModelIndex(ref call, call.State, call.Track, out string? world);
         call.Track.FirstPersonWorldModel = call.FirstPerson && known ? world ?? string.Empty : null;
 
-        bool localsOwnInFirstPerson = call.FirstPerson && !call.Context.IsSourceTv
-            && call.Owner is { } holder && holder == call.Context.RecorderSlot + 1;
+        bool locals = !call.Context.IsSourceTv && call.Owner is { } holder && holder == call.Context.RecorderSlot + 1;
+        bool localsOwnInFirstPerson = call.FirstPerson && locals;
+        call.Track.StepHands(
+            call.State.WeaponState() == EntityState.WeaponActive && !call.State.RepurposedForTaunt(),
+            CaberModel(call.State) is null ? call.State.Broken() : call.State.Detonated() == 1,
+            locals);
 
         // `if ( overrideModelIndex != -1 && overrideModelIndex != GetModelIndex() ) SetModelIndex( overrideModelIndex )`:
         // compared with the client's `m_nModelIndex`, which an override's pointer leaves alone (review 5, item 5).
@@ -859,9 +863,8 @@ internal sealed class TfWeaponModels
     {
         ModelPrecache precache = call.Context.Precache;
 
-        if (string.Equals(weapon.ClassName, StickBombClass, StringComparison.Ordinal))
+        if (CaberModel(weapon) is { } caber)
         {
-            string caber = weapon.Detonated() == 1 ? CaberBroken : CaberNormal;
             model = Index(caber, precache);
 
             // An old demo's server indexed the file under the name it had then.
@@ -1244,6 +1247,19 @@ internal sealed class TfWeaponModels
 
     /// <summary>The Caber's two (<see cref="CarriedItems.CaberModels"/>).</summary>
     public static IReadOnlyList<string> CaberModels { get; } = [CaberNormal, CaberBroken];
+
+    /// <summary>A Caber's model by `m_iDetonated`, in the hand and in the world (`tf_weapon_bottle.cpp:294-339`); null for any other weapon.</summary>
+    /// <param name="weapon">The weapon.</param>
+    /// <returns>The model's name.</returns>
+    public static string? CaberModel(EntityState weapon)
+    {
+        if (!string.Equals(weapon.ClassName, StickBombClass, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return weapon.Detonated() == 1 ? CaberBroken : CaberNormal;
+    }
 
     /// <summary>`CTFStickBomb`, the Caber's server class.</summary>
     public const string StickBombClass = "CTFStickBomb";

@@ -1779,6 +1779,14 @@ public sealed partial class EntityState
     /// <summary>The Ullapool Caber's `m_iDetonated` (`tf_weapon_bottle.cpp:83-89`, B873); null for any other weapon.</summary>
     public int? Detonated() => Integer("DT_TFWeaponStickBomb.m_iDetonated");
 
+    /// <summary>
+    /// A breakable melee weapon's or a lunch box's `m_bBroken` (`tf_weapon_bottle.cpp:28-34`, `tf_weapon_lunchbox.cpp:28-34`): a broken bottle, a
+    /// bitten Sandvich. False when unsent and for any other weapon. The bottle's own table declares it in demos to 2013 at least (*measured*,
+    /// one demo of each year from 2007 to 2013), and no lunch box does there.
+    /// </summary>
+    public bool Broken() =>
+        (Integer("DT_TFWeaponBreakableMelee.m_bBroken") ?? Integer("DT_TFWeaponBottle.m_bBroken") ?? Integer("DT_WeaponLunchBox.m_bBroken") ?? 0) != 0;
+
     /// <summary>A builder's `m_iObjectType` (`c_tf_weapon_builder.h:86`, B873 review 2); null for any other weapon or unsent.</summary>
     /// <remarks>
     /// In `DT_BuilderLocalData`, which `SendProxy_SendLocalWeaponDataTable` sends to the owner alone
