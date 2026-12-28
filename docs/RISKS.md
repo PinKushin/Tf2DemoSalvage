@@ -51583,7 +51583,8 @@ apart at both moments; a dead soldier's ammo box (`b1008hat`, local, ticks 370 a
 
 *Read* (published source), found in the review of B1033, which gave a flame, a bullet, a rocket, the recorder and a watcher's ears the water of the map and of its brush entities. Two more of the client's own questions have no answer here:
 - an explosion in water takes its script's water effect (`bIsWater`, `tf_fx_explosions.cpp:73`): *fixed* 2026-12-28, asked by the host as the blast fires (`SceneExplosion.InWater`), of water and not of slime
-  (`StepOver_AnExplosionInWater_IsItsWeaponsWaterEffect`). `CTEExplosion`, a map's `env_explosion`, has its own (`c_te_explosion.cpp:257`), and here it has no fireball of either kind yet;
+  (`StepOver_AnExplosionInWater_IsItsWeaponsWaterEffect`). *Seen* beside TF2 the same day on a demo made for it (`b1074water`, the Original into 2fort's water, five blasts): the first begins, turns and fades in the same frames, its mean color
+  within a few steps of TF2's all the way (233, 170, 46 against 222, 175, 47 in its third frame, 121, 102, 95 against 124, 104, 94 in its last). `CTEExplosion`, a map's `env_explosion`, has its own (`c_te_explosion.cpp:257`), and here it has no fireball of either kind yet;
 - a loose body the client simulates splashes as it falls in, and asks there whether it is slime (`physics.cpp:844`).
 
 Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Ruled out*: `PhysicsCheckWaterTransition` (`physics_main_shared.cpp:1559`), which plays a sound as a thing enters or leaves water. Its callers are
@@ -51618,6 +51619,17 @@ some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 2
 `no_self_blast_dmg`, `ExplosionCore_Wall_Jumper` (`tf_weaponbase_rocket.cpp:461-470`, `tf_weaponbase_grenadeproj.cpp:345-351`), for the pumpkin spell at Halloween, `halloween_explosion`, and for a Merasmus bomb. The feed had the index and the
 picker took a table; the presenter gave it none, so each was the default, `ExplosionCore_wall`, the largest there is. It had been left so on purpose, because the demo then measured held no such blast. The names have been the host's since the dispatches needed them.
 Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
+
+## B1212 — the recorder's own rocket shows its tail for its first 0.1 second, where TF2's is cut away by the near plane (2026-12-28) — OPEN
+
+*Seen* beside TF2 in B1074's comparison (`b1074water.dem`, frame 533 of our film from tick 10, frame 301 of TF2's): the Original fires from the middle of the view, and until its first step the rocket stands before the eye. In TF2 its tail is nearer than 7 units and gone, and one looks into the hollow of
+the body; ours is just beyond them, so a dark disk covers half the screen for 7 frames. *By the picture* the two stand less than a unit apart. *To do*: look again once the view's kick and eye height are TF2's (B1106); if it stays, compare the eye and the rocket's place at that tick.
+
+## B1211 — a distant cable is thinner and more broken than TF2's (2026-12-28) — OPEN
+
+*Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500): near cables are the same to the pixel. Farther off TF2's are drawn at their full width in one opaque color; ours are an opaque line 1.4 pixels narrower over a faint one, so a cable under a pixel wide breaks into short dashes. *Read*: that is
+`rope_smooth`, a false antialiasing TF2 leaves out where the screen has the real one (`ShouldUseFakeAA`, `c_rope.cpp:302-305`: `!IsAAEnabled()`). The TF2 it was compared with had `rope_smooth 1` and `mat_antialias 1`. *Not known*: what `IsAAEnabled` answers there, and with TF2's own defaults. *To do*: ask TF2 with
+`rope_smooth 0` and with `mat_antialias 0`, then draw as it does; the viewer never asks.
 
 ## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
 
