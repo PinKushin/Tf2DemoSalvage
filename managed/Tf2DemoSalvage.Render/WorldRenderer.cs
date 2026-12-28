@@ -1272,7 +1272,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // texel step inside 0 to as far inside 1 (ScreenRectangle.Edges; 0 to 1023/1024 until 2026-11-10) — through
         // `$bumptransform` (refract_vs20's BUMPTRANSFORM) into the normal map. PsRefractModel then
         // places each pixel in the frame by SV_POSITION, which is the rectangle's own projection.
-        // **Whether this draw's target view stores gamma values** (B641 review): x is 1 only while a modulating run is drawn
+        // **Whether this draw's target view stores gamma values** (B641 review): x is 1 only while a modulating run, or water's reflection without HDR (B1223), is drawn
         // through the target's non-sRGB twin (`UseGammaTarget`). Unbound, it reads zero: the linear path, never a double
         // encode through an sRGB view.
         cbuffer GammaOutput : register(b7)
@@ -8288,6 +8288,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             return;
         }
 
+        OpenGammaRun(context);
+    }
+
+    /// <summary>Puts what is drawn next on the bound target's non-sRGB twin, if it has one and is not there already.</summary>
+    private void OpenGammaRun(ComPtr<ID3D11DeviceContext> context)
+    {
         if (_gammaRun is not null)
         {
             return;

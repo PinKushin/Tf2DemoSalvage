@@ -51703,11 +51703,11 @@ some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 2
 picker took a table; the presenter gave it none, so each was the default, `ExplosionCore_wall`, the largest there is. It had been left so on purpose, because the demo then measured held no such blast. The names have been the host's since the dispatches needed them.
 Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 
-## B1223 — with `mat_hdr_level 0` water's reflection is paler than TF2's (2026-12-28) — OPEN
+## B1223 — with `mat_hdr_level 0` water's reflection was paler than TF2's (2026-12-28) — FIXED (branch `fix/b1223-ldr-water`)
 
-*Seen* beside TF2 once B1221 was fixed (`b1074water.dem`, tick 510, both at `mat_hdr_level 0`): the same waves and the same blue of the sky, but the dark bank in ours is silver where TF2's is brown. *Read*: the reflection's draw reads its cube raw and writes through the sRGB curve only while HDR is on (`water.cpp:400-453`), so without it the blend is of
-stored values; ours blends in linear light either way, which is brighter by *reasoning*. *To do*: that draw through the frame's view without the curve, as the `Sprite` shader's has it (`DrawThroughGammaTwin`, B521); then the same place with HDR on, both sides, which was not compared. With it: `r_cheapwaterstart` and `r_cheapwaterend` are commands
-of TF2's that the viewer does not know (`viewrender.cpp:2957-2965`).
+*Seen* beside TF2 once B1221 was fixed (`b1074water.dem`, tick 510, both at `mat_hdr_level 0`): the same waves and the same blue of the sky, but the dark bank in ours was silver where TF2's is brown. *Read*: the reflection's draw reads its cube raw and writes through the sRGB curve only while HDR is on (`water.cpp:399-453`), so without it what is stored is
+written and blended as it is. Ours took the stored values for light and wrote them through the curve. That draw goes through the target's view without the curve now, as a modulating material's (B641), its fog color as stored too. *Observed*: the same place beside TF2, the brown bank and the blue of the sky alike.
+*Not compared*: the same with HDR on, both sides. *Left*: `r_cheapwaterstart` and `r_cheapwaterend` are commands of TF2's that the viewer does not know (`viewrender.cpp:2957-2965`). Test: `DrawWaterWorld_WaterWithACubemapWithoutHdr_BlendsItAsStored`.
 
 ## B1221 — water reflected nothing: the second draw of a surface was thrown away (2026-12-28) — FIXED (branch `fix/b1212-own-rocket`)
 

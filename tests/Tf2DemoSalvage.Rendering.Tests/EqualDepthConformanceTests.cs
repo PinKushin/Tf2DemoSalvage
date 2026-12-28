@@ -39,7 +39,21 @@ public sealed class EqualDepthConformanceTests
     [Test]
     public void DrawWaterWorld_WaterWithACubemapSeenFlat_ShowsTheCubeOverWhatIsUnderIt()
     {
-        MapTexture red = new(1, 1, 1, 1, TextureImage.Rgba(new byte[] { 255, 0, 0, 255 }), IsTransparent: false);
+        (int r, int g, _) = FlatWater(255);
+
+        (r - g).ShouldBeGreaterThan(60, "red over what is seen through the water, which has no color of its own");
+    }
+
+    /// <remarks>
+    /// **Without HDR the reflection is blended as stored** (`water.cpp:414-453`; B1223). The middle of the picture meets the water at 6 degrees, so ( 1 - sin 6 )^5 = 0.576 of the
+    /// cube's 128 over black: 74. In linear light, as with HDR, it would be 99.
+    /// </remarks>
+    [Test]
+    public void DrawWaterWorld_WaterWithACubemapWithoutHdr_BlendsItAsStored() => FlatWater(128).R.ShouldBeInRange(71, 77);
+
+    private static (int R, int G, int B) FlatWater(byte cube)
+    {
+        MapTexture red = new(1, 1, 1, 1, TextureImage.Rgba(new byte[] { cube, 0, 0, 255 }), IsTransparent: false);
         MapWater water = MapWater.From(
             VmtMaterial.Parse(Encoding.UTF8.GetBytes("\"Water\"\n{\n\"$abovewater\" 1\n\"$fogcolor\" \"{0 0 0}\"\n\"$refracttexture\" \"_rt_WaterRefraction\"\n\"$cheapwaterstartdistance\" 8000\n\"$cheapwaterenddistance\" 9000\n}")),
             [new MapTexture(1, 1, 1, 1, TextureImage.Rgba(new byte[] { 128, 128, 255, 255 }), IsTransparent: false)]);
@@ -63,7 +77,8 @@ public sealed class EqualDepthConformanceTests
         TestContext.Out.WriteLine($"WATER, CUBE OVER: {r} {g} {b}; expensive {expensive}, cheap {cheap}");
 
         (expensive, cheap).ShouldBe((1, 1), "the control: both draws ran");
-        (r - g).ShouldBeGreaterThan(60, "red over what is seen through the water, which has no color of its own");
+
+        return (r, g, b);
     }
 
     private static IReadOnlyList<WorldVertex> Floor { get; } =

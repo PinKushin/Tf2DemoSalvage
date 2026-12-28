@@ -272,6 +272,12 @@ internal sealed unsafe partial class WorldRenderer
             return float4(PixelFog(result.rgb, input.wpos, tintControl.z, tintControl.w), DepthOr(input.wpos, 1.0f));
         }
 
+        float3 Stored(float3 light)
+        {
+            light = saturate(light);
+            return light <= 0.0031308f ? light * 12.92f : (1.055f * pow(light, 1.0f / 2.4f)) - 0.055f;
+        }
+
         float4 PsWaterCheap(VsOut input) : SV_TARGET
         {
             // WaterCheap_vs20.fxc hands the normal map its coordinate UNTRANSFORMED.
@@ -290,6 +296,7 @@ internal sealed unsafe partial class WorldRenderer
             // CalcReflectionVectorUnnormalized: 2 * N * dot(N, E) - E * dot(N, N).
             float3 reflectVect = 2.0f * worldSpaceNormal * dot(worldSpaceNormal, worldSpaceEye) -
                 worldSpaceEye * dot(worldSpaceNormal, worldSpaceNormal);
+            // The cube as it is stored: no EnableSRGBRead (water.cpp:399-402), and its bytes are uploaded without the curve.
             float3 specularLighting = envMap.Sample(cubeSampler, reflectVect).rgb * cheapReflectTint.rgb;
 
             float flFresnelFactor;
@@ -326,6 +333,17 @@ internal sealed unsafe partial class WorldRenderer
             {
                 flAlpha = 1.0f;
                 specularLighting = lerp(cheapFogColour.rgb, specularLighting, flFresnelFactor);
+            }
+
+            // **Without HDR this draw knows no curve**: EnableSRGBWrite only for an HDR type (water.cpp:449-453), so it fogs and blends what is
+            // stored, through the target's twin (B1223).
+            if (gammaOutput.x > 0.5f)
+            {
+                // The view's fog, its color as stored too: what it adds to black, and what it leaves of white.
+                float3 added = PixelFog(float3(0.0f, 0.0f, 0.0f), input.wpos, tintControl.z, tintControl.w);
+                float3 left = PixelFog(float3(1.0f, 1.0f, 1.0f), input.wpos, tintControl.z, tintControl.w) - added;
+
+                return float4((specularLighting * left) + (Stored(added / max(1.0f - left, 1e-6f)) * (1.0f - left)), flAlpha);
             }
 
             return float4(PixelFog(specularLighting, input.wpos, tintControl.z, tintControl.w), flAlpha);
@@ -1098,7 +1116,15 @@ internal sealed unsafe partial class WorldRenderer
             context.OMSetBlendState(forceCheap ? _opaqueColour : _alphaBlend, factor, 0xFFFFFFFF);
 
             context.PSSetShader(_cheapWaterShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
+
+            // `if( GetHDRType() != HDR_TYPE_NONE ) EnableSRGBWrite( true )` (water.cpp:449-453).
+            if (HdrType == HdrType.None)
+            {
+                OpenGammaRun(context);
+            }
+
             DrawCorners(context, vertexCount, firstVertex);
+            EndGammaRun(context);
             ResetBlend(context);
             cheap++;
         }
