@@ -32,8 +32,25 @@ namespace Tf2DemoSalvage.Render;
 /// </remarks>
 internal static class BlendStates
 {
-    /// <summary><c>BT_ADD</c>: <c>src * one + dst * one</c>.</summary>
-    public static BlendDesc Additive => Describe(Blend.One, Blend.One, Blend.One, Blend.One);
+    /// <summary><c>BT_ADD</c>: <c>src * one + dst * one</c>, alpha too.</summary>
+    /// <remarks>
+    /// **It writes alpha** (B781): <c>bFullyOpaque</c> is any blend but <c>BT_BLEND</c> and <c>BT_BLENDADD</c>
+    /// (<c>vertexlitgeneric_dx9_helper.cpp:449</c>, <c>lightmappedgeneric_dx9_helper.cpp:296</c>), and the one blend function adds all four channels.
+    /// </remarks>
+    public static BlendDesc Additive
+    {
+        get
+        {
+            BlendDesc description = AdditiveColour;
+
+            description.RenderTarget[0].RenderTargetWriteMask = (byte)ColorWriteEnable.All;
+
+            return description;
+        }
+    }
+
+    /// <summary><c>BT_ADD</c> that leaves alpha alone, for an alpha-tested material, which is not <c>bFullyOpaque</c>.</summary>
+    public static BlendDesc AdditiveColour => Describe(Blend.One, Blend.One, Blend.One, Blend.One);
 
     /// <summary><c>BT_BLENDADD</c>: <c>src * srcAlpha + dst * one</c>, an additive material that is also translucent.</summary>
     public static BlendDesc BlendAdd => Describe(Blend.SrcAlpha, Blend.One, Blend.SrcAlpha, Blend.One);
@@ -43,7 +60,7 @@ internal static class BlendStates
     {
         get
         {
-            BlendDesc description = Describe(Blend.One, Blend.Zero, Blend.One, Blend.Zero, ModulateWrites);
+            BlendDesc description = Describe(Blend.One, Blend.Zero, Blend.One, Blend.Zero);
 
             description.RenderTarget[0].BlendEnable = 0;
 
@@ -68,7 +85,7 @@ internal static class BlendStates
     /// darken. White leaves the destination alone; black blacks it out.
     /// </remarks>
     public static BlendDesc Modulate =>
-        Describe(Blend.DestColor, Blend.Zero, Blend.One, Blend.Zero, ModulateWrites);
+        Describe(Blend.DestColor, Blend.Zero, Blend.One, Blend.Zero);
 
     /// <summary>`DecalModulate` and `$mod2x` Modulate: <c>DST_COLOR, SRC_COLOR</c>, twice the product.</summary>
     /// <remarks>
@@ -76,23 +93,25 @@ internal static class BlendStates
     /// the material can brighten as well as darken (<c>DecalModulate_dx9.cpp:78</c>, <c>modulate_dx9.cpp:143</c>).
     /// </remarks>
     public static BlendDesc ModulateTwice =>
-        Describe(Blend.DestColor, Blend.SrcColor, Blend.One, Blend.Zero, ModulateWrites);
+        Describe(Blend.DestColor, Blend.SrcColor, Blend.One, Blend.Zero);
 
     /// <summary>The <c>Shadow</c> shader: <c>ZERO, SRC_COLOR</c>, the framebuffer multiplied by the shadow (`shadow.cpp`, B702).</summary>
     /// <remarks>
     /// "Deliberately this way round (instead of DST_COLOR, ZERO), since these two permutations produce *different* values
     /// on 360" — the same product here. Colour only, like the modulating shaders.
     /// </remarks>
-    public static BlendDesc Shadow => Describe(Blend.Zero, Blend.SrcColor, Blend.One, Blend.Zero, ModulateWrites);
+    public static BlendDesc Shadow => Describe(Blend.Zero, Blend.SrcColor, Blend.One, Blend.Zero);
 
     /// <summary>
-    /// Colour only: neither modulating shader writes destination alpha (<c>DecalModulate_dx9.cpp:70-71</c>,
-    /// <c>modulate_dx9.cpp:211</c> without `$writez`), which in a refraction view holds the height fog factor (B637 review).
+    /// Colour only: nothing that blends by its own alpha or multiplies writes destination alpha. A shader writes it when it asks to and no other time (`SetDefaultState`,
+    /// shaderapidx9.dll `0x18002e770`), and those of materials ask with `EnableAlphaWrites( bFullyOpaque )`
+    /// (`vertexlitgeneric_dx9_helper.cpp:918`, `lightmappedgeneric_dx9_helper.cpp:612`), the modulating ones never (<c>DecalModulate_dx9.cpp:70-71</c>,
+    /// <c>modulate_dx9.cpp:211</c>). It holds the opaque scene's depth in the main view (B781) and the height fog's factor in a refraction (B637 review).
     /// </summary>
-    private const ColorWriteEnable ModulateWrites = ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue;
+    private const ColorWriteEnable ColourOnly = ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue;
 
     private static BlendDesc Describe(
-        Blend source, Blend destination, Blend sourceAlpha, Blend destinationAlpha, ColorWriteEnable writes = ColorWriteEnable.All)
+        Blend source, Blend destination, Blend sourceAlpha, Blend destinationAlpha)
     {
         BlendDesc description = default;
 
@@ -103,7 +122,7 @@ internal static class BlendStates
         description.RenderTarget[0].SrcBlendAlpha = sourceAlpha;
         description.RenderTarget[0].DestBlendAlpha = destinationAlpha;
         description.RenderTarget[0].BlendOpAlpha = BlendOp.Add;
-        description.RenderTarget[0].RenderTargetWriteMask = (byte)writes;
+        description.RenderTarget[0].RenderTargetWriteMask = (byte)ColourOnly;
 
         return description;
     }

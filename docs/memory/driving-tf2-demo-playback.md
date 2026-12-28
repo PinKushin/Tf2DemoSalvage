@@ -41,6 +41,9 @@ Measured 2026-10-09 for the golden comparison (B161, findings 76):
   `mat_disable_bloom`. Read every cvar before changing it and read all back after restoring.
 - Never play a 2009 demo in live TF2 — it wedges the client.
 
+**A picture taken right after `demo_gototick` is not what playing shows** (2026-12-27, B1090, twice in one evening): a taunt begun before the landing starts there from its
+first frame, and the blasts skipped over smoke all at once. Seek at least 5 s before the moment, let it play, then `startmovie`. Ours draws the playthrough (D270).
+
 Measured 2026-10-11 (B378 pause-glow):
 
 - **Capturing while PAUSED works in one chained line**: RCON dies on pause, so send
@@ -76,6 +79,8 @@ Measured 2026-10-11 (B378 pause-glow):
 
 **Every TF2 picture for a comparison: launch with `extraArguments: -vulkan`** (the lead's order, 2026-12-27). On Direct3D 9 this PC's NVIDIA driver adds ambient occlusion,
 4 to 23% darker by every crease (B514, [[a-d3d9-reference-can-carry-a-driver-halo]]). The owner's driver setting stays as it is.
+**Except far textures and cut-outs (fence, leaves, detail layer): those on Direct3D 9.** Vulkan samples them coarser: 130 wire pixels of a far fence where Direct3D 9 has 399 and ours 387.
+A difference there: take both renderers before believing either.
 
 - `mat_debug_autoexposure 1` prints the exposure on screen: range, target, `Actual`. Nothing printed = HDR off on that map.
 - `mat_hdr_level` takes a map load; read back inside a map it still shows the old value, `config.cfg` after quitting shows the new one.

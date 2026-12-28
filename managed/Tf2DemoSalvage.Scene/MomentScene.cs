@@ -249,13 +249,6 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The corpse falls already reported, so each is logged once rather than every rebuild.</summary>
     private readonly HashSet<(int Entity, int Tick)> _reportedFalls = [];
 
-    /// <summary>Names weapons whose model the wire never carried, and remembers the answers.</summary>
-    /// <remarks>
-    /// An instance rather than a static call, because the cache inside it is the whole point: the
-    /// lookup runs every frame over every prop awaiting one, and re-asking cost 44 ms of a frame.
-    /// </remarks>
-    private readonly WeaponPropModels _weaponModels = new();
-
     /// <summary>What the last build drew: the full build's list or the entities-only one's (<see cref="Build"/>).</summary>
     private List<SceneProp> _drawn;
 
@@ -636,25 +629,13 @@ public sealed class MomentScene : IGameSystemPerFrame
         // a `CStaticProp` is never on.
         _models.GathersStaticProps = !EntitiesOnly;
 
-        // **A weapon's model comes from its ITEM, and some weapons network no model index at all.**
-        // `CEconEntity::SetModel` resolves `pItem->GetPlayerDisplayModel( iClass, team )` —
-        // `model_player` from `items_game.txt`, `econ_entity.cpp:1167` — which `Weapons.For` has
-        // implemented for the viewmodel and the followed player since B222. The weapon entities
-        // OTHER players carry were the one caller that never asked, so every medigun in every demo
-        // went undrawn: measured on `cp_fulgur`, all three `CWeaponMedigun` entities network
-        // neither `m_nModelIndex` nor `m_iWorldModelIndex` while stating item 211, the stock Medi
-        // Gun. A minigun does it too, so this is not one weapon's quirk.
-        //
-        // Before the visibility filters, because a prop with no model would otherwise be judged on
-        // a name it has not been given yet.
-        //
-        // **A held weapon asks the item's `model_world` first** (`CTFWeaponBase::GetWorldModel`,
-        // `tf_weaponbase.cpp:686-687`); the Hot Hand's is not its first-person glove (B105).
-        _weaponModels.Resolve(_drawn, players, Weapons.For, Weapons.WorldDisplayModel, Weapons.Shipped);
+        // **An entity's model is the host's** (B957): a TF weapon's `UpdateModelIndex` chose it as its update arrived
+        // (`TfWeaponModels`), and everything else draws its wire's. Only a worn item's lost file is named here (D303), before
+        // the visibility filters, which judge a prop by its model.
+        WornItemFiles.Resolve(_drawn, players, Weapons.Shipped);
 
-        // The no-draw weapons, which the props leave out, with their item's model (B903, `_holstered`).
+        // The no-draw weapons, which the props leave out (B903, `_holstered`).
         NoDrawWeapons(players, info);
-        _weaponModels.Resolve(_holstered, players, Weapons.For, Weapons.WorldDisplayModel);
 
         // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
         // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
@@ -2147,32 +2128,24 @@ public sealed class MomentScene : IGameSystemPerFrame
         // source and a demo that genuinely carries no viewmodel look identical from the outside, and
         // the first of those shipped: nothing assigned `Viewmodels` when this moved out of the form,
         // so the weapon never drew and the suite stayed green (B193).
-        // **`DrawViewmodel` is part of the condition, not just of the guard below** (B166). With
-        // `r_drawviewmodel 0` nothing was going to be drawn, so an unset source is not a wiring
-        // fault — warning about it would be the same mistake as warning in third person, which the
-        // clause above already avoids.
-        if (info.FirstPerson && info.DrawViewmodel && Viewmodels is null && !_reportedNoViewmodels)
+        // **With `r_drawviewmodel 0` as well** (B1083): the hidden weapon still says where a beam starts.
+        if (info.FirstPerson && Viewmodels is null && !_reportedNoViewmodels)
         {
             _reportedNoViewmodels = true;
 
             _render.LogWarning(
                 "{Message}",
                 "no viewmodel source: first person is on but nothing set MomentScene.Viewmodels, " +
-                "so no weapon will be drawn in hand");
+                "so no weapon is in hand, drawn or hidden, and effects start at the world model's");
         }
 
-        // **`r_drawviewmodel` is checked here because this is where the engine checks it** (B166).
-        // `ClientModeTFNormal::ShouldDrawViewModel` (`clientmode_tf.cpp:584`) gates the whole
-        // viewmodel on it, and it ships `"1"` — so a viewer that never read it behaved correctly for
-        // anyone who had not turned it off, and wrongly for the owner, who had.
-        //
-        // It joins the existing early return rather than getting one of its own: every clause here
-        // means "draw no weapon in hand", and they must all drop the camera the same way.
+        // **`r_drawviewmodel` is not one of these** (B1083). `ClientModeTFNormal::ShouldDrawViewModel`
+        // (`clientmode_tf.cpp:584`) decides whether the view model is DRAWN; it is an entity either way, and a
+        // beam, a flame or a tracer starts at its muzzle. So it is posed below, and only its camera waits for the setting.
         // Stryker disable all : a mutant that empties the guard body leaves 'source', 'follower'
         // and 'camera' unassigned below (CS0165), and Safe Mode then drops every mutation in
         // this method — B410.
-        if (!info.DrawViewmodel ||
-            !info.FirstPerson ||
+        if (!info.FirstPerson ||
             Viewmodels is not { } source ||
             info.Followed is not { } follower ||
             info.EyeCamera is not { } camera)
@@ -2260,7 +2233,8 @@ public sealed class MomentScene : IGameSystemPerFrame
         string? weaponModel = held is { } holder ? Weapons.For(holder) : null;
 
         string? fromViewmodel = inHand is { WeaponItem: not null } or { WeaponClassName: not null }
-            ? Weapons.For(inHand.Value.WeaponItem, inHand.Value.WeaponClassName, held?.PlayerClass)
+            ? Weapons.For(
+                inHand.Value.WeaponItem, inHand.Value.WeaponClassName, held?.PlayerClass, held?.Team ?? 0, inHand.Value.WeaponEcon)
             : null;
 
         // **Which weapon the follower is holding, reported when it CHANGES.** Measured 2026-08-28: a
@@ -2530,15 +2504,18 @@ public sealed class MomentScene : IGameSystemPerFrame
                 $"{_viewmodelInstances.Count} instances");
         }
 
-        ViewmodelCamera = new FreeCamera
-        {
-            Origin = camera.Origin,
-            Angles = camera.Angles,
-            Aspect = camera.Aspect,
-            FarZ = camera.FarZ,
-            FieldOfView = info.ViewmodelFieldOfView,
-            NearZ = ViewmodelPass.NearPlane,
-        };
+        // `if ( bShouldDrawPlayerViewModel … )` (`viewrender.cpp:1111`): no camera, no pass, its effects included (B166).
+        ViewmodelCamera = !info.DrawViewmodel
+            ? null
+            : new FreeCamera
+            {
+                Origin = camera.Origin,
+                Angles = camera.Angles,
+                Aspect = camera.Aspect,
+                FarZ = camera.FarZ,
+                FieldOfView = info.ViewmodelFieldOfView,
+                NearZ = ViewmodelPass.NearPlane,
+            };
 
         long endedAt = Stopwatch.GetTimestamp();
         _viewmodelSplit = new ViewmodelSplit(
@@ -2554,7 +2531,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// `ViewmodelScene` forgets its own last report, so a skin that returns is logged again. A new demo
     /// builds a new presenter and so a new scene. Compares <c>Props[0]</c> only, which is always the main hand:
     /// `ViewmodelScene` appends the off-hand after it, and the two share a team's skin family.
-    /// **Deliberately NOT cleared by the early return above** (first person off, `DrawViewmodel` off): the line
+    /// **Deliberately NOT cleared by the early return above** (first person off): the line
     /// reports a skin CHANGE, and toggling V does not change the skin, so writing it again on the way back would be
     /// the noise B595 removed.
     /// </remarks>

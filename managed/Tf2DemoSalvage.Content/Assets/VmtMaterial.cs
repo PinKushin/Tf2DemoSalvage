@@ -164,7 +164,7 @@ public sealed class VmtMaterial
     /// <summary>The alpha value at and above which an alpha-tested texel is kept.</summary>
     /// <remarks>
     /// **Zero means "use the hardware default", not "keep everything".** Valve applies the override
-    /// only when the material's value is above zero — <c>BaseVSShader.cpp:927</c>:
+    /// only when the material's value is above zero — <c>vertexlitgeneric_dx9_helper.cpp:508</c>:
     ///
     /// <code>
     /// if( alphaTestReferenceVar != -1 &amp;&amp; params[alphaTestReferenceVar]->GetFloatValue() > 0.0f )

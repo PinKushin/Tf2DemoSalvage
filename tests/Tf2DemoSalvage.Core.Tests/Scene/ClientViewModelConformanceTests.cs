@@ -84,4 +84,53 @@ public sealed class ClientViewModelConformanceTests
         entity.Predictable.ShouldBeTrue();
         entity.Cycle[0].ShouldBe(ticks * Tick * 2f, 0.000001f);
     }
+
+    /// <summary>
+    /// The viewer's pause (B951): under `demo_pause` `engine->IsPaused()` is true too, so the frame's curtime is the whole tick and
+    /// a predicted viewmodel's partial tick is not added (`c_baseviewmodel.cpp:182-218`). Drawn at tick 103.5 of an animation begun
+    /// at 100, two cycles a second, the hands are at 3 ticks while paused, and at 3.5 again once it is given back, since the
+    /// viewer's pause plays nothing (D279). A second hold in the same pause moves nothing: the paused frame stands. The control
+    /// is the played cycle, half a tick on.
+    /// </summary>
+    /// <param name="predicted">Whether it is the local player's, on his final predicted time, or another's, on curtime.</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void HoldPaused_AViewmodelBetweenTicks_StandsAtTheWholeTickAndIsGivenBack(bool predicted)
+    {
+        (ClientEntityList list, ClientEntity entity) = Held(
+            predicted ? ClientEntityPredictionConformanceTests.Local : ClientEntityPredictionConformanceTests.Other, 100 * Tick);
+        list.ProcessOnDataChangedEvents(100 * Tick);
+        list.InterpolationFraction = 0.5f;
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(102, (0f, 0f, 0f))]));
+        Frame(list, 103.5f * Tick);
+        float played = entity.Cycle[0];
+
+        list.HoldPaused(103 * Tick);
+        float paused = entity.Cycle[0];
+        list.HoldPaused(103 * Tick);
+        float still = entity.Cycle[0];
+        list.ReleasePaused();
+
+        entity.Predictable.ShouldBe(predicted);
+        played.ShouldBe(3.5f * Tick * 2f, 0.000001f);
+        paused.ShouldBe(3f * Tick * 2f, 0.000001f);
+        still.ShouldBe(paused);
+        entity.Cycle[0].ShouldBe(played);
+    }
+
+    /// <summary>
+    /// An animation begun inside the tick the pause falls in has not begun at the whole tick: its elapsed time is below 0, which the
+    /// engine takes as 0 (`c_baseviewmodel.cpp:191-195`). Its start, the animation time, is not moved.
+    /// </summary>
+    [Test]
+    public void HoldPaused_AViewmodelBegunInsideTheTick_StandsAtItsStart()
+    {
+        (ClientEntityList list, ClientEntity entity) = Held(ClientEntityPredictionConformanceTests.Other, 103.25f * Tick);
+        Frame(list, 103.5f * Tick);
+        entity.Cycle[0].ShouldBeGreaterThan(0f, "the control: it runs as played");
+
+        list.HoldPaused(103 * Tick);
+
+        (entity.Cycle[0], entity.AnimTime).ShouldBe((0f, 103.25f * Tick));
+    }
 }

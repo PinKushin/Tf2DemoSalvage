@@ -580,10 +580,11 @@ public sealed class SettingsPresenter
 
         // Each of these is a ConVar the engine reads where it uses it, handed through the one table a set mid-demo also
         // takes (`ApplyLive`, B790), in the window's order. `cl_drawmonitors` (B511); the golden comparison's switches
-        // (B161); `r_lightmap_bicubic` (B679: the owner's TF2 config sets 1, Valve's default is 0).
+        // (B161); `r_lightmap_bicubic` (B679), which TF2 turns on at its first start (B1084).
         Hand(device, ViewerSettings.DrawMonitorsCommand);
         Hand(device, ViewerSettings.DisableBloomCommand);
         Hand(device, ViewerSettings.BicubicLightmapCommand);
+        Hand(device, ViewerSettings.FilterLightmapsCommand);
 
         // `r_glint_alwaysdraw` and `r_glint_procedural` from the config (B725): both user-settable in TF2.
         device.EyeGlint = _settings.EyeGlint;
@@ -644,6 +645,9 @@ public sealed class SettingsPresenter
         (ViewerSettings.DrawMonitorsCommand, static (device, settings) => device.DrawMonitors = settings.DrawMonitors),
         (ViewerSettings.DisableBloomCommand, static (device, settings) => device.DisableBloom = settings.DisableBloom),
         (ViewerSettings.BicubicLightmapCommand, static (device, settings) => device.BicubicLightmap = settings.BicubicLightmap),
+
+        // The material system compares its config with the last frame's and sets every page's filter anew (`materialsystem.dll` `0x180019494`, B1084).
+        (ViewerSettings.FilterLightmapsCommand, static (device, settings) => device.FilterLightmaps = settings.FilterLightmaps),
         (ViewerSettings.ForceToneMapScaleCommand, static (device, settings) => device.ForceToneMapScale = settings.ForceToneMapScale),
         (ViewerSettings.ShaderSrgbCommand, static (device, settings) => device.ShaderSrgb = settings.ShaderSrgb),
         (ViewerSettings.DrawHudCommand, static (device, settings) => device.DrawHud = settings.DrawHud),

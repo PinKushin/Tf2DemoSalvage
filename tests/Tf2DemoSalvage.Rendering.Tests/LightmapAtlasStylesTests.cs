@@ -21,8 +21,33 @@ public sealed class LightmapAtlasStylesTests
         BspLightmaps.Compose(Styled().Styles, static style => style == 32 ? 2f : 1f, [], expected);
 
         dirty.Count.ShouldBe(1);
-        (int x, int y, int _, int _) = dirty[0];
-        atlas.Pixels.AsSpan(((y * atlas.Width) + x) * 4, 4).ToArray().ShouldBe(expected);
+        (int x, int y, int width, int height) = dirty[0];
+        (width, height).ShouldBe((3, 3), "the luxel and the border a bicubic read reaches (B1084)");
+
+        for (int texel = 0; texel < 9; texel++)
+        {
+            atlas.Pixels.AsSpan((((y + (texel / 3)) * atlas.Width) + x + (texel % 3)) * 4, 4).ToArray().ShouldBe(expected, $"texel {texel} of the region");
+        }
+    }
+
+    /// <summary>A face lit by style 0 alone with HDR on has no layers: the added light goes on its stored bytes, and onto its border.</summary>
+    [Test]
+    public void Rebuild_AnUnlayeredFaceWithADynamicLight_LightsItsBorderToo()
+    {
+        byte[] stored = new byte[4];
+        BspLightmaps.Store(stored, 40f, 0f, 0f);
+        LightmapAtlas atlas = LightmapAtlas.PackAll([new BspFaceLighting(new BspLightmap(1, 1, stored), [])]);
+        List<AtlasRegion> dirty = [];
+
+        atlas.Rebuild(0, static _ => 1f, [30f, 0f, 0f], dirty);
+
+        (int x, int y, int width, int height) = dirty.ShouldHaveSingleItem();
+        (width, height).ShouldBe((3, 3));
+
+        for (int texel = 0; texel < 9; texel++)
+        {
+            Red(atlas, x + (texel % 3), y + (texel / 3)).ShouldBe(70f, 1f, $"texel {texel} of the region");
+        }
     }
 
     [Test]
@@ -70,10 +95,10 @@ public sealed class LightmapAtlasStylesTests
         atlas.Rebuild(0, static _ => 1f, [31.75f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f], dirty);
 
         (int x, int y, int width, int _) = dirty.ShouldHaveSingleItem();
-        width.ShouldBe(4);
-        (Red(atlas, x + 1, y) / 255f).ShouldBe(0.0258f, 0.002f);
-        (Red(atlas, x + 2, y) / 255f).ShouldBe(0.0735f, 0.003f);
-        (Red(atlas, x + 3, y) / 255f).ShouldBe(1.464f, 0.05f);
+        width.ShouldBe(12);
+        (Red(atlas, x + 4, y + 1) / 255f).ShouldBe(0.0258f, 0.002f);
+        (Red(atlas, x + 7, y + 1) / 255f).ShouldBe(0.0735f, 0.003f);
+        (Red(atlas, x + 10, y + 1) / 255f).ShouldBe(1.464f, 0.05f);
     }
 
     /// <remarks>Style 0 at 2.55 and style 32 at 2.55 of 255 are 0.02 of light, which HDR off draws as 0.0345; each through the curve alone is 0.0238, 0.0476 for both.</remarks>
@@ -88,7 +113,7 @@ public sealed class LightmapAtlasStylesTests
         atlas.Recompose(static _ => 1f, [32], dirty);
 
         (int x, int y, int _, int _) = dirty.ShouldHaveSingleItem();
-        (Red(atlas, x, y) / 255f).ShouldBe(0.03446f, 0.0007f);
+        (Red(atlas, x + 1, y + 1) / 255f).ShouldBe(0.03446f, 0.0007f);
     }
 
     /// <remarks>
@@ -107,11 +132,11 @@ public sealed class LightmapAtlasStylesTests
 
         dirty.Count.ShouldBe(1);
         (int x, int y, int width, int _) = dirty[0];
-        width.ShouldBe(4);
-        Red(atlas, x, y).ShouldBe(150f, 1.5f);
-        Red(atlas, x + 1, y).ShouldBe(122.73f, 1f);
-        Red(atlas, x + 2, y).ShouldBe(122.73f, 1f);
-        Red(atlas, x + 3, y).ShouldBe(204.55f, 2f);
+        width.ShouldBe(12);
+        Red(atlas, x + 1, y + 1).ShouldBe(150f, 1.5f);
+        Red(atlas, x + 4, y + 1).ShouldBe(122.73f, 1f);
+        Red(atlas, x + 7, y + 1).ShouldBe(122.73f, 1f);
+        Red(atlas, x + 10, y + 1).ShouldBe(204.55f, 2f);
     }
 
     private static float Red(LightmapAtlas atlas, int x, int y) =>

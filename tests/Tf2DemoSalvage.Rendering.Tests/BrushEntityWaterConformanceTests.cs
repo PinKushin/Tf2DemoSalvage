@@ -293,7 +293,7 @@ public sealed class BrushEntityWaterConformanceTests
             "\"Water\"\n{\n\"$refracttexture\" \"_rt_WaterRefraction\"\n\"$refractamount\" \"0\"\n\"$abovewater\" \"1\"\n" +
             "\"$fogcolor\" \"{51 43 13}\"\n\"$fogstart\" \"-100\"\n\"$fogend\" \"400\"\n}")), null);
 
-    private static MapWater PlainWaterMaterial() =>
+    internal static MapWater PlainWaterMaterial() =>
         MapWater.From(VmtMaterial.Parse(Encoding.UTF8.GetBytes(
             "\"Water\"\n{\n\"$abovewater\" \"1\"\n\"$fogcolor\" \"{51 43 13}\"\n}")), null);
 

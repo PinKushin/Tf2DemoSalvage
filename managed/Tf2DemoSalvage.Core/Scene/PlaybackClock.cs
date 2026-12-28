@@ -100,10 +100,11 @@ public sealed class PlaybackClock
     public bool AtEnd => _position >= _lastTick && (_stopped?.Invoke() ?? true);
 
     /// <summary>
-    /// The farthest forward playback may run: one tick past the last, which a frame needs only when float rounding left the
-    /// host short of the last tick (B937), and no farther while a jump waits on the walk (review 1, Fable).
+    /// The farthest forward playback may run: half a tick past the last, which a frame needs only when float rounding left the
+    /// host short of the last tick (B937), and no farther while a jump waits on the walk (review 1, Fable). Not a whole one: a frame that ends a hair
+    /// short of a whole tick is moved onto it (B954), and the host would run a tick the demo has not.
     /// </summary>
-    private double ForwardEnd => _stopped is null ? _lastTick : _lastTick + 1;
+    private double ForwardEnd => _stopped is null ? _lastTick : _lastTick + 0.5;
 
     /// <summary>Whether reverse playback has reached the start.</summary>
     public bool AtStart => _position <= 0;

@@ -2,8 +2,17 @@
 
 ## Changes in 0.1.0-beta.76
 
+- **The shadows baked into a map have soft edges, as in TF2 (B1084).** TF2 turns `r_lightmap_bicubic` on by itself the first time it starts, on any card with DirectX 9.5 or newer. The viewer had it off, so the edge of a shadow on the ground was angular, with corners you could see. It is on now, and a `r_lightmap_bicubic 0` in your `autoexec.cfg` turns it off, as there. `mat_filterlightmaps 0`, TF2's switch for blocky light, works too. The ground beside a shadow is now within a fifth of a brightness step of TF2's in the view it was compared in.
+- **Leaves and branches end where TF2 ends them (B514).** Their shape is cut out of a picture by how solid each point of it is. The viewer kept everything more than half solid, TF2 only what is more than 70 percent, so ours had a thin dark rim around them.
+- **Dropped ammo boxes lie the way they fell, and rotating parts of a map turn (B1089).** Demos from 2010 on send the angles of these two in a form the viewer did not read, so every box stood square to the map and what a map spins, like the radar dishes of `cp_steel`, stood still. Both were compared with TF2.
 - **A rocket the recorder fires no longer starts with an orange cloud over half the screen (B1080).** An effect was drawn one picture too early, before its first particles had taken their size. TF2 does not draw that picture, and now the viewer does not either, for effects in the world and on the weapon in hand.
-- **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. It follows TF2's published source, and nobody has listened to it beside TF2 yet.
+- **An arrow or a Dragon's Fury shot that just misses you whooshes past (B1034).** In a demo a player recorded, TF2 plays that sound in their ears for a shot of the other team's; the viewer had neither. An arrow's was compared with TF2's sound in the same demo; the Dragon's Fury's follows TF2's published source and was not.
+- **With the weapon in hand hidden, the recorder's healing beam starts where TF2's does (B1083).** With `r_drawviewmodel 0` the beam came from the medigun other players see, too low and too close. The hidden weapon now stays in its place unseen, as in TF2. The recorder's own flamethrower and bullet tracers start at the hidden weapon too; the tracers were not checked beside TF2.
+- **Smoke, fire, explosions and splashes fade where they meet the ground, a wall or water (B1081).** They were cut off along a hard line, most plainly a rocket's glow on the floor before you. As in TF2, only what is within about 200 units of your eyes does, and not in a reflection. Compared with TF2 on a flame at a pool of `koth_toxic` and on rockets fired between shrubs.
+- **A jump in a paused demo shows the tick you asked for (B954).** Above 60 frames a second it could show the one before: by calculation about one jump in ten at 144 and one in three at 1000. While paused, the weapon in hand also stands as in TF2's paused picture (B951), which was not compared by eye.
+- **A solid part of the map that hangs from a moving model stops shots where you see it (B942).** No map has been found yet that has one.
+- **A Caber that has gone off is a broken one, and a weapon with a style of its own shows it (B957).** The viewer chose the right model and then drew the item's plain one over it. In the player's own hands it stayed whole too, and so did a broken bottle, a broken sign and a half-eaten Sandvich (B1091). The Caber was compared with TF2 in the same demo, from outside and in the player's eyes; the others were not. As in TF2, a player you watch has a whole one in hand again when he draws a spent Caber a second time. In a taunt picked from the loadout TF2's playback keeps the weapon in the hand, and so does the viewer; a taunt whose prop TF2 does show has not been found in a demo yet.
+- **Some hats and sounds that arrive in the middle of a demo have their right names again (B1087).** The viewer read a few names without their beginning, or with another's, so it could not find the file. In 24 demos from 2007 to 2026 that was 31 names of 1,631: 25 weapon sounds in a demo of 2010, and six hats in one of 2011 and a later one. Nobody has looked at or listened to them in the viewer yet. Text made from a demo by an earlier version may have the broken names in it; if so, turning it back into a demo stops with a message, and the text has to be made again.
 
 ## Changes in 0.1.0-beta.75
 
@@ -1434,9 +1443,7 @@ Each claim below is a measurement, not an expectation.
 Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the repository.
 
 - **Weapons and effects (beta.74), open:**
-  the recorder's own shots are missing for the weapons the viewer does not predict yet, such as the Force-A-Nature (B947);
-  smoke, fire and water effects end in a hard edge where they touch the ground, a wall or water, where TF2 fades them (B781);
-  a taunt's prop, a broken Ullapool Caber and an item's other style are drawn as the plain weapon (B957).
+  the recorder's own shots are missing for the weapons the viewer does not predict yet, such as the Force-A-Nature (B947).
 - **Sound, open:**
   after a jump, the map's hums take the echo of the room you land in, where playing there keeps that of the room they began in; in the recorder's own eyes this is right (B1051);
   a few parts of TF2's room echo that none of its own files use are missing, so a custom `dsp_presets.txt` that does can sound different (B1052);
@@ -1450,7 +1457,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   a first jump into a part of the demo the viewer has not read yet freezes the last frame until it has read it, as TF2's does (D292); on `z1800` that is up to 30 to 34 seconds at the start of a 57,551-tick match, and TF2's own skip is faster (docs/measurements/2026-12-22-d292-jump-ahead.md);
   how much memory a very large demo needs, such as the 1.3 GB and 2 GB specimens, has not been measured on the new player;
   a frame takes longer than in beta.71, because the viewer now steps TF2's client each frame where it used to look answers up: 8.7 to 8.9 ms against 8.3 to 8.5 in first person on one full match, 5.6 to 5.7 against 4.4 to 4.5 from the free camera on another (docs/measurements/2026-12-24-collector-budget.md);
-  a TF weapon whose model differs by style or team can draw another model than TF2's, and a taunt's prop, a disguised spy's weapon and a few other moment-dependent models are not chosen as TF2 chooses (B957, B882);
+  a few models that change with the moment are not chosen as TF2 chooses, because a demo does not hold what TF2 asks (B882);
   an old demo on a map TF2 has changed since without renaming it is drawn on the version you have installed when the recorded one cannot be found; of the 120 map versions this project's demos recorded, it holds 45 only in another version and has not searched for them yet; the status bar says so, and doors and players can then look wrong (B894, B1018);
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
   `spec_mode <n>` does nothing, where TF2 sets that observer mode (B851).
@@ -1478,7 +1485,6 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   after the graphics device is lost, the map is read again on the window's thread, with the window not responding (B814; the largest phase of a demo switch took 13 to 18 seconds on a large map, B146; the reload itself is not timed), and the reload ends the level's sounds and state, where TF2 restores only the device (recalled, not read); a looping sound that was playing, such as a medigun heal loop, may stay silent until its next scheduled start (not traced; B819);
   a level's models reach the graphics card on the first frame after the load rather than during it, so that frame takes the load's cost (B815).
 - **Faces (beta.69), open:**
-  no draw writes its depth into destination alpha as TF2's main view and 3D sky do, and nothing here reads it yet, so no drawn value changes (B781);
   the shared eye target is set once a frame in our draw order, where TF2 sets it at every draw of every view (B780);
   the StatTrak module's eyes and target in a player model panel are not TF2's (B778), and the freeze panel's and spectator bar's item panels keep an eye target of their own instead of the one every face shares (B804);
   a resting worn item or corpse eases its slow face shapes in over its first frames in TF2 and shows them settled at once here (B805);

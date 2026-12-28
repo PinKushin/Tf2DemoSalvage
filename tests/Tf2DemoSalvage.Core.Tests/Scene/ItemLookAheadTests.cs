@@ -162,6 +162,27 @@ public sealed class ItemLookAheadTests
     }
 
     /// <remarks>
+    /// **A taunt item is named by its player's <c>m_iTauntItemDefIndex</c> alone** (B957), and its prop replaces the weapon in
+    /// his hand (tf_weaponbase.cpp:3567-3595), so the level load needs it with his class. The control: -1, no taunt item.
+    /// </remarks>
+    [TestCase(30000, true)]
+    [TestCase(-1, false)]
+    public void Collect_APlayersTauntItem_IsListedWithHisClass(int definition, bool listed)
+    {
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            [string.Empty, "models/weapons/wire.mdl"],
+            new TfWeaponSpec
+            {
+                Item = 208,
+                OwnerClass = 6,
+                OwnerFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTauntItemDefIndex"] = definition } : null,
+            },
+            (0, 0, [0.5f, 0.5f], null, null));
+
+        ItemLookAhead.Collect(demo).TauntItems.ShouldBe(listed ? [(definition, 6)] : []);
+    }
+
+    /// <remarks>
     /// **The weapon in hand is read as <c>GetActiveWeapon</c> reads it** — by handle and serial — with its item, its class
     /// and the holder's class, the three <c>GetPlayerDisplayModel</c> reads (econ_entity.cpp:1167). The control: no weapon
     /// in hand, nothing held.

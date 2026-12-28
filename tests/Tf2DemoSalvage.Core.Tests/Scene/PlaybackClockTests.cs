@@ -32,9 +32,9 @@ public sealed class PlaybackClockTests
     }
 
     /// <summary>
-    /// At the one-tick cap past the last tick, a host that has not stopped leaves no tick to cross, so a frame runs no host
-    /// tick there rather than one per tick's worth of its time (B937 review 2, Gemini). The control: one tick short of the
-    /// cap there is a whole tick to go.
+    /// At the cap half a tick past the last, a host that has not stopped leaves no tick to cross, so a frame runs no host
+    /// tick there rather than one per tick's worth of its time (B937 review 2, Gemini). The control: on the last tick
+    /// there is a whole one to go. Half, so that no frame is moved onto a tick the demo has not (B954).
     /// </summary>
     [Test]
     public void SecondsToNextTick_AtTheCapBeforeTheHostStops_IsInfinite()
@@ -45,7 +45,7 @@ public sealed class PlaybackClockTests
         clock.SecondsToNextTick(1.0).ShouldBe(0.015, 1e-9);
 
         clock.Advance(1.0);
-        clock.Position.ShouldBe(11);
+        clock.Position.ShouldBe(10.5);
         clock.SecondsToNextTick(1.0).ShouldBe(double.PositiveInfinity);
     }
 
@@ -143,13 +143,13 @@ public sealed class PlaybackClockTests
         bool stopped = false;
         PlaybackClock clock = new(intervalPerTick: 0.015f, lastTick: 100, () => stopped);
 
-        clock.Advance(1.5075);
+        clock.Advance(1.50375);
 
-        clock.Position.ShouldBe(100.5, 1e-4, "playing on past the last tick");
+        clock.Position.ShouldBe(100.25, 1e-4, "playing on past the last tick");
         clock.AtEnd.ShouldBeFalse();
         clock.SecondsToNextTick(1.0).ShouldBeLessThan(double.PositiveInfinity);
         clock.Advance(1.0);
-        clock.Position.ShouldBe(101, "at most one tick past it, while the host has yet to stop");
+        clock.Position.ShouldBe(100.5, "at most half a tick past it, while the host has yet to stop");
 
         stopped = true;
 

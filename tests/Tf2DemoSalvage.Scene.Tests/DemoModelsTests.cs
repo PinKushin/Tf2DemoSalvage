@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
+using Tf2DemoSalvage.Core.Scene;
+
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
@@ -288,11 +290,31 @@ public sealed class DemoModelsTests
         needed.Comparer.ShouldBe(StringComparer.OrdinalIgnoreCase);
     }
 
-    [Test]
-    public void Worn_WithNoDemoOpen_IsEmpty()
+    /// <summary>
+    /// A held Caber's two models are loaded whatever the demo precached: an old demo's server indexed neither under today's name, and the
+    /// host then draws the name (B957). It is also what shows that a weapon's stand-ins are asked for at all, not only marked as worn.
+    /// </summary>
+    /// <param name="weaponClass">The class of the weapon in hand.</param>
+    /// <param name="loaded">Whether both are loaded.</param>
+    [TestCase("CTFStickBomb", true)]
+    [TestCase("CTFBottle", false)]
+    public void Needed_ACaberInHand_HasBothItsModels(string weaponClass, bool loaded)
     {
-        // Nothing is worn by nobody. Empty rather than null, so the caller hands it straight on.
-        DemoModels.Worn(items: [], Empty()).ShouldBeEmpty();
+        CarriedItems items = [];
+        items.HeldWeapons.Add((null, weaponClass, 4));
+
+        HashSet<string> needed = DemoModels.Needed([], items, Empty());
+
+        (needed.Contains("models/workshop/weapons/c_models/c_caber/c_caber.mdl"),
+            needed.Contains("models/workshop/weapons/c_models/c_caber/c_caber_exploded.mdl")).ShouldBe((loaded, loaded));
+    }
+
+    [Test]
+    public void Worn_WithNoDemoOpen_IsWhatAWeaponsClassNames()
+    {
+        // Nothing is worn by nobody. What is left marks how four models are loaded IF one is needed (B957), and loads none by itself.
+        DemoModels.Worn(items: [], Empty()).ShouldBe(CarriedItems.NamedByClass, ignoreOrder: true);
+        DemoModels.Needed(precached: null, items: [], Empty()).ShouldNotContain(CarriedItems.NamedByClass[0]);
     }
 
     [Test]

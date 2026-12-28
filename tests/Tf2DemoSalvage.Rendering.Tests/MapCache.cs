@@ -320,7 +320,10 @@ internal static class MapCache
     /// <c>throw new InvalidOperationException("unreachable; Assert.Ignore throws")</c> that stood
     /// here only to satisfy definite assignment. <see cref="Skip.Because"/> is
     /// <c>[DoesNotReturn]</c>, so the compiler now knows control stops at the skip.
+    ///
+    /// **The one place that knows where a map can be.** Six fixtures looked for `cp_process_f12` in the viewer's folder alone and four asked for a
+    /// `TF2_FOLDER`, so on a machine with both the map and the game they skipped, saying neither was there (2026-12-27).
     /// </remarks>
-    private static string RequirePath(string mapName) =>
+    public static string RequirePath(string mapName) =>
         Find(mapName) ?? GameInstall.RequireFile($"maps/{mapName}.bsp");
 }
