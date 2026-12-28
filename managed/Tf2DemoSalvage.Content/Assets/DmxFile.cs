@@ -96,7 +96,7 @@ public sealed record DmxElement(
     string Type,
     string Name,
     IReadOnlyDictionary<string, DmxValue> Attributes,
-    Guid Id = default);
+    Guid Id);
 
 /// <summary>
 /// A binary DMX file — the container TF2's particle definitions ship in (B373).

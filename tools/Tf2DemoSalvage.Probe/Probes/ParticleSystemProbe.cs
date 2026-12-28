@@ -55,6 +55,7 @@ public sealed class ParticleSystemProbe : IProbe
     private static void Renamed(TextWriter output, GameContent game)
     {
         int children = 0, external = 0, renamed = 0;
+        HashSet<(string File, string System)> parents = [];
         foreach (string path in ParticleManifest.Files(game.Archives.Read))
         {
             IReadOnlyList<DmxElement> elements = game.Archives.Read(path) is { } bytes ? DmxFile.Read(bytes) : [];
@@ -68,7 +69,7 @@ public sealed class ParticleSystemProbe : IProbe
 
             foreach (DmxElement parent in elements)
             {
-                foreach (int child in parent.Attributes.TryGetValue("children", out DmxValue named) ? named.Elements ?? [] : [])
+                foreach (int child in (parent.Attributes.TryGetValue("children", out DmxValue named) ? named.Elements ?? [] : []).Where(at => at >= 0 && at < elements.Count))
                 {
                     children++;
                     if (PointedAt(elements, elements[child]) is not { } system)
@@ -79,13 +80,16 @@ public sealed class ParticleSystemProbe : IProbe
                     else if (!string.Equals(system.Name, elements[child].Name, StringComparison.OrdinalIgnoreCase))
                     {
                         renamed++;
+                        parents.Add((path, parent.Name));
                         output.WriteLine($"{path} {parent.Name}: {elements[child].Name} is {system.Name}");
                     }
                 }
             }
         }
 
-        output.WriteLine($"{children} children, {external} not in their file, {renamed} of another name");
+        int unusual = parents.Count(static parent => parent.File.Contains("unusual", StringComparison.OrdinalIgnoreCase) || parent.System.Contains("unusual", StringComparison.OrdinalIgnoreCase));
+        output.WriteLine(
+            $"{children} children, {external} that point at nothing in their file, {renamed} of another name in {parents.Count} effects, {unusual} of them unusual effects' by file or name");
     }
 
     /// <inheritdoc/>

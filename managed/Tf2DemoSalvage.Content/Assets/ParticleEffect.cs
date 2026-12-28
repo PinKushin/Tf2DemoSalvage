@@ -376,11 +376,10 @@ public sealed partial class ParticleEffect
     /// <summary>What this collection asks of the game, its children's too.</summary>
     private readonly ParticleQuery _query;
 
-    /// <summary>The names above this collection, nearest first: a child naming one of them is the cycle the guard ends.</summary>
-    private sealed record Ancestry(string Name, Ancestry? Parent)
+    /// <summary>The definitions above this collection, nearest first: a child that is one of them is the cycle the guard ends.</summary>
+    private sealed record Ancestry(ParticleSystem System, Ancestry? Parent)
     {
-        public bool Contains(string named) =>
-            string.Equals(Name, named, StringComparison.OrdinalIgnoreCase) || (Parent?.Contains(named) ?? false);
+        public bool Contains(ParticleSystem system) => ReferenceEquals(System, system) || (Parent?.Contains(system) ?? false);
     }
 
     private ParticleEffect(
@@ -432,16 +431,17 @@ public sealed partial class ParticleEffect
 
         // **The cycle guard is the chain of names above, not a copy of the lookup without them.** The copy was the
         // whole game's 9,050 systems once per child: 342 MB of large-object allocations in twenty seconds of f12
-        // (finding 80). Same rule: a child naming this system or any ancestor is not resolved.
-        Ancestry path = new(system.Name, ancestors);
+        // (finding 80). Same rule: a child that is this system or any ancestor is not made. By the definition and not its name, which one looked up by
+        // its id is not found by (B1205).
+        Ancestry path = new(system, ancestors);
 
         foreach (ParticleChild named in system.Children)
         {
             running = running == 0 ? 0 : unchecked(running + ChildSeedStep);
 
             if (others is not null &&
-                !path.Contains(named.Name) &&
-                others.TryGetValue(named.Name, out ParticleSystem? child))
+                others.TryGetValue(named.Name, out ParticleSystem? child) &&
+                !path.Contains(child))
             {
                 // `m_Children[i].m_flDelay - m_flCurTime`: the child's own delay plus this collection's (B564).
                 children.Add(new ParticleEffect(child, others, sheets, running, _query, path, named.Delay - Particles.Age) { Parent = Particles });

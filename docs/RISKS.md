@@ -41074,8 +41074,7 @@ names. 54 names are declared in more than one file, and **30 of those differ bet
 No name is declared twice inside one file. In 73 files the array's order differs from the element table's, but in every
 case it is a permutation of the same set, so walking the array changes nothing on stock. One definition sets
 `preventNameBasedLookup` (`taunt_fx.pcf:taunt_pyro_balloon_explosion_stars`). The engine keeps such a definition out of
-the name map (`000dcd90`). That is not modelled here: children are resolved by name, so dropping it from the dictionary
-would lose it as its parent's child. Tests:
+the name map (`000dcd90`), and so does the reader since B1205, which also adds each definition's children after it. Tests:
 `Layer_TwoFilesDeclaringOneName_TheLaterWins` and `Read_ANameDeclaredTwiceInOneFile_KeepsTheSecond`.
 
 ## B557 — particle density against TF2 is unmeasured: the owner thinks we draw them a bit dense — OPEN, suspicion (needs TF2 goldens)
@@ -51609,8 +51608,8 @@ fill what the viewer has never saved, which `settings.cfg` can tell, since it wr
 
 ## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
 
-*Seen* beside TF2's film of `b899spec`, ticks 1036 to 1060, once B1205 had put the dust there: the puffs lie over the kart's lower rim, where in TF2 the rim stays clean. *Not looked at* why. The model has an additive part, so the order of a translucent model and an effect at one origin is the first thing to read; the fading of a card before what is behind it (B1081) is
-nearly off at that distance.
+*Seen* beside TF2's film of `b899spec`, ticks 1036 to 1060, once B1205 had put the dust there: the puffs lie over the kart's lower rim, where in TF2 the rim stays clean. *Not known* why. *Ruled out*: the fading of a card before what is behind it (B1081), which by the kart's width in the picture ends short of its 217 units. *Read*: the model is flagged two-pass (`bumpercar.mdl`, flags 0x9), so its opaque part should come before every effect in TF2 too (`clientleafsystem.cpp:651-660`). *Next*: which
+entity the taunt's kart is in TF2 and whether it overrides `GetRenderGroup`, and where TF2's nearest puffs stand.
 
 ## B1205 — one child in ten of TF2's particle effects was another effect, or missing (2026-12-28) — FIXED (branch `fix/b1098-landing-dust`)
 

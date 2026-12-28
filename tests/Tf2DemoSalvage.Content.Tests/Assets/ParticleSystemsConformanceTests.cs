@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Text;
 
@@ -174,12 +175,44 @@ public sealed class ParticleSystemsConformanceTests
 
         systems.ContainsKey("rockettrail_fire").ShouldBeFalse();
         systems[systems["rockettrail"].Children[0].Name].Name.ShouldBe("rockettrail_fire");
+        DmxFile.Read(Fixture()).Select(static element => element.Id).ShouldBe(Enumerable.Range(0, 6).Select(static index => new Guid(index, 0, 0, new byte[8])));
     }
 
-    /// <summary>Two that are each other's child end: the engine's own would not.</summary>
+    /// <summary>`GetValue&lt;CDmxElement*&gt;` of an attribute of another type is null.</summary>
     [Test]
-    public void Read_ASystemThatIsItsOwnChild_Ends() =>
-        ParticleSystems.Read(Fixture(child: 0))["rockettrail"].Children[0].Name.ShouldBe("rockettrail");
+    public void Read_AChildThatIsNoElement_IsLeftOut() =>
+        ParticleSystems.Read(Fixture(kind: DmxAttributeType.Whole))["rockettrail"].Children.ShouldBeEmpty();
+
+    /// <summary>One that is its own child, by name and by id: reading it ends, and so does the effect made of it. The engine's own would not.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Read_ASystemThatIsItsOwnChild_Ends(bool byId)
+    {
+        IReadOnlyDictionary<string, ParticleSystem> systems = ParticleSystems.Read(Fixture(byId: byId, ownChild: true));
+
+        new ParticleEffect(systems["rockettrail"], systems).Children.ShouldHaveSingleItem().Children.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Two definitions of one name, of which the root lists the second last and a child points at the first: the root's order leaves the second, and the
+    /// child, added after its parent, puts the first back.
+    /// </summary>
+    [Test]
+    public void Read_ANameTakenByAnotherAndThenAChild_IsTheChilds()
+    {
+        string[] strings = ["DmeElement", "DmeParticleSystemDefinition", "DmeParticleChild", "particleSystemDefinitions", "children", "child", "radius"];
+        IReadOnlyDictionary<string, ParticleSystem> systems = ParticleSystems.Read(Build(
+            strings,
+            [
+                (0, "untitled", [(3, Array(DmxAttributeType.Element), Indices(1, 2, 3))]),
+                (1, "smoke", [(6, (byte)DmxAttributeType.Real, BitConverter.GetBytes(1f))]),
+                (1, "smoke", [(6, (byte)DmxAttributeType.Real, BitConverter.GetBytes(2f))]),
+                (1, "parent", [(4, Array(DmxAttributeType.Element), Indices(4))]),
+                (2, "entry", [(5, (byte)DmxAttributeType.Element, BitConverter.GetBytes(1))]),
+            ]));
+
+        systems["smoke"].Parameters["radius"].Number.ShouldBe(1d);
+    }
 
     [Test]
     public void Read_AChildsDelay_IsKept()
@@ -197,7 +230,9 @@ public sealed class ParticleSystemsConformanceTests
     /// </remarks>
     /// <param name="child">The element the child points at, or null for a child without the attribute.</param>
     /// <param name="byId">Whether the child's system sets `preventNameBasedLookup`.</param>
-    private static byte[] Fixture(int? child = 5, bool byId = false)
+    /// <param name="kind">The type of the attribute that points at it.</param>
+    /// <param name="ownChild">Whether the child's system has itself for a child.</param>
+    private static byte[] Fixture(int? child = 5, bool byId = false, DmxAttributeType kind = DmxAttributeType.Element, bool ownChild = false)
     {
         const int Child = 10, ById = 11;
         string[] strings =
@@ -235,9 +270,13 @@ public sealed class ParticleSystemsConformanceTests
             (2, "rockettrail_burst",
             [
                 (9, (byte)DmxAttributeType.Real, BitConverter.GetBytes(0.5f)),
-                .. child is { } at ? new[] { (Child, (byte)DmxAttributeType.Element, BitConverter.GetBytes(at)) } : [],
+                .. child is { } at ? new[] { (Child, (byte)kind, BitConverter.GetBytes(at)) } : [],
             ]),
-            (0, "rockettrail_fire", byId ? [(ById, (byte)DmxAttributeType.Boolean, [1])] : []),
+            (0, "rockettrail_fire",
+            [
+                (ById, (byte)DmxAttributeType.Boolean, [(byte)(byId ? 1 : 0)]),
+                .. ownChild ? new[] { (6, Array(DmxAttributeType.Element), Indices(4)) } : [],
+            ]),
         ];
 
         return Build(strings, elements);
@@ -282,12 +321,12 @@ public sealed class ParticleSystemsConformanceTests
 
         file.AddRange(BitConverter.GetBytes(elements.Length));
 
-        foreach ((int type, string name, _) in elements)
+        for (int index = 0; index < elements.Length; index++)
         {
-            file.AddRange(BitConverter.GetBytes((ushort)type));
-            file.AddRange(Encoding.UTF8.GetBytes(name));
+            file.AddRange(BitConverter.GetBytes((ushort)elements[index].Type));
+            file.AddRange(Encoding.UTF8.GetBytes(elements[index].Name));
             file.Add(0);
-            file.AddRange(new byte[16]);
+            file.AddRange(new Guid(index, 0, 0, new byte[8]).ToByteArray());
         }
 
         foreach ((_, _, (int Named, byte Kind, byte[] Payload)[] attributes) in elements)

@@ -156,7 +156,8 @@ public static class ParticleSystems
     ///
     /// **What is read is the ROOT, as `ReadParticleDefinitions` reads it** (`particles.obj` `000e5150`, disassembled):
     /// a root that is itself a `DmeParticleSystemDefinition` is the only one added; otherwise each element its
-    /// `particleSystemDefinitions` array names, in ARRAY order, and nothing the array omits. The root is element 0,
+    /// `particleSystemDefinitions` array names, in ARRAY order, and nothing the array omits but their children, each added right after its
+    /// parent (B1205). The root is element 0,
     /// which is what every shipped file's `untitled` element is (measured; the unserializer's choice of root is closed).
     /// **A name declared twice keeps the later in that order**, case folded: `AddParticleSystem` replaces a name it
     /// already holds (`000dcd90`; B555). Each element `AddParticleSystem` is handed is type-checked again there, so an
@@ -175,7 +176,7 @@ public static class ParticleSystems
 
         IReadOnlyList<int> added = [];
 
-        if (elements[0].Type == DefinitionType)
+        if (Definition(elements, 0) is not null)
         {
             added = [0];
         }
@@ -185,6 +186,7 @@ public static class ParticleSystems
         }
 
         ParticleSystem?[] parsed = new ParticleSystem?[elements.Count];
+        List<(ParticleChild Child, int System)>?[] declared = new List<(ParticleChild, int)>?[elements.Count];
         int adds = 0;
 
         foreach (int index in added)
@@ -198,12 +200,12 @@ public static class ParticleSystems
         // added again replaces itself, which matters where another took its name between.
         void Add(int index, int depth)
         {
-            if (Definition(elements, index) is not { } element || depth > DeepestDeclaration || ++adds > MostDeclarations)
+            if (++adds > MostDeclarations || depth > DeepestDeclaration || Definition(elements, index) is not { } element)
             {
                 return;
             }
 
-            List<(ParticleChild Child, int System)> children = ChildrenOf(elements, element);
+            List<(ParticleChild Child, int System)> children = declared[index] ??= ChildrenOf(elements, element);
 
             systems[KeyOf(element)] = parsed[index] ??= new ParticleSystem(
                 element.Name,
@@ -225,12 +227,17 @@ public static class ParticleSystems
         }
     }
 
-    /// <summary>How deep a child is followed, and how many declarations a file gets: the engine bounds neither, and a stranger's file may be a ring (D32).</summary>
+    /// <summary>
+    /// How deep a child is followed, and how many declarations a file gets: the engine bounds neither, and a stranger's file may be a ring (D32).
+    /// No shipped file goes deeper than 10 or declares more than 4,944.
+    /// </summary>
     private const int DeepestDeclaration = 16, MostDeclarations = 1 << 16;
 
-    /// <summary>The element at an index when it is a definition.</summary>
+    /// <summary>The element at an index when it is a definition, its type in any case (`V_stricmp`).</summary>
     private static DmxElement? Definition(IReadOnlyList<DmxElement> elements, double index) =>
-        index >= 0d && index < elements.Count && elements[(int)index] is { Type: DefinitionType } element ? element : null;
+        index >= 0d && index < elements.Count && string.Equals(elements[(int)index].Type, DefinitionType, StringComparison.OrdinalIgnoreCase)
+            ? elements[(int)index]
+            : null;
 
     /// <summary>
     /// What a definition is found by: its name, or under `preventNameBasedLookup` its id, which no name is spelled as (`AddParticleSystem`,
