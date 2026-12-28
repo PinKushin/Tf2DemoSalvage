@@ -54116,7 +54116,7 @@ script's angle, one more or less, off the pitch (`tf_weaponbase_gun.cpp:473-485`
 **What is here**: `PlayerSent.PunchAngle` is predicted, damped and received, and a shot is aimed by it. No view reads it: `SpectatorView.Eye` takes the recorded viewpoint alone. *The fix*: the var on the local player's var map, and its value added
 there and in `ObserverCamera`'s in-eye view, before `OverrideView`. The same function adds `CalcViewRoll`, the screen shakes and the prediction error's smoothing, *not looked at here*.
 
-## B947 — the recorder's weapon prediction refuses some of the paths the engine predicts (2026-12-16) — OPEN for the table "Still refused", the rest FIXED (branch `fix/b947-more-weapons`)
+## B947 — the recorder's weapon prediction refuses some of the paths the engine predicts (2026-12-16) — OPEN, gated parts merge (D278): open for the table "Still refused", the rest FIXED (branch `fix/b947-more-weapons`)
 
 Split from B862 by the owner (D291); it blocks D283's main merge and any release (D285). B862's weapon machine
 (`Scene/Prediction/TfWeaponPrediction.cs`) runs a command only along paths it ports. On any other path it calls
