@@ -284,7 +284,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// every member here standing for an engine global: `CClientState`'s `cl.viewangles` and `last_command_ack`;
     /// `CPrediction`'s `m_bOldCLPredictValue`, `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
     /// `m_bPreviousAckHadErrors` and what this port keeps of `m_EntsWithPredictionErrorsInLastAck` (`prediction.h:130-148`);
-    /// vstdlib's stream; `snd_soundmixer`; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
+    /// vstdlib's stream; `snd_soundmixer`; the kill streak eyes' `static bool`; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
     /// host (`gpGlobals->framecount` among them); `ClientEntityListClientStateConformanceTests` holds that partition.
     /// </summary>
     /// <param name="previous">The list being replaced.</param>
@@ -304,6 +304,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         RandState = previous.RandState;
         Input = previous.Input;
         SoundMixer = previous.SoundMixer;
+        EyeColorsTurn = previous.EyeColorsTurn;
     }
 
     /// <summary>

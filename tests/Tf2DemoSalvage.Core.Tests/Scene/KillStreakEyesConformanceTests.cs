@@ -112,6 +112,19 @@ public sealed class KillStreakEyesConformanceTests
         client.Glowing.Count.ShouldBe(2);
     }
 
+    /// <summary>`ClientPlayerRespawn` asks with no kills (`c_tf_player.cpp:7988`), so a respawn that no packet showed him dead before ends it too.</summary>
+    [Test]
+    public void Think_HeRespawns_EndsTheGlow()
+    {
+        Client client = new();
+
+        client.Frame(100, streak: 5);
+        client.Glowing.Count.ShouldBe(2, "the control");
+        client.Frame(110, streak: 5, spawn: 1);
+
+        client.Glowing.ShouldBeEmpty();
+    }
+
     /// <summary>`:10434-10441`: a disguised spy's is the streak of whom he is disguised as, and nobody's is none.</summary>
     [TestCase(true, 2)]
     [TestCase(false, 0)]
@@ -197,7 +210,8 @@ public sealed class KillStreakEyesConformanceTests
         public (float X, float Y, float Z) ColorOf(int player) => List.Get(player).ShouldNotBeNull().KillStreakEyes.ShouldNotBeNull().Color;
 
         public void Frame(
-            int tick, int streak, int playerClass = Heavy, int? condition = null, int lifeState = 0, int? disguisedAs = null, int entity = Player)
+            int tick, int streak, int playerClass = Heavy, int? condition = null, int lifeState = 0, int? disguisedAs = null, int entity = Player,
+            int spawn = 0)
         {
             Send(new DecodedEntity(
                 entity,
@@ -212,6 +226,7 @@ public sealed class KillStreakEyesConformanceTests
                     Int(4, "DT_BasePlayer", "m_lifeState", lifeState),
                     Int(5, "m_nStreaks", "000", streak),
                     Int(6, "DT_TFPlayerShared", "m_hDisguiseTarget", disguisedAs is { } worn ? worn | (Serial << 11) : NoHandle),
+                    Int(7, "DT_TFPlayer", "m_iSpawnCounter", spawn),
                 ]));
             _made.Add(entity);
             List.FrameTick = tick;
