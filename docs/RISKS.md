@@ -52397,7 +52397,7 @@ out again as it sizes them, which puts the flag away, so the look is taken again
 both: that moment opened directly has the played one's flags. The gun's sway in the same pictures is at
 another point of its swing by each route: its phase is a sum since the view model was made, in TF2 too (B525), and is left so.
 
-## B1014 — a seek's first frame starts an unusual hat's effect at the map's origin when the hat is out of view — FIXED for the map's origin (branch `fix/b1014-worn-effects`), OPEN for a hat posed earlier than its landing
+## B1014 — a seek's first frame starts an unusual hat's effect at the map's origin when the hat is out of view — FIXED for the map's origin (branch `fix/b1014-worn-effects`), for a hat posed earlier than its landing OPEN, gated parts merge (D278)
 
 *Observed* on `z1800.dem` at 20000, printed: `superrare_plasma1` on a player outside the view is offered at (0, 0, 0) on the landing frame and at his head (781, -1509, 120)
 from the next. `HeadBone` answers a hat never set up with TF2's identity (c_baseanimating.cpp:1085-1094), which is right for one never drawn; playing through, his
