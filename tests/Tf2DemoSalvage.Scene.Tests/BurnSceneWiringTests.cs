@@ -5,129 +5,79 @@ using Tf2DemoSalvage.Core.Scene;
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
-/// That <c>MomentScene</c> supplies the burn delegate, and that it reaches the instance (B336).
+/// Which drawn things <c>MomentScene</c> has burn and turn yellow (B336, B1092): `CProxyBurnLevel` and `CProxyUrineLevel`,
+/// `c_tf_player.cpp:1825-1978`.
 /// </summary>
 /// <remarks>
-/// **The last hop, and the one nothing else watches** — the same shape as
-/// `PaintSceneWiringTests`, and written because that file records the hop being lost in a move
-/// once already. `ConditionProxyConformanceTests` proves the arithmetic against the engine; this
-/// proves production assigns the delegate and that a burning player's value arrives on the drawn
-/// instance.
-///
-/// **What this cannot show is a PICTURE, and the reason is the corpus rather than the code.** Every
-/// demo in `lcor` that contains `TF_COND_BURNING` — `pl_upward_f12` at 146 episodes,
-/// `cp_steel_f12` at 134 — is played on a competitive map version that is not installed, and the
-/// viewer draws an empty frame for those. Every demo whose map IS installed is a 6s match with no
-/// pyro in it: `cp_process_f12`, the parity reference, has **zero** burning player-frames out of
-/// 1,380,278. Measured with the `conditions` probe, and recorded in `docs/RISKS.md` because it is a
-/// gap in what the corpus can exercise rather than a gap in this work.
+/// The first asks the entity drawn alone, a player or his ragdoll; the second also the player who owns it.
+/// `ConditionProxyConformanceTests` has the arithmetic. This proves the delegates are assigned and arrive on the instance: until B1092 a hat burned
+/// and the man under it did not, which this file asserted.
 /// </remarks>
 public sealed class BurnSceneWiringTests
 {
     /// <summary>Entity index of the player these fixtures burn.</summary>
     private const int Burning = 3;
 
-    [Test]
-    public void Build_AWornItemOnABurningPlayer_ReachesTheDrawnInstanceAlight()
+    /// <summary>At 0.3 seconds the ramp is at its peak, and past the flame's ten it is out, though the condition holds: clocks do run to 12.27 on `pl_upward_f12`.</summary>
+    [TestCase(0.3f, 1f)]
+    [TestCase(12.27f, 0f)]
+    [TestCase(null, 0f)]
+    public void Build_ABurningPlayer_BurnsHisBodyAndNothingHeHas(float? burningFor, float burn)
     {
-        EntityModelSet models = new() { Geometry = _ => Frames() };
+        ScenePlayer player = Player() with { BurningFor = burningFor };
 
-        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
-
-        SceneProp hat = Hat();
-
-        // At the peak: 0.3 seconds in is exactly where CProxyBurnLevel's ramp reaches 1.
-        scene.Build([Player(burningFor: 0.3f)], [], default);
-
-        List<ModelInstance> instances = [];
-
-        models.Add([hat], _ => Frames());
-        models.Instances([hat], instances);
-
-        instances.ShouldHaveSingleItem().Burn.ShouldBe(
-            1f,
-            1e-4f,
-            "MomentScene.Build must supply EntityModelSet.BurnLevel; without it every burning "
-            + "player in every demo draws unburnt and nothing else in the suite notices");
+        Drawn(player, Body()).Burn.ShouldBe(burn, 1e-4f);
+        Drawn(player, Carried()).Burn.ShouldBe(0f);
     }
 
-    /// <remarks>
-    /// **The control, and it is the one that matters here**: the proxy rests at zero, so a delegate
-    /// that answered a constant — or one never assigned at all, which also yields zero — would pass
-    /// a test that only looked at the burning case. A player who is not alight must arrive at zero
-    /// while the burning one arrives at one, and only the PAIR distinguishes the two.
-    /// </remarks>
+    /// <summary>`C_TFRagdoll::GetBurnStartTime()`: a corpse's own clock, whoever is alive.</summary>
     [Test]
-    public void Build_AWornItemOnAPlayerNotAlight_ReachesTheDrawnInstanceUnburnt()
+    public void Build_ACorpseThatDiedAlight_Burns()
     {
-        EntityModelSet models = new() { Geometry = _ => Frames() };
+        SceneProp corpse = Body() with { EntityIndex = RagdollProps.FirstCorpseEntityIndex, CorpseBurningFor = 0.15f };
 
-        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
-
-        SceneProp hat = Hat();
-
-        scene.Build([Player(burningFor: null)], [], default);
-
-        List<ModelInstance> instances = [];
-
-        models.Add([hat], _ => Frames());
-        models.Instances([hat], instances);
-
-        instances.ShouldHaveSingleItem().Burn.ShouldBe(0f, 1e-4f);
+        Drawn(Player(), corpse).Burn.ShouldBe(0.5f, 1e-4f, "half way up the ramp");
+        Drawn(Player(), corpse with { CorpseBurningFor = null }).Burn.ShouldBe(0f);
     }
 
-    /// <remarks>
-    /// **A burn past the flame's ten-second life is OUT, not stuck on.** The clock keeps running
-    /// while the condition holds — `OnAddBurning` only starts it when the effect is not already
-    /// going, so a re-ignite does not restart it — and `pl_upward_f12` really does carry clocks up
-    /// to 12.27 seconds. The proxy's clamp is what turns those into an extinguished player rather
-    /// than a permanently blazing one.
-    /// </remarks>
-    [Test]
-    public void Build_APlayerBurningPastTheFlamesLife_ReachesTheInstanceExtinguished()
+    /// <summary>
+    /// His body and what he owns, in the color of the team he is seen as: a RED spy disguised as BLU is BLU's to everybody but his team and himself,
+    /// SourceTV's watcher included, who is on none.
+    /// </summary>
+    [TestCase(false, SceneTeams.Blu, 6f)]
+    [TestCase(true, SceneTeams.Red, 6f)]
+    [TestCase(true, SceneTeams.Blu, 7f)]
+    [TestCase(true, null, 7f)]
+    public void Build_APlayerInJarate_IsYellowWithAllHeHas(bool disguised, int? watcher, float red)
     {
-        EntityModelSet models = new() { Geometry = _ => Frames() };
+        int worn = (1 << PlayerConditions.Urine) | (disguised ? 1 << PlayerConditions.Disguised : 0);
+        ScenePlayer player = Player() with { Conditions = new PlayerConditions(worn, 0, 0, 0, 0), DisguiseTeam = SceneTeams.Blu };
 
-        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
-
-        SceneProp hat = Hat();
-
-        scene.Build([Player(burningFor: 12.27f)], [], default);
-
-        List<ModelInstance> instances = [];
-
-        models.Add([hat], _ => Frames());
-        models.Instances([hat], instances);
-
-        instances.ShouldHaveSingleItem().Burn.ShouldBe(
-            0f, 1e-4f, "measured on pl_upward_f12: clocks really do run past ten seconds");
+        Drawn(player, Body(), watcher).Urine.ShouldNotBeNull().Red.ShouldBe(red);
+        Drawn(player, Carried(), watcher).Urine.ShouldNotBeNull().Red.ShouldBe(red);
+        Drawn(Player(), Body(), watcher).Urine.ShouldBe((1f, 1f, 1f), "the control");
     }
 
-    /// <summary>A player, alight for the given time or not at all.</summary>
-    private static ScenePlayer Player(float? burningFor) =>
-        new(Burning, 0f, 0f, 0f, Team: 2, Health: 100, PlayerClass: 3)
-        {
-            BurningFor = burningFor,
-        };
+    private static ModelInstance Drawn(ScenePlayer player, SceneProp prop, int? watcher = null)
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        ScenePlayer[] players = watcher is { } team ? [player, Player() with { EntityIndex = 5, Team = team }] : [player];
+        scene.Build(players, [], default(MomentInfo) with { Recorder = watcher is null ? null : 5 });
 
-    /// <summary>A weapon carried by that player.</summary>
-    /// <remarks>
-    /// **`OwnedBy` rather than `AttachedTo`, and the first attempt used the second.** A prop that
-    /// is ATTACHED is bone-merged onto its wearer — `EF_BONEMERGE` takes the owner's bones by name
-    /// — so with no wearer prop in the scene it produces no instance at all and the assertion below
-    /// failed on an empty list rather than on a wrong value. A carried weapon has an origin of its
-    /// own and needs nobody.
-    ///
-    /// The delegate resolves `OwnedBy ?? AttachedTo`, so this exercises the first arm; the second
-    /// is the same lookup and is exercised by the paint path that shares it.
-    /// </remarks>
-    private static SceneProp Hat() =>
-        new(
-            1,
-            "models/weapons/w_models/w_scattergun.mdl",
-            SceneModelKind.Studio,
-            new ScenePose { X = 100f, Y = 0f, Z = 0f, Scale = 1f },
-            OwnedBy: Burning);
+        List<ModelInstance> instances = [];
+        models.Add([prop], _ => Frames());
+        models.Instances([prop], instances);
+        return instances.ShouldHaveSingleItem();
+    }
+
+    private static ScenePlayer Player() => new(Burning, 0f, 0f, 0f, Team: SceneTeams.Red, Health: 100, PlayerClass: 3);
+
+    private static SceneProp Body() => new(Burning, "models/player/soldier.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, Scale = 1f });
+
+    /// <summary>What he owns and is not hung on him: a bone-merged one draws nothing without his body in the scene.</summary>
+    private static SceneProp Carried() =>
+        new(1, "models/weapons/w_models/w_scattergun.mdl", SceneModelKind.Studio, new ScenePose { X = 100f, Scale = 1f }, OwnedBy: Burning);
 
     private static PropModels.ModelFrames Frames() =>
         new(

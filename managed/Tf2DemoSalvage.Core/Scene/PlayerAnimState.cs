@@ -55,6 +55,12 @@ public sealed class PlayerAnimState
     /// <summary>`m_bForceAimYaw`.</summary>
     private bool _forceAimYaw;
 
+    /// <summary>
+    /// `m_bForceAimYaw = true` from outside, as `TurnOffTauntCam_Finish` sets it (`c_tf_player.cpp:5657`): the next aim puts the
+    /// feet under the eyes in one step and clears it (`multiplayer_animstate.cpp:1716-1720`, `:1753-1756`, `:1776`).
+    /// </summary>
+    internal void ForceAimYaw() => _forceAimYaw = true;
+
     /// <summary>`m_flTauntMoveY`.</summary>
     private float _tauntMoveY;
 

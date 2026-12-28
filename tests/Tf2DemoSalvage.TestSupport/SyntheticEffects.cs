@@ -212,7 +212,7 @@ internal static class SyntheticEffects
                 .. players.Tables.Select(table => table.Name switch
                 {
                     "DT_BaseEntity" =>
-                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity"), Int("m_CollisionGroup"), Int("moveparent"), Int("m_nRenderMode")]),
+                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity"), Int("m_CollisionGroup"), Int("moveparent"), Int("m_nRenderMode"), Int(SimulationTime)]),
                     "DT_BaseAnimating" =>
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_nMuzzleFlashParity")]),
                     "DT_BasePlayer" =>
@@ -502,10 +502,12 @@ internal static class SyntheticEffects
 
             byte[] body = decoder.EncodeEntities([changed], change.OnDeletionList ? [change.EntityIndex] : [], isDelta: true, 0, out int bits);
 
+            // A time is stated against the server's tick, which these packets otherwise leave out.
+            INetMessage[] ticked = change.Values.ContainsKey(SimulationTime) ? [new NetTickMessage(change.Tick, 0, 0)] : [];
             later.Add((change.Tick, 0, SyntheticDemo.PacketAfter(
                 serverInfo,
                 change.Tick,
-                new PacketEntitiesMessage(
+                [.. ticked, new PacketEntitiesMessage(
                     MaxEntries: 64,
                     IsDelta: true,
                     DeltaFromTick: from,
@@ -513,7 +515,7 @@ internal static class SyntheticEffects
                     UpdatedEntries: 1,
                     LengthBits: bits,
                     UpdateBaseline: false,
-                    Body: body))));
+                    Body: body)])));
 
             from = change.Tick;
         }
@@ -553,6 +555,24 @@ internal static class SyntheticEffects
             ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(team),
             ["m_lifeState"] = PropertyValue.FromInt(0),
         };
+
+    /// <summary>
+    /// The same for one on his way, whom the client interpolates by the time he says he was there; its packet carries its `net_Tick`.
+    /// </summary>
+    /// <param name="entity">His slot.</param>
+    /// <param name="tick">The packet's tick.</param>
+    /// <param name="x">X.</param>
+    /// <param name="y">Y.</param>
+    /// <param name="z">Z.</param>
+    /// <param name="team">`m_iTeamNum`.</param>
+    /// <returns>His properties.</returns>
+    public static IReadOnlyDictionary<string, PropertyValue> Passing(int entity, int tick, float x, float y, float z, int team) =>
+        new Dictionary<string, PropertyValue>(Standing(x, y, z, team), StringComparer.Ordinal)
+        {
+            [SimulationTime] = PropertyValue.FromInt((tick - EntityState.NetworkBase(tick, entity)) & 0xff),
+        };
+
+    private const string SimulationTime = "m_flSimulationTime";
 
     private static int ClassId(DemoSchema schema, string className) =>
         schema.ServerClasses.First(entry => string.Equals(entry.ClassName, className, StringComparison.Ordinal)).Id;

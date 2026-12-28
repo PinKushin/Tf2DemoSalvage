@@ -269,8 +269,8 @@ public sealed partial class EntityModelSet
             // ever made this test about `.mdl` files was that nothing else had geometry yet.
             // Sprites still have none, and Unknown means the model reference was never resolved.
             // **A path too, because a Studio prop can reach here without one.** A weapon whose model
-            // the wire never carried is named from its item by `WeaponPropModels`, and that lookup
-            // answers null when the game is not installed — which is every CI run. Passing the empty
+            // the wire never carried is named from its item by the host, which cannot when the game
+            // is not installed — which is every CI run. Passing the empty
             // string to `load` throws out of `PakFile.ReadFile`.
             if (!CanDraw(prop) || _byModel.ContainsKey(prop.ModelPath))
             {

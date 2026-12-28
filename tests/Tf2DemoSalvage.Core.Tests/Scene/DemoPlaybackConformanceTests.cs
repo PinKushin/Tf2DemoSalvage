@@ -227,6 +227,70 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
+    /// A frame that lands on a whole tick has read that tick's packet (B954), as `demo_gototick` lands: its `host_tickcount` is a
+    /// whole number. The way there is rounded to the float `host_frametime`, which could leave the host's remainder a hair short
+    /// of the tick, and its packet unread. Twenty rates near each frame rate play to tick 10, jump to 20 and then draw each
+    /// whole tick to 40, as a seek's window does; before the fix 0, 10, 12 and 11 of the twenty fell short (*arithmetic*). So
+    /// 60 is the control that the test does not ask for more than a landing gives.
+    /// </summary>
+    /// <param name="framesPerSecond">The frame rate played at.</param>
+    [TestCase(60)]
+    [TestCase(144)]
+    [TestCase(300)]
+    [TestCase(1000)]
+    public void AdvanceTo_AWholeTickAfterFractionalFrames_HasReadThatTick(int framesPerSecond)
+    {
+        List<string> late = [];
+        for (int rate = 0; rate < 20; rate++)
+        {
+            using DemoPlayback playback = Playback(Demo(2), 0.25);
+            double step = 1d / (framesPerSecond * (1d + (rate / 1000d))) / SceneMath.Tf2TickInterval;
+            playback.AdvanceTo(1d, jumped: false, Drawn).ShouldBeTrue();
+            for (double tick = 1d + step; tick < 10d; tick += step)
+            {
+                playback.AdvanceTo(tick, jumped: false, Drawn).ShouldBeTrue();
+            }
+
+            for (int tick = 20; tick <= 40; tick++)
+            {
+                playback.AdvanceTo(tick, jumped: tick == 20, Drawn).ShouldBeTrue();
+                if (playback.Host.PlaybackTick < tick)
+                {
+                    late.Add($"rate {rate} at {tick}: {playback.Host.PlaybackTick}, drawn {playback.Host.DrawnTick:R}");
+                }
+
+                // The jump's own frame may land past 20, and past 21 at 60 a second, whose frames are longer than a tick.
+                (playback.Host.DrawnTick - tick).ShouldBeInRange(-0.0001, tick < 22 ? 1.2 : 0.0001, "the frame lands where it was asked");
+            }
+        }
+
+        late.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// <see cref="DemoHost.TimeOntoWholeTick"/> moves only a frame that ends within the distance given short of a whole tick, and
+    /// then by less than that distance: a frame that ends farther short, on the tick or past it keeps its own time.
+    /// </summary>
+    /// <param name="offTick">How far past a whole tick the frame ends, in seconds; negative for short of it.</param>
+    /// <param name="moved">Whether its time changes.</param>
+    [TestCase(-0.0000005, true)]
+    [TestCase(-0.00001, false)]
+    [TestCase(0d, false)]
+    [TestCase(0.0000005, false)]
+    public void TimeOntoWholeTick_AFrameNearATick_MovesOnlyOneAHairShort(double offTick, bool moved)
+    {
+        using DemoHost host = Host(Demo(2));
+        double frame = (2 * (double)host.IntervalPerTick) + offTick;
+
+        double time = host.TimeOntoWholeTick(frame, 0.000001);
+        host.RunFrame(time);
+
+        (BitConverter.DoubleToInt64Bits(time) != BitConverter.DoubleToInt64Bits(frame)).ShouldBe(moved);
+        Math.Abs(time - frame).ShouldBeLessThan(0.000001);
+        host.HostTickCount.ShouldBe(offTick < -0.000001 ? 1 : 2);
+    }
+
+    /// <summary>
     /// B931: a played frame is one frame however long it runs. `Host_FilterTime` (engine.dll `0x1801a1920`) caps a playback
     /// frame at a tenth of a second times the timescale, so up to eight tenths at the transport's fastest speed, 8, and the
     /// engine skips only on `demo_gototick`. A jump the same distance ahead replays instead, one tick a frame from the host

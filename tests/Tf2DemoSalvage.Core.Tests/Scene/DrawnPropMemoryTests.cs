@@ -79,7 +79,7 @@ public sealed class DrawnPropMemoryTests
         ClientEntityList list = host.Entities.ShouldNotBeNull();
 
         float drawn = host.PlayersNow().Single().X;
-        list.HoldPaused();
+        list.HoldPaused(host.WholeTickTime);
         float paused = host.PlayersNow().Single().X;
         list.ReleasePaused().ShouldBeTrue();
         float resumed = host.PlayersNow().Single().X;

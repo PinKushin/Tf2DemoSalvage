@@ -18,13 +18,20 @@ namespace Tf2DemoSalvage.Content.Assets;
 public sealed class StudioRemap
 {
     private StudioRemap(
-        IReadOnlyList<StudioBone> bones, int[]? tracks, int[]? boneMap, IReadOnlyList<StudioBone> seeds)
+        IReadOnlyList<StudioBone> skeleton, IReadOnlyList<StudioBone> bones, int[]? tracks, int[]? boneMap, IReadOnlyList<StudioBone> seeds)
     {
+        Skeleton = skeleton;
         Bones = bones;
         Tracks = tracks;
         BoneMap = boneMap;
         Seeds = seeds;
     }
+
+    /// <summary>
+    /// The posed skeleton's own bones, whose parents a bone chain is built through: <c>pStudioHdr-&gt;boneParent</c>
+    /// (<c>bone_setup.cpp:3483</c>). A seed's parent is numbered in the group (B1077).
+    /// </summary>
+    internal IReadOnlyList<StudioBone> Skeleton { get; }
 
     /// <summary>The bones the group's animations are numbered against: each track's rest values and scales.</summary>
     public IReadOnlyList<StudioBone> Bones { get; }
@@ -49,7 +56,7 @@ public sealed class StudioRemap
     {
         ArgumentNullException.ThrowIfNull(skeleton);
 
-        return new StudioRemap(skeleton, null, null, skeleton);
+        return new StudioRemap(skeleton, skeleton, null, null, skeleton);
     }
 
     /// <summary>An included model's animations onto the skeleton that includes it, matched by bone name.</summary>
@@ -75,7 +82,7 @@ public sealed class StudioRemap
             seeds[bone] = boneMap[bone] >= 0 ? group[boneMap[bone]] : skeleton[bone];
         }
 
-        return new StudioRemap(group, StudioBones.Remap(group, skeleton), boneMap, seeds);
+        return new StudioRemap(skeleton, group, StudioBones.Remap(group, skeleton), boneMap, seeds);
     }
 
     /// <summary>A track map given outright, seeded from the group's own bones: the shape the frame-pair reference pins.</summary>
@@ -84,7 +91,7 @@ public sealed class StudioRemap
     /// <returns>The descriptor.</returns>
     /// <remarks>Tests only: production builds every remap by name through <see cref="Onto"/>.</remarks>
     internal static StudioRemap Explicit(IReadOnlyList<StudioBone> bones, int[] tracks) =>
-        new(bones, tracks, null, bones);
+        new(bones, bones, tracks, null, bones);
 
     /// <summary>What a bone a pose does not name holds before it is overlaid: <c>CalcVirtualAnimation</c>'s seed.</summary>
     /// <param name="additive">Whether the animation is <c>STUDIO_DELTA</c>.</param>

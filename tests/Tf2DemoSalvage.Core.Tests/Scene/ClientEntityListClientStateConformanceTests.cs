@@ -60,6 +60,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_knocked", // whether the command being run pushed him, false again as each begins
         "<SwingTrace>k__BackingField", // the host's swing trace, there only while a command runs (B947)
         "_fireballs", // and the fireballs whose think asked for theirs
+        "_nearMisses", // and the projectiles whose think passed him by (B1034)
         "<PredictionTickCount>k__BackingField", // that pass's own clock
         "_fired", // the frame's animation events, forgotten as the next frame begins
         "_brokenGuitars", // the same frame's broken guitars
@@ -77,6 +78,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<TempEntities>k__BackingField",
         "<ClientSounds>k__BackingField",
         "<FlameTrace>k__BackingField",
+        "<AttachmentToWorld>k__BackingField",
         "<ItemTauntCamera>k__BackingField",
         "<CameraTrace>k__BackingField",
         "<PaintedCalcViews>k__BackingField",

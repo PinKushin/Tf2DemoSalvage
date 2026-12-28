@@ -91,6 +91,20 @@ public sealed class RagdollDeathConformanceTests
         }
     }
 
+    /// <summary>`!m_bGoldRagdoll` before the question and `!m_bIceRagdoll` before the draw (`c_tf_player.cpp:813`, `:829`): gold never animates, ice always does.</summary>
+    [TestCase(true, false, 0)]
+    [TestCase(false, true, 200)]
+    public void SequenceFor_ForABackstabTurnedToGoldOrIce_AsksNoDraw(bool gold, bool ice, int animated)
+    {
+        int seen = 0;
+        for (int serial = 0; serial < 200; serial++)
+        {
+            seen += RagdollDeath.SequenceFor(Corpse(damage: 2, serial: serial) with { Gold = gold, Ice = ice }) is null ? 0 : 1;
+        }
+
+        seen.ShouldBe(animated);
+    }
+
     /// <remarks>
     /// **Two of the three taunt exclusions are unreachable, and writing this test wrong is how that
     /// was found.** The coin flip is guarded by

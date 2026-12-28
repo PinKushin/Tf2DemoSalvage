@@ -199,6 +199,9 @@ public sealed class ParentedPropPlacementTests
                 // `RagdollProps` has a corpse to fade; 0 is "not a cloaked corpse", the true answer everywhere else.
                 nameof(SceneProp.CorpseInvisibility),
 
+                // **`CorpseBurningFor` (B1092)**: `m_bBurning` is `DT_TFRagdoll`'s too; null is "no corpse alight".
+                nameof(SceneProp.CorpseBurningFor),
+
                 // **`FaceOf` (B513)**: only a corpse draws another entity's face; null is "its own", true elsewhere.
                 nameof(SceneProp.FaceOf),
 
@@ -254,7 +257,7 @@ public sealed class ParentedPropPlacementTests
                 nameof(SceneProp.GibItem),
 
                 // **`WearerClass`, whose of an item's models that copy draws** (B1041): `RagdollProps`' worn items alone, since a corpse is
-                // on no list of players. Null everywhere else is "ask the player it is attached to", which `WeaponPropModels` does; a player,
+                // on no list of players. Null everywhere else is "ask the player it is attached to", which `WornItemFiles` does; a player,
                 // a viewmodel's three, a shell, a bolt, a shield and the load-set prop are no worn item and are never asked.
                 nameof(SceneProp.WearerClass),
 

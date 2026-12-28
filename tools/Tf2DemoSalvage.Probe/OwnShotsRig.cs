@@ -51,7 +51,7 @@ public sealed class OwnShotsRig
         Collide = IvpMapWorld.CollideOf(map, game, NullLogger.Instance);
         PhysicsLevel = ClientPhysicsLevel.Of(map, Collide, game.Archives.Read, game.Surfaces, conVar: null, NullLogger.Instance) with
         {
-            Corpses = level.Assets is { } assets ? CorpseBodies.Of(game, assets.Geometry) : null,
+            Corpses = level.Assets is { } assets ? CorpseBodies.Of(game, assets.Geometry, () => level.Shots) : null,
         };
         Physics = new ClientPhysics(() => PhysicsLevel);
         _prediction = new OwnPrediction(

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -50,6 +51,30 @@ public sealed class ParticleSpritesTests
             corner.Y.ShouldBeInRange(19f, 21f);
             corner.Z.ShouldBe(30f);
         }
+    }
+
+    /// <remarks>`ALPHA2` (B1040): `Remap Scalar` from a birth at 0 writes a quarter, and the card and the trail are drawn at that.</remarks>
+    [Test]
+    public void Build_AParticleWithASecondAlpha_IsDrawnAtBothTogether()
+    {
+        ParticleStore particles = new();
+        particles.Add(Vector3.Zero, lives: 1f);
+        particles.Fade(0, 0.8f);
+        new RemapScalar().Operate(
+            particles,
+            new ParticleFunction("Remap Scalar", "Remap Scalar", new Dictionary<string, DmxValue>
+            {
+                ["input field"] = new(DmxAttributeType.Whole, 8d),
+                ["output field"] = new(DmxAttributeType.Whole, 16d),
+                ["output minimum"] = new(DmxAttributeType.Real, 0.25d),
+            }),
+            seconds: 0f);
+
+        List<DetailSpriteVertex> corners = [];
+        Build(particles, Vector3.UnitX, Vector3.UnitY, corners);
+
+        corners.Count.ShouldBe(ParticleSprites.CornersPerParticle);
+        corners.ShouldAllBe(static corner => MathF.Abs(corner.Alpha - (51f / 255f)) < 1e-6f);
     }
 
     /// <remarks>`texCoord2` (`spritecard_vsxx.fxc:282-283`), what `$addbasetexture2` adds (B1023): the frame's second image, corner for corner.</remarks>
@@ -194,7 +219,7 @@ public sealed class ParticleSpritesTests
 
         foreach (DetailSpriteVertex corner in corners)
         {
-            corner.Alpha.ShouldBe(0.25f, 0.0001d);
+            corner.Alpha.ShouldBe(64f / 255f, 0.0001d);
         }
     }
 

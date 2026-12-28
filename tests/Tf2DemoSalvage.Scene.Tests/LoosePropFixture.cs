@@ -56,6 +56,12 @@ internal static class LoosePropFixture
     /// <summary>The entity a corpse of <see cref="DemoOfADeath(float, float, SyntheticEffects.Effect[])"/> is, the tick it dies at, and the tick it is gone.</summary>
     public const int Corpse = 40, Death = 250, Gone = 500;
 
+    /// <summary>The dead man of it, who is not the recorder: the recorder's corpse starts with his predicted velocity instead.</summary>
+    private const int Runner = 2;
+
+    /// <summary>How many ticks he runs: past the interpolation and the 0.05 seconds his movement is measured over.</summary>
+    private const int RunsFor = 30;
+
     /// <summary>The same nine seconds, in which a red soldier's corpse is made in the air at the origin.</summary>
     /// <param name="height">How high.</param>
     /// <param name="speed">How fast it goes along x.</param>
@@ -70,21 +76,27 @@ internal static class LoosePropFixture
     public static byte[] DemoOfADeath(float height, float speed, bool gib, params SyntheticEffects.Effect[] effects) => SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
         [
             new SyntheticEffects.Placed(Swinger, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9000f, 0f, Red)),
+            new SyntheticEffects.Placed(Runner, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 9500f, 0f, Red)),
             new SyntheticEffects.Placed(
                 Corpse, SyntheticEffects.RagdollClass,
                 new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
                 {
                     ["m_iClass"] = PropertyValue.FromInt(3),
                     ["m_iTeam"] = PropertyValue.FromInt(Red),
-                    ["m_iPlayerIndex"] = PropertyValue.FromInt(Swinger),
+                    ["m_iPlayerIndex"] = PropertyValue.FromInt(Runner),
                     ["m_vecRagdollOrigin"] = PropertyValue.FromVector(0f, 0f, height),
-                    ["m_vecRagdollVelocity"] = PropertyValue.FromVector(speed, 0f, 0f),
+
+                    // The server's word has the blow in it, here upward, and moves no corpse that is left whole.
+                    ["m_vecRagdollVelocity"] = PropertyValue.FromVector(speed, 0f, gib ? 0f : 900f),
                     ["m_bGib"] = PropertyValue.FromInt(gib ? 1 : 0),
                 },
                 EntersAt: Death),
         ],
         [string.Empty], [],
         [
+            // The dead man ran so fast for his last moments, which is what his corpse goes on with (B1093).
+            .. Enumerable.Range(Death - RunsFor, RunsFor + 1).Select(tick => new SyntheticEffects.Change(
+                tick, Runner, SyntheticEffects.Passing(Runner, tick, speed * SyntheticEffects.Interval * (tick - Death), 9500f, 0f, Red))),
             new SyntheticEffects.Change(Gone, Corpse, new Dictionary<string, PropertyValue>(StringComparer.Ordinal), EntityUpdateType.Delete),
             new SyntheticEffects.Change(600, Swinger, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { ["m_iHealth"] = PropertyValue.FromInt(1) }),
         ],

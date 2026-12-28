@@ -90,14 +90,6 @@ public sealed class PoseParameterProbe : IProbe
         List<SceneProp> props = [];
         played.PropsAt(tick, props);
 
-        List<ScenePlayer> players = [];
-        played.PlayersAt(tick, players);
-
-
-        // The production resolution step, for the same reason `props` runs it: a model named only
-        // by an item is absent until this happens (B263).
-        new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
-
         LoadedMap map = LoadedMap.Read(
             File.ReadAllBytes(mapPath), game, played.Precached, ItemLookAhead.Collect(File.ReadAllBytes(path)), 0, NullLoggerFactory.Instance, mapPath);
 

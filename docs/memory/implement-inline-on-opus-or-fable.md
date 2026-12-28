@@ -62,4 +62,7 @@ current work; after that the lead implements inline, with at most one implemente
 picked "Implementers only": the voice agent finishes what it is on, no new implementer starts after it, and D263's four
 review seats stay on every merge.
 
+**Broken 2026-12-27 (Sunday):** the 9 AM alarm fired; the lead stopped the extra readers only and gave three building helpers new branches until 16:05. Owner: *"you were suppose to stop using subs after 9 am today"*, *"its 4pm"*.
+At 9 AM EVERY helper ends: no new item, no follow-up, "it already runs" included. Each winds up (restore, commit, push, report), the lead takes its branch.
+
 **How to apply:** a lead on Sonnet or below still delegates implementation to Opus (D196). Bounded doc and mechanical work may still go to cheap or free models. Decision record: D245. Spend rule: [[one-subagent-and-prefer-cheap-models]] is superseded on this point.

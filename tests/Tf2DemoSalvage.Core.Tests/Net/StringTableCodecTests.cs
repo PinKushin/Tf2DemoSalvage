@@ -662,8 +662,8 @@ public sealed class StringTableCodecTests
     {
         // Create's twin of the update-side truncation test: one declared entry, zero body
         // bits. The length prefix already advanced the outer reader, so the failure is
-        // reported on the message rather than thrown - and the report says exactly where the
-        // bits ran out.
+        // reported on the message rather than thrown - and the report says what was claimed and
+        // what there was.
         BitWriter writer = new BitWriter().Message(NetMessageType.CreateStringTable);
         writer.String("broken").Write(64, 16);
         writer.Write(1, TableBuilder.BitsFor(64) + 1);  // one entry claimed...
@@ -682,7 +682,7 @@ public sealed class StringTableCodecTests
         // consumer that saw this flag set would blame compression for a truncation.
         message.IsCompressed.ShouldBeFalse();
         message.UndecodedReason.ShouldBe(
-            "entry decode failed: Requested 1 bits at bit offset 0, but only 0 bits remain.");
+            "entry decode failed: string table declares 1 items needing at least 3 bits, but only 0 remain. The stream is corrupt or misaligned.");
     }
 
     [Test]
@@ -703,6 +703,88 @@ public sealed class StringTableCodecTests
         message.IsDecoded.ShouldBeTrue();
         message.Entries[0].Text.ShouldBe("who");
         message.Entries[0].UserData.ShouldBe([(byte)9, (byte)8]);
+    }
+
+    /// <remarks>
+    /// **An entry whose name is not sent is in the history all the same** (B1087): `CNetworkStringTable::ParseUpdate` takes the name an
+    /// existing entry has and appends it like any other (`engine.dll` `0x1801e98c3` to `0x1801e9962`). The update here is one the engine
+    /// writes: new user data for entry 1, then two new names, each begun with an earlier one. Left out, the first new name lost its front,
+    /// as z1800's `eti_park_cap_Engineer.mdl` did, and the second took the wrong one.
+    /// </remarks>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Update_AfterAnEntryWithItsUserDataAlone_BeginsNamesWithTheRightOnes(bool fromTheBlock)
+    {
+        TableBuilder created = new TableBuilder(256).Next("models/a/first.mdl").Next("models/b/second.mdl");
+        TableBuilder updated = new TableBuilder(256)
+            .At(1, null, userData: [7])
+            .Substring(historyIndex: 0, copy: 9, tail: "third.mdl")
+            .Substring(historyIndex: 1, copy: 14, tail: ".phy");
+        NetDecodeState state = StateWithProtocol(24);
+
+        if (fromTheBlock)
+        {
+            // Created empty, and filled by a `dem_stringtables` block, as in a recording begun mid-match.
+            state.AddStringTable("models", 256);
+            state.ReplaceStringTable(new CreateStringTableMessage(
+                "models", 0, [new(0, "models/a/first.mdl", []), new(1, "models/b/second.mdl", [])], IsCompressed: false, UndecodedReason: null));
+        }
+        else
+        {
+            NetMessageReader.Read(Create(created), state).Messages[0].ShouldBeOfType<CreateStringTableMessage>().Entries.Count.ShouldBe(2);
+        }
+
+        BitWriter writer = new BitWriter().Message(NetMessageType.UpdateStringTable);
+        writer.Write(0, 5).Write(1, 1).Write(3, 16).Write((uint)updated.BitCount, 20);
+        AppendBits(writer, updated.Bits(), updated.BitCount);
+
+        UpdateStringTableMessage message = NetMessageReader.Read(writer.Build(), state).Messages[0].ShouldBeOfType<UpdateStringTableMessage>();
+
+        message.Entries.Select(entry => entry.Text).ShouldBe([null, "models/b/third.mdl", "models/b/third.phy"]);
+
+        // And back: the writer keeps the same history, so it leaves out the same fronts.
+        (byte[] body, int bits) = StringTableCodec.WriteEntries(
+            message.Entries, 256, false, 0, StringTableNames.Of(256, [new(0, "models/a/first.mdl", []), new(1, "models/b/second.mdl", [])]));
+
+        bits.ShouldBe(updated.BitCount);
+        body.ShouldBe(updated.Bits());
+    }
+
+    /// <summary>
+    /// `CNetworkStringTable::AddString` (`engine.dll` `0x1801e7ae0`): a name the table has, in whatever case, adds none, and neither does one past its capacity;
+    /// a later entry's name is then the table's at that index. An entry the table has keeps its name whatever is sent.
+    /// </summary>
+    [Test]
+    public void Take_NamesTheTableRefuses_AddNone()
+    {
+        StringTableNames names = new(2);
+
+        new[] { names.Take(0, "a"), names.Take(1, "A"), names.Take(1, "b"), names.Take(1, "sent"), names.Take(2, "c"), names.Take(2, null), names.Take(-1, "d") }
+            .ShouldBe(["a", "A", "b", "b", "c", string.Empty, "d"]);
+    }
+
+    /// <summary>Two names of bytes that are no UTF-8 read alike here and are two to the engine, so neither is refused.</summary>
+    [Test]
+    public void Take_TwoNamesThatOnlyReadAlike_AreBothTaken()
+    {
+        StringTableNames names = new(4);
+        names.Take(0, "\uFFFD.wav");
+        names.Take(1, "\uFFFD.wav");
+        names.Take(2, "after.wav");
+
+        names.Take(2, null).ShouldBe("after.wav");
+    }
+
+    /// <summary>The route the viewer reads a demo by hands a `dem_stringtables` block's names to the state (B1087).</summary>
+    [Test]
+    public void MessagesOf_AStringTablesBlock_GivesTheStateItsNames()
+    {
+        NetDecodeState state = StateWithProtocol(24);
+        state.AddStringTable("models", 256);
+
+        DemoStringTables.MessagesOf(SyntheticDemo.StringTables(0, ("models", [("models/a.mdl", null)])), state).ShouldNotBeNull();
+
+        state.StringTableEntryNames(0).Take(0, null).ShouldBe("models/a.mdl");
     }
 
     [Test]

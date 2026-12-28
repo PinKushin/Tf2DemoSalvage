@@ -50,7 +50,10 @@ public sealed partial class ClientEntityList
         ["start_at_origin", "follow_origin", "start_at_customorigin", "start_at_attachment", "follow_attachment", "follow_rootbone"];
 
     /// <summary>`PATTACH_ABSORIGIN` and `PATTACH_POINT`, each a place short of the type that follows.</summary>
-    private const int AttachAbsOrigin = 0, AttachPoint = 3, AttachPointFollow = 4;
+    private const int AttachAbsOrigin = 0, AttachAbsOriginFollow = 1, AttachPoint = 3, AttachPointFollow = 4;
+
+    /// <summary>`GetAttachTypeFromString` (`particle_parse.cpp:33-61`): −1 for a name it does not know.</summary>
+    private static int AttachTypeOf(string named) => Array.FindIndex(AttachTypes, name => string.Equals(name, named, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>`TF_CLASS_SCOUT`.</summary>
     private const int Scout = 1;
@@ -68,7 +71,7 @@ public sealed partial class ClientEntityList
         }
 
         string system = ModifyEventParticles(entity, tokens[0]);
-        int attach = creates ? Array.FindIndex(AttachTypes, name => string.Equals(name, tokens[1], StringComparison.OrdinalIgnoreCase)) : 0;
+        int attach = creates ? AttachTypeOf(tokens[1]) : 0;
         string? name = tokens.ElementAtOrDefault(creates ? 2 : 1);
 
         if (attach < 0)
@@ -76,7 +79,6 @@ public sealed partial class ClientEntityList
             return;
         }
 
-        // `atoi`, else `LookupAttachment` by name, which refuses the event when the model has none.
         int? attachment = null;
         ViewModelEffect? viewModel = null;
         if (entity.IsViewModel)
@@ -91,12 +93,12 @@ public sealed partial class ClientEntityList
         }
         else if (name is not null)
         {
-            bool numbered = int.TryParse(name, CultureInfo.InvariantCulture, out int number);
-            attachment = numbered ? number : entity.Model?.LookupAttachment?.Invoke(name) ?? 0;
-            if (!numbered && attachment <= 0)
+            if (!FindAttachment(entity, name, out int number))
             {
                 return;
             }
+
+            attachment = number;
         }
 
         if (!creates)
@@ -107,27 +109,7 @@ public sealed partial class ClientEntityList
             return;
         }
 
-        // An attachment nobody has cannot be placed, which stops every effect of the name (`particle_property.cpp:608-617`). A
-        // view model's is its weapon's, asked where the effect is placed.
-        if (attach is AttachPoint or AttachPointFollow &&
-            (name is null || (viewModel is null && !(attachment >= 1 && attachment <= entity.Model?.AttachmentCount))))
-        {
-            // One that stays is not updated after it is made, unless its entity is parented (`:544-547`).
-            Particles.Orphan(entity.Index, system, FrameTick, updates: attach == AttachPointFollow || entity.MoveParent is not null);
-            return;
-        }
-
-        // "unless we're parented to something, in which case we should always update" (`:544-547`).
-        if (attach is AttachAbsOrigin or AttachPoint && entity.MoveParent is not null)
-        {
-            attach++;
-        }
-
-        // `iAttachment = -1` until one is named (`c_baseanimating.cpp:3895`).
-        Particles.Create(
-            entity.Index, system, attach, attachment ?? -1, FrameTick, viewModel,
-            attach == AttachAbsOrigin ? (entity.LocalOrigin, entity.LocalAngles) : default,
-            entity.IsPlayer ? null : BodyOwnerOf(entity)?.Index);
+        CreateOn(entity, system, attach, attachment, keeps: false, viewModel);
     }
 
     /// <summary>`entity-&gt;ParticleProp()-&gt;Create( system, PATTACH_POINT_FOLLOW, attachment )`, which makes none on a model without the attachment.</summary>
@@ -244,6 +226,42 @@ public sealed partial class ClientEntityList
         }
 
         return player.PlayerPose();
+    }
+
+    /// <summary>
+    /// How the dead man moved, which every limb of his corpse starts with (B1093): `GetRagdollInitBoneArrays` poses him at
+    /// `curtime` and 0.05 seconds before (`c_baseanimating.cpp:4775-4782`, `c_tf_player.cpp:891`), and
+    /// `RagdollApplyAnimationAsVelocity` gives each body the difference.
+    /// </summary>
+    /// <param name="index">The player; null for none found.</param>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <returns>Units a second; none for nobody, or one who is dormant, whose corpse poses itself twice where it lies.</returns>
+    /// <remarks>
+    /// **His place is most of what differs between the two poses**: `ForceSetupBonesAtTime` interpolates him again, while his cycle, his
+    /// fading sequences and his render angles are the same in both. `m_vecRagdollVelocity`, which can have the killing blow in it, moves no
+    /// whole corpse. The local player's is his velocity (`C_BasePlayer::ForceSetupBonesAtTimeFakeInterpolation`, `c_baseplayer.cpp:2666-2686`).
+    /// *Not carried*, so no limb has a motion of its own: the pose parameters and the overlay layers, which are interpolated too
+    /// (`c_baseanimating.cpp:889-890`, `c_baseanimatingoverlay.cpp:107`); the local player's cycle, which is set back; foot IK and autoplay sequences,
+    /// which take the time. Nor a move parent's turn, which no player of TF2's is seen to have.
+    /// </remarks>
+    internal (float X, float Y, float Z) MotionOfTheDead(int? index, ClientFrameClock clock)
+    {
+        const float BoneDt = 0.05f;
+        if (Get(index ?? ClientEntity.NoParent) is not { IsDormant: false } player)
+        {
+            return default;
+        }
+
+        if (player.Index == LocalPlayer)
+        {
+            return (player.Velocity[0], player.Velocity[1], player.Velocity[2]);
+        }
+
+        Span<float> now = stackalloc float[3];
+        Span<float> before = stackalloc float[3];
+        player.OriginWatcher.Interpolate(clock.CurTime, clock.Interpolation, now, default, default, extrapolation: null);
+        player.OriginWatcher.Interpolate(clock.CurTime - BoneDt, clock.Interpolation, before, default, default, extrapolation: null);
+        return ((now[0] - before[0]) / BoneDt, (now[1] - before[1]) / BoneDt, (now[2] - before[2]) / BoneDt);
     }
 
     /// <summary>The player an item is on: a weapon's owner, or who a wearable is attached to.</summary>

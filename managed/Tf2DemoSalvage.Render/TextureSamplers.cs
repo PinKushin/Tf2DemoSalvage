@@ -31,6 +31,14 @@ internal sealed unsafe class TextureSamplers : IDisposable
     private const uint NoMip = 0x100;
     private const uint Border = 0x20000000;
 
+    /// <summary>
+    /// A lightmap page's, which is no file's: its min and mag filter are both 1, or both 0 with `mat_filterlightmaps 0` (`materialsystem.dll` `0x180023ee0`,
+    /// `0x180027e40`), the same two a `NOMIP` and a `POINTSAMPLE` texture get (B1084). *Interpolated*: the clamp, as no read goes past a page's edge.
+    /// </summary>
+    /// <param name="filtered">`mat_filterlightmaps`.</param>
+    /// <returns>The flags of a texture sampled like it.</returns>
+    public static uint OfLightmap(bool filtered) => ClampS | ClampT | (filtered ? NoMip : PointSample);
+
     /// <summary>The bits that choose a sampler.</summary>
     private const uint Choosing = ClampS | ClampT | PointSample | NoMip | Border;
 

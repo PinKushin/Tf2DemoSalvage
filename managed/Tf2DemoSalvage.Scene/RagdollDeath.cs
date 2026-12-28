@@ -69,15 +69,16 @@ public static class RagdollDeath
             _ => null,
         };
 
-        if (wanted is null)
+        // `if ( pPlayer && !m_bGoldRagdoll )` (`c_tf_player.cpp:813`): one turned to gold is never asked.
+        if (wanted is null || corpse.Gold)
         {
             return null;
         }
 
-        // Gate 2 — the coin flip, which the three TAUNT kills are excluded from. A barbarian swing
+        // Gate 2 — the coin flip, which the three TAUNT kills are excluded from, and one turned to ice (`:829`). A barbarian swing
         // is eligible AND excluded, so it animates every time; that pairing is easy to miss because
         // the two lists are in different functions.
-        if (corpse.DamageCustom is not (BarbarianSwing or GuitarSmash or GuitarRiff) &&
+        if (!corpse.Ice && corpse.DamageCustom is not (BarbarianSwing or GuitarSmash or GuitarRiff) &&
             Draw(corpse) > 0.25f)
         {
             return null;

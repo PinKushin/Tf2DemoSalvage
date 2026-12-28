@@ -112,9 +112,9 @@ public static class BspWorldLights
     /// <param name="file">The whole map file.</param>
     /// <returns>The lights, in file order; empty when the map carries none.</returns>
     /// <exception cref="InvalidDataException">The header or the lump is malformed.</exception>
-    public static IReadOnlyList<BspWorldLight> Read(ReadOnlyMemory<byte> file) => Read(file, BspHdr.Enabled);
+    public static IReadOnlyList<BspWorldLight> Read(ReadOnlyMemory<byte> file) => Read(file, BspHdr.On(file.Span));
 
-    /// <summary><see cref="Read(ReadOnlyMemory{byte})"/> with HDR on or off stated — `mat_hdr_level` at least 2, or not (B537).</summary>
+    /// <summary><see cref="Read(ReadOnlyMemory{byte})"/> with HDR on or off stated (B537).</summary>
     /// <param name="file">The whole map file.</param>
     /// <param name="hdrEnabled">Whether the HDR type is not `HDR_TYPE_NONE`.</param>
     /// <returns>The lights, in file order; empty when the map carries none.</returns>

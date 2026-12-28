@@ -422,13 +422,13 @@ public sealed class RadiusScale : IParticleOperator
 /// `rocketjump_smoke`'s born-0-to-2-seconds is a radius falling from 11 to 5 along the trail.
 ///
 /// **Only the attributes the store holds are mapped**: input from lifetime, radius, rotation, alpha, creation time
-/// and trail length; output to radius, rotation, alpha and trail length. Anything else — `ALPHA2`, which
-/// `rocketjump_smoke` writes and whose reader is the closed renderer — is left alone rather than guessed at.
+/// and trail length; output to radius, rotation, alpha, trail length and `ALPHA2`, which `rocketjump_smoke` writes (B1040). Anything else is
+/// left alone rather than guessed at.
 /// </remarks>
 public sealed class RemapScalar : IParticleOperator
 {
     /// <summary>The attributes this reads and writes, by Valve's number (`particles.h:63`).</summary>
-    private const int LifeDuration = 1, Radius = 3, Rotation = 4, RotationSpeed = 5, Alpha = 7, CreationTime = 8, SequenceNumber = 9, TrailLength = 10, Yaw = 12;
+    private const int LifeDuration = 1, Radius = 3, Rotation = 4, RotationSpeed = 5, Alpha = 7, CreationTime = 8, SequenceNumber = 9, TrailLength = 10, Yaw = 12, SecondAlpha = 16;
 
     /// <summary>`ALPHA` and `ALPHA2` — the output fields whose bounds are clamped to [0, 1].</summary>
     private const int ClampedOutputs = 0x10080;
@@ -503,6 +503,7 @@ public sealed class RemapScalar : IParticleOperator
         SequenceNumber => particles.Sequence,
         TrailLength => particles.TrailLength,
         Yaw => particles.Yaw,
+        SecondAlpha => particles.SecondAlpha,
         _ => null,
     };
 
@@ -513,6 +514,7 @@ public sealed class RemapScalar : IParticleOperator
         Radius => particles.RadiusAtBirth,
         RotationSpeed => particles.RotationSpeedAtBirth,
         Alpha => particles.AlphaAtBirth,
+        SecondAlpha => particles.SecondAlphaAtBirth,
         TrailLength => particles.TrailLengthAtBirth,
         _ => null,
     };
@@ -971,6 +973,7 @@ public sealed class OscillateScalar : IParticleOperator
             8 => particles.Born,
             10 => particles.TrailLength,
             12 => particles.Yaw,
+            16 => particles.SecondAlpha,
             _ => null,
         };
 
