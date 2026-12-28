@@ -124,7 +124,7 @@ public sealed class BurnClockTests
     {
         clocks[at].ShouldNotBeNull($"the clock at snapshot {at} should be running");
 
-        // The frame that reads a packet ends at its `net_Tick`, which is what the clock starts at.
+        // It starts at the `curtime` of the frame that finds the condition, whose own picture reads it.
         return clocks[at]!.Value;
     }
 

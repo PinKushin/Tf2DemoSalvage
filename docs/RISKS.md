@@ -51480,21 +51480,23 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 ## B1093 — a corpse may fly off faster than TF2's (2026-12-27) — OPEN
 
 *Seen* once, beside TF2's film for B1092: `tf2-2026-pub-pov-clean` tick 21417, a RED Soldier backstabbed in the air. His body is in TF2's picture for some 25 ticks and has left ours after 8, upward. *Measured* in ours: force (−17770, −7454, 14306), velocity
-(−162, 117, 204), force bone 0; the root bone moves 7 to 10 units a tick, about 480 a second up and as much along x. *Not established*: where TF2's body is in the world, so whether it is slower or goes another way, and whether its bones start with other speeds.
-To find out: the body's place in TF2's pictures against the camera of each tick, then the push (`RagdollCreate`, `ragdoll_shared.cpp`) and the starting speeds from the player's last bones.
+(−162, 117, 204), force bone 0; the root bone moves 7 to 10 units a tick, about 480 a second up and as much along x. *Measured* in TF2's, by the pelvis's place in its pictures against the recorded view: sideways as ours (−506, −16 against −522, −7), and upward some 40 a second where ours has 471: it stays at 135 and falls to 112 in 19 ticks.
+*Read*: TF2 starts each limb with the speed the player's own bones had, from two poses 0.05 seconds apart (`GetRagdollInitBoneArrays`, `c_baseanimating.cpp:4775`, `C_TFRagdoll::CreateTFRagdoll`, `c_tf_player.cpp:879-915`); `m_vecRagdollVelocity` is for the local player and one who is dormant. Ours gives every body
+the networked velocity, which `IvpRagdollWorld` says of itself. So every corpse starts with other speeds than TF2's.
 
 ## B1092 — a burning player's body did not glow, nor did a yellow one, and a corpse that died alight had no flames (2026-12-27) — FIXED (branch `fix/b1092-burning-body`)
 
 *Found* while reviewing B1008's hats. Four faults, each hiding the next:
 1. `CProxyBurnLevel` asks the entity drawn (`c_tf_player.cpp:1825-1894`): a player or a `C_TFRagdoll`, and no hat, weapon or view model. Ours asked the owner alone, so it was 0 on the body itself and the player's on what he wore. B336 had it that way round and
-   its test asserted it. `CProxyUrineLevel` does ask the owner too (`:1931-1938`), and was missing the body the same way. It now also takes a disguised spy's disguise team for the other side (`:1946-1953`), which B336 had left.
-2. The burn was stamped by the demo's own ticks and read by the server's (`DemoHost.StampPlayer`, `CurTime`), so in every recording begun after its server started it was as old as the server and burnt out: *measured* with `conditions` on `tf2-2026-pub-pov-clean`,
-   53.2 to 61.8 seconds, and −0.1 to 8.6 now. So nothing glowed at all. The fixture's server and recording began together; it now has a server 53 seconds old. The revolver's cylinder and the sprites' ramps are stamped and read by one clock, the demo's.
+   its test asserted it. `CProxyUrineLevel` does ask the owner too (`:1931-1938`), and was missing the body the same way. It now also takes a disguised spy's disguise team for everybody but his team and himself, SourceTV's watcher included (`:1946-1953`), which B336 had left.
+2. The burn was stamped by the demo's own ticks and read by the client's clock (`DemoHost.StampPlayer`, `CurTime`), so in every recording begun after its server started it was as old as the server and burnt out: *measured* with `conditions` on `tf2-2026-pub-pov-clean`,
+   53.2 to 61.8 seconds. So nothing glowed at all. It is stamped now where `OnAddBurning` runs, in the frame's own data changes (`cdll_client_int.cpp:2194`, `ConditionParticles.DataChanged`), by that frame's curtime; stamped by the packet's tick first, it could be 0.14 seconds old
+   before it began, which three reviews saw. The fixture's server and recording began together; it now has a server 53 seconds old and three ticks ahead of its client. The grenade launcher's chamber and the sprites' ramps are stamped and read by one clock, the demo's.
 3. A corpse that died alight glows from its own clock (`:928-930`).
 4. And it is made with `burningplayer_corpse`, one frozen with `xms_icicle_impact_dryice`, one shocked with `electrocuted_red` or `_blue` (`:735-740`, `:928-940`), all on the ragdoll's origin, which nothing here created. `BurstEffects.AddCorpseEffects`, beside the decapitation's blood.
 
 **Beside TF2's film** (*measured*, `-vulkan`, tick 21414 on, a RED Soldier alight and then dead): the body has the same bright overlay, fading in again on the corpse, and the flames he leaves hang in the same place. The corpse's own flames are small (radius 1.5) and were seen on ours close up; on
-TF2's they could not be told from his. *Not seen beside TF2*: jarate, ice, electrocution; no demo here has them. *Not carried*: `drg_fiery_death` and the dissolve (`m_bBecomeAsh`), the two sounds; one that plays a death animation has its effect at its middle and not at its feet.
+TF2's they could not be told from his. *Not seen beside TF2*: jarate, ice, electrocution; no demo here has them. *Not carried*: `drg_fiery_death` and the dissolve (`m_bBecomeAsh`), the two sounds; `cl_burninggibs`; a player's jarate on the extra models an item of his carries.
 **Tests**: `BurnSceneWiringTests`, `BurnClockTests`, `Fill_ACorpse_HasBurnedSinceItsDeathIfItDiedAlight`, `StepOver_ACorpseThatDiedAlightAndShocked_BurnsWhereItsBodyIs`, `MadeWith_ByItsFlagsAndTeam_IsTheEnginesList`.
 
 ## B1091 — a Caber that has gone off, a broken bottle and a bitten Sandvich were whole in the player's own hands (2026-12-27) — FIXED (branch `fix/b1091-caber-in-hand`)

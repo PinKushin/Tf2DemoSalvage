@@ -505,12 +505,13 @@ internal static class SyntheticPlayer
                 SyntheticDemo.DefaultProtocol,
                 tick,
 
-                // The server ran before it was recorded, as every real one had: the demo's ticks are not its (B1092).
-                new NetTickMessage(ConditionsServerStart + tick, 0, 0),
+                // The server ran before it was recorded, as every real one had, and is a little ahead of its client after the first
+                // packet: neither the demo's ticks nor the client's clock are its own (B1092).
+                new NetTickMessage(ServerTickOf(index), 0, 0),
                 new PacketEntitiesMessage(
                     MaxEntries: 64,
                     IsDelta: index > 0,
-                    DeltaFromTick: index > 0 ? ConditionsServerStart + states[index - 1].Tick : null,
+                    DeltaFromTick: index > 0 ? ServerTickOf(index - 1) : null,
                     BaselineIndex: false,
                     UpdatedEntries: 1,
                     LengthBits: bits,
@@ -525,6 +526,8 @@ internal static class SyntheticPlayer
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+
+        int ServerTickOf(int state) => ConditionsServerStart + states[state].Tick + (state > 0 ? 3 : 0);
     }
 
     /// <summary>
@@ -1373,7 +1376,7 @@ internal static class SyntheticPlayer
     /// <param name="wasDisguised">
     /// Whether each corpse says <c>m_bWasDisguised</c>, and the second hat is the disguise's; both in the schema only when set.
     /// </param>
-    /// <param name="corpseFlags">More of `DT_TFRagdoll`'s flags, each in the schema and set on each corpse (B1093).</param>
+    /// <param name="corpseFlags">More of `DT_TFRagdoll`'s flags, each in the schema and set on each corpse (B1092).</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the

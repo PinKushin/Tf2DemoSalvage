@@ -732,7 +732,8 @@ public sealed class MomentScene : IGameSystemPerFrame
 
         // **And the jarate tint** (B336, B1092). `CProxyUrineLevel` does ask the owner: the player is the entity drawn, or
         // `pEntity->GetOwnerEntity()` (`c_tf_player.cpp:1931-1938`).
-        _models.UrineTint = prop => UrineTintOf(prop.OwnedBy ?? prop.AttachedTo ?? prop.EntityIndex, players);
+        int? watching = info.Recorder;
+        _models.UrineTint = prop => UrineTintOf(prop.OwnedBy ?? prop.AttachedTo ?? prop.EntityIndex, players, watching);
 
         // **The crit, hype and buff tint** (B903). `CProxyModelGlowColor` binds only through `IHasOwner` — a TF weapon, a
         // view model or their attachment models (`tf_weaponbase.h:266`, `baseviewmodel_shared.h:31`, `econ_entity.h:229`) —
@@ -1868,9 +1869,8 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// </remarks>
     private static float BurnLevelOf(SceneProp prop, IReadOnlyList<ScenePlayer> players)
     {
-        bool worn = prop.OwnedBy is not null || prop.AttachedTo is not null;
-        float? since = prop.CorpseBurningFor ?? (worn ? null : PlayerOf(prop.EntityIndex, players)?.BurningFor);
-        return since is { } burning ? MaterialProxies.BurnLevel(burning) : 0f;
+        // No other thing has a player's index: what he wears and holds, the view model and the corpses have their own.
+        return (prop.CorpseBurningFor ?? PlayerOf(prop.EntityIndex, players)?.BurningFor) is { } since ? MaterialProxies.BurnLevel(since) : 0f;
     }
 
     /// <summary>Each prop's `ValidateModelIndex` with the drawn frame's flags (B873 review 6, item 2), in place.</summary>
@@ -2070,21 +2070,23 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>
     /// <param name="players">This moment's players.</param>
+    /// <param name="recorder">The local player, or null for a SourceTV recording.</param>
     /// <returns><c>CProxyUrineLevel</c>'s value, white where nobody is jarate'd.</returns>
     /// <remarks>
     /// The team is the one the VIEWER sees: a disguised spy's disguise, to the other side (`c_tf_player.cpp:1946-1953`), and RED's color for
     /// RED alone.
     /// </remarks>
     private static (float Red, float Green, float Blue) UrineTintOf(
-        int? entity, IReadOnlyList<ScenePlayer> players)
+        int? entity, IReadOnlyList<ScenePlayer> players, int? recorder)
     {
-        if (PlayerOf(entity, players) is not { } player)
+        if (PlayerOf(entity, players) is not { } player || !player.Conditions.Has(PlayerConditions.Urine))
         {
             return (1f, 1f, 1f);
         }
 
-        int? seen = player.IsEnemy && player.Conditions.Has(PlayerConditions.Disguised) ? player.DisguiseTeam : player.Team;
-        return MaterialProxies.YellowLevel(player.Conditions.Has(PlayerConditions.Urine), isBlue: seen != SceneTeams.Red);
+        // `!IsLocalPlayer() && iVisibleTeam != GetLocalPlayerTeam()`: a SourceTV watcher is on no team, so he is shown the disguise.
+        bool fooled = player.Conditions.Has(PlayerConditions.Disguised) && player.EntityIndex != recorder && player.Team != TeamOf(recorder, players);
+        return MaterialProxies.YellowLevel(urine: true, isBlue: (fooled ? player.DisguiseTeam : player.Team) != SceneTeams.Red);
     }
 
     /// <summary>The player in an entity slot among this moment's players, or null.</summary>

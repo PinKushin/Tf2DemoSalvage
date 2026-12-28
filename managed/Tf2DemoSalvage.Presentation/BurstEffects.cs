@@ -164,7 +164,7 @@ public sealed class BurstEffects
     /// <summary>A decapitated corpse's `blood_decap` keys sit above the overheals', one per corpse.</summary>
     private const long DecapitationKeys = 10L << 32;
 
-    /// <summary>A corpse's flames, cold and shocks sit above what the client created itself, up to four a corpse (B1093).</summary>
+    /// <summary>A corpse's flames, cold and shocks sit above what the client created itself, up to four a corpse (B1092).</summary>
     private const long CorpseKeys = 14L << 32;
 
     /// <summary>The decapitation's spurt (`c_tf_player.cpp:1256`).</summary>
@@ -1273,7 +1273,7 @@ public sealed class BurstEffects
         }
     }
 
-    /// <summary>What a corpse is made with: its flames, its cold, its shocks (B1093) and a decapitated one's spurt (B762).</summary>
+    /// <summary>What a corpse is made with: its flames, its cold, its shocks (B1092) and a decapitated one's spurt (B762).</summary>
     /// <remarks>
     /// <code>
     /// // C_TFRagdoll::CreateTFRagdoll, c_tf_player.cpp:735-740, :928-940
@@ -1285,13 +1285,12 @@ public sealed class BurstEffects
     ///                          if ( bBlood ) ParticleProp()->Create( "blood_decap", PATTACH_POINT_FOLLOW, "head" ); }
     /// </code>
     /// The ragdoll owns each, so the spurt follows the `head` attachment of the drawn body, which a decapitated corpse answers with
-    /// the head left on (`GetAttachment`, `:1321-1333`), and it is offered while the body is posed. **The others follow a body that falls**:
-    /// `C_BaseAnimating::VPhysicsUpdate` keeps the entity's origin on the ragdoll's first body, unturned, which is its root bone. A finished one is not
+    /// the head left on (`GetAttachment`, `:1321-1333`), and it is offered while the body is posed. **The others follow the entity's origin**, which goes with a body
+    /// that falls (<see cref="Fallen"/>). A finished one is not
     /// offered while playing, as an owned dispatch is not (finding 86). **The corpses are the client's.** The effects
     /// are listed as the list grows, so a frame walks only them; a list replaced or shorter is listed again.
     /// *Interpolated:* `UseSillyGibs` is false (no `-sillygibs`, an ordinary client's violence, and no Pyrovision, which is
-    /// not built), and the corpse's own team stands for its found player's. One that plays a death animation has its effect at its middle and not
-    /// at its feet until it falls.
+    /// not built), and the corpse's own team stands for its found player's.
     /// </remarks>
     private void AddCorpseEffects(
         DemoHost? host, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
@@ -1329,7 +1328,13 @@ public sealed class BurstEffects
                 continue;
             }
 
+            // Past the corpses' own range nothing is drawn, and the index is the arms' (`RagdollProps.Fill`).
             int body = RagdollProps.FirstCorpseEntityIndex + index;
+            if (body >= ViewmodelScene.ArmsEntityIndex)
+            {
+                break;
+            }
+
             if (system == DecapitationBlood)
             {
                 if (_models.AttachmentPoint(body, "head") is { } head)
@@ -1337,16 +1342,23 @@ public sealed class BurstEffects
                     _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick));
                 }
             }
-            else if (_models.RootBone(body) is { } root)
+            else if ((Animates(host, body) ? _models.AbsOrigin(body) : Fallen(body)) is { } at)
             {
-                _burstsNow.Add(new ParticleBurst(key, definition, ParticleControlPoint.Facing(root.At, 0f), corpse.FirstTick)
+                _burstsNow.Add(new ParticleBurst(key, definition, at, corpse.FirstTick)
                 {
-                    // The boxes are on the fallen bones, and the prop's own pose is where he died: they were posed with this point.
-                    Model = () => _models.PosedHitboxes(body) is { } posed ? (posed.Boxes, root.At) : null,
+                    // The boxes are on the bones, and the prop's own pose is where he died: they were posed with this point.
+                    Model = () => _models.PosedHitboxes(body) is { } posed ? (posed.Boxes, at.At) : null,
                 });
             }
         }
     }
+
+    /// <summary>Whether a corpse still plays its death animation, an entity standing at its origin and no ragdoll.</summary>
+    private static bool Animates(DemoHost? host, int body) =>
+        ClientPhysics.Of(host)?.Corpses.Bodies.TryGetValue(body, out CorpseBody? made) == true && made.Ragdoll is null;
+
+    /// <summary>`GetRagdollOrigin()` and no angles, which `RagdollMoved` puts the entity at (`c_baseanimating.cpp:4608-4609`).</summary>
+    private ParticleControlPoint? Fallen(int body) => _models.RootBone(body) is { } root ? ParticleControlPoint.Facing(root.At, 0f) : null;
 
     /// <summary>The effects `CreateTFRagdoll` makes on a corpse, in its order; none on one in pieces, which it never makes.</summary>
     /// <param name="corpse">The corpse.</param>

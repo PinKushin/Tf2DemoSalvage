@@ -2013,17 +2013,13 @@ public sealed partial class DemoHost : IDisposable
     }
 
     /// <summary>
-    /// What a player's client keeps from an update he received (D283 group G): `SyncConditions`' burn clock and, for the local
+    /// What a player's client keeps from an update he received (D283 group G): for the local
     /// player, the screen overlay (`tf_player_shared.cpp:7295-7306`, `:6884`; <see cref="ScreenOverlay"/>), and
     /// `OnDataChanged`'s overhead icons, or `SetDormant`'s on a PVS exit (B765).
     /// </summary>
     private void StampPlayer(ClientEntity player, EntityState state, bool left, int tick)
     {
         PlayerConditions conditions = state.Conditions();
-
-        // `gpGlobals->curtime` in a packet's read is its `net_Tick` (B920), and `CurTime` is what the burn is read by: not the demo's own ticks,
-        // which begin with the recording and not with the server (B1092).
-        player.BurnStartSeconds = conditions.Has(PlayerConditions.Burning) ? player.BurnStartSeconds ?? LastTimeStamp : null;
 
         player.OverheadInputs = ClientReads.HostOverheadInputs(state, _table!, _playerSlot, ConVars, Entities?.ClientConVars);
         player.Overhead ??= new OverheadEffects();
