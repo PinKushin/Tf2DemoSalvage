@@ -25,7 +25,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// - `props` grouped by model path, so every weapon whose model comes from the ITEM — 47 of them at
 ///   one tick, all with an empty path — collapsed into a single line labelled `CTFWearable`. The
 ///   medigun was in that group and the report said it was not.
-/// - `instance` never runs `WeaponPropModels.Resolve`, so a weapon named only by its item cannot
+/// - `instance` did not name a weapon's model from its item then, so a weapon named only by its item could not
 ///   appear in it at all. Its "zero mediguns" was a fact about the probe.
 /// - `weapon-models` walks with a stride and reports DISTINCT (class, item, owner class), so it
 ///   says a medigun resolves somewhere without saying whether this player has one now.
@@ -36,7 +36,7 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// question it answers is the one that gets asked: this player, right now, holds what — and if the
 /// screen disagrees, which rule dropped it.
 ///
-/// **It runs the production filters in the production order** — `WeaponPropModels.Resolve`, then
+/// **It runs the production filters in the production order** —
 /// `WeaponVisibility` (`C_BaseCombatWeapon::ShouldDraw`), then `DisguiseVisibility`
 /// (`CTFWearable::ShouldDraw` / `CTFWeaponBase::ShouldDraw`) — and names the one that removed each
 /// prop. A probe that reimplemented those would agree with itself rather than with the viewer.
@@ -116,8 +116,6 @@ public sealed class CarriedProbe : IProbe
                 IntervalPerTick: played.IntervalPerTick,
                 ViewmodelFieldOfView: 54f) { Recorder = played.RecorderEntityIndex });
         HashSet<int> sceneDraws = [.. scene.Drawn.Select(prop => prop.EntityIndex)];
-
-        new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
 
         // Each filter's SURVIVORS, so a prop's absence can be attributed to the rule that removed
         // it rather than reported as a bare absence.

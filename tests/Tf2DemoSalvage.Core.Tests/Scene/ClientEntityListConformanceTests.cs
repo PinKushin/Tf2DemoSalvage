@@ -202,8 +202,8 @@ public sealed class ClientEntityListConformanceTests
         entity.Angles[1] = 7f;
         entity.NetworkAngles[1] = 90f;
 
-        list.HoldPaused();
-        list.HoldPaused();
+        list.HoldPaused(2f);
+        list.HoldPaused(2f);
         (float X, float Yaw) paused = (entity.Origin[0], entity.Angles[1]);
         list.ReleasePaused();
 

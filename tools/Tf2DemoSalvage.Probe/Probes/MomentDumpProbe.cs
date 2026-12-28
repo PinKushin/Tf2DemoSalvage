@@ -74,7 +74,13 @@ public sealed class MomentDumpProbe : IProbe
         {
             if (entity.Scene is { IsPlayingBack: true } scene && scene.Actors.Any(wanted.Contains))
             {
-                output.WriteLine($"scene {entity.Index} at {scene.Time:0.###} s, actors [{string.Join(", ", scene.Actors)}]");
+                output.WriteLine(
+                    $"scene {entity.Index} '{scene.FileName}' at {scene.Time:0.###} s of {scene.Plan?.Events.Count.ToString(CultureInfo.InvariantCulture) ?? "no file's"} events, "
+                    + $"actors [{string.Join(", ", scene.Actors)}]");
+                foreach (SceneChoreoEvent staged in scene.Plan?.Events ?? [])
+                {
+                    output.WriteLine($"  {staged}");
+                }
             }
         }
 

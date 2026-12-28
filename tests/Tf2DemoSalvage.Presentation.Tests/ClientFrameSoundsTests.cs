@@ -500,6 +500,25 @@ public sealed class ClientFrameSoundsTests
         (made.Name, made.EntityIndex, made.Channel, made.IsStop, made.Order.Phase).ShouldBe(("Test.Reload.wav", weapon, 4, stops, ClientSoundPhase.Prediction));
     }
 
+    /// <summary>
+    /// What comes out of a near miss (B1034): `EmitSound( localFilter, pLocalPlayer->entindex(), params )` (`cdll_util.cpp:1367-1375`) from the projectile's
+    /// `ClientThink`, so the script's wave, from him, among `SimulateEntities`' sounds.
+    /// </summary>
+    [Test]
+    public void Frame_AProjectileThatJustMissesHim_IsHeardFromHimInTheThink()
+    {
+        using DemoHost host = Host(Walking(waterLevel: 0, recorder: true), StudioEvent.FootstepId);
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        int before = Made(host).Count;
+
+        list.AddOwnSound(new OwnSound(Player, string.Empty, "Test.Reload") { FromWeapon = true, Phase = ClientSoundPhase.Simulate });
+        list.ClientSounds.ShouldNotBeNull().Frame(host);
+
+        SceneSound made = Made(host).Skip(before).ShouldHaveSingleItem();
+        (made.Name, made.EntityIndex, made.Order.Phase).ShouldBe(("Test.Reload.wav", Player, ClientSoundPhase.Simulate));
+    }
+
     /// <summary>`if ( !IsLocalPlayer() ) EmitSound( options )` (`c_tf_player.cpp:9194-9200`).</summary>
     [TestCase(true)]
     [TestCase(false)]

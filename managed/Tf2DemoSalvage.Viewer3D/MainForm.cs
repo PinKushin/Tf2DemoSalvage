@@ -164,6 +164,12 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
     /// </remarks>
     public const string ViewMenuName = "View menu";
 
+    /// <summary>What the log says when Windows starts a loop of its own (a drag, the window's menu, a file dialog).</summary>
+    public const string OwnLoopBegan = "Windows began a loop of its own, in which a timer draws the frames";
+
+    /// <summary>What the log says when such a loop has ended.</summary>
+    public const string OwnLoopEnded = "Windows ended a loop of its own";
+
     /// <summary>Accessible name of the full screen item.</summary>
     public const string FullScreenItemName = "Full screen";
 
@@ -539,7 +545,8 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
             {
                 _session.Idle(this, oneFrame: true);
             }
-        });
+        },
+        (began, running) => _renderLog.LogInformation("{Message}, {Running} running", began ? OwnLoopBegan : OwnLoopEnded, running));
 
         // **What a load fills is composed by its owner** (D214): the model set, the sound cache, soundscape and
         // presenter, the moment scene and presenter, the frame presenter, the level's systems and the demo's — in the

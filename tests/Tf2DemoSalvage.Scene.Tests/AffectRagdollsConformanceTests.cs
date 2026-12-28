@@ -287,9 +287,11 @@ public sealed class AffectRagdollsConformanceTests
     /// <summary>
     /// A piece of one is a `C_PhysPropClientside`: a shot past it pushes it by 4000 along its line, and it answers with an "Impact" of its own
     /// (`physpropclientside.cpp:567-595`), which is nobody's team and so marks, sounds and throws up what its surface does. The wall's has none of that.
+    /// A hat that fell off is a `C_EconWearableGib`, pushed as far and with no "Impact" of its own (`econ_wearable.cpp:745-783`, B1008).
     /// </summary>
-    [Test]
-    public void Impact_PastAPieceOfOne_PushesItAndMarksIt()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Impact_PastAPieceOfOneOrAHat_PushesItAndMarksThePieceAlone(bool hat)
     {
         ShotImpact[] impacts = [];
         int piece = -1;
@@ -300,6 +302,7 @@ public sealed class AffectRagdollsConformanceTests
             {
                 CorpseBody body = ClientPhysics.Of(now)!.Corpses.Bodies.Values.First();
                 body.Gib.ShouldBeTrue("the control");
+                body.Prop = hat ? body.Prop! with { ClassName = RagdollProps.WearableGibClassName } : body.Prop;
                 piece = body.Entity;
                 pushed = Places(body)[0];
                 impacts = Shoot(now, pushed);
@@ -313,6 +316,13 @@ public sealed class AffectRagdollsConformanceTests
 
         // 4000 over its ten kilograms, less what the floor it lay on takes, for the second step: a push is staged for the first.
         pushed.X.ShouldBeInRange(200f * SyntheticEffects.Interval, 800f * SyntheticEffects.Interval);
+        impacts[^1].MetRagdoll.ShouldBeTrue("the wall's");
+        if (hat)
+        {
+            impacts.ShouldHaveSingleItem().Solid.ShouldBeNull();
+            return;
+        }
+
         impacts.Length.ShouldBe(2);
         impacts[0].Solid.ShouldNotBeNull().Entity.ShouldBe(piece);
         impacts[0].Solid!.Value.Takes(impacts[0]).ShouldBeTrue("it is marked and heard");

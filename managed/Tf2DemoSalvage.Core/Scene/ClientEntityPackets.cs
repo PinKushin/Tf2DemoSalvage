@@ -228,6 +228,7 @@ public sealed class ClientEntityPackets(
                     ? new ClientFlameManager(clock.CurTime)
                     : null;
 
+                entity.Building = SceneBuilding.IsBuilding(state.ClassName) ? new ClientBuilding() : null;
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -416,7 +417,13 @@ public sealed class ClientEntityPackets(
         int? parent = state.MoveParent();
         entity.NetworkMoveParent = parent is null || parent == EntityState.NoHandle ? ClientEntity.NoParent : parent.Value;
         entity.ResolvedMoveParent = table.Resolve(parent);
-        entity.ParentAttachment = state.ParentAttachment() ?? 0;
+        int attachment = state.ParentAttachment() ?? 0;
+        if (attachment != entity.ParentAttachment)
+        {
+            entity.ParentAttachment = attachment;
+            entity.AttachmentFrame = null;
+        }
+
         if (ProjectileKinds.VelocityTable(entity.Projectile) is { } velocityTable &&
             state.Vector($"{velocityTable}.m_vInitialVelocity") is { } velocity)
         {
@@ -497,6 +504,16 @@ public sealed class ClientEntityPackets(
         if (entity.Projectile != ProjectileKind.None)
         {
             ReceiveProjectile(entity, state, table);
+        }
+
+        if (entity.Building is { } building)
+        {
+            building.Sent = new BuildingSent(
+                state.Integer("DT_BaseObject.m_iHealth") ?? 0,
+                state.Integer("DT_BaseObject.m_iMaxHealth") ?? 0,
+                state.Integer("DT_BaseObject.m_iUpgradeLevel") ?? 0,
+                state.Integer("DT_BaseObject.m_bBuilding") is > 0,
+                state.Integer("DT_BaseObject.m_bCarryDeploy") is > 0);
         }
 
         if (string.Equals(state.ClassName, SceneBuilding.SentrygunClass, StringComparison.Ordinal))

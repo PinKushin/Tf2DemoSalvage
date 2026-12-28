@@ -385,9 +385,8 @@ public static class DemoModels
             paths.Add(attachment);
         }
 
-        // **What an ITEM names for ITSELF, which no table need carry** (B379): `WeaponPropModels.Resolve`
-        // replaces the prop's model from `GetPlayerDisplayModel` at draw time for every prop with an
-        // item index, so the model that reaches the renderer was never on its track. Measured on `20130518_0313_cp_granary_blu_blu`: 34 of the 66 models that packed no
+        // **What an ITEM names for ITSELF, which no table need carry** (B379): a weapon's client class sets its item's model
+        // (`TfWeaponModels`), so the model that reaches the renderer need not be on the wire. Measured on `20130518_0313_cp_granary_blu_blu`: 34 of the 66 models that packed no
         // geometry at all were absent from this set and named by no track — every one a
         // `models/player/items/…` cosmetic, thirteen of them undrawn on each frame, while the asset
         // load reported `ASKED FOR 166; HAVE 166; MISSING 0` and was telling the truth.
@@ -395,6 +394,9 @@ public static class DemoModels
         {
             paths.Add(worn);
         }
+
+        // What takes a held weapon's place, or its style's model (B957).
+        paths.UnionWith(game.Weapons.AllHeldBesides(items));
 
         // **And every model an item entity's wire named** (D283 group D): what the client draws for a wearable, the style the
         // server chose included (<see cref="CarriedItems"/>). These are the `DynamicModels` entries the engine loads when an
@@ -526,17 +528,21 @@ public static class DemoModels
 
         HashSet<string> worn = WornModels.From(items, weapons.AllIn(items));
 
-        // **And every model an ITEM names for itself** (B406). `WeaponPropModels.Resolve` gives a worn non-wearable prop (a
-        // weapon, a `CTFWearable` excepted) its item's model at draw time (`econ_entity.cpp:411`), and a headset wearer's
-        // wearable takes its item's alternate (`tf_item_wearable.cpp:457-471`); those are bone-merged onto the wearer, and one
-        // missing here was loaded baked and drawn at the wearer's origin: every item-named cosmetic at the feet, every life.
+        // **And every model an ITEM names for itself** (B406). A weapon's client class sets its item's model
+        // (`TfWeaponModels`, `tf_weaponbase.cpp:3597-3607`), and a headset wearer's wearable takes its item's alternate
+        // (`tf_item_wearable.cpp:457-471`); those are bone-merged onto the wearer, and one missing here was loaded baked
+        // and drawn at the wearer's origin: every item-named cosmetic at the feet, every life.
         // `Needed` already packs these; this is the same walk telling the loader they are worn.
         foreach (string item in weapons.AllWornIn(items))
         {
             worn.Add(item);
         }
 
-        // The wire's models too: a wearable draws its wire's (`WeaponPropModels.Resolve`, D283 group D).
+        // And what takes a held weapon's place in the hand: a style's, a taunt's prop, and what a class names by itself (B957).
+        worn.UnionWith(weapons.AllHeldBesides(items));
+        worn.UnionWith(CarriedItems.NamedByClass);
+
+        // The wire's models too: a wearable draws its wire's (D283 group D).
         worn.UnionWith(WireModels(items));
 
         // **An attachment is skinned for the same reason a worn item is: it has no transform of its

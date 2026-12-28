@@ -174,6 +174,9 @@ public sealed class ClientEntity
     /// <summary>Where this entity's `FireEvent` goes: its list's <see cref="ClientEntityList.FiredEvents"/>.</summary>
     internal List<(ClientEntity Entity, StudioEvent Event)> Fired { get; init; } = [];
 
+    /// <summary>The list it is on, whose particles its visibility starts and stops; null for a piece, which is on none.</summary>
+    internal ClientEntityList? List { get; init; }
+
     /// <summary>
     /// `RunGestureSlotAnimEventsToCompletion` (`multiplayer_animstate.cpp:485-521`): the client events of a gesture's sequence
     /// past its previous cycle and up to its cycle. A sequence out of range is sequence 0 (`CStudioHdr::pSeqdesc`,
@@ -339,6 +342,33 @@ public sealed class ClientEntity
     /// <summary>The attachment released, as its weapon leaves the hands (`UpdateAttachmentModels`, `econ_entity.cpp:1203-1208`).</summary>
     internal void HandsReleased() => HandsBodyEdits = [];
 
+    /// <summary>Whether its model on the hands is the broken one (B1091), as <see cref="StepHands"/> last left it.</summary>
+    internal bool HandsBroken { get; private set; }
+
+    private bool _onHands;
+    private bool _broken;
+
+    /// <summary>
+    /// A breakable weapon's model on the hands over one update of it (`CEconEntity::UpdateAttachmentModels`, `econ_entity.cpp:1138-1208`, from its
+    /// `OnDataChanged`): there while it is the active weapon (`tf_weaponbase.h:588`), and made anew, whole, each time it becomes that.
+    /// </summary>
+    /// <remarks>
+    /// `SwitchBodyGroups` breaks it as the news is received, where there is one (`tf_weapon_bottle.cpp:140-167`, `:193-202`, `:294-309`, `:344-353`). The
+    /// local player's own is set again with his body groups whenever his hands are drawn after a change (`tf_viewmodel.cpp:237-246`), so his is always as the
+    /// weapon stands. That asks the local player and nobody watched: *seen* in TF2, a watched player's spent Caber is whole when he draws it again.
+    /// Taken as watched all along: who begins to watch later sees it whole in TF2.
+    /// </remarks>
+    /// <param name="active">Whether it is the active weapon, and not lent to a taunt: `AttachmentModelsShouldBeVisible()`.</param>
+    /// <param name="broken">Whether it is broken.</param>
+    /// <param name="local">Whether its owner is the local player.</param>
+    internal void StepHands(bool active, bool broken, bool local)
+    {
+        bool received = _onHands && broken != _broken;
+        HandsBroken = active && (local || received ? broken : _onHands && HandsBroken);
+        _onHands = active;
+        _broken = broken;
+    }
+
     /// <summary>A sent body with the edits in it.</summary>
     private int BodyOver(int body)
     {
@@ -381,6 +411,34 @@ public sealed class ClientEntity
 
     /// <summary>A TF weapon's `m_iCachedModelIndex` as a model: null while 0, from its constructor; "" for -1.</summary>
     internal string? CachedWorldModel { get; set; }
+
+    /// <summary>
+    /// `GetWorldModelIndex()` of a TF weapon its owner sees in first person, "" for -1, as its last `OnDataChanged` asked it
+    /// (`tf_weaponbase.cpp:3515`), or the switch back into his eyes since; null while the weapon holds its world model itself, and for anything else (B957).
+    /// </summary>
+    internal string? FirstPersonWorldModel { get; set; }
+
+    /// <summary>
+    /// The model a world view draws it with. The engine never draws a weapon that holds its view model
+    /// (`C_BaseCombatWeapon::ShouldDraw`, `c_basecombatweapon.cpp:426-446`), so a camera of the viewer's own outside the
+    /// recorder's eyes takes what `ThirdPersonSwitch`'s `UpdateModelIndex` would set, its world model. A weapon left with no model
+    /// for want of an index takes <see cref="UnindexedWorldModel"/>.
+    /// </summary>
+    internal string? WorldViewModelPath
+    {
+        get
+        {
+            string? held = FirstPersonWorldModel ?? ModelPath;
+            return held is { Length: 0 } ? UnindexedWorldModel ?? held : held;
+        }
+    }
+
+    /// <summary>
+    /// The name a TF weapon's own world model has when the demo indexes no such file, so that `GetModelIndex` is -1; else null. Above
+    /// the engine, which then draws none: today's item list names files an old demo's server never precached, and lacks items it had,
+    /// for which this is the model that server sent (B957).
+    /// </summary>
+    internal string? UnindexedWorldModel { get; set; }
 
     /// <summary>The `m_iViewModelIndex` a builder's creation set, "" for -1; null for none.</summary>
     internal string? CreatedViewModel { get; set; }
@@ -831,6 +889,9 @@ public sealed class ClientEntity
     /// <summary>The arrow's `m_nextNearMissCheck`.</summary>
     internal float NextNearMissCheck { get; set; }
 
+    /// <summary>The Dragon's Fury's fireball's `m_flLastNearMissCheck`, which it keeps in place of the next.</summary>
+    internal float LastNearMissCheck { get; set; }
+
     /// <summary>`m_flSimulationTime`, in seconds (`RecvProxy_SimulationTime`, `c_baseentity.cpp:344-370`).</summary>
     public float SimulationTime { get; set; }
 
@@ -842,6 +903,13 @@ public sealed class ClientEntity
 
     /// <summary>`m_iParentAttachment`.</summary>
     public int ParentAttachment { get; set; }
+
+    /// <summary>
+    /// Where the parent's attachment stands in the world, twelve floats as `matrix3x4_t`, for a brush hung from one: what
+    /// `pMoveParent->GetAttachment( m_iParentAttachment )` answered as this frame was simulated
+    /// (<see cref="ClientEntityList.PlaceOnAttachments"/>, B942). Null for none, where the parent's own frame carries it.
+    /// </summary>
+    internal float[]? AttachmentFrame { get; set; }
 
     /// <summary>`m_ubInterpolationFrame`, bumped by the server for a frame that must not interpolate (`EF_NOINTERP`).</summary>
     public byte InterpolationFrame { get; set; }
@@ -1147,8 +1215,20 @@ public sealed class ClientEntity
     /// <summary>What the projectile's tables send that its trail is chosen by (B1025).</summary>
     public ProjectileSent Shot { get; internal set; }
 
+    /// <summary>What it keeps of its model's own effects (B1026).</summary>
+    internal ModelEffectsState ModelEffects { get; set; }
+
+    /// <summary>
+    /// The attachments an effect its class or its model started on it follows, one-based, empty for one at its origin; null for no such effect. Where they are is kept,
+    /// as a projectile's place is, for the particles that outlive it and for a seek (B1026).
+    /// </summary>
+    public IReadOnlyList<int>? EffectPoints { get; internal set; }
+
     /// <summary>The particles its class started on it; null for no projectile (B1025).</summary>
     internal ProjectileTrails? Trails { get; set; }
+
+    /// <summary>An Engineer building's smoke and fire; null for anything else (B1043).</summary>
+    public ClientBuilding? Building { get; internal set; }
 
     /// <summary>A sentry gun's `m_hBuilder`, resolved: its `GetOwner()`.</summary>
     internal int? Builder { get; set; }
@@ -1198,6 +1278,13 @@ public sealed class ClientEntity
     /// <summary>`IsVisible()`: `m_hRender != INVALID_CLIENT_RENDER_HANDLE`, which `UpdateVisibility` sets (`:1422-1431`).</summary>
     public bool HasRenderHandle { get; internal set; }
 
+    /// <summary>
+    /// Whether a view is handed it: `IsVisible()`, and above the engine a weapon that lacks nothing for it but the model the demo never
+    /// indexed (<see cref="UnindexedWorldModel"/>, B957).
+    /// </summary>
+    internal bool IsHandedToAView =>
+        HasRenderHandle || (UnindexedWorldModel is not null && !IsDormant && DrawsWithAModel);
+
     /// <summary>`m_bOldShouldDraw`, kept by `PreDataUpdate` (`:2199`).</summary>
     internal bool OldShouldDraw { get; set; }
 
@@ -1205,8 +1292,10 @@ public sealed class ClientEntity
     /// `ShouldDraw()` (`:1437-1451`): not `kRenderNone`, a model, no `EF_NODRAW`, not the world. The model is the one
     /// `SetModelPointer` took, not the wire's index.
     /// </summary>
-    public bool ShouldDraw =>
-        RenderMode != RenderModes.None && !string.IsNullOrEmpty(LoadedModelPath) && (Effects & NoDrawEffect) == 0 && Index != 0;
+    public bool ShouldDraw => !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel;
+
+    /// <summary>`ShouldDraw()`'s other three terms.</summary>
+    private bool DrawsWithAModel => RenderMode != RenderModes.None && (Effects & NoDrawEffect) == 0 && Index != 0;
 
     /// <summary>
     /// `m_hNetworkMoveParent.Get()`: the slot <see cref="NetworkMoveParent"/>'s handle resolves to, serial checked, or null
@@ -1241,8 +1330,8 @@ public sealed class ClientEntity
     /// <returns>The absolute angles.</returns>
     /// <remarks>
     /// `GetParentToWorldTransform` (`:4320-4343`) reads an attachment through `GetAttachment`, which needs the parent's
-    /// bones; the host has none, so it takes the function's own fall-through to the parent's `EntityToWorldTransform()`
-    /// (B936). The origin is not carried because no reader of this needs it. `MoveToAimEnt` reads `GetAimEntOrigin`, whose
+    /// bones. A brush's is kept each frame (<see cref="AttachmentFrame"/>, B942); any other entity's is not asked for here, so
+    /// it takes the function's own fall-through to the parent's `EntityToWorldTransform()` (B936). The origin is not carried because no reader of this needs it. `MoveToAimEnt` reads `GetAimEntOrigin`, whose
     /// base gives the parent's abs angles; `C_BaseAnimating`'s override (`c_baseanimating.cpp:5986-6000`) gives
     /// `GetRenderAngles` under `EF_BONEMERGE_FASTCULL` and the bone-merge cache's follow bone otherwise, and is not
     /// ported (B936, open).
@@ -1279,7 +1368,9 @@ public sealed class ClientEntity
 
         Span<float> local = stackalloc float[ValveMatrix.Length];
         ValveMatrix.AngleMatrix(Angles[0], Angles[1], Angles[2], local);
+        AttachmentFrame?.CopyTo(parentFrame);
         ValveMatrix.ConcatTransforms(parentFrame, local, frame);
+        (frame[3], frame[7], frame[11]) = (0f, 0f, 0f);
         return Angles[0] == 0f && Angles[1] == 0f && Angles[2] == 0f && ParentAttachment == 0
             ? parentAngles
             : ValveMatrix.MatrixAngles(frame);
@@ -1290,8 +1381,8 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `GetAbsOrigin()`: `CalcAbsolutePosition` (`c_baseentity.cpp:4350-4427`) for the place, beside
-    /// <see cref="EntityToWorld"/>'s rotation and with its two limits: an attachment answers the parent's own frame, and a
-    /// looping chain ends.
+    /// <see cref="EntityToWorld"/>'s rotation and with its two limits: an attachment is a brush's alone
+    /// (<see cref="AttachmentFrame"/>), and a looping chain ends.
     /// </summary>
     public (float X, float Y, float Z) AbsOrigin => AbsOriginWithin(MaximumParents);
 
@@ -1314,7 +1405,16 @@ public sealed class ClientEntity
         }
 
         Span<float> frame = stackalloc float[ValveMatrix.Length];
-        parent.EntityToWorld(frame);
+        if (AttachmentFrame is { } attachment)
+        {
+            attachment.CopyTo(frame);
+            (x, y, z) = (frame[3], frame[7], frame[11]);
+        }
+        else
+        {
+            parent.EntityToWorld(frame);
+        }
+
         return (
             x + (frame[0] * Origin[0]) + (frame[1] * Origin[1]) + (frame[2] * Origin[2]),
             y + (frame[4] * Origin[0]) + (frame[5] * Origin[1]) + (frame[6] * Origin[2]),

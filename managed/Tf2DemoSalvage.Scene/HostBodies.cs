@@ -240,6 +240,30 @@ public sealed class HostBodies(Func<string, PropModels.ModelFrames?> models)
         return _corners[path] = vertices;
     }
 
+    /// <summary>
+    /// An attachment of an entity that is no player, for a brush hung from it (<see cref="ClientEntityList.AttachmentToWorld"/>, B942).
+    /// </summary>
+    /// <param name="host">The host, at the frame asking.</param>
+    /// <param name="entity">The entity.</param>
+    /// <param name="number">The attachment's number, from 1.</param>
+    /// <returns>Its place in the world, 3×4 row-major; null for an entity with no model here, or whose model has none of that number.</returns>
+    public float[]? AttachmentToWorld(DemoHost host, int entity, int number)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        lock (_gate)
+        {
+            // Its own pose, not a shot's: the shot after it poses again.
+            _posed = null;
+            _asked.Clear();
+            _bodies.BeginTracePoses();
+
+            return BulletSolids.Placed(host, entity) is { } prop && _bodies.PoseForTrace([prop], models, host.CurTime)
+                ? _bodies.AttachmentToWorld(entity, number)
+                : null;
+        }
+    }
+
     /// <summary>An attachment of a player as his animation event finds it: `LookupAttachment`, then `GetAttachment`.</summary>
     /// <param name="shot">The frame asking.</param>
     /// <param name="entity">The player.</param>

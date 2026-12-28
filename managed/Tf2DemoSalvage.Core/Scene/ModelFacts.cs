@@ -104,6 +104,9 @@ public sealed record ModelFacts(IReadOnlyList<bool> PoseParameterLoops, bool Sta
 
     /// <summary>`m_Attachments.Count()`, past which `GetAttachment( number )` finds none.</summary>
     public int AttachmentCount { get; init; }
+
+    /// <summary>The effects its own key values list (`c_baseanimating.cpp:1296-1306`), in their order; empty for none.</summary>
+    public IReadOnlyList<ModelEffect> Effects { get; init; } = [];
 }
 
 /// <summary>One merged pose parameter, as `mstudioposeparamdesc_t` declares it.</summary>
@@ -324,4 +327,5 @@ public sealed record WeaponModelQuestion(
 /// server's `Precache` indexed that same string into the networked `m_iWorldModelIndex`
 /// (`basecombatweapon_shared.cpp:248-318`), so the build prefers the demo's own wire to the install's script.
 /// </param>
-public readonly record struct WeaponModelAnswer(string? Path, bool FromScript);
+/// <param name="Undefined">Whether <paramref name="Path"/> is null because this install's item list has no such item, not because the item has no model (B957).</param>
+public readonly record struct WeaponModelAnswer(string? Path, bool FromScript, bool Undefined = false);

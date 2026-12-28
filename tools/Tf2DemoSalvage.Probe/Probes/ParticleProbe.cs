@@ -314,6 +314,32 @@ public sealed class ParticleProbe : IProbe
             return;
         }
 
+        // **Which systems declare an initializer that never runs, or one that runs later than it is declared** (B1072).
+        if (filter.Equals("initializers", StringComparison.OrdinalIgnoreCase))
+        {
+            GameArchives store = GameArchives.Open(game);
+            HashSet<string> all = new(StringComparer.OrdinalIgnoreCase);
+            (int skipping, int moved) = (0, 0);
+
+            foreach ((string one, ParticleSystem declared) in ParticleManifest.Files(store.Read)
+                .SelectMany(path => store.Read(path) is { Length: > 0 } raw ? ParticleSystems.Read(raw) : new Dictionary<string, ParticleSystem>())
+                .Where(pair => all.Add(pair.Key)))
+            {
+                ParticleFunction[] running = ParticleInitializers.Running(declared.Initializers);
+                ParticleFunction[] never = [.. declared.Initializers.Except(running)];
+                skipping += never.Length > 0 ? 1 : 0;
+                moved += never.Length == 0 && !running.SequenceEqual(declared.Initializers) ? 1 : 0;
+
+                if (never.Length > 0)
+                {
+                    output.WriteLine($"  {one}: never {string.Join(", ", never.Select(static function => function.Function))}");
+                }
+            }
+
+            output.WriteLine($"  of {all.Count} systems {skipping} have one that never runs, and {moved} more run theirs in another order");
+            return;
+        }
+
         // **Which bursts state no per-frame cap, by its −1** (B970): each made nothing while −1 was read as a cap.
         if (filter.Equals("uncapped", StringComparison.OrdinalIgnoreCase))
         {

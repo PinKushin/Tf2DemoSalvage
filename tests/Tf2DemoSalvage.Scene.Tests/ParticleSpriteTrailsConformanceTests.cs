@@ -186,8 +186,22 @@ public sealed class ParticleSpriteTrailsConformanceTests
 
         DetailSpriteVertex corner = Build(store)[0];
 
-        (corner.Red, corner.Green, corner.Blue, corner.Alpha).ShouldBe((1f, 1f, 1f, 0.5f));
+        (corner.Red, corner.Green, corner.Blue, corner.Alpha).ShouldBe((1f, 1f, 1f, 128f / 255f), "the byte of a half (B1040)");
         corner.Blend.ShouldBe(0f, "the trail writes one frame and no second to mix toward");
+    }
+
+    /// <summary>`ALPHA2` (B1040): a trail is drawn at both together, as a card is.</summary>
+    [Test]
+    public void Build_AParticleWithASecondAlpha_IsDrawnAtBothTogether()
+    {
+        ParticleStore store = Particle(radius: 8f, trail: 0.5f);
+        store.Fade(0, 0.8f);
+        store.SecondAlpha[0] = 0.25f;
+
+        List<DetailSpriteVertex> corners = Build(store);
+
+        corners.Count.ShouldBe(6);
+        corners.ShouldAllBe(static corner => MathF.Abs(corner.Alpha - (51f / 255f)) < 1e-6f);
     }
 
     /// <summary>A particle 100 units down +X, having moved <paramref name="moved"/> units along +Y in one step.</summary>

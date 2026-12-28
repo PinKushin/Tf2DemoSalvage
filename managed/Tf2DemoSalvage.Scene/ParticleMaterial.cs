@@ -296,14 +296,50 @@ public readonly record struct ParticleMaterial(
 /// </param>
 public readonly record struct SpriteAdds(float Self, float Second = 0f, bool Sphere = false)
 {
+    /// <summary>`INIT_FLOAT_PARM( DEPTHBLENDSCALE, 50.0 )` (`spritecard.cpp:109`).</summary>
+    private const float DepthBlendScale = 50f;
+
+    /// <summary>
+    /// How far from what is behind it a card is whole again, in units: <c>$depthblendscale</c> where <c>$depthblend</c> is on, as it is for a
+    /// <c>SpriteCard</c> that does not state it (`spritecard.cpp:36-60`, `:115-118`); 0 for a hard edge (B1081).
+    /// </summary>
+    public float Feather { get; init; }
+
+    /// <summary>
+    /// Whether it fades by the scene's depth alone, wherever it is itself: an <c>UnlitGeneric</c> with <c>$depthblend</c> on hands its own depth over
+    /// as clip w less clip z (`vertexlit_and_unlit_generic_ps2x.fxc:489`), the console's reversed one, which on a PC is the near plane whatever
+    /// the card's distance. Six shipped materials do, five of them unusual effects'.
+    /// </summary>
+    public bool FeathersBySceneAlone { get; init; }
+
     /// <summary>What a material states.</summary>
     /// <param name="vmt">The material, or null when it did not resolve.</param>
     /// <returns>Its weights.</returns>
     public static SpriteAdds Of(VmtMaterial? vmt)
     {
+        // Off unless it says so, `InitIntParam( info.m_nDepthBlend, params, 0 )` (`vertexlitgeneric_dx9_helper.cpp:225`).
+        if (vmt is not null && vmt.Shader.StartsWith("UnlitGeneric", System.StringComparison.OrdinalIgnoreCase))
+        {
+            float feather = FeatherOf(vmt.Value("$depthblend") ?? "0", vmt.Value("$depthblendscale"));
+            return new SpriteAdds(0f) { Feather = feather, FeathersBySceneAlone = feather > 0f };
+        }
+
         return vmt is not null && ParticleMaterial.TintIsGammaOf(vmt.Shader)
             ? new SpriteAdds(Stated(vmt.Value("$addself")), Stated(vmt.Value("$addbasetexture2")))
+            {
+                Feather = FeatherOf(vmt.Value("$depthblend"), vmt.Value("$depthblendscale")),
+            }
             : default;
+
+        static float FeatherOf(string? on, string? scale)
+        {
+            if (on is not null && (int)Stated(on) == 0)
+            {
+                return 0f;
+            }
+
+            return scale is null ? DepthBlendScale : Stated(scale);
+        }
 
         static float Stated(string? text) =>
             float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float weight)

@@ -128,7 +128,8 @@ public static class DisguiseVisibility
         // **A player's own body is never removed here.** Which model a spy wears is
         // `Disguise.VisibleClass`'s job; a visibility rule that dropped players would blank him
         // rather than undress him.
-        if (affected.ContainsKey(prop.EntityIndex))
+        // Nor a hat that fell off him (B1008): `C_EconWearableGib` is no `CTFWearable` and has no `ShouldDraw` of its own.
+        if (affected.ContainsKey(prop.EntityIndex) || prop.ClassName == RagdollProps.WearableGibClassName)
         {
             return true;
         }

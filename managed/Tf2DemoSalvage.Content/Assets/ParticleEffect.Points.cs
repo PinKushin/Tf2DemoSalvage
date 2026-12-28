@@ -281,6 +281,12 @@ public sealed partial class ParticleEffect
         }
     }
 
+    /// <summary>
+    /// Whether a `Simulate` with time in it has given the effect its box. Until then it is the constructor's, inside out from 1,000,000 to
+    /// −1,000,000 (`particles_new.cpp:64-65`), which `DrawModel` finds past any draw distance (`:528`), so nothing of it is drawn (B1080).
+    /// </summary>
+    public bool HasBounds { get; private set; }
+
     /// <summary>The end of `Simulate`: `RecomputeBounds`, then the points the definition reads, then the children.</summary>
     /// <remarks>
     /// The particles' places grown by the definition's box and not by their radius; with none, FLT_MAX to −FLT_MAX. From the second
@@ -289,6 +295,8 @@ public sealed partial class ParticleEffect
     /// </remarks>
     private void KeepBounds()
     {
+        HasBounds = true;
+
         if (!_keepsBounds)
         {
             return;

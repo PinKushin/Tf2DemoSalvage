@@ -564,6 +564,13 @@ creates `min( def+8, [this+100] )` particles — `m_nInitialParticles`, "initial
 step makes them too. `rockettrail` declares `initial_particles 1`, so every rocket's trail starts with one puff before
 its emitter has emitted. This port created none (B491).
 
+**And TF2 never draws that frame.** `CNewParticleEffect::Construct` sets the box inside out, minimum 1,000,000 and maximum −1,000,000
+(`particles_new.cpp:64-65`), and a `Simulate( 0.0f )` ends before `RecomputeBounds`. `DrawModel` compares `CalcSqrDistanceToAABB` of the box with the
+square of the draw distance (`particles_new.cpp:528-539`). Near the origin each axis gives about 1,000,000,000,000 (`mathlib_base.cpp:3020-3059`), so
+3,000,000,000,000 in all, against 10,000,000,000 for the default "maximum draw distance" of 100,000 (`particles.obj` `0xd82f0`, *read in the
+decompiler*). Nothing exempts a view model's effect. Once this port made the initial particles it also drew them raw, at full radius and alpha: a puff
+over half the screen for a rocket the recorder fired (B1080).
+
 **A particle's launch speed is scaled by the PREVIOUS call's length.** `C_INIT_CreateWithinSphere` and
 `C_INIT_MoveBetweenPoints` both write `PREV_XYZ = XYZ − velocity · *(collection + 0x40)`, and +0x40 is `m_flPreviousDt`.
 The constructor and `SimulateFirstFrame` set it to `0x3d4ccccd`, 0.05, and `Simulate` stores the call's whole `dt` there

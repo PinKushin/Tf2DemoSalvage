@@ -18,12 +18,16 @@ internal sealed class ModalFrames : IDisposable
     /// <summary>Loops running now: a dialog can be moved while it is over the window.</summary>
     private int _loops;
 
+    private readonly Action<bool, int>? _changed;
+
     /// <summary>Watches a window for being moved, and for its menu.</summary>
     /// <param name="window">The window.</param>
     /// <param name="draw">Draws one frame.</param>
-    public ModalFrames(Form window, Action draw)
+    /// <param name="changed">Told of each such loop as it begins (true) and ends, and how many run then; null for nobody.</param>
+    public ModalFrames(Form window, Action draw, Action<bool, int>? changed = null)
     {
         ArgumentNullException.ThrowIfNull(window);
+        _changed = changed;
 
         _timer.Tick += (_, _) =>
         {
@@ -64,16 +68,24 @@ internal sealed class ModalFrames : IDisposable
     {
         _loops++;
         _timer.Start();
+        _changed?.Invoke(true, _loops);
     }
 
     private void End()
     {
-        _loops = Math.Max(0, _loops - 1);
+        if (_loops == 0)
+        {
+            return;
+        }
+
+        _loops--;
 
         if (_loops == 0)
         {
             _timer.Stop();
         }
+
+        _changed?.Invoke(false, _loops);
     }
 
     /// <inheritdoc/>

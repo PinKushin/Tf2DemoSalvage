@@ -627,6 +627,8 @@ public sealed class CommandBufferConformanceTests
         public List<int> Smacks { get; } = [];
 
         public void Smack(DemoHost host, OwnSmack smack) => Smacks.Add(smack.Weapon);
+
+        public void NearMiss(DemoHost host, NearMiss miss) => throw new InvalidOperationException("Nothing flies here.");
     }
 
     /// <summary>

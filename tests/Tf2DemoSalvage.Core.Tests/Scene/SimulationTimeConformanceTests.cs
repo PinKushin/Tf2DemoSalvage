@@ -170,6 +170,20 @@ public sealed class SimulationTimeConformanceTests
         state.AnimatedAtTick.ShouldBe(1226);
     }
 
+    /// <summary>`CFuncRotating` leaves the base's time out and sends it in its own table (`bmodels.cpp:590`, `:597`; `c_func_rotating.cpp:34`), B1089.</summary>
+    [Test]
+    public void SimulationTick_OfARotatingBrush_IsReadFromItsOwnTable()
+    {
+        EntityState state = new(entityIndex: 7, 0, 0, "CFuncRotating");
+        int tickbase = EntityState.NetworkBase(tick: 1234, entityIndex: 7);
+
+        state.Set("DT_FuncRotating.m_flSimulationTime", PropertyValue.FromInt((1233 - tickbase) & 0xff));
+        state.NoteTickEncodedTimes(1234);
+
+        state.SimulatedAtTick.ShouldBe(1233);
+        state.SimulationTimeWritten.ShouldBeTrue();
+    }
+
     /// <remarks>
     /// An entity that sends one and not the other is ordinary — a resting prop simulates without
     /// animating, and a client-side-animated player sends no meaningful anim time at all
