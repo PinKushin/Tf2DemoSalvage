@@ -173,33 +173,8 @@ public sealed class SourceConformanceTests
     // Behaviour lives in `EnvmapConformanceTests.Envmap_TheNormalMapAlphaMask_IsNotInverted` and in
     // the render tests.
 
-    [Test]
-    public void MaterialProxies_ReadingTheEntity_AreNotEvaluated()
-    {
-        // **Renamed 2026-08-21, because the old name outlived its gap.** This was
-        // `MaterialProxies_AreNotEvaluated` while proxies were parsed, carried and evaluated at
-        // bind — the paragraph below already said so and the NAME went on saying otherwise. A name
-        // is what a red run shows you first, so a stale one misdirects before anything is read.
-        //
-        // **The time-driven half is done and measured through the GPU.** The Proxies block is
-        // parsed, carried through both the world and the entity model paths, and evaluated at BIND
-        // — which is what the engine does, since IMaterialProxy has Init, OnBind and Release and no
-        // tick at all. Naming the capture point models brings in Sine x6 and TextureScroll x6, and
-        // ProxyRenderTests draws one at two playback times and gets two different pictures while an
-        // unproxied control stays byte-identical.
-        //
-        // What remains is the ENTITY-STATE half. cp_process_final's own materials run Subtract,
-        // PlayerProximity, Clamp, PlayerTeamMatch, Divide and Multiply, and none of those is a
-        // function of time: they read the entity the material is drawn on — its team, a player's
-        // distance — which this layer does not have. An unrecognised proxy leaves the material at
-        // its resting value rather than being guessed at.
-        //
-        // TO FINISH: give the material bind an entity, so a proxy can read team and proximity.
-        // That is a scene-layer change rather than a material one, which is why it is not here.
-        Assert.Ignore(
-            "Proxies: time-driven ones evaluated on both paths; entity-state ones need the entity " +
-            "the material is drawn on. B80.");
-    }
+    // **`MaterialProxies_ReadingTheEntity_AreNotEvaluated` stood here** until a brush entity's `PlayerProximity` and
+    // `PlayerTeamMatch` were given the watcher (B1099): `NoEntrySignRenderTests`, `WatcherWiringTests`.
 
     // **`LightWarpTexture_IsNotImplemented` stood here.** 308 materials, and implementing it meant
     // changing a half-Lambert path that had been correct for a year — Valve skips the square when a

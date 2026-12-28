@@ -620,6 +620,12 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// <summary>What each prop's <c>InvulnLevel</c> and <c>ShieldFalloff</c> write (B991); null for both at 1.</summary>
     public Func<SceneProp, ConditionProxies?>? Conditions { get; set; }
 
+    /// <summary>
+    /// The local player's <c>WorldSpaceCenter()</c>, which <c>PlayerProximity</c> measures to (`proxyplayer.cpp:46-64`, B1099): the
+    /// recorder's, or SourceTV's own player's on its recording. Null with none.
+    /// </summary>
+    public System.Numerics.Vector3? Watcher { get; set; }
+
     /// <summary>What the invisibility proxies bind for each prop; production supplies `MomentScene.CloakOf`.</summary>
     /// <remarks>Null means nobody is cloaked, which is both proxies' value for an entity no spy owns.</remarks>
     public Func<SceneProp, CloakBind>? Cloak { get; set; }

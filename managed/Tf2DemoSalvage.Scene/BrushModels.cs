@@ -73,7 +73,7 @@ public static class BrushModels
     /// no change.
     /// </param>
     /// <param name="render">Where the per-submodel census goes, or null for no census.</param>
-    /// <param name="materialName">Turns a material index into its map texture name, for that census.</param>
+    /// <param name="materialName">Turns a material index into its map texture name, for that census and for the trigger tool's.</param>
     /// <returns>Geometry keyed by <c>*N</c>, ready to be looked up by an entity's model name.</returns>
     /// <remarks>
     /// Index 0 is skipped rather than included, because the world is drawn by the static path and
@@ -132,23 +132,21 @@ public static class BrushModels
 
                 // **A brush ENTITY's tool surfaces are dropped, exactly as the world's are** (B381).
                 // This gated only on the vertex count while `MapWorld` drops a surface for the
-                // not-drawn flags — so every `trigger_multiple`, every `nodraw` back face and every
+                // not-drawn flags — so every `nodraw` back face and every
                 // sky brush belonging to an entity became drawable geometry here.
                 //
-                // **That is the owner's report**: triggers drawing on a process map. Measured on
-                // `cp_process_final` and already recorded in `MapWorld`'s own comment, `TOOLSTRIGGER`
-                // is 318 faces at 0 visible — the flag is there, and only the world path was reading
-                // it.
-                //
-                // **What hid it, and why it was map-dependent:** a networked trigger usually carries
-                // `EF_NODRAW`, so the runtime dropped the entity and nobody saw its geometry. That is a
-                // second gate doing the first one's job, per entity and per demo, and absent the moment
-                // a trigger is networked without the flag.
+                // **A trigger's faces stay** (B1099): SURF_TRIGGER hides nothing in the engine, and its entity's
+                // `EF_NODRAW` is what hides a trigger (`BspFace.NotDrawnSurfaces`).
                 //
                 // **`TOOLSBLACK` survives this, and must.** It carries no flags because the engine
                 // really does draw it — the void behind a window, under a grate, inside a vent — and
                 // the areaportal windows B358 fixed are made of it.
-                if (!surface.IsVisible)
+                //
+                // **Nor `TOOLS/TOOLSTRIGGER` by its name, which is ours and not TF2's** (B1099, `docs/ABOVE-VALVE.md`): a demo played
+                // on another version of its map names other submodels, so a door would wear a trigger's faces. On the demo's own map no
+                // visible entity was found with one.
+                if (!surface.IsVisible ||
+                    materialName?.Invoke(surface.MaterialIndex).Equals("tools/toolstrigger", StringComparison.OrdinalIgnoreCase) == true)
                 {
                     continue;
                 }

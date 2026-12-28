@@ -19,6 +19,8 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// </remarks>
 public sealed class MaterialCensusTests
 {
+    private const string NoShadersParameter = "$noshaderhasthis";
+
     [Test]
     public void Unimplemented_AParameterTheRendererIgnores_IsCountedByHowManyMaterialsAskForIt()
     {
@@ -46,21 +48,19 @@ public sealed class MaterialCensusTests
         // The prediction keeps failing in the same direction: whatever is chosen as "far off" is
         // chosen because it is interesting, and interesting is what gets built.
         //
-        // So these two are picked on a different basis: each needs something that is not a
-        // rendering feature at all. $outline is a TF2 shader this project does not dispatch to, and
-        // $iris needed the EyeRefract shader and per-eye state from the closed CStudioRender — and graduated
-        // anyway, in B725: six times. Its replacement is $glint, the procedural glint render target the
-        // studio render draws per eye for the `Eyes` shader, which no TF2 model names.
+        // $iris graduated in B725 and $outline in B1099: seven times. So the commoner of the two is a name no shader has, and the
+        // other is $glint, the procedural glint render target the studio render draws per eye for the `Eyes` shader, which no TF2
+        // model names.
         IReadOnlyList<(string Parameter, int Materials)> census = MaterialCensus.Unimplemented(
         [
-            ["$basetexture", "$outline"],
-            ["$basetexture", "$outline", "$glint"],
+            ["$basetexture", NoShadersParameter],
+            ["$basetexture", NoShadersParameter, "$glint"],
         ]);
 
         census.Count.ShouldBe(2);
 
         census[0].Parameter.ShouldBe(
-            "$outline", "the commonest unimplemented parameter comes first");
+            NoShadersParameter, "the commonest unimplemented parameter comes first");
 
         census[0].Materials.ShouldBe(2);
 
@@ -96,7 +96,7 @@ public sealed class MaterialCensusTests
         // which is the kind of number that gets quoted into a document and then disbelieved.
         IReadOnlyList<(string Parameter, int Materials)> census =
             MaterialCensus.Unimplemented(
-                [["$outline", "$outline", "$OUTLINE"]]);
+                [[NoShadersParameter, NoShadersParameter, NoShadersParameter.ToUpperInvariant()]]);
 
         census.Single().Materials.ShouldBe(1);
     }

@@ -116,6 +116,11 @@ public sealed class BrushEntityWiringTests
         // And they carry geometry, which is the half a key alone does not prove. An entry with no
         // triangles is exactly what a wired-up-but-empty build would produce.
         assets.EntityModels["*57"].Geometry[0].Count.ShouldBeGreaterThan(0);
+
+        // The no-entry signs (B1099): built, their edge read from their VMT, and their entities marked as asking for the watcher.
+        IReadOnlyList<PropModels.ModelFrames> signs = [.. assets.EntityModels.Values.Where(static model => model.AsksTheWatcher)];
+        signs.ShouldNotBeEmpty();
+        assets.Textures[signs[0].Geometry[0][0].MaterialIndex].ShouldNotBeNull().DistanceAlpha.ShouldNotBeNull().Outline.ShouldBeTrue();
     }
 
     [Test]

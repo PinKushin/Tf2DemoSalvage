@@ -51477,10 +51477,20 @@ no demo says when a spark came; the times are the engine's ranges. *Seen* beside
 arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
 recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
-## B1099 — the no-entry sign of a spawn door is missing from one place (2026-12-28) — OPEN
+## B1201 — `point_worldtext` is not drawn (2026-12-28) — OPEN
 
-*Seen* beside TF2's film of `b899spec` (local, recorded for B899), ticks 1560 to 1570: the recorder turns past the black spawn door of `pl_upward`, and TF2 draws the red sign on it where ours is plain black. From behind him, ticks 1170 to 1260, ours has it.
-*Not known* why. To look at first: the order in which the door and the sign are drawn, both see-through, and what the eye's own leaf sees.
+*Found* while reading which shipped materials use `$distancealpha` (B1099): `editor/worldtextsheet_*`, the letters of TF2's `CPointWorldText`, text a map hangs in the world. Nothing here names the class. No demo with one has been looked for.
+
+## B1099 — the no-entry sign of a spawn door was never drawn (2026-12-28) — FIXED (branch `fix/b1097-halloween-kart`)
+
+*Seen* beside TF2's film of `b899spec` (local, recorded for B899), ticks 1560 to 1570: the recorder turns past the black spawn door of `pl_upward`, and TF2 draws the red sign on it where ours was plain black. No version of the viewer had it on any map (*checked*
+with beta.71 and beta.74 at the same tick).
+**Cause**: a face of `overlays/no_entry` is marked `SURF_TRIGGER`, which ours took for "not drawn" since B381. *Read*: `vbsp` gives every `%compileTrigger` material that mark and `SURF_NODRAW` only under `-nodrawtriggers` (`utils/vbsp/textures.cpp:140-150`); a trigger is unseen because its entity
+has `EF_NODRAW`. *Measured* (`trigger-faces`, eight demos): on a demo's own map the only such faces of a drawn entity are the signs. *Checked* in TF2 on `cp_process_final`: `showtriggers_toggle` clears that effect and the orange faces appear.
+**On another version of its map** a demo names other submodels: `20150119_2240_cp_process_final_(ovo)_blu` on today's map gives 11 doors and signs a trigger's. The viewer plays it all the same (D162), so it leaves `TOOLS/TOOLSTRIGGER` out of a brush entity by its name (`docs/ABOVE-VALVE.md`).
+**The sign's own look**: `$distancealpha` with its soft edge and outline (`vertexlit_and_unlit_generic_ps2x.fxc:281-329`), one HLSL function with the HUD's (`DistanceAlphaShader`); and `PlayerProximity` and `PlayerTeamMatch` (`proxyplayer.cpp:46-108`), which make it fade from 400 units to nothing at 800. The local player
+of a SourceTV recording is SourceTV's own, so there a sign shows near where he stands, as in TF2, and not near the camera. HL2's combine shields, the only other shipped materials with `PlayerProximity`, have it too.
+*Not compared*: a SourceTV recording beside TF2. Tests: `NoEntrySignRenderTests`, `WatcherWiringTests`, `BrushEntityToolSurfaceConformanceTests`, `BrushModels_ARealMapsBrushEntities_ReachTheEntityModelTable`.
 
 ## B1098 — a taunt kart's landing dust hides behind the kart (2026-12-28) — OPEN
 
