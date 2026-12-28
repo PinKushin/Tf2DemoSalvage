@@ -51606,6 +51606,11 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
+## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — OPEN
+
+*Measured* on `koth_overcast_final` from one place (`b990snow3`; small bright dots a frame in the upper middle of a 1280 by 720 picture, over 40 frames): beta.75 has 243, all of this effect's; TF2 has 235 with the engine's own snow among them (B990), which adds
+some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 255 above what is behind it, ours 69. Older than beta.76. *Next*: TF2's film of the same demo with `r_SnowEnable 0`, for the effect alone; then its operators.
+
 ## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
 
 *Seen* beside TF2's film of `b899spec`, ticks 1036 to 1060, once B1205 had put the dust there: the puffs lie over the kart's lower rim, where in TF2 the rim stays clean. *Not known* why. *Ruled out*: the fading of a card before what is behind it (B1081), which by the kart's width in the picture ends short of its 217 units. *Read*: the model is flagged two-pass (`bumpercar.mdl`, flags 0x9), so its opaque part should come before every effect in TF2 too (`clientleafsystem.cpp:651-660`). *Next*: which
@@ -53192,6 +53197,9 @@ So it follows the one who watches and is not the demo's: no state on the host, n
 - *Differs*: the flakes' random stream is their own, they do not count toward the 2,048 of the particle manager, they are drawn in no order (TF2 nears far to near), and
   `IsInAir` asks brushes and terrain and no prop. A view wider than the default is no zoom here, where TF2 asks whether the two differ (`:1919`): `demo_fov_override`
   is 90 here and 0 there, and would halve the snow of every recorder at 75. One volume deleted ends all of TF2's snow (`:642`); here its own.
+- *Beside TF2* (`b990snow3`, `koth_overcast_final`, from the recorder's eye): the same small blue-grey flakes, as large and in the same part of the picture. *Measured*: some 125 small dots a frame more than beta.75 drew there. TF2 has 235 of them
+  in all, and beta.75, without this snow, had 243 from the map's particle effect alone: that effect is too thick here (B1209), so the two cannot be told apart in TF2's film yet. TF2 loses its snow at a jump to the demo's start, as the old entities take
+  the manager with them.
 
 **What a checkpoint pays** (*arithmetic*). A mote is two vectors and three floats, 36 bytes; a list grown to the limit of 2,048 is 73,728 bytes, 72 KB.
 A smoke stack's puff is 48 bytes, so 96 KB at the limit; the 247 torches of `cp_egypt_final` would hold 12 each, 2,964, and meet it. A volume's puff is 24 and its cell 16: 21.6 KB for `cp_steel`'s 540.
