@@ -12522,7 +12522,7 @@ Known members so far:
 | decal constant bias | ortho depth linear in world height | fixed, B70 |
 | brush-outline overlay | an overhead radar view | removed, B152 |
 | `MainBounds` play-area cull | camera framed to the play area | removed, B151 |
-| `_bothSides` — culling off because normals already dropped back faces | that build-time cull existed | **live, premise deleted** |
+| `_bothSides` — culling off because normals already dropped back faces | that build-time cull existed | fixed, B1208 |
 | `clip(SV_POSITION.z - cut)` — "the cut is on depth, which is height" | looking straight down | **live, inert at 0** |
 
 If the sweep returns thirty entries the rewrite argument is evidence-backed and should win. If it
@@ -51633,7 +51633,16 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
+## B1213 — the lighthouse's searchlight on `koth_overcast_final` is not drawn (2026-12-28) — OPEN
+
+*Seen* beside TF2 (`b990snow3.dem`): a wide pale beam sweeps the sky once in some 12 seconds; in 690 frames of ours there is none. *Read* in the map: a `func_rotating`, `lighthouselight_rot`, 30 degrees a second, with a `point_spotlight` that turns with it. Other spotlights of the map are drawn.
+*Next*: which entity the beam is in the demo (a `CBeam`?), and what we do with it.
+
 ## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — OPEN
+
+**Most of it was TF2's playback, not a fault** (2026-12-28). *Measured* on live TF2, four ways, with `r_SnowEnable 0`: playing on the map it draws the storm, flakes and mist, as the viewer does; playing back `b990snow3`, recorded seconds after the server began, it draws none of it, after a jump neither;
+playing back `b1209storm`, recorded when that server's clock stood at 28 minutes, it draws it. *Read*: an `info_particle_system` starts its effect at a think set for the client's clock as the entity is made (`c_particle_system.cpp:92-100`), so (*reasoned*) a demo whose clock is behind the one TF2 had before never gets there in its length.
+Demos of real matches run far ahead of it. The viewer draws it in every demo, as the recorder saw it. *Left*: the flakes and the mist beside `b1209storm`'s film. As it was filed:
 
 *Measured* on `koth_overcast_final` from one place (`b990snow3`; small bright dots a frame in the upper middle of a 1280 by 720 picture, over 40 frames): beta.75 has 243, all of this effect's; TF2 has 235 with the engine's own snow among them (B990), which adds
 some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 255 above what is behind it, ours 69. Older than beta.76. *Next*: TF2's film of the same demo with `r_SnowEnable 0`, for the effect alone; then its operators.
@@ -51654,7 +51663,27 @@ the body; ours is just beyond them, so a dark disk covers half the screen for 7 
 
 *Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500): near cables are the same to the pixel. Farther off TF2's are drawn at their full width in one opaque color; ours are an opaque line 1.4 pixels narrower over a faint one, so a cable under a pixel wide breaks into short dashes. *Read*: that is
 `rope_smooth`, a false antialiasing TF2 leaves out where the screen has the real one (`ShouldUseFakeAA`, `c_rope.cpp:302-305`: `!IsAAEnabled()`). The TF2 it was compared with had `rope_smooth 1` and `mat_antialias 1`. *Not known*: what `IsAAEnabled` answers there, and with TF2's own defaults. *To do*: ask TF2 with
-`rope_smooth 0` and with `mat_antialias 0`, then draw as it does; the viewer never asks.
+`rope_smooth 0` and with `mat_antialias 0`, then draw as it does; the viewer never asks. *Asked* the same day, `koth_overcast_final` from the ground: `mat_antialias` 0 and 1 are the same picture, and `rope_smooth 0` differs by a few steps of brightness, 4 against 5 to 8 over a sky of 17 to 21. So the false antialiasing is on in
+TF2, and a cable covers every pixel of its width all the same: what differs is how solid its two passes are.
+
+## B1208 — a wall showed its back: a camera inside one saw its inside, where TF2 sees out through it (2026-12-28) — FIXED (branch `fix/b1208-world-backfaces`)
+
+*Seen* by accident in B990's comparison: a `setpos` had put the recorder inside a building of `koth_overcast_final`. TF2 shows the square before it; ours showed the bricks of the wall from within.
+
+*Why*. A world surface is drawn from the side it faces alone: the world walk tests its plane (disassembled, `engine.dll` `0x1800e0600`), and its material culls (`MATERIAL_CULLMODE_CCW`, `imaterialsystem.h:180`), `$nocull` apart. Ours drew the world with no cull since 2026-08-12 (B41):
+terrain was wound the other way round then and vanished, and the cull was taken off for the whole world. The audit of B155 listed it as still live. The walk for overlays and outlines has the plane test (`VisibleWorld.Surfaces`); the draw goes by whole runs and had neither.
+
+*Fix*: each world run is culled by the material's own rule (`WorldRenderer.SideOf`), opaque, translucent and additive. `WorldWindingConformanceTests` holds the triangles of three real maps to their surface's side, slivers
+under a quarter of a unit high passed over, and a drawn wall to its front. *Seen* beside TF2 afterwards at the same tick: the same view of the square (but B1210). How it came about: finding 129. `$nocull` is read where a material has a texture; *measured*, no shipped material of a shader
+that draws the world says it without one (31,524 read).
+
+*Measured*, before and after in turn, 20 seconds of play each, first person at tick 20000 of two 2021 matches (979 by 551, `fps_max 0`, Debug): the world's share of the graphics card falls from 0.32 to 0.28 ms a frame on `cp_snakewater_final1` and from 0.26 to 0.23 on `cp_process_f7`, with 18
+percent fewer pixels shaded. A frame there takes about 10 ms, nearly all of it the processor's, so the frame rate does not move beyond its own spread (90 to 112 a second before and after). A larger window or a weaker card gains more.
+
+## B1210 — with the camera inside a wall TF2 draws no props and no sky (2026-12-28) — OPEN
+
+*Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500, `koth_overcast_final`): the eye stands in a solid part of the map. TF2 draws the world's surfaces, the 3D sky's crane and the players' weapons over black; ours adds the static props (a rock, trees, lamps,
+a black figure cut out for a window), the sky's picture and the snow. *Not read* why: likely the leaf of a solid has no cluster, and what asks for the eye's cluster or leaf gets nothing. A free camera flown through a wall is where a viewer would see it, for the moment it is in the wall.
 
 ## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
 

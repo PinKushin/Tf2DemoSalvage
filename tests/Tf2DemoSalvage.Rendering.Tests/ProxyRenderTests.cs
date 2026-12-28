@@ -141,11 +141,11 @@ public sealed class ProxyRenderTests
         List<WorldVertex> vertices =
         [
             new(-256f, 0f, -256f, 0f, 0f, 0f, 0f, 0f),
+            new(256f, 0f, 256f, 1f, 1f, 0f, 0f, 0f),
             new(256f, 0f, -256f, 1f, 0f, 0f, 0f, 0f),
-            new(256f, 0f, 256f, 1f, 1f, 0f, 0f, 0f),
             new(-256f, 0f, -256f, 0f, 0f, 0f, 0f, 0f),
-            new(256f, 0f, 256f, 1f, 1f, 0f, 0f, 0f),
             new(-256f, 0f, 256f, 0f, 1f, 0f, 0f, 0f),
+            new(256f, 0f, 256f, 1f, 1f, 0f, 0f, 0f),
         ];
 
         target.Clear(0f, 0f, 0f);

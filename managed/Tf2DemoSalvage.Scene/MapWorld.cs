@@ -366,12 +366,16 @@ public static class MapWorldBuilder
 
                 IReadOnlyList<SurfaceVertex> subdivided = ReadTerrain(terrain, surface);
 
-                foreach (SurfaceVertex corner in subdivided)
+                // **Each triangle turned round**: they come as vbsp hands them to the physics, anticlockwise from above
+                // (`DisplacementTesselation.Build`), and the engine draws the walk's own clockwise ones, which its cull keeps (B1208).
+                for (int at = 0; at + 2 < subdivided.Count; at += 3)
                 {
                     // **White, always** (B219). The category's colour is chosen at draw time from
                     // `WorldBatch.Category` now, so nothing here depends on which view is on and
                     // switching views rebuilds nothing.
-                    Append(vertices, surface, corner, rectangle, lightStep, 1f, 1f, 1f);
+                    Append(vertices, surface, subdivided[at], rectangle, lightStep, 1f, 1f, 1f);
+                    Append(vertices, surface, subdivided[at + 2], rectangle, lightStep, 1f, 1f, 1f);
+                    Append(vertices, surface, subdivided[at + 1], rectangle, lightStep, 1f, 1f, 1f);
                 }
 
                 if (subdivided.Count > 0)

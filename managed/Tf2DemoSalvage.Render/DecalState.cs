@@ -102,7 +102,7 @@ internal static class DecalState
 
     /// <summary>Back faces are culled, as <c>MATERIAL_CULLMODE_CCW</c> has the engine do.</summary>
     /// <remarks>
-    /// **B135.** The overlay state was copied from the both-sided one the world uses, so an overlay
+    /// **B135.** The overlay state was copied from the both-sided one the world used until B1208, so an overlay
     /// drew on the far side of a wall as well as the near one — cp_process's REDSTONE CARGO
     /// lettering appeared MIRRORED through its own silo, which is the back face of the overlay seen
     /// from behind.
