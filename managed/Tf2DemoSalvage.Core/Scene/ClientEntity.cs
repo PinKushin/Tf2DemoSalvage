@@ -680,7 +680,7 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `gpGlobals->curtime` as the first packet of the frame was read, when `CTFPlayerShared::OnPreDataChanged` runs
-    /// `SharedThink` (`tf_player_shared.cpp:1425-1430`).
+    /// `SharedThink` (`tf_player_shared.cpp:1425-1430`); of a player a command ran for, that command's.
     /// </summary>
     internal float SharedThinkTime { get; set; }
 
@@ -699,8 +699,8 @@ public sealed class ClientEntity
     /// <summary>`m_Shared.m_iStunIndex`: −1 until sent (`tf_player_shared.cpp:1025`); `GetActiveStunInfo()` is non-null at zero or above.</summary>
     public int StunIndex { get; set; } = -1;
 
-    /// <summary>`m_flTauntYaw`, 0 when unsent.</summary>
-    public float TauntYaw { get; set; }
+    /// <summary>`m_flTauntYaw`, 0 when unsent: networked and predicted, so it is <see cref="PlayerNetworked"/>'s.</summary>
+    public float TauntYaw { get => _player.TauntYaw; set => _player.TauntYaw = value; }
 
     /// <summary>`m_bUseClassAnimations`, false when unsent.</summary>
     public bool CustomModelUsesClassAnimations { get; set; }
@@ -720,7 +720,10 @@ public sealed class ClientEntity
     /// <summary>`m_iOldClassModelParity`, which `CustomModelHasChanged` moves up to <see cref="ClassModelParity"/>.</summary>
     internal int OldClassModelParity { get; set; }
 
-    /// <summary>`m_flPrevTauntYaw`: <see cref="TauntYaw"/> as `OnPreDataChanged` found it (`c_tf_player.cpp:4390`).</summary>
+    /// <summary>
+    /// `m_flPrevTauntYaw`: <see cref="TauntYaw"/> as `OnPreDataChanged` found it (`c_tf_player.cpp:4390`), or as the last
+    /// `SetTauntYaw` of a predicted command did (`tf_player_shared.cpp:13201-13209`). No prediction slot restores it.
+    /// </summary>
     public float PrevTauntYaw { get; internal set; }
 
     /// <summary>`m_bAllowMoveDuringTaunt`, false when unsent.</summary>
@@ -789,6 +792,15 @@ public sealed class ClientEntity
     /// </summary>
     public (float ExpireTime, int Amount, int Flags) ActiveStun { get; set; }
 
+    /// <summary>`m_Shared.m_iStunAnimState`, `STUN_ANIM_NONE` from `Init` (`tf_player_shared.cpp:927`); the client's own.</summary>
+    internal StunAnimState StunAnim { get; set; }
+
+    /// <summary>`m_Shared.m_flStunFade`: when the stun animation ends its loop.</summary>
+    internal float StunFade { get; set; }
+
+    /// <summary>`m_Shared.m_flStunMid`: when the part of the stun animation playing now is over.</summary>
+    internal float StunMid { get; set; }
+
     /// <summary>`m_flStunLerpTarget`: client state `StunMove` keeps across predictions (`tf_gamemovement.cpp:569-607`).</summary>
     public float StunLerpTarget { get; set; }
 
@@ -834,6 +846,9 @@ public sealed class ClientEntity
 
     /// <summary>`m_flTauntTurnAccelerationTime`, parsed off the taunt item by `UpdateTauntItem`; 0 until it is.</summary>
     public float TauntTurnAccelerationTime { get; internal set; }
+
+    /// <summary>`m_flTauntMoveAccelerationTime`, parsed with it.</summary>
+    public float TauntMoveAccelerationTime { get; internal set; }
 
     /// <summary>The player's anim state, made with the entity for a player (<see cref="AddPlayerVars"/>); null otherwise.</summary>
     public PlayerAnimState? AnimState { get; private set; }

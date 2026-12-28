@@ -498,20 +498,12 @@ public sealed partial class DemoHost : IDisposable
 
             weapons.DataChanged(queued.Index);
 
-            // `C_BaseCombatWeapon::OnDataChanged` after the whole of `PostDataUpdate` (`c_basecombatweapon.cpp:134-164`).
-            if (Props.WeaponCalls.Remove(queued.Index, out WeaponCall call))
-            {
-                call.FirstPerson = InFirstPerson(call.Owner);
-                if (weapons.AfterUpdate(ref call) is { } world)
-                {
-                    queued.ModelPath = world;
-                    Entities.SetModelPointer(queued, CurTime);
-                }
-            }
+            WeaponDataChanged(queued);
         }
 
         // A weapon's update not queued this frame — released before it — asks nothing more.
         Props.WeaponCalls.Clear();
+        Entities.WeaponsShown.Clear();
         weapons.DataChangedDone();
 
         // Each player's `m_Providers` is his own: an item's `OnDataChanged` changes its owner's list, queued or not.
@@ -521,6 +513,31 @@ public sealed partial class DemoHost : IDisposable
             {
                 player.Providers = weapons.Providers(player.Index);
             }
+        }
+    }
+
+    /// <summary>
+    /// `C_BaseCombatWeapon::OnDataChanged` after the whole of `PostDataUpdate` (`c_basecombatweapon.cpp:134-164`): the weapon asks its
+    /// world model again. A packet need not have brought it: `CTFWeaponBase::SetWeaponVisible` queues one of its own
+    /// (`tf_weaponbase.cpp:2747-2750`, `c_baseentity.cpp:2153-2157`), which is how a taunt's prop takes the weapon's place as the taunt starts.
+    /// </summary>
+    private void WeaponDataChanged(ClientEntity weapon)
+    {
+        if (!Props!.WeaponCalls.Remove(weapon.Index, out WeaponCall call))
+        {
+            if (!weapon.IsTfWeapon || Entities!.Install?.Invoke() is not { } install || !_table!.TryGet(weapon.Index, out EntityState? state))
+            {
+                return;
+            }
+
+            call = new WeaponCall(state, weapon, _table.Resolve(state.WeaponOwnerHandle()), firstPerson: false, WeaponContextFor(install));
+        }
+
+        call.FirstPerson = InFirstPerson(call.Owner);
+        if (Props.Weapons.AfterUpdate(ref call) is { } world)
+        {
+            weapon.ModelPath = world;
+            Entities!.SetModelPointer(weapon, CurTime);
         }
     }
 
@@ -869,6 +886,17 @@ public sealed partial class DemoHost : IDisposable
             ? (true, updated.TauntItemChanged)
             : default;
         Entities?.ProcessOnDataChangedEvents(frame.CurTime, _received ??= ReceivedOf);
+
+        // Those a player's own `OnDataChanged` queued behind him, as at a taunt's end.
+        if (Props is { Weapons.Step: not null } && _table is not null)
+        {
+            foreach (ClientEntity weapon in Entities?.WeaponsShown ?? [])
+            {
+                WeaponDataChanged(weapon);
+            }
+        }
+
+        Entities?.WeaponsShown.Clear();
         if (cameraChanged)
         {
             CameraDataChanged(tauntChanged);

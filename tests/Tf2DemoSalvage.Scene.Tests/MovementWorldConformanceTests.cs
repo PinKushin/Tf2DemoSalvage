@@ -301,6 +301,48 @@ public sealed class MovementWorldConformanceTests
             .ShouldNotBeNull().BrushEntity.ShouldBe(hit);
     }
 
+    /// <summary>
+    /// What a kart stands on (`tf_playeranimstate.cpp:447-453`, B899): a line from the driver's origin to 64 below it. The slab
+    /// <see cref="RotatedBrushTraceConformanceTests.Level"/> makes, 4 to either side of its own x, is pitched 60 degrees up, so
+    /// its face is (0.5, 0, 0.866) and lies 4.6 over the origin: met from 40 up, and not from 80. Another player under him stops
+    /// nothing, as the mask holds no team's contents, and neither does he himself.
+    /// </summary>
+    [TestCase(40f, true)]
+    [TestCase(80f, false)]
+    public void GroundUnder_ARampBelowAKart_IsItsNormalWithin64(float height, bool met)
+    {
+        MapLevel level = RotatedBrushTraceConformanceTests.Level() with
+        {
+            BrushModels = [new BspModel(default, default, default, 0, 0, 0), new BspModel(default, default, default, 1, 0, 0)],
+        };
+        ClientEntityList list = new(_ => false);
+        ClientEntity ramp = list.Create(50);
+        ramp.ClassName = "CBaseDoor";
+        ramp.ModelPath = "*1";
+        ramp.Collision = Bsp();
+        ramp.Angles[0] = -60f;
+        ClientEntity kart = list.Create(1);
+        kart.IsPlayer = true;
+        kart.Team = 2;
+        kart.Origin[2] = height;
+        ClientEntity under = list.Create(2);
+        under.IsPlayer = true;
+        under.Team = 3;
+        under.Origin[2] = height - 90f;
+        (ramp.IsDormant, kart.IsDormant, under.IsDormant) = (false, false, false);
+
+        // Asked with the other player, as one world answers for every kart.
+        Vector3? normal = MovementWorld.GroundUnder(list, level, under)(kart);
+
+        if (!met)
+        {
+            normal.ShouldBeNull();
+            return;
+        }
+
+        Vector3.Distance(normal.ShouldNotBeNull(), new Vector3(0.5f, 0f, 0.8660254f)).ShouldBeLessThan(0.0001f);
+    }
+
     private static SceneCollision Bsp() => new(SolidType: 1, SolidFlags: 0, CollisionGroup: 0);
 }
 

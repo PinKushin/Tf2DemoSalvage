@@ -70,7 +70,7 @@ internal sealed class ConditionParticles
     {
         Player him = new(list, player, landed);
 
-        FadeStun(him, curtime);
+        FadeStun(him);
         Pulse(him);
         UpdateKing(him);
 
@@ -456,16 +456,15 @@ internal sealed class ConditionParticles
     }
 
     /// <summary>
-    /// `ConditionThink`'s end of the stars (`:3212-3226`), once an update as <see cref="Pulse"/>: a control stun past its fade, whose end is
-    /// `CONTROL_STUN_ANIM_TIME` on, or a stun that says it has none.
+    /// `ConditionThink`'s end of the stars (`:3219-3232`), once an update as <see cref="Pulse"/>: for a stun that says it has none.
+    /// Its other, `ControlStunFading` past the fade (`:3213-3217`), the client never reaches: `UpdateLegacyStunSystem` sets the
+    /// fade and the end it is tested after to one time (`:7460-7461`; B1078).
     /// </summary>
-    private void FadeStun(in Player him, float curtime)
+    private void FadeStun(in Player him)
     {
         ClientEntity player = him.Entity;
 
-        if (_held.ContainsKey(Slot.Stunned) && player.StunIndex >= 0 &&
-            ((player.StunFlags & StunNoEffects) != 0 ||
-                (ClientEntityList.IsControlStunned(player, him.Conditions) && curtime > player.ActiveStun.ExpireTime - ClientEntityList.ControlStunAnimTime)))
+        if (_held.ContainsKey(Slot.Stunned) && player.StunIndex >= 0 && (player.StunFlags & StunNoEffects) != 0)
         {
             Stop(him, Slot.Stunned);
         }

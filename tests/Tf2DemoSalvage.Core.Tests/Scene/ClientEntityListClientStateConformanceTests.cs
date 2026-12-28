@@ -62,6 +62,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_fired", // the frame's animation events, forgotten as the next frame begins
         "_brokenGuitars", // the same frame's broken guitars
         "_queuedInUpdate", // false again as each walk of the data change queue ends
+        "<WeaponsShown>k__BackingField", // what a frame leaves in it, its events' weapons, the next one asks by the queue and clears
         "_acted", // how many of those have written what they write, 0 again with them
         "_crossed", // one walk's scratch
 
@@ -78,6 +79,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<AttachmentToWorld>k__BackingField",
         "<ItemTauntCamera>k__BackingField",
         "<CameraTrace>k__BackingField",
+        "<KartGround>k__BackingField",
         "<PaintedCalcViews>k__BackingField",
         "<ClientDecals>k__BackingField",
         "<ClientTempModels>k__BackingField",

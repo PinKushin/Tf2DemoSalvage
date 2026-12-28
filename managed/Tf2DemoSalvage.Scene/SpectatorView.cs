@@ -836,8 +836,10 @@ public sealed class SpectatorView
             // Only the eye height is added, because the recorded origin is the feet.
             FreeCamera camera = FreeCamera.AtEye(recorded, recorder?.PlayerClass ?? 0, Ducking(recorder), aspect);
 
+            // `CalcPlayerView` looks along `EyeAngles()`, his `pl.v_angle` (`baseplayer_shared.cpp:1592-1604`), and not the view angles beside
+            // it in the recording: a taunt that turned him leaves the two apart until his view is his own again (B899).
             origin = new Vector3(camera.Origin.X, camera.Origin.Y, camera.Origin.Z);
-            angles = camera.Angles;
+            angles = eyes.RecorderEyeAngles(tick, recorded.LocalAngles, interpolating);
             Observer.Remember(origin, angles);
 
             // `PostDataUpdate` ends a freeze cam whatever the mode it leaves for, playing included (B745 review).
