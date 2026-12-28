@@ -296,6 +296,30 @@ internal static class MapCache
     /// <returns>True when <see cref="TryLoad"/> would load it.</returns>
     public static bool Has(string mapName) => GameInstall.Root is not null && Find(mapName) is not null;
 
+    /// <summary>
+    /// A place on the lightmap page with a baked light on it that is neither dark nor full: the middle of the first face so lit. The page's own middle was
+    /// one until its layout changed (B1084), and then it was no face's, so black (2026-12-28).
+    /// </summary>
+    /// <param name="assets">The map.</param>
+    /// <returns>The place, as a vertex carries it.</returns>
+    public static (float U, float V) LitPlace(MapAssets assets)
+    {
+        LightmapAtlas page = assets.Lightmaps;
+
+        foreach (AtlasRect face in page.Rectangles.Where(static face => face.Width > 0f && face.Height > 0f))
+        {
+            (float u, float v) = (face.U + (face.Width / 2f), face.V + (face.Height / 2f));
+            int texel = (((int)(v * page.Height) * page.Width) + (int)(u * page.Width)) * 4;
+
+            if (page.Pixels.AsSpan(texel, 3) is [> 30 and < 130, > 30 and < 130, > 30 and < 130])
+            {
+                return (u, v);
+            }
+        }
+
+        throw new InvalidOperationException("no face of the map is lit in between");
+    }
+
     private static string? Find(string mapName)
     {
         string downloaded = Path.Combine(

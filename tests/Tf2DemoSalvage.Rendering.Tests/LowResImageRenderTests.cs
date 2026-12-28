@@ -73,7 +73,7 @@ public sealed class LowResImageRenderTests
 
         (int Red, int Green, int Blue) Draw(bool lowRes)
         {
-            (List<WorldVertex> wall, WorldBatch batch) = Quad(material);
+            (List<WorldVertex> wall, WorldBatch batch) = Quad(material, MapCache.LitPlace(assets));
 
             target.Clear(0f, 0f, 0f);
             target.DrawWorld(
@@ -108,19 +108,19 @@ public sealed class LowResImageRenderTests
     /// reason `FullbrightRenderTests` records: that corner is already fully lit, so a substitution
     /// touching lighting would be invisible there.
     /// </remarks>
-    private static (List<WorldVertex> Vertices, WorldBatch Batch) Quad(int material)
+    private static (List<WorldVertex> Vertices, WorldBatch Batch) Quad(int material, (float U, float V) lit)
     {
         const float depth = 0.9f;
-        const float lit = 0.5f;
+        (float u, float v) = lit;
 
         List<WorldVertex> vertices =
         [
-            new(-1f, -1f, depth, 0f, 0f, lit, lit, 0f, 1f, 1f, 1f),
-            new(1f, 1f, depth, 1f, 1f, lit, lit, 0f, 1f, 1f, 1f),
-            new(1f, -1f, depth, 1f, 0f, lit, lit, 0f, 1f, 1f, 1f),
-            new(-1f, -1f, depth, 0f, 0f, lit, lit, 0f, 1f, 1f, 1f),
-            new(-1f, 1f, depth, 0f, 1f, lit, lit, 0f, 1f, 1f, 1f),
-            new(1f, 1f, depth, 1f, 1f, lit, lit, 0f, 1f, 1f, 1f),
+            new(-1f, -1f, depth, 0f, 0f, u, v, 0f, 1f, 1f, 1f),
+            new(1f, 1f, depth, 1f, 1f, u, v, 0f, 1f, 1f, 1f),
+            new(1f, -1f, depth, 1f, 0f, u, v, 0f, 1f, 1f, 1f),
+            new(-1f, -1f, depth, 0f, 0f, u, v, 0f, 1f, 1f, 1f),
+            new(-1f, 1f, depth, 0f, 1f, u, v, 0f, 1f, 1f, 1f),
+            new(1f, 1f, depth, 1f, 1f, u, v, 0f, 1f, 1f, 1f),
         ];
 
         return (vertices, new WorldBatch(material, 0, vertices.Count));
