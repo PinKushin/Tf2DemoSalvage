@@ -4128,6 +4128,7 @@ internal static class SyntheticPlayer
     /// <exception cref="ArgumentNullException"><paramref name="at"/> is null.</exception>
     public static byte[] DemoOfRecorderEyes(int lastTick, bool sourceTv, Func<int, RecorderEyesTick> at)
     {
+        const int WorldClassId = PlayerClassId + 1;
         ArgumentNullException.ThrowIfNull(at);
         DemoSchema baseline = Schema(OriginTable.NonLocal);
         DemoSchema schema = new(
@@ -4138,7 +4139,10 @@ internal static class SyntheticPlayer
                     {
                         Properties = [.. table.Properties, Table("localdata", "DT_LocalPlayerExclusive"), UnsignedInt("m_iObserverMode", bits: 3)],
                     },
-                    "DT_BaseEntity" => table with { Properties = [.. table.Properties, UnsignedInt("m_flSimulationTime", bits: 8)] },
+                    "DT_BaseEntity" => table with
+                    {
+                        Properties = [.. table.Properties, UnsignedInt("m_flSimulationTime", bits: 8), UnsignedInt("movetype", bits: 4)],
+                    },
                     _ => table,
                 }),
                 new SendTable("DT_LocalPlayerExclusive", NeedsDecoder: true,
@@ -4147,7 +4151,7 @@ internal static class SyntheticPlayer
                 ]),
                 new SendTable("DT_Local", NeedsDecoder: true, [NoScaleVector("m_vecPunchAngle")]),
             ],
-            baseline.ServerClasses);
+            [.. baseline.ServerClasses, new ServerClass(WorldClassId, "CWorld", "DT_BaseEntity")]);
         EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
         List<DemoCommand> commands =
         [
@@ -4167,21 +4171,22 @@ internal static class SyntheticPlayer
                 ["m_vecPunchAngle"] = PropertyValue.FromVector(now.Punch.Pitch, now.Punch.Yaw, now.Punch.Roll),
                 ["m_iObserverMode"] = PropertyValue.FromInt(now.ObserverMode),
                 ["m_lifeState"] = PropertyValue.FromInt(0),
+                ["movetype"] = PropertyValue.FromInt(now.MoveType),
 
                 // He simulated this tick, which is what latches an entity that has not moved.
                 ["m_flSimulationTime"] = PropertyValue.FromInt((tick - EntityState.NetworkBase(tick, 1)) & 0xff),
             };
             DecodedEntity him = Entity(decoder, PlayerClassId, 1, values) with { UpdateType = enter ? EntityUpdateType.Enter : EntityUpdateType.Delta };
 
-            // He stands on an entity that does not move: his own slot, which is one, and the fixture has no other.
-            const int Nothing = (1 << 21) - 1;
-            values["m_hGroundEntity"] = PropertyValue.FromInt(now.Grounded ? 1 | (him.SerialNumber << 11) : Nothing);
+            // The world's handle is 0, its serial being 0 here; another entity to stand on the fixture has only in himself.
+            values["m_hGroundEntity"] = PropertyValue.FromInt(now.Ground switch { 0 => 0, 1 => 1 | (him.SerialNumber << 11), _ => (1 << 21) - 1 });
             him = Entity(decoder, PlayerClassId, 1, values) with { UpdateType = him.UpdateType };
-            byte[] body = decoder.EncodeEntities(
-                [him],
-                [], isDelta: !enter, 0, out int bits);
+            DecodedEntity[] updated = enter
+                ? [Entity(decoder, WorldClassId, 0, new() { ["movetype"] = PropertyValue.FromInt(0) }), him]
+                : [him];
+            byte[] body = decoder.EncodeEntities(updated, [], isDelta: !enter, 0, out int bits);
             PacketEntitiesMessage entities = new(
-                MaxEntries: 64, IsDelta: !enter, DeltaFromTick: enter ? null : tick - 1, BaselineIndex: false, UpdatedEntries: 1, LengthBits: bits,
+                MaxEntries: 64, IsDelta: !enter, DeltaFromTick: enter ? null : tick - 1, BaselineIndex: false, UpdatedEntries: updated.Length, LengthBits: bits,
                 UpdateBaseline: false, Body: body);
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol, tick, [new NetTickMessage(tick, 0, 0), .. now.Messages ?? [], entities]) with
@@ -4199,10 +4204,22 @@ internal static class SyntheticPlayer
     /// <param name="Z">How high he stands.</param>
     /// <param name="ObserverMode">`m_iObserverMode`.</param>
     /// <param name="Messages">What else the packet carries, before its entities.</param>
-    /// <param name="Grounded">Whether `m_hGroundEntity` names something still.</param>
+    /// <param name="Ground">Whom `m_hGroundEntity` names: 0 the world, 1 himself, who is all there is besides; null for no one.</param>
+    /// <param name="MoveType">His own `movetype`, and so his ground's where he stands on himself.</param>
     public readonly record struct RecorderEyesTick(
         float ViewOffset, (float Pitch, float Yaw, float Roll) Punch = default, float Z = 0f, int ObserverMode = 0,
-        IReadOnlyList<INetMessage>? Messages = null, bool Grounded = false);
+        IReadOnlyList<INetMessage>? Messages = null, int? Ground = null, int MoveType = 0);
+
+    /// <summary>A `Shake` user message that starts one (`view_effects.cpp:147-157`).</summary>
+    /// <param name="amplitude">How far, in units.</param>
+    /// <param name="frequency">How often, a second.</param>
+    /// <param name="duration">How long, in seconds.</param>
+    /// <returns>The message.</returns>
+    public static UserMessage ShakeStart(float amplitude, float frequency, float duration)
+    {
+        byte[] body = [0, .. BitConverter.GetBytes(amplitude), .. BitConverter.GetBytes(frequency), .. BitConverter.GetBytes(duration)];
+        return new UserMessage(10, "Shake", body.Length * 8, Body: body);
+    }
 
     /// <summary>A packet prologue whose <c>democmdinfo_t</c> is a view at an origin, angles derived from it.</summary>
     /// <remarks>

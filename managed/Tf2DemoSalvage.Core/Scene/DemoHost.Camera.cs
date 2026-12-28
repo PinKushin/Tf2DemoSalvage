@@ -28,6 +28,7 @@ public sealed partial class DemoHost
         RecorderEyes = null;
         if (_isSourceTv || Entities is not { } list)
         {
+            Shake = default;
             return;
         }
 
@@ -36,6 +37,7 @@ public sealed partial class DemoHost
         _tauntCamera.Follow(local, input);
         if (local is null)
         {
+            Shake = default;
             return;
         }
 
@@ -45,6 +47,8 @@ public sealed partial class DemoHost
         _tauntCamera.CalcView(input);
         SwitchedView(local, wasOut);
         RecorderEyes = CalcPlayerView(list, local);
+
+        // While he observes nothing calls `CalcShake`, so what it last left stays, as in the engine.
         Shake = (_eyes.Shakes.Offset, _eyes.Shakes.Angle);
     }
 
@@ -65,7 +69,7 @@ public sealed partial class DemoHost
         !_isSourceTv && Entities?.Get(_playerSlot + 1) is { } local ? new Vector3(local.ShownPunch[0], local.ShownPunch[1], local.ShownPunch[2]) : default;
 
     /// <summary>`CBasePlayer::CalcPlayerView` on him, or null where another view is his.</summary>
-    /// <remarks>His feet are the demo player's `SetViewOrigin`, which is where the interpolated entity stands (*measured*, B1106).</remarks>
+    /// <remarks>His feet are the demo player's `SetViewOrigin`, the recorded place interpolated to this frame, and not his entity's own origin.</remarks>
     private EyeView? CalcPlayerView(ClientEntityList list, ClientEntity local)
     {
         const int NoClip = 8, None = 0; // MOVETYPE_NOCLIP, MOVETYPE_NONE

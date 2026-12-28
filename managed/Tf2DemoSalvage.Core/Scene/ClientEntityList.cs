@@ -2244,7 +2244,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         // `SetViewOffset` as he ducks (`gamemovement.cpp`), into the predicted `m_vecViewOffset` (`c_baseentity.cpp:505`).
-        local.ViewOffsetZ = command.EyeHeight ?? local.ViewOffsetZ;
+        // One that was never sent stays unsent: the mover had to assume it.
+        if (local.ViewOffsetZ is { } sent)
+        {
+            local.ViewOffsetZ = command.EyeHeight ?? sent;
+        }
 
         // The boost is the client's condition list's and no move's: the mover may hold it from a slot older than the packet.
         if (command.Conditions is { } conditions)

@@ -127,6 +127,12 @@ public record struct PredictedPlayer
     /// <summary><c>GetViewOffset().z</c>: <c>m_vecViewOffset[2]</c>, <c>DT_LocalPlayerExclusive</c> — <c>CheckWater</c>'s eye point.</summary>
     public float ViewOffsetZ { get; set; }
 
+    /// <summary><c>GetModelScale()</c>, which his hulls and his eye heights are times (<c>shareddefs.h:88-99</c>, B1106).</summary>
+    public float ModelScale { get; set; } = 1f;
+
+    /// <summary><c>TFGameRules()->ShowMatchSummary()</c>: the server has put his eyes at his feet, and no move lifts them (<c>tf_gamerules.cpp:21261</c>).</summary>
+    public bool MatchSummary { get; set; }
+
     /// <summary><c>GetWaterType()</c>: the contents <c>CheckWater</c> found at the feet.</summary>
     public int WaterType { get; set; }
 

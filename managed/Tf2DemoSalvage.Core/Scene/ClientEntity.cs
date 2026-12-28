@@ -620,6 +620,9 @@ public sealed class ClientEntity
     /// </summary>
     internal float[] ShownViewOffset { get; } = new float[1];
 
+    /// <summary>`GetViewOffset().z` as anything outside prediction reads it; null when his was never sent, as nobody else's is.</summary>
+    public float? ShownEyeHeight => ViewOffsetZ is null ? null : ShownViewOffset[0];
+
     /// <inheritdoc cref="ShownViewOffset"/>
     internal float[] ShownPunch { get; } = new float[3];
 

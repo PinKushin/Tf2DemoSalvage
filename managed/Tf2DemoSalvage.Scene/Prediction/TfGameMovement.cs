@@ -139,11 +139,19 @@ public sealed class TfGameMovement
     private const float KartCoastAccel = 300f;
     private const float KartBombHeadScale = 1.5f;
 
-    /// <summary><c>g_TFViewVectors</c> (<c>tf_gamerules.cpp:1313-1317</c>).</summary>
-    private static readonly Vector3 HullMin = new(-24f, -24f, 0f);
-    private static readonly Vector3 HullMax = new(24f, 24f, 82f);
-    private static readonly Vector3 DuckHullMin = new(-24f, -24f, 0f);
-    private static readonly Vector3 DuckHullMax = new(24f, 24f, 62f);
+    /// <summary><c>g_TFViewVectors</c> (<c>tf_gamerules.cpp:1313-1317</c>) times his model's scale: <c>VEC_HULL_MIN_SCALED</c> and the rest (<c>shareddefs.h:88-99</c>).</summary>
+    private Vector3 HullMin => new Vector3(-24f, -24f, 0f) * _player.ModelScale;
+
+    private Vector3 HullMax => new Vector3(24f, 24f, 82f) * _player.ModelScale;
+
+    private Vector3 DuckHullMin => new Vector3(-24f, -24f, 0f) * _player.ModelScale;
+
+    private Vector3 DuckHullMax => new Vector3(24f, 24f, 62f) * _player.ModelScale;
+
+    /// <summary><c>CTFGameMovement::GetPlayerViewOffset</c> (<c>tf_gamemovement.cpp:251-254</c>).</summary>
+    private float StandingEyes => PlayerEye.Standing(_player.PlayerClass) * _player.ModelScale;
+
+    private float DuckedEyes => PlayerEye.Ducking(_player.PlayerClass) * _player.ModelScale;
 
     private readonly PlayerTraceRay _trace;
     private readonly MovementConVars _convars;
@@ -833,7 +841,7 @@ public sealed class TfGameMovement
                 OnUnDuck(released);
             }
         }
-        else if (MathF.Abs(_player.ViewOffsetZ - PlayerEye.Standing(_player.PlayerClass)) > 0.1f)
+        else if (!_player.MatchSummary && MathF.Abs(_player.ViewOffsetZ - StandingEyes) > 0.1f)
         {
             // "this code will sense the problem and restore the eye to the proper position" (`tf_gamemovement.cpp:3444-3466`).
             SetDuckedEyeOffset(0f);
@@ -994,10 +1002,10 @@ public sealed class TfGameMovement
     /// (`tf_gamemovement.cpp:251-254`); both hulls stand on the same floor, so `fMore` is 0.
     /// </summary>
     private void SetDuckedEyeOffset(float fraction) =>
-        _player.ViewOffsetZ = (PlayerEye.Ducking(_player.PlayerClass) * fraction) + (PlayerEye.Standing(_player.PlayerClass) * (1f - fraction));
+        _player.ViewOffsetZ = (DuckedEyes * fraction) + (StandingEyes * (1f - fraction));
 
     /// <summary>How far the origin moves when the hull changes in the air: the standing hull's height less the ducked one's.</summary>
-    private static Vector3 ViewDelta => (HullMax - HullMin) - (DuckHullMax - DuckHullMin);
+    private Vector3 ViewDelta => (HullMax - HullMin) - (DuckHullMax - DuckHullMin);
 
     private bool CanUnduck()
     {
@@ -1020,7 +1028,7 @@ public sealed class TfGameMovement
         _player.FlDucking = false;
         _player.Ducking = false;
         _player.InDuckJump = false;
-        _player.ViewOffsetZ = PlayerEye.Standing(_player.PlayerClass);
+        _player.ViewOffsetZ = StandingEyes;
         _player.DuckTime = 0f;
         _player.Origin = newOrigin;
 
@@ -1037,7 +1045,7 @@ public sealed class TfGameMovement
         _player.FlDucking = true;
         _player.Ducked = true;
         _player.Ducking = false;
-        _player.ViewOffsetZ = PlayerEye.Ducking(_player.PlayerClass);
+        _player.ViewOffsetZ = DuckedEyes;
 
         _player.Origin = _player.OnGround
             ? _player.Origin - (DuckHullMin - HullMin)

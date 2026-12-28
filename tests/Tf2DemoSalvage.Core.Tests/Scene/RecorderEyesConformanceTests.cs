@@ -172,6 +172,39 @@ public sealed class RecorderEyesConformanceTests
         shakes.Count.ShouldBe(32);
     }
 
+    /// <summary>One whose end is at 0 is passed over and kept, whatever the time (`:235-240`).</summary>
+    [Test]
+    public void Calc_AShakeEndingAtZero_IsKeptAndAddsNothing()
+    {
+        ScreenShakes shakes = new();
+        shakes.Shake(ScreenShakes.Start, 8f, 5f, 2f, -2f);
+
+        shakes.Calc(-1f, Frame);
+        shakes.Offset.ShouldBe(Vector3.Zero);
+        shakes.Calc(50f, Frame);
+
+        (shakes.Offset, shakes.Count).ShouldBe((Vector3.Zero, 1));
+    }
+
+    /// <summary>`SHAKE_FREQUENCY` 9 on the longest of two leaves the two that would be there had it started so.</summary>
+    [Test]
+    public void Shake_AFrequency_IsTheLongestOnes()
+    {
+        ScreenShakes changed = new(), started = new();
+        foreach ((ScreenShakes shakes, float frequency) in ((ScreenShakes, float)[])[(changed, 5f), (started, 9f)])
+        {
+            shakes.Shake(ScreenShakes.Start, 8f, 5f, 1f, 50f);
+            shakes.Shake(ScreenShakes.Start, 8f, frequency, 2f, 50f);
+        }
+
+        changed.Shake(3, 0f, 9f, 0f, 50f);
+        changed.Calc(50.5f, Frame);
+        started.Calc(50.5f, Frame);
+
+        changed.Offset.Length().ShouldBeGreaterThan(0.01f, "the control");
+        changed.Offset.ShouldBe(started.Offset);
+    }
+
     /// <summary>`SHAKE_AMPLITUDE` 0 on the longest of two retires that one at the next frame.</summary>
     [Test]
     public void Shake_AnAmplitude_IsTheLongestOnes()

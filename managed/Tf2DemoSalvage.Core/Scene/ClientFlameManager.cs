@@ -434,7 +434,7 @@ public sealed class ClientFlameManager
     private static Vector3 Eye(ClientEntity player)
     {
         const int Ducking = 1 << 1;
-        float height = player.ViewOffsetZ ??
+        float height = player.ShownEyeHeight ??
             ((player.Flags & Ducking) != 0 ? PlayerEye.Ducking(player.PlayerClass) : PlayerEye.Standing(player.PlayerClass));
 
         return new Vector3(player.Origin[0], player.Origin[1], player.Origin[2] + height);

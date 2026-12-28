@@ -54135,13 +54135,16 @@ script's angle, one more or less, off the pitch (`tf_weaponbase_gun.cpp:473-485`
 - `CalcViewRoll`, which is nothing on a server that keeps `sv_rollangle` at 0, as TF2's do.
 - The `Shake` user message (`view_effects.cpp:215-430`), and a tenth of it on the hands (`baseviewmodel_shared.cpp:413-414`). *Interpolated:* a shake's jolts are drawn from the client's random stream, which no demo holds, so they are as strong and as long as the recorder's and not the same.
 - His punch on another's eyes while he watches through them (`c_baseplayer.cpp:1759`).
+- His eye height and his hulls by his model's scale (`shareddefs.h:88-99`, `tf_player_shared.cpp:12748`), and the eyes the server puts at his feet for a match summary (`tf_gamerules.cpp:21261`), which the mover put back up. In both our eye height was not
+  the server's, so each acknowledgement was an error and every command ran again.
 
-*Not ported*: the prediction error's smoothing, which is nothing while a demo plays (`c_baseplayer.cpp:2718-2722`); a shake's rumble in a gamepad; a view from a vehicle, which TF2 has none of.
+*Not ported*: a new command's lift of eyes left low is not held back where the command runs again (`prediction->IsFirstTimePredicted()`, `tf_gamemovement.cpp:3454`), which no state was found to need; the prediction error's smoothing, which is nothing while a demo plays (`c_baseplayer.cpp:2718-2722`); a shake's rumble in a gamepad; a view from a vehicle, which TF2 has none of.
 
 **Beside TF2** (*measured* on two films of `b947guns.dem`, ticks 100 to 320, four Force-A-Nature shots, 1280x720; no record kept beyond this line): each kick comes in the same frame, and over 219 frames our picture stands above or below TF2's by 0.04 rows of 360 in
 the middle case, 0.13 at 95 in 100 and 1.09 at most. The few frames past half a row are single ones where a move begins, *probably* the two films' frames falling at slightly different parts of a tick.
 
-**Not compared with TF2**: a shake, since neither demo has one; stairs; and the hands and the muzzle under a kick, since these demos turn the view model off in TF2. The hands are placed from the kicked view, as `CalcViewModelView` places them, and a muzzle goes with them (tests).
+**Not compared with TF2**: a shake, since neither demo has one; stairs; the roll of a hard landing; how a duck eases; a player of another scale; and the hands and the muzzle under a kick, since these demos turn the view model off in TF2. The hands are placed from
+the kicked view, as `CalcViewModelView` places them. That the hands and a muzzle move with a shake has a test; that a muzzle moves with a kick has none.
 
 ## B947 — the recorder's weapon prediction refuses some of the paths the engine predicts (2026-12-16) — OPEN, gated parts merge (D278): open for the table "Still refused", the rest FIXED (branch `fix/b947-more-weapons`)
 

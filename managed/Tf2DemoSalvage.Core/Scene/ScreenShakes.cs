@@ -71,6 +71,12 @@ public sealed class ScreenShakes
         for (int index = _shakes.Count - 1; index >= 0; index--)
         {
             One shake = _shakes[index];
+            if (shake.EndTime is 0f)
+            {
+                // "Shouldn't be any such shakes in the list" (`:235-240`): passed over, and kept.
+                continue;
+            }
+
             if (curtime > shake.EndTime || shake.Duration <= 0f || shake.Amplitude <= 0f || shake.Frequency <= 0f)
             {
                 // `FastRemove`: the last takes its place.
@@ -100,7 +106,7 @@ public sealed class ScreenShakes
         }
     }
 
-    /// <summary>`FindLongestShake` (`:363-381`).</summary>
+    /// <summary>`FindLongestShake` (`:370-385`).</summary>
     private One? Longest()
     {
         One? longest = null;

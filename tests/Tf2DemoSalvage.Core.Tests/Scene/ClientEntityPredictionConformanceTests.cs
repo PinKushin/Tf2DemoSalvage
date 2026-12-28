@@ -136,6 +136,8 @@ public sealed class ClientEntityPredictionConformanceTests
     {
         (ClientEntityList list, _, _) = Entered(Local);
         ClientEntity entity = list.Get(Local)!;
+        entity.ViewOffsetZ = 65f;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
         list.CommandSimulation = (_, _, _) => entity.PlayerNetworked.PunchAngle += new System.Numerics.Vector3(-2f, 0f, 0f);
         list.RunPrediction(new PredictedFrame(
         [

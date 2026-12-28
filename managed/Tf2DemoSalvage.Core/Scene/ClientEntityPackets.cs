@@ -508,7 +508,8 @@ public sealed class ClientEntityPackets(
                 Exists: true,
                 MannVsMachine: state.Integer("DT_TFGameRules.m_bPlayingMannVsMachine") is { } bots ? bots != 0 : rules.MannVsMachine,
                 ForceUpgrades: state.Integer("DT_TFGameRules.m_nForceUpgrades") ?? rules.ForceUpgrades,
-                MapHoliday: state.Integer(TfWeaponModels.MapHolidayTypeProperty) ?? rules.MapHoliday);
+                MapHoliday: state.Integer(TfWeaponModels.MapHolidayTypeProperty) ?? rules.MapHoliday,
+                ShowMatchSummary: state.Integer("DT_TFGameRules.m_bShowMatchSummary") is { } summary ? summary != 0 : rules.ShowMatchSummary);
         }
 
         if (entity.Projectile != ProjectileKind.None)

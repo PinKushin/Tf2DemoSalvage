@@ -1,5 +1,4 @@
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -69,7 +68,28 @@ public sealed class DemoHostEyesConformanceTests
         Play(Shaken(sourceTv: true)).Values.ShouldAllBe(static view => view == null);
     }
 
-    /// <summary>A new level ends the shake that runs (`CViewEffects::LevelInit`, `view_effects.cpp:195-199`).</summary>
+    /// <summary>
+    /// What an observer's camera and anyone else asking takes for his `GetViewOffset()` is the interpolated member too (`c_baseplayer.cpp:1779`):
+    /// the players the host hands on have him at the same 57.5 between the packets of 65 and of 45.
+    /// </summary>
+    [Test]
+    public void PlayersNow_AnEyeHeightBetweenPackets_IsInterpolated()
+    {
+        SetConVarMessage unpredicted = new([new("sv_client_predict", "0")]);
+        byte[] demo = Demo(40, tick => new EyesTick(tick < 20 ? 65f : 45f, Messages: tick == 1 ? [unpredicted] : null));
+        List<float> between = [];
+        using DemoHost host = Host(demo);
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(Interval / 2f);
+            between.AddRange(host.PlayersNow().Select(static player => player.ViewOffsetZ ?? 0f).Where(static height => height is > 45.01f and < 64.99f));
+        }
+
+        between.ShouldHaveSingleItem().ShouldBe(57.5f, 0.001f);
+    }
+
+    /// <summary>A new level ends the shake that runs (`CViewEffects::LevelInit`, `view_effects.cpp:192-196`).</summary>
     [Test]
     public void RecorderEyes_ANewLevelDuringAShake_EndsIt()
     {
@@ -90,15 +110,22 @@ public sealed class DemoHostEyesConformanceTests
 
     /// <summary>
     /// Sixteen up in a tick is climbed at 150 a second, 2.25 a tick, on ground that stands still (`SmoothViewOnStairs`), and as much again for
-    /// each flag arrow the HUD painted, whose own `CalcView` steps it too (`tf_hud_flagstatus.cpp:167-180`). In the air there is no climb.
+    /// each flag arrow the HUD painted, whose own `CalcView` steps it too (`tf_hud_flagstatus.cpp:167-180`). There is no climb in the air, nor on
+    /// ground that moves (`GetMoveType() == MOVETYPE_NONE`, `baseplayer_shared.cpp:1454`; 7 is `MOVETYPE_PUSH`). The world is ground.
     /// </summary>
-    [TestCase(true, 0, 2.25f)]
-    [TestCase(true, 1, 4.5f)]
-    [TestCase(false, 0, null)]
-    public void RecorderEyes_AStepUp_IsClimbed(bool grounded, int painted, float? each)
+    /// <param name="ground">The entity he stands on; null for none.</param>
+    /// <param name="moveType">Its `movetype`.</param>
+    /// <param name="painted">How many arrows the HUD paints.</param>
+    /// <param name="each">How much he climbs a frame; null for all at once.</param>
+    [TestCase(1, 0, 0, 2.25f)]
+    [TestCase(1, 0, 1, 4.5f)]
+    [TestCase(0, 0, 0, 2.25f)]
+    [TestCase(1, 7, 0, null)]
+    [TestCase(null, 0, 0, null)]
+    public void RecorderEyes_AStepUp_IsClimbed(int? ground, int moveType, int painted, float? each)
     {
         SortedDictionary<int, EyeView?> views = Play(
-            Demo(60, tick => new EyesTick(65f, Z: tick < 20 ? 0f : 16f, Grounded: grounded)), painted);
+            Demo(60, tick => new EyesTick(65f, Z: tick < 20 ? 0f : 16f, Ground: ground, MoveType: moveType)), painted);
 
         float Behind(int tick) => views[tick]!.Value.Origin.Z - 65f;
         List<float> climbing = [.. Enumerable.Range(20, 20).Select(Behind).Where(static z => z is > 0f and < 16f)];
@@ -128,6 +155,20 @@ public sealed class DemoHostEyesConformanceTests
             playback.Seek(tick, Interval, ViewGates.Drawn);
             (playback.Host.RecorderEyes, playback.Host.Shake).ShouldBe(played[playback.Host.PlaybackTick], $"tick {tick}");
         }
+
+        // Paused in the shake, drawn three times, and played on.
+        playback.Seek(25, Interval, ViewGates.Drawn);
+        int paused = playback.Host.PlaybackTick;
+        for (int drawn = 0; drawn < 3; drawn++)
+        {
+            playback.DrawPaused(true);
+            playback.Render(ViewGates.Drawn);
+            (playback.Host.RecorderEyes, playback.Host.Shake).ShouldBe(played[paused]);
+        }
+
+        playback.DrawPaused(false);
+        playback.RunFrame(Interval, ViewGates.Drawn);
+        (playback.Host.RecorderEyes, playback.Host.Shake).ShouldBe(played[paused + 1]);
     }
 
     private static float Shake(EyeView? view) => Vector3.Distance(view!.Value.Origin, new Vector3(100f, 200f, 65f));
@@ -135,12 +176,7 @@ public sealed class DemoHostEyesConformanceTests
     /// <summary>`SHAKE_START` of 16 units, 40 a second, for 0.3 s, in the packet of tick 20, and perhaps a second `svc_ServerInfo`.</summary>
     private static byte[] Shaken(bool sourceTv, int? newLevel = null)
     {
-        byte[] body = new byte[13];
-        BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(1), 16f);
-        BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(5), 40f);
-        BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(9), 0.3f);
-        UserMessage shake = new(10, "Shake", body.Length * 8, Body: body);
-        Dictionary<int, IReadOnlyList<INetMessage>> messages = new() { [20] = [shake] };
+        Dictionary<int, IReadOnlyList<INetMessage>> messages = new() { [20] = [SyntheticPlayer.ShakeStart(16f, 40f, 0.3f)] };
         if (newLevel is { } level)
         {
             messages[level] = [SyntheticPlayer.ServerInfo(Interval, playerSlot: 0, sourceTv: sourceTv)];
