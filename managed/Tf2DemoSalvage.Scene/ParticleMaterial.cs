@@ -303,7 +303,7 @@ public readonly record struct ParticleMaterial(
     /// <summary>The material's shader name, or null when its VMT did not resolve.</summary>
     public string? Shader { get; init; }
 
-    /// <summary><c>$nofog</c>.</summary>
+    /// <summary><c>$nofog</c>, or drawn where the view has its fog off.</summary>
     public bool NoFog { get; init; }
 
     /// <summary>
@@ -332,7 +332,7 @@ public readonly record struct ParticleMaterial(
 
             return Adds with
             {
-                Fog = Blend is SpriteBlend.Additive or SpriteBlend.InverseAlphaAdd ? SpriteFog.ToBlack : SpriteFog.ToColor,
+                Fog = Blend is SpriteBlend.Additive or SpriteBlend.InverseAlphaAdd && !Is("Cable") && !Is(SphereShader) ? SpriteFog.ToBlack : SpriteFog.ToColor,
                 FogsByDistance = radial,
                 FogsAsStored = GammaSpace,
             };

@@ -1389,7 +1389,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         Viewport near = PixelCentre.Scene(0f, 0f, _width, _height, ViewmodelPass.DepthMinimum, ViewmodelPass.DepthMaximum);
 
         _context.RSSetViewports(1, in near);
-        DrawParticleBatches(_mainPlaced.ViewModel, camera, new WaterFrameTarget(_backBufferView, _depthView, _width, _height));
+
+        // `DrawViewModels` comes after `DisableFog()` (`viewrender.cpp:2132`, `:2160`; B1109).
+        DrawParticleBatches(_mainPlaced.ViewModel, camera, new WaterFrameTarget(_backBufferView, _depthView, _width, _height), (null, default));
 
         Viewport whole = PixelCentre.Scene(0f, 0f, _width, _height);
 

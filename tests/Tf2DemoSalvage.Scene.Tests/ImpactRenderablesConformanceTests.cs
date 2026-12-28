@@ -46,6 +46,9 @@ public sealed class ImpactRenderablesConformanceTests
 
         batches.Single(batch => batch.Pass == ParticlePass.Singletons).Placement.ShouldBeNull();
         batches.Count(batch => batch.Pass == ParticlePass.Translucent && batch.Placement is null).ShouldBe(1, "the quad");
+        batches.ShouldAllBe(
+            static batch => batch.Material.NoFog == (batch.Pass == ParticlePass.Translucent && batch.Placement == null),
+            "`DrawEffects` after `DisableFog()`, `viewrender.cpp:1437`, `:1463`; the others before it");
     }
 
     /// <remarks>

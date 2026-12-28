@@ -43,6 +43,7 @@ public sealed class SpriteFogRenderTests
     [TestCase("UnlitGeneric", SpriteBlend.Additive, false, 0)]
     [TestCase("UnlitTwoTexture", SpriteBlend.Translucent, false, 51)]
     [TestCase("Cable", SpriteBlend.Translucent, false, 51)]
+    [TestCase("Cable", SpriteBlend.Additive, false, 51)]
     [TestCase(ParticleMaterial.SphereShader, SpriteBlend.Translucent, true, 51)]
     [Category(TestCategories.MutationHeavy)]
     public void DrawSprites_InFullFog_IsTheFogsColorOrBlackWhereItAdds(string shader, SpriteBlend blend, bool stored, int expected) =>
@@ -75,7 +76,7 @@ public sealed class SpriteFogRenderTests
     public void DrawSprites_InRadialFog_IsByDistanceOnlyForWhatAsks(string shader, float least)
     {
         // At the left edge the depth is 0 and the eye a unit away.
-        int near = At(0, White(SpriteBlend.Additive, shader), Fog with { Radial = true, End = 1.2f });
+        int near = At(0, White(SpriteBlend.Additive, shader), Fog with { Radial = true, End = 1.2f, Red = 0f, Green = 0f, Blue = 0f });
 
         (1f - (near / 102f)).ShouldBeInRange(least, least + 0.12f);
     }

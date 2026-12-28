@@ -342,7 +342,9 @@ public sealed class ImpactRenderables
             if (corners.Count > 0 && materials.TryGetValue(name, out ParticleMaterial material))
             {
                 material.ToShader(corners);
-                _batches.Add(new ParticleBatch(corners, material));
+
+                // `clienteffects->DrawEffects` comes after `DisableFog()` (`viewrender.cpp:1437`, `:1463`; B1109).
+                _batches.Add(new ParticleBatch(corners, material with { NoFog = true }));
             }
         }
 
