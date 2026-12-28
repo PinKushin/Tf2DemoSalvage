@@ -2686,7 +2686,7 @@ public sealed class ConfigConsole
             return SpectatorCommands.TryGetValue(tokens[0], out ViewerAction named) ? named : null;
         }
 
-        return Core.Primitives.CStdlib.Atoi(tokens[1]) switch
+        return Core.Primitives.Tier1.Atoi(tokens[1]) switch
         {
             InEye => ViewerAction.FirstPersonView,
             Chase => ViewerAction.ThirdPersonView,

@@ -151,6 +151,23 @@ public sealed class CameraPresenterTests
         window.Names.Count(static name => name == nameof(ICameraView.CameraChanged)).ShouldBe(3);
     }
 
+    /// <summary>Asked for the mode it has, the camera does nothing (`C_HLTVCamera::SetMode`, `hltvcamera.cpp:549-550`), so it says nothing either.</summary>
+    [TestCase(CameraMode.Free)]
+    [TestCase(CameraMode.FirstPerson)]
+    [TestCase(CameraMode.ThirdPerson)]
+    public void EnterCamera_TheModeItHas_ChangesNothing(CameraMode mode)
+    {
+        (CameraPresenter camera, FakeLoadView window, _) = Camera(SourceTv());
+        camera.EnterCamera(mode);
+        int changes = window.Names.Count(static name => name == nameof(ICameraView.CameraChanged));
+
+        camera.EnterCamera(mode).ShouldBeTrue("the key is still the camera's");
+
+        camera.Mode.ShouldBe(mode);
+        window.Names.Count(static name => name == nameof(ICameraView.CameraChanged)).ShouldBe(changes);
+        changes.ShouldBe(mode == CameraMode.Free ? 0 : 1, "the control: it opens in the free camera");
+    }
+
     [Test]
     public void ToggleFirstPerson_Twice_EntersTheEyesAndLeavesToTheFreeCamera()
     {

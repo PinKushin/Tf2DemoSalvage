@@ -2943,13 +2943,15 @@ public sealed class ConfigConsoleConformanceTests
     [TestCase("SPEC_MODE 5", ViewerAction.ThirdPersonView)]
     [TestCase("spec_mode 7", ViewerAction.FreeView)]
     [TestCase("spec_mode 5x", ViewerAction.ThirdPersonView)]
+    [TestCase("spec_mode 0x7", ViewerAction.FreeView)]
+    [TestCase("far", ViewerAction.ThirdPersonView, "alias far \"spec_mode 5\"")]
     [TestCase("spec_mode 7 1", ViewerAction.SwitchCameraMode)]
-    public void KeyDown_AKeyBoundToSpecModeWithAMode_AsksForThatView(string command, ViewerAction expected)
+    public void KeyDown_AKeyBoundToSpecModeWithAMode_AsksForThatView(string command, ViewerAction expected, string alias = "")
     {
         ConfigConsole console = new() { Spectating = static () => true };
         List<ViewerAction> raised = [];
         console.Triggered += (_, e) => raised.Add(e.Action);
-        console.Load($"unbindall\nbind k \"{command}\"");
+        console.Load($"unbindall\nbind k \"{command}\"\n{alias}");
 
         console.KeyDown("k").ShouldBeTrue();
 
@@ -3371,17 +3373,17 @@ public sealed class ConfigConsoleConformanceTests
     /// **A config's `spec_next` does nothing at load, and acts when a `wait` put it off** (B844 with B841): TF2 runs its
     /// configs before a demo plays, and `CCommandBuffer` runs a put-off command at its tick.
     /// </remarks>
-    [TestCase("spec_next", 0)]
-    [TestCase("wait; spec_next", 1)]
-    [TestCase("wait; spec_prev", 1)]
-    [TestCase("wait; spec_mode", 1)]
-    [TestCase("spec_mode 7", 0)]
-    [TestCase("wait; spec_mode 7", 1)]
-    public void Execute_AConfigsSpectatorCommand_ActsOnlyWhenAWaitPutItOff(string config, int expected)
+    [TestCase("spec_next", new ViewerAction[0])]
+    [TestCase("wait; spec_next", new[] { ViewerAction.CycleTargetForward })]
+    [TestCase("wait; spec_prev", new[] { ViewerAction.CycleTargetReverse })]
+    [TestCase("wait; spec_mode", new[] { ViewerAction.SwitchCameraMode })]
+    [TestCase("spec_mode 7", new ViewerAction[0])]
+    [TestCase("wait; spec_mode 7", new[] { ViewerAction.FreeView })]
+    public void Execute_AConfigsSpectatorCommand_ActsOnlyWhenAWaitPutItOff(string config, ViewerAction[] expected)
     {
         ConfigConsole console = new();
-        int raised = 0;
-        console.Triggered += (_, _) => raised++;
+        List<ViewerAction> raised = [];
+        console.Triggered += (_, e) => raised.Add(e.Action);
 
         console.Load(config);
         console.Execute(waitAllowed: true);

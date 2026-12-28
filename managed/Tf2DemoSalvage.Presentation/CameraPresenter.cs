@@ -434,6 +434,12 @@ public sealed class CameraPresenter
             return true;
         }
 
+        // `C_HLTVCamera::SetMode` returns where the mode is the one it has (`hltvcamera.cpp:549-550`).
+        if (mode == _cameraMode)
+        {
+            return true;
+        }
+
         CameraMode leftFrom = _cameraMode;
 
         if (mode == CameraMode.Free)
