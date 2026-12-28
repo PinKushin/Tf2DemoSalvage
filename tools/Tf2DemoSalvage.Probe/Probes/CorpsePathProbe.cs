@@ -6,6 +6,7 @@ using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
@@ -40,15 +41,24 @@ public sealed class CorpsePathProbe : IProbe
         int died = int.Parse(arguments[1], CultureInfo.InvariantCulture);
         int ticks = arguments.Count > 2 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : 300;
         int every = arguments.Count > 3 ? int.Parse(arguments[3], CultureInfo.InvariantCulture) : 10;
-        if (OwnShotsRig.Open(File.ReadAllBytes(demo), output) is not { } rig)
+        byte[] file = File.ReadAllBytes(demo);
+        if (OwnShotsRig.Open(file, output) is not { } rig)
         {
             return;
         }
+
+        DemoPreRead read = DemoPreRead.Read(file);
+        DemoPlayer view = new(read, read.Interpolation(ProbeInstall.Interp()));
 
         SortedSet<int> deaths = [];
         Dictionary<int, bool> limp = [];
         foreach ((DemoHost host, HostFrame _) in rig.Frames().TakeWhile(at => at.Host.PlaybackTick <= died + ticks))
         {
+            if (host.PlaybackTick < died && host.PlaybackTick >= died - 12)
+            {
+                output.WriteLine($"  {host.PlaybackTick - died}: before{Eye(view.InterpolateViewpoint(host.PlaybackTick))}");
+            }
+
             deaths.UnionWith(rig.Physics.Corpses.Bodies.Values.Where(static body => body.Corpse >= 0).Select(static body => body.Died));
 
             foreach (CorpseBody body in rig.Physics.Corpses.Bodies.Values.Where(body => body.Died == died))
@@ -60,7 +70,7 @@ public sealed class CorpsePathProbe : IProbe
                 }
 
                 limp[body.Entity] = now;
-                output.WriteLine($"  +{host.PlaybackTick - died}: {body.Entity} {(body.Ragdoll is { } ragdoll ? Where(ragdoll) : "animated")}");
+                output.WriteLine($"  +{host.PlaybackTick - died}: {body.Entity} {(body.Ragdoll is { } ragdoll ? Where(ragdoll) : "animated")}{Eye(view.InterpolateViewpoint(host.PlaybackTick))}");
             }
         }
 
@@ -69,6 +79,11 @@ public sealed class CorpsePathProbe : IProbe
             output.WriteLine($"No corpse died at tick {died}; those before {died + ticks}: {string.Join(' ', deaths)}");
         }
     }
+
+    /// <summary>The recorder's eye, for whoever wants to find the body in a picture.</summary>
+    private static string Eye(RecordedView? view) => view is not { } eye ? string.Empty : string.Create(
+        CultureInfo.InvariantCulture,
+        $", eye ({eye.Origin.X:0.0} {eye.Origin.Y:0.0} {eye.Origin.Z:0.0}) looking {eye.Angles.Pitch:0.00} {eye.Angles.Yaw:0.00}");
 
     private static string Where(IvpRagdoll ragdoll)
     {
