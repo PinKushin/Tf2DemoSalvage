@@ -93,7 +93,19 @@ public sealed class FallenHatsConformanceTests
             .ShouldBe(met);
     }
 
-    /// <summary>`Normalize( force + velocity )`, one up, 500 capped at 400, each its own scatter; one spin, which is not the pieces'.</summary>
+    /// <summary>And in a door as long as the two overlap: the slab is four units either way of the middle, and the hull twenty off. Nothing else is there.</summary>
+    [TestCase(15f, true, false)]
+    [TestCase(17f, true, true)]
+    [TestCase(17f, false, false)]
+    public void InSolid_ByADoor_IsWhereTheTwoOverlap(float reach, bool door, bool met)
+    {
+        ShotWorld world = new(RotatedBrushTraceConformanceTests.Level(), new HitscanTracers(static _ => null), []);
+        SolidBrush[] doors = door ? [RotatedBrushTraceConformanceTests.Slab(0f, 0f, 0f)] : [];
+
+        FlameTraces.InSolid(world, doors, [], new Vector3(20f, 0f, 0f), new Vector3(-reach), new Vector3(reach)).ShouldBe(met);
+    }
+
+    /// <summary>`Normalize( force + velocity )`, one up,500 capped at 400, each its own scatter; one spin, which is not the pieces'.</summary>
     [Test]
     public void Thrown_TwoHats_FlyApartAtOneSpeedWithOneSpin()
     {
@@ -176,18 +188,8 @@ public sealed class FallenHatsConformanceTests
     [Test]
     public void PropsInto_AfterADeathInAHatThatFalls_HoldsTheHatApartFromTheCorpse()
     {
-        CorpseBodies bodies = Bodies();
-        ClientPhysicsLevel level = ClientPhysicsLevel.Bare(new VphysicsSurfaceProps([])) with { Corpses = bodies };
         List<ClientPhysics> clients = [];
-        DemoMoments moments = OpenedDemo.Moments(
-            SyntheticPlayer.DemoOfACorpse(3, string.Empty, gear: true, turnsLater: [(110, 0f)]),
-            () =>
-            {
-                clients.Add(new ClientPhysics(() => level));
-                return new ClientEntityList(_ => false) { Physics = clients[^1] };
-            });
-        moments.ClassModels = bodies.ClassModels;
-        moments.Items = bodies.Items;
+        DemoMoments moments = Opened(110, clients);
         using DemoPlayback playback = moments.Playback;
 
         for (int tick = 1; tick <= 108; tick++)
@@ -204,6 +206,65 @@ public sealed class FallenHatsConformanceTests
             .ShouldBe([SyntheticPlayer.CorpseSecondHat], "the control: what stays on");
         clients.SelectMany(static client => client.Corpses.Bodies.Values).Where(static body => body.Wearable).Select(static body => body.FadeTime).Distinct()
             .ShouldBe([15f], "StartFadeOut( 15.0f )");
+    }
+
+    /// <summary>D270: after a jump back to while it falls it is where playing had it, and falls on through the same places.</summary>
+    [Test]
+    public void PropsInto_AfterAJumpBackToAHatThatFalls_HasItWherePlayingHadIt()
+    {
+        DemoMoments moments = Opened(200, []);
+        using DemoPlayback playback = moments.Playback;
+        Dictionary<int, ScenePose> played = [];
+        int jumps = 0;
+        moments.Jumps = () => jumps;
+        for (int tick = 1; tick <= 180; tick++)
+        {
+            Keep(played, tick);
+        }
+
+        Dictionary<int, ScenePose> again = [];
+        jumps++;
+        for (int tick = 130; tick <= 150; tick++)
+        {
+            Keep(again, tick);
+        }
+
+        again.Count.ShouldBe(21, "the control: it is drawn at each");
+        again.Values.Distinct().Count().ShouldBe(21, "the control: it is falling");
+        foreach ((int tick, ScenePose pose) in again)
+        {
+            (pose.X, pose.Y, pose.Z, pose.Pitch, pose.Yaw, pose.Roll).ShouldBe(
+                (played[tick].X, played[tick].Y, played[tick].Z, played[tick].Pitch, played[tick].Yaw, played[tick].Roll), $"at {tick}");
+        }
+
+        void Keep(Dictionary<int, ScenePose> into, int tick)
+        {
+            moments.Run(tick, playing: true);
+            playback.Render(ViewGates.Drawn);
+            List<SceneProp> props = [];
+            moments.PropsInto(props);
+            foreach (SceneProp hat in props.Where(static prop => prop.ClassName == RagdollProps.WearableGibClassName))
+            {
+                into[tick] = hat.Pose;
+            }
+        }
+    }
+
+    /// <summary>The demo of a man who dies in a hat that falls and a helmet that stays, open, with its physics.</summary>
+    private static DemoMoments Opened(int last, List<ClientPhysics> clients)
+    {
+        CorpseBodies bodies = Bodies();
+        ClientPhysicsLevel level = ClientPhysicsLevel.Bare(new VphysicsSurfaceProps([])) with { Corpses = bodies };
+        DemoMoments moments = OpenedDemo.Moments(
+            SyntheticPlayer.DemoOfACorpse(3, string.Empty, gear: true, turnsLater: [(last, 0f)]),
+            () =>
+            {
+                clients.Add(new ClientPhysics(() => level));
+                return new ClientEntityList(_ => false) { Physics = clients[^1] };
+            });
+        moments.ClassModels = bodies.ClassModels;
+        moments.Items = bodies.Items;
+        return moments;
     }
 
     /// <summary>

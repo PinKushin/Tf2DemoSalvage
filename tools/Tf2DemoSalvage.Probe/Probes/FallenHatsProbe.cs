@@ -59,6 +59,22 @@ public sealed class FallenHatsProbe : IProbe
                         CultureInfo.InvariantCulture,
                         $"tick {host.PlaybackTick}: class {dead.PlayerClass} team {dead.Team}{(dead.Gib ? " gibbed" : string.Empty)} died at {dead.X:F0} {dead.Y:F0} {dead.Z:F0} in item {worn.ItemDefinitionIndex} {worn.Model}{Seen(eye, dead)}"));
                 }
+
+                if (rig.PhysicsLevel.Corpses is { World: { } world } made && world() is { } at)
+                {
+                    // Asked a second time, for the reason alone: which box stood in what.
+                    _ = made.Thrown(dead, 0, host.IntervalPerTick, PhysicsFrame.Of(host).Clock, (owner, place, mins, maxs) =>
+                    {
+                        if (FlameTraces.InSolid(at, host, owner, place, mins, maxs))
+                        {
+                            string what = FlameTraces.InSolid(at, [], [], place, mins, maxs) ? "the map" : "a door, a static prop or an entity";
+                            output.WriteLine(string.Create(
+                                CultureInfo.InvariantCulture, $"  refused at {place.X:F1} {place.Y:F1} {place.Z:F1}, box {mins.X:F0} {mins.Y:F0} {mins.Z:F0} to {maxs.X:F0} {maxs.Y:F0} {maxs.Z:F0}, in {what}"));
+                        }
+
+                        return false;
+                    });
+                }
             }
 
             List<SceneProp> drawn = [];

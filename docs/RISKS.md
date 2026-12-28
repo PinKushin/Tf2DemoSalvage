@@ -52365,7 +52365,7 @@ Found by a reviewer of B1004. How often a recording has one was not counted.
 (`:15713`), so such a corpse has the disguise's hats to an enemy and none to the spy, his team or a SourceTV viewer. `ClientReads.WornAtDeath` paired the gear with
 the flag and had no such return. Found while fixing B1002 and first filed as a real death's, which never sets the flag. Not counted.
 
-## B1008 — a hat that falls off a dying player is not drawn at all (2026-12-24) — OPEN
+## B1008 — a hat that falls off a dying player is not drawn at all (2026-12-24) — FIXED (branch `fix/b1008-hats-fall`)
 
 *Read*: an item whose `drop_type` is `drop` is left off the corpse and thrown as a gib of its own (`C_TFPlayer::CreatePlayerGibs`, `DropWearable`,
 `c_tf_player.cpp:7510-7630`): a physics body at the wearable's root bone, with the item, the player's own skin and team, faded out over a second after
@@ -52403,14 +52403,22 @@ the flag and had no such return. Found while fixing B1002 and first filed as a r
 **Not in it**: the angles of one with an attached effect; the Bombinomicon's force; a player out of the recorder's sight, whose hats TF2 throws from where he was last drawn and ours from the corpse's origin; an item only Pyrovision shows (`ShouldHideForVisionFilterFlags`), which ours draws for everyone; one hung on nothing its wearer
 has, which starts at a standing man's middle even if he crouched.
 
-**Written on `fix/b1008-hats-fall`, never compiled.** To check, in this order:
+**Measured** with the probe `fallen-hats` on real matches (2026-12-27), worn items that should fall against those that did:
 
-1. *Build*, then `FallenHatsConformanceTests` (Scene), `PlayerGibsConformanceTests`, `RunFrame_ACorpseThatWasDisguised_WearsItsDisguiseOnlyWhileDrawnAsIt` (Core), and every suite of corpses and gibs: a decapitated head too now leaves
-   out the force of a death animation, and `RagdollProps.AsHeStood` was taken out of the corpse's own pose.
-2. *No test yet*: `FlameTraces.InSolid` against a brush, a static prop and a door, for a hull that goes nowhere (only an entity's box has one); a snapshot taken while a hat falls (D270); the light of one whose owner has respawned.
-3. *By a probe* on a real demo: how many hats fall, that each has a body, and that none was refused as in a wall where it should not be. The box asked about is the model's as if at the bone, so one modeled at a man's feet is asked about, and drawn, that much higher: as TF2 has it by the
-   source, and the first thing to doubt if hats jump up as they fall.
-4. *Beside TF2*, one film of a death in a hat with `drop_type` `drop`, of either team, and one of a man blown up: where the hat starts, how far it goes, its color, and that it goes after 15 seconds.
+| demo | corpses | should | did | refused, all in the map |
+|---|---|---|---|---|
+| `tf2-2026-pub-pov-clean` | 104 | 48 | 44 | 4 |
+| `demostf-cp_process_f12-2026-08-08-2207` to tick 26000 | | 44 | 42 | 2 |
+| `demostf-pl_upward_f12-1491354` | | 80 | 79 | 1 |
+| `demostf-koth_harvest_event-1491260` to tick 25000 | | 15 | 15 | 0 |
+| `demostf-ctf_tinybine-1491056` | | 80 | 61 | 13, and 6 of `dec23_impact_impaler.mdl`, which has no `.phy` |
+
+None went farther than 402 units in its first second. Whether TF2 refuses the same ones was not looked at.
+
+**Beside TF2's film** (*measured*; both sides played through, at 66.67 pictures a second): a death in a hat, and `tf2-2026-pub-pov-clean` tick 8752, a RED Pyro blown up 220 units before the recorder. The hat starts at the same place in the same color and tumbles off among the pieces, in another
+direction, as it must. The first began to fade 1,013 pictures after the death in TF2 and 1,024 in ours, looked at in every tenth, and was gone at about 1,088 and 1,092. A first reading said 1.7 seconds late: two of our films lay in one folder and were counted as one.
+
+**Tests**: `FallenHatsConformanceTests`; a jump back to a hat in the air has it where playing had it. *Not tested*: `FlameTraces.InSolid` against the map's own brushes (four real refusals are) and a static prop. *Not looked at*: a hat modeled at a man's feet, which TF2's source starts that much too high and so does ours.
 
 ## B1004 — a corpse's hats lose their paint and class shape (2026-12-24) — FIXED (branch `fix/b1004-corpse-gear`)
 
