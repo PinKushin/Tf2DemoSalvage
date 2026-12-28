@@ -16,11 +16,12 @@ public readonly record struct SnowVolume(string? Model, Vector3 Origin, Vector3 
 
 /// <summary>The one it snows round, the engine's local player.</summary>
 /// <param name="Eye">`EyePosition()`.</param>
-/// <param name="Yaw">The way he faces, in degrees.</param>
+/// <param name="Pitch">How far down he looks, in degrees: his client gives himself his view's angles, pitch and all (`prediction.cpp:1754`, `:1791`).</param>
+/// <param name="Yaw">The way he looks.</param>
 /// <param name="Velocity">`GetAbsVelocity()`.</param>
 /// <param name="Fov">`GetFOV()`.</param>
 /// <param name="DefaultFov">`GetDefaultFOV()`.</param>
-public readonly record struct SnowWatcher(Vector3 Eye, float Yaw, Vector3 Velocity, float Fov, float DefaultFov);
+public readonly record struct SnowWatcher(Vector3 Eye, float Pitch, float Yaw, Vector3 Velocity, float Fov, float DefaultFov);
 
 /// <summary>What the snow asks of the map.</summary>
 /// <param name="InAir">`IsInAir`.</param>
@@ -48,7 +49,7 @@ public readonly record struct SnowWorld(
 /// </remarks>
 public sealed class Snowfall
 {
-    /// <summary>What it draws with (`c_effects.cpp:1744`).</summary>
+    /// <summary>What it draws with (`c_effects.cpp:1766`).</summary>
     public const string Material = "particle/snow";
 
     /// <summary>`r_SnowParticles`, and `MAX_SNOW_PARTICLES`.</summary>
@@ -71,7 +72,9 @@ public sealed class Snowfall
     private const float SettleFrames = LongestStep * 200f / 3f;
 
     private readonly ImpactEmitter _emitter = new(ImpactEmitterKind.Simple) { FixedBox = true };
-    private readonly List<int> _active = [];
+
+    /// <summary>`m_aActiveSnow`, the volumes themselves and not their places in a list, which here is made anew each frame.</summary>
+    private readonly List<SnowVolume> _active = [];
     private UniformRandomStream _random = new();
     private TimedEvent _flakes = new(500f);
     private TimedEvent _looks = new(6f);
@@ -141,7 +144,7 @@ public sealed class Snowfall
         Simulate(MathF.Min(seconds, LongestStep), wind, world.InAir);
     }
 
-    /// <summary>`UpdateBounds`: every volume's box, whose upper corner starts at `FLT_MIN`, which is above 0 and not below everything (`:1629`).</summary>
+    /// <summary>`UpdateBounds`: every volume's box, whose upper corner starts at `FLT_MIN`, which is above 0 and not below everything (`:1678`).</summary>
     private void Bound(IReadOnlyList<SnowVolume> volumes)
     {
         Vector3 min = new(float.MaxValue);
@@ -159,7 +162,8 @@ public sealed class Snowfall
     /// <summary>`CreateSnowFall` (`:1893-1985`).</summary>
     private void CreateSnowFall(float left, IReadOnlyList<SnowVolume> volumes, in SnowWatcher watcher, in SnowWorld world)
     {
-        (float x, float y, _) = AngleVectors.Forward(0f, watcher.Yaw);
+        // Its z is dropped and it is not made whole again, so one who looks up or down has it nearer (`:1911-1915`).
+        (float x, float y, _) = AngleVectors.Forward(watcher.Pitch, watcher.Yaw);
         Vector3 facing = new(x, y, 0f);
         float speed = watcher.Velocity.Length();
         Vector3 heading = speed > 0f ? watcher.Velocity / speed : Vector3.Zero;
@@ -185,11 +189,11 @@ public sealed class Snowfall
 
         if (_area == Area.InEntity)
         {
-            CreateOutside(ref left, volumes, origin, _radius * zoom);
+            CreateOutside(ref left, origin, _radius * zoom);
         }
         else
         {
-            CreateInside(ref left, volumes, watcher.Eye, facing, zoom);
+            CreateInside(ref left, watcher.Eye, facing, zoom);
         }
     }
 
@@ -224,12 +228,14 @@ public sealed class Snowfall
 
             if (Vector3.DistanceSquared(origin, Vector3.Clamp(origin, volume.Min, volume.Max)) < radius * radius)
             {
-                _active.Add(each);
+                _active.Add(volume);
             }
             else if (Meets(eye, facing * RayLength, volume))
             {
-                _active.Add(each);
-                _rays = true;
+                _active.Add(volume);
+
+                // The one that fills the list leaves the loop before this (`:1859-1867`).
+                _rays |= _active.Count < MostActive;
             }
         }
 
@@ -278,8 +284,8 @@ public sealed class Snowfall
         return startsInside || (enter < leave && enter >= 0f && enter < 1f);
     }
 
-    /// <summary>`CreateOutsideVolumeSnowParticles` (`:2017-2047`): the active volumes in turn, each frame from the first.</summary>
-    private void CreateOutside(ref float left, IReadOnlyList<SnowVolume> volumes, Vector3 origin, float radius)
+    /// <summary>`CreateOutsideVolumeSnowParticles` (`:2009-2037`): the active volumes in turn, each frame from the first.</summary>
+    private void CreateOutside(ref float left, Vector3 origin, float radius)
     {
         int turn = 0;
 
@@ -290,7 +296,7 @@ public sealed class Snowfall
                 continue;
             }
 
-            SnowVolume volume = volumes[_active[turn]];
+            SnowVolume volume = _active[turn];
             float x = _random.RandomFloat(volume.Min.X, volume.Max.X);
             float y = _random.RandomFloat(volume.Min.Y, volume.Max.Y);
             Vector3 at = new(x, y, _random.RandomFloat(volume.Min.Z, volume.Max.Z));
@@ -304,9 +310,9 @@ public sealed class Snowfall
         }
     }
 
-    /// <summary>`CreateInsideVolumeSnowParticles` (`:2060-2099`): zoomed, two of three are at the zoom's radius.</summary>
-    /// <remarks>`vecZoomEmitOrigin` is worked out and never read (`:2068-2071`), so it is not here: a zoom widens the snow and does not move it.</remarks>
-    private void CreateInside(ref float left, IReadOnlyList<SnowVolume> volumes, Vector3 eye, Vector3 facing, float zoom)
+    /// <summary>`CreateInsideVolumeSnowParticles` (`:2047-2088`): zoomed, two of three are at the zoom's radius.</summary>
+    /// <remarks>`vecZoomEmitOrigin` is worked out and never read (`:2054-2058`), so it is not here: a zoom widens the snow and does not move it.</remarks>
+    private void CreateInside(ref float left, Vector3 eye, Vector3 facing, float zoom)
     {
         bool zoomed = zoom > 1f;
         int turn = 0;
@@ -322,7 +328,7 @@ public sealed class Snowfall
             float x = _emitter.SortOrigin.X + _random.RandomFloat(-radius, radius);
             float y = _emitter.SortOrigin.Y + _random.RandomFloat(-radius, radius);
 
-            CreateIn(new Vector3(x, y, _emitter.SortOrigin.Z + _random.RandomFloat(-radius, radius)), volumes);
+            CreateIn(new Vector3(x, y, _emitter.SortOrigin.Z + _random.RandomFloat(-radius, radius)));
 
             if (_rays)
             {
@@ -331,7 +337,7 @@ public sealed class Snowfall
 
                 x = along.X + _random.RandomFloat(-RayRadius, RayRadius);
                 y = along.Y + _random.RandomFloat(-RayRadius, RayRadius);
-                CreateIn(new Vector3(x, y, along.Z + up), volumes);
+                CreateIn(new Vector3(x, y, along.Z + up));
             }
 
             if (zoomed)
@@ -342,11 +348,11 @@ public sealed class Snowfall
     }
 
     /// <summary>A flake of the first active volume whose box holds a place; none outside them all.</summary>
-    private void CreateIn(Vector3 at, IReadOnlyList<SnowVolume> volumes)
+    private void CreateIn(Vector3 at)
     {
         for (int each = 0; each < _active.Count; each++)
         {
-            SnowVolume volume = volumes[_active[each]];
+            SnowVolume volume = _active[each];
 
             if (Vector3.Clamp(at, volume.Min, volume.Max) == at)
             {

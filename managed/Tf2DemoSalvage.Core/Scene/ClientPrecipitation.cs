@@ -8,7 +8,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// `:1595-2224`), so they are the view's (Scene's `Snowfall`) and no part of the demo or of a checkpoint.
 ///
 /// **What it was made with is all it has**: `OnDataChanged( DATA_UPDATE_CREATED )` alone asks the type (`:269-277`), and
-/// `AddSnowFallEntity` copies the bounds there and then (`:1746-1747`).
+/// `AddSnowFallEntity` copies the bounds there and then (`:1768-1769`).
 ///
 /// *Not built*: rain, the old snow and ash (types 0 to 2). None of the 246 maps counted places one.
 /// </remarks>

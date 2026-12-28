@@ -188,9 +188,9 @@ public sealed class ImpactParticlesTests
         (ImpactParticles impacts, _) = Presenter();
         ImpactMap map = new Map().Data();
 
-        List<DetailSpriteVertex> At(int tick, FreeCamera camera)
+        List<DetailSpriteVertex> At(int tick, FreeCamera camera, DemoHost? host = null, int? followed = null, ViewFov? fov = null)
         {
-            ImpactFrame frame = Frame(played, tick) with { Host = walk.To(tick), Viewing = camera };
+            ImpactFrame frame = Frame(played, tick) with { Host = host ?? walk.To(tick), Viewing = camera, Followed = followed, Fov = fov };
 
             impacts.StepOver(frame, map);
             return Quads(impacts.WithOver([], frame, map));
@@ -214,8 +214,59 @@ public sealed class ImpactParticlesTests
         landed.ShouldNotBeEmpty();
         landed.ShouldAllBe(static corner => corner.X < -1700f && corner.Y < -1700f);
 
+        // Played backwards it goes on falling: the same flakes, a frame lower, and not a new air each frame.
+        FreeCamera away = new() { Origin = (-3000f, -3000f, 64f), Angles = (0f, 90f, 0f) };
+        List<DetailSpriteVertex> back = At(499, away, new Hosted.Walk(Hosted.DemoOf(played)!).To(499));
+
+        back.Count.ShouldBeInRange(landed.Count - 60, landed.Count + 60);
+        back[0].Z.ShouldBe(landed[0].Z, 1.5f);
+        back.ShouldNotBe(landed);
+
         impacts.ClearMap();
         Quads(impacts.WithOver([], Frame(played, 500), map)).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Whom it falls round (B990): the recorder himself where he is followed, wherever the camera stands, and wider for a zoom. A view wider than
+    /// the default one, as `demo_fov_override` makes it, is no zoom.
+    /// </summary>
+    [TestCase(true, 90, 0f, 1200f)]
+    [TestCase(true, 20, 1300f, 2000f)]
+    [TestCase(false, 90, 3000f, 6000f)]
+    public void WithOver_SnowForTheRecorder_FallsRoundHimAndWiderZoomed(bool follows, int fov, float least, float most)
+    {
+        DemoMoments played = Timeline(
+            [
+                new(
+                    50,
+                    ClientPrecipitation.ClassName,
+                    new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                    {
+                        ["m_nPrecipType"] = PropertyValue.FromInt(3),
+                        ["m_vecMins"] = PropertyValue.FromVector(-4000f, -4000f, -200f),
+                        ["m_vecMaxs"] = PropertyValue.FromVector(4000f, 4000f, 400f),
+                    }),
+            ],
+            [],
+            Effect(200, "CTETFBlood"));
+        DemoHost host = new Hosted.Walk(Hosted.DemoOf(played)!).To(120);
+        host.Entities.ShouldNotBeNull().LocalPlayer = Shooter;
+        (ImpactParticles impacts, _) = Presenter();
+        ImpactMap map = new Map().Data();
+        ImpactFrame frame = Frame(played, 120) with
+        {
+            Host = host,
+            Viewing = new FreeCamera { Origin = (-3500f, -3500f, 64f), Angles = (0f, 90f, 0f) },
+            Followed = follows ? Shooter : Victim,
+            Fov = new ViewFov(fov, 75),
+        };
+
+        impacts.StepOver(frame, map);
+
+        // He stands at the map's origin.
+        float furthest = Quads(impacts.WithOver([], frame, map)).Max(static corner => new Vector3(corner.X, corner.Y, corner.Z).Length());
+
+        furthest.ShouldBeInRange(least, most);
     }
 
     private static (ImpactParticles Impacts, FakePosedEntities Models) Presenter()

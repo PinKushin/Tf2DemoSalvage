@@ -634,9 +634,7 @@ public sealed partial class FramePresenter
             Host, Host?.Effects)
         {
             Fov = _frame.Fov,
-            Moving = _frame.FirstPerson && Host?.Entities is { LocalMotion: { } motion } own && _frame.Followed == own.LocalPlayer
-                ? new Vector3(motion.Velocity.X, motion.Velocity.Y, motion.Velocity.Z)
-                : Vector3.Zero,
+            Followed = _frame.Followed,
         };
 
         _impacts.Step(impacts);

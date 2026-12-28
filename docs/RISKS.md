@@ -53184,11 +53184,14 @@ What TF2 does: one `CSnowFallManager` for all volumes, with one emitter on `part
 So it follows the one who watches and is not the demo's: no state on the host, none in a checkpoint.
 - `ClientPrecipitation` in Core: whether it is snow, and its box, on the entity. The box has no origin added (`WorldAlignMins`); its brushes have.
 - `Snowfall` in Scene: the manager, over an `ImpactEmitter` of kind `Simple`, whose draw is `CSimpleEmitter`'s as it stands. It moves its flakes itself.
-- `ImpactParticles.StepSnow` runs it once a frame by the host's own clock, so a pause stops it. After a seek it lets five seconds of it fall first (D270).
+- `ImpactParticles.StepSnow` runs it once a frame by the host's own clock, so a pause stops it, the server's too. After a seek it lets five seconds of it fall
+  first (D270). Played backwards it goes on falling. Round the recorder himself where he is followed and alive, his taunt's camera included, else round the view.
 - The PVS is asked of the map (`MapLevel.BoxInPvs`) and not of the last view, so what is behind the camera has snow as TF2 has it.
 - *Two oddities kept*: a look for volumes takes its time out of that frame's flakes, as `NextEvent` is handed the frame time by reference; and a zoom widens the
-  snow and never moves it, as `vecZoomEmitOrigin` is worked out and never read (`:2068-2071`).
-- *Differs*: the flakes' random stream is their own, they do not count toward the 2,048 of the particle manager, and `IsInAir` asks brushes and terrain and no prop.
+  snow and never moves it, as `vecZoomEmitOrigin` is worked out and never read (`:2054-2058`).
+- *Differs*: the flakes' random stream is their own, they do not count toward the 2,048 of the particle manager, they are drawn in no order (TF2 nears far to near), and
+  `IsInAir` asks brushes and terrain and no prop. A view wider than the default is no zoom here, where TF2 asks whether the two differ (`:1919`): `demo_fov_override`
+  is 90 here and 0 there, and would halve the snow of every recorder at 75. One volume deleted ends all of TF2's snow (`:642`); here its own.
 
 **What a checkpoint pays** (*arithmetic*). A mote is two vectors and three floats, 36 bytes; a list grown to the limit of 2,048 is 73,728 bytes, 72 KB.
 A smoke stack's puff is 48 bytes, so 96 KB at the limit; the 247 torches of `cp_egypt_final` would hold 12 each, 2,964, and meet it. A volume's puff is 24 and its cell 16: 21.6 KB for `cp_steel`'s 540.

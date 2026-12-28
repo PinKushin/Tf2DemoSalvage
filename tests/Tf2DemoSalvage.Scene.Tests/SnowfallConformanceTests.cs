@@ -14,7 +14,7 @@ public sealed class SnowfallConformanceTests
     private static readonly SnowVolume Wide = new("*1", Vector3.Zero, new Vector3(-4096f, -4096f, -1024f), new Vector3(4096f, 4096f, 1024f));
 
     private static readonly SnowWorld Open = new(static _ => true, static (volume, at) => Vector3.Clamp(at, volume.Min, volume.Max) == at, static (_, _) => true);
-    private static readonly SnowWatcher Still = new(Vector3.Zero, 0f, Vector3.Zero, 75f, 75f);
+    private static readonly SnowWatcher Still = new(Vector3.Zero, 0f, 0f, Vector3.Zero, 75f, 75f);
 
     private static IList<ImpactParticle> Flakes(Snowfall snow) => snow.Effect.Emitters[0].Particles;
 
@@ -32,7 +32,7 @@ public sealed class SnowfallConformanceTests
 
     /// <summary>
     /// 500 a second, the first at once (`TimedEvent`), and none for the time a look took: half a second has two looks after the first, each a sixth of
-    /// a second on, 0.0104 into its frame, and `NextEvent` took that off the frame time it was handed (`:1926`). 500 · ( 0.5 − 0.0208 ) + 1.
+    /// a second on, 0.0104 into its frame, and `NextEvent` took that off the frame time it was handed (`:1928`). 500 · ( 0.5 − 0.0208 ) + 1.
     /// </summary>
     [Test]
     public void Step_HalfASecondInAVolume_MakesFiveHundredASecondLessTheLooks() =>
@@ -43,7 +43,7 @@ public sealed class SnowfallConformanceTests
     public void Step_FourSeconds_HoldsFiveHundred() =>
         Flakes(After(256, Wide, Still, Open)).Count.ShouldBe(500);
 
-    /// <summary>Round a point 64 units ahead of the eye, 256 each way (`:1919`, `:1939`, `:2105-2109`): a flake's own drift aside.</summary>
+    /// <summary>Round a point 64 units ahead of the eye, 256 each way (`:1915`, `:1940`, `:2098-2100`): a flake's own drift aside.</summary>
     [Test]
     public void Step_StandingInAVolume_FallsRoundAPointAheadOfTheEye()
     {
@@ -61,7 +61,7 @@ public sealed class SnowfallConformanceTests
         flakes.Min(static flake => flake.Position.Y).ShouldBeInRange(-193f, -182f);
     }
 
-    /// <summary>One who runs at 300 has it 0.4 of that further ahead and 1.25 of it along his way, over 256 and half of it (`:1919-1920`, `:1939`).</summary>
+    /// <summary>One who runs at 300 has it 0.4 of that further ahead and 1.25 of it along his way, over 256 and half of it (`:1915-1916`, `:1940`).</summary>
     [Test]
     public void Step_ForOneWhoRuns_FallsWhereHeIsGoing()
     {
@@ -74,7 +74,7 @@ public sealed class SnowfallConformanceTests
         Flakes(snow).Max(static flake => flake.Position.X).ShouldBeInRange(947f, 966f);
     }
 
-    /// <summary>None is made outside the volume's box, at any of its sides (`:2112-2123`).</summary>
+    /// <summary>None is made outside the volume's box, at any of its sides (`:2102-2113`).</summary>
     [Test]
     public void Step_AtAVolumesEdge_MakesNoneOutsideIt()
     {
@@ -123,7 +123,7 @@ public sealed class SnowfallConformanceTests
     public void Step_AFlakeInASolid_IsGone() =>
         Flakes(After(64, Wide, Still, Open with { InAir = static at => at.Z > 0f })).ShouldAllBe(static flake => flake.Position.Z > 0f);
 
-    /// <summary>From outside, in turn through the volumes within 1,024, only within it (`:2017-2047`).</summary>
+    /// <summary>From outside, in turn through the volumes within 1,024, only within it (`:2009-2037`).</summary>
     [Test]
     public void Step_OutsideAVolume_FillsItWithinTheRadius()
     {
@@ -147,7 +147,7 @@ public sealed class SnowfallConformanceTests
 
     /// <summary>
     /// With a second volume down the way he faces, one flake more each time, from the radius to 8,192 ahead and 72 to 256 above the eye
-    /// (`CreateSnowParticlesRay`, `:2131-2163`).
+    /// (`CreateSnowParticlesRay`, `:2126-2163`).
     /// </summary>
     [Test]
     public void Step_AVolumeDownTheWayHeFaces_HasSomeToo()
@@ -168,7 +168,52 @@ public sealed class SnowfallConformanceTests
         beyond.ShouldAllBe(static flake => flake.Position.Z > 40f && flake.Position.Z < 256f);
     }
 
-    /// <summary>Zoomed to 20 of 75, two of three flakes are made 1.875 times as wide (`:1922-1926`, `:2080-2098`).</summary>
+    /// <summary>One who looks 60 down has half of the 64 units ahead (`:1911-1915`).</summary>
+    [Test]
+    public void Step_ForOneWhoLooksDown_FallsNearerAhead()
+    {
+        Snowfall snow = new();
+
+        snow.Step(1f, [Wide], Still with { Pitch = 60f }, Vector3.Zero, Open);
+
+        Flakes(snow).Max(static flake => flake.Position.X).ShouldBeInRange(276f, 289f);
+    }
+
+    /// <summary>
+    /// 32 volumes at most, and the one that fills the list sets no ray (`:1845-1874`): with 31 round him and the 32nd down his way none falls out there,
+    /// and with 30 some does.
+    /// </summary>
+    [TestCase(31, false)]
+    [TestCase(30, true)]
+    public void Step_TheThirtySecondVolume_SetsNoRay(int near, bool beyond)
+    {
+        SnowVolume here = Wide with { Min = new Vector3(-400f), Max = new Vector3(400f) };
+        SnowVolume far = Wide with { Min = new Vector3(4000f, -400f, -400f), Max = new Vector3(8000f, 400f, 400f) };
+        List<SnowVolume> volumes = [.. Enumerable.Repeat(here, near), far];
+        Snowfall snow = new();
+
+        snow.Step(1f, volumes, Still, Vector3.Zero, Open);
+
+        Flakes(snow).Any(static flake => flake.Position.X > 1000f).ShouldBe(beyond);
+    }
+
+    /// <summary>From outside, two volumes have a flake each in turn (`:2009-2037`).</summary>
+    [Test]
+    public void Step_OutsideTwoVolumes_FillsBothAlike()
+    {
+        SnowVolume left = Wide with { Min = new Vector3(100f, 100f, -100f), Max = new Vector3(300f, 300f, 100f) };
+        SnowVolume right = Wide with { Min = new Vector3(100f, -300f, -100f), Max = new Vector3(300f, -100f, 100f) };
+        Snowfall snow = new();
+
+        snow.Step(0.5f, [left, right], Still, Vector3.Zero, Open);
+
+        int half = Flakes(snow).Count(static flake => flake.Position.Y > 0f);
+
+        half.ShouldBeInRange(120, 126);
+        (Flakes(snow).Count - half).ShouldBeInRange(120, 126);
+    }
+
+    /// <summary>Zoomed to 20 of 75, two of three flakes are made 1.875 times as wide (`:1919-1925`, `:2070-2086`).</summary>
     [Test]
     public void Step_Zoomed_FallsWiderForTwoOfThree()
     {
@@ -181,7 +226,7 @@ public sealed class SnowfallConformanceTests
         Flakes(snow).Max(static flake => flake.Position.Y).ShouldBeInRange(440f, 481f);
     }
 
-    /// <summary>`UpdateBounds`: the box a view collates is every volume's; its upper corner starts at `FLT_MIN`, so below the origin it is 0 (`:1629`).</summary>
+    /// <summary>`UpdateBounds`: the box a view collates is every volume's; its upper corner starts at `FLT_MIN`, so below the origin it is 0 (`:1678`).</summary>
     [Test]
     public void Step_TwoVolumes_HaveOneBox()
     {

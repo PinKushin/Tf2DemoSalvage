@@ -54,6 +54,20 @@ public static class PlayerEye
         65f,  // TF_CLASS_CIVILIAN
     ];
 
+    /// <summary>`EyePosition`: his view offset, which only the local player is sent, else his class's (`GetClassEyeHeight`).</summary>
+    /// <param name="player">The player.</param>
+    /// <returns>Where he looks from.</returns>
+    /// <exception cref="System.ArgumentNullException"><paramref name="player"/> is null.</exception>
+    public static System.Numerics.Vector3 Of(ClientEntity player)
+    {
+        System.ArgumentNullException.ThrowIfNull(player);
+
+        const int ducking = 1 << 1;
+        float height = player.ViewOffsetZ ?? ((player.Flags & ducking) != 0 ? Ducking(player.PlayerClass) : Standing(player.PlayerClass));
+
+        return new System.Numerics.Vector3(player.Origin[0], player.Origin[1], player.Origin[2] + height);
+    }
+
     /// <summary>Eye height of a standing player of the given class.</summary>
     /// <param name="playerClass">The class, as <c>m_iClass</c> networks it.</param>
     /// <returns>Units above the player's origin.</returns>

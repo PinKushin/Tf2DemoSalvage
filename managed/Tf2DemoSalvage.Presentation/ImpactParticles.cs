@@ -40,8 +40,8 @@ public readonly record struct ImpactFrame(
     /// <summary>The view's field of view beside the default one, for the falling snow (B990); null for no zoom.</summary>
     public ViewFov? Fov { get; init; }
 
-    /// <summary>How fast the one it snows round moves (B990): the recorder where the view is from his eyes, and nothing elsewhere.</summary>
-    public Vector3 Moving { get; init; }
+    /// <summary>Whom the view follows, from his eyes or not: the snow falls round the recorder himself where it is he (B990); null for nobody.</summary>
+    public int? Followed { get; init; }
 }
 
 /// <summary>What a loaded map holds that the impact effects read, as data (D214): a test supplies it by hand.</summary>
@@ -236,7 +236,7 @@ public sealed class ImpactParticles
     /// <summary>`CSnowFallManager::ClientThink` and its effect's step, by the time the host's frame took: none while paused (D279).</summary>
     /// <remarks>
     /// Above Valve: it falls round whoever looks. TF2's falls round the local player, who in a SourceTV recording is the camera only while it
-    /// chases (`baseplayer_shared.cpp:332-356`), so a free camera would leave the snow behind.
+    /// chases (`baseplayer_shared.cpp:332-356`), so a free camera would leave the snow behind. The recorder's own demo snows round him, as his TF2 did.
     /// </remarks>
     private void StepSnow()
     {
@@ -261,28 +261,58 @@ public sealed class ImpactParticles
 
         _snowedTo = host.CurTime;
 
-        if (_snowVolumes.Count == 0 || passed is 0f)
+        if (_snowVolumes.Count == 0)
+        {
+            _snowfall.Clear();
+            return;
+        }
+
+        // Where a recorded pause begins or ends its clock steps by less than a tick (`DemoHost.FrameTime`), in no frame time.
+        bool played = passed is >= -LongestPlayedFrame and <= LongestPlayedFrame;
+
+        if (passed is 0f || (played && host.Paused))
         {
             return;
         }
 
-        (float X, float Y, float Z) eye = _frame.Viewing.Origin;
-        ViewFov fov = _frame.Fov ?? default;
-        SnowWatcher watcher = new(new Vector3(eye.X, eye.Y, eye.Z), _frame.Viewing.Angles.Yaw, _frame.Moving, fov.World, fov.Default);
-        SnowWorld world = new(
-            at => !level.TraceBrushOnly((at.X, at.Y, at.Z), (at.X, at.Y, at.Z), 0f).StartSolid,
-            (volume, at) => level.SolidInModel(volume.Model, at - volume.Origin),
-            (volume, at) => level.BoxInPvs(at, volume.Min + volume.Origin, volume.Max + volume.Origin));
+        (float x0, float y0, float z0) = _frame.Viewing.Origin;
+        (Vector3 eye, Vector3 velocity) = (new Vector3(x0, y0, z0), Vector3.Zero);
 
-        if (passed is not (> 0f and <= LongestPlayedFrame))
+        // `EyePosition()` and `GetAbsVelocity()` of the recorder while he lives, whether the view is from his eyes, over his shoulder or a taunt's.
+        if (_frame.Followed == entities.LocalPlayer && entities.Get(entities.LocalPlayer) is { LifeState: 0 } he && entities.LocalMotion is { } motion)
         {
-            _snowfall.Settle(_snowVolumes, watcher, entities.Windspeed(), world);
+            (eye, velocity) = (PlayerEye.Of(he), new Vector3(motion.Velocity.X, motion.Velocity.Y, motion.Velocity.Z));
+        }
+
+        // Only a view narrower than the default is a zoom here. TF2 asks whether the two differ, and `demo_fov_override`, 0 there and 90 here, would
+        // have every demo of a player at 75 zoomed.
+        ViewFov fov = _frame.Fov is { } zoom && zoom.World < zoom.Default ? zoom : default;
+        SnowWatcher watcher = new(eye, _frame.Viewing.Angles.Pitch, _frame.Viewing.Angles.Yaw, velocity, fov.World, fov.Default);
+
+        if (!ReferenceEquals(_snowLevel, level))
+        {
+            (_snowLevel, _snowWorld) = (level, SnowWorldOf(level));
+        }
+
+        // Played backwards it falls as it does forwards: which flakes those were is no part of the demo.
+        if (played)
+        {
+            _snowfall.Step(MathF.Abs(passed ?? 0f), _snowVolumes, watcher, entities.Windspeed(), _snowWorld);
         }
         else
         {
-            _snowfall.Step(passed.Value, _snowVolumes, watcher, entities.Windspeed(), world);
+            _snowfall.Settle(_snowVolumes, watcher, entities.Windspeed(), _snowWorld);
         }
     }
+
+    /// <summary>The map the snow last asked, and what it asks of it, made once a map.</summary>
+    private MapLevel? _snowLevel;
+    private SnowWorld _snowWorld;
+
+    private static SnowWorld SnowWorldOf(MapLevel level) => new(
+        at => !level.TraceBrushOnly((at.X, at.Y, at.Z), (at.X, at.Y, at.Z), 0f, BspLeafTree.ContentsSolid).StartSolid,
+        (volume, at) => level.SolidInModel(volume.Model, at - volume.Origin),
+        (volume, at) => level.BoxInPvs(at, volume.Min + volume.Origin, volume.Max + volume.Origin));
 
     /// <summary>Starts and steps every impact effect and spark in the frame's windows.</summary>
     /// <param name="frame">What this frame is stepped against.</param>

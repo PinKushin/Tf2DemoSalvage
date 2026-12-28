@@ -305,7 +305,7 @@ public sealed class ClientFlameManager
         {
             // `GetNetworkEyeAngles()` for the place, `EyeAngles()` for the way: the recorder's own are not rounded for the network.
             (Vector3 forward, Vector3 right, _) = Axes((holder.EyeAngles[0], holder.EyeAngles[1]));
-            at = Eye(holder) + (((forward * Ahead) + (right * Aside)) * holder.ModelScale);
+            at = PlayerEye.Of(holder) + (((forward * Ahead) + (right * Aside)) * holder.ModelScale);
         }
 
         if (list.PlayerAt(_sent.Attacker) is { } attacker)
@@ -428,16 +428,6 @@ public sealed class ClientFlameManager
         }
 
         return from + ((to - from) * Math.Clamp(age / life, 0f, 1f));
-    }
-
-    /// <summary>`EyePosition`: his view offset, which only the local player is sent, else his class's (`GetClassEyeHeight`).</summary>
-    private static Vector3 Eye(ClientEntity player)
-    {
-        const int Ducking = 1 << 1;
-        float height = player.ViewOffsetZ ??
-            ((player.Flags & Ducking) != 0 ? PlayerEye.Ducking(player.PlayerClass) : PlayerEye.Standing(player.PlayerClass));
-
-        return new Vector3(player.Origin[0], player.Origin[1], player.Origin[2] + height);
     }
 
     private static (Vector3 Forward, Vector3 Right, Vector3 Up) Axes((float Pitch, float Yaw) angles)
