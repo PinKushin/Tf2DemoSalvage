@@ -284,6 +284,12 @@ public static class DemoAssembly
             {
                 entities = BuildDecoder(command, (ushort)header.NetworkProtocol);
             }
+            else if (command.Type == DemoCommandType.StringTables)
+            {
+                // Both states take the block's names, as playback does: a later update may begin a name with one (B1087).
+                DemoStringTables.TakeNames(command.Payload.Span, state);
+                DemoStringTables.TakeNames(command.Payload.Span, check);
+            }
         }
 
         if (!tail.IsEmpty)
@@ -389,6 +395,10 @@ public static class DemoAssembly
                 // carried in the text, because the text is not where a schema belongs.
                 entities = BuildDecoder(command, state.NetworkProtocol);
             }
+            else if (command.Type == DemoCommandType.StringTables)
+            {
+                DemoStringTables.TakeNames(command.Payload.Span, state);
+            }
 
             emit(command);
         }
@@ -451,20 +461,20 @@ public static class DemoAssembly
                 : result.BitsConsumed;
 
             byte[] original = Slice(payload, start, end - start);
+
+            // A message assembled and then declined must leave nothing behind: the compiler never sees it so (B1087).
+            object? mark = message is CreateStringTableMessage or UpdateStringTableMessage ? check.MarkStringTables() : null;
             IReadOnlyList<string>? lines = TryStructured(
                 message, original, end - start, check, state.NetworkProtocol, entities);
 
             if (lines is null)
             {
-                writer.WriteLine(
-                    "  " + MessageAssembly.WriteRaw(
-                        original, end - start, Label(message)));
+                if (mark is not null)
+                {
+                    check.RestoreStringTables(mark);
+                }
 
-                // A declined message still happened. Its effect on the state has to be applied
-                // here, because the verification pass never assembled it - and a compiler reading
-                // the file back will not learn it either, which is a limit of a raw line worth
-                // knowing rather than a bug to hide.
-                Advance(check, message);
+                WriteRaw(writer, original, end - start, Label(message), check);
             }
             else
             {
@@ -482,10 +492,15 @@ public static class DemoAssembly
             // Padding rather than a message: a packet is a whole number of bytes and the
             // messages inside it are not. The bits are usually zero and demonstrably not always,
             // so they are carried rather than assumed.
-            writer.WriteLine(
-                "  " + MessageAssembly.WriteRaw(
-                    Slice(payload, result.BitsConsumed, trailing), trailing, "padding"));
+            WriteRaw(writer, Slice(payload, result.BitsConsumed, trailing), trailing, "padding", check);
         }
+    }
+
+    /// <summary>Writes bits as they are, and reads them into <paramref name="check"/> as <see cref="MessageAssembly.Assemble"/> reads such a line, so it knows what the compiler will.</summary>
+    private static void WriteRaw(TextWriter writer, byte[] bits, int bitCount, string label, NetDecodeState check)
+    {
+        writer.WriteLine("  " + MessageAssembly.WriteRaw(bits, bitCount, label));
+        _ = NetMessageReader.Read(bits, check);
     }
 
     /// <summary>
@@ -552,28 +567,6 @@ public static class DemoAssembly
         }
 
         return true;
-    }
-
-    /// <summary>Applies a message's effect on decode state, as the reader would.</summary>
-    private static void Advance(NetDecodeState state, INetMessage message)
-    {
-        switch (message)
-        {
-            case ServerInfoMessage info:
-                state.ServerInfo = info;
-                break;
-
-            case GameEventListMessage list:
-                state.AddEventDefinitions(list.Definitions);
-                break;
-
-            case CreateStringTableMessage table:
-                state.AddStringTable(table);
-                break;
-
-            default:
-                break;
-        }
     }
 
     /// <summary>What a raw line stands for, for the comment on it.</summary>

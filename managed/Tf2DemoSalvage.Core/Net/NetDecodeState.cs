@@ -97,13 +97,13 @@ public sealed class NetDecodeState
     public ClassInfoMessage? ClassInfo { get; set; }
 
     /// <summary>
-    /// Capacities of the string tables declared so far, in creation order. An update names its
-    /// table by that order, and needs the capacity to size its entry indices.
+    /// The string tables declared so far, in creation order. An update names its table by that order alone, and needs the capacity to
+    /// size its entry indices, the user data width to read them, and the names its back-references may be to (B1087).
     /// </summary>
-    private readonly List<int> _stringTableCapacities = [];
+    private readonly List<StringTable> _stringTables = [];
 
-    /// <summary>Names of the string tables declared so far, in creation order.</summary>
-    private readonly List<string> _stringTableNames = [];
+    /// <summary>One table: its name, capacity, fixed user data width in bits (null when variable) and entries' names.</summary>
+    private sealed record StringTable(string Name, int Capacity, int? UserDataBits, StringTableNames Names);
 
     /// <summary>Records a table's name and capacity as it is created.</summary>
     /// <param name="name">The table's name, e.g. <c>userinfo</c>.</param>
@@ -120,26 +120,62 @@ public sealed class NetDecodeState
     /// `m_nUserDataSizeBits`), so an update to a fixed-size table (`DynamicModels`, one bit) read
     /// as variable-size decoded nothing (B962).
     /// </remarks>
-    public void AddStringTable(string name, int maxEntries, int? userDataSizeBits = null)
-    {
-        _stringTableNames.Add(name);
-        _stringTableCapacities.Add(maxEntries);
-        _stringTableUserDataBits.Add(userDataSizeBits);
-    }
+    public void AddStringTable(string name, int maxEntries, int? userDataSizeBits = null) =>
+        _stringTables.Add(new StringTable(name, maxEntries, userDataSizeBits, new StringTableNames(maxEntries)));
 
     /// <summary>Records a table as its <c>svc_CreateStringTable</c> declared it.</summary>
     /// <param name="table">The message as read.</param>
     public void AddStringTable(CreateStringTableMessage table)
     {
         ArgumentNullException.ThrowIfNull(table);
-        AddStringTable(
+        _stringTables.Add(new StringTable(
             table.Name,
             table.MaxEntries,
-            table.Wire?.FixedUserDataSizeBytes is null ? null : table.Wire.FixedUserDataSizeBits);
+            table.Wire?.FixedUserDataSizeBytes is null ? null : table.Wire.FixedUserDataSizeBits,
+            StringTableNames.Of(table.MaxEntries, table.Entries)));
     }
 
-    /// <summary>User data widths of the tables declared so far; <c>null</c> where variable.</summary>
-    private readonly List<int?> _stringTableUserDataBits = [];
+    /// <summary>The names of the table with the given id, which reading an update adds to; an empty table for one not seen.</summary>
+    /// <param name="tableId">Table id, by creation order.</param>
+    /// <returns>The live names.</returns>
+    internal StringTableNames StringTableEntryNames(int tableId) => TableAt(tableId)?.Names ?? new StringTableNames(0);
+
+    /// <summary>Takes a table's names as a message written from text left them.</summary>
+    /// <param name="tableId">Table id, by creation order; one not seen is ignored.</param>
+    /// <param name="names">The names.</param>
+    internal void SetStringTableEntryNames(int tableId, StringTableNames names)
+    {
+        if (TableAt(tableId) is { } table)
+        {
+            _stringTables[tableId] = table with { Names = names };
+        }
+    }
+
+    /// <summary>Takes a table's names from a <c>dem_stringtables</c> block, from which playback rebuilds each table.</summary>
+    /// <param name="table">The table as the block has it, which states no capacity.</param>
+    internal void ReplaceStringTable(CreateStringTableMessage table)
+    {
+        int id = _stringTables.FindIndex(known => known.Name == table.Name);
+
+        if (id >= 0)
+        {
+            SetStringTableEntryNames(id, StringTableNames.Of(_stringTables[id].Capacity, table.Entries));
+        }
+    }
+
+    /// <summary>The tables as they stand, for <see cref="RestoreStringTables"/>. No message is undone by it once read, only once written.</summary>
+    /// <returns>The mark.</returns>
+    internal object MarkStringTables() => _stringTables.ToArray();
+
+    /// <summary>Puts the tables back as they stood at a mark.</summary>
+    /// <param name="mark">What <see cref="MarkStringTables"/> gave.</param>
+    internal void RestoreStringTables(object mark)
+    {
+        _stringTables.Clear();
+        _stringTables.AddRange((StringTable[])mark);
+    }
+
+    private StringTable? TableAt(int tableId) => tableId >= 0 && tableId < _stringTables.Count ? _stringTables[tableId] : null;
 
     /// <summary>
     /// The fixed user data width of the table with the given id, in bits, or <c>null</c> when its
@@ -147,24 +183,17 @@ public sealed class NetDecodeState
     /// </summary>
     /// <param name="tableId">Table id, by creation order.</param>
     /// <returns>The width, or <c>null</c>.</returns>
-    public int? StringTableUserDataBits(int tableId) =>
-        tableId >= 0 && tableId < _stringTableUserDataBits.Count
-            ? _stringTableUserDataBits[tableId]
-            : null;
+    public int? StringTableUserDataBits(int tableId) => TableAt(tableId)?.UserDataBits;
 
     /// <summary>Name of the table with the given id, or <c>null</c> if it has not been seen.</summary>
     /// <param name="tableId">Table id, by creation order.</param>
     /// <returns>The name, or <c>null</c>.</returns>
-    public string? StringTableName(int tableId) =>
-        tableId >= 0 && tableId < _stringTableNames.Count ? _stringTableNames[tableId] : null;
+    public string? StringTableName(int tableId) => TableAt(tableId)?.Name;
 
     /// <summary>Capacity of the table with the given id, or 0 if it has not been seen.</summary>
     /// <param name="tableId">Table id, by creation order.</param>
     /// <returns>The capacity, or 0.</returns>
-    public int StringTableCapacity(int tableId) =>
-        tableId >= 0 && tableId < _stringTableCapacities.Count
-            ? _stringTableCapacities[tableId]
-            : 0;
+    public int StringTableCapacity(int tableId) => TableAt(tableId)?.Capacity ?? 0;
 
     /// <summary>Width of a model index in <c>svc_BspDecal</c>: <c>SP_MODEL_INDEX_BITS</c>.</summary>
     /// <remarks>
@@ -173,16 +202,10 @@ public sealed class NetDecodeState
     /// the constant it was built with: 2048 entries (12 bits) in every corpus demo through 2013,
     /// 4096 (13) in modern ones (B489). Until the table is seen, the modern width.
     /// </remarks>
-    public int ModelIndexBits
-    {
-        get
-        {
-            int table = _stringTableNames.IndexOf(ModelPrecacheTable);
-            return table < 0
-                ? NetMessageReader.ModelIndexBits
-                : System.Numerics.BitOperations.Log2((uint)_stringTableCapacities[table]) + 1;
-        }
-    }
+    public int ModelIndexBits =>
+        _stringTables.Find(static table => table.Name == ModelPrecacheTable) is { } models
+            ? System.Numerics.BitOperations.Log2((uint)models.Capacity) + 1
+            : NetMessageReader.ModelIndexBits;
 
     private const string ModelPrecacheTable = "modelprecache";
 

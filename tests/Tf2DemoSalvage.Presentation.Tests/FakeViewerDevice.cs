@@ -44,6 +44,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public bool BicubicLightmap { get => false; set => Note(nameof(BicubicLightmap), value); }
 
+    public bool FilterLightmaps { get => false; set => Note(nameof(FilterLightmaps), value); }
+
     public GlintSwitches EyeGlint { get => default; set => Note(nameof(EyeGlint), value); }
 
     public bool BumpMap { get => true; set => Note(nameof(BumpMap), value); }

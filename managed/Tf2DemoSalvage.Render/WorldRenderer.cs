@@ -65,22 +65,25 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// </remarks>
     private const int MaxBones = 128;
 
-    /// <summary>The cutoff an alpha-tested material gets when it names none.</summary>
+    /// <summary>The reference an alpha-tested material gets when it names none.</summary>
     /// <remarks>
-    /// **Half, and it is the API's default rather than a choice made here.** Valve calls
-    /// <c>AlphaFunc</c> only when <c>$alphatestreference</c> is above zero
-    /// (<c>BaseVSShader.cpp:927</c>), so a material that states nothing keeps whatever the shader
-    /// API was already set to. That value is not in <c>source-sdk-2013</c> — the shader API is
-    /// closed — so this one number is INTERPOLATED where the rest of the alpha-test behaviour is
-    /// read from published source, and it is the historical Direct3D default that Source's own
-    /// documentation and every reimplementation agree on.
+    /// *Read in disassembly*, <c>shaderapidx9.dll</c> of 2026-12-16: <c>SetDefaultState</c> calls <c>AlphaFunc( SHADER_ALPHAFUNC_GEQUAL, 0.7 )</c>
+    /// (<c>0x18002e856</c>), and a shader calls it again only for a <c>$alphatestreference</c> above zero (<c>lightmappedgeneric_dx9_helper.cpp:412</c>,
+    /// <c>vertexlitgeneric_dx9_helper.cpp:508</c>). It was 0.5 here, a guess. 250 of TF2's 281 materials with <c>$alphatest</c> name none: 112 are worn by
+    /// players or are workshop items, 63 are plants.
     /// </remarks>
-    private const float DefaultAlphaTestReference = 0.5f;
+    private const float DefaultAlphaTestReference = 0.7f;
+
+    /// <summary>Where the shader clips: <c>AlphaFunc</c> keeps <c>(int)( reference * 255 )</c> (<c>0x18002c8fd</c>), and GEQUAL compares an eight-bit alpha with it.</summary>
+    /// <param name="stated">The material's <c>$alphatestreference</c>, 0 for none.</param>
+    /// <returns>Half a step below the whole number, so an alpha that rounds to it stays. *Interpolated*: that the comparison rounds, as the device writes alpha.</returns>
+    private static float AlphaCutoff(float stated) =>
+        ((int)((stated > 0f ? stated : DefaultAlphaTestReference) * 255f) - 0.5f) / 255f;
 
     /// <summary>DecalModulate's `AlphaFunc( GREATER, 0 )` as a clip cutoff: half an 8-bit step, so alpha 1/255 survives.</summary>
     private const float DecalModulateAlphaCutoff = 0.5f / 255f;
 
-    private static readonly string ShaderSource = (ShaderText + WaterShaderText + ShadowShaderText + EyeShaderText)
+    private static readonly string ShaderSource = (SceneDepthCopy.Shader + ShaderText + WaterShaderText + ShadowShaderText + EyeShaderText)
         .Replace("MaxBones", MaxBones.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
     private const string ShaderText = """
@@ -186,7 +189,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         cbuffer WaterView : register(b4)
         {
             float4 clipPlane;
-            float4 heightFog;       // x on, y water z, z write the factor to alpha (opaque draws), w 1 / (fogend - fogstart)
+            float4 heightFog;       // x on, y water z, z whether the view asks for depth in alpha (B781), w 1 / (fogend - fogstart)
             float4 heightFogColour; // rgb linear; w the modulating grey under height fog
             float4 refractTint;
             float4 reflectTint;
@@ -507,6 +510,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // **`$selfillumfresnelminmaxexp`, as the material states it or a proxy left it** (B991): xyz min, max, exponent.
             // w: 0 without `$selfillumfresnel`, 1 with it, 2 with it beside a `$detail`, which only the skin shader allows.
             float4 selfIllumFresnel;
+
+            // x: 1 for a draw that does not use its own alpha, `bFullyOpaque`, whose alpha is the view's to use (B781).
+            // y: what its shader writes there under a height fog (`AlphaUnderFog`): 0 the fog's factor, but its depth where the view asks for that,
+            //    1 the fog's factor even so, 2 no fog's factor ever. The rest unused.
+            float4 opaqueDraw;
         };
 
         // **Valve's overbright, for the fullbright substitute only.** The lightmap itself is now stored as its light
@@ -577,6 +585,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         SamplerState wrapSampler : register(s0);
         SamplerState clampSampler: register(s1);
+
+        // The lightmap page's own: one mip, linear and no anisotropy, or nearest (`TextureSamplers.OfLightmap`, B1084).
+        SamplerState lightmapSampler : register(s2);
 
         // **Each file's texture through the sampler its own flags chose** (B1003, `TextureSamplers`): one register a texture,
         // since a draw's base may clamp where its detail repeats. `BindTexture` sets the pair, by `SamplerOf`.
@@ -983,7 +994,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             if (debugModes2.z < 0.5f)
             {
-                return lightMap.Sample(clampSampler, uv).rgb;
+                return lightMap.Sample(lightmapSampler, uv).rgb;
             }
 
             float width;
@@ -1009,9 +1020,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float2 p3 = (float2(iuv.x + h1x, iuv.y + h1y) - float2(0.5f, 0.5f)) * texel;
 
             return ((BicubicW0(fuv.y) + BicubicW1(fuv.y)) *
-                        (g0x * lightMap.Sample(clampSampler, p0).rgb + g1x * lightMap.Sample(clampSampler, p1).rgb)) +
+                        (g0x * lightMap.Sample(lightmapSampler, p0).rgb + g1x * lightMap.Sample(lightmapSampler, p1).rgb)) +
                    ((BicubicW2(fuv.y) + BicubicW3(fuv.y)) *
-                        (g0x * lightMap.Sample(clampSampler, p2).rgb + g1x * lightMap.Sample(clampSampler, p3).rgb));
+                        (g0x * lightMap.Sample(lightmapSampler, p2).rgb + g1x * lightMap.Sample(lightmapSampler, p3).rgb));
         }
 
         // **One local light's diffuse contribution — Valve's PixelShaderDoGeneralDiffuseLight.**
@@ -1152,6 +1163,35 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float projZ = mul(float4(wpos, 1.0f), viewProjection).z;
 
             return saturate(f * projZ * heightFog.w);
+        }
+
+        // FinalOutput's alpha (common_ps_fxc.h:364-367): in the main view and the 3D sky the depth, `DepthToDestAlpha`, and elsewhere what the shader made.
+        // `Eyes`, `Teeth` and `Water` end so whatever they draw over; none of them knows a water fog factor.
+        float DepthOr(float3 wpos, float own)
+        {
+            return heightFog.z > 0.5f ? saturate(SoftParticleDepth(mul(float4(wpos, 1.0f), viewProjection).z)) : own;
+        }
+
+        // The world's and the models' shaders have one more, `WRITEWATERFOGTODESTALPHA`: under a height fog its factor. Where a view asks for both, only
+        // the water's intersection view, the world's and the skin shader keep the factor (lightmappedgeneric_ps2_3_x.h:570, skin_ps20b.fxc:377) and the
+        // generic one writes its depth over it (vertexlit_and_unlit_generic_ps2x.fxc:502-504); UnlitTwoTexture knows no factor (:73). All for a
+        // `bFullyOpaque` draw alone: "can't write a special value to dest alpha if we're actually using as-intended alpha"
+        // (lightmappedgeneric_dx9_helper.cpp:907-918).
+        float DestinationAlpha(float3 wpos, float mode, float own)
+        {
+            if (opaqueDraw.x < 0.5f)
+            {
+                return own;
+            }
+
+            bool fogged = heightFog.x > 0.5f && Fogs(mode) && opaqueDraw.y < 1.5f;
+
+            if (fogged && (opaqueDraw.y > 0.5f || heightFog.z < 0.5f))
+            {
+                return WaterFogAlpha(wpos);
+            }
+
+            return DepthOr(wpos, own);
         }
 
         // **FinalOutput's fog as the view sets it** (common_ps_fxc.h:345-373): in a refraction view under a water volume,
@@ -2390,10 +2430,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // `CalcWaterFogAlpha` (common_ps_fxc.h:213) blended unsquared (:297), and the factor written to
             // alpha — `WRITEWATERFOGTODESTALPHA` (lightmappedgeneric_ps2_3_x.h:575), which is the depth the
             // water shader reads back out of `_rt_WaterRefraction`.
-            // "can't write a special value to dest alpha if we're actually using as-intended alpha"
-            // (lightmappedgeneric_dx9_helper.cpp:907-918): only a fully opaque draw writes the factor. A modulating
-            // material reaches the height fog since B637 and keeps its scale exemption through ToneMapScale.
-            bool writesWaterFog = heightFog.x > 0.5f && Fogs(tintControl.z) && heightFog.z > 0.5f;
+            // A modulating material reaches the height fog since B637 and keeps its scale exemption through ToneMapScale.
 
             // **The base's alpha is no coverage where the material uses it as a mask** (B973): the output is then
             // g_DiffuseModulation.a alone — self-illumination, $blendtintbybasealpha, $basealphaenvmapmask
@@ -2402,7 +2439,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 (envmapControl.y > 0.5f && envmapControl.y < 1.5f);
             float4 result = float4(
                 ViewFog(lit, input.wpos, tintControl.z, tintControl.w),
-                writesWaterFog ? WaterFogAlpha(input.wpos) : alphaIsMask ? modulation.a : albedo.a);
+                DestinationAlpha(input.wpos, tintControl.z, alphaIsMask ? modulation.a : albedo.a));
 
             // **A modulating material works in GAMMA values from sample to blend, on every path** (B641). Valve's
             // DecalModulate and Modulate read their texture and write the target with sRGB off
@@ -4188,6 +4225,12 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
             _addBlend = state;
 
+            BlendDesc opaque = BlendStates.OpaqueColour;
+            SilkMarshal.ThrowHResult(device.CreateBlendState(in opaque, ref _opaqueColour));
+
+            BlendDesc addColour = BlendStates.AdditiveColour;
+            SilkMarshal.ThrowHResult(device.CreateBlendState(in addColour, ref _addColour));
+
             BlendDesc blendAdd = BlendStates.BlendAdd;
             SilkMarshal.ThrowHResult(device.CreateBlendState(in blendAdd, ref _blendAddBlend));
         }
@@ -4565,6 +4608,22 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                 _alphaTested.Add(index);
             }
 
+            string named = index < assets.Shaders.Count ? assets.Shaders[index] : string.Empty;
+
+            if (named.StartsWith("LightmappedGeneric", StringComparison.OrdinalIgnoreCase) ||
+                named.StartsWith("WorldVertexTransition", StringComparison.OrdinalIgnoreCase))
+            {
+                _lightmapped.Add(index);
+            }
+            else if (named.StartsWith("EyeRefract", StringComparison.OrdinalIgnoreCase))
+            {
+                _eyeRefracts.Add(index);
+            }
+            else if (named.StartsWith("UnlitTwoTexture", StringComparison.OrdinalIgnoreCase))
+            {
+                _twoTextures.Add(index);
+            }
+
             // **Recorded separately from the blend kinds, because it decides DEPTH rather than
             // colour (B135).** A marking is drawn where its surface already is, so it must not write
             // depth — Valve's decal shaders say `EnableDepthWrites( false )` — and it needs a
@@ -4711,7 +4770,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // **The CUTOFF rather than a flag, which is what lets a material choose one.** This
             // used to be 1 or 0 and the shader clipped at a hardcoded half. Valve enables alpha
             // testing from MATERIAL_VAR_ALPHATEST and then overrides the reference only when the
-            // material states one above zero (BaseVSShader.cpp:927), leaving the API default
+            // material states one above zero (lightmappedgeneric_dx9_helper.cpp:412), leaving the API default
             // otherwise — so zero here keeps its old meaning of "not alpha tested" and any other
             // value is the threshold to clip at.
             //
@@ -4730,9 +4789,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
             else if (surface is { IsTransparent: true, IsTranslucent: false })
             {
-                alphaTested = surface.Value.AlphaTestReference > 0f
-                    ? surface.Value.AlphaTestReference
-                    : DefaultAlphaTestReference;
+                alphaTested = AlphaCutoff(surface.Value.AlphaTestReference);
             }
 
             // **Which of the two combines the shader should use.** UnLitTwoTexture multiplies its
@@ -5162,6 +5219,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     tintByBaseAlpha, tintOverBase, fogMode, toneMapScaleNone,
 
                     glowRange.Min, glowRange.Max, glowRange.Exponent, glowByAngle,
+
+                    // opaqueDraw, a placeholder: per draw, so SetMaterial writes it (B781).
+                    0f, 0f, 0f, 0f,
                 ]
                 :
                 [
@@ -5225,6 +5285,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
                     tintByBaseAlpha, tintOverBase, fogMode, toneMapScaleNone,
 
                     glowRange.Min, glowRange.Max, glowRange.Exponent, glowByAngle,
+
+                    // opaqueDraw, a placeholder: per draw, so SetMaterial writes it (B781).
+                    0f, 0f, 0f, 0f,
                 ]);
         }
 
@@ -5244,7 +5307,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             assets.Lightmaps.Height,
             assets.Lightmaps.Pixels,
             srgb: false,
-            Silk.NET.DXGI.Format.FormatR11G11B10Float);
+            Silk.NET.DXGI.Format.FormatR11G11B10Float,
+
+            // One, as TF2's page has (`materialsystem.dll` `0x180023ee0`): smaller ones would blend a face with its neighbours past its border (B1084).
+            mips: false);
 
         // Counted, because "we now skip additive materials" is a capability and this is the output.
         _render.LogInformation(
@@ -5382,6 +5448,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         context.PSSetShader(_pixelShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.PSSetSamplers(0, 1, ref _wrapSampler);
         context.PSSetSamplers(1, 1, ref _clampSampler);
+
+        ComPtr<ID3D11SamplerState> lightmaps = _samplers.Of(_device, TextureSamplers.OfLightmap(FilterLightmaps));
+        context.PSSetSamplers(2, 1, ref lightmaps);
         ResetSampling(context);
 
         // **Bound to BOTH stages, because both read it.** The vertex shader takes the matrix and
@@ -5603,6 +5672,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         float[] factor = [1f, 1f, 1f, 1f];
 
         context.OMSetBlendState(default(ComPtr<ID3D11BlendState>), factor, 0xFFFFFFFF);
+        bool keeping = false;
 
         foreach (WorldBatch batch in batches)
         {
@@ -5634,7 +5704,21 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // DF_RENDER_WATER, `MAT_SORT_GROUP_WATERSURFACE`. Its Plain fallback falls through to the white below.
             if (WaterBatch(context, batch))
             {
+                // Its passes hand the plain state back, but a surface this view does not draw leaves what was there.
+                if (keeping)
+                {
+                    ResetBlend(context);
+                    keeping = false;
+                }
+
                 continue;
+            }
+
+            // An alpha-tested face leaves alpha alone, but where that takes the depth (B781).
+            if (KeepsAlpha(batch.MaterialIndex) != keeping)
+            {
+                keeping = !keeping;
+                context.OMSetBlendState(keeping ? _opaqueColour : default, factor, 0xFFFFFFFF);
             }
 
             // **The fallback is the chequer for a MISSING texture and plain white for a shader that
@@ -5723,6 +5807,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             {
                 context.RSSetState(Raster(_bothSides));
             }
+        }
+
+        if (keeping)
+        {
+            ResetBlend(context);
         }
 
         DrawQueuedWireframes(context, _worldOutline);
@@ -6005,6 +6094,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         // selfIllumFresnel: the declared 0, 1, 1, and w = 0 for no `$selfillumfresnel` (B991).
         0f, 1f, 1f, 0f,
+
+        // opaqueDraw: written per draw (B781).
+        0f, 0f, 0f, 0f,
     ];
 
     /// <summary>The model matrix for geometry already in world space.</summary>
@@ -6283,10 +6375,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private const int CameraConstants = 16 + 4 + 4 + 4 + 4 + 4 + 4;
 
     /// <summary>
-    /// Valve's <c>r_lightmap_bicubic</c>, default 0 (`lightmappedgeneric_dx9_helper.cpp:24`), the dynamic combo
-    /// `BICUBIC_LIGHTMAP` (`:932`): read at the next <see cref="SetCamera"/>, into <c>debugModes2.z</c> (B679).
+    /// Valve's <c>r_lightmap_bicubic</c>, the dynamic combo `BICUBIC_LIGHTMAP` (`lightmappedgeneric_dx9_helper.cpp:932`): read at the next
+    /// <see cref="SetCamera"/>, into <c>debugModes2.z</c> (B679). What it starts at is the settings' (B1084).
     /// </summary>
     public bool BicubicLightmap { get; set; }
+
+    /// <summary>Valve's <c>mat_filterlightmaps</c>, 1 by default: a lightmap page's two filters, linear, or nearest at 0 (`materialsystem.dll` `0x180027e40`, B1084).</summary>
+    public bool FilterLightmaps { get; set; } = true;
 
     /// <summary>Where <c>LINEAR_LIGHT_SCALE</c> sits in the camera constants: <c>debugModes2.y</c>, after the matrix and three float4s.</summary>
     private const int LinearLightScaleSlot = 16 + 4 + 4 + 4 + 1;
@@ -6577,8 +6672,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private const int ModulationAlpha = 35;
     private const int PhongTintRed = 56;
 
-    /// <summary>Where <c>selfIllumFresnel</c>, the struct's last float4, starts: min, max, exponent (B991).</summary>
+    /// <summary>Where <c>selfIllumFresnel</c> starts: min, max, exponent (B991).</summary>
     private const int SelfIllumFresnelMin = 72;
+
+    /// <summary>Where <c>opaqueDraw</c>, the struct's last float4, starts (B781).</summary>
+    private const int OpaqueDrawSlot = SelfIllumFresnelMin + 4;
 
     /// <summary>Runs a material's proxies for the current playback time.</summary>
     /// <param name="contents">The material's constants, already copied.</param>
@@ -7786,11 +7884,11 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         //
         // Cheap, and it is a comparison against the one array that IS the struct's shape rather
         // than a second hardcoded number that could drift the same way.
-        if (SelfIllumFresnelMin + 4 != NoDetail.Length)
+        if (OpaqueDrawSlot + 4 != NoDetail.Length)
         {
             throw new InvalidOperationException(
-                $"categoryColour is declared at float {CategoryColourRed} and selfIllumFresnel at {SelfIllumFresnelMin} of {NoDetail.Length}, "
-                + "which are no longer the third float4 from the end and the last; the shader struct has changed "
+                $"categoryColour is declared at float {CategoryColourRed} and opaqueDraw at {OpaqueDrawSlot} of {NoDetail.Length}, "
+                + "which are no longer the fourth float4 from the end and the last; the shader struct has changed "
                 + "and the named offsets have not");
         }
 
@@ -7856,6 +7954,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             ((float*)mapped.PData)[ModulationAlpha] *= alpha;
         }
+
+        // Nothing blends for being a decal (B976), so a marking that is not translucent writes alpha as the wall does.
+        ((float*)mapped.PData)[OpaqueDrawSlot] = UsesItsAlpha(materialIndex, alpha, writes: modulate is not null) ? 0f : 1f;
+        ((float*)mapped.PData)[OpaqueDrawSlot + 1] = AlphaUnderFog(materialIndex, skin: contents[PhongSlot] > 0.5f);
 
         context.Unmap(_material, 0);
         context.PSSetConstantBuffers(1, 1, ref _material);
@@ -8896,11 +8998,75 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
 
         if (_additive.Contains(material))
         {
-            return translucent ? _blendAddBlend : _addBlend;
+            if (translucent)
+            {
+                return _blendAddBlend;
+            }
+
+            return KeepsAlpha(material) ? _addColour : _addBlend;
         }
 
-        return translucent ? _alphaBlend : default;
+        if (translucent)
+        {
+            return _alphaBlend;
+        }
+
+        return KeepsAlpha(material) ? _opaqueColour : default;
     }
+
+    /// <summary>Whether a draw blends by its own alpha or multiplies, so its alpha is its own. **Not a plain additive one**: `BT_ADD` is
+    /// <c>bFullyOpaque</c> too (`vertexlitgeneric_dx9_helper.cpp:449`), and adds the view's value to alpha as it adds its light.</summary>
+    /// <param name="material">The material index.</param>
+    /// <param name="alpha">As for <see cref="BlendOf"/>.</param>
+    /// <param name="writes">As for <see cref="BlendOf"/>.</param>
+    private bool UsesItsAlpha(int material, float alpha, bool writes) =>
+        _modulate.ContainsKey(material) || IsTranslucent(material, alpha, writes);
+
+    /// <summary>What a material's shader writes to alpha under a height fog, <c>opaqueDraw.y</c> (B781).</summary>
+    /// <param name="material">The material index.</param>
+    /// <param name="skin">Whether the skin shader draws it, `$phong` on a bump map with both on.</param>
+    /// <returns>0 for the generic shader, 1 for the world's and the skin shader, 2 for <c>UnlitTwoTexture</c>.</returns>
+    private float AlphaUnderFog(int material, bool skin)
+    {
+        if (_twoTextures.Contains(material))
+        {
+            return 2f;
+        }
+
+        return skin || _lightmapped.Contains(material) ? 1f : 0f;
+    }
+
+    /// <summary>The <c>UnlitTwoTexture</c> ones.</summary>
+    private readonly HashSet<int> _twoTextures = [];
+
+    /// <summary>Whether a draw that does not use its own alpha leaves the target's as it was all the same (B781).</summary>
+    /// <param name="material">The material index.</param>
+    /// <remarks>
+    /// An alpha-tested one, whose alpha is its shape: `EnableAlphaWrites( bFullyOpaque )` (`vertexlitgeneric_dx9_helper.cpp:449`, `:918`,
+    /// `lightmappedgeneric_dx9_helper.cpp:612`). **Not one of the map's where alpha takes the depth**: `DrawEqualDepthToDestAlpha` draws those a
+    /// second time for it (`:1001-1009`), which writing it at once equals. And <c>EyeRefract</c>, which asks for nothing
+    /// (`eye_refract_helper.cpp:111-235`), where the default is no alpha (`SetDefaultState`, shaderapidx9.dll `0x18002e770`).
+    /// </remarks>
+    private bool KeepsAlpha(int material) =>
+        (_alphaTested.Contains(material) && !(DepthToAlpha && _lightmapped.Contains(material))) || _eyeRefracts.Contains(material);
+
+    /// <summary>
+    /// Whether the views drawn are a main view and its 3D sky, whose opaque draws leave their depth in alpha
+    /// (`INT_RENDERPARM_WRITE_DEPTH_TO_DESTALPHA`, `viewrender.cpp:893`, B781). A water view or a monitor turns it off for itself.
+    /// </summary>
+    public bool DepthToAlpha { get; set; }
+
+    /// <summary>Those of the shaders the map's own surfaces have, `DrawLightmappedGeneric_DX9`'s.</summary>
+    private readonly HashSet<int> _lightmapped = [];
+
+    /// <summary>The <c>EyeRefract</c> ones.</summary>
+    private readonly HashSet<int> _eyeRefracts = [];
+
+    /// <summary><c>BT_NONE</c> with the target's alpha left alone.</summary>
+    private ComPtr<ID3D11BlendState> _opaqueColour;
+
+    /// <summary><c>BT_ADD</c> with the target's alpha left alone.</summary>
+    private ComPtr<ID3D11BlendState> _addColour;
 
     /// <summary>Whether a material is <c>$nocull</c> — the engine's NOCULL surface bit (0x1800fa3d0, B457).</summary>
     /// <param name="material">The material index.</param>
@@ -8984,6 +9150,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     {
         _addBlend.Dispose();
         _blendAddBlend.Dispose();
+        _opaqueColour.Dispose();
+        _addColour.Dispose();
         _alphaBlend.Dispose();
         _depthReadOnly.Dispose();
         _decalDepth.Dispose();
@@ -9013,6 +9181,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         // **Made on first use and never released, until 2026-10-18**: each kept the device alive, and the device every
         // texture uploaded through it — the render suite's private bytes reached 26 GB from targets like this one.
         _bones.Dispose();
+        _modelDecalBuffer.Dispose();
         _modulateBlend.Dispose();
         _modulateTwiceBlend.Dispose();
 
@@ -9115,6 +9284,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _alphaDriven.Clear();
         _translucent.Clear();
         _alphaTested.Clear();
+        _lightmapped.Clear();
+        _eyeRefracts.Clear();
+        _twoTextures.Clear();
 
         // **Every per-material class, not only two** (B635 review): these were kept across a re-upload, so after a second
         // map an index the old map had as a Modulate or $nocull was still one, now routed into the blended pass.
@@ -10985,7 +11157,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         return view;
     }
 
-    /// <summary>Uploads the lightmap atlas's rebuilt regions — faces whose light styles changed — and remakes its mips.</summary>
+    /// <summary>Uploads the lightmap atlas's rebuilt regions — faces whose light styles changed.</summary>
     /// <param name="context">The device context.</param>
     /// <param name="pixels">The whole atlas, four bytes a texel.</param>
     /// <param name="width">The atlas's width in texels.</param>
@@ -11016,7 +11188,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
         }
 
-        context.GenerateMips(_lightmap);
         texture.Dispose();
     }
 

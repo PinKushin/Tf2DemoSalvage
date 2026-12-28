@@ -1296,6 +1296,51 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <summary>
+    /// The open demo's map read again after a lost device keeps its physics, which its hosts and their snapshots stand in; a demo whose map is not there
+    /// gets none of the last map's.
+    /// </summary>
+    /// <param name="unreadable">Whether the second demo's map is there and cannot be read, rather than absent.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void PhysicsLevel_AfterALostDeviceAndAnotherDemo_IsTheOpenDemosOwn(bool unreadable)
+    {
+        WriteMap();
+        (ViewerPresenter loader, _, _) = Loader();
+
+        using (loader)
+        {
+            loader.LoadDemo(WriteDemo("open")).Loaded.ShouldBeTrue();
+            ClientPhysicsLevel first = loader.PhysicsLevel.ShouldNotBeNull();
+
+            loader.LoadMap(Map);
+            loader.PhysicsLevel.ShouldBeSameAs(first, "the same map again");
+
+            string file = Path.Combine(_folder, "maps", Map + ".bsp");
+            File.Move(file, file + ".gone");
+            if (unreadable)
+            {
+                File.WriteAllBytes(file, [1, 2, 3]);
+            }
+
+            loader.LoadMap(Map).ShouldBeFalse("the control: it is not to be had");
+            loader.PhysicsLevel.ShouldBeSameAs(first, "the dead go on falling where they were");
+            File.Move(file + ".gone", file, overwrite: true);
+
+            loader.LoadDemo(WriteDemo("again")).Loaded.ShouldBeTrue();
+            ClientPhysicsLevel second = loader.PhysicsLevel.ShouldNotBeNull();
+            second.ShouldNotBeSameAs(first, "the control: another demo's is its own");
+
+            if (unreadable)
+            {
+                File.WriteAllBytes(Path.Combine(_folder, "maps", "cp_other.bsp"), [1, 2, 3]);
+            }
+
+            loader.LoadDemo(WriteDemo("mapless", "cp_other"));
+            loader.PhysicsLevel.ShouldNotBeNull().ShouldNotBeSameAs(second);
+        }
+    }
+
     /// <remarks>The user's old TF2 folder reaches the install the viewer opens (D303); what a file read from it does is `GameArchivesWithOldModelsTests`.</remarks>
     [TestCase(true, 1)]
     [TestCase(false, 0)]

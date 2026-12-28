@@ -1586,7 +1586,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
     }
 
-    /// <summary>Valve's <c>r_lightmap_bicubic</c>, default 0: handed to the world's lightmap reads (<see cref="WorldRenderer.BicubicLightmap"/>, B679).</summary>
+    /// <summary>Valve's <c>r_lightmap_bicubic</c>: handed to the world's lightmap reads (<see cref="WorldRenderer.BicubicLightmap"/>, B679).</summary>
     public bool BicubicLightmap
     {
         get;
@@ -1601,6 +1601,22 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             }
         }
     }
+
+    /// <summary>Valve's <c>mat_filterlightmaps</c>, handed to the world's lightmap reads (<see cref="WorldRenderer.FilterLightmaps"/>, B1084).</summary>
+    public bool FilterLightmaps
+    {
+        get;
+        set
+        {
+            Lock();
+            field = value;
+
+            if (_world is not null)
+            {
+                _world.FilterLightmaps = value;
+            }
+        }
+    } = true;
 
     /// <summary>Valve's <c>mat_bumpmap</c>, default 1: handed to the world renderer's binds (<see cref="WorldRenderer.DrawBumped"/>, B720).</summary>
     public bool BumpMap
@@ -1799,7 +1815,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                         entries, MonitorOnlyModels, monitorView, matrix, monitor.Detail, null, monitorActual,
                         monitor.Detail.Leaves, MonitorDetailSlots(at).View.Buffer, WaterTarget: false,
                         monitorEffects, world.CameraFrame, (monitorFog, view.Origin)));
-                    world.WriteWaterFogToAlpha(_context, opaque: true);
                     WorldRenderer.ResetBlend(_context);
                     _context.OMSetDepthStencilState(_depthOn, 0);
                     drewTranslucent = true;
@@ -2127,7 +2142,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             WorldRenderer.ResetBlend(_context);
         }
 
-        _world.WriteWaterFogToAlpha(_context, opaque: true);
         WorldRenderer.ResetBlend(_context);
         _context.OMSetDepthStencilState(_depthOn, 0);
 
@@ -2253,7 +2267,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _waterActual = draw.Actual;
 
         _context.OMSetDepthStencilState(_depthReadOnly, 0);
-        _world.WriteWaterFogToAlpha(_context, opaque: false);
 
         // **`DrawParticleSingletons`, before the leaf walk** (`viewrender.cpp:4570`, B734).
         if (draw.Effects is { Singletons.Count: > 0 } singletons && draw.Matrix is { } singletonMatrix)
@@ -2551,7 +2564,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         TranslucentOrder.Sort(translucent);
         _context.OMSetDepthStencilState(_depthReadOnly, 0);
-        _world.WriteWaterFogToAlpha(_context, opaque: false);
 
         // Walked backwards, farthest first, as `TranslucentOrder.Sort` is read (viewrender.cpp:4577): this walked forwards,
         // nearest first, until B711.
@@ -2562,7 +2574,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             DrawInstance(instance, twoPass ? ModelPass.TranslucentOnly : ModelPass.EntireModel);
         }
 
-        _world.WriteWaterFogToAlpha(_context, opaque: true);
         WorldRenderer.ResetBlend(_context);
         _context.OMSetDepthStencilState(_depthOn, 0);
     }
@@ -2940,6 +2951,10 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 // culled has no leaves to interleave by and draws it all here.
                 TranslucentLeafRuns? worldLeaves = view.Culling is not null ? view.TranslucentLeaves : null;
 
+                // "So immediately after opaques are done is the best time to snap off the depth buffer to a texture" (`viewrender.cpp:4511-4529`,
+                // B1081): what the main view's particles fade against, its view model's too, until the frame ends. No other view has any.
+                TakeSceneDepth(viewmodelCamera is not null && viewmodels is { Count: > 0 });
+
                 if (worldLeaves is null)
                 {
                     _world.DrawTranslucentWorld(_context);
@@ -3103,6 +3118,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
                 // **The intersection view, after the main one** (viewrender.cpp:5958-5961): the water side of a near
                 // plane that crosses the surface, under the volume's height fog.
+                // It is drawn as `VIEW_NONE` (:6098), and the end of its opaques marks the depth's copy not valid (:4541): its own particles do not fade,
+                // nor does anything after it.
+                if (view.Water.WaterDraw is { Intersects: true })
+                {
+                    _sceneBehind = default;
+                }
+
                 if (view.Water.WaterDraw is { } crossing && _world.DrawWaterIntersection(_context, crossing))
                 {
                     _context.OMSetDepthStencilState(_depthOn, 0);
@@ -3134,6 +3156,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
                 Passed(profile, RenderPass.PlayerSprites);
                 DrawViewmodels(viewmodels, viewmodelCamera);
+                _sceneBehind = default;
                 Passed(profile, RenderPass.Viewmodels);
 
                 // **`DrawUnderwaterOverlay`, right after the viewmodels** (viewrender.cpp:2160-2162, :1300-1340, B658): the
@@ -4057,12 +4080,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         ObjectDisposedException.ThrowIf(_disposed, this);
         Lock();
 
-        foreach (ComPtr<ID3D11ShaderResourceView> held in _skyTextures)
-        {
-            held.Dispose();
-        }
-
-        _skyTextures.Clear();
+        ReleaseSkyFaces();
 
         if (faces.Count != SkyboxGeometry.Faces)
         {
@@ -4075,6 +4093,16 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     private readonly List<ComPtr<ID3D11ShaderResourceView>> _skyTextures = [];
+
+    private void ReleaseSkyFaces()
+    {
+        foreach (ComPtr<ID3D11ShaderResourceView> held in _skyTextures)
+        {
+            held.Dispose();
+        }
+
+        _skyTextures.Clear();
+    }
 
     /// <summary>Gives the device the map's detail props — the grass (B361).</summary>
     /// <param name="props">The detail props, from <see cref="MapAssets.DetailProps"/>.</param>
@@ -4855,6 +4883,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
 
         _particleSprites ??= DetailSpriteRenderer.Create(_device);
+        _particleSprites.SetSceneDepth(_sceneBehind);
 
         foreach ((ComPtr<ID3D11ShaderResourceView> sheet,
                   SpriteBlend blend,
@@ -4937,6 +4966,21 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     private DetailSpriteRenderer? _particleSprites;
+
+    private readonly SceneDepthCopy _sceneDepth = new();
+
+    /// <summary>What the main view's particles fade against (B1081); none before its opaques are drawn, and in every other view.</summary>
+    private ComPtr<ID3D11ShaderResourceView> _sceneBehind;
+
+    /// <summary>Takes the depth as the opaques left it, where the main view has a card to fade.</summary>
+    /// <param name="viewmodel">Whether the view model is drawn, and so its effects.</param>
+    private void TakeSceneDepth(bool viewmodel)
+    {
+        bool particles = _mainPlaced.Used > 0 || _mainPlaced.Singletons.Count > 0 || _mainPlaced.IgnoringDepthUsed > 0 ||
+            (viewmodel && _mainPlaced.ViewModel.Count > 0) || _particleBatches.Count > 0 || _playerSpriteBatches.Count > 0;
+
+        _sceneBehind = particles ? _sceneDepth.Take(_device, _context, _backBufferView) : default;
+    }
 
     /// <summary>
     /// Draws the sprite renderer's batch through the non-sRGB twin of whatever target the pass has bound, with its depth, and
@@ -6223,10 +6267,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
 
         _world = WorldRenderer.Create(_device, _loggers);
+        _world.DepthToAlpha = true;
         _world.Wireframe = _wireframe;
         _world.DrawWorld = _drawWorld;
         _world.ShaderSrgb = ShaderSrgb;
         _world.BicubicLightmap = BicubicLightmap;
+        _world.FilterLightmaps = FilterLightmaps;
         _world.Glint = EyeGlint;
         _world.DrawBumped = BumpMap;
         _world.SetGammaTwin(_backBufferView, _gammaView);
@@ -7350,7 +7396,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 new WaterFrameTarget(_backBufferView, _depthView, _width, _height),
                 (view.Feeds.SkyFog, view.SkyEye)));
 
-            _world?.WriteWaterFogToAlpha(_context, opaque: true);
             WorldRenderer.ResetBlend(_context);
             _context.OMSetDepthStencilState(_depthOn, 0);
             return;
@@ -8105,6 +8150,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _points?.Dispose();
         _worldLines?.Dispose();
         _occlusion?.Dispose();
+        _sceneDepth.Dispose();
         _profiler?.Dispose();
         _detailSprites?.Dispose();
         _reflectionDetail.Buffer?.Dispose();
@@ -8114,11 +8160,15 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             reflection.Buffer?.Dispose();
         }
         _skyDetail.Buffer?.Dispose();
+        ReleaseSkyFaces();
+        _skybox?.Dispose();
+        _particleSprites?.Dispose();
         ReleaseSheets();
         _detailSheet.Dispose();
         _freezeTexture.Dispose();
         ReleaseDepth();
         _depthOn.Dispose();
+        _depthReadOnly.Dispose();
         _depthOff.Dispose();
         _backBufferView.Dispose();
         _gammaView.Dispose();

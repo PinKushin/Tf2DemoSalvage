@@ -479,7 +479,7 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
             player.EntityIndex,
             new ViewmodelPlacement(eye.X, eye.Y, eye.Z, pitch, yaw, 0f),
             hands,
-            at.Weapons.For(weapon.Item?.DefinitionIndex, weapon.ClassName, player.PlayerClass)).Props;
+            at.Weapons.For(weapon.Item?.DefinitionIndex, weapon.ClassName, player.PlayerClass, player.Team ?? 0, weapon.Item?.Wire)).Props;
 
         ViewmodelProjection view = new(
             eye, AngleVectors.Right(yaw), AngleVectors.Up(pitch, yaw), AngleVectors.Forward(pitch, yaw), at.Fov.World, at.Fov.Viewmodel);

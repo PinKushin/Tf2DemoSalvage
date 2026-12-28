@@ -75,6 +75,16 @@ public static class BspHdr
         Dx9Level,
         CapsHdrType(supportsInteger: true, supportsFloat: true, Math.Min(matHdrLevel, DefaultMatHdrLevel)));
 
+    /// <summary>Whether a map runs HDR at the process's <see cref="MatHdrLevel"/>: <c>GetHDRType() != HDR_TYPE_NONE</c>, the level AND the map.</summary>
+    /// <param name="map">The map's bytes.</param>
+    /// <returns>What every loader asks before it takes an HDR lump or file.</returns>
+    /// <remarks>
+    /// *Read in disassembly*, <c>engine.dll</c> of 2026-12-23: <c>Map_LoadModel</c> runs <c>Map_CheckForHDR</c> first (<c>0x180102884</c>), and vtable <c>+0x1b0</c> is
+    /// asked for the lighting (<c>0x180102ba2</c>), the faces (<c>0x180104423</c>), the leaf ambient (<c>0x180104eff</c>), the world lights (<c>0x1801032e4</c>) and each
+    /// <c>.vhv</c> (<c>0x1800f36b2</c>, <c>0x1800f7269</c>). A level of 2 on a map without all three HDR lumps is no HDR for any of them.
+    /// </remarks>
+    public static bool On(ReadOnlySpan<byte> map) => ForTf2(map) != HdrType.None;
+
     /// <summary>
     /// The watcher's <c>mat_hdr_level</c>, as the engine holds it: one value for the process, read when a map loads (B537).
     /// </summary>
@@ -87,7 +97,7 @@ public static class BspHdr
     /// </remarks>
     public static int MatHdrLevel { get; set; } = DefaultMatHdrLevel;
 
-    /// <summary>Whether HDR is on at the process's <see cref="MatHdrLevel"/> — `Map_CheckForHDR`'s "at least 2".</summary>
+    /// <summary>Whether the process's <see cref="MatHdrLevel"/> allows HDR; a loader that has the map asks <see cref="On"/>.</summary>
     public static bool Enabled => EnabledAt(MatHdrLevel);
 
     /// <summary>Whether <c>GetBloomAmount</c> blooms this map at a <c>mat_hdr_level</c> (B537).</summary>

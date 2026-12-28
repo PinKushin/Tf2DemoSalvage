@@ -69,6 +69,12 @@ public sealed partial class ViewerSession
     {
         uint? waiting;
 
+        // Windows' own loop: the window may be held by its edge (B1060).
+        if (oneFrame)
+        {
+            _presenter.Effects.HoldHudSettle();
+        }
+
         // A cross-thread caller (UI Automation, over COM) sends its next call right after our reply.
         // Serve it before drawing, or each call waits a whole frame.
         bool automation = host.AutomationListening;

@@ -35,6 +35,19 @@ public sealed class ParticleWorldConformanceTests
         (met.Fraction, met.StartSolid, met.Normal).ShouldBe((0f, true, (0f, 0f, 0f)));
     }
 
+    /// <summary>
+    /// `CGameRules::ShouldCollide` (`gamerules.cpp:676-717`, B1076): a trace of `COLLISION_GROUP_DEBRIS` passes a player, whom the same trace of
+    /// `COLLISION_GROUP_NONE` meets. So a rocket jump's chips fly past the jumper.
+    /// </summary>
+    [Test]
+    public void DebrisTrace_ThroughAPlayer_MeetsNothing()
+    {
+        ScenePlayer player = new(1, 0f, 0f, 0f, 2, 125, 1);
+
+        Asked(player, Solid).Fraction.ShouldBeLessThan(1f, "the control");
+        Asked(player, Solid, debris: true).Fraction.ShouldBe(1f);
+    }
+
     /// <summary>With no map nothing is met and there is no light, and with no client there is no local player.</summary>
     [Test]
     public void Take_WithNothingLoaded_AnswersNothing()
@@ -46,13 +59,13 @@ public sealed class ParticleWorldConformanceTests
         (query.Trace, query.Light, query.LocalPlayer).ShouldBe((null, null, null));
     }
 
-    private static BspTrace Asked(ScenePlayer player, int mask)
+    private static BspTrace Asked(ScenePlayer player, int mask, bool debris = false)
     {
         ParticleQuery query = new();
         MapLevel level = new(null, null, null, new Dictionary<int, string>(), null, null, null, [], [], [], [], null, default);
 
         ParticleWorld.Take(query, level, null, null, [player]);
 
-        return query.Trace.ShouldNotBeNull()(new Vector3(-100f, 0f, 40f), new Vector3(100f, 0f, 40f), mask);
+        return (debris ? query.DebrisTrace : query.Trace).ShouldNotBeNull()(new Vector3(-100f, 0f, 40f), new Vector3(100f, 0f, 40f), mask);
     }
 }

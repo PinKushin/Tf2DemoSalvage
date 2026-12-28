@@ -79,6 +79,22 @@ public sealed class LightmapAtlasTests
         (rectangle.V + rectangle.Height).ShouldBeLessThan(1f);
     }
 
+    /// <remarks>
+    /// Direct3D 11 makes no texture longer than 16,384, and `pl_redwood` packs to 23,801 at the usual width (B1084's review). These are 1,025 across, so one
+    /// goes on a shelf at 2048 and three do at 4096: 130 shelves of 128 are 16,640, and 44 are 5,632.
+    /// </remarks>
+    [Test]
+    public void Pack_MoreThanOneTextureIsHighAt2048_IsPackedWider()
+    {
+        BspLightmap most = Lightmap(1025, 126, 40);
+
+        LightmapAtlas atlas = LightmapAtlas.Pack([.. System.Linq.Enumerable.Repeat(most, 129), Lightmap(1025, 126, 200)]);
+
+        (atlas.Width, atlas.Height).ShouldBe((3083, 5632), "the first shelf begins past the white texels");
+        Sample(atlas, atlas.Rectangles[^2]).ShouldBe((byte)40);
+        Sample(atlas, atlas.Rectangles[^1]).ShouldBe((byte)200, "the last is where its rectangle says");
+    }
+
     [Test]
     public void Pack_LightmapsOfDifferentSizes_AllFitInside()
     {

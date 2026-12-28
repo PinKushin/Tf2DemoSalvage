@@ -373,6 +373,9 @@ public sealed class DemoHostCorpseConformanceTests
         corpse.WasDisguised.ShouldBeTrue("the control: the corpse says so");
         string.Join(",", (corpse.Worn ?? []).Select(static item => item.Model)).ShouldBe(hats);
         string.Join(",", (corpse.Carried ?? []).Select(static item => item.ItemDefinitionIndex)).ShouldBe(carried);
+
+        // What falls off is asked for the flag alone, whoever watches (`CreatePlayerGibs`, `:7528-7532`, B1008).
+        corpse.Gear.ShouldNotBeNull().Select(static item => item.Model).ShouldBe([SyntheticPlayer.CorpseSecondHat]);
     }
 
     /// <summary>

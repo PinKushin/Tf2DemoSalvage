@@ -126,11 +126,28 @@ public sealed class ClientEntityProjectileConformanceTests
         entity.Created.ShouldBe((11f, Position[0] - 110f, Position[1], Position[2]));
     }
 
-    /// <summary>`OnDataChanged( DATA_UPDATE_DATATABLE_CHANGED )` is not a creation: the history the packet latched stays.</summary>
+    /// <summary>A dropped ammo box (`C_TFAmmoPack::OnDataChanged`, `c_tf_ammo_pack.cpp:82-88`, B1089) holds its origin once, 0.15 seconds back, and its angles as the base left them.</summary>
     [Test]
-    public void ProcessOnDataChangedEvents_AGrenadeOnlyChanged_KeepsItsHistory()
+    public void ProcessOnDataChangedEvents_ACreatedAmmoPack_HoldsItsOriginOnceAMomentBack()
     {
-        (ClientEntityList list, ClientEntity entity) = Created(ProjectileKind.Grenade);
+        (ClientEntityList list, ClientEntity entity) = Created(ProjectileKind.None);
+        entity.ClassName = "CTFAmmoPack";
+
+        list.ProcessOnDataChangedEvents(11f);
+
+        InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+        (origin.Count, origin.ChangeTimeAt(0)).ShouldBe((1, SimulationTime - 0.15f));
+        origin.ValuesAt(0).ToArray().ShouldBe(Position);
+        entity.WatcherOf(entity.Angles)!.Count.ShouldBe(3);
+    }
+
+    /// <summary>`OnDataChanged( DATA_UPDATE_DATATABLE_CHANGED )` is not a creation: the history the packet latched stays.</summary>
+    [TestCase(ProjectileKind.Grenade, "", 3)]
+    [TestCase(ProjectileKind.None, "CTFAmmoPack", 2)]
+    public void ProcessOnDataChangedEvents_OnlyChanged_KeepsItsHistory(ProjectileKind kind, string className, int held)
+    {
+        (ClientEntityList list, ClientEntity entity) = Created(kind);
+        entity.ClassName = className;
         list.ProcessOnDataChangedEvents(11f);
         ClientEntityList.PreDataUpdate(entity, created: false);
         entity.SimulationTime = 6f;
@@ -139,7 +156,7 @@ public sealed class ClientEntityProjectileConformanceTests
         list.ProcessOnDataChangedEvents(12f);
 
         InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
-        (origin.Count, origin.ChangeTimeAt(0)).ShouldBe((3, 6f));
+        (origin.Count, origin.ChangeTimeAt(0)).ShouldBe((held, 6f));
     }
 
     /// <summary>`GetLastChangeTime( LATCH_SIMULATION_VAR )` is curtime for an entity never sent a simulation time (`c_baseentity.cpp:5980-5986`).</summary>

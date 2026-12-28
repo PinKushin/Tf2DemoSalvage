@@ -490,7 +490,8 @@ public sealed class ViewerSessionTests
     /// the hand-over itself: it set the property, and not to the key's value.
     /// </remarks>
     [TestCase("mat_disable_bloom 1", "DisableBloom True")]
-    [TestCase("r_lightmap_bicubic 1", "BicubicLightmap True")]
+    [TestCase("r_lightmap_bicubic 0", "BicubicLightmap False")]
+    [TestCase("mat_filterlightmaps 0", "FilterLightmaps False")]
     [TestCase("r_shader_srgb 1", "ShaderSrgb 1")]
     [TestCase("mat_force_tonemap_scale 2", "ForceToneMapScale 2")]
     [TestCase("cl_drawhud 0", "DrawHud False")]
@@ -3560,6 +3561,37 @@ public sealed class ViewerSessionTests
             await File.ReadAllTextAsync(shot + ".json").ConfigureAwait(false))!["convars"]!.AsObject();
         convars["mat_fullbright"]!.GetValue<string>().ShouldBe("1", "the control: the cheat it admitted");
         convars["sv_cheats"]!.GetValue<string>().ShouldBe("1");
+    }
+
+    /// <remarks>
+    /// **A shot records a ConVar at its declared default where the viewer starts it at another** (B1084's review): the smooth lightmaps and the threaded bones
+    /// are declared 0, as TF2 declares them, and are on here, so a shot with either off replayed with it on. The control: one left alone is recorded too, as it
+    /// differs from what is declared.
+    /// </remarks>
+    [Test]
+    public async Task RenderFrame_WithAConVarTurnedBackToItsDeclaredDefault_RecordsIt()
+    {
+        string shot = Path.Combine(_folder, "out.png");
+        using Rig rig = Build(WriteDemo("shot"), "--shot", shot, "--tick", "40", "+r_lightmap_bicubic", "0").WithDevice();
+        rig.Session.PlanStartup();
+        rig.Session.WindowShown();
+        (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+        Frames(rig.Session, 104);
+
+        System.Text.Json.Nodes.JsonObject convars = System.Text.Json.Nodes.JsonNode.Parse(
+            await File.ReadAllTextAsync(shot + ".json").ConfigureAwait(false))!["convars"]!.AsObject();
+        convars["cl_threaded_bone_setup"]!.GetValue<string>().ShouldBe("1", "the control");
+        convars["r_lightmap_bicubic"].ShouldNotBeNull().GetValue<string>().ShouldBe("0");
+    }
+
+    /// <summary>A config's `toggle` starts from the value in force, not from the declared one (B1084's review).</summary>
+    [Test]
+    public void LoadUserConfig_AToggleOfTheSmoothLightmaps_TurnsThemOff()
+    {
+        using Rig rig = BuildWithAutoexec("toggle r_lightmap_bicubic\n");
+
+        rig.Settings.Current.BicubicLightmap.ShouldBeFalse();
     }
 
     [TestCase("Debug")]

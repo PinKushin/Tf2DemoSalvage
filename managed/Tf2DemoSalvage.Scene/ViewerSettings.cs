@@ -1070,13 +1070,24 @@ public sealed record ViewerSettings
     public const string DisableBloomCommand = "mat_disable_bloom";
 
     /// <summary>
-    /// <c>r_lightmap_bicubic</c>, default 0 (`lightmappedgeneric_dx9_helper.cpp:24`): every lightmap sample through
-    /// `LightMapSample`'s bicubic branch (`common_lightmappedgeneric_fxc.h:195-224`) rather than bilinear (B679).
+    /// <c>r_lightmap_bicubic</c>: every lightmap sample through `LightMapSample`'s bicubic branch
+    /// (`common_lightmappedgeneric_fxc.h:195-224`) rather than bilinear (B679); ON, as in TF2 on a machine with DirectX 9.5.
     /// </summary>
-    public bool BicubicLightmap { get; init; }
+    /// <remarks>
+    /// The ConVar's own default is 0 (`lightmappedgeneric_dx9_helper.cpp:24`), but the client sets it to 1 on a first start where the card has DirectX 9.5
+    /// or later (`cdll_client_int.cpp:1187-1195`), and the viewer needs a newer one than that. TF2 keeps it with its video settings in the registry
+    /// (`engine.dll` of 2026-12-23, `0x1800f9fe0`), not in `config.cfg`. A config's own value wins (B1084).
+    /// </remarks>
+    public bool BicubicLightmap { get; init; } = true;
 
     /// <summary>Command name for <see cref="BicubicLightmap"/>.</summary>
     public const string BicubicLightmapCommand = "r_lightmap_bicubic";
+
+    /// <summary><c>mat_filterlightmaps</c>, 1 by default (`materialsystem.dll` `0x180001690`): lightmaps blended between their luxels, or each luxel a square (B1084).</summary>
+    public bool FilterLightmaps { get; init; } = true;
+
+    /// <summary>Command name for <see cref="FilterLightmaps"/>.</summary>
+    public const string FilterLightmapsCommand = "mat_filterlightmaps";
 
     /// <summary>
     /// <c>r_glint_alwaysdraw</c>, default 0, flags 0 (<c>studiorender.dll</c>'s ConVar at <c>0x180001060</c>): an eye's
@@ -1566,6 +1577,11 @@ public sealed record ViewerSettings
             settings = settings with { BicubicLightmap = bicubic != 0 };
         }
 
+        if (Read(values, FilterLightmapsCommand) is { } filterLightmaps)
+        {
+            settings = settings with { FilterLightmaps = filterLightmaps != 0 };
+        }
+
         if (Read(values, GlintAlwaysDrawCommand) is { } alwaysDraw)
         {
             settings = settings with { GlintAlwaysDraw = alwaysDraw != 0 };
@@ -2028,6 +2044,7 @@ public sealed record ViewerSettings
         (AutoDirectorCommand, s => Switch(s.AutoDirector)),
         (DisableBloomCommand, s => Switch(s.DisableBloom)),
         (BicubicLightmapCommand, s => Switch(s.BicubicLightmap)),
+        (FilterLightmapsCommand, s => Switch(s.FilterLightmaps)),
         (GlintAlwaysDrawCommand, s => Switch(s.GlintAlwaysDraw)),
         (GlintProceduralCommand, s => Switch(s.GlintProcedural)),
         (BumpMapCommand, s => Switch(s.BumpMap)),

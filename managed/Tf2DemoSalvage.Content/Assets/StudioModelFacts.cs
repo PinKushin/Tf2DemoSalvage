@@ -183,6 +183,7 @@ public sealed class StudioModelFacts(
             SetBodygroup = (group, value, body) => model.WithBodygroup(body, model.FindBodygroup(group), value),
             LookupAttachment = AttachmentsOf(root),
             AttachmentCount = StudioAttachment.Read(root).Count,
+            Effects = StudioModelEffects.Read(StudioModel.KeyValueText(root).Span),
             FindTransitionSequence = StudioTransitions.Read(files, table, StudioModelGroups.Read(root).Count > 0).FindTransitionSequence,
         };
     }
