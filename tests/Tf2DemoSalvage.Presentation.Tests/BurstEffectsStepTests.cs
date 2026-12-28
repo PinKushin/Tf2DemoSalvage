@@ -544,7 +544,7 @@ public sealed class BurstEffectsStepTests
     }
 
     /// <summary>
-    /// One that died alight and shocked is made with both effects (`c_tf_player.cpp:928-940`, B1093), on its body as it falls, unturned: the entity's
+    /// One that died alight and shocked is made with both effects (`c_tf_player.cpp:928-940`, B1092), on its body as it falls, unturned: the entity's
     /// origin is the ragdoll's, its root bone. The control: with no body posed it has neither.
     /// </summary>
     [Test]

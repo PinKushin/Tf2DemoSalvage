@@ -40,25 +40,30 @@ public sealed class BurnSceneWiringTests
         Drawn(Player(), corpse with { CorpseBurningFor = null }).Burn.ShouldBe(0f);
     }
 
-    /// <summary>His body and what he owns, in the color of the team he is seen as: a disguised spy's disguise, by the other side alone.</summary>
-    [TestCase(false, false, 6f)]
-    [TestCase(true, false, 6f)]
-    [TestCase(true, true, 7f)]
-    public void Build_APlayerInJarate_IsYellowWithAllHeHas(bool disguised, bool enemy, float red)
+    /// <summary>
+    /// His body and what he owns, in the color of the team he is seen as: a RED spy disguised as BLU is BLU's to everybody but his team and himself,
+    /// SourceTV's watcher included, who is on none.
+    /// </summary>
+    [TestCase(false, SceneTeams.Blu, 6f)]
+    [TestCase(true, SceneTeams.Red, 6f)]
+    [TestCase(true, SceneTeams.Blu, 7f)]
+    [TestCase(true, null, 7f)]
+    public void Build_APlayerInJarate_IsYellowWithAllHeHas(bool disguised, int? watcher, float red)
     {
         int worn = (1 << PlayerConditions.Urine) | (disguised ? 1 << PlayerConditions.Disguised : 0);
-        ScenePlayer player = Player() with { Conditions = new PlayerConditions(worn, 0, 0, 0, 0), DisguiseTeam = SceneTeams.Blu, IsEnemy = enemy };
+        ScenePlayer player = Player() with { Conditions = new PlayerConditions(worn, 0, 0, 0, 0), DisguiseTeam = SceneTeams.Blu };
 
-        Drawn(player, Body()).Urine.ShouldNotBeNull().Red.ShouldBe(red);
-        Drawn(player, Carried()).Urine.ShouldNotBeNull().Red.ShouldBe(red);
-        Drawn(Player(), Body()).Urine.ShouldBe((1f, 1f, 1f), "the control");
+        Drawn(player, Body(), watcher).Urine.ShouldNotBeNull().Red.ShouldBe(red);
+        Drawn(player, Carried(), watcher).Urine.ShouldNotBeNull().Red.ShouldBe(red);
+        Drawn(Player(), Body(), watcher).Urine.ShouldBe((1f, 1f, 1f), "the control");
     }
 
-    private static ModelInstance Drawn(ScenePlayer player, SceneProp prop)
+    private static ModelInstance Drawn(ScenePlayer player, SceneProp prop, int? watcher = null)
     {
         EntityModelSet models = new() { Geometry = _ => Frames() };
         MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
-        scene.Build([player], [], default);
+        ScenePlayer[] players = watcher is { } team ? [player, Player() with { EntityIndex = 5, Team = team }] : [player];
+        scene.Build(players, [], default(MomentInfo) with { Recorder = watcher is null ? null : 5 });
 
         List<ModelInstance> instances = [];
         models.Add([prop], _ => Frames());

@@ -8,6 +8,9 @@ namespace Tf2DemoSalvage.Scene;
 /// <summary>A player by entity among a moment's players.</summary>
 public static class PlayerLookup
 {
+    /// <summary>`MAX_PLAYERS` (`const.h`), 101: the last slot a player can have.</summary>
+    private const int MaximumPlayers = 101;
+
     /// <summary>The player with an entity index, or null.</summary>
     /// <param name="players">The moment's players.</param>
     /// <param name="entity">The entity, or null for nobody.</param>
@@ -18,7 +21,8 @@ public static class PlayerLookup
     {
         ArgumentNullException.ThrowIfNull(players);
 
-        if (entity is not { } index)
+        // Most of what is drawn is asked about and is past every player's slot (B1092).
+        if (entity is not (> 0 and <= MaximumPlayers) || entity is not { } index)
         {
             return null;
         }
