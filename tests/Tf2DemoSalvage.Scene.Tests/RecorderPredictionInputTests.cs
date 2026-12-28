@@ -289,6 +289,34 @@ public sealed class RecorderPredictionInputTests
         recorder.LastMovementStunChange.ShouldBe(change, tolerance: 0.0001f);
     }
 
+    /// <summary>
+    /// A Force-A-Nature's shot in the air (`CTFScatterGun::FireBullet`, `tf_weapon_shotgun.cpp:317-361`; B947), whose weapon ran with command 6:
+    /// 300 back along his view and 50 up over the 12 he had fallen, and command 7 moves on from there. The control pushes nothing.
+    /// </summary>
+    [TestCase(true, -300f, 26f)]
+    [TestCase(false, 0f, -24f)]
+    public void RunPrediction_AShotThatPushesHim_MovesTheNextCommandFromIt(bool pushes, float back, float up)
+    {
+        CommandBuffer input = Buffer(6, 7);
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input, ClientPredicts = true });
+        list.Get(Recorder.EntityIndex)!.Predictable = true;
+        list.PostNetworkDataReceived(5, (0f, 0f, Recorder.Z), (0f, 0f, 0f), 100);
+        RecorderPrediction prediction = Prediction();
+        list.CommandSimulation = (host, command, _) =>
+        {
+            if (pushes && command.Sequence == 6)
+            {
+                host.KnockBack();
+            }
+        };
+
+        list.RunPrediction(() => prediction.FrameThrough(102, input, list));
+
+        ClientEntity recorder = list.Get(Recorder.EntityIndex)!;
+        recorder.Velocity[0].ShouldBe(back, 0.01f);
+        recorder.Velocity[2].ShouldBe(up, 0.01f);
+    }
+
     /// <summary>A floor: everything below z = 0 is solid.</summary>
     private static MapLevel Floor() => new(
         null, null, null, new Dictionary<int, string>(), TfGameMovementConformanceTests.HalfSpace(0f, 0f, 1f, 0f), null, null,

@@ -356,12 +356,14 @@ public sealed partial class TfWeaponPredictionConformanceTests
     /// <summary>
     /// The bow (`tf_weapon_compound_bow.cpp`): the press nocks (`:179-252`), drawing on `ACT_ITEM2_VM_CHARGE`, aiming, and heard by him
     /// alone; the release a quarter of a second on fires (`:105-174`), its script's half second to the next draw and half as long again
-    /// to the idle, no longer aiming.
+    /// to the idle, no longer aiming. It crits when he is boosted and rolls for nothing (`:631-640`).
     /// </summary>
-    [Test]
-    public void Run_ABowPressedThenReleased_DrawsAimingThenFires()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Run_ABowPressedThenReleased_DrawsAimingThenFires(bool boosted)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = BuildBow();
+        player.Conditions = default(PlayerConditions).With(PlayerConditions.CritBoosted, boosted);
         TfWeaponPrediction prediction = Prediction();
 
         prediction.Run(list, Command(10f, InAttack), firstTime: true);
@@ -372,6 +374,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         (weapon.Weapon.ChargeBeginTime, weapon.Sequence, weapon.Weapon.Clip1, player.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((0f, Fire, 0, false));
         (weapon.Weapon.NextPrimaryAttack, weapon.Weapon.TimeWeaponIdle, viewModel.PlaybackRate).ShouldBe((10.75f, 11.25f, 1f));
         list.OwnSounds.Count.ShouldBe(2);
+        weapon.WeaponLocal.CurrentAttackIsCrit.ShouldBe(boosted);
     }
 
     /// <summary>

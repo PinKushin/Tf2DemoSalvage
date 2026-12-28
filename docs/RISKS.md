@@ -53534,7 +53534,19 @@ known with a second `dem_datatables`; every corpus demo read so far has one, at 
 The fix is to keep the list and its entities across the block and rebuild only what the schema feeds, the decoder and
 its caches.
 
-## B947 — the recorder's weapon prediction refuses about 75 paths the engine predicts (2026-12-16) — OPEN
+## B1106 — the recorder's view does not kick when he shoots or lands hard (2026-12-28) — OPEN
+
+*Measured* on a film of B947's Force-A-Nature beside TF2's of the same demo: at each of his shots TF2's picture drops in one frame, some 8 rows of 225, and comes back over about 20. Ours stands still. *Not this gun's
+alone*: a scattergun's script has `PunchAngle` 3 (*measured*), and every gun with one kicks. Older than B947.
+
+**What TF2 does** (*read*): `CalcPlayerView` adds `m_Local.m_vecPunchAngle` to his eye angles, pitch, yaw and roll (`baseplayer_shared.cpp:1582-1642`), and `CalcVehicleView` and an in-eye view (`c_baseplayer.cpp:1759`) do too. A shot takes the
+script's angle, one more or less, off the pitch (`tf_weaponbase_gun.cpp:473-485`); a hard landing sets the roll (`gamemovement.cpp:4001-4006`); every move damps it (`:1211-1241`). It is interpolated: `AddVar( &m_Local.m_vecPunchAngle, …, LATCH_SIMULATION_VAR )`
+(`c_baseplayer.cpp:422`).
+
+**What is here**: `PlayerSent.PunchAngle` is predicted, damped and received, and a shot is aimed by it. No view reads it: `SpectatorView.Eye` takes the recorded viewpoint alone. *The fix*: the var on the local player's var map, and its value added
+there and in `ObserverCamera`'s in-eye view, before `OverrideView`. The same function adds `CalcViewRoll`, the screen shakes and the prediction error's smoothing, *not looked at here*.
+
+## B947 — the recorder's weapon prediction refuses some of the paths the engine predicts (2026-12-16) — OPEN for the table "Still refused", the rest FIXED (branch `fix/b947-more-weapons`)
 
 Split from B862 by the owner (D291); it blocks D283's main merge and any release (D285). B862's weapon machine
 (`Scene/Prediction/TfWeaponPrediction.cs`) runs a command only along paths it ports. On any other path it calls
@@ -53606,9 +53618,9 @@ Quickiebomb Launcher, the Air Strike, the Direct Hit, the Liberty Launcher, the 
 
 **Tested once, 2026-12-27**, filtered to the classes touched, with release 139510b63 merged: Core 1105 of 1109 passed with 3 skipped, Scene
 831 of 834, Presentation 104 of 104. The four failures were tests the port had overtaken, each settled by the source (the list's field
-inventory, the refused shot's gun, the rocket launcher's `m_fFireDuration`, a minigun's standing wind-up). They are corrected and **not run
-again**. The `ownshots` probe names each weapon's item now and counts its shot sounds. It read one demo before it was stopped,
-`tf2-live-build11138802-spec-pov-cp_granary`: stock weapons, all twelve guns that fired as often as the server counts, so nothing ported here was measured.
+inventory, the refused shot's gun, the rocket launcher's `m_fFireDuration`, a minigun's standing wind-up). They are corrected, and all pass
+since (below, "Checked"). The `ownshots` probe names each weapon's item now and counts its shot sounds. It read one demo before it was stopped,
+`tf2-live-build11138802-spec-pov-cp_granary`: stock weapons, all twelve guns that fired as often as the server counts.
 
 **Ported on that branch** (each commit cites its lines): the shared paths
 but the spy's cloak and an engineer's building in reach; every minigun's wind-up and wind-down; a disguised spy's shot; the
@@ -53649,17 +53661,23 @@ every command with no button held, for the roll of its voice.
 - The pitch of the bow's draw and of the Beggar's reload, the rifle's full-charge bell, and the Classic's laser.
 - The hype meter's drain while it lasts.
 
-**To check by building:** everything; first `ClientEntityList.Perform`, whose frame can now be replaced in the middle of its
-loop, and `ClientEntity.Conditions` and `StunIndex`, which moved into `PlayerSent`.
-**By a test:** `TfWeaponPredictionConformanceTests` (`.MoreWeapons.cs` is new), and
-`RunPrediction_AShotThatPushesHim_MakesTheLaterMovesAgain`. No assertion has read a real demo.
-**By the `ownshots` probe**, made against the server's own count, on a demo of each: a Force-A-Nature on the ground and in the
-air, a Beggar's Bazooka, a Huntsman, a Classic, a disguised spy's revolver, a Cow Mangler, a Widowmaker, a scout with Mad Milk
-recharging, and any gun with attack2 held.
-**Beside TF2:** a minigun's wind-up sound and barrel at a real ping, where the state goes back to idle at each packet before the
-server's own arrives; a Force-A-Nature jump, for a jerk as the push is confirmed; and whether `DemoHost.PlayersNow`, asked in
-the middle of prediction by a knife's trace, leaves the rest of the frame as it was.
-**By a measurement:** a knife at rest traces once a command now.
+**Checked** (2026-12-28):
+
+- *Against the server's own count of his shots* (`ownshots`), on two demos recorded for it on a listen server, one weapon after another by his own buttons: the Force-A-Nature on the ground and in the air 4 of 4, the Beggar's Bazooka 3 of 3,
+  the Cow Mangler, the Bison, the Pomson, the Huntsman, the Classic, the sniper rifle and the Soda Popper 2 of 2 each, the Widowmaker, the Frontier Justice, the Diamondback, the Rescue Ranger and a shotgun with attack2 held 3 of 3 each, the
+  Cleaner's Carbine 6 of 6, the Manmelter 1 of 1, the minigun's 19 tracers of 19, a disguised spy's revolver 6 of 6, a scattergun while the milk recharges 2 of 2. Without the branch the Force-A-Nature, the Widowmaker, the Carbine, the Classic,
+  the shotgun with attack2 and that scattergun had no tracer. The older demos of B945 and a public match of 2026 count as before.
+- *Found by it*: the milk 2 of 1. An attack held after a throw threw again each command: `CTFJar::PrimaryAttack` returns with none left (`tf_weapon_jar.cpp:120-122`), and the frame before it does not ask that of a script that says `MeleeWeapon`,
+  as a jar's does. Fixed, 1 of 1.
+- *Beside TF2*, both from his own eyes: the push of a Force-A-Nature leaves him in the same place, and the view goes the same way but for its kick, which is B1106. A minigun's wind-up, burst and wind-down are as loud as TF2's to 1 dB in steps of a
+  twentieth of a second, and change at the same moment to one step. Its barrel was not compared: that TF2 hides the view model.
+- *A checkpoint* resumes as playing goes on: 20 on those two demos, 100 frames each, his prediction with them. Four differ in one thing, which was so before this branch: an entity met after it has the cached `ModelFacts` where the copy's older
+  ones have a copy of it, equal value for value.
+- *By tests*: 37 rules broken once each, each with its test red; one of those tests, the bow's crit, had to be written for it.
+- *`DemoHost.PlayersNow` in the middle of a prediction* (*read*): built anew for each who asks until the frame has run, so nothing of it stays.
+- *A knife at rest* costs no more than a bat (*measured*, 0.34 and 0.33 ms a frame, 206 and 216 frames of the host alone in a Release build, with no enemy on the map; the lower of two runs, no record kept beyond this line).
+
+**Not checked**: any of it at a real ping, where a push is confirmed some commands later and a minigun's state goes back to idle at each packet before the server's own arrives; and a knife among enemies.
 
 ## B946 — a mispredicted weapon field never resets the predictables' histories (2026-12-16) — OPEN
 

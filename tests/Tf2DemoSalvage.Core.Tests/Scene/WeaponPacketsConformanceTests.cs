@@ -104,6 +104,24 @@ public sealed class WeaponPacketsConformanceTests
         held.Gun.HalloweenFlame.ShouldBe(green);
     }
 
+    /// <summary>
+    /// What the prediction reads of the packet and nothing else did (B947): whether the server makes a Bison's ring (`tf_weapon_raygun.cpp:28-34`),
+    /// false for the old demo that does not say; and whose a building is, of all three kinds, for the engineer who may pick it up.
+    /// </summary>
+    [Test]
+    public void Apply_WhatThePredictionAsks_IsReceived()
+    {
+        Held gun = new("CTFRaygun");
+        gun.Gun.ServerRing.ShouldBeFalse();
+        gun.Update(("DT_WeaponRaygun", "m_bUseNewProjectileCode", 1));
+        gun.Gun.ServerRing.ShouldBeTrue();
+
+        foreach (string kind in (string[])["CObjectSentrygun", "CObjectDispenser", "CObjectTeleporter"])
+        {
+            new Held(kind, ("DT_BaseObject", "m_hBuilder", Player | (Serial << 11))).Gun.Builder.ShouldBe(Player, kind);
+        }
+    }
+
     /// <summary>A weapon with an idle effect has its think from the packet that makes it (B1073).</summary>
     [TestCase("CTFRaygun", true)]
     [TestCase("CTFDRGPomson", true)]

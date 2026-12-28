@@ -161,6 +161,28 @@ public sealed partial class ClientShotsPlayerConformanceTests
         (impacts.Count, sounds.Count).ShouldBe((struck, struck));
     }
 
+    /// <summary>
+    /// The same swing asked while it is predicted (B947) says whom it would meet, or that it meets a building or nothing, and leaves no mark and no
+    /// sound; before a map it cannot say.
+    /// </summary>
+    [TestCase(40f, true, Scout)]
+    [TestCase(43f, false, null)]
+    public void Struck_ASwing_SaysWhomItMeetsAndLeavesNothing(float aside, bool hit, int? man)
+    {
+        ShotWorld world = new(Empty, Tracing, []) { Bodies = new HostBodies(static _ => Model()), ModelSurface = static _ => ModelMetal };
+        StubAppearance appearance = new();
+        using DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo([Standing(Shooter, 0f, Red), Standing(Scout, 60f, Blue), Scouts], [], [], []),
+            list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
+        ClientShots shots = DemoMoments.ShotsOf(host).ShouldNotBeNull();
+
+        shots.Struck(host, Swing(aside: aside)).ShouldBe(new SwingStruck(hit, man));
+
+        (shots.Impacts.Count, host.Entities!.OwnSounds.Count).ShouldBe((0, 0));
+        new ClientShots(static () => null, () => appearance).Struck(host, Swing()).ShouldBeNull();
+        host.Entities.SwingTrace.ShouldBeNull("the host lends it for the prediction alone");
+    }
+
     /// <summary>The range is the swing's: his box is 76 away, past 48 and the cube's 18 with it (66), and within a sword's 72 and 18 (90).</summary>
     [TestCase(48f, 100f, 0)]
     [TestCase(72f, 100f, 1)]
