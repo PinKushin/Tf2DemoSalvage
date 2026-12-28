@@ -51530,13 +51530,14 @@ TF2 does now, and a face lit again (a switched lamp, a rocket's light) renews it
 `cp_granary`, TF2's own pictures, stay inside their limit. It costs the world's pass 0.02 ms of the graphics card and the frame nothing that can be told from the spread (docs/measurements/2026-12-27-b1084-smooth-lightmaps.md).
 
 **One mip** (the review's find). A lightmap page of TF2's has one, both its filters are linear and there is no anisotropy (*read in disassembly*, `materialsystem.dll` `0x180023ee0`: `CreateTexture` with one level, `TexMinFilter( 1 )`, `TexMagFilter( 1 )`); `mat_filterlightmaps 0` makes both nearest
-(`0x180027e40`). Ours had a whole chain and 16 times anisotropy, and one texel of border holds at the top level alone: *seen* in our own pictures of `cp_process_f12` from -526 -422 530 0 15, a bright line along a far ground edge, gone with one mip. `LightmapFilterRenderTests` holds it. *Not compared with TF2*: the pictures taken for it are suspect.
-And the whole chain was made again at every style or rocket's light; what that saves is not measured.
+(`0x180027e40`). Ours had a whole chain and 16 times anisotropy, and one texel of border holds at the top level alone: *seen* in our own pictures of `cp_process_f12` from -526 -422 530 0 15, a bright line along a far ground edge, gone with one mip. `LightmapFilterRenderTests` holds it. From the same place TF2 has no such line either.
+And the whole chain was made again at every style or rocket's light; in a fight that saves nothing that can be told from the spread.
 
 **A map too bright for one texture.** *By arithmetic* over the 244 installed maps, `pl_redwood` packs to 23,801 at 2048 across (22,489 before the border), and Direct3D 11 makes none past 16,384; the next are `koth_toxic` 15,949 and `pl_embargo` 14,948. The page is made wider then. *Not tried*: the map itself, before or after.
 
-**Left of the review's list**: the far view and the wall beside TF2 on Vulkan; the frame with a dynamic light, and memory and load of the larger page, before and after; `DrawWorld_AFaceBesideABrighterOneWithTheFilterOn_IsEvenToItsEdge` and `DrawWorld_AnUnlitFaceWithTheFilterOn_IsAsBrightAsWithItOff` seen red
-without the border and with one white texel; a last run of `LightmapAtlasTests` and `SettingsPresenterTests`, whose last two expectations were changed after the run that failed them.
+**Beside TF2 on Vulkan** (*measured*, three views; the numbers are in the measurement's file): the ground of the first view is 0.14 levels from TF2 with the filter and 1.54 without, a far wall 0.35 and 1.17, and nothing far off is worse with one mip than with the chain. A fight of
+15 seconds with rockets' lights costs the same frame, and packing the page the same 0.13 s, as in the build before the one mip. `DrawWorld_AFaceBesideABrighterOneWithTheFilterOn_IsEvenToItsEdge` and `DrawWorld_AnUnlitFaceWithTheFilterOn_IsAsBrightAsWithItOff` were seen red
+without the border and with one white texel.
 
 *Not the engine's*: only `LightmappedGeneric` and `WorldVertexTransition` have the filter (`BICUBIC_LIGHTMAP` is a combo of `lightmappedgeneric_ps2x.fxc` alone), and ours filters every lightmapped surface. *Counted* over the two archives with materials that TF2 mounts, the shipped ones it
 would leave alone: `LightmappedReflective`, two floor tiles of TF2's (`tile/floor_tile_001a_reflect`, `_006a_reflect`) and three panes of HL2's (`glass/reflectiveglass001` to `003`); `LightmappedTwoTexture` one, `ShatteredGlass` one and `DecalBaseTimesLightmapAlphaBlendSelfIllum` three, HL2's.
