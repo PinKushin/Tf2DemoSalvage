@@ -52992,12 +52992,184 @@ always (`:141-148`), and the skin shader adds a self-lit detail, a burning playe
 recorded in TF2 with a bubble at rest and just struck, and an übercharge, against TF2 at the same camera. *Not observed*: an übercharge wearing off.
 `mat_bumpmap 0` is not read for whether the glow is by angle.
 
-## B990 — a map's dust, smoke stacks, smoke volumes, rain volumes, sparks and wind are not drawn (2026-12-23) — OPEN
+## B1104 — no rope of any map is drawn since beta.72 (2026-12-28) — FIXED (branch `fix/b990-map-dust`)
+
+*Found* filming B990 beside TF2 on `koth_cascade`: the cable with its Smissmas lights over the yard was not there, nor in a build without B990. *Traced*: `DemoTimeline` admitted a rope by its material (B477), and its removal (57e4eff67, first in beta.72)
+left the host with the rule of every other entity, a model, which a rope has none of. No test asked the host for a rope as it is drawn: those there were hand `EntityRopes` its props.
+
+**What TF2 does** (*read*, `game/client/c_rope.cpp`): `ShouldDraw` (`:1475-1484`) asks for `ROPE_SIMULATE` and nothing else. The material is `m_iRopeMaterialModelIndex`'s (`:1294-1309`). The two ends are handles, followed whether their entities are drawn or not
+(`:1923-1967`); a rope's last keyframe has no `ROPE_SIMULATE` and never is.
+
+**Fixed** in both places: `ClientEntity.ShouldDraw` has the rope's own rule, with its material standing where a model's path does; and `EffectEntities.RopeEnd` takes an end that is not drawn from the host, where it looked among the drawn alone, so that every rope hung
+from the map's origin and was culled. Any entity is such an end, a player too, by its angles in the map (`:1961-1965`). Tests: `PropsInto_ARope_IsDrawnWhenItSimulates`, `RopeEnd_AnEntityThatIsNotDrawn_IsItsOwnPlace`, both red before.
+**Seen** beside TF2: the same cable in the same place, with its lights, resting in the wind at the same height (*measured* at one column, rows 478 to 479 of 720 in both, once settled). Its lights are in other colors, which TF2 deals at random (*not read again here*).
+
+## B1105 — a particle material's own `$alpha` was in what it draws or not by who loaded it first (2026-12-28) — FIXED (branch `fix/b990-map-dust`), not seen beside TF2
+
+*Found* while B990's smoke came out four times too thick. Two loaders each made a particle material in their own way: a particle system's read no `$alpha`, the old effects' did, and whichever came first stood for both. So a bullet's puff of dust
+(`FX_DustImpact`'s) weighed .27 or 1 by what else the demo had loaded, and a particle system's own particle always 1.
+
+**What TF2 does** (*read*, `vertexlit_and_unlit_generic_ps2x.fxc:374-377`, `:419`): `UnlitGeneric` multiplies by `g_DiffuseModulation.a`, which is `$alpha`, whether it takes the vertex's alpha or not, and whoever draws with it. `SpriteCard` and `ParticleSphere` read none.
+
+**Fixed** in one place each: `MapAssets.ParticleMaterialOf` makes every one of them, and `ParticleMaterial.ToShader` weighs its corners. Tests: `ParticleMaterialOf_AShader_IsItsOwnTexture`, `ToShader_AMaterialsAlpha_WeighsAnUnlitGenericAlways`.
+
+**How many** (*measured*, `particles manifest`): of the 959 materials TF2's 9,737 particle systems name, 225 are `UnlitGeneric` and one states an `$alpha`: `particle/particle_smokegrenade`, .27. Five systems use it: `impact_concrete_child_base` and
+`impact_metal_child_base`, a bullet's smoke on concrete and metal, `bonzo_vomit2_red` and `_blue`, and `utaunt_cash_trail2`. They are about a quarter as thick now as they were. None names a `ParticleSphere`.
+
+## B990 — a map's snow is not drawn, nor its `env_steam`; its dust, smoke stacks, smoke volumes and wind are (2026-12-23) — OPEN, gated parts merge (D278): what is drawn FIXED (branch `fix/b990-map-dust`)
 
 Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place one / how many): `func_dustmotes` 87 / 680, `env_spark` 67 /
 303, `env_wind` 25 / 25, `env_smokestack` 11 / 369, `env_steam` 9 / 22, `func_smokevolume` 8 / 15, `func_precipitation` 4 / 41,
 `func_dustcloud` 2 / 3. No shipped assembly names `CFunc_Dust`, `CSmokeStack`, `CFuncSmokeVolume`, `CSteamJet`, `CPrecipitation` or
 `CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
+
+**Dust, smoke stacks, smoke volumes and wind are drawn since `fix/b990-map-dust` (2026-12-28), and were set beside TF2: see "Checked" at the end. Sparks were
+drawn already (B415). Snow is a design below; `env_steam` and `env_shake` are not looked at.**
+Paths are under `game/client` of the SDK unless they say otherwise.
+
+**The old particle manager, which both are effects of** (*read*). `UpdateAllEffects` (`particlemgr.cpp:1938-2024`) runs once a frame, after
+`tempents->Update()` (`cdll_client_int.cpp:2207-2235`), with the frame's time cut to 0.1 s: each effect's `Update`, then `SimulateParticles`, but
+not on its first frame. All effects of this kind share 2,048 particles (`particle_iterators.h:21`, `particlemgr.cpp:1173-1184`). Each is a
+translucent renderable collated by its box (`:220`). A draw moves its particles one step toward far-to-near, or on one draw in nine sorts them into
+32 buckets (`:335`, `:874-925`). Fog is the material's. A paused frame has no time: nothing moves.
+
+**`func_dustmotes`, `func_dustcloud`: `C_Func_Dust`** (*read*, `c_func_dust.cpp`, `game/server/func_dust.cpp`).
+- *Sent* (`func_dust.cpp:85-99`): color as raw bytes (red lowest, no proxy), rate, speed, sizes, life, depth, fall, flags, model, collision bounds.
+  The table is `NOBASE`: no origin, no angles. The client's entity stands at the map's origin, so a volume with an origin brush fills the room round
+  that origin in TF2 too. 24 of the 683 have one (*measured*).
+- *Spawns*: always thinking, dormant or not (`client_thinklist.cpp:186-220`). One mote at once after any packet that names it, then the rate a second.
+  Each tries 10 places in the box until one is solid in the brush model (`:211-244`). Frozen: all at creation, none after (2 of 683).
+- *Steps* (`:88-135`): x and y of the speed go to the wind's by 50 a second. The view stops nothing: `m_bSimulate` is always true.
+- *Random*: `rand()` alone, the C library's one stream (`vector.h:556-562`), for place, speed, life and size, in that order.
+- *Draws* (`:44-86`): `particle/sparkles` (`UnlitGeneric`, translucent, vertex color and alpha; *measured* from the archive), a square facing the
+  view. Alpha rises and falls once over its life, and falls to 0 at `m_DistMax`. A dustmotes' size is by its depth.
+- *How many*: up to 4,608 at once by the maps' own numbers (`koth_slaughter_event`), so the limit of 2,048 is met (*measured*).
+
+**`env_spark`: a temp entity, and drawn** (*read*). The server alone thinks: `SparkThink` (`game/server/EnvSpark.cpp:117-136`) calls
+`g_pEffects->Sparks`, which sends `CTESparks` to who sees it (`EffectsServer.cpp:131-138`), and plays `DoSpark` as an ordinary server sound. The
+client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `ImpactParticles.StepSparks`, `ImpactEffects.Sparks`. Two gaps:
+- The glow of spawnflag 128, 12 of the 303 (*measured*): `CTEGlowSprite`, `sprites/glow01` added at 25 of 255 for 0.2 s (`c_te_glowsprite.cpp`,
+  `c_te_legacytempents.cpp:1242-1285`). No shipped assembly names it.
+- Its caps are drawn without `CSimpleGlowEmitter`'s pixel visibility test (`fx_sparks.cpp:132-158`), so a flare whose middle is behind a wall shows
+  through it: `effects/yellowflare_noz` ignores depth. `GlowSight` is the tool for it.
+
+**`env_smokestack`: `C_SmokeStack`** (*read*, `c_smokestack.cpp`, `game/server/smokestack.cpp`; TF2 does not define `HL2_EPISODIC`, `client_tf.vpc:26`).
+- *Sent*: `DT_BaseEntity` and its own (`smokestack.cpp:18-43`); the material as a model index plus one.
+- *Spawns* (`:316-378`): the rate is read once, at creation. A puff starts on a ring, goes up at the speed and aside at random. `rand()` for those,
+  the shared `random` for its roll.
+- *Steps* (`:427-501`): twist about the stack, speed, wind, roll. A life is the jet's length over the speed.
+- *Out of view*: from 5 s after its creation it neither makes nor moves any on a frame after one it was not drawn in (`:288-296`, `:325`, `:449`).
+- *Draws* (`:396-424`): `m_clrRender`, plus an `env_particlelight`'s light, which none of the 244 maps places (*measured*).
+- *Material* (*measured*): 315 of the 369, all on `cp_egypt_final`, `koth_lakeside_final` and `arena_perks`, are 24 to 32 units tall and orange:
+  torches, on `particle/smokesprites_0001`, `UnlitGeneric`. The other 54 use `particle/SmokeStack`, whose shader is `ParticleSphere`.
+
+**Built.** `ClientFuncDust` and `ClientSmokeStackEntity` in Core, one on its entity as `ClientLightGlow` is: received by `ClientEntityPackets`, stepped by
+`PerformThinkFunctions` and `ClientEntityList.SimulateMapParticles` in the host's frame. A checkpoint copies them with the entity (D270), and
+`rand()` is the host's own (`ClientEntityList.Rand`). Drawn by `ImpactDraw.Dust` and `Smoke` through `ImpactRenderables`, in every view.
+
+**What differs from TF2 as written:**
+- A smoke stack goes on out of view (*interpolated*: what a view drew is not the demo's; one that stood still looks like one that did not).
+  **It may show on `cp_egypt_final`**: once all 247 torches have been met they ask for 2,964 puffs of the 2,048. In TF2 those out of view keep theirs
+  and take no more, so what dies in view goes back to what is in view; here all of them take turns, and a torch in view may be a third thinner.
+  To look at first there. If it shows, the stacks' puffs belong with the view, as TF2 has them, and out of the checkpoint.
+- Far-to-near order is exact, where TF2's only nears it; a stack's rolls come from a stream of its own.
+- Impacts' and sparks' particles do not count toward the 2,048.
+- `GetPointContents_Collideable` is *inferred* to ask the brushes of the model's own leaf. Not found in `engine.dll`.
+
+**The `ParticleSphere` shader** (*read*: `particlesphere_dx9.cpp`, `_vs20.fxc`, `_ps2x.fxc`, `particle_proxies.cpp`), for the 54 stacks, written the
+same day. Its texture is a normal map whose alpha is the puff's shape. It adds the light on that map to the vertex color, and works on stored
+values with no sRGB curve either way, but scales by the linear tone-map scale. The vertex shader's part is worked out in `ImpactDraw.OnSphere` and
+carried in the corner's animation fields, which that shader has no use for; the pixel's part is one branch of `DetailSpriteRenderer`'s shader
+(`SpriteAdds.Sphere`). The light is the one an `env_particlelight` hands the stack; no map of TF2's has one, so there each puff is its own color.
+
+**Wind, `env_wind`: `ClientWind`, written the same day** (*read*, `env_wind_shared.cpp:101-375`, `c_effects.cpp:1175-1242`). 25 maps, one each. The
+server sends its settings, a seed and a start time, and each client works the same wind out from them: two streams with that seed, drawn by the
+time and never by the frame, everything started again at any packet. Every client reader (*read*, clangd's references with a text search as control):
+
+| reader | what it does with the wind | here |
+|---|---|---|
+| dust (`c_func_dust.cpp:91`) | speed goes to it by 50 a second | given |
+| ropes (`c_rope.cpp:892-908`) | ten times it on each node, in place of the random gusts | given; 1,111 ropes stand on those 25 maps, 354 refuse it |
+| snowfall (`c_effects.cpp:1544`) | 0.0035 of it added a frame | with the snow |
+| ash (`:1005`, through `particles_simple.cpp:309`) | speed goes to it by 50 a second | no map has ash |
+| smoke sprites (`c_te_legacytempents.cpp:598-622`, `:1663`) | the same | those sprites are not here |
+| `$treesway` materials (`vertexlitgeneric_dx9_helper.cpp:1300`) | the trunk's lean | the sway is not here at all; 6 of TF2's materials, `props_island`, 5 of them `$treeswaystatic`, which leaves the wind out |
+
+A smoke stack does **not** read it: its `m_vWind` is a key of its own (`smokestack.cpp:267-274`). Rain has a wind of its own too
+(`cl_winddir`, `cl_windspeed`).
+
+**Smoke volumes, `func_smokevolume`: `ClientSmokeVolume`, written the same day** (*read*, `c_func_smokevolume.cpp`, `game/server/func_smokevolume.cpp`).
+8 maps, 15 volumes, 4 to 540 puffs each (*measured*: `ctf_2fort` has four of 4 and 6, `cp_steel` one of 540).
+- *Sent*: two colors through their proxy (red highest), the material's name, a puff's width, the grid's spacing, the turning, the drift, the density.
+- *Made* (`:566-638`): all at its creation, one in the middle of each cell that is not in a solid. Each cell keeps the light there and how near the
+  world's walls are, and never asks again.
+- *Steps* (`:321-486`, `:546-557`): each puff and a free neighbor change places in half to all of the spacing over the drift, looked for from a random
+  corner by `rand()`. A cosine carries place, light and fade from one cell to the other. Each turns. In view or not, dormant or not.
+- *Draws* (`:489-543`): never sorted. Its color by the light, or plus it with spawnflag 1, which no map sets. Nothing nearer than 10 units.
+
+- *Where* (`:113-119`, `:338`): the cells are from the collision's own mins with no origin added, the box that is culled is about the entity's origin. So a volume with an origin
+  is filled round the map's, and so it is here.
+- *A trade's end* sets the places alone (`:449-459`). A puff takes its new cell's light and fade when that cell is next looked at (`:392-395`): the higher cell's in the same
+  frame, the lower's a frame later, as `VolumePuff.Arrived` has it.
+
+The trades are the host's, on the entity. A cell's light and walls are the map's alone: `SmokeVolumeCells`, worked out once where it is drawn, as the
+light cache is that thread's. *Differs*: a client keeps the light styles as they were at the creation; ours has them as they are when first drawn.
+Above Valve: a grid of more than 65,536 cells is none, where the engine asks for the memory; a frozen dust volume asks for 4,096 motes at most, as many as TF2's
+own field holds; and a stack of no speed and no length has puffs of no age, where the engine divides nothing by nothing.
+
+**Snow, `func_precipitation`: a design, not built** (*read*, `c_effects.cpp:92-1137`, `:1520-2224`, `game/server/effects.cpp:1475-1522`). *Measured*: 4 maps,
+41 volumes (`pl_chilly` 30, `koth_overcast_final` 6, `ctf_snowfall_final` 4, `pl_wutville_event` 1), and **every one is type 3, `SNOWFALL`**. Rain
+(0), the old snow (1) and ash (2) are on none, so their code, their streaks and their splashes are not worth writing until a map asks.
+
+What TF2 does: one `CSnowFallManager` for all volumes, with one emitter on `particle/snow`, 500 flakes a second and 500 at most.
+- *Where* (`:1802-1985`): round the local player's eye, moved 64 units and 0.4 of his speed ahead and by his velocity times 1.25 of his speed. Six
+  times a second it asks which volumes are near: standing in one, a radius of 256 and half his speed; outside, 1,024. Only volumes the leaf system has
+  in the PVS, 32 at most; one outside the radius counts too when it is along his way of looking within 8,192. Zoomed, the radii grow.
+- *A flake* (`:2165-2194`): falls 37.5 to 52.5 a second, dies at the volume's floor or in a solid, 1 unit wide going to 0, its alpha 25 going to 255,
+  color (150, 175, 200). Its speed loses one a second, wanders at random and takes 0.0035 of the wind each frame, so by the frame rate.
+- *His eye* (`baseplayer_shared.cpp:332-356`): his own place and view offset, but the main view's when he spectates in chase. So in a SourceTV demo it
+  falls round the SourceTV client's own entity, not round a free camera: *inferred*, to be looked at in TF2 before it is built.
+
+So it follows the one who watches and is not the demo's: no state on the host, none in a checkpoint. After a seek it starts empty, and is full a
+second later at 500 a second. Built from what is here:
+- `ClientPrecipitation` in Core: type and collision bounds, on the entity, received as the dust's are. No step.
+- `Snowfall` in Scene: the manager. It holds an `ImpactEmitter` of kind `Simple` (its fade near the eye, alpha, size and roll are `CSimpleEmitter`'s
+  as they stand), a new `ImpactEmitterKind.Snow` for its speed, two `TimedEvent`s, the active volumes and a random stream of its own. Its step takes the frame
+  time, the eye, the forward, the speed, the zoom, `Windspeed()`, `PointContents`, `SolidInModel` and "is this box in the PVS" as `sees`.
+- `ImpactParticles.Step` runs it once a frame, `BuildView` draws it with the rest, its box the union of all volumes (`:1777-1796`).
+- Tests: the count at 1 s, the four edges of a volume, a flake's end at the floor and in a solid, the wind's share.
+- *The owner's word is needed* for a free camera: TF2's place, or round the camera, which would be above Valve.
+
+About 250 lines. Not written blind, as its place depends on that look.
+
+**What a checkpoint pays** (*arithmetic*). A mote is two vectors and three floats, 36 bytes; a list grown to the limit of 2,048 is 73,728 bytes, 72 KB.
+A smoke stack's puff is 48 bytes, so 96 KB at the limit; the 247 torches of `cp_egypt_final` would hold 12 each, 2,964, and meet it. A volume's puff is 24 and its cell 16: 21.6 KB for `cp_steel`'s 540.
+Beside the 2.2 MB one more granary snapshot takes, the dust is a thirtieth. At 11.5 seconds apart a half hour has 157 snapshots: 11.6 MB of dust in the
+walk's, and as much in the recorder's.
+
+*Shared until changed*: they are already, by `StateCopy.Since` (B1064), which compares each array bit for bit and keeps the whole snapshot's where it is the same.
+That holds for a frozen volume, and for a volume of smoke whose density is nothing. It gives nothing for motes that move: each one's age and place
+change every frame, so the array always differs. Splitting off what never changes, a mote's life and size, would share 8 of its 36 bytes while no mote is
+born or dies, and in 11 seconds nearly all have. Not worth it. *What would be*: `cp_egypt_final`'s 247 random streams, one a stack at some 200 bytes, 48 KB,
+could be one on the list, as the engine has it.
+
+**Checked** (2026-12-28), on listen servers' recordings made for it, each filmed in TF2 and here from the recorder's eye, at `mat_hdr_level 0`:
+
+| map | what | beside TF2 (*measured* where a number stands) |
+|---|---|---|
+| `koth_cascade` | motes in the wind | as many and as bright: 25 pixels a frame rise above the film's middle picture in TF2 and 35 here, by (59, 54, 47) and (62, 56, 49) of 255, over 28 frames each; which motes there are is `rand()`'s |
+| `koth_lakeside_final` | three torches | the same smoke in the same places, by eye, beside one TF2 picture |
+| `ctf_2fort` | the resupply room's smoke, 6 puffs | was six times TF2's. The material's `$alpha` of .27 was lost: a particle system had loaded it first, and that loading never read one. Both take it now (B1105). Still 1.9 times: nearly all of it is the one puff by a lamp, whose shade `rand()` draws from 192 to 255 |
+| `cp_steel` | the pit's 540 puffs | darker than without them by the same 2 to 4 of 255 in both, block by block to 2 |
+| `koth_cascade` | a slack rope in the wind | hangs at the same height once settled; it was not drawn at all (B1104) |
+
+*By tests*: the host's own frame drives them, and a seek lands on the same puffs (`Seek_ToATickOfAMapsSmoke_LandsOnThePuffsPlayingHad`, the whole host's digest); `SolidInModel`; a gust's turn; a rate that is read once. Fifteen rules were broken
+once each, and each turned a test red; two of those tests had to be written for it. Fifteen more rules after a review, each with its red test. `ParticleSphere` fades near what is behind it now, as `SpriteCard` does (B1081).
+
+*By `--measure`*, Debug, 6 s of playback, without and with, twice each: `koth_cascade` 3.39 and 3.03 ms a frame against 3.19 and 3.26; `cp_steel`, looking through all its smoke, 4.25 and 3.39 against 3.61 and 4.32. The runs of one build
+differ by up to 0.9 ms, so what the smoke costs is less than this can tell. No record kept beyond these lines.
+
+**Not looked at**: the 247 torches of `cp_egypt_final`, where ours may be thinner (above); a stack on `ParticleSphere`; `func_dustcloud`; the 3D sky and a water view with any of it; what a checkpoint of 2,000 motes costs.
 
 ## B989 — a sniper's dot is not drawn (2026-12-23) — FIXED (branch `fix/b989-sniper-dot`)
 

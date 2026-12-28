@@ -965,6 +965,9 @@ public sealed partial class DemoHost : IDisposable
         // `tempents->Update()`, after the events (`cdll_client_int.cpp:2218`): what a syringe strikes is marked and sounds below.
         Entities?.ClientTempModels?.Frame(this);
 
+        // `ParticleMgr()->Simulate( gpGlobals->frametime )` (`cdll_client_int.cpp:2234`), of what a map's own entities hold.
+        Entities?.SimulateMapParticles(FrameTime);
+
         // What this frame's data changes wiped and its events shot, in the order the events fired. Before the sounds, which play
         // the ricochets it made.
         Entities?.ClientDecals?.Frame(this);

@@ -314,8 +314,8 @@ material as its model path. Everything else is client state, built from `c_rope.
   is black whatever the light. The light reaches only the translucent back pass. Read through `SpriteBlending`, the
   SpriteCard rule, the opaque cable was drawn as translucent. It now blends by its own flags.
 
-**Measured on the corpus:** no demo carries an `env_wind` (`entity-census`), so only the gust branch of the wind is
-reachable. No corpus rope sets `ROPE_COLLIDE`, a direction lock or `ROPE_PLAYER_WPN_ATTACH`. Those branches are
+**Measured on the corpus:** no demo carries an `env_wind` (`entity-census`), so only the gust branch of the wind was
+ported at first. 25 of TF2's own maps have one, and the other branch reads it since B990. No corpus rope sets `ROPE_COLLIDE`, a direction lock or `ROPE_PLAYER_WPN_ATTACH`. Those branches are
 ported and reached only by the unit suite.
 
 ## Evidence that ropes draw

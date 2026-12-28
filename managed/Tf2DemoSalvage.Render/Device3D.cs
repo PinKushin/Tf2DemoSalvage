@@ -4947,7 +4947,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             // for the panel's models.
             if (gammaSpace)
             {
-                _particleSprites.SetColourScale(SpriteLightScale.For(gammaSpace: true, _world?.LinearLightScale ?? 1f, overbright));
+                _particleSprites.SetColourScale(SpriteLightScale.For(gammaSpace: !adds.Sphere, _world?.LinearLightScale ?? 1f, overbright));
                 DrawThroughGammaTwin(viewProjection);
                 _particleSprites.SetColourScale(1f);
             }

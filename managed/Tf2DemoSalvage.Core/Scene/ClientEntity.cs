@@ -1177,6 +1177,18 @@ public sealed class ClientEntity
     /// <summary>A `C_LightGlow`'s overlay, set on creation; null for every other class (B988).</summary>
     public ClientLightGlow? LightGlow { get; internal set; }
 
+    /// <summary>A `C_Func_Dust`'s motes, set on creation; null for every other class (B990).</summary>
+    public ClientFuncDust? Dust { get; internal set; }
+
+    /// <summary>A `C_SmokeStack`'s smoke, set on creation; null for every other class (B990).</summary>
+    public ClientSmokeStackEntity? SmokeStack { get; internal set; }
+
+    /// <summary>A `C_FuncSmokeVolume`'s puffs, set on creation; null for every other class (B990).</summary>
+    public ClientSmokeVolume? SmokeVolume { get; internal set; }
+
+    /// <summary>A `C_EnvWind`'s wind, set on creation; null for every other class (B990).</summary>
+    public ClientWind? Wind { get; internal set; }
+
     /// <summary>A `CSniperDot`'s own fields, set on creation; null for every other class (B989).</summary>
     public ClientSniperDot? SniperDot { get; internal set; }
 
@@ -1299,9 +1311,15 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `ShouldDraw()` (`:1437-1451`): not `kRenderNone`, a model, no `EF_NODRAW`, not the world. The model is the one
-    /// `SetModelPointer` took, not the wire's index.
+    /// `SetModelPointer` took, not the wire's index. A rope's own asks for `ROPE_SIMULATE` and nothing else (`c_rope.cpp:1475-1484`; B1104).
     /// </summary>
-    public bool ShouldDraw => !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel;
+    public bool ShouldDraw => RopeFlags is { } rope ? (rope & SimulatesRope) != 0 : !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel;
+
+    /// <summary>A rope's `m_RopeFlags`; null for anything else.</summary>
+    internal int? RopeFlags { get; set; }
+
+    /// <summary>`ROPE_SIMULATE` (`rope_shared.h`).</summary>
+    private const int SimulatesRope = 1 << 3;
 
     /// <summary>`ShouldDraw()`'s other three terms.</summary>
     private bool DrawsWithAModel => RenderMode != RenderModes.None && (Effects & NoDrawEffect) == 0 && Index != 0;

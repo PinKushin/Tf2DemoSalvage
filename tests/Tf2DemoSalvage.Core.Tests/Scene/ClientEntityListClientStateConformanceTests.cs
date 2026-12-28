@@ -46,6 +46,8 @@ public sealed class ClientEntityListClientStateConformanceTests
     [
         // The entities, and what hangs off them: each player's anim state is the player's own (`m_PlayerAnimState`).
         "_entities",
+        "_winds", // which of them are an `env_wind`, the first made first (B990)
+        "_particles", // how many motes and puffs they have together
         "_interpolationList",
         "_teleportList",
         "_clientSideAnimationList",
@@ -93,6 +95,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<Install>k__BackingField",
         "<PlayerAttribute>k__BackingField",
         "<PointContents>k__BackingField",
+        "<SolidInModel>k__BackingField",
         "<ClientConVars>k__BackingField",
 
         // Set by the host when it builds the list (`ReadDataTables`), each packet before its entities, or each frame.
