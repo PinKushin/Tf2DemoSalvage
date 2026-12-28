@@ -187,6 +187,10 @@ public sealed class CameraPresenter
     /// <returns>Always true: the key was the camera's.</returns>
     public bool EnterThirdPerson() => EnterCamera(CameraMode.ThirdPerson);
 
+    /// <summary>The free-camera action: leaves the players outright (B851).</summary>
+    /// <returns>Always true: the key was the camera's.</returns>
+    public bool EnterFreeCamera() => EnterCamera(CameraMode.Free);
+
     /// <summary>The free camera's controller: where it is and how it is placed.</summary>
     public FreeCameraController Free => _freeCamera;
 
@@ -426,6 +430,12 @@ public sealed class CameraPresenter
         // **Before anything else, because a refused mode must change nothing** (D128). The key was
         // still ours — returning true stops it falling through to whatever else Space means.
         if (RefusedByTheDemo(mode))
+        {
+            return true;
+        }
+
+        // `C_HLTVCamera::SetMode` returns where the mode is the one it has (`hltvcamera.cpp:549-550`).
+        if (mode == _cameraMode)
         {
             return true;
         }

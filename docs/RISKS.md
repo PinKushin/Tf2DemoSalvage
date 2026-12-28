@@ -46569,7 +46569,14 @@ handles them client-side); the viewer's cycles and switches (B844 reviews 2 and 
 alias or compound bind that runs `+attack`, `+attack2` or `+jump` moved the camera on every demo before B844 and now only
 sets the button, as TF2's does; **decided by the owner: TF2's way (D266)**. *Not fixed* (the rest of this entry).
 
-## B851 — `spec_mode <n>` does nothing, where TF2 sets that observer mode (2026-11-25) — OPEN
+## B851 — `spec_mode <n>` does nothing, where TF2 sets that observer mode (2026-11-25) — FIXED 2026-12-28
+
+**Fixed**: with exactly one argument, read by `Q_atoi` (`Tier1.Atoi`), 4 is first person, 5 third person and 7 the free camera
+(`OBS_MODE_IN_EYE`, `OBS_MODE_CHASE`, `OBS_MODE_ROAMING`, `shareddefs.h:491-501`). Asked for the mode it has, the camera does
+nothing (`hltvcamera.cpp:549-550`). Any other number does nothing and the log says so once, where TF2 stores it: B1108. That covers the
+`spec_mode 21` a bind such as `bind k "+use; spec_mode"` runs. A key bound to one of the three replaces that key's default,
+and a key bound to another number keeps it. The free camera had no action of its own, so it has one now, on `CTRL+g`.
+`SetAutoDirector( false )`, which ends every `spec_mode`, is B855's. As it was filed:
 
 Found in B844 review 1 (Fable). `spec_mode` with an argument sets `mode = Q_atoi( args[1] )` rather than cycling
 (`SpectatorGUI.cpp:847-851`), when SourceTV is not PVS-locked (locked, it only swaps in eye and chase: B853); a recorded
@@ -46579,6 +46586,17 @@ chase map directly, roaming to free, fixed and point of interest have no counter
 with an argument does nothing, as it did before B844. Exactly one argument (`ArgC() == 2`); with more it cycles, which the
 viewer does. Every `spec_mode` on SourceTV ends with `SetAutoDirector( false )` (`:868`), bare or not: whether the
 viewer's own mode switch (`CameraPresenter.CycleCameraMode`) turns the director off is not read. *Read*, not measured.
+*Not fixed*.
+
+## B1108 — `spec_mode 3` is TF2's fixed camera, and a mode without a view is still kept (2026-12-28) — OPEN
+
+Found in B851's review. *Read*, not measured. `spec_mode 3` is `OBS_MODE_FIXED`: the camera stays where it last was and, with a
+living target, turns to look at him, eased (`CalcFixedView`, `hltvcamera.cpp:469-487`, `:536`; `SmoothCameraAngle`, `:817-840`).
+Any other number is stored too, and `CalcView` has no case for it (`:531-544`), so the view is what the caller passed in. The
+next bare `spec_mode` goes on from the number stored, one up, past 7 back to 4 and never to 6 (`SpectatorGUI.cpp:855-860`), so
+after `spec_mode 3` it is first person and after `spec_mode 9` too. The viewer does nothing for these numbers and its next bare
+`spec_mode` goes on from the view it has. Fix shape: a fourth `CameraMode` that keeps the last view's place and steps the easing
+each frame, through the HUD's observer mode, the ears and a seek; and the number held beside the mode as the cycle's base.
 *Not fixed*.
 
 ## B850 — a key bound to `+duck` opens no spectator menu while spectating (2026-11-25) — OPEN
@@ -46932,6 +46950,13 @@ Found in B844 review 6 (Fable). On SourceTV, cycling the target ends with `SetAu
 leaves `spec_autodirector` as it was (it is set only from settings and `+strafe`). *Read*, not measured. Fix shape: the
 cycle and the mode switch turn the director off on a SourceTV demo, then a test of `spec_autodirector` after each. *Not
 fixed*.
+
+Read for B851 (2026-12-28), and why it was not done there: a set of `spec_autodirector` while a demo plays reaches the
+settings and not the camera, which takes it once at the start (`ViewerPresenter.ApplyTheConfiguredSettings`), so `+strafe`
+turns nothing on that can be seen either. Wired through, the first press of SPACE or a mouse button on a SourceTV demo
+would put the third-person camera at the recording's own zero angles for the rest of the demo, looking along world +X
+while the player turns under it (B535: that is TF2's camera with the director off), where today it follows the player's
+yaw. TF2's way, and a change everyone who watches a SourceTV demo sees.
 
 ## B853 — `spec_next`, `spec_prev` and `spec_mode` ignore SourceTV's PVS lock (2026-11-25) — OPEN
 

@@ -1642,6 +1642,7 @@ public sealed class ViewerSessionTests
     [TestCase(ViewerAction.SwitchCameraMode)]
     [TestCase(ViewerAction.FirstPersonView)]
     [TestCase(ViewerAction.ThirdPersonView)]
+    [TestCase(ViewerAction.FreeView)]
     [TestCase(ViewerAction.ResetSpeed)]
     [TestCase(ViewerAction.ResetCamera)]
     [TestCase(ViewerAction.Screenshot)]
@@ -1689,6 +1690,7 @@ public sealed class ViewerSessionTests
     [TestCase(ViewerAction.SwitchCameraMode)]
     [TestCase(ViewerAction.FirstPersonView)]
     [TestCase(ViewerAction.ThirdPersonView)]
+    [TestCase(ViewerAction.FreeView)]
     [TestCase(ViewerAction.ResetSpeed)]
     [TestCase(ViewerAction.ResetCamera)]
     [TestCase(ViewerAction.Screenshot)]
@@ -3146,6 +3148,40 @@ public sealed class ViewerSessionTests
         rig.Session.KeyPressed(Key("j", static _ => false));
 
         (afterK, rig.Settings.ConVar("spec_autodirector")).ShouldBe((expected, "2"));
+    }
+
+    /// <summary>`spec_mode 5`, `4` and `7` on keys, and the free camera's own chord, move a SourceTV demo's camera to that view (B851).</summary>
+    [Test]
+    public async Task KeyPressed_KeysBoundToSpecModes_EnterThoseViews()
+    {
+        _gameFolder = Path.Combine(_folder, "tf");
+        Directory.CreateDirectory(Path.Combine(_gameFolder, "cfg"));
+        await File.WriteAllTextAsync(
+                Path.Combine(_gameFolder, "cfg", "autoexec.cfg"), "bind k \"spec_mode 5\"\nbind j \"spec_mode 4\"\nbind l \"spec_mode 7\"\n")
+            .ConfigureAwait(false);
+        using Rig rig = Build(WriteDemo("modes"), "--tick", "300");
+        rig.Session.PlanStartup();
+        rig.Session.WindowShown();
+        (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+        // Past the opening, where there is a player to enter.
+        for (int frame = 0; frame < 400 && rig.Log.Count("opening state applied at tick 300") == 0; frame++)
+        {
+            rig.Session.RenderFrame();
+        }
+
+        CameraMode Press(string key)
+        {
+            rig.Session.KeyPressed(Key(key, static _ => false)).ShouldBeTrue();
+            rig.Session.KeyUp(key);
+            return rig.Session.Presenter.Camera.Mode;
+        }
+
+        (Press("k"), Press("j"), Press("l")).ShouldBe((CameraMode.ThirdPerson, CameraMode.FirstPerson, CameraMode.Free));
+
+        Press("k").ShouldBe(CameraMode.ThirdPerson, "the control: out of the free camera again");
+        rig.Session.KeyPressed(Key("g", static binding => binding == "CTRL+g", controlOrAlt: true)).ShouldBeTrue();
+        rig.Session.Presenter.Camera.Mode.ShouldBe(CameraMode.Free);
     }
 
     /// <remarks>
