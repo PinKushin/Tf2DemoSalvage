@@ -645,6 +645,9 @@ public sealed class ClientEntity
     /// <summary>What his conditions put on him, made at his first update (B987).</summary>
     internal ConditionParticles? ConditionParticles { get; set; }
 
+    /// <summary>A player's eyes on a kill streak, made at his first think (B1056).</summary>
+    public KillStreakEyes? KillStreakEyes { get; internal set; }
+
     /// <summary>`m_PlayerClass.m_iClass` (`DT_TFPlayerClassShared`).</summary>
     public int PlayerClass { get; set; }
 
@@ -1075,6 +1078,9 @@ public sealed class ClientEntity
 
     /// <summary>A TF player's `m_iDecapitations` (`DT_TFPlayerShared`, `tf_player_shared.cpp:381`), which a kill-grown clip adds.</summary>
     public int Decapitations { get; set; }
+
+    /// <summary>A TF player's `m_nStreaks[ kTFStreak_Kills ]` (`tf_player_shared.cpp:604`).</summary>
+    internal int KillStreak { get; set; }
 
     /// <summary>
     /// A TF player's `m_iRevengeCrits` (`DT_TFPlayerShared`, `tf_player_shared.cpp:382`), not predicted: the Frontier

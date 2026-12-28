@@ -61,10 +61,17 @@ public static class ItemPaint
     /// <summary>The secondary one, for a two-tone paint.</summary>
     public const string SecondPaintAttribute = "set item tint rgb 2";
 
+    /// <summary>The Halloween paint spell's, which "takes precedence over base paints and team paints" while the holiday is on (B1009).</summary>
+    public const string SpellAttribute = "SPELL: set item tint RGB";
+
     /// <summary>The packed colour an item is painted, or null for an unpainted one.</summary>
     /// <param name="attributes">The item's resolved attributes, by definition index.</param>
     /// <param name="items">The schema, which names the two attributes.</param>
     /// <param name="alternate">True for the BLU-team colour, as <c>bAltColor</c> is.</param>
+    /// <param name="spellTime">
+    /// <c>gpGlobals->curtime</c> while <c>TF_IsHolidayActive( kHoliday_HalloweenOrFullMoon )</c>, when a paint spell shows
+    /// (`econ_item_view.cpp:1576-1594`); null otherwise.
+    /// </param>
     /// <returns>0xRRGGBB, or null when the item carries no paint.</returns>
     /// <remarks>
     /// **Null rather than zero for "unpainted"**, and the two are different questions. Valve's
@@ -75,11 +82,17 @@ public static class ItemPaint
     /// here (`docs/memory/sentinels-conflate-unknown-with-answer.md`).
     /// </remarks>
     public static int? Packed(
-        IReadOnlyDictionary<int, EconAttributeValue>? attributes, ItemSchema? items, bool alternate)
+        IReadOnlyDictionary<int, EconAttributeValue>? attributes, ItemSchema? items, bool alternate, float? spellTime = null)
     {
         if (attributes is null || attributes.Count == 0 || items is null)
         {
             return null;
+        }
+
+        // Returned whatever it is: one there is no color for hides the paint under it, and tints nothing.
+        if (spellTime is { } curtime && Value(attributes, items, SpellAttribute) is { } spell)
+        {
+            return HalloweenPaint.At(spell, alternate, curtime) is not 0 and int color ? color : null;
         }
 
         if (Value(attributes, items, PaintAttribute) is not { } primary)
@@ -108,6 +121,7 @@ public static class ItemPaint
     /// <param name="attributes">The item's resolved attributes, by definition index.</param>
     /// <param name="items">The schema.</param>
     /// <param name="alternate">True for the BLU-team colour.</param>
+    /// <param name="spellTime">As <see cref="Packed"/>'s.</param>
     /// <returns>The tint, or null for an unpainted item.</returns>
     /// <remarks>
     /// Valve's unpack, verbatim — <c>Color( ((iModifiedRGB &amp; 0xFF0000) &gt;&gt; 16), …)</c> then
@@ -115,9 +129,9 @@ public static class ItemPaint
     /// cannot fire on a byte and is kept because the engine keeps it.
     /// </remarks>
     public static (float Red, float Green, float Blue)? Tint(
-        IReadOnlyDictionary<int, EconAttributeValue>? attributes, ItemSchema? items, bool alternate)
+        IReadOnlyDictionary<int, EconAttributeValue>? attributes, ItemSchema? items, bool alternate, float? spellTime = null)
     {
-        if (Packed(attributes, items, alternate) is not { } packed)
+        if (Packed(attributes, items, alternate, spellTime) is not { } packed)
         {
             return null;
         }

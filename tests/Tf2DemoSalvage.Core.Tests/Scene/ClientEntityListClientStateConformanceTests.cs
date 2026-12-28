@@ -38,6 +38,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<Input>k__BackingField",
         "<SoundMixer>k__BackingField", // `snd_soundmixer`, a ConVar (engine.dll `0x180001ea0`, B1019)
         "<SoundMixerWrites>k__BackingField", // and how often it was written (B1022)
+        "<EyeColorsTurn>k__BackingField", // `ClientKillStreakBuffThink`'s `static bool` (`tf_player_shared.cpp:6536`, B1056)
     ];
 
     /// <summary>The list's own, or set by the host before it is read.</summary>

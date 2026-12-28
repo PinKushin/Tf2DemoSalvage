@@ -298,7 +298,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// every member here standing for an engine global: `CClientState`'s `cl.viewangles` and `last_command_ack`;
     /// `CPrediction`'s `m_bOldCLPredictValue`, `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
     /// `m_bPreviousAckHadErrors` and what this port keeps of `m_EntsWithPredictionErrorsInLastAck` (`prediction.h:130-148`);
-    /// vstdlib's stream; `snd_soundmixer`; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
+    /// vstdlib's stream; `snd_soundmixer`; the kill streak eyes' `static bool`; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
     /// host (`gpGlobals->framecount` among them); `ClientEntityListClientStateConformanceTests` holds that partition.
     /// </summary>
     /// <param name="previous">The list being replaced.</param>
@@ -319,6 +319,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         Input = previous.Input;
         SoundMixer = previous.SoundMixer;
         SoundMixerWrites = previous.SoundMixerWrites;
+        EyeColorsTurn = previous.EyeColorsTurn;
     }
 
     /// <summary>
@@ -834,7 +835,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         return conditions.Has(RuneKing) || conditions.Has(KingBuffed) ? delay * 0.75f : delay;
     }
 
-    /// <summary>`CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install.</summary>
+    /// <summary>
+    /// `CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list, then what provides to him but his other weapons, his
+    /// worn items (`CAttributeManager::ApplyAttributeFloat`, `attribute_manager.cpp:456-491`; B1056); 0 without an install.
+    /// </summary>
     internal int WeaponAttribute(ClientEntity weapon, string attributeClass) =>
         (int)MathF.Round(WeaponHook(weapon, attributeClass, 0f), MidpointRounding.ToEven);
 
@@ -846,11 +850,21 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return value;
         }
 
-        AttributeSource[] sources =
+        ClientEntity? owner = weapon.WeaponOwner is { } held ? Get(held) : null;
+        List<AttributeSource> sources =
         [
             new(weapon.Item?.DefinitionIndex, weapon.Item?.Wire, null),
-            new(null, null, weapon.WeaponOwner is { } owner ? Get(owner)?.OwnAttributes : null),
+            new(null, null, owner?.OwnAttributes),
         ];
+
+        // "Don't allow weapons to provide to other weapons being carried by the same person".
+        foreach (int provider in owner?.Providers ?? [])
+        {
+            if (Get(provider)?.Item is { IsWeapon: false } worn)
+            {
+                sources.Add(new(worn.DefinitionIndex, worn.Wire, null));
+            }
+        }
 
         return install.AttributeHook(attributeClass, value, sources);
     }
@@ -1091,6 +1105,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // A player's `ClientThink` for his overhead icons, dormant or not (`c_tf_player.cpp:6109-6111`, B765).
             entity.Overhead?.Think(entity.OverheadInputs, tick);
 
+            // And for his kill streak's eyes (`:6074`, B1056): before the icons there, which neither reads of the other.
+            if (entity.IsPlayer)
+            {
+                entity.KillStreakEyes ??= new KillStreakEyes();
+                entity.KillStreakEyes.Think(this, entity);
+            }
+
             // `C_SceneEntity::ClientThink`, at `CLIENT_THINK_ALWAYS` from its creation (`c_sceneentity.cpp:317`, `:995-998`).
             entity.Scene?.DoThink(this, frameTime);
 
@@ -1108,6 +1129,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
         }
     }
+
+    /// <summary>`ClientKillStreakBuffThink`'s `static bool bAlternate` (`tf_player_shared.cpp:6536`), one for every player (<see cref="KillStreakEyes"/>).</summary>
+    internal bool EyeColorsTurn { get; set; }
 
     /// <summary>What the mediguns' sound patches did (<see cref="ClientMedigun"/>), handed by the host.</summary>
     public MedigunSoundFeed MedigunSounds { get; set; } = new();
