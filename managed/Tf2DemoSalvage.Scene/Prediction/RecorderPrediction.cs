@@ -296,6 +296,8 @@ public sealed class RecorderPrediction
             LastDeployTime = recorder.ActiveWeapon is { } active ? host.Get(active)?.LastDeployTime : null,
         };
 
+        player.Jumping = own.PlayerNetworked.Jumping;
+
         // `StunMove`'s own members, which prediction does not restore: as the last run left them.
         player.StunLerpTarget = own.StunLerpTarget;
         player.LastMovementStunChange = own.LastMovementStunChange;
@@ -351,6 +353,7 @@ public sealed class RecorderPrediction
                 EyeHeight = player.ViewOffsetZ,
                 LandingPunchRoll = movement.LandingPunchRoll,
                 Conditions = player.Conditions,
+                Jumping = player.Jumping,
                 TauntYaw = movement.TauntYaw,
                 VehicleLeanAccel = movement.VehicleLeanAccel,
                 TauntMoveSpeed = player.CurrentTauntMoveSpeed,

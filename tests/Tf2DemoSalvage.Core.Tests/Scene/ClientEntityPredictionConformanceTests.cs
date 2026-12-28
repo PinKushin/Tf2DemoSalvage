@@ -326,6 +326,95 @@ public sealed class ClientEntityPredictionConformanceTests
         (seen, entity.Conditions.Has(LostFooting)).ShouldBe((held, held));
     }
 
+    /// <summary>
+    /// The boost stays the packet's through a skip (`tf_condition.cpp:48-55`, `:98-111`): 11's slot is older than the packet that adds or ends
+    /// it, and the mover, which takes 11 up from there, hands its conditions to 12. What else the mover holds, 12 leaves on him.
+    /// </summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void RunPrediction_ABoostThePacketMoves_StandsPastASkippedCommand(bool before, bool after)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        entity.Conditions = default(PlayerConditions).With(PlayerConditions.CritBoosted, before);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(() => Moves(10));
+
+        entity.Conditions = default(PlayerConditions).With(PlayerConditions.CritBoosted, after).With(PlayerConditions.Aiming, set: true);
+        list.PostNetworkDataReceived(10, (0f, 0f, 0f), (0f, 0f, 0f), 101);
+        List<int?> ran = [];
+        list.CommandSimulation = (_, command, _) => ran.Add(command.Sequence);
+        list.RunPrediction(() => Moves(11));
+
+        ran.ShouldBe([12], "the control: 11 is skipped");
+        (entity.Conditions.Has(PlayerConditions.CritBoosted), entity.Conditions.Has(PlayerConditions.Aiming)).ShouldBe((after, true));
+
+        // Two commands from the first, each move holding the conditions the one before left, as `RecorderPrediction` does.
+        PredictedFrame Moves(int first)
+        {
+            PlayerConditions held = entity.Conditions.With(PlayerConditions.Aiming, set: true);
+            return new PredictedFrame(
+                new PredictedMoves(index =>
+                {
+                    held = list.LocalAfter(index - 1)?.Conditions ?? held;
+                    return index < 2 ? new PredictedCommand(first + 90 + index, (0f, 0f, 0f), first + index) { Conditions = held } : null;
+                }),
+                Outstanding: 2);
+        }
+    }
+
+    /// <summary>
+    /// A jump is his move's own and predicted (`SetJumping`, `tf_gamemovement.cpp:1267`; `tf_player_shared.cpp:454`): a packet that agrees is no
+    /// error, so 12 alone runs, and his weapons see it as the command runs. One that says he did not jump is an error, and both run.
+    /// </summary>
+    [TestCase(true, 1)]
+    [TestCase(false, 2)]
+    public void RunPrediction_AMoveThatJumps_AgreesWithThePacketThatSaysSo(bool jumped, int runs)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        List<bool> seen = [];
+        list.CommandSimulation = (_, _, _) => seen.Add(entity.PlayerNetworked.Jumping);
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100, (0f, 0f, 0f), 10) { Jumping = true }, new PredictedCommand(101, (0f, 0f, 0f), 11) { Jumping = true }]));
+        seen.ShouldBe([true, true]);
+
+        seen.Clear();
+        entity.PlayerNetworked.Jumping = jumped;
+        list.PostNetworkDataReceived(10, (0f, 0f, 0f), (0f, 0f, 0f), 101);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(101, (0f, 0f, 0f), 11) { Jumping = true }, new PredictedCommand(102, (0f, 0f, 0f), 12) { Jumping = false }]));
+
+        (seen.Count, seen[^1], entity.PlayerNetworked.Jumping).ShouldBe((runs, false, false));
+    }
+
+    /// <summary>
+    /// A move this port declines after others it made leaves those: 11 stands on him, at 100, and nothing after it runs. The loop stopped short
+    /// of the outgoing command, so the final tick is not written (`prediction.cpp:1650-1653`), and the next frame skips the one that ran.
+    /// </summary>
+    [Test]
+    public void RunPrediction_AMoveDeclinedMidway_KeepsTheCommandsBeforeIt()
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        list.PostNetworkDataReceived(10, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        List<int?> ran = [];
+        list.CommandSimulation = (_, command, _) => ran.Add(command.Sequence);
+        PredictedFrame Moves() => new(
+            new PredictedMoves(static index => index == 0 ? new PredictedCommand(100, (100f, 0f, 0f), 11) : null), Outstanding: 3);
+
+        list.RunPrediction(Moves);
+
+        ran.ShouldBe([11]);
+        (entity.Origin[0], entity.PredictedFrame(0)?.Origin.X, entity.FinalPredictedTime).ShouldBe((100f, (float?)100f, (float?)null));
+        list.PredictionSkip(3).ShouldBe(1);
+
+        list.RunPrediction(Moves);
+        ran.ShouldBe([11]);
+        entity.Origin[0].ShouldBe(100f);
+    }
+
     /// <summary>What a packet changes on the player beside the command it acknowledges.</summary>
     public enum Changed
     {

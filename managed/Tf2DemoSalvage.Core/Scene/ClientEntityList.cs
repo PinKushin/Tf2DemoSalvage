@@ -2228,7 +2228,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
     }
 
-    /// <summary>What a command's move left on him: both origins, his velocity and his ground.</summary>
+    /// <summary>What a command's move left on him: both origins, his velocity, his ground, his conditions and whether he is jumping.</summary>
     private static void Moved(ClientEntity local, PredictedCommand command)
     {
         (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
@@ -2243,7 +2243,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
         }
 
-        local.Conditions = command.Conditions ?? local.Conditions;
+        // The boost is the client's condition list's and no move's: the mover may hold it from a slot older than the packet.
+        if (command.Conditions is { } conditions)
+        {
+            local.Conditions = conditions.With(PlayerConditions.CritBoosted, local.Conditions.Has(PlayerConditions.CritBoosted));
+        }
+
+        local.PlayerNetworked.Jumping = command.Jumping ?? local.PlayerNetworked.Jumping;
     }
 
     /// <summary>

@@ -54255,7 +54255,8 @@ every command with no button held, for the roll of its voice.
   ended buff the packet brought. `PlayerSent.Agrees` compares them as `C_BaseEntity::PostNetworkDataReceived` does (`c_baseentity.cpp:4666-4717`), and a difference runs his commands again from the packet. `TF_COND_CRITBOOSTED` is neither compared nor
   restored, and no command moves it: the client's condition list leaves it to the server (`tf_condition.cpp:48-55`, `:98-111`).
 - *His moves and his weapons alternate now*, as `RunCommand` runs them (`prediction.cpp:925-961`). They were all moves and then all weapons, and a shot that pushed him had them all made again. `PredictedMoves` makes each as the loop comes to it, from what the
-  weapons of the command before left on him, or from the slot of a command that is skipped. The two workarounds are gone.
+  weapons of the command before left on him, or from the slot of a command that is skipped. The two workarounds are gone. *What it changes besides*: a move this port declines after others of the same frame now leaves those standing, where the frame
+  was given up whole. The final predicted time is then the last whole frame's, as when TF2's loop stops short (`prediction.cpp:1650-1653`), and TF2, which declines nothing, has no such frame.
 - *Smaller*: the Bison and the Pomson hold their fire while attack2 may run; the Tomislav's stop sound at the command that lets it go; the minigun's sounds asked by a command run again too; a bow let go launches in place of its idle; the Soda Popper's hype heard as the
   packet brings it and as it takes it away; a robot stunned by the radio wave, or a sapped one that is no giant, is a backstab from any side.
 
@@ -54283,7 +54284,8 @@ missing**, so there is no snap here. His own conditions, ammo, punch, field of v
 values, the same as before. Only fields with `FTYPEDESC_INSENDTABLE` are compared, as in the engine: a rifle's charge, a sticky's, the
 minigun's state and the like are networked without it. *Not compared, though the engine does*, because the port does not hold them:
 a weapon's `m_hOwner`, `m_iViewModelIndex`, `m_iWorldModelIndex`, `m_nViewModelIndex`, `m_bDisguiseWeapon`,
-`m_bBeingRepurposedForTaunt` and a flamethrower's `m_bCritFire`; and of a view model everything but its flash counter
+`m_bBeingRepurposedForTaunt` and a flamethrower's `m_bCritFire`; of the player what the mover holds and no slot does, such as
+`m_flCurrentTauntMoveSpeed`, `m_flMaxspeed` and his duck's timers, which every frame's moves take from the packet anew; and of a view model everything but its flash counter
 (`baseviewmodel_shared.cpp:601-620`).
 **Why the reset is not ported yet.** The comparison is only faithful for a command whose frame was predicted whole. A refused
 command (`TfWeaponPrediction`'s `Refuse`) commits nothing but the buttons, so its slot holds the packet's old values, and a

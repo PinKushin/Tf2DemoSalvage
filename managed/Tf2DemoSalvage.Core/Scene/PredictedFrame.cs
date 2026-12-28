@@ -68,6 +68,9 @@ public readonly record struct PredictedCommand(
     /// <summary>His conditions as its move left them, of which it takes one (`tf_gamemovement.cpp`'s lost footing); null where a test states none.</summary>
     public PlayerConditions? Conditions { get; init; }
 
+    /// <summary>`m_Shared.m_bJumping` as its move left it, set by a jump and cleared by the ground and by water; null where a test states none.</summary>
+    public bool? Jumping { get; init; }
+
     /// <summary>
     /// The yaw its `TauntMove` gave `SetTauntYaw` (`tf_gamemovement.cpp:641`, `:742`); null for a command neither in a kart nor in
     /// a taunt that moves.
