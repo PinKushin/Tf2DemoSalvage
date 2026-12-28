@@ -51663,7 +51663,7 @@ the screen, round all the ways into it, and what is in one area alone is culled 
 *Not taken, decided 2026-12-28 by the lead*: in a SourceTV demo, or for a free camera, the walk could be done with every portal open, which loses no room and still clips to the doorways (*estimated* from several maps' geometry with a script, not from the viewer: about a sixth of a view's triangles and props, 2 to 45 percent). TF2 does not do it: `IsHLTV` is
 tested and the whole view drawn. It would be above Valve for speed alone. It is written here so that whoever looks for speed in SourceTV demos finds it.
 
-*What it saves a frame*: measurements/2026-12-28-area-portals.md.
+*Measured* on a player's match demo on `cp_badlands`: **the frame is not shorter**, 5.40 ms either way, with a sixth fewer model draws and a ninth fewer world draws (measurements/2026-12-28-area-portals.md).
 
 *Seen*: films of the same demo with and without it, 600 frames, and of 2fort's moat, 200 frames. 2fort's are the same to the bit. On badlands no wall, prop or player is missing in the frames looked at; corpses differ, as they do between two runs of the same settings, and the weapon in hand by less than one step of 255 for two frames as the recorder
 spawns, fading within 20; that last one is the portals' doing and was not traced. A seek landed the same with and without.
