@@ -1241,7 +1241,7 @@ public sealed class IvpRagdoll
     /// <param name="velocity">How the player moved (`ClientEntityList.MotionOfTheDead`, B1093).</param>
     /// <remarks>
     /// `RagdollApplyAnimationAsVelocity` (`ragdoll_shared.cpp:458`) derives a velocity for each body from two poses 0.05 seconds apart
-    /// (`GetRagdollInitBoneArrays`, `c_tf_player.cpp:890`). Of a player only his place differs between the two, so it is one for all.
+    /// (`GetRagdollInitBoneArrays`, `c_tf_player.cpp:890`). Of a player it is mostly his place that differs, and that alone is carried: one for all.
     /// </remarks>
     public void Inherit(Vector3 velocity)
     {

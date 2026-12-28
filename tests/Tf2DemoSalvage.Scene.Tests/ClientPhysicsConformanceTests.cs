@@ -49,14 +49,42 @@ public sealed class ClientPhysicsConformanceTests
     [TestCase(0f)]
     public void Frame_ACorpse_StartsAsItsPlayerMoved(float speed)
     {
-        using DemoHost host = Played(DemoOfADeath(60f, speed), null);
+        Dictionary<int, Vector3> body = [];
+        using DemoHost host = Played(DemoOfADeath(60f, speed), now =>
+        {
+            if (ClientPhysics.Of(now)!.Corpses.Bodies.Values.SingleOrDefault()?.Ragdoll is { } ragdoll)
+            {
+                body[now.PlaybackTick] = ragdoll.State()[0].Position;
+            }
+        });
         SceneRagdoll corpse = host.Corpses.All.ShouldHaveSingleItem();
+
+        // The body itself, over the ticks before it lands: along as he ran, and falling, not up at 900.
+        Vector3 went = body[Death + 6] - body[Death];
+        went.X.ShouldBe(speed * 6f * SyntheticEffects.Interval, 3f);
+        went.Z.ShouldBeInRange(-12f, 0f);
 
         (float x, float y, float z) = corpse.Motion.ShouldNotBeNull();
         x.ShouldBe(speed, 1f);
         y.ShouldBe(0f, 1f);
         z.ShouldBe(0f, 1f);
         corpse.Velocity.ShouldNotBeNull().Z.ShouldBe(900f, 1f, "the control: what the server said");
+    }
+
+    /// <summary>The recorder's corpse has his own velocity, and that of one the client no longer sees, or never found, none (`c_baseplayer.cpp:2688-2691`, `c_tf_player.cpp:795-802`).</summary>
+    [TestCase(true, false, 300f)]
+    [TestCase(false, true, 0f)]
+    [TestCase(false, false, 0f)]
+    public void MotionOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisVelocityAndNone(bool recorder, bool dormant, float speed)
+    {
+        ClientEntityList list = new(_ => false) { LocalPlayer = recorder ? 2 : 1 };
+        ClientEntity player = list.Create(2);
+        player.IsPlayer = true;
+        player.IsDormant = dormant;
+        player.Velocity[0] = 300f;
+
+        list.MotionOfTheDead(2, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((speed, 0f, 0f));
+        list.MotionOfTheDead(null, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((0f, 0f, 0f));
     }
 
     /// <summary>A gib is `COLLISION_GROUP_DEBRIS` and meets a loose prop too, as another gib it does not.</summary>

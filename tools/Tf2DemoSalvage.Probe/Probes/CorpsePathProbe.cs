@@ -47,9 +47,9 @@ public sealed class CorpsePathProbe : IProbe
             return;
         }
 
+        // The rig's host has no player's view of its own: this is what one would answer it with (`DemoHost.Viewpoint`).
         DemoPreRead read = DemoPreRead.Read(file);
         DemoPlayer view = new(read, read.Interpolation(ProbeInstall.Interp()));
-
         SortedSet<int> deaths = [];
         Dictionary<int, bool> limp = [];
         Dictionary<int, Queue<(int Tick, (float, float, float) At)>> walked = [];
@@ -57,7 +57,7 @@ public sealed class CorpsePathProbe : IProbe
         {
             if (host.PlaybackTick < died && host.PlaybackTick >= died - 12)
             {
-                output.WriteLine($"  {host.PlaybackTick - died}: before{Eye(view.InterpolateViewpoint(host.PlaybackTick))}");
+                output.WriteLine($"  {host.PlaybackTick - died}: before{Eye(view.InterpolateViewpoint(host.DrawnTick))}");
             }
 
             // The dead man himself, whose own movement the corpse starts with (B1093): where he was drawn on each of the ticks before.
@@ -88,7 +88,7 @@ public sealed class CorpsePathProbe : IProbe
                 }
 
                 limp[body.Entity] = now;
-                output.WriteLine($"  +{host.PlaybackTick - died}: {body.Entity} {(body.Ragdoll is { } ragdoll ? Where(ragdoll) : "animated")}{Eye(view.InterpolateViewpoint(host.PlaybackTick))}");
+                output.WriteLine($"  +{host.PlaybackTick - died}: {body.Entity} {(body.Ragdoll is { } ragdoll ? Where(ragdoll) : "animated")}{Eye(view.InterpolateViewpoint(host.DrawnTick))}");
             }
         }
 

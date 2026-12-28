@@ -237,10 +237,12 @@ public sealed partial class ClientEntityList
     /// <param name="clock">The frame's clocks.</param>
     /// <returns>Units a second; none for nobody, or one who is dormant, whose corpse poses itself twice where it lies.</returns>
     /// <remarks>
-    /// **His place is all that differs between the two poses**: `ForceSetupBonesAtTime` interpolates him again, and his cycle, layers and
-    /// render angles are his anim state's, which it does not run. So `m_vecRagdollVelocity`, which has the killing blow in it, moves no
-    /// corpse. The local player's is his velocity (`C_BasePlayer::ForceSetupBonesAtTimeFakeInterpolation`, `c_baseplayer.cpp:2666-2686`).
-    /// *Not carried*: his cycle, which that one does set back, so his limbs have no motion of their own; and foot IK, which takes the time too.
+    /// **His place is most of what differs between the two poses**: `ForceSetupBonesAtTime` interpolates him again, while his cycle, his
+    /// fading sequences and his render angles are the same in both. `m_vecRagdollVelocity`, which can have the killing blow in it, moves no
+    /// whole corpse. The local player's is his velocity (`C_BasePlayer::ForceSetupBonesAtTimeFakeInterpolation`, `c_baseplayer.cpp:2666-2686`).
+    /// *Not carried*, so no limb has a motion of its own: the pose parameters and the overlay layers, which are interpolated too
+    /// (`c_baseanimating.cpp:889-890`, `c_baseanimatingoverlay.cpp:107`); the local player's cycle, which is set back; foot IK and autoplay sequences,
+    /// which take the time. Nor a move parent's turn, which no player of TF2's is seen to have.
     /// </remarks>
     internal (float X, float Y, float Z) MotionOfTheDead(int? index, ClientFrameClock clock)
     {
