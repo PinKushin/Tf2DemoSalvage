@@ -46,9 +46,23 @@ public sealed class SoundPlacesProbe : IProbe
 
         int last = int.Parse(arguments[1], CultureInfo.InvariantCulture);
         int next = last / Looks;
+        int heard = 0;
 
         foreach ((DemoHost host, HostFrame _) in rig.Frames())
         {
+            // What a train is told to play, for whoever wants to hear it.
+            for (; heard < host.Sounds.Count; heard++)
+            {
+                SceneSound sound = host.Sounds[heard];
+                if (host.Entities?.Get(sound.EntityIndex) is { ClassName: "CFuncTrackTrain" } train)
+                {
+                    (float x, float y, float z) = train.AbsOrigin;
+                    output.WriteLine(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"tick {host.PlaybackTick} train {train.Index} {(sound.IsStop ? "stops" : "plays")} {sound.Name} channel {sound.Channel} at {x:F0} {y:F0} {z:F0}"));
+                }
+            }
+
             if (host.PlaybackTick >= next)
             {
                 Trains(output, host, rig.BrushModels);
