@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
 
 using Tf2DemoSalvage.Animation.Animating;
 using Tf2DemoSalvage.Content.Assets;
@@ -119,7 +120,7 @@ public sealed class CorpseBodies
                 continue;
             }
 
-            Vector3 at = RootOf(dead, model, classes, first + thrown.Count, interval, clock);
+            Vector3 at = RootOf(dead, model, classes, interval, clock);
             StudioBox box = frames.HeaderBounds;
             if (Reasonable(at) &&
                 inSolid?.Invoke(dead.PlayerIndex ?? -1, at, new Vector3(box.MinX, box.MinY, box.MinZ), new Vector3(box.MaxX, box.MaxY, box.MaxZ)) is not true)
@@ -137,19 +138,23 @@ public sealed class CorpseBodies
 
     private const float MaximumCoordinate = 16384f;
 
+    /// <summary>How many men have been stood up to see where a hat was, on every thread.</summary>
+    private int _standIns;
+
     /// <summary>
     /// Where a worn model's root bone was as its wearer died, on the model he was drawn as; where it shares no bone with him, his middle, which is a
     /// fast-culled merge's own origin (`c_baseanimating.cpp:5989-5993`). *Interpolated:* a standing man's.
     /// </summary>
-    private Vector3 RootOf(SceneRagdoll dead, string model, Func<int, string?> classes, int number, float interval, ClientClock clock)
+    private Vector3 RootOf(SceneRagdoll dead, string model, Func<int, string?> classes, float interval, ClientClock clock)
     {
-        // Two slots of the set's own, a new occupant each time.
+        // Two slots of the set's own, a new occupant each time: never a hat's own number, which one that was refused leaves for the next.
         const int WearerEntity = 1, ItemEntity = 2;
+        int occupant = Interlocked.Increment(ref _standIns);
         string wearing = dead.Died?.ModelPath ?? RagdollAppearance.Of(dead, classes).Model ?? string.Empty;
         SceneProp wearer = new(
-            WearerEntity, wearing, SceneModelKind.Studio, RagdollProps.AsHeStood(dead, wearing), ClassName: RagdollProps.RagdollClassName, SerialNumber: number + 1);
+            WearerEntity, wearing, SceneModelKind.Studio, RagdollProps.AsHeStood(dead, wearing), ClassName: RagdollProps.RagdollClassName, SerialNumber: occupant);
         SceneProp item = new(
-            ItemEntity, model, SceneModelKind.Studio, new ScenePose(), AttachedTo: WearerEntity, BoneMerged: true, SerialNumber: number + 1, BoneMergeFastCull: true);
+            ItemEntity, model, SceneModelKind.Studio, new ScenePose(), AttachedTo: WearerEntity, BoneMerged: true, SerialNumber: occupant, BoneMergeFastCull: true);
 
         EntityModelSet poser = Rent(wearer, dead.FirstTick, interval, clock);
         poser.Add([item], Geometry);

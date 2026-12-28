@@ -52369,7 +52369,7 @@ the flag and had no such return. Found while fixing B1002 and first filed as a r
 
 *Read*: an item whose `drop_type` is `drop` is left off the corpse and thrown as a gib of its own (`C_TFPlayer::CreatePlayerGibs`, `DropWearable`,
 `c_tf_player.cpp:7510-7630`): a physics body at the wearable's root bone, with the item, the player's own skin and team, faded out over a second after
-15. A gibbed body throws them too, and a disguise's hats go with a corpse that says it was disguised (`:1264`, `:7528-7532`). Ours leaves it off the corpse (B324) and draws nothing in its place. 463 of 11,497 item definitions declare it. Found while fixing B1004.
+15. A gibbed body throws them too, and a disguise's hats go with a corpse that says it was disguised (`:1264`, `:7528-7532`). Ours leaves it off the corpse (B324) and draws nothing in its place. Found while fixing B1004.
 
 **What TF2 does** (2026-12-27, all *read* in `source-sdk-2013` unless marked; `c_tf_player.cpp` where no file is named).
 
@@ -52417,6 +52417,9 @@ None went farther than 402 units in its first second. Whether TF2 refuses the sa
 
 **Beside TF2's film** (*measured*; both sides played through, at 66.67 pictures a second): a death in a hat, and `tf2-2026-pub-pov-clean` tick 8752, a RED Pyro blown up 220 units before the recorder. The hat starts at the same place in the same color and tumbles off among the pieces, in another
 direction, as it must. The first began to fade 1,013 pictures after the death in TF2 and 1,024 in ours, looked at in every tenth, and was gone at about 1,088 and 1,092. A first reading said 1.7 seconds late: two of our films lay in one folder and were counted as one.
+
+**Found by the reviews** and fixed with a test each: a fallen hat was hidden while its owner, alive again, was disguised or a ghost; a shot at one left a mark; one turned to gold drew for a death animation and one to ice did not always play it, by
+which the throw is chosen too (`RagdollDeath.SequenceFor`; `c_tf_player.cpp:813`, `:829`). A hat refused in a wall also left its number, and with it the pose of the man before, to the next (*read*, never seen).
 
 **Tests**: `FallenHatsConformanceTests`; a jump back to a hat in the air has it where playing had it. *Not tested*: `FlameTraces.InSolid` against the map's own brushes (four real refusals are) and a static prop. *Not looked at*: a hat modeled at a man's feet, which TF2's source starts that much too high and so does ours.
 
