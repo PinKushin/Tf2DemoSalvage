@@ -1653,7 +1653,7 @@ public sealed partial class DemoHost : IDisposable
                 (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]),
                 state.LocalVelocity() ?? default,
                 local.TickBase,
-                state.ObserverTarget() is not null);
+                _table.Resolve(state.ObserverTargetHandle()) is not null);
         }
     }
 
@@ -2258,7 +2258,7 @@ public sealed partial class DemoHost : IDisposable
         {
             if (TryPlayer(entity, table, out EntityState? state))
             {
-                into.Add((entity.Index, state.ObserverTarget() ?? 0));
+                into.Add((entity.Index, table.Resolve(state.ObserverTargetHandle()) ?? 0));
             }
         }
     }

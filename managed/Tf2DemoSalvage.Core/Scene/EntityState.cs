@@ -3062,16 +3062,9 @@ public sealed partial class EntityState
     /// someone who never observed, not an unknown — the same rule as <see cref="LifeState"/>, and
     /// the reason a caller must not treat null as "refuse to answer".
     ///
-    /// The companion field is <see cref="ObserverTarget"/>.
+    /// The companion field is <see cref="ObserverTargetHandle"/>.
     /// </remarks>
     public int? ObserverMode() => Integer($"{BasePlayerTable}.{ObserverModeProperty}");
-
-    /// <summary>Who the player is observing — <c>m_hObserverTarget</c> — or null for nobody (B417).</summary>
-    /// <remarks>
-    /// An EHandle, so it goes through <see cref="Slot"/>, which tests for the invalid handle before masking; masking first
-    /// turns "nobody" into entity 2047, a legal index.
-    /// </remarks>
-    public int? ObserverTarget() => Slot(Integer($"{BasePlayerTable}.m_hObserverTarget"));
 
     /// <summary>`m_Shared.m_hDisguiseTarget` raw, serial included; null when unsent.</summary>
     public int? DisguiseTargetHandle() => Integer($"{PlayerSharedTable}.m_hDisguiseTarget");

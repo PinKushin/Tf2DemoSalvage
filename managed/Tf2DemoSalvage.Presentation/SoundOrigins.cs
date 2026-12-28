@@ -7,6 +7,7 @@ using System.Numerics;
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
@@ -108,13 +109,10 @@ internal static class SoundOrigins
             read,
             static work => System.Threading.ThreadPool.QueueUserWorkItem(_ => work()));
 
-        return (entity, tick) => client()?.Entities?.Get(entity) is { IsDormant: false, ClassName: TrainClass } train
+        return (entity, tick) => client()?.Entities?.Get(entity) is { IsDormant: false, ClassName: SchemaClasses.TrainClass } train
             ? OfTrain(train, listener())
             : placed(entity, tick);
     }
-
-    /// <summary>The payload cart's class, and every other `func_tracktrain`'s.</summary>
-    private const string TrainClass = "CFuncTrackTrain";
 
     /// <summary>
     /// Where a train's sounds are: the point of its long axis nearest the listener, and half its cross-section's diagonal as the

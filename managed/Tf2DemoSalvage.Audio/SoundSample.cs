@@ -95,9 +95,8 @@ public readonly record struct SoundSample(
 /// <param name="Sample">The decoded audio, or null when it could not be decoded.</param>
 /// <param name="Refusal">Why it was refused, or null on success.</param>
 /// <remarks>
-/// **The refusal is carried rather than dropped, and that is a recorded requirement.** Two of TF2's
-/// 2,817 WAVs are ADPCM, and the decision to defer ADPCM was taken explicitly *"provided it is
-/// reported rather than silently skipped"* (`docs/findings/31-game-audio.md`). A decoder returning
+/// **The refusal is carried rather than dropped, and that is a recorded requirement**
+/// (`docs/findings/31-game-audio.md`). A decoder returning
 /// bare null makes "this format is not implemented" indistinguishable from "this file is corrupt"
 /// and from "nothing was playing" — and silence that reports nothing is the characteristic failure
 /// of this whole area.
@@ -174,10 +173,9 @@ public static class SoundSampleReader
             return SoundSampleResult.Refused("RIFF header did not parse");
         }
 
-        if (!wave.IsPcm)
+        if (!wave.IsPcm && wave.Format != WaveFormat.Adpcm)
         {
-            // Two of TF2's 2,817 WAVs are ADPCM. Named rather than lumped in with corruption, so a
-            // report can say which of the two problems it is.
+            // Named rather than lumped in with corruption, so a report can say which of the two problems it is.
             return SoundSampleResult.Refused($"unsupported wave format {wave.Format}");
         }
 
@@ -188,29 +186,31 @@ public static class SoundSampleReader
                 $"unusable format: {wave.Channels} channels at {wave.SampleRate} Hz");
         }
 
-        return wave.BitsPerSample switch
+        short[]? samples = (wave.Format, wave.BitsPerSample) switch
         {
-            // Loops carried through from the wave's `cue ` chunk: an ambient that does not loop
-            // plays once and the map falls silent (B169).
-            // Held as 16-bit: the file's own precision, exactly (finding 80). A voice source by its sentence (B719).
-            16 => SoundSampleResult.Decoded(
-                new SoundSample(wave.SampleRate, wave.Channels, ReadOnlyMemory<float>.Empty, wave.Loops)
-                {
-                    Pcm16 = Sixteen(wave.Data.Span),
-                    LoopStart = Math.Max(0, wave.LoopStart),
-                    IsVoiceSource = wave.VoiceDuck,
-                    HasSentence = wave.HasSentence,
-                }),
-            8 => SoundSampleResult.Decoded(
-                new SoundSample(wave.SampleRate, wave.Channels, ReadOnlyMemory<float>.Empty, wave.Loops)
-                {
-                    Pcm16 = Eight(wave.Data.Span),
-                    LoopStart = Math.Max(0, wave.LoopStart),
-                    IsVoiceSource = wave.VoiceDuck,
-                    HasSentence = wave.HasSentence,
-                }),
-            _ => SoundSampleResult.Refused($"unsupported bit depth {wave.BitsPerSample}"),
+            (WaveFormat.Adpcm, _) => MsAdpcm.Decode(wave.FormatChunk.Span, wave.Channels, wave.Data.Span),
+            (_, 16) => Sixteen(wave.Data.Span),
+            (_, 8) => Eight(wave.Data.Span),
+            _ => null,
         };
+
+        if (samples is null)
+        {
+            return SoundSampleResult.Refused(
+                wave.IsPcm ? $"unsupported bit depth {wave.BitsPerSample}" : $"{wave.Format} header does not describe its blocks");
+        }
+
+        // Loops carried through from the wave's `cue ` chunk: an ambient that does not loop
+        // plays once and the map falls silent (B169).
+        // Held as 16-bit: the file's own precision, exactly (finding 80). A voice source by its sentence (B719).
+        return SoundSampleResult.Decoded(
+            new SoundSample(wave.SampleRate, wave.Channels, ReadOnlyMemory<float>.Empty, wave.Loops)
+            {
+                Pcm16 = samples,
+                LoopStart = Math.Max(0, wave.LoopStart),
+                IsVoiceSource = wave.VoiceDuck,
+                HasSentence = wave.HasSentence,
+            });
     }
 
     /// <summary>Converts signed 16-bit little-endian PCM to normalised floats.</summary>
