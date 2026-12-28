@@ -279,7 +279,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             else if (EntitySounds.PlayedPatch(
                 EntitySounds.Emit(host.PlaybackTick, weapon.Index, name, RootOf(weapon).LocalOrigin, at.Scripts, emitted: false, act.Phase), kept: true) is { } played)
             {
-                SceneSound start = played with { Volume = patch.StartVolume };
+                SceneSound start = played with { Volume = patch.StartVolume, Pitch = patch.StartPitch };
                 _patches[patch.Id] = (start, start.Volume, start.Pitch);
                 _frame.Add(start);
             }
@@ -305,8 +305,9 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
         // `CheckFalling` -> `PlayStepSound` (`gamemovement.cpp:3995`): only the recorder's, as no client runs movement for
         // anyone else and the server sends their landings beyond the PVS (`baseplayer_shared.cpp:717-722`). First, as
-        // `CL_RunPrediction` runs before the frame renders.
-        foreach (PredictedCommand landed in list.Landings)
+        // `CL_RunPrediction` runs before the frame renders. None while he is seen from outside: "animevents will take care of that"
+        // (`CTFPlayer::PlayStepSound`, `tf_player_shared.cpp:12826-12832`).
+        foreach (PredictedCommand landed in host.ThirdPersonView is null ? list.Landings : [])
         {
             (float volume, string? name) = landed.Landing!.Value;
             SceneSound? sound = _footsteps.Land(tick, list.LocalPlayer, landed.Origin, name is null ? null : Named(at, name), volume, at.Scripts);

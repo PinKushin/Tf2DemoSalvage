@@ -334,6 +334,9 @@ public sealed class RecorderPrediction
                 LandingPunchRoll = movement.LandingPunchRoll,
                 TauntYaw = movement.TauntYaw,
                 VehicleLeanAccel = movement.VehicleLeanAccel,
+                TauntMoveSpeed = player.CurrentTauntMoveSpeed,
+                KartSounds = movement.KartSounds,
+                KartImpact = movement.KartImpact,
             };
             player.TickBase = ran.TickBaseAfter;
             commands?.Add(ran);

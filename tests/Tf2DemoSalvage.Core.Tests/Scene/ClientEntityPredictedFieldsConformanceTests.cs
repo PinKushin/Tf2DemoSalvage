@@ -100,6 +100,34 @@ public sealed class ClientEntityPredictedFieldsConformanceTests
     }
 
     /// <summary>
+    /// A kart's bump sounds each time its command is predicted, for `EmitSound( name )`'s filter has no prediction rules (`tf_gamemovement.cpp:2022`,
+    /// `c_recipientfilter.cpp:91-109`); and its dust goes by the speed the command before left him, 0 here until 10's move has set 300 (B1097).
+    /// </summary>
+    [Test]
+    public void RunPrediction_AKartsCommandPredictedAgain_SoundsAgain()
+    {
+        (ClientEntityList list, _) = WithPredictedViewModel();
+        ClientEntity local = list.Get(list.LocalPlayer)!;
+        PlayerConditions driving = new(0, 0, 1 << (PlayerConditions.HalloweenKart - 64), 0, 0);
+        local.SharedConditions = driving;
+        local.Kart = new HalloweenKart();
+        local.Kart.DataChanged(list, local, default, driving);
+        static PredictedFrame Bump(params int[] sequences) =>
+            new([.. sequences.Select(static sequence =>
+                new PredictedCommand(sequence, (sequence, 0f, 0f), sequence) { TauntMoveSpeed = 300f, KartSounds = sequence == 11 ? ["BumperCar.Bump"] : null })]);
+
+        list.RunPrediction(Bump(10));
+        list.Particles.Created.ShouldBeEmpty();
+        list.OnReceivedUncompressedPacket();
+        list.RunPrediction(Bump(10, 11));
+        list.Particles.Created.Count.ShouldBe(2);
+        list.OnReceivedUncompressedPacket();
+        list.RunPrediction(Bump(10, 11, 12));
+
+        list.OwnSounds.Select(static sound => sound.Script).ShouldBe(["BumperCar.Bump", "BumperCar.Bump"]);
+    }
+
+    /// <summary>
     /// `m_hGroundEntity` and `m_vecVelocity` are predicted fields (`DEFINE_PRED_FIELD`, `c_baseplayer.cpp:405`;
     /// `DEFINE_PRED_FIELD_TOL`, `c_baseentity.cpp:498`): a command's move leaves them on him, and the next pass restores
     /// the packet's before it runs anything (`prediction.cpp:1781-1784`). A move onto the ground keeps the networked ground

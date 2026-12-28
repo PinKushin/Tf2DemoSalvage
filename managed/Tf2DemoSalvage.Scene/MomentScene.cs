@@ -754,6 +754,9 @@ public sealed class MomentScene : IGameSystemPerFrame
                 PlayerOf(owner, players), isLocal: owner is not null && owner == localPlayer, localCooldown, weaponCrits);
         };
 
+        // `PlayerProximity` asks of the local player, SourceTV's own on its recording (B1099).
+        _models.Watcher = WatcherOf(info, players);
+
         // **An übercharge wearing off, and a resist's bubble** (B991). `CProxyInvulnLevel` asks the player drawn or an
         // `IHasOwner`'s owner, and stays 1 for a wearable (`c_tf_player.cpp:1776-1811`).
         _models.Conditions = prop =>
@@ -2094,6 +2097,17 @@ public sealed class MomentScene : IGameSystemPerFrame
 
     /// <summary>The player in an entity slot among this moment's players, or null.</summary>
     private static ScenePlayer? PlayerOf(int? entity, IReadOnlyList<ScenePlayer> players) => PlayerLookup.Of(players, entity);
+
+    /// <summary>The local player's <c>WorldSpaceCenter()</c>: the drawn player's, or for one not drawn (SourceTV's own) his received place.</summary>
+    private static System.Numerics.Vector3? WatcherOf(in MomentInfo info, IReadOnlyList<ScenePlayer> players)
+    {
+        if (info.Recorder is not { } index || (PlayerOf(index, players) ?? info.LastReceived?.Invoke(index)) is not { } player)
+        {
+            return null;
+        }
+
+        return new(player.X, player.Y, player.Z + (PlayerHull.CenterHeight(player.Flags) * (player.ModelScale ?? 1f)));
+    }
 
     private static int? TeamOf(int? entity, IReadOnlyList<ScenePlayer> players) => PlayerOf(entity, players)?.Team;
 

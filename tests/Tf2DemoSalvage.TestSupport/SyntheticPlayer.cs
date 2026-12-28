@@ -557,6 +557,9 @@ internal static class SyntheticPlayer
                             UnsignedInt("m_iSpawnCounter", bits: 8),
                             Int("m_nActiveTauntSlot", bits: 8),
                             UnsignedInt("m_iTauntItemDefIndex", bits: 16),
+                            UnsignedInt("m_iKartState", bits: 8),
+                            UnsignedInt("m_iKartHealth", bits: 16),
+                            NoScaleFloat("m_flCurrentTauntMoveSpeed"),
                         ],
                     }
                     : table),
@@ -590,7 +593,7 @@ internal static class SyntheticPlayer
 
             foreach ((string property, int value) in values(tick))
             {
-                sent[property] = PropertyValue.FromInt(value);
+                sent[property] = property.StartsWith("m_fl", StringComparison.Ordinal) ? PropertyValue.FromFloat(value) : PropertyValue.FromInt(value);
             }
 
             List<DecodedEntity> entities =
