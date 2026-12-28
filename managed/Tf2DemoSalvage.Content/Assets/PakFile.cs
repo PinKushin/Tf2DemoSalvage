@@ -134,9 +134,10 @@ public sealed class PakFile
     /// each entry is read from the file when it is asked for (B873 part 2).
     /// </summary>
     /// <param name="mapFile">The map's path.</param>
+    /// <param name="most">The most bytes the map may have.</param>
     /// <returns>The pakfile, which may be empty.</returns>
     /// <exception cref="IOException">The file cannot be read.</exception>
-    /// <exception cref="InvalidDataException">The header or the lump does not fit the file, or the map is past <see cref="FileLimits.Map"/>.</exception>
+    /// <exception cref="InvalidDataException">The header or the lump does not fit the file, or the map is past <paramref name="most"/>.</exception>
     /// <remarks>
     /// **What the engine has before any entity packet**: the client loads the level, and mounts its pakfile at the head of
     /// <c>"GAME"</c> (<see cref="AheadOf"/>), while it signs on — before the first entity update — so every model it sets
@@ -148,12 +149,12 @@ public sealed class PakFile
     /// **A directory that does not fit is <see cref="Rejected"/>, never silent** (B873 review 2): a downloaded map is
     /// untrusted, and an empty listing with no reason reads as a map that packs nothing.
     /// </remarks>
-    public static PakFile ReadDirectory(string mapFile)
+    public static PakFile ReadDirectory(string mapFile, int most = FileLimits.Map)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(mapFile);
 
         using FileStream file = File.OpenRead(mapFile);
-        FileLimits.Check(mapFile, file.Length, FileLimits.Map);
+        FileLimits.Check(mapFile, file.Length, most);
         byte[] headerBytes = ReadAt(file, 0, BspHeader.SizeBytes);
         // Every lump is validated against the file's length there, the pakfile's included.
         BspLump lump = BspHeader.Parse(headerBytes, file.Length).Lump(LumpIndex);
@@ -257,7 +258,8 @@ public sealed class PakFile
 
         for (walked = 0; walked < count; walked++)
         {
-            if (at < 0 || at + 46 > span.Length ||
+            // Subtracted, never added: the zip's own number for its start can be next to the largest int.
+            if (at < 0 || at > span.Length - 46 ||
                 BinaryPrimitives.ReadUInt32LittleEndian(span[at..]) != CentralDirectorySignature)
             {
                 break;
@@ -271,7 +273,7 @@ public sealed class PakFile
             int commentLength = BinaryPrimitives.ReadUInt16LittleEndian(span[(at + 32)..]);
             uint localHeader = BinaryPrimitives.ReadUInt32LittleEndian(span[(at + 42)..]);
 
-            if (at + 46 + nameLength > span.Length)
+            if (nameLength > span.Length - 46 - at)
             {
                 break;
             }

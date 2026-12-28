@@ -391,12 +391,9 @@ public sealed class ViewerPresenterTests
     [Test]
     public void LoadDemo_AMapPastTheLimit_EndsSayingItsSize()
     {
-        using (FileStream map = File.Create(Path.Combine(_folder, "maps", Map + ".bsp")))
-        {
-            map.SetLength(FileLimits.Map + 1L);
-        }
-
+        File.WriteAllBytes(Path.Combine(_folder, "maps", Map + ".bsp"), [0x42, 0x41, 0x44]);
         (ViewerPresenter loader, _, _) = Loader();
+        loader.MostOfAMap = 2;
 
         using (loader)
         {
@@ -404,7 +401,7 @@ public sealed class ViewerPresenterTests
 
             result.Loaded.ShouldBeTrue();
             result.Message.ShouldContain("Map " + Map + " could not be read: ");
-            result.Message.ShouldContain("1,073,741,825 bytes");
+            result.Message.ShouldContain("3 bytes, and no more than 2");
         }
     }
 

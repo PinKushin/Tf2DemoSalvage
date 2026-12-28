@@ -31,6 +31,11 @@ public sealed class VtfTextureTests
         Should.Throw<InvalidDataException>(() => VtfTexture.Decode(new byte[128]));
     }
 
+    /// <remarks>Four bytes for each of 2³⁰ pixels is 2³², which wrapped to no bytes at all (B1046).</remarks>
+    [Test]
+    public void Expand_APictureNoArrayHolds_IsRefused() =>
+        Should.Throw<InvalidDataException>(() => VtfTexture.Expand([], VtfFormat.Dxt1, 32768, 32768));
+
     [Test]
     public void Read_FormatTwenty_IsDxt1WithOneBitAlpha()
     {

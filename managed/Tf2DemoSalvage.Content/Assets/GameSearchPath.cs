@@ -96,8 +96,7 @@ public static class GameSearchPath
                 return [];
             }
 
-            FileLimits.Check(file, new FileInfo(file).Length, FileLimits.Text);
-            text = File.ReadAllText(file, Encoding.UTF8);
+            text = FileLimits.ReadAllText(file);
         }
         catch (Exception failure) when (
             failure is IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException)

@@ -1247,10 +1247,13 @@ public sealed record ViewerSettings
             failure is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
             // Deliberately silent. See the remarks on the type: a settings file that cannot be
-            // read must not stop the viewer opening a demo.
-            return new ViewerSettings();
+            // read must not stop the viewer opening a demo. It is said when a choice is not saved over it.
+            return new ViewerSettings { Unread = failure.Message };
         }
     }
+
+    /// <summary>Why the settings file could not be read, or null: what it holds is not known, so nothing is written over it (B1046).</summary>
+    internal string? Unread { get; init; }
 
     /// <summary>Whether a command is a cheat ConVar (B718).</summary>
     /// <param name="command">The command's name.</param>
@@ -2094,6 +2097,11 @@ public sealed record ViewerSettings
     /// </remarks>
     public string? Save(string? path = null)
     {
+        if (Unread is not null)
+        {
+            return Unread;
+        }
+
         string file = path ?? Path;
 
         try

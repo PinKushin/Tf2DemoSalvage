@@ -31,16 +31,32 @@ public sealed class FileLimitsTests
         Should.Throw<InvalidDataException>(() => FileLimits.ReadAllBytes(file, 2)).Message.ShouldContain("3 bytes");
     }
 
-    /// <summary>An archive in one file has its data behind the tree: past 2 GB of it, where no array reaches, the tree and what is asked for are read.</summary>
+    /// <summary>UTF-8 without a mark, and what a mark says with one, as `File.ReadAllText` has it.</summary>
     [Test]
-    public void Open_AnArchiveLargerThanAnArray_ReadsItsTreeAndItsFiles()
+    public void ReadAllText_WithAMarkAndWithout_IsTheText()
+    {
+        string file = Path.Combine(_folder, "x");
+
+        foreach (Encoding encoding in new Encoding[] { new UTF8Encoding(false), new UTF8Encoding(true), Encoding.Unicode })
+        {
+            File.WriteAllText(file, "a é\n", encoding);
+            FileLimits.ReadAllText(file).ShouldBe("a é\n");
+        }
+    }
+
+    /// <summary>An archive in one file has its data behind the tree, which can be past what an array holds: the tree and what is asked for are read, and no more.</summary>
+    [Test]
+    public void Open_AnArchiveWithItsDataInIt_ReadsItsTreeAndItsFilesAlone()
     {
         const int InTheDirectoryFile = 0x7FFF;
         string path = Path.Combine(_folder, "big.vpk");
         byte[] tree = VpkFixture.Build(new VpkFile("vtf", "materials", "one", InTheDirectoryFile, 1u, 4u, []));
-        Sized(path, [.. tree, 9, 5, 6, 7, 8], 2_200_000_000);
+        Sized(path, [.. tree, 9, 5, 6, 7, 8], 16_000_000);
+        long before = GC.GetAllocatedBytesForCurrentThread();
 
         VpkArchive.Open(path).ReadFile("materials/one.vtf").ShouldBe([5, 6, 7, 8]);
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(1_000_000);
     }
 
     [TestCase(FileLimits.ArchiveTree, false)]
@@ -50,13 +66,17 @@ public sealed class FileLimitsTests
         string path = Path.Combine(_folder, "tree.vpk");
         byte[] vpk = VpkFixture.Build();
         BitConverter.GetBytes(treeBytes).CopyTo(vpk, 8);
-        Sized(path, vpk, 28L + treeBytes);
 
         if (refused)
         {
-            Should.Throw<InvalidDataException>(() => VpkArchive.Open(path)).Message.ShouldContain("no more than");
+            File.WriteAllBytes(path, vpk);
+            string said = Should.Throw<InvalidDataException>(() => VpkArchive.Open(path)).Message;
+            said.ShouldContain("no more than");
+            said.ShouldContain("the list of files in", Case.Sensitive, "the size is the list's, and the file has its own");
             return;
         }
+
+        Sized(path, vpk, 28L + treeBytes);
 
         VpkArchive.Open(path).Count.ShouldBe(0, "the control: a tree of the limit's size, empty");
     }
@@ -99,7 +119,8 @@ public sealed class FileLimitsTests
 
         archive.ReadHead("packed.txt", 2, out long length).ShouldBe([3, 4], "the control: its head");
         length.ShouldBe(TooLong);
-        Should.Throw<InvalidDataException>(() => archive.ReadFile("packed.txt")).Message.ShouldContain("no more than");
+        Should.Throw<InvalidDataException>(() => archive.ReadHead("packed.txt", int.MaxValue, out length)).Message.ShouldContain("no more than");
+        length.ShouldBe(0, "nothing of it was read");
     }
 
     /// <summary>Its pakfile is listed before a map is read, and an LZMA one is read whole for that.</summary>
@@ -107,9 +128,9 @@ public sealed class FileLimitsTests
     public void ReadDirectory_AMapPastTheLimit_IsRefused()
     {
         string map = Path.Combine(_folder, "big.bsp");
-        Sized(map, [], FileLimits.Map + 1L);
+        File.WriteAllBytes(map, [1, 2, 3]);
 
-        Should.Throw<InvalidDataException>(() => PakFile.ReadDirectory(map)).Message.ShouldContain("no more than");
+        Should.Throw<InvalidDataException>(() => PakFile.ReadDirectory(map, most: 2)).Message.ShouldContain("no more than");
     }
 
     [Test]

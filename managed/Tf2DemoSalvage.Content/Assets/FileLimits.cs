@@ -28,11 +28,28 @@ public static class FileLimits
     /// <returns>Its bytes.</returns>
     /// <exception cref="IOException">It cannot be read.</exception>
     /// <exception cref="InvalidDataException">It is past the limit; nothing of it was read.</exception>
+    /// <remarks>The length is the open file's: a link's own is not its target's, and a file can grow between two looks.</remarks>
     public static byte[] ReadAllBytes(string path, int most)
     {
-        Check(path, new FileInfo(path).Length, most);
+        using FileStream file = File.OpenRead(path);
+        Check(path, file.Length, most);
 
-        return File.ReadAllBytes(path);
+        byte[] bytes = new byte[file.Length];
+        file.ReadExactly(bytes);
+
+        return bytes;
+    }
+
+    /// <summary>Reads a text file whole, up to <see cref="Text"/>: UTF-8 unless its first bytes say otherwise.</summary>
+    /// <param name="path">The file.</param>
+    /// <returns>Its text.</returns>
+    /// <exception cref="IOException">It cannot be read.</exception>
+    /// <exception cref="InvalidDataException">It is past the limit; nothing of it was read.</exception>
+    public static string ReadAllText(string path)
+    {
+        using StreamReader reader = new(new MemoryStream(ReadAllBytes(path, Text)));
+
+        return reader.ReadToEnd();
     }
 
     /// <summary>Refuses a length past a limit.</summary>

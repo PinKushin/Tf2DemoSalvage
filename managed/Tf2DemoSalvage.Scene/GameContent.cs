@@ -516,8 +516,7 @@ public sealed class GameContent
             {
                 if (File.Exists(path))
                 {
-                    FileLimits.Check(path, new FileInfo(path).Length, FileLimits.Text);
-                    read.Add(File.ReadAllText(path));
+                    read.Add(FileLimits.ReadAllText(path));
                 }
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException)

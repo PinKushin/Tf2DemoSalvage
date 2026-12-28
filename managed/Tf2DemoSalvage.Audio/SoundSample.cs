@@ -301,8 +301,9 @@ public static class SoundSampleReader
             // Length is in samples across all channels when known; when it is not, decode until the
             // stream stops giving. A VBR file without a Xing header reports no length, and refusing
             // those would lose real sounds.
+            // The file's own number, so it is held to 64 MB of room, some three minutes of stereo; what is longer grows.
             long declared = mpeg.Length;
-            int capacity = declared is > 0 and < int.MaxValue ? (int)declared : 1 << 16;
+            int capacity = declared > 0 ? (int)Math.Min(declared, 1 << 24) : 1 << 16;
 
             float[] buffer = new float[capacity];
             int filled = 0;
@@ -334,10 +335,10 @@ public static class SoundSampleReader
         }
         catch (Exception failure) when (
             failure is IOException or InvalidDataException or FormatException
-                    or ArgumentException or IndexOutOfRangeException)
+                    or ArgumentException or IndexOutOfRangeException or OutOfMemoryException)
         {
             // NLayer is a port of a Java decoder and does not promise a single exception type for
-            // malformed input. Caught narrowly rather than broadly, and reported rather than
+            // malformed input, and a sound of hours has no room (B1046). Caught narrowly rather than broadly, and reported rather than
             // swallowed, so a bad file costs its own sound.
             return SoundSampleResult.Refused($"mp3 decode failed: {failure.GetType().Name}");
         }

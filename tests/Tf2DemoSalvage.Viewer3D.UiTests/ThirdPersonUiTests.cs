@@ -57,6 +57,7 @@ public sealed class ThirdPersonUiTests
     /// A key pressed the moment full screen is left reaches the window, turn after turn (B1082): F11, Escape, then the camera's key as soon as
     /// the window is back at its size. Two of the beta.75 runs lost such a key.
     /// </summary>
+    /// <remarks>It never failed without the change to `SetFullScreen` either, in forty turns: it watches for the loss and proves nothing about its cause.</remarks>
     [Test]
     public void SwitchCameraMode_PressedAsFullScreenEnds_IsHeardEveryTurn()
     {

@@ -477,6 +477,33 @@ public sealed class SettingsPresenterTests
         settings.MasterGain(focused: true).ShouldBe(0.4f, 1e-6f);
     }
 
+    /// <summary>A settings file that was not read, too large or held by another program, is not written over with the defaults (B1046).</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void SetVolume_WhenTheFileCouldNotBeRead_IsForThisSessionAndTheFileKeepsItsOwn(bool tooLarge)
+    {
+        File.WriteAllText(File_, "dsp_room 14\n");
+        ViewerSettings.Load(File_).RoomEffectRoom.ShouldBe(14, "the control");
+        ViewerSettings unread;
+
+        using (FileStream held = new(File_, FileMode.Open, FileAccess.ReadWrite, tooLarge ? FileShare.ReadWrite : FileShare.None))
+        {
+            if (tooLarge)
+            {
+                held.SetLength(Content.Assets.FileLimits.Text + 1L);
+            }
+
+            unread = ViewerSettings.Load(File_);
+        }
+
+        (SettingsPresenter settings, _) = Owner(unread);
+
+        settings.SetVolume("30").ShouldNotBeNull().ShouldStartWith(ViewerSettings.SavedForThisSessionOnly(string.Empty));
+
+        settings.MasterGain(focused: true).ShouldBe(0.3f, 1e-6f);
+        File.ReadAllText(File_).ShouldStartWith("dsp_room 14\n");
+    }
+
     [Test]
     public void SetVolume_FromTheMenu_ReachesTheMixAndIsSavedAndChecked()
     {

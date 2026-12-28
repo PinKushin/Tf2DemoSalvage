@@ -168,7 +168,7 @@ public sealed class VpkArchive
         }
 
         uint tree = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(8));
-        FileLimits.Check(path, tree, FileLimits.ArchiveTree);
+        FileLimits.Check("the list of files in " + path, tree, FileLimits.ArchiveTree);
 
         byte[] directory = new byte[(int)Math.Min(file.Length, HeaderBytesV2 + tree)];
         file.Position = 0;
@@ -217,10 +217,9 @@ public sealed class VpkArchive
             return null;
         }
 
-        length = entry.Size;
-
         int wanted = (int)Math.Min(entry.Size, most);
         FileLimits.Check(path, wanted, FileLimits.GameFile);
+        length = entry.Size;
         byte[] bytes = into?.Invoke(wanted) ?? new byte[wanted];
         int preloaded = Math.Min(entry.Preload.Length, wanted);
         entry.Preload.Span[..preloaded].CopyTo(bytes);

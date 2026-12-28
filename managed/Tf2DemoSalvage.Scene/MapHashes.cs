@@ -21,6 +21,9 @@ public sealed class MapHashes(string folder)
     private readonly ConcurrentDictionary<string, (uint Crc, byte[] Md5)> _known = new(StringComparer.Ordinal);
     private bool _read;
 
+    /// <summary>The most bytes a map may have and be read.</summary>
+    internal int Most { get; init; } = FileLimits.Map;
+
     /// <summary>Whether a map on disk is a different version from the one the demo recorded, or cannot be read to say.</summary>
     /// <param name="path">The map's file.</param>
     /// <param name="checksum">What the demo recorded, or null when it says nothing.</param>
@@ -69,7 +72,7 @@ public sealed class MapHashes(string folder)
             return known;
         }
 
-        (uint Crc, byte[] Md5) hashed = BspMapChecksum.OfMap(FileLimits.ReadAllBytes(path, FileLimits.Map));
+        (uint Crc, byte[] Md5) hashed = BspMapChecksum.OfMap(FileLimits.ReadAllBytes(path, Most));
         _known[key] = hashed;
 
         try

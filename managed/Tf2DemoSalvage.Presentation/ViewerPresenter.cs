@@ -886,6 +886,9 @@ public sealed partial class ViewerPresenter : IDisposable
     // render loop. `MapProvider.PrepareAsync`, awaited inside `LoadDemoAsync`, replaces it. The D162 history it
     // carried — the recorded version is wanted, from the first source that has it — is in `docs/DECISIONS.md`.
 
+    /// <summary>The most bytes a map may have and be read (B1046).</summary>
+    internal int MostOfAMap { get; set; } = FileLimits.Map;
+
     /// <summary>Reads a map file into the viewport's geometry.</summary>
     private bool ReadMap(
         string mapName, string path, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
@@ -897,7 +900,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         try
         {
-            byte[] bytes = FileLimits.ReadAllBytes(path, FileLimits.Map);
+            byte[] bytes = FileLimits.ReadAllBytes(path, MostOfAMap);
 
             _mapLog.LogInformation(
                 "{Message}",

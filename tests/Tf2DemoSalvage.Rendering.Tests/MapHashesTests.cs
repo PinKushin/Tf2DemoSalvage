@@ -74,14 +74,9 @@ public sealed class MapHashesTests
         string path = Path.Combine(_folder, "cp_x.bsp");
         byte[] map = MapDownloaderTests.FakeBsp(4096, seed: 1);
         File.WriteAllBytes(path, map);
-        new MapHashes(_folder).IsAnotherVersion(path, Md5(map)).ShouldBeFalse("the control");
 
-        using (FileStream file = File.OpenWrite(path))
-        {
-            file.SetLength(Content.Assets.FileLimits.Map + 1L);
-        }
-
-        new MapHashes(_folder).IsAnotherVersion(path, Md5(map)).ShouldBeTrue();
+        new MapHashes(_folder) { Most = map.Length - 1 }.IsAnotherVersion(path, Md5(map)).ShouldBeTrue();
+        new MapHashes(_folder) { Most = map.Length }.IsAnotherVersion(path, Md5(map)).ShouldBeFalse("the control");
     }
 
     private static byte[] Md5(byte[] map) => BspMapChecksum.OfMap(map).Md5;
