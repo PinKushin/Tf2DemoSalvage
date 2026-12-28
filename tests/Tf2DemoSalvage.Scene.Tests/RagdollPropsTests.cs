@@ -66,6 +66,16 @@ public sealed class RagdollPropsTests
         scene.Select(prop => prop.CorpseInvisibility).ShouldBe([0.3f, 1f, 0f], tolerance: 1e-5f);
     }
 
+    /// <summary>One that died alight has burned since its death, and one that did not never does (`c_tf_player.cpp:928-930`, B1092).</summary>
+    [TestCase(true, 0.3f)]
+    [TestCase(false, null)]
+    public void Fill_ACorpse_HasBurnedSinceItsDeathIfItDiedAlight(bool burning, float? since)
+    {
+        List<SceneProp> scene = [];
+        RagdollProps.Fill([Corpse(SceneTeams.Red) with { Burning = burning }], tick: 120d, Classes, scene, intervalPerTick: 0.015f);
+        (scene.ShouldHaveSingleItem().CorpseBurningFor ?? -1f).ShouldBe(since ?? -1f, 1e-5f);
+    }
+
     /// <remarks>
     /// **Both sides of the window, because one is satisfied by any lower bound.** A corpse drawn
     /// from tick zero would pass a test that only checked it was gone afterwards, and the visible

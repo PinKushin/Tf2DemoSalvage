@@ -355,6 +355,9 @@ public static class RagdollProps
             CorpseInvisibility: PlayerInvisibility.Ragdoll(
                 corpse.Cloaked, (float)(age * intervalPerTick)),
 
+            // `if ( m_bBurning ) m_flBurnEffectStartTime = gpGlobals->curtime`, as `CreateTFRagdoll` makes it (`c_tf_player.cpp:928-930`, B1092).
+            CorpseBurningFor: corpse.Burning ? (float)(curAge * intervalPerTick) : null,
+
             // **The dead player's face** (B513, `C_TFRagdoll::SetupWeights`).
             FaceOf: corpse.PlayerIndex));
 

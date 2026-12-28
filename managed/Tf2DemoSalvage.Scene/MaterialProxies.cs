@@ -683,8 +683,7 @@ public static class MaterialProxies
     ///
     /// **The team is the one the viewer sees, not the one the player is on**, and the engine is
     /// explicit: a disguised spy is tinted for the DISGUISE team unless the viewer is on the spy's
-    /// own team or is the spy. That distinction is not made here yet — see B336 — because it needs
-    /// the viewing player, and this layer is handed one entity.
+    /// own team or is the spy. The caller makes that distinction (`MomentScene.UrineTintOf`, B1092).
     /// </remarks>
     public static (float Red, float Green, float Blue) YellowLevel(bool urine, bool isBlue)
     {

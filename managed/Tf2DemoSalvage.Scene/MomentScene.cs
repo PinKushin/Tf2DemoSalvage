@@ -690,17 +690,11 @@ public sealed class MomentScene : IGameSystemPerFrame
             prop, TeamOf(prop.OwnedBy ?? prop.AttachedTo, players) ?? prop.ItemTeam);
         _models.WeaponSkin = prop => Weapons.WeaponSkinFor(prop, fullSize: prop.FirstPerson && localHands);
 
-        // **How alight the wearer is, asked the same way and for the same reason** (B336).
-        // `CProxyBurnLevel` reads the entity it is bound to — a player, or a `C_TFRagdoll` through
-        // `GetBurnStartTime()` — and writes `$detailblendfactor`, which 6,715 of the 6,718 shipped
-        // materials running it name as their result. So the fire overlay a player already carries
-        // in `$detail` is blended by this and by nothing else.
-        //
-        // **A worn item burns with its wearer**, which is why this resolves through the same
-        // owner-or-wearer chain the paint does rather than asking the prop: a hat has no condition
-        // of its own and the engine binds the proxy against the entity being drawn, whose material
-        // came from the player.
-        _models.BurnLevel = prop => BurnLevelOf(prop.OwnedBy ?? prop.AttachedTo, players);
+        // **How alight the body is** (B336, B1092). `CProxyBurnLevel` asks the entity drawn and no owner of it
+        // (`c_tf_player.cpp:1848-1865`): a player, or a `C_TFRagdoll` through `GetBurnStartTime()`. A hat, a weapon or a view
+        // model stays 0. It writes `$detailblendfactor`, which 6,715 of the 6,718 shipped materials running it name as their
+        // result, so the fire overlay a player already carries in `$detail` is blended by this and by nothing else.
+        _models.BurnLevel = prop => BurnLevelOf(prop, players);
 
         // **Every scene and voice line in the recording, for the faces** (B513).
         _models.Faces = Appearance.Faces;
@@ -736,10 +730,10 @@ public sealed class MomentScene : IGameSystemPerFrame
             }
         }
 
-        // **And the jarate tint, resolved the same way** (B336). `CProxyUrineLevel` takes the
-        // player from the entity OR from its owner — `pEntity->GetOwnerEntity()->IsPlayer()`
-        // (`c_tf_player.cpp:1935`) — which is the same chain, written out in the engine.
-        _models.UrineTint = prop => UrineTintOf(prop.OwnedBy ?? prop.AttachedTo, players);
+        // **And the jarate tint** (B336, B1092). `CProxyUrineLevel` does ask the owner: the player is the entity drawn, or
+        // `pEntity->GetOwnerEntity()` (`c_tf_player.cpp:1931-1938`).
+        int? watching = info.Recorder;
+        _models.UrineTint = prop => UrineTintOf(prop.OwnedBy ?? prop.AttachedTo ?? prop.EntityIndex, players, watching);
 
         // **The crit, hype and buff tint** (B903). `CProxyModelGlowColor` binds only through `IHasOwner` — a TF weapon, a
         // view model or their attachment models (`tf_weaponbase.h:266`, `baseviewmodel_shared.h:31`, `econ_entity.h:229`) —
@@ -1863,35 +1857,20 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// Null for an entity no player occupies, which is the honest answer for a dropped weapon and
     /// leaves the caller to decide rather than guessing a side.
     /// </remarks>
-    /// <summary>How alight the player in an entity slot is, 0 to 1 (B336).</summary>
-    /// <param name="entity">The slot, or null for a prop nobody owns.</param>
+    /// <summary>How alight a player's body or a corpse is, 0 to 1 (B336, B1092).</summary>
+    /// <param name="prop">What is drawn.</param>
     /// <param name="players">This moment's players.</param>
     /// <returns><c>CProxyBurnLevel</c>'s value, and zero where nothing is burning.</returns>
     /// <remarks>
     /// **Zero is the engine's own resting value**, not a fallback: `CProxyBurnLevel` starts
-    /// `flResult` at 0 and leaves it there unless a burn start time is set. So an unowned prop, a
+    /// `flResult` at 0 and leaves it there unless a burn start time is set. So anything but a body, a
     /// player who is not alight, and a demo too old to carry the condition all answer the same
     /// thing the engine answers.
     /// </remarks>
-    private static float BurnLevelOf(int? entity, IReadOnlyList<ScenePlayer> players)
+    private static float BurnLevelOf(SceneProp prop, IReadOnlyList<ScenePlayer> players)
     {
-        if (entity is null)
-        {
-            return 0f;
-        }
-
-        // Indexed: `players` is interface-typed, and a `foreach` boxed its enumerator per prop per frame (B599).
-        for (int playerAt = 0; playerAt < players.Count; playerAt++)
-        {
-            ScenePlayer player = players[playerAt];
-
-            if (player.EntityIndex == entity)
-            {
-                return player.BurningFor is { } since ? MaterialProxies.BurnLevel(since) : 0f;
-            }
-        }
-
-        return 0f;
+        // No other thing has a player's index: what he wears and holds, the view model and the corpses have their own.
+        return (prop.CorpseBurningFor ?? PlayerOf(prop.EntityIndex, players)?.BurningFor) is { } since ? MaterialProxies.BurnLevel(since) : 0f;
     }
 
     /// <summary>Each prop's `ValidateModelIndex` with the drawn frame's flags (B873 review 6, item 2), in place.</summary>
@@ -2091,24 +2070,23 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>
     /// <param name="players">This moment's players.</param>
+    /// <param name="recorder">The local player, or null for a SourceTV recording.</param>
     /// <returns><c>CProxyUrineLevel</c>'s value, white where nobody is jarate'd.</returns>
     /// <remarks>
-    /// **The team is the one the VIEWER sees, and this uses the player's own** — a divergence, and
-    /// it is stated rather than hidden. The engine tints for the DISGUISE team when a disguised spy
-    /// is seen by the other side (`c_tf_player.cpp:1946-1953`); reproducing that needs the same
-    /// enemy-of-the-recorder test `Disguise` already applies, and it is not wired here yet. It
-    /// changes the tint only for a jarate'd disguised spy, which needs both conditions at once.
-    ///
-    /// **No demo checked contains `TF_COND_URINE` at all**, so this has never been exercised on
-    /// real data — see B336. White for everyone is exactly what an unimplemented proxy produced, so
-    /// nothing regresses either way.
+    /// The team is the one the VIEWER sees: a disguised spy's disguise, to the other side (`c_tf_player.cpp:1946-1953`), and RED's color for
+    /// RED alone.
     /// </remarks>
     private static (float Red, float Green, float Blue) UrineTintOf(
-        int? entity, IReadOnlyList<ScenePlayer> players)
+        int? entity, IReadOnlyList<ScenePlayer> players, int? recorder)
     {
-        return PlayerOf(entity, players) is { } player
-            ? MaterialProxies.YellowLevel(player.Conditions.Has(PlayerConditions.Urine), isBlue: player.Team == SceneTeams.Blu)
-            : (1f, 1f, 1f);
+        if (PlayerOf(entity, players) is not { } player || !player.Conditions.Has(PlayerConditions.Urine))
+        {
+            return (1f, 1f, 1f);
+        }
+
+        // `!IsLocalPlayer() && iVisibleTeam != GetLocalPlayerTeam()`: a SourceTV watcher is on no team, so he is shown the disguise.
+        bool fooled = player.Conditions.Has(PlayerConditions.Disguised) && player.EntityIndex != recorder && player.Team != TeamOf(recorder, players);
+        return MaterialProxies.YellowLevel(urine: true, isBlue: (fooled ? player.DisguiseTeam : player.Team) != SceneTeams.Red);
     }
 
     /// <summary>The player in an entity slot among this moment's players, or null.</summary>
