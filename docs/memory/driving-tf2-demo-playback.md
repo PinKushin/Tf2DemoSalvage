@@ -79,6 +79,8 @@ Measured 2026-10-11 (B378 pause-glow):
 
 **Every TF2 picture for a comparison: launch with `extraArguments: -vulkan`** (the lead's order, 2026-12-27). On Direct3D 9 this PC's NVIDIA driver adds ambient occlusion,
 4 to 23% darker by every crease (B514, [[a-d3d9-reference-can-carry-a-driver-halo]]). The owner's driver setting stays as it is.
+**Except far textures and cut-outs (fence, leaves, detail layer): those on Direct3D 9.** Vulkan samples them coarser: 130 wire pixels of a far fence where Direct3D 9 has 399 and ours 387.
+A difference there: take both renderers before believing either.
 
 - `mat_debug_autoexposure 1` prints the exposure on screen: range, target, `Actual`. Nothing printed = HDR off on that map.
 - `mat_hdr_level` takes a map load; read back inside a map it still shows the old value, `config.cfg` after quitting shows the new one.

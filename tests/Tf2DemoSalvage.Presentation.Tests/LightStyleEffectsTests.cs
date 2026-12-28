@@ -105,8 +105,8 @@ public sealed class LightStyleEffectsTests
         device.Lightmaps.ShouldHaveSingleItem().Regions.ShouldHaveSingleItem().X.ShouldBe(XOf(map, 1));
     }
 
-    /// <summary>Where a face's lightmap begins in the atlas, in texels.</summary>
-    private static int XOf(Map map, int face) => (int)(map.Atlas.Rectangles[face].U * map.Atlas.Width);
+    /// <summary>Where a face's lightmap begins in the atlas, in texels, with the border around it (B1084).</summary>
+    private static int XOf(Map map, int face) => (int)(map.Atlas.Rectangles[face].U * map.Atlas.Width) - 1;
 
     [Test]
     public void StepOver_AStyleThatStepsToItsNextLetter_RebuildsOnlyTheFacesItLights()

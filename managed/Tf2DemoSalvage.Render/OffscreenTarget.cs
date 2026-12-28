@@ -183,6 +183,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// after the draw.
     /// </param>
     /// <param name="bicubicLightmap">`r_lightmap_bicubic` for this draw (B679); every draw sets it, so none inherits it.</param>
+    /// <param name="filterLightmaps">`mat_filterlightmaps` for this draw (B1084); as above.</param>
     /// <param name="specular">Valve's <c>mat_specular</c> for this draw (B720 part 5 review).</param>
     /// <param name="shotDecals">
     /// The game's decals for this draw, as <c>Device3D</c> uploads them, or none (B803). Every draw sets them, null to none,
@@ -219,7 +220,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         bool bicubicLightmap = false,
         bool specular = true,
         (IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<WorldBatch> Batches)? shotDecals = null,
-        IReadOnlyList<WorldBatch>? entityDecals = null)
+        IReadOnlyList<WorldBatch>? entityDecals = null,
+        bool filterLightmaps = true)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(batches);
@@ -228,6 +230,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
         WorldRenderer world = EnsureWorld();
         world.BicubicLightmap = bicubicLightmap;
+        world.FilterLightmaps = filterLightmaps;
 
         // The constant buffer takes the scale at SetCamera; restored after, so a later draw never inherits it.
         float before = world.LinearLightScale;

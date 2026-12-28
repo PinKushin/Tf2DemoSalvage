@@ -37455,7 +37455,7 @@ run-to-run swing.
 
 **Owner-visible:** taunting and talking players' faces now move — a laughing soldier opens his mouth.
 
-## B514 — outdoors the frame is 25-35% darker than TF2; indoors it matches — OPEN, gated parts merge (D278) 2026-10-09: level geometry with HDR off FIXED 2026-12-27; with HDR on it matches in the two places looked at; a chain-link fence is left
+## B514 — outdoors the frame is 25-35% darker than TF2; indoors it matches — OPEN, gated parts merge (D278) 2026-10-09: level geometry with HDR off FIXED 2026-12-27; with HDR on it matches in the two places looked at; far grass is B800
 
 **2026-12-27 (`fix/b514-brightness`): with HDR off every lightmapped surface was drawn as with HDR on, a third too dark.** The watcher's TF2 has `mat_hdr_level 0` and the viewer takes it from the same config, so this is
 the picture he sees on both sides. It is not the exposure: with HDR off neither side has one.
@@ -37488,9 +37488,15 @@ Linear light of ours over TF2's, the median tile of a 16 by 9 grid without its t
 *Tested*: `LdrLightmapConformanceTests`, `LightmapAtlasStylesTests`, `HdrLumpChoiceConformanceTests`. Two maps are no census.
 
 **A wrong turn of a few hours, kept**: against TF2 on Direct3D 9 the containers, the dome and the trees outdoors were 4 to 23 percent too bright, and the supply room's pipes 11. That is this PC's NVIDIA driver, which adds ambient occlusion to TF2 (its setting read, 1); with
-`-vulkan` they are gone outdoors. The pipes were not looked at again.
+`-vulkan` they are gone, outdoors and at the pipes: the room at tick 1000 of `b945swing.dem` is 100.0 percent of TF2's light by the median of its tiles, and every tile over the pipes that the weapon does not cover within 4.
 
-*Left*: outdoors three tiles where a wall is seen through a chain-link fence are 18 to 33 percent darker than TF2's, HDR on or off. *Not known*: why; how a fence's alpha is tested far away is the first suspect.
+**And one of an hour, with the other renderer, kept**: against TF2 on Vulkan a wall behind a chain-link fence outdoors was 18 to 33 percent too dark, and beta.75's notes said so. It is not. *Measured*, which pixels are wire, in a box of 1,050 at 985,295: TF2 on Direct3D 9 399, ours 387, 375 of them
+the same ones; TF2 on Vulkan 130. **TF2 on Vulkan samples a far texture coarser than TF2 on Direct3D 9 does, and ours is the Direct3D 9 one's.** So light is compared on Vulkan and a far or cut-out texture on Direct3D 9; B680 was measured on Vulkan and is probably this. *Not known*: why it is coarser.
+
+**Cut-out materials that name no reference are cut at 0.7** (`fix/b514-models`, *read in disassembly*, `WorldRenderer.AlphaCutoff`): it was 0.5, a guess. 250 of the 281 materials with `$alphatest` in `tf2_misc_dir.vpk` name none, counted by folder and name: 112 worn by players or from the workshop, 63 plants, the rest props, effects and the HUD; the chain link names 0.25. *Tested*:
+`AlphaTestReferenceRenderTests`. *Measured beside TF2* on Direct3D 9, HDR off, the pine of `cp_process_f12` from 518 -1430 640 0 -45, in the box 640,80 to 790,380 over its right edge: 389 of 45,000 pixels more than 24 levels off with 0.5, 375 of them too dark, and 8 with 0.7.
+
+*Left*: far grass and flowers outdoors, which are B800.
 
 *Measured by the golden comparison (B161, findings 76), f12, HDR on both sides.* Mean world colour TF2 → ours: indoor
 45000 102 96 85 → 106 102 93 and 75000 88 89 82 → 85 84 78 (agree); outdoor 60000 109 104 104 → 73 69 73, 91000
@@ -51506,6 +51512,35 @@ and the viewer's last twenty lines.
 `DrawEconParticles_AHeadOriginUnusualOnAMatch_StandsOnItsHeadBone` fails on its own control, "the hat is drawn, so set up", for entity 578 of `serveme-627619-stv-2026-08-07` (local) at tick 661. It fails at beta.75's `d615ad2f7` as well; the gate leaves
 local demos out, so nobody saw it. *Seen*: beta.75's released viewer draws that hat with its effect on the scout's head at that tick (`TF2VIEW_CAMERA="-3745 508 -38 8 287"`). So the test puts the scene together otherwise than the viewer does.
 *Not known*: which part it leaves out, and since when. *To do*: build it by the viewer's own composition, as `OwnShotsRig` does for the probes; until then nothing holds that an unusual stands on the head bone in a real match.
+
+## B1084 — the edges of baked shadows are angular: TF2 has `r_lightmap_bicubic` on, ours off (2026-12-27) — FIXED (branch `fix/b1084-smooth-lightmaps`)
+
+*Seen* beside B514's leaves, on `cp_process_f12` from 518 -1430 640 0 -45: a shadow's edge on the ground is soft in TF2 and has corners in ours.
+
+**Why it is on in TF2, though no config says so.** The ConVar's own default is 0. The client sets it to 1 on a first start where the card has DirectX 9.5 or later (*read*, `cdll_client_int.cpp:1187-1195`), and TF2 keeps it with 17 more video settings in the
+registry, `HKCU\Software\Valve\Source\tf\Settings` (*read in disassembly*, `engine.dll` of 2026-12-23, `0x1800f9fe0` reads them before any config, the names at `0x1804726b0`; on this PC it is 1). B679 ported the filter and took the 0 for TF2's. The registry
+is not read here: by D264 a value of TF2's menus ranks below the viewer's own, so what counts is our default, which is 1 now. A config's own value wins.
+
+**The filter needs a border.** It reads one texel past a lightmap's outermost luxel. TF2 writes every lightmap from -1 to its size with the source clamped, so its own edge lies around it, and puts a bump-lit face's four sets a width plus two apart (*read in
+disassembly*, `materialsystem.dll` of 2026-12-16, `0x1800290f0`, `0x180026130`, `0x180024420`). Ours had an empty texel between faces and nothing between the sets: *seen* with the filter on, a wall took its neighbour's light at the edge. `LightmapAtlas` packs as
+TF2 does now, and a face lit again (a switched lamp, a rocket's light) renews its border. *Tested*: `PackAll_ABumpedFaceBesideAnother_EverySetHasABorderOfItsOwnEdge`, `Rebuild_AnUnlayeredFaceWithADynamicLight_LightsItsBorderToo`,
+`Recompose_AStyleThatChanged_RewritesTheFacesTexelsAndReportsItsRectangle`, `Load_NoFile_LeavesPostProcessingAndHudAtTheEngineDefaults`.
+
+*Measured* against TF2 on Direct3D 9, HDR off, mean difference in levels: the ground there (0,420 to 1280,650) 1.48 without the filter, 0.26 with it, 0.21 with the border too; the wall at the right (1120,80 to 1280,370) 1.43, 1.60 and 0.96. The goldens of
+`cp_granary`, TF2's own pictures, stay inside their limit. It costs the world's pass 0.02 ms of the graphics card and the frame nothing that can be told from the spread (docs/measurements/2026-12-27-b1084-smooth-lightmaps.md).
+
+**One mip** (the review's find). A lightmap page of TF2's has one, both its filters are linear and there is no anisotropy (*read in disassembly*, `materialsystem.dll` `0x180023ee0`: `CreateTexture` with one level, `TexMinFilter( 1 )`, `TexMagFilter( 1 )`); `mat_filterlightmaps 0` makes both nearest
+(`0x180027e40`). Ours had a whole chain and 16 times anisotropy, and one texel of border holds at the top level alone: *seen* in our own pictures of `cp_process_f12` from -526 -422 530 0 15, a bright line along a far ground edge, gone with one mip. `LightmapFilterRenderTests` holds it. From the same place TF2 has no such line either.
+And the whole chain was made again at every style or rocket's light; in a fight that saves nothing that can be told from the spread.
+
+**A map too bright for one texture.** *By arithmetic* over the 244 installed maps, `pl_redwood` packs to 23,801 at 2048 across (22,489 before the border), and Direct3D 11 makes none past 16,384; the next are `koth_toxic` 15,949 and `pl_embargo` 14,948. The page is made wider then. *Not tried*: the map itself, before or after.
+
+**Beside TF2 on Vulkan** (*measured*, three views; the numbers are in the measurement's file): the ground of the first view is 0.14 levels from TF2 with the filter and 1.54 without, a far wall 0.35 and 1.17, and with one mip every box is within 0.01 of the chain's or nearer. A fight of
+15 seconds with rockets cannot be told from the build before the one mip by its frames (the spread of one build's two runs is 8 percent), and packing `cp_process_f12`'s page takes the same 0.13 s. The memory of a widened page is not measured: by arithmetic `pl_redwood`'s is 195 MB a copy. `DrawWorld_AFaceBesideABrighterOneWithTheFilterOn_IsEvenToItsEdge` and `DrawWorld_AnUnlitFaceWithTheFilterOn_IsAsBrightAsWithItOff` were seen red
+without the border and with one white texel, and `DrawWorld_AFarFaceBesideABrighterOne_IsEvenToItsEdge` with the mips and the sampler that reads them back, both at once: either alone hides the other's loss.
+
+*Not the engine's*: only `LightmappedGeneric` and `WorldVertexTransition` have the filter (`BICUBIC_LIGHTMAP` is a combo of `lightmappedgeneric_ps2x.fxc` alone), and ours filters every lightmapped surface. *Counted* over the two archives with materials that TF2 mounts, the shipped ones it
+would leave alone: `LightmappedReflective`, two floor tiles of TF2's (`tile/floor_tile_001a_reflect`, `_006a_reflect`) and three panes of HL2's (`glass/reflectiveglass001` to `003`); `LightmappedTwoTexture` one, `ShatteredGlass` one and `DecalBaseTimesLightmapAlphaBlendSelfIllum` three, HL2's.
 
 ## B1082 — a key pressed just after full screen is left can be lost (2026-12-27) — OPEN
 

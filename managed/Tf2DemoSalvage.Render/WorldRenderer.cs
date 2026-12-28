@@ -65,17 +65,20 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// </remarks>
     private const int MaxBones = 128;
 
-    /// <summary>The cutoff an alpha-tested material gets when it names none.</summary>
+    /// <summary>The reference an alpha-tested material gets when it names none.</summary>
     /// <remarks>
-    /// **Half, and it is the API's default rather than a choice made here.** Valve calls
-    /// <c>AlphaFunc</c> only when <c>$alphatestreference</c> is above zero
-    /// (<c>BaseVSShader.cpp:927</c>), so a material that states nothing keeps whatever the shader
-    /// API was already set to. That value is not in <c>source-sdk-2013</c> — the shader API is
-    /// closed — so this one number is INTERPOLATED where the rest of the alpha-test behaviour is
-    /// read from published source, and it is the historical Direct3D default that Source's own
-    /// documentation and every reimplementation agree on.
+    /// *Read in disassembly*, <c>shaderapidx9.dll</c> of 2026-12-16: <c>SetDefaultState</c> calls <c>AlphaFunc( SHADER_ALPHAFUNC_GEQUAL, 0.7 )</c>
+    /// (<c>0x18002e856</c>), and a shader calls it again only for a <c>$alphatestreference</c> above zero (<c>lightmappedgeneric_dx9_helper.cpp:412</c>,
+    /// <c>vertexlitgeneric_dx9_helper.cpp:508</c>). It was 0.5 here, a guess. 250 of TF2's 281 materials with <c>$alphatest</c> name none: 112 are worn by
+    /// players or are workshop items, 63 are plants.
     /// </remarks>
-    private const float DefaultAlphaTestReference = 0.5f;
+    private const float DefaultAlphaTestReference = 0.7f;
+
+    /// <summary>Where the shader clips: <c>AlphaFunc</c> keeps <c>(int)( reference * 255 )</c> (<c>0x18002c8fd</c>), and GEQUAL compares an eight-bit alpha with it.</summary>
+    /// <param name="stated">The material's <c>$alphatestreference</c>, 0 for none.</param>
+    /// <returns>Half a step below the whole number, so an alpha that rounds to it stays. *Interpolated*: that the comparison rounds, as the device writes alpha.</returns>
+    private static float AlphaCutoff(float stated) =>
+        ((int)((stated > 0f ? stated : DefaultAlphaTestReference) * 255f) - 0.5f) / 255f;
 
     /// <summary>DecalModulate's `AlphaFunc( GREATER, 0 )` as a clip cutoff: half an 8-bit step, so alpha 1/255 survives.</summary>
     private const float DecalModulateAlphaCutoff = 0.5f / 255f;
@@ -583,6 +586,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         SamplerState wrapSampler : register(s0);
         SamplerState clampSampler: register(s1);
 
+        // The lightmap page's own: one mip, linear and no anisotropy, or nearest (`TextureSamplers.OfLightmap`, B1084).
+        SamplerState lightmapSampler : register(s2);
+
         // **Each file's texture through the sampler its own flags chose** (B1003, `TextureSamplers`): one register a texture,
         // since a draw's base may clamp where its detail repeats. `BindTexture` sets the pair, by `SamplerOf`.
         SamplerState cubeSampler : register(s3);
@@ -988,7 +994,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         {
             if (debugModes2.z < 0.5f)
             {
-                return lightMap.Sample(clampSampler, uv).rgb;
+                return lightMap.Sample(lightmapSampler, uv).rgb;
             }
 
             float width;
@@ -1014,9 +1020,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             float2 p3 = (float2(iuv.x + h1x, iuv.y + h1y) - float2(0.5f, 0.5f)) * texel;
 
             return ((BicubicW0(fuv.y) + BicubicW1(fuv.y)) *
-                        (g0x * lightMap.Sample(clampSampler, p0).rgb + g1x * lightMap.Sample(clampSampler, p1).rgb)) +
+                        (g0x * lightMap.Sample(lightmapSampler, p0).rgb + g1x * lightMap.Sample(lightmapSampler, p1).rgb)) +
                    ((BicubicW2(fuv.y) + BicubicW3(fuv.y)) *
-                        (g0x * lightMap.Sample(clampSampler, p2).rgb + g1x * lightMap.Sample(clampSampler, p3).rgb));
+                        (g0x * lightMap.Sample(lightmapSampler, p2).rgb + g1x * lightMap.Sample(lightmapSampler, p3).rgb));
         }
 
         // **One local light's diffuse contribution — Valve's PixelShaderDoGeneralDiffuseLight.**
@@ -4764,7 +4770,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // **The CUTOFF rather than a flag, which is what lets a material choose one.** This
             // used to be 1 or 0 and the shader clipped at a hardcoded half. Valve enables alpha
             // testing from MATERIAL_VAR_ALPHATEST and then overrides the reference only when the
-            // material states one above zero (BaseVSShader.cpp:927), leaving the API default
+            // material states one above zero (lightmappedgeneric_dx9_helper.cpp:412), leaving the API default
             // otherwise — so zero here keeps its old meaning of "not alpha tested" and any other
             // value is the threshold to clip at.
             //
@@ -4783,9 +4789,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
             else if (surface is { IsTransparent: true, IsTranslucent: false })
             {
-                alphaTested = surface.Value.AlphaTestReference > 0f
-                    ? surface.Value.AlphaTestReference
-                    : DefaultAlphaTestReference;
+                alphaTested = AlphaCutoff(surface.Value.AlphaTestReference);
             }
 
             // **Which of the two combines the shader should use.** UnLitTwoTexture multiplies its
@@ -5303,7 +5307,10 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             assets.Lightmaps.Height,
             assets.Lightmaps.Pixels,
             srgb: false,
-            Silk.NET.DXGI.Format.FormatR11G11B10Float);
+            Silk.NET.DXGI.Format.FormatR11G11B10Float,
+
+            // One, as TF2's page has (`materialsystem.dll` `0x180023ee0`): smaller ones would blend a face with its neighbours past its border (B1084).
+            mips: false);
 
         // Counted, because "we now skip additive materials" is a capability and this is the output.
         _render.LogInformation(
@@ -5441,6 +5448,9 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         context.PSSetShader(_pixelShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.PSSetSamplers(0, 1, ref _wrapSampler);
         context.PSSetSamplers(1, 1, ref _clampSampler);
+
+        ComPtr<ID3D11SamplerState> lightmaps = _samplers.Of(_device, TextureSamplers.OfLightmap(FilterLightmaps));
+        context.PSSetSamplers(2, 1, ref lightmaps);
         ResetSampling(context);
 
         // **Bound to BOTH stages, because both read it.** The vertex shader takes the matrix and
@@ -6365,10 +6375,13 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     private const int CameraConstants = 16 + 4 + 4 + 4 + 4 + 4 + 4;
 
     /// <summary>
-    /// Valve's <c>r_lightmap_bicubic</c>, default 0 (`lightmappedgeneric_dx9_helper.cpp:24`), the dynamic combo
-    /// `BICUBIC_LIGHTMAP` (`:932`): read at the next <see cref="SetCamera"/>, into <c>debugModes2.z</c> (B679).
+    /// Valve's <c>r_lightmap_bicubic</c>, the dynamic combo `BICUBIC_LIGHTMAP` (`lightmappedgeneric_dx9_helper.cpp:932`): read at the next
+    /// <see cref="SetCamera"/>, into <c>debugModes2.z</c> (B679). What it starts at is the settings' (B1084).
     /// </summary>
     public bool BicubicLightmap { get; set; }
+
+    /// <summary>Valve's <c>mat_filterlightmaps</c>, 1 by default: a lightmap page's two filters, linear, or nearest at 0 (`materialsystem.dll` `0x180027e40`, B1084).</summary>
+    public bool FilterLightmaps { get; set; } = true;
 
     /// <summary>Where <c>LINEAR_LIGHT_SCALE</c> sits in the camera constants: <c>debugModes2.y</c>, after the matrix and three float4s.</summary>
     private const int LinearLightScaleSlot = 16 + 4 + 4 + 4 + 1;
@@ -11144,7 +11157,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         return view;
     }
 
-    /// <summary>Uploads the lightmap atlas's rebuilt regions — faces whose light styles changed — and remakes its mips.</summary>
+    /// <summary>Uploads the lightmap atlas's rebuilt regions — faces whose light styles changed.</summary>
     /// <param name="context">The device context.</param>
     /// <param name="pixels">The whole atlas, four bytes a texel.</param>
     /// <param name="width">The atlas's width in texels.</param>
@@ -11175,7 +11188,6 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             }
         }
 
-        context.GenerateMips(_lightmap);
         texture.Dispose();
     }
 
