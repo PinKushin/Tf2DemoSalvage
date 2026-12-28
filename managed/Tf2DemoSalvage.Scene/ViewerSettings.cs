@@ -1241,10 +1241,10 @@ public sealed record ViewerSettings
         try
         {
             // Every byte kept (B823 review 1, Fable): a ConVar value can hold a lone byte, saved below as itself.
-            return File.Exists(file) ? Parse(Text(File.ReadAllBytes(file))) : new ViewerSettings();
+            return File.Exists(file) ? Parse(Text(Content.Assets.FileLimits.ReadAllBytes(file, Content.Assets.FileLimits.Text))) : new ViewerSettings();
         }
         catch (Exception failure) when (
-            failure is IOException or UnauthorizedAccessException or ArgumentException)
+            failure is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
             // Deliberately silent. See the remarks on the type: a settings file that cannot be
             // read must not stop the viewer opening a demo.

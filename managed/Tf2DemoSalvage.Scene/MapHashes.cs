@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
 
 namespace Tf2DemoSalvage.Scene;
@@ -68,7 +69,7 @@ public sealed class MapHashes(string folder)
             return known;
         }
 
-        (uint Crc, byte[] Md5) hashed = BspMapChecksum.OfMap(File.ReadAllBytes(path));
+        (uint Crc, byte[] Md5) hashed = BspMapChecksum.OfMap(FileLimits.ReadAllBytes(path, FileLimits.Map));
         _known[key] = hashed;
 
         try

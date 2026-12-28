@@ -897,7 +897,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         try
         {
-            byte[] bytes = File.ReadAllBytes(path);
+            byte[] bytes = FileLimits.ReadAllBytes(path, FileLimits.Map);
 
             _mapLog.LogInformation(
                 "{Message}",

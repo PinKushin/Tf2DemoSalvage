@@ -1492,6 +1492,12 @@ internal class MainForm : Form, IViewerWindow, IIdleHost
         {
             Bounds = _boundsBeforeFullScreen;
         }
+
+        // The keys go to the form, as at the end of entering (B1082). The line says where they went before, for the next key that is lost.
+        string found = FocusHere();
+        ActiveControl = null;
+        _ = Focus();
+        _renderLog.LogInformation("{Message}", $"full screen left: {ForegroundProbe.Describe(Handle)}{found}; given the focus{FocusHere()}");
     }
 
     /// <summary>The status line's current text.</summary>

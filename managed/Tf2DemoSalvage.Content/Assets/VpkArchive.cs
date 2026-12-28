@@ -151,11 +151,30 @@ public sealed class VpkArchive
     /// <param name="path">Path to a <c>_dir.vpk</c>.</param>
     /// <returns>The archive.</returns>
     /// <exception cref="IOException">The file cannot be read.</exception>
+    /// <exception cref="InvalidDataException">As <see cref="Read"/>, or the tree is past <see cref="FileLimits.ArchiveTree"/>.</exception>
+    /// <remarks>The header and the tree alone (B1046): an archive in one file has its data behind them, which can be larger than the memory.</remarks>
     public static VpkArchive Open(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
-        return Read(File.ReadAllBytes(path), path);
+        using FileStream file = File.OpenRead(path);
+        byte[] header = new byte[(int)Math.Min(file.Length, HeaderBytesV2)];
+        file.ReadExactly(header);
+
+        // Anything but an archive is left to `Read`, which says what it is.
+        if (header.Length < HeaderBytesV1 || BinaryPrimitives.ReadUInt32LittleEndian(header) != Signature)
+        {
+            return Read(header, path);
+        }
+
+        uint tree = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(8));
+        FileLimits.Check(path, tree, FileLimits.ArchiveTree);
+
+        byte[] directory = new byte[(int)Math.Min(file.Length, HeaderBytesV2 + tree)];
+        file.Position = 0;
+        file.ReadExactly(directory);
+
+        return Read(directory, path);
     }
 
     /// <summary>Looks a file up.</summary>
@@ -188,7 +207,7 @@ public sealed class VpkArchive
     /// <param name="length">The whole file's length, zero for one not here.</param>
     /// <returns>The bytes, or null if the archive does not hold it.</returns>
     /// <param name="into">Gives the array to read into, as <see cref="FileReader"/>: the bytes are then its first.</param>
-    /// <exception cref="InvalidDataException">The entry points outside its archive.</exception>
+    /// <exception cref="InvalidDataException">The entry points outside its archive, or more of it is asked for than <see cref="FileLimits.GameFile"/>.</exception>
     public byte[]? ReadHead(string path, int most, out long length, Func<int, byte[]>? into = null)
     {
         length = 0;
@@ -201,6 +220,7 @@ public sealed class VpkArchive
         length = entry.Size;
 
         int wanted = (int)Math.Min(entry.Size, most);
+        FileLimits.Check(path, wanted, FileLimits.GameFile);
         byte[] bytes = into?.Invoke(wanted) ?? new byte[wanted];
         int preloaded = Math.Min(entry.Preload.Length, wanted);
         entry.Preload.Span[..preloaded].CopyTo(bytes);

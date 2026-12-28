@@ -136,7 +136,7 @@ public sealed class PakFile
     /// <param name="mapFile">The map's path.</param>
     /// <returns>The pakfile, which may be empty.</returns>
     /// <exception cref="IOException">The file cannot be read.</exception>
-    /// <exception cref="InvalidDataException">The header or the lump does not fit the file.</exception>
+    /// <exception cref="InvalidDataException">The header or the lump does not fit the file, or the map is past <see cref="FileLimits.Map"/>.</exception>
     /// <remarks>
     /// **What the engine has before any entity packet**: the client loads the level, and mounts its pakfile at the head of
     /// <c>"GAME"</c> (<see cref="AheadOf"/>), while it signs on — before the first entity update — so every model it sets
@@ -153,6 +153,7 @@ public sealed class PakFile
         ArgumentException.ThrowIfNullOrWhiteSpace(mapFile);
 
         using FileStream file = File.OpenRead(mapFile);
+        FileLimits.Check(mapFile, file.Length, FileLimits.Map);
         byte[] headerBytes = ReadAt(file, 0, BspHeader.SizeBytes);
         // Every lump is validated against the file's length there, the pakfile's included.
         BspLump lump = BspHeader.Parse(headerBytes, file.Length).Lump(LumpIndex);

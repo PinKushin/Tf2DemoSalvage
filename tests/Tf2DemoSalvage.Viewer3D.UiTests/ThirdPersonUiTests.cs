@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 
 using FlaUI.Core.Tools;
+using FlaUI.Core.WindowsAPI;
 
 namespace Tf2DemoSalvage.Viewer3D.UiTests;
 
@@ -49,6 +51,41 @@ public sealed class ThirdPersonUiTests
             timeoutMessage: "Cycling the camera mode twice did not reach third person.");
 
         Viewer.Count(ThirdPerson).ShouldBeGreaterThan(before);
+    }
+
+    /// <summary>
+    /// A key pressed the moment full screen is left reaches the window, turn after turn (B1082): F11, Escape, then the camera's key as soon as
+    /// the window is back at its size. Two of the beta.75 runs lost such a key.
+    /// </summary>
+    [Test]
+    public void SwitchCameraMode_PressedAsFullScreenEnds_IsHeardEveryTurn()
+    {
+        const int Turns = 10;
+        ViewerSession.RequireTheGame();
+        System.Drawing.Rectangle found = Viewer.Window.BoundingRectangle;
+        List<int> lost = [];
+
+        for (int turn = 1; turn <= Turns; turn++)
+        {
+            Viewer.PressRealKey(VirtualKeyShort.F11); // real key: the binding reaching the window is the subject
+            Retry.WhileTrue(
+                () => Viewer.Window.BoundingRectangle == found, TimeSpan.FromSeconds(10), ViewerSession.PollInterval, throwOnTimeout: true,
+                timeoutMessage: $"Turn {turn}: F11 did not enter full screen.");
+
+            Viewer.PressRealKey(VirtualKeyShort.ESCAPE); // real key: full screen hides the menu, so no pattern can leave it
+            Retry.WhileFalse(
+                () => Viewer.Window.BoundingRectangle == found, TimeSpan.FromSeconds(10), ViewerSession.PollInterval, throwOnTimeout: true,
+                timeoutMessage: $"Turn {turn}: Escape did not leave full screen.");
+
+            int before = Transitions();
+            ViewerSession.PressSwitchCameraMode();
+            if (!Retry.WhileFalse(() => Transitions() > before, TimeSpan.FromSeconds(5), ViewerSession.PollInterval).Success)
+            {
+                lost.Add(turn);
+            }
+        }
+
+        lost.ShouldBeEmpty($"the turns, of {Turns}, whose key the window never heard");
     }
 
     [Test]
