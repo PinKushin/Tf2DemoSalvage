@@ -113,10 +113,14 @@ public sealed class ClientLeafSystem
     private readonly List<int> _dirty = [];
     private readonly List<int> _unplaced = [];
     private readonly List<int> _scratch = [];
+    private readonly Func<IReadOnlyList<int>, int> _areaOf;
     private int _frame;
 
     private sealed class Info
     {
+        /// <summary>`m_Area`: the one area all its leaves are in, or -1 (`clientleafsystem.cpp:256`, `:1196`, B1214).</summary>
+        public int Area = -1;
+
         public (float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ) Box;
         public readonly List<int> Leaves = [];
         public bool Live;
@@ -128,15 +132,18 @@ public sealed class ClientLeafSystem
     /// <summary>A leaf system over a tree.</summary>
     /// <param name="leafCount">How many leaves the tree has.</param>
     /// <param name="leavesInBox">Appends every leaf a world box touches — <c>EnumerateLeavesInBox</c>.</param>
+    /// <param name="areaOf">The one area leaves are in, or -1 — <c>GetLeavesArea</c>; none for a tree whose areas are not asked.</param>
     /// <exception cref="ArgumentNullException"><paramref name="leavesInBox"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="leafCount"/> is negative.</exception>
     public ClientLeafSystem(
         int leafCount,
-        Action<(float X, float Y, float Z), (float X, float Y, float Z), ICollection<int>> leavesInBox)
+        Action<(float X, float Y, float Z), (float X, float Y, float Z), ICollection<int>> leavesInBox,
+        Func<IReadOnlyList<int>, int>? areaOf = null)
     {
         ArgumentNullException.ThrowIfNull(leavesInBox);
         ArgumentOutOfRangeException.ThrowIfNegative(leafCount);
 
+        _areaOf = areaOf ?? (static _ => -1);
         _leavesInBox = leavesInBox;
         _inLeaf = new List<int>[leafCount];
 
@@ -306,7 +313,7 @@ public sealed class ClientLeafSystem
     {
         (float minX, float minY, float minZ, float maxX, float maxY, float maxZ) = _renderables[handle].Box;
 
-        if (cull && frustum.Cull(minX, minY, minZ, maxX, maxY, maxZ))
+        if (cull && frustum.CullRenderable(_renderables[handle].Area, (minX, minY, minZ), (maxX, maxY, maxZ)))
         {
             into.FrustumRejected++;
             return;
@@ -387,6 +394,7 @@ public sealed class ClientLeafSystem
         }
 
         _leavesInBox((minX, minY, minZ), (maxX, maxY, maxZ), info.Leaves);
+        info.Area = _areaOf(info.Leaves);
 
         foreach (int leaf in info.Leaves)
         {

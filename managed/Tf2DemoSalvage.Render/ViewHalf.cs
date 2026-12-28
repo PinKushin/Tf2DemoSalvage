@@ -28,7 +28,7 @@ internal sealed class ViewHalf
 
     /// <summary>The view this half's runs were culled for, or null to cull on its next camera.</summary>
     public ((float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles,
-            float Fov, float Near, float Far, float Aspect)? CulledFor { get; set; }
+            float Fov, float Near, float Far, float Aspect, Tf2DemoSalvage.Core.Scene.AreaState? Areas)? CulledFor { get; set; }
 
     /// <summary>The world's visible runs; null for "draw every batch".</summary>
     public IReadOnlyList<WorldBatch>? VisibleBatches { get; set; }

@@ -382,6 +382,9 @@ public sealed record ViewerSettings
     /// <summary>`r_worldlights`, default "4": how many world lights take a slot per model, the rest folding (`engine.dll` `FUN_180010150`, B676).</summary>
     public const string WorldLightsCommand = "r_worldlights";
 
+    /// <summary>`r_portalsopenall`, a cheat, default "0": whether every view is the whole one, as if no area portal were shut (`clientleafsystem.cpp:34`, B1214).</summary>
+    public const string PortalsOpenAllCommand = "r_portalsopenall";
+
     /// <summary>Whether materials asking for <c>$phong</c> get their highlight.</summary>
     /// <remarks>
     /// **Valve's, default 1**, read from the game's own shipped list: <c>mat_phong : 1 : :</c>. No
@@ -865,6 +868,9 @@ public sealed record ViewerSettings
 
     /// <summary>How many world lights take a slot per model: `r_worldlights` (B676).</summary>
     public int WorldLights { get; init; } = (int)EngineConVars.ByName(WorldLightsCommand).Number;
+
+    /// <summary>Whether no view is clipped to the map's area portals: `r_portalsopenall` (B1214).</summary>
+    public bool PortalsOpenAll { get; init; } = EngineConVars.ByName(PortalsOpenAllCommand).Number != 0f;
 
     /// <summary>Whether <c>$phong</c> materials get their specular highlight — <c>mat_phong</c>.</summary>
     /// <remarks>
@@ -1423,6 +1429,11 @@ public sealed record ViewerSettings
         if (Read(values, WorldLightsCommand) is { } worldLights)
         {
             settings = settings with { WorldLights = worldLights };
+        }
+
+        if (Read(values, PortalsOpenAllCommand) is { } portalsOpenAll)
+        {
+            settings = settings with { PortalsOpenAll = portalsOpenAll != 0 };
         }
 
         // **`mat_phong`, read the same way and for the same reason** — a Source config writes a
@@ -2012,6 +2023,7 @@ public sealed record ViewerSettings
         (LightAverageCommand, s => Switch(s.LightAverage)),
         (LightInterpCommand, s => EngineFloat(s.LightInterp)),
         (WorldLightsCommand, s => Int(s.WorldLights)),
+        (PortalsOpenAllCommand, s => Switch(s.PortalsOpenAll)),
         (AmbientBoostCommand, s => Switch(s.AmbientBoost.Enabled)),
         (AmbientMinCommand, s => EngineFloat(s.AmbientBoost.Minimum)),
         (AmbientFractionCommand, s => EngineFloat(s.AmbientBoost.Fraction)),

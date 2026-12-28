@@ -93,6 +93,15 @@ internal static class BspLumpIndex
     /// </remarks>
     public const int BrushSides = 19;
 
+    /// <summary>`LUMP_AREAS`: which area portals each area has (B1214).</summary>
+    public const int Areas = 20;
+
+    /// <summary>`LUMP_AREAPORTALS`.</summary>
+    public const int AreaPortals = 21;
+
+    /// <summary>`LUMP_CLIPPORTALVERTS`: the corners of the area portals.</summary>
+    public const int ClipPortalVerts = 41;
+
     /// <summary>Displacement descriptions — the terrain.</summary>
     public const int DispInfo = 26;
 

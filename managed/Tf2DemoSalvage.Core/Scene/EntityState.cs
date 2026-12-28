@@ -606,6 +606,29 @@ public sealed partial class EntityState
     /// <returns>The area.</returns>
     public int Skybox3dArea() => Integer($"{LocalTable}.m_skybox3d.area") ?? 0;
 
+    /// <summary>The local player's area and portal bits (B1214), or null when neither array was ever sent him.</summary>
+    /// <returns>The state.</returns>
+    public AreaState? AreaState() =>
+        Integer(AreaBitKeys[0]) is null && Integer(AreaPortalBitKeys[0]) is null
+            ? null
+            : Scene.AreaState.Of(at => Integer(AreaBitKeys[at]) ?? 0, at => Integer(AreaPortalBitKeys[at]) ?? 0);
+
+    /// <summary>The elements of a `SendPropArray3`, a table named as the array with a property for each: `m_chAreaBits.000`.</summary>
+    private static string[] ElementKeys(string array, int count)
+    {
+        string[] keys = new string[count];
+
+        for (int at = 0; at < count; at++)
+        {
+            keys[at] = array + "." + at.ToString("000", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return keys;
+    }
+
+    private static readonly string[] AreaBitKeys = ElementKeys("m_chAreaBits", Scene.AreaState.AreaBytes);
+    private static readonly string[] AreaPortalBitKeys = ElementKeys("m_chAreaPortalBits", Scene.AreaState.PortalBytes);
+
     /// <summary>`fogparams_t`'s fields as <see cref="FogParamsAt"/> reads them, their keys built once: every frame reads both.</summary>
     private static string[] FogKeys(string path) =>
     [

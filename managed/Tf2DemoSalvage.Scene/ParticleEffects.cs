@@ -1702,7 +1702,7 @@ public sealed class ParticleEffects
         {
             _effectTree = view.Tree;
             _effectLeaves = view.Tree is { IsEmpty: false } tree
-                ? new ClientLeafSystem(tree.LeafCount, tree.EnumerateLeavesInBox)
+                ? new ClientLeafSystem(tree.LeafCount, tree.EnumerateLeavesInBox, tree.AreaOf)
                 : new ClientLeafSystem(1, static (_, _, into) => into.Add(0));
             _everyEffectLeaf = new int[view.Tree is { IsEmpty: false } listed ? listed.LeafCount : 1];
 

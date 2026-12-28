@@ -41498,7 +41498,7 @@ culling), `WaterViewsConformanceTests.PrunedLeaves_*` (3), `ShadowEffectsTests.B
 target's middle holds a ceiling only its list carries). Each was sabotaged by an inverse edit and seen to fail.
 
 **Still not established:**
-- *Not ported:* area portals, so a force-view leaf and the reflection's height change nothing here (`WorldVisibility`).
+- Area portals were not ported then, so a force-view leaf and the reflection's height changed nothing here. Since B1214 both do (`AreaPortals.Clip`).
 - *Interpolated:* `m_pLeafFogVolume[i]` is the leaf's `leafWaterDataID`; the closed `R_DrawLeaf` was not read for it.
   Also interpolated: `CullBox` reads the frustum `0x1800d6600` rebuilt, as its body was not read.
 - **Fixed, 2026-11-08: each water view collates its own renderables.** Until then every water view drew the main view's
@@ -51651,6 +51651,30 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
+## B1214 — what lies behind a shut or far doorway was drawn: area portals were not asked (2026-12-28) — FIXED (branch `fix/b1214-area-portals`)
+
+*Why it was missing*: finding 42 said of area portals "a demo does not carry it", and nobody had asked the data. A recording player's own bits are in his demo, `m_chAreaBits` and `m_chAreaPortalBits` (`playerlocaldata.cpp:25-26`), and his client hands them to the engine (`c_baseplayer.cpp:1027-1029`).
+
+*Read in disassembly*, engine.dll x64 of 2026-12-23; `AreaPortals` names each function. The walk starts in the area of the eye's leaf, for a water reflection in that of the water's (`viewrender.cpp:6009`), and goes through each portal whose bit and whose far area's bit are set and which the eye is not behind. Each area gets one rectangle of
+the screen, round all the ways into it, and what is in one area alone is culled by that: the world's nodes and leaves (`0x180116810`), and boxes (`DoesBoxTouchAreaFrustum`). A map's bits rarely change; most of the saving is the rectangle.
+
+**The whole view, no area asked**, has one switch and five reasons: a SourceTV demo (`0x180117003`), the eye in a solid leaf, no bits yet, `r_portalsopenall` (a cheat, `clientleafsystem.cpp:34`), and a free camera, the one that is ours (D246): the bits are of where the recorder stood.
+
+*Not taken, decided 2026-12-28 by the lead*: in a SourceTV demo, or for a free camera, the walk could be done with every portal open, which loses no room and still clips to the doorways (*estimated* from several maps' geometry with a script, not from the viewer: about a sixth of a view's triangles and props, 2 to 45 percent). TF2 does not do it: `IsHLTV` is
+tested and the whole view drawn. It would be above Valve for speed alone. It is written here so that whoever looks for speed in SourceTV demos finds it.
+
+*What it saves a frame*: measurements/2026-12-28-area-portals.md.
+
+*Seen*: films of the same demo with and without it, 600 frames, and of 2fort's moat, 200 frames. 2fort's are the same to the bit. On badlands no wall, prop or player is missing in the frames looked at; corpses differ, as they do between two runs of the same settings, and the weapon in hand by less than one step of 255 for two frames as the recorder
+spawns, fading within 20; that last one is the portals' doing and was not traced. A seek landed the same with and without.
+
+*Left*: monitors' views ask no area (they draw more than TF2 there). Ours is a limit of 65,536 portals looked at in one view, past which it is the whole view, since a map can be made with ways without number. Tests: `AreaPortalsConformanceTests`, `AreaStateConformanceTests`, `AreasNow_InAPointOfViewDemo_IsTheRecordersInHisOwnView`.
+
+## B1216 — after a seek the next weapon in hand stands a little elsewhere than when played there (2026-12-28) — OPEN
+
+*Seen* with B1214, and the same without it: `cp_badlands` as above, playing from tick 20000 against a seek to 20300. The pictures' weapons are the same until the recorder is in his own body again, 29 frames on; then the weapon is some pixels off, with a mean of up to 4.6 of 255 over its part of the picture, and nears the other for more than
+a second. D270 wants them the same. *Likely*, not checked: the view model's sway goes on from its last facing (`CalcViewModelLag`), which was before the seek. *Next*: what of that state the checkpoint holds.
+
 ## B1213 — the lighthouse's searchlight on `koth_overcast_final` is not drawn (2026-12-28) — OPEN
 
 *Seen* beside TF2 (`b990snow3.dem`): a wide pale beam sweeps the sky once in some 12 seconds; in 690 frames of ours there is none. *Read* in the map: a `func_rotating`, `lighthouselight_rot`, 30 degrees a second, with a `point_spotlight` that turns with it. Other spotlights of the map are drawn.
@@ -51701,7 +51725,10 @@ percent fewer pixels shaded. A frame there takes about 10 ms, nearly all of it t
 ## B1210 — with the camera inside a wall TF2 draws no props and no sky (2026-12-28) — OPEN
 
 *Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500, `koth_overcast_final`): the eye stands in a solid part of the map. TF2 draws the world's surfaces, the 3D sky's crane and the players' weapons over black; ours adds the static props (a rock, trees, lamps,
-a black figure cut out for a window), the sky's picture and the snow. *Not read* why: likely the leaf of a solid has no cluster, and what asks for the eye's cluster or leaf gets nothing. A free camera flown through a wall is where a viewer would see it, for the moment it is in the wall.
+a black figure cut out for a window), the sky's picture and the snow. *Not known* why. A free camera flown through a wall is where a viewer would see it, for the moment it is in the wall.
+
+*Ruled out* (*read in disassembly* with B1214, engine.dll x64 of 2026-12-23): the area portals, since with the eye in a solid leaf TF2 asks no area and a box goes by the whole view; and an empty list of leaves, since the visit that draws a leaf's surfaces (`0x1800e22f0`) puts the leaf in the list first (`0x1800eb180`), and the surfaces are
+drawn. *Likely for the sky*, not checked: `ViewDrawScene` draws no sky picture where `nSkyboxVisible` is `SKYBOX_NOT_VISIBLE` (`viewrender.cpp:1427-1431`), which goes by the eye's leaf. *Next*: what `CStaticPropMgr` and `CollateRenderablesInLeaf` ask of a prop besides its leaf and box, with a breakpoint in TF2 at that tick.
 
 ## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
 

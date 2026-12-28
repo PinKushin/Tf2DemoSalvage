@@ -478,6 +478,9 @@ public sealed partial class FramePresenter
     /// </remarks>
     public Func<double, FreeCamera>? CameraAt { get; set; }
 
+    /// <summary>What the drawn view asks the map's areas by (<see cref="CameraPresenter.AreasNow"/>, B1214), at the tick the client stands on; null for the whole view.</summary>
+    public Func<Core.Scene.AreaState?>? AreasNow { get; set; }
+
     /// <summary>
     /// The client stands on a tick only the HUD hears: whom `--spectate` names is looked up in its roster, as a drawn frame's
     /// show does, before the HUD asks whom the watcher follows (B1010).
@@ -716,7 +719,8 @@ public sealed partial class FramePresenter
                 if (watching is { } camera)
                 {
                     // Over the leaves that camera's main view lists, as the draw collates (B876); every leaf with no map.
-                    _moments.PoseNow(camera.Frustum(), ViewLeaves?.From(camera) ?? default, eye: camera.Origin);
+                    (ViewFrustum frustum, RenderableViews views) = ViewLeaves?.From(camera, AreasNow?.Invoke()) ?? (camera.Frustum(), default);
+                    _moments.PoseNow(frustum, views, eye: camera.Origin);
                 }
                 else
                 {

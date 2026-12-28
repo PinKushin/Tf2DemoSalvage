@@ -71,6 +71,9 @@ public interface IViewerDevice
     /// <summary>Whether a map's world is on the device.</summary>
     public bool HasWorld { get; }
 
+    /// <summary>What the server says of the map's areas (B1214), or null for the whole view; set before the camera, whose cull reads it.</summary>
+    public AreaState? AreaState { get; set; }
+
     /// <summary>The fog in force this frame (B139).</summary>
     public SceneFog? WorldFog { get; set; }
 

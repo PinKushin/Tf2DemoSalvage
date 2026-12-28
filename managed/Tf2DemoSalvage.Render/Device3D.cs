@@ -3569,10 +3569,10 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <param name="culling">The camera's culling, whose world list every water view but the reflection prunes.</param>
     /// <param name="view">The water view.</param>
     /// <param name="reflection">Whether it is the reflection, which prunes its own cull's list.</param>
-    /// <param name="camera">The camera: every view but the reflection keeps its frustum, origin and forward.</param>
-    /// <param name="reflected">The mirrored camera.</param>
+    /// <param name="viewing">Its camera: the reflection's mirrored one, every other view's the main one.</param>
+    /// <param name="frustum">That camera's volume, with its areas' (B1214).</param>
     private static void PlanWaterLeaves(
-        WaterPlan plan, WorldCulling culling, WaterView view, bool reflection, FreeCamera camera, FreeCamera reflected)
+        WaterPlan plan, WorldCulling culling, WaterView view, bool reflection, FreeCamera viewing, ViewFrustum frustum)
     {
         int at = plan.WaterPruned.Count;
 
@@ -3599,13 +3599,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             return;
         }
 
-        FreeCamera viewing = reflection ? reflected : camera;
         ((float X, float Y, float Z) forward, (float X, float Y, float Z) right, (float X, float Y, float Z) up) = viewing.Basis();
 
         // Its glow queries are its kind's (`CurrentViewID()`), and its target is 1024 square (`AdjustView`, `:5251-5289`).
         plan.WaterRenderables.Add(new RenderableView(
             leaves,
-            viewing.Frustum(),
+            frustum,
             viewing.Origin,
             right,
             up,
@@ -3617,7 +3616,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         if (reflection)
         {
-            plan.ReflectionDetailEye = (reflected.Origin, forward);
+            plan.ReflectionDetailEye = (viewing.Origin, forward);
         }
     }
 
@@ -3634,12 +3633,15 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <param name="culling">The camera's own culling, walked from it.</param>
     /// <param name="camera">The camera, which the water views' eye, frustum and 2D sky follow.</param>
     /// <param name="walked">Whether its world list was walked, so its prunes keep leaves and not every face.</param>
+    /// <param name="frustum">The volume it was walked by, which every water view but the reflection keeps.</param>
+    /// <param name="areas">What the server says of the areas, for the reflection's own walk of the portals (B1214); null for none.</param>
     /// <remarks>
     /// The monitor's plan says so in its log line, and its water views draw no renderables yet (B711). The fog its water
     /// views draw under where they take the view's is handed over at its draw, the main view's from the half's feeds, as
     /// the host renders it after this cull (<see cref="ViewGates"/>).
     /// </remarks>
-    private void PlanWater(WaterPlan plan, WorldCulling? culling, FreeCamera camera, bool walked)
+    private void PlanWater(
+        WaterPlan plan, WorldCulling? culling, FreeCamera camera, bool walked, ViewFrustum frustum, Core.Scene.AreaState? areas)
     {
         plan.Clear();
 
@@ -3712,9 +3714,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         // **The reflection's own world list** (B711, `ReflectionCull`): walked from the mirrored camera under the main
         // view's PVS. Every other water view's list is the main view's (`g_WorldListCache`), so it draws the main runs.
+        // Its walk of the area portals starts in the water's leaf and has them mirrored too (`viewrender.cpp:6009`, `:5427`).
         bool reflects = views.Any(each => each.Kind == WaterViewKind.Reflection);
+        ViewFrustum mirroredFrustum = reflects && culling.Portals is { } portals
+            ? portals.Clip(reflected, areas, fog.WaterHeight, fog.Leaf)
+            : reflected.Frustum();
         ReflectionWorld? reflection = reflects && _world is { } world
-            ? plan.ReflectionCull.Cull(reflected, camera.Origin, world.IsTwoSidedMaterial, world.IsBlendedMaterial, plan.ReflectionOverlayLists)
+            ? plan.ReflectionCull.Cull(
+                reflected, camera.Origin, world.IsTwoSidedMaterial, world.IsBlendedMaterial, plan.ReflectionOverlayLists, mirroredFrustum)
             : null;
 
         // **Each water view's own `ComputeShadowTextures`** (`CBaseWorldView::DrawExecute`, `viewrender.cpp:5494`), in the
@@ -3736,7 +3743,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             bool own = each.Kind == WaterViewKind.Reflection;
 
             plan.WaterShadowViews.Add((own, own ? plan.ReflectionCull.PrunedLeaves(each.Draw) : culling.PrunedLeaves(walked, each.Draw)));
-            PlanWaterLeaves(plan, culling, each, own, camera, reflected);
+            PlanWaterLeaves(plan, culling, each, own, own ? reflected : camera, own ? mirroredFrustum : frustum);
         }
 
         // **The camera's eye, not the device's**: the closure runs while this half draws, by when the other half may hold the
@@ -3831,7 +3838,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
 
         monitor.WaterFor = key;
-        PlanWater(monitor.Water, monitor.Cull.Culling, monitorView, walked: true);
+        PlanWater(monitor.Water, monitor.Cull.Culling, monitorView, walked: true, monitorView.Frustum(), areas: null);
 
         // Its reflection walked again: its sprites are built again though their key is the same.
         monitor.Water.ReflectionDetailBuiltFor = null;
@@ -4009,6 +4016,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     }
 
     private Tf2DemoSalvage.Core.Scene.SceneFog? _worldFog;
+
+    /// <summary>
+    /// What the server says of the map's areas (B1214), or null for the whole view. Set BEFORE <see cref="SetCamera(FreeCamera, bool)"/>, whose cull
+    /// reads it: `SetAreaState` runs as the packet is read, before any view.
+    /// </summary>
+    public Core.Scene.AreaState? AreaState { get; set; }
 
     /// <summary>
     /// The render context's fog colour `SetClearColorToFogColor` reads (`viewrender.cpp:754-768`), or null: the main view
@@ -5543,7 +5556,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         if (culling is { CanCull: true })
         {
             BspLeafTree tree = culling.Tree;
-            _leafSystem = new ClientLeafSystem(tree.LeafCount, tree.EnumerateLeavesInBox);
+            _leafSystem = new ClientLeafSystem(tree.LeafCount, tree.EnumerateLeavesInBox, tree.AreaOf);
             _leavesInBox = tree.EnumerateLeavesInBox;
             _everyLeaf = [.. System.Linq.Enumerable.Range(0, tree.LeafCount)];
         }
@@ -5921,7 +5934,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         ViewHalf half = Half;
 
-        half.Frustum = camera.Frustum();
+        // With each area's own part of it (B1214), which everything collated over this view is asked by.
+        half.Frustum = half.Culling?.Portals?.Clip(camera, AreaState) ?? camera.Frustum();
         half.FarZ = camera.FarZ;
 
         // The main view the static props' screen fades measure through (B432), from the same camera.
@@ -5960,9 +5974,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // not changed has the same lists. `FreeCamera` is a class without value equality, so the
         // comparison is on the values the answer depends on and nothing else.
         (( float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles, float Fov, float Near, float Far,
-         float Aspect) view =
+         float Aspect, Core.Scene.AreaState? Areas) view =
             ((camera.Origin.X, camera.Origin.Y, camera.Origin.Z),
-             camera.Angles, camera.FieldOfView, camera.NearZ, camera.FarZ, camera.Aspect);
+             camera.Angles, camera.FieldOfView, camera.NearZ, camera.FarZ, camera.Aspect, AreaState);
 
         // **Also when the translucent runs were dropped** by a material upload, which the view did not change (B426).
         // **And when the PREVIOUS frame saw another view** (B581 rung 2). Added when the sky and water decision was the
@@ -6072,7 +6086,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             skyAt = Stopwatch.GetTimestamp();
 
             // The water views, from the same cull (B62); the main view's fog may be the volume's.
-            PlanWater(half.Water, culling, camera, half.VisibleBatches is not null);
+            PlanWater(half.Water, culling, camera, half.VisibleBatches is not null, half.Frustum, AreaState);
 
             // The main view's shadow leaves, its world list as its `PruneWorldListInfo` keeps them by the water sides it
             // draws (`DrawSetup`, `viewrender.cpp:5429`; `:3539-3582`, B711).
@@ -6280,7 +6294,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
     /// <summary>The view the previous <see cref="SetCamera(FreeCamera, bool)"/> was given, culled or not.</summary>
     private ((float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles,
-             float Fov, float Near, float Far, float Aspect)? _previousView;
+             float Fov, float Near, float Far, float Aspect, Core.Scene.AreaState? Areas)? _previousView;
 
     /// <summary>The parts of the last <see cref="SetCamera(FreeCamera, bool)"/>, refilled in place, so a frame allocates nothing.</summary>
     private readonly (string Part, long Ticks)[] _setCameraParts =
