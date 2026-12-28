@@ -96,10 +96,10 @@ public static class GameSearchPath
                 return [];
             }
 
-            text = File.ReadAllText(file, Encoding.UTF8);
+            text = FileLimits.ReadAllText(file);
         }
         catch (Exception failure) when (
-            failure is IOException or UnauthorizedAccessException or NotSupportedException)
+            failure is IOException or UnauthorizedAccessException or NotSupportedException or InvalidDataException)
         {
             // Reported rather than swallowed: with no gameinfo.txt the caller falls back to the
             // mod folder alone, so every VPK the game declares silently stops being searched and

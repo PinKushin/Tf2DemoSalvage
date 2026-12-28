@@ -387,6 +387,24 @@ public sealed class ViewerPresenterTests
         }
     }
 
+    /// <summary>A map past its limit is said as any other that cannot be read, and the demo plays without it (B1046).</summary>
+    [Test]
+    public void LoadDemo_AMapPastTheLimit_EndsSayingItsSize()
+    {
+        File.WriteAllBytes(Path.Combine(_folder, "maps", Map + ".bsp"), [0x42, 0x41, 0x44]);
+        (ViewerPresenter loader, _, _) = Loader();
+        loader.MostOfAMap = 2;
+
+        using (loader)
+        {
+            DemoLoadResult result = loader.LoadDemo(WriteDemo("too large"));
+
+            result.Loaded.ShouldBeTrue();
+            result.Message.ShouldContain("Map " + Map + " could not be read: ");
+            result.Message.ShouldContain("3 bytes, and no more than 2");
+        }
+    }
+
     /// <remarks>
     /// **The file drawn is the version the demo recorded** (B894), on the synchronous load, the asynchronous one and the
     /// reload after a lost world. The plain-named file is no map at all, so a read of it by name says "could not be read".

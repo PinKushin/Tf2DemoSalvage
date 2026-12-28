@@ -25,6 +25,19 @@ namespace Tf2DemoSalvage.Audio.Tests;
 /// </remarks>
 public sealed class SoundSampleReaderTests
 {
+    /// <remarks>Forty thousand frames are 370 MB of samples, stated by a file of 4 KB (B1046).</remarks>
+    [Test]
+    public void Read_AnMp3ThatStatesFarMoreThanItHolds_IsDecodedWithoutRoomForIt()
+    {
+        byte[] file = SyntheticMp3.Stating(frames: 10, stated: 40_000);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        SoundSampleResult result = SoundSampleReader.Read(file);
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(100_000_000);
+        result.Sample.ShouldNotBeNull(result.Refusal).SampleRate.ShouldBe(SyntheticMp3.SampleRate);
+    }
+
     [Test]
     public void Read_SixteenBitPcm_IsNormalisedAgainst32768()
     {

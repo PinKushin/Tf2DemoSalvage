@@ -691,6 +691,7 @@ public sealed class GameArchives
                     using FileStream loose = File.OpenRead(candidate);
 
                     int wanted = (int)Math.Min(loose.Length, most);
+                    FileLimits.Check(candidate, wanted, FileLimits.GameFile);
                     byte[] bytes = into?.Invoke(wanted) ?? new byte[wanted];
                     loose.ReadExactly(bytes, 0, wanted);
                     length = loose.Length;

@@ -48026,7 +48026,25 @@ Tests: `SetPlaylistWidth_AsTheEdgeIsDragged_IsSavedNoNarrowerThanAName`, `Playli
 counter's text grew longer, as it does when a demo opens (`TransportBar`). It is also in Consolas now, the owner's idea, so every digit is as wide as another.
 Test: `SetDemoLength_OfALongDemo_KeepsTheWholeReadoutInTheBar`.
 
-## B1046 — a file larger than the memory, put in the TF2 or map folder, ends the viewer (2026-12-26) — OPEN
+## B1046 — a file larger than the memory, put in the TF2 or map folder, ends the viewer (2026-12-26) — FIXED 2026-12-28
+
+**Fixed**: a limit for each kind (`FileLimits`), asked before its data is read (an archive's after its 28 bytes of header); past it a file is refused as any other that cannot be read is, and by the same callers. Above Valve.
+
+| kind | most | the largest TF2 ships (*measured*, the install of 2026-12-28) |
+|---|---|---|
+| a map | 1 GB | 144 MB, `pl_embargo` |
+| one game file, loose or packed | 256 MB | 26 MB packed, `sound/music/misfortune_teller.wav` |
+| an archive's directory tree | 64 MB | 4 MB, `tf2_misc_dir.vpk` |
+| a text: `settings.cfg`, `gameinfo.txt`, an FGD | 16 MB | not measured |
+
+- An archive is opened by its header and tree alone. It was read whole, and one in a single file, as a downloaded HUD often is, has all its data behind the tree: past 2 GB it could not be opened, and below that its data stayed in memory.
+- A map's packed files are listed before the map is read, and an LZMA lump is read whole for that, so the map's limit is asked there too.
+- What is said: a map's size on the status line and in the log; an FGD's and `gameinfo.txt`'s in the log; a game file, an archive and the settings are passed over in silence, as a broken one is.
+- A `settings.cfg` that could not be read, too large or held by another program, gave the defaults, and the next choice in a menu was written over it with them: every setting in it lost. Such a file is left as it is for the whole run, and each choice says it is for this session only, and why (`SetVolume_WhenTheFileCouldNotBeRead_IsForThisSessionAndTheFileKeepsItsOwn`).
+- Three numbers a file states of itself were taken as they are: a zip's own start of its directory (past the largest int with 46 added, an exception), a texture's width by height by four (wrapped to nothing), an MP3's count of frames (room made for all of them before one was read). Each is bounded.
+- *Not limited*: a demo, which people do have at 2 GB and more; the files Steam and the viewer itself write; a file named on the command line. A machine with less free memory than a file under its limit needs still fails.
+
+As it was filed:
 
 *Read* (found by a reviewer): a map (`ViewerPresenter`, `MapHashes`), a mounted archive's directory (`VpkArchive.Open`), a loose or packed game file
 (`GameArchives.Read`) and `settings.cfg` are each read whole with no limit, and the callers catch what a broken file throws and not what a full memory does.
@@ -51869,6 +51887,10 @@ would leave alone: `LightmappedReflective`, two floor tiles of TF2's (`tile/floo
 that ended full screen came at 09:42:05.849, 954 ms after Escape; the test pressed Space some ten milliseconds later, the viewer holding the foreground before and after (the test says so when it does not); the window never heard it. The next
 Space, at 09:42:14.168 with the focus as it was, arrived. In the first run another window had the foreground, so the two may not be one fault. The code that leaves full screen is beta.74's (`MainForm.SetFullScreen`), and unlike the half that enters it
 it does not give the focus to anything. *Not known*: whether a person can meet it. *To try*: `ActiveControl = null; Focus()` at the end of leaving, as at the end of entering, and a run of a hundred turns of F11, Escape, Space.
+
+**Tried 2026-12-28, and the cause is still not known.** Forty turns of F11, Escape and Space, the last pressed once the window was back at its size, lost no key before the change and none after it. The focus is given now, and the log says
+where it was: in 43 of 43 exits it was on the form already, so in these the change did nothing. A key was lost in a whole run of the window suite and not in this fixture alone. *Not tried*: leaving while one of the overlay's own controls has the
+focus. Ten turns are a test (`SwitchCameraMode_PressedAsFullScreenEnds_IsHeardEveryTurn`), and the next loss has its answer in the log's "full screen left" line.
 
 ## B1075 — what three readings of the whole of beta.75 found: the last map's physics, memory held, a map that ends the viewer (2026-12-27) — FIXED
 

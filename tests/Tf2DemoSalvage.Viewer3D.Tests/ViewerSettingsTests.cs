@@ -66,6 +66,22 @@ public sealed class ViewerSettingsTests
         ViewerSettings.Load(file).FullScreenMode.ShouldBe(FullScreenMode.Exclusive);
     }
 
+    /// <summary>A settings file past its limit is as one that cannot be read (B1046): the defaults, and nothing of it read.</summary>
+    [Test]
+    public void Load_AFilePastTheLimit_GivesTheDefaults()
+    {
+        string file = Path.Combine(_folder, "settings.cfg");
+        File.WriteAllText(file, "dsp_room 14\n");
+        ViewerSettings.Load(file).RoomEffectRoom.ShouldBe(14, "the control");
+
+        using (FileStream grown = File.OpenWrite(file))
+        {
+            grown.SetLength(Content.Assets.FileLimits.Text + 1L);
+        }
+
+        ViewerSettings.Load(file).RoomEffectRoom.ShouldBe(0);
+    }
+
     /// <summary>`room_type` is another name of `dsp_room`, which has the last word where a file has both (B1020).</summary>
     [TestCase("room_type 14", 14)]
     [TestCase("room_type 14\ndsp_room 1", 1)]

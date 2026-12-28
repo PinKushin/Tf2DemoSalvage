@@ -66,6 +66,34 @@ public sealed class GameContentTests
         loggers.Recorder.Count("entities draw as brushwork").ShouldBe(1);
     }
 
+    /// <summary>An FGD past its limit is one that cannot be read, which is said (B1046).</summary>
+    [Test]
+    public void Open_AnFgdPastTheLimit_IsPassedOver()
+    {
+        string install = Directory.CreateTempSubdirectory("tf2ds-fgd-").FullName;
+        string folder = Directory.CreateDirectory(Path.Combine(install, "tf")).FullName;
+        string file = Path.Combine(Directory.CreateDirectory(Path.Combine(install, "bin")).FullName, "tf.fgd");
+
+        try
+        {
+            File.WriteAllText(file, "@PointClass color(1 2 3) = info_x : \"x\" [ ]\n");
+            GameContent.Open(folder, new RecordingLoggerFactory()).EntityClasses.ShouldNotBeNull("the control");
+
+            using (FileStream grown = File.OpenWrite(file))
+            {
+                grown.SetLength(FileLimits.Text + 1L);
+            }
+
+            RecordingLoggerFactory loggers = new();
+            GameContent.Open(folder, loggers).EntityClasses.ShouldBeNull();
+            loggers.Recorder.Count("reading " + file).ShouldBe(1);
+        }
+        finally
+        {
+            Directory.Delete(install, recursive: true);
+        }
+    }
+
     /// <remarks>
     /// **The model facts the build reads name a weapon's item model from the install's own schema** (B873): the decode asks
     /// <c>ModelFacts</c> which model a TF weapon's client sets, and only the item schema knows. A loose `items_game.txt` in a

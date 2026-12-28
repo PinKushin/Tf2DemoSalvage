@@ -956,7 +956,7 @@ public sealed class VtfTexture
     internal static byte[] Expand(
         ReadOnlySpan<byte> source, VtfFormat format, int width, int height)
     {
-        byte[] pixels = new byte[width * height * 4];
+        byte[] pixels = new byte[Fits((long)width * height * 4)];
 
         switch (format)
         {

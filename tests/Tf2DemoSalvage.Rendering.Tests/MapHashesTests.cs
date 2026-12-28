@@ -67,5 +67,17 @@ public sealed class MapHashesTests
         new MapHashes(_folder).IsAnotherVersion(path, checksum: null).ShouldBeFalse("nothing to compare");
     }
 
+    /// <summary>A map past its limit is not read to be hashed (B1046), so it is not known to be the recorded one, though its lumps are.</summary>
+    [Test]
+    public void IsAnotherVersion_AMapPastTheLimit_IsNotTheRecordedOne()
+    {
+        string path = Path.Combine(_folder, "cp_x.bsp");
+        byte[] map = MapDownloaderTests.FakeBsp(4096, seed: 1);
+        File.WriteAllBytes(path, map);
+
+        new MapHashes(_folder) { Most = map.Length - 1 }.IsAnotherVersion(path, Md5(map)).ShouldBeTrue();
+        new MapHashes(_folder) { Most = map.Length }.IsAnotherVersion(path, Md5(map)).ShouldBeFalse("the control");
+    }
+
     private static byte[] Md5(byte[] map) => BspMapChecksum.OfMap(map).Md5;
 }
