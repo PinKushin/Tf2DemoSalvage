@@ -324,6 +324,24 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
+    /// With no jar left `CTFJar::PrimaryAttack` returns (`tf_weapon_jar.cpp:120-122`). The frame before it asks for no ammo of what its script
+    /// calls a melee weapon (`basecombatweapon_shared.cpp:1761`), as every jar's does, so an attack held after a throw would throw again.
+    /// </summary>
+    [TestCase("CTFJar", InAttack)]
+    [TestCase("CTFJarMilk", InAttack)]
+    [TestCase("CTFCleaver", InAttack)]
+    [TestCase("CTFCleaver", InAttack2)]
+    public void Run_AnAttackWithNoJarLeft_ThrowsNone(string className, int buttons)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: -1, ammo: 0);
+        list.IntervalPerTick = 0.015f;
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.WeaponUnpredicted.TossTick, weapon.Weapon.EffectBarRegenTime).ShouldBe((null, 0f));
+    }
+
+    /// <summary>
     /// The think runs once its tick comes, here 0, whatever command brought it there, new or run again, and once only; its sound is
     /// the shot's, by the crit it was thrown with.
     /// </summary>

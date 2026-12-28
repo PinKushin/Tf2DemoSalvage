@@ -901,17 +901,17 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     /// <summary>
     /// `CTFLunchBox::PrimaryAttack` on the client is `m_flNextPrimaryAttack = curtime + 2.0f` with ammo left, and nothing
-    /// else: the taunt that eats is the server's (`tf_weapon_lunchbox.cpp`). With none left the base frame fires on empty
-    /// and never calls it. `SecondaryAttack` returns before the drop when `DropAllowed` is false, for the drink always
+    /// else: the taunt that eats is the server's (`tf_weapon_lunchbox.cpp`). With none left it returns: its script says a melee
+    /// weapon, which the base frame never fires on empty (`basecombatweapon_shared.cpp:1761`), and the press has set the time to now. `SecondaryAttack` returns before the drop when `DropAllowed` is false, for the drink always
     /// and for a taunting owner, or when `HasAmmo` is false; `ShouldBlockPrimaryFire` is the base's false, so the primary
     /// still eats after it.
     /// </summary>
     [TestCase("CTFLunchBox", InAttack, 1, false, 12f, false)]
     [TestCase("CTFLunchBox_Drink", InAttack, 1, false, 12f, false)]
-    [TestCase("CTFLunchBox", InAttack, 0, false, 0f, true)]
+    [TestCase("CTFLunchBox", InAttack, 0, false, 10f, false)]
     [TestCase("CTFLunchBox_Drink", InAttack | InAttack2, 1, false, 12f, false)]
     [TestCase("CTFLunchBox", InAttack | InAttack2, 1, true, 12f, false)]
-    [TestCase("CTFLunchBox", InAttack | InAttack2, 0, false, 0f, true)]
+    [TestCase("CTFLunchBox", InAttack | InAttack2, 0, false, 10f, false)]
     public void Run_ALunchboxAttacking_WaitsTwoSecondsWithAmmoAndDropsNothing(
         string className, int buttons, int ammo, bool taunting, float nextAttack, bool fireOnEmpty)
     {
@@ -2813,9 +2813,10 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     private static byte[]? ScriptFile(string path)
     {
-        static byte[] Script(int clip, string fireDelay = "0.625", int rapid = 0, string projectile = "projectile_bullet") => Encoding.UTF8.GetBytes($$"""
+        static byte[] Script(int clip, string fireDelay = "0.625", int rapid = 0, string projectile = "projectile_bullet", int melee = 0) => Encoding.UTF8.GetBytes($$"""
             WeaponData
             {
+                "MeleeWeapon" "{{melee}}"
                 "clip_size" "{{clip}}"
                 "primary_ammo" "TF_AMMO_PRIMARY"
                 "secondary_ammo" "None"
@@ -2840,15 +2841,15 @@ public sealed partial class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_charged_smg.txt"] = Script(25, "0.1"),
             ["scripts/tf_weapon_crossbow.txt"] = Script(1, "0.24", projectile: "projectile_healing_bolt"),
             ["scripts/tf_weapon_flaregun.txt"] = Script(1, "2", projectile: "projectile_flare"),
-            ["scripts/tf_weapon_jar.txt"] = Script(-1, "2", projectile: "projectile_jar"),
+            ["scripts/tf_weapon_jar.txt"] = Script(-1, "2", projectile: "projectile_jar", melee: 1), // as the game ships it, with the milk, the cleaver and those below
             ["scripts/tf_weapon_jar_gas.txt"] = Script(-1, "2", projectile: "projectile_jar_gas"),
-            ["scripts/tf_weapon_laser_pointer.txt"] = Script(4),
-            ["scripts/tf_weapon_lunchbox.txt"] = Script(-1, "0.5"),
-            ["scripts/tf_weapon_lunchbox_drink.txt"] = Script(-1, "0.5"),
+            ["scripts/tf_weapon_laser_pointer.txt"] = Script(-1, melee: 1),
+            ["scripts/tf_weapon_lunchbox.txt"] = Script(-1, "0.5", melee: 1),
+            ["scripts/tf_weapon_lunchbox_drink.txt"] = Script(-1, "0.5", melee: 1),
             ["scripts/tf_weapon_mechanical_arm.txt"] = Script(-1, "0.25"),
-            ["scripts/tf_weapon_rocketpack.txt"] = Script(-1),
-            ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk"),
-            ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver"),
+            ["scripts/tf_weapon_rocketpack.txt"] = Script(-1, melee: 1),
+            ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk", melee: 1),
+            ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver", melee: 1),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_raygun.txt"] = Script(4, "0.8", projectile: "projectile_energy_ring"),
             ["scripts/tf_weapon_flaregun_revenge.txt"] = Script(1, "2", projectile: "projectile_flare"),
@@ -2869,8 +2870,8 @@ public sealed partial class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_sniperrifle_classic.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_medigun.txt"] = Script(-1, "0.5"),
             ["scripts/tf_weapon_compound_bow.txt"] = Script(1, "0.5"),
-            ["scripts/tf_weapon_pda_spy.txt"] = Script(-1),
-            ["scripts/tf_weapon_pda_engineer_build.txt"] = Script(-1),
+            ["scripts/tf_weapon_pda_spy.txt"] = Script(-1, melee: 1),
+            ["scripts/tf_weapon_pda_engineer_build.txt"] = Script(-1, melee: 1),
             ["scripts/tf_weapon_builder.txt"] = Script(-1),
             ["scripts/tf_weapon_sapper.txt"] = Script(-1),
         };

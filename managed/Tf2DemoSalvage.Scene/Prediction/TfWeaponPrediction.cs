@@ -1274,9 +1274,10 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                             _weapon.Sparks?.AttackedUnderWater();
                         }
                     }
-                    else if (UnderWater && Jars.Contains(_className))
+                    else if (Jars.Contains(_className) && (UnderWater || AmmoCount(_sent.PrimaryAmmoType) == 0))
                     {
-                        // `CTFJar::PrimaryAttack` returns: no jar's `CanThrowUnderWater` is true (`tf_weapon_jar.cpp:124`,
+                        // `CTFJar::PrimaryAttack` returns with none left, which the frame did not ask of a script that says
+                        // `MeleeWeapon`, and under water: no jar's `CanThrowUnderWater` is true (`tf_weapon_jar.cpp:114-128`,
                         // `tf_weapon_jar.h:77`).
                     }
                     else if (_className is "CTFRaygun" or "CTFDRGPomson" or "CTFParticleCannon" && (_sent.Energy < ShotCost() || _sent.ChargeBeginTime > 0f))
