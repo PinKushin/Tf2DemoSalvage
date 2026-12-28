@@ -18,8 +18,10 @@ public sealed class ClientSmokeVolumeConformanceTests
     [Test]
     public void DataChanged_ABox_IsAGridWithNoPuffInASolid()
     {
-        ClientSmokeVolume volume = Smoke(Made(solid: static (x, y, _) => x > 120f && y > 210f));
+        ClientEntityList list = Made(solid: static (x, y, _) => x > 120f && y > 210f);
+        ClientSmokeVolume volume = Smoke(list);
 
+        list.ParticleRoom().ShouldBe(2048 - 5);
         volume.Cells.ShouldBe((3, 2, 1));
         volume.CellAt(5).ShouldBe(new Vector3(125f, 215f, 305f));
         volume.Puffs.Select(static puff => puff.Home).ShouldBe([0, 3, 1, 4, 2], "x, then y, then z; the last cell is solid");
@@ -43,7 +45,7 @@ public sealed class ClientSmokeVolumeConformanceTests
 
         int frames = 0;
 
-        while (volume.Puffs[0].Home == 0 && frames < 200)
+        while (volume.Puffs[1].Arrived < 0 && frames < 200)
         {
             list.SimulateMapParticles(0.015625f);
             shares.Add(volume.Puffs[0].Share);
@@ -51,17 +53,49 @@ public sealed class ClientSmokeVolumeConformanceTests
         }
 
         (frames * 0.015625f).ShouldBeInRange(0.5f, 1.02f);
-        (volume.Puffs[0].Home, volume.Puffs[1].Home).ShouldBe((1, 0));
         shares.SkipLast(1).ShouldBe(shares.SkipLast(1).Order(), "always nearer");
         shares[^2].ShouldBeGreaterThan(0.95f);
 
         // A cosine: at half its time it is half way.
         shares[(frames / 2) - 1].ShouldBe(0.5f, 0.06f);
 
+        // `:449-459` sets `m_Pos` alone, as cell 0 is looked at; cell 1 comes after it in the same frame and gives the puff in it its light and
+        // fade (`:392-395`), and cell 0 does the frame after.
+        volume.Puffs.Select(volume.PlaceOf).ShouldBe([volume.CellAt(1), volume.CellAt(0)]);
+        (volume.Puffs[0].Home, volume.Puffs[0].Share, volume.Puffs[0].Arrived).ShouldBe((1, 0f, -1));
+        (volume.Puffs[1].Home, volume.Puffs[1].Other, volume.Puffs[1].Share).ShouldBe((1, 0, shares[^2]), "its look is the way's last");
+
+        // Cell 1 also asked cell 0 to trade again in that frame, so the next is already a step of the way back.
         list.SimulateMapParticles(0.015625f);
-        list.SimulateMapParticles(0.015625f);
+        (volume.Puffs[1].Home, volume.Puffs[1].Other, volume.Puffs[1].Arrived).ShouldBe((0, 1, -1));
         volume.Puffs[0].Other.ShouldBe(0, "and back");
         volume.Puffs[0].Share.ShouldBe(volume.Puffs[1].Share);
+        volume.Puffs[0].Share.ShouldBeInRange(0.0001f, 0.01f);
+    }
+
+    /// <summary>A paused frame has no time (`gpGlobals->frametime` 0): it neither moves nor turns nor fades, however many there are.</summary>
+    [Test]
+    public void Update_APausedFrame_MovesNothing()
+    {
+        ClientEntityList list = Made();
+
+        for (int frame = 0; frame < 40; frame++)
+        {
+            list.SimulateMapParticles(0.015625f);
+        }
+
+        List<(Vector3, float)> stood = Look();
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            list.SimulateMapParticles(0f);
+            Look().ShouldBe(stood);
+        }
+
+        list.SimulateMapParticles(0.015625f);
+        Look().ShouldNotBe(stood, "the control");
+
+        List<(Vector3, float)> Look() => [.. Smoke(list).Puffs.Select(puff => (Smoke(list).PlaceOf(puff), puff.Rotation))];
     }
 
     /// <summary>Each turns by its own factor of the speed, in degrees (`:554`), from its second frame on.</summary>

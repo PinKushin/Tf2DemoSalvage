@@ -250,7 +250,12 @@ public sealed class ClientEntityPackets(
                 entity.SmokeVolume = string.Equals(state.ClassName, ClientSmokeVolume.ClassName, StringComparison.Ordinal)
                     ? new ClientSmokeVolume()
                     : null;
-                entity.Wind = string.Equals(state.ClassName, ClientWind.ClassName, StringComparison.Ordinal) ? new ClientWind() : null;
+
+                if (string.Equals(state.ClassName, ClientWind.ClassName, StringComparison.Ordinal))
+                {
+                    list.WindMade(entity);
+                }
+
                 entity.SniperDot = string.Equals(state.ClassName, ClientSniperDot.ClassName, StringComparison.Ordinal) ? new ClientSniperDot() : null;
 
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the

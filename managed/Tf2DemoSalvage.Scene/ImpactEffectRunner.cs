@@ -211,21 +211,19 @@ public sealed class ImpactEffectRunner
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">A material's own `$alpha`.</param>
     /// <param name="into">Corners by material, added to.</param>
     public void Build(
         Vector3 eye,
         Vector3 forward,
         Vector3 right,
         Vector3 up,
-        Func<string, float> materialAlpha,
         IDictionary<string, List<DetailSpriteVertex>> into)
     {
         foreach (Running running in _running.Values)
         {
             if (running.Effect is { } effect)
             {
-                ImpactDraw.Build(effect, eye, forward, right, up, materialAlpha, into);
+                ImpactDraw.Build(effect, eye, forward, right, up, into);
             }
         }
     }
@@ -236,7 +234,6 @@ public sealed class ImpactEffectRunner
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">A material's own `$alpha`.</param>
     /// <param name="sees">Whether the view collates a box, or null.</param>
     /// <param name="placeOf">The view's place for a box, or null.</param>
     /// <param name="clientEffects">Whether the view draws the client-side quads.</param>
@@ -248,7 +245,6 @@ public sealed class ImpactEffectRunner
         Vector3 forward,
         Vector3 right,
         Vector3 up,
-        Func<string, float> materialAlpha,
         Func<(Vector3 Min, Vector3 Max), bool>? sees,
         Func<(Vector3 Min, Vector3 Max), int>? placeOf,
         bool clientEffects,
@@ -260,7 +256,7 @@ public sealed class ImpactEffectRunner
         {
             if (running.Effect is { } effect)
             {
-                into.Add(effect, eye, forward, right, up, materialAlpha, sees, placeOf, clientEffects, singletons);
+                into.Add(effect, eye, forward, right, up, sees, placeOf, clientEffects, singletons);
             }
         }
     }

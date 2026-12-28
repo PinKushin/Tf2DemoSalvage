@@ -11,7 +11,11 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="RotationFactor">`m_RotationFactor`.</param>
 /// <param name="Rotation">`m_CurRotation`, in radians as it is drawn.</param>
 /// <param name="Shade">`m_ColorInterp`: how much of the second color it has, of 255.</param>
-public readonly record struct VolumePuff(int Home, int Other, float Share, float RotationFactor, float Rotation, byte Shade);
+/// <param name="Arrived">
+/// The cell it has come to, where the trade that ended has set `m_Pos` alone (`:449-459`): its light and fade are as they were on the way until
+/// that cell is next looked at (`:392-395`). Below zero for none.
+/// </param>
+public readonly record struct VolumePuff(int Home, int Other, float Share, float RotationFactor, float Rotation, byte Shade, int Arrived = -1);
 
 /// <summary>`C_FuncSmokeVolume` (`c_func_smokevolume.cpp:35-638`): a map's `func_smokevolume`, a grid of puffs that change places with their neighbors (B990).</summary>
 /// <remarks>
@@ -84,7 +88,10 @@ public sealed class ClientSmokeVolume
     /// <summary>The render box about the entity's own place: `SetBBox`'s, and the cull radius once more (`:289`, `:338-343`, `particlemgr.cpp:203-212`).</summary>
     public (Vector3 Min, Vector3 Max) Box => (_mins - new Vector3(2f * Radius), _maxs + new Vector3(2f * Radius));
 
-    /// <summary>`GetSmokeParticlePos`: the middle of a cell.</summary>
+    /// <summary>
+    /// `GetSmokeParticlePos` (`:113-119`): the middle of a cell, from `WorldAlignMins()`, the collision's own, with no origin added. The box is
+    /// `WorldSpaceAABB`'s (`:338`), with one: a volume that has an origin is filled round the map's and culled round its own.
+    /// </summary>
     /// <param name="cell">`z · xCount · yCount + y · xCount + x`.</param>
     /// <returns>The place.</returns>
     public Vector3 CellAt(int cell)
@@ -93,6 +100,12 @@ public sealed class ClientSmokeVolume
 
         return _mins + (new Vector3(x, y, z) * _spacing) + new Vector3(_spacing * 0.5f);
     }
+
+    /// <summary>`m_Pos`: where a puff is.</summary>
+    /// <param name="puff">The puff.</param>
+    /// <returns>The place.</returns>
+    public Vector3 PlaceOf(VolumePuff puff) =>
+        puff.Arrived >= 0 ? CellAt(puff.Arrived) : Vector3.Lerp(CellAt(puff.Home), CellAt(puff.Other), puff.Share);
 
     /// <summary>The receive.</summary>
     /// <param name="state">The entity as the packet left it.</param>
@@ -181,6 +194,7 @@ public sealed class ClientSmokeVolume
         }
 
         _puffs = [.. puffs];
+        list.ParticlesMade(_puffs.Length);
     }
 
     /// <summary>`CParticleMgr::UpdateAllEffects`' pass over it: `Update`, then but on its first frame `SimulateParticles`.</summary>
@@ -244,6 +258,9 @@ public sealed class ClientSmokeVolume
 
             if (other < 0)
             {
+                int its = _puffOf[cell];
+
+                _puffs[its] = _puffs[its] with { Home = cell, Other = cell, Share = 0f, Arrived = -1 };
                 Seek(list, cell, longest);
             }
             else if (cell < other)
@@ -305,15 +322,15 @@ public sealed class ClientSmokeVolume
             _tradesWith[cell] = _tradesWith[other] = -1;
             _puffOf[cell] = its;
             _puffOf[other] = mine;
-            _puffs[mine] = _puffs[mine] with { Home = other, Other = other, Share = 0f };
-            _puffs[its] = _puffs[its] with { Home = cell, Other = cell, Share = 0f };
+            _puffs[mine] = _puffs[mine] with { Arrived = other };
+            _puffs[its] = _puffs[its] with { Arrived = cell };
             return;
         }
 
         float gone = 0.5f - (MathF.Cos(clock * MathF.PI / _duration[cell]) * 0.5f);
 
-        _puffs[mine] = _puffs[mine] with { Other = other, Share = gone };
-        _puffs[its] = _puffs[its] with { Other = cell, Share = gone };
+        _puffs[mine] = _puffs[mine] with { Home = cell, Other = other, Share = gone, Arrived = -1 };
+        _puffs[its] = _puffs[its] with { Home = other, Other = cell, Share = gone, Arrived = -1 };
     }
 
     private int CellOf(int x, int y, int z) => (z * Cells.X * Cells.Y) + (y * Cells.X) + x;

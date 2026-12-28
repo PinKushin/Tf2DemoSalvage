@@ -176,6 +176,42 @@ public sealed class ClientFuncDustConformanceTests
     public void DataChanged_MoreThanTheManagerHolds_StopsAtItsLimit() =>
         Dust(Made(rate: 2100, flags: On | Frozen)).Motes.Count.ShouldBe(2048);
 
+    /// <summary>A frozen volume asks no more than TF2's own field holds, 12 bits (`func_dust.cpp:87`), whatever a demo's says (above Valve).</summary>
+    [Test]
+    public void DataChanged_AFrozenRateNoTf2Sends_AsksAsManyAsItsFieldHolds()
+    {
+        int asked = 0;
+
+        Made(rate: int.MaxValue, flags: On | Frozen, solid: (_, _) => ++asked < 0);
+
+        asked.ShouldBe(4096 * 10, "ten places each");
+    }
+
+    /// <summary>A paused frame has no time: no mote is made, moved or older.</summary>
+    [Test]
+    public void Think_APausedFrame_MakesAndMovesNothing()
+    {
+        ClientEntityList list = Made(rate: 40);
+        Frames(0.015f, 300);
+        List<DustMote> stood = [.. Dust(list).Motes];
+
+        Frames(0f, 5);
+
+        Dust(list).Motes.ShouldBe(stood);
+        list.ParticleRoom().ShouldBe(2048 - stood.Count, "those that died gave their places back");
+        Frames(0.015f, 1);
+        Dust(list).Motes.ShouldNotBe(stood, "the control");
+
+        void Frames(float time, int frames)
+        {
+            for (int frame = 0; frame < frames; frame++)
+            {
+                list.PerformThinkFunctions(10f, time);
+                list.SimulateMapParticles(time);
+            }
+        }
+    }
+
     /// <summary>A checkpoint's copy goes on as the original does, and apart from it (D270).</summary>
     [Test]
     public void Copy_OfAListWithDust_GoesOnAsTheOriginal()

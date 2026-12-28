@@ -52701,13 +52701,20 @@ left the host with the rule of every other entity, a model, which a rope has non
 (`:1923-1967`); a rope's last keyframe has no `ROPE_SIMULATE` and never is.
 
 **Fixed** in both places: `ClientEntity.ShouldDraw` has the rope's own rule, with its material standing where a model's path does; and `EffectEntities.RopeEnd` takes an end that is not drawn from the host, where it looked among the drawn alone, so that every rope hung
-from the map's origin and was culled. Tests: `PropsInto_ARope_IsDrawnWhenItSimulates`, `RopeEnd_AnEntityThatIsNotDrawn_IsItsOwnPlace`, both red before.
+from the map's origin and was culled. Any entity is such an end, a player too, by its angles in the map (`:1961-1965`). Tests: `PropsInto_ARope_IsDrawnWhenItSimulates`, `RopeEnd_AnEntityThatIsNotDrawn_IsItsOwnPlace`, both red before.
 **Seen** beside TF2: the same cable in the same place, with its lights, resting in the wind at the same height (*measured* at one column, rows 478 to 479 of 720 in both, once settled). Its lights are in other colors, which TF2 deals at random (*not read again here*).
 
-## B1105 — a particle system's `UnlitGeneric` material with an `$alpha` of its own is drawn without it (2026-12-28) — OPEN
+## B1105 — a particle material's own `$alpha` was in what it draws or not by who loaded it first (2026-12-28) — FIXED (branch `fix/b990-map-dust`), not seen beside TF2
 
-*Read* while B990's smoke came out four times too thick: `ParticleMaterial.Alpha` weighs the old effects' puffs (`ImpactParticles`), but nothing weighs a particle system's own, and `UnlitGeneric` scales its vertex alpha by the material's in the shader. `particle/particle_smokegrenade`
-states .27 and is one that particle systems use too. How many systems use such a material, and whether TF2 draws them so, was not looked at. The weight has to go in one place: the old effects have it in their corners already.
+*Found* while B990's smoke came out four times too thick. Two loaders each made a particle material in their own way: a particle system's read no `$alpha`, the old effects' did, and whichever came first stood for both. So a bullet's puff of dust
+(`FX_DustImpact`'s) weighed .27 or 1 by what else the demo had loaded, and a particle system's own particle always 1.
+
+**What TF2 does** (*read*, `vertexlit_and_unlit_generic_ps2x.fxc:374-377`, `:419`): `UnlitGeneric` multiplies by `g_DiffuseModulation.a`, which is `$alpha`, whether it takes the vertex's alpha or not, and whoever draws with it. `SpriteCard` and `ParticleSphere` read none.
+
+**Fixed** in one place each: `MapAssets.ParticleMaterialOf` makes every one of them, and `ParticleMaterial.ToShader` weighs its corners. Tests: `ParticleMaterialOf_AShader_IsItsOwnTexture`, `ToShader_AMaterialsAlpha_WeighsAnUnlitGenericAlways`.
+
+**How many** (*measured*, `particles manifest`): of the 959 materials TF2's 9,737 particle systems name, 225 are `UnlitGeneric` and one states an `$alpha`: `particle/particle_smokegrenade`, .27. Five systems use it: `impact_concrete_child_base` and
+`impact_metal_child_base`, a bullet's smoke on concrete and metal, `bonzo_vomit2_red` and `_blue`, and `utaunt_cash_trail2`. They are about a quarter as thick now as they were. None names a `ParticleSphere`.
 
 ## B990 — a map's snow is not drawn, nor its `env_steam`; its dust, smoke stacks, smoke volumes and wind are (2026-12-23) — OPEN for what is left, the rest FIXED (branch `fix/b990-map-dust`)
 
@@ -52800,9 +52807,15 @@ A smoke stack does **not** read it: its `m_vWind` is a key of its own (`smokesta
   corner by `rand()`. A cosine carries place, light and fade from one cell to the other. Each turns. In view or not, dormant or not.
 - *Draws* (`:489-543`): never sorted. Its color by the light, or plus it with spawnflag 1, which no map sets. Nothing nearer than 10 units.
 
+- *Where* (`:113-119`, `:338`): the cells are from the collision's own mins with no origin added, the box that is culled is about the entity's origin. So a volume with an origin
+  is filled round the map's, and so it is here.
+- *A trade's end* sets the places alone (`:449-459`). A puff takes its new cell's light and fade when that cell is next looked at (`:392-395`): the higher cell's in the same
+  frame, the lower's a frame later, as `VolumePuff.Arrived` has it.
+
 The trades are the host's, on the entity. A cell's light and walls are the map's alone: `SmokeVolumeCells`, worked out once where it is drawn, as the
 light cache is that thread's. *Differs*: a client keeps the light styles as they were at the creation; ours has them as they are when first drawn.
-Above Valve: a grid of more than 65,536 cells is none, where the engine asks for the memory.
+Above Valve: a grid of more than 65,536 cells is none, where the engine asks for the memory; a frozen dust volume asks for 4,096 motes at most, as many as TF2's
+own field holds; and a stack of no speed and no length has puffs of no age, where the engine divides nothing by nothing.
 
 **Snow, `func_precipitation`: a design, not built** (*read*, `c_effects.cpp:92-1137`, `:1520-2224`, `game/server/effects.cpp:1475-1522`). *Measured*: 4 maps,
 41 volumes (`pl_chilly` 30, `koth_overcast_final` 6, `ctf_snowfall_final` 4, `pl_wutville_event` 1), and **every one is type 3, `SNOWFALL`**. Rain
@@ -52846,12 +52859,12 @@ could be one on the list, as the engine has it.
 |---|---|---|
 | `koth_cascade` | motes in the wind | as many and as bright: 25 pixels a frame rise above the film's middle picture in TF2 and 35 here, by (59, 54, 47) and (62, 56, 49) of 255, over 28 frames each; which motes there are is `rand()`'s |
 | `koth_lakeside_final` | three torches | the same smoke in the same places, by eye, beside one TF2 picture |
-| `ctf_2fort` | the resupply room's smoke, 6 puffs | was six times TF2's. The material's `$alpha` of .27 was lost: a particle system had loaded it first, and that loading never read one. `ParticleMaterial.Of` reads it for both now. Still 1.9 times: nearly all of it is the one puff by a lamp, whose shade `rand()` draws from 192 to 255 |
+| `ctf_2fort` | the resupply room's smoke, 6 puffs | was six times TF2's. The material's `$alpha` of .27 was lost: a particle system had loaded it first, and that loading never read one. Both take it now (B1105). Still 1.9 times: nearly all of it is the one puff by a lamp, whose shade `rand()` draws from 192 to 255 |
 | `cp_steel` | the pit's 540 puffs | darker than without them by the same 2 to 4 of 255 in both, block by block to 2 |
 | `koth_cascade` | a slack rope in the wind | hangs at the same height once settled; it was not drawn at all (B1104) |
 
 *By tests*: the host's own frame drives them, and a seek lands on the same puffs (`Seek_ToATickOfAMapsSmoke_LandsOnThePuffsPlayingHad`, the whole host's digest); `SolidInModel`; a gust's turn; a rate that is read once. Fifteen rules were broken
-once each, and each turned a test red; two of those tests had to be written for it. `ParticleSphere` fades near what is behind it now, as `SpriteCard` does (B1081).
+once each, and each turned a test red; two of those tests had to be written for it. Fifteen more rules after a review, each with its red test. `ParticleSphere` fades near what is behind it now, as `SpriteCard` does (B1081).
 
 *By `--measure`*, Debug, 6 s of playback, without and with, twice each: `koth_cascade` 3.39 and 3.03 ms a frame against 3.19 and 3.26; `cp_steel`, looking through all its smoke, 4.25 and 3.39 against 3.61 and 4.32. The runs of one build
 differ by up to 0.9 ms, so what the smoke costs is less than this can tell. No record kept beyond these lines.

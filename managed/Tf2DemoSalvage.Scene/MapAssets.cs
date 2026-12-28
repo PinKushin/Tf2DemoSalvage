@@ -2162,31 +2162,10 @@ public sealed class MapAssets
 
         foreach (string name in effectMaterials ?? [])
         {
-            if (allParticleMaterials.ContainsKey(name))
+            if (!allParticleMaterials.ContainsKey(name))
             {
-                continue;
+                allParticleMaterials[name] = ParticleMaterialOf(assets, name, pak, archives, maximumTextureSize, textures);
             }
-
-            VmtMaterial? vmt = ReadVmt(name, pak, archives);
-
-            // A smoke stack's own shader (B990), which draws its normal map: its base texture is only what a card without pixel shaders drew
-            // (`particlesphere_dx9.cpp:67-80`).
-            if (string.Equals(vmt?.Shader, ParticleMaterial.SphereShader, StringComparison.OrdinalIgnoreCase))
-            {
-                if (vmt?.Value("$bumpmap") is { } bumps)
-                {
-                    allParticleMaterials[name] = ParticleMaterial.OfSphere(
-                        LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + bumps.Replace('\\', '/') + ".vtf"),
-                        vmt);
-                }
-
-                continue;
-            }
-
-            (IReadOnlyList<SheetSequence> frames, SpriteBlend how) = Sequences(vmt, pak, archives);
-
-            allParticleMaterials[name] = ParticleMaterial.Of(
-                vmt, Resolve(assets, name, pak, archives, maximumTextureSize, textures: textures).Texture, frames, how);
         }
 
         // The decal materials continue the same table; a name that resolves to no texture is left out and draws nothing.
@@ -3271,26 +3250,7 @@ public sealed class MapAssets
 
         foreach (string named in inOrder)
         {
-            (IReadOnlyList<SheetSequence> frames, SpriteBlend how) =
-                Sequences(named, pak, archives);
-
-            VmtMaterial? stated = ReadVmt(named, pak, archives);
-
-            // An airblast's rings and their like: a `Refract` has no colour of its own but the frame it warps (B1023), as a sprite's (B476).
-            if (RefractSprite(assets, named, pak, archives, maximumTextureSize) is { Material: { Refract: { } warps } warping })
-            {
-                materials[named] = warping with
-                {
-                    // Written unless $nowritez (refract_dx9_helper.cpp:119).
-                    Depth = warps.WritesDepth ? SpriteDepth.TestAndWrite : SpriteDepth.TestNoWrite,
-                    Shader = stated?.Shader,
-                };
-                continue;
-            }
-
-            MapTexture? sheet = Resolve(assets, named, pak, archives, maximumTextureSize, textures: textures).Texture;
-
-            materials[named] = ParticleMaterial.Of(stated, sheet, frames, how);
+            materials[named] = ParticleMaterialOf(assets, named, pak, archives, maximumTextureSize, textures);
         }
 
         // Stryker disable all : the String mutator wraps the interpolated literal in a
@@ -3724,9 +3684,39 @@ public sealed class MapAssets
             : null;
     }
 
-    private static (IReadOnlyList<SheetSequence> Sequences, SpriteBlend Blend) Sequences(
-        string material, PakFile pak, GameArchives archives) =>
-        Sequences(ReadVmt(material, pak, archives), pak, archives);
+    /// <summary>A material of the particle materials' one list, made one way for a particle system and for a legacy effect: whichever asks first (B990).</summary>
+    internal static ParticleMaterial ParticleMaterialOf(
+        ILogger assets, string named, PakFile pak, GameArchives archives, int maximumTextureSize, TextureFiles? textures = null)
+    {
+        VmtMaterial? vmt = ReadVmt(named, pak, archives);
+
+        // An airblast's rings and their like: a `Refract` has no colour of its own but the frame it warps (B1023), as a sprite's (B476).
+        if (RefractSprite(assets, named, pak, archives, maximumTextureSize) is { Material: { Refract: { } warps } warping })
+        {
+            return warping with
+            {
+                // Written unless $nowritez (refract_dx9_helper.cpp:119).
+                Depth = warps.WritesDepth ? SpriteDepth.TestAndWrite : SpriteDepth.TestNoWrite,
+                Shader = vmt?.Shader,
+            };
+        }
+
+        // A smoke stack's own shader (B990), which draws its normal map: its base texture is only what a card without pixel shaders drew
+        // (`particlesphere_dx9.cpp:67-80`).
+        if (string.Equals(vmt?.Shader, ParticleMaterial.SphereShader, StringComparison.OrdinalIgnoreCase))
+        {
+            return ParticleMaterial.OfSphere(
+                vmt?.Value("$bumpmap") is { } bumps
+                    ? LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + bumps.Replace('\\', '/') + ".vtf")
+                    : null,
+                vmt);
+        }
+
+        (IReadOnlyList<SheetSequence> frames, SpriteBlend how) = Sequences(vmt, pak, archives);
+
+        return ParticleMaterial.Of(
+            vmt, Resolve(assets, named, pak, archives, maximumTextureSize, textures: textures).Texture, frames, how);
+    }
 
     private static (IReadOnlyList<SheetSequence> Sequences, SpriteBlend Blend) Sequences(
         VmtMaterial? parsed, PakFile pak, GameArchives archives)

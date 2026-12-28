@@ -414,6 +414,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         if (_entities.Remove(index, out ClientEntity? entity))
         {
+            // Its particles go with it; counted again when next asked.
+            _particles = null;
+            _winds.Remove(index);
+
             // `~C_SceneEntity` → `UnloadScene` (`c_sceneentity.cpp:64-68`): the actors' events of it cleared.
             entity.Scene?.Unload(this);
 
@@ -884,7 +888,14 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         foreach (ClientEntity entity in _entities.Values)
         {
-            entity.Dust?.Simulate(frameTime, wind);
+            if (entity.Dust is { } dust)
+            {
+                int before = dust.Motes.Count;
+
+                dust.Simulate(frameTime, wind);
+                ParticlesMade(dust.Motes.Count - before);
+            }
+
             entity.SmokeStack?.Update(this, entity, frameTime);
             entity.SmokeVolume?.Update(this, frameTime);
         }
@@ -892,17 +903,21 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>`GetWindspeedAtTime` (`env_wind_shared.cpp:363-375`): the first `env_wind`'s wind, whatever the time asked; none without one.</summary>
     /// <returns>Units a second.</returns>
-    public System.Numerics.Vector3 Windspeed()
-    {
-        foreach (ClientEntity entity in _entities.Values)
-        {
-            if (entity.Wind is { } wind)
-            {
-                return wind.Current;
-            }
-        }
+    public System.Numerics.Vector3 Windspeed() =>
+        _winds.Count > 0 && _entities[_winds[0]].Wind is { } wind ? wind.Current : System.Numerics.Vector3.Zero;
 
-        return System.Numerics.Vector3.Zero;
+    /// <summary>
+    /// `s_windControllers` (`env_wind_shared.cpp:84-98`): each `env_wind`, the first made first. Not the entities' own order, where a dictionary
+    /// gives the place of one that left to the next made.
+    /// </summary>
+    private readonly List<int> _winds = [];
+
+    /// <summary>`CEnvWindShared`'s constructor, onto its list's tail.</summary>
+    /// <param name="entity">The `env_wind`.</param>
+    internal void WindMade(ClientEntity entity)
+    {
+        entity.Wind = new ClientWind();
+        _winds.Add(entity.Index);
     }
 
     /// <summary>`MAX_TOTAL_PARTICLES` (`particle_iterators.h:21`), what `CParticleMgr` allows every effect of the old kind together.</summary>
@@ -913,16 +928,27 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <remarks>*Not counted*: impacts' and sparks', which are the view's here.</remarks>
     internal int ParticleRoom()
     {
-        // ponytail: walks the entities once a mote or puff made, some tens a second; a running count if a map ever makes thousands.
-        int held = 0;
-
-        foreach (ClientEntity entity in _entities.Values)
+        if (_particles is not { } held)
         {
-            held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0) + (entity.SmokeVolume?.Puffs.Count ?? 0);
+            held = 0;
+
+            foreach (ClientEntity entity in _entities.Values)
+            {
+                held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0) + (entity.SmokeVolume?.Puffs.Count ?? 0);
+            }
+
+            _particles = held;
         }
 
         return Math.Max(0, MaximumParticles - held);
     }
+
+    /// <summary>`m_nCurrentParticlesAllocated`; null after an entity left, until next asked.</summary>
+    private int? _particles;
+
+    /// <summary>What an effect made, or let go of when below zero, once it is in the effect's own list.</summary>
+    /// <param name="count">How many.</param>
+    internal void ParticlesMade(int count) => _particles += count;
 
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
     internal const float ControlStunAnimTime = 1.5f;

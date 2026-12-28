@@ -71,12 +71,36 @@ public sealed class SmokeStackDrawConformanceTests
         At(new Vector3(100f, 0f, 50f), 0f).SecondU.ShouldBe(0f);
     }
 
+    /// <summary>A stack is one renderable of its puffs' own box, by the material the server named; out of the view's leaves it is none.</summary>
+    [Test]
+    public void Add_AStack_IsPlacedByItsPuffsOrCulled()
+    {
+        ClientSmokeStackEntity stack = Stack(1f);
+        Dictionary<string, ParticleMaterial> materials = new() { ["particle/torch"] = ParticleMaterial.None };
+        ImpactRenderables renderables = new();
+
+        ParticleBatch batch = Added(static _ => true).ShouldHaveSingleItem();
+
+        TranslucentPlacement placement = batch.Placement!.Value;
+        (placement.Place, placement.Origin, batch.Corners.Count).ShouldBe((3, (100f, 0f, 0f), 6));
+        placement.Centre.X.ShouldBe(stack.Puffs[0].Position.X);
+        Added(static _ => false).ShouldBeEmpty();
+        renderables.Culled.ShouldBe(1);
+
+        IReadOnlyList<ParticleBatch> Added(System.Func<(Vector3 Min, Vector3 Max), bool> sees)
+        {
+            renderables.Begin();
+            renderables.Add(stack, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, sees, static _ => 3, sphere: false);
+            return renderables.Batches(materials);
+        }
+    }
+
     private static List<DetailSpriteVertex> Drawn(ClientSmokeStackEntity stack, bool sphere)
     {
         List<DetailSpriteVertex> corners = [];
 
         stack.Puffs.Count.ShouldBe(1, "the control: there is one");
-        ImpactDraw.Smoke(stack, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, 1f, sphere, corners);
+        ImpactDraw.Smoke(stack, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, sphere, corners);
         return corners;
     }
 
@@ -98,10 +122,13 @@ public sealed class SmokeStackDrawConformanceTests
             Float(7, "m_DirLight.m_flIntensity", intensity),
             Of(8, "m_clrRender", PropertyValue.FromInt(unchecked((int)0xFF006633)), SendPropType.Int, "DT_BaseEntity"),
             Of(9, "m_vecOrigin", PropertyValue.FromVector(100f, 0f, 0f), SendPropType.Vector, "DT_BaseEntity"),
+            Of(10, "m_iMaterialModel", PropertyValue.FromInt(10), SendPropType.Int),
         ]);
+        ModelPrecache models = new();
 
+        models.Replace([new StringTableEntry(9, "particle/torch.vmt", [])]);
         table.Apply(made);
-        new ClientEntityPackets(list, _ => false).Apply([made], table, new ClientFrameClock(10f, 0.1f, 10f));
+        new ClientEntityPackets(list, _ => false, models: models, protocol: 24).Apply([made], table, new ClientFrameClock(10f, 0.1f, 10f));
         list.ProcessOnDataChangedEvents(10f);
         list.SimulateMapParticles(0f);
 

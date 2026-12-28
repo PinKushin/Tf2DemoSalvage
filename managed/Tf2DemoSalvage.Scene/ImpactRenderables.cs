@@ -76,7 +76,6 @@ public sealed class ImpactRenderables
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">A material's own <c>$alpha</c>.</param>
     /// <param name="sees">Whether the view collates a box; null collates every emitter (no view walk ran).</param>
     /// <param name="placeOf">The view's place for a collated box; null places none.</param>
     /// <param name="clientEffects">
@@ -90,14 +89,12 @@ public sealed class ImpactRenderables
         Vector3 forward,
         Vector3 right,
         Vector3 up,
-        Func<string, float> materialAlpha,
         Func<(Vector3 Min, Vector3 Max), bool>? sees,
         Func<(Vector3 Min, Vector3 Max), int>? placeOf,
         bool clientEffects,
         bool singletons)
     {
         ArgumentNullException.ThrowIfNull(effect);
-        ArgumentNullException.ThrowIfNull(materialAlpha);
 
         for (int e = 0; e < effect.Emitters.Count; e++)
         {
@@ -112,7 +109,7 @@ public sealed class ImpactRenderables
             {
                 if (singletons)
                 {
-                    ImpactDraw.BuildEmitter(emitter, eye, forward, right, up, materialAlpha, _singletonFor);
+                    ImpactDraw.BuildEmitter(emitter, eye, forward, right, up, _singletonFor);
                 }
 
                 continue;
@@ -122,13 +119,13 @@ public sealed class ImpactRenderables
 
             if (Collates(box, emitter.SortOrigin, sees, placeOf))
             {
-                ImpactDraw.BuildEmitter(emitter, eye, forward, right, up, materialAlpha, _cornersFor);
+                ImpactDraw.BuildEmitter(emitter, eye, forward, right, up, _cornersFor);
             }
         }
 
         if (clientEffects)
         {
-            ImpactDraw.Quads(effect, materialAlpha, _quads);
+            ImpactDraw.Quads(effect, _quads);
         }
     }
 
@@ -138,7 +135,6 @@ public sealed class ImpactRenderables
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">A material's own <c>$alpha</c>.</param>
     /// <param name="sees">Whether the view collates a box; null collates every one.</param>
     /// <param name="placeOf">The view's place for a collated box; null places none.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -148,16 +144,14 @@ public sealed class ImpactRenderables
         Vector3 forward,
         Vector3 right,
         Vector3 up,
-        Func<string, float> materialAlpha,
         Func<(Vector3 Min, Vector3 Max), bool>? sees,
         Func<(Vector3 Min, Vector3 Max), int>? placeOf)
     {
         ArgumentNullException.ThrowIfNull(dust);
-        ArgumentNullException.ThrowIfNull(materialAlpha);
 
         if (dust.Motes.Count > 0 && Collates(dust.Box ?? BoxOf(dust.Motes, static mote => mote.Position), dust.SortOrigin, sees, placeOf))
         {
-            ImpactDraw.Dust(dust, eye, forward, right, up, materialAlpha(ClientFuncDust.Material), CornersFor(ClientFuncDust.Material));
+            ImpactDraw.Dust(dust, eye, forward, right, up, CornersFor(ClientFuncDust.Material));
         }
     }
 
@@ -167,7 +161,6 @@ public sealed class ImpactRenderables
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">A material's own <c>$alpha</c>.</param>
     /// <param name="sees">Whether the view collates a box; null collates every one.</param>
     /// <param name="placeOf">The view's place for a collated box; null places none.</param>
     /// <param name="sphere">Whether its material's shader is `ParticleSphere`.</param>
@@ -178,18 +171,16 @@ public sealed class ImpactRenderables
         Vector3 forward,
         Vector3 right,
         Vector3 up,
-        Func<string, float> materialAlpha,
         Func<(Vector3 Min, Vector3 Max), bool>? sees,
         Func<(Vector3 Min, Vector3 Max), int>? placeOf,
         bool sphere)
     {
         ArgumentNullException.ThrowIfNull(stack);
-        ArgumentNullException.ThrowIfNull(materialAlpha);
 
         if (stack is { Material: { } material, Puffs.Count: > 0 } &&
             Collates(BoxOf(stack.Puffs, static puff => puff.Position), stack.SortOrigin, sees, placeOf))
         {
-            ImpactDraw.Smoke(stack, eye, forward, right, up, materialAlpha(material), sphere, CornersFor(material));
+            ImpactDraw.Smoke(stack, eye, forward, right, up, sphere, CornersFor(material));
         }
     }
 
@@ -201,7 +192,6 @@ public sealed class ImpactRenderables
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">A material's own <c>$alpha</c>.</param>
     /// <param name="sees">Whether the view collates a box; null collates every one.</param>
     /// <param name="placeOf">The view's place for a collated box; null places none.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -213,17 +203,15 @@ public sealed class ImpactRenderables
         Vector3 forward,
         Vector3 right,
         Vector3 up,
-        Func<string, float> materialAlpha,
         Func<(Vector3 Min, Vector3 Max), bool>? sees,
         Func<(Vector3 Min, Vector3 Max), int>? placeOf)
     {
         ArgumentNullException.ThrowIfNull(volume);
-        ArgumentNullException.ThrowIfNull(materialAlpha);
 
         if (volume is { Material: { } material, Puffs.Count: > 0, Density: > 0f } &&
             Collates((volume.Box.Min + at, volume.Box.Max + at), at, sees, placeOf))
         {
-            ImpactDraw.Volume(volume, cells, eye, forward, right, up, materialAlpha(material), CornersFor(material));
+            ImpactDraw.Volume(volume, cells, eye, forward, right, up, CornersFor(material));
         }
     }
 

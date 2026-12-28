@@ -44,6 +44,8 @@ public sealed class ClientEntityListClientStateConformanceTests
     [
         // The entities, and what hangs off them: each player's anim state is the player's own (`m_PlayerAnimState`).
         "_entities",
+        "_winds", // which of them are an `env_wind`, the first made first (B990)
+        "_particles", // how many motes and puffs they have together
         "_interpolationList",
         "_teleportList",
         "_clientSideAnimationList",

@@ -132,6 +132,52 @@ public sealed class ClientSmokeStackEntityConformanceTests
     [TestCase("particle/smokesprites_0001", "particle/smokesprites_0001")]
     public void MaterialOf_AName_IsWithoutItsExtension(string named, string material) => ClientSmokeStackEntity.MaterialOf(named).ShouldBe(material);
 
+    /// <summary>A stack of no speed and no length: 0 / 0 is no age, not one that is not a number (above Valve).</summary>
+    [Test]
+    public void DataChanged_NoSpeedAndNoLength_HasNoAge()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        Send(list, packets, table, new DecodedEntity(Stack, 1, 3, EntityUpdateType.Enter, [Float(0, "m_Speed", 0f), Float(1, "m_JetLength", 0f)]));
+
+        Smoke(list).InverseLifetime.ShouldBe(0f);
+    }
+
+    /// <summary>A paused frame has no time: no puff is made or moved.</summary>
+    [Test]
+    public void Update_APausedFrame_MakesAndMovesNothing()
+    {
+        ClientEntityList list = Made();
+        Run(list, 20);
+        List<SmokePuff> stood = [.. Smoke(list).Puffs];
+
+        for (int frame = 0; frame < 5; frame++)
+        {
+            list.SimulateMapParticles(0f);
+        }
+
+        Smoke(list).Puffs.ShouldBe(stood);
+        Run(list, 1);
+        Smoke(list).Puffs.ShouldNotBe(stood, "the control");
+    }
+
+    /// <summary>A stack that leaves gives its puffs back to the 2,048 (`~CParticleEffectBinding`), as those that end do.</summary>
+    [Test]
+    public void Update_AStackThatLeft_LeavesRoomForAnother()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        Send(list, packets, table, Enter(float.PositiveInfinity, 0f));
+        list.SimulateMapParticles(0.0625f);
+        list.ParticleRoom().ShouldBe(0);
+
+        list.Remove(Stack);
+        list.ParticleRoom().ShouldBe(2048);
+
+        Send(list, packets, table, Enter(10f, 0f));
+        Run(list, 100);
+        list.ParticleRoom().ShouldBe(2048 - Smoke(list).Puffs.Count);
+        Smoke(list).Puffs.Count.ShouldBeInRange(15, 25, "the control: ten a second that live two");
+    }
+
     /// <summary>A checkpoint's copy goes on as the original does, its rolls too (D270).</summary>
     [Test]
     public void Copy_OfAListWithAStack_GoesOnAsTheOriginal()

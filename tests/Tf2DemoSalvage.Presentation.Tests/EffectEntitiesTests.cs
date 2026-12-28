@@ -617,6 +617,45 @@ public sealed class EffectEntitiesTests
         effects.RopeEnd(Handle(Rocket, serialOff: 1), 0, playerWeapon: false).ShouldBeNull("CBaseHandle::Get fails on the serial");
     }
 
+    /// <summary>A player the view does not draw, its own in first person, is an end as any entity is (`c_rope.cpp:1961-1964`).</summary>
+    [Test]
+    public void RopeEnd_APlayerThatIsNotDrawn_IsTheMiddleOfHisHull()
+    {
+        EffectEntities effects = new(new FakePosedEntities(), new RecordingLogger());
+
+        effects.Take(new EffectEntityFrame(null, Tick, Camera, [], 1280, 0, Hosted.Host(Players)));
+
+        effects.RopeEnd(Handle(Player), 0, playerWeapon: false).ShouldNotBeNull().Position
+            .ShouldBe(new Vector3(10f, 20f, 30f + PlayerHull.CenterHeight(null)));
+    }
+
+    /// <summary>`*pAngles = pEnt->GetAbsAngles()` (`c_rope.cpp:1961-1965`) of an end that is not drawn: its own turn and its move parent's.</summary>
+    [Test]
+    public void RopeEnd_ATurnedChildThatIsNotDrawn_FacesAsItDoesInTheMap()
+    {
+        const int Parent = 41, Child = 40;
+        DemoMoments turned = Hosted.Build(SyntheticEffects.Demo(
+            [new(Parent, SyntheticEffects.SolidClass, Turned(0)), new(Child, SyntheticEffects.SolidClass, Turned((Parent << 11) | Parent))],
+            [],
+            [],
+            []));
+        DemoHost host = Hosted.Host(turned).ShouldNotBeNull();
+        host.Entities.ShouldNotBeNull().Get(Child).ShouldNotBeNull().MoveParent.ShouldNotBeNull("the control: it is a child");
+        host.Table.ShouldNotBeNull().TryGet(Child, out EntityState? state).ShouldBeTrue();
+        EffectEntities effects = new(new FakePosedEntities(), new RecordingLogger());
+
+        effects.Take(new EffectEntityFrame(null, Tick, Camera, [], 1280, 0, host));
+
+        Vector3.Distance(effects.RopeEnd((state.SerialNumber << 11) | Child, 0, playerWeapon: false).ShouldNotBeNull().Forward, -Vector3.UnitX)
+            .ShouldBeLessThan(0.0001f, "90 and 90");
+
+        static Dictionary<string, Core.Schema.PropertyValue> Turned(int parent) => new(StringComparer.Ordinal)
+        {
+            ["DT_BaseObject.m_angRotation"] = Core.Schema.PropertyValue.FromVector(0f, 90f, 0f),
+            ["DT_BaseEntity.moveparent"] = Core.Schema.PropertyValue.FromInt(parent == 0 ? (1 << 21) - 1 : parent),
+        };
+    }
+
     [Test]
     public void RopeEnd_APlayer_IsTheMiddleOfHisHull()
     {

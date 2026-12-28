@@ -3,8 +3,11 @@ using System.Linq;
 using System.Numerics;
 using System.Text;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Content.Tests.Assets;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -56,6 +59,93 @@ public sealed class SmokeVolumeDrawConformanceTests
         corners.Select(static corner => (corner.Green, corner.Blue, corner.Alpha)).Distinct().ShouldBe([(1f, 0f, 0.5f)]);
     }
 
+    /// <summary>
+    /// `g_DiffuseModulation.a`, which is `$alpha`, weighs an `UnlitGeneric` with `$vertexalpha` or without it (`vertexlit_and_unlit_generic_ps2x.fxc:374-377`,
+    /// `:419`), a particle system's too (B1105). `SpriteCard` reads none.
+    /// </summary>
+    [TestCase("\"UnlitGeneric\" { \"$vertexalpha\" \"1\" \"$alpha\" \".5\" }", 0.4f)]
+    [TestCase("\"UnlitGeneric\" { \"$alpha\" \".5\" }", 0.5f)]
+    [TestCase("\"UnlitGeneric\" { \"$vertexalpha\" \"1\" }", 0.8f)]
+    [TestCase("\"SpriteCard\" { \"$alpha\" \".5\" }", 0.8f)]
+    public void ToShader_AMaterialsAlpha_WeighsAnUnlitGenericAlways(string vmt, float alpha)
+    {
+        List<DetailSpriteVertex> corners = [new(0f, 0f, 0f, 0f, 0f, 1f, 1f, 1f, 0.8f, 0f, 0f, 0f)];
+
+        ParticleMaterial.Of(VmtMaterial.Parse(Encoding.UTF8.GetBytes(vmt)), null, [], SpriteBlend.Translucent).ToShader(corners);
+
+        corners[0].Alpha.ShouldBe(alpha, 0.0001f);
+    }
+
+    /// <summary>
+    /// The one maker of a particle material, a particle system's and a smoke stack's (D293): a `ParticleSphere` is its `$bumpmap` for either, so
+    /// which of them asks first is nothing to the other; and an `UnlitGeneric` is its base texture.
+    /// </summary>
+    [TestCase("\"ParticleSphere\" { \"$basetexture\" \"test/base\" \"$bumpmap\" \"test/bumps\" }", true, 4)]
+    [TestCase("\"ParticleSphere\" { \"$basetexture\" \"test/base\" }", true, null)]
+    [TestCase("\"UnlitGeneric\" { \"$basetexture\" \"test/base\" \"$bumpmap\" \"test/bumps\" }", false, 2)]
+    public void ParticleMaterialOf_AShader_IsItsOwnTexture(string vmt, bool sphere, int? width)
+    {
+        PakFile pak = PakFile.Read(MaterialFallbackConformanceTests.Zip(new Dictionary<string, byte[]>
+        {
+            ["materials/test/smoke.vmt"] = Encoding.UTF8.GetBytes(vmt),
+            ["materials/test/base.vtf"] = VtfFixture.Build(VtfFormat.Rgba8888, 2, 2, 1, new byte[16]),
+            ["materials/test/bumps.vtf"] = VtfFixture.Build(VtfFormat.Rgba8888, 4, 4, 1, new byte[64]),
+        }));
+
+        ParticleMaterial material = MapAssets.ParticleMaterialOf(NullLogger.Instance, "test/smoke", pak, GameArchives.Open(null), 0);
+
+        (material.Adds.Sphere, material.Sheet?.Width).ShouldBe((sphere, width));
+    }
+
+    /// <summary>`SF_EMISSIVE`: the light is added to its color and cut at one, not its color by the light (`c_func_smokevolume.cpp:503-519`).</summary>
+    [Test]
+    public void Volume_Emissive_AddsItsLight()
+    {
+        ClientSmokeVolume volume = Volume(color: 0x33333333, flags: 1);
+        List<DetailSpriteVertex> corners = [];
+
+        volume.Emissive.ShouldBeTrue();
+        ImpactDraw.Volume(volume, [new SmokeCell(255, 51, 0, 1f)], new Vector3(-100f, 5f, 5f), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, corners);
+
+        (corners[0].Red, corners[0].Green, corners[0].Blue).ShouldSatisfyAllConditions(
+            static lit => lit.Red.ShouldBe(1f),
+            static lit => lit.Green.ShouldBe(0.4f, 0.005f),
+            static lit => lit.Blue.ShouldBe(0.2f, 0.005f));
+    }
+
+    /// <summary>A volume is one renderable, of its box where its entity is; out of the view's leaves or of no density it is none.</summary>
+    [Test]
+    public void Add_AVolume_IsPlacedByItsBoxWhereItIsOrCulled()
+    {
+        ClientSmokeVolume volume = Volume(material: "particle/smoke");
+        Dictionary<string, ParticleMaterial> materials = new() { ["particle/smoke"] = ParticleMaterial.None };
+        ImpactRenderables renderables = new();
+        (Vector3 Min, Vector3 Max) asked = default;
+
+        ParticleBatch batch = Added(_ => true).ShouldHaveSingleItem();
+
+        asked.ShouldBe((new Vector3(920f, -80f, -80f), new Vector3(1090f, 90f, 90f)), "10 units at 1000, its radius of 40 twice");
+        (batch.Placement!.Value.Place, batch.Placement.Value.Centre, batch.Corners.Count).ShouldBe((3, (1005f, 5f, 5f), 6));
+        batch.Corners.Average(static corner => corner.X).ShouldBe(5f, 0.01f, "its puffs stay by the map's origin");
+        Added(_ => false).ShouldBeEmpty();
+        renderables.Culled.ShouldBe(1);
+
+        IReadOnlyList<ParticleBatch> Added(System.Func<(Vector3 Min, Vector3 Max), bool> sees)
+        {
+            renderables.Begin();
+            renderables.Add(
+                volume, new Vector3(1000f, 0f, 0f), [new SmokeCell(255, 255, 255, 1f)], new Vector3(-100f, 5f, 5f), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ,
+                Asked, static _ => 3);
+            return renderables.Batches(materials);
+
+            bool Asked((Vector3 Min, Vector3 Max) box)
+            {
+                asked = box;
+                return sees(box);
+            }
+        }
+    }
+
     /// <summary>Its color by the light, its alpha by the density of a half, the cell's fade and the depth from 10 to 30 units.</summary>
     [TestCase(-100f, 1f, 0.5f)]
     [TestCase(-15f, 1f, 0.25f)]
@@ -94,20 +184,22 @@ public sealed class SmokeVolumeDrawConformanceTests
     {
         List<DetailSpriteVertex> corners = [];
 
-        ImpactDraw.Volume(Volume(), [cell], new Vector3(eye, 5f, 5f), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, 1f, corners);
+        ImpactDraw.Volume(Volume(), [cell], new Vector3(eye, 5f, 5f), Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, corners);
         return corners;
     }
 
     /// <summary>One white cell of 10 units at the map's origin, its puff 80 wide, at half density.</summary>
-    private static ClientSmokeVolume Volume()
+    private static ClientSmokeVolume Volume(int color = -1, int flags = 0, string material = "")
     {
         ClientEntityList list = new(_ => true);
         EntityStateTable table = new(EntityBaselines.None);
         table.SetClassName(1, ClientSmokeVolume.ClassName);
         DecodedEntity made = new(42, 1, 3, EntityUpdateType.Enter,
         [
-            Of(0, "m_Color1", PropertyValue.FromInt(-1), SendPropType.Int),
-            Of(1, "m_Color2", PropertyValue.FromInt(-1), SendPropType.Int),
+            Of(0, "m_Color1", PropertyValue.FromInt(color), SendPropType.Int),
+            Of(1, "m_Color2", PropertyValue.FromInt(color), SendPropType.Int),
+            Of(6, "m_spawnflags", PropertyValue.FromInt(flags), SendPropType.Int),
+            Of(7, "m_MaterialName", PropertyValue.FromString(material), SendPropType.String),
             Of(2, "m_ParticleDrawWidth", PropertyValue.FromFloat(80f), SendPropType.Float),
             Of(3, "m_ParticleSpacingDistance", PropertyValue.FromFloat(10f), SendPropType.Float),
             Of(4, "m_Density", PropertyValue.FromFloat(0.5f), SendPropType.Float),

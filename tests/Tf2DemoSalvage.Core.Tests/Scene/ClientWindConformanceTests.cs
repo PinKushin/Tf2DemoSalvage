@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Core.Primitives;
@@ -102,15 +103,57 @@ public sealed class ClientWindConformanceTests
         list.Windspeed().ShouldBe(wind);
     }
 
-    /// <summary>No `env_wind`, no wind; and one whose gusts take no time ends its think.</summary>
+    /// <summary>No `env_wind`, no wind.</summary>
     [Test]
-    public void Windspeed_WithoutAnEntityOrWithoutTime_Answers()
-    {
-        new ClientEntityList(_ => true).Windspeed().ShouldBe(Vector3.Zero);
+    public void Windspeed_WithoutAnEntity_IsNone() => new ClientEntityList(_ => true).Windspeed().ShouldBe(Vector3.Zero);
 
+    /// <summary>Gusts of no time, one after another at the start, end their think (above Valve: the engine's loop would not), an even number of switches on: a gust.</summary>
+    [Test]
+    public void Think_GustsOfNoTime_Ends()
+    {
         ClientEntityList list = Made(delay: 0f, duration: 0f);
+
         list.PerformThinkFunctions(5f);
-        float.IsFinite(list.Windspeed().X).ShouldBeTrue();
+
+        // The speed never had a time to change in.
+        list.Windspeed().ShouldBe(Vector3.Zero);
+    }
+
+    /// <summary>
+    /// `GetWindspeedAtTime` asks the head of the list a wind is put on the tail of as it is made (`env_wind_shared.cpp:89`, `:373`): the first made,
+    /// also where the second took the place of an entity that had left; and the second once the first has.
+    /// </summary>
+    [Test]
+    public void Windspeed_OfTwo_IsTheFirstMades()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        list.Create(20);
+        Send(list, packets, table, Enter());
+        list.Remove(20);
+        Send(list, packets, table, Enter(direction: 270, index: 60));
+
+        list.PerformThinkFunctions(1f);
+
+        list.Windspeed().Y.ShouldBeGreaterThan(10f, "toward 90");
+        list.Remove(50);
+        list.Windspeed().Y.ShouldBeLessThan(-10f, "toward 270");
+    }
+
+    /// <summary>A checkpoint's copy goes on as the original does, both its streams its own (D270).</summary>
+    [Test]
+    public void Copy_OfAListWithAWind_GoesOnAsTheOriginal()
+    {
+        ClientEntityList list = Made(directionChange: 20);
+        list.PerformThinkFunctions(5f);
+
+        ClientEntityList copy = StateCopy.Of(list, new HashSet<object>());
+        Vector3 then = list.Windspeed();
+        list.PerformThinkFunctions(40f);
+
+        copy.Windspeed().ShouldBe(then, "the original's frames are not the copy's");
+        copy.PerformThinkFunctions(40f);
+        copy.Windspeed().ShouldBe(list.Windspeed());
+        copy.Windspeed().ShouldNotBe(then, "the control: it changed");
     }
 
     /// <summary>A mote goes the way of the wind by 50 a second (`c_func_dust.cpp:108-126`).</summary>
@@ -182,7 +225,7 @@ public sealed class ClientWindConformanceTests
         list.ProcessOnDataChangedEvents(0f);
     }
 
-    private static DecodedEntity Enter(int directionChange = 0, float delay = 10f, float duration = 5f) => new(50, 1, 3, EntityUpdateType.Enter,
+    private static DecodedEntity Enter(int directionChange = 0, float delay = 10f, float duration = 5f, int direction = 90, int index = 50) => new(index, 1, 3, EntityUpdateType.Enter,
     [
         Whole(0, "m_iMinWind", 20),
         Whole(1, "m_iMaxWind", 20),
@@ -192,7 +235,7 @@ public sealed class ClientWindConformanceTests
         Of(5, "m_flMaxGustDelay", PropertyValue.FromFloat(0f), SendPropType.Float),
         Whole(6, "m_iGustDirChange", directionChange),
         Whole(7, "m_iWindSeed", Seed),
-        Whole(8, "m_iInitialWindDir", 90),
+        Whole(8, "m_iInitialWindDir", direction),
         Of(9, "m_flGustDuration", PropertyValue.FromFloat(duration), SendPropType.Float),
     ]);
 

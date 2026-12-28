@@ -30,7 +30,6 @@ public static class ImpactDraw
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">A material's own `$alpha`.</param>
     /// <param name="into">Corners by material, added to.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static void Build(
@@ -39,11 +38,9 @@ public static class ImpactDraw
         Vector3 forward,
         Vector3 right,
         Vector3 up,
-        Func<string, float> materialAlpha,
         IDictionary<string, List<DetailSpriteVertex>> into)
     {
         ArgumentNullException.ThrowIfNull(effect);
-        ArgumentNullException.ThrowIfNull(materialAlpha);
         ArgumentNullException.ThrowIfNull(into);
 
         // Indexed, because the three lists are `IList`-typed and a `foreach` over one boxes its enumerator — per effect and
@@ -54,11 +51,11 @@ public static class ImpactDraw
 
             for (int p = 0; p < emitter.Particles.Count; p++)
             {
-                Particle(emitter, emitter.Particles[p], eye, forward, right, up, materialAlpha, Corners(into, emitter.Particles[p].Material));
+                Particle(emitter, emitter.Particles[p], eye, forward, right, up, Corners(into, emitter.Particles[p].Material));
             }
         }
 
-        Quads(effect, materialAlpha, into);
+        Quads(effect, into);
     }
 
     /// <summary>One emitter's live particles, each into the corners its material is given by <paramref name="cornersFor"/>.</summary>
@@ -67,7 +64,6 @@ public static class ImpactDraw
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">A material's own `$alpha`.</param>
     /// <param name="cornersFor">The corners a material's quads go into.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public static void BuildEmitter(
@@ -76,30 +72,26 @@ public static class ImpactDraw
         Vector3 forward,
         Vector3 right,
         Vector3 up,
-        Func<string, float> materialAlpha,
         Func<string, List<DetailSpriteVertex>> cornersFor)
     {
         ArgumentNullException.ThrowIfNull(emitter);
-        ArgumentNullException.ThrowIfNull(materialAlpha);
         ArgumentNullException.ThrowIfNull(cornersFor);
 
         for (int p = 0; p < emitter.Particles.Count; p++)
         {
             ImpactParticle particle = emitter.Particles[p];
 
-            Particle(emitter, particle, eye, forward, right, up, materialAlpha, cornersFor(particle.Material));
+            Particle(emitter, particle, eye, forward, right, up, cornersFor(particle.Material));
         }
     }
 
     /// <summary>An effect's live quads — `CFXQuad`s, client-side effects — into their materials' corners.</summary>
     /// <param name="effect">The effect.</param>
-    /// <param name="materialAlpha">A material's own `$alpha`.</param>
     /// <param name="into">Corners by material, added to.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static void Quads(ImpactEffect effect, Func<string, float> materialAlpha, IDictionary<string, List<DetailSpriteVertex>> into)
+    public static void Quads(ImpactEffect effect, IDictionary<string, List<DetailSpriteVertex>> into)
     {
         ArgumentNullException.ThrowIfNull(effect);
-        ArgumentNullException.ThrowIfNull(materialAlpha);
         ArgumentNullException.ThrowIfNull(into);
 
         for (int q = 0; q < effect.Quads.Count; q++)
@@ -108,7 +100,7 @@ public static class ImpactDraw
 
             if (quad.Lifetime < quad.DieTime)
             {
-                Quad(quad, materialAlpha(quad.Material), Corners(into, quad.Material));
+                Quad(quad, Corners(into, quad.Material));
             }
         }
     }
@@ -122,7 +114,6 @@ public static class ImpactDraw
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">The material's own `$alpha`.</param>
     /// <param name="into">The material's corners, added to.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -134,7 +125,7 @@ public static class ImpactDraw
     /// (`particlemgr.cpp:335`, `particle_iterators.h:158-187`), by its client's own random numbers. *Interpolated*: the order that comes to.
     /// </remarks>
     internal static void Dust(
-        ClientFuncDust dust, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha, List<DetailSpriteVertex> into)
+        ClientFuncDust dust, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, List<DetailSpriteVertex> into)
     {
         ArgumentNullException.ThrowIfNull(dust);
         ArgumentNullException.ThrowIfNull(into);
@@ -173,7 +164,7 @@ public static class ImpactDraw
 
             float size = dust.ScalesMotes ? mote.Size * depth : mote.Size;
 
-            Square(mote.Position, right * size, up * size, (r, g, b, MathF.Round(alpha) / 255f * materialAlpha), into);
+            Square(mote.Position, right * size, up * size, (r, g, b, MathF.Round(alpha) / 255f), into);
         }
     }
 
@@ -183,7 +174,6 @@ public static class ImpactDraw
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">The material's own `$alpha`.</param>
     /// <param name="sphere">Whether the material's shader is `ParticleSphere` (<see cref="SpriteAdds.Sphere"/>), which lights each pixel by its normal map.</param>
     /// <param name="into">The material's corners, added to.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
@@ -196,7 +186,7 @@ public static class ImpactDraw
     /// Farthest first, as <see cref="Dust"/>. *Not carried*: the round to a 255th of a lit color, a 510th at most.
     /// </remarks>
     internal static void Smoke(
-        ClientSmokeStackEntity stack, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha, bool sphere,
+        ClientSmokeStackEntity stack, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, bool sphere,
         List<DetailSpriteVertex> into)
     {
         ArgumentNullException.ThrowIfNull(stack);
@@ -249,7 +239,7 @@ public static class ImpactDraw
                 puff.Position,
                 ((right * ca) + (up * sa)) * size,
                 ((up * ca) - (right * sa)) * size,
-                (color.X, color.Y, color.Z, MathF.Round(alpha) / 255f * materialAlpha),
+                (color.X, color.Y, color.Z, MathF.Round(alpha) / 255f),
                 into);
 
             for (int at = from; sphere && at < into.Count; at++)
@@ -299,7 +289,6 @@ public static class ImpactDraw
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">The material's own `$alpha`.</param>
     /// <param name="into">The material's corners, added to.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -310,7 +299,7 @@ public static class ImpactDraw
     /// **Never sorted**: its sort key is 1 for every puff (`:526`), so they stay as they were put in the list, the last made first.
     /// </remarks>
     internal static void Volume(
-        ClientSmokeVolume volume, IReadOnlyList<SmokeCell> cells, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up, float materialAlpha,
+        ClientSmokeVolume volume, IReadOnlyList<SmokeCell> cells, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up,
         List<DetailSpriteVertex> into)
     {
         ArgumentNullException.ThrowIfNull(volume);
@@ -322,7 +311,7 @@ public static class ImpactDraw
             VolumePuff puff = volume.Puffs[each];
             SmokeCell home = cells[puff.Home];
             SmokeCell other = cells[puff.Other];
-            Vector3 at = Vector3.Lerp(volume.CellAt(puff.Home), volume.CellAt(puff.Other), puff.Share);
+            Vector3 at = volume.PlaceOf(puff);
             float depth = Vector3.Dot(at - eye, forward);
             float alpha = volume.Density * (home.Fade + ((other.Fade - home.Fade) * puff.Share)) * Math.Clamp((depth - 10f) / 20f, 0f, 1f);
 
@@ -343,7 +332,7 @@ public static class ImpactDraw
                 at,
                 ((right * ca) + (up * sa)) * volume.Radius,
                 ((up * ca) - (right * sa)) * volume.Radius,
-                (Byte(color.X), Byte(color.Y), Byte(color.Z), Byte(alpha) * materialAlpha),
+                (Byte(color.X), Byte(color.Y), Byte(color.Z), Byte(alpha)),
                 into);
         }
 
@@ -373,17 +362,15 @@ public static class ImpactDraw
     /// <summary>One particle, by its emitter's kind.</summary>
     private static void Particle(
         ImpactEmitter emitter, ImpactParticle particle, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up,
-        Func<string, float> materialAlpha, List<DetailSpriteVertex> corners)
+        List<DetailSpriteVertex> corners)
     {
-        float alpha = materialAlpha(particle.Material);
-
         if (emitter.Kind == ImpactEmitterKind.Trail)
         {
-            Trail(particle, eye, forward, alpha, corners);
+            Trail(particle, eye, forward, corners);
         }
         else
         {
-            Sprite(emitter.Kind, particle, eye, forward, right, up, alpha, corners);
+            Sprite(emitter.Kind, particle, eye, forward, right, up, corners);
         }
     }
 
@@ -400,7 +387,7 @@ public static class ImpactDraw
     /// <summary>A simple, dust or fleck particle: the kind's alpha and size, then `RenderParticle_ColorSizeAngle`.</summary>
     private static void Sprite(
         ImpactEmitterKind kind, ImpactParticle particle, Vector3 eye, Vector3 forward, Vector3 right, Vector3 up,
-        float materialAlpha, List<DetailSpriteVertex> into)
+        List<DetailSpriteVertex> into)
     {
         float t = particle.Lifetime / particle.DieTime;
         float alpha;
@@ -432,7 +419,7 @@ public static class ImpactDraw
         float r = Byte(particle.Colour.R / 255f);
         float g = Byte(particle.Colour.G / 255f);
         float b = Byte(particle.Colour.B / 255f);
-        float a = Byte(alpha) * materialAlpha;
+        float a = Byte(alpha);
 
         DetailSpriteVertex Corner(float across, float along, float u, float v)
         {
@@ -452,7 +439,7 @@ public static class ImpactDraw
     }
 
     /// <summary>`CTrailParticles::RenderParticles` and `Tracer_Draw`.</summary>
-    private static void Trail(ImpactParticle particle, Vector3 eye, Vector3 forward, float materialAlpha, List<DetailSpriteVertex> into)
+    private static void Trail(ImpactParticle particle, Vector3 eye, Vector3 forward, List<DetailSpriteVertex> into)
     {
         float scale = MathF.Max(0.01f, particle.Length * (1f - (particle.Lifetime / particle.DieTime)));
         Vector3 delta = particle.Velocity * scale;
@@ -503,7 +490,6 @@ public static class ImpactDraw
         float r = red / 255f;
         float g = green / 255f;
         float b = blue / 255f;
-        float a = materialAlpha;
 
         DetailSpriteVertex v0 = Vertex(start - normal, 0f, 0f);
         DetailSpriteVertex v1 = Vertex(start + normal, 1f, 0f);
@@ -513,11 +499,11 @@ public static class ImpactDraw
         // `MATERIAL_QUADS` in the order 0, 1, 3, 2.
         into.AddRange((ReadOnlySpan<DetailSpriteVertex>)[v0, v1, v3, v0, v3, v2]);
 
-        DetailSpriteVertex Vertex(Vector3 at, float u, float v) => new(at.X, at.Y, at.Z, u, v, r, g, b, a, u, v, 0f);
+        DetailSpriteVertex Vertex(Vector3 at, float u, float v) => new(at.X, at.Y, at.Z, u, v, r, g, b, 1f, u, v, 0f);
     }
 
     /// <summary>`CFXQuad::Draw`, with no bias and no colour fade.</summary>
-    private static void Quad(ImpactQuad quad, float materialAlpha, List<DetailSpriteVertex> into)
+    private static void Quad(ImpactQuad quad, List<DetailSpriteVertex> into)
     {
         float t = quad.Lifetime / quad.DieTime;
         float scale = quad.Scale.Start + ((quad.Scale.End - quad.Scale.Start) * t);
@@ -533,7 +519,6 @@ public static class ImpactDraw
         float yaw90 = float.DegreesToRadians(quad.Yaw + 90f);
         Vector3 right = ((across * MathF.Cos(yaw)) - (upward * MathF.Sin(yaw))) * (scale * 0.5f);
         Vector3 up = ((across * MathF.Cos(yaw90)) - (upward * MathF.Sin(yaw90))) * (scale * 0.5f);
-        float a = alpha * materialAlpha;
 
         DetailSpriteVertex v0 = Vertex(quad.Origin + right - up, 1f, 1f);
         DetailSpriteVertex v1 = Vertex(quad.Origin - right - up, 0f, 1f);
@@ -542,7 +527,7 @@ public static class ImpactDraw
 
         into.AddRange((ReadOnlySpan<DetailSpriteVertex>)[v0, v1, v2, v0, v2, v3]);
 
-        DetailSpriteVertex Vertex(Vector3 at, float u, float v) => new(at.X, at.Y, at.Z, u, v, 1f, 1f, 1f, a, u, v, 0f);
+        DetailSpriteVertex Vertex(Vector3 at, float u, float v) => new(at.X, at.Y, at.Z, u, v, 1f, 1f, 1f, alpha, u, v, 0f);
     }
 
     /// <summary>`CDustParticle::UpdateAlpha`: `1 − t`, squared once it falls below 0.75.</summary>

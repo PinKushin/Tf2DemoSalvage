@@ -11,8 +11,8 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Sequences">The animation sequences that texture declares, empty when it has none.</param>
 /// <param name="Blend">How it blends, from its own <c>$additive</c> and friends.</param>
 /// <param name="Alpha">
-/// Its own <c>$alpha</c>, which scales every vertex's: `particle/particle_smokegrenade` states <c>srgb?$alpha .27</c>, and
-/// TF2 on the PC takes the sRGB branch. Read for the legacy impact effects (B415); one for a material that states none.
+/// Its own <c>$alpha</c>, which scales every vertex's of an <c>UnlitGeneric</c> (<see cref="ToShader"/>): `particle/particle_smokegrenade`
+/// states <c>srgb?$alpha .27</c>, and TF2 on the PC takes the sRGB branch. One for a material that states none.
 /// </param>
 /// <param name="Depth">
 /// The depth state. Tested and unwritten for every particle and detail sprite; an entity sprite's render
@@ -87,7 +87,8 @@ public readonly record struct ParticleMaterial(
     /// <remarks>
     /// <c>UnlitGeneric</c>'s vertex shader takes the color from gamma, `GammaToLinear( v.vColor.rgb )`
     /// (`vertexlit_and_unlit_generic_vs20.fxc:238`), and leaves the alpha; without `$vertexcolor` or `$vertexalpha` it takes neither
-    /// (`vertexlit_and_unlit_generic_ps2x.fxc:345-348`, `:419`). A sprite's is <see cref="EntitySprites.ShaderInput"/>'s (B995).
+    /// (`vertexlit_and_unlit_generic_ps2x.fxc:345-348`, `:419`). `$alpha` weighs it either way, as `g_DiffuseModulation.a` (`:374-377`; B1105).
+    /// A sprite's is <see cref="EntitySprites.ShaderInput"/>'s (B995).
     /// </remarks>
     internal void ToShader(List<DetailSpriteVertex> corners, int from = 0)
     {
@@ -109,7 +110,7 @@ public readonly record struct ParticleMaterial(
                 linear = (Linear(color.R), Linear(color.G), Linear(color.B));
             }
 
-            corners[at] = corner with { Red = linear.R, Green = linear.G, Blue = linear.B, Alpha = takes.Alpha ? corner.Alpha : Alpha };
+            corners[at] = corner with { Red = linear.R, Green = linear.G, Blue = linear.B, Alpha = (takes.Alpha ? corner.Alpha : 1f) * Alpha };
         }
 
         static float Linear(float gamma) => System.MathF.Pow(gamma, 2.2f);

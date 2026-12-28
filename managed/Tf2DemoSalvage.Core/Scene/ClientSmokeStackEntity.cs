@@ -149,7 +149,10 @@ public sealed class ClientSmokeStackEntity(int index)
             _spawner = new TimedEvent(_rate);
         }
 
-        InverseLifetime = _speed / _jetLength;
+        // Above Valve: a stack of no speed and no length is of no age, where the engine draws from what is not a number.
+        float inverse = _speed / _jetLength;
+
+        InverseLifetime = float.IsNaN(inverse) ? 0f : inverse;
     }
 
     /// <summary>`CParticleMgr::UpdateAllEffects`' pass over it: `Update`, then but on its first frame `SimulateParticles`.</summary>
@@ -174,7 +177,10 @@ public sealed class ClientSmokeStackEntity(int index)
             return;
         }
 
+        int before = _puffs.Count;
+
         Simulate(step, frameTime);
+        list.ParticlesMade(_puffs.Count - before);
     }
 
     private void Emit(ClientEntityList list, ClientEntity entity, float step)
@@ -201,6 +207,7 @@ public sealed class ClientSmokeStackEntity(int index)
             Vector3 velocity = aside + (list.Rand(-_spreadSpeed, _spreadSpeed) * forward) + (_speed * up);
 
             _puffs.Add(new SmokePuff(at, velocity, _wind, 0f, 0f, Rolls().RandomFloat(-_rollSpeed, _rollSpeed)));
+            list.ParticlesMade(1);
         }
     }
 

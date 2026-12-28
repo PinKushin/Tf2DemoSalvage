@@ -52,14 +52,14 @@ public sealed class MapDustDrawConformanceTests
         ImpactRenderables renderables = new();
 
         renderables.Begin();
-        renderables.Add(dust, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, static _ => 1f, null, static _ => 3);
+        renderables.Add(dust, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, null, static _ => 3);
 
         ParticleBatch batch = renderables.Batches(materials).ShouldHaveSingleItem();
         TranslucentPlacement placement = batch.Placement!.Value;
         (placement.Place, placement.Centre).ShouldBe((3, (100f, 10f, 20f)));
 
         renderables.Begin();
-        renderables.Add(dust, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, static _ => 1f, static _ => false, static _ => 3);
+        renderables.Add(dust, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, static _ => false, static _ => 3);
         renderables.Batches(materials).ShouldBeEmpty();
         renderables.Culled.ShouldBe(1);
     }
@@ -70,7 +70,7 @@ public sealed class MapDustDrawConformanceTests
         ClientFuncDust dust = Dust(flags, distMax, at);
 
         dust.Motes.Count.ShouldBe(1, "the control: there is one");
-        ImpactDraw.Dust(dust, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, 1f, corners);
+        ImpactDraw.Dust(dust, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, corners);
         return corners;
     }
 

@@ -57,6 +57,10 @@ public sealed class ClientFuncDust
     private int _speedMax;
     private (int Min, int Max) _lifetime;
     private (float Min, float Max) _size;
+
+    /// <summary>Above Valve: the most a frozen volume asks for at once. Its rate is 12 bits as TF2 sends it, and as wide as a demo says it is.</summary>
+    private const int MostFrozen = 1 << 12;
+
     private float _fallSpeed;
     private string? _model;
     private Vector3 _mins;
@@ -121,7 +125,7 @@ public sealed class ClientFuncDust
         {
             SortOrigin = (_mins + _maxs) * 0.5f;
 
-            for (int each = 0; Frozen && each < _spawnRate; each++)
+            for (int each = 0; Frozen && each < Math.Min(_spawnRate, MostFrozen); each++)
             {
                 AttemptSpawn(list);
             }
@@ -223,6 +227,7 @@ public sealed class ClientFuncDust
                 float size = ScalesMotes ? list.Rand(_size.Min / 10000f, _size.Max / 10000f) : list.Rand(_size.Min, _size.Max);
 
                 _motes.Add(new DustMote(at, velocity, 0f, die, size));
+                list.ParticlesMade(1);
             }
 
             return;
