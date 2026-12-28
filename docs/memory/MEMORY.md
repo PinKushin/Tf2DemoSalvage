@@ -1,5 +1,7 @@
 - [[merge-gated-parts-as-they-land]] (D278) READ FIRST.
 - [[handoff-2026-12-27]] READ FIRST — 12-28 04:00: beta.76's content, each open branch and what is left; lead plus ONE helper.
+- [[play-one-particle-effect-alone-in-tf2]] (B1205) — `particle_test_start`; count its parts before doubting the math.
+- [[a-refusal-in-a-log-is-a-report-nobody-reads]] (B1204) — left out on purpose = filed OPEN the same day.
 - [[a-movie-is-the-sound-oracle]] (B1019) — TF2's `startmovie` WAV beside our `--movie`; run the real exe once per entry point.
 - [[a-config-default-off-can-be-on-for-everyone]] (B1020) — read `config.cfg` and the demo's `dem_consolecmd` before calling a ConVar's path dead.
 - [[record-with-an-old-client-unattended]] (B1041) — `steam-mode.ps1`, commands by window message, never `wait`.
