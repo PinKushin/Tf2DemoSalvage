@@ -48163,11 +48163,28 @@ Rows are per animation, so an animation without any pays one test.
    flamethrower. The taunt camera shows it in the recorder's own view.
 3. **Without a specimen**: a probe over the matches for a player whose sequence or layer is one in the table.
 
-## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
+## B1101 — a cloaking player is drawn before the effects on him, where TF2 draws him after (2026-12-28) — OPEN
+
+*Measured* beside TF2 on a recording made for B1056 (an Engineer given `TF_COND_STEALTHED` by a script, ten kills): from the frame the cloak begins TF2 draws the two beams of his eyes first and his body over them, so his head hides them
+and the cloak's refraction smears them; until he is wholly visible again, 68 frames later, no light lies on his face. Here the beams stay in front of him throughout. Both frames are in the translucent pass by then, so it is their order there.
+Not read: which box and which point TF2 sorts the effect by (`CClientLeafSystem::SortEntities`, `CNewParticleEffect`'s render bounds) and how ours differs. A real Spy's glow is stopped as he cloaks and fades within a second, so little of it is
+seen in play; any other effect on a cloaking player may show it longer.
+
+## B1102 — the robots' eyes in Mann vs. Machine do not glow (2026-12-28) — OPEN
+
+*Read* while B1056 was built: `C_TFPlayer::UpdateMVMEyeGlowEffect` (`c_tf_player.cpp:10612-10660`) puts `bot_eye_glow` at a robot's eyes in a color by his skill, apart from a kill streak's glow. Nothing here does.
+
+## B1103 — `MomentInfo.Seconds` calls itself `curtime` and is not the server's (2026-12-28) — OPEN
+
+*Measured* for B1009: on a listen server's recording that began at server time 54.9 s, TF2's paint spell was at place 556 of its 776-frame round and one timed by `MomentInfo.Seconds` at 343; timed by `MomentInfo.ServerTime`, the host's
+`curtime`, at 557. So whatever shows a phase of the absolute time through `Seconds` runs at another phase than TF2's. `MomentScene` hands it to the model set's `Instances`, the dynamic lights and the view model's bob; which of them take only
+differences of it, and so are right, was not read. Not a matter of speed, only of where in its round each one is.
+
+## B1056 — no player's eyes glow with his kill streak (2026-12-26) — FIXED (branch `fix/b1014-worn-effects`), but for a seek's color and a secondary wearable, below
 
 *Read*: `C_TFPlayer::UpdateKillStreakEffects` (`c_tf_player.cpp`) puts a particle system at `eyeglow_R` and `eyeglow_L` of a player whose weapon has `killstreak_effect` and `killstreak_idleeffect` once his streak reaches
 `tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
-world does, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back. *Not looked at* beside TF2.
+world did, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back.
 
 **What TF2 does**, *read* (`F:/src/source-sdk-2013/src/game`; `c_tf_player.cpp` and `tf_player_shared.cpp`):
 
@@ -48182,15 +48199,17 @@ world does, in any version. Found in B1042's review, since the taunt camera call
 - *Measured* in the installed game (`items_game.txt` of 2026-12-23, `particles/class_fx_dx80.pcf`): effects 2002 to 2008 are `killstreak_t1` to `_t7`, `_lvl1` and `_lvl2`, and those opened read point 9 only in `Remap Control Point to Vector`
   to the tint, which a particle takes as it is born.
 
-**What the viewer does now**, never compiled: `KillStreakEyes` (Core), one a player, stepped in `ClientEntityList.PerformThinkFunctions`, with the engine's old streak, old slot, two handles and two colors. The colors and the system's name are one rule with the
+**What the viewer does now**: `KillStreakEyes` (Core), one a player, stepped in `ClientEntityList.PerformThinkFunctions`, with the engine's old streak, old slot, two handles and two colors. The colors and the system's name are one rule with the
 HUD's `TfKillStreakEyes` (`KillStreakEyes.ColorsOf`, `ItemSchema.EyeGlow`). The effects go through `EffectDispatchFeed.Create` like the Eyelander's eye, and `BurstEffects.AddOwned` gives a held one its player's color each frame.
 
 **What still differs**: the first-person test is where the view is now, not where it was at the last update, as every effect of a player's is here. The secondary wearable is not asked: its equipped slot comes from the watcher's own inventory
 (`GetEquippedPositionForClass`, `shared/econ/econ_item_view.h:321`, *read*: no slot without the item's inventory data, which no demo carries). A seek replays an eye's last seconds in one color. Which player's think turns the bool first is by our list, not the engine's (*inferred* to be alike).
-The robots' eyes in Mann vs. Machine (`UpdateMVMEyeGlowEffect`, `:10612-10660`, `bot_eye_glow`) are another effect and are not built.
+The robots' eyes are B1102.
 
-**To check**: `KillStreakEyesConformanceTests`, `EyeGlowConformanceTests`, `StepOver_AKillStreaksGlow_HasItsPlayersColorWhileHeHoldsIt`, and the HUD's `TfKillStreakEyesConformanceTests`, whose class lost its own tables; that a real recording's streak arrives as
-`m_nStreaks.000` on an entity as it does on a player; that every player model used has `eyeglow_R` and `eyeglow_L`; a picture beside TF2 of a player past 5 and past 10 kills with a professional kit's weapon.
+**Checked** (2026-12-28): a listen server's recording made for it, a BLU Medic and then an Engineer with `killstreak effect` 2002 and `killstreak idleeffect` 1 at 4, 5 and 10 kills, filmed in TF2 and here from the recorder's eyes. *Measured* on the
+brightness of the face, less the 3 frames the films start apart: the flashes begin within a frame of TF2's (196, 396 and 664 there; 196, 396 and 663 here), and flash, glow and beams look the same side by side. As he cloaks they differ: B1101.
+In real demos: `tf2-2026-pub-pov-cheater` and `demostf-ctf_tinybine-1491056` make the glows of both levels, by the `made-effects` probe. Not looked at: the other classes, and the other effects (2003 to 2008) but in tests.
+A second `dem_datatables` keeps the shared `static bool` (`TakeClientState`), which the first test run found missing. Each rule was broken once and its own test went red.
 
 ## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — FIXED (branch `fix/b614-animation-rest`)
 
@@ -52376,7 +52395,7 @@ out again as it sizes them, which puts the flag away, so the look is taken again
 both: that moment opened directly has the played one's flags. The gun's sway in the same pictures is at
 another point of its swing by each route: its phase is a sum since the view model was made, in TF2 too (B525), and is left so.
 
-## B1014 — a seek's first frame starts an unusual hat's effect at the map's origin when the hat is out of view — OPEN
+## B1014 — a seek's first frame starts an unusual hat's effect at the map's origin when the hat is out of view — FIXED for the map's origin (branch `fix/b1014-worn-effects`), OPEN for a hat posed earlier than its landing
 
 *Observed* on `z1800.dem` at 20000, printed: `superrare_plasma1` on a player outside the view is offered at (0, 0, 0) on the landing frame and at his head (781, -1509, 120)
 from the next. `HeadBone` answers a hat never set up with TF2's identity (c_baseanimating.cpp:1085-1094), which is right for one never drawn; playing through, his
@@ -52395,13 +52414,14 @@ with that origin in view. The same by every route, so it is not B1013; beta.71 w
 **What the viewer did**: a seek forgets every entity and poses 133 ticks again for what its camera sees (`FramePresenter.Seek.cs`, `StepRebuild`), and no shadow. The landing then offers the effect two seconds old at `HeadBone`,
 the identity (`EntityModels.Queries.cs`). *Inferred*: the landing's own shadows, stepped before its effects, do not help because their views are the last drawn frame's, from before the seek.
 
-**The fix**, never compiled: an effect a seek met running (`EconParticleRun.MetRunning`) sets its hat's bones up once if nothing has (`IPosedEntities.SetUpUnposed`), as an attachment's question does. An effect made while playing still starts where TF2 starts it.
+**The fix**: an effect a seek met running (`EconParticleRun.MetRunning`) sets its hat's bones up once if nothing has (`IPosedEntities.SetUpUnposed`), as an attachment's question does. An effect made while playing still starts where TF2 starts it.
 
 **What still differs from playing through**: the pose is the landing's, where TF2 keeps the last one a view or shadow made; and a hat the window drew and then lost stands where the window last drew it, though his shadow may have
 posed it since. Both only move an effect whose hat is out of view. Posing each window tick's shadow casters would end both, for the cost of working the shadows out 133 times a seek; not done.
 
-**To check**: `SetUpUnposed_AnEntityEveryViewCulled_HasItsHeadBone` (its control assumes a culled pass sets no bone up) and `DrawEconParticles_AHeadNothingHasPosed_IsSetUpOnlyWhenASeekMetIt`; the printed place of `superrare_plasma1` on `z1800.dem` at 20000 on
-the landing frame; a seek's time before and after, since each such hat now builds one skeleton.
+**Checked** (2026-12-28, *measured*): on `z1800.dem` at 20000 the hat's head bone was (0, 0, 0) on the landing frame and is (782, -1509, 120) once asked, the place every later frame gives. That one skeleton took 0.18 ms, once a seek (one Debug run, a stopwatch round the call, since removed; no record kept).
+The other unusual hat there shows what is left: on the landing frame its bone was where the window had last drawn it, (370, 2101, 62), and (443, 2025, 63) on the next, 105 units on. `SetUpUnposed_AnEntityEveryViewCulled_HasItsHeadBone` and
+`DrawEconParticles_AHeadNothingHasPosed_IsSetUpOnlyWhenASeekMetIt` go red with their rule turned round. Not compared with TF2, which has no such seek.
 
 ## B1013 — after a scrub forward, effects are drawn from where their players stood before it (2026-12-24) — FIXED (branch `fix/release-scrub`)
 
@@ -52461,7 +52481,7 @@ was drawn by the sprites' shader, which takes the corner's normal for its color.
 *Fix*: `DrawEntityDecals` binds the world's pipeline first. (`DrawModelDecals` binds none and needs none: the model it decorates is drawn just before it.)
 `DrawEntityDecals_AfterAnOpaqueSprite_StillDrawsTheDecal` draws one offscreen after a sprite: black before, the decal's own green after. *Not looked at* in a demo.
 
-## B1009 — a Halloween paint spell does not show (2026-12-24) — OPEN
+## B1009 — a Halloween paint spell does not show (2026-12-24) — FIXED in the world (branch `fix/b1014-worn-effects`), OPEN for the HUD's item pictures
 
 *Read*: while the holiday is Halloween or a full moon, an item with the attribute `SPELL: set item tint RGB` is tinted by the spell's own table instead of its paint
 (`CEconItemView::GetModifiedRGBValue`, `econ_item_view.cpp:1576-1594`). `ItemPaint` reads the two paint attributes alone, for a hat worn, held or on a corpse.
@@ -52475,13 +52495,16 @@ Found by a reviewer of B1004. How often a recording has one was not counted.
 - `RemapOverridePaintIndexToRGB` (`:1248-1558`): 0 to 5 choose one of six tables of 256 colors, 3 having another for BLU. The place in it is `curtime * 22`, blended to the next color. Any other number is 0, which the proxy leaves as no tint.
 - *Measured* in `items_game.txt` of 2026-12-23: the attribute is 1004, a float; the five spells give 0 to 4. No item there gives 5.
 
-**What the viewer does now**, never compiled: `HalloweenPaint.At` holds the tables, and `ItemPaint.Packed` asks it first when given a time. `MomentScene.Build` gives the moment's `curtime` while `HolidayVisionFlags` says Halloween, the same
+**What the viewer does now**: `HalloweenPaint.At` holds the tables, and `ItemPaint.Packed` asks it first when given a time. `MomentScene.Build` gives the server's time (`MomentInfo.ServerTime`) while `HolidayVisionFlags` says Halloween, the same
 question TF2 asks. A hat worn, held or on a corpse all ask through `WeaponModels.PaintFor`. The seven tables were compared with the SDK's number by number, all 1,792 equal.
 
 **What still differs**: the HUD's item pictures (`TfItemModelPanel`, `TfEmbeddedItemModelPanel`, `TfPlayerModelPanel`) show the paint and not the spell. The player's picture takes its paint once, as its model loads, so a spell there needs
 asking each frame. `CTFWeaponBase::GetParticleColor` takes a paint too, but a spell's color has its alpha byte set and so is negative there and refused (`tf_weaponbase.cpp:6604`): nothing to do.
 
-**To check**: `HalloweenPaintConformanceTests`, `PaintSceneWiringTests`; a recording with a spelled hat, watched at Halloween or on a Halloween map, beside TF2. None is known, so count attribute 1004 over the demos first.
+**Checked** (2026-12-28) beside TF2, on a listen server's recording with a hat given spell 3 and a paint on a BLU player, `m_nMapHolidayType` set to Halloween: the hat has the spell's color in both. *Measured* by fitting 560 frames of the brim to
+the SDK's table: TF2 at place 556 of the 776-frame round, here 343 as first written, on the demo's own time, and 557 on the server's (`Build_ASpelledItem_HasTheServerClocksColor`; B1103 for the other readers of that time).
+A forced holiday (`tf_forced_holiday`) is not in a listen server's own recording, so TF2 shows the spell there only with the watcher's own value of it; here it is off.
+*Counted* over six demos: attribute 1004 is in one, `tf2-2026-pub-pov-cheater`, on a Blighted Beak.
 
 ## B1005 — a spy's feigned corpse wears his disguise's gear for everyone, where TF2 shows that to the enemy alone (2026-12-24) — FIXED (branch `fix/b1004-corpse-gear`)
 

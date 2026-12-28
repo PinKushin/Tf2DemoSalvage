@@ -93,6 +93,24 @@ public sealed class PaintSceneWiringTests
         instances.ShouldHaveSingleItem().Paint.HasValue.ShouldBe(tinted);
     }
 
+    /// <summary>The spell's color is the server clock's, `gpGlobals->curtime` (`econ_item_view.cpp:1540`), and not the demo's own time.</summary>
+    [Test]
+    public void Build_ASpelledItem_HasTheServerClocksColor()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Weapons = Weapons() };
+        SceneProp hat = Hat(SpellDefinition, 3);
+        List<ModelInstance> instances = [];
+        models.Add([hat], _ => Frames());
+
+        scene.Build([], [], default(MomentInfo) with { HolidayVisionFlags = VisionVisibility.HalloweenFlag, ServerTime = 54.87f, Tick = 10d, IntervalPerTick = 0.015f });
+        models.Instances([hat], instances);
+
+        int color = HalloweenPaint.At(3, blue: false, 54.87f);
+        color.ShouldNotBe(HalloweenPaint.At(3, blue: false, 0.15f), "the control: the two times differ in color");
+        instances.ShouldHaveSingleItem().Paint.ShouldBe((((color >> 16) & 0xFF) / 255f, ((color >> 8) & 0xFF) / 255f, (color & 0xFF) / 255f));
+    }
+
     /// <summary>The schema, which names the paint attributes the wire's indices refer to.</summary>
     private static WeaponModels Weapons() =>
         new(

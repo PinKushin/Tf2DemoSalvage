@@ -675,8 +675,9 @@ public sealed class MomentScene : IGameSystemPerFrame
         // the owner's team is the scene's to know — a worn item carries none of its own.
         //
         // Set every rebuild, like the line above, because `players` is this moment's list.
-        // And the time, which a paint spell's color moves with while it is Halloween (`econ_item_view.cpp:1583`, B1009).
-        float? spellTime = (info.HolidayVisionFlags & VisionVisibility.HalloweenFlag) != 0 ? (float)info.Seconds : null;
+        // And the server's time, which a paint spell's color moves with while it is Halloween (`econ_item_view.cpp:1583`, B1009):
+        // measured in TF2, whose color is the server clock's place in the table and not the demo's own.
+        float? spellTime = (info.HolidayVisionFlags & VisionVisibility.HalloweenFlag) != 0 ? info.ServerTime : null;
         _models.Paint = prop => Weapons.PaintFor(
             prop, TeamOf(prop.OwnedBy ?? prop.AttachedTo, players), spellTime);
 

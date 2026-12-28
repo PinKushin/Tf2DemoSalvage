@@ -59,7 +59,7 @@ public sealed class MadeEffectsProbe : IProbe
                     shown++;
                     output.WriteLine(string.Create(
                         CultureInfo.InvariantCulture,
-                        $"tick {host.PlaybackTick} {one.System} at {one.AttachmentName ?? one.OnViewModel?.Attachment ?? "its origin"}{(one.OnViewModel is null ? string.Empty : " of the view model")}"));
+                        $"tick {host.PlaybackTick} {one.System} on {one.Entity} at {one.AttachmentName ?? one.OnViewModel?.Attachment ?? "its origin"}{(one.OnViewModel is null ? string.Empty : " of the view model")}"));
                 }
             }
         }
