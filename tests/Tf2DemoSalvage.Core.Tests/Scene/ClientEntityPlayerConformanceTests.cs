@@ -553,8 +553,8 @@ public sealed class ClientEntityPlayerConformanceTests
     /// once the yaw holds; the prev is taken in `OnPreDataChanged` (`c_tf_player.cpp:4390`), so it holds between packets. The
     /// acceleration is the taunt item's `taunt turn acceleration time` (`tf_player_shared.cpp:13176-13181`), parsed by
     /// `UpdateTauntItem` when `m_iTauntItemDefIndex` changes (`c_tf_player.cpp:4455-4458`, `:4899-4926`). Drawn as
-    /// `Sign * SimpleSpline(|v|)` on −1..1: 0.2 is 0.552, 0.4 is 0.676. `move_x` reads `m_nButtons`, which the demo does not
-    /// carry, so it stays 0 (0.5). A taunt that cannot move zeroes both.
+    /// `Sign * SimpleSpline(|v|)` on −1..1: 0.2 is 0.552, 0.4 is 0.676. `move_x` reads `m_nButtons`, which only prediction
+    /// fills, so another player's stays 0 (0.5). A taunt that cannot move zeroes both.
     /// </summary>
     [TestCase(1, 0.5f, 0.552f, 0.676f, 0.552f)]
     [TestCase(1, 0f, 1f, 1f, 0.5f)]

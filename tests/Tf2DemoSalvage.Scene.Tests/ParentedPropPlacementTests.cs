@@ -199,6 +199,9 @@ public sealed class ParentedPropPlacementTests
                 // `RagdollProps` has a corpse to fade; 0 is "not a cloaked corpse", the true answer everywhere else.
                 nameof(SceneProp.CorpseInvisibility),
 
+                // **`CorpseBurningFor` (B1092)**: `m_bBurning` is `DT_TFRagdoll`'s too; null is "no corpse alight".
+                nameof(SceneProp.CorpseBurningFor),
+
                 // **`FaceOf` (B513)**: only a corpse draws another entity's face; null is "its own", true elsewhere.
                 nameof(SceneProp.FaceOf),
 

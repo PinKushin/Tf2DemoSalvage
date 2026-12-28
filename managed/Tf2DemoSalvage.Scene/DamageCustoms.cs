@@ -34,4 +34,7 @@ internal static class DamageCustoms
 
     /// <summary><c>TF_DMG_CUSTOM_TAUNTATK_ALLCLASS_GUITAR_RIFF</c>.</summary>
     public const int GuitarRiff = 62;
+
+    /// <summary><c>TF_DMG_CUSTOM_KART</c>.</summary>
+    public const int Kart = 75;
 }

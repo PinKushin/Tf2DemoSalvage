@@ -26873,6 +26873,8 @@ reading is that this bought room rather than fixed the drift. **The drift itself
 
 ### B336 PART DONE 2026-09-05: TF2's two most-run material proxies were not evaluated, and the corpus cannot show either of them
 
+**Corrected by B1092 (2026-12-27)**: whose they are was the wrong way round, the burn's clock was wrong in every real demo, and a demo that shows it was found.
+
 **`vmt-proxy`, written for this, put the ranking beyond argument.** Of the 30,684 materials TF2
 ships, 8,304 run at least one proxy, and the top of the list is not what this project implements:
 
@@ -29213,7 +29215,7 @@ RecvPropInt( RECVINFO( m_nForceBone ) ),
 - **`m_vecRagdollVelocity`** is the player's OWN motion, slammed on whole with
   `SetAbsVelocity( m_vecRagdollVelocity )` in both branches of `CreateTFRagdoll`. Not the same thing
   as `RagdollApplyAnimationAsVelocity`, which gives each LIMB its own velocity from two poses 0.05 s
-  apart.
+  apart. **And that one is all the ragdoll ever gets** (B1093): the entity's own velocity reaches no body.
 - **`m_nForceBone`** is an ELEMENT index by the time the solver reads it — `ragdoll.list[forceBone]`
   under `if ( forceBone >= 0 && forceBone < ragdoll.listCount )`. **Negative is a real value meaning
   "no bone"**, and the centre-of-mass push is simply skipped; the `Assert` above that guard is
@@ -51554,6 +51556,65 @@ no demo says when a spark came; the times are the engine's ranges. *Seen* beside
 arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
 recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
+## B1099 — the no-entry sign of a spawn door is missing from one place (2026-12-28) — OPEN
+
+*Seen* beside TF2's film of `b899spec` (local, recorded for B899), ticks 1560 to 1570: the recorder turns past the black spawn door of `pl_upward`, and TF2 draws the red sign on it where ours is plain black. From behind him, ticks 1170 to 1260, ours has it.
+*Not known* why. To look at first: the order in which the door and the sign are drawn, both see-through, and what the eye's own leaf sees.
+
+## B1098 — a taunt kart's landing dust hides behind the kart (2026-12-28) — OPEN
+
+*Seen* in the same film, tick 1017 on: TF2 has a brown cloud about the kart on the ground for some 60 pictures, ours the dark ring alone, for 15. The effect is `taunt_flip_land`, `follow_origin`, from the taunt's sequence at cycle 0.28, and is made at that tick. *Measured* (`particle-system taunt_fx.pcf
+taunt_flip_land run`): its `_dust` child makes two particles that rise straight up to 33 units, 17 to 32 across, so the kart covers them. The files that declare it agree. TF2's spread must come of a place, a velocity or a size we take otherwise; *not known* which. The Halloween kart's own effects are B1097.
+
+## B1097 — the Halloween kart is not drawn (2026-12-28) — OPEN
+
+A player in a bumper car of the Halloween maps (condition 82) sits in the air. *Read*: the client makes the car itself (`C_TFPlayer::CreateKart`, `c_tf_player.cpp:8279-8317`, from `OnAddHalloweenKart`, `tf_player_shared.cpp:5522`), a `bumpercar.mdl` that follows him by bone merge, skin 0 or 1 by team; a trail
+at each wheel from 20 units a second (`VehicleThink`, `tf_player_shared.cpp:13587-13637`), sparks as he brakes (`UpdateKartState`), the engine's loop with its pitch by the speed (`UpdateKartSounds`, `c_tf_player.cpp:4974-4998`), smoke past 150 damage, and a cage (`:5688-5718`). None of it is here. His pose, his lean and
+his tilt are (B899). *Seen* in `b899spec`, ticks 1716 to 2370.
+
+## B1096 — a recorder who has not joined a team sees through his own eyes (2026-12-28) — OPEN
+
+*Seen* in a recording made before the recorder joined: TF2 shows the map's overview camera, ours stands where he was put. His mode is `OBS_MODE_FIXED` and his observer target the map's camera. *Read*: that mode is `CalcRoamingView`, the eyes of the target (`baseplayer_shared.cpp:1698-1700`, `c_baseplayer.cpp:1612-1625`). Where ours
+leaves that is not looked at.
+
+## B1095 — a taunt's prop came late and stayed on, and other changes of a weapon's model waited for a packet (2026-12-28) — FIXED (branch `fix/b899-moving-taunts`)
+
+A weapon asks for its world model in its `OnDataChanged` (`c_basecombatweapon.cpp:134-164`). Ours asked only a weapon a packet had updated. TF2 queues the call from two more places: `SetWeaponVisible`, which a taunt's start and end, a stun and a kart run (`tf_weaponbase.cpp:2747-2750`, `c_baseentity.cpp:2153-2157`), and every predicted
+command, for everything the recorder predicts (`prediction.cpp:1255-1258`). *Seen* in `b899spec`: the taunt's kart came 45 to 75 pictures after TF2's, a bonesaw or a launcher in the hands until then, and stayed one picture on a man already standing. Now both agree to the picture (`DemoHost.WeaponDataChanged`,
+`ClientEntityList.AddDataChangeEvent`). In a demo of a real match the server marks the weapon as the taunt's own, so it is updated in that packet and only the end could show. Tests: `At_AWeaponQueuedByItsOwnersTaunt_HoldsThePropUntilItsEndWithNoUpdateOfItsOwn`, `RunPrediction_AnotherPredictable_IsLatchedAtEachCommand`.
+
+## B1094 — one corpse still rises where TF2's does not (2026-12-27) — OPEN
+
+*Measured* after B1093, the same death (`tf2-2026-pub-pov-clean` tick 21417, struck in the air under the edge of an upper floor): ours leaves at some 180 a second upward and TF2's at 40, and a tick after its making ours is 17 units higher. TF2's goes sideways a little faster. So the upward part of the blow
+(14306 of 24000) does not reach it. *Not known* why. To look at first: something above that stops it at once (ours has 4 to 10 contacts in its first 8 ticks, with what is not looked at).
+*Left of B1093*: no limb has a motion of its own. TF2's two poses differ in the pose parameters and the overlay layers too, so a man who dies flinching or turning his aim throws his arms (`c_baseanimating.cpp:889-890`, `c_baseanimatingoverlay.cpp:107`), and the recorder's also by his cycle, set 0.05 seconds
+back (`c_baseplayer.cpp:2666-2686`); how much is not measured. And a corpse is put at `PhysGetSyncCreateTime()` (`physics.cpp:1038-1052`, `c_baseanimating.cpp:4784-4793`), up to a frame back along its player's way, so as to reach his place at `curtime`: ours starts there and is up to a frame ahead, some units and no more.
+
+## B1093 — a corpse was flung off with the killing blow counted twice (2026-12-27) — FIXED (branch `fix/b1093-corpse-speed`)
+
+Every whole corpse but one that plays a death animation, wherever the kill had thrown its player. Now it starts with his own movement (`ClientEntityList.MotionOfTheDead`): his place at `curtime` less his place 0.05 seconds before. *Seen* beside TF2's film, `b1008hat` tick 332, a BLU Soldier shot by a rocket on the flat: he folds up and lands
+where TF2's does, picture for picture through the first second, where he had flown down the hall. A dormant player's corpse starts at rest, as in TF2. The fixtures that slid a corpse along by `m_vecRagdollVelocity` now have a man who runs. Tests: `Frame_ACorpse_StartsAsItsPlayerMoved`, `MotionOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisVelocityAndNone`. How it was found:
+
+*Seen* once, beside TF2's film for B1092: `tf2-2026-pub-pov-clean` tick 21417, a RED Soldier backstabbed in the air. His body is in TF2's picture for some 25 ticks and has left ours after 8, upward. *Measured* in ours: force (−17770, −7454, 14306), velocity
+(−162, 117, 204), force bone 0; the root bone moves 7 to 10 units a tick, about 480 a second up and as much along x. *Measured* in TF2's, by the pelvis's place in its pictures against the recorded view: sideways as ours (−506, −16 against −522, −7), and upward some 40 a second where ours has 471: it stays at 135 and falls to 112 in 19 ticks.
+*Read*: TF2 starts each limb with the speed the player's own bones had, from two poses 0.05 seconds apart (`GetRagdollInitBoneArrays`, `c_baseanimating.cpp:4775`, `C_TFRagdoll::CreateTFRagdoll`, `c_tf_player.cpp:879-915`); `m_vecRagdollVelocity` is for the local player and one who is dormant. Ours gives every body
+the networked velocity, which `IvpRagdollWorld` says of itself. So every corpse starts with other speeds than TF2's.
+
+## B1092 — a burning player's body did not glow, nor did a yellow one, and a corpse that died alight had no flames (2026-12-27) — FIXED (branch `fix/b1092-burning-body`)
+
+*Found* while reviewing B1008's hats. Four faults, each hiding the next:
+1. `CProxyBurnLevel` asks the entity drawn (`c_tf_player.cpp:1825-1894`): a player or a `C_TFRagdoll`, and no hat, weapon or view model. Ours asked the owner alone, so it was 0 on the body itself and the player's on what he wore. B336 had it that way round and
+   its test asserted it. `CProxyUrineLevel` does ask the owner too (`:1931-1938`), and was missing the body the same way. It now also takes a disguised spy's disguise team for everybody but his team and himself, SourceTV's watcher included (`:1946-1953`), which B336 had left.
+2. The burn was stamped by the demo's own ticks and read by the client's clock (`DemoHost.StampPlayer`, `CurTime`), so in every recording begun after its server started it was as old as the server and burnt out: *measured* with `conditions` on `tf2-2026-pub-pov-clean`,
+   53.2 to 61.8 seconds. So nothing glowed at all. It is stamped now where `OnAddBurning` runs, in the frame's own data changes (`cdll_client_int.cpp:2194`, `ConditionParticles.DataChanged`), by that frame's curtime; stamped by the packet's tick first, it could be 0.14 seconds old
+   before it began, which three reviews saw. The fixture's server and recording began together; it now has a server 53 seconds old and three ticks ahead of its client. The grenade launcher's chamber and the sprites' ramps are stamped and read by one clock, the demo's.
+3. A corpse that died alight glows from its own clock (`:928-930`).
+4. And it is made with `burningplayer_corpse`, one frozen with `xms_icicle_impact_dryice`, one shocked with `electrocuted_red` or `_blue` (`:735-740`, `:928-940`), all on the ragdoll's origin, which nothing here created. `BurstEffects.AddCorpseEffects`, beside the decapitation's blood.
+
+**Beside TF2's film** (*measured*, `-vulkan`, tick 21414 on, a RED Soldier alight and then dead): the body has the same bright overlay, fading in again on the corpse, and the flames he leaves hang in the same place. The corpse's own flames are small (radius 1.5) and were seen on ours close up; on
+TF2's they could not be told from his. *Not seen beside TF2*: jarate, ice, electrocution; no demo here has them. *Not carried*: `drg_fiery_death` and the dissolve (`m_bBecomeAsh`), the two sounds; `cl_burninggibs`; a player's jarate on the extra models an item of his carries.
+**Tests**: `BurnSceneWiringTests`, `BurnClockTests`, `Fill_ACorpse_HasBurnedSinceItsDeathIfItDiedAlight`, `StepOver_ACorpseThatDiedAlightAndShocked_BurnsWhereItsBodyIs`, `MadeWith_ByItsFlagsAndTeam_IsTheEnginesList`.
+
 ## B1091 — a Caber that has gone off, a broken bottle and a bitten Sandvich were whole in the player's own hands (2026-12-27) — FIXED (branch `fix/b1091-caber-in-hand`)
 
 *Seen* beside TF2, `demostf-pass_sanctum_a2a-1491285` from tick 8703 in entity 7's eyes: TF2's Caber is the burst one, ours the whole one, while the same Caber seen from outside was right (B957).
@@ -52578,11 +52639,63 @@ Found by a reviewer of B1004. How often a recording has one was not counted.
 (`:15713`), so such a corpse has the disguise's hats to an enemy and none to the spy, his team or a SourceTV viewer. `ClientReads.WornAtDeath` paired the gear with
 the flag and had no such return. Found while fixing B1002 and first filed as a real death's, which never sets the flag. Not counted.
 
-## B1008 — a hat that falls off a dying player is not drawn at all (2026-12-24) — OPEN
+## B1008 — a hat that falls off a dying player is not drawn at all (2026-12-24) — FIXED (branch `fix/b1008-hats-fall`)
 
 *Read*: an item whose `drop_type` is `drop` is left off the corpse and thrown as a gib of its own (`C_TFPlayer::CreatePlayerGibs`, `DropWearable`,
 `c_tf_player.cpp:7510-7630`): a physics body at the wearable's root bone, with the item, the player's own skin and team, faded out over a second after
-15. A gibbed body throws them too, and a disguise's hats go with a corpse that says it was disguised (`:1264`, `:7528-7532`). Ours leaves it off the corpse (B324) and draws nothing in its place. 463 of 11,497 item definitions declare it. Found while fixing B1004.
+15. A gibbed body throws them too, and a disguise's hats go with a corpse that says it was disguised (`:1264`, `:7528-7532`). Ours leaves it off the corpse (B324) and draws nothing in its place. Found while fixing B1004.
+
+**What TF2 does** (2026-12-27, all *read* in `source-sdk-2013` unless marked; `c_tf_player.cpp` where no file is named).
+
+- *When*: `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` calls `CreateWearableGibs( m_bWasDisguised )` last, after `CreateTFGibs` or `CreateTFRagdoll` and the decapitated head (`:1236-1264`), for every
+  corpse it builds. The test for an earlier death's pieces (`m_hFirstGib == NULL || m_bFeignDeath`) is not asked (`:1140-1151`). `CreatePlayerGibs` throws nothing for a player whose model has no pieces (`:7424-7426`).
+- *Which*: `GetWearable( i )` from the first up; a `C_TFWearable` whose model is loaded, whose `drop_type` is `drop` and no other, and whose disguise flag is the corpse's (`:7510-7535`). Neither `EF_NODRAW` nor a
+  viewmodel wearable is asked, unlike the ones that stay on (`:10181-10197`). `drop_type` is the item's own string, blank and `none` alike staying on (`econ_item_schema.cpp:69-75`, `:3173`). *Measured* in the installed
+  `items_game.txt` of 2026-12-23: the key is there 461 times with `drop`, prefabs included, `weapon_targe` among them, so a Chargin' Targe falls too.
+- *Where*: the wearable's root bone, which for a merged one is the wearer's bone that its first shared bone pairs with (`:7544-7549`, `bone_merge_cache.cpp:261-273`), else its own origin. Its angles are the wearable's
+  `GetAbsAngles()`: the wearer's render angles under `EF_BONEMERGE_FASTCULL`, which the server gives every wearable (`econ_wearable.cpp:116`, `c_baseanimating.cpp:5989-5993`); the client takes that away from one with an attached
+  effect (`econ_entity.cpp:1739`), whose angles are then the aligned bone's.
+- *Not made*: outside the world's coordinates, or where its model's render box stands in something solid, `MASK_SOLID` past players (`:7557-7575`); or with no physics object (`:7610-7615`).
+- *How it is thrown*: `m_vecForce + m_vecRagdollVelocity`, normalized, 1 added to z, normalized, 500, capped at 400 (`:7429-7441`): so always 400. The direction then takes −1..1 on x and y and 0..1 on z, and the whole up to 2.5 % either way
+  (`:7577-7585`, `:7617-7620`). The spin is 0..120 on x and on y and 0 on z, one draw for all of one corpse's hats and not the one its pieces had, since `CreatePlayerGibs` runs a second time. `CreateTFRagdoll` has by then set the force to 0 for a
+  corpse that plays a death animation (`:848`) and taken it a hundredfold for a kart's (`:874-876`), and a player with the Bombinomicon has had it doubled, z sixfold (`:1092-1095`).
+- *Random numbers*: all are `RandomFloat`, the client's one unseeded stream, so TF2's own are not to be had from a demo; ours are keyed to the corpse, as its pieces' are (D136).
+- *What it looks like*: a `C_EconWearableGib` with the item, so its paint for its team (`:7597-7599`, `econ_wearable.cpp:476-548`). `m_nSkin` is the PLAYER's networked one, team less two (`:7607`, `tf_player.cpp:13299-13309`), and not the item's
+  `GetSkin()`. No body group is set, the per-class one neither. No update from the server ever reaches it, so it has no forced material and no extra models (as in B1004), and no unusual effect: `m_bHasParticleSystems` is set by
+  `InitializeAttributes` alone, from `OnDataChanged`, and nothing calls its `UpdateParticleSystems` (`econ_entity.cpp:237-246`, `:1020-1027`). Gold and ice repaint what follows the corpse, which a thrown one does not (`:982-993`). It is lit at its owner's middle (`econ_entity.cpp:1949-1962`): the player's, wherever he then is.
+- *How long*: `StartFadeOut( 15 )`, whatever `cl_ragdoll_fade_time` says, then a second of `kRenderTransTexture`, `alpha * 256` (`:7608`, `econ_wearable.cpp:714-740`). It does not go with the corpse, nor when the player respawns: it is not in `m_hSpawnedGibs`.
+- *What it counts against*: nothing. `cl_phys_props_max` is `C_PhysPropClientside::CreateNew`'s and `props_break_max_pieces` `CreateGibsFromList`'s. It is `COLLISION_GROUP_DEBRIS` (`econ_wearable.cpp:650`), and shots and blasts push it as they push a piece, 4000 and 500, with no mark (`:745-783`).
+- *Cvars*: `tf_playersgib_force`, `tf_playersgib_forceup` and `tf_playergib_maxspeed` are hidden in a released game (`:184-186`); `tf_playergib` is the server's, whether a body is blown up (`tf_player.cpp:188`, `:10917`). Low violence stops the head alone (`:7456-7461`).
+- *Decapitation*: hats that fall, fall as from anyone. Those that stay on are the ones it drops from head and misc slots without a trace (`:10208-10214`), which the viewer does.
+- *`DropPartyHat`* returns at once (`:7629-7632`): no party hat is ever thrown.
+
+**What the viewer did**: `RagdollProps.Skipped` leaves such an item off the corpse, and nothing made it. On the screen a hat was gone the moment its wearer died.
+
+**Design**: a thrown hat is one more body of `ClientCorpses`, in the client's one environment (D305), so it is copied with a snapshot and falls the same after a jump. `SceneRagdoll.Gear` holds what the corpse's flag pairs with and `PlayerSkin` the skin;
+`CorpseBodies.Thrown` chooses, poses the dead man with each on and places it; `ClientCorpses.Fill` draws each where its body is.
+
+**Not in it**: the angles of one with an attached effect; the Bombinomicon's force; a player out of the recorder's sight, whose hats TF2 throws from where he was last drawn and ours from the corpse's origin; an item only Pyrovision shows (`ShouldHideForVisionFilterFlags`), which ours draws for everyone; one hung on nothing its wearer
+has, which starts at a standing man's middle even if he crouched.
+
+**Measured** with the probe `fallen-hats` on real matches (2026-12-27), worn items that should fall against those that did:
+
+| demo | corpses | should | did | refused, all in the map |
+|---|---|---|---|---|
+| `tf2-2026-pub-pov-clean` | 104 | 48 | 44 | 4 |
+| `demostf-cp_process_f12-2026-08-08-2207` to tick 26000 | | 44 | 42 | 2 |
+| `demostf-pl_upward_f12-1491354` | | 80 | 79 | 1 |
+| `demostf-koth_harvest_event-1491260` to tick 25000 | | 15 | 15 | 0 |
+| `demostf-ctf_tinybine-1491056` | | 80 | 61 | 13, and 6 of `dec23_impact_impaler.mdl`, which has no `.phy` |
+
+None went farther than 402 units in its first second. Whether TF2 refuses the same ones was not looked at.
+
+**Beside TF2's film** (*measured*; both sides played through, at 66.67 pictures a second): a death in a hat, and `tf2-2026-pub-pov-clean` tick 8752, a RED Pyro blown up 220 units before the recorder. The hat starts at the same place in the same color and tumbles off among the pieces, in another
+direction, as it must. The first began to fade 1,013 pictures after the death in TF2 and 1,024 in ours, looked at in every tenth, and was gone at about 1,088 and 1,092. A first reading said 1.7 seconds late: two of our films lay in one folder and were counted as one.
+
+**Found by the reviews** and fixed with a test each: a fallen hat was hidden while its owner, alive again, was disguised or a ghost; a shot at one left a mark; one turned to gold drew for a death animation and one to ice did not always play it, by
+which the throw is chosen too (`RagdollDeath.SequenceFor`; `c_tf_player.cpp:813`, `:829`). A hat refused in a wall also left its number, and with it the pose of the man before, to the next (*read*, never seen).
+
+**Tests**: `FallenHatsConformanceTests`; a jump back to a hat in the air has it where playing had it. *Not tested*: `FlameTraces.InSolid` against the map's own brushes (four real refusals are) and a static prop. *Not looked at*: a hat modeled at a man's feet, which TF2's source starts that much too high and so does ours.
 
 ## B1004 — a corpse's hats lose their paint and class shape (2026-12-24) — FIXED (branch `fix/b1004-corpse-gear`)
 
@@ -53158,19 +53271,80 @@ on screen. Tested by `Update_ToAFixedUserDataTable_ReadsPayloadsAtTheCreatedWidt
 `BuildUpdate_ToAFixedUserDataTable_WritesPayloadsAtTheCreatedWidth`, each reddened by its own sabotage. Findings:
 `03-string-tables.md`.
 
-## B961 — the stun animation state machine is not ported, so a control stun's end is never moved (2026-12-18) — OPEN
+## B961 — the stun animation state machine is not ported, so a control stun's end is never moved (2026-12-18) — FIXED 2026-12-28 (branch `fix/b899-moving-taunts`)
 
-**Read** (`tf_playeranimstate.cpp:662-717`): `CTFPlayerAnimState::CheckStunAnimation` keeps `m_iStunAnimState` on the
-client. It starts the loop while a control stun runs, and once `curtime` passes `m_flStunFade` it starts the end
-animation and calls `SetStunExpireTime( curtime + SequenceDuration( ACT_MP_STUN_END ) )`, which rewrites the active
-stun's `flExpireTime`. `CTFPlayerShared::OnDataChanged` adds `CONTROL_STUN_ANIM_TIME` to a new stun's end only while the
-state is `STUN_ANIM_NONE` (`tf_player_shared.cpp:1444-1447`). Neither port runs the state machine: the host's
-`ClientEntityList.StunDataChanged` takes the state as `STUN_ANIM_NONE` every time, and the timeline's
-`RecorderPrediction.StunExpireTime` always adds the 1.5 s for a control stun. So a control stun that also slows movement
-ends at the wrong time in prediction: 1.5 s past the fade instead of one end-sequence past it, and a second control
-stun that lands during the loop gets 1.5 s it should not. The timeline had the same gap, so this is filed and not fixed
-for D283 (owner, 2026-12-18: a bug the old timeline shared is filed). *Not measured*: how often a demo shows a control
-stun with `TF_STUN_MOVEMENT`; the fix belongs with the anim state's port of the stun activities.
+Filed under D283 because the old timeline had the same gap (owner, 2026-12-18: a bug the old timeline shared is filed).
+
+**What TF2 does** (2026-12-27; every line *read* in the published SDK, `src/game`, none checked in the shipped binary):
+
+- `CTFPlayerAnimState::CalcMainActivity` (`tf_playeranimstate.cpp:722-726`) runs `CheckStunAnimation` before anything else, so
+  it steps once in every `Update` that reaches `ComputeMainSequence`: not for a dead, dormant or `EF_NODRAW` player.
+- `CheckStunAnimation` (`:662-717`) takes the first branch that holds. The state is `m_Shared.m_iStunAnimState`
+  (`tf_player_shared.h:205-210`), with `m_flStunMid` and `m_flStunFade` (`:1221-1224`), all the client's own.
+  1. In a kart it returns, and the state stays as it was.
+  2. Not control-stunned and the state is LOOP: play STUN_END, state NONE ("the condition went away before we finished").
+  3. Control-stunned, state NONE and `curtime < GetStunExpireTime()`: `m_flStunMid = curtime +
+     SequenceDuration( SelectWeightedSequence( ACT_MP_STUN_BEGIN ) )`, play STUN_BEGIN, state LOOP.
+  4. State LOOP and `curtime > m_flStunFade`: `SetStunExpireTime( curtime + SequenceDuration( ACT_MP_STUN_END ) )`, play
+     STUN_END, state END. Otherwise, past `m_flStunMid`: play STUN_MIDDLE and move `m_flStunMid` on by its duration.
+  5. State END and `curtime > GetStunExpireTime()`: state NONE.
+- The durations are of the untranslated activities. `RestartGesture` translates (`:958-963`). All three play in
+  `GESTURE_SLOT_CUSTOM`; BEGIN and MIDDLE hold at their end, END removes itself (`:1214-1222`).
+- `SetStunExpireTime` on the client writes `m_flStunEnd` and mirrors it, with the networked amount and flags, into
+  `m_ActiveStunInfo` (`tf_player_shared.cpp:7424-7466`). `GetStunExpireTime` answers 0 with no active stun
+  (`tf_player_shared.h:571`).
+- `CTFPlayerShared::OnDataChanged` (`:1440-1450`) stamps `m_flStunFade` and `m_flStunEnd` when `m_iMovementStunParity` moves,
+  and adds `CONTROL_STUN_ANIM_TIME` only in state NONE. It runs after the frame's animation, so a stun begins one frame after
+  it arrives.
+- **The server runs the same machine, and its `SetStunExpireTime` moves the parity** (`:7440-7456`). So a client in LOOP or END
+  is stamped again with the stun's whole duration as the server's end animation starts. A client whose fade is not yet past
+  loops on until the condition leaves, and ends by branch 2.
+- **The three events are never taken from the wire**: `C_TEPlayerAnimEvent::PostDataUpdate` drops them, with pass-time's and the
+  ConTracker's, as "also played on the client" (`c_tf_player.cpp:466-483`). `C_TFPlayer::DoAnimationEvent` plays them for the
+  local player too, predicted or not (`:6702-6738`).
+
+**What the viewer did** at `0b59a1278`: the host dropped the wire's stun events as the client does
+(`ClientEntityList.PlayerAnimEvent`), and nothing played them instead, so **a stunned player had no stun animation at all**.
+`StunDataChanged` added the 1.5 s to every control stun. `docs/PARITY-AUDIT.md` had called the machine no gap because "its
+output reaches a demo"; that row is corrected.
+
+**On screen:** a player hit by a Sandman ball, a taunt kill's stun or a sapped robot reels: a begin, a loop and an end. In
+prediction, the recorder's slow from a control stun that also slows movement ends with the end animation and not 1.5 s past
+the fade.
+
+**What it is now:** `PlayerAnimState.CheckStunAnimation` over `ClientEntity.StunAnim`, `StunMid` and `StunFade`, on the player, so
+a checkpoint copies them. Tests: `StunAnimationConformanceTests`, `ClientEntityPlayerConformanceTests`.
+
+**Seen (2026-12-28)** beside TF2's film of a recording made for it (`b899spec`, local: a listen server, `StunPlayer` with both flags from
+a script, on a bot and on the recorder): the begin, the loop and the end match in form for both. *When* the end begins did not: on the
+bot ours was 12 pictures early, on the recorder some 45 late. That is the clocks, not this machine (`stun b899spec`). The script held the
+server up, so the client's tick stood 8 from the packets' in ours, within the 10 it may drift, and past them in TF2, whose seek had left its
+clock elsewhere. One tick decides whether the client ends a stun or the server's new stamp keeps it in the loop.
+
+**Not ported:** the pass-time and ConTracker machines beside it (B1079). The shipped client's branches were compared by picture alone.
+
+## B1078 — a control stun's stars go 1.5 s before TF2 takes them (2026-12-27) — FIXED 2026-12-28 (branch `fix/b899-moving-taunts`)
+
+**Read** while B961 was read. `CTFPlayerShared::ConditionThink` stops the stars early by `ControlStunFading` in an `else if (
+curtime > flStartFadeTime )`, behind `if ( curtime > flExpireTime )` (`tf_player_shared.cpp:3180-3217`). On the client
+`UpdateLegacyStunSystem` sets both to `m_flStunEnd` (`:7460-7461`), and a predicted `StunPlayer` sets both to one time
+(`:9826-9833`), so the `else if` never runs. The client's stars end when the condition leaves (`OnRemoveStunned`,
+`:7384-7402`) or for `TF_STUN_NO_EFFECTS` (`:3219-3232`). The server has two different times, but its half of
+`ControlStunFading` is empty (`:7410-7419`).
+
+The viewer took the end less `CONTROL_STUN_ANIM_TIME` as the fade (`ConditionParticles.FadeStun`), so the stars went 1.5 s
+early. B961 moves the end to the end animation's, which would have made that earlier still. The branch is deleted, and its test
+asserts that the stars stay until the condition leaves. *Seen (2026-12-28)* in `b899spec` beside TF2: both have the stars through the
+end animation.
+
+## B1079 — a pass-time throw and a player reading his ConTracker have no animation (2026-12-27) — OPEN
+
+**Read** while B961 was read. `CheckPasstimeThrowAnimation` and `CheckCYOAPDAAnimtion` (`tf_playeranimstate.cpp:518-655`) are the
+same kind of client machine as the stun's, and their events are dropped from the wire by the same switch
+(`c_tf_player.cpp:474-479`). The host drops them too and runs neither machine, so nothing plays. The first reads
+`CPasstimeGun::GetCurrentCharge()` of the utility-slot weapon. The second reads `m_bViewingCYOAPDA`, and returns in prediction, in
+a kart and in a taunt; it also asks for the item in the action slot, which on the client comes from the player's Steam
+inventory and which no demo carries. *Not measured*, not built.
 
 ## B960 — the host's prediction never moves his ground entity chain back to its last received position (2026-12-18) — OPEN
 
@@ -56350,29 +56524,74 @@ Found by B876 fix round 8 (the synthetic scout was never posed because the gestu
 client (`IsPlayerClass`, the anim state) is the same member. *Read*, not measured: where the two can differ on a real demo
 (a class change between resource updates, a resource lagging the entity) is unmeasured. *Not fixed*.
 
-## B899 — a moving taunt's `move_x`/`move_y`, the kart's lean and the kart's ground smoothing are not implemented (2026-11-30) — OPEN
+## B899 — a moving taunt's `move_x`/`move_y`, the kart's lean and the kart's ground smoothing are not implemented (2026-11-30) — FIXED 2026-12-28 (branch `fix/b899-moving-taunts`)
 
-Found in B876 part 2 (session 5m), *read* in the SDK, *not measured*, not built (out of B876's scope). Three pieces of
-`CTFPlayerAnimState` state step by `gpGlobals->frametime` and carry from frame to frame; the viewer has none of them, in
-playback or on a seek:
+Found in B876 part 2 (session 5m), out of its scope. Since then the host's anim state took `m_flTauntMoveY` (finding 118).
 
-- **A moving taunt's movement parameters** — `Taunt_ComputePoseParam_MoveX` (`tf_playeranimstate.cpp:821-860`) integrates
-  `m_flTauntMoveX` toward ±1 from `IN_FORWARD`/`IN_BACK` in `m_nButtons` by `frametime / GetTauntMoveAcceleration()`
-  (1 a frame when that is 0), decays it to 0 by the same step when no button is held, zeroes it outside a taunt that
-  `CanMoveDuringTaunt`, and writes `move_x` as `Sign( x ) * SimpleSpline( |x| )`. `Taunt_ComputePoseParam_MoveY` (`:866-901`)
-  does the same for `m_flTauntMoveY` from the sign of `GetTauntYaw() - GetPrevTauntYaw()` by `frametime /
-  GetTauntTurnAccelerationTime()`. The viewer writes `move_x`/`move_y` from the velocity in a taunt.
-- **The kart's lean** — `Vehicle_LeanAccel` (`:933-944`) is a damped spring: `accel = 0.1 × (in − pos) − 1.5 × vel`,
-  `vel += accel × frametime`, `pos += vel × frametime`, then `pos −= 0.1 × pos` and a clamp to ±1;
-  `Vehicle_ComputePoseParam_AccelLean` writes `m_flVehicleLeanPos` to `move_x` (`:928-931`). Its caller and input (`flInAccel`)
-  are not read here.
-- **The kart's ground smoothing** — in a kart, `m_vecSmoothedUp` approaches the ground normal under a 64-unit trace
-  (or straight up) by `0.2 × frametime` a component (`Approach`, `:447-458`), and the drawn angles are built from it
-  (`:460` on, not read past `:464`).
+**What TF2 does** (2026-12-27; every line *read* in the published SDK, `src/game`). The state is `CTFPlayerAnimState`'s:
+`m_flTauntMoveX`, `m_flTauntMoveY`, `m_flVehicleLeanVel`, `m_flVehicleLeanPos` and `m_vecSmoothedUp`, set once by `InitTF`
+(`tf_playeranimstate.cpp:96-107`; up starts at (0, 0, 1)) and by nothing else: not `ClearAnimationState`, not a new model.
 
-Each is per-frame state, so once it exists the seek replay (`PlayerFeet`'s skip frames, D267) carries it: a reload runs it
-from its constructor's zeros once a skip frame. Fix shape: a conformance test per integrator from a hand-driven oracle
-(the buttons, the taunt yaw, the lean input), then the state beside `PlayerFeet`, then the seek replay. *Not fixed*.
+- **In a taunt** (`:421-435`, before the kart's branch): `m_bForceAimYaw`, the eye yaw becomes `m_flTauntYaw`, then `move_x`
+  and `move_y`.
+  - `move_x` (`:821-860`): `iMove` is `IN_FORWARD` less `IN_BACK` of `m_nButtons`. The step is `Sign( iMove ) * frametime /
+    m_flTauntMoveAccelerationTime`, or **+1 whatever the button** when that time is 0. Moving, it adds the step and clamps to
+    ±1. Not moving, it goes back to 0 by the step's size. Outside `CanMoveDuringTaunt` it is 0. The parameter is
+    `Sign( x ) * SimpleSpline( |x| )`.
+  - `move_y` (`:866-901`) is the same from the sign of `m_flTauntYaw - m_flPrevTauntYaw` and
+    `m_flTauntTurnAccelerationTime`.
+  - `CanMoveDuringTaunt` (`tf_player_shared.cpp:13097-13134`): false in a competitive match's restart countdown or summary, true
+    in a kart, else `m_bAllowMoveDuringTaunt`.
+- **In a kart** (`:436-486`), after the usual legs were set from the velocity and so instead of them:
+  - `move_y` is `-m_flCurrentTauntTurnSpeed / tf_halloween_kart_slow_turn_accel_speed * 0.5`, turned over when
+    `GetTauntMoveSpeed()` is negative (`:904-924`). Only `CreateVehicleMove` writes `m_flCurrentTauntTurnSpeed`
+    (`tf_player_shared.cpp:13475-13519`), from the player's own `CreateMove` (`c_tf_player.cpp:6608-6611`). It is not networked.
+  - `move_x` is `m_flVehicleLeanPos` (`:928-931`), which only `Vehicle_LeanAccel` moves (`:933-944`): `accel = 0.1 * (in - pos) -
+    1.5 * vel`, `vel += accel * frametime`, `pos += vel * frametime`, `pos -= 0.1 * pos`, clamp to ±1.
+  - `Vehicle_LeanAccel` has one caller, `CTFGameMovement::VehicleMove` (`tf_gamemovement.cpp:865-867`): the server, and a
+    client that predicts. Its input is plus or minus the acceleration by whether the target speed is above or below the smoothed
+    speed, 0 when equal (a dash), turned over when the current and target speeds differ in sign.
+  - `m_vecSmoothedUp` steps toward the ground's normal by `0.2 * frametime` a component. The normal is of a line from
+    `GetAbsOrigin()` to 64 below it, `MASK_SOLID`, `COLLISION_GROUP_PLAYER_MOVEMENT`, past himself; straight up for no hit
+    (`:447-458`). The angles are `GetAbsAngles()` with `m_flTauntYaw`: `right = forward x up`, `forward' = up x right`,
+    `m_angRender = VectorAngles( forward', up )` (`:460-470`). `ComputePoseParam_AimYaw` then writes the yaw over
+    (`multiplayer_animstate.cpp:1765`), so the pitch and the roll are what stay.
+  - Nothing else clears that pitch and roll: `OnRemoveHalloweenKart` sets both to 0 as the condition goes
+    (`tf_player_shared.cpp:5560-5567`).
+- **What a demo's client has of those inputs.** A demo's client predicts (D205), so for the **recorder** `RunCommand` sets
+  `m_nButtons` (`prediction.cpp:927`, `baseplayer_shared.cpp:752-765`), `TauntMove` and `VehicleMove` call `SetTauntYaw`
+  (`tf_gamemovement.cpp:641`, `:742`), which writes `m_flPrevTauntYaw` too (`tf_player_shared.cpp:13201-13209`), and
+  `VehicleMove` leans the kart at the tick's frametime. `m_nButtons` and `m_flTauntYaw` are prediction fields, restored with the
+  slots (`c_baseplayer.cpp:382`, `c_tf_player.cpp:3852`); `m_flPrevTauntYaw` and the anim state are not. For **everyone else**
+  the buttons, the turn speed and the lean stay 0. *Inferred*: nobody's `CreateMove` runs while a demo plays, since the
+  recorded command is what fills the ring, so the turn speed is 0 for the recorder as well.
+
+**What the viewer did** at `0b59a1278`: `move_y` in a taunt was right for everyone but the recorder, whose yaw came from packets.
+`move_x` was fixed at 0 on the reason that "a demo plays without prediction", which D205 had already disproved. In a kart the
+legs' `move_x` and `move_y` came from the velocity, and the body stayed upright.
+
+**On screen:** the recorder in a moving taunt (a Conga, a Kazotsky Kick) eases into and out of his steps. A kart's driver sits
+straight when TF2 has him straight, where he was thrown full forward by his speed; the recorder's own leans. A kart on a
+slope is drawn along it, slowly: 0.2 a second.
+
+**What it is now:** the state in `PlayerAnimState`; `m_flTauntYaw` in `PlayerSent`, so the slots restore it; the yaw and the lean's
+input on `PredictedCommand`, applied where `ClientEntityList.Perform` runs a command; the ground by `ClientEntityList.KartGround`, which
+`MovementWorld.GroundUnder` answers. Tests: `TauntAndKartAnimStateConformanceTests`, `TfGameMovementBranchConformanceTests`,
+`MovementWorldConformanceTests`, `ClientEntityListClientStateConformanceTests`.
+
+**Seen (2026-12-28)** beside TF2's film of a recording made for it (`b899spec`, local; no demo of the pool has a moving taunt of its
+recorder with its item, nor a kart): the recorder's Victory Lap, backward, forward and turning, matches picture for picture, his lean
+with it. In a Halloween kart his pose, lean and tilt up a slope look the same; the kart under him is missing, which is B1097.
+
+**His view as the taunt ends (2026-12-28).** TF2 turns from the way the taunt had faced him to the way he looks now; ours was there at
+once. `CalcPlayerView` looks along `pl.v_angle` (`baseplayer_shared.cpp:1592-1604`), the recording's local angles, and ours took the view
+angles beside them (`SpectatorView.Eye`). *Measured* over the pool's point-of-view demos: the two differ for a packet at a respawn or a
+teleport, and for as long as a taunt has turned him.
+
+**Not ported:** `CanMoveDuringTaunt`'s competitive refusals. `ForcePlayerViewAngles` (`clientmode_tf.cpp:2426-2446`), which turns a
+teleported kart. A taunt from a loadout slot names an item no demo carries: its times stay at 0, which snaps, and prediction declines the
+move (`RecorderPrediction.TauntMovementOf`), so the recorder's buttons and yaw then hold. **Unread:** `CL_Move` and `CL_ExtraMouseUpdate` in
+`engine.dll`, which would settle the inference above.
 
 ## B898 — a settled animation variable is drawn from its history, where the engine draws the value last received (2026-11-29) — OPEN, ITS MOTIVATING CASE WITHDRAWN
 

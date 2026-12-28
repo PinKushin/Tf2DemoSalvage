@@ -1238,13 +1238,10 @@ public sealed class IvpRagdoll
         IvpPush.Limit(body, _world.Simulation.Environment.Limits, _world.Simulation.Environment.InverseStep);
 
     /// <summary>Gives every body the corpse's inherited velocity — <c>AddVelocity</c>, in Source in/s.</summary>
-    /// <param name="velocity">The wire's <c>m_vecRagdollVelocity</c>.</param>
+    /// <param name="velocity">How the player moved (`ClientEntityList.MotionOfTheDead`, B1093).</param>
     /// <remarks>
-    /// **A stated departure.** `RagdollApplyAnimationAsVelocity` (`ragdoll_shared.cpp:458`) derives a per-body velocity from TWO bone
-    /// snapshots `boneDt` apart — `GetRagdollInitBoneArrays` with `boneDt = 0.05f` (`c_tf_player.cpp:890`) — so each limb inherits
-    /// its own motion. A demo carries `m_vecRagdollVelocity` and not those snapshots, and a corpse is seeded from one pose, so every
-    /// body gets the entity's single velocity: the corpse travels correctly and its limbs do not lead or trail. A second seed pose one
-    /// `boneDt` earlier, which the host can produce, would close it.
+    /// `RagdollApplyAnimationAsVelocity` (`ragdoll_shared.cpp:458`) derives a velocity for each body from two poses 0.05 seconds apart
+    /// (`GetRagdollInitBoneArrays`, `c_tf_player.cpp:890`). Of a player it is mostly his place that differs, and that alone is carried: one for all.
     /// </remarks>
     public void Inherit(Vector3 velocity)
     {

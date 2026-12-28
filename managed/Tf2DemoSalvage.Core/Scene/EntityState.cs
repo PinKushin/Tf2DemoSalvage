@@ -3412,6 +3412,10 @@ public sealed partial class EntityState
     /// <returns>True when the flag is set.</returns>
     public bool RagdollCloaked() => Integer($"{RagdollTable}.m_bCloaked") is int and not 0;
 
+    /// <summary>Whether this corpse was shocked — <c>m_bElectrocuted</c> (`c_tf_player.cpp:526`).</summary>
+    /// <returns>True when the flag is set.</returns>
+    public bool RagdollElectrocuted() => Integer($"{RagdollTable}.m_bElectrocuted") is int and not 0;
+
     /// <summary>Whether this corpse froze — <c>m_bIceRagdoll</c>.</summary>
     /// <returns>True when the flag is set.</returns>
     /// <remarks>A Spy-cicle backstab. Absent from older tables, like the gold flag beside it.</remarks>

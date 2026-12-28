@@ -215,6 +215,30 @@ public class PlayerGibsConformanceTests
         seen.Count.ShouldBeGreaterThan(1, "drawn per piece, not once");
     }
 
+    /// <summary>
+    /// A corpse left whole that plays a death animation has had its force set to 0 by then (`c_tf_player.cpp:848`), so what falls off it goes the way
+    /// he was moving; a gibbed one never came through there. A barbarian's swing always plays one on the ground.
+    /// </summary>
+    [TestCase(false, true, false)]
+    [TestCase(false, false, true)]
+    [TestCase(true, true, true)]
+    public void Throw_FromACorpseThatPlaysADeathAnimation_LeavesOutTheForce(bool gib, bool onGround, bool forced)
+    {
+        SceneRagdoll corpse = Corpse(force: (3000f, 0f, 0f), velocity: (0f, 100f, 0f)) with { Gib = gib, OnGround = onGround, DamageCustom = 24 };
+
+        PlayerGibs.Throw(corpse).ShouldBe(PlayerGibs.Throw(corpse with { DamageCustom = null, Force = forced ? corpse.Force : null }));
+    }
+
+    /// <summary>A kart's force is a hundred times as great before anything falls off (`c_tf_player.cpp:874-876`), and a gibbed corpse's is not.</summary>
+    [TestCase(false, 100f)]
+    [TestCase(true, 1f)]
+    public void Throw_FromAKartsVictim_CountsTheForceAHundredfold(bool gib, float times)
+    {
+        SceneRagdoll corpse = Corpse(force: (100f, 0f, 0f), velocity: (0f, 100f, 0f)) with { Gib = gib, DamageCustom = 75 };
+
+        PlayerGibs.Throw(corpse).ShouldBe(PlayerGibs.Throw(corpse with { DamageCustom = null, Force = (100f * times, 0f, 0f) }));
+    }
+
     private static SceneRagdoll Corpse(
         (float X, float Y, float Z)? force = null,
         (float X, float Y, float Z)? velocity = null) =>

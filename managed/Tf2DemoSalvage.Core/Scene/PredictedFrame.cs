@@ -64,6 +64,15 @@ public readonly record struct PredictedCommand(
     /// `gamemovement.cpp:4001`); null for no <see cref="Landing"/>.
     /// </summary>
     public float? LandingPunchRoll { get; init; }
+
+    /// <summary>
+    /// The yaw its `TauntMove` gave `SetTauntYaw` (`tf_gamemovement.cpp:641`, `:742`); null for a command neither in a kart nor in
+    /// a taunt that moves.
+    /// </summary>
+    public float? TauntYaw { get; init; }
+
+    /// <summary>What its `VehicleMove` gave `Vehicle_LeanAccel` (`tf_gamemovement.cpp:865-867`); null out of a kart.</summary>
+    public float? VehicleLeanAccel { get; init; }
 }
 
 /// <summary>What <c>CPrediction::Update</c> left on the local player in one frame (D205, B862).</summary>

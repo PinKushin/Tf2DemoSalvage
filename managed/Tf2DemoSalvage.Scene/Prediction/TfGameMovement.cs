@@ -245,6 +245,8 @@ public sealed class TfGameMovement
         _declined = false;
         LandingVolume = null;
         LandingPunchRoll = null;
+        TauntYaw = null;
+        VehicleLeanAccel = null;
         _frametime = frametime;
 
         // SetupMove (prediction.cpp:610).
@@ -1183,6 +1185,12 @@ public sealed class TfGameMovement
     /// <summary>The roll that set the punch angle to, `m_flFallVelocity * 0.013` (<c>gamemovement.cpp:4001</c>), or null for none.</summary>
     public float? LandingPunchRoll { get; private set; }
 
+    /// <summary>What the last command's <c>TauntMove</c> gave <c>SetTauntYaw</c> (<c>tf_gamemovement.cpp:641</c>, <c>:742</c>); null for none (B899).</summary>
+    public float? TauntYaw { get; private set; }
+
+    /// <summary>What the last command's <c>VehicleMove</c> gave <c>Vehicle_LeanAccel</c> (<c>:865-867</c>); null out of a kart (B899).</summary>
+    public float? VehicleLeanAccel { get; private set; }
+
     /// <summary><c>PLAYER_FALL_PUNCH_THRESHOLD</c> and <c>PLAYER_MAX_SAFE_FALL_SPEED</c> outside HL2 (<c>shareddefs.h:416-419</c>).</summary>
     private const float FallPunchThreshold = 350f;
     private const float MaxSafeFallSpeed = 580f;
@@ -2064,12 +2072,13 @@ public sealed class TfGameMovement
 
     /// <summary>
     /// <c>TauntMove</c> (<c>tf_gamemovement.cpp:633</c>). <c>CanPlayerMove</c> is taken as true: its refusals are the game
-    /// rules' (B450). <c>SetTauntYaw</c> turns the model and moves nothing.
+    /// rules' (B450). <c>SetTauntYaw</c> turns the model and moves nothing: <see cref="TauntYaw"/>.
     /// </summary>
     private void TauntMove()
     {
         if (_player.Conditions.Has(CondKart))
         {
+            TauntYaw = _viewAngles.Y;
             VehicleMove();
             return;
         }
@@ -2079,6 +2088,8 @@ public sealed class TfGameMovement
             _player.CurrentTauntMoveSpeed = 0f;
             return;
         }
+
+        TauntYaw = _viewAngles.Y;
 
         // Stryker disable once all : emptying the guard leaves `taunt` unassigned, and Safe Mode drops the method.
         if (_player.TauntMovement is not { } taunt)
@@ -2124,7 +2135,7 @@ public sealed class TfGameMovement
     }
 
     /// <summary>
-    /// <c>VehicleMove</c> (<c>tf_gamemovement.cpp:738</c>). <c>m_iKartState</c> and the lean feed the animation alone. The
+    /// <c>VehicleMove</c> (<c>tf_gamemovement.cpp:738</c>). <c>m_iKartState</c> feeds the sounds and the lights alone. The
     /// kart's steering is <c>CreateVehicleMove</c>'s, on the client's usercmd before it was recorded, so the yaw is the cmd's.
     /// </summary>
     private void VehicleMove()
@@ -2201,12 +2212,18 @@ public sealed class TfGameMovement
 
         if (_player.Conditions.Has(CondKartDash))
         {
+            // Its own acceleration (:861) would only reach the lean, which is 0 with the smoothed speed at the target.
+            targetSpeed = KartDashSpeed;
             maxMoveSpeed = KartDashSpeed;
             targetMoveSpeed = KartDashSpeed;
             smoothMoveSpeed = KartDashSpeed;
         }
 
         _player.CurrentTauntMoveSpeed = targetMoveSpeed;
+
+        // :865-867: with the acceleration below the target speed, against it above, and turned over across zero.
+        float lean = acceleration * MathF.Sign(targetSpeed - smoothMoveSpeed);
+        VehicleLeanAccel = (targetMoveSpeed < 0f) != (targetSpeed < 0f) ? -lean : lean;
 
         _maxSpeed = maxMoveSpeed;
         _forwardMove = smoothMoveSpeed;

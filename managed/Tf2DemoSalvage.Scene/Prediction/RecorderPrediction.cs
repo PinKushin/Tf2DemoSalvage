@@ -332,6 +332,8 @@ public sealed class RecorderPrediction
                 OnGround = player.OnGround,
                 EyeHeight = player.ViewOffsetZ,
                 LandingPunchRoll = movement.LandingPunchRoll,
+                TauntYaw = movement.TauntYaw,
+                VehicleLeanAccel = movement.VehicleLeanAccel,
             };
             player.TickBase = ran.TickBaseAfter;
             commands?.Add(ran);

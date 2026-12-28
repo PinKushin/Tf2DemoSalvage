@@ -780,8 +780,9 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             struck.Element = where.Element;
             ClientCorpses.Struck(struck, from, reached, host.CurTime);
 
-            // `C_PhysPropClientside::ImpactTrace` dispatches "Impact" on itself (`physpropclientside.cpp:578-595`); a `C_TFRagdoll`'s does not.
-            if (struck.Gib && struck.Standing() is { } piece)
+            // `C_PhysPropClientside::ImpactTrace` dispatches "Impact" on itself (`physpropclientside.cpp:578-595`); a `C_TFRagdoll`'s does not, nor a
+            // fallen hat's (`C_EconWearableGib::ImpactTrace`, `econ_wearable.cpp:745-783`, B1008).
+            if (struck is { Gib: true, Wearable: false } && struck.Standing() is { } piece)
             {
                 Mark(piece, where.Normal, where.SurfaceProp);
             }
