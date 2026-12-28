@@ -423,27 +423,27 @@ public sealed class ViewmodelSceneTests
     }
 
     /// <summary>
-    /// B1091: a broken bottle, or a bitten Sandvich, is so on the hands too, by the first group of the model `GetAppropriateWorldOrViewModel`
-    /// answers (`tf_weapon_bottle.cpp:140-167`): the one hung on the arms, or a view model that is the weapon, as in demos of 2008. The control is a
-    /// whole one.
+    /// B1091: a broken bottle, or a bitten Sandvich, is so on the hands too, by a group of the model `GetAppropriateWorldOrViewModel`
+    /// answers (`tf_weapon_bottle.cpp:140-167`): the first of the one hung on the arms, or the second of a view model that is the weapon, as in demos of
+    /// 2008. The controls are a whole one, and a reload's group set beside the break.
     /// </summary>
     /// <param name="attached">Whether the weapon hangs on arms.</param>
     /// <param name="broken">Whether it is broken.</param>
     /// <param name="bodies">Each model's body, the view model's first.</param>
-    [TestCase(true, true, new[] { 0, 1 })]
-    [TestCase(true, false, new[] { 0, 0 })]
-    [TestCase(false, true, new[] { 1 })]
+    [TestCase(true, true, new[] { 0, 5 })]
+    [TestCase(true, false, new[] { 0, 4 })]
+    [TestCase(false, true, new[] { 2 })]
     [TestCase(false, false, new[] { 0 })]
     public void Build_ABrokenWeapon_IsBrokenInTheHands(bool attached, bool broken, int[] bodies)
     {
         const string Arms = "models/weapons/c_models/c_demo_arms.mdl";
         ViewmodelSceneResult scene = new ViewmodelScene().Build(
-            new FakeViewmodels { MainHand = Weapon(attached ? Arms : "models/weapons/v_models/v_bottle_demoman.mdl") with { HandsBroken = broken } },
+            new FakeViewmodels { MainHand = Weapon(attached ? Arms : "models/weapons/v_models/v_bottle_demoman.mdl") with { HandsBroken = broken, HandsBodyEdits = [("reload", 1)] } },
             Player,
             At,
             hands: Arms,
             heldWeapon: "models/weapons/c_models/c_bottle/c_bottle.mdl",
-            bodygroups: new FirstGroup());
+            bodygroups: new ThreeGroups());
 
         scene.Props.Select(static prop => prop.Pose.Body).ShouldBe(bodies);
     }
@@ -463,12 +463,12 @@ public sealed class ViewmodelSceneTests
         scene.Props.Select(static prop => prop.ModelPath).ShouldBe([Arms, "models/exploded.mdl"]);
     }
 
-    /// <summary>Models whose first group is at the place of 1.</summary>
-    private sealed class FirstGroup : IModelBodygroups
+    /// <summary>Models with three groups of two, at the places of 1, 2 and 4; `reload` is the third.</summary>
+    private sealed class ThreeGroups : IModelBodygroups
     {
-        public int FindBodygroup(string modelPath, string group) => -1;
+        public int FindBodygroup(string modelPath, string group) => group == "reload" ? 2 : -1;
 
-        public int SetBodygroup(string modelPath, int group, int value, int body) => group == 0 ? value : body;
+        public int SetBodygroup(string modelPath, int group, int value, int body) => (body & ~(1 << group)) | (value << group);
     }
 
     /// <summary>A model whose one group is `reload`, at the place of 4.</summary>

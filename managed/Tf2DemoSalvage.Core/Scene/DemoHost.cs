@@ -378,6 +378,7 @@ public sealed partial class DemoHost : IDisposable
             entity.CachedWorldModel = null;
             entity.FirstPersonWorldModel = null;
             entity.UnindexedWorldModel = null;
+            entity.StepHands(active: false, broken: false, local: false);
         }
 
         WeaponCall call = new(state, entity, owner, firstPerson, WeaponContextFor(install));
@@ -2482,6 +2483,7 @@ public sealed partial class DemoHost : IDisposable
         EntityState? carried = entity.ViewModelWeapon is { } weapon && table.TryGet(weapon, out EntityState? named) ? named : null;
 
         ClientEntity? gun = carried is null ? null : Entities!.Get(carried.EntityIndex);
+        string? burst = gun is { HandsBroken: true } ? TfWeaponModels.CaberModel(carried!) : null;
         bool? ownerFlips = entity.ViewModelOwner is { } owner && table.TryGet(owner, out EntityState? holder)
             ? (holder.Integer(FlipViewModelsProperty) ?? 0) != 0
             : null;
@@ -2502,10 +2504,8 @@ public sealed partial class DemoHost : IDisposable
             AgeSeconds = Math.Max(CurTime - entity.AnimTime, 0f),
             HandsBodyEdits = gun?.HandsBodyEdits ?? [],
 
-            // As the weapon stands now: the hands' draw has its owner's items set their groups again whenever they may have changed
-            // (`CTFViewModel::DrawModel`, `tf_viewmodel.cpp:241-246`, to `SwitchBodyGroups`), its receive besides.
-            HandsModel = carried is null ? null : TfWeaponModels.CaberModel(carried),
-            HandsBroken = carried is { } broken && TfWeaponModels.CaberModel(broken) is null && broken.Broken(),
+            HandsModel = burst,
+            HandsBroken = burst is null && gun is { HandsBroken: true },
             BarrelAngle = gun is { IsMinigun: true } ? gun.Barrel.Angle : null,
             Chamber = gun is not null && carried!.ChamberTubes() is { } tubes
                 ? (tubes.Current, tubes.Goal, gun.ChamberStartedSeconds)

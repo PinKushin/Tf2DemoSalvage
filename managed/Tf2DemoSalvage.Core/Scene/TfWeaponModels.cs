@@ -487,8 +487,12 @@ internal sealed class TfWeaponModels
         bool known = WorldModelIndex(ref call, call.State, call.Track, out string? world);
         call.Track.FirstPersonWorldModel = call.FirstPerson && known ? world ?? string.Empty : null;
 
-        bool localsOwnInFirstPerson = call.FirstPerson && !call.Context.IsSourceTv
-            && call.Owner is { } holder && holder == call.Context.RecorderSlot + 1;
+        bool locals = !call.Context.IsSourceTv && call.Owner is { } holder && holder == call.Context.RecorderSlot + 1;
+        bool localsOwnInFirstPerson = call.FirstPerson && locals;
+        call.Track.StepHands(
+            call.State.WeaponState() == EntityState.WeaponActive && !call.State.RepurposedForTaunt(),
+            CaberModel(call.State) is null ? call.State.Broken() : call.State.Detonated() == 1,
+            locals);
 
         // `if ( overrideModelIndex != -1 && overrideModelIndex != GetModelIndex() ) SetModelIndex( overrideModelIndex )`:
         // compared with the client's `m_nModelIndex`, which an override's pointer leaves alone (review 5, item 5).

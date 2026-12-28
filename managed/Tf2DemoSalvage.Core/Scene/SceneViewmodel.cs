@@ -105,14 +105,14 @@ public readonly record struct SceneViewmodel(
     public IReadOnlyList<(string Group, int Value)>? HandsBodyEdits { get; init; }
 
     /// <summary>
-    /// The model the held weapon puts on the hands in place of its item's: a Caber's, whole or gone off
+    /// The model the held weapon puts on the hands in place of its item's: a burst Caber's
     /// (`CTFStickBomb::SwitchBodyGroups`, `tf_weapon_bottle.cpp:294-309`, B1091); null for any other.
     /// </summary>
     public string? HandsModel { get; init; }
 
     /// <summary>
-    /// Whether the held weapon is a broken one that shows it by its model's first body group (`CTFBreakableMelee::SwitchBodyGroups`,
-    /// `CTFLunchBox::SwitchBodyGroups`, B1091).
+    /// Whether the held weapon shows on the hands that it is broken, by a body group of its model (`CTFBreakableMelee::SwitchBodyGroups`,
+    /// `CTFLunchBox::SwitchBodyGroups`, B1091; <see cref="ClientEntity.HandsBroken"/>).
     /// </summary>
     public bool HandsBroken { get; init; }
 

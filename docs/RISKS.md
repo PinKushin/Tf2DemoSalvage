@@ -51475,14 +51475,17 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 
 *Read*, published source. The model on the hands is the weapon's own `m_hViewmodelAttachment`, made with the item's model. `CTFStickBomb::SwitchBodyGroups` (`tf_weapon_bottle.cpp:294-309`) sets the whole or
 the burst model on it by `m_iDetonated`; `CTFBreakableMelee`'s (`:140-167`: bottles and signs) and `CTFLunchBox`'s (`tf_weapon_lunchbox.cpp:450-480`) set body group 0 of `GetAppropriateWorldOrViewModel()` by
-`m_bBroken`. They run at the receive, and again from `UpdateBodygroups` whenever the hands are drawn with their groups dirty (`tf_viewmodel.cpp:241-246`, `tf_weaponbase.cpp:6229`), so the hands follow the
-weapon's state as it stands: no history of their own, and the host reads it where it answers the view model (`DemoHost.ViewmodelOf`).
+`m_bBroken`. They run at the receive, and again from `UpdateBodygroups` when the hands are drawn with their groups dirty (`tf_viewmodel.cpp:237-246`, `tf_weaponbase.cpp:6229`), but for the local player alone,
+whoever is watched. The model on the hands is made anew, whole, each time the weapon becomes the active one (`econ_entity.cpp:1138-1208`, `tf_weaponbase.h:588`). So the recorder's own hands are as the weapon stands, and a watched player's are whole again
+when he draws a broken weapon a second time. First written here as the weapon's state for everybody; three reviewers read it otherwise, and TF2 agrees with them: *seen*, the same demo at 35960, a Caber spent at 34905 and drawn again is
+whole. It is stepped with the weapon's updates (`ClientEntity.StepHands`).
 
 *Measured*: `m_bBroken` is declared by `DT_TFWeaponBottle` in one demo of each year from 2007 to 2013, and by `DT_TFWeaponBreakableMelee` and `DT_WeaponLunchBox` today. All three are read. Where the view model is the weapon
-itself, as in 2008, its own group is set.
+itself, as in 2008, its second group is set: `v_bottle_demoman.mdl` has the arms in the first and the bottle, whole and broken, in the second (*measured*, the file). The old client's own number was not read.
 
-*Tests*: `MainHandAt_HoldingABrokenWeapon_SaysHowItShows`, `Build_ABrokenWeapon_IsBrokenInTheHands`, `Build_AWeaponThatNamesItsOwnModel_HangsThatOnTheHands`; each seen red with its part taken out. *Seen after*: the Caber
-in his eyes at 8752, as TF2's. *Not seen*: a bottle, a sign, a Sandvich; the old demos' view model.
+*Tests*: `HandsBroken_ABurstCaberDrawnAgain_IsBurstOnTheRecordersHandsAlone`, `Broken_ByEachTableThatDeclaresIt_IsRead`, `MainHandAt_HoldingABrokenWeapon_SaysHowItShows`, `Build_ABrokenWeapon_IsBrokenInTheHands`,
+`Build_AWeaponThatNamesItsOwnModel_HangsThatOnTheHands`; the first and the last three seen red. *Seen after*: the Caber in his eyes at 8752 and at 36020, as TF2's. *Not seen*: a bottle, a sign, a Sandvich; the old demos' view model.
+*Left*: a watcher who takes up a player after the blast sees his Caber whole in TF2, and burst here; the host does not know whom the watcher follows.
 *Not carried*: `CTFMechanicalArm::UpdateBodygroups` (`tf_weapon_mechanical_arm.cpp:511-530`) sets group 1 of the hands themselves while the Short Circuit is held; whether ours shows that arm is not looked at.
 
 ## B1090 — a demoman's upper body seemed wrong in the taunt Oblooterated (2026-12-27) — NOT A FAULT, the comparison was

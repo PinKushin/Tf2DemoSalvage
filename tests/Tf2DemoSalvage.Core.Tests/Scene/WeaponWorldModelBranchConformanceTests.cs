@@ -436,6 +436,39 @@ public sealed class WeaponWorldModelBranchConformanceTests
     }
 
     /// <summary>
+    /// **A Caber bursts on the hands as the news is received, and drawn again it is whole on a watched player's and burst on the recorder's own**
+    /// (B1091): the model on the hands is made anew with the weapon (`econ_entity.cpp:1138-1208`), and only the local player's is set again as it is
+    /// drawn (`tf_viewmodel.cpp:237-246`). *Seen* in TF2, `demostf-pass_sanctum_a2a-1491285` from tick 35960. In hand and whole, in hand and burst, put
+    /// away, in hand again.
+    /// </summary>
+    /// <param name="recorders">Whether its owner recorded the demo.</param>
+    /// <param name="again">Whether it is burst when drawn again.</param>
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void HandsBroken_ABurstCaberDrawnAgain_IsBurstOnTheRecordersHandsAlone(bool recorders, bool again)
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.StickBombClass,
+                    Item = 307,
+                    OwnerClass = 4,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = recorders ? SyntheticAnimatingProp.OwnerSlot - 1 : null,
+                    DetonatedFromFrame = 1,
+                    StateFrames = [EntityState.WeaponActive, EntityState.WeaponActive, EntityState.WeaponCarried, EntityState.WeaponActive],
+                },
+                Frames(4)),
+            models: Facts());
+
+        bool At(int tick) => played.At(tick).Entities!.Get(SyntheticAnimatingProp.EntityIndex)!.HandsBroken;
+
+        (At(5), At(15), At(25), At(35)).ShouldBe((false, true, false, again));
+    }
+
+    /// <summary>
     /// **An unindexed weapon that is put away is a hidden prop, as an indexed one is** (B957, B903): `EF_NODRAW`, or out of the PVS. A view is
     /// handed it before and not after, and the hidden pass the other way round.
     /// </summary>

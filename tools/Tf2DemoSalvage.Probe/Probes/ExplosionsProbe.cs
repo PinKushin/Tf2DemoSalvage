@@ -15,7 +15,7 @@ public sealed class ExplosionsProbe : IProbe
     public string Name => "explosions";
 
     /// <inheritdoc/>
-    public string Summary => "the blasts a demo fires, with place and weapon: explosions <demo> <fromTick> <toTick>";
+    public string Summary => "the blasts a demo fires, with place and weapon, after the effects its server starts in the same ticks: explosions <demo> <fromTick> <toTick>";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
