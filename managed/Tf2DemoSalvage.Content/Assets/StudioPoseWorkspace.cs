@@ -36,4 +36,30 @@ public sealed class StudioPoseWorkspace
 
     /// <summary>One animation's bone chain while its frame is read.</summary>
     internal List<(int Bone, int Flags, int At)> Chain { get; } = [];
+
+    /// <summary>Each bone in the model's space, where <see cref="Built"/>: a local hierarchy's <c>boneToWorld</c> (B1077).</summary>
+    internal float[][] BoneToWorld { get; private set; } = [];
+
+    /// <summary>Which of <see cref="BoneToWorld"/> this animation has built: its <c>boneComputed</c>.</summary>
+    internal bool[] Built { get; private set; } = [];
+
+    /// <summary>Forgets the matrices before an animation with a local hierarchy; the first one makes the storage, and it is kept.</summary>
+    /// <param name="bones">How many bones the skeleton has.</param>
+    internal void StartChains(int bones)
+    {
+        if (Built.Length != bones)
+        {
+            Built = new bool[bones];
+            BoneToWorld = new float[bones][];
+
+            for (int bone = 0; bone < bones; bone++)
+            {
+                BoneToWorld[bone] = new float[12];
+            }
+
+            return;
+        }
+
+        System.Array.Clear(Built);
+    }
 }

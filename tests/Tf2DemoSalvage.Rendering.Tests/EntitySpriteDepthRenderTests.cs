@@ -123,12 +123,7 @@ public sealed class EntitySpriteDepthRenderTests
             return null;
         }
 
-        if (Assets is not { } assets)
-        {
-            target.Dispose();
-            Assert.Ignore("the map or the game is not installed");
-            return null;
-        }
+        MapAssets assets = MapCache.Load(256, mapName: "cp_process_f12", spriteMaterials: [Glow]);
 
         if (!assets.SpriteMaterials.ContainsKey(Glow))
         {
@@ -209,22 +204,4 @@ public sealed class EntitySpriteDepthRenderTests
         0f, 0f, 1f, 0f,
         0f, 0f, 0f, 1f,
     ];
-
-    private static MapAssets? Assets
-    {
-        get
-        {
-            string tf = GameInstall.Root ?? string.Empty;
-            string map = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Tf2DemoSalvage", "maps", "cp_process_f12.bsp");
-
-            if (!System.IO.Directory.Exists(tf) || !System.IO.File.Exists(map))
-            {
-                return null;
-            }
-
-            return MapCache.Load(256, mapName: "cp_process_f12", spriteMaterials: [Glow]);
-        }
-    }
 }

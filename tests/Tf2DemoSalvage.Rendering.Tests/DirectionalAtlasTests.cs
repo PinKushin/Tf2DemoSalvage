@@ -12,9 +12,8 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// <remarks>
 /// **The layout is Valve's, not ours.** `lightmappedgeneric_vs20.fxc` builds the three directional
 /// coordinates by adding a per-vertex offset to the base one, once, twice and three times — so the
-/// four sets sit adjacent in one page and the shader steps along them. Packing them as a strip
-/// mirrors that, and means any bilinear bleed at the seams is behaviour the engine already ships
-/// rather than something introduced here.
+/// four sets sit side by side in one page, each with a border of its own edge, and the shader steps
+/// along them (B1084).
 ///
 /// The step is what the shader needs and what these tests are mostly about: a strip packed
 /// correctly with the wrong step reads three copies of set 0, which combines to exactly the flat
@@ -41,10 +40,11 @@ public sealed class DirectionalAtlasTests
     }
 
     [Test]
-    public void PackAll_ABumpedFace_StepsExactlyOneLightmapAlong()
+    public void PackAll_ABumpedFace_StepsOneLightmapAndItsBorderAlong()
     {
         // **The number the shader multiplies by one, two and three.** A step of zero reads set 0
         // three times; a step of one whole atlas width reads off the end. Both draw something.
+        // Four luxels and a border texel on each side, as TF2's page writers space them (B1084).
         LightmapAtlas atlas = LightmapAtlas.PackAll(
         [
             new BspFaceLighting(
@@ -52,7 +52,7 @@ public sealed class DirectionalAtlasTests
                 [Lightmap(4, 2, 40), Lightmap(4, 2, 70), Lightmap(4, 2, 100)]),
         ]);
 
-        atlas.DirectionalSteps[0].ShouldBe(4f / atlas.Width, 0.0000001);
+        atlas.DirectionalSteps[0].ShouldBe(6f / atlas.Width, 0.0000001);
         atlas.Rectangles[0].Width.ShouldBe(3f / atlas.Width, 0.0000001,
             "the rectangle covers set 0 alone, not the whole strip");
     }
@@ -100,6 +100,48 @@ public sealed class DirectionalAtlasTests
 
         Red(atlas, atlas.Rectangles[0].U, atlas.Rectangles[0].V).ShouldBe(
             (byte)10, "nor the first by the second");
+    }
+
+    /// <remarks>
+    /// `r_lightmap_bicubic` reads one texel past a lightmap's outermost luxel, and TF2's page writers put the lightmap's own edge there, corners
+    /// too, around each of the four sets (B1084). The second face is what an edge would otherwise read.
+    /// </remarks>
+    [Test]
+    public void PackAll_ABumpedFaceBesideAnother_EverySetHasABorderOfItsOwnEdge()
+    {
+        BspLightmap[] sets = [.. Enumerable.Range(0, 4).Select(set => Counting(3, 2, (byte)(1 + (set * 10))))];
+        LightmapAtlas atlas = LightmapAtlas.PackAll([new BspFaceLighting(sets[0], [.. sets.Skip(1)]), new BspFaceLighting(Lightmap(3, 2, 200), [])]);
+        int left = (int)(atlas.Rectangles[0].U * atlas.Width);
+        int top = (int)(atlas.Rectangles[0].V * atlas.Height);
+        List<byte> found = [];
+        List<byte> expected = [];
+
+        for (int set = 0; set < 4; set++)
+        {
+            for (int y = -1; y <= 2; y++)
+            {
+                for (int x = -1; x <= 3; x++)
+                {
+                    found.Add(atlas.Pixels[(((top + y) * atlas.Width) + left + (set * 5) + x) * 4]);
+                    expected.Add((byte)(1 + (set * 10) + (Math.Clamp(y, 0, 1) * 3) + Math.Clamp(x, 0, 2)));
+                }
+            }
+        }
+
+        found.ShouldBe(expected);
+    }
+
+    /// <summary>A lightmap whose red counts up from a first value, row by row.</summary>
+    private static BspLightmap Counting(int width, int height, byte first)
+    {
+        byte[] pixels = new byte[width * height * 4];
+
+        for (int luxel = 0; luxel < width * height; luxel++)
+        {
+            pixels[luxel * 4] = (byte)(first + luxel);
+        }
+
+        return new BspLightmap(width, height, pixels);
     }
 
     /// <summary>A lightmap whose every texel carries one known value.</summary>

@@ -391,6 +391,9 @@ prints them beside the sequence. All three are absent from the animation being p
 explains the placement. **An unimplemented mechanism the data never exercises is not a bug**, and
 being able to say which is which is worth more than another guess.
 
+*Later* (27 December 2026): one idle was asked, and the answer was taken for all of them. A census of every shipped model found 49
+animations with a local hierarchy, the scattergun's own reload loop in these same arms among them (B1077, where it is built).
+
 Also checked and eliminated:
 
 - **`CTFViewModel::CalcViewModelView`** overrides the placement, and everything it adds is zero by

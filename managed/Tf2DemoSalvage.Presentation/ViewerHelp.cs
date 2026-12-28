@@ -171,6 +171,18 @@ public static class ViewerHelp
                                      Default 0, as TF2's: a small eye gets none.
           snd_surround_speakers 2    Pan sound as two speakers, as TF2's. Default -1: TF2's
                                      headphone panning, a volume per ear.
+          snd_mixahead 0.1           How many seconds ahead sound is prepared, as TF2's.
+          snd_mix_async 0            Prepare it between frames, as TF2 does; a long frame can
+                                     then leave a gap. Default 1 (ours): on its own thread.
+          dsp_volume 1               How loud the echo of rooms and the water effect are, until
+                                     the map's next soundscape sets it. dsp_room (or room_type)
+                                     picks which echo.
+          dsp_slow_cpu 1             No echo of rooms; the water effect stays. Default 0.
+          dsp_off 1                  Neither. A cheat, as in TF2. Default 0.
+          dsp_enhance_stereo 1       Delay the echo in each ear by its own wall. Default 0.
+          dsp_water, dsp_spatial, dsp_player
+                                     The presets for water (14), for dsp_enhance_stereo (40)
+                                     and over everything but music (0, none).
           cl_voice_filter <text>     Play demo voice only from speakers whose name contains the
                                      text, case-sensitive, as TF2's. Default empty: everyone.
           tf_taunt_first_person 1    Stay in the recorder's eyes while he taunts, as TF2's. Default

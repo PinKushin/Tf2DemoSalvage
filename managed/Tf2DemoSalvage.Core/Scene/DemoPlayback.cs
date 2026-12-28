@@ -213,7 +213,7 @@ public sealed class DemoPlayback : IDisposable
         Host.RenderView(gates);
         if (held)
         {
-            Host.Entities?.HoldPaused();
+            Host.Entities?.HoldPaused(Host.WholeTickTime);
         }
 
         Recorded();
@@ -228,7 +228,7 @@ public sealed class DemoPlayback : IDisposable
     {
         if (paused)
         {
-            Host.Entities?.HoldPaused();
+            Host.Entities?.HoldPaused(Host.WholeTickTime);
         }
         else
         {
@@ -697,6 +697,12 @@ public sealed class DemoPlayback : IDisposable
         {
             ahead = step;
         }
+        else if (ahead > 0d)
+        {
+            // The way to a whole tick reaches it, though the float the host adds is rounded (B954). Any played frame that would end under a
+            // millionth of a second short of one is moved onto it, meant for it or not; the frame records the time it ran.
+            ahead = Host.TimeOntoWholeTick(ahead, SameFrameSeconds);
+        }
 
         // A played frame is one frame however long it runs (B931): `Host_FilterTime` (engine.dll `0x1801a1920`) caps it at a
         // tenth of a second times the timescale, which the viewer's clock does (`PlaybackPresenter.MaximumFrameSeconds`),
@@ -811,7 +817,9 @@ public sealed class DemoPlayback : IDisposable
             }
             else
             {
-                Step(pastPlayed, _gates);
+                // The frame that lands on the target lands on its whole tick (B954); every other is the viewer's own.
+                bool lands = Host.Synced && Math.Abs(((target - Host.DrawnTick) * Host.IntervalPerTick) - pastPlayed) < SameFrameSeconds;
+                Step(lands ? Host.TimeOntoWholeTick(pastPlayed, SameFrameSeconds) : pastPlayed, _gates);
             }
         }
 

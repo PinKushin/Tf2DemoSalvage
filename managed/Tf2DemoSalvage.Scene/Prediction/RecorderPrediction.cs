@@ -232,9 +232,9 @@ public sealed class RecorderPrediction
             GroundSurface = GroundSurface,
 
             // Without the eye height CheckWater cannot place its eye point; the networked water level then stands.
-            PointContents = recorder.ViewOffsetZ is null || level.Leaves is not { } leaves
-                ? null
-                : point => leaves.ContentsAt(point.X, point.Y, point.Z),
+            PointContents = recorder.ViewOffsetZ is not null && BrushWater.Now(level, host) is { } contents
+                ? point => contents(point.X, point.Y, point.Z)
+                : null,
         };
         PredictedPlayer player = Restore(recorder, host.IntervalPerTick, packet.Tick);
 

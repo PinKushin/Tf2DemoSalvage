@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
@@ -40,6 +41,96 @@ public sealed partial class ClientShotsPlayerConformanceTests
         ClientShots shots = DemoMoments.ShotsOf(host).ShouldNotBeNull();
         shots.Smack(host, smack);
         return ([.. shots.Impacts], [.. host.Entities!.OwnSounds]);
+    }
+
+    /// <summary>
+    /// `UTIL_BPerformNearMiss`'s trace (`cdll_util.cpp:1360-1376`, B1034): a projectile with nothing in its 400 units sounds from the local player;
+    /// one about to hit a man does not, unless he fired it, nor one about to hit a wall 300 units on, but for one of glass (`CONTENTS_WINDOW`).
+    /// </summary>
+    [TestCase(Scout, null, 100f, 0, true)]
+    [TestCase(Scout, null, 0f, 0, false)]
+    [TestCase(Scout, Scout, 0f, 0, true)]
+    [TestCase(Scout, null, 100f, 0x1, false)]
+    [TestCase(Scout, null, 100f, 0x2, true)]
+    public void NearMiss_AProjectilesLineAhead_SoundsOnlyWhereItHitsNothing(int man, int? owner, float aside, int wall, bool sounds) =>
+        Passed(
+            Empty with { Leaves = TfGameMovementConformanceTests.HalfSpace(-1f, 0f, 0f, -300f, wall) },
+            owner, aside, static _ => { }, Standing(man, 200f, Blue))
+            .ShouldBe(sounds);
+
+    /// <remarks>
+    /// The same line with a solid entity 200 units on: the control stops it, and each other differs from the control by one thing `CTraceFilterSimple`
+    /// passes over (`util_shared.cpp:212-314`) under a mask with no `CONTENTS_DEBRIS`, `CONTENTS_WINDOW` or `CONTENTS_MOVEABLE`. What its owner owns is
+    /// met: the pass entity is the projectile.
+    /// </remarks>
+    [TestCase(21, -1, null, 0, 0, false, TestName = "NearMiss_AnEntityAhead_IsSilent")]
+    [TestCase(1, -1, null, 0, 0, true, TestName = "NearMiss_DebrisAhead_Sounds")]
+    [TestCase(21, Arrow, null, 0, 0, true, TestName = "NearMiss_WhatTheProjectileOwnsAhead_Sounds")]
+    [TestCase(21, Scout, Scout, 0, 0, false, TestName = "NearMiss_WhatItsOwnerOwnsAhead_IsSilent")]
+    [TestCase(21, -1, Dispenser, 0, 0, true, TestName = "NearMiss_TheBuildingThatFiredItAhead_Sounds")]
+    [TestCase(21, -1, null, RenderModes.TransColor, 0, true, TestName = "NearMiss_ATransparentEntityAhead_Sounds")]
+    [TestCase(21, -1, null, 0, 7, true, TestName = "NearMiss_AnEntityThatPushesAhead_Sounds")]
+    public void NearMiss_AnEntityAhead_IsMetByTheRule(int group, int ownedBy, int? firedBy, int renderMode, int moveType, bool sounds) =>
+        Passed(
+            Empty,
+            firedBy,
+            0f,
+            list =>
+            {
+                ClientEntity met = list.Get(Dispenser).ShouldNotBeNull();
+                (met.RenderMode, met.MoveType) = (renderMode, moveType);
+            },
+            Solid(200f, Blue, group: group, owner: ownedBy))
+            .ShouldBe(sounds);
+
+    /// <remarks>A brush entity 200 units on, whose own frame puts the level's one wall there; for the world it is past the line's end. A door is `MOVETYPE_PUSH`.</remarks>
+    [TestCase(0, false)]
+    [TestCase(7, true)]
+    public void NearMiss_ABrushEntityAhead_IsMetUnlessItPushes(int moveType, bool sounds) =>
+        Passed(
+            Empty with
+            {
+                Leaves = TfGameMovementConformanceTests.HalfSpace(-1f, 0f, 0f, -500f),
+                BrushModels = [new BspModel(default, default, default, 0, 0, 0), new BspModel(default, default, default, 0, 0, 0)],
+            },
+            null,
+            0f,
+            list =>
+            {
+                ClientEntity door = list.Create(Door);
+                door.IsDormant = false;
+                door.ClassName = "CBaseDoor";
+                door.ModelPath = "*1";
+                door.Origin[0] = -300f;
+                door.Collision = new SceneCollision(1, 0, 0) { Maxs = (8f, 8f, 8f) };
+                door.MoveType = moveType;
+            })
+            .ShouldBe(sounds);
+
+    private const int Arrow = 60, Door = 61;
+
+    /// <summary>Whether an arrow at the origin's height, flying along +x, whooshes: from the local player, in the frame's `SimulateEntities`.</summary>
+    private static bool Passed(MapLevel level, int? owner, float aside, Action<ClientEntityList> set, params SyntheticEffects.Placed[] entities)
+    {
+        ShotWorld world = new(level, Tracing, []) { Bodies = new HostBodies(static _ => Model()), ModelSurface = static _ => ModelMetal };
+        StubAppearance appearance = new();
+        using DemoHost host = SyntheticEffects.Played(
+            SyntheticEffects.Demo([Standing(Shooter, -500f, Red), .. entities, Scouts], [], [], []),
+            list: () => new ClientEntityList(_ => false) { TempEntities = new ClientShots(() => world, () => appearance) });
+        ClientEntityList made = host.Entities.ShouldNotBeNull();
+
+        set(made);
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().NearMiss(
+            host, new NearMiss(Arrow, owner, new Vector3(0f, aside, 40f), new Vector3(400f, aside, 40f), "Weapon_Arrow.Nearmiss"));
+
+        if (made.OwnSounds.Count == 0)
+        {
+            return false;
+        }
+
+        made.OwnSounds.ShouldBe(
+            [new OwnSound(made.LocalPlayer, string.Empty, "Weapon_Arrow.Nearmiss") { FromWeapon = true, Phase = ClientSoundPhase.Simulate }]);
+        return true;
     }
 
     /// <summary>

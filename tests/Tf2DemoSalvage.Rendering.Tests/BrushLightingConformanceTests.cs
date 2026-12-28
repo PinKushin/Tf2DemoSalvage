@@ -60,11 +60,6 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// </remarks>
 public sealed class BrushLightingConformanceTests
 {
-    /// <summary>cp_process_f12, which has doors and other brush entities.</summary>
-    private static string MapPath => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Tf2DemoSalvage", "maps", "cp_process_f12.bsp");
-
     [Test]
     [Category(Tf2DemoSalvage.SdkReference.TestCategories.MutationHeavy)]
     public void BrushModels_TheGeometryThisProjectBuilds_CarriesTheAtlasCoordinatesTheWorldUses()
@@ -78,13 +73,8 @@ public sealed class BrushLightingConformanceTests
         // coordinates that address the same atlas the world's do. If they were left at zero — which
         // is what "lit like a model" produces, since the cube branch overwrites the sample — every
         // corner would land on one texel.
-        if (!System.IO.File.Exists(MapPath))
-        {
-            Assert.Ignore("cp_process_f12.bsp is not on this machine");
-            return;
-        }
-
-        byte[] bytes = System.IO.File.ReadAllBytes(MapPath);
+        // cp_process_f12, which has doors and other brush entities.
+        byte[] bytes = MapCache.Bytes("cp_process_f12");
 
         IReadOnlyList<BspSurface> surfaces = [.. BspSurfaces.Read(bytes)];
         IReadOnlyList<BspModel> models = [.. BspModels.Read(bytes)];

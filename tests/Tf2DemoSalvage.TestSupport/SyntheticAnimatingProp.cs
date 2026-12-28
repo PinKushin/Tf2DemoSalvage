@@ -150,7 +150,9 @@ internal static class SyntheticAnimatingProp
         IReadOnlyList<string> models,
         TfWeaponSpec weapon,
         params (int Tick, int ModelIndex, float[] Pose, float? Cycle, int? Parity)[] frames) =>
-        Build(models, animationLag: null, weapon.Kinds, weapon.FullPackets, clientSide: null, rates: null, frames, weapon: weapon);
+        Build(
+            models, animationLag: null, weapon.Kinds, weapon.FullPackets, clientSide: null, rates: null, frames, weapon: weapon,
+            effects: weapon.Effects, unlisted: weapon.Unlisted);
 
     /// <summary>
     /// The same, except that an update stating the entity client-side animated carries no `m_flAnimTime`, as a real server
@@ -886,7 +888,7 @@ internal static class SyntheticAnimatingProp
             properties.Add(Property(flat, "m_iWorldModelIndex", PropertyValue.FromInt(world)));
         }
 
-        if (weapon.State is { } weaponState)
+        if ((weapon.StateFrames?[index] ?? weapon.State) is { } weaponState)
         {
             properties.Add(Property(flat, "m_iState", PropertyValue.FromInt(weaponState)));
         }
@@ -1439,6 +1441,9 @@ internal sealed record TfWeaponSpec
     /// <summary>The frame the owner is remade at as a new object, its serial one more; null for never (B873 review 10).</summary>
     public int? OwnerRemadeAt { get; init; }
 
+    /// <summary>Each frame's `m_iState`, null where unsent; overrides <see cref="State"/>.</summary>
+    public IReadOnlyList<int?>? StateFrames { get; init; }
+
     /// <summary>Each frame's `m_nSequence`, null where unsent; overrides <see cref="Sequence"/>.</summary>
     public IReadOnlyList<int?>? SequenceFrames { get; init; }
 
@@ -1480,6 +1485,12 @@ internal sealed record TfWeaponSpec
 
     /// <summary>The weapon's update kind per frame; null for `Enter` at <see cref="WeaponFromFrame"/> and `Delta` after.</summary>
     public IReadOnlyList<EntityUpdateType>? Kinds { get; init; }
+
+    /// <summary>Each frame's `m_fEffects`, null where unsent; null for a weapon that never states it.</summary>
+    public IReadOnlyList<int?>? Effects { get; init; }
+
+    /// <summary>Whether each frame's packet leaves the weapon out; null for a weapon in every packet.</summary>
+    public IReadOnlyList<bool>? Unlisted { get; init; }
 
     /// <summary>The weapon class's instance baseline, property by name; null for none.</summary>
     public IReadOnlyDictionary<string, int>? Baseline { get; init; }

@@ -363,8 +363,6 @@ public sealed partial class EntityModelSet
             // gate's grate is a `CDynamicProp` on a `func_door` with a local origin of (0,0,0), so
             // all six drew at the map origin. The door's brushwork stood where they should have
             // been, which is why nobody could see it until `kRenderNone` stopped drawing that.
-            ScenePose pose = prop.Pose;
-
             // **The pose here is the wire's, and for a move child that is LOCAL** — `SendProxy_Origin`
             // sends `GetLocalOrigin()` (`server/baseentity.cpp:199`). B241 once read
             // `door_grate003_top draws at (5416, -2168, 552)` as proof the pose was already world; it was
@@ -372,21 +370,8 @@ public sealed partial class EntityModelSet
             // world coincide (interpolated: that door's origin was not re-measured). A
             // parented, non-bone-merged prop is composed below through `Absolute` (B551), not here.
             //
-            // **A gib is drawn where its physics object is** (B409): `C_PhysPropClientside`'s origin and angles follow the object,
-            // and a gib model is baked, so its entity transform is the whole of its pose — read through `SimulatedShadow`, the
-            // placement its shadow and cull box read too.
-            if (RagdollProps.IsGib(prop.ClassName) && SimulatedShadow(prop) is { } placed)
-            {
-                pose = pose with
-                {
-                    X = placed.Origin.X,
-                    Y = placed.Origin.Y,
-                    Z = placed.Origin.Z,
-                    Pitch = placed.Angles.Pitch,
-                    Yaw = placed.Angles.Yaw,
-                    Roll = placed.Angles.Roll,
-                };
-            }
+            // A gib's is its physics object's, and a gib model is baked, so that is the whole of its pose.
+            ScenePose pose = Stood(prop);
 
             PropTransform transform = new(
                 pose.X, pose.Y, pose.Z, pose.Pitch, pose.Yaw, pose.Roll, pose.Scale);

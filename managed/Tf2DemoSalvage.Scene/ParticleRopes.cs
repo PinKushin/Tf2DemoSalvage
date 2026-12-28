@@ -118,7 +118,7 @@ public static class ParticleRopes
         Vector4 At(int index) => new(particles.PositionOf(index), particles.RadiusOf(index));
 
         DetailSpriteVertex Corner(Vector3 at, float u, float opacity) =>
-            new(at.X, at.Y, at.Z, u, down, tint.X, tint.Y, tint.Z, opacity, u, down, 0f);
+            new(at.X, at.Y, at.Z, u, down, tint.X, tint.Y, tint.Z, opacity, u, down, DetailSpriteVertex.Spline);
     }
 
     private static void Beam(ParticleStore particles, int pairs, float perUnit, float scrolled, Vector3 eye, ICollection<DetailSpriteVertex> into)

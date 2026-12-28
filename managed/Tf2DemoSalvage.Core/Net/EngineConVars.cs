@@ -354,6 +354,7 @@ public static class EngineConVars
         new("spec_autodirector", "1", Replicated: false, Cheat: false),                      // hltvcamera.cpp:25
         new("mat_disable_bloom", "0", Replicated: false, Cheat: false),                      // viewpostprocess.cpp:57
         new("r_lightmap_bicubic", "0", Replicated: false, Cheat: false),                     // lightmappedgeneric_dx9_helper.cpp:24
+        new("mat_filterlightmaps", "1", Replicated: false, Cheat: false),                    // materialsystem.dll 0x180001690, flags 0, B1084
         new("r_glint_alwaysdraw", "0", Replicated: false, Cheat: false),                     // studiorender.dll 0x180001060, B725
         new("r_glint_procedural", "0", Replicated: false, Cheat: false),                     // studiorender.dll 0x1800010a0, B725
         new("mat_bumpmap", "1", Replicated: false, Cheat: false),                            // cvarlist.log, no flags; B720

@@ -356,6 +356,41 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// `recalculate_holidays` works every flamethrower's Halloween flame out again (B1033), here to false, with no holiday and no item; the
+    /// control is another event, which leaves it.
+    /// </summary>
+    [TestCase("recalculate_holidays", false)]
+    [TestCase("teamplay_round_start", true)]
+    public void RunFrame_AHolidayEvent_WorksTheFlamethrowersOutAgain(string heard, bool still)
+    {
+        byte[] gestures = SyntheticPlayer.DemoOfGestures(
+            0.015f, team: 2, playerClass: 3, rules: null, alwaysLoser: false,
+            new SyntheticPlayer.GestureSnapshot(100, 0f, PlayerActivityState.OnGround),
+            new SyntheticPlayer.GestureSnapshot(101, 0f, PlayerActivityState.OnGround));
+        List<DemoCommand> commands = [.. DemoCommandReader.Read(gestures.AsMemory(DemoHeader.SizeBytes)).Where(command => command.Type != DemoCommandType.Stop)];
+        commands.Add(SyntheticDemo.Packet(
+            SyntheticDemo.DefaultProtocol, 110,
+            new GameEventListMessage([new GameEventDefinition(1, heard, [])]), new GameEventMessage(1, heard, new Dictionary<string, object?>())));
+        using DemoHost host = Host(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]), TwoTicks);
+
+        while (!host.Stopped && host.Frame is null)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        ClientEntity gun = host.Entities.ShouldNotBeNull().Create(500);
+        gun.Flamethrower = new ClientFlamethrower();
+        gun.HalloweenFlame = true;
+
+        while (!host.Stopped)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
+
+        gun.HalloweenFlame.ShouldBe(still);
+    }
+
+    /// <summary>
     /// `CBaseClientState::ProcessServerInfo` (engine.dll x64 of 2026-10-05, `0x18006ad70`) sets `sv_skyname` to the sky `svc_ServerInfo`
     /// names, and a `net_SetConVar` read after it has the last word (B1066). A message whose tick interval the client refuses sets nothing.
     /// </summary>

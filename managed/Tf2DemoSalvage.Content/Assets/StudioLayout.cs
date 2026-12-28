@@ -653,8 +653,7 @@ internal static class StudioLayout
     /// <remarks>
     /// **An animation can reparent a bone while it plays**, which is what
     /// <c>mstudiolocalhierarchy_t</c> carries and what <c>CalcLocalHierarchyAnimation</c> applies
-    /// (<c>bone_setup.cpp:1003</c>). Nothing here implements it; this offset exists so a model can
-    /// be ASKED whether it needs it before anyone decides whether to.
+    /// (<c>bone_setup.cpp:1003</c>). Ours is <see cref="StudioLocalHierarchy"/> (B1077).
     ///
     /// Counted from the struct: <c>baseptr</c>, <c>sznameindex</c>, <c>fps</c>, <c>flags</c>,
     /// <c>numframes</c>, <c>nummovements</c>, <c>movementindex</c>, <c>unused1[6]</c>,
@@ -662,6 +661,9 @@ internal static class StudioLayout
     /// <c>animblockikruleindex</c>, then this — 4+4+4+4+4+4+4+24+4+4+4+4+4 = 72.
     /// </remarks>
     public const int AnimationLocalHierarchyCountOffset = 72;
+
+    /// <summary>Byte offset of <c>localhierarchyindex</c>, from the animation description where <c>animblock</c> is 0.</summary>
+    public const int AnimationLocalHierarchyIndexOffset = 76;
 
     /// <summary>Byte offset of <c>zeroframecount</c>, a short.</summary>
     /// <remarks>

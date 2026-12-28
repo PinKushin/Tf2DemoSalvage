@@ -329,6 +329,7 @@ public sealed class MovementWorldConformanceTests
         under.IsPlayer = true;
         under.Team = 3;
         under.Origin[2] = height - 90f;
+        (ramp.IsDormant, kart.IsDormant, under.IsDormant) = (false, false, false);
 
         Vector3? normal = MovementWorld.GroundUnder(list, level, kart);
 

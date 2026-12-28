@@ -17,7 +17,7 @@ public sealed class TextureFilesTests
     [TestCase("materials\\water\\tfwater001_normal.vtf", TestName = "Frames_TheSameNameWithBackslashes_IsReadOnce")]
     public void Frames_TheSameNameSpelledAnotherWay_IsReadOnce(string again)
     {
-        TextureFiles files = new();
+        TextureFiles files = new() { Hdr = true };
         int reads = 0;
 
         IReadOnlyList<VtfTexture>? first = files.Frames("materials/Water/TFWater001_normal.vtf", _ => { reads++; return [VtfTexture.Error()]; });
@@ -30,7 +30,7 @@ public sealed class TextureFilesTests
     [Test]
     public void Frames_TwoDifferentNames_AreTwoReads()
     {
-        TextureFiles files = new();
+        TextureFiles files = new() { Hdr = true };
         int reads = 0;
 
         files.Frames("materials/water/a.vtf", _ => { reads++; return null; });
@@ -42,7 +42,7 @@ public sealed class TextureFilesTests
     [Test]
     public void Frames_TheFirstAskersSpelling_IsWhatTheReaderGets()
     {
-        TextureFiles files = new();
+        TextureFiles files = new() { Hdr = true };
         string? asked = null;
 
         files.Frames("materials\\Water\\A.vtf", path => { asked = path; return null; });
@@ -53,7 +53,7 @@ public sealed class TextureFilesTests
     [Test]
     public void Frames_AFileThatWillNotDecode_IsReadOnceAndEveryAskerIsTold()
     {
-        TextureFiles files = new();
+        TextureFiles files = new() { Hdr = true };
         int reads = 0;
 
         for (int asker = 0; asker < 2; asker++)

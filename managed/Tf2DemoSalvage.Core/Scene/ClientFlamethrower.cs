@@ -16,8 +16,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// StopHitSound:  the hit loop destroyed, m_bHitTarget = false — on the entity, so the server's next hit is a change only once it has sent false
 /// the local player's: m_iDamagingFlames / m_iActiveFlames, 1 to 100: from 60 the loop at pitch 140 and "FireHitHard", else 100
 /// </code>
-/// *Not here:* the spin-up sound of `mod_flamethrower_spinup_time` (`:675-698`), which only the local player's prediction plays, and
-/// `ClientEffectsThink`'s sparks on his own Phlogistinator (`:2650`).
+/// *Not here:* the spin-up sound of `mod_flamethrower_spinup_time` (`:675-698`), which only the local player's prediction plays.
+/// `ClientEffectsThink`'s sparks are <see cref="ClientWeaponSparks"/>.
 /// </remarks>
 public sealed class ClientFlamethrower
 {
@@ -59,8 +59,8 @@ public sealed class ClientFlamethrower
     /// `GetParticleEffectName` (`:2617-2645`) with `FlameEffectName` and `FlameCritEffectName` (`:2550-2612`), by the holder's team.
     /// </summary>
     /// <remarks>
-    /// The Halloween flame is the local player's alone: `m_bHasHalloweenSpell` is sent to the holder, and another client's stays false until
-    /// a `recalculate_holidays` event, which is not heard here.
+    /// `m_bHasHalloweenSpell` is sent to the holder alone; another client's is false until a `recalculate_holidays` event
+    /// (<see cref="ClientEntityList.RecalculateHolidays"/>).
     /// </remarks>
     /// <param name="list">The client's entities.</param>
     /// <param name="gun">The flamethrower.</param>

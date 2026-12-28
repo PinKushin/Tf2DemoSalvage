@@ -206,6 +206,7 @@ public static class StudioVertexLighting
     /// <summary>Where a placement's lighting lives inside the map's pakfile: one name, or none.</summary>
     /// <param name="propIndex">The placement's position in the static prop lump.</param>
     /// <param name="mapFlags">The map's `LUMP_MAP_FLAGS` (<see cref="Bsp.BspMapFlags"/>).</param>
+    /// <param name="hdr">Whether the map runs HDR (<see cref="Bsp.BspHdr.On"/>); true is a shipped map at TF2's default level.</param>
     /// <returns>Nothing when the map declares no bake; otherwise the one file the engine reads.</returns>
     /// <remarks>
     /// **`engine.dll` 0x1800f4760, the static prop lighting load**, gated by the flags 0x1800ffa10 reads from lump 59:
@@ -216,14 +217,7 @@ public static class StudioVertexLighting
     /// **This used to try LDR first, then HDR, on the claim that HDR "is authored brighter and expects a tone-mapping
     /// pass".** Measured on `koth_harvest_final` by the `vhv-pair` probe: all 652 pairs hold identical colours.
     /// </remarks>
-    public static IEnumerable<string> PathsFor(int propIndex, uint mapFlags) => PathsFor(propIndex, mapFlags, Bsp.BspHdr.Enabled);
-
-    /// <summary><see cref="PathsFor(int, uint)"/> with HDR on or off stated — `mat_hdr_level` at least 2, or not (B537).</summary>
-    /// <param name="propIndex">The placement's position in the static prop lump.</param>
-    /// <param name="mapFlags">The map's `LUMP_MAP_FLAGS`.</param>
-    /// <param name="hdr">Whether HDR is on.</param>
-    /// <returns>Nothing when the map declares no bake; otherwise the one file the engine reads.</returns>
-    public static IEnumerable<string> PathsFor(int propIndex, uint mapFlags, bool hdr)
+    public static IEnumerable<string> PathsFor(int propIndex, uint mapFlags, bool hdr = true)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(propIndex);
 

@@ -222,10 +222,13 @@ public sealed class ClientEntityPackets(
                 entity.Minigun = entity.IsMinigun ? new ClientMinigun() : null;
                 entity.Flamethrower = string.Equals(state.ClassName, "CTFFlameThrower", StringComparison.Ordinal) ? new ClientFlamethrower() : null;
 
+                entity.Sparks = ClientWeaponSparks.For(state.ClassName);
+
                 entity.FlameManager = string.Equals(state.ClassName, ClientFlameManager.ClassName, StringComparison.Ordinal)
                     ? new ClientFlameManager(clock.CurTime)
                     : null;
 
+                entity.Building = SceneBuilding.IsBuilding(state.ClassName) ? new ClientBuilding() : null;
                 entity.IsGameRules = string.Equals(state.ClassName, GameRulesProxyClass, StringComparison.Ordinal);
                 entity.IsSpotlightEnd = string.Equals(state.ClassName, ClientReads.SpotlightEndClass, StringComparison.Ordinal);
                 entity.Projectile = projectile?.Invoke(state) ?? ProjectileKind.None;
@@ -395,7 +398,13 @@ public sealed class ClientEntityPackets(
         int? parent = state.MoveParent();
         entity.NetworkMoveParent = parent is null || parent == EntityState.NoHandle ? ClientEntity.NoParent : parent.Value;
         entity.ResolvedMoveParent = table.Resolve(parent);
-        entity.ParentAttachment = state.ParentAttachment() ?? 0;
+        int attachment = state.ParentAttachment() ?? 0;
+        if (attachment != entity.ParentAttachment)
+        {
+            entity.ParentAttachment = attachment;
+            entity.AttachmentFrame = null;
+        }
+
         if (ProjectileKinds.VelocityTable(entity.Projectile) is { } velocityTable &&
             state.Vector($"{velocityTable}.m_vInitialVelocity") is { } velocity)
         {
@@ -478,6 +487,16 @@ public sealed class ClientEntityPackets(
             ReceiveProjectile(entity, state, table);
         }
 
+        if (entity.Building is { } building)
+        {
+            building.Sent = new BuildingSent(
+                state.Integer("DT_BaseObject.m_iHealth") ?? 0,
+                state.Integer("DT_BaseObject.m_iMaxHealth") ?? 0,
+                state.Integer("DT_BaseObject.m_iUpgradeLevel") ?? 0,
+                state.Integer("DT_BaseObject.m_bBuilding") is > 0,
+                state.Integer("DT_BaseObject.m_bCarryDeploy") is > 0);
+        }
+
         if (string.Equals(state.ClassName, SceneBuilding.SentrygunClass, StringComparison.Ordinal))
         {
             entity.Builder = table.Resolve(state.Integer("DT_BaseObject.m_hBuilder"));
@@ -513,7 +532,12 @@ public sealed class ClientEntityPackets(
                     entity.HitTarget = state.Integer("DT_WeaponFlameThrower.m_bHitTarget") is > 0;
                 }
 
-                entity.HalloweenFlame = state.Integer("DT_LocalFlameThrower.m_bHasHalloweenSpell") is > 0;
+                // Sent to its holder alone, but its baseline is everybody's: another's keeps what `RecalculateHolidays` worked out.
+                if (sent.HalloweenSpell)
+                {
+                    entity.HalloweenFlame = state.Integer("DT_LocalFlameThrower.m_bHasHalloweenSpell") is > 0;
+                }
+
                 entity.Flames = (
                     state.Integer("DT_LocalFlameThrower.m_iActiveFlames") ?? 0, state.Integer("DT_LocalFlameThrower.m_iDamagingFlames") ?? 0);
             }

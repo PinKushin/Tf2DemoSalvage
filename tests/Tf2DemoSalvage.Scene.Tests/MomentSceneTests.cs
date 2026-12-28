@@ -6,6 +6,7 @@ using System.Threading;
 
 using Microsoft.Extensions.Logging;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -272,6 +273,50 @@ public sealed class MomentSceneTests
         scene.Pose(info);
 
         scene.ViewmodelInstances.Count.ShouldBe(drawn);
+    }
+
+    /// <remarks>
+    /// **`r_drawviewmodel 0` hides the view model and nothing more** (B1083). It is read where the view is drawn
+    /// (`viewrender.cpp:976-984`; `clientmode_tf.cpp:584-599`); the model stays an entity, and `GetAttachment` answers from it. A medigun's
+    /// beam in its owner's eyes starts at `GetRenderedWeaponModel()` (`tf_weapon_medigun.cpp`, `UpdateEffects`), which is `GetViewModel()`
+    /// (`c_baseplayer.cpp:1861-1872`) with no look at the setting.
+    /// </remarks>
+    [Test]
+    public void Pose_WithTheViewModelHidden_PosesItWhereItWouldBeDrawn()
+    {
+        (IReadOnlyList<float[]> At, (float X, float Y, float Z)? Muzzle, bool Camera) shown = Hands(drawn: true);
+        (IReadOnlyList<float[]> At, (float X, float Y, float Z)? Muzzle, bool Camera) hidden = Hands(drawn: false);
+
+        (shown.At.Count, shown.Camera).ShouldBe((2, true), "the control: arms and weapon");
+        hidden.Camera.ShouldBeFalse("no camera, no view-model pass");
+        hidden.Muzzle.ShouldNotBeNull("what a beam, a flame and a tracer start at").ShouldBe(shown.Muzzle.ShouldNotBeNull());
+        hidden.At.ShouldBe(shown.At);
+
+        static (IReadOnlyList<float[]> At, (float X, float Y, float Z)? Muzzle, bool Camera) Hands(bool drawn)
+        {
+            EntityModelSet models = new();
+            MomentScene scene = SkinnedScene(models);
+            Func<string, PropModels.ModelFrames?> plain = models.Geometry.ShouldNotBeNull();
+            models.Geometry = path => plain(path).ShouldNotBeNull() with
+            {
+                Attachments = [new StudioAttachment("muzzle", 0, 0, [1f, 0f, 0f, 9f, 0f, 1f, 0f, -4f, 0f, 0f, 1f, -3f])],
+            };
+            scene.Weapons = new WeaponModels(_ => System.Text.Encoding.UTF8.GetBytes(WeaponSchema), new RecordingLogger());
+            scene.Viewmodels = new FakeViewmodels
+            {
+                MainHand = new SceneViewmodel(
+                    "models/weapons/c_models/c_soldier_arms.mdl", Sequence: 0, PlaybackRate: 1f, OwnerEntityIndex: 3, Slot: SceneViewmodel.MainHand),
+            };
+            MomentInfo info = Info() with { FirstPerson = true, Followed = 3, EyeCamera = Eye(), DrawViewmodel = drawn };
+
+            scene.Build([Soldier(entity: 3) with { WeaponItem = 205 }], [], info);
+            scene.Pose(info);
+
+            return (
+                [.. scene.ViewmodelInstances.Select(static instance => instance.Matrix.ToArray())],
+                models.AttachmentPosition(ViewmodelScene.WeaponEntityIndex, "muzzle"),
+                scene.ViewmodelCamera is not null);
+        }
     }
 
     /// <remarks>The viewmodel list keeps its half the same way (B581 rung 3).</remarks>
@@ -3191,50 +3236,34 @@ public sealed class MomentSceneTests
         public SceneViewmodel? OffHandAt(int player) => null;
     }
 
-    [Test]
-    public void Pose_InFirstPersonWithDrawViewmodelOff_SaysNothingAboutAMissingSource()
+    /// <remarks>
+    /// **A missing source is a wiring fault with the view model hidden too** (B193, B1083): the hidden weapon's muzzle is where a beam starts,
+    /// and without it the beam goes to the world model's. Once, not every frame. The control is
+    /// <see cref="Pose_OutOfFirstPersonWithNoViewmodelSource_SaysNothing"/>.
+    /// </remarks>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Pose_InFirstPersonWithNoSourceDrawnOrHidden_ReportsItOnce(bool drawn)
     {
-        // **With the viewmodel switched off, an absent source is not a wiring fault** — nothing was
-        // going to be drawn. Warning anyway would be the same mistake the third-person clause above
-        // already avoids, and it would fire every frame for anyone running `r_drawviewmodel 0`.
         RecordingLogger log = new();
         MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), log);
 
-        scene.Build(
-            [Soldier(entity: 3)],
-            [],
-            Info() with { FirstPerson = true, DrawViewmodel = false });
-
-        log.Count("no viewmodel source").ShouldBe(0);
-    }
-
-    [Test]
-    public void Pose_InFirstPersonWithDrawViewmodelOn_StillReportsAMissingSource()
-    {
-        // **The control, and it is the one that matters here.** Without it the assertion above is
-        // satisfied by a scene that stopped reporting missing sources altogether — which is exactly
-        // the alarm B193 was filed to add, so silencing it by accident would undo that.
-        RecordingLogger log = new();
-        MomentScene scene = new(new EntityModelSet(), new ViewmodelScene(), log);
-
-        MomentInfo info = Info() with { FirstPerson = true, DrawViewmodel = true };
+        MomentInfo info = Info() with { FirstPerson = true, DrawViewmodel = drawn };
 
         scene.Build([Soldier(entity: 3)], [], info);
         scene.Pose(info);
+        scene.Pose(info);
 
-        log.Count("no viewmodel source").ShouldBe(1, "the switch is on, so a missing source is a fault");
+        log.Count("no viewmodel source").ShouldBe(1);
     }
 
     /// <remarks>
-    /// **The world-model question has to reach the resolver, and only the scene's own draw list can say it did** (RISKS
-    /// B105). `CTFWeaponBase::GetWorldModel` asks a valid item's `model_world` before its `model_player`
-    /// (tf_weaponbase.cpp:686-687); `WeaponWorldModelConformanceTests` pins that rule on `WeaponPropModels.Resolve`, which
-    /// `Build` runs. Were `Build` to stop handing it the question, every component test would stay green and a held Hot
-    /// Hand would draw the first-person glove, `c_slapping_glove.mdl`. The wire is the pyro's arms, which an
-    /// attach-to-hands weapon's `m_nModelIndex` holds (econ_entity.cpp:398-402).
+    /// **A weapon is drawn with the model the host gave it, whatever its item names** (B957). While its owner taunts with a
+    /// prop that model is the prop (`CTFWeaponBase::GetWorldModelIndex`, tf_weaponbase.cpp:3567-3595); the scene asked the
+    /// item again and drew the weapon in its place. The item here names two models, so either answer of its own would show.
     /// </remarks>
     [Test]
-    public void Build_AHeldWeaponWhoseItemNamesAModelWorld_DrawsTheModelWorld()
+    public void Build_AHeldWeaponWhoseItemNamesAnotherModel_DrawsTheHosts()
     {
         MomentScene scene = Scene();
 
@@ -3242,7 +3271,7 @@ public sealed class MomentSceneTests
 
         SceneProp glove = new(
             EntityIndex: 41,
-            ModelPath: "models/weapons/c_models/c_pyro_arms.mdl",
+            ModelPath: "models/player/items/taunts/a_prop.mdl",
             Kind: SceneModelKind.Studio,
             Pose: default,
             AttachedTo: 3,
@@ -3254,8 +3283,7 @@ public sealed class MomentSceneTests
 
         scene.Build([Soldier(entity: 3) with { PlayerClass = 7 }], [glove], Info());
 
-        scene.Drawn.Single(prop => prop.EntityIndex == 41).ModelPath
-            .ShouldBe("models/weapons/c_models/c_slapping_glove/w_slapping_glove.mdl");
+        scene.Drawn.Single(prop => prop.EntityIndex == 41).ModelPath.ShouldBe("models/player/items/taunts/a_prop.mdl");
     }
 
     /// <summary>The Hot Hand's two models, as `items_game.txt` names them.</summary>
