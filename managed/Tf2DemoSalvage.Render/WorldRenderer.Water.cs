@@ -884,7 +884,7 @@ internal sealed unsafe partial class WorldRenderer
 
         if (!DrawWaterPasses(context, water, batch.MaterialIndex, batch.Category, batch.VertexCount, batch.FirstVertex))
         {
-            // The opaque loop's draw takes the water raster and hands the two-sided one back after it (B657 review).
+            // The opaque loop sets the state again for its own draw (B1208).
             return false;
         }
 

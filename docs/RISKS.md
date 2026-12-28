@@ -51606,14 +51606,19 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
-## B1208 — a wall showed its back: a camera inside one saw its inside, where TF2 sees out through it (2026-12-28) — OPEN, being fixed (branch `fix/b1208-world-backfaces`)
+## B1208 — a wall showed its back: a camera inside one saw its inside, where TF2 sees out through it (2026-12-28) — FIXED (branch `fix/b1208-world-backfaces`)
 
 *Seen* by accident in B990's comparison: a `setpos` had put the recorder inside a building of `koth_overcast_final`. TF2 shows the square before it; ours showed the bricks of the wall from within.
 
-*Why*. A world surface is drawn from the side it faces alone: `R_DrawLeaf` tests its plane, and its material culls (`MATERIAL_CULLMODE_CCW`, `imaterialsystem.h:180`), `$nocull` apart. Ours drew the world with no cull since 2026-08-12 (B41):
+*Why*. A world surface is drawn from the side it faces alone: the world walk tests its plane (disassembled, `engine.dll` `0x1800e0600`), and its material culls (`MATERIAL_CULLMODE_CCW`, `imaterialsystem.h:180`), `$nocull` apart. Ours drew the world with no cull since 2026-08-12 (B41):
 terrain was wound the other way round then and vanished, and the cull was taken off for the whole world. The audit of B155 listed it as still live. The walk for overlays and outlines has the plane test (`VisibleWorld.Surfaces`); the draw goes by whole runs and had neither.
 
-*Fix*: each world run is culled by the material's own rule (`WorldRenderer.SideOf`), opaque, translucent and additive. `WorldWindingConformanceTests` holds every triangle of three real maps to its surface's side.
+*Fix*: each world run is culled by the material's own rule (`WorldRenderer.SideOf`), opaque, translucent and additive. `WorldWindingConformanceTests` holds the triangles of three real maps to their surface's side, slivers
+under a quarter of a unit high passed over, and a drawn wall to its front. *Seen* beside TF2 afterwards at the same tick: the same view of the square (but B1210). How it came about: finding 129. `$nocull` is read where a material has a texture; *measured*, no shipped material of a shader
+that draws the world says it without one (31,524 read).
+
+*Measured*, before and after in turn, 20 seconds of play each, first person at tick 20000 of two 2021 matches (979 by 551, `fps_max 0`, Debug): the world's share of the graphics card falls from 0.32 to 0.28 ms a frame on `cp_snakewater_final1` and from 0.26 to 0.23 on `cp_process_f7`, with 18
+percent fewer pixels shaded. A frame there takes about 10 ms, nearly all of it the processor's, so the frame rate does not move beyond its own spread (90 to 112 a second before and after). A larger window or a weaker card gains more.
 
 ## B1210 — with the camera inside a wall TF2 draws no props and no sky (2026-12-28) — OPEN
 

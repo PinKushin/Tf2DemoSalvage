@@ -175,7 +175,7 @@ public sealed class WaterViewRenderTests
 
         target.Clear(0f, 0f, 0f);
         target.DrawWaterWorld(
-            Quad(50f, (1f, 0f, 0f)),
+            Reversed(Quad(50f, (1f, 0f, 0f))),
             [new(floor, 0, 6)],
             under,
             assets,
@@ -316,7 +316,7 @@ public sealed class WaterViewRenderTests
 
             target.Clear(0f, 0f, 0f);
             target.DrawWaterWorld(
-                [.. Quad(300f, (0.5f, 0.5f, 0.5f)), .. Quad(0f, (1f, 1f, 1f))],
+                [.. Reversed(Quad(300f, (0.5f, 0.5f, 0.5f))), .. Quad(0f, (1f, 1f, 1f))],
                 [new(floor, 0, 6), new(water, 6, 6)],
                 Camera, assets, new WaterDraw(plan, water, 0f, [], [], null, null), hdr);
 

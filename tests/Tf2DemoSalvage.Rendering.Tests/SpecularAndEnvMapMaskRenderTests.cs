@@ -456,7 +456,7 @@ public sealed class SpecularAndEnvMapMaskRenderTests
             bumps: [bump ? new MapBump(new MapTexture(4, 4, 4, 4, TextureImage.Rgba(flat), IsTransparent: false), false) : null],
             cubemaps: [new MapCubemap(faces, shading)]);
 
-        List<WorldVertex> vertices = [Corner(-256f, -256f), Corner(256f, -256f), Corner(256f, 256f), Corner(-256f, -256f), Corner(256f, 256f), Corner(-256f, 256f)];
+        List<WorldVertex> vertices = [Corner(-256f, -256f), Corner(256f, 256f), Corner(256f, -256f), Corner(-256f, -256f), Corner(-256f, 256f), Corner(256f, 256f)];
         float[] camera = new FreeCamera { Origin = eye ?? (0f, -600f, 0f), Angles = (0f, yaw, 0f), Aspect = 1f }.ToMatrix();
 
         target.Clear(0f, 0f, 0f);
@@ -481,7 +481,7 @@ public sealed class SpecularAndEnvMapMaskRenderTests
             ["LightmappedGeneric"],
             cubemaps: [shading is { } value ? new MapCubemap(faces, value) : null]);
 
-        List<WorldVertex> vertices = [Corner(-256f, -256f), Corner(256f, -256f), Corner(256f, 256f), Corner(-256f, -256f), Corner(256f, 256f), Corner(-256f, 256f)];
+        List<WorldVertex> vertices = [Corner(-256f, -256f), Corner(256f, 256f), Corner(256f, -256f), Corner(-256f, -256f), Corner(-256f, 256f), Corner(256f, 256f)];
         float[] camera = new FreeCamera { Origin = (0f, -600f, 0f), Angles = (0f, 90f, 0f), Aspect = 1f }.ToMatrix();
 
         target.Clear(0f, 0f, 0f);
