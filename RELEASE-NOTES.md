@@ -1479,23 +1479,17 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
   `spec_mode <n>` does nothing, where TF2 sets that observer mode (B851).
 - **Effects, hats and corpses (beta.72), open:**
-  a map's dust motes, smoke stacks, smoke volumes, rain and snow volumes, sparks and wind are not drawn; the maps TF2 ships place, for example, `func_dustmotes` on 87 maps (680 in all), `env_spark` on 67 and `env_smokestack` on 11 (B990, counted in the maps' entity lumps);
-  a hat that falls off a dying player is not drawn at all: 463 of 11,497 item definitions declare it, and a gibbed body throws them too (B1008);
-  a Halloween paint spell does not show, and how many recordings have one was not counted (B1009);
-  after a seek, an unusual hat's effect on a player out of view can stand at the map's origin until it dies, seen with that origin in view on `z1800` at tick 20000; beta.71 was not checked (B1014);
+  a map's snow and its `env_steam` are not drawn (B990), nor text a map hangs in the world, `point_worldtext` (B1201);
+  a taunt's kart throws its dust over its own rim, where TF2's stays clean (B1206), and a parachute over a Halloween kart is missing (B1097);
+  one corpse seen beside TF2's rises where TF2's does not (B1094);
+  the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);
   a new corpse's limbs start with the speed on the wire, not the living player's own motion between two poses (B982), and a corpse on the ground comes to rest up to an inch from TF2's physics, up to six inches on one limb of a scout (B983, measured against `vphysics.dll`).
 - **Wireframe and the debug views (beta.70), open:**
   the other debug views (`mat_drawflat`, `mat_luxels`, `mat_normalmaps`, `mat_bumpbasis`, `mat_leafvis`, `mat_showlowresimage`) are not yet checked against TF2's cheat gate or its drawing (B806);
   a map's own `Wireframe` material would draw the textures it names, where TF2's wireframe shader reads none (B807; TF2's own wireframe material names none, so nothing differs on screen);
   the viewer's own `CTRL+w` key turns wireframe on with `sv_cheats` at 0, which TF2's cheat gate would refuse; that exemption is filed as a question for the owner (B792).
 - **Sound draws (beta.70), open:**
-  an impact beyond 1024 units still deals its wave, where TF2's makes no sound at all (B783);
-  four sound producers seed from one range, so two of them can draw the same stream (B794);
-  an impact TF2's `Impact` would refuse (a stealthed, disguised or invulnerable player, or one whose hitboxes the decal trace misses) still draws the ricochet number and can ricochet (B795);
-  a stop of a patch the deck does not hold names the producer's wave, which can stop another voice playing it (B798);
-  the client's own bullets carry damage type 0 rather than the weapon's bits, which is not yet worked through everywhere the bits are read (B799);
-  a server impact on an entity the client does not have still sounds (B801);
-  a server world impact's stand-in trace stops at grates, where TF2's clip passes them (B802).
+  four sound producers seed from one range, so two of them can draw the same stream (B794).
 - **Settings and the command line (beta.70), open:**
   a live `cl_detaildist` or `cl_detailfade` stays under the map's cap and survives the next level load, where TF2's overrides the cap and reverts at the next level (B800).
 - **Loading (beta.70), open:**
