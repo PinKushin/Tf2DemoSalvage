@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -91,6 +92,22 @@ public readonly record struct ParticleMaterial(
     /// </remarks>
     internal void ToShader(List<DetailSpriteVertex> corners, int from = 0)
     {
+        if (Constant is { } times && times != (1f, 1f, 1f, 1f))
+        {
+            for (int at = from; at < corners.Count; at++)
+            {
+                DetailSpriteVertex corner = corners[at];
+
+                corners[at] = corner with
+                {
+                    Red = corner.Red * times.Red,
+                    Green = corner.Green * times.Green,
+                    Blue = corner.Blue * times.Blue,
+                    Alpha = corner.Alpha * times.Alpha,
+                };
+            }
+        }
+
         if (Unlit is not { } takes)
         {
             return;
@@ -165,7 +182,47 @@ public readonly record struct ParticleMaterial(
     /// <param name="sequences">What the texture declares.</param>
     /// <param name="blend">How it blends.</param>
     /// <returns>The material.</returns>
-    public static ParticleMaterial Of(VmtMaterial? vmt, MapTexture? sheet, IReadOnlyList<SheetSequence> sequences, SpriteBlend blend) =>
+    public static ParticleMaterial Of(VmtMaterial? vmt, MapTexture? sheet, IReadOnlyList<SheetSequence> sequences, SpriteBlend blend)
+    {
+        ParticleMaterial built = Stating(vmt, sheet, sequences, blend);
+
+        return vmt is not null && vmt.Shader.Equals(EngineSprite.SpriteShader, System.StringComparison.OrdinalIgnoreCase)
+            ? built.AsSprite(vmt)
+            : built;
+    }
+
+    /// <summary>
+    /// What the <c>Sprite</c> shader makes of it (B1202): blended and tested by its own <c>$spriterendermode</c>, 0 where it states none
+    /// (`sprite_dx9.cpp:21`, `:227-441`), and in gamma space unless it clears <c>$nosrgb</c> (`:63-67`).
+    /// </summary>
+    /// <remarks>
+    /// *Not built*: the second draw of mode 8, <c>kRenderTransAlphaAdd</c>, whose seven shipped materials no particle system uses, and
+    /// <c>$ignorevertexcolors</c>.
+    /// </remarks>
+    private ParticleMaterial AsSprite(VmtMaterial vmt)
+    {
+        int mode = int.TryParse(vmt.Value("$spriterendermode"), out int stated) ? stated : RenderModes.Normal;
+        IReadOnlyList<SpritePass> passes = EntitySprites.PassesFor(mode);
+        bool adds = mode is RenderModes.TransAdd or RenderModes.TransAddFrameBlend;
+
+        if (passes.Count == 0)
+        {
+            return this with { Sheet = null };
+        }
+
+        return this with
+        {
+            Blend = passes[0].Blend,
+            Depth = passes[0].Depth,
+            GammaSpace = vmt.SpriteNoSrgb,
+            Constant = adds ? vmt.SpriteConstantColor : null,
+        };
+    }
+
+    /// <summary><c>$color</c> and <c>$alpha</c> as the <c>Sprite</c> shader's additive modes multiply by them (`sprite_dx9.cpp:334`, `sprite_ps2x.fxc:39-41`); null elsewhere.</summary>
+    public (float Red, float Green, float Blue, float Alpha)? Constant { get; init; }
+
+    private static ParticleMaterial Stating(VmtMaterial? vmt, MapTexture? sheet, IReadOnlyList<SheetSequence> sequences, SpriteBlend blend) =>
         new(sheet, sequences, blend)
         {
             // The `srgb?` form first, as TF2 on the PC does; the medigun's beam states 3 (B523).

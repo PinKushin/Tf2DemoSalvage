@@ -108,6 +108,66 @@ public sealed class TfGameMovementLandingConformanceTests
         movement.LandingPunchRoll.ShouldBe(volume is null ? null : 1.3f);
     }
 
+    /// <summary>
+    /// `CheckJumpButton` plays the step sound of the ground he leaves at 1.0, a scout's too, and rolls nothing (`tf_gamemovement.cpp:1266`, B1203);
+    /// in a kart, its jump as well (`:1269-1272`).
+    /// </summary>
+    [TestCase(3, false)]
+    [TestCase(1, false)]
+    [TestCase(3, true)]
+    public void ProcessMovement_AJump_PlaysTheStepAtFullVolume(int playerClass, bool kart)
+    {
+        PredictedPlayer player = Standing() with { PlayerClass = playerClass, Conditions = kart ? Kart : default };
+        TfGameMovement movement = new(Floor(), MovementConVars.Defaults, maxClients: 24);
+
+        movement.ProcessMovement(ref player, Command() with { Buttons = 1 << 1 }, Tick, first: true, commandNumber: 1).ShouldBeTrue();
+
+        player.OnGround.ShouldBeFalse("the control: he jumped");
+        (movement.LandingVolume, movement.LandingPunchRoll).ShouldBe((1f, null));
+        movement.KartSounds.ShouldBe(kart ? ["BumperCar.Jump"] : null);
+    }
+
+    /// <summary>`CTFGameMovement::SetGroundEntity` (`:2941-2944`): a kart's landing, and no other's.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ProcessMovement_AKartThatLands_PlaysItsLanding(bool kart)
+    {
+        PredictedPlayer player = Falling(400f) with { Conditions = kart ? Kart : default };
+        TfGameMovement movement = new(Floor(), MovementConVars.Defaults, maxClients: 24);
+
+        movement.ProcessMovement(ref player, Command(), Tick, first: true, commandNumber: 1).ShouldBeTrue();
+        movement.KartSounds.ShouldBe(kart ? ["BumperCar.JumpLand"] : null);
+
+        movement.ProcessMovement(ref player, Command(), Tick, first: true, commandNumber: 2).ShouldBeTrue();
+        movement.KartSounds.ShouldBeNull("he stands already");
+    }
+
+    /// <summary>
+    /// `CheckKartWallBumping` (`:1981-2025`): more than 100 units a second lost against a wall bumps it, hard at a dash, with sparks his way.
+    /// </summary>
+    [TestCase(90f, false, null)]
+    [TestCase(400f, false, "BumperCar.Bump")]
+    [TestCase(400f, true, "BumperCar.BumpHard")]
+    public void ProcessMovement_AKartAgainstAWall_Bumps(float speed, bool dashes, string? sound)
+    {
+        PredictedPlayer player = Falling(0f) with
+        {
+            Origin = new Vector3(74f, 0f, 500f),
+            Velocity = new Vector3(speed, 0f, 0f),
+            Conditions = dashes ? KartDash : Kart,
+            CurrentTauntMoveSpeed = speed,
+        };
+        TfGameMovement movement = new(Wall(), MovementConVars.Defaults, maxClients: 24);
+
+        movement.ProcessMovement(ref player, Command(), Tick, first: true, commandNumber: 1).ShouldBeTrue();
+
+        movement.KartSounds.ShouldBe(sound is null ? null : [sound]);
+        movement.KartImpact.ShouldBe(sound is null ? null : Vector3.UnitX);
+    }
+
+    /// <summary>`TF_COND_HALLOWEEN_KART`, 82, and with it `_DASH`, 83.</summary>
+    private static readonly PlayerConditions Kart = new(0, 0, 1 << (82 - 64), 0, 0), KartDash = new(0, 0, (1 << (82 - 64)) | (1 << (83 - 64)), 0, 0);
+
     /// <remarks>
     /// **Four units up, past `CategorizePosition`'s two-unit probe.** At two, the engine's walk (`FUN_180169100`, its far half starting
     /// an epsilon early) reaches the floor at `(2 − ε)/2` and grounds the player before the fall speed is stored, so nothing lands (B681).

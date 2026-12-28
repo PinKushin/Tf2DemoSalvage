@@ -3082,7 +3082,7 @@ public sealed class BurstEffects
 
         return dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
             ? then => (_drawn.PlayersAt(then).TryGetValue(dispatch.Entity, out ScenePlayer was)
-                ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
+                ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z + dispatch.Raised), was.Yaw)
                 : now, null)
             : null;
     }
@@ -3309,8 +3309,9 @@ public sealed class BurstEffects
             // An event's `follow_rootbone` is this too: `GetAttachTypeFromString`'s list skips `PATTACH_WORLDORIGIN`, so the
             // name gives its number (`particle_parse.cpp:43-51`), whose point is the switch's `default` and is kept up.
             case AttachAbsOriginFollow or AttachWorldOrigin:
-                return _models.AbsOrigin(dispatch.Entity) ??
+                ParticleControlPoint? follows = _models.AbsOrigin(dispatch.Entity) ??
                     (_frame.Entities?.Get(dispatch.Entity) is { } stands && (stands.ParticleSystem is not null || dispatch.WhoeverWatches) ? StandsAt(stands) : null);
+                return follows is { } origin ? origin with { At = origin.At + new Vector3(0f, 0f, dispatch.Raised) } : null;
             case AttachRootBoneFollow:
                 return _models.RootBone(dispatch.Entity);
             default:

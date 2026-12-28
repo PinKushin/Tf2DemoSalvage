@@ -427,6 +427,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             {
                 // `C_TFPlayer::UpdateOnRemove` → `RemoveAllCond` (`c_tf_player.cpp:4209-4212`).
                 Shields.Removed(this, entity);
+                entity.Kart?.Removed(this, entity);
             }
 
             if (entity.Item is not null)
@@ -551,6 +552,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1405-1430`), whose `SharedThink` waits for his own `PreThink` in prediction.
         entity.OldMovementStunParity = entity.MovementStunParity;
         entity.SharedThinkTime = curtime ?? entity.SharedThinkTime;
+        if (curtime is not null && entity.List is { } list)
+        {
+            entity.Kart?.Think(list, entity, entity.SharedConditions, entity.CurrentTauntMoveSpeed ?? 0f);
+        }
     }
 
     /// <summary>
@@ -973,6 +978,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         player.ConditionParticles.DataChanged(this, player, was, landed, now, disguise != player.SharedDisguise, curtime);
 
         Shields.DataChanged(this, player, was, now, disguise != player.SharedDisguise);
+        if (player.Kart is not null || HalloweenKart.Has(now))
+        {
+            player.Kart ??= new HalloweenKart();
+            player.Kart.DataChanged(this, player, was, now);
+        }
 
         player.CritGlow ??= new CritBoostGlow();
         player.CritGlow.DataChanged(
@@ -1907,6 +1917,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
         }
 
+        // His `m_flCurrentTauntMoveSpeed`, restored to what was acknowledged and moved on by each command (B1097).
+        float tauntSpeed = (skip > 0 && skip <= predicted.Commands.Count ? predicted.Commands[skip - 1].TauntMoveSpeed : null) ?? local.CurrentTauntMoveSpeed ?? 0f;
+
         // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`, and none
         // past the outgoing command (`:1617-1618`).
         for (int index = 0; index < predicted.Commands.Count && index < predicted.Outstanding; index++)
@@ -1952,6 +1965,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
                 // His `SharedThink` is his command's own (`tf_player_shared.cpp:1425-1430`, `C_TFPlayer::UpdateTimers`, `c_tf_player.cpp:6149-6152`).
                 local.SharedThinkTime = changeTime;
+                local.Kart?.Think(this, local, local.SharedConditions, tauntSpeed);
+                tauntSpeed = command.TauntMoveSpeed ?? tauntSpeed;
 
                 // ponytail: his origin is the command's recorded result, which assumes the commands before it ran from his
                 // restored state. Before he is predictable that holds only for the first command to reach him; a later
@@ -1996,6 +2011,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 if (first && command.Landing is not null)
                 {
                     _landings.Add(command);
+                }
+
+                if (first)
+                {
+                    HalloweenKart.Moved(this, local, command);
                 }
             }
 

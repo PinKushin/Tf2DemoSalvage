@@ -288,6 +288,10 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
         if (host.Entities is { } entities)
         {
             host.Shields.Fill(entities, _shown, IntervalPerTick, Clock, into);
+            foreach (ClientEntity entity in entities.All)
+            {
+                entity.Kart?.Fill(entity.Index, into);
+            }
         }
 
         ClientShells.Of(host)?.Fill(into, host.CurTime);

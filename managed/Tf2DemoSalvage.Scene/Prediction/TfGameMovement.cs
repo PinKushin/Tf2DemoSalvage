@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
@@ -242,9 +243,12 @@ public sealed class TfGameMovement
         }
 
         _player = player;
+        _startVelocity = player.Velocity;
         _declined = false;
         LandingVolume = null;
         LandingPunchRoll = null;
+        _kartSounds = null;
+        KartImpact = null;
         TauntYaw = null;
         VehicleLeanAccel = null;
         _frametime = frametime;
@@ -770,6 +774,12 @@ public sealed class TfGameMovement
         // c_basedoor.cpp:17-19), and nothing predicts them. *Interpolated:* a player as ground is taken as zero too.
         bool newGround = trace is not null;
 
+        // CTFGameMovement::SetGroundEntity (tf_gamemovement.cpp:2941-2944).
+        if (newGround && !_player.OnGround && _player.Conditions.Has(CondKart))
+        {
+            (_kartSounds ??= []).Add("BumperCar.JumpLand");
+        }
+
         if (newGround != _player.OnGround)
         {
             _player.BaseVelocity = _player.BaseVelocity with { Z = 0f };
@@ -1176,14 +1186,29 @@ public sealed class TfGameMovement
     }
 
     /// <summary>
-    /// The <c>fvol</c> the last command's landing, or its slam into a wall, handed <c>PlayStepSound</c>
-    /// (<c>gamemovement.cpp:3995</c>), or null for none: <c>m_pSurfaceData</c>'s step sound, forced, on <c>CHAN_BODY</c> at this
+    /// The <c>fvol</c> the last command's landing, its slam into a wall, or its jump handed <c>PlayStepSound</c>
+    /// (<c>gamemovement.cpp:3995</c>, <c>tf_gamemovement.cpp:1266</c>), or null for none: <c>m_pSurfaceData</c>'s step sound, forced, on <c>CHAN_BODY</c> at this
     /// volume (B172).
     /// </summary>
     public float? LandingVolume { get; private set; }
 
     /// <summary>The roll that set the punch angle to, `m_flFallVelocity * 0.013` (<c>gamemovement.cpp:4001</c>), or null for none.</summary>
     public float? LandingPunchRoll { get; private set; }
+
+    /// <summary>
+    /// The scripts the last command's move of a kart had it play (<c>tf_gamemovement.cpp:1271</c>, <c>:2017</c>, <c>:2022</c>, <c>:2943</c>),
+    /// all on <c>CHAN_STATIC</c>, so none cuts another; null for none.
+    /// </summary>
+    public IReadOnlyList<string>? KartSounds => _kartSounds;
+
+    /// <summary>Which way the last command's kart hit a wall: <c>kart_impact_sparks</c>' offset from his origin (<c>:2018</c>); null for none.</summary>
+    public Vector3? KartImpact { get; private set; }
+
+    /// <summary>Made anew for a command that has any: a command keeps its own.</summary>
+    private List<string>? _kartSounds;
+
+    /// <summary>The player's velocity as the command began: `FinishMove` alone writes the move's to him.</summary>
+    private Vector3 _startVelocity;
 
     /// <summary>What the last command's <c>TauntMove</c> gave <c>SetTauntYaw</c> (<c>tf_gamemovement.cpp:641</c>, <c>:742</c>); null for none (B899).</summary>
     public float? TauntYaw { get; private set; }
@@ -1254,8 +1279,15 @@ public sealed class TfGameMovement
 
         PreventBunnyJumping();
 
-        // tf_gamemovement.cpp:1267, after the animation event and the step sound.
+        // tf_gamemovement.cpp:1265-1273: the step sound of the ground he leaves, at full volume whatever his class, and a kart's own (B1203, B1097).
+        LandingVolume = 1f;
         _player.Jumping = true;
+
+        if (_player.Conditions.Has(CondKart))
+        {
+            (_kartSounds ??= []).Add("BumperCar.Jump");
+        }
+
         SetGroundEntity(null);
 
         // :1277-1315: m_pSurfaceData survives SetGroundEntity( NULL ), so this is the ground just left.
@@ -2233,7 +2265,9 @@ public sealed class TfGameMovement
 
     /// <summary>
     /// <c>CheckKartWallBumping</c> (<c>tf_gamemovement.cpp:1968</c>), the client's half: the kart's speed clamped to what the
-    /// move kept. The flinch and spark are effects; the bounce and the stop are <c>GAME_DLL</c>.
+    /// move kept, and a bump's sound and sparks for more than 100 units a second lost against a wall within 64 units; the bounce and the stop
+    /// are <c>GAME_DLL</c>. *Interpolated*: its trace is the movement's own, whose mask and entities are nearly those of
+    /// <c>COLLISION_GROUP_DEBRIS</c>. *Not built*: its flinch, and a wall of sky, which has neither.
     /// </summary>
     private void CheckKartWallBumping()
     {
@@ -2244,7 +2278,23 @@ public sealed class TfGameMovement
 
         float maxSpeed = _player.Velocity.Length();
 
-        _player.CurrentTauntMoveSpeed = Math.Clamp(_player.CurrentTauntMoveSpeed, -maxSpeed, maxSpeed);
+        float before = _player.CurrentTauntMoveSpeed;
+        _player.CurrentTauntMoveSpeed = Math.Clamp(before, -maxSpeed, maxSpeed);
+
+        if (MathF.Abs(before) <= 100f || before - _player.CurrentTauntMoveSpeed <= 100f)
+        {
+            return;
+        }
+
+        // `GetLocalVelocity()` is the entity's, from before this command.
+        Vector3 aim = Normalize(_startVelocity with { Z = 0f });
+        BspTrace wall = TraceBox(_player.Origin, _player.Origin + (aim * 64f), Vector3.Zero, Vector3.Zero);
+
+        if (wall.Fraction < 1f && wall.Normal.Z <= 0f)
+        {
+            (_kartSounds ??= []).Add(_player.Conditions.Has(CondKartDash) ? "BumperCar.BumpHard" : "BumperCar.Bump");
+            KartImpact = aim;
+        }
     }
 
     /// <summary>
