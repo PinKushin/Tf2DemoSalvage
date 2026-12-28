@@ -32,6 +32,15 @@ public interface ITempEntityReceiver
     public void Smack(DemoHost host, OwnSmack smack);
 
     /// <summary>
+    /// What a swing of the local player's would meet, asked while his command is predicted: `DoSwingTrace`, whose answer some weapons'
+    /// state hangs on (B947).
+    /// </summary>
+    /// <param name="host">The host predicting.</param>
+    /// <param name="smack">The swing.</param>
+    /// <returns>What it meets, or null where this receiver cannot say, as before a map.</returns>
+    public SwingStruck? Struck(DemoHost host, OwnSmack smack) => null;
+
+    /// <summary>
     /// The end of `UTIL_BPerformNearMiss` (`cdll_util.cpp:1360-1376`, B1034): a projectile about to hit something makes no sound; any other
     /// sounds from the local player, whom it passes.
     /// </summary>
@@ -47,3 +56,8 @@ public interface ITempEntityReceiver
 /// <param name="To">400 units ahead of it.</param>
 /// <param name="Sound">The sound script.</param>
 public readonly record struct NearMiss(int Projectile, int? Owner, Vector3 From, Vector3 To, string Sound);
+
+/// <summary>What a swing's trace met.</summary>
+/// <param name="Hit">Whether anything (`trace.fraction &lt; 1`).</param>
+/// <param name="Player">The player it met; null for anything else.</param>
+public readonly record struct SwingStruck(bool Hit, int? Player);

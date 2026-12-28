@@ -30,7 +30,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_commandsPredicted",
         "_serverCommandsAcknowledged",
         "_previousAckHadErrors",
-        "_weaponsHadErrors",
+        "_fieldsHadErrors",
         "_observing",
         "_errorTickBase",
         "<RandomStream>k__BackingField",
@@ -60,6 +60,9 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_ownShots", // the last prediction pass's shots, traced as it ends
         "_ownSmacks", // and its melee landings, likewise
         "_ownSyringes", // the frame's syringes of his, made by the shells the same frame (B1032)
+        "_skipped", // how far a prediction pass has come, 0 and -1 again as it ends (B947)
+        "_ran",
+        "<SwingTrace>k__BackingField", // the host's swing trace, there only while a command runs (B947)
         "_fireballs", // and the fireballs whose think asked for theirs
         "_nearMisses", // and the projectiles whose think passed him by (B1034)
         "<PredictionTickCount>k__BackingField", // that pass's own clock

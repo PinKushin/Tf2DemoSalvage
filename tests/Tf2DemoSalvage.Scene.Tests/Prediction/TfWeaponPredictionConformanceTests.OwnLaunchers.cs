@@ -293,7 +293,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     /// <summary>
     /// `EndClassSpecialSkill` ends a charge and nothing else (`tf_player_shared.cpp:12389-12416`, `tf_wearable_weapons.cpp:72-87`), so a
-    /// demoman who is not charging swings, and sounds, as anyone does. The charging one is the refusal test's `DemomanSwing`.
+    /// demoman who is not charging swings, and sounds, as anyone does.
     /// </summary>
     [Test]
     public void Run_ADemomansSwing_Sounds()
@@ -321,6 +321,24 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
         weapon.WeaponUnpredicted.TossTick.ShouldBe(673);
         list.OwnSounds.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// With no jar left `CTFJar::PrimaryAttack` returns (`tf_weapon_jar.cpp:120-122`). The frame before it asks for no ammo of what its script
+    /// calls a melee weapon (`basecombatweapon_shared.cpp:1761`), as every jar's does, so an attack held after a throw would throw again.
+    /// </summary>
+    [TestCase("CTFJar", InAttack)]
+    [TestCase("CTFJarMilk", InAttack)]
+    [TestCase("CTFCleaver", InAttack)]
+    [TestCase("CTFCleaver", InAttack2)]
+    public void Run_AnAttackWithNoJarLeft_ThrowsNone(string className, int buttons)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly: false, clip: -1, ammo: 0);
+        list.IntervalPerTick = 0.015f;
+
+        Prediction().Run(list, Command(10f, buttons), firstTime: true);
+
+        (weapon.WeaponUnpredicted.TossTick, weapon.Weapon.EffectBarRegenTime).ShouldBe((null, 0f));
     }
 
     /// <summary>

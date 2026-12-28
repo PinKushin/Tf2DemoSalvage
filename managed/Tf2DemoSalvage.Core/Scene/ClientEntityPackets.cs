@@ -526,7 +526,7 @@ public sealed class ClientEntityPackets(
                 state.Integer("DT_BaseObject.m_bCarryDeploy") is > 0);
         }
 
-        if (string.Equals(state.ClassName, SceneBuilding.SentrygunClass, StringComparison.Ordinal))
+        if (state.ClassName is SceneBuilding.SentrygunClass or SceneBuilding.DispenserClass or SceneBuilding.TeleporterClass)
         {
             entity.Builder = table.Resolve(state.Integer("DT_BaseObject.m_hBuilder"));
         }
@@ -573,6 +573,7 @@ public sealed class ClientEntityPackets(
 
             entity.InspectStage = state.Integer("DT_TFWeaponBase.m_nInspectStage") ?? entity.InspectStage;
             entity.KillComboCount = state.Integer("DT_TFWeaponBase.m_nKillComboCount") ?? entity.KillComboCount;
+            entity.ServerRing = state.Integer("DT_WeaponRaygun.m_bUseNewProjectileCode") is > 0;
             entity.MuzzleFlashParity = state.Integer(MuzzleFlashFeed.ParityKey) ?? 0;
             entity.PipebombCount = state.Integer("DT_PipebombLauncherLocalData.m_iPipebombCount") ?? entity.PipebombCount;
             if (sent.ConsecutiveShots)
@@ -719,6 +720,7 @@ public sealed class ClientEntityPackets(
     {
         player.NextAttack = state.Number("DT_BCCLocalPlayerExclusive.m_flNextAttack") ?? player.NextAttack;
         player.Jumping = state.Integer("DT_TFPlayerShared.m_bJumping") is { } jumping ? jumping != 0 : player.Jumping;
+        player.Fov = state.Integer("DT_BasePlayer.m_iFOV") ?? player.Fov;
         AmmoCounts ammo = player.Ammo;
         for (int slot = 0; slot < ClientEntity.MaxAmmoSlots; slot++)
         {
@@ -796,6 +798,7 @@ public sealed class ClientEntityPackets(
         entity.MaxSpeed = state.MaxSpeed();
         entity.Gravity = state.Gravity() ?? 0f;
         entity.HypeMeter = state.HypeMeter();
+        entity.IsMiniBoss = state.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0;
         entity.PlayerState = state.PlayerState();
         entity.ViewOffsetZ = state.ViewOffsetZ();
         entity.MovementStunAmount = state.MovementStunAmount();

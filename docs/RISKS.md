@@ -54117,13 +54117,26 @@ known with a second `dem_datatables`; every corpus demo read so far has one, at 
 The fix is to keep the list and its entities across the block and rebuild only what the schema feeds, the decoder and
 its caches.
 
-## B947 — the recorder's weapon prediction refuses about 75 paths the engine predicts (2026-12-16) — OPEN
+## B1106 — the recorder's view does not kick when he shoots or lands hard (2026-12-28) — OPEN
+
+*Measured* on a film of B947's Force-A-Nature beside TF2's of the same demo: at each of his shots TF2's picture drops in one frame, some 8 rows of 225, and comes back over about 20. Ours stands still. *Not this gun's
+alone*: a scattergun's script has `PunchAngle` 3 (*measured*), and every gun with one kicks. Older than B947.
+
+**What TF2 does** (*read*): `CalcPlayerView` adds `m_Local.m_vecPunchAngle` to his eye angles, pitch, yaw and roll (`baseplayer_shared.cpp:1582-1642`), and `CalcVehicleView` and an in-eye view (`c_baseplayer.cpp:1759`) do too. A shot takes the
+script's angle, one more or less, off the pitch (`tf_weaponbase_gun.cpp:473-485`); a hard landing sets the roll (`gamemovement.cpp:4001-4006`); every move damps it (`:1211-1241`). It is interpolated: `AddVar( &m_Local.m_vecPunchAngle, …, LATCH_SIMULATION_VAR )`
+(`c_baseplayer.cpp:422`).
+
+**What is here**: `PlayerSent.PunchAngle` is predicted, damped and received, and a shot is aimed by it. No view reads it: `SpectatorView.Eye` takes the recorded viewpoint alone. *The fix*: the var on the local player's var map, and its value added
+there and in `ObserverCamera`'s in-eye view, before `OverrideView`. The same function adds `CalcViewRoll`, the screen shakes and the prediction error's smoothing, *not looked at here*.
+
+## B947 — the recorder's weapon prediction refuses some of the paths the engine predicts (2026-12-16) — OPEN, gated parts merge (D278): open for the table "Still refused", the rest FIXED (branch `fix/b947-more-weapons`)
 
 Split from B862 by the owner (D291); it blocks D283's main merge and any release (D285). B862's weapon machine
 (`Scene/Prediction/TfWeaponPrediction.cs`) runs a command only along paths it ports. On any other path it calls
 `Refuse()`, so that command commits nothing but the buttons, and the weapon and view model keep what the packets said.
 In the engine the client predicts the command whole. The list is `TfWeaponPredictionConformanceTests.Refusal`, each
-with a test and a reason in B862's weapon paragraphs. Grouped by what each needs (*interpolated* from the names and those
+with a test and a reason in B862's weapon paragraphs. The groups below are the list as filed on 2026-12-16; what is ported and
+what still refuses since is in the section of 2026-12-27 below. Grouped by what each needs (*interpolated* from the names and those
 paragraphs; each paragraph holds the actual reason):
 - **Player conditions predicted on the host**, which nothing here predicts yet: zoom and aiming (`SniperZoom`,
   `SniperUnzoom`, `SniperRezoom`, `AmmoWhileAiming`, `ClassicZoom`), disguise and cloak (`AttackWhileDisguised`,
@@ -54136,13 +54149,11 @@ paragraphs; each paragraph holds the actual reason):
 - **Weapon-level state**: `Switch` (`weaponselect` through `SelectItem`, `prediction.cpp:903-910`), `Inspect`, an effect
   bar on another weapon, the bow's draw and release, energy weapons, charging (flare gun, particle cannon, Manmelter), the
   banner's horn, the rocket pack's transitions, `FullClipAllAtOnce`, `RingOfFire`, and the Classic's charge.
-- **Added by B862's merge review (2026-12-16)**, two paths found neither ported nor refused, now refused, each with its
-  test: the Force-A-Nature's knockback (`CTFScatterGun::FireBullet`, `tf_weapon_shotgun.cpp:317-361`: an airborne firer's
-  velocity, a stun and `m_bScattergunJump`; `Run_AScattergunWithKnockbackFiring_Refuses`), and an activity reached through a
+- **Added by B862's merge review (2026-12-16)**, two paths found neither ported nor refused: the Force-A-Nature's knockback
+  (ported since, below), and, refused with its test, an activity reached through a
   transition sequence, which leaves `ACT_TRANSITION` for `MaintainIdealActivity` in the active `ItemPreFrame` to move on
   (`basecombatweapon_shared.cpp:1642-1644`, `:2370-2386`; `Run_AnAnimationThroughATransitionSequence_Refuses`). Whether a
-  shipped view model has a transition sequence is not measured. The knockback refuses on the ground too, where the engine
-  changes nothing, because the machine does not hold the ground flag.
+  shipped view model has a transition sequence is not measured.
 `Dead` and `UnsupportedClass` stay refused by design: a dead player runs no `ItemPostFrame`, and the unsupported classes
 are the census's, each filed with its reason. Fix shape: conditions and traces first, since most paths need one of them.
 Then each refusal is removed by its own conformance test.
@@ -54150,6 +54161,125 @@ Then each refusal is removed by its own conformance test.
 The syringe gun's shot is ported since (B1032): 11 of 11 where it was 0. *Measured* against the server's shot count: the Rescue Ranger 0 of 2, one 2010 scattergun shot
 (probably the Force-A-Nature's), and the flamethrower. The Beggar's Bazooka also keeps the stock reload sound
 (`tf_weapon_rocketlauncher.cpp:198-221`), and a demoman's attack2 during a reload keeps the client's own detonation silent.
+
+### The refusals in the order players meet them (read 2026-12-27, branch `fix/b947-more-weapons`)
+
+The list above is by what each needs. This one is by how often a player meets it, since a shared path silences every weapon
+at once and a single weapon's silences one. Everything here is *read* from the SDK unless marked. The attributes were matched
+to items in the shipped `items_game.txt` (*measured*, install of 2026-12-23, over `items`, `prefabs`, `attributes` and
+`static_attrs`).
+
+**Paths every weapon shares:**
+
+| path | who meets it | the engine |
+|---|---|---|
+| attack2 held with a gun | anyone with a shotgun, scattergun, pistol, SMG, rocket launcher, syringe gun, crossbow or revolver | `CTFWeaponBaseGun::SecondaryAttack` (`tf_weaponbase_gun.cpp:234-250`) returns while `m_bInAttack2` is set, else runs `DoClassSpecialSkill`, sets it and waits 0.5. For a scout, soldier, pyro, heavy, medic and sniper the skill is nothing (`tf_player_shared.cpp:12311-12384`). A rocket launcher's `ShouldBlockPrimaryFire` is true without `auto_fires_full_clip` (`tf_weapon_rocketlauncher.cpp:283-286`), so its primary is blocked whenever the secondary may run |
+| a recharging item | a scout with Bonk, Crit-a-Cola, Mad Milk, a cleaver or a Sandman, a sniper with Jarate: every weapon he holds, for as long as the bar runs (a sandvich has an item charge meter instead) | `CheckEffectBarRegen` (`tf_weaponbase.cpp:6544-6590`), from the holster, busy and post frames: the timer clears when his ammo is at its maximum or its time is past, and on the client restarts only when one more still would not fill it. The ammo is the server's to give |
+| eyes under water | anyone | **The comment in the code was wrong.** `m_bFiresUnderwater` and `m_bAltFiresUnderwater` are not script keys: `CTFWeaponBase`'s constructor sets both true (`tf_weaponbase.cpp:295-296`) and nothing in TF clears them, so neither branch of `CBaseCombatWeapon::ItemPostFrame` is ever taken. The flamethrower asks the water itself |
+| attack2 for an engineer | every engineer | `TryToPickupBuilding` (`tf_player_shared.cpp:12517-12620`): a building of his own whose origin is within 150 units of his (5500 with `building_teleporting_pickup`) and under his crosshair; the client only sounds a denial. With none in range it is nothing |
+| a shot while disguised | every spy | `RemoveDisguise` (`tf_weaponbase_gun.cpp:208-211`, `tf_player_shared.cpp:8374-8390`) |
+| attack2 for a spy | every spy | `ActivateInvisibilityWatch` |
+
+**Conditions are predicted fields.** `m_nPlayerCond` and its four extensions are `DEFINE_PRED_FIELD`s with
+`FTYPEDESC_INSENDTABLE` (`tf_player_shared.cpp:445-481`), so a condition a weapon adds or removes is restored, stored and
+copied as his ammo is. The client never times one out: `ConditionThink` (`:3108`) runs no durations, so a predicted condition
+stands until a packet's word replaces it. `TF_COND_CRITBOOSTED` is the exception, held by `m_ConditionList`.
+
+**Weapons, by their path:** the minigun's wind-up and wind-down (every heavy: all miniguns), the rifle's zooms (every
+sniper), the Force-A-Nature's shot, the Beggar's Bazooka, the knife's stab, the medigun's heal, the bow's draw and release,
+the flamethrower's flame, the energy weapons, the Frontier Justice's and the Diamondback's crits, the Soda Popper's hype, the
+Cleaner's Carbine's.
+
+**Refused for attributes no shipped item carries** (*measured*), so no demo of today's items meets them: `last_shot_crits`,
+`fires_milk_bolt`, `ubercharge_ammo`, `energy_weapon_no_drain`, `is_passive_weapon`, `auto_fires_when_full`,
+`auto_fires_full_clip_all_at_once`, `mod_flamethrower_spinup_time`, `air_jump_on_attack`, `add_head_on_hit`,
+`set_charged_airblast`, `firing_forward_pull`, `mult_sniper_charge_per_sec_with_enemy_under_crosshair` and the two scaled by
+health. An older demo's items, or a server's own, could still carry one.
+
+**Already whole**, with nothing refused but the shared paths: the Back Scatter, the Shortstop, the Loch-n-Load, the
+Quickiebomb Launcher, the Air Strike, the Direct Hit, the Liberty Launcher, the Family Business and the Panic Attack.
+
+**Tested once, 2026-12-27**, filtered to the classes touched, with release 139510b63 merged: Core 1105 of 1109 passed with 3 skipped, Scene
+831 of 834, Presentation 104 of 104. The four failures were tests the port had overtaken, each settled by the source (the list's field
+inventory, the refused shot's gun, the rocket launcher's `m_fFireDuration`, a minigun's standing wind-up). They are corrected, and all pass
+since (below, "Checked"). The `ownshots` probe names each weapon's item now and counts its shot sounds. It read one demo before it was stopped,
+`tf2-live-build11138802-spec-pov-cp_granary`: stock weapons, all twelve guns that fired as often as the server counts.
+
+**Ported on that branch** (each commit cites its lines): the shared paths
+but the spy's cloak and an engineer's building in reach; every minigun's wind-up and wind-down; a disguised spy's shot; the
+rifles' zooms and the Classic; the Force-A-Nature with its push; the Beggar's Bazooka; the Frontier Justice, the Diamondback
+and the Manmelter's crits; the Soda Popper's hype; the Cleaner's Carbine; the Huntsman; the Cow Mangler, the Bison, the
+Pomson and the Widowmaker; the knife's stab and raised hand; the Gunslinger's combo; the Escape Plan; the Eyelander at rest.
+
+**Two faults of the machine's own, found on the way.** A refused melee smack left `m_flSmackTime` standing, so the Gunslinger,
+the Caber and a critting bottle refused every command after their first swing until they were put away. An Eyelander refused
+every command with no button held, for the roll of its voice.
+
+**Still refused, and why:**
+
+| what | why |
+|---|---|
+| a weapon switch | `Weapon_Switch` moves `m_hActiveWeapon` and the view model's model, both the packet's here, and `Deploy` answers with the new weapon's sequences. The commands from the switch to the packet that confirms it make no shot |
+| the medigun's heal, autoheal and release, and a holstered one's drain | `FindAndHealTargets` traces, and the release adds conditions to the patient. It fires nothing and its beam follows the packet |
+| the flamethrower's flame | its wall trace (`tf_weapon_flamethrower.cpp:723-741`) and the flame manager. Its sound follows the packet's state |
+| the spy's cloak and disguise kit | the cloak meter, `CanGoInvisible` and the watch's attributes are not held |
+| an engineer's attack2 with a building of his in reach | the pick-up's trace decides a denial sound |
+| a demoman's shield charge beginning | `CanCharge`, the charge meter and the movement it takes over |
+| the Caber, and a critting bottle that meets something | `m_iDetonated` and `m_bBroken` are not held. Each refuses one command now |
+| the Vita-Saw on an enemy; a backstab in powerup mode | the head it takes and the grapple are not held |
+| the Sandman's and the Wrap Assassin's ball | `CanCreateBall`'s hull trace and a context think |
+| the banners' horn, and any banner in the hands | the rage meter's rules and `m_bPlayingHorn` |
+| the Dragon's Fury, the Gas Passer, the sandvich's drop, the Thermal Thruster | each asks an item charge meter, which is not held |
+| the Manmelter's vacuum | `m_flChargeBeginTime` is not predicted and its frame traces for a burning friend |
+| the Huo-Long Heater | its ring and its drain are timed on fields neither sent nor predicted |
+| an old demo's Bison and Pomson rings | the client made them itself (`tf_projectile_energy_ring.cpp:146-172`) |
+| the Hitman's Heatmaker's rage | `ActivateRageBuff` |
+| an inspect, a transition sequence, the last arrow of a bow | an inspect stage's timing; `MaintainIdealActivity`; a switch |
+
+**Carried in part, which the engine does and this does not:**
+- `TeamFortress_SetSpeed`, and what else a move asks of a weapon (B1107).
+- The view zooms with the packet. `m_iFOV` is predicted now, but `PlayerFov` reads `ScenePlayer`'s, from the wire.
+- The pitch of the bow's draw and of the Beggar's reload, the rifle's full-charge bell, and the Classic's laser.
+- The hype meter's drain while it lasts, and the Cleaner's Carbine's meter (`m_flMinicritCharge`), which TF2's client empties as the minicrits begin (`tf_weapon_smg.cpp:155-173`) and the packet does here.
+- `ClassicReset` does not flip `m_bResetParity` (`tf_weaponbase.cpp:2990`), which is sent and not predicted: the packet's flip runs the client's reset, where the engine's own flip before it would have cancelled it. Nothing is seen of it on the Classic.
+
+**Checked** (2026-12-28):
+
+- *Against the server's own count of his shots* (`ownshots`), on two demos recorded for it on a listen server, one weapon after another by his own buttons: the Force-A-Nature on the ground and in the air 4 of 4, the Beggar's Bazooka 3 of 3,
+  the Cow Mangler, the Bison, the Pomson, the Huntsman, the Classic, the sniper rifle and the Soda Popper 2 of 2 each, the Widowmaker, the Frontier Justice, the Diamondback, the Rescue Ranger and a shotgun with attack2 held 3 of 3 each, the
+  Cleaner's Carbine 6 of 6, the Manmelter 1 of 1, the minigun's 19 tracers of 19, a disguised spy's revolver 6 of 6, a scattergun while the milk recharges 2 of 2. Without the branch the Force-A-Nature, the Widowmaker, the Carbine, the Classic,
+  the shotgun with attack2 and that scattergun had no tracer. The older demos of B945 and a public match of 2026 count as before.
+- *Found by it*: the milk 2 of 1. An attack held after a throw threw again each command: `CTFJar::PrimaryAttack` returns with none left (`tf_weapon_jar.cpp:120-122`), and the frame before it does not ask that of a script that says `MeleeWeapon`,
+  as a jar's does. Fixed, 1 of 1.
+- *Beside TF2*, both from his own eyes: the push of a Force-A-Nature leaves him in the same place, and the view goes the same way but for its kick, which is B1106. A minigun's wind-up, burst and wind-down are as loud as TF2's to 1 dB in steps of a
+  twentieth of a second, and change at the same moment to one step. Its barrel was not compared: that TF2 hides the view model.
+- *A checkpoint* resumes as playing goes on: 20 on those two demos, 100 frames each, his prediction with them. Four differ in one thing, which was so before this branch: an entity met after it has the cached `ModelFacts` where the copy's older
+  ones have a copy of it, equal value for value.
+- *By tests*: 37 rules broken once each, each with its test red; one of those tests, the bow's crit, had to be written for it.
+- *`DemoHost.PlayersNow` in the middle of a prediction* (*read*): built anew for each who asks until the frame has run, so nothing of it stays.
+- *A knife at rest* (*measured*, Release, 2026-12-28): one trace of its raised-hand check costs 0.43 ms the first time a frame asks and 0.14 ms after, median of 401 ticks of `tf2-2026-pub-pov-clean.dem` with up to 12 living players in sight of the client
+  (0.39 and 0.14 on `rgl-pug-2026-08-10-pov.dem`, 8 players; no record kept beyond this line). It ran every command. It is asked now only with a living enemy within 167 units, the farthest any of its lines goes, or with the hand up: elsewhere no answer changes anything.
+
+**Not checked**: any of it at a real ping, where a push is confirmed some commands later and a minigun's state goes back to idle at each packet before the server's own arrives.
+
+**Three reviews, 2026-12-28**, each finding read against the source before a change:
+
+- *The packet's word on his conditions was lost.* His conditions, stun and field of view had joined what a predicted slot holds, and nothing compared them at the acknowledgement, so the restore of his last slot put them back over an uber, a fire or an
+  ended buff the packet brought. `PlayerSent.Agrees` compares them as `C_BaseEntity::PostNetworkDataReceived` does (`c_baseentity.cpp:4666-4717`), and a difference runs his commands again from the packet. `TF_COND_CRITBOOSTED` is neither compared nor
+  restored, and no command moves it: the client's condition list leaves it to the server (`tf_condition.cpp:48-55`, `:98-111`).
+- *His moves and his weapons alternate now*, as `RunCommand` runs them (`prediction.cpp:925-961`). They were all moves and then all weapons, and a shot that pushed him had them all made again. `PredictedMoves` makes each as the loop comes to it, from what the
+  weapons of the command before left on him, or from the slot of a command that is skipped. The two workarounds are gone. *What it changes besides*: a move this port declines after others of the same frame now leaves those standing, where the frame
+  was given up whole. The final predicted time is then the last whole frame's, as when TF2's loop stops short (`prediction.cpp:1650-1653`), and TF2, which declines nothing, has no such frame.
+- *Smaller*: the Bison and the Pomson hold their fire while attack2 may run; the Tomislav's stop sound at the command that lets it go; the minigun's sounds asked by a command run again too; a bow let go launches in place of its idle; the Soda Popper's hype heard as the
+  packet brings it and as it takes it away; a robot stunned by the radio wave, or a sapped one that is no giant, is a backstab from any side.
+
+## B1107 — the recorder's predicted move takes his speed and his weapon's say from the packet (2026-12-28) — OPEN
+
+*Read.* A command's weapons run before the next command's move (B947 since 2026-12-28), and TF2's move reads what they left. Ours takes up his velocity, his ground, his conditions and his stun, and nothing more of theirs:
+
+- **`TeamFortress_SetSpeed`.** `AddCond( TF_COND_AIMING )`, a zoom, a drawn bow and a lost disguise are each followed by it, and it writes `m_flMaxspeed`, a predicted field, from `TeamFortress_CalculateMaxSpeed`. So a heavy who spins up, a sniper who zooms and a drawn
+  bow slow down with the packet and not with the command. At a real ping that is a small correction of his place at each. *What it takes*: the whole of `CalculateMaxSpeed` (class, conditions, attributes, the medigun's target), on the client's fields.
+- **`IsFiring()`** of a flamethrower that pulls him along (`firing_forward_pull`, which no shipped item has), and **`OwnerCanJump()`** of a bow with an arrow nocked: read once off the weapons as the packet left them (`RecorderPrediction.ItemsOf`, `IsFiring`), where the last command's weapon has the newer word.
 
 ## B946 — a mispredicted weapon field never resets the predictables' histories (2026-12-16) — OPEN
 
@@ -54163,11 +54293,12 @@ the engine's histories, a small snap, and ours does not.
 **Half ported with B945 (2026-12-25).** The TF weapons' fields and the view models' flash parity are compared now, a time within
 a thousandth of a second and the rest exactly (`WeaponSent.Agrees`), and a difference runs the outstanding commands again from the
 packet's state, as `RestoreEntityToPredictedFrame` is skipped after an error. **The reset of the histories is still
-missing**, so there is no snap here. A refused command's slot does disagree and does run again, which leaves the packet's
+missing**, so there is no snap here. His own conditions, ammo, punch, field of view and stun are compared since B947 (`PlayerSent.Agrees`). A refused command's slot does disagree and does run again, which leaves the packet's
 values, the same as before. Only fields with `FTYPEDESC_INSENDTABLE` are compared, as in the engine: a rifle's charge, a sticky's, the
 minigun's state and the like are networked without it. *Not compared, though the engine does*, because the port does not hold them:
 a weapon's `m_hOwner`, `m_iViewModelIndex`, `m_iWorldModelIndex`, `m_nViewModelIndex`, `m_bDisguiseWeapon`,
-`m_bBeingRepurposedForTaunt` and a flamethrower's `m_bCritFire`; and of a view model everything but its flash counter
+`m_bBeingRepurposedForTaunt` and a flamethrower's `m_bCritFire`; of the player what the mover holds and no slot does, such as
+`m_flCurrentTauntMoveSpeed`, `m_flMaxspeed` and his duck's timers, which every frame's moves take from the packet anew; and of a view model everything but its flash counter
 (`baseviewmodel_shared.cpp:601-620`).
 **Why the reset is not ported yet.** The comparison is only faithful for a command whose frame was predicted whole. A refused
 command (`TfWeaponPrediction`'s `Refuse`) commits nothing but the buttons, so its slot holds the packet's old values, and a

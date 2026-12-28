@@ -611,6 +611,9 @@ public sealed class ClientEntity
     /// </summary>
     internal float[] EyeAngles { get; } = new float[3];
 
+    /// <summary>A player's `EyeAngles().y`, which a knife asks which way its victim faces (B947).</summary>
+    public float EyeYaw => EyeAngles[1];
+
     /// <summary>`C_TFPlayer`'s constructor half of the var map: `m_iv_angEyeAngles` (`c_tf_player.cpp:3874`).</summary>
     internal void AddPlayerVars()
     {
@@ -654,8 +657,15 @@ public sealed class ClientEntity
     /// <summary>`m_hActiveWeapon.Get()`'s index; null for an invalid handle or an entity the client does not hold.</summary>
     public int? ActiveWeapon { get; set; }
 
-    /// <summary>`m_Shared`'s conditions, as `InCond` reads them (<see cref="EntityState.Conditions"/>).</summary>
-    public PlayerConditions Conditions { get; set; }
+    /// <summary>
+    /// `m_Shared`'s conditions, as `InCond` reads them (<see cref="EntityState.Conditions"/>). The local player's are predicted
+    /// (<see cref="PlayerSent.Conditions"/>).
+    /// </summary>
+    public PlayerConditions Conditions
+    {
+        get => _player.Conditions;
+        set => _player.Conditions = value;
+    }
 
     /// <summary>
     /// The conditions the client's copy holds after its last `CTFPlayerShared::OnDataChanged`, which the next one's hooks are
@@ -700,7 +710,11 @@ public sealed class ClientEntity
     public int StunFlags { get; set; }
 
     /// <summary>`m_Shared.m_iStunIndex`: −1 until sent (`tf_player_shared.cpp:1025`); `GetActiveStunInfo()` is non-null at zero or above.</summary>
-    public int StunIndex { get; set; } = -1;
+    public int StunIndex
+    {
+        get => _player.StunIndex;
+        set => _player.StunIndex = value;
+    }
 
     /// <summary>`m_flTauntYaw`, 0 when unsent: networked and predicted, so it is <see cref="PlayerNetworked"/>'s.</summary>
     public float TauntYaw { get => _player.TauntYaw; set => _player.TauntYaw = value; }
@@ -1039,7 +1053,7 @@ public sealed class ClientEntity
 
     private WeaponSent _weapon;
     private WeaponHeld _weaponLocal;
-    private PlayerSent _player;
+    private PlayerSent _player = new(0f, default);
     private PlayerHeld _playerLocal;
 
     /// <summary>A TF weapon's networked predicted fields (B862).</summary>
@@ -1068,6 +1082,12 @@ public sealed class ClientEntity
 
     /// <summary>A TF weapon's `m_nKillComboCount` (`DT_TFWeaponBase`), which `ApplyFireDelay` reads.</summary>
     public int KillComboCount { get; set; }
+
+    /// <summary>
+    /// A Righteous Bison's or Pomson's `m_bUseNewProjectileCode` (`tf_weapon_raygun.cpp:28-34`): the ring it fires is the server's
+    /// entity. False in an old demo, whose client made its own (`tf_projectile_energy_ring.cpp:146-172`).
+    /// </summary>
+    public bool ServerRing { get; set; }
 
     /// <summary>A TF player's `m_iCritMult` (`DT_TFPlayerShared`, `tf_player_shared.cpp:362`), 0 until sent.</summary>
     public int CritMult { get; set; }
@@ -1099,6 +1119,9 @@ public sealed class ClientEntity
 
     /// <summary>A TF player's `m_bHasPasstimeBall` (`DT_TFPlayerShared`, `tf_player_shared.cpp:430`).</summary>
     public bool HasPasstimeBall { get; set; }
+
+    /// <summary>A TF player's `m_bIsMiniBoss` (`DT_TFPlayer`, `c_tf_player.cpp:3779`): a giant robot.</summary>
+    public bool IsMiniBoss { get; set; }
 
     /// <summary>A TF player's `m_bViewingCYOAPDA` (`DT_TFPlayer`, `c_tf_player.cpp:3834`).</summary>
     public bool ViewingCyoaPda { get; set; }
@@ -1216,6 +1239,13 @@ public sealed class ClientEntity
     /// <summary>`m_vecVelocity`, which only the local player receives (`c_baseplayer.cpp:242-244`); zero for the rest.</summary>
     internal float[] Velocity { get; } = new float[3];
 
+    /// <summary>`GetAbsVelocity` and `SetAbsVelocity` of an entity with no move parent: his `m_vecVelocity`.</summary>
+    public System.Numerics.Vector3 AbsVelocity
+    {
+        get => new(Velocity[0], Velocity[1], Velocity[2]);
+        set => (Velocity[0], Velocity[1], Velocity[2]) = (value.X, value.Y, value.Z);
+    }
+
     /// <summary>`GetPredictable()`: set by `InitPredictable` from `CheckInitPredictable` (`c_baseentity.cpp:2674-2713`).</summary>
     internal bool Predictable { get; set; }
 
@@ -1260,8 +1290,11 @@ public sealed class ClientEntity
     /// <summary>An Engineer building's smoke and fire; null for anything else (B1043).</summary>
     public ClientBuilding? Building { get; internal set; }
 
-    /// <summary>A sentry gun's `m_hBuilder`, resolved: its `GetOwner()`.</summary>
-    internal int? Builder { get; set; }
+    /// <summary>
+    /// A sentry gun's, dispenser's or teleporter's `m_hBuilder`, resolved: a sentry's `GetOwner()`, and whose attack2 may pick it
+    /// up (B947).
+    /// </summary>
+    public int? Builder { get; internal set; }
 
     /// <summary>A projectile's `m_hLauncher`; a pipebomb's sticky launcher lists it (`tf_weapon_grenade_pipebomb.cpp:249-254`).</summary>
     public int? Launcher { get; internal set; }
@@ -1655,7 +1688,10 @@ public sealed class ClientEntity
 
         if (IsPlayer)
         {
+            // The condition list's boost is in no prediction table, so no restore moves it (`tf_player_shared.cpp:445-481`).
+            bool boosted = _player.Conditions.Has(PlayerConditions.CritBoosted);
             _player = networked ? from.Player : _player;
+            _player.Conditions = _player.Conditions.With(PlayerConditions.CritBoosted, boosted);
             _playerLocal = local ? from.PlayerLocal : _playerLocal;
         }
     }
@@ -1709,14 +1745,24 @@ public sealed class ClientEntity
     internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames?[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]];
 
     /// <summary>
-    /// `C_BaseEntity::PostNetworkDataReceived`'s compare (`c_baseentity.cpp:4666-4717`) for what a weapon and a view model have to get
-    /// wrong: a TF weapon's networked predicted fields, each within its own tolerance, and either's `m_nMuzzleFlashParity`.
+    /// `C_BaseEntity::PostNetworkDataReceived`'s compare (`c_baseentity.cpp:4666-4717`) of the copied fields, his motion apart: a
+    /// player's and a TF weapon's networked predicted ones, each within its own tolerance, and a weapon's or a view model's
+    /// `m_nMuzzleFlashParity`.
     /// </summary>
     /// <param name="acknowledged">The newest acknowledged command's slot.</param>
     /// <returns>Whether what the packet left is what that command was predicted to leave; true for any other entity.</returns>
-    internal bool WeaponAgrees(int acknowledged) =>
-        (!IsTfWeapon && !IsViewModel) || PredictedFrame(acknowledged) is not { } told ||
-        (told.Fields.MuzzleFlashParity == MuzzleFlashParity && (!IsTfWeapon || told.Fields.Weapon.Agrees(_weapon, ClassName)));
+    internal bool FieldsAgree(int acknowledged)
+    {
+        if (PredictedFrame(acknowledged)?.Fields is not { } told)
+        {
+            return true;
+        }
+
+        return IsPlayer
+            ? told.Player.Agrees(_player)
+            : (!IsTfWeapon && !IsViewModel) ||
+              (told.MuzzleFlashParity == MuzzleFlashParity && (!IsTfWeapon || told.Weapon.Agrees(_weapon, ClassName)));
+    }
 
     /// <summary>
     /// `InitPredictable`'s copy (`c_baseentity.cpp:4561-4585`): the original saved, then copied into every slot, "so we

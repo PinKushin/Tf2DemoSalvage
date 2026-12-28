@@ -202,6 +202,7 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
                     Property(4, "DT_TFPlayer", "m_bViewingCYOAPDA", PropertyValue.FromInt(1)),
                     Property(5, "DT_TFPlayerShared", "m_iDecapitations", PropertyValue.FromInt(3)),
                     Property(6, "DT_TFPlayerShared", "m_iRevengeCrits", PropertyValue.FromInt(6)),
+                    Property(7, "DT_TFPlayer", "m_bIsMiniBoss", PropertyValue.FromInt(1)),
                 ]
                 : []);
         table.Apply(player);
@@ -214,6 +215,7 @@ public sealed class ClientEntityWeaponFieldsConformanceTests
             .ShouldBe(sent ? (2, 0.125f, 5, 9.25f, 3) : (0, 0f, 0, 0f, 0));
         (owner.CritMult, owner.StealthNoAttackExpire, owner.FeignDeathReady, owner.HasPasstimeBall, owner.ViewingCyoaPda, owner.Decapitations, owner.RevengeCrits)
             .ShouldBe(sent ? (160, 7.5f, true, true, true, 3, 6) : (0, 0f, false, false, false, 0, 0));
+        owner.IsMiniBoss.ShouldBe(sent);
     }
 
     /// <summary>

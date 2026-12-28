@@ -233,6 +233,21 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
         Impact(host, at, ImpactOf(host, at, _shots++, smack.Shooter, smack.Team, DamageClub, smack.Start, hit));
     }
 
+    /// <inheritdoc />
+    public SwingStruck? Struck(DemoHost host, OwnSmack smack)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(smack);
+
+        if (world() is not { } at)
+        {
+            return null;
+        }
+
+        MeleeHit? hit = StruckBy(host, at, smack);
+        return new SwingStruck(hit is not null, hit?.Player);
+    }
+
     /// <summary>`CONTENTS_HITBOX|CONTENTS_MONSTER|CONTENTS_SOLID`: a window, a grate and debris let it by, and by what it lacks so do more (<see cref="NearMiss"/>).</summary>
     private const int NearMissMask = 0x40000000 | 0x2000000 | BspLeafTree.ContentsSolid;
 
