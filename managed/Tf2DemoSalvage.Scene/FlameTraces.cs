@@ -95,6 +95,44 @@ public static class FlameTraces
         };
     }
 
+    /// <summary>
+    /// `trace.startsolid` of a hull that goes nowhere: `C_TFPlayer::DropWearable`'s "Check that the entity wouldn't be spawned in a wall"
+    /// (`c_tf_player.cpp:7564-7575`, B1008), `MASK_SOLID` of `COLLISION_GROUP_NONE` past every player.
+    /// </summary>
+    /// <param name="at">What to trace against.</param>
+    /// <param name="host">The host, whose players are in no list asked here.</param>
+    /// <param name="owner">`this`, whom and whose own things the filter passes over.</param>
+    /// <param name="position">Where the hull stands.</param>
+    /// <param name="mins">Its low corner from there.</param>
+    /// <param name="maxs">Its high corner.</param>
+    /// <returns>Whether something solid is in it.</returns>
+    internal static bool InSolid(ShotWorld at, DemoHost host, int owner, Vector3 position, Vector3 mins, Vector3 maxs) =>
+        InSolid(at, DemoMoments.DoorsOf(host, at.Level.BrushModels).Standing, BulletSolids.Of(BulletSolids.Standing(host), owner, spared: null), position, mins, maxs);
+
+    /// <summary>The same, over solid entities a test can supply.</summary>
+    internal static bool InSolid(
+        ShotWorld at, IReadOnlyList<SolidBrush> doors, IReadOnlyList<(SceneProp Prop, Vector3 Min, Vector3 Max)> solids, Vector3 position, Vector3 mins, Vector3 maxs)
+    {
+        (float X, float Y, float Z) stands = (position.X, position.Y, position.Z);
+        if (at.Level.TraceHull(stands, stands, (mins.X, mins.Y, mins.Z), (maxs.X, maxs.Y, maxs.Z), BspLeafTree.MaskSolid, doors) is { } world &&
+            (world.StartSolid || world.AllSolid || world.Fraction < 1f))
+        {
+            return true;
+        }
+
+        Vector3 centre = position + ((mins + maxs) * 0.5f), extents = (maxs - mins) * 0.5f;
+        foreach ((SceneProp prop, Vector3 min, Vector3 max) in solids)
+        {
+            if (Box(centre, centre, min - extents, max + extents) is not null &&
+                (!BulletSolids.ByItsCollide(prop.Collision) || ClientShots.Against(at, prop, centre, centre, extents) is not null))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>`IntersectRayWithBox`: where a line enters a box, and by which face; null where it does not.</summary>
     private static FlameHit? Box(Vector3 from, Vector3 to, Vector3 min, Vector3 max)
     {

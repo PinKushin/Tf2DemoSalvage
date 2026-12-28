@@ -192,11 +192,30 @@ public static class PlayerGibs
     /// </remarks>
     public static float Jitter(SceneRagdoll corpse, int piece) => 1f + ((Draw(corpse, piece, 3) * 0.05f) - 0.025f);
 
-    /// <summary><c>m_vecForce + m_vecRagdollVelocity</c>, with either half absent treated as zero.</summary>
+    /// <summary>The angular impulse everything a corpse was wearing is given: <c>CreatePlayerGibs</c> runs again for it, and draws again (B1008).</summary>
+    /// <param name="corpse">The corpse.</param>
+    /// <returns>As <see cref="Spin"/>.</returns>
+    public static (float X, float Y, float Z) WearableSpin(SceneRagdoll corpse) =>
+        (Draw(corpse, -2, 0) * MaximumSpin, Draw(corpse, -2, 1) * MaximumSpin, 0f);
+
+    /// <summary>
+    /// <c>m_vecForce + m_vecRagdollVelocity</c>, with either half absent treated as zero. A corpse left whole has been through
+    /// <c>CreateTFRagdoll</c> by the time its head and its hats are thrown, which takes the force from one that plays a death animation
+    /// (<c>c_tf_player.cpp:848</c>) and makes a kart's a hundred times as great (<c>:874-876</c>).
+    /// </summary>
     private static (float X, float Y, float Z) Sum(SceneRagdoll corpse)
     {
         (float fx, float fy, float fz) = corpse.Force ?? (0f, 0f, 0f);
         (float vx, float vy, float vz) = corpse.Velocity ?? (0f, 0f, 0f);
+
+        if (!corpse.Gib && RagdollDeath.SequenceFor(corpse) is not null)
+        {
+            (fx, fy, fz) = (0f, 0f, 0f);
+        }
+        else if (!corpse.Gib && corpse.DamageCustom == DamageCustoms.Kart)
+        {
+            (fx, fy, fz) = (fx * 100f, fy * 100f, fz * 100f);
+        }
 
         return (fx + vx, fy + vy, fz + vz);
     }

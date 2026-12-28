@@ -1614,7 +1614,7 @@ public sealed partial class ViewerPresenter : IDisposable
         game?.Surfaces ?? new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]);
 
     /// <summary>What the dead are made of, by the install; null with none. Read by the walk's host too, off this thread.</summary>
-    private CorpseBodies? CorpseBodiesOf(GameContent? game) => game is null ? null : CorpseBodies.Of(game, path => _models.Geometry(path));
+    private CorpseBodies? CorpseBodiesOf(GameContent? game) => game is null ? null : CorpseBodies.Of(game, path => _models.Geometry(path), () => _loaded?.Shots);
 
     /// <summary>Lets go of the open demo's player.</summary>
     private void ClosePlayback()

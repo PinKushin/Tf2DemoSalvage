@@ -52400,11 +52400,63 @@ Found by a reviewer of B1004. How often a recording has one was not counted.
 (`:15713`), so such a corpse has the disguise's hats to an enemy and none to the spy, his team or a SourceTV viewer. `ClientReads.WornAtDeath` paired the gear with
 the flag and had no such return. Found while fixing B1002 and first filed as a real death's, which never sets the flag. Not counted.
 
-## B1008 — a hat that falls off a dying player is not drawn at all (2026-12-24) — OPEN
+## B1008 — a hat that falls off a dying player is not drawn at all (2026-12-24) — FIXED (branch `fix/b1008-hats-fall`)
 
 *Read*: an item whose `drop_type` is `drop` is left off the corpse and thrown as a gib of its own (`C_TFPlayer::CreatePlayerGibs`, `DropWearable`,
 `c_tf_player.cpp:7510-7630`): a physics body at the wearable's root bone, with the item, the player's own skin and team, faded out over a second after
-15. A gibbed body throws them too, and a disguise's hats go with a corpse that says it was disguised (`:1264`, `:7528-7532`). Ours leaves it off the corpse (B324) and draws nothing in its place. 463 of 11,497 item definitions declare it. Found while fixing B1004.
+15. A gibbed body throws them too, and a disguise's hats go with a corpse that says it was disguised (`:1264`, `:7528-7532`). Ours leaves it off the corpse (B324) and draws nothing in its place. Found while fixing B1004.
+
+**What TF2 does** (2026-12-27, all *read* in `source-sdk-2013` unless marked; `c_tf_player.cpp` where no file is named).
+
+- *When*: `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` calls `CreateWearableGibs( m_bWasDisguised )` last, after `CreateTFGibs` or `CreateTFRagdoll` and the decapitated head (`:1236-1264`), for every
+  corpse it builds. The test for an earlier death's pieces (`m_hFirstGib == NULL || m_bFeignDeath`) is not asked (`:1140-1151`). `CreatePlayerGibs` throws nothing for a player whose model has no pieces (`:7424-7426`).
+- *Which*: `GetWearable( i )` from the first up; a `C_TFWearable` whose model is loaded, whose `drop_type` is `drop` and no other, and whose disguise flag is the corpse's (`:7510-7535`). Neither `EF_NODRAW` nor a
+  viewmodel wearable is asked, unlike the ones that stay on (`:10181-10197`). `drop_type` is the item's own string, blank and `none` alike staying on (`econ_item_schema.cpp:69-75`, `:3173`). *Measured* in the installed
+  `items_game.txt` of 2026-12-23: the key is there 461 times with `drop`, prefabs included, `weapon_targe` among them, so a Chargin' Targe falls too.
+- *Where*: the wearable's root bone, which for a merged one is the wearer's bone that its first shared bone pairs with (`:7544-7549`, `bone_merge_cache.cpp:261-273`), else its own origin. Its angles are the wearable's
+  `GetAbsAngles()`: the wearer's render angles under `EF_BONEMERGE_FASTCULL`, which the server gives every wearable (`econ_wearable.cpp:116`, `c_baseanimating.cpp:5989-5993`); the client takes that away from one with an attached
+  effect (`econ_entity.cpp:1739`), whose angles are then the aligned bone's.
+- *Not made*: outside the world's coordinates, or where its model's render box stands in something solid, `MASK_SOLID` past players (`:7557-7575`); or with no physics object (`:7610-7615`).
+- *How it is thrown*: `m_vecForce + m_vecRagdollVelocity`, normalized, 1 added to z, normalized, 500, capped at 400 (`:7429-7441`): so always 400. The direction then takes −1..1 on x and y and 0..1 on z, and the whole up to 2.5 % either way
+  (`:7577-7585`, `:7617-7620`). The spin is 0..120 on x and on y and 0 on z, one draw for all of one corpse's hats and not the one its pieces had, since `CreatePlayerGibs` runs a second time. `CreateTFRagdoll` has by then set the force to 0 for a
+  corpse that plays a death animation (`:848`) and taken it a hundredfold for a kart's (`:874-876`), and a player with the Bombinomicon has had it doubled, z sixfold (`:1092-1095`).
+- *Random numbers*: all are `RandomFloat`, the client's one unseeded stream, so TF2's own are not to be had from a demo; ours are keyed to the corpse, as its pieces' are (D136).
+- *What it looks like*: a `C_EconWearableGib` with the item, so its paint for its team (`:7597-7599`, `econ_wearable.cpp:476-548`). `m_nSkin` is the PLAYER's networked one, team less two (`:7607`, `tf_player.cpp:13299-13309`), and not the item's
+  `GetSkin()`. No body group is set, the per-class one neither. No update from the server ever reaches it, so it has no forced material and no extra models (as in B1004), and no unusual effect: `m_bHasParticleSystems` is set by
+  `InitializeAttributes` alone, from `OnDataChanged`, and nothing calls its `UpdateParticleSystems` (`econ_entity.cpp:237-246`, `:1020-1027`). Gold and ice repaint what follows the corpse, which a thrown one does not (`:982-993`). It is lit at its owner's middle (`econ_entity.cpp:1949-1962`): the player's, wherever he then is.
+- *How long*: `StartFadeOut( 15 )`, whatever `cl_ragdoll_fade_time` says, then a second of `kRenderTransTexture`, `alpha * 256` (`:7608`, `econ_wearable.cpp:714-740`). It does not go with the corpse, nor when the player respawns: it is not in `m_hSpawnedGibs`.
+- *What it counts against*: nothing. `cl_phys_props_max` is `C_PhysPropClientside::CreateNew`'s and `props_break_max_pieces` `CreateGibsFromList`'s. It is `COLLISION_GROUP_DEBRIS` (`econ_wearable.cpp:650`), and shots and blasts push it as they push a piece, 4000 and 500, with no mark (`:745-783`).
+- *Cvars*: `tf_playersgib_force`, `tf_playersgib_forceup` and `tf_playergib_maxspeed` are hidden in a released game (`:184-186`); `tf_playergib` is the server's, whether a body is blown up (`tf_player.cpp:188`, `:10917`). Low violence stops the head alone (`:7456-7461`).
+- *Decapitation*: hats that fall, fall as from anyone. Those that stay on are the ones it drops from head and misc slots without a trace (`:10208-10214`), which the viewer does.
+- *`DropPartyHat`* returns at once (`:7629-7632`): no party hat is ever thrown.
+
+**What the viewer did**: `RagdollProps.Skipped` leaves such an item off the corpse, and nothing made it. On the screen a hat was gone the moment its wearer died.
+
+**Design**: a thrown hat is one more body of `ClientCorpses`, in the client's one environment (D305), so it is copied with a snapshot and falls the same after a jump. `SceneRagdoll.Gear` holds what the corpse's flag pairs with and `PlayerSkin` the skin;
+`CorpseBodies.Thrown` chooses, poses the dead man with each on and places it; `ClientCorpses.Fill` draws each where its body is.
+
+**Not in it**: the angles of one with an attached effect; the Bombinomicon's force; a player out of the recorder's sight, whose hats TF2 throws from where he was last drawn and ours from the corpse's origin; an item only Pyrovision shows (`ShouldHideForVisionFilterFlags`), which ours draws for everyone; one hung on nothing its wearer
+has, which starts at a standing man's middle even if he crouched.
+
+**Measured** with the probe `fallen-hats` on real matches (2026-12-27), worn items that should fall against those that did:
+
+| demo | corpses | should | did | refused, all in the map |
+|---|---|---|---|---|
+| `tf2-2026-pub-pov-clean` | 104 | 48 | 44 | 4 |
+| `demostf-cp_process_f12-2026-08-08-2207` to tick 26000 | | 44 | 42 | 2 |
+| `demostf-pl_upward_f12-1491354` | | 80 | 79 | 1 |
+| `demostf-koth_harvest_event-1491260` to tick 25000 | | 15 | 15 | 0 |
+| `demostf-ctf_tinybine-1491056` | | 80 | 61 | 13, and 6 of `dec23_impact_impaler.mdl`, which has no `.phy` |
+
+None went farther than 402 units in its first second. Whether TF2 refuses the same ones was not looked at.
+
+**Beside TF2's film** (*measured*; both sides played through, at 66.67 pictures a second): a death in a hat, and `tf2-2026-pub-pov-clean` tick 8752, a RED Pyro blown up 220 units before the recorder. The hat starts at the same place in the same color and tumbles off among the pieces, in another
+direction, as it must. The first began to fade 1,013 pictures after the death in TF2 and 1,024 in ours, looked at in every tenth, and was gone at about 1,088 and 1,092. A first reading said 1.7 seconds late: two of our films lay in one folder and were counted as one.
+
+**Found by the reviews** and fixed with a test each: a fallen hat was hidden while its owner, alive again, was disguised or a ghost; a shot at one left a mark; one turned to gold drew for a death animation and one to ice did not always play it, by
+which the throw is chosen too (`RagdollDeath.SequenceFor`; `c_tf_player.cpp:813`, `:829`). A hat refused in a wall also left its number, and with it the pose of the man before, to the next (*read*, never seen).
+
+**Tests**: `FallenHatsConformanceTests`; a jump back to a hat in the air has it where playing had it. *Not tested*: `FlameTraces.InSolid` against the map's own brushes (four real refusals are) and a static prop. *Not looked at*: a hat modeled at a man's feet, which TF2's source starts that much too high and so does ours.
 
 ## B1004 — a corpse's hats lose their paint and class shape (2026-12-24) — FIXED (branch `fix/b1004-corpse-gear`)
 

@@ -323,6 +323,7 @@ internal static partial class ClientReads
         bool gibGhost = false;
         bool gibDispenser = false;
         int? wearerTeam = null;
+        int playerSkin = 0;
 
         if (deadIndex is { } modelled && entities.TryGet(modelled, out EntityState? owning))
         {
@@ -332,6 +333,7 @@ internal static partial class ClientReads
             int? localTeam = LocalTeam(entities, resource, recorderSlot);
             int? deadTeam = PlayerTeam(owning, resource);
             customModel = owning.CustomModel();
+            playerSkin = owning.Skin() ?? 0;
             drawnAsDisguise = DrawnAsDisguise(owning, localTeam, deadTeam);
 
             // **What `ValidateModelIndex` drew him as**, which his pieces break from (B766): the dispenser crouched on a
@@ -353,10 +355,10 @@ internal static partial class ClientReads
 
         // `if ( bDisguised && !ShouldDrawSpyAsDisguised() ) return;` (`:10171-10175`). Only a feigned death says the corpse was
         // disguised (`tf_player.cpp:15820`), so only one of those leaves the disguise's hats, and to the enemy alone (B1005).
-        IReadOnlyList<SceneWornItem>? worn = disguised && !drawnAsDisguise
-            ? null
-            : WornAtDeath(
-                walked.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, wearerTeam, disguised, entities, gear, revalidated);
+        // What he throws asks only the flag (`CreatePlayerGibs`, `:7528-7532`, B1008).
+        IReadOnlyList<SceneWornItem>? paired = WornAtDeath(
+            walked.OrderByDescending(child => wearables.IndexOf(child.EntityIndex)), deadIndex, wearerTeam, disguised, entities, gear, revalidated);
+        IReadOnlyList<SceneWornItem>? worn = disguised && !drawnAsDisguise ? null : paired;
 
         return new SceneRagdoll(
             corpse.EntityIndex, corpse.SerialNumber, playerClass, team, x, y, z,
@@ -370,7 +372,11 @@ internal static partial class ClientReads
             // `RagdollCreate` and the velocity to `SetAbsVelocity` — and folding them together
             // would lose the one that scales by mass.
             corpse.RagdollForce(), corpse.RagdollVelocity(), corpse.RagdollForceBone(),
-            carried, corpse.RagdollCloaked(), customModel, drawnAsDisguise, gibDisguiseClass, gibGhost, gibDispenser, revalidated, Died: died);
+            carried, corpse.RagdollCloaked(), customModel, drawnAsDisguise, gibDisguiseClass, gibGhost, gibDispenser, revalidated, Died: died)
+        {
+            Gear = paired,
+            PlayerSkin = playerSkin,
+        };
     }
 
     /// <summary>

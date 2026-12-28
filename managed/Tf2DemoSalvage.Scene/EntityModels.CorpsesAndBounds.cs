@@ -57,12 +57,12 @@ public sealed partial class EntityModelSet
             return null;
         }
 
-        if (RagdollProps.IsGib(corpse.ClassName))
+        if (RagdollProps.IsGib(corpse.ClassName) || corpse.ClassName == RagdollProps.WearableGibClassName)
         {
             // **A gib is created at its spawn transform, not from a pose**: `CreateGibsFromList` hands `BreakModelCreateSingle` a position and
             // `params.angles`, the player's render angles, and a gib's one body is its model's own transform. It carries its throw in `Force` and
             // its spin in `RagdollVelocity` (`RagdollProps.Gibs`), the two arguments of the `AddVelocity` that makes it fly (B409).
-            (float x, float y, float z, float w) = StudioBones.FromAngles(0f, corpse.Pose.Yaw, 0f);
+            (float x, float y, float z, float w) = StudioBones.FromAngles(corpse.Pose.Pitch, corpse.Pose.Yaw, corpse.Pose.Roll);
             (Vector3, Quaternion) at = (new Vector3(corpse.Pose.X, corpse.Pose.Y, corpse.Pose.Z), new Quaternion(x, y, z, w));
 
             // A decapitated head's rotational damping, six times its own (`CreatePlayerGibs`, :7492-7499), B746.
@@ -91,6 +91,28 @@ public sealed partial class EntityModelSet
         return DeathOf(corpse) is null
             ? new CorpseSeed(shape, start, corpse.Force, corpse.ForceBone, corpse.RagdollVelocity, Gib: false, null, 1f)
             : new CorpseSeed(shape, start, null, null, null, Gib: false, null, 1f);
+    }
+
+    /// <summary>
+    /// `C_BaseAnimating::GetRootBone` of a worn item on its wearer (<see cref="AnimatingEntity.RootBone"/>), on a set of its own as
+    /// <see cref="SeedCorpse"/> is: the wearer's bone that the item's first shared bone pairs with (B1008).
+    /// </summary>
+    /// <param name="wearer">The wearer as he stood.</param>
+    /// <param name="item">The item, bone-merged onto him.</param>
+    /// <param name="seconds">Curtime at <see cref="CurrentTick"/>.</param>
+    /// <returns>Where it is; null for a merge that shares no bone, or a model with none.</returns>
+    internal Vector3? WornRoot(SceneProp wearer, SceneProp item, double seconds)
+    {
+        List<SceneProp> both = [wearer, item];
+        Occupy(both);
+        _boneFrames.Advance();
+        SweepResolved();
+        Simulate(both, seconds);
+
+        Span<float> bone = stackalloc float[12];
+        return _entities.TryGetValue(item.EntityIndex, out AnimatingEntity? animating) && animating.Follows is not null && animating.RootBone(seconds, bone)
+            ? new Vector3(bone[3], bone[7], bone[11])
+            : null;
     }
 
     /// <summary>The moment's corpses, gathered for one advance — kept to be reused rather than allocated per frame.</summary>

@@ -103,6 +103,23 @@ public sealed class DisguiseVisibilityTests
         drawn.ShouldNotContain(prop => prop.EntityIndex == WearableEntity);
     }
 
+    /// <summary>One that fell off him as he died is a `C_EconWearableGib`, which asks nothing of its owner: not his disguise, not his ghost (B1008).</summary>
+    [TestCase(PlayerConditions.Disguised)]
+    [TestCase(PlayerConditions.HalloweenGhostMode)]
+    public void Visible_AHatThatFellOff_StaysWhateverItsOwnerIsNow(int condition)
+    {
+        SceneProp fell = Wearable(ofDisguise: false) with { ClassName = RagdollProps.WearableGibClassName, AttachedTo = null };
+        List<SceneProp> drawn = [fell, Wearable(ofDisguise: false) with { EntityIndex = WearableEntity + 1 }, Player()];
+        PlayerConditions held = condition < 32
+            ? new PlayerConditions(1 << condition, 0, 0, 0, 0)
+            : new PlayerConditions(0, 0, 1 << (condition - 64), 0, 0);
+
+        DrawList.KeepOnly(drawn, DisguiseVisibility.Visible(drawn, [Undisguised() with { Conditions = held, DisguiseClass = Soldier }]));
+
+        drawn.ShouldContain(fell);
+        drawn.ShouldNotContain(prop => prop.EntityIndex == WearableEntity + 1, "the control: the one he has on goes");
+    }
+
     [Test]
     public void Visible_ACosmeticOnAnUNDISGUISEDPlayer_IsUntouched()
     {

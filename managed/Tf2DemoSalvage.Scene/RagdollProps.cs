@@ -290,24 +290,12 @@ public static class RagdollProps
         // A forced fade's alpha, the body's alone: what it wears stays whole until `EndFadeOut` destroys it.
         byte? forced = fade?.AlphaOf(corpse);
 
-        HostPlayerPose? died = corpse.Died?.On(model);
-
         into.Add(new SceneProp(
             drawnAs,
             model,
             SceneMath.Classify(model),
-            // **The dying player's animation, as `CreateTFRagdoll` copies it** (`c_tf_player.cpp:757-766`, B316), when the corpse
-            // is the model he was posed on: the physics start from his bones (`:879-915`).
-            new ScenePose
+            AsHeStood(corpse, model) with
             {
-                X = corpse.X,
-                Y = corpse.Y,
-                Z = corpse.Z,
-
-                // `SetAbsAngles( pPlayer->GetRenderAngles() )` (`c_tf_player.cpp:750`).
-                Pitch = corpse.Died?.RenderAngles.Pitch ?? 0f,
-                Yaw = corpse.Yaw,
-                Roll = corpse.Died?.RenderAngles.Roll ?? 0f,
                 Skin = skin,
 
                 // **The player's bodygroups, copied at death** (B395,
@@ -322,12 +310,6 @@ public static class RagdollProps
                 // that matters — a decapitated corpse keeps the hidden-head bodygroup its hat
                 // imposed, which is what makes a headless corpse a real TF2 look.
                 Body = BodyAtDeath(corpse, model, appearance, bodygroups),
-
-                Sequence = died?.Sequence ?? 0,
-                Cycle = died?.Cycle ?? 0f,
-                PoseParameters = died?.PoseParameters ?? [],
-                Layers = died?.Layers ?? [],
-                HostBones = died?.Bones,
 
                 // The head taken off where the bones are built (`BuildDecapitatedTransformations`, B746).
                 Decapitated = IsDecapitation(corpse),
@@ -509,6 +491,87 @@ public static class RagdollProps
         }
 
         return corpse.GibGhost ? PlayerProps.GhostOf(corpse.Team) : body;
+    }
+
+    /// <summary>`m_aGibs.Count() != 0`: whether what the player was drawn as has pieces, without which his hats do not fall either (<c>:7424-7426</c>, B1008).</summary>
+    internal static bool HasPieces(
+        SceneRagdoll corpse, Func<int, string?> modelForClass, Func<string, IReadOnlyList<PhysicsBreakPiece>>? gibsOf) =>
+        RagdollAppearance.Of(corpse, modelForClass).Model is { } model && Broken(corpse, model, modelForClass) is { } broken &&
+        gibsOf?.Invoke(broken) is { Count: > 0 };
+
+    /// <summary>
+    /// The dying player's place and animation, as `CreateTFRagdoll` copies them (`c_tf_player.cpp:757-766`, B316), when the corpse is the model he
+    /// was posed on: the physics start from his bones (`:879-915`).
+    /// </summary>
+    /// <param name="corpse">His corpse.</param>
+    /// <param name="model">The model asked about.</param>
+    /// <returns>The pose; of a model he was not posed on, its first sequence.</returns>
+    internal static ScenePose AsHeStood(SceneRagdoll corpse, string model)
+    {
+        HostPlayerPose? died = corpse.Died?.On(model);
+        return new ScenePose
+        {
+            X = corpse.X,
+            Y = corpse.Y,
+            Z = corpse.Z,
+
+            // `SetAbsAngles( pPlayer->GetRenderAngles() )` (`c_tf_player.cpp:750`).
+            Pitch = corpse.Died?.RenderAngles.Pitch ?? 0f,
+            Yaw = corpse.Yaw,
+            Roll = corpse.Died?.RenderAngles.Roll ?? 0f,
+            Sequence = died?.Sequence ?? 0,
+            Cycle = died?.Cycle ?? 0f,
+            PoseParameters = died?.PoseParameters ?? [],
+            Layers = died?.Layers ?? [],
+            HostBones = died?.Bones,
+        };
+    }
+
+    /// <summary>The class a hat that fell off is filed under: its own client entity, which <see cref="ClientCorpses"/> holds and draws (B1008).</summary>
+    public const string WearableGibClassName = "C_EconWearableGib";
+
+    /// <summary>`StartFadeOut( 15.0f )` (`c_tf_player.cpp:7608`): seconds before a fallen hat fades, whatever `cl_ragdoll_fade_time` says.</summary>
+    internal const float WearableFadeTime = 15f;
+
+    /// <summary>A hat as `C_TFPlayer::DropWearable` makes it (`c_tf_player.cpp:7542-7621`, B1008): placed, thrown and spun.</summary>
+    /// <param name="corpse">The corpse it falls from.</param>
+    /// <param name="worn">What it was.</param>
+    /// <param name="item">Its place in <see cref="SceneRagdoll.Gear"/>, which its random numbers are keyed on.</param>
+    /// <param name="model">Its model.</param>
+    /// <param name="number">Its number among all this client's.</param>
+    /// <param name="at">Where its root bone was.</param>
+    /// <returns>It, with its throw in `Force` and its spin in `RagdollVelocity`, as a piece has them.</returns>
+    /// <remarks>
+    /// The skin is the player's own `m_nSkin` and no item's (`:7607`), the team his (`:7597`), and no body group is set. Its angles are his render
+    /// angles, a fast-culled merge's (`c_baseanimating.cpp:5989-5993`).
+    /// </remarks>
+    internal static SceneProp ThrownWearable(SceneRagdoll corpse, SceneWornItem worn, int item, string model, int number, System.Numerics.Vector3 at)
+    {
+        // Past every piece's own number, so that no hat is thrown as a piece is.
+        int piece = MaximumGibsPerCorpse + item;
+        return new SceneProp(
+            ClientCorpses.FirstWearableEntityIndex + (number % ClientShells.Slots),
+            model,
+            SceneModelKind.Studio,
+            new ScenePose
+            {
+                X = at.X,
+                Y = at.Y,
+                Z = at.Z,
+                Pitch = corpse.Died?.RenderAngles.Pitch ?? 0f,
+                Yaw = corpse.Yaw,
+                Roll = corpse.Died?.RenderAngles.Roll ?? 0f,
+                Skin = corpse.PlayerSkin,
+            },
+            OwnedBy: corpse.PlayerIndex,
+            ClassName: WearableGibClassName,
+            FirstTick: corpse.FirstTick,
+            Force: Jittered(PlayerGibs.Velocity(corpse, piece), PlayerGibs.Jitter(corpse, piece)),
+            RagdollVelocity: PlayerGibs.WearableSpin(corpse),
+            SerialNumber: number / ClientShells.Slots,
+            TeamNumber: corpse.Team,
+            GibItem: worn.Item is { } own ? (own.DefinitionIndex, own.Wire) : null,
+            WearerClass: corpse.PlayerClass);
     }
 
     /// <summary>Whether a corpse's death calls <c>CreatePlayerGibs</c>: a gibbing, or a decapitation's head.</summary>
