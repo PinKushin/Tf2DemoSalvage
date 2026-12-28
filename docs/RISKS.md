@@ -51666,7 +51666,7 @@ tested and the whole view drawn. It would be above Valve for speed alone. It is 
 *Measured* on a player's match demo on `cp_badlands`: **the frame is not shorter**, 5.40 ms either way, with a sixth fewer model draws and a ninth fewer world draws (measurements/2026-12-28-area-portals.md).
 
 *Seen*: films of the same demo with and without it, 600 frames, and of 2fort's moat, 200 frames. 2fort's are the same to the bit. On badlands no wall, prop or player is missing in the frames looked at; corpses differ, as they do between two runs of the same settings, and the weapon in hand by less than one step of 255 for two frames as the recorder
-spawns, fading within 20; that last one is the portals' doing and was not traced. A seek landed the same with and without.
+spawns, fading within 20; that last one is the portals' doing and was not traced. A film from a seek to tick 20300, with and without, differs by no more than that either: corpses, and the weapon at the same moment.
 
 *Left*: monitors' views ask no area (they draw more than TF2 there). Ours is a limit of 65,536 portals looked at in one view, past which it is the whole view, since a map can be made with ways without number. Tests: `AreaPortalsConformanceTests`, `AreaStateConformanceTests`, `AreasNow_InAPointOfViewDemo_IsTheRecordersInHisOwnView`.
 
