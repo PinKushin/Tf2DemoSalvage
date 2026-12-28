@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 namespace Tf2DemoSalvage.Content.Assets;
@@ -143,9 +144,6 @@ public static class ParticleSystems
     /// <summary>The element type every emitter, initializer, operator and renderer uses.</summary>
     private const string FunctionType = "DmeParticleOperator";
 
-    /// <summary>The element type a child reference uses.</summary>
-    private const string ChildType = "DmeParticleChild";
-
     /// <summary>The root's array of definitions, <c>"particleSystemDefinitions"</c> (<c>000e5150</c>).</summary>
     private const string DefinitionsAttribute = "particleSystemDefinitions";
 
@@ -158,7 +156,8 @@ public static class ParticleSystems
     ///
     /// **What is read is the ROOT, as `ReadParticleDefinitions` reads it** (`particles.obj` `000e5150`, disassembled):
     /// a root that is itself a `DmeParticleSystemDefinition` is the only one added; otherwise each element its
-    /// `particleSystemDefinitions` array names, in ARRAY order, and nothing the array omits. The root is element 0,
+    /// `particleSystemDefinitions` array names, in ARRAY order, and nothing the array omits but their children, each added right after its
+    /// parent (B1205). The root is element 0,
     /// which is what every shipped file's `untitled` element is (measured; the unserializer's choice of root is closed).
     /// **A name declared twice keeps the later in that order**, case folded: `AddParticleSystem` replaces a name it
     /// already holds (`000dcd90`; B555). Each element `AddParticleSystem` is handed is type-checked again there, so an
@@ -177,7 +176,7 @@ public static class ParticleSystems
 
         IReadOnlyList<int> added = [];
 
-        if (elements[0].Type == DefinitionType)
+        if (Definition(elements, 0) is not null)
         {
             added = [0];
         }
@@ -186,31 +185,68 @@ public static class ParticleSystems
             added = named;
         }
 
+        ParticleSystem?[] parsed = new ParticleSystem?[elements.Count];
+        List<(ParticleChild Child, int System)>?[] declared = new List<(ParticleChild, int)>?[elements.Count];
+        int adds = 0;
+
         foreach (int index in added)
         {
-            if (index < 0 || index >= elements.Count || elements[index].Type != DefinitionType)
+            Add(index, depth: 0);
+        }
+
+        return systems;
+
+        // `CParticleSystemDictionary::AddParticleSystem`: it takes its name, or its place in the list by id, and then each child is added in turn. One
+        // added again replaces itself, which matters where another took its name between.
+        void Add(int index, int depth)
+        {
+            if (++adds > MostDeclarations || depth > DeepestDeclaration || Definition(elements, index) is not { } element)
             {
-                continue;
+                return;
             }
 
-            DmxElement element = elements[index];
+            List<(ParticleChild Child, int System)> children = declared[index] ??= ChildrenOf(elements, element);
 
-            systems[element.Name] = new ParticleSystem(
+            systems[KeyOf(element)] = parsed[index] ??= new ParticleSystem(
                 element.Name,
                 Functions(elements, element, "emitters"),
                 Functions(elements, element, "initializers"),
                 Functions(elements, element, "operators"),
                 Functions(elements, element, "renderers"),
-                ChildNames(elements, element),
+                [.. children.Select(static child => child.Child)],
                 ParticleParameterDictionary.Of(element.Attributes))
             {
                 Constraints = Functions(elements, element, "constraints"),
                 Forces = Functions(elements, element, "forces"),
             };
-        }
 
-        return systems;
+            foreach ((_, int system) in children)
+            {
+                Add(system, depth + 1);
+            }
+        }
     }
+
+    /// <summary>
+    /// How deep a child is followed, and how many declarations a file gets: the engine bounds neither, and a stranger's file may be a ring (D32).
+    /// No shipped file goes deeper than 10 or declares more than 4,944.
+    /// </summary>
+    private const int DeepestDeclaration = 16, MostDeclarations = 1 << 16;
+
+    /// <summary>The element at an index when it is a definition, its type in any case (`V_stricmp`).</summary>
+    private static DmxElement? Definition(IReadOnlyList<DmxElement> elements, double index) =>
+        index >= 0d && index < elements.Count && string.Equals(elements[(int)index].Type, DefinitionType, StringComparison.OrdinalIgnoreCase)
+            ? elements[(int)index]
+            : null;
+
+    /// <summary>
+    /// What a definition is found by: its name, or under `preventNameBasedLookup` its id, which no name is spelled as (`AddParticleSystem`,
+    /// `ParseChildren`, `particles.obj`).
+    /// </summary>
+    private static string KeyOf(DmxElement definition) =>
+        definition.Attributes.TryGetValue("preventNameBasedLookup", out DmxValue prevents) && prevents is { Type: DmxAttributeType.Boolean, Number: > 0d }
+            ? "\n" + definition.Id
+            : definition.Name;
 
     /// <summary>Births one particle with the defaults its DEFINITION declares.</summary>
     /// <param name="system">The definition, which carries the spawn values.</param>
@@ -1045,12 +1081,13 @@ public static class ParticleSystems
 
     /// <summary>The systems a definition spawns alongside itself.</summary>
     /// <remarks>
-    /// **A child is a `DmeParticleChild` whose own name is the system it refers to**, which is how
-    /// `rockettrail` pulls in `rockettrail_fire` and `rockettrail_burst`. The reference is by NAME
-    /// rather than by index, so a child can live in another file. Its `delay` is the unpack's `"0.0"` when absent
+    /// **A child is the system its `child` attribute points at, under that one's own name** (`CParticleSystemDefinition::ParseChildren`,
+    /// `particles.obj`), and one that points at no definition is none. The `DmeParticleChild`'s own name is read nowhere: it is
+    /// what the child was called when it was put there, and in 1,037 of the 9,841 shipped it is another's (B1205). It is kept as a NAME, so a
+    /// later file's definition of it takes its place. Its `delay` is the unpack's `"0.0"` when absent
     /// (`DmxElementUnpackInit&lt;ParticleChildrenInfo_t&gt;`, B564).
     /// </remarks>
-    private static List<ParticleChild> ChildNames(
+    private static List<(ParticleChild Child, int System)> ChildrenOf(
         IReadOnlyList<DmxElement> elements, DmxElement definition)
     {
         if (!definition.Attributes.TryGetValue("children", out DmxValue value) ||
@@ -1059,19 +1096,19 @@ public static class ParticleSystems
             return [];
         }
 
-        List<ParticleChild> children = new(references.Count);
+        List<(ParticleChild, int)> children = new(references.Count);
 
         foreach (int reference in references)
         {
             if (reference >= 0 && reference < elements.Count &&
-                elements[reference].Type == ChildType &&
-                elements[reference].Name is { Length: > 0 } name)
+                elements[reference].Attributes.TryGetValue("child", out DmxValue points) && points.Type == DmxAttributeType.Element &&
+                Definition(elements, points.Number) is { } system)
             {
                 float delay = elements[reference].Attributes.TryGetValue("delay", out DmxValue declared)
                     ? (float)declared.Number
                     : 0f;
 
-                children.Add(new ParticleChild(name, delay));
+                children.Add((new ParticleChild(KeyOf(system), delay), (int)points.Number));
             }
         }
 

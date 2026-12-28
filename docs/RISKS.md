@@ -41074,8 +41074,7 @@ names. 54 names are declared in more than one file, and **30 of those differ bet
 No name is declared twice inside one file. In 73 files the array's order differs from the element table's, but in every
 case it is a permutation of the same set, so walking the array changes nothing on stock. One definition sets
 `preventNameBasedLookup` (`taunt_fx.pcf:taunt_pyro_balloon_explosion_stars`). The engine keeps such a definition out of
-the name map (`000dcd90`). That is not modelled here: children are resolved by name, so dropping it from the dictionary
-would lose it as its parent's child. Tests:
+the name map (`000dcd90`), and so does the reader since B1205, which also adds each definition's children after it. Tests:
 `Layer_TwoFilesDeclaringOneName_TheLaterWins` and `Read_ANameDeclaredTwiceInOneFile_KeepsTheSecond`.
 
 ## B557 — particle density against TF2 is unmeasured: the owner thinks we draw them a bit dense — OPEN, suspicion (needs TF2 goldens)
@@ -51607,6 +51606,18 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
+## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
+
+*Seen* beside TF2's film of `b899spec`, ticks 1036 to 1060, once B1205 had put the dust there: the puffs lie over the kart's lower rim, where in TF2 the rim stays clean. *Not known* why. *Ruled out*: the fading of a card before what is behind it (B1081), which by the kart's width in the picture ends short of its 217 units. *Read*: the model is flagged two-pass (`bumpercar.mdl`, flags 0x9), so its opaque part should come before every effect in TF2 too (`clientleafsystem.cpp:651-660`). *Next*: which
+entity the taunt's kart is in TF2 and whether it overrides `GetRenderGroup`, and where TF2's nearest puffs stand.
+
+## B1205 — one child in ten of TF2's particle effects was another effect, or missing (2026-12-28) — FIXED (branch `fix/b1098-landing-dust`)
+
+*Found* asking why a taunt kart's landing dust was not seen (B1098). *Measured* (`particle-system renamed`): of the 9,841 children in the files TF2 loads, 1,037 in 377 effects have an entry whose name is not that of the system it points at. The entry keeps the name it was copied with. *Read* in the SDK's own `particles.lib`, whose symbols are whole
+(`particles.obj`, `CParticleSystemDefinition::ParseChildren`, `CParticleSystemDictionary::AddParticleSystem`): a child is the system the entry's `child` attribute points at, looked up by that one's own name, or by its id under `preventNameBasedLookup` (one shipped is); one that points at nothing is left out (two shipped do); and each child is declared in turn.
+The entry's name is read nowhere, and it was all ours read: the child was then another effect of that name, or none where no file declares it. *So*, among others: the Cow Mangler exploded and trailed with a rocket's parts, the Gas Passer splashed milk, the rainbow flamethrower burned plain fire, a teleport's and a concrete hit's flashes were missing or
+others', and so were parts of some 300 unusual effects. *Seen* beside TF2: the kart's landing dust alone. Tests: `Read_AChild_IsTheSystemItPointsAt`, `Read_AChildTheRootDoesNotList_IsDeclared`, `Read_AChildThatPointsAtNoSystem_IsLeftOut`, `Read_AChildLookedUpById_IsFoundAndHasNoName`, `Read_ASystemThatIsItsOwnChild_Ends`.
+
 ## B1204 — sounds in Microsoft ADPCM were silent (2026-12-28) — FIXED (branch `fix/b1096-overview-camera`)
 
 *Found* fitting waves to TF2's film of a kart's bump: it rang near 950 Hz where ours did not, and that is `player/pl_impact_stun.wav`, which the server sends in the same packet. *Measured* over every `.wav` in TF2's packs: 12 are format 2, that one and `player/medic_charged_death.wav` TF2's own and ten Half-Life 2's; ours refused them by name in the log
@@ -51639,7 +51650,9 @@ has `EF_NODRAW`. *Measured* (`trigger-faces`, eight demos): on a demo's own map 
 of a SourceTV recording is SourceTV's own, so there a sign shows near where he stands, as in TF2, and not near the camera. HL2's combine shields, the only other shipped materials with `PlayerProximity`, have it too.
 *Not compared*: a SourceTV recording beside TF2. Tests: `NoEntrySignRenderTests`, `WatcherWiringTests`, `BrushEntityToolSurfaceConformanceTests`, `BrushModels_ARealMapsBrushEntities_ReachTheEntityModelTable`.
 
-## B1098 — a taunt kart's landing dust hides behind the kart (2026-12-28) — OPEN
+## B1098 — a taunt kart's landing dust hides behind the kart (2026-12-28) — FIXED (branch `fix/b1098-landing-dust`)
+
+**Fixed** with B1205: TF2's cloud is a third child, 24 puffs in a ring on the ground, which this effect calls `taunt_flip_land_stars` and which is `taunt_flip_land_dust2`. The two rising puffs the kart hides are hidden in TF2 too. *What settled it*: `particle_test_start` in TF2 on a map, the effect alone. As it was found:
 
 *Seen* in the same film, tick 1017 on: TF2 has a brown cloud about the kart on the ground for some 60 pictures, ours the dark ring alone, for 15. The effect is `taunt_flip_land`, `follow_origin`, from the taunt's sequence at cycle 0.28, and is made at that tick. *Measured* (`particle-system taunt_fx.pcf
 taunt_flip_land run`): its `_dust` child makes two particles that rise straight up to 33 units, 17 to 32 across, so the kart covers them. The files that declare it agree. TF2's spread must come of a place, a velocity or a size we take otherwise; *not known* which. The Halloween kart's own effects are B1097.

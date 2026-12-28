@@ -76,6 +76,17 @@ public sealed class ParticleDefinitionSweepConformanceTests
         TestContext.Out.WriteLine($"{definitions} definitions, {parameters} parameters compared");
     }
 
+    /// <summary>The shipped effect that showed B1205: its entry called `taunt_flip_land_stars` is the ring of dust.</summary>
+    [Test]
+    public void Read_TheTauntsLanding_HasTheRingOfDust()
+    {
+        IReadOnlyDictionary<string, ParticleSystem> systems =
+            ParticleSystems.Read(GameArchives.Open(GameInstall.Require()).Read("particles/taunt_fx.pcf").ShouldNotBeNull());
+
+        systems["taunt_flip_land"].Children.Select(static child => child.Name).ShouldBe(
+            ["taunt_flip_land_dust2", "taunt_flip_land_dust", "taunt_flip_land_ring"]);
+    }
+
     /// <remarks>
     /// **A shared definition must not be written by playing it** (finding 80): one copy serves every map, so a write would
     /// leak between them. The store is hashed, every system the rocket reaches is stepped for five seconds, and hashed again.

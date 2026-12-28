@@ -18,13 +18,91 @@ public sealed class ParticleSystemProbe : IProbe
     public string Name => "particle-system";
 
     /// <inheritdoc/>
-    public string Summary => "what particle systems of a .pcf declare, children included: particle-system <file.pcf> <system>... [brief], or <system> run for a second of it";
+    public string Summary => "what particle systems of a .pcf declare, children included: particle-system <file.pcf> <system>... [brief], or <system> run for a second of it, or <part of a name> elements for each definition of it";
+
+    /// <summary>A name's definitions as the file holds them, one name being free to have several (B1098): the element each child points at tells which.</summary>
+    private static void ShowElements(TextWriter output, IReadOnlyList<DmxElement> elements, string part)
+    {
+        const string Definition = "DmeParticleSystemDefinition";
+        IReadOnlyList<int> listed = elements[0].Attributes.TryGetValue("particleSystemDefinitions", out DmxValue array) ? array.Elements ?? [] : [];
+
+        output.WriteLine($"{elements.Count(static element => element.Type == Definition)} definitions, {listed.Count} listed by the root");
+
+        for (int index = 0; index < elements.Count; index++)
+        {
+            DmxElement element = elements[index];
+            if (element.Type != Definition || !element.Name.Contains(part, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            IEnumerable<string> children = (element.Attributes.TryGetValue("children", out DmxValue named) ? named.Elements ?? [] : [])
+                .Select(child => $"{elements[child].Name}={PointedAt(elements, elements[child])?.Name ?? "external"}");
+
+            output.WriteLine(
+                $"#{index} {element.Name} listed at {string.Join(',', listed.Select(static (at, place) => (at, place)).Where(pair => pair.at == index).Select(static pair => pair.place))} "
+                + $"by name {!(element.Attributes.TryGetValue("preventNameBasedLookup", out DmxValue prevents) && prevents.Number > 0d)} children {string.Join(' ', children)}");
+        }
+    }
+
+    /// <summary>The element a child's `child` attribute names by index, or null for one outside the file.</summary>
+    private static DmxElement? PointedAt(IReadOnlyList<DmxElement> elements, DmxElement child) =>
+        child.Attributes.TryGetValue("child", out DmxValue system) && system.Type == DmxAttributeType.Element && system.Number >= 0d && system.Number < elements.Count
+            ? elements[(int)system.Number]
+            : null;
+
+    /// <summary>Each child of every shipped file whose own name is not that of the system it points at (B1098).</summary>
+    private static void Renamed(TextWriter output, GameContent game)
+    {
+        int children = 0, external = 0, renamed = 0;
+        HashSet<(string File, string System)> parents = [];
+        foreach (string path in ParticleManifest.Files(game.Archives.Read))
+        {
+            IReadOnlyList<DmxElement> elements = game.Archives.Read(path) is { } bytes ? DmxFile.Read(bytes) : [];
+            List<DmxElement> definitions = [.. elements.Where(static element => element.Type == "DmeParticleSystemDefinition")];
+            int byId = definitions.Count(static element => element.Attributes.TryGetValue("preventNameBasedLookup", out DmxValue prevents) && prevents.Number > 0d);
+            int twice = definitions.Count - definitions.DistinctBy(static element => element.Name, StringComparer.OrdinalIgnoreCase).Count();
+            if (byId > 0 || twice > 0)
+            {
+                output.WriteLine($"{path}: {byId} looked up by id, {twice} of a name declared before");
+            }
+
+            foreach (DmxElement parent in elements)
+            {
+                foreach (int child in (parent.Attributes.TryGetValue("children", out DmxValue named) ? named.Elements ?? [] : []).Where(at => at >= 0 && at < elements.Count))
+                {
+                    children++;
+                    if (PointedAt(elements, elements[child]) is not { } system)
+                    {
+                        external++;
+                        output.WriteLine($"{path} {parent.Name}: {elements[child].Name} points at {(elements[child].Attributes.TryGetValue("child", out DmxValue at) ? at.ToString() : "nothing")}");
+                    }
+                    else if (!string.Equals(system.Name, elements[child].Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        renamed++;
+                        parents.Add((path, parent.Name));
+                        output.WriteLine($"{path} {parent.Name}: {elements[child].Name} is {system.Name}");
+                    }
+                }
+            }
+        }
+
+        int unusual = parents.Count(static parent => parent.File.Contains("unusual", StringComparison.OrdinalIgnoreCase) || parent.System.Contains("unusual", StringComparison.OrdinalIgnoreCase));
+        output.WriteLine(
+            $"{children} children, {external} that point at nothing in their file, {renamed} of another name in {parents.Count} effects, {unusual} of them unusual effects' by file or name");
+    }
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(arguments);
+
+        if (arguments is ["renamed"])
+        {
+            Renamed(output, ProbeInstall.Game(output));
+            return;
+        }
 
         if (ProbeInstall.Folder(output) is null || arguments.Count < 2)
         {
@@ -36,6 +114,12 @@ public sealed class ParticleSystemProbe : IProbe
         if (game.Archives.Read("particles/" + arguments[0]) is not { } bytes)
         {
             output.WriteLine($"particles/{arguments[0]}: not found.");
+            return;
+        }
+
+        if (arguments[^1] == "elements")
+        {
+            ShowElements(output, DmxFile.Read(bytes), arguments[1]);
             return;
         }
 

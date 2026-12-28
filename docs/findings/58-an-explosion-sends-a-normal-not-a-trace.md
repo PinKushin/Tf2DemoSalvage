@@ -667,6 +667,15 @@ side, *measured on the shipped files* on the other, and they agree with each oth
 *Not checked*: TF2's own `client.dll` for these routines. The library is the SDK's; `color cp override`, stated by 914 functions, is in
 the files and not in the library, so the client's is newer in at least that.
 
+## A child's name is not its name
+
+A `.pcf` lists an effect's children as `DmeParticleChild` elements, each with a name and a `child`. On `rockettrail.pcf`, the file this was worked out
+from, the two agree, so the name was taken for the reference (B373), with a reason that sounded right: a child may live in another file. It took
+three and a half months for a picture to show it wrong. Whoever copied an effect at Valve and pointed the copy at new parts left the entries' names as they were, and in one child of ten the name is
+another effect's or nobody's. The engine reads `child` alone (B1205). What hid it: a wrong child is still an effect, and a missing one is a missing detail; and the
+parts that were compared with TF2 were the stock weapons', which are the originals the others were copied from. The one that showed it named a system no
+file declares, and the reader said nothing.
+
 ## What is not established
 
 - **How a stop matches layered static sounds** — B416. The layering itself is settled below.
