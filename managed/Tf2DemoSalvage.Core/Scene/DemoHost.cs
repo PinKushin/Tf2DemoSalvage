@@ -887,7 +887,8 @@ public sealed partial class DemoHost : IDisposable
                 (renderBefore, RenderVision),
                 PlaybackTick,
                 Corpses.Building ? player => Entities?.PoseOfTheDead(player) : null,
-                Corpses.Building ? SceneRagdoll.FadeTimeOf(Entities?.ClientConVars) : SceneRagdoll.DefaultFadeTime);
+                Corpses.Building ? SceneRagdoll.FadeTimeOf(Entities?.ClientConVars) : SceneRagdoll.DefaultFadeTime,
+                Corpses.Building ? player => Entities?.MotionOfTheDead(player, frame) ?? default : null);
         }
 
         // The place of a brush hung from a model's attachment, which what follows traces against (B942).
@@ -1970,7 +1971,7 @@ public sealed partial class DemoHost : IDisposable
                 Stamp(stamped, observed!, entity, tick, seconds);
                 if (stamped.IsPlayer)
                 {
-                    StampPlayer(stamped, observed!, entity.UpdateType == EntityUpdateType.Leave, tick, seconds);
+                    StampPlayer(stamped, observed!, entity.UpdateType == EntityUpdateType.Leave, tick);
                 }
             }
 
@@ -2013,14 +2014,13 @@ public sealed partial class DemoHost : IDisposable
     }
 
     /// <summary>
-    /// What a player's client keeps from an update he received (D283 group G): `SyncConditions`' burn clock and, for the local
+    /// What a player's client keeps from an update he received (D283 group G): for the local
     /// player, the screen overlay (`tf_player_shared.cpp:7295-7306`, `:6884`; <see cref="ScreenOverlay"/>), and
     /// `OnDataChanged`'s overhead icons, or `SetDormant`'s on a PVS exit (B765).
     /// </summary>
-    private void StampPlayer(ClientEntity player, EntityState state, bool left, int tick, double seconds)
+    private void StampPlayer(ClientEntity player, EntityState state, bool left, int tick)
     {
         PlayerConditions conditions = state.Conditions();
-        player.BurnStartSeconds = conditions.Has(PlayerConditions.Burning) ? player.BurnStartSeconds ?? seconds : null;
 
         player.OverheadInputs = ClientReads.HostOverheadInputs(state, _table!, _playerSlot, ConVars, Entities?.ClientConVars);
         player.Overhead ??= new OverheadEffects();

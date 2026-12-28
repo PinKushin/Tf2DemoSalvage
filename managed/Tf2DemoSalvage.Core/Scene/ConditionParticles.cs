@@ -82,6 +82,12 @@ internal sealed class ConditionParticles
                 continue;
             }
 
+            // `m_flBurnEffectStartTime` (`:7306`, `:6884`), by the same `curtime` the skin's glow is then read by (B1092).
+            if (condition == PlayerConditions.Burning)
+            {
+                player.BurnStartSeconds = has ? curtime : null;
+            }
+
             if (has)
             {
                 Added(him, condition);

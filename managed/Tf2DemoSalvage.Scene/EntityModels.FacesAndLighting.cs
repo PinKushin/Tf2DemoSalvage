@@ -1057,8 +1057,10 @@ public sealed partial class EntityModelSet
         // **An owned econ item is lit at its OWNER's `WorldSpaceCenter`** (B69 f): "Correct the ambient lighting position to
         // match our owner entity" — `pInfo->pLightingOrigin = &GetOwnerEntity()->WorldSpaceCenter()`
         // (`CEconEntity::OnInternalDrawModel`, econ_entity.cpp:1949-1962). The owner's centre is his collision box's middle
-        // at his abs origin (a player's hull, `PlayerHull`), so no bone of the item or the owner is read.
-        if (prop is { ItemDefinitionIndex: not null, OwnedBy: { } owner } && ParentOf(owner) is { } holder)
+        // at his abs origin (a player's hull, `PlayerHull`), so no bone of the item or the owner is read. A hat that fell off is still the
+        // player's (`SetOwnerEntity( this )`, c_tf_player.cpp:7596), wherever he now is (B1008).
+        if (prop.OwnedBy is { } owner && (prop.ItemDefinitionIndex is not null || prop.ClassName == RagdollProps.WearableGibClassName) &&
+            ParentOf(owner) is { } holder)
         {
             Vector3 centre = WorldSpaceCenter.Of(Absolute(holder, AnimatingEntity.MaximumFollowDepth), holder.Collision);
 

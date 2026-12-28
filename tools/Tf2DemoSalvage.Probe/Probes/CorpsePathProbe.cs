@@ -6,6 +6,7 @@ using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.Scene;
@@ -40,15 +41,42 @@ public sealed class CorpsePathProbe : IProbe
         int died = int.Parse(arguments[1], CultureInfo.InvariantCulture);
         int ticks = arguments.Count > 2 ? int.Parse(arguments[2], CultureInfo.InvariantCulture) : 300;
         int every = arguments.Count > 3 ? int.Parse(arguments[3], CultureInfo.InvariantCulture) : 10;
-        if (OwnShotsRig.Open(File.ReadAllBytes(demo), output) is not { } rig)
+        byte[] file = File.ReadAllBytes(demo);
+        if (OwnShotsRig.Open(file, output) is not { } rig)
         {
             return;
         }
 
+        // The rig's host has no player's view of its own: this is what one would answer it with (`DemoHost.Viewpoint`).
+        DemoPreRead read = DemoPreRead.Read(file);
+        DemoPlayer view = new(read, read.Interpolation(ProbeInstall.Interp()));
         SortedSet<int> deaths = [];
         Dictionary<int, bool> limp = [];
+        Dictionary<int, Queue<(int Tick, (float, float, float) At)>> walked = [];
         foreach ((DemoHost host, HostFrame _) in rig.Frames().TakeWhile(at => at.Host.PlaybackTick <= died + ticks))
         {
+            if (host.PlaybackTick < died && host.PlaybackTick >= died - 12)
+            {
+                output.WriteLine($"  {host.PlaybackTick - died}: before{Eye(view.InterpolateViewpoint(host.DrawnTick))}");
+            }
+
+            // The dead man himself, whose own movement the corpse starts with (B1093): where he was drawn on each of the ticks before.
+            foreach (ClientEntity player in host.Entities?.All.Where(static one => one.IsPlayer) ?? [])
+            {
+                walked.TryAdd(player.Index, new());
+                walked[player.Index].Enqueue((host.PlaybackTick, player.AbsOrigin));
+                if (walked[player.Index].Count > 14)
+                {
+                    walked[player.Index].Dequeue();
+                }
+            }
+
+            foreach (SceneRagdoll dead in host.Corpses.All.Where(dead => dead.FirstTick == died && host.PlaybackTick == died && dead.PlayerIndex is not null))
+            {
+                output.WriteLine($"  player {dead.PlayerIndex} moved {dead.Motion}, sent {dead.Velocity}, pushed {dead.Force} at bone {dead.ForceBone}, {ProbeInstall.Interp()}");
+                output.WriteLine($"  he was at {string.Join("  ", walked[dead.PlayerIndex!.Value].Select(static step => $"{step.Item1}: {step.Item2}"))}");
+            }
+
             deaths.UnionWith(rig.Physics.Corpses.Bodies.Values.Where(static body => body.Corpse >= 0).Select(static body => body.Died));
 
             foreach (CorpseBody body in rig.Physics.Corpses.Bodies.Values.Where(body => body.Died == died))
@@ -60,7 +88,7 @@ public sealed class CorpsePathProbe : IProbe
                 }
 
                 limp[body.Entity] = now;
-                output.WriteLine($"  +{host.PlaybackTick - died}: {body.Entity} {(body.Ragdoll is { } ragdoll ? Where(ragdoll) : "animated")}");
+                output.WriteLine($"  +{host.PlaybackTick - died}: {body.Entity} {(body.Ragdoll is { } ragdoll ? Where(ragdoll) : "animated")}{Eye(view.InterpolateViewpoint(host.DrawnTick))}");
             }
         }
 
@@ -69,6 +97,11 @@ public sealed class CorpsePathProbe : IProbe
             output.WriteLine($"No corpse died at tick {died}; those before {died + ticks}: {string.Join(' ', deaths)}");
         }
     }
+
+    /// <summary>The recorder's eye, for whoever wants to find the body in a picture.</summary>
+    private static string Eye(RecordedView? view) => view is not { } eye ? string.Empty : string.Create(
+        CultureInfo.InvariantCulture,
+        $", eye ({eye.Origin.X:0.0} {eye.Origin.Y:0.0} {eye.Origin.Z:0.0}) looking {eye.Angles.Pitch:0.00} {eye.Angles.Yaw:0.00}");
 
     private static string Where(IvpRagdoll ragdoll)
     {

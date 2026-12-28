@@ -26873,6 +26873,8 @@ reading is that this bought room rather than fixed the drift. **The drift itself
 
 ### B336 PART DONE 2026-09-05: TF2's two most-run material proxies were not evaluated, and the corpus cannot show either of them
 
+**Corrected by B1092 (2026-12-27)**: whose they are was the wrong way round, the burn's clock was wrong in every real demo, and a demo that shows it was found.
+
 **`vmt-proxy`, written for this, put the ranking beyond argument.** Of the 30,684 materials TF2
 ships, 8,304 run at least one proxy, and the top of the list is not what this project implements:
 
@@ -29213,7 +29215,7 @@ RecvPropInt( RECVINFO( m_nForceBone ) ),
 - **`m_vecRagdollVelocity`** is the player's OWN motion, slammed on whole with
   `SetAbsVelocity( m_vecRagdollVelocity )` in both branches of `CreateTFRagdoll`. Not the same thing
   as `RagdollApplyAnimationAsVelocity`, which gives each LIMB its own velocity from two poses 0.05 s
-  apart.
+  apart. **And that one is all the ragdoll ever gets** (B1093): the entity's own velocity reaches no body.
 - **`m_nForceBone`** is an ELEMENT index by the time the solver reads it — `ragdoll.list[forceBone]`
   under `if ( forceBone >= 0 && forceBone < ragdoll.listCount )`. **Negative is a real value meaning
   "no bone"**, and the centre-of-mass push is simply skipped; the `Assert` above that guard is
@@ -51475,6 +51477,38 @@ no demo says when a spark came; the times are the engine's ranges. *Seen* beside
 arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
 recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
+## B1094 — one corpse still rises where TF2's does not (2026-12-27) — OPEN
+
+*Measured* after B1093, the same death (`tf2-2026-pub-pov-clean` tick 21417, struck in the air under the edge of an upper floor): ours leaves at some 180 a second upward and TF2's at 40, and a tick after its making ours is 17 units higher. TF2's goes sideways a little faster. So the upward part of the blow
+(14306 of 24000) does not reach it. *Not known* why. To look at first: something above that stops it at once (ours has 4 to 10 contacts in its first 8 ticks, with what is not looked at).
+*Left of B1093*: no limb has a motion of its own. TF2's two poses differ in the pose parameters and the overlay layers too, so a man who dies flinching or turning his aim throws his arms (`c_baseanimating.cpp:889-890`, `c_baseanimatingoverlay.cpp:107`), and the recorder's also by his cycle, set 0.05 seconds
+back (`c_baseplayer.cpp:2666-2686`); how much is not measured. And a corpse is put at `PhysGetSyncCreateTime()` (`physics.cpp:1038-1052`, `c_baseanimating.cpp:4784-4793`), up to a frame back along its player's way, so as to reach his place at `curtime`: ours starts there and is up to a frame ahead, some units and no more.
+
+## B1093 — a corpse was flung off with the killing blow counted twice (2026-12-27) — FIXED (branch `fix/b1093-corpse-speed`)
+
+Every whole corpse but one that plays a death animation, wherever the kill had thrown its player. Now it starts with his own movement (`ClientEntityList.MotionOfTheDead`): his place at `curtime` less his place 0.05 seconds before. *Seen* beside TF2's film, `b1008hat` tick 332, a BLU Soldier shot by a rocket on the flat: he folds up and lands
+where TF2's does, picture for picture through the first second, where he had flown down the hall. A dormant player's corpse starts at rest, as in TF2. The fixtures that slid a corpse along by `m_vecRagdollVelocity` now have a man who runs. Tests: `Frame_ACorpse_StartsAsItsPlayerMoved`, `MotionOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisVelocityAndNone`. How it was found:
+
+*Seen* once, beside TF2's film for B1092: `tf2-2026-pub-pov-clean` tick 21417, a RED Soldier backstabbed in the air. His body is in TF2's picture for some 25 ticks and has left ours after 8, upward. *Measured* in ours: force (−17770, −7454, 14306), velocity
+(−162, 117, 204), force bone 0; the root bone moves 7 to 10 units a tick, about 480 a second up and as much along x. *Measured* in TF2's, by the pelvis's place in its pictures against the recorded view: sideways as ours (−506, −16 against −522, −7), and upward some 40 a second where ours has 471: it stays at 135 and falls to 112 in 19 ticks.
+*Read*: TF2 starts each limb with the speed the player's own bones had, from two poses 0.05 seconds apart (`GetRagdollInitBoneArrays`, `c_baseanimating.cpp:4775`, `C_TFRagdoll::CreateTFRagdoll`, `c_tf_player.cpp:879-915`); `m_vecRagdollVelocity` is for the local player and one who is dormant. Ours gives every body
+the networked velocity, which `IvpRagdollWorld` says of itself. So every corpse starts with other speeds than TF2's.
+
+## B1092 — a burning player's body did not glow, nor did a yellow one, and a corpse that died alight had no flames (2026-12-27) — FIXED (branch `fix/b1092-burning-body`)
+
+*Found* while reviewing B1008's hats. Four faults, each hiding the next:
+1. `CProxyBurnLevel` asks the entity drawn (`c_tf_player.cpp:1825-1894`): a player or a `C_TFRagdoll`, and no hat, weapon or view model. Ours asked the owner alone, so it was 0 on the body itself and the player's on what he wore. B336 had it that way round and
+   its test asserted it. `CProxyUrineLevel` does ask the owner too (`:1931-1938`), and was missing the body the same way. It now also takes a disguised spy's disguise team for everybody but his team and himself, SourceTV's watcher included (`:1946-1953`), which B336 had left.
+2. The burn was stamped by the demo's own ticks and read by the client's clock (`DemoHost.StampPlayer`, `CurTime`), so in every recording begun after its server started it was as old as the server and burnt out: *measured* with `conditions` on `tf2-2026-pub-pov-clean`,
+   53.2 to 61.8 seconds. So nothing glowed at all. It is stamped now where `OnAddBurning` runs, in the frame's own data changes (`cdll_client_int.cpp:2194`, `ConditionParticles.DataChanged`), by that frame's curtime; stamped by the packet's tick first, it could be 0.14 seconds old
+   before it began, which three reviews saw. The fixture's server and recording began together; it now has a server 53 seconds old and three ticks ahead of its client. The grenade launcher's chamber and the sprites' ramps are stamped and read by one clock, the demo's.
+3. A corpse that died alight glows from its own clock (`:928-930`).
+4. And it is made with `burningplayer_corpse`, one frozen with `xms_icicle_impact_dryice`, one shocked with `electrocuted_red` or `_blue` (`:735-740`, `:928-940`), all on the ragdoll's origin, which nothing here created. `BurstEffects.AddCorpseEffects`, beside the decapitation's blood.
+
+**Beside TF2's film** (*measured*, `-vulkan`, tick 21414 on, a RED Soldier alight and then dead): the body has the same bright overlay, fading in again on the corpse, and the flames he leaves hang in the same place. The corpse's own flames are small (radius 1.5) and were seen on ours close up; on
+TF2's they could not be told from his. *Not seen beside TF2*: jarate, ice, electrocution; no demo here has them. *Not carried*: `drg_fiery_death` and the dissolve (`m_bBecomeAsh`), the two sounds; `cl_burninggibs`; a player's jarate on the extra models an item of his carries.
+**Tests**: `BurnSceneWiringTests`, `BurnClockTests`, `Fill_ACorpse_HasBurnedSinceItsDeathIfItDiedAlight`, `StepOver_ACorpseThatDiedAlightAndShocked_BurnsWhereItsBodyIs`, `MadeWith_ByItsFlagsAndTeam_IsTheEnginesList`.
+
 ## B1091 — a Caber that has gone off, a broken bottle and a bitten Sandvich were whole in the player's own hands (2026-12-27) — FIXED (branch `fix/b1091-caber-in-hand`)
 
 *Seen* beside TF2, `demostf-pass_sanctum_a2a-1491285` from tick 8703 in entity 7's eyes: TF2's Caber is the burst one, ours the whole one, while the same Caber seen from outside was right (B957).
@@ -52400,11 +52434,63 @@ Found by a reviewer of B1004. How often a recording has one was not counted.
 (`:15713`), so such a corpse has the disguise's hats to an enemy and none to the spy, his team or a SourceTV viewer. `ClientReads.WornAtDeath` paired the gear with
 the flag and had no such return. Found while fixing B1002 and first filed as a real death's, which never sets the flag. Not counted.
 
-## B1008 — a hat that falls off a dying player is not drawn at all (2026-12-24) — OPEN
+## B1008 — a hat that falls off a dying player is not drawn at all (2026-12-24) — FIXED (branch `fix/b1008-hats-fall`)
 
 *Read*: an item whose `drop_type` is `drop` is left off the corpse and thrown as a gib of its own (`C_TFPlayer::CreatePlayerGibs`, `DropWearable`,
 `c_tf_player.cpp:7510-7630`): a physics body at the wearable's root bone, with the item, the player's own skin and team, faded out over a second after
-15. A gibbed body throws them too, and a disguise's hats go with a corpse that says it was disguised (`:1264`, `:7528-7532`). Ours leaves it off the corpse (B324) and draws nothing in its place. 463 of 11,497 item definitions declare it. Found while fixing B1004.
+15. A gibbed body throws them too, and a disguise's hats go with a corpse that says it was disguised (`:1264`, `:7528-7532`). Ours leaves it off the corpse (B324) and draws nothing in its place. Found while fixing B1004.
+
+**What TF2 does** (2026-12-27, all *read* in `source-sdk-2013` unless marked; `c_tf_player.cpp` where no file is named).
+
+- *When*: `C_TFRagdoll::OnDataChanged( DATA_UPDATE_CREATED )` calls `CreateWearableGibs( m_bWasDisguised )` last, after `CreateTFGibs` or `CreateTFRagdoll` and the decapitated head (`:1236-1264`), for every
+  corpse it builds. The test for an earlier death's pieces (`m_hFirstGib == NULL || m_bFeignDeath`) is not asked (`:1140-1151`). `CreatePlayerGibs` throws nothing for a player whose model has no pieces (`:7424-7426`).
+- *Which*: `GetWearable( i )` from the first up; a `C_TFWearable` whose model is loaded, whose `drop_type` is `drop` and no other, and whose disguise flag is the corpse's (`:7510-7535`). Neither `EF_NODRAW` nor a
+  viewmodel wearable is asked, unlike the ones that stay on (`:10181-10197`). `drop_type` is the item's own string, blank and `none` alike staying on (`econ_item_schema.cpp:69-75`, `:3173`). *Measured* in the installed
+  `items_game.txt` of 2026-12-23: the key is there 461 times with `drop`, prefabs included, `weapon_targe` among them, so a Chargin' Targe falls too.
+- *Where*: the wearable's root bone, which for a merged one is the wearer's bone that its first shared bone pairs with (`:7544-7549`, `bone_merge_cache.cpp:261-273`), else its own origin. Its angles are the wearable's
+  `GetAbsAngles()`: the wearer's render angles under `EF_BONEMERGE_FASTCULL`, which the server gives every wearable (`econ_wearable.cpp:116`, `c_baseanimating.cpp:5989-5993`); the client takes that away from one with an attached
+  effect (`econ_entity.cpp:1739`), whose angles are then the aligned bone's.
+- *Not made*: outside the world's coordinates, or where its model's render box stands in something solid, `MASK_SOLID` past players (`:7557-7575`); or with no physics object (`:7610-7615`).
+- *How it is thrown*: `m_vecForce + m_vecRagdollVelocity`, normalized, 1 added to z, normalized, 500, capped at 400 (`:7429-7441`): so always 400. The direction then takes −1..1 on x and y and 0..1 on z, and the whole up to 2.5 % either way
+  (`:7577-7585`, `:7617-7620`). The spin is 0..120 on x and on y and 0 on z, one draw for all of one corpse's hats and not the one its pieces had, since `CreatePlayerGibs` runs a second time. `CreateTFRagdoll` has by then set the force to 0 for a
+  corpse that plays a death animation (`:848`) and taken it a hundredfold for a kart's (`:874-876`), and a player with the Bombinomicon has had it doubled, z sixfold (`:1092-1095`).
+- *Random numbers*: all are `RandomFloat`, the client's one unseeded stream, so TF2's own are not to be had from a demo; ours are keyed to the corpse, as its pieces' are (D136).
+- *What it looks like*: a `C_EconWearableGib` with the item, so its paint for its team (`:7597-7599`, `econ_wearable.cpp:476-548`). `m_nSkin` is the PLAYER's networked one, team less two (`:7607`, `tf_player.cpp:13299-13309`), and not the item's
+  `GetSkin()`. No body group is set, the per-class one neither. No update from the server ever reaches it, so it has no forced material and no extra models (as in B1004), and no unusual effect: `m_bHasParticleSystems` is set by
+  `InitializeAttributes` alone, from `OnDataChanged`, and nothing calls its `UpdateParticleSystems` (`econ_entity.cpp:237-246`, `:1020-1027`). Gold and ice repaint what follows the corpse, which a thrown one does not (`:982-993`). It is lit at its owner's middle (`econ_entity.cpp:1949-1962`): the player's, wherever he then is.
+- *How long*: `StartFadeOut( 15 )`, whatever `cl_ragdoll_fade_time` says, then a second of `kRenderTransTexture`, `alpha * 256` (`:7608`, `econ_wearable.cpp:714-740`). It does not go with the corpse, nor when the player respawns: it is not in `m_hSpawnedGibs`.
+- *What it counts against*: nothing. `cl_phys_props_max` is `C_PhysPropClientside::CreateNew`'s and `props_break_max_pieces` `CreateGibsFromList`'s. It is `COLLISION_GROUP_DEBRIS` (`econ_wearable.cpp:650`), and shots and blasts push it as they push a piece, 4000 and 500, with no mark (`:745-783`).
+- *Cvars*: `tf_playersgib_force`, `tf_playersgib_forceup` and `tf_playergib_maxspeed` are hidden in a released game (`:184-186`); `tf_playergib` is the server's, whether a body is blown up (`tf_player.cpp:188`, `:10917`). Low violence stops the head alone (`:7456-7461`).
+- *Decapitation*: hats that fall, fall as from anyone. Those that stay on are the ones it drops from head and misc slots without a trace (`:10208-10214`), which the viewer does.
+- *`DropPartyHat`* returns at once (`:7629-7632`): no party hat is ever thrown.
+
+**What the viewer did**: `RagdollProps.Skipped` leaves such an item off the corpse, and nothing made it. On the screen a hat was gone the moment its wearer died.
+
+**Design**: a thrown hat is one more body of `ClientCorpses`, in the client's one environment (D305), so it is copied with a snapshot and falls the same after a jump. `SceneRagdoll.Gear` holds what the corpse's flag pairs with and `PlayerSkin` the skin;
+`CorpseBodies.Thrown` chooses, poses the dead man with each on and places it; `ClientCorpses.Fill` draws each where its body is.
+
+**Not in it**: the angles of one with an attached effect; the Bombinomicon's force; a player out of the recorder's sight, whose hats TF2 throws from where he was last drawn and ours from the corpse's origin; an item only Pyrovision shows (`ShouldHideForVisionFilterFlags`), which ours draws for everyone; one hung on nothing its wearer
+has, which starts at a standing man's middle even if he crouched.
+
+**Measured** with the probe `fallen-hats` on real matches (2026-12-27), worn items that should fall against those that did:
+
+| demo | corpses | should | did | refused, all in the map |
+|---|---|---|---|---|
+| `tf2-2026-pub-pov-clean` | 104 | 48 | 44 | 4 |
+| `demostf-cp_process_f12-2026-08-08-2207` to tick 26000 | | 44 | 42 | 2 |
+| `demostf-pl_upward_f12-1491354` | | 80 | 79 | 1 |
+| `demostf-koth_harvest_event-1491260` to tick 25000 | | 15 | 15 | 0 |
+| `demostf-ctf_tinybine-1491056` | | 80 | 61 | 13, and 6 of `dec23_impact_impaler.mdl`, which has no `.phy` |
+
+None went farther than 402 units in its first second. Whether TF2 refuses the same ones was not looked at.
+
+**Beside TF2's film** (*measured*; both sides played through, at 66.67 pictures a second): a death in a hat, and `tf2-2026-pub-pov-clean` tick 8752, a RED Pyro blown up 220 units before the recorder. The hat starts at the same place in the same color and tumbles off among the pieces, in another
+direction, as it must. The first began to fade 1,013 pictures after the death in TF2 and 1,024 in ours, looked at in every tenth, and was gone at about 1,088 and 1,092. A first reading said 1.7 seconds late: two of our films lay in one folder and were counted as one.
+
+**Found by the reviews** and fixed with a test each: a fallen hat was hidden while its owner, alive again, was disguised or a ghost; a shot at one left a mark; one turned to gold drew for a death animation and one to ice did not always play it, by
+which the throw is chosen too (`RagdollDeath.SequenceFor`; `c_tf_player.cpp:813`, `:829`). A hat refused in a wall also left its number, and with it the pose of the man before, to the next (*read*, never seen).
+
+**Tests**: `FallenHatsConformanceTests`; a jump back to a hat in the air has it where playing had it. *Not tested*: `FlameTraces.InSolid` against the map's own brushes (four real refusals are) and a static prop. *Not looked at*: a hat modeled at a man's feet, which TF2's source starts that much too high and so does ours.
 
 ## B1004 — a corpse's hats lose their paint and class shape (2026-12-24) — FIXED (branch `fix/b1004-corpse-gear`)
 

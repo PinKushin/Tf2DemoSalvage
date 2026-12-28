@@ -228,6 +228,42 @@ public sealed partial class ClientEntityList
         return player.PlayerPose();
     }
 
+    /// <summary>
+    /// How the dead man moved, which every limb of his corpse starts with (B1093): `GetRagdollInitBoneArrays` poses him at
+    /// `curtime` and 0.05 seconds before (`c_baseanimating.cpp:4775-4782`, `c_tf_player.cpp:891`), and
+    /// `RagdollApplyAnimationAsVelocity` gives each body the difference.
+    /// </summary>
+    /// <param name="index">The player; null for none found.</param>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <returns>Units a second; none for nobody, or one who is dormant, whose corpse poses itself twice where it lies.</returns>
+    /// <remarks>
+    /// **His place is most of what differs between the two poses**: `ForceSetupBonesAtTime` interpolates him again, while his cycle, his
+    /// fading sequences and his render angles are the same in both. `m_vecRagdollVelocity`, which can have the killing blow in it, moves no
+    /// whole corpse. The local player's is his velocity (`C_BasePlayer::ForceSetupBonesAtTimeFakeInterpolation`, `c_baseplayer.cpp:2666-2686`).
+    /// *Not carried*, so no limb has a motion of its own: the pose parameters and the overlay layers, which are interpolated too
+    /// (`c_baseanimating.cpp:889-890`, `c_baseanimatingoverlay.cpp:107`); the local player's cycle, which is set back; foot IK and autoplay sequences,
+    /// which take the time. Nor a move parent's turn, which no player of TF2's is seen to have.
+    /// </remarks>
+    internal (float X, float Y, float Z) MotionOfTheDead(int? index, ClientFrameClock clock)
+    {
+        const float BoneDt = 0.05f;
+        if (Get(index ?? ClientEntity.NoParent) is not { IsDormant: false } player)
+        {
+            return default;
+        }
+
+        if (player.Index == LocalPlayer)
+        {
+            return (player.Velocity[0], player.Velocity[1], player.Velocity[2]);
+        }
+
+        Span<float> now = stackalloc float[3];
+        Span<float> before = stackalloc float[3];
+        player.OriginWatcher.Interpolate(clock.CurTime, clock.Interpolation, now, default, default, extrapolation: null);
+        player.OriginWatcher.Interpolate(clock.CurTime - BoneDt, clock.Interpolation, before, default, default, extrapolation: null);
+        return ((now[0] - before[0]) / BoneDt, (now[1] - before[1]) / BoneDt, (now[2] - before[2]) / BoneDt);
+    }
+
     /// <summary>The player an item is on: a weapon's owner, or who a wearable is attached to.</summary>
     private ClientEntity? BodyOwnerOf(ClientEntity item)
     {
