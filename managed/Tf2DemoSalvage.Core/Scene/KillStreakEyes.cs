@@ -10,7 +10,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <code>
 /// ClientThink:  streak or the weapon's slot changed → Update( streak, flash: it grew );  else dead → Update( 0 )
 ///               else CUSTOM_COLOR_CP1 = one of the two colors, by a static bool every player's think turns over
-/// OnAddStealthed, OnRemoveStealthed → Update( streak )        ClientPlayerRespawn → Update( 0 )
+/// OnAddStealthed, OnRemoveStealthed, the taunt camera out and back → Update( streak )        ClientPlayerRespawn → Update( 0 )
 /// Update:  stop both eyes;  no weapon → done;  disguised → his target's streak, or 0
 ///          no killstreak_effect or no killstreak_idleeffect → done
 ///          flash → killstreak_t0_lvl1_flash at both eyes, let go of
@@ -19,9 +19,9 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// A Demoman has the right eye alone: his left is the Eyelander's (<see cref="ConditionParticles"/>).
 ///
 /// **`IsFirstPersonView` is where the view is now** and not where it was at the update: the effect is made whoever watches and
-/// a view from his eyes leaves it out, as an animation's is. The recorder's taunt camera asks the update again for that alone.
-/// *Not built*: a Soldier's or Demoman's secondary wearable as the streak's weapon (`:10457-10473`), whose equipped slot is the
-/// watcher's own inventory's to say.
+/// a view from his eyes leaves it out, as an animation's is.
+/// *Not built*: a Soldier's or Demoman's secondary wearable asked by itself (`:10457-10473`), whose equipped slot is the watcher's own
+/// inventory's to say. What he wears is asked all the same: it provides to him, and so to the weapon's own hook (`attribute_manager.cpp:456-491`).
 /// </remarks>
 public sealed class KillStreakEyes
 {
@@ -126,6 +126,19 @@ public sealed class KillStreakEyes
         {
             Color = list.EyeColorsTurn ? _colors.One : _colors.Two;
             list.EyeColorsTurn = !list.EyeColorsTurn;
+        }
+    }
+
+    /// <summary>
+    /// The recorder's taunt camera going out (`TurnOnTauntCam`, `c_tf_player.cpp:5576`) or coming back (`TurnOffTauntCam_Finish`, `:5642`): the
+    /// eyes' effects begin anew, with no flash.
+    /// </summary>
+    /// <param name="player">The recorder.</param>
+    internal void CameraSwitched(ClientEntity player)
+    {
+        if (player.List is { } list)
+        {
+            Update(list, player, player.KillStreak, flash: false);
         }
     }
 

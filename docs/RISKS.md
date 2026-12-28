@@ -48180,7 +48180,7 @@ seen in play; any other effect on a cloaking player may show it longer.
 `curtime`, at 557. So whatever shows a phase of the absolute time through `Seconds` runs at another phase than TF2's. `MomentScene` hands it to the model set's `Instances`, the dynamic lights and the view model's bob; which of them take only
 differences of it, and so are right, was not read. Not a matter of speed, only of where in its round each one is.
 
-## B1056 — no player's eyes glow with his kill streak (2026-12-26) — FIXED (branch `fix/b1014-worn-effects`), but for a seek's color and a secondary wearable, below
+## B1056 — no player's eyes glow with his kill streak (2026-12-26) — FIXED (branch `fix/b1014-worn-effects`), but for a seek's color, below, and a cloak's draw order (B1101)
 
 *Read*: `C_TFPlayer::UpdateKillStreakEffects` (`c_tf_player.cpp`) puts a particle system at `eyeglow_R` and `eyeglow_L` of a player whose weapon has `killstreak_effect` and `killstreak_idleeffect` once his streak reaches
 `tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
@@ -48202,8 +48202,10 @@ world did, in any version. Found in B1042's review, since the taunt camera calls
 **What the viewer does now**: `KillStreakEyes` (Core), one a player, stepped in `ClientEntityList.PerformThinkFunctions`, with the engine's old streak, old slot, two handles and two colors. The colors and the system's name are one rule with the
 HUD's `TfKillStreakEyes` (`KillStreakEyes.ColorsOf`, `ItemSchema.EyeGlow`). The effects go through `EffectDispatchFeed.Create` like the Eyelander's eye, and `BurstEffects.AddOwned` gives a held one its player's color each frame.
 
-**What still differs**: the first-person test is where the view is now, not where it was at the last update, as every effect of a player's is here. The secondary wearable is not asked: its equipped slot comes from the watcher's own inventory
-(`GetEquippedPositionForClass`, `shared/econ/econ_item_view.h:321`, *read*: no slot without the item's inventory data, which no demo carries). A seek replays an eye's last seconds in one color. Which player's think turns the bool first is by our list, not the engine's (*inferred* to be alike).
+**What still differs**: the first-person test is where the view is now, not where it was at the last update, as every effect of a player's is here. A Soldier's or Demoman's secondary wearable is not asked by itself (`:10457-10473`): its equipped slot comes from the watcher's own inventory
+(`GetEquippedPositionForClass`, `shared/econ/econ_item_view.h:321`, *read*: no slot without the item's inventory data, which no demo carries). Its kit counts all the same, by another way (*read*): what he wears provides to him
+(`CEconEntity::ReapplyProvision`, `econ_entity.cpp:285-308`), and the hook on a weapon walks its item, its owner's list and his providers, leaving out only his other weapons (`attribute_manager.cpp:456-491`). `ClientEntityList.WeaponHook`, which every
+client class here asks, walked the first two alone; it walks all three now. An eye his model has no attachment for has no effect: `LookupAttachment` answers 0 for a name it has not, and 0 is the client's `INVALID_PARTICLE_ATTACHMENT` (`particle_property.h:24-28`; -1 is the server's). A seek replays an eye's last seconds in one color. Which player's think turns the bool first is by our list, not the engine's (*inferred* to be alike).
 The robots' eyes are B1102.
 
 **Checked** (2026-12-28): a listen server's recording made for it, a BLU Medic and then an Engineer with `killstreak effect` 2002 and `killstreak idleeffect` 1 at 4, 5 and 10 kills, filmed in TF2 and here from the recorder's eyes. *Measured* on the
@@ -52499,7 +52501,8 @@ Found by a reviewer of B1004. How often a recording has one was not counted.
 question TF2 asks. A hat worn, held or on a corpse all ask through `WeaponModels.PaintFor`. The seven tables were compared with the SDK's number by number, all 1,792 equal.
 
 **What still differs**: the HUD's item pictures (`TfItemModelPanel`, `TfEmbeddedItemModelPanel`, `TfPlayerModelPanel`) show the paint and not the spell. The player's picture takes its paint once, as its model loads, so a spell there needs
-asking each frame. `CTFWeaponBase::GetParticleColor` takes a paint too, but a spell's color has its alpha byte set and so is negative there and refused (`tf_weaponbase.cpp:6604`): nothing to do.
+asking each frame. `CTFWeaponBase::GetParticleColor` takes a paint too, and would take a spell's color (`tf_weaponbase.cpp:6592-6621`: any above 0, and `Color( r, g, b )` leaves its alpha byte 0, `Color.h:27-30`), but no gun has
+one: the five spells go only on what can be painted (`auto__cap_paintable`), as a paint does, and of the 2,679 items that can be none is a weapon (*measured* in `items_game.txt` of 2026-12-23). Nothing to do. (First written as refused for its alpha, which was wrong.)
 
 **Checked** (2026-12-28) beside TF2, on a listen server's recording with a hat given spell 3 and a paint on a BLU player, `m_nMapHolidayType` set to Halloween: the hat has the spell's color in both. *Measured* by fitting 560 frames of the brim to
 the SDK's table: TF2 at place 556 of the 776-frame round, here 343 as first written, on the demo's own time, and 557 on the server's (`Build_ASpelledItem_HasTheServerClocksColor`; B1103 for the other readers of that time).

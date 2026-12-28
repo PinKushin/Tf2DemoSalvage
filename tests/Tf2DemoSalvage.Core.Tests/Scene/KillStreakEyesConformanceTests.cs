@@ -23,6 +23,11 @@ public sealed class KillStreakEyesConformanceTests
     private const int RightEye = 8;
     private const int LeftEye = 9;
     private const string Flash = "killstreak_t0_lvl1_flash";
+    private const int Worn = 200;
+    private const int OtherGun = 300;
+
+    /// <summary>`INVALID_NETWORKED_EHANDLE_VALUE`, 21 bits of ones.</summary>
+    private const int NoHandle = 0x1FFFFF;
 
     /// <summary>`:10515`: "only render eye glows if they have enough kills", and every kill flashes in both eyes (`:10487-10512`).</summary>
     [Test]
@@ -125,6 +130,150 @@ public sealed class KillStreakEyesConformanceTests
         client.Glowing.ShouldBeEmpty();
     }
 
+    /// <summary>Another loadout slot asks again, without a flash (`tf_player_shared.cpp:6524-6529`: `m_iOldKillStreak &lt; nKillStreak`).</summary>
+    [Test]
+    public void Think_AWeaponOfAnotherSlot_GlowsAnewWithoutAFlash()
+    {
+        Client client = new();
+
+        client.Frame(100, streak: 5);
+        client.Hold(FixedFacts.SecondaryItem);
+        client.Frame(110, streak: 5);
+
+        client.Glowing.ShouldBe(["glow 2002", "glow 2002"], "the first two stopped");
+        client.Made.Count(static made => made.EyeGlow).ShouldBe(4);
+        client.Made.Count(static made => made.System == Flash).ShouldBe(2, "the first streak's alone");
+    }
+
+    /// <summary>A streak that falls asks again too, for what it is now, and flashes at nothing.</summary>
+    [TestCase(7, "glow 2002")]
+    [TestCase(0, null)]
+    public void Think_AStreakThatFalls_GlowsForWhatIsLeft(int left, string? glow)
+    {
+        Client client = new();
+
+        client.Frame(100, streak: 10);
+        client.Frame(110, streak: left);
+
+        client.Glowing.ShouldBe(glow is null ? [] : [glow, glow]);
+        client.Made.Count(static made => made.System == Flash).ShouldBe(2);
+    }
+
+    /// <summary>With no weapon in hand the eyes are stopped and nothing more is asked (`:10430-10432`).</summary>
+    [Test]
+    public void Think_NoActiveWeapon_EndsTheGlow()
+    {
+        Client client = new();
+
+        client.Frame(100, streak: 5);
+        client.Frame(110, streak: 6, weapon: NoHandle);
+
+        client.Glowing.ShouldBeEmpty();
+        client.Made.Count.ShouldBe(4, "the first streak's two flashes and two glows");
+    }
+
+    /// <summary>
+    /// On the client `INVALID_PARTICLE_ATTACHMENT` is 0 (`particle_property.h:24-28`), which is what `LookupAttachment` answers for a name the model
+    /// has not (`c_baseanimating.cpp:5081-5090`): no effect at that eye. The first attachment is 1.
+    /// </summary>
+    [TestCase(1, 2)]
+    [TestCase(0, 1)]
+    public void Think_AModelsRightEye_IsMadeFromItsFirstAttachmentOn(int right, int eyes)
+    {
+        Client client = new(rightEye: right);
+
+        client.Frame(100, streak: 5);
+
+        client.Glowing.Count.ShouldBe(eyes);
+        client.Running.Count(one => one.Attachment == right).ShouldBe(right == 0 ? 0 : 2, "a flash and a glow, or neither");
+    }
+
+    /// <summary>
+    /// The hook on a weapon walks its item, then its owner's list and his providers, but no other weapon (`attribute_manager.cpp:456-491`), and what
+    /// he wears provides to him (`CEconEntity::ReapplyProvision`, `econ_entity.cpp:285-308`): so a worn item's kit lights his eyes.
+    /// </summary>
+    [TestCase(Worn, true)]
+    [TestCase(OtherGun, false)]
+    public void Think_AnAttributeOfAnotherItemOfHis_CountsWhenItIsWorn(int provider, bool glows)
+    {
+        Client client = new(effect: 0f, sheen: 0f);
+
+        client.Frame(100, streak: 1);
+        client.Carry(provider, isWeapon: provider == OtherGun);
+        client.Frame(110, streak: 5);
+
+        client.Glowing.Count.ShouldBe(glows ? 2 : 0);
+    }
+
+    /// <summary>
+    /// The recorder's camera going out behind him and coming back asks each time (`c_tf_player.cpp:5576`, `:5642`), so what was hidden in his own
+    /// eyes begins anew before them; without a flash. With `tf_taunt_first_person` it never goes out.
+    /// </summary>
+    [TestCase(false, 2)]
+    [TestCase(true, 0)]
+    public void HandleTaunting_TheCameraOutAndBack_AsksEachTime(bool staysIn, int more)
+    {
+        Client client = new();
+        client.Frame(100, streak: 5);
+        ClientEntity player = client.List.Get(Player).ShouldNotBeNull();
+        TauntCamera camera = new();
+        TauntCameraInput input = new(
+            Alive: true, default, ControlStunned: false, Loser: false, ReadyToHighFive: false, ForceTauntCam: 0, default, (0f, 0f), 1f, 1f)
+        {
+            ConVars = name => name == "tf_taunt_first_person" && staysIn ? "1" : null,
+        };
+        camera.Follow(player, input);
+
+        camera.HandleTaunting(input with { Conditions = new PlayerConditions(1 << 7, 0, 0, 0, 0) });
+        client.Made.Count(static made => made.EyeGlow).ShouldBe(2 + more, "TF_COND_TAUNTING");
+        client.Glowing.Count.ShouldBe(2);
+
+        camera.HandleTaunting(input);
+        for (int frame = 0; frame < 5; frame++)
+        {
+            camera.CalcView(input);
+        }
+
+        camera.IsThirdPerson.ShouldBeFalse("the control: it came back");
+        client.Made.Count(static made => made.EyeGlow).ShouldBe(2 + (staysIn ? 2 : 4));
+        client.Glowing.Count.ShouldBe(2);
+        client.Made.Count(static made => made.System == Flash).ShouldBe(2, "the kill's alone");
+    }
+
+    /// <summary>A checkpoint in the middle of a glow plays on as the original does (D270): the same colors, and the same two stopped at the next kill.</summary>
+    [Test]
+    public void Copy_InTheMiddleOfAGlow_PlaysOnAlike()
+    {
+        Client client = new();
+        client.Frame(100, streak: 5);
+        client.List.PerformThinkFunctions(1f);
+
+        ClientEntityList copy = StateCopy.Of(client.List, new HashSet<object>());
+        List<string> original = After(client.List);
+
+        After(copy).ShouldBe(original);
+        original[^1].ShouldContain("glow 2002 high");
+
+        static List<string> After(ClientEntityList list)
+        {
+            List<string> seen = [];
+
+            for (int frame = 0; frame < 6; frame++)
+            {
+                if (frame == 3)
+                {
+                    list.Get(Player)!.KillStreak = 10;
+                }
+
+                list.PerformThinkFunctions(1f);
+                seen.Add($"{list.Get(Player)!.KillStreakEyes!.Color} {string.Join(',', list.Particles.Created.Select(static made => made.System))} " +
+                    string.Join(',', list.Particles.CreatedStops));
+            }
+
+            return seen;
+        }
+    }
+
     /// <summary>`:10434-10441`: a disguised spy's is the streak of whom he is disguised as, and nobody's is none.</summary>
     [TestCase(true, 2)]
     [TestCase(false, 0)]
@@ -180,23 +329,48 @@ public sealed class KillStreakEyesConformanceTests
         private readonly HashSet<int> _made = [];
 
         /// <summary>A client whose every weapon has the two attributes, with player models that have two eyes.</summary>
-        public Client(float effect = 2002f, float sheen = 2f)
+        /// <param name="effect">`killstreak_effect` of every weapon.</param>
+        /// <param name="sheen">`killstreak_idleeffect` of every weapon.</param>
+        /// <param name="rightEye">What `LookupAttachment( "eyeglow_R" )` answers.</param>
+        public Client(float effect = 2002f, float sheen = 2f, int rightEye = RightEye)
         {
             ModelFacts facts = new([false], StaticProp: false, SequenceLoops: null)
             {
-                LookupAttachment = static name => name switch { "eyeglow_R" => RightEye, "eyeglow_L" => LeftEye, _ => 0 },
+                LookupAttachment = name => name switch { "eyeglow_R" => rightEye, "eyeglow_L" => LeftEye, _ => 0 },
             };
             Dictionary<string, float> hooks = new() { ["killstreak_effect"] = effect, ["killstreak_idleeffect"] = sheen };
             List = new ClientEntityList(_ => true, _ => facts)
             {
                 ClassModel = static playerClass => $"class{playerClass}.mdl",
-                Install = () => new FixedFacts(new Dictionary<string, ModelFacts>()) { Hooks = hooks },
+                Install = () => new FixedFacts(new Dictionary<string, ModelFacts>()) { Hooks = hooks, Items = Kits },
             };
             _packets = new ClientEntityPackets(List, _ => false, animating: _ => true, player: state => state.EntityIndex != Weapon);
             Send(new DecodedEntity(Weapon, 1, 0, EntityUpdateType.Enter, []));
         }
 
+        /// <summary>A kit on a thing he wears and on a gun he does not hold.</summary>
+        private static readonly Dictionary<(int, string), float> Kits = new()
+        {
+            [(Worn, "killstreak_effect")] = 2002f,
+            [(Worn, "killstreak_idleeffect")] = 2f,
+            [(OtherGun, "killstreak_effect")] = 2002f,
+            [(OtherGun, "killstreak_idleeffect")] = 2f,
+        };
+
         public ClientEntityList List { get; }
+
+        /// <summary>Makes the weapon in hand this item.</summary>
+        public void Hold(int item) => List.Get(Weapon)!.Item = new SceneItem(Weapon, null, item, new EconAttributeWire([], [], false), IsWeapon: true);
+
+        /// <summary>Gives him another item, which provides to him.</summary>
+        public void Carry(int item, bool isWeapon)
+        {
+            const int Slot = 50;
+
+            List.Create(Slot).Item = new SceneItem(Slot, null, item, new EconAttributeWire([], [], false), isWeapon);
+            List.Get(Player)!.Providers = [Slot];
+            List.Get(Weapon)!.WeaponOwner = Player;
+        }
 
         public IReadOnlyList<SceneEffectDispatch> Made => List.Particles.Created;
 
@@ -211,7 +385,7 @@ public sealed class KillStreakEyesConformanceTests
 
         public void Frame(
             int tick, int streak, int playerClass = Heavy, int? condition = null, int lifeState = 0, int? disguisedAs = null, int entity = Player,
-            int spawn = 0)
+            int spawn = 0, int weapon = Weapon)
         {
             Send(new DecodedEntity(
                 entity,
@@ -222,7 +396,7 @@ public sealed class KillStreakEyesConformanceTests
                     Int(0, "DT_BaseEntity", "m_iTeamNum", playerClass == Spy ? Blue : Red),
                     Int(1, "DT_TFPlayerClassShared", "m_iClass", playerClass),
                     Int(2, "DT_TFPlayerShared", "m_nPlayerCond", condition is { } one ? 1 << one : 0),
-                    Int(3, "DT_BaseCombatCharacter", "m_hActiveWeapon", Weapon),
+                    Int(3, "DT_BaseCombatCharacter", "m_hActiveWeapon", weapon),
                     Int(4, "DT_BasePlayer", "m_lifeState", lifeState),
                     Int(5, "m_nStreaks", "000", streak),
                     Int(6, "DT_TFPlayerShared", "m_hDisguiseTarget", disguisedAs is { } worn ? worn | (Serial << 11) : NoHandle),
@@ -233,9 +407,6 @@ public sealed class KillStreakEyesConformanceTests
             List.ProcessOnDataChangedEvents(tick * 0.015f);
             List.PerformThinkFunctions(tick * 0.015f, tick: tick);
         }
-
-        /// <summary>`INVALID_NETWORKED_EHANDLE_VALUE`, 21 bits of ones.</summary>
-        private const int NoHandle = 0x1FFFFF;
 
         /// <summary>Every player's serial, the bits of a handle above its 11 of index.</summary>
         private const int Serial = 6;

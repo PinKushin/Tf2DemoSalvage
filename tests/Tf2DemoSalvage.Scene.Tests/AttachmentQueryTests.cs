@@ -517,6 +517,14 @@ public sealed class AttachmentQueryTests
         models.SetUpUnposed(Entity);
 
         models.HeadBone(Entity).ShouldNotBeNull().At.Z.ShouldBe(302f, 1e-3f);
+
+        // Moved, and out of every view again: its bones are the last set up, and asking leaves them so.
+        SceneProp[] moved = [Subject() with { Pose = Subject().Pose with { Z = 500f } }];
+        models.Instances(moved, [], seconds: 0.015d, frustum: ViewFrustum.Nothing);
+        models.SetUpUnposed(Entity);
+        models.HeadBone(Entity).ShouldNotBeNull().At.Z.ShouldBe(302f, 1e-3f, "posed already");
+        models.Instances(moved, [], seconds: 0.03d);
+        models.HeadBone(Entity).ShouldNotBeNull().At.Z.ShouldBe(502f, 1e-3f, "the control: a view that draws it sets them up");
     }
 
     /// <summary>

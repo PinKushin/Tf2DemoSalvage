@@ -979,13 +979,13 @@ public sealed class ItemSchema
 
         string? system = AttributeControlledParticleSystem(count >= MaxKills ? effect + HighGlow : effect)?.SystemName;
 
-        // `V_stristr` finds it without case, `V_StrSubst` replaces it with.
+        // `V_stristr` finds it whatever its case, and `V_StrSubst` replaces it so too (`strtools.h:794`, `bCaseSensitive=false`).
         return (team, system) switch
         {
             (TeamBlue, not null) when system.Contains(Red, StringComparison.OrdinalIgnoreCase) =>
-                FindAttributeControlledParticleSystem(system.Replace(Red, Blue, StringComparison.Ordinal))?.SystemName,
+                FindAttributeControlledParticleSystem(system.Replace(Red, Blue, StringComparison.OrdinalIgnoreCase))?.SystemName,
             (TeamRed, not null) when system.Contains(Blue, StringComparison.OrdinalIgnoreCase) =>
-                FindAttributeControlledParticleSystem(system.Replace(Blue, Red, StringComparison.Ordinal))?.SystemName,
+                FindAttributeControlledParticleSystem(system.Replace(Blue, Red, StringComparison.OrdinalIgnoreCase))?.SystemName,
             _ => system,
         };
     }

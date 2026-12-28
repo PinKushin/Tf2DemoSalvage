@@ -810,7 +810,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         return conditions.Has(RuneKing) || conditions.Has(KingBuffed) ? delay * 0.75f : delay;
     }
 
-    /// <summary>`CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install.</summary>
+    /// <summary>
+    /// `CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list, then what provides to him but his other weapons, his
+    /// worn items (`CAttributeManager::ApplyAttributeFloat`, `attribute_manager.cpp:456-491`; B1056); 0 without an install.
+    /// </summary>
     internal int WeaponAttribute(ClientEntity weapon, string attributeClass) =>
         (int)MathF.Round(WeaponHook(weapon, attributeClass, 0f), MidpointRounding.ToEven);
 
@@ -822,11 +825,21 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return value;
         }
 
-        AttributeSource[] sources =
+        ClientEntity? owner = weapon.WeaponOwner is { } held ? Get(held) : null;
+        List<AttributeSource> sources =
         [
             new(weapon.Item?.DefinitionIndex, weapon.Item?.Wire, null),
-            new(null, null, weapon.WeaponOwner is { } owner ? Get(owner)?.OwnAttributes : null),
+            new(null, null, owner?.OwnAttributes),
         ];
+
+        // "Don't allow weapons to provide to other weapons being carried by the same person".
+        foreach (int provider in owner?.Providers ?? [])
+        {
+            if (Get(provider)?.Item is { IsWeapon: false } worn)
+            {
+                sources.Add(new(worn.DefinitionIndex, worn.Wire, null));
+            }
+        }
 
         return install.AttributeHook(attributeClass, value, sources);
     }
@@ -1057,7 +1070,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // A player's `ClientThink` for his overhead icons, dormant or not (`c_tf_player.cpp:6109-6111`, B765).
             entity.Overhead?.Think(entity.OverheadInputs, tick);
 
-            // And for his kill streak's eyes, later in the same think (`:6074`, B1056).
+            // And for his kill streak's eyes (`:6074`, B1056): before the icons there, which neither reads of the other.
             if (entity.IsPlayer)
             {
                 entity.KillStreakEyes ??= new KillStreakEyes();
