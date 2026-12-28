@@ -51535,9 +51535,9 @@ And the whole chain was made again at every style or rocket's light; in a fight 
 
 **A map too bright for one texture.** *By arithmetic* over the 244 installed maps, `pl_redwood` packs to 23,801 at 2048 across (22,489 before the border), and Direct3D 11 makes none past 16,384; the next are `koth_toxic` 15,949 and `pl_embargo` 14,948. The page is made wider then. *Not tried*: the map itself, before or after.
 
-**Beside TF2 on Vulkan** (*measured*, three views; the numbers are in the measurement's file): the ground of the first view is 0.14 levels from TF2 with the filter and 1.54 without, a far wall 0.35 and 1.17, and nothing far off is worse with one mip than with the chain. A fight of
-15 seconds with rockets' lights costs the same frame, and packing the page the same 0.13 s, as in the build before the one mip. `DrawWorld_AFaceBesideABrighterOneWithTheFilterOn_IsEvenToItsEdge` and `DrawWorld_AnUnlitFaceWithTheFilterOn_IsAsBrightAsWithItOff` were seen red
-without the border and with one white texel.
+**Beside TF2 on Vulkan** (*measured*, three views; the numbers are in the measurement's file): the ground of the first view is 0.14 levels from TF2 with the filter and 1.54 without, a far wall 0.35 and 1.17, and with one mip every box is within 0.01 of the chain's or nearer. A fight of
+15 seconds with rockets cannot be told from the build before the one mip by its frames (the spread of one build's two runs is 8 percent), and packing `cp_process_f12`'s page takes the same 0.13 s. The memory of a widened page is not measured: by arithmetic `pl_redwood`'s is 195 MB a copy. `DrawWorld_AFaceBesideABrighterOneWithTheFilterOn_IsEvenToItsEdge` and `DrawWorld_AnUnlitFaceWithTheFilterOn_IsAsBrightAsWithItOff` were seen red
+without the border and with one white texel, and `DrawWorld_AFarFaceBesideABrighterOne_IsEvenToItsEdge` with the mips and the sampler that reads them back, both at once: either alone hides the other's loss.
 
 *Not the engine's*: only `LightmappedGeneric` and `WorldVertexTransition` have the filter (`BICUBIC_LIGHTMAP` is a combo of `lightmappedgeneric_ps2x.fxc` alone), and ours filters every lightmapped surface. *Counted* over the two archives with materials that TF2 mounts, the shipped ones it
 would leave alone: `LightmappedReflective`, two floor tiles of TF2's (`tile/floor_tile_001a_reflect`, `_006a_reflect`) and three panes of HL2's (`glass/reflectiveglass001` to `003`); `LightmappedTwoTexture` one, `ShatteredGlass` one and `DecalBaseTimesLightmapAlphaBlendSelfIllum` three, HL2's.

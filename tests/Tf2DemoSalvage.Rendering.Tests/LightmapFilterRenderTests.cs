@@ -63,7 +63,9 @@ public sealed class LightmapFilterRenderTests
 
         LightmapAtlas atlas = LightmapAtlas.Pack([new BspLightmap(2, 2, pixels)]);
 
-        (Drawn(atlas, atlas.Rectangles[0], bicubic: false, filtered).Distinct().Count() == 2).ShouldBe(two);
+        int colors = Drawn(atlas, atlas.Rectangles[0], bicubic: false, filtered).Distinct().Count();
+        colors.ShouldBeGreaterThanOrEqualTo(2, "the control: both luxels are in the picture");
+        (colors == 2).ShouldBe(two);
     }
 
     /// <summary>The red of the middle row of a wall that fills the picture and spans a lightmap's rectangle.</summary>
