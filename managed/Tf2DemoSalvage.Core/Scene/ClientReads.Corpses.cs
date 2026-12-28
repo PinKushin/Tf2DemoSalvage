@@ -376,6 +376,7 @@ internal static partial class ClientReads
         {
             Gear = paired,
             PlayerSkin = playerSkin,
+            Electrocuted = corpse.RagdollElectrocuted(),
         };
     }
 

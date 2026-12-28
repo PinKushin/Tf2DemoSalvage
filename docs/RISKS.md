@@ -26873,6 +26873,8 @@ reading is that this bought room rather than fixed the drift. **The drift itself
 
 ### B336 PART DONE 2026-09-05: TF2's two most-run material proxies were not evaluated, and the corpus cannot show either of them
 
+**Corrected by B1092 (2026-12-27)**: whose they are was the wrong way round, the burn's clock was wrong in every real demo, and a demo that shows it was found.
+
 **`vmt-proxy`, written for this, put the ranking beyond argument.** Of the 30,684 materials TF2
 ships, 8,304 run at least one proxy, and the top of the list is not what this project implements:
 
@@ -51474,6 +51476,26 @@ Neither was looked for in a demo. `BrushWater.Now` is what each has to ask. *Rul
 no demo says when a spark came; the times are the engine's ranges. *Seen* beside TF2, 2026-12-27, in a recording made for it (`b1033sparks`, local): the Manmelter and the Phlogistinator give off the same few sparks, the Cow Mangler the same
 arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
 recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
+
+## B1093 — a corpse may fly off faster than TF2's (2026-12-27) — OPEN
+
+*Seen* once, beside TF2's film for B1092: `tf2-2026-pub-pov-clean` tick 21417, a RED Soldier backstabbed in the air. His body is in TF2's picture for some 25 ticks and has left ours after 8, upward. *Measured* in ours: force (−17770, −7454, 14306), velocity
+(−162, 117, 204), force bone 0; the root bone moves 7 to 10 units a tick, about 480 a second up and as much along x. *Not established*: where TF2's body is in the world, so whether it is slower or goes another way, and whether its bones start with other speeds.
+To find out: the body's place in TF2's pictures against the camera of each tick, then the push (`RagdollCreate`, `ragdoll_shared.cpp`) and the starting speeds from the player's last bones.
+
+## B1092 — a burning player's body did not glow, nor did a yellow one, and a corpse that died alight had no flames (2026-12-27) — FIXED (branch `fix/b1092-burning-body`)
+
+*Found* while reviewing B1008's hats. Four faults, each hiding the next:
+1. `CProxyBurnLevel` asks the entity drawn (`c_tf_player.cpp:1825-1894`): a player or a `C_TFRagdoll`, and no hat, weapon or view model. Ours asked the owner alone, so it was 0 on the body itself and the player's on what he wore. B336 had it that way round and
+   its test asserted it. `CProxyUrineLevel` does ask the owner too (`:1931-1938`), and was missing the body the same way. It now also takes a disguised spy's disguise team for the other side (`:1946-1953`), which B336 had left.
+2. The burn was stamped by the demo's own ticks and read by the server's (`DemoHost.StampPlayer`, `CurTime`), so in every recording begun after its server started it was as old as the server and burnt out: *measured* with `conditions` on `tf2-2026-pub-pov-clean`,
+   53.2 to 61.8 seconds, and −0.1 to 8.6 now. So nothing glowed at all. The fixture's server and recording began together; it now has a server 53 seconds old. The revolver's cylinder and the sprites' ramps are stamped and read by one clock, the demo's.
+3. A corpse that died alight glows from its own clock (`:928-930`).
+4. And it is made with `burningplayer_corpse`, one frozen with `xms_icicle_impact_dryice`, one shocked with `electrocuted_red` or `_blue` (`:735-740`, `:928-940`), all on the ragdoll's origin, which nothing here created. `BurstEffects.AddCorpseEffects`, beside the decapitation's blood.
+
+**Beside TF2's film** (*measured*, `-vulkan`, tick 21414 on, a RED Soldier alight and then dead): the body has the same bright overlay, fading in again on the corpse, and the flames he leaves hang in the same place. The corpse's own flames are small (radius 1.5) and were seen on ours close up; on
+TF2's they could not be told from his. *Not seen beside TF2*: jarate, ice, electrocution; no demo here has them. *Not carried*: `drg_fiery_death` and the dissolve (`m_bBecomeAsh`), the two sounds; one that plays a death animation has its effect at its middle and not at its feet.
+**Tests**: `BurnSceneWiringTests`, `BurnClockTests`, `Fill_ACorpse_HasBurnedSinceItsDeathIfItDiedAlight`, `StepOver_ACorpseThatDiedAlightAndShocked_BurnsWhereItsBodyIs`, `MadeWith_ByItsFlagsAndTeam_IsTheEnginesList`.
 
 ## B1091 — a Caber that has gone off, a broken bottle and a bitten Sandvich were whole in the player's own hands (2026-12-27) — FIXED (branch `fix/b1091-caber-in-hand`)
 

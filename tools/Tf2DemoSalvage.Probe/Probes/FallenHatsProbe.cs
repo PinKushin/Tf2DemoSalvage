@@ -96,17 +96,22 @@ public sealed class FallenHatsProbe : IProbe
     }
 
     /// <summary>How far off a corpse is and how far from the middle of the view, for whoever wants to film it; walls are not asked about.</summary>
-    private static string Seen(RecordedView? view, SceneRagdoll dead)
+    private static string Seen(RecordedView? view, SceneRagdoll dead) => InView(view, dead.X, dead.Y, dead.Z) is { } seen
+        ? string.Create(CultureInfo.InvariantCulture, $", {seen.Distance:F0} units off and {seen.Off:F0} degrees from the middle of the view")
+        : string.Empty;
+
+    /// <summary>The same in numbers, for whoever stands at a place.</summary>
+    internal static (float Distance, float Off)? InView(RecordedView? view, float x, float y, float z)
     {
         if (view is not { } eye)
         {
-            return string.Empty;
+            return null;
         }
 
-        Vector3 to = new Vector3(dead.X, dead.Y, dead.Z + 40f) - new Vector3(eye.Origin.X, eye.Origin.Y, eye.Origin.Z);
+        Vector3 to = new Vector3(x, y, z + 40f) - new Vector3(eye.Origin.X, eye.Origin.Y, eye.Origin.Z);
         float pitch = float.DegreesToRadians(eye.Angles.Pitch), yaw = float.DegreesToRadians(eye.Angles.Yaw);
         Vector3 ahead = new(MathF.Cos(pitch) * MathF.Cos(yaw), MathF.Cos(pitch) * MathF.Sin(yaw), -MathF.Sin(pitch));
         float off = float.RadiansToDegrees(MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(to), ahead), -1f, 1f)));
-        return string.Create(CultureInfo.InvariantCulture, $", {to.Length():F0} units off and {off:F0} degrees from the middle of the view");
+        return (to.Length(), off);
     }
 }

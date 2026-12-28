@@ -54,6 +54,7 @@ public sealed class BurstEffectsStepTests
         ExplosionEffects.DefaultEffect, "bullet_tracer01_red", BloodEffects.Impact, BloodEffects.Spray, BloodEffects.SprayFar,
         "water_bulletsplash01", SentryMuzzleFlash.Level1, SentryMuzzleFlash.Level2, "rocketjump_smoke", "muzzle_scattergun",
         WeaponMuzzleFlashes.BackblastSystem, "test_finished", "blood_decap",
+        "burningplayer_corpse", "electrocuted_blue",
     }.ToDictionary(
         static name => name,
         static name => new ParticleSystem(
@@ -542,6 +543,50 @@ public sealed class BurstEffectsStepTests
         bursts.Bursts[0].At.ShouldBe(fallen);
     }
 
+    /// <summary>
+    /// One that died alight and shocked is made with both effects (`c_tf_player.cpp:928-940`, B1093), on its body as it falls, unturned: the entity's
+    /// origin is the ragdoll's, its root bone. The control: with no body posed it has neither.
+    /// </summary>
+    [Test]
+    public void StepOver_ACorpseThatDiedAlightAndShocked_BurnsWhereItsBodyIs()
+    {
+        DemoMoments moments = Corpses(null, ["m_bBurning", "m_bElectrocuted"]);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        int made = Through(moments, 104).ShouldHaveSingleItem().FirstTick;
+
+        bursts.StepOver(Bleeding(moments, 104), World());
+        bursts.Bursts.ShouldBeEmpty();
+
+        foreach (Vector3 at in new[] { new Vector3(10f, 20f, 60f), new Vector3(10f, 20f, 5f) })
+        {
+            models.Roots[RagdollProps.FirstCorpseEntityIndex] = ParticleControlPoint.Facing(at, 90f);
+
+            // The prop's own pose is where he died, and the boxes are where the body is.
+            models.Hitboxes[RagdollProps.FirstCorpseEntityIndex] = ([], new Vector3(0f, 0f, 900f));
+            bursts.StepOver(Bleeding(moments, 105) with { Seeked = true }, World());
+
+            bursts.Bursts.Select(static burst => (burst.Definition.Name, burst.At, burst.Tick)).ShouldBe(
+            [
+                ("burningplayer_corpse", ParticleControlPoint.Facing(at, 0f), made),
+                ("electrocuted_blue", ParticleControlPoint.Facing(at, 0f), made),
+            ]);
+            bursts.Bursts.Select(static burst => burst.Key).Distinct().Count().ShouldBe(2);
+            bursts.Bursts[0].Model.ShouldNotBeNull()().ShouldNotBeNull().PosedAt.ShouldBe(at);
+        }
+    }
+
+    /// <summary>Which each is made with, by its flags and its team; one in pieces with none, since `CreateTFRagdoll` never makes it.</summary>
+    [Test]
+    public void MadeWith_ByItsFlagsAndTeam_IsTheEnginesList()
+    {
+        SceneRagdoll all = Corpse(90, null) with { Ice = true, Burning = true, Electrocuted = true };
+
+        BurstEffects.MadeWith(all).ShouldBe(["xms_icicle_impact_dryice", "burningplayer_corpse", "electrocuted_red"]);
+        BurstEffects.MadeWith(all with { Team = Blue, Ice = false, Burning = false }).ShouldBe(["electrocuted_blue"]);
+        BurstEffects.MadeWith(all with { Gib = true }).ShouldBeEmpty();
+        BurstEffects.MadeWith(Corpse(90, null)).ShouldBeEmpty();
+    }
+
     /// <remarks>**An ordinary corpse spurts nothing** (`c_tf_player.cpp:1239`), its body answering a head as the bleeding one's does.</remarks>
     [Test]
     public void StepOver_AnOrdinaryCorpse_DoesNotBleed()
@@ -600,9 +645,12 @@ public sealed class BurstEffectsStepTests
     }
 
     /// <summary>A demo of one corpse at 100, and what the ragdoll slot does later, not yet run.</summary>
-    private static DemoMoments Corpses(int damageCustom, params (int Tick, EntityUpdateType Update)[] later)
+    private static DemoMoments Corpses(int damageCustom, params (int Tick, EntityUpdateType Update)[] later) => Corpses(damageCustom, [], later);
+
+    /// <summary>The same, with more of the corpse's flags set.</summary>
+    private static DemoMoments Corpses(int? damageCustom, string[] flags, params (int Tick, EntityUpdateType Update)[] later)
     {
-        byte[] demo = SyntheticPlayer.DemoOfACorpse(3, string.Empty, damageCustom: damageCustom, corpseLater: later);
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(3, string.Empty, damageCustom: damageCustom, corpseLater: later, corpseFlags: flags);
 
         return Hosted.On(demo, new DemoPlayback(
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),

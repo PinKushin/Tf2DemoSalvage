@@ -410,6 +410,9 @@ internal static class SyntheticPlayer
     /// </param>
     public readonly record struct InterpolationSnapshot(int Tick, bool Updated, int? NoInterp, bool UnplacedFull = false);
 
+    /// <summary>The server's tick as the recording of <see cref="DemoOfConditionsOverTicks"/> began: 53 seconds in.</summary>
+    private const int ConditionsServerStart = 3546;
+
     /// <summary>One player whose conditions change over several snapshots (B336).</summary>
     /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
     /// <param name="states">One entry per snapshot: the tick and the <c>m_nPlayerCond</c> word.</param>
@@ -501,10 +504,13 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
+
+                // The server ran before it was recorded, as every real one had: the demo's ticks are not its (B1092).
+                new NetTickMessage(ConditionsServerStart + tick, 0, 0),
                 new PacketEntitiesMessage(
                     MaxEntries: 64,
                     IsDelta: index > 0,
-                    DeltaFromTick: index > 0 ? states[index - 1].Tick : null,
+                    DeltaFromTick: index > 0 ? ConditionsServerStart + states[index - 1].Tick : null,
                     BaselineIndex: false,
                     UpdatedEntries: 1,
                     LengthBits: bits,
@@ -1367,6 +1373,7 @@ internal static class SyntheticPlayer
     /// <param name="wasDisguised">
     /// Whether each corpse says <c>m_bWasDisguised</c>, and the second hat is the disguise's; both in the schema only when set.
     /// </param>
+    /// <param name="corpseFlags">More of `DT_TFRagdoll`'s flags, each in the schema and set on each corpse (B1093).</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1386,7 +1393,7 @@ internal static class SyntheticPlayer
         bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
         (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null,
         bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false, int? disguiseTeam = null,
-        bool wasDisguised = false)
+        bool wasDisguised = false, IReadOnlyList<string>? corpseFlags = null)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1484,6 +1491,7 @@ internal static class SyntheticPlayer
                     .. damageCustom is null ? Array.Empty<SendProperty>() : [UnsignedInt("m_iDamageCustom", bits: 8)],
                     .. feignDeath ? [UnsignedInt("m_bFeignDeath", bits: 1)] : Array.Empty<SendProperty>(),
                     .. wasDisguised ? [UnsignedInt("m_bWasDisguised", bits: 1)] : Array.Empty<SendProperty>(),
+                    .. (corpseFlags ?? []).Select(static flag => UnsignedInt(flag, bits: 1)),
                 ]),
                 ArrayTable("m_iTeam"),
                 new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iTeam", "m_iTeam")]),
@@ -1602,6 +1610,11 @@ internal static class SyntheticPlayer
             if (feignDeath)
             {
                 sent["m_bFeignDeath"] = PropertyValue.FromInt(1);
+            }
+
+            foreach (string flag in corpseFlags ?? [])
+            {
+                sent[flag] = PropertyValue.FromInt(1);
             }
 
             if (wasDisguised)

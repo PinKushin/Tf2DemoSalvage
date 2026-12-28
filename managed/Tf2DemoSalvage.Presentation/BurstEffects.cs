@@ -164,6 +164,9 @@ public sealed class BurstEffects
     /// <summary>A decapitated corpse's `blood_decap` keys sit above the overheals', one per corpse.</summary>
     private const long DecapitationKeys = 10L << 32;
 
+    /// <summary>A corpse's flames, cold and shocks sit above what the client created itself, up to four a corpse (B1093).</summary>
+    private const long CorpseKeys = 14L << 32;
+
     /// <summary>The decapitation's spurt (`c_tf_player.cpp:1256`).</summary>
     private const string DecapitationBlood = "blood_decap";
 
@@ -718,7 +721,7 @@ public sealed class BurstEffects
         partAt = Part("camera particles/bursts/dispatches", partAt);
         AddWeaponMuzzleFlashes(source.Recorder, tick, systems);
         partAt = Part("camera particles/bursts/muzzles", partAt);
-        AddDecapitationBlood((source as DemoMoments)?.Host, tick, systems);
+        AddCorpseEffects((source as DemoMoments)?.Host, tick, systems);
         partAt = Part("camera particles/bursts/decapitations", partAt);
 
         DrawnPlayers(frame.Players);
@@ -1270,28 +1273,29 @@ public sealed class BurstEffects
         }
     }
 
-    /// <summary>A decapitated corpse's spurt from its head — `C_TFRagdoll::OnDataChanged` (B762).</summary>
+    /// <summary>What a corpse is made with: its flames, its cold, its shocks (B1093) and a decapitated one's spurt (B762).</summary>
     /// <remarks>
     /// <code>
-    /// // c_tf_player.cpp:1242-1257, when the ragdoll is created rather than gibbed
+    /// // C_TFRagdoll::CreateTFRagdoll, c_tf_player.cpp:735-740, :928-940
+    /// if ( m_bIceRagdoll )    ParticleProp()->Create( "xms_icicle_impact_dryice", PATTACH_ABSORIGIN_FOLLOW );
+    /// if ( m_bBurning )       ParticleProp()->Create( "burningplayer_corpse", PATTACH_ABSORIGIN_FOLLOW );
+    /// if ( m_bElectrocuted )  ParticleProp()->Create( m_iTeam == TF_TEAM_RED ? "electrocuted_red" : "electrocuted_blue", PATTACH_ABSORIGIN_FOLLOW );
+    /// // C_TFRagdoll::OnDataChanged, :1242-1257, when the ragdoll is created rather than gibbed
     /// if ( IsDecapitation() ) { …; bBlood = !( UseSillyGibs() || ( MvM &amp;&amp; player on TF_TEAM_PVE_INVADERS ) );
     ///                          if ( bBlood ) ParticleProp()->Create( "blood_decap", PATTACH_POINT_FOLLOW, "head" ); }
     /// </code>
-    /// The ragdoll owns it, so it follows the `head` attachment of the drawn body, which a decapitated corpse answers with
-    /// the head left on (`GetAttachment`, `:1321-1333`), and it is offered while the body is posed. A finished one is not
-    /// offered while playing, as an owned dispatch is not (finding 86). **The corpses are the client's.** The bleeding
-    /// places are listed as the list grows, so a frame walks only them; a list replaced or shorter is listed again.
+    /// The ragdoll owns each, so the spurt follows the `head` attachment of the drawn body, which a decapitated corpse answers with
+    /// the head left on (`GetAttachment`, `:1321-1333`), and it is offered while the body is posed. **The others follow a body that falls**:
+    /// `C_BaseAnimating::VPhysicsUpdate` keeps the entity's origin on the ragdoll's first body, unturned, which is its root bone. A finished one is not
+    /// offered while playing, as an owned dispatch is not (finding 86). **The corpses are the client's.** The effects
+    /// are listed as the list grows, so a frame walks only them; a list replaced or shorter is listed again.
     /// *Interpolated:* `UseSillyGibs` is false (no `-sillygibs`, an ordinary client's violence, and no Pyrovision, which is
-    /// not built), and the corpse's own team stands for its found player's.
+    /// not built), and the corpse's own team stands for its found player's. One that plays a death animation has its effect at its middle and not
+    /// at its feet until it falls.
     /// </remarks>
-    private void AddDecapitationBlood(
+    private void AddCorpseEffects(
         DemoHost? host, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
-        if (!systems.TryGetValue(DecapitationBlood, out ParticleSystem? definition))
-        {
-            return;
-        }
-
         IReadOnlyList<SceneRagdoll> corpses = host?.Corpses.All ?? [];
         bool mannVsMachine = host?.Frame?.Rules.MannVsMachine == true;
 
@@ -1299,30 +1303,73 @@ public sealed class BurstEffects
         {
             _bleedingOf = corpses;
             _bleedingListed = 0;
-            _bleeding.Clear();
+            _corpseEffects.Clear();
         }
 
         for (; _bleedingListed < corpses.Count; _bleedingListed++)
         {
-            if (Bleeds(mannVsMachine, corpses[_bleedingListed]))
+            SceneRagdoll made = corpses[_bleedingListed];
+            long next = CorpseKeys + ((long)_bleedingListed << 2);
+            foreach (string system in MadeWith(made))
             {
-                _bleeding.Add(_bleedingListed);
+                _corpseEffects.Add((_bleedingListed, system, next++));
+            }
+
+            if (Bleeds(mannVsMachine, made))
+            {
+                _corpseEffects.Add((_bleedingListed, DecapitationBlood, DecapitationKeys + _bleedingListed));
             }
         }
 
-        foreach (int index in _bleeding)
+        foreach ((int index, string system, long key) in _corpseEffects)
         {
             SceneRagdoll corpse = corpses[index];
-            long key = DecapitationKeys + index;
-
-            // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (corpse.FirstTick > tick || (_played && _particles.IsGone(key)) ||
-                _models.AttachmentPoint(RagdollProps.FirstCorpseEntityIndex + index, "head") is not { } head)
+            if (corpse.FirstTick > tick || (_played && _particles.IsGone(key)) || !systems.TryGetValue(system, out ParticleSystem? definition))
             {
                 continue;
             }
 
-            _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick));
+            int body = RagdollProps.FirstCorpseEntityIndex + index;
+            if (system == DecapitationBlood)
+            {
+                if (_models.AttachmentPoint(body, "head") is { } head)
+                {
+                    _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick));
+                }
+            }
+            else if (_models.RootBone(body) is { } root)
+            {
+                _burstsNow.Add(new ParticleBurst(key, definition, ParticleControlPoint.Facing(root.At, 0f), corpse.FirstTick)
+                {
+                    // The boxes are on the fallen bones, and the prop's own pose is where he died: they were posed with this point.
+                    Model = () => _models.PosedHitboxes(body) is { } posed ? (posed.Boxes, root.At) : null,
+                });
+            }
+        }
+    }
+
+    /// <summary>The effects `CreateTFRagdoll` makes on a corpse, in its order; none on one in pieces, which it never makes.</summary>
+    /// <param name="corpse">The corpse.</param>
+    internal static IEnumerable<string> MadeWith(SceneRagdoll corpse)
+    {
+        if (corpse.Gib)
+        {
+            yield break;
+        }
+
+        if (corpse.Ice)
+        {
+            yield return "xms_icicle_impact_dryice";
+        }
+
+        if (corpse.Burning)
+        {
+            yield return "burningplayer_corpse";
+        }
+
+        if (corpse.Electrocuted)
+        {
+            yield return corpse.Team == SceneTeams.Red ? "electrocuted_red" : "electrocuted_blue";
         }
     }
 
@@ -1334,14 +1381,14 @@ public sealed class BurstEffects
         !corpse.Gib && RagdollProps.IsDecapitation(corpse) &&
         !(corpse.PlayerIndex is not null && corpse.Team == SceneTeams.Blu && mannVsMachine);
 
-    /// <summary>The corpse list <see cref="_bleeding"/> lists.</summary>
+    /// <summary>The corpse list <see cref="_corpseEffects"/> lists.</summary>
     private IReadOnlyList<SceneRagdoll>? _bleedingOf;
 
-    /// <summary>How many of <see cref="_bleedingOf"/>'s corpses have been asked whether they bleed.</summary>
+    /// <summary>How many of <see cref="_bleedingOf"/>'s corpses have been asked what they were made with.</summary>
     private int _bleedingListed;
 
-    /// <summary>The corpses that spurt, by their place in the list.</summary>
-    private readonly List<int> _bleeding = [];
+    /// <summary>What the corpses were made with, each by its corpse's place in the list, its system and its key.</summary>
+    private readonly List<(int Corpse, string System, long Key)> _corpseEffects = [];
 
     /// <summary>Draws every medigun beam at this tick — `CWeaponMedigun::UpdateEffects` (B396).</summary>
     /// <remarks>
