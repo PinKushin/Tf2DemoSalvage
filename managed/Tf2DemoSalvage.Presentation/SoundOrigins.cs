@@ -2,10 +2,12 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Numerics;
 
 using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Scene;
 
 namespace Tf2DemoSalvage.Presentation;
 
@@ -72,20 +74,26 @@ internal static class SoundOrigins
 
     /// <summary>Where an entity's sounds are at a tick and its model's radius; null to keep the channel's own origin.</summary>
     /// <param name="client">The client as it stands now, or null with no demo playing.</param>
+    /// <param name="listener">Where the ears are this pass, which a train's sounds are placed by.</param>
     /// <param name="brushes">The map's brush models.</param>
     /// <param name="read">The level's file reader, for a studio model's header; read once a model.</param>
     /// <returns>The lookup.</returns>
     /// <remarks>
+    /// **Of the engine's overrides, the train's alone is here** (B1028): `C_BaseFlex` moves `CHAN_VOICE` to a
+    /// `mouth` attachment (`c_baseflex.cpp:281-305`), which none of the game's models has, `C_BaseAnimating` moves an NPC with IK
+    /// (`c_baseanimating.cpp:2273`; which of TF2's bosses that is has not been looked into), and the hydra is not in TF2.
+    ///
     /// Null for an entity the client does not hold and a dormant one (the client answers false, `c_baseentity.cpp:1873`, so the
     /// channel keeps the origin its message carried). *Interpolated*: that a brush model's <c>model_t</c> radius is its
     /// submodel's was not traced.
     /// </remarks>
     public static Func<int, double, (float X, float Y, float Z, float Radius)?> For(
-        Func<DemoHost?> client, IReadOnlyList<BspModel>? brushes, Func<string, byte[]?> read)
+        Func<DemoHost?> client, Func<(float X, float Y, float Z)> listener, IReadOnlyList<BspModel>? brushes, Func<string, byte[]?> read)
     {
         ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(listener);
 
-        return For(
+        Func<int, double, (float X, float Y, float Z, float Radius)?> placed = For(
             (entity, _) =>
             {
                 if (client()?.Entities?.Get(entity) is not { IsDormant: false } held)
@@ -99,9 +107,52 @@ internal static class SoundOrigins
             brushes,
             read,
             static work => System.Threading.ThreadPool.QueueUserWorkItem(_ => work()));
+
+        return (entity, tick) => client()?.Entities?.Get(entity) is { IsDormant: false, ClassName: TrainClass } train
+            ? OfTrain(train, listener())
+            : placed(entity, tick);
     }
 
-    /// <summary>The same over any pose lookup, so a test can drive it.</summary>
+    /// <summary>The payload cart's class, and every other `func_tracktrain`'s.</summary>
+    private const string TrainClass = "CFuncTrackTrain";
+
+    /// <summary>
+    /// Where a train's sounds are: the point of its long axis nearest the listener, and half its cross-section's diagonal as the
+    /// radius (`C_FuncTrackTrain::GetSoundSpatialization`, `c_func_tracktrain.cpp:82-119`).
+    /// </summary>
+    /// <param name="train">The train.</param>
+    /// <param name="listener">Where the ears are.</param>
+    /// <returns>The point and the radius.</returns>
+    /// <remarks>
+    /// The engine measures the box once, when the entity is created (`:48-76`); a brush model's box does not change, so it is
+    /// measured here as it is asked.
+    /// </remarks>
+    internal static (float X, float Y, float Z, float Radius) OfTrain(ClientEntity train, (float X, float Y, float Z) listener)
+    {
+        SceneCollision box = train.Collision ?? default;
+        (float x, float y, float z) = train.AbsOrigin;
+        (float pitch, float yaw, float roll) = train.AbsAngles;
+        ScenePose pose = new() { X = x, Y = y, Z = z, Pitch = pitch, Yaw = yaw, Roll = roll };
+        Vector3 size = new(box.Maxs.X - box.Mins.X, box.Maxs.Y - box.Mins.Y, box.Maxs.Z - box.Mins.Z);
+
+        // The long axis in the world, the box's length along it, and the two sides across it. A tie goes to the later axis.
+        ((float X, float Y, float Z) along, float length, float one, float other) = size switch
+        {
+            _ when size.X > size.Y && size.X > size.Z => (AngleVectors.Forward(pitch, yaw), size.X, size.Y, size.Z),
+            _ when size.Y > size.Z => (AngleVectors.Right(pitch, yaw, roll), size.Y, size.X, size.Z),
+            _ => (AngleVectors.Up(pitch, yaw, roll), size.Z, size.X, size.Y),
+        };
+
+        // `CalcClosestPointOnLine` between the axis's ends, and the end past either. The axis's sign does not matter: it is
+        // measured from the middle, where Source's second axis is the negative of `Right`.
+        Vector3 axis = new(along.X, along.Y, along.Z);
+        Vector3 middle = WorldSpaceCenter.Of(pose, box);
+        float from = Vector3.Dot(new Vector3(listener.X, listener.Y, listener.Z) - middle, axis);
+        float half = MathF.Abs(length) * 0.5f;
+        Vector3 nearest = middle + (axis * Math.Clamp(from, -half, half));
+
+        return (nearest.X, nearest.Y, nearest.Z, MathF.Sqrt((one * one) + (other * other)) * 0.5f);
+    }
 
     /// <summary>The lookup over any pose lookup, so a test can drive it.</summary>
     /// <param name="poseOf">An entity's pose and model at a tick, or null when the client would answer nothing.</param>

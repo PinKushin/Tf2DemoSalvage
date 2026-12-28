@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -43,9 +46,32 @@ public static class ImpactEffects
     /// <summary>The electric spark's glow.</summary>
     public const string YellowFlareNoZ = "effects/yellowflare_noz";
 
-    /// <summary>Every material these effects draw with, for loading with the map.</summary>
+    /// <summary>Every material these effects draw with, and a map's own dust (B990), for loading with the map.</summary>
     public static readonly string[] Materials =
-        [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ];
+        [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ, ClientFuncDust.Material];
+
+    /// <summary>
+    /// What a map's smoke stacks and smoke volumes draw with (`CSmokeStack::KeyValue`, `smokestack.cpp:188-224`; `CFuncSmokeVolume::Activate`,
+    /// `func_smokevolume.cpp:100-104`; B990).
+    /// </summary>
+    /// <param name="entities">The map's entities.</param>
+    /// <returns>Each one's material, without its `.vmt`.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="entities"/> is null.</exception>
+    public static IEnumerable<string> SmokeMaterials(IEnumerable<BspEntity> entities)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+
+        return entities
+            .Select(static entity => entity.ClassName switch
+            {
+                ClientSmokeStackEntity.MapClassName => entity.TryGetValue("SmokeMaterial", out string named) ? named : "particle/SmokeStack.vmt",
+                ClientSmokeVolume.MapClassName => entity.TryGetValue("Material", out string named) ? named : null,
+                _ => null,
+            })
+            .OfType<string>()
+            .Select(ClientSmokeStackEntity.MaterialOf)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>`PerformCustomEffects( vecOrigin, tr, shotDir, iMaterial, 1 )`.</summary>
     /// <param name="gameMaterial">`iMaterial`, the struck surface's `game.material`.</param>

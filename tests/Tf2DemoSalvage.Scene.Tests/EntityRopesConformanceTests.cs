@@ -412,6 +412,39 @@ public sealed class EntityRopesConformanceTests
         asked.Min.Z.ShouldBeLessThan(100f, "the cable sags between its ends");
     }
 
+    /// <remarks>
+    /// `GetNodeForces` (`c_rope.cpp:889-908`): ten times the map's wind on each node, where the rope takes any; one with <c>ROPE_NO_WIND</c>, or
+    /// farther than `rope_wind_dist` from the camera, hangs still. A wind of 30 along +Y is 300 against gravity's 1500, so the middle leans about a
+    /// fifth of its sag.
+    /// </remarks>
+    [TestCase(0, 100f, true)]
+    [TestCase(EntityRopes.NoWindFlag, 100f, false)]
+    [TestCase(0, 1200f, false)]
+    public void Think_InTheMapsWind_LeansWithIt(int flags, float distance, bool leans)
+    {
+        EntityRopes ropes = new();
+        SceneRope rope = Cable() with { Flags = EntityRopes.SimulateFlag | EntityRopes.InitialHangFlag | flags };
+        RopeView view = new(new Vector3(50f, -distance, 100f), Vector3.UnitY, 1000f);
+
+        for (int frame = 0; frame < 400; frame++)
+        {
+            ropes.Think([Prop(rope)], view, Ends, _ => Vector3.One, (_, _) => new RopeHit(1f, Vector3.Zero, 0f, false), 0.015f, new Vector3(0f, 30f, 0f));
+        }
+
+        List<DetailSpriteVertex> solid = SolidPass(ropes.Draw(view, Sprites(fakeAntialiasing: false)));
+        float lean = solid.Max(static corner => corner.Y);
+        float sag = 100f - solid.Min(static corner => corner.Z);
+
+        if (leans)
+        {
+            (lean / sag).ShouldBe(0.2f, 0.06f);
+        }
+        else
+        {
+            lean.ShouldBeLessThan(2f, "its own width at most");
+        }
+    }
+
     private static RopeEndPoint? Ends(int handle, int attachment, bool weapon) => handle switch
     {
         StartHandle => new RopeEndPoint(StartPoint, Vector3.UnitX),

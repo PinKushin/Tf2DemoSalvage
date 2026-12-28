@@ -103,6 +103,12 @@ public readonly record struct SceneEffectDispatch(
     /// <summary>Whether it is a flamethrower's flame, drawn along the points of the manager at <see cref="Entity"/> while that one holds it.</summary>
     public bool Flame { get; init; }
 
+    /// <summary>
+    /// Whether it is a kill streak's glow, whose `CUSTOM_COLOR_CP1` its player's <see cref="KillStreakEyes.Color"/> moves each frame while it
+    /// runs (B1056).
+    /// </summary>
+    public bool EyeGlow { get; init; }
+
     /// <summary>Whether `StopEmissionAndDestroyImmediately` has taken it, particles and all.</summary>
     public bool Removed { get; init; }
 
@@ -287,6 +293,7 @@ public sealed class EffectDispatchFeed
     /// <param name="colours">`CUSTOM_COLOR_CP1` and `CUSTOM_COLOR_CP2`, or null for neither.</param>
     /// <param name="named"><see cref="SceneEffectDispatch.AttachmentName"/>.</param>
     /// <param name="flame"><see cref="SceneEffectDispatch.Flame"/>.</param>
+    /// <param name="eyeGlow"><see cref="SceneEffectDispatch.EyeGlow"/>.</param>
     /// <param name="raised"><see cref="SceneEffectDispatch.Raised"/>.</param>
     /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
     internal int Create(
@@ -306,6 +313,7 @@ public sealed class EffectDispatchFeed
         string? named = null,
         bool flame = false,
         int? inEyesOf = null,
+        bool eyeGlow = false,
         float raised = 0f)
     {
         Create(new SceneEffectDispatch(
@@ -323,6 +331,7 @@ public sealed class EffectDispatchFeed
             AttachmentName = named,
             Flame = flame,
             InEyesOf = inEyesOf,
+            EyeGlow = eyeGlow,
             Raised = raised,
         });
         int index = _created.Count - 1;

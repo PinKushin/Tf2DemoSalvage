@@ -154,7 +154,21 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public int LocalPlayer { get; set; }
 
     /// <summary>`snd_soundmixer` as the local player's data left it (B1019), copied with the list.</summary>
-    public SoundMixerChoice SoundMixer { get; internal set; }
+    public SoundMixerChoice SoundMixer { get; private set; }
+
+    /// <summary>How often the client has written it, a write of the same value included: each ends what the watcher typed (B1022).</summary>
+    public int SoundMixerWrites { get; private set; }
+
+    /// <summary>Takes a write of `snd_soundmixer`.</summary>
+    /// <param name="written">What <see cref="SoundMixerChoice"/> says was written, or null for nothing.</param>
+    internal void WriteSoundMixer(SoundMixerChoice? written)
+    {
+        if (written is { } choice)
+        {
+            SoundMixer = choice;
+            SoundMixerWrites++;
+        }
+    }
 
     /// <summary>
     /// `cl_predict->GetInt()`: `sv_client_predict` where the server's is not -1, else the client's, which TF2 forces to 1
@@ -284,7 +298,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// every member here standing for an engine global: `CClientState`'s `cl.viewangles` and `last_command_ack`;
     /// `CPrediction`'s `m_bOldCLPredictValue`, `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
     /// `m_bPreviousAckHadErrors` and what this port keeps of `m_EntsWithPredictionErrorsInLastAck` (`prediction.h:130-148`);
-    /// vstdlib's stream; `snd_soundmixer`; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
+    /// vstdlib's stream; `snd_soundmixer`; the kill streak eyes' `static bool`; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
     /// host (`gpGlobals->framecount` among them); `ClientEntityListClientStateConformanceTests` holds that partition.
     /// </summary>
     /// <param name="previous">The list being replaced.</param>
@@ -304,6 +318,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         RandState = previous.RandState;
         Input = previous.Input;
         SoundMixer = previous.SoundMixer;
+        SoundMixerWrites = previous.SoundMixerWrites;
+        EyeColorsTurn = previous.EyeColorsTurn;
     }
 
     /// <summary>
@@ -414,6 +430,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         if (_entities.Remove(index, out ClientEntity? entity))
         {
+            // Its particles go with it; counted again when next asked.
+            _particles = null;
+            _winds.Remove(index);
+
             // `~C_SceneEntity` → `UnloadScene` (`c_sceneentity.cpp:64-68`): the actors' events of it cleared.
             entity.Scene?.Unload(this);
 
@@ -639,6 +659,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             CheckInitPredictable(entity);
             entity.LightGlow?.DataChanged(entity);
+            entity.Dust?.DataChanged(this, created);
+            entity.SmokeStack?.DataChanged(created);
+            entity.SmokeVolume?.DataChanged(this, created);
+            entity.Wind?.DataChanged();
             entity.Building?.DataChanged(this, entity);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
@@ -824,7 +848,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         return conditions.Has(RuneKing) || conditions.Has(KingBuffed) ? delay * 0.75f : delay;
     }
 
-    /// <summary>`CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install.</summary>
+    /// <summary>
+    /// `CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list, then what provides to him but his other weapons, his
+    /// worn items (`CAttributeManager::ApplyAttributeFloat`, `attribute_manager.cpp:456-491`; B1056); 0 without an install.
+    /// </summary>
     internal int WeaponAttribute(ClientEntity weapon, string attributeClass) =>
         (int)MathF.Round(WeaponHook(weapon, attributeClass, 0f), MidpointRounding.ToEven);
 
@@ -836,11 +863,21 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return value;
         }
 
-        AttributeSource[] sources =
+        ClientEntity? owner = weapon.WeaponOwner is { } held ? Get(held) : null;
+        List<AttributeSource> sources =
         [
             new(weapon.Item?.DefinitionIndex, weapon.Item?.Wire, null),
-            new(null, null, weapon.WeaponOwner is { } owner ? Get(owner)?.OwnAttributes : null),
+            new(null, null, owner?.OwnAttributes),
         ];
+
+        // "Don't allow weapons to provide to other weapons being carried by the same person".
+        foreach (int provider in owner?.Providers ?? [])
+        {
+            if (Get(provider)?.Item is { IsWeapon: false } worn)
+            {
+                sources.Add(new(worn.DefinitionIndex, worn.Wire, null));
+            }
+        }
 
         return install.AttributeHook(attributeClass, value, sources);
     }
@@ -880,6 +917,82 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         const int Mask = 0x20 | 0x4000 | 0x10; // CONTENTS_WATER, CONTENTS_MOVEABLE, CONTENTS_SLIME
         return PointContents?.Invoke(this) is { } contents ? at => (contents(at.X, at.Y, at.Z) & Mask) != 0 : static _ => false;
     }
+
+    /// <summary>
+    /// `enginetrace->GetPointContents_Collideable( … ) &amp; CONTENTS_SOLID` of a brush model, `*N`, standing unturned at the map's origin: what a
+    /// dust volume asks of itself (B990). Null for no map, where nothing is solid.
+    /// </summary>
+    public Func<string, System.Numerics.Vector3, bool>? SolidInModel { get; init; }
+
+    /// <summary>`ParticleMgr()->Simulate( gpGlobals->frametime )` for the effects of the old kind that map entities hold (B990).</summary>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    internal void SimulateMapParticles(float frameTime)
+    {
+        System.Numerics.Vector3 wind = Windspeed();
+
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (entity.Dust is { } dust)
+            {
+                int before = dust.Motes.Count;
+
+                dust.Simulate(frameTime, wind);
+                ParticlesMade(dust.Motes.Count - before);
+            }
+
+            entity.SmokeStack?.Update(this, entity, frameTime);
+            entity.SmokeVolume?.Update(this, frameTime);
+        }
+    }
+
+    /// <summary>`GetWindspeedAtTime` (`env_wind_shared.cpp:363-375`): the first `env_wind`'s wind, whatever the time asked; none without one.</summary>
+    /// <returns>Units a second.</returns>
+    public System.Numerics.Vector3 Windspeed() =>
+        _winds.Count > 0 && _entities[_winds[0]].Wind is { } wind ? wind.Current : System.Numerics.Vector3.Zero;
+
+    /// <summary>
+    /// `s_windControllers` (`env_wind_shared.cpp:84-98`): each `env_wind`, the first made first. Not the entities' own order, where a dictionary
+    /// gives the place of one that left to the next made.
+    /// </summary>
+    private readonly List<int> _winds = [];
+
+    /// <summary>`CEnvWindShared`'s constructor, onto its list's tail.</summary>
+    /// <param name="entity">The `env_wind`.</param>
+    internal void WindMade(ClientEntity entity)
+    {
+        entity.Wind = new ClientWind();
+        _winds.Add(entity.Index);
+    }
+
+    /// <summary>`MAX_TOTAL_PARTICLES` (`particle_iterators.h:21`), what `CParticleMgr` allows every effect of the old kind together.</summary>
+    private const int MaximumParticles = 2048;
+
+    /// <summary>`CParticleMgr::AllocParticle` (`particlemgr.cpp:1173-1184`): how many more may be made.</summary>
+    /// <returns>0 at the limit.</returns>
+    /// <remarks>*Not counted*: impacts' and sparks', which are the view's here.</remarks>
+    internal int ParticleRoom()
+    {
+        if (_particles is not { } held)
+        {
+            held = 0;
+
+            foreach (ClientEntity entity in _entities.Values)
+            {
+                held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0) + (entity.SmokeVolume?.Puffs.Count ?? 0);
+            }
+
+            _particles = held;
+        }
+
+        return Math.Max(0, MaximumParticles - held);
+    }
+
+    /// <summary>`m_nCurrentParticlesAllocated`; null after an entity left, until next asked.</summary>
+    private int? _particles;
+
+    /// <summary>What an effect made, or let go of when below zero, once it is in the effect's own list.</summary>
+    /// <param name="count">How many.</param>
+    internal void ParticlesMade(int count) => _particles += count;
 
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
     internal const float ControlStunAnimTime = 1.5f;
@@ -1086,6 +1199,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // A player's `ClientThink` for his overhead icons, dormant or not (`c_tf_player.cpp:6109-6111`, B765).
             entity.Overhead?.Think(entity.OverheadInputs, tick);
 
+            // And for his kill streak's eyes (`:6074`, B1056): before the icons there, which neither reads of the other.
+            if (entity.IsPlayer)
+            {
+                entity.KillStreakEyes ??= new KillStreakEyes();
+                entity.KillStreakEyes.Think(this, entity);
+            }
+
             // `C_SceneEntity::ClientThink`, at `CLIENT_THINK_ALWAYS` from its creation (`c_sceneentity.cpp:317`, `:995-998`).
             entity.Scene?.DoThink(this, frameTime);
 
@@ -1101,8 +1221,17 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
+
+            // `C_Func_Dust::ClientThink`, always from its creation (`c_func_dust.cpp:164`, `:180-202`).
+            entity.Dust?.Think(this, frameTime);
+
+            // `C_EnvWind::ClientThink` (`c_effects.cpp:1237-1242`).
+            entity.Wind?.Think(curtime);
         }
     }
+
+    /// <summary>`ClientKillStreakBuffThink`'s `static bool bAlternate` (`tf_player_shared.cpp:6536`), one for every player (<see cref="KillStreakEyes"/>).</summary>
+    internal bool EyeColorsTurn { get; set; }
 
     /// <summary>What the mediguns' sound patches did (<see cref="ClientMedigun"/>), handed by the host.</summary>
     public MedigunSoundFeed MedigunSounds { get; set; } = new();
@@ -1443,7 +1572,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             SetLocalAngles(entity, _engineViewAngles);
 
             // `if ( !m_bWasFreezeFraming && GetObserverMode() == OBS_MODE_FREEZECAM )` (`:885-888`), and the mixer with it.
-            SoundMixer = SoundMixer.Updated(created, entity.FreezeFrameStart is not null, entity.InFreezeCam);
+            WriteSoundMixer(SoundMixerChoice.Updated(created, entity.FreezeFrameStart is not null, entity.InFreezeCam));
             entity.FreezeFrameStart = entity.InFreezeCam ? entity.FreezeFrameStart ?? clock.CurTime : null;
         }
 
@@ -2094,9 +2223,18 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <returns>The number.</returns>
     public float Rand(float minimum, float maximum)
     {
-        const float Most = 0x7fff;
+        return minimum + ((float)RandInt() / RandMost * (maximum - minimum));
+    }
+
+    /// <summary>`VALVE_RAND_MAX`.</summary>
+    internal const int RandMost = 0x7fff;
+
+    /// <summary>`rand()`, Microsoft's.</summary>
+    /// <returns>0 to <see cref="RandMost"/>.</returns>
+    internal int RandInt()
+    {
         RandState = unchecked((RandState * 214013u) + 2531011u);
-        return minimum + (((RandState >> 16) & 0x7fff) / Most * (maximum - minimum));
+        return (int)((RandState >> 16) & RandMost);
     }
 
     /// <summary>

@@ -12,8 +12,8 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Sequences">The animation sequences that texture declares, empty when it has none.</param>
 /// <param name="Blend">How it blends, from its own <c>$additive</c> and friends.</param>
 /// <param name="Alpha">
-/// Its own <c>$alpha</c>, which scales every vertex's: `particle/particle_smokegrenade` states <c>srgb?$alpha .27</c>, and
-/// TF2 on the PC takes the sRGB branch. Read for the legacy impact effects (B415); one for a material that states none.
+/// Its own <c>$alpha</c>, which scales every vertex's of an <c>UnlitGeneric</c> (<see cref="ToShader"/>): `particle/particle_smokegrenade`
+/// states <c>srgb?$alpha .27</c>, and TF2 on the PC takes the sRGB branch. One for a material that states none.
 /// </param>
 /// <param name="Depth">
 /// The depth state. Tested and unwritten for every particle and detail sprite; an entity sprite's render
@@ -88,7 +88,8 @@ public readonly record struct ParticleMaterial(
     /// <remarks>
     /// <c>UnlitGeneric</c>'s vertex shader takes the color from gamma, `GammaToLinear( v.vColor.rgb )`
     /// (`vertexlit_and_unlit_generic_vs20.fxc:238`), and leaves the alpha; without `$vertexcolor` or `$vertexalpha` it takes neither
-    /// (`vertexlit_and_unlit_generic_ps2x.fxc:345-348`, `:419`). A sprite's is <see cref="EntitySprites.ShaderInput"/>'s (B995).
+    /// (`vertexlit_and_unlit_generic_ps2x.fxc:345-348`, `:419`). `$alpha` weighs it either way, as `g_DiffuseModulation.a` (`:374-377`; B1105).
+    /// A sprite's is <see cref="EntitySprites.ShaderInput"/>'s (B995).
     /// </remarks>
     internal void ToShader(List<DetailSpriteVertex> corners, int from = 0)
     {
@@ -113,17 +114,20 @@ public readonly record struct ParticleMaterial(
             return;
         }
 
+        // A quad's corners share their color, and three powers each for the 3,240 of cp_steel's smoke are a good part of drawing it (B990).
+        (float R, float G, float B) color = (1f, 1f, 1f), linear = color;
+
         for (int at = from; at < corners.Count; at++)
         {
             DetailSpriteVertex corner = corners[at];
 
-            corners[at] = corner with
+            if (takes.Color && !color.Equals((corner.Red, corner.Green, corner.Blue)))
             {
-                Red = takes.Color ? Linear(corner.Red) : 1f,
-                Green = takes.Color ? Linear(corner.Green) : 1f,
-                Blue = takes.Color ? Linear(corner.Blue) : 1f,
-                Alpha = takes.Alpha ? corner.Alpha : Alpha,
-            };
+                color = (corner.Red, corner.Green, corner.Blue);
+                linear = (Linear(color.R), Linear(color.G), Linear(color.B));
+            }
+
+            corners[at] = corner with { Red = linear.R, Green = linear.G, Blue = linear.B, Alpha = (takes.Alpha ? corner.Alpha : 1f) * Alpha };
         }
 
         static float Linear(float gamma) => System.MathF.Pow(gamma, 2.2f);
@@ -223,7 +227,7 @@ public readonly record struct ParticleMaterial(
     public (float Red, float Green, float Blue, float Alpha)? Constant { get; init; }
 
     private static ParticleMaterial Stating(VmtMaterial? vmt, MapTexture? sheet, IReadOnlyList<SheetSequence> sequences, SpriteBlend blend) =>
-        new(sheet, sequences, blend)
+        new(sheet, sequences, blend, AlphaOf(vmt))
         {
             // The `srgb?` form first, as TF2 on the PC does; the medigun's beam states 3 (B523).
             Overbright = OverbrightOf(vmt?.Shader, vmt?.Value("srgb?$overbrightfactor") ?? vmt?.Value("$overbrightfactor")),
@@ -239,6 +243,35 @@ public readonly record struct ParticleMaterial(
             // Whether an effect on it is a translucent renderable (B734).
             IsTranslucent = IsTranslucentOf(vmt, sheet?.IsTransparent ?? false),
         };
+
+    /// <summary>Its `$alpha`, the `srgb?` form first; one for a material that states none.</summary>
+    private static float AlphaOf(VmtMaterial? vmt) =>
+        float.TryParse(
+            vmt?.Value("srgb?$alpha") ?? vmt?.Value("$alpha"),
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out float stated)
+            ? stated
+            : 1f;
+
+    /// <summary>A `ParticleSphere` material, a smoke stack's (`particlesphere_dx9.cpp`; B990).</summary>
+    /// <param name="normals">Its `$bumpmap`, which it reads as stored, and whose alpha is the puff's shape.</param>
+    /// <param name="vmt">What it states of its fade near what is behind it; null for a hard edge.</param>
+    /// <returns>The material.</returns>
+    /// <remarks>
+    /// Blended by alpha and written with no curve: its shadow state asks for neither `EnableSRGBRead` nor `EnableSRGBWrite` (`:85-118`), so it
+    /// draws on the stored values, as the Sprite shader does under `$nosrgb`; but its scale is `TONEMAP_SCALE_LINEAR` (`particlesphere_ps2x.fxc:77`).
+    /// </remarks>
+    public static ParticleMaterial OfSphere(MapTexture? normals, VmtMaterial? vmt = null) =>
+        new(normals, [], SpriteBlend.Translucent)
+        {
+            Adds = vmt is null ? new SpriteAdds(0f, Sphere: true) : SpriteAdds.Of(vmt),
+            GammaSpace = true,
+            Shader = SphereShader,
+        };
+
+    /// <summary>The shader's name.</summary>
+    public const string SphereShader = "ParticleSphere";
 
     /// <summary>The material's shader name, or null when its VMT did not resolve.</summary>
     public string? Shader { get; init; }
@@ -333,7 +366,11 @@ public readonly record struct ParticleMaterial(
 /// <c>$addbasetexture2</c>: the frame's second image from the same texture (<see cref="SheetFrame.Second"/>), by this and the vertex's alpha
 /// (`:157-178`). It has the pixel before <paramref name="Self"/> does.
 /// </param>
-public readonly record struct SpriteAdds(float Self, float Second = 0f)
+/// <param name="Sphere">
+/// Not SpriteCard's: `ParticleSphere` (B990), whose texture is a normal map and which adds the light on it to the vertex color
+/// (`particlesphere_ps2x.fxc:41-78`), from what <see cref="ImpactDraw.OnSphere"/> left in the corner. Here as one more way to make the pixel.
+/// </param>
+public readonly record struct SpriteAdds(float Self, float Second = 0f, bool Sphere = false)
 {
     /// <summary>`INIT_FLOAT_PARM( DEPTHBLENDSCALE, 50.0 )` (`spritecard.cpp:109`).</summary>
     private const float DepthBlendScale = 50f;
@@ -361,6 +398,12 @@ public readonly record struct SpriteAdds(float Self, float Second = 0f)
         {
             float feather = FeatherOf(vmt.Value("$depthblend") ?? "0", vmt.Value("$depthblendscale"));
             return new SpriteAdds(0f) { Feather = feather, FeathersBySceneAlone = feather > 0f };
+        }
+
+        // On unless it says not, as SpriteCard's (`particlesphere_dx9.cpp:36-45`).
+        if (vmt is not null && string.Equals(vmt.Shader, ParticleMaterial.SphereShader, System.StringComparison.OrdinalIgnoreCase))
+        {
+            return new SpriteAdds(0f, Sphere: true) { Feather = FeatherOf(vmt.Value("$depthblend"), vmt.Value("$depthblendscale")) };
         }
 
         return vmt is not null && ParticleMaterial.TintIsGammaOf(vmt.Shader)

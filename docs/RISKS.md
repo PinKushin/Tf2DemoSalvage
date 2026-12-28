@@ -42553,7 +42553,18 @@ before it. *Read* for the engine; ours *read* from the code, not measured. The f
 that an item panel's draw moves the viewport cache's target. Whether any shipped item model has eyes, which decides
 whether the panel's own draw could look different, is not counted.
 
-## B802 — a server world impact's stand-in trace stops at grates, where `Impact`'s clip uses `MASK_SHOT` (2026-11-21) — OPEN
+## B802 — a server world impact's stand-in trace stops at grates, where `Impact`'s clip uses `MASK_SHOT` (2026-11-21) — FIXED 2026-12-28 (branch `fix/b1028-sound-places`), its tests each seen red without it, not compared with TF2
+
+**Now** `ClientShots.Dispatch` clips one on the world with `MASK_SHOT` against brushes and terrain alone, which is what `AddBrushModelDecal`'s
+`ClipRayToEntity( ray, MASK_SHOT, world )` meets (*read*, `c_baseentity.cpp:3700-3714`, `:3720-3746`): no grate, and no static prop either, which the old
+trace could stop at. One on a static prop takes the same mask, *interpolated*: `AddDecalToStaticProp` is closed and was not decompiled.
+
+So a grate the server's bullet stopped at now has no mark and no dust here, as in TF2, **and keeps its sound**: the clip meets nothing or what is behind,
+`Impact` answers false for nothing, and `PlayImpactSound` plays from the server's origin (B795's second half, without which this fix would have
+silenced it). **To check by building**: `Receive_AServersImpactOnTheWorld_IsStoppedByWhatMaskShotHolds`. *Not measured*: how often a match has one.
+*Not verified by looking.*
+
+**As filed:**
 
 Found in B797's review (rounds 2 and 3, Fable and Sonnet). `ServerImpacts.From` traces each server world impact with
 `MapLevel.Trace`'s `MaskSolid` (`MapLevel.cs:227`; `BspLeafTree.cs:107-108`), which holds `CONTENTS_GRATE` and lacks
@@ -42565,7 +42576,15 @@ lands on the surface behind or is dropped. The mask is fixed inside the `MapLeve
 trace that takes one. Predates B797 for world impacts; the mask `AddDecalToStaticProp` uses is closed engine and not
 read. *Read from published source; not measured.*
 
-## B801 — a server impact on an entity the client does not have still sounds; `ImpactCallback` returns at a null entity (2026-11-21) — OPEN
+## B801 — a server impact on an entity the client does not have still sounds; `ImpactCallback` returns at a null entity (2026-11-21) — FIXED before this was looked at again (2026-12-27)
+
+The host did it. An impact on an entity now carries what the client's list held at that index as it fired, null for nothing
+(`SceneEffectDispatch.Struck`, `StruckEntity.Of( list.Get( … ) )`), and `ServerImpacts.Impacts( dispatch )` refuses a null one. The list holds every
+entity, a door or a dormant one included, so the "not tracked" half of the question below is gone with the timeline. The sounds
+(`ClientFrameSounds.Landed`) and the decals (`ClientDecals.ShootDispatch`) both ask it. Held by
+`ServerImpactsConformanceTests.Impacts_AHostImpactThatStruckNoEntity_IsRefused`.
+
+**As filed:**
 
 Found in B796's review (round 1, Fable and Sonnet). `ImpactCallback` (`tf_fx_impacts.cpp:30-33`) returns at once when
 `ParseImpactData` finds no entity for the dispatch — nothing at all. Ours (`ServerImpacts.Impacts( dispatch, timeline )`)
@@ -42574,7 +42593,25 @@ reads an entity with no player in the frame and no track alive at the tick as te
 door), so a null answer may also mean "not tracked" rather than "not present"; the fix must tell the two apart. *Read
 from published source; not measured.*
 
-## B799 — the client's own bullets carry damage type 0, where `FireBullet` dispatches the weapon's damage bits (2026-11-21) — OPEN
+## B799 — the client's own bullets carry damage type 0, where `FireBullet` dispatches the weapon's damage bits (2026-11-21) — FIXED 2026-12-28 (branch `fix/b1028-sound-places`), its tests each seen red without it, not compared with TF2
+
+**One gun differs, and it shows: a sniper rifle out of its scope.** *Read* (published source): `CTFSniperRifle::GetDamageType`
+(`tf_weapon_sniperrifle.cpp:907-917`) takes `DMG_USE_HITLOCATIONS` off without `TF_COND_ZOOMED`, which leaves `DMG_BULLET`, 2, and nothing else.
+- 2 is `TF_TEAM_RED`, so `ImpactCallback`'s gate (`tf_fx_impacts.cpp:36`) is shut on every RED entity: such a shot at a RED man or building
+  makes no impact sound, no flesh decal and pushes no corpse in its way. On BLU ones it does. Ours made them on both.
+- Exactly `DMG_BULLET` is what `Bounce.Shrapnel` asks for (`:85`), so three in ten of such shots at the world or a BLU man ricochet. Ours never did.
+- A loose prop takes 30 from it where any other bullet deals 50 (`physpropclientside.cpp:566-573`).
+
+**For every other gun 0 is no difference.** Their bits are two or more, a critical adds one, and every reader compares the whole: `DamageDecal`
+with `DMG_SLASH` (`baseentity_shared.cpp:708-722`), `C_TFRagdoll`, `C_ClientRagdoll` and `C_PhysPropClientside::ImpactTrace` with `DMG_BLAST` and
+`DMG_BULLET`. A hat's piece alone tests a bit, `& DMG_BLAST` (`econ_wearable.cpp:755`), which no hitscan gun has. The Classic keeps its bits
+(`:1970-1973`). The entry below overlooked the override: it read the table and not the virtual.
+
+**Now** `ClientShots.DamageOf`, asked as the shot fires, by the shooter's conditions then. *Interpolated*: the weapon he holds is the one the shot
+names, as for the rest of `TraceShot`. **To check by building**: `DamageOf_AShot_*`, `Shoot_ASniperRifleOutOfItsScope_MarksNoRedMan`, and beside TF2 a
+no-scope into a RED man, silent there. *Not verified by looking or listening.*
+
+**As filed:**
 
 Found implementing B796. `ShotImpact.DamageType` is 0 for a bullet the client fires itself: the weapon's `GetDamageType`
 bits are not built. `FireBullet` hands them to `UTIL_ImpactTrace( &trace, nDamageType )` (`tf_player_shared.cpp:10526`),
@@ -42668,7 +42705,23 @@ entities (`DecalEffects.LandingsOver`, `:658-666`) are ungated, and the client's
 `victim.Team == bullet.Team`, which is `FireBullet`'s teammate rule (`tf_player_shared.cpp:10524`), not this gate.
 *Read from published source; not measured on the corpus.*
 
-## B795 — a landing `Impact` refuses still draws the ricochet number and can ricochet (2026-11-21) — OPEN
+## B795 — a landing `Impact` refuses still draws the ricochet number and can ricochet (2026-11-21) — FIXED 2026-12-28 (branch `fix/b1028-sound-places`), its tests each seen red without it, not compared with TF2
+
+**Now** a landing is refused (`BulletLanding.Refused`), which plays its impact and neither draws the number nor ricochets, where:
+- the struck man is stealthed, disguised, a giant or invulnerable, or his surface has no decal, or a flesh one is skipped in Pyrovision or a truce
+  (`ClientDecals.Marks`, the decals' own two questions, asked of an own bullet's victim and of a server impact's entity);
+- the world's surface has no decal (`ImpactDecals.For`), or a corpse is in the way (B1061).
+
+And a server impact on the world that the client's trace misses now sounds, at the server's origin by the server's surface (`fx_impact.cpp:378-390`);
+it made nothing before.
+
+**Heard only where a ricochet can be**, which is a landing of exactly `DMG_BULLET`: an unscoped sniper rifle's (B799) and the server's own of that type.
+
+**Still open**: a server impact on an entity whose hitboxes the client's longer ray misses is taken as accepted, as the sounds have no bodies to ask;
+`ClientDecals` knows it and could hand it over. **To check by building**: `Frame_AClientBulletOnAManWhoTakesNoMark_SoundsAndDrawsNoRicochetNumber`,
+`Frame_AServerImpactOnTheWorldTheClientsTraceMisses_SoundsAtTheServersOrigin`. *Not verified by listening.*
+
+**As filed:**
 
 Found in B785/B786's review (rounds 1 and 2, Fable and Sonnet). `ImpactCallback` (`tf_fx_impacts.cpp:79-90`) draws
 `RandomInt( 1, 10 )` and offers `Bounce.Shrapnel` only inside `if ( Impact( … ) )`, while the impact sound
@@ -42729,7 +42782,14 @@ fallback, the config's bind claims the action so the fallback is not offered, an
 TF2's own outcome, but the menu still shows that key as the item's shortcut (B791 review 5, Fable). Only the menu click
 works then.
 
-## B798 — a stop of a patch the deck does not hold names the producer's wave, which can stop another voice (2026-11-21) — OPEN
+## B798 — a stop of a patch the deck does not hold names the producer's wave, which can stop another voice (2026-11-21) — FIXED 2026-12-28 (branch `fix/b1028-sound-places`), its tests each seen red without it, not compared with TF2
+
+**Now** `ScriptWaveDeck.Dealt` answers nothing for a stop, or a change, of a patch it does not hold (`ScriptWaveDraw.Kept`): `CSoundPatch::Shutdown`
+asks `m_isPlaying` first (*read*, `soundenvelope.cpp:477-492`), and a patch is changed only by the `Update` of one on the controller's list. A stop
+that is no patch's still names its own wave. **To check by building**: `Update_AStopOfAPatchNotPlaying_SilencesNothing`, and that
+`CritPowerSoundsConformanceTests` and the seek tests stay green. *Not verified by listening.*
+
+**As filed:**
 
 Found in B789's review (round 3, Fable). `ScriptWaveDeck.Named` (`ScriptWaveDeck.cs`, ~:182-185) returns a stop
 unchanged when its patch is not held — a start never dealt, or a patch `ForgetPlaying` forgot on a reload or on a swap
@@ -42842,7 +42902,28 @@ of that script. The draws are interpolated in any case (the engine's global stre
 defect is that the interpolation is not repeatable, which `ExplosionSounds`' remark names as its point ("so a seek
 replays the same draws"). A stable hash (FNV over the name, or the script's index) would fix it.
 
-## B783 — a bullet impact beyond 1024 units deals its wave; the engine's never emits it (2026-11-20) — OPEN
+## B783 — a bullet impact beyond 1024 units deals its wave; the engine's never emits it (2026-11-20) — FIXED 2026-12-28 (branch `fix/b1028-sound-places`), its tests each seen red without it, not compared with TF2
+
+**Now the view deals an impact, once it is near enough.** The gate is the camera's, and the host that makes the sounds has none: it also runs behind
+playback for the seek's snapshots, where nobody looks. So the host leaves a sound with a gate undealt (`ClientFrameSounds.Frame`), and
+`SoundPresenter.Update` asks the gate first and then deals it from a deck of its own. That deck shares no script with the host's: only
+`ImpactCallback` plays a surface's `bulletimpact` or `Bounce.Shrapnel`.
+
+**A seek** (D270) remakes that deck at its landing from every impact the host made so far that is near where the camera now is: what playing there
+leaves for a camera that stood still. TF2's own answer depends on where the camera was all the way, which a seek does not know.
+
+So after a jump which of a script's sounds comes next can differ from the playthrough's, in the recorder's eyes too.
+
+**Still open**, each a pellet at the very edge of the 1024 and none of them heard: a shot's sound group (`ImpactSoundGroup`) is kept by the host, so a pellet
+beyond the gate can hush one within it that lies less than 300 units off, where TF2 never groups the far one. And the gate is measured from the ears
+of this frame, where `MainViewOrigin()` is still the last frame's as the temp entities fire. Mann vs. Machine's robots, whose impacts have no gate
+(`:68-72`), sound as their surface here.
+
+**To check by building**: `Update_AnImpactBeyondItsGate_UsesUpNoWave`, `Update_ALanding_LeavesTheImpactsWavesAsPlayingDoes`,
+`Frame_AServerImpactOnAPlayer_SoundsOnceInTheFrameThatFiredIt`; `Checkpoint_MidwayThroughAScriptsWaves_DealsThePlaythroughsRest` was moved from impacts to
+blasts, which the host still deals; and the time a landing takes late in a long match, which walks every sound made. *Not verified by listening.*
+
+**As filed:**
 
 Found while fixing B782. **Not fixed here.**
 
@@ -48163,11 +48244,55 @@ Rows are per animation, so an animation without any pays one test.
    flamethrower. The taunt camera shows it in the recorder's own view.
 3. **Without a specimen**: a probe over the matches for a player whose sequence or layer is one in the table.
 
-## B1056 — no player's eyes glow with his kill streak (2026-12-26) — OPEN
+## B1101 — a cloaking player is drawn before the effects on him, where TF2 draws him after (2026-12-28) — OPEN
+
+*Measured* beside TF2 on a recording made for B1056 (an Engineer given `TF_COND_STEALTHED` by a script, ten kills): from the frame the cloak begins TF2 draws the two beams of his eyes first and his body over them, so his head hides them
+and the cloak's refraction smears them; until he is wholly visible again, 68 frames later, no light lies on his face. Here the beams stay in front of him throughout. Both frames are in the translucent pass by then, so it is their order there.
+Not read: which box and which point TF2 sorts the effect by (`CClientLeafSystem::SortEntities`, `CNewParticleEffect`'s render bounds) and how ours differs. A real Spy's glow is stopped as he cloaks and fades within a second, so little of it is
+seen in play; any other effect on a cloaking player may show it longer.
+
+## B1102 — the robots' eyes in Mann vs. Machine do not glow (2026-12-28) — OPEN
+
+*Read* while B1056 was built: `C_TFPlayer::UpdateMVMEyeGlowEffect` (`c_tf_player.cpp:10612-10660`) puts `bot_eye_glow` at a robot's eyes in a color by his skill, apart from a kill streak's glow. Nothing here does.
+
+## B1103 — `MomentInfo.Seconds` calls itself `curtime` and is not the server's (2026-12-28) — OPEN
+
+*Measured* for B1009: on a listen server's recording that began at server time 54.9 s, TF2's paint spell was at place 556 of its 776-frame round and one timed by `MomentInfo.Seconds` at 343; timed by `MomentInfo.ServerTime`, the host's
+`curtime`, at 557. So whatever shows a phase of the absolute time through `Seconds` runs at another phase than TF2's. `MomentScene` hands it to the model set's `Instances`, the dynamic lights and the view model's bob; which of them take only
+differences of it, and so are right, was not read. Not a matter of speed, only of where in its round each one is.
+
+## B1056 — no player's eyes glow with his kill streak (2026-12-26) — FIXED (branch `fix/b1014-worn-effects`), but for a seek's color, below, and a cloak's draw order (B1101)
 
 *Read*: `C_TFPlayer::UpdateKillStreakEffects` (`c_tf_player.cpp`) puts a particle system at `eyeglow_R` and `eyeglow_L` of a player whose weapon has `killstreak_effect` and `killstreak_idleeffect` once his streak reaches
 `tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
-world does, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back. *Not looked at* beside TF2.
+world did, in any version. Found in B1042's review, since the taunt camera calls it as it goes out and back.
+
+**What TF2 does**, *read* (`F:/src/source-sdk-2013/src/game`; `c_tf_player.cpp` and `tf_player_shared.cpp`):
+
+- **When**: each player's `ClientThink` runs `ClientKillStreakBuffThink` (`c_tf_player.cpp:6074`, `tf_player_shared.cpp:6520-6552`). `UpdateKillStreakEffects` runs when his streak or his weapon's loadout slot changed, with the flash if the
+  streak grew, and with 0 every think he is dead. A cloak going on or off runs it (`:7036`, `:7124`), a respawn runs it with 0 (`:7988`), and so does the recorder's camera going to third person and back (`:5576`, `:5642`).
+- **What** (`c_tf_player.cpp:10414-10610`): both eyes are stopped, to fade. No active weapon ends it. A disguised spy has his target's streak, or none. A weapon without both `killstreak_effect` and `killstreak_idleeffect` ends it, but
+  for a Soldier or Demoman, whose equipped secondary wearable is asked instead. Then `killstreak_t0_lvl1_flash` at each eye if he scored; then, from 5 kills and not cloaked, the effect's own system, from 10 kills the one 20,000 above it.
+  Effect 2001 has none. A Demoman has the right eye alone.
+- **Color**: control point 9 of each. The sheen's color 1 as it is made (`:336-353`; the first sheen alone has one for BLU). After that each think gives it color 1 or 2 by one `static bool` that every living player's think turns over, so
+  with an odd number of such players an eye alternates every frame, and with an even number each keeps one color.
+- **First person**: neither is made while `IsFirstPersonView()`, the recorder in his own eyes or whom he watches in eye.
+- *Measured* in the installed game (`items_game.txt` of 2026-12-23, `particles/class_fx_dx80.pcf`): effects 2002 to 2008 are `killstreak_t1` to `_t7`, `_lvl1` and `_lvl2`, and those opened read point 9 only in `Remap Control Point to Vector`
+  to the tint, which a particle takes as it is born.
+
+**What the viewer does now**: `KillStreakEyes` (Core), one a player, stepped in `ClientEntityList.PerformThinkFunctions`, with the engine's old streak, old slot, two handles and two colors. The colors and the system's name are one rule with the
+HUD's `TfKillStreakEyes` (`KillStreakEyes.ColorsOf`, `ItemSchema.EyeGlow`). The effects go through `EffectDispatchFeed.Create` like the Eyelander's eye, and `BurstEffects.AddOwned` gives a held one its player's color each frame.
+
+**What still differs**: the first-person test is where the view is now, not where it was at the last update, as every effect of a player's is here. A Soldier's or Demoman's secondary wearable is not asked by itself (`:10457-10473`): its equipped slot comes from the watcher's own inventory
+(`GetEquippedPositionForClass`, `shared/econ/econ_item_view.h:321`, *read*: no slot without the item's inventory data, which no demo carries). Its kit counts all the same, by another way (*read*): what he wears provides to him
+(`CEconEntity::ReapplyProvision`, `econ_entity.cpp:285-308`), and the hook on a weapon walks its item, its owner's list and his providers, leaving out only his other weapons (`attribute_manager.cpp:456-491`). `ClientEntityList.WeaponHook`, which every
+client class here asks, walked the first two alone; it walks all three now. An eye his model has no attachment for has no effect: `LookupAttachment` answers 0 for a name it has not, and 0 is the client's `INVALID_PARTICLE_ATTACHMENT` (`particle_property.h:24-28`; -1 is the server's). A seek replays an eye's last seconds in one color. Which player's think turns the bool first is by our list, not the engine's (*inferred* to be alike).
+The robots' eyes are B1102.
+
+**Checked** (2026-12-28): a listen server's recording made for it, a BLU Medic and then an Engineer with `killstreak effect` 2002 and `killstreak idleeffect` 1 at 4, 5 and 10 kills, filmed in TF2 and here from the recorder's eyes. *Measured* on the
+brightness of the face, less the 3 frames the films start apart: the flashes begin within a frame of TF2's (196, 396 and 664 there; 196, 396 and 663 here), and flash, glow and beams look the same side by side. As he cloaks they differ: B1101.
+In real demos: `tf2-2026-pub-pov-cheater` and `demostf-ctf_tinybine-1491056` make the glows of both levels, by the `made-effects` probe. Not looked at: the other classes, and the other effects (2003 to 2008) but in tests.
+A second `dem_datatables` keeps the shared `static bool` (`TakeClientState`), which the first test run found missing. Each rule was broken once and its own test went red.
 
 ## B1055 — as a recorder's taunt camera comes back his taunt's gesture is not dropped and his feet do not snap to his view (2026-12-26) — FIXED (branch `fix/b614-animation-rest`)
 
@@ -51477,6 +51602,11 @@ no demo says when a spark came; the times are the engine's ranges. *Seen* beside
 arcs about a mount. The Bison throws the same few red dots, and about its muzzle an arc so faint (its definition gives it an alpha of 50 in 255) that it shows only in the difference of two pictures, in TF2 as here: films of both of the same
 recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was not recorded. The hums were not listened to. Tests: `ClientWeaponSparksConformanceTests`, `Apply_AWeaponsCreation_GivesItsClassItsSparks`.
 
+## B1100 — a setting in TF2's `config.cfg` that the viewer also has is ignored, though the player never chose one in the viewer (2026-12-28) — OPEN, needs owner
+
+*Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
+fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
+
 ## B1203 — the recorder's own jump had no step sound (2026-12-28) — FIXED (branch `fix/b1097-halloween-kart`)
 
 *Found* reading a kart's jump. *Read*: `CTFGameMovement::CheckJumpButton` plays the step sound of the ground he leaves at full volume, a scout's too (`tf_gamemovement.cpp:1265-1266`), and the server leaves him out of it, so his client is the only one that can. Ours played his landings alone (B172). And `CTFPlayer::PlayStepSound`
@@ -52075,22 +52205,62 @@ mean of about 25 units a second up, 19 and 28 to the left of 1000, inside what t
 
 *Next*: a film of a demo recorded over a real delay shows whether TF2 plays those twice.
 
-## B1029 — the client resets a weapon on every second of the server's resets only (2026-12-25) — OPEN
+**Read again on 2026-12-27, and still not explained.** What the published source rules out for the 109, a press while his launcher was busy:
+- *That the server says it by a road without the rules.* A busy press reaches `SecondaryAttack` twice on the server, from `CTFPipebombLauncher::ItemBusyFrame`
+  (`tf_weapon_pipebomblauncher.cpp:408-423`) and from `CTFWeaponBase::ItemBusyFrame` by `DoClassSpecialSkill` (`tf_weaponbase.cpp:2377-2392`,
+  `tf_player_shared.cpp:12350-12357`), and both end in the same `WeaponSound( SPECIAL3 )`, which calls `UsePredictionRules`
+  (`basecombatweapon_shared.cpp`) for a predicted weapon while a command runs. `GetSuppressHost` is him for the whole of his commands
+  (`player.cpp:3355-3429`).
+- *That something lifts the rules inside.* `CDisablePredictionFiltering` stands in a grenade's `Explode` (`basegrenade_shared.cpp:133`), which a
+  detonation runs before the sound, but it counts up and down again within that call; and the one nested
+  `SuppressHostEvents( NULL )` (`physics_main.cpp:2013`) is an entity's own simulation, not a command.
+- *That the client does not ask when busy.* It does, once a press (`m_bInAttack2`), and ours does the same (`TfWeaponPrediction.ItemBusyFrame`).
+So the 109 are either not `SPECIAL3`, or not said inside his command. *Next, a probe*: for those 109, the sound's own channel, entity, delay and flags
+beside one of the demo's other players' detonations, and whether each has one of the client's 292 within his latency.
 
-*Read* (`tf_weaponbase.cpp:2990`, `:3493`, `:3520-3523`): `WeaponReset` flips `m_bResetParity`, in code both sides run, and the client runs it when a
-packet moves the parity. So the client's own flip puts its copy one ahead, and the server's next flip arrives as no change. Ours resets on
-every change: the minigun's barrel and a melee swing (`ClientEntityList.ProcessQueued`), the medigun's sound (`ClientMedigun`) and the
-animation events' walk. *Not measured*: when it shows. A full update that sends the parity again resets there too.
+For the refusal 47 ticks late nothing was found: `m_flLastDenySoundTime` is 0 at the launcher's making (`:87`) and a launch sets it to that moment
+(`:335`), so neither can hold the first refusal back.
 
-## B1028 — a player's voice comes from his feet and the payload cart's sound from its middle (2026-12-25) — OPEN
+## B1029 — the client resets a weapon on every second of the server's resets only (2026-12-25) — NOT A BUG, misread (2026-12-27)
 
-*Read* (published source), two overrides of `GetSoundSpatialization` that `SoundOrigins` does not have:
-- `C_BaseFlex` puts `CHAN_VOICE` and `CHAN_VOICE2` at the model's mouth attachment (`c_baseflex.cpp:281-305`); ours are at the abs origin, a
-  player's feet.
-- `C_FuncTrackTrain`, the payload cart, answers the point of its long axis nearest the listener, and half its cross-section's diagonal as
-  the radius (`c_func_tracktrain.cpp:48-119`); ours is the middle of its bounds and the bounds' radius, so a rider hears it off to a side.
+**The client's `WeaponReset` flips nothing, so it resets on every change, as ours does.** *Read* (published source): `tf_weaponbase.cpp` defines
+`CTFWeaponBase::WeaponReset` twice. The one that flips `m_bResetParity` (`:2986-2993`) stands inside `#if !defined( CLIENT_DLL )` (`:2887`), whose
+`#else` is at `:3051`; the client's (`:3446-3449`) is `UpdateVisibility()` alone. `OnPreDataChanged` keeps the parity as it stood (`:3493`) and
+`OnDataChanged` resets when the packet moved it (`:3520-3523`). A full update that sends the same value again moves nothing and resets nothing.
+Ours compares the same two (`ClientEntityList.ProcessQueued`, `ClientMedigun`).
 
-Before B945 set `LevelSystems.Client` no sound followed anything. *Not heard* beside TF2.
+What was believed first: that the flip was "in code both sides run". The file is shared, the half of it is not, and nothing near the function says so.
+
+## B1028 — a player's voice comes from his feet and the payload cart's sound from its middle (2026-12-25) — cart FIXED 2026-12-28 (branch `fix/b1028-sound-places`), compared with TF2; the voice was no difference
+
+**What TF2 does.** `SND_Spatialize` asks the client where a channel's entity is every frame, with the listener of that frame in the question and
+the radius only while the channel has none (*decompiled*, engine.dll `0x180029440`, the September build). Every override of
+`GetSoundSpatialization` in the client (*read*, published source):
+- `C_BaseEntity` (`c_baseentity.cpp:1864-1911`): B724, what `SoundOrigins` had.
+- `C_BaseAnimating` (`c_baseanimating.cpp:2264-2286`): the middle of the model's bounds for `IsNPC() && m_pIk`. Not ported and not looked into:
+  which of TF2's bosses that is.
+- `C_BaseFlex` (`c_baseflex.cpp:281-305`): `CHAN_VOICE` and `CHAN_VOICE2` at `m_iMouthAttachment` when above 0, which is
+  `LookupAttachment( "mouth" )` (`:218`).
+  **No model TF2 ships has one**: *measured* over the 14,727 models of `tf2_misc_dir.vpk`, none has an attachment with "mouth" in its name, where the
+  control, `head`, is on 41, all nine classes among them. So a player's voice comes from his feet in TF2 too, and nothing is to do. This entry
+  called it a difference from the source alone. A map that packs its own model with a `mouth` would show one.
+- `C_FuncTrackTrain` (`c_func_tracktrain.cpp:48-119`), the payload cart: the point of its long axis nearest the listener, no further than its ends,
+  and half its cross-section's diagonal as the radius. The axis is X when X is longer than both, else Y when longer than Z, else Z, measured
+  once when the entity is made. A dormant one answers nothing (`:85`).
+- `C_NPC_Hydra`: not in TF2.
+
+**What the viewer did**: the middle of the cart's bounds and the bounds' radius (`SoundOrigins.For`), so a rider at one end heard it off to a side, and
+one beside it heard it further away and panned less than TF2 does. **Now** `SoundOrigins.OfTrain`, by `SoundPresenter.Listener`.
+
+**To check by building**: `SoundOriginsConformanceTests.OfTrain_*`, `SoundPresenterChannelPlaceTests.Listener_WhenAnEntitysPlaceIsAsked_IsThePassesOwn`,
+and that a real payload demo's cart has the class `CFuncTrackTrain` and a box on the host.
+
+**Compared with TF2 (2026-12-28)**, by the sound of two films of `b1028cart2` (local, made for it: only the cart of `pl_upward`, rolling past a recorder who stands still), half second by half second. As it passes, 230 units off at the nearest, each side's level is within 1 dB of TF2's at 16 of
+the 18 half seconds from 10.5 to 19.5 and within 1.7 at the others, and what the sides differ by is within 1.2 dB, in each of four bands to about 2. Both cross from right to left in the same half second. With `snd_surround_speakers 2`, as this TF2 has it: the first film of ours ran with the default headphones and had 1 to 3
+dB between the sides where TF2 has 4 to 6 (B1100).
+
+*Measured* with the `sound-places` probe on `demostf-pl_upward_f12-1491354.dem`: the cart is a `CFuncTrackTrain` with a box of 90 by 52 by 70. Its sounds are up to 45 units nearer its nearer end than before, and the radius is 44 where it was 81.
+*And for B783*, a jump to tick 60000 there walks 7,138 impacts, 1,937 of them near: 8.8 ms in the median against 5.9 with no sound made (25 landings each, one demo).
 
 ## B1030 — the dust an impact throws is too bright (2026-12-25) — FIXED (branch `fix/b1030-impact-dust`)
 
@@ -52270,7 +52440,19 @@ that much later in both, by the engine's rule.
 *Not done*: a move child hung on an attachment of a still-posed model is still placed at its origin (`PosedAttachmentMatrix`), and no
 demo was searched for one.
 
-## B1022 — `snd_soundmixer` typed or bound while a demo plays is ignored (2026-12-25) — OPEN
+## B1022 — `snd_soundmixer` typed or bound while a demo plays is ignored (2026-12-25) — FIXED 2026-12-28 (branch `fix/b1028-sound-places`), its tests each seen red without it, not compared with TF2
+
+**Now**: the host counts each write of its client, one of the same value included (`ClientEntityList.SoundMixerWrites`), the settings count each set of
+the watcher's (`SettingsPresenter.SoundMixerSets`), and `ViewerPresenter.TypedMixer` holds the typed name until a writer that is heard writes again: his
+client in his eyes, the simulated soundscape where one is heard. A name no mixer has keeps the mix there was (`SoundMixer.Choose`), as TF2 does. A seek
+back drops it, being a demo started again in TF2, whose local player reverts it; one ahead keeps it unless a write lies in between. A line in a config
+is seen before the demo opens and never reaches the mix.
+
+**To check by building**: the block added to `PlaySoundsOver_AcrossAFreezeCamAndSeeksAroundIt_AsksForTheMixOfTheTick`, both its cases;
+`SoundMixerChoiceConformanceTests` and `ClientEntityListClientStateConformanceTests` still green, as `Updated` and `Started` now answer null for no
+write. *Not covered*: the console's own reading of the ConVar after the client wrote it still answers what was typed. *Not heard* beside TF2.
+
+As filed:
 
 *Read* (`c_baseplayer.cpp:836-839`, `:913-914`, `:930-931`; `c_soundscape.cpp:621-624`, `:710`): TF2's `snd_soundmixer` is a plain ConVar (engine.dll `0x180001ea0`, no flags), so one set while a demo plays changes
 the mix at the next paint, until a soundscape starts, a freeze cam begins or ends, or the local player is made again, each of which sets or reverts it. The viewer declares it, takes its default from the declaration,
@@ -52299,14 +52481,64 @@ ahead of playback (D284) and the recorder (B940) ran below normal priority, so w
 **And the stops themselves were long in play**, up to 250 ms on a quiet machine: about 1 ms for each MB kept, and the young generation took 200 MB a heap between two (2026-12-24, `docs/measurements/2026-12-24-collector-budget.md`). It takes 32 now. *Not the cause*: the memory in use, 68 to 87 percent
 throughout, below where the runtime turns to full collections. No full collection came in play but the two the viewer asks for as a demo loads (D199).
 
-## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — OPEN
+## B1058 — a player who is speaking as a movie starts is some 46 ms late in it until he stops (2026-12-26) — FIXED 2026-12-28 (branch `fix/b1028-sound-places`), its tests each seen red without it, not compared with TF2
+
+**Now** how far a voice is kept behind the paint is one number (`AudioOutput.WaitNow`): none in a movie, a block on the speaker, five with the paint's
+thread. When it changes, as a movie begins or ends or `snd_mix_async` turns, every voice that speaks is brought to it (`MoveVoices`).
+The milliseconds here are *arithmetic*, blocks of 512 at 44,100, and none was measured.
+- *Less*, a movie's start or the thread's end: its source is moved on by the difference, 58 ms with the thread and 12 without. That much of his speech is not in
+  the file, as what the speaker had yet to play is not either.
+- *More*, the thread's start or a movie's end: moving it on would make it worse, as it has read no further than it had, so it waits the difference once, a pause
+  of 46 or 58 ms in his speech, instead of breaking up until he stops. A source cannot go back: what it has played it no longer holds.
+
+A raised `snd_mixahead` needs nothing of its own: with the thread the five blocks already allow for a full queue, and without it the reader reads the new
+length in the same frame, before the paint.
+
+**To check by building**: `OpenMovie_WhileAVoiceSpeaks_BringsItUpToThePaint`, `Painting_WhileAVoiceSpeaks_KeepsItAsFarBehindAsItsPaintNeeds`,
+`Painting_WhileASoundPlays_LeavesItWhereItIs`, and the movie and voice presenter tests. *Not verified by listening*: a movie begun in the middle of a voice line,
+and `snd_mix_async` turned 0, 1, 0 during one.
+
+**As filed:**
 
 *Read* in our own code (B1020 review 4), not heard: with the paint's own thread a voice starts five blocks of 512 behind the paint, since its reader and the thread go by two clocks, and one block without it. A movie starts a voice with no such wait, as it paints
 exactly what it asks for, but one that was already speaking keeps its five, four more than before the thread: 46 ms by arithmetic (2,048 samples at 44,100). *To fix*: move its source on by them as the movie begins.
 
 The other way round, a voice already speaking as `snd_mix_async` goes from 0 to 1, or as `snd_mixahead` is raised, keeps the one block it began with, where the thread can ask for more than its reader has: it can break up until he stops.
 
-## B1057 — with the sound device gone, every block counts as a gap and each frame says so in the log (2026-12-26) — OPEN
+## B1057 — with the sound device gone, every block counts as a gap and each frame says so in the log (2026-12-26) — FIXED 2026-12-28 (branch `fix/b1028-sound-places`), its tests each seen red without it; the trial by hand needs owner
+
+**Worse than filed**: headphones pulled out, or another default chosen, and the viewer is silent until it is opened again. And it runs ahead: a source on a
+device that is gone counts everything queued as played (*recalled* of OpenAL Soft, not read), so each frame and each turn of the paint's thread painted a
+tenth of a second more, and every sound ended early.
+
+**What the shipped library offers** (*measured*, the strings of `soft_oal.dll` in Silk.NET.OpenAL.Soft.Native 1.23.1): `ALC_EXT_disconnect`,
+`ALC_SOFT_reopen_device` and `ALC_ENUMERATE_ALL_EXT`; **no `ALC_SOFT_system_events`**, so a changed default is found by asking.
+
+**Now** `SpeakerStream` has a timer that looks once a second: the name of the default output against its name at the last look, and `ALC_CONNECTED`. Where either
+says so it calls `alcReopenDeviceSOFT( device, NULL, NULL )`, which keeps the context and its source.
+- *Threads*: the look, the list of outputs and the move run on the timer's pool thread and never hold `AudioOutput.Mutex`. The paint asks `ALC_CONNECTED` only
+  when a source does not play, and not while a move is under way, when the answer would wait for it. Closing the output does wait for a move.
+- *With no device*: blocks are taken and played by the clock (`SpeakerStream.Queued`), so sounds and voices end in their own time; no gap is counted; one line
+  says it is gone and one what it plays through now. With no output on the machine nothing is tried until there is one.
+- *The seam*: `ISpeakerDevice`, OpenAL's side of it `OpenAlSpeaker`.
+
+**Not done**: a viewer *started* on a machine with no output at all has no stream to look, and stays silent as before. A library without the extension, which no
+machine with ours uses, stays where it was opened. **What TF2 does is not read.** The second thing below, the echo's tail, is as it was.
+
+**To check by building**: `SpeakerStreamTests`, and `AudioOutputDeviceTests` unchanged in behavior.
+**To measure**: what `alcGetString( NULL, ALC_ALL_DEVICES_SPECIFIER )` costs once a second, by a frame time with and without the timer, on a machine with many
+outputs. If it shows, look less often while the device is there.
+
+**To try by hand**, with a demo playing and `viewer.log` open:
+1. Start on headphones, by cable or USB. Pull them out. Within about two seconds the sound goes on through the speakers, and the demo never stopped. The log has
+   "the device is gone" at most once and "it plays through '…' now" once.
+2. Plug them in again. Windows makes them the default, and the sound moves to them within about two seconds.
+3. In Windows' sound settings choose another output as the default. The sound moves there. Choose the first again: it moves back.
+4. Turn every output off in the sound settings. The demo plays on in silence. A player's line that was playing is not heard late when one is turned on again.
+5. Do 1 with `snd_mix_async 0`, and do 1 while a movie records: the file has its sound throughout.
+6. Pull them out and close the viewer at once: it closes, within a second or two.
+
+**As filed:**
 
 *Read* (B1020 review 4), not tried: a source on a device that was unplugged stands still, so each block queued to it finds it silent, is counted as a gap and starts it again. The viewer stays silent until it is opened again, as every version has. *Not established*: whether
 OpenAL moves to the new default device by itself, and what TF2 does. By arithmetic (review 6), a second thing the count takes for sound: the echo's `>> 12` rounds down, so a negative tail stays at one part in 32,768 until
@@ -52406,12 +52638,33 @@ out again as it sizes them, which puts the flag away, so the look is taken again
 both: that moment opened directly has the played one's flags. The gun's sway in the same pictures is at
 another point of its swing by each route: its phase is a sum since the view model was made, in TF2 too (B525), and is left so.
 
-## B1014 — a seek's first frame starts an unusual hat's effect at the map's origin when the hat is out of view — OPEN
+## B1014 — a seek's first frame starts an unusual hat's effect at the map's origin when the hat is out of view — OPEN, gated parts merge (D278): fixed for the map's origin (branch `fix/b1014-worn-effects`), left for a hat posed earlier than its landing
 
 *Observed* on `z1800.dem` at 20000, printed: `superrare_plasma1` on a player outside the view is offered at (0, 0, 0) on the landing frame and at his head (781, -1509, 120)
 from the next. `HeadBone` answers a hat never set up with TF2's identity (c_baseanimating.cpp:1085-1094), which is right for one never drawn; playing through, his
 shadow's cell had posed it (B723), and a seek's window poses no shadow caster. So its two seconds of particles stand at the map's origin until they die. Seen only
-with that origin in view. The same by every route, so it is not B1013; beta.71 was not checked. *Fix to try*: pose a landing's casters before its effects are placed.
+with that origin in view. The same by every route, so it is not B1013; beta.71 was not checked.
+
+**What TF2 does**, *read* in the SDK of 2025 (`F:/src/source-sdk-2013/src/game`):
+
+- `C_EconEntity::UpdateParticleSystems` (`shared/econ/econ_entity.cpp:1224-1262`) asks whether the item is drawn and its owner alive, awake and a player. It never asks whether anything has posed it.
+- `CParticleProperty::UpdateControlPoint` (`shared/particle_property.cpp:523-672`) places an effect in one of four ways, and only one can be stale:
+  - the item's `particle_effect_use_head_origin` (`:558-594`): `GetBone` of `bip_head`, `prp_helmet`, `prp_hat` or bone 0, a plain read. Nothing is set up.
+  - `PATTACH_POINT_FOLLOW` (`:598-630`): `GetAttachment`, which sets the attachment bones up on demand (`client/c_baseanimating.cpp:2088-2094`).
+  - `PATTACH_ROOTBONE_FOLLOW`: `GetRootBone`. The rest: `GetAbsOrigin`, through the entity it is merged on.
+- The bone read is the last one set up, by a view that drew the hat or by its wearer's shadow (`DrawShadowHierarchy`, `client/clientshadowmgr.cpp:3774`). A hat nothing has drawn since the client made it is at the map's origin in TF2 too (`c_baseanimating.cpp:1085-1094`).
+
+**What the viewer did**: a seek forgets every entity and poses 133 ticks again for what its camera sees (`FramePresenter.Seek.cs`, `StepRebuild`), and no shadow. The landing then offers the effect two seconds old at `HeadBone`,
+the identity (`EntityModels.Queries.cs`). *Inferred*: the landing's own shadows, stepped before its effects, do not help because their views are the last drawn frame's, from before the seek.
+
+**The fix**: an effect a seek met running (`EconParticleRun.MetRunning`) sets its hat's bones up once if nothing has (`IPosedEntities.SetUpUnposed`), as an attachment's question does. An effect made while playing still starts where TF2 starts it.
+
+**What still differs from playing through**: the pose is the landing's, where TF2 keeps the last one a view or shadow made; and a hat the window drew and then lost stands where the window last drew it, though his shadow may have
+posed it since. Both only move an effect whose hat is out of view. Posing each window tick's shadow casters would end both, for the cost of working the shadows out 133 times a seek; not done.
+
+**Checked** (2026-12-28, *measured*): on `z1800.dem` at 20000 the hat's head bone was (0, 0, 0) on the landing frame and is (782, -1509, 120) once asked, the place every later frame gives. That one skeleton took 0.18 ms, once a seek (one Debug run, a stopwatch round the call, since removed; no record kept).
+The other unusual hat there shows what is left: on the landing frame its bone was where the window had last drawn it, (370, 2101, 62), and (443, 2025, 63) on the next, 105 units on. `SetUpUnposed_AnEntityEveryViewCulled_HasItsHeadBone` and
+`DrawEconParticles_AHeadNothingHasPosed_IsSetUpOnlyWhenASeekMetIt` go red with their rule turned round. Not compared with TF2, which has no such seek.
 
 ## B1013 — after a scrub forward, effects are drawn from where their players stood before it (2026-12-24) — FIXED (branch `fix/release-scrub`)
 
@@ -52471,11 +52724,31 @@ was drawn by the sprites' shader, which takes the corner's normal for its color.
 *Fix*: `DrawEntityDecals` binds the world's pipeline first. (`DrawModelDecals` binds none and needs none: the model it decorates is drawn just before it.)
 `DrawEntityDecals_AfterAnOpaqueSprite_StillDrawsTheDecal` draws one offscreen after a sprite: black before, the decal's own green after. *Not looked at* in a demo.
 
-## B1009 — a Halloween paint spell does not show (2026-12-24) — OPEN
+## B1009 — a Halloween paint spell does not show (2026-12-24) — FIXED in the world (branch `fix/b1014-worn-effects`), OPEN for the HUD's item pictures
 
 *Read*: while the holiday is Halloween or a full moon, an item with the attribute `SPELL: set item tint RGB` is tinted by the spell's own table instead of its paint
 (`CEconItemView::GetModifiedRGBValue`, `econ_item_view.cpp:1576-1594`). `ItemPaint` reads the two paint attributes alone, for a hat worn, held or on a corpse.
 Found by a reviewer of B1004. How often a recording has one was not counted.
+
+**What TF2 does**, *read* (`F:/src/source-sdk-2013/src/game/shared/econ`):
+
+- The `ItemTintColor` proxy (`econ_wearable.cpp:468-543`) asks the item `GetModifiedRGBValue( BLU )` at each bind, so a spell's color moves every frame.
+- `GetModifiedRGBValue` (`econ_item_view.cpp:1565-1634`): while `TF_IsHolidayActive( kHoliday_HalloweenOrFullMoon )` (`tf_gamerules.cpp:1030-1066`: the forced-holiday ConVars, the map's holiday, then the watcher's calendar), an item with the
+  attribute returns the spell's color and never looks at its paint. At any other time the paint shows.
+- `RemapOverridePaintIndexToRGB` (`:1248-1558`): 0 to 5 choose one of six tables of 256 colors, 3 having another for BLU. The place in it is `curtime * 22`, blended to the next color. Any other number is 0, which the proxy leaves as no tint.
+- *Measured* in `items_game.txt` of 2026-12-23: the attribute is 1004, a float; the five spells give 0 to 4. No item there gives 5.
+
+**What the viewer does now**: `HalloweenPaint.At` holds the tables, and `ItemPaint.Packed` asks it first when given a time. `MomentScene.Build` gives the server's time (`MomentInfo.ServerTime`) while `HolidayVisionFlags` says Halloween, the same
+question TF2 asks. A hat worn, held or on a corpse all ask through `WeaponModels.PaintFor`. The seven tables were compared with the SDK's number by number, all 1,792 equal.
+
+**What still differs**: the HUD's item pictures (`TfItemModelPanel`, `TfEmbeddedItemModelPanel`, `TfPlayerModelPanel`) show the paint and not the spell. The player's picture takes its paint once, as its model loads, so a spell there needs
+asking each frame. `CTFWeaponBase::GetParticleColor` takes a paint too, and would take a spell's color (`tf_weaponbase.cpp:6592-6621`: any above 0, and `Color( r, g, b )` leaves its alpha byte 0, `Color.h:27-30`), but no gun has
+one: the five spells go only on what can be painted (`auto__cap_paintable`), as a paint does, and of the 2,679 items that can be none is a weapon (*measured* in `items_game.txt` of 2026-12-23). Nothing to do. (First written as refused for its alpha, which was wrong.)
+
+**Checked** (2026-12-28) beside TF2, on a listen server's recording with a hat given spell 3 and a paint on a BLU player, `m_nMapHolidayType` set to Halloween: the hat has the spell's color in both. *Measured* by fitting 560 frames of the brim to
+the SDK's table: TF2 at place 556 of the 776-frame round, here 343 as first written, on the demo's own time, and 557 on the server's (`Build_ASpelledItem_HasTheServerClocksColor`; B1103 for the other readers of that time).
+A forced holiday (`tf_forced_holiday`) is not in a listen server's own recording, so TF2 shows the spell there only with the watcher's own value of it; here it is off.
+*Counted* over six demos: attribute 1004 is in one, `tf2-2026-pub-pov-cheater`, on a Blighted Beak.
 
 ## B1005 — a spy's feigned corpse wears his disguise's gear for everyone, where TF2 shows that to the enemy alone (2026-12-24) — FIXED (branch `fix/b1004-corpse-gear`)
 
@@ -52745,12 +53018,184 @@ always (`:141-148`), and the skin shader adds a self-lit detail, a burning playe
 recorded in TF2 with a bubble at rest and just struck, and an übercharge, against TF2 at the same camera. *Not observed*: an übercharge wearing off.
 `mat_bumpmap 0` is not read for whether the glow is by angle.
 
-## B990 — a map's dust, smoke stacks, smoke volumes, rain volumes, sparks and wind are not drawn (2026-12-23) — OPEN
+## B1104 — no rope of any map is drawn since beta.72 (2026-12-28) — FIXED (branch `fix/b990-map-dust`)
+
+*Found* filming B990 beside TF2 on `koth_cascade`: the cable with its Smissmas lights over the yard was not there, nor in a build without B990. *Traced*: `DemoTimeline` admitted a rope by its material (B477), and its removal (57e4eff67, first in beta.72)
+left the host with the rule of every other entity, a model, which a rope has none of. No test asked the host for a rope as it is drawn: those there were hand `EntityRopes` its props.
+
+**What TF2 does** (*read*, `game/client/c_rope.cpp`): `ShouldDraw` (`:1475-1484`) asks for `ROPE_SIMULATE` and nothing else. The material is `m_iRopeMaterialModelIndex`'s (`:1294-1309`). The two ends are handles, followed whether their entities are drawn or not
+(`:1923-1967`); a rope's last keyframe has no `ROPE_SIMULATE` and never is.
+
+**Fixed** in both places: `ClientEntity.ShouldDraw` has the rope's own rule, with its material standing where a model's path does; and `EffectEntities.RopeEnd` takes an end that is not drawn from the host, where it looked among the drawn alone, so that every rope hung
+from the map's origin and was culled. Any entity is such an end, a player too, by its angles in the map (`:1961-1965`). Tests: `PropsInto_ARope_IsDrawnWhenItSimulates`, `RopeEnd_AnEntityThatIsNotDrawn_IsItsOwnPlace`, both red before.
+**Seen** beside TF2: the same cable in the same place, with its lights, resting in the wind at the same height (*measured* at one column, rows 478 to 479 of 720 in both, once settled). Its lights are in other colors, which TF2 deals at random (*not read again here*).
+
+## B1105 — a particle material's own `$alpha` was in what it draws or not by who loaded it first (2026-12-28) — FIXED (branch `fix/b990-map-dust`), not seen beside TF2
+
+*Found* while B990's smoke came out four times too thick. Two loaders each made a particle material in their own way: a particle system's read no `$alpha`, the old effects' did, and whichever came first stood for both. So a bullet's puff of dust
+(`FX_DustImpact`'s) weighed .27 or 1 by what else the demo had loaded, and a particle system's own particle always 1.
+
+**What TF2 does** (*read*, `vertexlit_and_unlit_generic_ps2x.fxc:374-377`, `:419`): `UnlitGeneric` multiplies by `g_DiffuseModulation.a`, which is `$alpha`, whether it takes the vertex's alpha or not, and whoever draws with it. `SpriteCard` and `ParticleSphere` read none.
+
+**Fixed** in one place each: `MapAssets.ParticleMaterialOf` makes every one of them, and `ParticleMaterial.ToShader` weighs its corners. Tests: `ParticleMaterialOf_AShader_IsItsOwnTexture`, `ToShader_AMaterialsAlpha_WeighsAnUnlitGenericAlways`.
+
+**How many** (*measured*, `particles manifest`): of the 959 materials TF2's 9,737 particle systems name, 225 are `UnlitGeneric` and one states an `$alpha`: `particle/particle_smokegrenade`, .27. Five systems use it: `impact_concrete_child_base` and
+`impact_metal_child_base`, a bullet's smoke on concrete and metal, `bonzo_vomit2_red` and `_blue`, and `utaunt_cash_trail2`. They are about a quarter as thick now as they were. None names a `ParticleSphere`.
+
+## B990 — a map's snow is not drawn, nor its `env_steam`; its dust, smoke stacks, smoke volumes and wind are (2026-12-23) — OPEN, gated parts merge (D278): what is drawn FIXED (branch `fix/b990-map-dust`)
 
 Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place one / how many): `func_dustmotes` 87 / 680, `env_spark` 67 /
 303, `env_wind` 25 / 25, `env_smokestack` 11 / 369, `env_steam` 9 / 22, `func_smokevolume` 8 / 15, `func_precipitation` 4 / 41,
 `func_dustcloud` 2 / 3. No shipped assembly names `CFunc_Dust`, `CSmokeStack`, `CFuncSmokeVolume`, `CSteamJet`, `CPrecipitation` or
 `CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
+
+**Dust, smoke stacks, smoke volumes and wind are drawn since `fix/b990-map-dust` (2026-12-28), and were set beside TF2: see "Checked" at the end. Sparks were
+drawn already (B415). Snow is a design below; `env_steam` and `env_shake` are not looked at.**
+Paths are under `game/client` of the SDK unless they say otherwise.
+
+**The old particle manager, which both are effects of** (*read*). `UpdateAllEffects` (`particlemgr.cpp:1938-2024`) runs once a frame, after
+`tempents->Update()` (`cdll_client_int.cpp:2207-2235`), with the frame's time cut to 0.1 s: each effect's `Update`, then `SimulateParticles`, but
+not on its first frame. All effects of this kind share 2,048 particles (`particle_iterators.h:21`, `particlemgr.cpp:1173-1184`). Each is a
+translucent renderable collated by its box (`:220`). A draw moves its particles one step toward far-to-near, or on one draw in nine sorts them into
+32 buckets (`:335`, `:874-925`). Fog is the material's. A paused frame has no time: nothing moves.
+
+**`func_dustmotes`, `func_dustcloud`: `C_Func_Dust`** (*read*, `c_func_dust.cpp`, `game/server/func_dust.cpp`).
+- *Sent* (`func_dust.cpp:85-99`): color as raw bytes (red lowest, no proxy), rate, speed, sizes, life, depth, fall, flags, model, collision bounds.
+  The table is `NOBASE`: no origin, no angles. The client's entity stands at the map's origin, so a volume with an origin brush fills the room round
+  that origin in TF2 too. 24 of the 683 have one (*measured*).
+- *Spawns*: always thinking, dormant or not (`client_thinklist.cpp:186-220`). One mote at once after any packet that names it, then the rate a second.
+  Each tries 10 places in the box until one is solid in the brush model (`:211-244`). Frozen: all at creation, none after (2 of 683).
+- *Steps* (`:88-135`): x and y of the speed go to the wind's by 50 a second. The view stops nothing: `m_bSimulate` is always true.
+- *Random*: `rand()` alone, the C library's one stream (`vector.h:556-562`), for place, speed, life and size, in that order.
+- *Draws* (`:44-86`): `particle/sparkles` (`UnlitGeneric`, translucent, vertex color and alpha; *measured* from the archive), a square facing the
+  view. Alpha rises and falls once over its life, and falls to 0 at `m_DistMax`. A dustmotes' size is by its depth.
+- *How many*: up to 4,608 at once by the maps' own numbers (`koth_slaughter_event`), so the limit of 2,048 is met (*measured*).
+
+**`env_spark`: a temp entity, and drawn** (*read*). The server alone thinks: `SparkThink` (`game/server/EnvSpark.cpp:117-136`) calls
+`g_pEffects->Sparks`, which sends `CTESparks` to who sees it (`EffectsServer.cpp:131-138`), and plays `DoSpark` as an ordinary server sound. The
+client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `ImpactParticles.StepSparks`, `ImpactEffects.Sparks`. Two gaps:
+- The glow of spawnflag 128, 12 of the 303 (*measured*): `CTEGlowSprite`, `sprites/glow01` added at 25 of 255 for 0.2 s (`c_te_glowsprite.cpp`,
+  `c_te_legacytempents.cpp:1242-1285`). No shipped assembly names it.
+- Its caps are drawn without `CSimpleGlowEmitter`'s pixel visibility test (`fx_sparks.cpp:132-158`), so a flare whose middle is behind a wall shows
+  through it: `effects/yellowflare_noz` ignores depth. `GlowSight` is the tool for it.
+
+**`env_smokestack`: `C_SmokeStack`** (*read*, `c_smokestack.cpp`, `game/server/smokestack.cpp`; TF2 does not define `HL2_EPISODIC`, `client_tf.vpc:26`).
+- *Sent*: `DT_BaseEntity` and its own (`smokestack.cpp:18-43`); the material as a model index plus one.
+- *Spawns* (`:316-378`): the rate is read once, at creation. A puff starts on a ring, goes up at the speed and aside at random. `rand()` for those,
+  the shared `random` for its roll.
+- *Steps* (`:427-501`): twist about the stack, speed, wind, roll. A life is the jet's length over the speed.
+- *Out of view*: from 5 s after its creation it neither makes nor moves any on a frame after one it was not drawn in (`:288-296`, `:325`, `:449`).
+- *Draws* (`:396-424`): `m_clrRender`, plus an `env_particlelight`'s light, which none of the 244 maps places (*measured*).
+- *Material* (*measured*): 315 of the 369, all on `cp_egypt_final`, `koth_lakeside_final` and `arena_perks`, are 24 to 32 units tall and orange:
+  torches, on `particle/smokesprites_0001`, `UnlitGeneric`. The other 54 use `particle/SmokeStack`, whose shader is `ParticleSphere`.
+
+**Built.** `ClientFuncDust` and `ClientSmokeStackEntity` in Core, one on its entity as `ClientLightGlow` is: received by `ClientEntityPackets`, stepped by
+`PerformThinkFunctions` and `ClientEntityList.SimulateMapParticles` in the host's frame. A checkpoint copies them with the entity (D270), and
+`rand()` is the host's own (`ClientEntityList.Rand`). Drawn by `ImpactDraw.Dust` and `Smoke` through `ImpactRenderables`, in every view.
+
+**What differs from TF2 as written:**
+- A smoke stack goes on out of view (*interpolated*: what a view drew is not the demo's; one that stood still looks like one that did not).
+  **It may show on `cp_egypt_final`**: once all 247 torches have been met they ask for 2,964 puffs of the 2,048. In TF2 those out of view keep theirs
+  and take no more, so what dies in view goes back to what is in view; here all of them take turns, and a torch in view may be a third thinner.
+  To look at first there. If it shows, the stacks' puffs belong with the view, as TF2 has them, and out of the checkpoint.
+- Far-to-near order is exact, where TF2's only nears it; a stack's rolls come from a stream of its own.
+- Impacts' and sparks' particles do not count toward the 2,048.
+- `GetPointContents_Collideable` is *inferred* to ask the brushes of the model's own leaf. Not found in `engine.dll`.
+
+**The `ParticleSphere` shader** (*read*: `particlesphere_dx9.cpp`, `_vs20.fxc`, `_ps2x.fxc`, `particle_proxies.cpp`), for the 54 stacks, written the
+same day. Its texture is a normal map whose alpha is the puff's shape. It adds the light on that map to the vertex color, and works on stored
+values with no sRGB curve either way, but scales by the linear tone-map scale. The vertex shader's part is worked out in `ImpactDraw.OnSphere` and
+carried in the corner's animation fields, which that shader has no use for; the pixel's part is one branch of `DetailSpriteRenderer`'s shader
+(`SpriteAdds.Sphere`). The light is the one an `env_particlelight` hands the stack; no map of TF2's has one, so there each puff is its own color.
+
+**Wind, `env_wind`: `ClientWind`, written the same day** (*read*, `env_wind_shared.cpp:101-375`, `c_effects.cpp:1175-1242`). 25 maps, one each. The
+server sends its settings, a seed and a start time, and each client works the same wind out from them: two streams with that seed, drawn by the
+time and never by the frame, everything started again at any packet. Every client reader (*read*, clangd's references with a text search as control):
+
+| reader | what it does with the wind | here |
+|---|---|---|
+| dust (`c_func_dust.cpp:91`) | speed goes to it by 50 a second | given |
+| ropes (`c_rope.cpp:892-908`) | ten times it on each node, in place of the random gusts | given; 1,111 ropes stand on those 25 maps, 354 refuse it |
+| snowfall (`c_effects.cpp:1544`) | 0.0035 of it added a frame | with the snow |
+| ash (`:1005`, through `particles_simple.cpp:309`) | speed goes to it by 50 a second | no map has ash |
+| smoke sprites (`c_te_legacytempents.cpp:598-622`, `:1663`) | the same | those sprites are not here |
+| `$treesway` materials (`vertexlitgeneric_dx9_helper.cpp:1300`) | the trunk's lean | the sway is not here at all; 6 of TF2's materials, `props_island`, 5 of them `$treeswaystatic`, which leaves the wind out |
+
+A smoke stack does **not** read it: its `m_vWind` is a key of its own (`smokestack.cpp:267-274`). Rain has a wind of its own too
+(`cl_winddir`, `cl_windspeed`).
+
+**Smoke volumes, `func_smokevolume`: `ClientSmokeVolume`, written the same day** (*read*, `c_func_smokevolume.cpp`, `game/server/func_smokevolume.cpp`).
+8 maps, 15 volumes, 4 to 540 puffs each (*measured*: `ctf_2fort` has four of 4 and 6, `cp_steel` one of 540).
+- *Sent*: two colors through their proxy (red highest), the material's name, a puff's width, the grid's spacing, the turning, the drift, the density.
+- *Made* (`:566-638`): all at its creation, one in the middle of each cell that is not in a solid. Each cell keeps the light there and how near the
+  world's walls are, and never asks again.
+- *Steps* (`:321-486`, `:546-557`): each puff and a free neighbor change places in half to all of the spacing over the drift, looked for from a random
+  corner by `rand()`. A cosine carries place, light and fade from one cell to the other. Each turns. In view or not, dormant or not.
+- *Draws* (`:489-543`): never sorted. Its color by the light, or plus it with spawnflag 1, which no map sets. Nothing nearer than 10 units.
+
+- *Where* (`:113-119`, `:338`): the cells are from the collision's own mins with no origin added, the box that is culled is about the entity's origin. So a volume with an origin
+  is filled round the map's, and so it is here.
+- *A trade's end* sets the places alone (`:449-459`). A puff takes its new cell's light and fade when that cell is next looked at (`:392-395`): the higher cell's in the same
+  frame, the lower's a frame later, as `VolumePuff.Arrived` has it.
+
+The trades are the host's, on the entity. A cell's light and walls are the map's alone: `SmokeVolumeCells`, worked out once where it is drawn, as the
+light cache is that thread's. *Differs*: a client keeps the light styles as they were at the creation; ours has them as they are when first drawn.
+Above Valve: a grid of more than 65,536 cells is none, where the engine asks for the memory; a frozen dust volume asks for 4,096 motes at most, as many as TF2's
+own field holds; and a stack of no speed and no length has puffs of no age, where the engine divides nothing by nothing.
+
+**Snow, `func_precipitation`: a design, not built** (*read*, `c_effects.cpp:92-1137`, `:1520-2224`, `game/server/effects.cpp:1475-1522`). *Measured*: 4 maps,
+41 volumes (`pl_chilly` 30, `koth_overcast_final` 6, `ctf_snowfall_final` 4, `pl_wutville_event` 1), and **every one is type 3, `SNOWFALL`**. Rain
+(0), the old snow (1) and ash (2) are on none, so their code, their streaks and their splashes are not worth writing until a map asks.
+
+What TF2 does: one `CSnowFallManager` for all volumes, with one emitter on `particle/snow`, 500 flakes a second and 500 at most.
+- *Where* (`:1802-1985`): round the local player's eye, moved 64 units and 0.4 of his speed ahead and by his velocity times 1.25 of his speed. Six
+  times a second it asks which volumes are near: standing in one, a radius of 256 and half his speed; outside, 1,024. Only volumes the leaf system has
+  in the PVS, 32 at most; one outside the radius counts too when it is along his way of looking within 8,192. Zoomed, the radii grow.
+- *A flake* (`:2165-2194`): falls 37.5 to 52.5 a second, dies at the volume's floor or in a solid, 1 unit wide going to 0, its alpha 25 going to 255,
+  color (150, 175, 200). Its speed loses one a second, wanders at random and takes 0.0035 of the wind each frame, so by the frame rate.
+- *His eye* (`baseplayer_shared.cpp:332-356`): his own place and view offset, but the main view's when he spectates in chase. So in a SourceTV demo it
+  falls round the SourceTV client's own entity, not round a free camera: *inferred*, to be looked at in TF2 before it is built.
+
+So it follows the one who watches and is not the demo's: no state on the host, none in a checkpoint. After a seek it starts empty, and is full a
+second later at 500 a second. Built from what is here:
+- `ClientPrecipitation` in Core: type and collision bounds, on the entity, received as the dust's are. No step.
+- `Snowfall` in Scene: the manager. It holds an `ImpactEmitter` of kind `Simple` (its fade near the eye, alpha, size and roll are `CSimpleEmitter`'s
+  as they stand), a new `ImpactEmitterKind.Snow` for its speed, two `TimedEvent`s, the active volumes and a random stream of its own. Its step takes the frame
+  time, the eye, the forward, the speed, the zoom, `Windspeed()`, `PointContents`, `SolidInModel` and "is this box in the PVS" as `sees`.
+- `ImpactParticles.Step` runs it once a frame, `BuildView` draws it with the rest, its box the union of all volumes (`:1777-1796`).
+- Tests: the count at 1 s, the four edges of a volume, a flake's end at the floor and in a solid, the wind's share.
+- *The owner's word is needed* for a free camera: TF2's place, or round the camera, which would be above Valve.
+
+About 250 lines. Not written blind, as its place depends on that look.
+
+**What a checkpoint pays** (*arithmetic*). A mote is two vectors and three floats, 36 bytes; a list grown to the limit of 2,048 is 73,728 bytes, 72 KB.
+A smoke stack's puff is 48 bytes, so 96 KB at the limit; the 247 torches of `cp_egypt_final` would hold 12 each, 2,964, and meet it. A volume's puff is 24 and its cell 16: 21.6 KB for `cp_steel`'s 540.
+Beside the 2.2 MB one more granary snapshot takes, the dust is a thirtieth. At 11.5 seconds apart a half hour has 157 snapshots: 11.6 MB of dust in the
+walk's, and as much in the recorder's.
+
+*Shared until changed*: they are already, by `StateCopy.Since` (B1064), which compares each array bit for bit and keeps the whole snapshot's where it is the same.
+That holds for a frozen volume, and for a volume of smoke whose density is nothing. It gives nothing for motes that move: each one's age and place
+change every frame, so the array always differs. Splitting off what never changes, a mote's life and size, would share 8 of its 36 bytes while no mote is
+born or dies, and in 11 seconds nearly all have. Not worth it. *What would be*: `cp_egypt_final`'s 247 random streams, one a stack at some 200 bytes, 48 KB,
+could be one on the list, as the engine has it.
+
+**Checked** (2026-12-28), on listen servers' recordings made for it, each filmed in TF2 and here from the recorder's eye, at `mat_hdr_level 0`:
+
+| map | what | beside TF2 (*measured* where a number stands) |
+|---|---|---|
+| `koth_cascade` | motes in the wind | as many and as bright: 25 pixels a frame rise above the film's middle picture in TF2 and 35 here, by (59, 54, 47) and (62, 56, 49) of 255, over 28 frames each; which motes there are is `rand()`'s |
+| `koth_lakeside_final` | three torches | the same smoke in the same places, by eye, beside one TF2 picture |
+| `ctf_2fort` | the resupply room's smoke, 6 puffs | was six times TF2's. The material's `$alpha` of .27 was lost: a particle system had loaded it first, and that loading never read one. Both take it now (B1105). Still 1.9 times: nearly all of it is the one puff by a lamp, whose shade `rand()` draws from 192 to 255 |
+| `cp_steel` | the pit's 540 puffs | darker than without them by the same 2 to 4 of 255 in both, block by block to 2 |
+| `koth_cascade` | a slack rope in the wind | hangs at the same height once settled; it was not drawn at all (B1104) |
+
+*By tests*: the host's own frame drives them, and a seek lands on the same puffs (`Seek_ToATickOfAMapsSmoke_LandsOnThePuffsPlayingHad`, the whole host's digest); `SolidInModel`; a gust's turn; a rate that is read once. Fifteen rules were broken
+once each, and each turned a test red; two of those tests had to be written for it. Fifteen more rules after a review, each with its red test. `ParticleSphere` fades near what is behind it now, as `SpriteCard` does (B1081).
+
+*By `--measure`*, Debug, 6 s of playback, without and with, twice each: `koth_cascade` 3.39 and 3.03 ms a frame against 3.19 and 3.26; `cp_steel`, looking through all its smoke, 4.25 and 3.39 against 3.61 and 4.32. The runs of one build
+differ by up to 0.9 ms, so what the smoke costs is less than this can tell. No record kept beyond these lines.
+
+**Not looked at**: the 247 torches of `cp_egypt_final`, where ours may be thinner (above); a stack on `ParticleSphere`; `func_dustcloud`; the 3D sky and a water view with any of it; what a checkpoint of 2,000 motes costs.
 
 ## B989 — a sniper's dot is not drawn (2026-12-23) — FIXED (branch `fix/b989-sniper-dot`)
 

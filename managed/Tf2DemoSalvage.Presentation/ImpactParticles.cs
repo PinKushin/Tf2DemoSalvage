@@ -155,9 +155,6 @@ public sealed class ImpactParticles
     /// <summary>The frame's batches with the impact batches after them, reused; see <see cref="WithImpactEffects"/>.</summary>
     private readonly List<ParticleBatch> _withImpacts = [];
 
-    /// <summary><see cref="AlphaOf"/>, made once rather than as a capturing lambda per frame.</summary>
-    private readonly Func<string, float> _alphaOf;
-
     /// <summary><see cref="DrawEffectsAt"/>, made once.</summary>
     private readonly Func<int, int> _drawEffectsAt;
 
@@ -191,7 +188,6 @@ public sealed class ImpactParticles
     {
         _models = models;
         _renderLog = render;
-        _alphaOf = AlphaOf;
         _drawEffectsAt = DrawEffectsAt;
         _mainSees = box => _models.WorldView is not { } view || _boxes.Sees(view, box.Min, box.Max);
         _mainPlace = box => _models.WorldView is { } view ? _boxes.Place(view, box.Min, box.Max) : 0;
@@ -213,6 +209,7 @@ public sealed class ImpactParticles
         _impactEffects.Clear();
         _sparkEffects.Clear();
         _tracerLines.Clear();
+        _smokeCells.Clear();
     }
 
     /// <summary>Starts and steps every impact effect and spark in the frame's windows.</summary>
@@ -375,10 +372,9 @@ public sealed class ImpactParticles
         (float ux, float uy, float uz) = AngleVectors.Up(viewing.Angles.Pitch, viewing.Angles.Yaw, viewing.Angles.Roll);
         Vector3 eye = new(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z);
 
-        // **Nothing here is made per frame** (B599): the runners are named rather than put in an array, the alpha lookup
-        // is one delegate over the map's materials, and the batch list is reused — `SetParticles` copies what it keeps
-        // before the next frame refills it, as it already does for the corner lists. The lookup reads the map itself, so
-        // no field holds a map's materials past it (B612).
+        // **Nothing here is made per frame** (B599): the runners are named rather than put in an array, and the
+        // batch list is reused — `SetParticles` copies what it keeps before the next frame refills it, as it already does
+        // for the corner lists.
 
         // **Every view draws the emitters it collates, from its own camera** (B734): each emitter is a translucent
         // renderable of the leaf system, the simple singleton is drawn by every view but the 3D sky, and the client-side
@@ -441,14 +437,60 @@ public sealed class ImpactParticles
         float halfWidth)
     {
         into.Begin();
-        _impactEffects.Render(into, eye, forward, right, up, _alphaOf, sees, place, clientEffects, singletons);
-        _sparkEffects.Render(into, eye, forward, right, up, _alphaOf, sees, place, clientEffects, singletons);
+        _impactEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
+        _sparkEffects.Render(into, eye, forward, right, up, sees, place, clientEffects, singletons);
+
+        // A map's own dust and smoke (B990), the host's: dormant or not, as the effect is in the leaf system and not the entity.
+        if (_frame.Host?.Entities is { } entities)
+        {
+            foreach (ClientEntity entity in entities.All)
+            {
+                if (entity.Dust is { } dust)
+                {
+                    into.Add(dust, eye, forward, right, up, sees, place);
+                }
+                else if (entity.SmokeStack is { } stack)
+                {
+                    bool sphere = stack.Material is { } named && _map?.ParticleMaterials is { } known &&
+                        known.TryGetValue(named, out ParticleMaterial drawn) && drawn.Adds.Sphere;
+
+                    into.Add(stack, eye, forward, right, up, sees, place, sphere);
+                }
+                else if (entity.SmokeVolume is { } volume)
+                {
+                    (float x, float y, float z) = entity.AbsOrigin;
+
+                    into.Add(volume, new Vector3(x, y, z), CellsOf(entity, volume), eye, forward, right, up, sees, place);
+                }
+            }
+        }
 
         if (clientEffects)
         {
             AddTracerLines(into, eye, forward, halfWidth);
         }
     }
+
+    /// <summary>Each smoke volume's cells, by its entity and when that was made: the map's, so worked out once (B990).</summary>
+    private readonly Dictionary<int, ((float CurTime, float X, float Y, float Z)? Made, IReadOnlyList<SmokeCell> Cells)> _smokeCells = [];
+
+    private IReadOnlyList<SmokeCell> CellsOf(ClientEntity entity, ClientSmokeVolume volume)
+    {
+        if (_smokeCells.TryGetValue(entity.Index, out ((float CurTime, float X, float Y, float Z)? Made, IReadOnlyList<SmokeCell> Cells) held) &&
+            held.Made == entity.Created && held.Cells.Count == volume.Cells.X * volume.Cells.Y * volume.Cells.Z)
+        {
+            return held.Cells;
+        }
+
+        IReadOnlyList<SmokeCell> cells = MadeCells(_map!, volume);
+
+        _smokeCells[entity.Index] = (entity.Created, cells);
+        return cells;
+    }
+
+    /// <summary>Apart from <see cref="CellsOf"/>, whose every call would otherwise make the closure.</summary>
+    private static IReadOnlyList<SmokeCell> MadeCells(ImpactMap map, ClientSmokeVolume volume) =>
+        SmokeVolumeCells.Of(volume, at => EffectEntities.LightAt(map.Lighting, at), WorldTrace(map.Level));
 
     /// <summary>Empties the sky's, the water views' and the monitors' lists.</summary>
     private void ClearSubViews()
@@ -542,10 +584,6 @@ public sealed class ImpactParticles
 
         return (renderables[at], views[at].Sees, views[at].Place);
     }
-
-    /// <summary>A material's alpha, or 1 for one the map does not name — read from the map's materials.</summary>
-    private float AlphaOf(string name) =>
-        _map?.ParticleMaterials is { } materials && materials.TryGetValue(name, out ParticleMaterial material) ? material.Alpha : 1f;
 
     /// <summary>Draws every `"Tracer"` dispatch in flight as `CFXDiscreetLine` quads — `TracerCallback` (B415).</summary>
     /// <remarks>

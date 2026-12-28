@@ -342,6 +342,29 @@ public sealed partial class EntityModelSet
         return PointOf(animating.Bones.Bone(bone));
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// **Above Valve, a seek's** (D270): the engine never does this. A shadow's <c>DrawModel( STUDIO_SHADOWTEXTURE )</c>
+    /// (clientshadowmgr.cpp:3774) sets up the bones of what no view draws, and a seek's window poses no shadow.
+    /// ponytail: the pose is the moment's, where playing through keeps the last one a view or a shadow made; pose the window's
+    /// casters if a hat long out of sight shows its effect in the wrong place.
+    /// </remarks>
+    public void SetUpUnposed(int entity)
+    {
+        if (!_entities.TryGetValue(entity, out AnimatingEntity? animating) || animating.ReadableBones != 0)
+        {
+            return;
+        }
+
+        // Its chain is placed first, as an attachment's is (B729).
+        if (_unplaced.Count > 0 && _propsByEntity.TryGetValue(entity, out SceneProp? asked))
+        {
+            PlaceChain(asked);
+        }
+
+        animating.SetupBones(StudioBoneFlags.UsedByAnything, _simulatedSeconds);
+    }
+
     /// <summary>
     /// <c>FormatViewModelAttachment( vecOrigin, true )</c> on a view-model effect's point-attached control point
     /// (<c>particle_property.cpp:625-628</c>, B69): the inverse of the correction <see cref="AttachmentsOf"/> gives a view

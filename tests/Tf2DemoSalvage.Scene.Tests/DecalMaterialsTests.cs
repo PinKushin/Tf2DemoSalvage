@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -23,6 +25,21 @@ public sealed class DecalMaterialsTests
         hole.PageOffset.ShouldBe((512f / 1024f, 256f / 512f));
         hole.PageScale.ShouldBe((64f / 1024f, 64f / 512f));
         hole.Draws.ShouldBe("decals/decals_mod2x");
+    }
+
+    /// <summary>The drawn client and the walk ask one resolver, each on its own thread (B795): no name is lost and nothing throws.</summary>
+    [Test]
+    public void Resolve_FromSeveralThreads_AnswersEach()
+    {
+        int read = 0;
+        DecalMaterials shared = new(_ => { Interlocked.Increment(ref read); return null; }, static _ => null);
+
+        Parallel.For(0, 20000, at => shared.Resolve($"decals/{at}").ShouldBeNull());
+        int first = read;
+        Parallel.For(0, 20000, at => shared.Resolve($"decals/{at}").ShouldBeNull());
+
+        first.ShouldBeGreaterThanOrEqualTo(20000, "the control: each was read");
+        read.ShouldBe(first, "and kept");
     }
 
     [Test]

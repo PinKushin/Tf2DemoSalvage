@@ -201,7 +201,7 @@ public sealed class ScriptWaveDeck
 
     /// <summary>
     /// A script sound with what the deck deals it now — or null, nothing to play, when the catalog lacks its script (B789);
-    /// a stop or change named as its start was dealt; anything else as it is.
+    /// a stop or change named as its start was dealt, or null when that patch is not playing (B798); anything else as it is.
     /// </summary>
     /// <param name="sound">The sound, as its producer made it.</param>
     /// <param name="scripts">Every soundscript entry the game loaded, by name.</param>
@@ -218,7 +218,9 @@ public sealed class ScriptWaveDeck
         // another voice playing it. The engine's patch keeps the script name (`soundenvelope.cpp:374-383`), and its
         // `Shutdown` stops by that name (`:480-487`), which `StopSound` cannot resolve and so stops nothing
         // (`SoundEmitterSystem.cpp:894-907`, `:882-888`).
-        return sound.WaveDraw is { } draw && !Declares(draw, scripts, out _) ? null : Named(sound);
+        // **Nor does one of a patch that is not playing** (B798), its start never dealt or `ForgetPlaying` past it: `Shutdown` asks
+        // `m_isPlaying` before it stops anything (`:480`), and only a patch on the controller's list is updated.
+        return sound.WaveDraw is { } draw && (!Declares(draw, scripts, out _) || (draw.Kept && !_patches.ContainsKey(draw))) ? null : Named(sound);
     }
 
     /// <summary>Every wave available again, the patches and chains in flight kept: a seek's pre-roll starts here (D270).</summary>

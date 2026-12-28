@@ -40,7 +40,7 @@ public sealed class ClientFrameSoundsEffectTests
     private static readonly Dictionary<string, SoundScriptEntry> Scripts = new[]
     {
         Entry(FleshScript, "flesh1.wav", "flesh2.wav", "flesh3.wav"),
-        Entry(BlastScript, "blast.wav"),
+        Entry(BlastScript, "blast1.wav", "blast2.wav", "blast3.wav"),
         Entry(ImpactSounds.RicochetScript, "ricochet.wav"),
         Entry(DecapitationSounds.Name, "head.wav"),
         Entry("WeaponMedigun.HealingWorld", "heal.wav"),
@@ -150,7 +150,35 @@ public sealed class ClientFrameSoundsEffectTests
 
         int frame = fired.FrameTick.ShouldNotBeNull();
         heard.ShouldBe([frame]);
-        SoundsOf(host).Made.ShouldHaveSingleItem().ShouldBe(new ScriptWaveDeck().Dealt(drawn, Scripts).ShouldNotBeNull() with { Tick = frame });
+        SoundsOf(host).Made.ShouldHaveSingleItem().ShouldBe(drawn with { Tick = frame });
+        SoundsOf(host).Deck.Fingerprint().ShouldBe(new ScriptWaveDeck().Fingerprint(), "the view deals it, once near enough (B783)");
+    }
+
+    /// <remarks>
+    /// B795: `C_TFPlayer::AddDecal` (`c_tf_player.cpp:7883-7906`) returns before it traces for one stealthed, disguised or invulnerable, so `Impact`
+    /// answers false and the ricochet's number is not drawn (`tf_fx_impacts.cpp:79-90`); the impact sounds all the same.
+    /// </remarks>
+    /// <param name="condition">The struck man's condition, or -1 for none.</param>
+    /// <param name="drawn">How many numbers are drawn before the impact's own.</param>
+    [TestCase(-1, 1)]
+    [TestCase(PlayerConditions.Stealthed, 0)]
+    [TestCase(PlayerConditions.Disguised, 0)]
+    [TestCase(PlayerConditions.Invulnerable, 0)]
+    [TestCase(PlayerConditions.Burning, 1)]
+    public void Frame_AClientBulletOnAManWhoTakesNoMark_SoundsAndDrawsNoRicochetNumber(int condition, int drawn)
+    {
+        using DemoHost host = Played(SyntheticEffects.Demo(
+            [
+                new(Shooter, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, Red)),
+                new(Scout, SyntheticEffects.PlayerClass, new Dictionary<string, PropertyValue>(SyntheticEffects.Standing(300f, 0f, 0f, Blue), StringComparer.Ordinal)
+                {
+                    ["m_nPlayerCond"] = PropertyValue.FromInt(condition < 0 ? 0 : 1 << condition),
+                    ["m_nDisguiseTeam"] = PropertyValue.FromInt(Red),
+                }),
+            ],
+            [], [], [], Shot(100)));
+
+        SoundsOf(host).Made.Single(static sound => sound.WaveDraw?.Script == FleshScript).WaveDraw!.Stream.Drawn.ShouldBe(drawn);
     }
 
     /// <remarks>
@@ -176,6 +204,20 @@ public sealed class ClientFrameSoundsEffectTests
 
         host.Effects.Dispatches.All.ShouldHaveSingleItem().Struck.ShouldBe(new StruckEntity(team, null), "the control: read as it fired");
         SoundsOf(host).Made.Count.ShouldBe(expected);
+    }
+
+    /// <remarks>
+    /// B795: the map here is empty, so the client's own trace of the server's impact on the world meets nothing. `PlayImpactSound` plays all the
+    /// same, at the server's origin and of its surface (`fx_impact.cpp:378-390`), and no ricochet's number is drawn.
+    /// </remarks>
+    [Test]
+    public void Frame_AServerImpactOnTheWorldTheClientsTraceMisses_SoundsAtTheServersOrigin()
+    {
+        using DemoHost host = Played(EntityDemo(Blue, Impact(100, struck: 0)));
+
+        DemoMoments.ShotsOf(host).ShouldNotBeNull().Impacts.ShouldBeEmpty("the control: the trace met nothing");
+        SceneSound sound = SoundsOf(host).Made.ShouldHaveSingleItem();
+        (sound.WaveDraw!.Script, sound.OriginX, sound.OriginY, sound.OriginZ, sound.WaveDraw.Stream.Drawn).ShouldBe((FleshScript, 0f, 0f, 0f, 0));
     }
 
     /// <remarks>`UTIL_ImpactTrace` is only for an entity off the shooter's team (`tf_player_shared.cpp:10510-10527`).</remarks>
@@ -340,7 +382,7 @@ public sealed class ClientFrameSoundsEffectTests
 
     /// <summary>
     /// **A host resumed from a checkpoint deals the playthrough's waves** (D270, B503): each script's `available` flags are
-    /// what every wave dealt since the level loaded left, so they are copied with the host. Ten impacts over a script of three
+    /// what every wave dealt since the level loaded left, so they are copied with the host. Ten blasts over a script of three
     /// waves, resumed after the fourth, in the middle of a deal. The control: the deck then is not a fresh one.
     /// </summary>
     [Test]
@@ -348,7 +390,7 @@ public sealed class ClientFrameSoundsEffectTests
     {
         DemoHost? kept = null;
         using DemoHost played = Played(
-            EntityDemo(Blue, [.. Enumerable.Range(0, 10).Select(static index => Impact(100 + (index * 10)))]),
+            EntityDemo(Blue, [.. Enumerable.Range(0, 10).Select(static index => Blast(100 + (index * 10)))]),
             eachFrame: host =>
             {
                 if (kept is null && host.Frame is not null && SoundsOf(host).Made.Count == 4)
@@ -366,7 +408,7 @@ public sealed class ClientFrameSoundsEffectTests
             resumed.RunFrame(resumed.IntervalPerTick);
         }
 
-        SoundsOf(played).Made.Count.ShouldBe(10, "the control: every impact sounded");
+        SoundsOf(played).Made.Count.ShouldBe(10, "the control: every blast sounded");
         SoundsOf(resumed).Made.ShouldBe(SoundsOf(played).Made);
         SoundsOf(resumed).Deck.Fingerprint().ShouldBe(SoundsOf(played).Deck.Fingerprint());
     }

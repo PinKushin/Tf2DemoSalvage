@@ -74,6 +74,43 @@ public sealed class PaintSceneWiringTests
         instances.ShouldHaveSingleItem().Paint.ShouldBeNull();
     }
 
+    /// <summary>A paint spell reaches the drawn hat while the moment is Halloween's, and not otherwise (B1009).</summary>
+    [TestCase(VisionVisibility.HalloweenFlag, true)]
+    [TestCase(0, false)]
+    public void Build_ASpelledItem_ReachesTheDrawnInstanceAtHalloweenAlone(int holiday, bool tinted)
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Weapons = Weapons() };
+        SceneProp hat = Hat(SpellDefinition, 3);
+
+        scene.Build([], [], default(MomentInfo) with { HolidayVisionFlags = holiday });
+
+        List<ModelInstance> instances = [];
+
+        models.Add([hat], _ => Frames());
+        models.Instances([hat], instances);
+
+        instances.ShouldHaveSingleItem().Paint.HasValue.ShouldBe(tinted);
+    }
+
+    /// <summary>The spell's color is the server clock's, `gpGlobals->curtime` (`econ_item_view.cpp:1540`), and not the demo's own time.</summary>
+    [Test]
+    public void Build_ASpelledItem_HasTheServerClocksColor()
+    {
+        EntityModelSet models = new() { Geometry = _ => Frames() };
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger()) { Weapons = Weapons() };
+        SceneProp hat = Hat(SpellDefinition, 3);
+        List<ModelInstance> instances = [];
+        models.Add([hat], _ => Frames());
+
+        scene.Build([], [], default(MomentInfo) with { HolidayVisionFlags = VisionVisibility.HalloweenFlag, ServerTime = 54.87f, Tick = 10d, IntervalPerTick = 0.015f });
+        models.Instances([hat], instances);
+
+        int color = HalloweenPaint.At(3, blue: false, 54.87f);
+        color.ShouldNotBe(HalloweenPaint.At(3, blue: false, 0.15f), "the control: the two times differ in color");
+        instances.ShouldHaveSingleItem().Paint.ShouldBe((((color >> 16) & 0xFF) / 255f, ((color >> 8) & 0xFF) / 255f, (color & 0xFF) / 255f));
+    }
+
     /// <summary>The schema, which names the paint attributes the wire's indices refer to.</summary>
     private static WeaponModels Weapons() =>
         new(
@@ -111,6 +148,8 @@ public sealed class PaintSceneWiringTests
 
     private const int FestiveDefinition = 2053;
 
+    private const int SpellDefinition = 1004;
+
     /// <summary>A schema naming the paint attribute at the index the fixture uses.</summary>
     private const string Schema = """
         "items_game"
@@ -119,6 +158,7 @@ public sealed class PaintSceneWiringTests
             {
                 "142"  { "name" "set item tint rgb" }
                 "261"  { "name" "set item tint rgb 2" }
+                "1004" { "name" "SPELL: set item tint RGB" }
                 "2053" { "name" "is_festivized"  "stored_as_integer" "1" }
             }
         }

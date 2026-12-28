@@ -29,6 +29,8 @@ public sealed class SoftParticleConformanceTests
     [TestCase("\"SpriteCard\" { \"$DEPTHBLEND\" \"1\" \"$depthblendscale\" \"10\" }", 10f)]
     [TestCase("\"UnlitGeneric\" { }", 0f)]
     [TestCase("\"UnlitGeneric\" { \"$depthblend\" \"1\" }", 50f)]
+    [TestCase("\"ParticleSphere\" { }", 50f)]
+    [TestCase("\"ParticleSphere\" { \"$depthblend\" \"0\" }", 0f)]
     [TestCase("\"Sprite\" { }", 0f)]
     public void FeatherOf_AMaterial_IsTheScaleItFadesOver(string vmt, float expected) =>
         ParticleMaterial.Of(VmtMaterial.Parse(Encoding.UTF8.GetBytes(vmt)), null, [], SpriteBlend.Translucent).Adds.Feather.ShouldBe(expected);

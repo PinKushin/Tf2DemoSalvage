@@ -425,12 +425,23 @@ public sealed class SettingsPresenter
         return _saved.Save(_path);
     }
 
+    /// <summary>The ConVar whose value is the mix; the client writes it as well (<see cref="Core.Scene.SoundMixerChoice"/>).</summary>
+    public const string SoundMixerCommand = "snd_soundmixer";
+
+    /// <summary>How often the watcher has set `snd_soundmixer` at run time, a set of the same value included (B1022).</summary>
+    public int SoundMixerSets { get; private set; }
+
     /// <summary>Applies a ConVar a command set at run time, by the launch option's route; saves nothing (D215).</summary>
     /// <param name="name">The ConVar's name.</param>
     /// <param name="value">Its value, as the command wrote it.</param>
     public void SetConVar(string name, string value)
     {
         _settings = _settings.Set(name, value);
+
+        if (string.Equals(name, SoundMixerCommand, StringComparison.OrdinalIgnoreCase))
+        {
+            SoundMixerSets++;
+        }
 
         // Stryker disable once all : a mutated interpolated string cannot bind to its handler (CS1620) and Safe Mode drops the method - B410
         _log.LogInformation("{Message}", $"{name} {value} (set at run time)");

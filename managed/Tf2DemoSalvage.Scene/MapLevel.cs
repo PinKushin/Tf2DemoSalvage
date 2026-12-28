@@ -436,6 +436,18 @@ public sealed record MapLevel(
         };
     }
 
+    /// <summary>Whether a point is in a `CONTENTS_SOLID` brush of a brush model standing unturned at the map's origin (B990).</summary>
+    /// <param name="model">The model, `*N`.</param>
+    /// <param name="at">The point.</param>
+    /// <returns>True in one; false outside, and for a model the map has not.</returns>
+    /// <remarks>
+    /// `CEngineTrace::GetPointContents_Collideable`. *Inferred, not read in the binary*: that it asks the brushes of the model's own leaf, as a
+    /// trace of no length does here.
+    /// </remarks>
+    public bool SolidInModel(string? model, Vector3 at) =>
+        SolidBrushEntities.HeadNode(model, BrushModels ?? []) is { } head && Leaves is { } tree &&
+        tree.Trace(at.X, at.Y, at.Z, at.X, at.Y, at.Z, 0f, head, BspLeafTree.ContentsSolid).StartSolid;
+
     /// <summary>The solid static props a line meets, set once their models are read; empty until then.</summary>
     public StaticPropCollision StaticProps { get; init; } = StaticPropCollision.Empty;
 

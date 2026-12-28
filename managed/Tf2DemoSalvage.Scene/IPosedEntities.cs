@@ -73,6 +73,13 @@ public interface IPosedEntities
     /// </returns>
     public ParticleControlPoint? HeadBone(int entity);
 
+    /// <summary>
+    /// Sets an entity's bones up if nothing has since it was made, for an effect a seek met running (B1014): playing to the
+    /// moment, a view or a shadow had set them up before now.
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    public void SetUpUnposed(int entity);
+
     /// <summary>An entity's <c>GetRootBone</c> as a control point — <c>PATTACH_ROOTBONE_FOLLOW</c> (B69).</summary>
     /// <param name="entity">The entity.</param>
     /// <returns>The point, or null when the entity is not posed here or a merge matched no bone.</returns>
