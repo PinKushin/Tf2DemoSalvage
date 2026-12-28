@@ -264,6 +264,7 @@ public readonly record struct ParticleMaterial(
                 : null,
             SecondSequenceZoom = vmt is null ? null : SecondSequenceZoomOf(vmt.Shader, vmt.Value),
             Shader = vmt?.Shader,
+            NoFog = vmt is { NoFog: true },
 
             // Whether an effect on it is a translucent renderable (B734).
             IsTranslucent = IsTranslucentOf(vmt, sheet?.IsTransparent ?? false),
@@ -293,6 +294,7 @@ public readonly record struct ParticleMaterial(
             Adds = vmt is null ? new SpriteAdds(0f, Sphere: true) : SpriteAdds.Of(vmt),
             GammaSpace = true,
             Shader = SphereShader,
+            NoFog = vmt is { NoFog: true },
         };
 
     /// <summary>The shader's name.</summary>
@@ -300,6 +302,44 @@ public readonly record struct ParticleMaterial(
 
     /// <summary>The material's shader name, or null when its VMT did not resolve.</summary>
     public string? Shader { get; init; }
+
+    /// <summary><c>$nofog</c>.</summary>
+    public bool NoFog { get; init; }
+
+    /// <summary>
+    /// What the pixel shader makes of the texel beside its color: <see cref="Adds"/>, and the fog it takes (B1109).
+    /// </summary>
+    /// <remarks>
+    /// To black where it adds, else to the fog's color: `FogToBlack()` and `FogToFogColor()` by the pass (`sprite_dx9.cpp:232-371`,
+    /// `cable_dx9.cpp:95`, `particlesphere_dx9.cpp:115`), `DefaultFog()` for the unlit ones (`vertexlitgeneric_dx9_helper.cpp:913`,
+    /// `unlittwotexture_dx9.cpp:208`). <c>SpriteCard</c> takes none (`spritecard_ps2x.fxc:192`), and a <c>Refract</c> has its own.
+    /// By the distance itself, where the fog is radial, for those that ask `GetPixelFogCombo1( true )` (`cable_dx9.cpp:128`,
+    /// `vertexlitgeneric_dx9_helper.cpp:1398`); the others ask `GetPixelFogCombo()`, which never says radial (shaderapidx9.dll `0x18001c360`),
+    /// so by the depth. *Not carried*: the first draw of a <c>Sprite</c>'s mode 9 asks as those do (`sprite_dx9.cpp:391`).
+    /// </remarks>
+    public SpriteAdds ShaderAdds
+    {
+        get
+        {
+            bool radial = Is("Cable") || Shader?.StartsWith("UnlitGeneric", System.StringComparison.OrdinalIgnoreCase) == true;
+            bool fogs = !NoFog && Refract is null &&
+                (radial || Is(EngineSprite.SpriteShader) || Is(SphereShader) || Is("UnlitTwoTexture"));
+
+            if (!fogs)
+            {
+                return Adds;
+            }
+
+            return Adds with
+            {
+                Fog = Blend is SpriteBlend.Additive or SpriteBlend.InverseAlphaAdd ? SpriteFog.ToBlack : SpriteFog.ToColor,
+                FogsByDistance = radial,
+                FogsAsStored = GammaSpace,
+            };
+        }
+    }
+
+    private bool Is(string shader) => string.Equals(Shader, shader, System.StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// <c>IMaterial::IsTranslucent()</c>, which decides whether a particle definition's effect is a translucent renderable
@@ -385,6 +425,19 @@ public readonly record struct ParticleMaterial(
     public static ParticleMaterial None => new(null, [], SpriteBlend.Translucent);
 }
 
+/// <summary>What fog takes a sprite's color to (B1109).</summary>
+public enum SpriteFog
+{
+    /// <summary>It takes no fog.</summary>
+    None = 0,
+
+    /// <summary>Black, `FogToBlack()`: what adds light adds less of it.</summary>
+    ToBlack = 1,
+
+    /// <summary>The fog's own color, `FogToFogColor()`.</summary>
+    ToColor = 2,
+}
+
 /// <summary>The light a <c>SpriteCard</c> material adds to its texel, each a weight, 0 for none (B1023).</summary>
 /// <param name="Self"><c>$addself</c>: the texel by its own alpha, and that again by this and the vertex's alpha (`spritecard_ps2x.fxc:182-186`).</param>
 /// <param name="Second">
@@ -412,6 +465,15 @@ public readonly record struct SpriteAdds(float Self, float Second = 0f, bool Sph
     /// the card's distance. Six shipped materials do, five of them unusual effects'.
     /// </summary>
     public bool FeathersBySceneAlone { get; init; }
+
+    /// <summary>What fog takes it to; as the next two, set by <see cref="ParticleMaterial.ShaderAdds"/>.</summary>
+    public SpriteFog Fog { get; init; }
+
+    /// <summary>Whether radial fog is asked of its distance; else of its depth.</summary>
+    public bool FogsByDistance { get; init; }
+
+    /// <summary>Whether it is written with no curve, so the fog's color is taken as stored (shaderapidx9.dll, the upload of c29; B653).</summary>
+    public bool FogsAsStored { get; init; }
 
     /// <summary>What a material states.</summary>
     /// <param name="vmt">The material, or null when it did not resolve.</param>

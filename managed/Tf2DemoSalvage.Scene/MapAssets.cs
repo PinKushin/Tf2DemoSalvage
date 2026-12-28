@@ -3439,6 +3439,11 @@ public sealed class MapAssets
                 vmt?.TakesVertexAlpha ?? false,
                 vmt?.SpriteNoSrgb ?? true);
 
+            if (vmt is { NoFog: true })
+            {
+                sprites[path] = sprites[path] with { Material = sprites[path].Material with { NoFog = true } };
+            }
+
             // **A rope's `Cable` material shades by its normal map** (`cable_ps2x.fxc:40-49`, B478), loaded raw beside it.
             if (vmt?.CableBumpMap is { } bump &&
                 LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + bump.Replace('\\', '/') + ".vtf")
