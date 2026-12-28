@@ -290,31 +290,81 @@ public sealed class RecorderPredictionInputTests
     }
 
     /// <summary>
-    /// A Force-A-Nature's shot in the air (`CTFScatterGun::FireBullet`, `tf_weapon_shotgun.cpp:317-361`; B947), whose weapon ran with command 6:
-    /// 300 back along his view and 50 up over the 12 he had fallen, and command 7 moves on from there. The control pushes nothing.
+    /// A command's weapons run after its move and before the next's (`RunCommand`, `prediction.cpp:925-961`; B947): one that pushes him with
+    /// command 6, 300 back and 50 up over the 12 he had fallen, has command 7 move on from there. The next frame skips 6, whose weapon
+    /// does not run again, and 7 still starts from what its slot holds. The control pushes nothing.
     /// </summary>
     [TestCase(true, -300f, 26f)]
     [TestCase(false, 0f, -24f)]
-    public void RunPrediction_AShotThatPushesHim_MovesTheNextCommandFromIt(bool pushes, float back, float up)
+    public void RunPrediction_AWeaponThatPushesHim_MovesTheNextCommandFromIt(bool pushes, float back, float up)
     {
         CommandBuffer input = Buffer(6, 7);
         ClientEntityList list = WithRecorder(new(_ => false) { Input = input, ClientPredicts = true });
         list.Get(Recorder.EntityIndex)!.Predictable = true;
         list.PostNetworkDataReceived(5, (0f, 0f, Recorder.Z), (0f, 0f, 0f), 100);
         RecorderPrediction prediction = Prediction();
-        list.CommandSimulation = (host, command, _) =>
+        ClientEntity recorder = list.Get(Recorder.EntityIndex)!;
+        List<int?> ran = [];
+        list.CommandSimulation = (_, command, _) =>
         {
+            ran.Add(command.Sequence);
             if (pushes && command.Sequence == 6)
             {
-                host.KnockBack();
+                recorder.AbsVelocity += new System.Numerics.Vector3(-300f, 0f, 50f);
+            }
+        };
+
+        for (int frame = 0; frame < 2; frame++)
+        {
+            list.RunPrediction(() => prediction.FrameThrough(102, input, list));
+            recorder.Velocity[0].ShouldBe(back, 0.01f);
+            recorder.Velocity[2].ShouldBe(up, 0.01f);
+        }
+
+        ran.ShouldBe([6, 7, 7]);
+    }
+
+    /// <summary>
+    /// A condition a weapon gives with command 6 is on him as command 7 moves (`CTFMinigun::WindUp`'s `AddCond`), and one the packet
+    /// brought that a weapon takes is gone. Stunned to a stop from command 6, he takes no step in 7; the control steps 60 more.
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void RunPrediction_AWeaponThatStunsHim_HoldsTheNextCommand(bool stuns, bool held)
+    {
+        CommandBuffer input = new();
+        input.ReadPacket(100, 5);
+        foreach (int sequence in (int[])[6, 7])
+        {
+            RecordedUserCommand command = Command(95 + sequence, sequence);
+            input.ReadUserCmd(command with { Command = command.Command with { ForwardMove = 400f } });
+        }
+
+        ClientEntityList list = WithRecorder(new(_ => false) { Input = input, ClientPredicts = true }, flags: 1);
+        ClientEntity recorder = list.Get(Recorder.EntityIndex)!;
+        recorder.NetworkOrigin[2] = 0.03125f;
+        recorder.Movement = new SceneLocalMovement { TickBase = 1000 };
+        recorder.StunIndex = -1;
+        recorder.StunFlags = 1;
+        recorder.Predictable = true;
+        list.PostNetworkDataReceived(5, (0f, 0f, 0.03125f), (0f, 0f, 0f), 1000);
+        RecorderPrediction prediction = Prediction(level: Floor());
+        List<float> speeds = [];
+        list.CommandSimulation = (_, command, _) =>
+        {
+            speeds.Add(recorder.Velocity[0]);
+            if (stuns && command.Sequence == 6)
+            {
+                recorder.Conditions = recorder.Conditions.With(PlayerConditions.Stunned, set: true);
+                recorder.StunIndex = 0;
+                recorder.ActiveStun = (100f, 255, 1);
             }
         };
 
         list.RunPrediction(() => prediction.FrameThrough(102, input, list));
 
-        ClientEntity recorder = list.Get(Recorder.EntityIndex)!;
-        recorder.Velocity[0].ShouldBe(back, 0.01f);
-        recorder.Velocity[2].ShouldBe(up, 0.01f);
+        speeds[0].ShouldBe(60f, 0.01f);
+        (speeds[1] < speeds[0]).ShouldBe(held);
     }
 
     /// <summary>A floor: everything below z = 0 is solid.</summary>

@@ -53643,7 +53643,7 @@ every command with no button held, for the roll of its voice.
 | an engineer's attack2 with a building of his in reach | the pick-up's trace decides a denial sound |
 | a demoman's shield charge beginning | `CanCharge`, the charge meter and the movement it takes over |
 | the Caber, and a critting bottle that meets something | `m_iDetonated` and `m_bBroken` are not held. Each refuses one command now |
-| the Vita-Saw on an enemy; a backstab in powerup mode; a sapped robot's side in Mann vs. Machine | the head it takes, the grapple and the giant are not held |
+| the Vita-Saw on an enemy; a backstab in powerup mode | the head it takes and the grapple are not held |
 | the Sandman's and the Wrap Assassin's ball | `CanCreateBall`'s hull trace and a context think |
 | the banners' horn, and any banner in the hands | the rage meter's rules and `m_bPlayingHorn` |
 | the Dragon's Fury, the Gas Passer, the sandvich's drop, the Thermal Thruster | each asks an item charge meter, which is not held |
@@ -53654,9 +53654,7 @@ every command with no button held, for the roll of its voice.
 | an inspect, a transition sequence, the last arrow of a bow | an inspect stage's timing; `MaintainIdealActivity`; a switch |
 
 **Carried in part, which the engine does and this does not:**
-- `TeamFortress_SetSpeed`. A spun-up heavy, a zoomed sniper and a drawn bow slow down with the packet and not with the command,
-  because every outstanding move is made before the first weapon runs. The Force-A-Nature's push gets round that by making the
-  moves again; a speed could go the same way.
+- `TeamFortress_SetSpeed`, and what else a move asks of a weapon (B1107).
 - The view zooms with the packet. `m_iFOV` is predicted now, but `PlayerFov` reads `ScenePlayer`'s, from the wire.
 - The pitch of the bow's draw and of the Beggar's reload, the rifle's full-charge bell, and the Classic's laser.
 - The hype meter's drain while it lasts.
@@ -53675,9 +53673,28 @@ every command with no button held, for the roll of its voice.
   ones have a copy of it, equal value for value.
 - *By tests*: 37 rules broken once each, each with its test red; one of those tests, the bow's crit, had to be written for it.
 - *`DemoHost.PlayersNow` in the middle of a prediction* (*read*): built anew for each who asks until the frame has run, so nothing of it stays.
-- *A knife at rest* costs no more than a bat (*measured*, 0.34 and 0.33 ms a frame, 206 and 216 frames of the host alone in a Release build, with no enemy on the map; the lower of two runs, no record kept beyond this line).
+- *A knife at rest* (*measured*, Release, 2026-12-28): one trace of its raised-hand check costs 0.43 ms the first time a frame asks and 0.14 ms after, median of 401 ticks of `tf2-2026-pub-pov-clean.dem` with up to 12 living players in sight of the client
+  (0.39 and 0.14 on `rgl-pug-2026-08-10-pov.dem`, 8 players; no record kept beyond this line). It ran every command. It is asked now only with a living enemy within 167 units, the farthest any of its lines goes, or with the hand up: elsewhere no answer changes anything.
 
-**Not checked**: any of it at a real ping, where a push is confirmed some commands later and a minigun's state goes back to idle at each packet before the server's own arrives; and a knife among enemies.
+**Not checked**: any of it at a real ping, where a push is confirmed some commands later and a minigun's state goes back to idle at each packet before the server's own arrives.
+
+**Three reviews, 2026-12-28**, each finding read against the source before a change:
+
+- *The packet's word on his conditions was lost.* His conditions, stun and field of view had joined what a predicted slot holds, and nothing compared them at the acknowledgement, so the restore of his last slot put them back over an uber, a fire or an
+  ended buff the packet brought. `PlayerSent.Agrees` compares them as `C_BaseEntity::PostNetworkDataReceived` does (`c_baseentity.cpp:4666-4717`), and a difference runs his commands again from the packet. `TF_COND_CRITBOOSTED` is neither compared nor
+  restored, and no command moves it: the client's condition list leaves it to the server (`tf_condition.cpp:48-55`, `:98-111`).
+- *His moves and his weapons alternate now*, as `RunCommand` runs them (`prediction.cpp:925-961`). They were all moves and then all weapons, and a shot that pushed him had them all made again. `PredictedMoves` makes each as the loop comes to it, from what the
+  weapons of the command before left on him, or from the slot of a command that is skipped. The two workarounds are gone.
+- *Smaller*: the Bison and the Pomson hold their fire while attack2 may run; the Tomislav's stop sound at the command that lets it go; the minigun's sounds asked by a command run again too; a bow let go launches in place of its idle; the Soda Popper's hype heard as the
+  packet brings it and as it takes it away; a robot stunned by the radio wave, or a sapped one that is no giant, is a backstab from any side.
+
+## B1107 — the recorder's predicted move takes his speed and his weapon's say from the packet (2026-12-28) — OPEN
+
+*Read.* A command's weapons run before the next command's move (B947 since 2026-12-28), and TF2's move reads what they left. Ours takes up his velocity, his ground, his conditions and his stun, and nothing more of theirs:
+
+- **`TeamFortress_SetSpeed`.** `AddCond( TF_COND_AIMING )`, a zoom, a drawn bow and a lost disguise are each followed by it, and it writes `m_flMaxspeed`, a predicted field, from `TeamFortress_CalculateMaxSpeed`. So a heavy who spins up, a sniper who zooms and a drawn
+  bow slow down with the packet and not with the command. At a real ping that is a small correction of his place at each. *What it takes*: the whole of `CalculateMaxSpeed` (class, conditions, attributes, the medigun's target), on the client's fields.
+- **`IsFiring()`** of a flamethrower that pulls him along (`firing_forward_pull`, which no shipped item has), and **`OwnerCanJump()`** of a bow with an arrow nocked: read once off the weapons as the packet left them (`RecorderPrediction.ItemsOf`, `IsFiring`), where the last command's weapon has the newer word.
 
 ## B946 — a mispredicted weapon field never resets the predictables' histories (2026-12-16) — OPEN
 
@@ -53691,7 +53708,7 @@ the engine's histories, a small snap, and ours does not.
 **Half ported with B945 (2026-12-25).** The TF weapons' fields and the view models' flash parity are compared now, a time within
 a thousandth of a second and the rest exactly (`WeaponSent.Agrees`), and a difference runs the outstanding commands again from the
 packet's state, as `RestoreEntityToPredictedFrame` is skipped after an error. **The reset of the histories is still
-missing**, so there is no snap here. A refused command's slot does disagree and does run again, which leaves the packet's
+missing**, so there is no snap here. His own conditions, ammo, punch, field of view and stun are compared since B947 (`PlayerSent.Agrees`). A refused command's slot does disagree and does run again, which leaves the packet's
 values, the same as before. Only fields with `FTYPEDESC_INSENDTABLE` are compared, as in the engine: a rifle's charge, a sticky's, the
 minigun's state and the like are networked without it. *Not compared, though the engine does*, because the port does not hold them:
 a weapon's `m_hOwner`, `m_iViewModelIndex`, `m_iWorldModelIndex`, `m_nViewModelIndex`, `m_bDisguiseWeapon`,

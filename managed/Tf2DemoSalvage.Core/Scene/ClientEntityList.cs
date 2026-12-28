@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -303,7 +304,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         _commandsPredicted = previous._commandsPredicted;
         _serverCommandsAcknowledged = previous._serverCommandsAcknowledged;
         _previousAckHadErrors = previous._previousAckHadErrors;
-        _weaponsHadErrors = previous._weaponsHadErrors;
+        _fieldsHadErrors = previous._fieldsHadErrors;
         _observing = previous._observing;
         _errorTickBase = previous._errorTickBase;
         RandomStream = previous.RandomStream;
@@ -781,20 +782,23 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>
     /// What `WindUp` and `WindDown` do on the client beside the prediction's fields (`tf_weapon_minigun.cpp:749-782`, `:848-894`): the
-    /// barrel's target speed, and `WeaponSoundUpdate` for the state just set.
+    /// barrel's target speed, and `WeaponSoundUpdate` for the state just set, which no first-time guard holds back: a command run
+    /// again asks for the sound that already plays.
     /// </summary>
     /// <param name="minigun">The local player's minigun, its state already set.</param>
     /// <param name="target">`m_flBarrelTargetVelocity`.</param>
-    /// <param name="sounds">Whether the command is predicted for the first time.</param>
+    /// <param name="stopsFiring">Whether it winds down from firing, which a gun with no spin sounds ends with a sound of its own.</param>
     /// <exception cref="ArgumentNullException"><paramref name="minigun"/> is null.</exception>
-    public void WindBarrel(ClientEntity minigun, float target, bool sounds)
+    public void WindBarrel(ClientEntity minigun, float target, bool stopsFiring)
     {
         ArgumentNullException.ThrowIfNull(minigun);
         minigun.Barrel = minigun.Barrel with { Target = target };
-        if (sounds)
+        if (stopsFiring)
         {
-            minigun.Minigun?.Update(this, minigun, ClientSoundPhase.TempEntities);
+            minigun.Minigun?.PlayStopFiringSound(this, minigun, ClientSoundPhase.TempEntities);
         }
+
+        minigun.Minigun?.Update(this, minigun, ClientSoundPhase.TempEntities);
     }
 
     private void UpdateBarrelMovement(ClientEntity minigun, float frameTime)
@@ -960,6 +964,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         if (charging != was.Has(PlayerConditions.CritBoostedDemoCharge))
         {
             CritBoosts.Add(new ChargeCritEdge(FrameTick, player.Index, charging, (player.Origin[0], player.Origin[1], player.Origin[2])));
+        }
+
+        // `OnAddSodaPopperHype` and `OnRemoveSodaPopperHype` (`:7619-7637`): his own ears alone.
+        bool hyped = landed.Has(PlayerConditions.SodaPopperHype);
+        if (local && hyped != was.Has(PlayerConditions.SodaPopperHype))
+        {
+            AddOwnSound(new OwnSound(player.Index, string.Empty, hyped ? "DisciplineDevice.PowerUp" : "DisciplineDevice.PowerDown"));
         }
 
         // `m_nOldDisguiseClass != GetDisguiseClass() || m_nOldDisguiseTeam != GetDisguiseTeam()` (`:1476`).
@@ -1882,9 +1893,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return;
         }
 
-        if (frame is { Commands.Count: > 0 } predicted)
+        if (frame is not null)
         {
-            Perform(local, predicted, skip, tickCount, () => predict is null ? LocalPrediction?.Invoke(tick, Input, this) : predict());
+            _skipped = skip;
+            Perform(local, frame, skip, tickCount);
+            (_skipped, _ran) = (0, -1);
         }
 
         // "Overwrite predicted angles with the actual view angles" (`:1790-1791`), whether or not a command ran.
@@ -1895,11 +1908,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// `PerformPrediction`'s loop (`prediction.cpp:1611-1679`) from <paramref name="skip"/>, at <paramref name="tickCount"/>,
     /// the `gpGlobals->tickcount` his simulation guard compares, which prediction never changes.
     /// </summary>
-    private void Perform(ClientEntity local, PredictedFrame first, int skip, int tickCount, Func<PredictedFrame?> move)
+    private void Perform(ClientEntity local, PredictedFrame predicted, int skip, int tickCount)
     {
-        PredictedFrame predicted = first;
-        _knockbacks.RemoveAll(sequence => sequence <= LastCommandAck);
-
         // Before he is predictable his command reaches him only through a predictable carried on him: its
         // `PhysicsSimulate` simulates its move parent first (`physics_main_shared.cpp:1794-1797`), and his
         // `m_nSimulationTick` guard (`c_baseplayer.cpp:2351-2355`), which `RunSimulation` resets only on predictables
@@ -1915,9 +1925,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`, and none
-        // past the outgoing command (`:1617-1618`).
-        for (int index = 0; index < predicted.Commands.Count && index < predicted.Outstanding; index++)
+        // past the outgoing command (`:1617-1618`). Each move is made as the loop comes to it, after the weapons of the one before.
+        int index = -1;
+        foreach (PredictedCommand moved in predicted.Commands.Take(predicted.Outstanding))
         {
+            index++;
+
             // A skipped command is never visited: his state stays the slot the restore put back (`:1455`, `:1478`). A run
             // command's is what it left, which this port holds as that command's recorded motion: `FinishMove` writes it to
             // both origins (`prediction.cpp:710`, `:721`).
@@ -1930,8 +1943,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // since every pass restores him; before, nothing restores him, so it is where his networked one and the commands
             // that reached him left it.
             PredictedCommand command = local.Predictable
-                ? predicted.Commands[index]
-                : predicted.Commands[index] with { TickBase = local.TickBase, CurTime = null };
+                ? moved
+                : moved with { TickBase = local.TickBase, CurTime = null };
             float changeTime = command.ChangeTime(IntervalPerTick);
 
             // `RunSimulation` resets the guard on every predictable for each command (`:1213-1220`), him included once he
@@ -1961,27 +1974,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                     TurnHeldBarrel(local, command);
                 }
 
-                _knocked = false;
                 CommandSimulation?.Invoke(this, command, firstTime);
-
-                // The moves were made before the shot, so one that pushed him, or no longer does, makes them again from there.
-                if (command.Sequence is { } shot && _knocked != _knockbacks.Contains(shot))
-                {
-                    if (_knocked)
-                    {
-                        _knockbacks.Add(shot);
-                    }
-                    else
-                    {
-                        _knockbacks.Remove(shot);
-                    }
-
-                    if (MoveAgain(move) is { } again && again.Commands.Count == predicted.Commands.Count)
-                    {
-                        predicted = again;
-                        Moved(local, predicted.Commands[index]);
-                    }
-                }
+                _ran = index;
 
                 // `PlayStepSound` plays in prediction only `IsFirstTimePredicted` (`baseplayer_shared.cpp:673-676`).
                 if (firstTime && command.Landing is not null)
@@ -2056,50 +2050,38 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         {
             local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
         }
+
+        local.Conditions = command.Conditions ?? local.Conditions;
     }
 
     /// <summary>
-    /// The outstanding moves made again, with <see cref="KnockedBackBy"/> answering as it does now. They start from the packet's state,
-    /// so every predictable is given that for the asking and its own back after.
+    /// What an outstanding command left on the local player, his weapons having run after its move: what the next move starts from
+    /// (`RunCommand`, `prediction.cpp:925-961`; B947). A command just run left it on him, and one skipped in its slot.
     /// </summary>
-    private PredictedFrame? MoveAgain(Func<PredictedFrame?> move)
+    /// <param name="index">The command's place among the outstanding.</param>
+    /// <returns>It, or null where this pass neither ran that command on him nor holds its slot.</returns>
+    public PredictedAfter? LocalAfter(int index)
     {
-        List<(ClientEntity Entity, PredictedSlot Now)> held = [];
-        foreach (ClientEntity entity in All)
+        if (index < 0 || Get(LocalPlayer) is not { } local)
         {
-            if (entity.Predictable)
-            {
-                held.Add((entity, entity.SavePredictedSlot()));
-            }
+            return null;
         }
 
-        RestorePredictedFrame(-1);
-        PredictedFrame? again = move();
-        foreach ((ClientEntity entity, PredictedSlot now) in held)
+        PredictedSlot? slot = index < _skipped && local.Predictable ? local.PredictedFrame(index) : null;
+        if ((index == _ran ? local.SavePredictedSlot() : slot) is not { } after)
         {
-            entity.RestorePredicted(now, PredictionCopy.Everything);
+            return null;
         }
 
-        return again;
+        PlayerSent player = after.Fields.Player;
+        return new PredictedAfter(after.NetworkOrigin, after.Velocity, after.GroundEntity is not null, player.Conditions, player.StunIndex >= 0);
     }
 
-    /// <summary>
-    /// The outstanding commands whose shot pushed the local player, a Force-A-Nature's (`tf_weapon_shotgun.cpp:317-361`, B947). His
-    /// weapons run after all of his moves here, where the engine alternates them, so the moves read this; kept until acknowledged,
-    /// as a skipped command's weapon does not run again to say so.
-    /// </summary>
-    private readonly List<int> _knockbacks = [];
+    /// <summary>How many of this pass's commands are restored from their slots, while it runs.</summary>
+    private int _skipped;
 
-    /// <summary>Whether the command running now has pushed him.</summary>
-    private bool _knocked;
-
-    /// <summary>The running command's shot pushes the local player, so his moves are made again from it.</summary>
-    public void KnockBack() => _knocked = true;
-
-    /// <summary>Whether an outstanding command's shot pushed him.</summary>
-    /// <param name="sequence">The command.</param>
-    /// <returns>Whether it did.</returns>
-    public bool KnockedBackBy(int sequence) => _knockbacks.Contains(sequence);
+    /// <summary>The last command this pass ran on the local player, -1 for none.</summary>
+    private int _ran = -1;
 
     /// <summary>`SetLocalAngles` on <paramref name="entity"/>'s `m_angRotation`.</summary>
     private static void SetLocalAngles(ClientEntity entity, (float Pitch, float Yaw, float Roll) angles) =>
@@ -2161,8 +2143,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <remarks>
     /// The count is added to `m_nServerCommandsAcknowledged`, and the check reads that sum's slot whatever filled it: an
     /// acknowledgement past the commands last predicted is compared with what an earlier frame, or `InitPredictable`, left.
-    /// His weapons' networked fields are compared too (<see cref="ClientEntity.WeaponAgrees"/>), and a difference runs the commands
-    /// again. **Not ported:** the reset of the histories with it, and the other fields the engine compares (B946); and `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`), which a demo
+    /// His other networked fields and his weapons' are compared too (<see cref="ClientEntity.FieldsAgree"/>), and a difference runs the
+    /// commands again. **Not ported:** the reset of the histories with it, and the other fields the engine compares (B946); and `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`), which a demo
     /// never shows.
     /// </remarks>
     public void PostNetworkDataReceived(
@@ -2175,7 +2157,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         // Each acknowledgement starts clean (`prediction.cpp:435-437`): a second packet before the next `_Update` replaces
         // the first's errors with its own.
         _previousAckHadErrors = false;
-        _weaponsHadErrors = false;
+        _fieldsHadErrors = false;
 
         // His networked `m_nTickBase` came with the packet (`c_baseplayer.cpp:403`; B949), so the original holds it.
         if (Get(LocalPlayer) is { } received)
@@ -2200,7 +2182,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 }
 
                 entity.OriginalPredicted = entity.SavePredictedSlot();
-                _weaponsHadErrors |= _serverCommandsAcknowledged > 0 && !entity.WeaponAgrees(_serverCommandsAcknowledged - 1);
+                _fieldsHadErrors |= _serverCommandsAcknowledged > 0 && !entity.FieldsAgree(_serverCommandsAcknowledged - 1);
             }
         }
 
@@ -2361,15 +2343,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>`ComputeFirstCommandToExecute`'s second branch: no errors, and the acknowledged commands were all predicted.</summary>
     private bool RestoresPredicted =>
-        !_previousAckHadErrors && !_weaponsHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted;
+        !_previousAckHadErrors && !_fieldsHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted;
 
     /// <summary>
-    /// Whether the last acknowledgement found a weapon or a muzzle flash counter not as predicted, which has every command after it
+    /// Whether the last acknowledgement found a weapon, a muzzle flash counter or a player's other field not as predicted, which has every command after it
     /// run again from the packet's state: a clip a reload's animation event refilled, or a shot of a command the prediction
     /// refuses (B945). *Not ported (B946):* the histories the engine's error also resets, since a refused command, which the
     /// engine predicts, is an error here alone.
     /// </summary>
-    private bool _weaponsHadErrors;
+    private bool _fieldsHadErrors;
 
     /// <summary>`CPredictionCopy::CompareVector` with a tolerance (`predictioncopy.cpp:912-929`): any component past it.</summary>
     private static bool Differs((float X, float Y, float Z) predicted, (float X, float Y, float Z) networked, float tolerance) =>
@@ -2421,7 +2403,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         _commandsPredicted = 0;
         _previousAckHadErrors = false;
-        _weaponsHadErrors = false;
+        _fieldsHadErrors = false;
         _serverCommandsAcknowledged = 0;
         return skip;
     }

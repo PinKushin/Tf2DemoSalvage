@@ -13,9 +13,8 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// **A pitch gone back to 1 is a pitch of 1%, as written**: the unchanged rate's `1.0f` and `Play`'s 100 are not one scale, so a gun whose
 /// rune ends while it fires ramps to 1.
 ///
-/// Called from `OnDataChanged`, from `UpdateBarrelMovement` as the barrel comes to rest, and from `SetDormant`, where nothing it reads has
-/// changed. *Interpolated:* the local player's `WindUp` and `WindDown` call it in prediction; here his next `OnDataChanged` does, in the
-/// same frame but for a frame no packet reached.
+/// Called from `OnDataChanged`, from `UpdateBarrelMovement` as the barrel comes to rest, from the local player's predicted `WindUp` and
+/// `WindDown` (<see cref="ClientEntityList.WindBarrel"/>), and from `SetDormant`, where nothing it reads has changed.
 /// </remarks>
 public sealed class ClientMinigun
 {
@@ -98,14 +97,23 @@ public sealed class ClientMinigun
         Update(list, gun, ClientSoundPhase.DataChanged);
 
         // "Turn off the firing sound here for the Tomislav".
-        if (_previousState == Firing && state is Spinning or MinigunBarrel.Idle && !HasSpinSounds(list, gun))
+        if (_previousState == Firing && state is Spinning or MinigunBarrel.Idle)
         {
-            list.WeaponSounds.Destroy(ref _sound, ClientSoundPhase.DataChanged);
-            _current = WindDown;
-            _sound = list.WeaponSounds.Play(gun.Index, WindDown, list.FrameTick, ClientSoundPhase.DataChanged);
+            PlayStopFiringSound(list, gun, ClientSoundPhase.DataChanged);
         }
 
         _previousState = state;
+    }
+
+    /// <summary>`PlayStopFiringSound` (`:1498-1513`) of a gun with no spin sounds, whose two callers each ask that first (`:858-863`, `:1134-1143`).</summary>
+    internal void PlayStopFiringSound(ClientEntityList list, ClientEntity gun, ClientSoundPhase phase)
+    {
+        if (!HasSpinSounds(list, gun))
+        {
+            list.WeaponSounds.Destroy(ref _sound, phase);
+            _current = WindDown;
+            _sound = list.WeaponSounds.Play(gun.Index, WindDown, list.FrameTick, phase);
+        }
     }
 
     /// <summary>`WeaponSoundUpdate`.</summary>

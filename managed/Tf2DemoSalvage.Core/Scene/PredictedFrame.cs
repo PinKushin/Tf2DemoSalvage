@@ -64,11 +64,24 @@ public readonly record struct PredictedCommand(
     /// `gamemovement.cpp:4001`); null for no <see cref="Landing"/>.
     /// </summary>
     public float? LandingPunchRoll { get; init; }
+
+    /// <summary>His conditions as its move left them, of which it takes one (`tf_gamemovement.cpp`'s lost footing); null where a test states none.</summary>
+    public PlayerConditions? Conditions { get; init; }
 }
+
+/// <summary>What the local player is once a command's weapons have run after its move (<see cref="ClientEntityList.LocalAfter"/>).</summary>
+/// <param name="Origin">`m_vecOrigin`.</param>
+/// <param name="Velocity">`m_vecVelocity`.</param>
+/// <param name="OnGround">Whether `m_hGroundEntity` holds one.</param>
+/// <param name="Conditions">`m_Shared`'s conditions.</param>
+/// <param name="Stunned">`GetActiveStunInfo() != NULL`: `m_iStunIndex` at zero or above.</param>
+public readonly record struct PredictedAfter(
+    (float X, float Y, float Z) Origin, (float X, float Y, float Z) Velocity, bool OnGround, PlayerConditions Conditions, bool Stunned);
 
 /// <summary>What <c>CPrediction::Update</c> left on the local player in one frame (D205, B862).</summary>
 /// <param name="Commands">
-/// The commands it ran, oldest first; empty when every command read is already acknowledged. Each carries what it left —
+/// The commands it ran, oldest first, in production each made as the loop comes to it (<see cref="PredictedMoves"/>); empty when every
+/// command read is already acknowledged. Each carries what it left —
 /// his origin, velocity and, from its time, his tick base after it — so the loop reads the command it ran and nothing
 /// describes a command it did not (B862 review, round 4).
 /// </param>

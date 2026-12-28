@@ -112,7 +112,7 @@ public sealed class RecorderPrediction
     /// <c>:92</c>), every other weapon the base's false (<c>tf_weaponbase.h:372</c>).
     /// </summary>
     /// <remarks>
-    /// *Interpolated:* the networked state stands for every command re-run. The client's <c>ItemPostFrame</c> moves it after each
+    /// *Interpolated:* the networked state stands for every command re-run (B1107). The client's <c>ItemPostFrame</c> moves it after each
     /// command's movement (<c>tf_weapon_flamethrower.cpp:536-657</c>), on ammo, spin-up and a muzzle trace this port does not run.
     /// </remarks>
     private static bool IsFiring(SceneItem? weapon) => weapon is { ClassName: "CTFFlameThrower", FlameThrowerState: 2 };
@@ -168,21 +168,28 @@ public sealed class RecorderPrediction
         // A slot no prediction filled, or one read again since, holds no run: such a command runs at this frame's pause.
         bool PausedAt(int index, int sequence) => index < skip && input.HasBeenPredicted(sequence) ? input.RanPaused(sequence) : paused;
 
-        List<PredictedCommand> commands = [];
-        return PredictFrom(packet, queued, commands, PausedAt, host) is not null ? new PredictedFrame(commands, outstanding) : null;
+        if (MovesFrom(packet, queued, PausedAt, host) is not { } next)
+        {
+            return null;
+        }
+
+        // The first is made now: a state it declines is declined whole.
+        PredictedMoves moves = new(next);
+        return moves.Reaches(0) ? new PredictedFrame(moves, outstanding) : null;
     }
 
-    /// <summary>The motion prediction reaches from one packet's state, with the host's pending commands re-run on it.</summary>
+    /// <summary>The host's pending commands' moves, from one packet's state as he has it now.</summary>
     /// <param name="packet">The packet's tick and acknowledgement.</param>
     /// <param name="pending">The commands to re-run, in order (<see cref="Pending(CommandBuffer, int)"/>).</param>
-    /// <param name="commands">Receives each command's latch.</param>
     /// <param name="pausedAt">Whether the command at an index, with a sequence, runs paused.</param>
     /// <param name="host">The host's entity list: its local player, entities, convars, rules and globals.</param>
-    /// <returns>What movement left him with, or null as for <see cref="FrameThrough(int, CommandBuffer, ClientEntityList)"/>.</returns>
-    private PredictedMotion? PredictFrom(
+    /// <returns>
+    /// What makes each in order (<see cref="PredictedMoves"/>), which declines one this port cannot follow; or null as for
+    /// <see cref="FrameThrough(int, CommandBuffer, ClientEntityList)"/>.
+    /// </returns>
+    private Func<int, PredictedCommand?>? MovesFrom(
         (int Tick, int Acknowledged) packet,
         IReadOnlyList<RecordedUserCommand> pending,
-        List<PredictedCommand> commands,
         Func<int, int, bool> pausedAt,
         ClientEntityList host)
     {
@@ -294,10 +301,21 @@ public sealed class RecorderPrediction
         player.LastMovementStunChange = own.LastMovementStunChange;
         player.StunNeedsFadeOut = own.StunNeedsFadeOut;
 
-        bool first = true;
-
-        for (int index = 0; index < pending.Count; index++)
+        return index =>
         {
+            if (index >= pending.Count)
+            {
+                return null;
+            }
+
+            using System.Threading.Lock.Scope held = _gate.EnterScope();
+
+            // The weapons of the command before ran after its move (`RunCommand`, `prediction.cpp:925-961`): this one starts from both.
+            if (host.LocalAfter(index - 1) is { } left)
+            {
+                TakeUp(ref player, left, own.ActiveStun);
+            }
+
             RecordedUserCommand command = pending[index];
             float frametime = paused[index] ? 0f : host.IntervalPerTick;
 
@@ -319,16 +337,9 @@ public sealed class RecorderPrediction
                 }
             }
 
-            if (!movement.ProcessMovement(ref player, command.Command, host.IntervalPerTick, frametime, first, command.Sequence))
+            if (!movement.ProcessMovement(ref player, command.Command, host.IntervalPerTick, frametime, index == 0, command.Sequence))
             {
                 return null;
-            }
-
-            // His weapons run after his move (`RunCommand`, `prediction.cpp:925-961`), and here after every move: a shot that pushed him
-            // is known from its command, and the moves after it start from there (B947).
-            if (host.KnockedBackBy(command.Sequence))
-            {
-                KnockBack(ref player, new Vector3(command.Command.Pitch, command.Command.Yaw, command.Command.Roll));
             }
 
             PredictedCommand ran = new(
@@ -339,29 +350,28 @@ public sealed class RecorderPrediction
                 OnGround = player.OnGround,
                 EyeHeight = player.ViewOffsetZ,
                 LandingPunchRoll = movement.LandingPunchRoll,
+                Conditions = player.Conditions,
             };
             player.TickBase = ran.TickBaseAfter;
-            commands?.Add(ran);
-            first = false;
-        }
-
-        own.StunLerpTarget = player.StunLerpTarget;
-        own.LastMovementStunChange = player.LastMovementStunChange;
-        own.StunNeedsFadeOut = player.StunNeedsFadeOut;
-
-        return new PredictedMotion((player.Velocity.X, player.Velocity.Y, player.Velocity.Z), player.OnGround);
+            own.StunLerpTarget = player.StunLerpTarget;
+            own.LastMovementStunChange = player.LastMovementStunChange;
+            own.StunNeedsFadeOut = player.StunNeedsFadeOut;
+            return ran;
+        };
     }
 
-    /// <summary><see cref="ScattergunKnockback"/> on the mover: his velocity, the ground he no longer has, and the stun.</summary>
-    private static void KnockBack(ref PredictedPlayer player, Vector3 angles)
+    /// <summary>What the last command left on the client's player, onto the mover: a weapon may have written each.</summary>
+    /// <param name="player">The mover.</param>
+    /// <param name="left">What it left.</param>
+    /// <param name="stun">`m_ActiveStunInfo`, which prediction does not restore.</param>
+    private static void TakeUp(ref PredictedPlayer player, PredictedAfter left, (float ExpireTime, int Amount, int Flags) stun)
     {
-        player.Velocity = ScattergunKnockback.Push(player.Velocity, angles);
-        player.OnGround = false;
-        (PlayerConditions Conditions, int Index, (float ExpireTime, int Amount, int Flags) Active) stun = ScattergunKnockback.Stun(
-            player.Conditions, player.StunActive ? 0 : -1, (player.StunExpireTime, player.StunAmount, player.ActiveStunFlags), player.CurTime);
-        player.Conditions = stun.Conditions;
-        player.StunActive = stun.Index >= 0;
-        (player.StunExpireTime, player.StunAmount, player.ActiveStunFlags) = stun.Active;
+        player.Origin = new Vector3(left.Origin.X, left.Origin.Y, left.Origin.Z);
+        player.Velocity = new Vector3(left.Velocity.X, left.Velocity.Y, left.Velocity.Z);
+        player.OnGround = left.OnGround;
+        player.Conditions = left.Conditions;
+        player.StunActive = left.Stunned;
+        (player.StunExpireTime, player.StunAmount, player.ActiveStunFlags) = left.Stunned ? stun : (stun.ExpireTime, stun.Amount, 0);
     }
 
     /// <summary>

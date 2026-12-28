@@ -193,50 +193,42 @@ public sealed class ClientEntityPredictionConformanceTests
     }
 
     /// <summary>
-    /// A shot that pushes him (`CTFScatterGun::FireBullet`, `tf_weapon_shotgun.cpp:317-361`, B947) changes the moves after it, which the
-    /// engine makes after his weapons and this port before. The moves are asked for again, from the packet's state, and the commands
-    /// from it on take the new ones: 11 pushes him, so he ends at 12's 900 and not its 200. The next frame skips 11, whose weapon
-    /// says nothing, and its moves still know. Once 11 is acknowledged they no longer do.
+    /// `RunCommand` runs a command's move, then his weapons (`prediction.cpp:925-961`, B947), so each move is asked for once the weapons of
+    /// the one before have run, and is told what they left: 11 leaves him at 100 with velocity 7. The next frame skips 11, which its slot
+    /// answers for, and a pass that is over answers for nothing.
     /// </summary>
     [Test]
-    public void RunPrediction_AShotThatPushesHim_MakesTheLaterMovesAgain()
+    public void RunPrediction_ACommandsMove_IsMadeAfterTheWeaponsOfTheOneBefore()
     {
         (ClientEntityList list, _, _) = Entered(Local);
         ClientEntity entity = list.Get(Local)!;
         list.PostNetworkDataReceived(10, (0f, 0f, 0f), (0f, 0f, 0f), 100);
-        List<float> asked = [];
-        PredictedFrame Moves()
-        {
-            asked.Add(entity.Origin[0]);
-            bool pushed = list.KnockedBackBy(11);
-            return new PredictedFrame(
-            [
-                new PredictedCommand(100, (100f, 0f, 0f), 11, (pushed ? -300f : 5f, 0f, 0f)),
-                new PredictedCommand(101, (pushed ? 900f : 200f, 0f, 0f), 12),
-            ]);
-        }
-
-        List<float> velocities = [];
-        list.CommandSimulation = (host, command, _) =>
-        {
-            velocities.Add(host.Get(Local)!.Velocity[0]);
-            if (command.Sequence == 11)
+        List<string> order = [];
+        PredictedFrame Moves() => new(
+            new PredictedMoves(index =>
             {
-                host.KnockBack();
-            }
+                if (index >= 2)
+                {
+                    return null;
+                }
+
+                order.Add($"move {index} from {list.LocalAfter(index - 1)?.Origin.X} at {list.LocalAfter(index - 1)?.Velocity.X}");
+                return new PredictedCommand(100 + index, (100f * (index + 1), 0f, 0f), 11 + index, (5f, 0f, 0f));
+            }),
+            Outstanding: 2);
+        list.CommandSimulation = (_, command, _) =>
+        {
+            order.Add($"weapons {command.Sequence}");
+            entity.Velocity[0] = 7f;
         };
 
         list.RunPrediction(Moves);
-        (entity.Origin[0], asked.Count).ShouldBe((900f, 2));
-        asked.ShouldBe([0f, 0f]);
-        velocities.ShouldBe([5f, 0f]);
+        order.ShouldBe(["move 0 from  at ", "weapons 11", "move 1 from 100 at 7", "weapons 12"]);
+        list.LocalAfter(1).ShouldBeNull();
 
+        order.Clear();
         list.RunPrediction(Moves);
-        (entity.Origin[0], list.KnockedBackBy(11)).ShouldBe((900f, true));
-
-        list.PostNetworkDataReceived(11, (100f, 0f, 0f), (-300f, 0f, 0f), 101);
-        list.RunPrediction(new PredictedFrame([new PredictedCommand(101, (900f, 0f, 0f), 12)]));
-        list.KnockedBackBy(11).ShouldBeFalse();
+        order.ShouldBe(["move 0 from  at ", "move 1 from 100 at 7", "weapons 12"]);
     }
 
     /// <summary>
@@ -301,6 +293,115 @@ public sealed class ClientEntityPredictionConformanceTests
         list.RunPrediction(new PredictedFrame([new PredictedCommand(102, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
 
         entity.OriginWatcher.ChangeTimeAt(entity.OriginWatcher.Count - 1).ShouldBe(reset ? 101 * Tick : entered);
+    }
+
+    /// <summary>A condition his move takes off him (`RemoveCond( TF_COND_LOST_FOOTING )` in `CategorizePosition`) is off him for his weapons and after.</summary>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public void RunPrediction_AMoveThatTakesACondition_LeavesHimWithoutIt(bool takes, bool held)
+    {
+        const int LostFooting = 126; // TF_COND_LOST_FOOTING
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        entity.Conditions = default(PlayerConditions).With(LostFooting, set: true);
+        list.PostNetworkDataReceived(10, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        bool? seen = null;
+        list.CommandSimulation = (_, _, _) => seen = entity.Conditions.Has(LostFooting);
+
+        list.RunPrediction(new PredictedFrame([new PredictedCommand(100, (1f, 0f, 0f), 11) { Conditions = takes ? default(PlayerConditions) : null }]));
+
+        (seen, entity.Conditions.Has(LostFooting)).ShouldBe((held, held));
+    }
+
+    /// <summary>What a packet changes on the player beside the command it acknowledges.</summary>
+    public enum Changed
+    {
+        Nothing,
+        ConditionAdded,
+        ConditionEnded,
+        CritBoostAdded,
+        CritBoostEnded,
+        Ammo,
+        NextAttack,
+        Fov,
+        Stun,
+        Jumping,
+        PunchPastTolerance,
+        PunchWithin,
+        PunchVelocityPastTolerance,
+        PunchVelocityWithin,
+    }
+
+    /// <summary>
+    /// His other predicted and sent fields are compared at the acknowledgement as his origin is (`c_baseentity.cpp:4694-4709`): exact
+    /// (`tf_player_shared.cpp:445-481`, `c_basecombatcharacter.cpp:192-193`, `c_baseplayer.cpp:365`), the punch within 0.125
+    /// (`c_baseplayer.cpp:333-337`). One that differs is an error, so 11 and 12 both run again and from the packet's value; with none the
+    /// prediction's own value stands and 12 alone runs. The boost is the condition list's, in no prediction table: it is no error, and no
+    /// slot's restore takes it away or gives it back.
+    /// </summary>
+    [TestCase(Changed.Nothing, 1, false)]
+    [TestCase(Changed.ConditionAdded, 2, true)]
+    [TestCase(Changed.ConditionEnded, 2, true)]
+    [TestCase(Changed.CritBoostAdded, 1, true)]
+    [TestCase(Changed.CritBoostEnded, 1, true)]
+    [TestCase(Changed.Ammo, 2, true)]
+    [TestCase(Changed.NextAttack, 2, true)]
+    [TestCase(Changed.Fov, 2, true)]
+    [TestCase(Changed.Stun, 2, true)]
+    [TestCase(Changed.Jumping, 2, true)]
+    [TestCase(Changed.PunchPastTolerance, 2, true)]
+    [TestCase(Changed.PunchWithin, 1, false)]
+    [TestCase(Changed.PunchVelocityPastTolerance, 2, true)]
+    [TestCase(Changed.PunchVelocityWithin, 1, false)]
+    public void RunPrediction_APacketThatChangesAFieldOfHis_RunsAgainFromIt(Changed changed, int runs, bool taken)
+    {
+        (ClientEntityList list, _, _) = Entered(Local);
+        ClientEntity entity = list.Get(Local)!;
+        PlayerSent before = Before(changed);
+        entity.PlayerNetworked = before;
+        list.PostNetworkDataReceived(9, (0f, 0f, 0f), (0f, 0f, 0f), 100);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(100, (100f, 0f, 0f), 10, (5f, 0f, 0f)), new PredictedCommand(101, (200f, 0f, 0f), 11, (5f, 0f, 0f))]));
+
+        PlayerSent packet = Apply(changed, before);
+        entity.PlayerNetworked = packet;
+        list.PostNetworkDataReceived(10, (100f, 0f, 0f), (5f, 0f, 0f), 101);
+        List<int?> ran = [];
+        list.CommandSimulation = (_, command, _) => ran.Add(command.Sequence);
+        list.RunPrediction(new PredictedFrame(
+            [new PredictedCommand(101, (200f, 0f, 0f), 11, (5f, 0f, 0f)), new PredictedCommand(102, (300f, 0f, 0f), 12, (5f, 0f, 0f))]));
+
+        ran.Count.ShouldBe(runs);
+        entity.PlayerNetworked.ShouldBe(taken ? packet : before);
+    }
+
+    private static PlayerSent Before(Changed changed)
+    {
+        PlayerConditions held = default(PlayerConditions).With(PlayerConditions.Aiming, set: true);
+        return new PlayerSent(1f, default, Conditions: changed is Changed.CritBoostEnded ? held.With(PlayerConditions.CritBoosted, set: true) : held);
+    }
+
+    private static PlayerSent Apply(Changed changed, PlayerSent player)
+    {
+        AmmoCounts ammo = default;
+        ammo[1] = 20;
+        return changed switch
+        {
+            Changed.ConditionAdded => player with { Conditions = player.Conditions.With(PlayerConditions.Urine, set: true) },
+            Changed.ConditionEnded => player with { Conditions = default },
+            Changed.CritBoostAdded => player with { Conditions = player.Conditions.With(PlayerConditions.CritBoosted, set: true) },
+            Changed.CritBoostEnded => player with { Conditions = player.Conditions.With(PlayerConditions.CritBoosted, set: false) },
+            Changed.Ammo => player with { Ammo = ammo },
+            Changed.NextAttack => player with { NextAttack = 1.0001f },
+            Changed.Fov => player with { Fov = 20 },
+            Changed.Stun => player with { StunIndex = 0 },
+            Changed.Jumping => player with { Jumping = true },
+            Changed.PunchPastTolerance => player with { PunchAngle = new(0f, 0f, 0.13f) },
+            Changed.PunchWithin => player with { PunchAngle = new(-0.12f, 0.12f, 0.12f) },
+            Changed.PunchVelocityPastTolerance => player with { PunchVelocity = new(-0.13f, 0f, 0f) },
+            Changed.PunchVelocityWithin => player with { PunchVelocity = new(0.12f, -0.12f, 0f) },
+            _ => player,
+        };
     }
 
     private static PredictedFrame Commands(params (int Sequence, float X)[] commands)

@@ -1090,6 +1090,9 @@ public sealed class ClientEntity
     /// <summary>A TF player's `m_bHasPasstimeBall` (`DT_TFPlayerShared`, `tf_player_shared.cpp:430`).</summary>
     public bool HasPasstimeBall { get; set; }
 
+    /// <summary>A TF player's `m_bIsMiniBoss` (`DT_TFPlayer`, `c_tf_player.cpp:3779`): a giant robot.</summary>
+    public bool IsMiniBoss { get; set; }
+
     /// <summary>A TF player's `m_bViewingCYOAPDA` (`DT_TFPlayer`, `c_tf_player.cpp:3834`).</summary>
     public bool ViewingCyoaPda { get; set; }
 
@@ -1193,6 +1196,13 @@ public sealed class ClientEntity
 
     /// <summary>`m_vecVelocity`, which only the local player receives (`c_baseplayer.cpp:242-244`); zero for the rest.</summary>
     internal float[] Velocity { get; } = new float[3];
+
+    /// <summary>`GetAbsVelocity` and `SetAbsVelocity` of an entity with no move parent: his `m_vecVelocity`.</summary>
+    public System.Numerics.Vector3 AbsVelocity
+    {
+        get => new(Velocity[0], Velocity[1], Velocity[2]);
+        set => (Velocity[0], Velocity[1], Velocity[2]) = (value.X, value.Y, value.Z);
+    }
 
     /// <summary>`GetPredictable()`: set by `InitPredictable` from `CheckInitPredictable` (`c_baseentity.cpp:2674-2713`).</summary>
     internal bool Predictable { get; set; }
@@ -1630,7 +1640,10 @@ public sealed class ClientEntity
 
         if (IsPlayer)
         {
+            // The condition list's boost is in no prediction table, so no restore moves it (`tf_player_shared.cpp:445-481`).
+            bool boosted = _player.Conditions.Has(PlayerConditions.CritBoosted);
             _player = networked ? from.Player : _player;
+            _player.Conditions = _player.Conditions.With(PlayerConditions.CritBoosted, boosted);
             _playerLocal = local ? from.PlayerLocal : _playerLocal;
         }
     }
@@ -1684,14 +1697,24 @@ public sealed class ClientEntity
     internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames?[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]];
 
     /// <summary>
-    /// `C_BaseEntity::PostNetworkDataReceived`'s compare (`c_baseentity.cpp:4666-4717`) for what a weapon and a view model have to get
-    /// wrong: a TF weapon's networked predicted fields, each within its own tolerance, and either's `m_nMuzzleFlashParity`.
+    /// `C_BaseEntity::PostNetworkDataReceived`'s compare (`c_baseentity.cpp:4666-4717`) of the copied fields, his motion apart: a
+    /// player's and a TF weapon's networked predicted ones, each within its own tolerance, and a weapon's or a view model's
+    /// `m_nMuzzleFlashParity`.
     /// </summary>
     /// <param name="acknowledged">The newest acknowledged command's slot.</param>
     /// <returns>Whether what the packet left is what that command was predicted to leave; true for any other entity.</returns>
-    internal bool WeaponAgrees(int acknowledged) =>
-        (!IsTfWeapon && !IsViewModel) || PredictedFrame(acknowledged) is not { } told ||
-        (told.Fields.MuzzleFlashParity == MuzzleFlashParity && (!IsTfWeapon || told.Fields.Weapon.Agrees(_weapon, ClassName)));
+    internal bool FieldsAgree(int acknowledged)
+    {
+        if (PredictedFrame(acknowledged)?.Fields is not { } told)
+        {
+            return true;
+        }
+
+        return IsPlayer
+            ? told.Player.Agrees(_player)
+            : (!IsTfWeapon && !IsViewModel) ||
+              (told.MuzzleFlashParity == MuzzleFlashParity && (!IsTfWeapon || told.Weapon.Agrees(_weapon, ClassName)));
+    }
 
     /// <summary>
     /// `InitPredictable`'s copy (`c_baseentity.cpp:4561-4585`): the original saved, then copied into every slot, "so we

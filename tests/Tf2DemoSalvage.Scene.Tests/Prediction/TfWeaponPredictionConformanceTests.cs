@@ -50,9 +50,13 @@ public sealed partial class TfWeaponPredictionConformanceTests
         ["ACT_SECONDARY_VM_ALTATTACK"] = (Shove, 0.5f),
         ["ACT_ITEM2_VM_CHARGE"] = (BowDrawing, 0.5f),
         ["ACT_ITEM2_VM_DRYFIRE"] = (BowLowering, 0.5f),
+        ["ACT_ITEM2_VM_IDLE_2"] = (BowDrawnIdle, 2f),
     };
 
-    private const int BowDrawing = 27, BowLowering = 28;
+    private const int BowDrawing = 27, BowLowering = 28, BowDrawnIdle = 29;
+
+    /// <summary>The item with `minigun_no_spin_sounds`.</summary>
+    private const int Tomislav = 424;
 
     private const int Shove = 25, PreFire = 26;
     private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18, PostFire = 19, BackstabDown = 21, BackstabIdle = 22;
@@ -2194,6 +2198,30 @@ public sealed partial class TfWeaponPredictionConformanceTests
         (weapon.Weapon.Clip1, list.OwnShots.Count).ShouldBe((1, 1));
         (player.PlayerLocal.ScattergunJump, player.Conditions.Has(PlayerConditions.Stunned), player.StunIndex).ShouldBe((pushes || pushed, pushes, pushes ? 0 : -1));
         player.ActiveStun.ShouldBe(pushes ? (10.3f, 255, 5) : default);
+
+        // Level and facing +x: 300 back and 50 up, left on him for his next move.
+        player.AbsVelocity.ShouldBe(pushes ? new System.Numerics.Vector3(-300f, 0f, 50f) : default);
+    }
+
+    /// <summary>
+    /// `CTFMinigun::WindDown` on the client (`tf_weapon_minigun.cpp:848-894`), the command run for the first time or again: a gun with no spin
+    /// sounds ends its fire on `special2`, and one let go from spinning says nothing. The control has its spin sounds and a barrel at rest.
+    /// </summary>
+    [TestCase(MinigunFiring, Tomislav, true, "special2")]
+    [TestCase(MinigunFiring, Tomislav, false, "special2")]
+    [TestCase(MinigunSpinning, Tomislav, true, null)]
+    [TestCase(MinigunFiring, 15, true, null)]
+    public void Run_AMinigunLetGo_StopsItsFireWithItsSound(int state, int item, bool firstTime, string? heard)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(state);
+        weapon.Minigun = new ClientMinigun();
+        weapon.Item = weapon.Item! with { DefinitionIndex = item };
+        weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = 9f };
+
+        Prediction().Run(list, Command(10f, 0), firstTime);
+
+        weapon.Weapon.WeaponState.ShouldBe(0);
+        list.WeaponSounds.Playing.Select(static patch => patch.Slot).ShouldBe(heard is null ? [] : [heard]);
     }
 
     /// <summary>A knockback gun's shot in a round's freeze spends its shell and fires nothing (`tf_weapon_shotgun.cpp:327-329`).</summary>
@@ -2941,7 +2969,8 @@ public sealed partial class TfWeaponPredictionConformanceTests
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) Build(
         string className, bool reloadsSingly, int clip = 2, int ammo = 32, Func<int, int, int>? transition = null)
     {
-        ClientEntityList list = new(_ => true) { LocalPlayer = Player, ClientPredicts = true };
+        Core.Tests.RecordingWeaponFacts install = new(null, new Dictionary<string, ModelFacts>()) { Silent = new HashSet<int> { Tomislav } };
+        ClientEntityList list = new(_ => true) { LocalPlayer = Player, ClientPredicts = true, Install = () => install };
 
         ClientEntity player = list.Create(Player);
         player.PlayerClass = 3;

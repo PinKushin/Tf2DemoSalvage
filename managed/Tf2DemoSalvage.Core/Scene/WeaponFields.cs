@@ -341,8 +341,8 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// <param name="Conditions">
 /// `m_Shared`'s `m_nPlayerCond` and its four extensions, predicted and sent to everyone (`tf_player_shared.cpp:445-481`): a weapon
 /// adds and removes them (B947). The client times none out (`ConditionThink`, `:3108`), so one added stands until a packet's word
-/// replaces it. *Interpolated:* the condition list's `TF_COND_CRITBOOSTED`, in the first word here, is restored with them, where the
-/// engine's list is in no prediction table.
+/// replaces it. `TF_COND_CRITBOOSTED`, in the first word here, is the engine's condition list's, which is in no prediction table: no
+/// restore moves it, and no command does, as the list adds and removes nothing on a client (`tf_condition.cpp:48-55`, `:98-111`).
 /// </param>
 /// <param name="Fov">
 /// `m_iFOV`, predicted and sent (`c_baseplayer.cpp:365`): the zoom a rifle sets, 0 for his default. *Not held:* `m_iFOVStart` and
@@ -351,7 +351,29 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// <param name="StunIndex">`m_Shared.m_iStunIndex`, predicted and sent (`tf_player_shared.cpp:480`): -1 for no active stun.</param>
 public record struct PlayerSent(
     float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default,
-    PlayerConditions Conditions = default, int Fov = 0, int StunIndex = -1);
+    PlayerConditions Conditions = default, int Fov = 0, int StunIndex = -1)
+{
+    /// <summary>
+    /// `CPredictionCopy`'s compare of them (`predictioncopy.cpp:900-934`): the punch and its velocity within 0.125 a component
+    /// (`c_baseplayer.cpp:336-337`), the rest exactly. The condition list's boost is not compared, being in no prediction table.
+    /// </summary>
+    /// <param name="networked">What the packet left.</param>
+    /// <returns>Whether nothing differs.</returns>
+    public readonly bool Agrees(PlayerSent networked) =>
+        Within(PunchAngle, networked.PunchAngle) && Within(PunchVelocity, networked.PunchVelocity) &&
+        (this with
+        {
+            PunchAngle = networked.PunchAngle,
+            PunchVelocity = networked.PunchVelocity,
+            Conditions = Conditions.With(PlayerConditions.CritBoosted, networked.Conditions.Has(PlayerConditions.CritBoosted)),
+        }) == networked;
+
+    private static bool Within(Vector3 predicted, Vector3 networked)
+    {
+        Vector3 off = Vector3.Abs(predicted - networked);
+        return MathF.Max(off.X, MathF.Max(off.Y, off.Z)) <= 0.125f;
+    }
+}
 
 /// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
 /// <param name="Buttons">`m_nButtons`.</param>

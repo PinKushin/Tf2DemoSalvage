@@ -767,6 +767,7 @@ public sealed class ClientEntityPackets(
         entity.MaxSpeed = state.MaxSpeed();
         entity.Gravity = state.Gravity() ?? 0f;
         entity.HypeMeter = state.HypeMeter();
+        entity.IsMiniBoss = state.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0;
         entity.PlayerState = state.PlayerState();
         entity.ViewOffsetZ = state.ViewOffsetZ();
         entity.MovementStunAmount = state.MovementStunAmount();
