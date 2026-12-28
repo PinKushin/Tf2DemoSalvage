@@ -524,7 +524,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>
     /// `AddDataChangeEvent` (`cdll_client_int.cpp:2020-2041`) queues once per entity until `ProcessOnDataChangedEvents`, and only a queuing call
-    /// runs `OnPreDataChanged` (`c_baseentity.cpp:2153-2157`, `prediction.cpp:1249-1252`).
+    /// runs `OnPreDataChanged` (`c_baseentity.cpp:2153-2157`, `prediction.cpp:1255-1258`).
     /// </summary>
     /// <param name="entity">The entity.</param>
     /// <param name="curtime">`gpGlobals->curtime` as the packet is read; null in prediction, where no `SharedThink` runs here.</param>
@@ -1023,9 +1023,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>
     /// The normal of what stands within 64 units under a player in a kart (`tf_playeranimstate.cpp:447-453`): `MASK_SOLID`,
-    /// `COLLISION_GROUP_PLAYER_MOVEMENT`, past himself. A null answer for nothing met, and null for no map (B899).
+    /// `COLLISION_GROUP_PLAYER_MOVEMENT`, past himself. A null answer for nothing met, and null for no map (B899). Asked for once in a
+    /// frame that has a kart, with the first of them, and what it hands back answers for them all.
     /// </summary>
-    public Func<ClientEntityList, ClientEntity, System.Numerics.Vector3?>? KartGround { get; init; }
+    public Func<ClientEntityList, ClientEntity, Func<ClientEntity, System.Numerics.Vector3?>?>? KartGround { get; init; }
 
     /// <summary>What the taunt camera is kept out of on a host (B1042): asked only in a frame whose camera is out. Null for no map.</summary>
     public Func<DemoHost, TauntCameraTrace?>? CameraTrace { get; init; }
@@ -1934,7 +1935,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 local.SimulationTick = -1;
             }
 
-            // Every predictable has its `OnDataChanged` this frame, whatever the packets brought (`:1249-1252`): so his weapons ask for their
+            // Every predictable has its `OnDataChanged` this frame, whatever the packets brought (`:1255-1258`): so his weapons ask for their
             // models again, as a taunt's prop taken by one he no longer holds has to be given back.
             foreach (ClientEntity entity in All)
             {
@@ -1948,6 +1949,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             if (runsHim)
             {
                 local.SimulationTick = tickCount;
+
+                // His `SharedThink` is his command's own (`tf_player_shared.cpp:1425-1430`, `C_TFPlayer::UpdateTimers`, `c_tf_player.cpp:6149-6152`).
+                local.SharedThinkTime = changeTime;
 
                 // ponytail: his origin is the command's recorded result, which assumes the commands before it ran from his
                 // restored state. Before he is predictable that holds only for the first command to reach him; a later
@@ -2487,6 +2491,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public void UpdateClientSideAnimations(
         ClientFrameClock clock, float frameTime, long tick = 0, EntityStateTable? entities = null, bool alwaysLoser = false)
     {
+        Func<ClientEntity, System.Numerics.Vector3?>? under = null;
         foreach (ClientEntity entity in _clientSideAnimationList)
         {
             if (!entity.AdvancesSequenceCycle)
@@ -2496,7 +2501,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             if (entity.AnimState is { } animState)
             {
-                System.Numerics.Vector3? ground = entity.Conditions.Has(PlayerConditions.HalloweenKart) ? KartGround?.Invoke(this, entity) : null;
+                System.Numerics.Vector3? ground =
+                    entity.Conditions.Has(PlayerConditions.HalloweenKart) ? (under ??= KartGround?.Invoke(this, entity))?.Invoke(entity) : null;
                 AnimStateFrame? frame = entities is not null &&
                     ClientReads.PlayerBodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
                         ? new AnimStateFrame(

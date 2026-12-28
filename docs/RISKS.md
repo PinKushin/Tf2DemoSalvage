@@ -51501,7 +51501,7 @@ leaves that is not looked at.
 ## B1095 — a taunt's prop came late and stayed on, and other changes of a weapon's model waited for a packet (2026-12-28) — FIXED (branch `fix/b899-moving-taunts`)
 
 A weapon asks for its world model in its `OnDataChanged` (`c_basecombatweapon.cpp:134-164`). Ours asked only a weapon a packet had updated. TF2 queues the call from two more places: `SetWeaponVisible`, which a taunt's start and end, a stun and a kart run (`tf_weaponbase.cpp:2747-2750`, `c_baseentity.cpp:2153-2157`), and every predicted
-command, for everything the recorder predicts (`prediction.cpp:1249-1252`). *Seen* in `b899spec`: the taunt's kart came 45 to 75 pictures after TF2's, a bonesaw or a launcher in the hands until then, and stayed one picture on a man already standing. Now both agree to the picture (`DemoHost.WeaponDataChanged`,
+command, for everything the recorder predicts (`prediction.cpp:1255-1258`). *Seen* in `b899spec`: the taunt's kart came 45 to 75 pictures after TF2's, a bonesaw or a launcher in the hands until then, and stayed one picture on a man already standing. Now both agree to the picture (`DemoHost.WeaponDataChanged`,
 `ClientEntityList.AddDataChangeEvent`). In a demo of a real match the server marks the weapon as the taunt's own, so it is updated in that packet and only the end could show. Tests: `At_AWeaponQueuedByItsOwnersTaunt_HoldsThePropUntilItsEndWithNoUpdateOfItsOwn`, `RunPrediction_AnotherPredictable_IsLatchedAtEachCommand`.
 
 ## B1094 — one corpse still rises where TF2's does not (2026-12-27) — OPEN

@@ -134,19 +134,22 @@ public sealed class MovementWorld
     /// </summary>
     /// <param name="host">The host's entity list.</param>
     /// <param name="level">The map.</param>
-    /// <param name="kart">The player in the kart.</param>
-    /// <returns>`tr.plane.normal` where `tr.DidHit()`, zero for a start inside something solid; null for nothing met.</returns>
+    /// <param name="any">Any player in a kart: whose world it is decides only which player's box is left out, and none is met.</param>
+    /// <returns>For each kart, `tr.plane.normal` where `tr.DidHit()`, zero for a start inside something solid; null for nothing met.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static Vector3? GroundUnder(ClientEntityList host, MapLevel level, ClientEntity kart)
+    public static Func<ClientEntity, Vector3?> GroundUnder(ClientEntityList host, MapLevel level, ClientEntity any)
     {
-        ArgumentNullException.ThrowIfNull(kart);
+        ArgumentNullException.ThrowIfNull(any);
 
-        Vector3 origin = Position(kart.AbsOrigin);
-        return At(host, level, RecorderInputs.From(kart, host, items: null))
-            .Trace(origin, origin - new Vector3(0f, 0f, 64f), Vector3.Zero, Vector3.Zero, BspLeafTree.MaskSolid) is { } met &&
-            (met.Fraction < 1f || met.StartSolid || met.AllSolid)
-                ? new Vector3(met.Normal.X, met.Normal.Y, met.Normal.Z)
-                : null;
+        MovementWorld world = At(host, level, RecorderInputs.From(any, host, items: null));
+        return kart =>
+        {
+            Vector3 origin = Position(kart.AbsOrigin);
+            return world.Trace(origin, origin - new Vector3(0f, 0f, 64f), Vector3.Zero, Vector3.Zero, BspLeafTree.MaskSolid) is { } met &&
+                (met.Fraction < 1f || met.StartSolid || met.AllSolid)
+                    ? new Vector3(met.Normal.X, met.Normal.Y, met.Normal.Z)
+                    : null;
+        };
     }
 
     private static Vector3 Position((float X, float Y, float Z) value) => new(value.X, value.Y, value.Z);

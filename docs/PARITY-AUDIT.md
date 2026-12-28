@@ -731,12 +731,12 @@ these machines make are taken from the wire, and the client drops all nine (`c_t
 
 | function | what it is |
 |---|---|
-| `CheckStunAnimation` | **a gap**: the client runs the machine itself (B961) |
+| `CheckStunAnimation` | ported: the client runs the machine itself (B961) |
 | `CheckPasstimeThrowAnimation` | **a gap**, the same way (B1079) |
 | `CheckCYOAPDAAnimtion` | **a gap**, the same way (B1079) |
 | `GetCurrentMaxGroundSpeed` | feeds `m_flMaxGroundSpeed`, whose ONLY read is `GetInterpolatedGroundSpeed` (`:1100`) — used in a commented-out line and a debug print. Plus one item-testing-bot branch |
-| `Taunt_ComputePoseParam_MoveX` / `_MoveY` | **a gap**: `m_nButtons` is the recorder's alone, and the recorder's is drawn; the yaw is everyone's (B899) |
-| `Vehicle_ComputePoseParam_MoveYaw`, `Vehicle_LeanAccel` | **a gap**: the 2014 Halloween karts (B899) |
+| `Taunt_ComputePoseParam_MoveX` / `_MoveY` | ported: `m_nButtons` is the recorder's alone, and the recorder's is drawn; the yaw is everyone's (B899) |
+| `Vehicle_ComputePoseParam_MoveYaw`, `Vehicle_LeanAccel` | ported: the 2014 Halloween karts (B899); the car itself is not (B1097) |
 | `IsItemTestingBot` | the item-testing mode only |
 
 **The event enum was checked against the SDK while here**, since a numbering slip would silently map

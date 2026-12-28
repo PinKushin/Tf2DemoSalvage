@@ -680,7 +680,7 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `gpGlobals->curtime` as the first packet of the frame was read, when `CTFPlayerShared::OnPreDataChanged` runs
-    /// `SharedThink` (`tf_player_shared.cpp:1425-1430`).
+    /// `SharedThink` (`tf_player_shared.cpp:1425-1430`); of a player a command ran for, that command's.
     /// </summary>
     internal float SharedThinkTime { get; set; }
 

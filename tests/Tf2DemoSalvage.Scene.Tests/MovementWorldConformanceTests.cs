@@ -331,7 +331,8 @@ public sealed class MovementWorldConformanceTests
         under.Origin[2] = height - 90f;
         (ramp.IsDormant, kart.IsDormant, under.IsDormant) = (false, false, false);
 
-        Vector3? normal = MovementWorld.GroundUnder(list, level, kart);
+        // Asked with the other player, as one world answers for every kart.
+        Vector3? normal = MovementWorld.GroundUnder(list, level, under)(kart);
 
         if (!met)
         {

@@ -35,7 +35,7 @@ internal sealed class AnimatedPlayer
             LocalPlayer = recorder ? Index : 0,
             IntervalPerTick = 0.015f,
             ClassModel = static _ => "class.mdl",
-            KartGround = (_, _) => ground,
+            KartGround = (_, _) => _ => ground,
             ItemDefinitionAttribute = attribute,
         };
         _packets = new ClientEntityPackets(List, _ => false, animating: _ => true, player: _ => true);

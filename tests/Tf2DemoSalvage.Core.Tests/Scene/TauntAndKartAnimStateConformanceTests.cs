@@ -81,6 +81,23 @@ public sealed class TauntAndKartAnimStateConformanceTests
         player.List.RunPrediction(frame);
 
         (once, player.Entity.TauntYaw, player.Entity.PrevTauntYaw).ShouldBe(((25f, 20f), 25f, 20f));
+
+        // The yaw is one of the predicted fields, the previous one is not (`c_tf_player.cpp:3852`): a frame that runs nothing gives back the packet's.
+        player.List.RunPrediction((PredictedFrame?)null);
+        (player.Entity.TauntYaw, player.Entity.PrevTauntYaw).ShouldBe((0f, 20f));
+    }
+
+    /// <summary>A kart that starts inside something solid meets no plane, so its up steps to nothing; TF2 then has every angle 0 (`vector.h:2299-2306`).</summary>
+    [Test]
+    public void Update_AKartLongInsideSomethingSolid_StandsUpright()
+    {
+        AnimatedPlayer player = new(Legs(), ground: Vector3.Zero);
+        player.Receive(Property("DT_TFPlayerShared", KartWord, KartBit));
+
+        player.Frame(1f, frameTime: 10f);
+
+        (float Pitch, float Yaw, float Roll) angles = player.Entity.AnimState!.RenderAngles;
+        (angles.Pitch, angles.Roll).ShouldBe((0f, 0f));
     }
 
     /// <summary>

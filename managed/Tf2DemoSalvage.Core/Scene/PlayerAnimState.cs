@@ -669,7 +669,10 @@ public sealed class PlayerAnimState
     private static (float Pitch, float Yaw, float Roll) VectorAngles(Vector3 forward, Vector3 up)
     {
         const float Degrees = 180f / MathF.PI;
-        Vector3 left = Vector3.Normalize(Vector3.Cross(up, forward));
+
+        // `VectorNormalizeFast` leaves a zero vector zero (`vector.h:2299-2306`): a kart long inside something solid has no up left.
+        Vector3 across = Vector3.Cross(up, forward);
+        Vector3 left = across == Vector3.Zero ? across : Vector3.Normalize(across);
         float flat = MathF.Sqrt((forward.X * forward.X) + (forward.Y * forward.Y));
         float pitch = MathF.Atan2(-forward.Z, flat) * Degrees;
 

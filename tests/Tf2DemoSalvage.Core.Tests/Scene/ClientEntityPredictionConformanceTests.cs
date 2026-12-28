@@ -574,8 +574,13 @@ public sealed class ClientEntityPredictionConformanceTests
 
         (other.OriginWatcher.Count - before, other.OriginWatcher.ChangeTimeAt(0)).ShouldBe((added, newest));
 
-        // And has its `OnDataChanged` with no packet of its own (`prediction.cpp:1249-1252`; B1095).
+        // And has its `OnDataChanged` with no packet of its own (`prediction.cpp:1255-1258`; B1095).
         other.DataChangeEventQueued.ShouldBe(predictable);
+
+        // The recorder is queued too, so a packet read after this runs no `OnPreDataChanged`: he thinks at his command's time (`c_tf_player.cpp:6149-6152`).
+        ClientEntity him = list.Get(Local)!;
+        ClientEntityList.PreDataUpdate(him, created: false, 5f);
+        him.SharedThinkTime.ShouldBe(101 * Tick);
     }
 
     /// <summary>
