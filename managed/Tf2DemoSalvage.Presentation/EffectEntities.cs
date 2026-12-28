@@ -755,7 +755,7 @@ public sealed class EffectEntities
     internal RopeEndPoint? RopeEnd(int handle, int attachment, bool playerWeapon)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (Dereference(handle, out ClientEntity? named) is not { } prop || named is null)
+        if ((Dereference(handle, out ClientEntity? named) ?? Undrawn(named)) is not { } prop || named is null)
         {
             return null;
         }
@@ -940,6 +940,15 @@ public sealed class EffectEntities
         named = _frame.Host?.Named(handle);
         return named is not null && _drawnByEntity.TryGetValue(named.Index, out SceneProp? prop) ? prop : null;
     }
+
+    /// <summary>
+    /// An entity that is not drawn, as a prop at its own place in the world: an end's handle is followed all the same, and a rope's last
+    /// keyframe is never drawn (`c_rope.cpp:1475-1484`, `:1949-1966`; B1104). Null for a player.
+    /// </summary>
+    private SceneProp? Undrawn(ClientEntity? named) =>
+        named?.AbsOrigin is { } at && _frame.Host?.PropAt(named.Index) is { } prop
+            ? prop with { AttachedTo = null, Pose = prop.Pose with { X = at.X, Y = at.Y, Z = at.Z } }
+            : null;
 
     /// <summary>A drawn prop's place in the world, through its move parents — <c>GetAbsOrigin()</c>.</summary>
     private ScenePose AbsolutePose(SceneProp prop) => ParentChain.Absolute(prop, _drawnParent);

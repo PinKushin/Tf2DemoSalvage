@@ -52692,6 +52692,18 @@ always (`:141-148`), and the skin shader adds a self-lit detail, a burning playe
 recorded in TF2 with a bubble at rest and just struck, and an übercharge, against TF2 at the same camera. *Not observed*: an übercharge wearing off.
 `mat_bumpmap 0` is not read for whether the glow is by angle.
 
+## B1104 — no rope of any map is drawn since beta.72 (2026-12-28) — FIXED (branch `fix/b990-map-dust`)
+
+*Found* filming B990 beside TF2 on `koth_cascade`: the cable with its Smissmas lights over the yard was not there, nor in a build without B990. *Traced*: `DemoTimeline` admitted a rope by its material (B477), and its removal (57e4eff67, first in beta.72)
+left the host with the rule of every other entity, a model, which a rope has none of. No test asked the host for a rope as it is drawn: those there were hand `EntityRopes` its props.
+
+**What TF2 does** (*read*, `game/client/c_rope.cpp`): `ShouldDraw` (`:1475-1484`) asks for `ROPE_SIMULATE` and nothing else. The material is `m_iRopeMaterialModelIndex`'s (`:1294-1309`). The two ends are handles, followed whether their entities are drawn or not
+(`:1923-1967`); a rope's last keyframe has no `ROPE_SIMULATE` and never is.
+
+**Fixed** in both places: `ClientEntity.ShouldDraw` has the rope's own rule, with its material standing where a model's path does; and `EffectEntities.RopeEnd` takes an end that is not drawn from the host, where it looked among the drawn alone, so that every rope hung
+from the map's origin and was culled. Tests: `PropsInto_ARope_IsDrawnWhenItSimulates`, `RopeEnd_AnEntityThatIsNotDrawn_IsItsOwnPlace`, both red before.
+**Seen** beside TF2: the same cable in the same place, with its lights, resting in the wind at the same height (*measured* at one column, rows 478 to 479 of 720 in both, once settled). Its lights are in other colors, which TF2 deals at random (*not read again here*).
+
 ## B990 — a map's dust, smoke stacks, smoke volumes, rain volumes, sparks and wind are not drawn (2026-12-23) — OPEN
 
 Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place one / how many): `func_dustmotes` 87 / 680, `env_spark` 67 /

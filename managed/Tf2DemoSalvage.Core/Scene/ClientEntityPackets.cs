@@ -353,9 +353,12 @@ public sealed class ClientEntityPackets(
         }
     }
 
-    /// <summary>The model the wire's `m_nModelIndex` names; null for none.</summary>
+    /// <summary>
+    /// The model the wire's `m_nModelIndex` names; null for none. A rope sends none: the material it draws with stands here for it, by
+    /// which the scene loads it (`c_rope.cpp:1294-1309`; B477, B1104).
+    /// </summary>
     private string? WireModel(EntityState state) =>
-        state.ModelIndex() is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
+        (state.ModelIndex() ?? state.RopeMaterialIndex()) is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
 
     /// <summary>
     /// The receive: what `RecvTable_Decode` and the proxies leave in the entity's networked fields. With `ownWeaponModel` a
@@ -449,6 +452,7 @@ public sealed class ClientEntityPackets(
 
         // `m_nRenderMode` is received before `m_fEffects` (`baseentity.cpp:277-278`), so the effects proxy's
         // `UpdateVisibility` sees this update's render mode.
+        entity.RopeFlags = state.RopeFlags();
         entity.RenderMode = state.RenderMode() ?? RenderModes.Normal;
         entity.RenderAlpha = state.RenderAlpha();
 

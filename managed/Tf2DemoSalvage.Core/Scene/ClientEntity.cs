@@ -1290,9 +1290,15 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `ShouldDraw()` (`:1437-1451`): not `kRenderNone`, a model, no `EF_NODRAW`, not the world. The model is the one
-    /// `SetModelPointer` took, not the wire's index.
+    /// `SetModelPointer` took, not the wire's index. A rope's own asks for `ROPE_SIMULATE` and nothing else (`c_rope.cpp:1475-1484`; B1104).
     /// </summary>
-    public bool ShouldDraw => !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel;
+    public bool ShouldDraw => RopeFlags is { } rope ? (rope & SimulatesRope) != 0 : !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel;
+
+    /// <summary>A rope's `m_RopeFlags`; null for anything else.</summary>
+    internal int? RopeFlags { get; set; }
+
+    /// <summary>`ROPE_SIMULATE` (`rope_shared.h`).</summary>
+    private const int SimulatesRope = 1 << 3;
 
     /// <summary>`ShouldDraw()`'s other three terms.</summary>
     private bool DrawsWithAModel => RenderMode != RenderModes.None && (Effects & NoDrawEffect) == 0 && Index != 0;

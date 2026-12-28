@@ -604,6 +604,19 @@ public sealed class EffectEntitiesTests
         Vector3.Distance(end.Forward, Vector3.UnitY).ShouldBeLessThan(1e-5f, "AngleVectors of the entity's own angles");
     }
 
+    /// <summary>
+    /// `m_hEndPoint` is followed whether its entity is drawn or not (`c_rope.cpp:1949-1966`): a rope's last keyframe has no
+    /// `ROPE_SIMULATE` and so never is (B1104).
+    /// </summary>
+    [Test]
+    public void RopeEnd_AnEntityThatIsNotDrawn_IsItsOwnPlace()
+    {
+        (EffectEntities effects, _) = Built();
+
+        effects.RopeEnd(Handle(Rocket), 0, playerWeapon: false).ShouldNotBeNull().Position.ShouldBe(new Vector3(300f, 0f, 64f));
+        effects.RopeEnd(Handle(Rocket, serialOff: 1), 0, playerWeapon: false).ShouldBeNull("CBaseHandle::Get fails on the serial");
+    }
+
     [Test]
     public void RopeEnd_APlayer_IsTheMiddleOfHisHull()
     {
