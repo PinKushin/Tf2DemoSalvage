@@ -52716,7 +52716,7 @@ from the map's origin and was culled. Any entity is such an end, a player too, b
 **How many** (*measured*, `particles manifest`): of the 959 materials TF2's 9,737 particle systems name, 225 are `UnlitGeneric` and one states an `$alpha`: `particle/particle_smokegrenade`, .27. Five systems use it: `impact_concrete_child_base` and
 `impact_metal_child_base`, a bullet's smoke on concrete and metal, `bonzo_vomit2_red` and `_blue`, and `utaunt_cash_trail2`. They are about a quarter as thick now as they were. None names a `ParticleSphere`.
 
-## B990 — a map's snow is not drawn, nor its `env_steam`; its dust, smoke stacks, smoke volumes and wind are (2026-12-23) — OPEN for what is left, the rest FIXED (branch `fix/b990-map-dust`)
+## B990 — a map's snow is not drawn, nor its `env_steam`; its dust, smoke stacks, smoke volumes and wind are (2026-12-23) — OPEN, gated parts merge (D278): what is drawn FIXED (branch `fix/b990-map-dust`)
 
 Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place one / how many): `func_dustmotes` 87 / 680, `env_spark` 67 /
 303, `env_wind` 25 / 25, `env_smokestack` 11 / 369, `env_steam` 9 / 22, `func_smokevolume` 8 / 15, `func_precipitation` 4 / 41,
