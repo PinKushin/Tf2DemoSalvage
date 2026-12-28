@@ -5,8 +5,8 @@ namespace Tf2DemoSalvage.Audio;
 
 /// <summary>Audio encodings a RIFF/WAVE file may declare, as <c>tier2/riff.h</c> names them.</summary>
 /// <remarks>
-/// **Measured across both shipped sound archives before this was written**: of 2,817 WAVs, **2,815
-/// are <see cref="Pcm"/> and two are <see cref="Adpcm"/>**. The two console formats do not occur —
+/// **Measured across TF2's own sound archives**: of 2,817 WAVs, **2,815 are <see cref="Pcm"/> and two are
+/// <see cref="Adpcm"/>**, and ten more are in Half-Life 2's, which TF2 reads too (B1204). The two console formats do not occur —
 /// they are Xbox 360 and out of scope by D46 — but they are named here so an encountered file is
 /// REPORTED rather than falling into a default nobody reads.
 /// </remarks>
@@ -18,7 +18,7 @@ public enum WaveFormat
     /// <summary><c>WAVE_FORMAT_PCM</c>: uncompressed samples. 2,815 of TF2's 2,817 WAVs.</summary>
     Pcm = 0x0001,
 
-    /// <summary><c>WAVE_FORMAT_ADPCM</c>: Microsoft ADPCM. Two files in the whole game.</summary>
+    /// <summary><c>WAVE_FORMAT_ADPCM</c>: Microsoft ADPCM, a stunned player's sound and a charged Medic's death (<see cref="MsAdpcm"/>).</summary>
     Adpcm = 0x0002,
 
     /// <summary><c>WAVE_FORMAT_XBOX_ADPCM</c>: console only, and out of scope (D46).</summary>
@@ -68,6 +68,9 @@ public readonly record struct RiffWave(
     bool VoiceDuck = false,
     bool HasSentence = false)
 {
+    /// <summary>The whole <c>fmt </c> chunk, whose end an ADPCM file describes its blocks in.</summary>
+    public ReadOnlyMemory<byte> FormatChunk { get; init; }
+
     /// <summary>Whether the file is marked as looping.</summary>
     /// <remarks>
     /// A <c>cue </c> chunk is Source's loop marker, so its presence is the answer — see the walk in
@@ -99,7 +102,7 @@ public readonly record struct RiffWave(
         int channels = 0;
         int rate = 0;
         int bits = 0;
-        ReadOnlyMemory<byte> data = default;
+        ReadOnlyMemory<byte> data = default, formatChunk = default;
         int loopStart = -1;
         bool voiceDuck = false;
         bool sentence = false;
@@ -144,6 +147,7 @@ public readonly record struct RiffWave(
                 channels = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(body + 2, 2));
                 rate = BinaryPrimitives.ReadInt32LittleEndian(bytes.Slice(body + 4, 4));
                 bits = BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(body + 14, 2));
+                formatChunk = file.Slice(body, size);
                 sawFormat = true;
             }
             else if (id.SequenceEqual("data"u8))
@@ -186,6 +190,6 @@ public readonly record struct RiffWave(
             return null;
         }
 
-        return new RiffWave(format, channels, rate, bits, data, loopStart, voiceDuck, sentence);
+        return new RiffWave(format, channels, rate, bits, data, loopStart, voiceDuck, sentence) { FormatChunk = formatChunk };
     }
 }

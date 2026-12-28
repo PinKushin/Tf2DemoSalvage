@@ -102,14 +102,68 @@ public sealed class SoundSampleReaderTests
         new SoundSample(44100, 0, new float[10]).FrameCount.ShouldBe(0);
     }
 
+    /// <summary>
+    /// Microsoft ADPCM worked by hand from TF2's own (`engine.dll` `0x18004f880`; B1204): predictor 1 is twice the newer sample less the older,
+    /// the step 16, the two samples 50 and 100. Fours of 1, −1, −8 and 0: 150 + 16; 232 − 16; 266 − 128, whose step becomes 48; 60. The second
+    /// block is a byte short.
+    /// </summary>
     [Test]
-    public void Read_AdpcmWave_IsRefusedByNameRatherThanAsCorruption()
+    public void Read_AdpcmWave_IsUnpackedBlockByBlock()
     {
-        // **Two of TF2's 2,817 WAVs are ADPCM**, and deferring it was agreed only "provided it is
-        // reported rather than silently skipped". A bare null would make "not implemented"
-        // indistinguishable from "corrupt file" and from "nothing was playing".
+        byte[] header = [1, 16, 0, 100, 0, 50, 0];
+
+        Adpcm(channels: 1, blockAlign: 9, blockFrames: 6, [.. header, 0x1F, 0x80, .. header, 0x1F])
+            .ShouldBe([50, 100, 166, 216, 138, 60, 50, 100, 166, 216]);
+    }
+
+    /// <summary>Stereo (`0x18004faf0`): each field once a channel, the high four bits the left's; the right's predictor 0 is its newer sample alone.</summary>
+    [Test]
+    public void Read_AStereoAdpcmWave_TakesItsChannelsByTurns() =>
+        Adpcm(channels: 2, blockAlign: 16, blockFrames: 4, [1, 0, 16, 0, 16, 0, 100, 0, 10, 0, 50, 0, 20, 0, 0x12, 0xF1])
+            .ShouldBe([50, 20, 100, 10, 166, 42, 216, 58]);
+
+    /// <summary>A step of 2,000 times 7 and −8 from the ends of the range stays in it.</summary>
+    [TestCase(0x70, 32000, 32767)]
+    [TestCase(0x80, -32000, -32768)]
+    public void Read_AnAdpcmSamplePastTheRange_IsHeld(int fours, int before, int held)
+    {
+        byte[] sample = BitConverter.GetBytes((short)before);
+
+        Adpcm(channels: 1, blockAlign: 8, blockFrames: 4, [0, 0xD0, 0x07, .. sample, .. sample, (byte)fours])![2].ShouldBe((short)held);
+    }
+
+    /// <summary>A header that would have the engine read past it: a predictor it has not, a block too small, frames that are not the block's.</summary>
+    [TestCase(9, 6, 7)]
+    [TestCase(6, 6, 1)]
+    [TestCase(9, 7, 1)]
+    public void Read_AnAdpcmHeaderThatDoesNotFit_IsRefusedByName(int blockAlign, int blockFrames, int predictor) =>
+        Adpcm(1, blockAlign, blockFrames, [(byte)predictor, 16, 0, 100, 0, 50, 0, 0x1F, 0x80]).ShouldBeNull();
+
+    /// <summary>The samples of an ADPCM file with the predictors (256, 0) and (512, −256), or null when it is refused.</summary>
+    private static short[]? Adpcm(int channels, int blockAlign, int blockFrames, byte[] data)
+    {
+        byte[] file = WaveBytes(4, channels, 22050, data, format: 2);
+        byte[] extra = [12, 0, (byte)blockFrames, 0, 2, 0, 0, 1, 0, 0, 0, 2, 0, 0xFF];
+        file[16] += (byte)extra.Length;
+        file[32] = (byte)blockAlign;
+        SoundSampleResult result = SoundSampleReader.Read((byte[])[.. file[..36], .. extra, .. file[36..]]);
+
+        if (result.Sample is not { } sample)
+        {
+            result.Refusal.ShouldNotBeNull().ShouldContain("Adpcm");
+            return null;
+        }
+
+        sample.Channels.ShouldBe(channels);
+        return sample.Pcm16.ToArray();
+    }
+
+    [Test]
+    public void Read_AConsolesWave_IsRefusedByNameRatherThanAsCorruption()
+    {
+        // A bare null would make "not implemented" indistinguishable from "corrupt file" and from "nothing was playing".
         SoundSampleResult result = SoundSampleReader.Read(
-            WaveBytes(4, 1, 22050, [0, 0, 0, 0], format: 2));
+            WaveBytes(4, 1, 22050, [0, 0, 0, 0], format: 0x69));
 
         result.Sample.ShouldBeNull();
         result.Succeeded.ShouldBeFalse();

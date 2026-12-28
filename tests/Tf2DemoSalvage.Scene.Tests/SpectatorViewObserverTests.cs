@@ -37,6 +37,28 @@ public sealed class SpectatorViewObserverTests
         view.LastObserved.ShouldNotBeNull().FreezeFrameStarted.ShouldBeTrue("1.5 s in, the 0.4 s travel is over");
     }
 
+    /// <summary>
+    /// One who has not joined a team: `OBS_MODE_FIXED` on the map's own camera is `CalcRoamingView`, that entity's `EyePosition()` and
+    /// `EyeAngles()` (`c_baseplayer.cpp:1612-1625`, B1096), not his own recorded eyes. The control: with no such entity, his own.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Eye_ARecorderFixedOnAMapsCamera_SeesFromIt(bool known)
+    {
+        const int Camera = 60;
+        SpectatorView view = new(new RecordingLogger())
+        {
+            Eyes = new Demo(ObserverModes.Fixed, target: Camera),
+            SecondsPerTick = 0.015f,
+            EntityOf = (entity, _) => known && entity == Camera ? (new Vector3(100f, 200f, 300f), (20f, 45f, 0f), ObserverSubjectKind.Other, 1f) : null,
+        };
+
+        FreeCamera eye = view.Eye(tick: 100, aspect: 16f / 9f).ShouldNotBeNull();
+
+        (eye.Origin == (100f, 200f, 300f)).ShouldBe(known);
+        (eye.Angles == (20f, 45f, 0f)).ShouldBe(known);
+    }
+
     [Test]
     public void Eye_ARecorderTenTicksIntoHisFreezeCam_IsAThirdOfTheWayFromTheLastView()
     {

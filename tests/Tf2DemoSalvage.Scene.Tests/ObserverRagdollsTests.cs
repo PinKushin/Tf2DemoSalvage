@@ -277,7 +277,7 @@ public sealed class ObserverRagdollsTests
     /// starts at its first origin, so from the frame that reads it the host draws it at the new place on every tick.
     /// </summary>
     [Test]
-    public void BuildingOf_ASentryRebuiltAtAReusedIndexWithTheLandedHost_IsWhereTheHostDrawsIt()
+    public void EntityOf_ASentryRebuiltAtAReusedIndexWithTheLandedHost_IsWhereTheHostDrawsIt()
     {
         byte[] demo = SyntheticPlayer.DemoWithBuilding((110, 928.5f));
         ReadOnlyMemory<byte> file = demo;
@@ -291,13 +291,15 @@ public sealed class ObserverRagdollsTests
         while (!host.Stopped && host.PlaybackTick < 119)
         {
             host.RunFrame(host.IntervalPerTick);
-            if (host.PlaybackTick >= 110 && ObserverRagdolls.BuildingOf(host, 55) is { } building)
+            if (host.PlaybackTick >= 110 && ObserverRagdolls.EntityOf(host, 55) is { } building)
             {
                 aimed.Add(building.Origin.X);
+                building.Kind.ShouldBe(ObserverSubjectKind.Building);
             }
         }
 
         aimed.ShouldBe(Enumerable.Repeat(928.5f, 10), "every landed tick from 110 to 119");
+        ObserverRagdolls.EntityOf(host, 1999).ShouldBeNull("no entity there");
     }
 
     private const int Decapitation = DamageCustoms.Decapitation;

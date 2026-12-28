@@ -276,23 +276,28 @@ public static class ObserverRagdolls
         return null;
     }
 
-    /// <summary>A building as an observer target, by entity index (B745): its position, size and model scale.</summary>
+    /// <summary>
+    /// An entity that is no player as an observer target, by its index (B745): a building, or anything else `GetObserverTarget()` names, as a
+    /// map's own camera for one who has not joined a team (B1096).
+    /// </summary>
     /// <param name="host">The client, or null.</param>
-    /// <param name="entity">The building's entity index.</param>
-    /// <returns>Where it is drawn, `GetAbsOrigin()`, and what it is, or null when no building has that index.</returns>
-    public static (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? BuildingOf(DemoHost? host, int entity)
+    /// <param name="entity">The entity's index.</param>
+    /// <returns>Where it is drawn, `GetAbsOrigin()`, where it looks, `GetAbsAngles()`, and what it is, or null when no entity has that index.</returns>
+    public static (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale)? EntityOf(DemoHost? host, int entity)
     {
-        if (host?.Table is not { } table || !table.TryGet(entity, out EntityState? building) || !SceneBuilding.IsBuilding(building.ClassName) ||
-            host.Entities?.Get(entity) is not { } drawn)
+        if (host?.Table is not { } table || !table.TryGet(entity, out EntityState? state) || host.Entities?.Get(entity) is not { } drawn)
         {
             return null;
         }
 
+        ObserverSubjectKind kind = ObserverSubjectKind.Other;
+        if (SceneBuilding.IsBuilding(state.ClassName))
+        {
+            kind = state.Integer("DT_BaseObject.m_bMiniBuilding") is > 0 ? ObserverSubjectKind.MiniBuilding : ObserverSubjectKind.Building;
+        }
+
         (float x, float y, float z) = drawn.AbsOrigin;
-        return (
-            new Vector3(x, y, z),
-            building.Integer("DT_BaseObject.m_bMiniBuilding") is > 0 ? ObserverSubjectKind.MiniBuilding : ObserverSubjectKind.Building,
-            building.ModelScale() ?? 1f);
+        return (new Vector3(x, y, z), drawn.AbsAngles, kind, state.ModelScale() ?? 1f);
     }
 }
 
