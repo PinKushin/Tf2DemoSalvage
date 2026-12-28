@@ -12,6 +12,11 @@ metadata:
 2026-12-27 a launch came up in the middle of a release's window tests. Hold the lock first: a background script under `run-exclusive.ps1`
 that writes a `held` file, and ends when a `release` file appears, when `tf_win64` has gone, or at its deadline. Launch only once `held` is there.
 
+**Always launch with `-nomouse`** (`in_mouse.cpp:275`). TF2 takes the owner's mouse when a map loads, though another window is in front (owner, 2026-12-28).
+
+**`demo_gototick` back to the start loses a map's snow** (B990, 2026-12-28): TF2 deletes its one snow manager with the old entities. To film from the
+start, wait for "Redownloading all lightmaps" after `playdemo`, then `startmovie`. And check that a `setpos` is not inside a wall: TF2 draws no back sides, so it looks fine there.
+
 Measured 2026-09-23 driving `f12.dem` through the `tf2` MCP server:
 
 - **TF2 cannot rewind** — `demo_gototick` to an earlier tick reloads and replays up to it. Seek
