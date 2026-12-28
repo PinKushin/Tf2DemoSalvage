@@ -744,7 +744,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="camera">The view-projection matrix.</param>
     /// <exception cref="ArgumentNullException">The camera is null.</exception>
     /// <exception cref="ArgumentException">The batch has no sheet.</exception>
-    /// <param name="fog">The fog a refracting batch blends toward, or null for none.</param>
+    /// <param name="fog">The fog it is drawn in, or null for none.</param>
     /// <param name="toneMapScale">The view's tone-map scale, which shaderapi folds into the fog colour (B653 review).</param>
     public void DrawSprites(ParticleBatch batch, float[] camera, Tf2DemoSalvage.Core.Scene.SceneFog? fog = null, float toneMapScale = 1f)
     {
@@ -790,7 +790,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
         // What was drawn before this batch is what it fades against (B1081).
         _sprites.SetSceneDepth(batch.Material.Adds.Feather > 0f ? _sceneDepth.Take(_device, _context, _view) : default);
-        _sprites.SetBlend(batch.Material.Blend, batch.Material.Adds, batch.Material.Overbright);
+        _sprites.SetBlend(batch.Material.Blend, batch.Material.ShaderAdds, batch.Material.Overbright);
+        _sprites.SetFog(fog, default, toneMapScale);
         _sprites.SetDepth(batch.Material.Depth);
 
         // The world's tone-map scale, one until a world pass sets one, through the same rule `Device3D` draws by (B378);

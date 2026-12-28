@@ -133,6 +133,7 @@ public sealed class SunGlowConformanceTests
         batches[0].Material.Blend.ShouldBe(SpriteBlend.Additive);
         batches[0].Material.Depth.ShouldBe(SpriteDepth.Off);
         batches[1].Material.Depth.ShouldBe(SpriteDepth.Off);
+        batches.ShouldAllBe(static batch => batch.Material.NoFog, "`DrawOverlays` after `DisableFog()`, `viewrender.cpp:1437-1444`");
 
         DetailSpriteVertex core = batches[0].Corners[0];
         DetailSpriteVertex glow = batches[1].Corners[0];

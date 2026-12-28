@@ -11761,7 +11761,7 @@ exactly this and it had never been run on the overlay lump.
 > handle-change transition (`FogControllerChanged`, `UpdateFogBlend`), the `lerptime` lerp at draw, and `blend`'s
 > two-colour view-angle mix, world and sky, on `DemoHost`. Not done: `PreThink`'s prediction-time `UpdateFogController`,
 > `farz` on the far plane, `fog_override` and its cvars, fog on
-> detail sprites, particles and the 2D sky (`$nofog`, already off there), and `$nofog` on world/model materials.
+> detail sprites (particles have it since B1109) and the 2D sky (`$nofog`, already off there), and `$nofog` on world/model materials.
 > Captures: `fog-before-long.png` / `fog-after-long.png` (f12, tick 20000, camera `-3000 -1280 900 8 0`): the far
 > building at (450,150) goes (102,104,117) → (102,105,119); process's fog is 100–11000, so it is faint, as in TF2.
 
@@ -51651,10 +51651,37 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
-## B1213 — the lighthouse's searchlight on `koth_overcast_final` is not drawn (2026-12-28) — OPEN
+## B1213 — the lighthouse's searchlight on `koth_overcast_final` is not drawn (2026-12-28) — FIXED (branch `fix/b1213-searchlight`)
+
+**Fixed.** *Read*: a `point_spotlight` with a parent that turns sends a `CBeam` between two entities, itself and a `spotlight_end`, both hung from the parent (`point_spotlight.cpp:398-409`, `:553-575`); one that stands still sends two points, which is
+why the others were drawn. A `C_SpotlightEnd` never draws (`c_spotlight_end.cpp:70-73`), and the client asks a beam's end for where it is, not whether it is drawn (`ComputeBeamEntPosition`, `view_beams.cpp:218-270`). We asked only entities the frame
+had drawn, so the end was not found and the beam left out. Tests: `BeamEnd_AnEntityTheFrameDidNotDraw_IsWhereTheClientHoldsIt`, `BeamEnd_AChildThatIsNotDrawn_TurnsWithItsParent`.
+*Measured* beside TF2's film, with B1109 below: the same sweep. *Not known*: which of our frames is which of TF2's to better than about five, so the angle is not held closer than that. *Left*: a beam that ends at an attachment of an entity not drawn ends at its origin here (`view_beams.cpp:228`). As it was filed:
 
 *Seen* beside TF2 (`b990snow3.dem`): a wide pale beam sweeps the sky once in some 12 seconds; in 690 frames of ours there is none. *Read* in the map: a `func_rotating`, `lighthouselight_rot`, 30 degrees a second, with a `point_spotlight` that turns with it. Other spotlights of the map are drawn.
 *Next*: which entity the beam is in the demo (a `CBeam`?), and what we do with it.
+
+## B1109 — sprites and beams took no fog, so a far one was too bright (2026-12-28) — OPEN, gated parts merge (D278): all but grass and what is seen through water fixed (branch `fix/b1213-searchlight`)
+
+*Found* beside TF2's film of B1213's searchlight: TF2's fades out over its length, ours stayed as bright to its end. B139 had listed it as not done. *Read*, each shader in its own dx9 file:
+
+| shader | what draws with it | to | under radial fog (official maps) by |
+|---|---|---|---|
+| `Sprite` | glows, halos, light shafts | black where it adds, else the fog's color | depth |
+| `Cable` | ropes | the fog's color | distance |
+| `UnlitGeneric` | many effects, trails | black where it adds, else the fog's color | distance |
+| `UnlitTwoTexture` | a few | the same | depth |
+| `ParticleSphere` | smoke stacks | the fog's color | depth |
+| `SpriteCard` | most particle effects | no fog | |
+
+They do now, in the main view, the 3D sky and a monitor, by the pixel, unless the material says `$nofog`. *Disassembly* (shaderapidx9.dll): `GetPixelFogCombo` (`0x18001c360`) never answers radial and `GetPixelFogCombo1( true )` (`0x18001c300`) does. What is written
+with no curve takes the fog's color as stored (the upload of c29, B653). The 3D sky's fog is in the sky room's small units, which a refracting effect there had wrong too.
+*Interpolated*, as in B139: `DefaultFog`, whose body is closed, goes to black where `$additive` is on.
+*Measured*, the beam over the sky behind it in steps of 255, from the top of the picture to its far end: TF2 28 falling to 4; ours 35 to 38 staying at 30; now 27 falling to 5 (22 at the top while it went by distance, so the depth is right). The storm behind ours (B1209) makes single rows uncertain.
+It changes every map with fog: a distant `env_sprite` glow is dimmer, one inside the fog's start is as it was. Tests: `SpriteFogRenderTests`.
+**What the view draws after its fog is off has none** (`DisableFog()`, `viewrender.cpp:1437` and `:2132`): the sun's glow and an `env_lightglow`'s (`:1444`), client effects such as tracers (`:1463`), voice icons (`:2140`) and the view model's effects (`:2160`). The first round of this fogged them; three reviews found it.
+*Not carried*: a `Sprite` of mode 5 fogs in two draws, to the color and to black (`sprite_dx9.cpp:297-330`), ours to black in one.
+*Left*: grass (`UnlitGeneric`), which has its own draws in each view; and water: a reflection takes the main view's fog, and a view under water has none of its own for these. Only the beam was compared with TF2.
 
 ## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — FIXED (branch `fix/b1209-draw-distance`)
 

@@ -449,12 +449,47 @@ public sealed class EffectEntitiesTests
         effects.BeamEnd(NoHandle, 0, hitboxes: false).ShouldBeNull();
     }
 
-    [Test]
-    public void BeamEnd_AnEntityTheFrameDidNotDraw_IsNotFound()
+    /// <summary>
+    /// An end the frame does not draw is where the client holds it (B1213): `ComputeBeamEntPosition` asks for the entity and nothing more
+    /// (`view_beams.cpp:218-270`), and a turning spotlight's end, a `C_SpotlightEnd`, never draws.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void BeamEnd_AnEntityTheFrameDidNotDraw_IsWhereTheClientHoldsIt(bool hitboxes)
     {
         (EffectEntities effects, _) = Built(Spotlight());
+        ClientEntity rocket = Hosted.Host(Timeline).ShouldNotBeNull().Entities.ShouldNotBeNull().Get(Rocket).ShouldNotBeNull();
+        (float x, float y, float z) = rocket.AbsOrigin;
 
-        effects.BeamEnd(Handle(Rocket), 0, hitboxes: false).ShouldBeNull();
+        effects.BeamEnd(Handle(Rocket), 0, hitboxes).ShouldBe(new Vector3(x, y, z));
+        new Vector3(x, y, z).Length().ShouldBeGreaterThan(1f, "the control: it is somewhere");
+    }
+
+    /// <summary>And carried by what it hangs on, as the lighthouse's end is by its turning lamp (B1213): the child is 100 ahead of a parent turned 90.</summary>
+    [Test]
+    public void BeamEnd_AChildThatIsNotDrawn_TurnsWithItsParent()
+    {
+        const int Parent = 41, Child = 40;
+        DemoMoments turned = Hosted.Build(SyntheticEffects.Demo(
+            [new(Parent, SyntheticEffects.SolidClass, Placed(0, 0f, 90f)), new(Child, SyntheticEffects.SolidClass, Placed((Parent << 11) | Parent, 100f, 0f))],
+            [],
+            [],
+            []));
+        DemoHost host = Hosted.Host(turned).ShouldNotBeNull();
+        host.Table.ShouldNotBeNull().TryGet(Child, out EntityState? state).ShouldBeTrue();
+        EffectEntities effects = new(new FakePosedEntities(), new RecordingLogger());
+
+        effects.Take(new EffectEntityFrame(null, Tick, Camera, [], 1280, 0, host));
+
+        Vector3.Distance(effects.BeamEnd((state.SerialNumber << 11) | Child, 0, hitboxes: false).ShouldNotBeNull(), new Vector3(0f, 100f, 0f))
+            .ShouldBeLessThan(0.001f);
+
+        static Dictionary<string, Core.Schema.PropertyValue> Placed(int parent, float x, float yaw) => new(StringComparer.Ordinal)
+        {
+            ["DT_BaseObject.m_vecOrigin"] = Core.Schema.PropertyValue.FromVector(x, 0f, 0f),
+            ["DT_BaseObject.m_angRotation"] = Core.Schema.PropertyValue.FromVector(0f, yaw, 0f),
+            ["DT_BaseEntity.moveparent"] = Core.Schema.PropertyValue.FromInt(parent == 0 ? (1 << 21) - 1 : parent),
+        };
     }
 
     [Test]

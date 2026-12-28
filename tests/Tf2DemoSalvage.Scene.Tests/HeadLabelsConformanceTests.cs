@@ -22,6 +22,7 @@ public sealed class HeadLabelsConformanceTests
         IReadOnlyList<ParticleBatch> batches = Build(Speaking(3), Right);
 
         DetailSpriteVertex[] corners = [.. batches.ShouldHaveSingleItem().Corners];
+        batches[0].Material.NoFog.ShouldBeTrue("`RenderPlayerSprites` after `DisableFog()`, `viewrender.cpp:2132-2140`");
         corners.Length.ShouldBe(6, "one quad, as two triangles");
         corners.Select(c => (c.X, c.Y, c.Z)).Distinct().OrderBy(c => c.Z).ThenBy(c => c.Y).ShouldBe(
         [

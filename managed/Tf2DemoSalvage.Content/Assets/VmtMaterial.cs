@@ -456,6 +456,9 @@ public sealed class VmtMaterial
     /// </remarks>
     public bool SpriteNoSrgb => Value("$nosrgb") is null || Flag("$nosrgb");
 
+    /// <summary>Whether it takes no fog — <c>$nofog</c>, <c>MATERIAL_VAR_NOFOG</c> (`imaterial.h`).</summary>
+    public bool NoFog => Flag("$nofog");
+
     /// <summary>
     /// How a <c>Sprite</c> material's quad is turned — <c>$spriteorientation</c>, as the shader
     /// translates it (B390).

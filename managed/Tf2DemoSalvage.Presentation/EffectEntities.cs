@@ -961,31 +961,31 @@ public sealed class EffectEntities
     /// **The serial decides, as <c>CBaseHandle::Get</c>'s does**: the slot's occupant must carry the handle's
     /// serial, or the handle names an entity that is gone and the end is "not found". Then the engine's three answers —
     /// the attachment (or the hitbox point nearest the view), a player's <c>WorldSpaceCenter</c>, anything else's render
-    /// origin.
+    /// origin. **Whether it is drawn is not asked** (B1213): a turning <c>point_spotlight</c>'s beam ends at a
+    /// <c>C_SpotlightEnd</c>, which has no model and never draws (`c_spotlight_end.cpp:70-73`).
     /// </remarks>
     internal Vector3? BeamEnd(int handle, int attachment, bool hitboxes)
     {
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (Dereference(handle, out ClientEntity? named) is not { } prop || named is null)
+        SceneProp? prop = Dereference(handle, out ClientEntity? named);
+
+        if (named is null)
         {
             return null;
         }
 
-        int slot = prop.EntityIndex;
-
-        if (!hitboxes)
+        if (prop is not null && !hitboxes)
         {
-            if (_models.AttachmentPosition(slot, attachment) is { } at)
+            if (_models.AttachmentPosition(named.Index, attachment) is { } at)
             {
                 return new Vector3(at.X, at.Y, at.Z);
             }
         }
-        else if (_models.HitboxPointNearest(slot, attachment, _effectViewOrigin) is { } nearest)
+        else if (prop is not null && _models.HitboxPointNearest(named.Index, attachment, _effectViewOrigin) is { } nearest)
         {
             return nearest;
         }
 
-        ScenePose placed = AbsolutePose(prop);
+        ScenePose placed = prop is null ? Held(named) : AbsolutePose(prop);
 
         // "Player origins are at their feet": a player answers the middle of its hull.
         return named.IsPlayer
