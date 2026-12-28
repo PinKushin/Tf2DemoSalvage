@@ -7,30 +7,41 @@ using Tf2DemoSalvage.Content.Assets;
 namespace Tf2DemoSalvage.Content.Tests.Assets;
 
 /// <summary>
-/// An effect's world box, which the leaf system files and collates it by (finding 84, D1): the particles, each grown by
-/// its radius, children included, bloated to contain control point 0 (`BloatBoundsUsingControlPoint`,
-/// particles_new.cpp:353); an effect with no particles is its control point alone (:354-357).
+/// An effect's world box, which the leaf system files and collates it by (finding 84, D1): the particles' places with the definition's
+/// `bounding_box_min` and `bounding_box_max` added, and none of their radius (`CParticleCollection::RecomputeBounds`, particles.obj `0xe52f0`, read in Ghidra; B1209);
+/// an effect with no particles is its control point alone (particles_new.cpp:354-357).
 /// </summary>
-/// <remarks>
-/// The per-particle growth is not in published source (the bounds are computed inside the closed `particles.lib`): the
-/// radius is interpolated, and finding 84 says so.
-/// </remarks>
 [TestFixture]
 public sealed class ParticleBoundsTests
 {
     [Test]
-    public void Bounds_AParticleLeftBehindByItsPoint_ContainsTheParticleAndThePoint()
+    public void Bounds_AParticle_IsItsPlaceAndTenUnitsRoundIt()
     {
         ParticleEffect effect = new(Once());
         effect.Step(Point(new Vector3(10f, 0f, 0f)), 1f / 66f);
-        effect.SetControlPoint(0, Point(new Vector3(50f, 0f, 0f)));
 
         Vector3 at = effect.Particles.PositionOf(0);
-        float radius = effect.Particles.RadiusOf(0);
-        (Vector3 min, Vector3 max) = effect.Bounds();
 
-        min.ShouldBe(at - new Vector3(radius));
-        max.ShouldBe(Vector3.Max(at + new Vector3(radius), new Vector3(50f, 0f, 0f)));
+        effect.Particles.RadiusOf(0).ShouldBe(4f, "the control: it has a radius, which the box leaves out");
+        effect.Bounds().ShouldBe((at - new Vector3(10f), at + new Vector3(10f)));
+    }
+
+    [Test]
+    public void Bounds_ADefinitionWithABoxOfItsOwn_TakesThat()
+    {
+        ParticleEffect effect = new(Once() with
+        {
+            Parameters = new Dictionary<string, DmxValue>(StringComparer.Ordinal)
+            {
+                ["bounding_box_min"] = new(DmxAttributeType.Vector3, Vector: new Vector4(-1f, -2f, -3f, 0f)),
+                ["bounding_box_max"] = new(DmxAttributeType.Vector3, Vector: new Vector4(4f, 5f, 6f, 0f)),
+            },
+        });
+        effect.Step(Point(new Vector3(10f, 0f, 0f)), 1f / 66f);
+
+        Vector3 at = effect.Particles.PositionOf(0);
+
+        effect.Bounds().ShouldBe((at + new Vector3(-1f, -2f, -3f), at + new Vector3(4f, 5f, 6f)));
     }
 
     [Test]

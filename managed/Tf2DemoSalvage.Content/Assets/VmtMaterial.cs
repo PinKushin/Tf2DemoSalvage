@@ -599,10 +599,14 @@ public sealed class VmtMaterial
     /// UnlitGeneric lerps alpha toward <c>alpha * i.color.a</c> by <c>$vertexalpha</c>
     /// (<c>vertexlitgeneric_dx9_helper.cpp:1472</c>, <c>vertexlit_and_unlit_generic_ps2x.fxc:419</c>).
     /// A lit VertexLitGeneric clears both (<c>vertexlitgeneric_dx9_helper.cpp:454-455</c>).
+    ///
+    /// **A <c>Cable</c> does not, whatever its shader says** (B1211). `cable_ps2x.fxc:50` multiplies by it, and *measured* on TF2 none arrives: a rope's back strip
+    /// alone (`rope_rendersolid 0`; <c>cable/cable_back</c>, `$Translucent 1`) is the same picture to the pixel with `rope_smooth_minalpha` and
+    /// `rope_smooth_maxalpha` at 0.2 and 0.5, both at 0.25, and both at 0. Why is not read. It writes no depth all the same: a lamp's cone behind it shows over it.
     /// </remarks>
     public bool TakesVertexAlpha =>
         Shader.StartsWith("LightmappedGeneric", StringComparison.OrdinalIgnoreCase) ? Flag("$vertexcolor")
-        : IsCable || (Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase) && Flag("$vertexalpha"));
+        : Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase) && Flag("$vertexalpha");
 
     /// <summary>Whether an <c>UnlitGeneric</c> or <c>Cable</c> material multiplies its texture by the vertex colour.</summary>
     /// <remarks>
@@ -611,9 +615,8 @@ public sealed class VmtMaterial
     /// its "lighting" (`vertexlit_and_unlit_generic_ps2x.fxc:345-348`), multiplied into the albedo at `:421`. Without it
     /// <c>diffuseLighting</c> stays one. A sprite trail's ribbon is coloured only through this.
     ///
-    /// **The <c>Cable</c> shader takes both unconditionally**: <c>resultColor.xyz = … textureColor.rgb *
-    /// i.directionalLightColor.rgb</c> and <c>resultColor.a = textureColor.a * i.directionalLightColor.a</c>
-    /// (`cable_ps2x.fxc:49-50`), whatever the material's flags say — a rope's light values and its anti-aliasing alpha
+    /// **The <c>Cable</c> shader takes it unconditionally**: <c>resultColor.xyz = … textureColor.rgb *
+    /// i.directionalLightColor.rgb</c> (`cable_ps2x.fxc:49`), whatever the material's flags say — a rope's light values
     /// reach the screen only through the vertex (B477).
     /// </remarks>
     public bool TakesVertexColour =>

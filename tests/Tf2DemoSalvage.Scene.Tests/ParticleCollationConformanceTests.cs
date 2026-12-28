@@ -85,6 +85,40 @@ public sealed class ParticleCollationConformanceTests
     }
 
     /// <remarks>
+    /// **An effect past its draw distance is not drawn, its children neither, and does not sleep** (B1209): `DrawModel` compares the box's distance
+    /// from the camera with `m_flMaxDrawDistance` of the root alone, and pushes the sleep time where it returns (`particles_new.cpp:523-539`). The
+    /// child's own limit is not asked, "not bothering to cull children individually". The particles stand at 100 units, and the box is 10 about them.
+    /// </remarks>
+    [TestCase(91d, 2)]
+    [TestCase(89d, 0)]
+    public void Build_AnEffectAndItsDrawDistance_IsDrawnWithinItOnly(double limit, int batches)
+    {
+        ParticleSystem kid = Coloured("kid", "b");
+        ParticleSystem coloured = Coloured("parent", "a", "kid");
+        ParticleSystem parent = coloured with
+        {
+            Parameters = new Dictionary<string, DmxValue>(coloured.Parameters, StringComparer.Ordinal) { ["maximum draw distance"] = new(DmxAttributeType.Real, limit) },
+        };
+        Dictionary<string, ParticleMaterial> materials = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [ParticleEffects.MaterialOf(parent)] = new ParticleMaterial(null, [], SpriteBlend.Translucent),
+            [ParticleEffects.MaterialOf(kid)] = new ParticleMaterial(null, [], SpriteBlend.Additive),
+        };
+        Dictionary<string, ParticleSystem> others = new(StringComparer.OrdinalIgnoreCase) { ["kid"] = kid };
+        ParticleEffects effects = new();
+        IReadOnlyList<ParticleBatch> drawn = [];
+
+        for (int tick = 100; tick <= 140; tick++)
+        {
+            effects.Bursts([new ParticleBurst(1, parent, At(-100f), 100)], Interval, others, tick);
+            drawn = effects.Build(Vector3.Zero, Vector3.UnitY, Vector3.UnitZ, materials, Looking);
+        }
+
+        drawn.Count.ShouldBe(batches);
+        effects.BurstSteps(1).ShouldBe(40, "awake either way");
+    }
+
+    /// <remarks>
     /// **A water view collates its own effects** (B711): an effect behind the main camera that a water view looking the
     /// other way lists is drawn by that view, so it stays awake, and the main view does not gather it.
     /// </remarks>

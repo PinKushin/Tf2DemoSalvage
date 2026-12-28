@@ -297,11 +297,6 @@ public sealed partial class ParticleEffect
     {
         HasBounds = true;
 
-        if (!_keepsBounds)
-        {
-            return;
-        }
-
         Vector3 min = new(float.MaxValue);
         Vector3 max = new(float.MinValue);
 
@@ -340,19 +335,6 @@ public sealed partial class ParticleEffect
                 : new Vector3(otherwise);
     }
 
-    /// <summary>Whether this definition or one above it asks for the particles' center, the one reader of <see cref="_bounds"/>.</summary>
-    private bool _keepsBounds;
-
     /// <summary>How many times it has simulated, a bounds-only call apart: the counter at +0x272c, which starts at 1 where this starts at 0.</summary>
     private int _calls;
-
-    private void AskForBounds()
-    {
-        _keepsBounds = true;
-
-        foreach (ParticleEffect child in Children)
-        {
-            child.AskForBounds();
-        }
-    }
 }

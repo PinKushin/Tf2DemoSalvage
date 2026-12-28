@@ -795,7 +795,7 @@ public sealed class EntityRopes
 
             for (int node = 0; node < nodeCount; node++)
             {
-                Vector3 colour = LinearToGamma(_lightValues[node]);
+                Vector3 colour = _lightValues[node];
                 segments.Add(new BeamSegment(nodes[node].Predicted, colour, 0f, 0f, 0f));
 
                 if (node < lastNode)
@@ -813,7 +813,7 @@ public sealed class EntityRopes
                         nextNext = lastNode;
                     }
 
-                    Vector3 colourIncrement = subdivisionScale * (LinearToGamma(_lightValues[node + 1]) - colour);
+                    Vector3 colourIncrement = subdivisionScale * (_lightValues[node + 1] - colour);
 
                     for (int step = 0; step < subdivisionCount; step++)
                     {
@@ -832,8 +832,8 @@ public sealed class EntityRopes
         }
 
         /// <summary>
-        /// The fake anti-aliasing widths (`c_rope.cpp:1771-1827`): a translucent rope at least
-        /// <c>rope_smooth_minwidth</c> pixels wide under a solid one 1.4 pixels narrower.
+        /// The fake anti-aliasing widths (`c_rope.cpp:1771-1827`): a back strip at least
+        /// <c>rope_smooth_minwidth</c> pixels wide under a solid one 1.4 pixels narrower. Its alpha is written and reaches no pixel (B1211).
         /// </summary>
         private (float Width, float Alpha, float BackWidth) Smoothed(Vector3 position, in RopeView view)
         {
@@ -1301,14 +1301,5 @@ public sealed class EntityRopes
 
             return Vector3.Distance(point, start + (along * t));
         }
-
-        /// <summary>
-        /// A linear light value as the Cable shader writes it: it reads its texture as sRGB and writes sRGB
-        /// (`cable_dx9.cpp:68`, `:93`), so a light multiplied in linear space is the gamma of that light here.
-        /// </summary>
-        private static Vector3 LinearToGamma(Vector3 linear) => new(
-            MathF.Pow(Math.Max(linear.X, 0f), 1f / 2.2f),
-            MathF.Pow(Math.Max(linear.Y, 0f), 1f / 2.2f),
-            MathF.Pow(Math.Max(linear.Z, 0f), 1f / 2.2f));
     }
 }

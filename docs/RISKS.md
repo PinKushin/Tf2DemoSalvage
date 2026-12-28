@@ -51638,11 +51638,15 @@ fill what the viewer has never saved, which `settings.cfg` can tell, since it wr
 *Seen* beside TF2 (`b990snow3.dem`): a wide pale beam sweeps the sky once in some 12 seconds; in 690 frames of ours there is none. *Read* in the map: a `func_rotating`, `lighthouselight_rot`, 30 degrees a second, with a `point_spotlight` that turns with it. Other spotlights of the map are drawn.
 *Next*: which entity the beam is in the demo (a `CBeam`?), and what we do with it.
 
-## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — OPEN
+## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — FIXED (branch `fix/b1209-draw-distance`)
 
-**Most of it was TF2's playback, not a fault** (2026-12-28). *Measured* on live TF2, four ways, with `r_SnowEnable 0`: playing on the map it draws the storm, flakes and mist, as the viewer does; playing back `b990snow3`, recorded seconds after the server began, it draws none of it, after a jump neither;
-playing back `b1209storm`, recorded when that server's clock stood at 28 minutes, it draws it. *Read*: an `info_particle_system` starts its effect at a think set for the client's clock as the entity is made (`c_particle_system.cpp:92-100`), so (*reasoned*) a demo whose clock is behind the one TF2 had before never gets there in its length.
-Demos of real matches run far ahead of it. The viewer draws it in every demo, as the recorder saw it. *Left*: the flakes and the mist beside `b1209storm`'s film. As it was filed:
+**What was wrong**: an effect past its own `maximum draw distance` was drawn. `CNewParticleEffect::DrawModel` returns where the box is farther from the view's camera than that of the root's definition (`particles_new.cpp:523-539`, children not asked, the sleep pushed all the same); the viewer never read the number.
+The storm's is 1,000 and the map places seven of them, so TF2 draws the near ones and the viewer drew all, the far ones as a dense ball of small flakes and twice the clouds. *Measured* beside live TF2, small dots a frame in the same part of the picture: 151 there, 268 here before. Now `ParticleEffects.GatherRenderable` asks,
+for each view its own camera. Test: `Build_AnEffectAndItsDrawDistance_IsDrawnWithinItOnly`. It holds for every effect that declares a limit. **The box had to be the engine's as well**: ours was grown by each particle's radius, 611 units for this storm's clouds, so a far storm still counted as near. `RecomputeBounds` (particles.obj `0xe52f0`,
+*read* in Ghidra) adds the definition's `bounding_box_min` and `bounding_box_max` to the particles' centers and no radius. Tests: `ParticleBoundsTests`. How it was read before that:
+
+**TF2's own playback mostly leaves this storm out** (2026-12-28), so a playback is no oracle for it. *Measured*, with `r_SnowEnable 0`: playing on the map TF2 draws it, flakes and mist, also after a `cl_fullupdate`; playing back `b990snow3` twice and `b1209storm` (recorded when its server's clock stood at 28 minutes) three times, it drew it
+once, in the second playback of `b1209storm`. *Not known* what decides it; a clock left from before the demo was thought to, and the last playback, first after a start of TF2, spoke against it. The viewer draws it in every demo, as the recorder saw it. As it was filed:
 
 *Measured* on `koth_overcast_final` from one place (`b990snow3`; small bright dots a frame in the upper middle of a 1280 by 720 picture, over 40 frames): beta.75 has 243, all of this effect's; TF2 has 235 with the engine's own snow among them (B990), which adds
 some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 255 above what is behind it, ours 69. Older than beta.76. *Next*: TF2's film of the same demo with `r_SnowEnable 0`, for the effect alone; then its operators.
@@ -51659,7 +51663,12 @@ Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 *Seen* beside TF2 in B1074's comparison (`b1074water.dem`, frame 533 of our film from tick 10, frame 301 of TF2's): the Original fires from the middle of the view, and until its first step the rocket stands before the eye. In TF2 its tail is nearer than 7 units and gone, and one looks into the hollow of
 the body; ours is just beyond them, so a dark disk covers half the screen for 7 frames. *By the picture* the two stand less than a unit apart. *To do*: look again once the view's kick and eye height are TF2's (B1106); if it stays, compare the eye and the rocket's place at that tick.
 
-## B1211 — a distant cable is thinner and more broken than TF2's (2026-12-28) — OPEN
+## B1211 — a distant cable is thinner and more broken than TF2's (2026-12-28) — FIXED (branch `fix/b1209-draw-distance`)
+
+**What was wrong**: the wider back strip of a cable was blended by its alpha, 0.2 to 0.5, and TF2 draws it at full strength. *Measured* on TF2 with `rope_rendersolid 0`, so that strip alone: with `rope_smooth_minalpha` and `rope_smooth_maxalpha` at their 0.2 and 0.5, both at 0.25, and both at 0 the pictures are the same to the pixel, and it is gone with `rope_smooth 0`, the control.
+It is not an opaque surface for that: *seen* in the same pictures, a lamp's cone of light behind a cable shows over it, so the strip writes no depth, as `$Translucent 1` asks (`stdshader_dx9.dll` `0x1800172c5`, `cable_dx9.cpp:55-60`). So it is the vertex's alpha that does not arrive, against `cable_ps2x.fxc:50`; *not read* why. Both shipped cables of
+this kind have a texture without alpha. `VmtMaterial.TakesVertexAlpha` now answers no for the shader. Test: `TakesVertexAlpha_ATranslucentCable_IsFalse`. **A second fault beside it**: a cable's light was brightened to its 2.2nd root before it was multiplied in; the engine hands it over as it is (`c_rope.cpp`, `pLightValues * vColorMod`).
+Test: `Build_UnderAQuarterLight_ColoursTheStripByThatLight`. As it was filed:
 
 *Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500): near cables are the same to the pixel. Farther off TF2's are drawn at their full width in one opaque color; ours are an opaque line 1.4 pixels narrower over a faint one, so a cable under a pixel wide breaks into short dashes. *Read*: that is
 `rope_smooth`, a false antialiasing TF2 leaves out where the screen has the real one (`ShouldUseFakeAA`, `c_rope.cpp:302-305`: `!IsAAEnabled()`). The TF2 it was compared with had `rope_smooth 1` and `mat_antialias 1`. *Not known*: what `IsAAEnabled` answers there, and with TF2's own defaults. *To do*: ask TF2 with
