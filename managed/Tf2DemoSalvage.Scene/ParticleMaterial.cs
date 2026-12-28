@@ -93,6 +93,11 @@ public readonly record struct ParticleMaterial(
     /// </remarks>
     internal void ToShader(List<DetailSpriteVertex> corners, int from = 0)
     {
+        for (int at = from; IgnoresCorners && at < corners.Count; at++)
+        {
+            corners[at] = corners[at] with { Red = 1f, Green = 1f, Blue = 1f, Alpha = 1f };
+        }
+
         if (Constant is { } times && times != (1f, 1f, 1f, 1f))
         {
             for (int at = from; at < corners.Count; at++)
@@ -129,8 +134,6 @@ public readonly record struct ParticleMaterial(
 
             corners[at] = corner with { Red = linear.R, Green = linear.G, Blue = linear.B, Alpha = (takes.Alpha ? corner.Alpha : 1f) * Alpha };
         }
-
-        static float Linear(float gamma) => System.MathF.Pow(gamma, 2.2f);
     }
 
     /// <summary>
@@ -200,8 +203,7 @@ public readonly record struct ParticleMaterial(
     /// (`sprite_dx9.cpp:21`, `:227-441`), and in gamma space unless it clears <c>$nosrgb</c> (`:63-67`).
     /// </summary>
     /// <remarks>
-    /// *Not built*: the second draw of mode 8, <c>kRenderTransAlphaAdd</c>, whose seven shipped materials no particle system uses, and
-    /// <c>$ignorevertexcolors</c>.
+    /// *Not built*: the second draw of mode 8, <c>kRenderTransAlphaAdd</c>, whose seven shipped materials no particle system uses.
     /// </remarks>
     private ParticleMaterial AsSprite(VmtMaterial vmt)
     {
@@ -214,17 +216,40 @@ public readonly record struct ParticleMaterial(
             return this with { Sheet = null };
         }
 
+        (float Red, float Green, float Blue, float Alpha) constant = vmt.SpriteConstantColor;
+
+        // `flFade * frameBlendAlpha` in the color and 1 in the alpha (`:409-415`): a particle's `$frame` is 0, so the whole of its first draw.
+        if (mode == RenderModes.TransAddFrameBlend)
+        {
+            constant = (constant.Alpha, constant.Alpha, constant.Alpha, 1f);
+        }
+
+        // `SetPixelShaderConstantGammaToLinear` (`:203-206`), the color alone.
+        if (!vmt.SpriteNoSrgb)
+        {
+            constant = (Linear(constant.Red), Linear(constant.Green), Linear(constant.Blue), constant.Alpha);
+        }
+
         return this with
         {
             Blend = passes[0].Blend,
             Depth = passes[0].Depth,
             GammaSpace = vmt.SpriteNoSrgb,
-            Constant = adds ? vmt.SpriteConstantColor : null,
+            Constant = adds ? constant : null,
+            IgnoresCorners = mode == RenderModes.Normal || (adds && vmt.IgnoresVertexColors),
         };
     }
 
-    /// <summary><c>$color</c> and <c>$alpha</c> as the <c>Sprite</c> shader's additive modes multiply by them (`sprite_dx9.cpp:334`, `sprite_ps2x.fxc:39-41`); null elsewhere.</summary>
+    /// <summary>What a <c>Sprite</c>'s additive modes multiply by (`sprite_dx9.cpp:334`, `sprite_ps2x.fxc:39-41`), of <c>$color</c> and <c>$alpha</c>; null elsewhere.</summary>
     public (float Red, float Green, float Blue, float Alpha)? Constant { get; init; }
+
+    /// <summary>
+    /// Whether a <c>Sprite</c> draws without its corners' color: in mode 0, `SetSpriteCommonShadowState( 0 )` (`sprite_dx9.cpp:229-241`), and
+    /// under <c>$ignorevertexcolors</c> in the additive two (`:335`, `:361`).
+    /// </summary>
+    public bool IgnoresCorners { get; init; }
+
+    private static float Linear(float gamma) => System.MathF.Pow(gamma, 2.2f);
 
     private static ParticleMaterial Stating(VmtMaterial? vmt, MapTexture? sheet, IReadOnlyList<SheetSequence> sequences, SpriteBlend blend) =>
         new(sheet, sequences, blend, AlphaOf(vmt))

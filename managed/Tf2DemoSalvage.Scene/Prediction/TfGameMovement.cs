@@ -243,7 +243,7 @@ public sealed class TfGameMovement
         }
 
         _player = player;
-        _startVelocity = player.Velocity;
+        (_startVelocity, _startOrigin) = (player.Velocity, player.Origin);
         _declined = false;
         LandingVolume = null;
         LandingPunchRoll = null;
@@ -1201,14 +1201,14 @@ public sealed class TfGameMovement
     /// </summary>
     public IReadOnlyList<string>? KartSounds => _kartSounds;
 
-    /// <summary>Which way the last command's kart hit a wall: <c>kart_impact_sparks</c>' offset from his origin (<c>:2018</c>); null for none.</summary>
+    /// <summary>Where the last command's kart sparked against a wall: <c>kart_impact_sparks</c>, offset a unit its way from him (<c>:2018</c>); null for none.</summary>
     public Vector3? KartImpact { get; private set; }
 
     /// <summary>Made anew for a command that has any: a command keeps its own.</summary>
     private List<string>? _kartSounds;
 
-    /// <summary>The player's velocity as the command began: `FinishMove` alone writes the move's to him.</summary>
-    private Vector3 _startVelocity;
+    /// <summary>The player's velocity and place as the command began: `FinishMove` alone writes the move's to him.</summary>
+    private Vector3 _startVelocity, _startOrigin;
 
     /// <summary>What the last command's <c>TauntMove</c> gave <c>SetTauntYaw</c> (<c>tf_gamemovement.cpp:641</c>, <c>:742</c>); null for none (B899).</summary>
     public float? TauntYaw { get; private set; }
@@ -2286,14 +2286,14 @@ public sealed class TfGameMovement
             return;
         }
 
-        // `GetLocalVelocity()` is the entity's, from before this command.
+        // `GetLocalVelocity()` and `GetAbsOrigin()` are the entity's, from before this command.
         Vector3 aim = Normalize(_startVelocity with { Z = 0f });
-        BspTrace wall = TraceBox(_player.Origin, _player.Origin + (aim * 64f), Vector3.Zero, Vector3.Zero);
+        BspTrace wall = TraceBox(_startOrigin, _startOrigin + (aim * 64f), Vector3.Zero, Vector3.Zero);
 
         if (wall.Fraction < 1f && wall.Normal.Z <= 0f)
         {
             (_kartSounds ??= []).Add(_player.Conditions.Has(CondKartDash) ? "BumperCar.BumpHard" : "BumperCar.Bump");
-            KartImpact = aim;
+            KartImpact = _startOrigin + aim;
         }
     }
 

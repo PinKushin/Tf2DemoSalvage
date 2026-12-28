@@ -40,17 +40,26 @@ public sealed class ParticleSpriteShaderConformanceTests
     public void Of_ASpriteMaterialThatClearsNoSrgb_IsLinear() =>
         Of("\"Sprite\" { \"$spriterendermode\" 5 \"$nosrgb\" 0 }").GammaSpace.ShouldBeFalse();
 
-    [TestCase(5, 0.25f, 0.5f)]
-    [TestCase(4, 0.5f, 1f)]
-    public void ToShader_ASpriteMaterialsColor_CountsInTheAdditiveModesAlone(int mode, float red, float alpha)
+    /// <summary>
+    /// A corner of half red and 0.8 alpha: `$color` times `$alpha` count in mode 5, `$alpha` alone and in the color in mode 7 (`:409-415`), neither in
+    /// mode 4; the corner's own color not in mode 0 (`:229-241`) nor under `$ignorevertexcolors`; and `$color` from gamma under `$nosrgb 0`.
+    /// </summary>
+    [TestCase(5, "", 0.125f, 0.4f)]
+    [TestCase(7, "", 0.25f, 0.8f)]
+    [TestCase(4, "", 0.5f, 0.8f)]
+    [TestCase(0, "", 1f, 1f)]
+    [TestCase(5, "\"$ignorevertexcolors\" 1", 0.25f, 0.5f)]
+    [TestCase(5, "\"$nosrgb\" 0", 0.0237f, 0.4f)]
+    public void ToShader_ASpriteMaterial_TakesWhatItsModeAsksFor(int mode, string stated, float red, float alpha)
     {
-        List<DetailSpriteVertex> corners = [default(DetailSpriteVertex) with { Red = 0.5f, Alpha = 1f }];
+        List<DetailSpriteVertex> corners = [default(DetailSpriteVertex) with { Red = 0.5f, Alpha = 0.8f }];
 
         Of($$"""
-            "Sprite" { "$spriterendermode" {{mode}} "$color" "[.5 1 1]" "$alpha" ".5" }
+            "Sprite" { "$spriterendermode" {{mode}} "$color" "[.25 1 1]" "$alpha" ".5" {{stated}} }
             """).ToShader(corners);
 
-        (corners[0].Red, corners[0].Alpha).ShouldBe((red, alpha));
+        corners[0].Red.ShouldBe(red, 0.0001f);
+        corners[0].Alpha.ShouldBe(alpha, 0.0001f);
     }
 
     private static ParticleMaterial Of(string vmt) =>

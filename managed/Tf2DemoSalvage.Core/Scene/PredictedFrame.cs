@@ -77,7 +77,7 @@ public readonly record struct PredictedCommand(
     /// <summary>The scripts its move of a kart played, in order (`tf_gamemovement.cpp:1271`, `:2017`, `:2022`, `:2943`; B1097); null for none.</summary>
     public IReadOnlyList<string>? KartSounds { get; init; }
 
-    /// <summary>Which way its kart hit a wall, where sparks fly a unit from <see cref="Origin"/> (`:2018`); null for none.</summary>
+    /// <summary>Where sparks fly from its kart against a wall (`:2018`): a unit toward it from where he stood before the move; null for none.</summary>
     public System.Numerics.Vector3? KartImpact { get; init; }
 
     /// <summary>What its `VehicleMove` gave `Vehicle_LeanAccel` (`tf_gamemovement.cpp:865-867`); null out of a kart.</summary>

@@ -162,7 +162,7 @@ public sealed class TfGameMovementLandingConformanceTests
         movement.ProcessMovement(ref player, Command(), Tick, first: true, commandNumber: 1).ShouldBeTrue();
 
         movement.KartSounds.ShouldBe(sound is null ? null : [sound]);
-        movement.KartImpact.ShouldBe(sound is null ? null : Vector3.UnitX);
+        movement.KartImpact.ShouldBe(sound is null ? null : new Vector3(75f, 0f, 500f), "a unit from where he stood before the move");
     }
 
     /// <summary>`TF_COND_HALLOWEEN_KART`, 82, and with it `_DASH`, 83.</summary>

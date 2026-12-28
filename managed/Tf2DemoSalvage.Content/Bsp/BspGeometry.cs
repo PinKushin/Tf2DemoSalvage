@@ -27,9 +27,8 @@ public sealed record BspFace(
     /// `-nodrawtriggers` (`utils/vbsp/textures.cpp:140-150`), so the mark hides nothing: a trigger is unseen because its entity
     /// has EF_NODRAW. TF2's own no-entry sign, `overlays/no_entry`, carries it and is seen.
     ///
-    /// Exposed as <see cref="NotDrawnSurfaces"/> so <c>BspSurfaces</c> and the shadow receivers use the
-    /// same set: two views of one map disagreeing about what is drawn would be a difference nobody
-    /// could explain.
+    /// Exposed as <see cref="NotDrawnSurfaces"/> so <c>BspSurfaces</c> uses the same set: two views of one
+    /// map disagreeing about what is drawn would be a difference nobody could explain.
     /// </remarks>
     public const SurfaceProperties NotDrawnSurfaces = NotDrawn;
 
@@ -84,7 +83,11 @@ public sealed class BspGeometry
         // It also settles the "roofs players stand on" question by construction: a hut's walkable
         // top faces up and survives, while the ceiling inside that same hut faces down and does
         // not. Solid brushwork has both surfaces, and they are filtered independently.
-        OverheadFaces = [.. faces.Where(face => face.IsVisible && face.Normal.Z >= 0f)];
+        //
+        // A trigger's faces are drawable but for its entity's EF_NODRAW (B1099), and the faces of every model are here with no
+        // entity to ask, so the mark stands for it.
+        OverheadFaces =
+            [.. faces.Where(face => face.IsVisible && (face.Flags & SurfaceProperties.Trigger) == SurfaceProperties.None && face.Normal.Z >= 0f)];
     }
 
     /// <summary>Every drawable face in the file.</summary>

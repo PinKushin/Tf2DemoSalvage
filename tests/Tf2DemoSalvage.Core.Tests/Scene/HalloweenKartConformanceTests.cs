@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
+using Tf2DemoSalvage.Core.Container;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -100,6 +103,66 @@ public sealed class HalloweenKartConformanceTests
             [.. list.Particles.Created.Where(static effect => effect.System == "kart_braking_sparks").Select(static effect => effect.AttachmentName)];
     }
 
+    /// <summary>
+    /// `OnDataChanged` asks about brake and damage before `m_Shared.OnDataChanged()` makes the kart (`c_tf_player.cpp:4460-4467`, `:4589`), and not at
+    /// all in the update that makes him (`:4419`): a brake sent with the condition is spent on no kart, one he is made with waits for his next update.
+    /// </summary>
+    [TestCase(false, 0)]
+    [TestCase(true, 2)]
+    public void DataChanged_ABrakeSentWithTheKart_SparksOnlyWhenHeWasMadeWithIt(bool created, int sparks)
+    {
+        (ClientEntityList list, ClientEntity player, HalloweenKart kart) = Client(SceneTeams.Red);
+        PlayerConditions driving = Conditions([Kart]);
+        (player.KartState, player.DataChangeEventCreated) = (Braking, created);
+
+        kart.DataChanged(list, player, default, driving);
+        list.Particles.Created.ShouldBeEmpty();
+        player.DataChangeEventCreated = false;
+        kart.DataChanged(list, player, driving, driving);
+
+        list.Particles.Created.Count.ShouldBe(sparks);
+    }
+
+    /// <summary>
+    /// The whole of it from a recording: a driver at 300 units a second, his brake pressed from 120 and the kart gone from 150. No other test
+    /// here would miss a call of the client's list or a property not read.
+    /// </summary>
+    [Test]
+    public void RunFrame_ADriverInARecording_HasHisCarItsLoopAndItsDust()
+    {
+        ReadOnlyMemory<byte> file = SyntheticPlayer.DemoOfAMedievalRecorder(
+            static tick =>
+            [
+                ("m_nPlayerCondEx2", tick is >= 110 and < 150 ? 1 << (Kart - 64) : 0), ("m_flCurrentTauntMoveSpeed", 300),
+                ("m_iKartState", tick >= 120 ? Braking : 0), ("m_iKartHealth", tick >= 130 ? 200 : 0),
+            ],
+            Enumerable.Range(100, 81));
+        using DemoHost host = new(
+            [.. DemoCommandReader.Read(file[DemoHeader.SizeBytes..])],
+            SyntheticDemo.DefaultProtocol,
+            new ClientInterp(0f, 0f, 66f),
+            static _ => new ClientEntityList(static _ => false));
+
+        At(105).ShouldBe((0, 0));
+        At(140).ShouldBe((1, 1));
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        list.Particles.Created.Select(static effect => effect.System).ShouldBe(
+            ["kart_dust_trail_red", "kart_dust_trail_red", "kart_braking_sparks", "kart_braking_sparks", "kartdamage_4"], ignoreOrder: true);
+        At(170).ShouldBe((0, 0));
+
+        (int Cars, int Loops) At(int tick)
+        {
+            while (!host.Stopped && host.PlaybackTick < tick)
+            {
+                host.RunFrame(host.IntervalPerTick);
+            }
+
+            List<SceneProp> props = [];
+            host.Entities!.Get(1)!.Kart?.Fill(1, props);
+            return (props.Count, host.Entities.WeaponSounds.Playing.Count(static patch => patch.Script == "BumperCar.GoLoop"));
+        }
+    }
+
     /// <summary>`UpdateKartEffects`: smoke past 150 of damage, 40 above him, made again at each change and gone with a new kart's 0.</summary>
     [Test]
     public void DataChanged_PastAHundredAndFiftyOfDamage_Smokes()
@@ -171,7 +234,7 @@ public sealed class HalloweenKartConformanceTests
     {
         (ClientEntityList list, ClientEntity player, _) = Client(SceneTeams.Red);
 
-        HalloweenKart.Moved(list, player, new PredictedCommand(0, (10f, 20f, 30f)) { KartSounds = ["BumperCar.Bump"], KartImpact = System.Numerics.Vector3.UnitX });
+        HalloweenKart.Moved(list, player, new PredictedCommand(0, (10f, 20f, 30f)) { KartSounds = ["BumperCar.Bump"], KartImpact = new(9f, 20f, 30f) });
 
         OwnSound own = list.OwnSounds.ShouldHaveSingleItem();
         (own.Weapon, own.Script, own.FromWeapon).ShouldBe((Player, "BumperCar.Bump", false));

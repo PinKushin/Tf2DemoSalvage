@@ -74,7 +74,10 @@ public sealed class HalloweenKart
     /// <returns>True for a kart or a cage.</returns>
     internal static bool Has(PlayerConditions conditions) => conditions.Has(PlayerConditions.HalloweenKart) || conditions.Has(Caged);
 
-    /// <summary>`OnConditionAdded` and `OnConditionRemoved` of the two conditions, then `OnDataChanged`'s two questions.</summary>
+    /// <summary>
+    /// `OnDataChanged`'s two questions, which an update that made him does not ask (`c_tf_player.cpp:4419`), then `m_Shared.OnDataChanged()`
+    /// (`:4589`), whose `OnConditionAdded` and `OnConditionRemoved` make the kart: a brake sent with the condition finds none and throws no sparks.
+    /// </summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="player">The player.</param>
     /// <param name="was">His conditions before the frame's packets.</param>
@@ -82,6 +85,18 @@ public sealed class HalloweenKart
     internal void DataChanged(ClientEntityList list, ClientEntity player, PlayerConditions was, PlayerConditions now)
     {
         bool driving = now.Has(PlayerConditions.HalloweenKart);
+
+        if (_oldHealth != player.KartHealth && !player.DataChangeEventCreated)
+        {
+            Smoke(list, player, driving);
+        }
+
+        if (_oldState != player.KartState && driving && !player.DataChangeEventCreated)
+        {
+            _oldState = player.KartState;
+            Brake(list, player, (_oldState & Braking) != 0);
+        }
+
         if (driving != was.Has(PlayerConditions.HalloweenKart))
         {
             StopAll(list, player);
@@ -90,17 +105,6 @@ public sealed class HalloweenKart
         }
 
         _caged = now.Has(Caged);
-
-        if (_oldHealth != player.KartHealth)
-        {
-            Smoke(list, player, driving);
-        }
-
-        if (_oldState != player.KartState && driving)
-        {
-            _oldState = player.KartState;
-            Brake(list, player, (_oldState & Braking) != 0);
-        }
     }
 
     /// <summary>`VehicleThink`, from every `SharedThink`: before a packet is read into him, and before each command of his own.</summary>
@@ -141,8 +145,9 @@ public sealed class HalloweenKart
     }
 
     /// <summary>
-    /// What the recorder's own move of his kart plays and throws, the first time a command is predicted: the server leaves him out of the
-    /// sounds (`tf_gamemovement.cpp:1271`, `:2014-2023`, `:2943`).
+    /// What the recorder's own move of his kart plays and throws (`tf_gamemovement.cpp:1271`, `:2014-2023`, `:2943`), each time a command is
+    /// predicted: `EmitSound( name )`'s filter has no prediction rules on either side (`SoundEmitterSystem.cpp:1128-1141`,
+    /// `c_recipientfilter.cpp:91-109`), so a command run again plays again, and the server's own jump and landing come beside his.
     /// </summary>
     /// <param name="list">The client's entities.</param>
     /// <param name="player">The recorder.</param>
@@ -154,11 +159,10 @@ public sealed class HalloweenKart
             list.AddOwnSound(new OwnSound(player.Index, string.Empty, command.KartSounds[at]));
         }
 
-        if (command.KartImpact is { } way)
+        if (command.KartImpact is { } place)
         {
-            (float x, float y, float z) = command.Origin;
             list.Particles.Create(
-                player.Index, "kart_impact_sparks", AbsOrigin, attachment: -1, list.FrameTick, at: ((x + way.X, y + way.Y, z), default), whoeverWatches: true);
+                player.Index, "kart_impact_sparks", AbsOrigin, attachment: -1, list.FrameTick, at: ((place.X, place.Y, place.Z), default), whoeverWatches: true);
         }
     }
 

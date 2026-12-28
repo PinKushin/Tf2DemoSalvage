@@ -2142,10 +2142,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                     _landings.Add(command);
                 }
 
-                if (first)
-                {
-                    HalloweenKart.Moved(this, local, command);
-                }
+                HalloweenKart.Moved(this, local, command);
             }
 
             // `cmd->hasbeenpredicted = true` for every walked command, whether it reached him or not (`:1675`).
