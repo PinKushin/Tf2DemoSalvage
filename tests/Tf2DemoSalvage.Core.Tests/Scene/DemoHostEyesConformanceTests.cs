@@ -69,6 +69,16 @@ public sealed class DemoHostEyesConformanceTests
         Play(Shaken(sourceTv: true)).Values.ShouldAllBe(static view => view == null);
     }
 
+    /// <summary>A new level ends the shake that runs (`CViewEffects::LevelInit`, `view_effects.cpp:195-199`).</summary>
+    [Test]
+    public void RecorderEyes_ANewLevelDuringAShake_EndsIt()
+    {
+        SortedDictionary<int, EyeView?> views = Play(Shaken(sourceTv: false, newLevel: 28));
+
+        Enumerable.Range(22, 5).Max(tick => Shake(views[tick])).ShouldBeGreaterThan(1f, "the control: it ran");
+        Enumerable.Range(30, 8).Max(tick => Shake(views[tick])).ShouldBe(0f);
+    }
+
     /// <summary>While he observes the view is `CalcObserverView`'s, and his own eyes are nobody's.</summary>
     [Test]
     public void RecorderEyes_WhileHeObserves_AreNone()
@@ -122,15 +132,21 @@ public sealed class DemoHostEyesConformanceTests
 
     private static float Shake(EyeView? view) => Vector3.Distance(view!.Value.Origin, new Vector3(100f, 200f, 65f));
 
-    /// <summary>`SHAKE_START` of 16 units, 40 a second, for 0.3 s, in the packet of tick 20.</summary>
-    private static byte[] Shaken(bool sourceTv)
+    /// <summary>`SHAKE_START` of 16 units, 40 a second, for 0.3 s, in the packet of tick 20, and perhaps a second `svc_ServerInfo`.</summary>
+    private static byte[] Shaken(bool sourceTv, int? newLevel = null)
     {
         byte[] body = new byte[13];
         BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(1), 16f);
         BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(5), 40f);
         BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(9), 0.3f);
         UserMessage shake = new(10, "Shake", body.Length * 8, Body: body);
-        return Demo(60, tick => new EyesTick(65f, Messages: tick == 20 ? [shake] : null), sourceTv);
+        Dictionary<int, IReadOnlyList<INetMessage>> messages = new() { [20] = [shake] };
+        if (newLevel is { } level)
+        {
+            messages[level] = [SyntheticPlayer.ServerInfo(Interval, playerSlot: 0, sourceTv: sourceTv)];
+        }
+
+        return Demo(60, tick => new EyesTick(65f, Messages: messages.GetValueOrDefault(tick)), sourceTv);
     }
 
     private static byte[] Demo(int lastTick, Func<int, EyesTick> at, bool sourceTv = false) => SyntheticPlayer.DemoOfRecorderEyes(lastTick, sourceTv, at);
