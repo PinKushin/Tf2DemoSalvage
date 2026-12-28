@@ -178,6 +178,13 @@ internal static class SyntheticEffects
             new("DT_RopeKeyframe", NeedsDecoder: true,
                 [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Int("m_nSegments"), Int("m_RopeFlags"), Int("m_iRopeMaterialModelIndex")]),
 
+            // A map's smoke stack, which the client moves by itself (B990).
+            new(ClientSmokeStackEntity.Table, NeedsDecoder: true,
+            [
+                Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Float("m_SpreadSpeed"), Float("m_Speed"), Float("m_Rate"), Float("m_JetLength"),
+                Int("m_bEmit"), Float("m_flTwist"), Float("m_flRollSpeed"),
+            ]),
+
             // The first players' classes, which name their models, and the rules a bullet's trace filter asks.
             new("m_iPlayerClass", NeedsDecoder: true, [Int("000"), Int("001"), Int("002"), Int("003")]),
             new("m_iMaxHealth", NeedsDecoder: true, [Int("000"), Int("001"), Int("002"), Int("003")]),
@@ -247,6 +254,7 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 10 + EffectTables.Length, RifleClass, "DT_TFScattergun"),
                 new ServerClass(players.ServerClasses.Count + 11 + EffectTables.Length, FireballClass, "DT_TFProjectile_BallOfFire"),
                 new ServerClass(players.ServerClasses.Count + 12 + EffectTables.Length, CombatItemClass, "DT_ObjectDispenser"),
+                new ServerClass(players.ServerClasses.Count + 13 + EffectTables.Length, ClientSmokeStackEntity.ClassName, ClientSmokeStackEntity.Table),
             ]);
     }
 

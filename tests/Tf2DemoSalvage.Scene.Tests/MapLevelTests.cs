@@ -1,7 +1,10 @@
 using System;
 using System.IO;
+using System.Numerics;
 
 using Microsoft.Extensions.Logging.Abstractions;
+
+using Tf2DemoSalvage.Content.Bsp;
 
 namespace Tf2DemoSalvage.Scene.Tests;
 
@@ -30,6 +33,26 @@ public sealed class MapLevelTests
         // dark. Throwing says which.
         Should.Throw<Exception>(() =>
             MapLevel.Read(new byte[64], NullLogger.Instance));
+    }
+
+    /// <summary>
+    /// A dust volume asks its own brushes whether a place is in it (`c_func_dust.cpp:211-244`; B990). The model is a slab, |x| at most 4; the
+    /// controls are a place beside it, one in the world's own empty node, and a model the map has not.
+    /// </summary>
+    [TestCase("*1", 0f, true)]
+    [TestCase("*1", 3.9f, true)]
+    [TestCase("*1", 4.5f, false)]
+    [TestCase("*0", 0f, false)]
+    [TestCase("*2", 0f, false)]
+    [TestCase(null, 0f, false)]
+    public void SolidInModel_APlace_IsWhetherItsBrushesHoldIt(string? model, float x, bool solid)
+    {
+        MapLevel level = RotatedBrushTraceConformanceTests.Level() with
+        {
+            BrushModels = [new BspModel(default, default, default, 0, 0, 0), new BspModel(default, default, default, 1, 0, 0)],
+        };
+
+        level.SolidInModel(model, new Vector3(x, 20f, 30f)).ShouldBe(solid);
     }
 
     [Test]

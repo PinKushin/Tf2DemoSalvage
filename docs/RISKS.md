@@ -52704,14 +52704,19 @@ left the host with the rule of every other entity, a model, which a rope has non
 from the map's origin and was culled. Tests: `PropsInto_ARope_IsDrawnWhenItSimulates`, `RopeEnd_AnEntityThatIsNotDrawn_IsItsOwnPlace`, both red before.
 **Seen** beside TF2: the same cable in the same place, with its lights, resting in the wind at the same height (*measured* at one column, rows 478 to 479 of 720 in both, once settled). Its lights are in other colors, which TF2 deals at random (*not read again here*).
 
-## B990 — a map's dust, smoke stacks, smoke volumes, rain volumes, sparks and wind are not drawn (2026-12-23) — OPEN
+## B1105 — a particle system's `UnlitGeneric` material with an `$alpha` of its own is drawn without it (2026-12-28) — OPEN
+
+*Read* while B990's smoke came out four times too thick: `ParticleMaterial.Alpha` weighs the old effects' puffs (`ImpactParticles`), but nothing weighs a particle system's own, and `UnlitGeneric` scales its vertex alpha by the material's in the shader. `particle/particle_smokegrenade`
+states .27 and is one that particle systems use too. How many systems use such a material, and whether TF2 draws them so, was not looked at. The weight has to go in one place: the old effects have it in their corners already.
+
+## B990 — a map's snow is not drawn, nor its `env_steam`; its dust, smoke stacks, smoke volumes and wind are (2026-12-23) — OPEN for what is left, the rest FIXED (branch `fix/b990-map-dust`)
 
 Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place one / how many): `func_dustmotes` 87 / 680, `env_spark` 67 /
 303, `env_wind` 25 / 25, `env_smokestack` 11 / 369, `env_steam` 9 / 22, `func_smokevolume` 8 / 15, `func_precipitation` 4 / 41,
 `func_dustcloud` 2 / 3. No shipped assembly names `CFunc_Dust`, `CSmokeStack`, `CFuncSmokeVolume`, `CSteamJet`, `CPrecipitation` or
 `CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
 
-**Dust, smoke stacks, smoke volumes and wind are written on `fix/b990-map-dust` (2026-12-27) and were never compiled, run or looked at. Sparks were
+**Dust, smoke stacks, smoke volumes and wind are drawn since `fix/b990-map-dust` (2026-12-28), and were set beside TF2: see "Checked" at the end. Sparks were
 drawn already (B415). Snow is a design below; `env_steam` and `env_shake` are not looked at.**
 Paths are under `game/client` of the SDK unless they say otherwise.
 
@@ -52763,8 +52768,6 @@ client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `I
 - Far-to-near order is exact, where TF2's only nears it; a stack's rolls come from a stream of its own.
 - Impacts' and sparks' particles do not count toward the 2,048.
 - `GetPointContents_Collideable` is *inferred* to ask the brushes of the model's own leaf. Not found in `engine.dll`.
-- No smoke fades near what is behind it: `$depthblend` is on by default for `ParticleSphere` and `SpriteCard` (`spritecard.cpp:30-70`, *read*), and
-  reads the depth a `WRITE_DEPTH_TO_DESTALPHA` pass left in the frame's alpha, which nothing here writes (filed from B725's review).
 
 **The `ParticleSphere` shader** (*read*: `particlesphere_dx9.cpp`, `_vs20.fxc`, `_ps2x.fxc`, `particle_proxies.cpp`), for the 54 stacks, written the
 same day. Its texture is a normal map whose alpha is the puff's shape. It adds the light on that map to the vertex color, and works on stored
@@ -52837,15 +52840,23 @@ change every frame, so the array always differs. Splitting off what never change
 born or dies, and in 11 seconds nearly all have. Not worth it. *What would be*: `cp_egypt_final`'s 247 random streams, one a stack at some 200 bytes, 48 KB,
 could be one on the list, as the engine has it.
 
-**To check, by building:** all of it, zero warnings first (`ImpactDraw` and `ImpactEffects` gained `using Tf2DemoSalvage.Core.Scene`: name clashes).
-**By a test:** `ClientFuncDustConformanceTests`, `ClientSmokeStackConformanceTests`, `MapDustDrawConformanceTests`, `ClientWindConformanceTests`, `EntityRopesConformanceTests`,
-`ClientEntityListClientStateConformanceTests` (it names every member of the list), the send property suites, and the seek-equals-play suites; a test of
-`MapLevel.SolidInModel` on a brush model is not written; `SmokeStackDrawConformanceTests`; `ClientSmokeVolumeConformanceTests`;
-`SmokeVolumeDrawConformanceTests`; the eye glint's tests, whose gamma table the volumes' light now shares; `ParticleSphereRenderTests` and every other sprite's
-render test, as they share the shader; what a checkpoint of a map with 2,000 motes costs.
-**By a picture beside TF2:** motes on `cp_sunshine` (23 volumes) or `pl_upward` (1), the 3D sky and a water view with them; the torches of
-`koth_lakeside_final`; a spark close by a wall; the smoke of `ctf_2fort` and `cp_steel`, and that the volume's own brush is not drawn (its class
-never draws it, `baseparticleentity.h:61`); a rope and motes in the wind of `koth_cascade`. **By `--measure`:** the same views before and after.
+**Checked** (2026-12-28), on listen servers' recordings made for it, each filmed in TF2 and here from the recorder's eye, at `mat_hdr_level 0`:
+
+| map | what | beside TF2 (*measured* where a number stands) |
+|---|---|---|
+| `koth_cascade` | motes in the wind | as many and as bright: 25 pixels a frame rise above the film's middle picture in TF2 and 35 here, by (59, 54, 47) and (62, 56, 49) of 255, over 28 frames each; which motes there are is `rand()`'s |
+| `koth_lakeside_final` | three torches | the same smoke in the same places, by eye, beside one TF2 picture |
+| `ctf_2fort` | the resupply room's smoke, 6 puffs | was six times TF2's. The material's `$alpha` of .27 was lost: a particle system had loaded it first, and that loading never read one. `ParticleMaterial.Of` reads it for both now. Still 1.9 times: nearly all of it is the one puff by a lamp, whose shade `rand()` draws from 192 to 255 |
+| `cp_steel` | the pit's 540 puffs | darker than without them by the same 2 to 4 of 255 in both, block by block to 2 |
+| `koth_cascade` | a slack rope in the wind | hangs at the same height once settled; it was not drawn at all (B1104) |
+
+*By tests*: the host's own frame drives them, and a seek lands on the same puffs (`Seek_ToATickOfAMapsSmoke_LandsOnThePuffsPlayingHad`, the whole host's digest); `SolidInModel`; a gust's turn; a rate that is read once. Fifteen rules were broken
+once each, and each turned a test red; two of those tests had to be written for it. `ParticleSphere` fades near what is behind it now, as `SpriteCard` does (B1081).
+
+*By `--measure`*, Debug, 6 s of playback, without and with, twice each: `koth_cascade` 3.39 and 3.03 ms a frame against 3.19 and 3.26; `cp_steel`, looking through all its smoke, 4.25 and 3.39 against 3.61 and 4.32. The runs of one build
+differ by up to 0.9 ms, so what the smoke costs is less than this can tell. No record kept beyond these lines.
+
+**Not looked at**: the 247 torches of `cp_egypt_final`, where ours may be thinner (above); a stack on `ParticleSphere`; `func_dustcloud`; the 3D sky and a water view with any of it; what a checkpoint of 2,000 motes costs.
 
 ## B989 — a sniper's dot is not drawn (2026-12-23) — FIXED (branch `fix/b989-sniper-dot`)
 

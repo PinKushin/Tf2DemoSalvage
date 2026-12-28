@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.TestSupport;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -358,6 +359,47 @@ public sealed class DemoPlaybackConformanceTests
         }
 
         compared.ShouldBe(28);
+    }
+
+    /// <summary>
+    /// A map's smoke stack is the client's to move (`ParticleMgr()->Simulate`, `cdll_client_int.cpp:2234`; B990): the host's own frame makes and
+    /// moves its puffs, and a seek lands on the very puffs playing there had, their turns and the C library's `rand()` with them (D270).
+    /// </summary>
+    [TestCase(0.25)]
+    [TestCase(double.PositiveInfinity)]
+    public void Seek_ToATickOfAMapsSmoke_LandsOnThePuffsPlayingHad(double snapshotSeconds)
+    {
+        Dictionary<string, PropertyValue> stack = new(StringComparer.Ordinal)
+        {
+            [$"{ClientSmokeStackEntity.Table}.m_vecOrigin"] = PropertyValue.FromVector(100f, 0f, 0f),
+            [$"{ClientSmokeStackEntity.Table}.m_SpreadSpeed"] = PropertyValue.FromFloat(10f),
+            [$"{ClientSmokeStackEntity.Table}.m_Speed"] = PropertyValue.FromFloat(45f),
+            [$"{ClientSmokeStackEntity.Table}.m_Rate"] = PropertyValue.FromFloat(15f),
+            [$"{ClientSmokeStackEntity.Table}.m_JetLength"] = PropertyValue.FromFloat(32f),
+            [$"{ClientSmokeStackEntity.Table}.m_bEmit"] = PropertyValue.FromInt(1),
+            [$"{ClientSmokeStackEntity.Table}.m_flTwist"] = PropertyValue.FromFloat(10f),
+            [$"{ClientSmokeStackEntity.Table}.m_flRollSpeed"] = PropertyValue.FromFloat(6f),
+        };
+        byte[] demo = SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
+            [new(40, ClientSmokeStackEntity.ClassName, stack)],
+            [],
+            [],
+            [new(200, 40, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { [$"{ClientSmokeStackEntity.Table}.m_Speed"] = PropertyValue.FromFloat(50f) })]));
+        using DemoPlayback playback = Playback(demo, snapshotSeconds);
+        List<(int Tick, bool Synced, string Digest)> played = PlayToTheEnd(playback, new Random(7));
+
+        Puffs(playback).Count.ShouldBeGreaterThan(3, "the control: the host's frame made them");
+        int last = played.Where(static frame => frame.Synced).Max(static frame => frame.Tick);
+
+        foreach (int target in (int[])[last / 2, last / 4, (3 * last) / 4, last])
+        {
+            playback.Seek(target, SceneMath.Tf2TickInterval, Drawn);
+            Puffs(playback).ShouldNotBeEmpty();
+            Digest(playback).ShouldBe(Landing(played, target).Digest, $"target {target}");
+        }
+
+        static IReadOnlyList<SmokePuff> Puffs(DemoPlayback playback) =>
+            playback.Host.Entities.ShouldNotBeNull().Get(40).ShouldNotBeNull().SmokeStack.ShouldNotBeNull().Puffs;
     }
 
     /// <summary>

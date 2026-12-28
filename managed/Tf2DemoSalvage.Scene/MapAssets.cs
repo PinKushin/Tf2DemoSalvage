@@ -2176,26 +2176,17 @@ public sealed class MapAssets
                 if (vmt?.Value("$bumpmap") is { } bumps)
                 {
                     allParticleMaterials[name] = ParticleMaterial.OfSphere(
-                        LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + bumps.Replace('\\', '/') + ".vtf"));
+                        LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + bumps.Replace('\\', '/') + ".vtf"),
+                        vmt);
                 }
 
                 continue;
             }
 
             (IReadOnlyList<SheetSequence> frames, SpriteBlend how) = Sequences(vmt, pak, archives);
-            float alpha = float.TryParse(
-                vmt?.Value("srgb?$alpha") ?? vmt?.Value("$alpha"),
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out float stated)
-                ? stated
-                : 1f;
 
             allParticleMaterials[name] = ParticleMaterial.Of(
-                vmt, Resolve(assets, name, pak, archives, maximumTextureSize, textures: textures).Texture, frames, how) with
-            {
-                Alpha = alpha,
-            };
+                vmt, Resolve(assets, name, pak, archives, maximumTextureSize, textures: textures).Texture, frames, how);
         }
 
         // The decal materials continue the same table; a name that resolves to no texture is left out and draws nothing.

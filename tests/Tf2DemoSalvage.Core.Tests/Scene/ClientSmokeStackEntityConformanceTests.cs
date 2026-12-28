@@ -102,6 +102,20 @@ public sealed class ClientSmokeStackEntityConformanceTests
         Smoke(list).Puffs.ShouldBeEmpty();
     }
 
+    /// <summary>`m_ParticleSpawn.Init( m_Rate )` is `Start`'s (`:270`), so a rate that changes later changes nothing.</summary>
+    [Test]
+    public void DataChanged_AnotherRate_KeepsTheOneItWasMadeWith()
+    {
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        Send(list, packets, table, Enter(1f, 0f));
+        list.SimulateMapParticles(0.0625f);
+
+        Send(list, packets, table, new DecodedEntity(Stack, 1, 0, EntityUpdateType.Delta, [Float(4, "m_Rate", 1000f)]));
+        list.SimulateMapParticles(0.0625f);
+
+        Smoke(list).Puffs.Count.ShouldBe(1);
+    }
+
     /// <summary>The wire's material is the index plus one (`smokestack.cpp:41`), its `.vmt` taken off; the color's bytes as they lie.</summary>
     [Test]
     public void Receive_ItsFields_AreItsMaterialAndColor()

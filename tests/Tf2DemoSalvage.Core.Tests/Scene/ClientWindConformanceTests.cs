@@ -53,6 +53,27 @@ public sealed class ClientWindConformanceTests
         MathF.Abs(Yaw(once.Windspeed()) - 90f - VariationAt(curtime).Angle).ShouldBeGreaterThan(0.5f, "the control: its gusts turned it");
     }
 
+    /// <summary>A gust turns the wind by a whole draw of its stream, the fourth (`:281-299`): the wind's speed and delay come first, then the gust's.</summary>
+    [Test]
+    public void Think_AtTheFirstGust_TurnsByTheStreamsDraw()
+    {
+        ClientEntityList list = Made(directionChange: 20);
+        UniformRandomStream stream = new();
+        stream.SetSeed(Seed);
+        _ = stream.RandomInt(20, 20);
+        _ = stream.RandomFloat(0f, 0f);
+        _ = stream.RandomInt(100, 100);
+        int turn = stream.RandomInt(-20, 20);
+
+        list.PerformThinkFunctions(12f);
+
+        turn.ShouldNotBe(0, "the control");
+
+        // `anglemod` (`mathlib_base.cpp`) cuts to a 65,536th of a turn, and `m_iWindDir` to a whole degree.
+        int direction = (int)(360f / 65536f * (int)((90 + turn) * (65536f / 360f)));
+        Yaw(list.Windspeed()).ShouldBe(direction + VariationAt(12f).Angle, 0.01f);
+    }
+
     /// <summary>It thinks again a hundredth of a second later, not before (`:269-270`).</summary>
     [Test]
     public void Think_BeforeAHundredth_KeepsItsWind()

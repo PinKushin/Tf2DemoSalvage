@@ -3,6 +3,7 @@ using System.Linq;
 using System.Numerics;
 using System.Text;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
@@ -25,6 +26,34 @@ public sealed class SmokeVolumeDrawConformanceTests
 
         cell.Fade.ShouldBe(fade, 0.0001f);
         (cell.Red, cell.Green, cell.Blue).ShouldBe(((byte)255, (byte)0, (byte)135), "as a texture stores it: 0.25 is 0.532 of 255");
+    }
+
+    /// <summary>
+    /// A material's own `$alpha` weighs each puff, whoever loaded it: `particle/particle_smokegrenade` states .27, and is a particle system's
+    /// too, whose loading left it at one, so 2fort's smoke was four times as thick (measured beside TF2).
+    /// </summary>
+    [TestCase("\"UnlitGeneric\" { \"srgb?$alpha\" \".27\" }", 0.27f)]
+    [TestCase("\"UnlitGeneric\" { \"$alpha\" \".5\" }", 0.5f)]
+    [TestCase("\"UnlitGeneric\" { }", 1f)]
+    public void ParticleMaterialOf_AMaterialsAlpha_IsAsItStates(string vmt, float alpha) =>
+        ParticleMaterial.Of(VmtMaterial.Parse(Encoding.UTF8.GetBytes(vmt)), null, [], SpriteBlend.Translucent).Alpha.ShouldBe(alpha);
+
+    /// <summary>
+    /// `GammaToLinear( v.vColor.rgb )` for each corner's own color (`vertexlit_and_unlit_generic_vs20.fxc:238`), though the power is worked out once
+    /// for a run of one color: another in between, the first again, and white, which is where it starts.
+    /// </summary>
+    [Test]
+    public void ToShader_CornersOfSeveralColors_EachTakeTheirOwn()
+    {
+        ParticleMaterial material = ParticleMaterial.Of(
+            VmtMaterial.Parse("\"UnlitGeneric\" { \"$vertexcolor\" \"1\" \"$vertexalpha\" \"1\" }"u8.ToArray()), null, [], SpriteBlend.Translucent);
+        float[] reds = [1f, 0.5f, 0.5f, 0.25f, 0.5f];
+        List<DetailSpriteVertex> corners = [.. reds.Select(static red => new DetailSpriteVertex(0f, 0f, 0f, 0f, 0f, red, 1f, 0f, 0.5f, 0f, 0f, 0f))];
+
+        material.ToShader(corners);
+
+        corners.Select(static corner => corner.Red).ShouldBe([1f, 0.21764f, 0.21764f, 0.04737f, 0.21764f], 0.0001);
+        corners.Select(static corner => (corner.Green, corner.Blue, corner.Alpha)).Distinct().ShouldBe([(1f, 0f, 0.5f)]);
     }
 
     /// <summary>Its color by the light, its alpha by the density of a half, the cell's fade and the depth from 10 to 30 units.</summary>
