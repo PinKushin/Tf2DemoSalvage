@@ -59,7 +59,7 @@ public readonly record struct ShotTracer(
 /// A server `Impact` dispatch's `m_nSurfaceProp`, which names the game material directly; −1 for a client bullet, whose
 /// material is its struck texinfo's.
 /// </param>
-/// <param name="DamageType">The dispatch's `m_nDamageType`, which `DamageDecal` reads; 0 for a client bullet.</param>
+/// <param name="DamageType">The dispatch's `m_nDamageType`, which `DamageDecal` reads; for a client bullet <see cref="ClientShots.DamageOf"/>'s.</param>
 /// <param name="BrushOnly">
 /// A client trace against brushes alone — a crossbow bolt's (<see cref="BoltImpacts"/>): its surface is the texinfo's and
 /// no player is judged.

@@ -358,15 +358,52 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
         }
     }
 
+    /// <summary>
+    /// Whether an `"Impact"` on an entity leaves it with a trace that struck, but for the rays: false where `Impact` finds no decal or skips a
+    /// flesh one (`fx_impact.cpp:127-146`), or `C_TFPlayer::AddDecal` returns before it traces (`c_tf_player.cpp:7883-7906`), and so answers
+    /// false (`:181-184`, B795).
+    /// </summary>
+    /// <param name="host">The host.</param>
+    /// <param name="impacts">The map's decals.</param>
+    /// <param name="surfaceProp">`m_nSurfaceProp`.</param>
+    /// <param name="damageType">`m_nDamageType`.</param>
+    /// <param name="entity">The struck entity, or null.</param>
+    /// <returns>Whether it does.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="host"/> or <paramref name="impacts"/> is null.</exception>
+    public static bool Marks(DemoHost host, ImpactDecals impacts, int surfaceProp, int damageType, ClientEntity? entity)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(impacts);
+
+        // The weighted pick chooses among a group's decals, not whether there is one.
+        return (entity is not { IsPlayer: true } || host.PlayerOf(entity) is not { } player || !(Hides(player) || player.Conditions.IsInvulnerable)) &&
+            impacts.ForEntity(
+                surfaceProp, damageType, entity?.RenderMode ?? RenderModes.Normal, static (low, _) => low, IsBloodless(host)) is not null;
+    }
+
+    /// <summary>
+    /// Whether `Impact` skips a flesh decal now: `IsLocalPlayerUsingVisionFilterFlags( TF_VISION_FILTER_PYRO )` or `IsTruceActive()`
+    /// (`fx_impact.cpp:139`); `UTIL_IsLowViolence()` is a build of the game no install here is.
+    /// </summary>
+    /// <param name="host">The host.</param>
+    /// <returns>Whether it does.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="host"/> is null.</exception>
+    public static bool IsBloodless(DemoHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        return (host.RenderVision.Vision & PyroVision) != 0 || host.Frame?.Rules.TruceActive is true;
+    }
+
+    /// <summary>Whether a player takes no mark at all: stealthed, disguised or a giant (`c_tf_player.cpp:7886-7898`).</summary>
+    private static bool Hides(ScenePlayer player) =>
+        player.Conditions.IsStealthed || player.Conditions.Has(PlayerConditions.Disguised) || player.IsMiniBoss;
+
     /// <summary>One frame's shooting: its host and map, and its players and what they wear, read once if a player is struck.</summary>
     private sealed record Shooting(DemoHost Host, ClientEntityList List, ClientDecalWorld At)
     {
-        /// <summary>
-        /// Whether `Impact` skips a flesh decal: `IsLocalPlayerUsingVisionFilterFlags( TF_VISION_FILTER_PYRO )` or
-        /// `IsTruceActive()` (`fx_impact.cpp:139`); `UTIL_IsLowViolence()` is a build of the game no install here is.
-        /// </summary>
-        public bool Bloodless { get; } =
-            (Host.RenderVision.Vision & PyroVision) != 0 || Host.Frame?.Rules.TruceActive is true;
+        /// <summary><see cref="IsBloodless"/>, read once.</summary>
+        public bool Bloodless { get; } = IsBloodless(Host);
 
         private SolidBrushEntities? _doors;
 
@@ -872,7 +909,7 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
     /// <returns>Why he takes none, or null.</returns>
     private static string? Gate(DemoHost host, ScenePlayer player, Vector3 rayStart, Vector3 rayEnd, int tick, bool given)
     {
-        if (player.Conditions.IsStealthed || player.Conditions.Has(PlayerConditions.Disguised) || player.IsMiniBoss)
+        if (Hides(player))
         {
             return "stealthed, disguised or a giant";
         }

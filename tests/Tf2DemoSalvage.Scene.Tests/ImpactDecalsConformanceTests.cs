@@ -45,6 +45,20 @@ public sealed class ImpactDecalsConformanceTests
         Decals().For(Impact(texinfo), static (_, _) => 0f).ShouldBeNull();
     }
 
+    /// <remarks>`Impact` asks for a decal and not whether the surface can show it (`fx_impact.cpp:127-146`): only a dash has none.</remarks>
+    [TestCase(0, false, true, TestName = "Takes_AMetalSurface_IsTrue")]
+    [TestCase(2, false, true, TestName = "Takes_ANodrawSurface_IsTrueThoughItShowsNone")]
+    [TestCase(3, false, false, TestName = "Takes_ASurfaceMarkedDash_IsFalse")]
+    [TestCase(-1, false, false, TestName = "Takes_NoSurface_IsFalse")]
+    public void Takes_ASurface_IsWhetherImpactHasADecalForIt(int texinfo, bool bloodless, bool takes) =>
+        Decals().Takes(Impact(texinfo), bloodless).ShouldBe(takes);
+
+    /// <remarks>A flesh decal is skipped in Pyrovision and a truce (`fx_impact.cpp:138-143`).</remarks>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void Takes_Flesh_IsNotWhereNothingBleeds(bool bloodless, bool takes) =>
+        Decals().Takes(Impact(-1) with { StudioSurfaceProp = 7, StaticProp = 0 }, bloodless).ShouldBe(takes);
+
     /// <remarks>
     /// A static prop's surface is `**studio**`, whose flags are zero and whose surfaceprop is the model's `$surfaceprop`:
     /// the world's `DamageDecal` answer, translated by that surfaceprop's game material.

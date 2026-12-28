@@ -25,38 +25,38 @@ public enum SoundMixerSetter
 /// </remarks>
 public readonly record struct SoundMixerChoice(SoundMixerSetter Setter, int Soundscape = 0)
 {
-    /// <summary>The choice after a data update of the local player (`C_BasePlayer::PostDataUpdate`, `c_baseplayer.cpp:819-935`).</summary>
+    /// <summary>What a data update of the local player writes (`C_BasePlayer::PostDataUpdate`, `c_baseplayer.cpp:819-935`).</summary>
     /// <param name="created">`DATA_UPDATE_CREATED`, which reverts it first (`:836-839`).</param>
     /// <param name="wasFreezing">`m_bWasFreezeFraming`.</param>
     /// <param name="freezing">`GetObserverMode() == OBS_MODE_FREEZECAM`.</param>
-    /// <returns>The choice.</returns>
-    public SoundMixerChoice Updated(bool created, bool wasFreezing, bool freezing)
+    /// <returns>The choice written, the same as before or not, or null for no write (B1022).</returns>
+    public static SoundMixerChoice? Updated(bool created, bool wasFreezing, bool freezing)
     {
         if (freezing && !wasFreezing)
         {
             return new SoundMixerChoice(SoundMixerSetter.FreezeCam);
         }
 
-        return created || (wasFreezing && !freezing) ? default : this;
+        return created || (wasFreezing && !freezing) ? default(SoundMixerChoice) : null;
     }
 
     /// <summary>
-    /// The choice after `Soundscape_Update( m_Local.m_audio )` (`c_soundscape.cpp:555-626`, `:705-713`): a new soundscape sets
+    /// What is written by `Soundscape_Update( m_Local.m_audio )` (`c_soundscape.cpp:555-626`, `:705-713`): a new soundscape sets
     /// it, except in a freeze cam, where `CanSetSoundMixer` refuses its key and the revert for a soundscape that wrote none runs.
     /// </summary>
     /// <param name="before">`m_params`, or null before the first.</param>
     /// <param name="now">What the player's data carries.</param>
     /// <param name="freezing">`GetObserverMode() == OBS_MODE_FREEZECAM`.</param>
-    /// <returns>The choice.</returns>
-    public SoundMixerChoice Started(SceneSoundscape? before, SceneSoundscape now, bool freezing)
+    /// <returns>The choice written, or null for no write.</returns>
+    public static SoundMixerChoice? Started(SceneSoundscape? before, SceneSoundscape now, bool freezing)
     {
         bool same = before is { } last && last.Index == now.Index && last.EntityIndex == now.EntityIndex;
 
         if (same || now.EntityIndex <= 0 || now.Index < 0)
         {
-            return this;
+            return null;
         }
 
-        return freezing ? default : new SoundMixerChoice(SoundMixerSetter.Soundscape, now.Index);
+        return freezing ? default(SoundMixerChoice) : new SoundMixerChoice(SoundMixerSetter.Soundscape, now.Index);
     }
 }

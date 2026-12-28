@@ -106,6 +106,27 @@ public sealed class SoundPresenterChannelPlaceTests
     }
 
     /// <remarks>
+    /// `SND_Spatialize` hands the client the listener of the frame it asks in (engine.dll 0x180029440, `vListenerOrigin`), which a
+    /// train's sound is placed by (B1028): at its start, on a later pass, and on a skip's frames.
+    /// </remarks>
+    [Test]
+    public void Listener_WhenAnEntitysPlaceIsAsked_IsThePassesOwn()
+    {
+        Sink sink = new();
+        SoundPresenter presenter = Presenter(
+            origins: null, new SceneSound(50, "ambient/hum_loop.wav", 1, Other, 0, 1f, 75, 100, 0f, 0f, 0f, 0f));
+        presenter.EntityOrigin = (entity, _) => entity == Other ? (presenter.Listener.X, 0f, 0f, 0f) : null;
+
+        presenter.Update(sink, 40, (1f, 0f, 0f), (0f, -1f, 0f), now: 0.4, host: Heard(presenter));
+        presenter.Update(sink, 60, (2f, 0f, 0f), (0f, -1f, 0f), now: 0.6, host: Heard(presenter));
+        presenter.Update(sink, 61, (3f, 0f, 0f), (0f, -1f, 0f), now: 0.61, host: Heard(presenter));
+        presenter.FollowListener(sink, (4f, 0f, 0f), (0f, -1f, 0f));
+
+        sink.Places.ShouldHaveSingleItem().Origin.ShouldNotBeNull().X.ShouldBe(2f);
+        sink.Moves.ConvertAll(static move => move.Origin.X).ShouldBe([3f, 4f]);
+    }
+
+    /// <remarks>
     /// **A landing's own starts are placed at the landing's tick** (B793), as every pass's are (B724). (B876: the case with a
     /// skip batch read before the landing is superseded with TF2's skip batches.)
     /// </remarks>

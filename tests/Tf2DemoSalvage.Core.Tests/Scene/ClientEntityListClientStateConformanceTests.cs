@@ -37,6 +37,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<RandState>k__BackingField", // the C library's `rand()`
         "<Input>k__BackingField",
         "<SoundMixer>k__BackingField", // `snd_soundmixer`, a ConVar (engine.dll `0x180001ea0`, B1019)
+        "<SoundMixerWrites>k__BackingField", // and how often it was written (B1022)
     ];
 
     /// <summary>The list's own, or set by the host before it is read.</summary>

@@ -367,6 +367,26 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
     /// <summary>`DMG_CLUB`.</summary>
     private const int DamageClub = 1 << 7;
 
+    /// <summary>`TF_WEAPON_SNIPERRIFLE` and `TF_WEAPON_SNIPERRIFLE_DECAP`, whose `GetDamageType` asks for the scope.</summary>
+    private const int SniperRifle = 17, SniperRifleDecap = 77;
+
+    /// <summary>
+    /// A shot's `nDamageType` as far as anything the client does with it can tell (B799): exactly `DMG_BULLET` for a sniper rifle out of its
+    /// scope (`tf_weapon_sniperrifle.cpp:907-917` takes `DMG_USE_HITLOCATIONS` off), else 0.
+    /// </summary>
+    /// <param name="shot">The shot.</param>
+    /// <param name="shooter">The shooter's conditions as the client has them now.</param>
+    /// <returns>The damage type of its impacts.</returns>
+    /// <remarks>
+    /// Every other gun's bits are two or more (`g_aWeaponDamageTypes`, `tf_shareddefs.cpp:715-828`), as a critical shot's are, and what reads
+    /// them compares the whole with one bit or a team's number, but for a hat's piece asking for `DMG_BLAST`, which no gun has: so 0 answers
+    /// as they do. The Classic (99) keeps its bit out of the scope too (`:1970-1973`).
+    /// </remarks>
+    internal static int DamageOf(SceneShot shot, PlayerConditions shooter) =>
+        shot is { WeaponId: SniperRifle or SniperRifleDecap, Critical: false, By.Weapon: not null } && !shooter.Has(PlayerConditions.Zoomed)
+            ? ClientProps.DamageBullet
+            : 0;
+
     private static (float X, float Y, float Z) Tuple(Vector3 at) => (at.X, at.Y, at.Z);
 
     /// <summary>
@@ -502,6 +522,8 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             _tracers.Add(tracer);
         }
 
+        int damage = DamageOf(shot, host.Entities?.Get(shot.Shooter)?.Conditions ?? default);
+
         // **A bullet into water splashes and does nothing else** (`FireBullet`, `tf_player_shared.cpp:10513`).
         Func<float, float, float, int> contents =
             (host.Entities is { } entities ? BrushWater.Now(at.Level, entities) : null) ?? (static (_, _, _) => 0);
@@ -514,6 +536,7 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
                 {
                     Brush = impact.BrushEntity >= 0 ? doors.Of(impact.BrushEntity) : null,
                     FrameTick = host.PlaybackTick,
+                    DamageType = damage,
                 },
                 shot.WeaponId,
                 contents));
@@ -691,8 +714,14 @@ public sealed class ClientShots(Func<ShotWorld?> world, Func<IPlayerAppearance> 
             AffectRagdolls(host, at, dispatch.Start, dispatch.Origin, dispatch.DamageType);
 
         // The server's own impacts and a bolt's `UTIL_ImpactTrace` join the client's bullets in one list, as the decal
-        // pool is one ring whichever side traced the bullet.
-        if (ServerImpacts.Impact(index, dispatch, name, (from, to) => level.Trace(from, to, 0f)) is { } impact)
+        // pool is one ring whichever side traced the bullet. `ClipRayToEntity( ray, MASK_SHOT, world )` (`c_baseentity.cpp:3703-3710`) meets the
+        // brushes and terrain, no grate and no prop (B802). *Interpolated:* a static prop's own trace (`AddDecalToStaticProp`, closed) takes the
+        // same mask, and here what stands before the prop as well.
+        if (ServerImpacts.Impact(
+                index, dispatch, name,
+                (from, to) => dispatch.HitBox == 0
+                    ? level.TraceBrushOnly(from, to, 0f, MaskShot)
+                    : level.Trace(from, to, (0f, 0f, 0f), MaskShot, [])) is { } impact)
         {
             _impacts.Add(impact with { FrameTick = host.PlaybackTick, MetRagdoll = met });
         }
