@@ -91,10 +91,12 @@ public readonly record struct DmxValue(
 /// <param name="Type">Its type name, such as <c>DmeParticleSystemDefinition</c>.</param>
 /// <param name="Name">Its own name, such as <c>rockettrail</c>.</param>
 /// <param name="Attributes">Its attributes, by name.</param>
+/// <param name="Id">Its `DmObjectId_t`.</param>
 public sealed record DmxElement(
     string Type,
     string Name,
-    IReadOnlyDictionary<string, DmxValue> Attributes);
+    IReadOnlyDictionary<string, DmxValue> Attributes,
+    Guid Id = default);
 
 /// <summary>
 /// A binary DMX file — the container TF2's particle definitions ship in (B373).
@@ -199,7 +201,7 @@ public static class DmxFile
         // **Two passes, because the file is written that way**: every element's identity first, then
         // every element's attributes in the same order. An attribute can reference an element that
         // appears later, so the identities have to exist before any of them are filled in.
-        List<(string Type, string Name)> identities = new(count);
+        List<(string Type, string Name, Guid Id)> identities = new(count);
 
         for (int index = 0; index < count; index++)
         {
@@ -216,11 +218,16 @@ public static class DmxFile
                 return [];
             }
 
-            // The sixteen-byte id, which nothing here needs: an element is referenced by INDEX
-            // within a file, and this reader does not join files together.
+            if (at + 16 > file.Length)
+            {
+                return [];
+            }
+
+            // The sixteen-byte id. An element is referenced by INDEX within a file, so this is for a definition that asks to be known by it.
+            Guid id = new(file.Slice(at, 16));
             at += 16;
 
-            identities.Add((type < table.Count ? table[type] : string.Empty, name));
+            identities.Add((type < table.Count ? table[type] : string.Empty, name, id));
         }
 
         List<DmxElement> elements = new(count);
@@ -265,7 +272,7 @@ public static class DmxFile
             }
 
             elements.Add(new DmxElement(
-                identities[index].Type, identities[index].Name, attributes));
+                identities[index].Type, identities[index].Name, attributes, identities[index].Id));
         }
 
         return elements;
