@@ -125,6 +125,7 @@ public sealed partial class EntityState
                 "m_Color", "m_SpawnRate", "m_flSizeMin", "m_flSizeMax", "m_SpeedMax", "m_LifetimeMin", "m_LifetimeMax", "m_DistMax",
                 "m_FallSpeed", "m_DustFlags", ModelIndexProperty,
             ],
+            [ClientPrecipitation.Table] = ["m_nPrecipType"],
             [ClientSmokeStackEntity.Table] =
             [
                 "m_SpreadSpeed", "m_Speed", "m_StartSize", "m_EndSize", "m_Rate", "m_JetLength", "m_bEmit", "m_flBaseSpread", "m_flTwist",

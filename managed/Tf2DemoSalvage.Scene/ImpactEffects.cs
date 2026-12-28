@@ -46,9 +46,9 @@ public static class ImpactEffects
     /// <summary>The electric spark's glow.</summary>
     public const string YellowFlareNoZ = "effects/yellowflare_noz";
 
-    /// <summary>Every material these effects draw with, and a map's own dust (B990), for loading with the map.</summary>
+    /// <summary>Every material these effects draw with, and a map's own dust and snow (B990), for loading with the map.</summary>
     public static readonly string[] Materials =
-        [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ, ClientFuncDust.Material];
+        [.. FleckCement, .. FleckWood, .. DustPuff, BloodPuff, Spark, YellowFlare, YellowFlareNoZ, ClientFuncDust.Material, Snowfall.Material];
 
     /// <summary>
     /// What a map's smoke stacks and smoke volumes draw with (`CSmokeStack::KeyValue`, `smokestack.cpp:188-224`; `CFuncSmokeVolume::Activate`,
