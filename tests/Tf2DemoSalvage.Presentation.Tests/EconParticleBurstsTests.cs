@@ -540,6 +540,31 @@ public sealed class EconParticleBurstsTests
     }
 
     /// <summary>
+    /// **A hat a seek met, which nothing has posed, stands on its head and not at the map's origin** (B1014): playing to the
+    /// moment, its wearer's shadow had set its bones up (<c>DrawShadowHierarchy</c>, clientshadowmgr.cpp:3774). The control:
+    /// one made while playing is at the identity <c>OnNewModel</c> left (c_baseanimating.cpp:1085-1094), as in TF2.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void DrawEconParticles_AHeadNothingHasPosed_IsSetUpOnlyWhenASeekMetIt(bool met)
+    {
+        ParticleControlPoint head = ParticleControlPoint.Unoriented(new Vector3(781f, -1509f, 120f));
+        ParticleControlPoint unposed = ParticleControlPoint.Unoriented(Vector3.Zero);
+        FakePosedEntities models = new() { Heads = { [Hat] = unposed }, HeadsOnceSetUp = { [Hat] = head } };
+        BurstEffects bursts = Presenter(models);
+        EconParticleItem hat = Unusual("bip_head") with { HeadOrigin = true };
+
+        if (!met)
+        {
+            bursts.DecideEconParticles([], 999, landed: true, Systems.ContainsKey);
+        }
+
+        bursts.AddEconParticles([hat], 1000, seeked: met, Systems);
+
+        bursts.Bursts.ShouldHaveSingleItem().At.ShouldBe(met ? head : unposed);
+    }
+
+    /// <summary>
     /// **Two econ effects never share a key** (B69 review F): a key names an offer — its reused points and callbacks — and a
     /// running burst, so two runs on one key read each other's values. The old packing kept 17 bits of the start and 4 of the
     /// entry: a start 2^17 ticks later (33 minutes at 66 ticks a second) or an entry 16 places on landed on the same key.

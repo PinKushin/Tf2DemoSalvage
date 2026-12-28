@@ -94,6 +94,10 @@ internal sealed class VoiceSource
     /// <param name="frame">The frame to play next.</param>
     public void Skip(int frame) => _position = frame;
 
+    /// <summary>Moves a stream on, into its next reads where it goes past this one; past the last it waits for more, as when it is played dry.</summary>
+    /// <param name="frames">How many frames it does not play.</param>
+    public void MoveOn(int frames) => _position += frames;
+
     /// <summary>Takes what a stream's reader read, after what it already holds.</summary>
     /// <param name="samples">The samples, copied: the reader's buffer is its own.</param>
     public void Feed(ReadOnlySpan<short> samples)

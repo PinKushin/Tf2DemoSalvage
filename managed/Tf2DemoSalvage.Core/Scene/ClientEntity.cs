@@ -648,6 +648,9 @@ public sealed class ClientEntity
     /// <summary>What his conditions put on him, made at his first update (B987).</summary>
     internal ConditionParticles? ConditionParticles { get; set; }
 
+    /// <summary>A player's eyes on a kill streak, made at his first think (B1056).</summary>
+    public KillStreakEyes? KillStreakEyes { get; internal set; }
+
     /// <summary>`m_PlayerClass.m_iClass` (`DT_TFPlayerClassShared`).</summary>
     public int PlayerClass { get; set; }
 
@@ -690,7 +693,7 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `gpGlobals->curtime` as the first packet of the frame was read, when `CTFPlayerShared::OnPreDataChanged` runs
-    /// `SharedThink` (`tf_player_shared.cpp:1425-1430`).
+    /// `SharedThink` (`tf_player_shared.cpp:1425-1430`); of a player a command ran for, that command's.
     /// </summary>
     internal float SharedThinkTime { get; set; }
 
@@ -713,8 +716,8 @@ public sealed class ClientEntity
         set => _player.StunIndex = value;
     }
 
-    /// <summary>`m_flTauntYaw`, 0 when unsent.</summary>
-    public float TauntYaw { get; set; }
+    /// <summary>`m_flTauntYaw`, 0 when unsent: networked and predicted, so it is <see cref="PlayerNetworked"/>'s.</summary>
+    public float TauntYaw { get => _player.TauntYaw; set => _player.TauntYaw = value; }
 
     /// <summary>`m_bUseClassAnimations`, false when unsent.</summary>
     public bool CustomModelUsesClassAnimations { get; set; }
@@ -734,7 +737,10 @@ public sealed class ClientEntity
     /// <summary>`m_iOldClassModelParity`, which `CustomModelHasChanged` moves up to <see cref="ClassModelParity"/>.</summary>
     internal int OldClassModelParity { get; set; }
 
-    /// <summary>`m_flPrevTauntYaw`: <see cref="TauntYaw"/> as `OnPreDataChanged` found it (`c_tf_player.cpp:4390`).</summary>
+    /// <summary>
+    /// `m_flPrevTauntYaw`: <see cref="TauntYaw"/> as `OnPreDataChanged` found it (`c_tf_player.cpp:4390`), or as the last
+    /// `SetTauntYaw` of a predicted command did (`tf_player_shared.cpp:13201-13209`). No prediction slot restores it.
+    /// </summary>
     public float PrevTauntYaw { get; internal set; }
 
     /// <summary>`m_bAllowMoveDuringTaunt`, false when unsent.</summary>
@@ -766,6 +772,15 @@ public sealed class ClientEntity
 
     /// <summary>`m_flCurrentTauntMoveSpeed`, a moving taunt's speed; null when unsent.</summary>
     public float? CurrentTauntMoveSpeed { get; set; }
+
+    /// <summary>`m_iKartHealth` and `m_iKartState` (`c_tf_player.cpp:3825-3826`), 0 when unsent.</summary>
+    public int KartHealth { get; set; }
+
+    /// <inheritdoc cref="KartHealth"/>
+    public int KartState { get; set; }
+
+    /// <summary>His Halloween kart and what is on it (B1097), made at the first condition of its two; null before.</summary>
+    public HalloweenKart? Kart { get; internal set; }
 
     /// <summary>`m_flVehicleReverseTime`, when a kart began reversing; null when unsent.</summary>
     public float? VehicleReverseTime { get; set; }
@@ -802,6 +817,15 @@ public sealed class ClientEntity
     /// (`m_flStunEnd`), `flStunAmount` and `iStunFlags`, which `GetAmountStunned` and `GetStunFlags` read.
     /// </summary>
     public (float ExpireTime, int Amount, int Flags) ActiveStun { get; set; }
+
+    /// <summary>`m_Shared.m_iStunAnimState`, `STUN_ANIM_NONE` from `Init` (`tf_player_shared.cpp:927`); the client's own.</summary>
+    internal StunAnimState StunAnim { get; set; }
+
+    /// <summary>`m_Shared.m_flStunFade`: when the stun animation ends its loop.</summary>
+    internal float StunFade { get; set; }
+
+    /// <summary>`m_Shared.m_flStunMid`: when the part of the stun animation playing now is over.</summary>
+    internal float StunMid { get; set; }
 
     /// <summary>`m_flStunLerpTarget`: client state `StunMove` keeps across predictions (`tf_gamemovement.cpp:569-607`).</summary>
     public float StunLerpTarget { get; set; }
@@ -848,6 +872,9 @@ public sealed class ClientEntity
 
     /// <summary>`m_flTauntTurnAccelerationTime`, parsed off the taunt item by `UpdateTauntItem`; 0 until it is.</summary>
     public float TauntTurnAccelerationTime { get; internal set; }
+
+    /// <summary>`m_flTauntMoveAccelerationTime`, parsed with it.</summary>
+    public float TauntMoveAccelerationTime { get; internal set; }
 
     /// <summary>The player's anim state, made with the entity for a player (<see cref="AddPlayerVars"/>); null otherwise.</summary>
     public PlayerAnimState? AnimState { get; private set; }
@@ -1081,6 +1108,9 @@ public sealed class ClientEntity
     /// <summary>A TF player's `m_iDecapitations` (`DT_TFPlayerShared`, `tf_player_shared.cpp:381`), which a kill-grown clip adds.</summary>
     public int Decapitations { get; set; }
 
+    /// <summary>A TF player's `m_nStreaks[ kTFStreak_Kills ]` (`tf_player_shared.cpp:604`).</summary>
+    internal int KillStreak { get; set; }
+
     /// <summary>
     /// A TF player's `m_iRevengeCrits` (`DT_TFPlayerShared`, `tf_player_shared.cpp:382`), not predicted: the Frontier
     /// Justice's shot refuses on it (<c>TfWeaponPrediction</c>).
@@ -1178,6 +1208,18 @@ public sealed class ClientEntity
 
     /// <summary>A `C_LightGlow`'s overlay, set on creation; null for every other class (B988).</summary>
     public ClientLightGlow? LightGlow { get; internal set; }
+
+    /// <summary>A `C_Func_Dust`'s motes, set on creation; null for every other class (B990).</summary>
+    public ClientFuncDust? Dust { get; internal set; }
+
+    /// <summary>A `C_SmokeStack`'s smoke, set on creation; null for every other class (B990).</summary>
+    public ClientSmokeStackEntity? SmokeStack { get; internal set; }
+
+    /// <summary>A `C_FuncSmokeVolume`'s puffs, set on creation; null for every other class (B990).</summary>
+    public ClientSmokeVolume? SmokeVolume { get; internal set; }
+
+    /// <summary>A `C_EnvWind`'s wind, set on creation; null for every other class (B990).</summary>
+    public ClientWind? Wind { get; internal set; }
 
     /// <summary>A `CSniperDot`'s own fields, set on creation; null for every other class (B989).</summary>
     public ClientSniperDot? SniperDot { get; internal set; }
@@ -1311,9 +1353,15 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `ShouldDraw()` (`:1437-1451`): not `kRenderNone`, a model, no `EF_NODRAW`, not the world. The model is the one
-    /// `SetModelPointer` took, not the wire's index.
+    /// `SetModelPointer` took, not the wire's index. A rope's own asks for `ROPE_SIMULATE` and nothing else (`c_rope.cpp:1475-1484`; B1104).
     /// </summary>
-    public bool ShouldDraw => !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel;
+    public bool ShouldDraw => RopeFlags is { } rope ? (rope & SimulatesRope) != 0 : !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel;
+
+    /// <summary>A rope's `m_RopeFlags`; null for anything else.</summary>
+    internal int? RopeFlags { get; set; }
+
+    /// <summary>`ROPE_SIMULATE` (`rope_shared.h`).</summary>
+    private const int SimulatesRope = 1 << 3;
 
     /// <summary>`ShouldDraw()`'s other three terms.</summary>
     private bool DrawsWithAModel => RenderMode != RenderModes.None && (Effects & NoDrawEffect) == 0 && Index != 0;

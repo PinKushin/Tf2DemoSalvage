@@ -380,7 +380,7 @@ public sealed class LevelSystems
         }
 
         // Each channel follows its entity every frame, a brush model from its centre (B724, `SoundOrigins`).
-        _sound.EntityOrigin = SoundOrigins.For(() => Client(), map.Level.BrushModels, levelRead);
+        _sound.EntityOrigin = SoundOrigins.For(() => Client(), () => _sound.Listener, map.Level.BrushModels, levelRead);
 
         _sound.Walls = SoundPresenter.WallsOf(map.Level);
 

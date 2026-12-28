@@ -214,7 +214,7 @@ public sealed partial class ViewerPresenter
         {
             SoundMixerChoice? his = eyes is { } watched && watched == host?.LocalPlayer ? host.Entities?.SoundMixer : null;
             bool simulated = recorded is null && his is not { Setter: SoundMixerSetter.FreezeCam };
-            mixer.Asked = _soundscape.MixerName(simulated ? null : his);
+            mixer.Asked = TypedMixer(host, tick, inHisEyes: his is not null, recorded is null) ?? _soundscape.MixerName(simulated ? null : his);
         }
 
         // The view entity's own sounds play ahead and in both ears (B724) while the ears are its own, which is where TF2
@@ -252,6 +252,53 @@ public sealed partial class ViewerPresenter
         long voiced = Stopwatch.GetTimestamp();
 
         StallReport.Sounds(phases with { Voice = voiced - voiceAt }, voiced - soundAt, _audioLog);
+    }
+
+    /// <summary>
+    /// The demo and tick <see cref="TypedMixer"/> was last asked at, and the watcher's sets it had seen by then. The tick and not the sound side's
+    /// reload count, which this pass has yet to move and a landing already plays under this mix.
+    /// </summary>
+    private (DemoMoments? Client, int Tick, int Sets) _mixerAsked;
+
+    /// <summary>How often each writer had written `snd_soundmixer` when the watcher set it, or null once one has written since.</summary>
+    private (int Client, int Soundscapes)? _mixerTyped;
+
+    /// <summary>
+    /// `snd_soundmixer` as the watcher typed it while this demo plays, until the client next writes it (B1022): a plain ConVar, whose
+    /// writers are the soundscapes, the freeze cam and the local player's creation (<see cref="SoundMixerChoice"/>).
+    /// </summary>
+    /// <param name="host">The client, or null.</param>
+    /// <param name="tick">The tick.</param>
+    /// <param name="inHisEyes">Whether the ears are the recorder's own, whose client's writes count.</param>
+    /// <param name="simulated">Whether the soundscape is simulated here, whose starts count.</param>
+    /// <returns>The mixer's name, or null where the last write was not the watcher's.</returns>
+    /// <remarks>
+    /// A demo opened, or gone back in, is a demo started again in TF2, which makes the local player and so reverts it: a config's line
+    /// never reaches the mix, and a set does not survive a seek back. One ahead passes the writes in between.
+    /// </remarks>
+    private string? TypedMixer(DemoHost? host, int tick, bool inHisEyes, bool simulated)
+    {
+        (int Client, int Soundscapes) writes = (host?.Entities?.SoundMixerWrites ?? 0, _soundscape.Dsp.Started);
+        int sets = _settingsOwner.SoundMixerSets;
+
+        if (!ReferenceEquals(_client, _mixerAsked.Client) || tick < _mixerAsked.Tick)
+        {
+            _mixerTyped = null;
+        }
+        else if (sets != _mixerAsked.Sets)
+        {
+            _mixerTyped = writes;
+        }
+
+        _mixerAsked = (_client, tick, sets);
+
+        if (_mixerTyped is { } typed &&
+            ((inHisEyes && typed.Client != writes.Client) || (simulated && typed.Soundscapes != writes.Soundscapes)))
+        {
+            _mixerTyped = null;
+        }
+
+        return _mixerTyped is null ? null : _settingsOwner.ConVar(SettingsPresenter.SoundMixerCommand);
     }
 
     /// <summary>The last <see cref="FrameSkip"/> the room took.</summary>

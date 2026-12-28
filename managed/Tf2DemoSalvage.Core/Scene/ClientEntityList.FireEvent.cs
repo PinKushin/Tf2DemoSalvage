@@ -402,7 +402,11 @@ public sealed partial class ClientEntityList
         UpdateVisibility(weapon);
         PreDataUpdate(weapon, created: false, curtime);
         _queuedInUpdate = true;
+        WeaponsShown.Add(weapon);
     }
+
+    /// <summary>The weapons <see cref="SetWeaponVisible"/> queued since the host last asked the queued ones for their models.</summary>
+    internal List<ClientEntity> WeaponsShown { get; } = [];
 
     /// <summary>
     /// What `SyncConditions` (`tf_player_shared.cpp:1504-1538`) does to the held weapon as conditions change, in their order:

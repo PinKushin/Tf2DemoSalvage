@@ -1868,6 +1868,36 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// `C_RopeKeyframe::ShouldDraw` (`c_rope.cpp:1475-1484`) asks for `ROPE_SIMULATE` and never for a model, which a rope has none of; what
+    /// it draws with is the material `m_iRopeMaterialModelIndex` names (`:1294-1309`; B1104).
+    /// </summary>
+    [TestCase(8, true)]
+    [TestCase(0, false)]
+    public void PropsInto_ARope_IsDrawnWhenItSimulates(int flags, bool drawn)
+    {
+        using DemoHost host = SyntheticEffects.Played(SyntheticEffects.Demo(
+            [
+                new(40, RopeImpulseFeed.RopeClassName, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["DT_RopeKeyframe.m_vecOrigin"] = PropertyValue.FromVector(10f, 20f, 30f),
+                    ["DT_RopeKeyframe.m_nSegments"] = PropertyValue.FromInt(10),
+                    ["DT_RopeKeyframe.m_RopeFlags"] = PropertyValue.FromInt(flags),
+                    ["DT_RopeKeyframe.m_iRopeMaterialModelIndex"] = PropertyValue.FromInt(4),
+                }),
+            ],
+            [],
+            [],
+            []));
+        List<SceneProp> props = [];
+
+        host.PropsInto(props);
+
+        props.Where(static prop => prop.Pose.Rope is { Segments: 10 }).Select(static prop => prop.ModelPath)
+            .ShouldBe(drawn ? ["cable/cable.vmt"] : []);
+        host.Entities.ShouldNotBeNull().Get(40).ShouldNotBeNull("the control: the client holds it either way");
+    }
+
+    /// <summary>
     /// A blast carries the local player's team as it fires: `TFExplosionCallback` asks `C_TFPlayer::GetLocalTFPlayer()` for
     /// it when the event fires (`tf_fx_explosions.cpp:136-143`), so a team switch between two blasts gives each its own.
     /// The control: a recording whose local player (slot 0, entity 1) was never sent has no team to give. A SourceTV

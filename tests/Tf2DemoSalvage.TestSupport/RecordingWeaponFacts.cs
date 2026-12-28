@@ -148,6 +148,10 @@ internal sealed class RecordingWeaponFacts(string? itemModel, IReadOnlyDictionar
 
     public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) => Holiday;
 
+    public int LoadoutSlot(int item, int playerClass) => 0;
+
+    public string? EyeGlow(int effect, int count, int team) => null;
+
     /// <summary>The same facts, recording afresh: one copy per build, for a test that builds many times.</summary>
     public RecordingWeaponFacts Copy() =>
         new(itemModel, facts)

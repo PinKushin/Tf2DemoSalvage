@@ -36,7 +36,9 @@ public sealed class OwnShotsRig
         TfWeaponData scripts = new(one => game.HudArchives.Read(one));
         scripts.Precache();
 
-        ClientSoundWorld world = new(SoundScriptCatalog.Load(game.Archives.Read).Entries, level.Level, level.ImpactDecals, game.Surfaces)
+        Scripts = SoundScriptCatalog.Load(game.Archives.Read);
+        BrushModels = level.Level.BrushModels ?? [];
+        ClientSoundWorld world = new(Scripts.Entries, level.Level, level.ImpactDecals, game.Surfaces)
         {
             WeaponSound = game.WeaponSound,
             Items = game.Weapons.Items,
@@ -68,6 +70,12 @@ public sealed class OwnShotsRig
     /// <returns>The name.</returns>
     public string NameOf(ClientEntity? weapon) =>
         weapon?.Item?.DefinitionIndex is { } item ? $"{weapon.ClassName} {_game.Weapons.Items?.ItemDefinitionName(item)}" : weapon?.ClassName ?? "none";
+
+    /// <summary>The install's sound scripts.</summary>
+    public SoundScriptCatalog Scripts { get; }
+
+    /// <summary>The map's brush models.</summary>
+    public IReadOnlyList<Content.Bsp.BspModel> BrushModels { get; }
 
     /// <summary>The client's own sounds.</summary>
     public ClientFrameSounds Sounds { get; }

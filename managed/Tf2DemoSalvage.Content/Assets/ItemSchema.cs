@@ -959,6 +959,37 @@ public sealed class ItemSchema
     public AttributeParticleSystem? FindAttributeControlledParticleSystem(string systemName) =>
         _particleOrder.Find(each => string.Equals(each.SystemName, systemName, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// The system `C_TFPlayer::UpdateKillStreakEffects` puts in a player's eyes (c_tf_player.cpp:10523-10573): the effect's own, from
+    /// `tf_killstreakeyes_maxkills` the one 20,000 above it, in his team's color where it has one; null for none.
+    /// </summary>
+    /// <param name="effect">`killstreak_effect`; "do not have eyeglows for tier0", 2001 (:10536).</param>
+    /// <param name="count">The streak.</param>
+    /// <param name="team">His team, 2 RED and 3 BLU.</param>
+    /// <returns>The system, or null.</returns>
+    public string? EyeGlow(int effect, int count, int team)
+    {
+        const int HighGlow = 20000, NoGlow = 2001, MaxKills = 10, TeamRed = 2, TeamBlue = 3;
+        const string Red = "_teamcolor_red", Blue = "_teamcolor_blue";
+
+        if (effect is <= 0 or > HighGlow or NoGlow)
+        {
+            return null;
+        }
+
+        string? system = AttributeControlledParticleSystem(count >= MaxKills ? effect + HighGlow : effect)?.SystemName;
+
+        // `V_stristr` finds it whatever its case, and `V_StrSubst` replaces it so too (`strtools.h:794`, `bCaseSensitive=false`).
+        return (team, system) switch
+        {
+            (TeamBlue, not null) when system.Contains(Red, StringComparison.OrdinalIgnoreCase) =>
+                FindAttributeControlledParticleSystem(system.Replace(Red, Blue, StringComparison.OrdinalIgnoreCase))?.SystemName,
+            (TeamRed, not null) when system.Contains(Blue, StringComparison.OrdinalIgnoreCase) =>
+                FindAttributeControlledParticleSystem(system.Replace(Blue, Red, StringComparison.OrdinalIgnoreCase))?.SystemName,
+            _ => system,
+        };
+    }
+
     /// <summary>`GetParticleSuffix()`: `particle_suffix` (econ_item_schema.cpp:3268), or null.</summary>
     /// <param name="definitionIndex">The item.</param>
     /// <returns>The suffix, or null.</returns>

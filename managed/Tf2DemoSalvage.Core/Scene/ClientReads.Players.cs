@@ -168,8 +168,8 @@ internal static partial class ClientReads
             // **What the engine itself uses to decide whether a view is first person** (B225), in `DT_BasePlayer` proper.
             ObserverMode: player.ObserverMode(),
 
-            // Whose eyes an in-eye observer is in (B417).
-            ObserverTarget: player.ObserverTarget(),
+            // Whose eyes an in-eye observer is in (B417), nobody's once the slot has changed hands.
+            ObserverTarget: entities.Resolve(player.ObserverTargetHandle()),
 
             // **EF_NODRAW, which is how the engine hides a corpse** (`tf_player.cpp:15637`), ANDed with the life state:
             // `StateThinkDYING` re-shows the body only once `m_hRagdoll` exists (`tf_player.cpp:13934`).

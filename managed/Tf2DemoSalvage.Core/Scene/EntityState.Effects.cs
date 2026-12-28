@@ -166,6 +166,10 @@ public sealed partial class EntityState
     /// <returns>The index, or null for anything that is not a rope.</returns>
     public int? RopeMaterialIndex() => Integer($"{RopeTable}.m_iRopeMaterialModelIndex");
 
+    /// <summary>A rope's `m_RopeFlags`, 0 when it states none; null for anything else.</summary>
+    /// <returns>The flags.</returns>
+    public int? RopeFlags() => Integer($"{RopeTable}.m_nSegments") is null ? null : Integer($"{RopeTable}.m_RopeFlags") ?? 0;
+
     /// <summary>An ACTIVE <c>point_camera</c>'s view, or null for an inactive one or anything that is not one (B511).</summary>
     /// <returns>What <c>DrawOneMonitor</c> reads off <c>C_PointCamera</c> (`viewrender.cpp:3168-3238`).</returns>
     /// <remarks>

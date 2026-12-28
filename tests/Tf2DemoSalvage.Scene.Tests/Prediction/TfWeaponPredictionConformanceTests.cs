@@ -731,6 +731,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 10.2f };
         weapon.WeaponLocal = weapon.WeaponLocal with { CurrentAttackIsCrit = crit };
         weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 10.5f, TimeWeaponIdle = 11.5f };
+        player.NextMeleeCrit = MeleeCrit;
         if (enemy)
         {
             Enemy(list, player, new System.Numerics.Vector3(40f, 0f, 0f), yaw: 180f);
@@ -739,6 +740,9 @@ public sealed partial class TfWeaponPredictionConformanceTests
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10.3f, 0), firstTime: true);
 
         (weapon.WeaponUnpredicted.SmackTime, list.OwnSmacks.Count).ShouldBe((-1f, smacks));
+
+        // `SetNextMeleeCrit( MELEE_NOCRIT )` after it (`tf_weaponbase_melee.cpp:379-386`), refused or not.
+        player.NextMeleeCrit.ShouldBe(0);
     }
 
     /// <summary>

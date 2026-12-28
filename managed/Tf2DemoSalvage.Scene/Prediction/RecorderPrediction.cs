@@ -351,6 +351,11 @@ public sealed class RecorderPrediction
                 EyeHeight = player.ViewOffsetZ,
                 LandingPunchRoll = movement.LandingPunchRoll,
                 Conditions = player.Conditions,
+                TauntYaw = movement.TauntYaw,
+                VehicleLeanAccel = movement.VehicleLeanAccel,
+                TauntMoveSpeed = player.CurrentTauntMoveSpeed,
+                KartSounds = movement.KartSounds,
+                KartImpact = movement.KartImpact,
             };
             player.TickBase = ran.TickBaseAfter;
             own.StunLerpTarget = player.StunLerpTarget;

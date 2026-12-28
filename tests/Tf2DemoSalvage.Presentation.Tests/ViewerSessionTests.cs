@@ -4471,6 +4471,27 @@ public sealed class ViewerSessionTests
             sink.Room.Landing.ShouldBeFalse("once");
         }
 
+        // The watcher's own set is a write like theirs (B1022): it holds, whoever's the ears are, until the client writes again, and a
+        // seek back is a demo started again, whose local player reverts it. The same value typed again is another write.
+        // The frame after a landing writes its tick to the window; none is drawn here, so the test writes it.
+        rig.Transport.CurrentTick = 80;
+        Asked().ShouldBe("Default_Mix", "the control: nothing typed");
+
+        foreach ((int typedAt, int landsAt, string expected) in new[]
+        {
+            (80, 20, "Default_Mix"), (20, 30, "No_Voice"), (30, 55, "FreezeCam_Only"), (55, 58, "No_Voice"), (58, 80, "Default_Mix"),
+        })
+        {
+            rig.Settings.SetConVar("SND_soundmixer", "No_Voice");
+            Asked().ShouldBe("No_Voice", $"typed at {typedAt}");
+            Asked().ShouldBe("No_Voice", "and it stands");
+            Asked(eyes: null).ShouldBe("No_Voice", "a free camera hears it too");
+            rig.Transport.Scrub(landsAt);
+            rig.Session.Presenter.FinishSkip();
+            rig.Transport.CurrentTick = landsAt;
+            Asked().ShouldBe(expected, $"typed at {typedAt}, landed on {landsAt}");
+        }
+
         // A soundscape simulated here sets the mix in his eyes only where the demo carries none of his.
         rig.Session.Presenter.Soundscapes.Catalog = SoundscapeCatalog.Load(path => path switch
         {

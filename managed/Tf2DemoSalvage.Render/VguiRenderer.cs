@@ -44,19 +44,13 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
         Texture2D DetailTexture : register(t1);
 
-        // c5-c9 of vertexlit_and_unlit_generic_ps2x.fxc (:146-171), then which effects the material switched on.
         cbuffer Shading : register(b0)
         {
-            float4 GlowParams;     // GLOW_UV_OFFSET, OUTER_GLOW_MIN_DVALUE, OUTER_GLOW_MAX_DVALUE
-            float4 GlowColour;     // OUTER_GLOW_COLOR
-            float4 MaskRange;      // SOFT_MASK_MAX, SOFT_MASK_MIN
-            float4 OutlineColour;  // g_OutlineColor
-            float4 OutlineParams;  // g_OutlineParams
-            float4 Switches;       // DISTANCEALPHA, SOFT_MASK, OUTLINE, OUTER_GLOW
+        """ + DistanceAlphaShader.Fields + """
             float4 DetailSwitches; // DETAILTEXTURE, DISTANCEALPHAFROMDETAIL, DETAIL_BLEND_MODE, g_DetailBlendFactor
             float4 DetailScale;    // xy $detailscale, which scales the detail's coordinates (vertexlitgeneric_dx9_helper.cpp:983-986); z UnlitTwoTexture
         };
-        """ + DetailCombineShader.Source + """
+        """ + DetailCombineShader.Source + DistanceAlphaShader.Source + """
         float4 PsMain(VsOut input) : SV_TARGET
         {
             float4 baseColor = Base.Sample(Sampler, input.uv);
@@ -93,33 +87,16 @@ internal sealed unsafe class VguiRenderer : IDisposable
             // `#if DISTANCEALPHA` (:281-329).
             if (Switches.x > 0.5)
             {
-                if (Switches.z > 0.5)
-                {
-                    float4 oFactors = smoothstep(OutlineParams.xyzw, OutlineParams.wzyx, distAlphaMask);
-                    baseColor = lerp(baseColor, OutlineColour, oFactors.x * oFactors.y);
-                }
-
-                float mskUsed;
-
-                if (Switches.y > 0.5)
-                {
-                    mskUsed = smoothstep(MaskRange.y, MaskRange.x, distAlphaMask);
-                    baseColor.a *= mskUsed;
-                }
-                else
-                {
-                    mskUsed = distAlphaMask >= 0.5;
-                    baseColor.a = DetailSwitches.x > 0.5 ? baseColor.a * mskUsed : mskUsed;
-                }
+                float glowAlpha = 0.0;
 
                 if (Switches.w > 0.5)
                 {
-                    float4 glowTexel = DetailSwitches.y > 0.5
-                        ? DetailTexture.Sample(DetailSampler, detailUv + GlowParams.xy)
-                        : Base.Sample(Sampler, input.uv + GlowParams.xy);
-                    float4 glowc = GlowColour * smoothstep(GlowParams.z, GlowParams.w, glowTexel.a);
-                    baseColor = lerp(glowc, baseColor, mskUsed);
+                    glowAlpha = DetailSwitches.y > 0.5
+                        ? DetailTexture.Sample(DetailSampler, detailUv + GlowParams.xy).a
+                        : Base.Sample(Sampler, input.uv + GlowParams.xy).a;
                 }
+
+                baseColor = DistanceAlpha(baseColor, distAlphaMask, glowAlpha, DetailSwitches.x > 0.5);
             }
 
             float4 result = baseColor * input.col;
@@ -276,9 +253,7 @@ internal sealed unsafe class VguiRenderer : IDisposable
 
         if (shading?.DistanceAlpha is { } shape)
         {
-            shape.Constants(viewportWidth, viewportHeight).CopyTo(data, 0);
-
-            (data[20], data[21], data[22], data[23]) = (1f, shape.SoftMask ? 1f : 0f, shape.Outline ? 1f : 0f, shape.Glow ? 1f : 0f);
+            DistanceAlphaShader.Write(shape, viewportWidth, viewportHeight, data);
             data[25] = shape.FromDetail ? 1f : 0f;
         }
 

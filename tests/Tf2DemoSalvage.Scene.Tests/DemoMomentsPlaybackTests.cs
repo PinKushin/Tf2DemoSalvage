@@ -40,6 +40,22 @@ public sealed class DemoMomentsPlaybackTests
 
     private const int SecondCorpseTick = 105;
 
+    /// <summary>A driver's bumper car is among a frame's props, on his bones (B1097); the control is a tick before he has one.</summary>
+    [TestCase(105d, 0)]
+    [TestCase(140d, 1)]
+    public void PropsInto_AHalloweenDriver_HasHisCar(double tick, int cars)
+    {
+        DemoMoments moments = OpenedDemo.Moments(SyntheticPlayer.DemoOfAMedievalRecorder(
+            static at => [("m_nPlayerCondEx2", at >= 110 ? 1 << (PlayerConditions.HalloweenKart - 64) : 0)], Enumerable.Range(100, 81)));
+        using DemoPlayback playback = moments.Playback;
+        List<SceneProp> props = [];
+
+        moments.Run(tick, playing: true);
+        moments.PropsInto(props);
+
+        props.Count(static prop => prop.ModelPath == HalloweenKart.Model && prop is { AttachedTo: 1, BoneMerged: true }).ShouldBe(cars);
+    }
+
     /// <summary>
     /// A viewmodel is handed the barrel and the chamber of the weapon it names (B965). The control: the same viewmodel
     /// before the weapon has either.

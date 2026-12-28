@@ -497,6 +497,37 @@ public sealed class AttachmentQueryTests
     }
 
     /// <summary>
+    /// **What a pass simulated and culled can be set up when asked** (B1014), and what is set up already is left as it was: a
+    /// hat keeps its last draw's bone in TF2 (bone_accessor.h:102-108). The control: before, the identity.
+    /// </summary>
+    [Test]
+    public void SetUpUnposed_AnEntityEveryViewCulled_HasItsHeadBone()
+    {
+        PropModels.SkinnedModel skeleton = SyntheticSkinnedModel.WithBones("root", "bip_head");
+        PropModels.SkinnedModel placed = skeleton with
+        {
+            Bones = [skeleton.Bones[0], skeleton.Bones[1] with { Position = (0f, 0f, 2f) }],
+        };
+        EntityModelSet models = new();
+        SceneProp[] props = [Subject()];
+        models.Add(props, _ => Model() with { Skinned = placed });
+        models.Instances(props, [], seconds: 0d, frustum: ViewFrustum.Nothing);
+        models.HeadBone(Entity).ShouldNotBeNull().At.ShouldBe(Vector3.Zero, "the control: simulated, never set up");
+
+        models.SetUpUnposed(Entity);
+
+        models.HeadBone(Entity).ShouldNotBeNull().At.Z.ShouldBe(302f, 1e-3f);
+
+        // Moved, and out of every view again: its bones are the last set up, and asking leaves them so.
+        SceneProp[] moved = [Subject() with { Pose = Subject().Pose with { Z = 500f } }];
+        models.Instances(moved, [], seconds: 0.015d, frustum: ViewFrustum.Nothing);
+        models.SetUpUnposed(Entity);
+        models.HeadBone(Entity).ShouldNotBeNull().At.Z.ShouldBe(302f, 1e-3f, "posed already");
+        models.Instances(moved, [], seconds: 0.03d);
+        models.HeadBone(Entity).ShouldNotBeNull().At.Z.ShouldBe(502f, 1e-3f, "the control: a view that draws it sets them up");
+    }
+
+    /// <summary>
     /// **Held and not drawn this frame: the bone as last set up, however old** (B69 review 2) — <c>GetBone</c> reads the cache
     /// with no age test and asks no draw (bone_accessor.h:102-108; the mask is dropped only by the next setup,
     /// c_baseanimating.cpp:2874-2883). The control: drawn, the same bone.

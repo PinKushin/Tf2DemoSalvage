@@ -951,11 +951,11 @@ public static class MapWorldBuilder
     /// <code>
     ///   TOOLSINVISIBLEDISPLACEMENT  518 faces, 518 visible, flags Translucent
     ///   TOOLSSKYBOX                 361 faces,   0 visible, flags Sky, NoLight
-    ///   TOOLSTRIGGER                318 faces,   0 visible, flags Trigger, NoLight
+    ///   TOOLSTRIGGER                318 faces, all of brush models, flags Trigger, NoLight
     ///   TOOLSBLACK                   80 faces,  80 visible, flags None
     /// </code>
     ///
-    /// Sky and trigger carry flags, so the visibility check already excludes them and this was
+    /// Sky carries a flag the visibility check excludes, and a trigger is no part of the world (B1099), so this was
     /// never needed for either. <c>toolsblack</c> carries NO flags because it is an ordinary drawn
     /// surface — mappers use it for the void behind a window, under a grate, inside a vent, and
     /// the engine draws it as black. Skipping it left 4.8 million square units of the map unpainted,

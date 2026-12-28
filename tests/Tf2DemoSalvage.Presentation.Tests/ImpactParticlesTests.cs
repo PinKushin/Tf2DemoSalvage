@@ -450,7 +450,6 @@ public sealed class ImpactParticlesTests
             new Vector3(fx, fy, fz),
             new Vector3(rx, ry, rz),
             new Vector3(ux, uy, uz),
-            static _ => 1f,
             corners);
 
         List<DetailSpriteVertex> quads = [.. corners.Values.SelectMany(static list => list)];

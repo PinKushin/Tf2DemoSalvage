@@ -907,8 +907,9 @@ public sealed class TfWeaponPrediction(TfWeaponData scripts, AttributeHooks? hoo
                 (bool known, bool? hit, ClientEntity? enemy) = heads || breaks || _robotArm ? SwingMeets() : (true, null, null);
                 if ((breaks && hit is not false) || !known || (heads && enemy is not null))
                 {
-                    // The smack is over all the same: left standing, its time would refuse every command after this one.
+                    // The smack is over all the same, and the crit owed to it: left standing, its time would refuse every command after this one.
                     _weapon.WeaponUnpredicted = _weapon.WeaponUnpredicted with { SmackTime = -1f };
+                    _player.NextMeleeCrit = MeleeNoCrit;
                     Refuse();
                     return;
                 }

@@ -286,7 +286,7 @@ public sealed class EffectEntities
 
         RopeView ropeView = new(view.Origin, forward, Math.Max(1, _frame.ViewportWidth));
 
-        _ropes.Think(_frame.Drawn, ropeView, _ropeEnd, _ropeLight, _ropeCollide, elapsed);
+        _ropes.Think(_frame.Drawn, ropeView, _ropeEnd, _ropeLight, _ropeCollide, elapsed, _frame.Host?.Entities?.Windspeed() ?? Vector3.Zero);
         _sniperDots.Place(_frame.Host, _sniperLines, _frame.OwnEyes);
         Lap("think");
 
@@ -755,24 +755,27 @@ public sealed class EffectEntities
     internal RopeEndPoint? RopeEnd(int handle, int attachment, bool playerWeapon)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (Dereference(handle, out ClientEntity? named) is not { } prop || named is null)
+        SceneProp? prop = Dereference(handle, out ClientEntity? named);
+
+        if (named is null)
         {
             return null;
         }
 
-        ScenePose placed = AbsolutePose(prop);
+        // Drawn or not, a player or not: an end's handle is followed all the same, and a rope's last keyframe is never drawn (`:1475-1484`; B1104).
+        ScenePose placed = prop is null ? Held(named) : AbsolutePose(prop);
         Vector3 forward = AngleForward(placed.Pitch, placed.Yaw);
         bool player = named.IsPlayer;
 
         if (playerWeapon && player)
         {
-            return _drawnByEntity.Values.FirstOrDefault(weapon => weapon.OwnedBy == prop.EntityIndex && weapon.WeaponState == 2)
+            return _drawnByEntity.Values.FirstOrDefault(weapon => weapon.OwnedBy == named.Index && weapon.WeaponState == 2)
                     is { } weapon && _models.AttachmentPosition(weapon.EntityIndex, "buff_attach") is { } buff
                 ? new RopeEndPoint(new Vector3(buff.X, buff.Y, buff.Z), forward)
                 : null;
         }
 
-        if (attachment > 0 && _models.AttachmentPosition(prop.EntityIndex, attachment) is { } at)
+        if (attachment > 0 && _models.AttachmentPosition(named.Index, attachment) is { } at)
         {
             return new RopeEndPoint(new Vector3(at.X, at.Y, at.Z), forward);
         }
@@ -939,6 +942,15 @@ public sealed class EffectEntities
     {
         named = _frame.Host?.Named(handle);
         return named is not null && _drawnByEntity.TryGetValue(named.Index, out SceneProp? prop) ? prop : null;
+    }
+
+    /// <summary>Where an entity stands that is not drawn: its `GetAbsOrigin()` and `GetAbsAngles()`.</summary>
+    private static ScenePose Held(ClientEntity named)
+    {
+        (float x, float y, float z) = named.AbsOrigin;
+        (float pitch, float yaw, float roll) = named.AbsAngles;
+
+        return new ScenePose { X = x, Y = y, Z = z, Pitch = pitch, Yaw = yaw, Roll = roll };
     }
 
     /// <summary>A drawn prop's place in the world, through its move parents — <c>GetAbsOrigin()</c>.</summary>

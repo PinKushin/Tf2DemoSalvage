@@ -95,7 +95,7 @@ public sealed class SniperDotsConformanceTests
         Drawn(Host(Red, wall: contents), AtHisEyes, own: null)[0].Corners[0].X.ShouldBe(lands, 0.1f);
 
     /// <summary>A world of one brush, everything from x 200 on.</summary>
-    private static BspLeafTree Wall(int contents)
+    internal static BspLeafTree Wall(int contents)
     {
         byte[] plane = new byte[20], node = new byte[32], leaves = new byte[64], leafBrushes = new byte[2], brushes = new byte[12], brushSides = new byte[8];
 

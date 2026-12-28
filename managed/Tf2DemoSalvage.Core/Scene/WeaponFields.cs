@@ -323,9 +323,9 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 }
 
 /// <summary>
-/// The player's predicted fields in his send table that the weapons read: `C_BaseCombatCharacter`'s
-/// (`c_basecombatcharacter.cpp`, `BEGIN_PREDICTION_DATA`), sent to him alone (`DT_BCCLocalPlayerExclusive`), and
-/// `m_Shared.m_bJumping`.
+/// The player's predicted fields in his send table that the weapons and the anim state read: `C_BaseCombatCharacter`'s
+/// (`c_basecombatcharacter.cpp`, `BEGIN_PREDICTION_DATA`), sent to him alone (`DT_BCCLocalPlayerExclusive`),
+/// `m_Shared.m_bJumping` and `m_flTauntYaw`.
 /// </summary>
 /// <param name="NextAttack">`m_flNextAttack`.</param>
 /// <param name="Ammo">`m_iAmmo`.</param>
@@ -349,9 +349,10 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// `m_flFOVTime`, which only the view's lerp reads, and that reads the packet's (B947).
 /// </param>
 /// <param name="StunIndex">`m_Shared.m_iStunIndex`, predicted and sent (`tf_player_shared.cpp:480`): -1 for no active stun.</param>
+/// <param name="TauntYaw">`m_flTauntYaw`, predicted and sent to everyone (`c_tf_player.cpp:3797`, `:3852`).</param>
 public record struct PlayerSent(
     float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default,
-    PlayerConditions Conditions = default, int Fov = 0, int StunIndex = -1)
+    PlayerConditions Conditions = default, int Fov = 0, int StunIndex = -1, float TauntYaw = 0f)
 {
     /// <summary>
     /// `CPredictionCopy`'s compare of them (`predictioncopy.cpp:900-934`): the punch and its velocity within 0.125 a component

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -11,11 +12,10 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </summary>
 /// <remarks>
 /// **Ported so far**: `CTFPlayerAnimState::Update` (`tf_playeranimstate.cpp:325-501`) with `ComputeSequences`, the weapon's
-/// player pose parameters, the feet, aim and movement pose parameters, the taunt's and the kart's forced aim yaw, the taunt's
-/// `move_x`/`move_y`, and `ShouldUpdateAnimState`.
-/// **Not yet**: the kart's own pose parameters and render angles (`:437-486`), the
-/// match-summary stage's forced yaw (`:487-491`), and the "robot2" sequence key that makes the legs eight-way
-/// (`multiplayer_animstate.cpp:1537-1551`).
+/// player pose parameters, the feet, aim and movement pose parameters, the taunt's and the kart's forced aim yaw,
+/// `move_x`/`move_y` and render angles, the stun animation, and `ShouldUpdateAnimState`.
+/// **Not yet**: the match-summary stage's forced yaw (`:487-491`), the pass-time and ConTracker animations (B1079), and the
+/// "robot2" sequence key that makes the legs eight-way (`multiplayer_animstate.cpp:1537-1551`).
 /// </remarks>
 public sealed class PlayerAnimState
 {
@@ -61,8 +61,23 @@ public sealed class PlayerAnimState
     /// </summary>
     internal void ForceAimYaw() => _forceAimYaw = true;
 
+    /// <summary>`m_flTauntMoveX`, which like the four below only `InitTF` sets (`tf_playeranimstate.cpp:96-107`): no clear, no new model.</summary>
+    private float _tauntMoveX;
+
     /// <summary>`m_flTauntMoveY`.</summary>
     private float _tauntMoveY;
+
+    /// <summary>`m_flVehicleLeanVel`.</summary>
+    private float _vehicleLeanVelocity;
+
+    /// <summary>`m_flVehicleLeanPos`, which <see cref="VehicleLeanAccel"/> alone moves.</summary>
+    public float VehicleLean { get; private set; }
+
+    /// <summary>`m_vecSmoothedUp`.</summary>
+    private Vector3 _smoothedUp = Vector3.UnitZ;
+
+    /// <summary>`IN_FORWARD` and `IN_BACK` (`in_buttons.h:17-18`).</summary>
+    private const int InForward = 1 << 3, InBack = 1 << 4;
 
     /// <summary>`m_PoseParameterData`'s indices, looked up once (`SetupPoseParameters`, `multiplayer_animstate.cpp:1400-1442`).</summary>
     private (int MoveX, int MoveY, int AimPitch, int AimYaw)? _indices;
@@ -274,8 +289,7 @@ public sealed class PlayerAnimState
             ComputePoseParamMoveYaw(player, model, velocity, frameTime, moveX, moveY);
         }
 
-        // `:425-491`. Not ported: the kart's move_y, lean and ground-traced render angles (`:440-468`, `:904-934`), and the
-        // match-summary stage's forced yaw.
+        // `:425-491`. Not ported: the match-summary stage's forced yaw.
         if (taunting)
         {
             _forceAimYaw = true;
@@ -286,6 +300,12 @@ public sealed class PlayerAnimState
         else if (inKart)
         {
             _forceAimYaw = true;
+
+            // `Vehicle_ComputePoseParam_MoveYaw` (`:904-924`) reads `m_flCurrentTauntTurnSpeed`, which only the driver's own
+            // `CreateMove` writes (`tf_player_shared.cpp:13475-13519`) and nothing networks: 0 for everyone in a demo (B899).
+            SetPoseParameter(player, model, moveY, 0f);
+            SetPoseParameter(player, model, moveX, VehicleLean);
+            TiltToGround(player, frameTime, frame?.KartGround ?? Vector3.UnitZ);
         }
 
         if (!immobilized || taunting || inKart)
@@ -300,7 +320,7 @@ public sealed class PlayerAnimState
     /// `CalcMainActivity` is `PlayerActivityState.For` with the feed's `HandleJumping`, `HandleSwimming` and
     /// `HandleMoving`'s cancel, stepped here once a frame as the engine steps it. Its `RestartMainSequence` calls
     /// (`:787-795`) set the cycle at once (<see cref="ClientEntityList.ApplyMainRestarts"/>).
-    /// **Not ported:** the stun, passtime and CYOA checks before the base (`tf_playeranimstate.cpp:722`),
+    /// **Not ported:** the passtime and CYOA checks before the base (`tf_playeranimstate.cpp:725-726`, B1079),
     /// `m_nSpecificMainSequence`, and `ResetGroundSpeed` (`:1206`), whose interpolators are not ported.
     /// **Above Valve (D233):** the engine's `RandomInt` is keyed on (entity, activity, tick) so a seek shows what playing
     /// through showed; it decides which variant comes up, never how often.
@@ -311,6 +331,8 @@ public sealed class PlayerAnimState
         PlayerBody body = frame.Body;
         int index = player.Index;
         int restarts = gestures.MainRestarts(index);
+
+        CheckStunAnimation(player, model, frame);
 
         // `GetOuterXYSpeed()` and `GetOuterAbsVelocity().z`, both `EstimateAbsVelocity` on the client.
         float speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y));
@@ -372,10 +394,75 @@ public sealed class PlayerAnimState
             GestureSlot.Jump,
             PlayerGestureFeed.LandActivity,
             autoKill: true,
-            name => frame.Translate is { } land && frame.Body.Context.Holder is { } lander
-                ? land(lander, name, model.DeclaresActivity)
-                : name,
+            Translator(model, frame),
             name => SelectGesture(player, name, frame.Tick));
+
+    /// <summary>`TranslateActivity` for a gesture this frame starts.</summary>
+    private static Func<string, string> Translator(ModelFacts model, AnimStateFrame frame) =>
+        name => frame.Translate is { } translate && frame.Body.Context.Holder is { } holder
+            ? translate(holder, name, model.DeclaresActivity)
+            : name;
+
+    /// <summary>
+    /// `CTFPlayerAnimState::CheckStunAnimation` (`tf_playeranimstate.cpp:662-717`): begin, loop and end of a stun that takes
+    /// the controls. The client runs it for every player and drops the server's events (`c_tf_player.cpp:466-483`).
+    /// </summary>
+    private void CheckStunAnimation(ClientEntity player, ModelFacts model, AnimStateFrame frame)
+    {
+        if (player.Conditions.Has(PlayerConditions.HalloweenKart))
+        {
+            return;
+        }
+
+        float now = frame.CurTime;
+        bool stunned = ClientEntityList.IsControlStunned(player, player.Conditions);
+
+        // `GetStunExpireTime()`: 0 with no active stun (`tf_player_shared.h:571`).
+        float expires = player.StunIndex >= 0 ? player.ActiveStun.ExpireTime : 0f;
+
+        switch (player.StunAnim)
+        {
+            // "Clean up if the condition went away before we finished."
+            case StunAnimState.Loop when !stunned:
+                PlayStun(player, model, frame, PlayerAnimEvent.StunEnd);
+                player.StunAnim = StunAnimState.None;
+                break;
+
+            case StunAnimState.None when stunned && now < expires:
+                player.StunMid = now + DurationOf(player, model, "ACT_MP_STUN_BEGIN", frame.Tick);
+                PlayStun(player, model, frame, PlayerAnimEvent.StunBegin);
+                player.StunAnim = StunAnimState.Loop;
+                break;
+
+            // "Gameplay is telling us to fade out." `SetStunExpireTime` mirrors the networked amount and flags with the end
+            // (`tf_player_shared.cpp:7424-7466`).
+            case StunAnimState.Loop when now > player.StunFade:
+                player.ActiveStun = (
+                    now + DurationOf(player, model, "ACT_MP_STUN_END", frame.Tick), player.MovementStunAmount ?? 0, player.StunFlags);
+                PlayStun(player, model, frame, PlayerAnimEvent.StunEnd);
+                player.StunAnim = StunAnimState.End;
+                break;
+
+            case StunAnimState.Loop when now > player.StunMid:
+                player.StunMid = now + DurationOf(player, model, "ACT_MP_STUN_MIDDLE", frame.Tick);
+                PlayStun(player, model, frame, PlayerAnimEvent.StunMiddle);
+                break;
+
+            case StunAnimState.End when now > expires:
+                player.StunAnim = StunAnimState.None;
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    private void PlayStun(ClientEntity player, ModelFacts model, AnimStateFrame frame, PlayerAnimEvent stun) =>
+        DoAnimationEvent(player, stun, frame.Body.Context, Translator(model, frame), frame.Tick);
+
+    /// <summary>`SequenceDuration( SelectWeightedSequence( activity ) )`, untranslated as the stun asks it; 0.1 for none (`c_baseanimating.cpp:5588-5610`).</summary>
+    private static float DurationOf(ClientEntity player, ModelFacts model, string activity, long tick) =>
+        model.SequenceDuration?.Invoke(SelectGesture(player, activity, tick), player.PoseParameters) ?? 0.1f;
 
     /// <summary>`GetSequenceActivity`'s name, empty for `ACT_INVALID`.</summary>
     private static string SequenceActivity(ModelFacts model, int sequence) => model.SequenceActivity?.Invoke(sequence) ?? string.Empty;
@@ -494,46 +581,114 @@ public sealed class PlayerAnimState
         _forceAimYaw = false;
     }
 
-    /// <summary>`C_BaseAnimating::SetPoseParameter( hdr, index, value )` (`c_baseanimating.cpp:5849-5865`).</summary>
     /// <summary>
     /// `Taunt_ComputePoseParam_MoveX` and `MoveY` (`tf_playeranimstate.cpp:821-901`), inside a taunt. `CanMoveDuringTaunt`
     /// (`tf_player_shared.cpp:13097-13125`) is a kart or `m_bAllowMoveDuringTaunt`; its competitive-mode refusals read the
-    /// game rules, which the host does not hold. `move_x` steps on `m_nButtons`' forward and back, which the client fills only
-    /// by predicting and a demo plays without prediction, so `m_flTauntMoveX` never leaves 0.
+    /// game rules, which the host does not hold. `move_x` steps on `m_nButtons`' forward and back, which only prediction
+    /// fills: the recorder's (D205), and 0 for everyone else.
     /// </summary>
     private void TauntComputePoseParamMove(ClientEntity player, ModelFacts model, float frameTime, int moveX, int moveY, bool inKart)
     {
         if (inKart || player.AllowMoveDuringTaunt)
         {
-            float diff = player.TauntYaw - player.PrevTauntYaw;
-            float step = player.TauntTurnAccelerationTime > 0f ? Sign(diff) * (frameTime / player.TauntTurnAccelerationTime) : 1f;
-
-            if (diff != 0f)
-            {
-                _tauntMoveY = Math.Clamp(_tauntMoveY + step, -1f, 1f);
-            }
-            else if (_tauntMoveY < 0f)
-            {
-                _tauntMoveY = Math.Clamp(_tauntMoveY + MathF.Abs(step), -1f, 0f);
-            }
-            else if (_tauntMoveY > 0f)
-            {
-                _tauntMoveY = Math.Clamp(_tauntMoveY - MathF.Abs(step), 0f, 1f);
-            }
+            int buttons = player.PlayerLocal.Buttons;
+            int walk = ((buttons & InForward) != 0 ? 1 : 0) - ((buttons & InBack) != 0 ? 1 : 0);
+            _tauntMoveX = TauntMove(_tauntMoveX, walk, frameTime, player.TauntMoveAccelerationTime);
+            _tauntMoveY = TauntMove(_tauntMoveY, player.TauntYaw - player.PrevTauntYaw, frameTime, player.TauntTurnAccelerationTime);
         }
         else
         {
+            _tauntMoveX = 0f;
             _tauntMoveY = 0f;
         }
 
-        SetPoseParameter(player, model, moveX, 0f);
-        float magnitude = MathF.Abs(_tauntMoveY);
-        SetPoseParameter(player, model, moveY, Sign(_tauntMoveY) * magnitude * magnitude * (3f - (2f * magnitude)));
+        SetPoseParameter(player, model, moveX, SignedSpline(_tauntMoveX));
+        SetPoseParameter(player, model, moveY, SignedSpline(_tauntMoveY));
     }
+
+    /// <summary>
+    /// One frame of either integrator (`:830-852`, `:872-893`): toward the direction's sign over the acceleration time, back to
+    /// 0 with no direction. With no acceleration time the step is +1 whatever the direction, as the engine has it.
+    /// </summary>
+    private static float TauntMove(float held, float direction, float frameTime, float accelerationTime)
+    {
+        float step = accelerationTime > 0f ? Sign(direction) * (frameTime / accelerationTime) : 1f;
+        if (direction != 0f)
+        {
+            return Math.Clamp(held + step, -1f, 1f);
+        }
+
+        return held < 0f
+            ? Math.Clamp(held + MathF.Abs(step), -1f, 0f)
+            : Math.Clamp(held - MathF.Abs(step), 0f, 1f);
+    }
+
+    /// <summary>`Sign( x ) * SimpleSpline( fabs( x ) )`.</summary>
+    private static float SignedSpline(float x)
+    {
+        float magnitude = MathF.Abs(x);
+        return Sign(x) * magnitude * magnitude * (3f - (2f * magnitude));
+    }
+
+    /// <summary>
+    /// `Vehicle_LeanAccel` (`tf_playeranimstate.cpp:933-944`), which `CTFGameMovement::VehicleMove` calls as it runs a command
+    /// (`tf_gamemovement.cpp:865-867`): on a demo's client, the recorder's predicted ones alone. No slot restores it, so a
+    /// command run again leans him again.
+    /// </summary>
+    /// <param name="acceleration">`flInAccel`.</param>
+    /// <param name="frameTime">`gpGlobals->frametime` as the command runs.</param>
+    internal void VehicleLeanAccel(float acceleration, float frameTime)
+    {
+        float leanAcceleration = (0.1f * (acceleration - VehicleLean)) - (1.5f * _vehicleLeanVelocity);
+        _vehicleLeanVelocity += leanAcceleration * frameTime;
+
+        float lean = VehicleLean + (_vehicleLeanVelocity * frameTime);
+        VehicleLean = Math.Clamp(lean - (lean * 0.1f), -1f, 1f);
+    }
+
+    /// <summary>
+    /// A kart's render angles (`tf_playeranimstate.cpp:447-470`): the smoothed up steps toward the ground's normal, and the
+    /// body stands on it facing `m_flTauntYaw`. The aim writes the yaw over next.
+    /// </summary>
+    private void TiltToGround(ClientEntity player, float frameTime, Vector3 normal)
+    {
+        float step = 0.2f * frameTime;
+        _smoothedUp = new Vector3(
+            MinigunBarrel.Approach(normal.X, _smoothedUp.X, step),
+            MinigunBarrel.Approach(normal.Y, _smoothedUp.Y, step),
+            MinigunBarrel.Approach(normal.Z, _smoothedUp.Z, step));
+
+        // `AngleVectors`' forward (`mathlib_base.cpp`): (cp·cy, cp·sy, −sp).
+        (float sinPitch, float cosPitch) = MathF.SinCos(player.AbsAngles.Pitch * (MathF.PI / 180f));
+        (float sinYaw, float cosYaw) = MathF.SinCos(player.TauntYaw * (MathF.PI / 180f));
+        Vector3 right = Vector3.Cross(new Vector3(cosPitch * cosYaw, cosPitch * sinYaw, -sinPitch), _smoothedUp);
+        RenderAngles = VectorAngles(Vector3.Cross(_smoothedUp, right), _smoothedUp);
+    }
+
+    /// <summary>`VectorAngles( forward, pseudoup, angles )` (`mathlib_base.cpp:1034-1074`).</summary>
+    private static (float Pitch, float Yaw, float Roll) VectorAngles(Vector3 forward, Vector3 up)
+    {
+        const float Degrees = 180f / MathF.PI;
+
+        // `VectorNormalizeFast` leaves a zero vector zero (`vector.h:2299-2306`): a kart long inside something solid has no up left.
+        Vector3 across = Vector3.Cross(up, forward);
+        Vector3 left = across == Vector3.Zero ? across : Vector3.Normalize(across);
+        float flat = MathF.Sqrt((forward.X * forward.X) + (forward.Y * forward.Y));
+        float pitch = MathF.Atan2(-forward.Z, flat) * Degrees;
+
+        // "forward is mostly Z, gimbal lock".
+        return flat > 0.001f
+            ? (pitch, MathF.Atan2(forward.Y, forward.X) * Degrees, MathF.Atan2(left.Z, (left.Y * forward.X) - (left.X * forward.Y)) * Degrees)
+            : (pitch, MathF.Atan2(-left.X, left.Y) * Degrees, 0f);
+    }
+
+    /// <summary>`OnRemoveHalloweenKart`: "Reset any tilting now that we're out of the karts" (`tf_player_shared.cpp:5560-5567`).</summary>
+    internal void ResetTilt() => RenderAngles = (0f, RenderAngles.Yaw, 0f);
 
     /// <summary>`Sign` (`mathlib.h:736-739`): 1 at zero, unlike <see cref="MathF.Sign(float)"/>.</summary>
     private static float Sign(float x) => x < 0f ? -1f : 1f;
 
+    /// <summary>`C_BaseAnimating::SetPoseParameter( hdr, index, value )` (`c_baseanimating.cpp:5849-5865`).</summary>
     private static void SetPoseParameter(ClientEntity player, ModelFacts model, int index, float value)
     {
         if (index < 0 || index >= model.PoseParameters.Count || index >= player.PoseParameters.Length)
@@ -601,13 +756,28 @@ public sealed class PlayerAnimState
 /// activity, and whether the model declares a name; null asks the model for the untranslated activity.
 /// </param>
 /// <param name="WeaponPoseParameters">The active weapon's `GetPlayerPoseParamList`, answered by the install; null for none.</param>
+/// <param name="KartGround">The ground's normal under a player in a kart (<see cref="ClientEntityList.KartGround"/>); null for none met, or no kart.</param>
 public readonly record struct AnimStateFrame(
     PlayerBody Body,
     PlayerGestureFeed Gestures,
     float CurTime,
     long Tick,
     Func<GestureHolder, string, Func<string, bool>?, string>? Translate,
-    Func<GestureHolder, IReadOnlyList<(string Name, float Value)>>? WeaponPoseParameters = null);
+    Func<GestureHolder, IReadOnlyList<(string Name, float Value)>>? WeaponPoseParameters = null,
+    Vector3? KartGround = null);
+
+/// <summary>`TFStunAnimState_t` (`tf_player_shared.h:205-210`).</summary>
+internal enum StunAnimState
+{
+    /// <summary>`STUN_ANIM_NONE`.</summary>
+    None,
+
+    /// <summary>`STUN_ANIM_LOOP`.</summary>
+    Loop,
+
+    /// <summary>`STUN_ANIM_END`.</summary>
+    End,
+}
 
 /// <summary>What `CalcMainActivity` and `HandleJumping` read off a player beyond his flags, speed and water (B437).</summary>
 /// <param name="Context">The gesture context: the duck, the swim, `IsLoser`, the weapon, the holder.</param>

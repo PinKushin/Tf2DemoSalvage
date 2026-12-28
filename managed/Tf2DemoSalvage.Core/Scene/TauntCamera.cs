@@ -342,6 +342,7 @@ public sealed class TauntCamera
             _desired = Vector3.Zero;
             _overriding = true;
             ToThirdPerson(input);
+            RestartEyes();
         }
 
         _interpolating = true;
@@ -377,6 +378,7 @@ public sealed class TauntCamera
         }
 
         ToFirstPerson();
+        RestartEyes();
         _hasData = false;
         _offsetAngles = default;
 
@@ -384,6 +386,15 @@ public sealed class TauntCamera
         _player?.AnimState?.ForceAimYaw();
         _interpolating = false;
         SetAppropriate(input);
+    }
+
+    /// <summary>`UpdateKillStreakEffects( m_Shared.GetStreak( kTFStreak_Kills ) )` as the camera goes out and comes back (`:5576`, `:5642`).</summary>
+    private void RestartEyes()
+    {
+        if (_player is { KillStreakEyes: { } eyes })
+        {
+            eyes.CameraSwitched(_player);
+        }
     }
 
     /// <summary>`C_TFPlayer::TauntCamInterpolation` (`c_tf_player.cpp:5745-5791`).</summary>

@@ -82,6 +82,17 @@ internal sealed class FakePosedEntities : IPosedEntities
         return Heads.TryGetValue(entity, out ParticleControlPoint point) ? point : null;
     }
 
+    /// <summary>Where an entity's head is once <see cref="SetUpUnposed"/> has set it up.</summary>
+    public Dictionary<int, ParticleControlPoint> HeadsOnceSetUp { get; } = [];
+
+    public void SetUpUnposed(int entity)
+    {
+        if (HeadsOnceSetUp.TryGetValue(entity, out ParticleControlPoint point))
+        {
+            Heads[entity] = point;
+        }
+    }
+
     /// <summary>Attachment indices by model path and name.</summary>
     public Dictionary<(string Model, string Name), int> ModelIndices { get; } = [];
 

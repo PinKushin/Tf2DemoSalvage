@@ -37,6 +37,8 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<RandState>k__BackingField", // the C library's `rand()`
         "<Input>k__BackingField",
         "<SoundMixer>k__BackingField", // `snd_soundmixer`, a ConVar (engine.dll `0x180001ea0`, B1019)
+        "<SoundMixerWrites>k__BackingField", // and how often it was written (B1022)
+        "<EyeColorsTurn>k__BackingField", // `ClientKillStreakBuffThink`'s `static bool` (`tf_player_shared.cpp:6536`, B1056)
     ];
 
     /// <summary>The list's own, or set by the host before it is read.</summary>
@@ -44,6 +46,8 @@ public sealed class ClientEntityListClientStateConformanceTests
     [
         // The entities, and what hangs off them: each player's anim state is the player's own (`m_PlayerAnimState`).
         "_entities",
+        "_winds", // which of them are an `env_wind`, the first made first (B990)
+        "_particles", // how many motes and puffs they have together
         "_interpolationList",
         "_teleportList",
         "_clientSideAnimationList",
@@ -65,6 +69,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "_fired", // the frame's animation events, forgotten as the next frame begins
         "_brokenGuitars", // the same frame's broken guitars
         "_queuedInUpdate", // false again as each walk of the data change queue ends
+        "<WeaponsShown>k__BackingField", // what a frame leaves in it, its events' weapons, the next one asks by the queue and clears
         "_acted", // how many of those have written what they write, 0 again with them
         "_crossed", // one walk's scratch
 
@@ -81,6 +86,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<AttachmentToWorld>k__BackingField",
         "<ItemTauntCamera>k__BackingField",
         "<CameraTrace>k__BackingField",
+        "<KartGround>k__BackingField",
         "<PaintedCalcViews>k__BackingField",
         "<ClientDecals>k__BackingField",
         "<ClientTempModels>k__BackingField",
@@ -92,6 +98,7 @@ public sealed class ClientEntityListClientStateConformanceTests
         "<Install>k__BackingField",
         "<PlayerAttribute>k__BackingField",
         "<PointContents>k__BackingField",
+        "<SolidInModel>k__BackingField",
         "<ClientConVars>k__BackingField",
 
         // Set by the host when it builds the list (`ReadDataTables`), each packet before its entities, or each frame.

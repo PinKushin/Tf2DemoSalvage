@@ -243,6 +243,19 @@ public sealed class ClientEntityPackets(
                     : null;
 
                 entity.LightGlow = string.Equals(state.ClassName, ClientLightGlow.ClassName, StringComparison.Ordinal) ? new ClientLightGlow() : null;
+                entity.Dust = string.Equals(state.ClassName, ClientFuncDust.ClassName, StringComparison.Ordinal) ? new ClientFuncDust() : null;
+                entity.SmokeStack = string.Equals(state.ClassName, ClientSmokeStackEntity.ClassName, StringComparison.Ordinal)
+                    ? new ClientSmokeStackEntity(index)
+                    : null;
+                entity.SmokeVolume = string.Equals(state.ClassName, ClientSmokeVolume.ClassName, StringComparison.Ordinal)
+                    ? new ClientSmokeVolume()
+                    : null;
+
+                if (string.Equals(state.ClassName, ClientWind.ClassName, StringComparison.Ordinal))
+                {
+                    list.WindMade(entity);
+                }
+
                 entity.SniperDot = string.Equals(state.ClassName, ClientSniperDot.ClassName, StringComparison.Ordinal) ? new ClientSniperDot() : null;
 
                 // Client `Spawn` runs inside `PreDataUpdate` on creation (`c_baseentity.cpp:2171-2173`) and stamps the
@@ -345,9 +358,12 @@ public sealed class ClientEntityPackets(
         }
     }
 
-    /// <summary>The model the wire's `m_nModelIndex` names; null for none.</summary>
+    /// <summary>
+    /// The model the wire's `m_nModelIndex` names; null for none. A rope sends none: the material it draws with stands here for it, by
+    /// which the scene loads it (`c_rope.cpp:1294-1309`; B477, B1104).
+    /// </summary>
     private string? WireModel(EntityState state) =>
-        state.ModelIndex() is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
+        (state.ModelIndex() ?? state.RopeMaterialIndex()) is { } model ? models?.Path(ModelPrecache.Unpack(model, protocol)) : null;
 
     /// <summary>
     /// The receive: what `RecvTable_Decode` and the proxies leave in the entity's networked fields. With `ownWeaponModel` a
@@ -366,6 +382,17 @@ public sealed class ClientEntityPackets(
 
         entity.ParticleSystem?.Receive(state);
         entity.LightGlow?.Receive(state);
+
+        // Its own table's index, which `EntityState.ModelIndex` leaves out: the class draws no model (`c_func_dust.cpp:205-208`).
+        entity.Dust?.Receive(
+            state,
+            state.Integer($"{ClientFuncDust.Table}.m_nModelIndex") is { } brush ? models?.Path(ModelPrecache.Unpack(brush, protocol)) : null);
+
+        // `SendPropIntWithMinusOneFlag` sends the index plus one (`smokestack.cpp:41`).
+        entity.SmokeStack?.Receive(
+            state, state.Integer($"{ClientSmokeStackEntity.Table}.m_iMaterialModel") is > 0 and int smoke ? models?.Path(smoke - 1) : null);
+        entity.SmokeVolume?.Receive(state);
+        entity.Wind?.Receive(state);
         entity.SniperDot?.Receive(state);
 
         (float x, float y, float z) = state.Origin() ?? default;
@@ -430,6 +457,7 @@ public sealed class ClientEntityPackets(
 
         // `m_nRenderMode` is received before `m_fEffects` (`baseentity.cpp:277-278`), so the effects proxy's
         // `UpdateVisibility` sees this update's render mode.
+        entity.RopeFlags = state.RopeFlags();
         entity.RenderMode = state.RenderMode() ?? RenderModes.Normal;
         entity.RenderAlpha = state.RenderAlpha();
 
@@ -456,6 +484,7 @@ public sealed class ClientEntityPackets(
             entity.HasPasstimeBall = state.Integer("DT_TFPlayerShared.m_bHasPasstimeBall") is { } ball ? ball != 0 : entity.HasPasstimeBall;
             entity.ViewingCyoaPda = state.Integer("DT_TFPlayer.m_bViewingCYOAPDA") is { } pda ? pda != 0 : entity.ViewingCyoaPda;
             entity.Decapitations = state.Integer("DT_TFPlayerShared.m_iDecapitations") ?? entity.Decapitations;
+            entity.KillStreak = state.Integer("m_nStreaks.000") ?? entity.KillStreak;
             entity.RevengeCrits = state.Integer("DT_TFPlayerShared.m_iRevengeCrits") ?? entity.RevengeCrits;
             if (sent.AllowMoveDuringTaunt)
             {
@@ -764,6 +793,8 @@ public sealed class ClientEntityPackets(
         entity.SpawnCounter = state.Integer("DT_TFPlayer.m_iSpawnCounter") ?? 0;
         entity.CurrentTauntMoveSpeed = state.CurrentTauntMoveSpeed();
         entity.VehicleReverseTime = state.VehicleReverseTime();
+        entity.KartHealth = state.Integer("DT_TFPlayer.m_iKartHealth") ?? 0;
+        entity.KartState = state.Integer("DT_TFPlayer.m_iKartState") ?? 0;
         entity.MaxSpeed = state.MaxSpeed();
         entity.Gravity = state.Gravity() ?? 0f;
         entity.HypeMeter = state.HypeMeter();

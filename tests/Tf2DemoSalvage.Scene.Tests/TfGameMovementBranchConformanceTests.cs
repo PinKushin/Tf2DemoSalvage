@@ -876,6 +876,43 @@ public sealed class TfGameMovementBranchConformanceTests
         player.VehicleReverseTime.ShouldBe(float.MaxValue);
     }
 
+    [TestCase(0f, 450f, false, 500f)]
+    [TestCase(300f, 0f, false, -300f)]
+    [TestCase(300f, -450f, false, -500f)]
+    [TestCase(-20f, 225f, false, -500f)]
+    [TestCase(0f, 450f, true, 0f)]
+    public void ProcessMovement_AKart_LeansByItsAcceleration(float current, float forward, bool dash, float lean)
+    {
+        // :865-867 (B899): the acceleration while the target speed is over the smoothed speed, against it while under, 0 in a
+        // dash, which has both at 1000; and turned over while he still rolls back with the gas on (−12.5 toward 650).
+        PredictedPlayer player = Kart(current);
+        if (dash)
+        {
+            player.Conditions = Both(Cond(82), Cond(83));
+        }
+
+        TfGameMovement movement = new(Floor(), MovementConVars.Defaults, 24);
+        movement.ProcessMovement(ref player, Move(forward) with { Yaw = 30f }, Tick, first: true, 1).ShouldBeTrue();
+
+        movement.VehicleLeanAccel.ShouldNotBeNull().ShouldBe(lean, 1e-3f);
+        movement.TauntYaw.ShouldBe(30f);
+    }
+
+    [Test]
+    public void ProcessMovement_ATauntThatMovesThenNone_SetsTheTauntYawOnlyInIt()
+    {
+        // TauntMove (:639-641, B899): SetTauntYaw takes the command's yaw in a taunt that moves, and nothing out of one.
+        PredictedPlayer taunting = Taunting(new TauntMovement(ForceForward: true, Speed: 100f, Acceleration: 0f));
+        PredictedPlayer standing = Standing();
+        TfGameMovement movement = new(Floor(), MovementConVars.Defaults, 24);
+
+        movement.ProcessMovement(ref taunting, Move() with { Yaw = 30f }, Tick, first: true, 1).ShouldBeTrue();
+        (float? Yaw, float? Lean) inTaunt = (movement.TauntYaw, movement.VehicleLeanAccel);
+        movement.ProcessMovement(ref standing, Move() with { Yaw = 30f }, Tick, first: true, 2).ShouldBeTrue();
+
+        (inTaunt, movement.TauntYaw, movement.VehicleLeanAccel).ShouldBe(((30f, null), null, null));
+    }
+
     // ---- Fixtures ------------------------------------------------------------------------------------------------
 
     private static PredictedPlayer Taunting(TauntMovement movement) => Standing() with

@@ -94,6 +94,10 @@ public sealed class WeaponQuestionsProbe : IProbe
         public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType) =>
             inner.HalloweenOrFullMoon(serverConVar, mapHolidayType);
 
+        public int LoadoutSlot(int item, int playerClass) => inner.LoadoutSlot(item, playerClass);
+
+        public string? EyeGlow(int effect, int count, int team) => inner.EyeGlow(effect, count, team);
+
         public ModelFacts? FactsOf(string modelPath) => inner.FactsOf(modelPath);
     }
 }

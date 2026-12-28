@@ -94,4 +94,15 @@ Measured 2026-12-27 (B1053, `b1023pyrostv`):
   Round trips are 2 to 4 s, too coarse to steer by. `spec_pos` comes back empty while a `wait` runs: ask again.
 - Seek back = camera at 0 0 0, angles exactly 0, `cl_showpos`/`snd_show` kept. Restore `sv_specspeed` (archived).
 
+Measured 2026-12-27 and 28 (B899, B1008, B1028):
+
+- **A moment no demo has is made in two minutes**: `map pl_upward` on a listener's own server, `bot -team red -class medic`, and a VScript in `tf/scripts/vscripts` run by
+  `script_execute`: a timeline of `EntFireByHandle( worldspawn, "RunScriptCode", …, seconds )` whose steps `SendToConsole( "record x" )`, `StunPlayer`, `AddCond`, `HandleTauntCommand`,
+  `SendToConsole( "+forward" )`. Any taunt: a `tf_weapon_bat` given the taunt's item index as the active weapon for the one call. Join (`jointeam blue`, then `joinclass`, two calls) and wait 4 s
+  first: an unassigned recorder films the map's overview camera. A line of `script` typed over RCON loses its quotes and semicolons: use the file.
+- **Filming it**: play a copy without the typed commands (they open menus and write settings), `gameui_hide` for the item screen, follow a player with `spec_mode 4; spec_player <name>` (`spec_goto` does nothing in
+  a demo). TF2 picture `n` is ours `n` where both start at one tick; picture `n` is tick `n` + the start.
+- **A TF2 film past the demo's end shows the main menu with the friends list**: delete those pictures.
+- **This PC's TF2 has `snd_surround_speakers 2`**: ours needs `+snd_surround_speakers 2`, or every sound stands nearer the middle (B1100).
+
 **How to apply:** use the MCP tools, never manual RCON scripts — built for token savings.
