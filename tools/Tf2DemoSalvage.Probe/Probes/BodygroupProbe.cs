@@ -123,8 +123,6 @@ public sealed class BodygroupProbe : IProbe
         List<SceneProp> props = [];
         played.PropsAt(tick, props);
 
-        new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
-
         int equipment = props.Count;
 
         EntityModelSet models = new() { Geometry = assets.Geometry };

@@ -23,13 +23,12 @@ namespace Tf2DemoSalvage.Probe.Probes;
 /// (<c>CEconEntity::SetModel</c> → <c>GetPlayerDisplayModel</c>, <c>econ_entity.cpp:1167</c>) and
 /// that is implemented — so what is left is whichever weapons the item lookup ALSO fails to name.
 ///
-/// **It measures the production path, not a description of it.** <see cref="WeaponPropModels"/> is
-/// the type the viewer runs, handed <see cref="WeaponModels.For(int?, string?, int?)"/> from a real
-/// install. A probe that reimplemented "the item wins, the wire is the fallback" would agree with
-/// whoever wrote the probe rather than with the viewer.
+/// **The model is the host's**, chosen by the weapon's own `UpdateModelIndex` (B957), so this is what the viewer draws.
 ///
-/// **A weapon with no model after this is a weapon that does not draw.** That is the whole report:
-/// the distinct (class, item, owner class) it saw, and which of them ended with an empty path.
+/// **A weapon with no model here is a weapon that does not draw.** The report is each distinct (class, item, owner class,
+/// model), which ended with an empty path, and which hold another model than the item's plain one: a style's, a taunt's prop,
+/// a disguise's weapon, a broken Caber. <c>WIRE</c> is a weapon with no item, or one the host could not name. <c>UNINDEX</c> is one
+/// TF2 would leave undrawn, since the demo indexes no such model, and the viewer draws by its name.
 /// </remarks>
 public sealed class WeaponModelProbe : IProbe
 {
@@ -38,7 +37,7 @@ public sealed class WeaponModelProbe : IProbe
 
     /// <inheritdoc/>
     public string Summary =>
-        "weapons that resolve to no model: weapon-models [demo] [tick stride]";
+        "weapons with no model, or another than their item's own: weapon-models [demo] [tick stride]";
 
     private const string DefaultDemo = "tf2-2026-pub-pov-clean";
 
@@ -69,11 +68,9 @@ public sealed class WeaponModelProbe : IProbe
 
         GameContent game = ProbeInstall.Game(output);
         PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), game);
-        WeaponPropModels resolver = new();
 
-        // Keyed on what the ANSWER depends on, which is Valve's own invalidation tuple: the item
-        // and the owner's class. Reporting per tick would print the same weapon a thousand times.
-        Dictionary<string, string> seen = new(StringComparer.Ordinal);
+        // Reporting per tick would print the same weapon a thousand times.
+        Dictionary<string, (string Verdict, string Own, int First, int Samples, int Held)> seen = new(StringComparer.Ordinal);
 
         List<ScenePlayer> players = [];
         List<SceneProp> props = [];
@@ -86,16 +83,7 @@ public sealed class WeaponModelProbe : IProbe
             props.Clear();
             played.PropsAt(tick, props);
 
-            // Before, so the wire's own answer is visible beside the resolved one — the two
-            // disagreeing is the interesting case and a report of only the outcome hides it.
-            Dictionary<int, string> before = props
-                .Where(prop => prop.ItemDefinitionIndex is not null)
-                .GroupBy(prop => prop.EntityIndex)
-                .ToDictionary(group => group.Key, group => group.First().ModelPath);
-
-            resolver.Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
-
-            foreach (SceneProp prop in props.Where(prop => prop.ItemDefinitionIndex is not null))
+            foreach (SceneProp prop in props.Where(static prop => prop.WeaponState is not null))
             {
                 int? owner = prop.AttachedTo ?? prop.OwnedBy;
                 // `ScenePlayer` is a struct, so `FirstOrDefault(...)?.PlayerClass` does not
@@ -108,25 +96,65 @@ public sealed class WeaponModelProbe : IProbe
 
                 string key = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{prop.ClassName} item {prop.ItemDefinitionIndex} class {ownerClass}");
+                    $"{prop.ClassName} item {prop.ItemDefinitionIndex} class {ownerClass} model '{prop.ModelPath}'");
 
-                string wire = before.TryGetValue(prop.EntityIndex, out string? was) ? was : "";
+                string? own = prop.ItemDefinitionIndex is { } item
+                    ? game.Weapons.WorldDisplayModel(item) ?? game.Weapons.For(item, prop.ClassName, ownerClass)
+                    : null;
 
-                seen[key] =
-                    $"{(prop.ModelPath.Length == 0 ? "NO MODEL" : "ok      ")} {key} "
-                    + $"wire '{wire}' resolved '{prop.ModelPath}'";
+                string verdict = "ok      ";
+                string? host = played.At(tick).Entities?.Get(prop.EntityIndex)?.ClientModelIndex;
+
+                if (prop.ModelPath.Length == 0)
+                {
+                    verdict = NoModel;
+                }
+                else if (host is { Length: 0 })
+                {
+                    verdict = Unindexed;
+                }
+                else if (own is null || host is null)
+                {
+                    // No item, so the script's model as the server indexed it; or a weapon the host could not name.
+                    verdict = Wire;
+                }
+                else if (!string.Equals(own, prop.ModelPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    verdict = Another;
+                }
+
+                (string Verdict, string Own, int First, int Samples, int Held) held =
+                    seen.TryGetValue(key, out (string Verdict, string Own, int First, int Samples, int Held) before)
+                        ? before
+                        : (verdict, own ?? string.Empty, tick, 0, 0);
+                seen[key] = held with
+                {
+                    Samples = held.Samples + 1,
+                    Held = held.Held + (prop.WeaponState == EntityState.WeaponActive ? 1 : 0),
+                };
             }
         }
 
-        foreach (string line in seen.Values.Order(StringComparer.Ordinal))
+        foreach ((string key, (string Verdict, string Own, int First, int Samples, int Held) weapon) in seen
+            .OrderBy(static pair => pair.Value.Verdict, StringComparer.Ordinal).ThenBy(static pair => pair.Key, StringComparer.Ordinal))
         {
-            output.WriteLine(line);
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"{weapon.Verdict} {key} item's own '{weapon.Own}' first at {weapon.First}, {weapon.Samples} samples, {weapon.Held} in hand"));
         }
 
-        int missing = seen.Values.Count(line => line.StartsWith("NO MODEL", StringComparison.Ordinal));
+        int Count(string verdict) => seen.Values.Count(weapon => weapon.Verdict == verdict);
 
-        output.WriteLine(
-            $"WEAPONS {seen.Count.ToString(CultureInfo.InvariantCulture)} distinct, "
-            + $"{missing.ToString(CultureInfo.InvariantCulture)} with no model");
+        output.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"WEAPONS {seen.Count} distinct, {Count(NoModel)} with no model, {Count(Another)} with another than their item's own, {Count(Wire)} the wire's, {Count(Unindexed)} the demo never indexed"));
     }
+
+    private const string Unindexed = "UNINDEX ";
+
+    private const string Wire = "WIRE    ";
+
+    private const string NoModel = "NO MODEL";
+
+    private const string Another = "ANOTHER ";
 }

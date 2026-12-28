@@ -109,6 +109,29 @@ public sealed class CarriedItems : HashSet<(string ClassName, int Item)>
     public HashSet<(int? Item, string? WeaponClass, int PlayerClass)> HeldWeapons { get; } = [];
 
     /// <summary>
+    /// Every taunt item a player's <c>m_iTauntItemDefIndex</c> named, with his class: its prop takes the place of the weapon
+    /// in his hand (<c>CTFWeaponBase::GetWorldModelIndex</c>, tf_weaponbase.cpp:3567-3595), and no entity names it (B957).
+    /// </summary>
+    public HashSet<(int Item, int PlayerClass)> TauntItems { get; } = [];
+
+    /// <summary>
+    /// The models a weapon's class names by itself, which no item or entity does (<c>TfWeaponModels</c>): held in the hand,
+    /// so loaded with their bones (B957). The server precaches each.
+    /// </summary>
+    public static IReadOnlyList<string> NamedByClass => TfWeaponModels.NamedByClass;
+
+    /// <summary>
+    /// The Caber's two models while one is held, else none: an old demo's server precached neither under today's name, and the
+    /// host then draws the name (<see cref="ClientEntity.UnindexedWorldModel"/>).
+    /// </summary>
+    public IReadOnlyList<string> CaberModels => Holds(TfWeaponModels.StickBombClass) ? TfWeaponModels.CaberModels : [];
+
+    /// <summary>Whether a player held a weapon of a server class.</summary>
+    /// <param name="weaponClass">The class.</param>
+    /// <returns>Whether <see cref="HeldWeapons"/> has one.</returns>
+    public bool Holds(string weaponClass) => HeldWeapons.Any(held => string.Equals(held.WeaponClass, weaponClass, StringComparison.Ordinal));
+
+    /// <summary>
     /// Every item entity's definition with its wire attributes, read when it is created and whenever an update touches an
     /// attribute: what its war paint is composited from when the client makes it (B754), held from level load (D287).
     /// </summary>
@@ -374,12 +397,18 @@ public static class ItemLookAhead
         }
     }
 
-    /// <summary>What a player's state names for the level load: his custom model, a ghost, and the weapon in hand.</summary>
+    /// <summary>What a player's state names for the level load: his custom model, his taunt item, a ghost, and the weapon in hand.</summary>
     private static void Observe(EntityState player, EntityStateTable table, CarriedItems pairs)
     {
         if (player.CustomModel() is { } custom)
         {
             pairs.CustomModels.Add(custom);
+        }
+
+        // -1 is "no taunt item" on the wire.
+        if (player.Integer(TfWeaponModels.TauntItemProperty) is > 0 and int taunt)
+        {
+            pairs.TauntItems.Add((taunt, player.PlayerClass() ?? 0));
         }
 
         pairs.HasGhosts |= player.Conditions().Has(PlayerConditions.HalloweenGhostMode);

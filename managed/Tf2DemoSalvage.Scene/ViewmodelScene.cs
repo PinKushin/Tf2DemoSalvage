@@ -173,13 +173,23 @@ public sealed class ViewmodelScene
         // hangs off IT (B252).
         bool isHands = AttachesToHands(weapon.ModelPath, hands);
 
+        // A weapon's body as made, 0, or broken (B1091), on what `GetAppropriateWorldOrViewModel()` answers: the model on the hands, by its first
+        // group (`TF_BREAKABLE_MELEE_BREAK_BODYGROUP`, `LUNCHBOX_BREAK_BODYGROUP`, both 0), or a view model that is the weapon, by its second:
+        // `v_bottle_demoman.mdl` has the arms in the first, with one model.
+        bodygroups ??= NoBodygroups.Instance;
+        int BodyOf(string model, int breakGroup) => weapon.HandsBroken ? bodygroups.SetBodygroup(model, breakGroup, 1, 0) : 0;
+
         List<SceneProp> props =
         [
             new SceneProp(
                 ArmsEntityIndex,
                 weapon.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, SkinOf(weapon, false), weapon.NewSequenceParity) with { Cycle = weapon.Cycle },
+                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, SkinOf(weapon, false), weapon.NewSequenceParity) with
+                {
+                    Cycle = weapon.Cycle,
+                    Body = isHands ? 0 : BodyOf(weapon.ModelPath, 1),
+                },
                 ItemDefinitionIndex: isHands ? null : weapon.WeaponItem,
                 Econ: isHands ? null : weapon.WeaponEcon,
                 ItemTeam: isHands ? null : weapon.WeaponItemTeam,
@@ -209,11 +219,12 @@ public sealed class ViewmodelScene
         //
         // The lesson is the one the owner had already given: check the SDK before swapping a hop,
         // rather than inferring the hop from a memory and measuring afterwards.
-        if (isHands && heldWeapon is { Length: > 0 } held)
+        if (isHands && heldWeapon is { Length: > 0 } item)
         {
-            // Its body as made, 0, with what the reload's events set on it (B963).
-            int body = 0;
-            bodygroups ??= new NoBodygroups();
+            string held = weapon.HandsModel ?? item;
+
+            // With what the reload's events set on it (B963).
+            int body = BodyOf(held, 0);
             foreach ((string group, int value) in weapon.HandsBodyEdits ?? [])
             {
                 body = bodygroups.SetBodygroup(held, bodygroups.FindBodygroup(held, group), value, body);

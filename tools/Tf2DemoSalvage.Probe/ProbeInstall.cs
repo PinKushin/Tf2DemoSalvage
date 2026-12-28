@@ -203,7 +203,9 @@ public static class ProbeInstall
         ArgumentNullException.ThrowIfNull(game);
 
         StudioModelFacts facts = LevelFacts(file, game);
-        IPlayerAppearance appearance = DemoAppearance.Ensure(NoAppearance.Instance, demo: null, game, NullLogger.Instance);
+        // The empty feed is what makes it the viewer's: with none, `Ensure` answers the appearance that knows no scene and no weapon's activities.
+        IPlayerAppearance appearance = DemoAppearance.Ensure(
+            DemoAppearance.None, new FaceFeed(static _ => [], static () => null, PlaybackClock.DefaultIntervalPerTick), game, NullLogger.Instance);
 
         return PlayedDemo.Recorded(file.ToArray(), interp, () => new ClientEntityList(_ => false, facts.FactsOf)
         {
@@ -211,6 +213,7 @@ public static class ProbeInstall
             ClassModel = playerClass => game.Classes?.Model(playerClass),
             ClassScripts = () => game.ClassAnimation,
             TranslateActivity = (holder, activity, declared) => PlayerProps.TranslateActivity(holder, activity, appearance, declared),
+            ScenePlans = appearance.TauntForScene,
         });
     }
 

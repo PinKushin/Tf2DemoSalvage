@@ -137,9 +137,15 @@ public sealed partial class DemoHost
         bool firstPerson = InFirstPerson(owner);
         WeaponCall call = new(state, weapon, owner, firstPerson, WeaponContextFor(install));
         string? model = props.Weapons.BeforeLatch(ref call);
-        if (!firstPerson)
+        if (firstPerson)
+        {
+            // Back in his eyes it takes its view model again. What a world view draws is asked anew: the taunt that held a prop is over.
+            _ = props.Weapons.AfterUpdate(ref call);
+        }
+        else
         {
             weapon.Sequence = 0;
+            weapon.FirstPersonWorldModel = null;
         }
 
         if (model is not null && model != weapon.ClientModelIndex)

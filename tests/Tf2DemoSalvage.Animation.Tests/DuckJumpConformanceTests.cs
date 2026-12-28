@@ -1,3 +1,5 @@
+using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Animation.Tests;
@@ -22,6 +24,32 @@ namespace Tf2DemoSalvage.Animation.Tests;
 public sealed class DuckJumpConformanceTests
 {
     private const double Tolerance = 1e-4;
+
+    /// <remarks>
+    /// `if ( !( hdr->boneFlags( i ) &amp; boneMask ) ) continue;` (`c_tf_player.cpp:8799-8800`, B618): the bone the build sets up
+    /// goes from its bind at 3 down 20; the one outside the mask keeps what an earlier build left in its slot.
+    /// </remarks>
+    [Test]
+    public void Build_ADuckJump_LowersOnlyTheBonesInTheMask()
+    {
+        BoneAccessor into = new(2);
+        into.BoneForWrite(1)[11] = 7f;
+
+        SkeletonPose pose = new(
+            [
+                new StudioBone("used", -1, (0f, 0f, 3f), (0f, 0f, 0f, 1f), default, Flags: 0x100),
+                new StudioBone("unused", -1, (0f, 0f, 3f), (0f, 0f, 0f, 1f), default, Flags: 0),
+            ],
+            (_, _, _) => [])
+        {
+            DuckJumpOffset = 20f,
+        };
+
+        pose.Build(boneMask: 0x100, currentTime: 0d, into, new BoneBitList(2));
+
+        into.BoneForWrite(0)[11].ShouldBe(-17f, Tolerance);
+        into.BoneForWrite(1)[11].ShouldBe(7f, Tolerance);
+    }
 
     /// <remarks>
     /// **On the ground, nothing happens at all** — the whole block is inside
