@@ -35,12 +35,8 @@ namespace Tf2DemoSalvage.Scene;
 /// `ExplosionPlayerEffect` is `ExplosionCore_MidAir`, and 449 of `demostf-cp_process_f12`'s 2,786 blasts are in
 /// mid air. Skipping the scripts would have looked right for every wall hit and been wrong for every airburst.
 ///
-/// **What is NOT evaluated here, stated rather than hidden:**
-///
-/// - **`bIsWater`** is `UTIL_PointContents( vecOrigin ) &amp; CONTENTS_WATER`, which <see cref="BrushWater"/>
-///   can answer and nobody asks here yet (B1074). The caller passes `false`, so a blast in water takes the air or wall effect.
-/// - **`GameRules()->TranslateEffectForVisionFilter( "particles", pszEffect )`**, which `TFExplosionCallback`
-///   applies last. Unread.
+/// **What is NOT evaluated here, stated rather than hidden:** `GameRules()->TranslateEffectForVisionFilter( "particles", pszEffect )`,
+/// which `TFExplosionCallback` applies last (`tf_gamerules.cpp:17475-17513`): other names for one who wears Pyrovision goggles.
 ///
 /// The same callback also chooses the blast's SOUND — <see cref="SoundFor"/>.
 /// </remarks>
@@ -86,26 +82,20 @@ public sealed class ExplosionEffects
     }
 
     /// <summary>The particle system a blast draws.</summary>
-    /// <param name="blast">The explosion.</param>
-    /// <param name="struckPlayer">`bIsPlayer` — whether the entity it names is a player.</param>
-    /// <param name="inWater">`bIsWater`. See the type's remarks: nothing asks for it yet (B1074).</param>
-    /// <param name="customParticleName">
-    /// `GetParticleSystemNameFromIndex`, or null when the `ParticleEffectNames` table is not to hand. Measured on
-    /// `demostf-cp_process_f12`: **not one** of its 2,786 explosions sets `m_iCustomParticleIndex`, so this is the
-    /// branch that costs nothing to leave unwired and would cost a wrong effect to leave unread.
+    /// <param name="blast">The explosion, with whom it struck and whether in water as it fired.</param>
+    /// <param name="particleName">
+    /// `GetParticleSystemNameFromIndex` over the demo's `ParticleEffectNames`. A Rocket Jumper's and a Sticky Jumper's blast names its own
+    /// (`tf_weaponbase_rocket.cpp:468`, `tf_weaponbase_grenadeproj.cpp:350`), and so do a Halloween spell's and a Merasmus bomb's (B1207).
     /// </param>
     /// <returns>The system's name, never empty.</returns>
-    public string NameFor(
-        SceneExplosion blast,
-        bool struckPlayer,
-        bool inWater = false,
-        Func<int, string?>? customParticleName = null)
+    /// <exception cref="ArgumentNullException"><paramref name="particleName"/> is null.</exception>
+    public string NameFor(SceneExplosion blast, Func<int, string?> particleName)
     {
+        ArgumentNullException.ThrowIfNull(particleName);
+
         if (blast.HasCustomParticle)
         {
-            return customParticleName?.Invoke(blast.CustomParticleIndex) is { Length: > 0 } named
-                ? named
-                : DefaultEffect;
+            return particleName(blast.CustomParticleIndex) is { Length: > 0 } named ? named : DefaultEffect;
         }
 
         // Stryker disable all : emptying the guard body, or the Logical mutator turning '||' into '&&', leaves
@@ -122,11 +112,11 @@ public sealed class ExplosionEffects
         // rather than layered on it, so an underwater blast that hit a player takes the water effect.
         string key = WallKey;
 
-        if (inWater)
+        if (blast.InWater)
         {
             key = WaterKey;
         }
-        else if (struckPlayer || blast.InAir)
+        else if (blast.StruckPlayer || blast.InAir)
         {
             key = PlayerKey;
         }

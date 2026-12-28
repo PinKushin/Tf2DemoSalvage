@@ -60,6 +60,9 @@ public readonly record struct SceneExplosion(
     /// </summary>
     public int? LocalTeam { get; init; }
 
+    /// <summary>`bIsWater`: `UTIL_PointContents( vecOrigin ) &amp; CONTENTS_WATER` as it fired (`tf_fx_explosions.cpp:73`), with the brush entities where they stood then.</summary>
+    public bool InWater { get; init; }
+
     /// <summary>
     /// The playback tick of the frame whose `CL_FireEvents` fired it, where `TFExplosionCallback` emits its sound
     /// (`tf_fx_explosions.cpp:162-163`); <see cref="SceneExplosion.Tick"/> where no host stamped one. Not the stamp: a frame on

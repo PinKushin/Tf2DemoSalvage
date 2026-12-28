@@ -661,8 +661,8 @@ public sealed class BurstEffects
 
         foreach ((int index, SceneExplosion blast) in _blastsNow)
         {
-            // `bIsPlayer` was resolved against the entity table as the blast fired, which is when the client asks.
-            string name = _explosions.NameFor(blast, blast.StruckPlayer);
+            // `bIsPlayer` and `bIsWater` were asked as the blast fired, which is when the client asks.
+            string name = _explosions.NameFor(blast, frame.Effects!.Dispatches.ParticleNames.Name);
 
             if (!systems.TryGetValue(name, out ParticleSystem? definition))
             {
