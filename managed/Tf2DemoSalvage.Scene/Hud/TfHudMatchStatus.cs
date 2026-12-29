@@ -145,7 +145,7 @@ public sealed class TfHudMatchStatus : VguiEditablePanel, IHudElement
     /// <returns>Whether it draws.</returns>
     public bool ShouldDraw(HudState state) => state.Rules.ShowMatchSummary || !HudVisibility.IsHidden(state, HiddenBits);
 
-    /// <summary>`Reset` (:323): the timer's and the teams'. Its `SetPanelsVisible` is run by the next layout.</summary>
+    /// <summary>`Reset` (:323): the timer's and the teams'. Its `SetPanelsVisible` is each layout's here, and the mode it asks reloads the scheme when it changes.</summary>
     /// <param name="curTime">`gpGlobals->curtime`.</param>
     public void Reset(float curTime)
     {

@@ -313,7 +313,7 @@ internal static partial class ClientReads
                 ActiveDominations = resource.Integer(ResourceKey.ActiveDominations[slot]) ?? 0,
                 Health = resource.Integer(ResourceKey.Health[slot]) ?? 0,
                 MaxHealth = resource.Integer(ResourceKey.MaxHealth[slot]) ?? 0,
-                NextRespawnTime = resource.Number(ResourceKey.NextRespawnTime[slot]) ?? 0f,
+                NextRespawnTime = resource.Number(ResourceKey.NextRespawnTime[slot]),
                 BuybackCredits = resource.Integer(ResourceKey.BuybackCredits[slot]) ?? 0,
                 ChargeLevel = resource.Integer(ResourceKey.ChargeLevel[slot]) ?? 0,
                 PlayerClassWhenKilled = resource.Integer(ResourceKey.PlayerClassWhenKilled[slot]) ?? 0,

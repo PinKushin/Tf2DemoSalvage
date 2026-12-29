@@ -230,13 +230,17 @@ public sealed class TfSpectatorGuiConformanceTests
         gui.BuyBackLabel.Visible.ShouldBeFalse();
     }
 
-    /// <summary>With no time sent for him it is the next wave's (`GetNextRespawnWave`, :384-387), and a Mann vs. Machine scout has none.</summary>
-    [TestCase(false, Soldier, "Respawn in: 17 seconds")]
-    [TestCase(true, Soldier, "Respawn in: 17 seconds")]
-    [TestCase(true, Scout, null)]
-    public void Update_ADeadRecorderWithNoTimeSent_IsToldTheWaves(bool mannVsMachine, int playerClass, string? told)
+    /// <summary>
+    /// A resource that says 0 hides it (:376-398), though a wave is known; a recording that sends no such time is told the next wave's
+    /// (`GetNextRespawnWave`, :384-387), and there a Mann vs. Machine scout has none.
+    /// </summary>
+    [TestCase(0f, false, Soldier, null)]
+    [TestCase(null, false, Soldier, "Respawn in: 17 seconds")]
+    [TestCase(null, true, Soldier, "Respawn in: 17 seconds")]
+    [TestCase(null, true, Scout, null)]
+    public void Update_ADeadRecorderWithNoTime_IsToldTheWavesOnlyWhereNoneIsEverSent(float? sent, bool mannVsMachine, int playerClass, string? told)
     {
-        (TfSpectatorGui gui, HudState state) = Dead(playerState: 2, respawns: 0f);
+        (TfSpectatorGui gui, HudState state) = Dead(playerState: 2, respawns: sent);
 
         gui.Update(state with
         {
@@ -265,6 +269,38 @@ public sealed class TfSpectatorGuiConformanceTests
         (gui.BuyBackLabel.Visible ? gui.BuyBackLabel.Text : null).ShouldBe(told);
     }
 
+    /// <summary>
+    /// Both lines follow the seconds, the language and the keys from one frame to the next; `wSecs[4]` holds three figures; and in the last
+    /// second nothing is offered (:399-435).
+    /// </summary>
+    [Test]
+    public void Update_WhatTheLinesAreMadeOfChanges_MakesThemAnew()
+    {
+        (TfSpectatorGui gui, HudState state) = Dead(playerState: 2, respawns: 250f);
+        HudState now = state with { Rules = new SceneGameRules(true, 0, false) };
+        Dictionary<string, string> german = new()
+        {
+            ["game_respawntime_in_secs"] = "Wiedereinstieg in %s1", ["game_respawntime_in_sec"] = "Gleich", ["TF_PVE_Buyback"] = "'%use_action_slot_item%': %s1",
+        };
+
+        gui.Update(now);
+        gui.BuyBackLabel.Text.ShouldBe("Hit 'H' to pay 118 credits", "237 seconds, 1185 credits");
+
+        HudViewport viewport = (HudViewport)gui.Parent!;
+        viewport.Context = viewport.Context! with { Localize = german.GetValueOrDefault };
+        gui.Update(now);
+        (gui.ReinforcementsLabel.Text, gui.BuyBackLabel.Text).ShouldBe(("Wiedereinstieg in 237", "'H': 118"));
+
+        gui.Update(now with { ServerTime = 230f, KeyLookupBinding = new Dictionary<string, string> { ["use_action_slot_item"] = "k" }.GetValueOrDefault });
+        (gui.ReinforcementsLabel.Text, gui.BuyBackLabel.Text).ShouldBe(("Wiedereinstieg in 20", "'K': 100"));
+
+        gui.Update(now with { ServerTime = 248.5f });
+        (gui.ReinforcementsLabel.Text, gui.BuyBackLabel.Visible).ShouldBe(("Gleich", false));
+
+        gui.Update(now with { Team = 1 });
+        gui.ReinforcementsLabel.Visible.ShouldBeFalse("a spectator comes back to nothing (:351)");
+    }
+
     /// <summary>SourceTV is told neither: `IsHLTV()` (:350). The `.res` shows both labels.</summary>
     [Test]
     public void Update_OnSourceTv_ShowsNeitherReinforcementsNorBuyback()
@@ -277,7 +313,7 @@ public sealed class TfSpectatorGuiConformanceTests
     }
 
     /// <summary>A red soldier who recorded, in some state, at 12.5 seconds.</summary>
-    private static (TfSpectatorGui Gui, HudState State) Dead(int playerState, float respawns, int credits = 0)
+    private static (TfSpectatorGui Gui, HudState State) Dead(int playerState, float? respawns, int credits = 0)
     {
         (TfSpectatorGui gui, HudState state, Dictionary<string, string> strings) = BuiltPlainWithStrings();
         strings["game_respawntime_now"] = "Prepare to respawn";

@@ -27,8 +27,7 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <para>
 /// **Not modelled:** the coached student's Steam avatar (a demo cannot fetch it), the Steam Controller layout and hint
 /// icons (the watcher's input device; no controller drives this viewer, so the engine's keyboard branch is taken), the
-/// carried-item panel (`cl_spec_carrieditems`, a `CItemModelPanel`), MvM's centred row and
-/// bot hiding, the lobby (GC) team and connect timer of `CTFPlayerPanel::Update`, the ready-up images, and the overview map's
+/// carried-item panel (`cl_spec_carrieditems`, a `CItemModelPanel`), the lobby (GC) team and connect timer of `CTFPlayerPanel::Update`, the ready-up images, and the overview map's
 /// trimming of the top bar.
 /// </para>
 /// </remarks>
@@ -401,15 +400,15 @@ public sealed class TfSpectatorGui : VguiEditablePanel
     private const int ClassScout = 1;
 
     // Each label's text is kept until what it is built from changes; the engine builds both every frame.
-    private (string Token, int Seconds, string Text) _respawn = (string.Empty, -1, string.Empty);
-    private (string Token, int Cost, object? Bindings, string Text) _buyback = (string.Empty, -1, null, string.Empty);
+    private (string? Format, int Seconds, string Text) _respawn = (null, -1, string.Empty);
+    private (string? Format, int Cost, object? Bindings, string Text) _buyback = (null, -1, null, string.Empty);
 
     /// <summary>`UpdateReinforcements` (:344-446): when a dead player will be back, and in Mann vs. Machine what coming back now costs (B1234).</summary>
     /// <remarks>
     /// <code>
     /// neither for SourceTV, nor off the two teams, nor unless dead or dying, nor in the freeze cam
     /// a stalemate: "No respawning…", arena's own;  a round won: "Wait for next round"
-    /// else the resource's m_flNextRespawnTime, or the next wave's (but for a Mann vs. Machine scout); 0 hides both
+    /// else the resource's m_flNextRespawnTime, 0 hides both;  with no resource the next wave's (but for a Mann vs. Machine scout)
     /// (int) seconds:  0 or less "Prepare to respawn";  1 "1 second";  else "%s1 seconds", and the buyback
     /// </code>
     /// </remarks>
@@ -438,10 +437,10 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         }
         else
         {
-            SceneScoreboardPlayer? resource = Resource(state, state.LocalIndex);
+            (SceneScoreboardPlayer? resource, bool timesSent) = Resource(state, state.LocalIndex);
             float next = resource?.NextRespawnTime ?? 0f;
 
-            if (next == 0f && !(state.Rules.MannVsMachine && player.PlayerClass == ClassScout))
+            if (!timesSent && !(state.Rules.MannVsMachine && player.PlayerClass == ClassScout))
             {
                 next = TfRespawnWave.GetNextRespawnWave(state, state.Team, player);
             }
@@ -460,9 +459,11 @@ public sealed class TfSpectatorGui : VguiEditablePanel
             }
         }
 
-        if ((_respawn.Token, _respawn.Seconds) != (token, seconds))
+        string? format = Localize(token);
+
+        if (!ReferenceEquals(_respawn.Format, format) || _respawn.Seconds != seconds)
         {
-            _respawn = (token, seconds, VguiLocalize.ConstructString(Localize(token), LabelChars, Number(seconds)));
+            _respawn = (format, seconds, VguiLocalize.ConstructString(format, LabelChars, Number(seconds)));
         }
 
         SetIfChanged(ReinforcementsLabel, _respawn.Text);
@@ -479,14 +480,14 @@ public sealed class TfSpectatorGui : VguiEditablePanel
             return;
         }
 
-        string token = counted ? "TF_PVE_Buyback_Fixed" : "TF_PVE_Buyback";
+        string? format = Localize(counted ? "TF_PVE_Buyback_Fixed" : "TF_PVE_Buyback");
         int cost = counted ? credits : seconds * BuybackCostPerSecond;
         object? bindings = state.KeyLookupBinding?.Target;
 
-        if ((_buyback.Token, _buyback.Cost) != (token, cost) || !ReferenceEquals(_buyback.Bindings, bindings))
+        if (!ReferenceEquals(_buyback.Format, format) || _buyback.Cost != cost || !ReferenceEquals(_buyback.Bindings, bindings))
         {
-            string text = VguiLocalize.ConstructString(Localize(token), LabelChars, Number(cost));
-            _buyback = (token, cost, bindings, TfKeyBindings.Replace(text, state.KeyLookupBinding, Localize));
+            string text = VguiLocalize.ConstructString(format, LabelChars, Number(cost));
+            _buyback = (format, cost, bindings, TfKeyBindings.Replace(text, state.KeyLookupBinding, Localize));
         }
 
         SetIfChanged(BuyBackLabel, _buyback.Text);
@@ -500,19 +501,20 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         return text.Length > 3 ? text[..3] : text;
     }
 
-    private static SceneScoreboardPlayer? Resource(HudState state, int index)
+    /// <summary>A player's slot of the resource, and whether the recording sends respawn times at all: one of an older game does not (D288).</summary>
+    private static (SceneScoreboardPlayer? Slot, bool TimesSent) Resource(HudState state, int index)
     {
         IReadOnlyList<SceneScoreboardPlayer> slots = state.ScoreboardPlayers ?? [];
+        SceneScoreboardPlayer? found = null;
+        bool sent = false;
 
         for (int at = 0; at < slots.Count; at++)
         {
-            if (slots[at].EntityIndex == index)
-            {
-                return slots[at];
-            }
+            sent |= slots[at].NextRespawnTime is not null;
+            found = slots[at].EntityIndex == index ? slots[at] : found;
         }
 
-        return null;
+        return (found, sent);
     }
 
     /// <summary>
@@ -1010,7 +1012,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
 
                 // "Spectators see all players (except in MvM)": there no robot, `TF_TEAM_PVE_INVADERS`, and no bot at all (:1108-1124, B1234).
                 if ((team != localTeam && localTeam != TeamSpectator) || (team != TeamRed && team != TeamBlue)
-                    || (mannVsMachine && (team == TeamBlue || state.IsFakePlayer(player.EntityIndex))) || (player.PlayerClass ?? 0) != currentClass)
+                    || (player.PlayerClass ?? 0) != currentClass || (mannVsMachine && (team == TeamBlue || state.IsFakePlayer(player.EntityIndex))))
                 {
                     continue;
                 }
@@ -1374,7 +1376,7 @@ public class TfPlayerPanel : VguiEditablePanel
             // no lerp belongs here. **Interpolated:** the tick sync is in the closed engine and was not read for this.
             if (playerClass != 0 && !alive)
             {
-                respawnWait = (int)(player.NextRespawnTime - state.ServerTime);
+                respawnWait = (int)((player.NextRespawnTime ?? 0f) - state.ServerTime);
 
                 if (respawnWait <= 0)
                 {

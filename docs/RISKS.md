@@ -48306,7 +48306,8 @@ and `CInWorldCurrencyStatus`, `CWaveCompleteSummaryPanel`, `CMvMBombCarrierProgr
 
 **Fixed.** *Read* in `tf_spectatorgui.cpp` and `tf_hud_match_status.cpp`:
 
-- `UpdateReinforcements` (`:344-446`) was not ported; its label was always hidden. A dead player of a recorder's demo sees "Respawn in: N seconds", "Prepare to respawn", or that the round or the mode lets nobody back. *Seen* in `20171113_2240_cp_badlands_red_blu` at tick 2609: "Respawn in: 5 seconds", and he is alive at tick 3009, 6.0 seconds later.
+- `UpdateReinforcements` (`:344-446`) was not ported; its label was always hidden. A dead player of a recorder's demo sees "Respawn in: N seconds", "Prepare to respawn", or that the round or the mode lets nobody back. *Seen* in `20171113_2240_cp_badlands_red_blu` at tick 2609: "Respawn in: 5 seconds", the server's own number cut to whole seconds, and he is alive at tick 3009, 6.0 seconds later. Where the server says 0 nothing is shown (`:376-398`). *Measured*: the recordings of 2007 to 2009 send no such time, those of 2010 on do;
+  for the first the next wave is worked out here, as TF2 does with no player resource (D288).
 - `BuyBackLabel`, of the same function, was left as the `.res` has it, so in Mann vs. Machine the top of the screen read `Hit '%use_action_slot_item%'…` over everything.
 - `RecalculatePlayerPanels` (`:1094-1124`): the row showed the robots and left the players out; it is the other way, with no bot at all, centered (`:1201-1229`).
 - `SetPanelsVisible` (`:343`) runs at each layout, after the `.res` that shows the round counter; ours ran before it, so the match clock's empty frame lay over the row.
