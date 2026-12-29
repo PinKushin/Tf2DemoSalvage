@@ -48382,6 +48382,12 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1292 — in a demo older than `m_hGlowEnt` the payload cart has no outline (2026-12-29) — OPEN, above Valve
+
+*Asked by the owner* ("can that be fixed?"). *Read*: the server names the cart to outline in `CTeamTrainWatcher`'s `m_hGlowEnt` (`team_train_watcher.cpp:139`, `:762-818`), and `GlowObjects.Made` reads that alone. A demo whose schema lacks the property names none, so its cart has no outline; TF2 itself shows none there either, so this would be an
+addition. The server's own search can be made here: what a `phys_constraint` ties to the train (`:771-789`, names that are in the map and not in the demo), else the `prop_dynamic` whose parent is the train (`:791-806`), else the train (`:809-812`). Only where the schema has no such property: one that is sent empty is the server's answer.
+The flag needs nothing: `m_bGlowEnabled` is true from its constructor until it is sent (`entity_capture_flag.cpp:262`), and ours takes it so. *Not checked*: which protocols lack each property, and either outline on an old demo.
+
 ## B1291 — `m_hLightingOriginRelative` is not read (2026-12-29) — OPEN, low
 
 *Read* (`c_baseanimating.cpp:3301-3306`, `C_InfoLightingRelative::GetLightingOffset`, `:121`): an entity can take its light from a point set off from it by the difference between an `info_lighting_relative` and its landmark. B272 read the other handle alone. *Measured*: none of the 167 entities of `b1235tank` that send it names one; no other recording was asked,
