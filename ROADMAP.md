@@ -120,6 +120,11 @@ online viewer below needs.
 **Clips for a video editor (owner-stated, 2026-12-24; being built).** Export, then finding the moments, a queue, layers and
 motion blur, in that order. It feeds a video editor and is not one: D300.
 
+**An old demo with the look of its time — an addition above Valve (owner-stated, 2026-12-29; feature, begun).** *"i wanted the look of old tf2"*.
+`cl_old_game_folder` (D303) fills in only the models today's TF2 lacks. To come: a file both have is taken from the old folder, models and
+materials, for an old demo; `.gcf` archives, which the installs before SteamPipe have; and the drawing rules of the time. *To be checked first*:
+whether Steam's own `download_depot` still gives a user an old build of TF2, which would give everyone the files from Valve itself.
+
 **Text a frag video maker puts in the map — an addition above Valve (owner-stated, 2026-12-29; feature, not started).** Words that stand
 in the world and go behind walls, placed in the viewer, where an editor tracks the camera in After Effects for it. The owner, asked
 whether it should go on the list, after seeing TF2's own `point_worldtext` signs while B1201 was measured: *"yea put it on the list"*. It
