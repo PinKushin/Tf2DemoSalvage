@@ -839,7 +839,7 @@ public static class StudioAnimation
     /// <param name="frame">The frame wanted, in whole-animation numbering; clamped to the animation.</param>
     /// <param name="cursor">The first <c>mstudioanim_t</c>'s offset in the file.</param>
     /// <param name="wanted">The frame to read within that chain's data.</param>
-    /// <returns>False when the animation has no chain to read: no frames, a bad offset, or data in a block.</returns>
+    /// <returns>False when the animation has no chain to read: no frames, a bad offset, or data in a block that is not there.</returns>
     /// <remarks>
     /// <c>mstudioanimdesc_t::pAnim</c> without the walk: the section is resolved once, from the frame, and a pair reads
     /// both its keys from that chain, as <c>CalcAnimation</c> does (<c>bone_setup.cpp:1063</c>, <c>:1095-1109</c>).
@@ -883,6 +883,7 @@ public static class StudioAnimation
         }
 
         (int section, wanted) = Section(frames, sectionFrames, wanted);
+        int first = section;
 
         // "back up until a previously loaded block is found", and "set it to the last frame in the last valid section" (`studio.cpp:135-149`).
         for (; section >= 0; section--, wanted = sectionFrames - 1)
@@ -901,6 +902,12 @@ public static class StudioAnimation
             {
                 cursor = found;
                 return true;
+            }
+
+            // "model needs to be recompiled": the frame's own section saying -1 is no animation, and nothing is backed up to (`studio.cpp:122-126`).
+            if (block == -1 && section == first)
+            {
+                return false;
             }
         }
 

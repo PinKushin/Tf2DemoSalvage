@@ -56,6 +56,10 @@ public sealed class StudioAnimationBlocksConformanceTests
         Write(longer, description + StudioLayout.AnimationFrameCountOffset, 13);
         StudioAnimation.Pose(model, bones, Sectioned, 9).ShouldBe(StudioAnimation.Pose(longer, bones, Sectioned, 11));
         last.ShouldNotBe(StudioAnimation.Pose(longer, bones, Sectioned, 11), "the control");
+
+        // "model needs to be recompiled": one that says -1 is no animation, and nothing before it is taken (`studio.cpp:122-126`).
+        Write(model, table + (3 * StudioLayout.AnimationSectionStride), -1);
+        StudioAnimation.Pose(model, bones, Sectioned, 9).ShouldBeEmpty();
     }
 
     /// <summary>`GetAnimBlock` of one past the count, of -1, or of one whose start is out of the file has nothing.</summary>

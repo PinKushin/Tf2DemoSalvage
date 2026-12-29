@@ -2215,6 +2215,11 @@ public sealed class BurstEffects
 
             int entity = shown.Entity;
 
+            // One effect for as long as he wears it, and gone with its particles when he does not: `m_mapOverheadEffects` holds it, and
+            // `RemoveOverheadEffect` is `StopEmissionAndDestroyImmediately` (c_tf_player.cpp:11570-11610). *Until 2026-12-29* one worn for longer than the
+            // window was another effect each tick, whose last ones faded where they had stood: a trail of skulls behind a robot (B1242).
+            long key = OverheadKeys + ((long)shown.From << 13) + ((long)OverheadIconKey(shown.Name) << 7) + entity;
+
             // A dormant player's icons stand at his last place: his think keeps them, and nothing moves him (B765).
             SceneDormantPlayer? asleep = _dormantNow.TryGetValue(entity, out SceneDormantPlayer dormant) ? dormant : null;
             Vector3? where = asleep is { } still ? new Vector3(still.X, still.Y, still.Z) : null;
@@ -2227,6 +2232,8 @@ public sealed class BurstEffects
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
             if (!systems.TryGetValue(shown.Name, out ParticleSystem? definition) || where is not { } drawn)
             {
+                // Not drawn this frame; there again, it is met as a seek meets it, as an overheal is.
+                _overheadFrom.Remove(key);
                 continue;
             }
 
@@ -2237,6 +2244,7 @@ public sealed class BurstEffects
             if (entity == inEyes &&
                 definition.Parameters.TryGetValue(SkipRenderControlPoint, out DmxValue skip) && skip.Number == 0d)
             {
+                _overheadFrom.Remove(key);
                 continue;
             }
 
@@ -2270,10 +2278,6 @@ public sealed class BurstEffects
                 return ParticleControlPoint.Facing(him + offset, yaw);
             }
 
-            // One effect for as long as he wears it, and gone with its particles when he does not: `m_mapOverheadEffects` holds it, and
-            // `RemoveOverheadEffect` is `StopEmissionAndDestroyImmediately` (c_tf_player.cpp:11570-11610). *Until 2026-12-29* one worn for longer than the
-            // window was another effect each tick, whose last ones faded where they had stood: a trail of skulls behind a robot (B1242).
-            long key = OverheadKeys + ((long)run.From << 13) + ((long)OverheadIconKey(run.Name) << 7) + entity;
             _burstsNow.Add(
                 new ParticleBurst(
                     key,

@@ -362,8 +362,8 @@ public sealed class DemoPlaybackConformanceTests
     }
 
     /// <summary>
-    /// A map's smoke stack is the client's to move (`ParticleMgr()->Simulate`, `cdll_client_int.cpp:2234`; B990): the host's own frame makes and
-    /// moves its puffs, and a seek lands on the very puffs playing there had, their turns and the C library's `rand()` with them (D270).
+    /// A map's smoke stack and steam jet are the client's to move (`ParticleMgr()->Simulate`, `cdll_client_int.cpp:2234`; B990): the host's own frame makes and
+    /// moves their puffs, and a seek lands on the very puffs playing there had, their turns and the C library's `rand()` with them (D270).
     /// </summary>
     [TestCase(0.25)]
     [TestCase(double.PositiveInfinity)]
@@ -380,8 +380,18 @@ public sealed class DemoPlaybackConformanceTests
             [$"{ClientSmokeStackEntity.Table}.m_flTwist"] = PropertyValue.FromFloat(10f),
             [$"{ClientSmokeStackEntity.Table}.m_flRollSpeed"] = PropertyValue.FromFloat(6f),
         };
+        Dictionary<string, PropertyValue> jet = new(StringComparer.Ordinal)
+        {
+            [$"{ClientSteamJet.Table}.m_vecOrigin"] = PropertyValue.FromVector(0f, 100f, 0f),
+            [$"{ClientSteamJet.Table}.m_SpreadSpeed"] = PropertyValue.FromFloat(10f),
+            [$"{ClientSteamJet.Table}.m_Speed"] = PropertyValue.FromFloat(120f),
+            [$"{ClientSteamJet.Table}.m_Rate"] = PropertyValue.FromFloat(26f),
+            [$"{ClientSteamJet.Table}.m_JetLength"] = PropertyValue.FromFloat(80f),
+            [$"{ClientSteamJet.Table}.m_bEmit"] = PropertyValue.FromInt(1),
+            [$"{ClientSteamJet.Table}.m_flRollSpeed"] = PropertyValue.FromFloat(8f),
+        };
         byte[] demo = SyntheticEffects.WithAPacketEveryTick(SyntheticEffects.Demo(
-            [new(40, ClientSmokeStackEntity.ClassName, stack)],
+            [new(40, ClientSmokeStackEntity.ClassName, stack), new(45, ClientSteamJet.ClassName, jet)],
             [],
             [],
             [new(200, 40, new Dictionary<string, PropertyValue>(StringComparer.Ordinal) { [$"{ClientSmokeStackEntity.Table}.m_Speed"] = PropertyValue.FromFloat(50f) })]));
@@ -389,17 +399,22 @@ public sealed class DemoPlaybackConformanceTests
         List<(int Tick, bool Synced, string Digest)> played = PlayToTheEnd(playback, new Random(7));
 
         Puffs(playback).Count.ShouldBeGreaterThan(3, "the control: the host's frame made them");
+        Jet(playback).Count.ShouldBeGreaterThan(3, "the control: and the jet's");
         int last = played.Where(static frame => frame.Synced).Max(static frame => frame.Tick);
 
         foreach (int target in (int[])[last / 2, last / 4, (3 * last) / 4, last])
         {
             playback.Seek(target, SceneMath.Tf2TickInterval, Drawn);
             Puffs(playback).ShouldNotBeEmpty();
+            Jet(playback).ShouldNotBeEmpty();
             Digest(playback).ShouldBe(Landing(played, target).Digest, $"target {target}");
         }
 
         static IReadOnlyList<SmokePuff> Puffs(DemoPlayback playback) =>
             playback.Host.Entities.ShouldNotBeNull().Get(40).ShouldNotBeNull().SmokeStack.ShouldNotBeNull().Puffs;
+
+        static IReadOnlyList<SteamPuff> Jet(DemoPlayback playback) =>
+            playback.Host.Entities.ShouldNotBeNull().Get(45).ShouldNotBeNull().SteamJet.ShouldNotBeNull().Puffs;
     }
 
     /// <summary>

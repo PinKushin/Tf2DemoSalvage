@@ -184,6 +184,11 @@ internal static class SyntheticEffects
                 Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Float("m_SpreadSpeed"), Float("m_Speed"), Float("m_Rate"), Float("m_JetLength"),
                 Int("m_bEmit"), Float("m_flTwist"), Float("m_flRollSpeed"),
             ]),
+            new(ClientSteamJet.Table, NeedsDecoder: true,
+            [
+                Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Float("m_SpreadSpeed"), Float("m_Speed"), Float("m_Rate"), Float("m_JetLength"),
+                Int("m_bEmit"), Int("m_nType"), Float("m_flRollSpeed"),
+            ]),
             new("DT_Precipitation", NeedsDecoder: true,
                 [Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"), Int("m_nPrecipType")]),
 
@@ -258,6 +263,7 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 12 + EffectTables.Length, CombatItemClass, "DT_ObjectDispenser"),
                 new ServerClass(players.ServerClasses.Count + 13 + EffectTables.Length, ClientSmokeStackEntity.ClassName, ClientSmokeStackEntity.Table),
                 new ServerClass(players.ServerClasses.Count + 14 + EffectTables.Length, ClientPrecipitation.ClassName, "DT_Precipitation"),
+                new ServerClass(players.ServerClasses.Count + 15 + EffectTables.Length, ClientSteamJet.ClassName, ClientSteamJet.Table),
             ]);
     }
 

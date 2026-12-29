@@ -378,6 +378,21 @@ public sealed class MapAssetsTests
         (PropModels.SkeletonsPosed - before).ShouldBe(1);
     }
 
+    /// <summary>A model that keeps its movement in an `.ani` is loaded with it (B1243): the boards a tank breaks, whose last frame is in the eleventh block.</summary>
+    [Test]
+    public void Load_AModelWithAnimationBlocks_HasItsWholeMovement()
+    {
+        PropModels.SkinnedModel boards = PropModels.LoadFrames(
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+            "models/props_mvm/wood_boards_2bridges.mdl",
+            PakFile.Read(ReadOnlyMemory<byte>.Empty),
+            SharedGame.Archives,
+            new MaterialTable(),
+            _ => null).ShouldNotBeNull().Skinned.ShouldNotBeNull();
+
+        StudioAnimation.Pose(boards.Models[0], boards.Bones, 1, 291).ShouldNotBe(StudioAnimation.Pose(boards.Models[0], boards.Bones, 1, 290));
+    }
+
     /// <remarks>
     /// **The loader's shadow LOD on a real model** (`DrawModelShadowSetup`, finding 107): the scout carries
     /// <c>STUDIOHDR_FLAGS_HASSHADOWLOD</c> and seven LODs, so its shadow draws LOD 6 — 1421 triangles over every bodygroup
