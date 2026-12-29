@@ -329,7 +329,16 @@ This is the same category as the vestigial fields in [09](09-valve-implementatio
 constant that stopped being maintained is a fossil, and it dates the last time anyone looked at
 the code around it.** Nobody has revisited demo header compatibility since 2007.
 
-**A smaller fossil, in the same function.** The live engine's second error string reads
+### What the engine does at damage (2026-12-29)
+
+*Read* (engine.dll, July 2026 build): `CDemoFile::ReadCmdHeader` (`0x1800bf520`) takes any command byte outside 1 to 8 for `dem_stop`, with an "unknown
+command" line in the console, and a missing end likewise. So a damaged demo plays up to the damage and ends as if it had been recorded that far. A payload
+whose length is below zero is another matter: nothing is read, the packet is skipped, and the next byte is taken for a command (`0x1800bf8a0`, `0x1800741e0`).
+
+It matters because real archives have such files: 12 of the 113 demos of the i46 LAN, all but a percent or so of each still whole commands (B1293, B1294).
+This project threw at both, having taken a throw for the strict reading; the engine is the lenient one.
+
+**A smaller fossil, in the same function as the header's test.** The live engine's second error string reads
 
 > `ERROR: demo file protocol %i outdated, engine vnoteersion is %i`
 

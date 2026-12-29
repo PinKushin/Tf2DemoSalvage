@@ -89,14 +89,13 @@ public static class Program
         Stopwatch clock = Stopwatch.StartNew();
         DemoCommandCollection commands = DemoCommandCollection.Open(line.DemoPath);
         DemoHeader header = commands.Header;
-        ReadOnlyMemory<byte> tail = commands.Tail;
 
         string name = Path.GetFileName(line.DemoPath);
         Report(logger, name, new FileInfo(line.DemoPath).Length, header, commands, clock);
 
         if (line.OutputPath is null)
         {
-            Write(Console.Out, line, name, header, commands, tail, null);
+            Write(Console.Out, line, name, header, commands, null);
             return ExitSuccess;
         }
 
@@ -108,7 +107,7 @@ public static class Program
         using (ProgressBar bar = new(Console.Error))
         using (StreamWriter writer = new(line.OutputPath))
         {
-            Write(writer, line, name, header, commands, tail, bar);
+            Write(writer, line, name, header, commands, bar);
         }
 
         if (logger.IsEnabled(LogLevel.Information))
@@ -208,6 +207,12 @@ public static class Program
                 "{Name} has no dem_stop: the recording was truncated, not ended", name);
         }
 
+        // Where and why the reading stopped, which tells a cut file from a damaged one (B1293).
+        if (commands is DemoCommandCollection { Truncated: { } why })
+        {
+            logger.LogWarning("{Name}: read up to a place that is no whole command. {Why}", name, why);
+        }
+
         // The header states the frame count and the stream contains it, by completely different
         // paths. They disagree when a demo was cut mid-write.
         //
@@ -252,8 +257,7 @@ public static class Program
         CommandLine line,
         string name,
         DemoHeader header,
-        IReadOnlyCollection<DemoCommand> commands,
-        ReadOnlyMemory<byte> tail,
+        DemoCommandCollection commands,
         IProgress<DumpProgress>? progress)
     {
         switch (line.Format)
@@ -271,7 +275,7 @@ public static class Program
                 break;
 
             case OutputFormat.Assembly:
-                DemoAssembly.Write(writer, header, commands, tail);
+                DemoAssembly.Write(writer, header, commands, commands.Tail);
                 break;
 
             default:

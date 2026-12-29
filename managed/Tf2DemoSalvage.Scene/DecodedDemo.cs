@@ -33,6 +33,35 @@ public sealed record DecodedDemo(LoadedDemo Demo)
     /// <summary>The watcher's interpolation under the server's bounds (<see cref="DemoPreRead.Interpolation"/>); null with no pre-read.</summary>
     public InterpolationSchedule? Interpolation { get; init; }
 
+    /// <summary>What to tell a user of a file that does not play to the end its header states; null for one that does (B1293).</summary>
+    /// <remarks>
+    /// Of 224 demos with a stated length, the 221 with a `dem_stop` are whole and the three without are damaged. One cut by a crash states no length: the
+    /// file is measured instead (<see cref="LoadedDemo.LengthWasMeasured"/>), which <see cref="LoadedDemo.Describe"/> says. Two seconds of a cut tail are not told.
+    /// A whole demo's last packet can lie minutes before the tick its header states, so that alone says nothing.
+    /// </remarks>
+    public string? Damage
+    {
+        get
+        {
+            const int Slack = 132;
+
+            if (PreRead is not { } read)
+            {
+                return "this file could not be read: nothing of it plays";
+            }
+
+            if (read.Broken is null || Demo.LengthWasMeasured || Demo.LastTick - read.StopTick <= Slack)
+            {
+                return null;
+            }
+
+            double interval = read.IntervalPerTick > 0f ? read.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
+            return read.StopTick == 0
+                ? "this file is damaged: nothing of it plays"
+                : $"this file is damaged: it plays for {TimeSpan.FromSeconds(Math.Round(read.StopTick * interval)):hh\\:mm\\:ss} and ends";
+        }
+    }
+
     /// <summary>The model facts the demo's hosts read at the update that sets a model (B870).</summary>
     public IModelFacts? Models { get; init; }
 
@@ -147,6 +176,11 @@ public sealed record DecodedDemo(LoadedDemo Demo)
     private static void Report(DemoPreRead read, ILogger demo)
     {
         demo.LogInformation("{Message}", $"ticks {read.FirstTick} to {read.StopTick}");
+
+        if (read.Broken is { } why)
+        {
+            demo.LogWarning("{Message}", $"the file is cut or damaged, and is played up to there: {why}");
+        }
 
         bool said = read.IntervalPerTick > 0f;
         float interval = said ? read.IntervalPerTick : PlaybackClock.DefaultIntervalPerTick;
