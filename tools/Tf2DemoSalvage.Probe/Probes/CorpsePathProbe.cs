@@ -52,7 +52,7 @@ public sealed class CorpsePathProbe : IProbe
         DemoPlayer view = new(read, read.Interpolation(ProbeInstall.Interp()));
         SortedSet<int> deaths = [];
         Dictionary<int, bool> limp = [];
-        Dictionary<int, Queue<(int Tick, (float, float, float) At)>> walked = [];
+        Dictionary<int, Queue<string>> walked = [];
         foreach ((DemoHost host, HostFrame _) in rig.Frames().TakeWhile(at => at.Host.PlaybackTick <= died + ticks))
         {
             if (host.PlaybackTick < died && host.PlaybackTick >= died - 12)
@@ -61,11 +61,14 @@ public sealed class CorpsePathProbe : IProbe
             }
 
             // The dead man himself, whose own movement the corpse starts with (B1093): where he was drawn on each of the ticks before.
-            foreach (ClientEntity player in host.Entities?.All.Where(static one => one.IsPlayer) ?? [])
+            foreach (ClientEntity player in host.Entities?.All.Where(one => one.IsPlayer && host.PlaybackTick > died - 60) ?? [])
             {
                 walked.TryAdd(player.Index, new());
-                walked[player.Index].Enqueue((host.PlaybackTick, player.AbsOrigin));
-                if (walked[player.Index].Count > 14)
+                (float x, float y, float z) = player.AbsOrigin;
+                walked[player.Index].Enqueue(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{host.PlaybackTick}: ({x:0.0} {y:0.0} {z:0.0}) flags {player.Flags:x}, sequence {player.Sequence} at {player.Cycle[0]:0.000}, eyes {player.EyeAngles[0]:0.0} {player.EyeAngles[1]:0.0}, pose parameters {string.Join(" ", player.PoseParameters.Take(8).Select(static value => value.ToString("0.00", CultureInfo.InvariantCulture)))}"));
+                if (walked[player.Index].Count > 60)
                 {
                     walked[player.Index].Dequeue();
                 }
@@ -74,7 +77,7 @@ public sealed class CorpsePathProbe : IProbe
             foreach (SceneRagdoll dead in host.Corpses.All.Where(dead => dead.FirstTick == died && host.PlaybackTick == died && dead.PlayerIndex is not null))
             {
                 output.WriteLine($"  player {dead.PlayerIndex} moved {dead.Motion}, sent {dead.Velocity}, pushed {dead.Force} at bone {dead.ForceBone}, {ProbeInstall.Interp()}");
-                output.WriteLine($"  he was at {string.Join("  ", walked[dead.PlayerIndex!.Value].Select(static step => $"{step.Item1}: {step.Item2}"))}");
+                output.WriteLine($"  he was at\n    {string.Join("\n    ", walked[dead.PlayerIndex!.Value])}");
             }
 
             deaths.UnionWith(rig.Physics.Corpses.Bodies.Values.Where(static body => body.Corpse >= 0).Select(static body => body.Died));

@@ -71,20 +71,44 @@ public sealed class ClientPhysicsConformanceTests
         corpse.Velocity.ShouldNotBeNull().Z.ShouldBe(900f, 1f, "the control: what the server said");
     }
 
-    /// <summary>The recorder's corpse has his own velocity, and that of one the client no longer sees, or never found, none (`c_baseplayer.cpp:2688-2691`, `c_tf_player.cpp:795-802`).</summary>
+    /// <summary>
+    /// A corpse left whole starts where its player is drawn (`GetRagdollInitBoneArrays`, `c_tf_player.cpp:893`, B1094), not at
+    /// `m_vecRagdollOrigin`, which says 3000 units away; one blown to pieces has its pieces there (`:1106`).
+    /// </summary>
+    [Test]
+    public void Frame_ACorpseLeftWhole_StartsWhereItsPlayerIsDrawn()
+    {
+        Vector3? body = null;
+        using DemoHost host = Played(DemoOfADeath(60f, 600f), now =>
+            body ??= ClientPhysics.Of(now)!.Corpses.Bodies.Values.SingleOrDefault()?.Ragdoll?.State()[0].Position);
+        SceneRagdoll corpse = host.Corpses.All.ShouldHaveSingleItem();
+
+        corpse.Y.ShouldBe(LagCompensated, 1f, "the control: what the server said");
+        (float x, float y, float _) = corpse.Stood.ShouldNotBeNull();
+        x.ShouldBeInRange(-600f * 0.12f, -1f, "as far behind as he is interpolated");
+        y.ShouldBe(0f, 0.1f);
+        body.ShouldNotBeNull().Y.ShouldBe(0f, 1f);
+        body.Value.X.ShouldBe(x, 600f * SyntheticEffects.Interval * 1.5f, "he has moved a tick at most");
+    }
+
+    /// <summary>
+    /// The recorder's corpse starts at his own place with his own velocity, and that of one the client no longer sees, or never found, where the
+    /// server says and with none (`c_baseplayer.cpp:2688-2691`, `c_tf_player.cpp:795-802`).
+    /// </summary>
     [TestCase(true, false, 300f)]
     [TestCase(false, true, 0f)]
     [TestCase(false, false, 0f)]
-    public void MotionOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisVelocityAndNone(bool recorder, bool dormant, float speed)
+    public void StartOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisPlaceAndVelocityAndNone(bool recorder, bool dormant, float speed)
     {
         ClientEntityList list = new(_ => false) { LocalPlayer = recorder ? 2 : 1 };
         ClientEntity player = list.Create(2);
         player.IsPlayer = true;
         player.IsDormant = dormant;
         player.Velocity[0] = 300f;
+        player.Origin[0] = 50f;
 
-        list.MotionOfTheDead(2, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((speed, 0f, 0f));
-        list.MotionOfTheDead(null, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((0f, 0f, 0f));
+        list.StartOfTheDead(2, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((dormant ? null : (50f, 0f, 0f), (speed, 0f, 0f)));
+        list.StartOfTheDead(null, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((null, (0f, 0f, 0f)));
     }
 
     /// <summary>A gib is `COLLISION_GROUP_DEBRIS` and meets a loose prop too, as another gib it does not.</summary>

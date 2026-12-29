@@ -48,6 +48,8 @@ Measured 2026-10-09 for the golden comparison (B161, findings 76):
 
 **A picture taken right after `demo_gototick` is not what playing shows** (2026-12-27, B1090, twice in one evening): a taunt begun before the landing starts there from its
 first frame, and the blasts skipped over smoke all at once. Seek at least 5 s before the moment, let it play, then `startmovie`. Ours draws the playthrough (D270).
+**For anything timed to the tick, do not seek at all** (2026-12-29, B1094): after a seek every entity stays up to 10 ticks late for good ([[playback-runs-on-the-servers-clock]]), while the recorder's view does
+not, so a corpse looked wrong for two days that was right. Play from the start: `demo_timescale 3`, then `1` some seconds before; the tick is read with `demo_debug 1; wait 3; demo_debug 0`. Look at one picture before filming: a menu can cover it.
 
 Measured 2026-10-11 (B378 pause-glow):
 

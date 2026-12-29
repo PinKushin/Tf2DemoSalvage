@@ -126,12 +126,13 @@ public static class ObserverRagdolls
 
         Vector3? root = present && !dead.Gib && roots.TryGetValue(RagdollProps.FirstCorpseEntityIndex + found, out Vector3 at) ? at : null;
 
+        (float x, float y, float z) = dead.Gib ? (dead.X, dead.Y, dead.Z) : dead.Start;
         return new ObserverRagdoll(
             present && RagdollDeath.SequenceFor(dead) is not null,
             root,
             first?.Centre,
             head,
-            present ? root ?? new Vector3(dead.X, dead.Y, dead.Z) : null);
+            present ? root ?? new Vector3(x, y, z) : null);
     }
 
     /// <summary>

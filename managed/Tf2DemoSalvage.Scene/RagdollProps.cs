@@ -516,9 +516,10 @@ public static class RagdollProps
         HostPlayerPose? died = corpse.Died?.On(model);
         return new ScenePose
         {
-            X = corpse.X,
-            Y = corpse.Y,
-            Z = corpse.Z,
+            // `SetAbsOrigin( /* m_vecRagdollOrigin : */ pPlayer->GetRenderOrigin() )` (`:772`, B1094).
+            X = corpse.Start.X,
+            Y = corpse.Start.Y,
+            Z = corpse.Start.Z,
 
             // `SetAbsAngles( pPlayer->GetRenderAngles() )` (`c_tf_player.cpp:750`).
             Pitch = corpse.Died?.RenderAngles.Pitch ?? 0f,

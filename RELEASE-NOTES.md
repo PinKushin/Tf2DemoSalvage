@@ -2,6 +2,7 @@
 
 ## Changes in 0.1.0-beta.77
 
+- **A dead body falls from where the player was (B1094).** It started where the killer had seen him, which with a killer's high ping was a step or more behind him, so it jumped back as he died. Compared with TF2 on one death in the air: the body flies the same way.
 - **With HDR on, grass is as light as the ground it stands on (B1226).** TF2 brightens and darkens the picture as your eyes would, and the viewer left the grass out of that. How much it shows depends on the place: in 2fort's yard it is little. It follows TF2's source and was not compared with TF2 on screen.
 - **Grass fades into a map's fog (B1109).** It stayed as clear as near grass. The difference is small, since grass is drawn only near you. It follows TF2's source and was not compared with TF2 on screen.
 
@@ -1510,9 +1511,8 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 - **Effects, hats and corpses (beta.72), open:**
   a map's `env_steam` is not drawn (B990), nor text a map hangs in the world, `point_worldtext` (B1201);
   a taunt's kart throws its dust over its own rim, where TF2's stays clean (B1206), and a parachute over a Halloween kart is missing (B1097);
-  one corpse seen beside TF2's rises where TF2's does not (B1094);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);
-  a new corpse's limbs start with the speed on the wire, not the living player's own motion between two poses (B982), and a corpse on the ground comes to rest up to an inch from TF2's physics, up to six inches on one limb of a scout (B983, measured against `vphysics.dll`).
+  a new corpse's limbs all start with one motion, the player's, where TF2 also gives each its own as he turns his aim (B1227), and a corpse on the ground comes to rest up to an inch from TF2's physics, up to six inches on one limb of a scout (B983, measured against `vphysics.dll`).
 - **Wireframe and the debug views (beta.70), open:**
   the other debug views (`mat_drawflat`, `mat_luxels`, `mat_normalmaps`, `mat_bumpbasis`, `mat_leafvis`, `mat_showlowresimage`) are not yet checked against TF2's cheat gate or its drawing (B806);
   a map's own `Wireframe` material would draw the textures it names, where TF2's wireframe shader reads none (B807; TF2's own wireframe material names none, so nothing differs on screen);
