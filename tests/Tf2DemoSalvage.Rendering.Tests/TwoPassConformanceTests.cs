@@ -225,11 +225,30 @@ public sealed class TwoPassConformanceTests
     [Test]
     public void Sdk_AFollowingModel_LosesTheTwoPassFlag()
     {
-        string animating = Flat(Sdk("src/game/client/c_baseanimating.cpp"));
+        // The branch whole: the flags as they came for one that follows nobody, and in its else the bare one, once the other is drawn.
+        Regex.IsMatch(
+            Flat(Sdk("src/game/client/c_baseanimating.cpp")),
+            @"if \( !IsFollowingEntity\(\) \)\s*\{\s*drawn = InternalDrawModel\( flags\|extraFlags \);\s*\}\s*else\s*\{" +
+            @"[^{}]*FindFollowedEntity\(\);\s*if \( follow \)\s*\{[^{}]*if \( baseDrawn \)\s*\{\s*drawn = InternalDrawModel\( STUDIO_RENDER\|extraFlags \);",
+            RegexOptions.None,
+            Limit).ShouldBeTrue();
+    }
 
-        animating.ShouldContain("if ( !IsFollowingEntity() )");
-        animating.ShouldContain("drawn = InternalDrawModel( flags|extraFlags );");
-        animating.ShouldContain("drawn = InternalDrawModel( STUDIO_RENDER|extraFlags );");
+    /// <summary>
+    /// An item's attached models are drawn from the item's own draw with a copy of its `ClientModelRenderInfo_t`, flags included: nothing asks what
+    /// the attached model is (`econ_entity.cpp:103-147`, B1206).
+    /// </summary>
+    [Test]
+    public void Sdk_AnAttachedModel_IsDrawnWithItsItemsFlags()
+    {
+        string econ = Flat(Sdk("src/game/shared/econ/econ_entity.cpp"));
+        int from = econ.IndexOf("void DrawEconEntityAttachedModels(", StringComparison.Ordinal);
+        string body = econ[from..econ.IndexOf("//---", from, StringComparison.Ordinal)];
+
+        body.ShouldContain("ClientModelRenderInfo_t infoAttached = *pInfo;");
+        body.ShouldContain("pEnt->DoInternalDrawModel( &infoAttached,");
+        body.ShouldNotContain("infoAttached.flags =");
+        body.ShouldNotContain("TWOPASS");
     }
 
     [TestCase(true, true, false, true)]

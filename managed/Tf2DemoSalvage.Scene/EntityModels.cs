@@ -273,6 +273,13 @@ public readonly record struct ModelInstance(
     /// <summary>`IsFollowingEntity()`: merged onto another's bones, so drawn whole in every pass it is in (`c_baseanimating.cpp:3232-3252`, B1206).</summary>
     public bool Follows { get; init; }
 
+    /// <summary>
+    /// For a model attached to an item, the item's own, which decides the lists: `DrawEconEntityAttachedModels` runs inside the item's draw
+    /// (`econ_entity.cpp:103-147`), so an attachment is in the item's passes, in halves as the item is (B1206). Its <see cref="TwoPass"/> is the item's.
+    /// Null for a model listed for itself.
+    /// </summary>
+    public (string ModelPath, IReadOnlyList<(int Base, int Count)>? BodyParts)? DrawnInside { get; init; }
+
     /// <summary>`m_clrRender`'s red, green and blue, kept as sent since this struct is copied on every sort; null for none.</summary>
     public (byte Red, byte Green, byte Blue)? RenderColor { get; init; }
 

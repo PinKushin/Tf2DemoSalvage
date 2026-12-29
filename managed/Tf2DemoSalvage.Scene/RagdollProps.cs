@@ -738,7 +738,10 @@ public static class RagdollProps
 
                 // The corpse's own gold or ice, applied again here — `SetMaterialOverride` on each
                 // followed econ entity, quoted above. Null for every ordinary corpse.
-                MaterialOverride: material));
+                MaterialOverride: material)
+            {
+                Follows = true,
+            });
         }
 
         return into;

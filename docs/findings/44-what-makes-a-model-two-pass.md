@@ -107,6 +107,28 @@ choose a group; step 3 asks again to decide whether the split applies at all. So
 that fades draws **once**, wholly, in the translucent pass. One test standing in for both is wrong
 for exactly the models the flag exists to help.
 
+### 4. Draw — and a follower loses the flag (B1206, 2026-12-29)
+
+*Read from source.* The lists are not the last word. `C_BaseAnimating::DrawModel` (`c_baseanimating.cpp:3232-3252`) passes the flags on only for a model
+that follows nobody:
+
+```cpp
+if ( !IsFollowingEntity() )
+    drawn = InternalDrawModel( flags|extraFlags );
+else …  if ( baseDrawn )
+    drawn = InternalDrawModel( STUDIO_RENDER|extraFlags );
+```
+
+So a two-pass hat, held weapon or taunt prop is in both lists and is drawn **whole in each**: its solid parts come a second time, over whatever the
+translucent pass drew before them, and its blended and additive parts twice, so denser. `IsFollowingEntity` is merged bones, `MOVETYPE_NONE` **and** a move
+parent (`c_baseentity.cpp:3176-3179`); a map's merged `prop_dynamic` is `MOVETYPE_PUSH` (`props.cpp:228`) and keeps its halves.
+
+What an item has attached is no renderable at all. `DrawEconEntityAttachedModels` (`econ_entity.cpp:103-147`) draws it from the item's own draw with a copy of
+its flags, so it is in the item's passes, in halves or whole as the item is, and nothing asks whether the attached model is translucent or two-pass.
+
+*What was believed first*: that the lists decide the halves, so that being in both means being split. A taunt's kart ended that: its headlights alone came
+again in the translucent pass, and the dust it threw up lay over its rim, which TF2's film has clean.
+
 Two smaller details worth having:
 
 - **Alpha zero joins neither list.** `if ( nAlpha == 0 ) continue;` (`:1631`) fires before the group
@@ -177,7 +199,9 @@ honours the author rather than deciding for them. A renderer that splits everyth
 decided that all 14,109 models are `$mostlyopaque`, including the 14,021 whose authors did not say
 so.
 
-## What is still missing, and it is named
+## What was still missing, and it was named
+
+*No longer true since B221: `ComputeFxBlend` is ported, and both reach `RenderGroups` each frame. As written then:*
 
 `nAlpha` and `m_nRenderMode` are **parameters** of the transcription and every caller passes their
 neutral values, because nothing decodes `m_clrRender`, `m_nRenderFX` or `m_nRenderMode` from the

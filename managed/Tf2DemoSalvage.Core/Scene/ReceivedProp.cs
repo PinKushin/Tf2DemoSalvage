@@ -71,8 +71,7 @@ internal sealed record ReceivedProp(
                 RepurposedForTaunt: state.RepurposedForTaunt(),
                 BoneMergeFastCull: state.IsBoneMergeFastCull || feed.MergesItself.Contains(classId),
                 ExtraWearable: state.ExtraWearable(),
-                ExtraWearableViewModel: state.ExtraWearableViewModel(),
-                MoveType: state.MoveType ?? 0),
+                ExtraWearableViewModel: state.ExtraWearableViewModel()),
             pose,
             pose.Beam);
         entity.Received = now;

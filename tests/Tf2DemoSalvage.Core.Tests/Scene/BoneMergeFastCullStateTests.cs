@@ -70,6 +70,36 @@ public sealed class BoneMergeFastCullStateTests
     }
 
     /// <summary>
+    /// The host's `IsFollowingEntity()` reaches the prop (`c_baseentity.cpp:3176-3179`, B1206): merged, of no move type and with a move parent. A map's
+    /// `prop_dynamic` can be merged with a parent and be `MOVETYPE_PUSH`, 7 (`props.cpp:228`); an owner is no move parent.
+    /// </summary>
+    [TestCase(true, 0, true)]
+    [TestCase(true, 7, false)]
+    [TestCase(false, 0, false)]
+    public void Follows_AMergedEntity_AsksItsMoveTypeAndItsMoveParent(bool parented, int moveType, bool follows)
+    {
+        const int Owner = 2, Weapon = 50, NoHandle = (1 << 21) - 1;
+
+        PlayedDemo played = PlayedDemo.Build(SyntheticEffects.Demo(
+            [
+                new SyntheticEffects.Placed(Owner, SyntheticEffects.PlayerClass, SyntheticEffects.Standing(0f, 0f, 0f, team: 2)),
+                new SyntheticEffects.Placed(Weapon, SyntheticEffects.WeaponClass, new Dictionary<string, PropertyValue>(System.StringComparer.Ordinal)
+                {
+                    ["m_fEffects"] = PropertyValue.FromInt(0x001),
+                    ["m_hOwnerEntity"] = PropertyValue.FromInt(Owner | (Owner << 11)),
+                    ["moveparent"] = PropertyValue.FromInt(parented ? Owner | (Owner << 11) : NoHandle),
+                    ["movetype"] = PropertyValue.FromInt(moveType),
+                }),
+            ],
+            [],
+            [],
+            []));
+
+        SceneProp weapon = played.PropAt(SyntheticEffects.PlayersTick, Weapon).ShouldNotBeNull();
+        (weapon.BoneMerged, weapon.Follows).ShouldBe((true, follows));
+    }
+
+    /// <summary>
     /// **A receive of <c>m_fEffects</c>, not a change of it** (B69 h): the server's flags written back restore a fast-cull
     /// bit the client removed, so the same value sent again dates the prop as surely as a new one; an update without it
     /// does not. The creation is the first, as the client's <c>Spawn</c> sets the bit then.

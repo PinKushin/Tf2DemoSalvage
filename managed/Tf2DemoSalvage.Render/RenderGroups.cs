@@ -218,6 +218,9 @@ public static class RenderGroups
     /// </code>
     /// A model merged onto another loses the flag. In both passes it is drawn whole, so in the translucent one its solid parts cover the effects drawn
     /// before it, those that lie in front of it too.
+    ///
+    /// **One that fades is in the translucent list alone and draws whole there, following or not**: the flag goes with `bTwoPass`, which asks for alpha
+    /// 255 (`clientleafsystem.cpp:1696-1714`), so its solid parts fade with the rest.
     /// </remarks>
     public static bool DrawnInHalves(bool opaque, bool translucent, bool follows) => opaque && translucent && !follows;
 }

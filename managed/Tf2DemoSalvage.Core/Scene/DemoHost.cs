@@ -2642,6 +2642,7 @@ public sealed partial class DemoHost : IDisposable
             Received = received.Facts.ItemDefinitionIndex is null ? null : entity.ItemReceived,
             EffectsReceived = entity.EffectsReceived,
             Vision = entity.Vision,
+            Follows = entity.IsFollowingEntity,
         };
 
         // A packet that changed other entities leaves this one's prop too.
