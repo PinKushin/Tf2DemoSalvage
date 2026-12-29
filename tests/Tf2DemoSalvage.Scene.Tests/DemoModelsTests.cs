@@ -127,6 +127,7 @@ public sealed class DemoModelsTests
             Arrival(2, "models/props/static.mdl"),
             Arrival(0, "models/props/dynamic_prop.mdl", Core.Scene.ModelPrecache.DynamicTableName),
             Arrival(1, "models/props/dynamic_unnamed.mdl", Core.Scene.ModelPrecache.DynamicTableName),
+            Arrival(2, "models/props/dynamic_goggles.mdl", Core.Scene.ModelPrecache.DynamicTableName),
         ];
         Core.Scene.CarriedItems carried = [("CTFWearable", 30168)];
         carried.WireModels.Add(StyledHat);
@@ -134,11 +135,15 @@ public sealed class DemoModelsTests
         // A prop the look-ahead's entity pass saw name the dynamic entry.
         carried.EntityModels.Add("models/props/dynamic_prop.mdl");
 
+        // A hat's own model for a watcher with goggles, which the wire names only among `m_nModelIndexOverrides` (B1232).
+        carried.AttachedModels.Add("models/props/dynamic_goggles.mdl");
+
         HashSet<string> without = DemoModels.Needed(arrivals, carried, game, lookAhead: false);
+        string[] ahead = ["models/props/dynamic_prop.mdl", "models/props/dynamic_goggles.mdl", StyledHat];
 
         without.ShouldBe(["models/props/static.mdl"]);
-        DemoModels.LookAhead(arrivals, carried, game).ShouldBe(["models/props/dynamic_prop.mdl", StyledHat], ignoreOrder: true);
-        DemoModels.Needed(arrivals, carried, game).ShouldBe([.. without, "models/props/dynamic_prop.mdl", StyledHat], ignoreOrder: true);
+        DemoModels.LookAhead(arrivals, carried, game).ShouldBe(ahead, ignoreOrder: true);
+        DemoModels.Needed(arrivals, carried, game).ShouldBe([.. without, .. ahead], ignoreOrder: true);
     }
 
     /// <remarks>
