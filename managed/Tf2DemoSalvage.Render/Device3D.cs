@@ -1389,7 +1389,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         Viewport near = PixelCentre.Scene(0f, 0f, _width, _height, ViewmodelPass.DepthMinimum, ViewmodelPass.DepthMaximum);
 
         _context.RSSetViewports(1, in near);
-        DrawParticleBatches(_mainPlaced.ViewModel, camera, new WaterFrameTarget(_backBufferView, _depthView, _width, _height));
+
+        // `DrawViewModels` comes after `DisableFog()` (`viewrender.cpp:2132`, `:2160`; B1109).
+        DrawParticleBatches(_mainPlaced.ViewModel, camera, new WaterFrameTarget(_backBufferView, _depthView, _width, _height), (null, default));
 
         Viewport whole = PixelCentre.Scene(0f, 0f, _width, _height);
 
@@ -1469,7 +1471,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // (basemodel_panel.cpp:904-912).
         _panelParticles.Clear();
         Drawable(draw.Particles ?? [], _panelParticles);
-        DrawParticleBatches(_panelParticles, draw.Camera);
+        DrawParticleBatches(_panelParticles, draw.Camera, fogView: (null, default));
 
         // `End3DPaint`: the HUD's own viewport, depth off, and the world's camera constant back for next frame.
         Viewport whole = new(0f, 0f, _width, _height, 0f, 1f);
@@ -2821,7 +2823,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                             _skyParticleBatches,
                             skyView,
                             new WaterFrameTarget(_backBufferView, _depthView, _width, _height),
-                            (view.Feeds.SkyFog, view.SkyEye));
+                            (SkyEffectFog, view.SkyEye));
                     }
 
                     if (_waterOcclusionProxies.TryGetValue(RenderableViews.SkyGlowView, out IReadOnlyList<PixelVisibilityProxy>? skyProxies) &&
@@ -4054,6 +4056,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <summary>`1 / m_skybox3d.scale`, or one when the scale is not positive (viewrender.cpp:4821).</summary>
     private float SkyFogDistanceScale => _skyRoom is { Scale: > 0f } room ? 1f / room.Scale : 1f;
 
+    /// <summary>The sky room's fog in its own small units, which its effects are drawn in.</summary>
+    private Tf2DemoSalvage.Core.Scene.SceneFog? SkyEffectFog =>
+        Drawn.Feeds.SkyFog is { } fog
+            ? fog with { Start = fog.Start * SkyFogDistanceScale, End = fog.End * SkyFogDistanceScale }
+            : null;
+
     /// <summary>The 2D skybox, drawn around the eye.</summary>
     private SkyboxRenderer? _skybox;
 
@@ -4813,7 +4821,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         bool gamma = batch.Material.GammaSpace;
 
-        into.Add((Sheet(gamma ? _storedSheets : _particleSheets, sheet, srgb: !gamma), batch.Material.Blend, batch.Material.Depth, batch.Corners, batch.Material.Refract, batch.Material.CableBump, gamma, batch.Material.Overbright, batch.Material.Adds, batch.Material.ScalesByToneMap));
+        into.Add((Sheet(gamma ? _storedSheets : _particleSheets, sheet, srgb: !gamma), batch.Material.Blend, batch.Material.Depth, batch.Corners, batch.Material.Refract, batch.Material.CableBump, gamma, batch.Material.Overbright, batch.Material.ShaderAdds, batch.Material.ScalesByToneMap));
     }
 
     /// <summary>A particle texture on the device, uploaded the first time it is asked for.</summary>
@@ -4880,23 +4888,27 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <param name="batches">The batches.</param>
     /// <param name="viewProjection">The camera.</param>
     /// <param name="frame">The frame a <c>Refract</c> batch copies and warps; null where there is none, which skips it.</param>
-    /// <param name="refractView">
-    /// The fog and eye a <c>Refract</c> batch is drawn under, where the view is not the main one — the sky's, a monitor's,
+    /// <param name="fogView">
+    /// The fog and eye the batches are drawn under, where the view is not the main one — the sky's, a monitor's,
     /// whose <c>DrawOneMonitor</c> sets the camera's own fog and origin (`viewrender.cpp:3185-3214`); null for the main view's.
     /// </param>
     private void DrawParticleBatches(
         List<(ComPtr<ID3D11ShaderResourceView> Sheet, SpriteBlend Blend, SpriteDepth Depth, IReadOnlyList<DetailSpriteVertex> Corners, RefractMaterial? Refract, MapTexture? CableBump, bool GammaSpace, float Overbright, SpriteAdds Adds, bool ToneMapped)> batches,
         float[] viewProjection,
         WaterFrameTarget? frame = null,
-        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? refractView = null)
+        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView = null)
     {
         if (batches.Count == 0)
         {
             return;
         }
 
+        (Tf2DemoSalvage.Core.Scene.SceneFog? fog, (float X, float Y, float Z) eye) =
+            fogView ?? (Drawn.Water.WaterMainFog ?? Drawn.Feeds.WorldFog, Drawn.TranslucentEye);
+
         _particleSprites ??= DetailSpriteRenderer.Create(_device);
         _particleSprites.SetSceneDepth(_sceneBehind);
+        _particleSprites.SetFog(fog, new System.Numerics.Vector3(eye.X, eye.Y, eye.Z), _world?.LinearLightScale ?? 1f);
 
         foreach ((ComPtr<ID3D11ShaderResourceView> sheet,
                   SpriteBlend blend,
@@ -4930,9 +4942,6 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 ComPtr<ID3D11ShaderResourceView> normal = Sheet(_refractNormals, refract.NormalMap, srgb: false);
                 ComPtr<ID3D11ShaderResourceView> tint =
                     refract.RefractTintTexture is { } tinted ? Sheet(_particleSheets, tinted, srgb: true) : default;
-
-                (Tf2DemoSalvage.Core.Scene.SceneFog? fog, (float X, float Y, float Z) eye) =
-                    refractView ?? (Drawn.Water.WaterMainFog ?? Drawn.Feeds.WorldFog, Drawn.TranslucentEye);
 
                 _particleSprites.SetRefract(
                     refract, normal, _world.UpdateRefractTexture(_context, target), tint, fog,
@@ -7389,7 +7398,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // Its opaque sprites and rope cache, closing its `DrawOpaqueRenderables` (B734).
         DrawOpaqueParticles(
             _skyPlaced, view.SkyCamera, new WaterFrameTarget(_backBufferView, _depthView, _width, _height),
-            (view.Feeds.SkyFog, view.SkyEye));
+            (SkyEffectFog, view.SkyEye));
 
         // **Its translucent pass interleaved over its own world list** (B711): `DrawTranslucentRenderables( true, false )`
         // walks the sky's leaves back to front, each leaf's translucent surfaces, then its entities and detail props
@@ -7416,7 +7425,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 WaterTarget: false,
                 _skyPlaced,
                 new WaterFrameTarget(_backBufferView, _depthView, _width, _height),
-                (view.Feeds.SkyFog, view.SkyEye)));
+                (SkyEffectFog, view.SkyEye)));
 
             WorldRenderer.ResetBlend(_context);
             _context.OMSetDepthStencilState(_depthOn, 0);
@@ -7439,7 +7448,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             {
                 DrawEffectEntry(
                     _skyPlaced, effect, view.SkyCamera, new WaterFrameTarget(_backBufferView, _depthView, _width, _height),
-                    (view.Feeds.SkyFog, view.SkyEye));
+                    (SkyEffectFog, view.SkyEye));
                 continue;
             }
 
@@ -7449,7 +7458,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // Its no-Z pass after the walk (B734).
         DrawIgnoringDepth(
             _skyPlaced, view.SkyEye, view.TranslucentForward, 0, view.SkyCamera,
-            new WaterFrameTarget(_backBufferView, _depthView, _width, _height), (view.Feeds.SkyFog, view.SkyEye));
+            new WaterFrameTarget(_backBufferView, _depthView, _width, _height), (SkyEffectFog, view.SkyEye));
 
         WorldRenderer.ResetBlend(_context);
         _context.OMSetDepthStencilState(_depthOn, 0);

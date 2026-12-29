@@ -43,6 +43,9 @@ namespace Tf2DemoSalvage.Content.Assets;
 /// </remarks>
 public sealed class ParticleStore
 {
+    /// <summary><c>m_MinBounds</c> and <c>m_MaxBounds</c>, as the collection's last simulation left them (`ParticleEffect.KeepBounds`); 0 to 0 before one.</summary>
+    public (Vector3 Min, Vector3 Max) Bounds { get; internal set; }
+
     /// <summary>Where each particle is — <c>XYZ</c>.</summary>
     internal Vector3[] Position = new Vector3[Initial];
 

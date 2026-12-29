@@ -203,7 +203,8 @@ public sealed class SunGlow
         // Unit extents: the corners are `vBasePt ± vRight ± vUp`, texture (0,0) at `- vRight + vUp`.
         EntitySprites.Corners(at, right, up, new SpriteExtents(-1f, 1f, 1f, -1f), 1f, shaded * hdrScale, alpha, corners);
 
-        into.Add(new ParticleBatch(corners, sprite.Material with { Depth = SpriteDepth.Off }));
+        // `DrawOverlays` comes after `DisableFog()` (`viewrender.cpp:1437-1444`; B1109).
+        into.Add(new ParticleBatch(corners, sprite.Material with { Depth = SpriteDepth.Off, NoFog = true }));
     }
 
     /// <summary><c>VectorNormalize</c>: a zero vector stays zero.</summary>

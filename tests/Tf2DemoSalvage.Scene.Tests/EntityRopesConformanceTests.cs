@@ -154,17 +154,16 @@ public sealed class EntityRopesConformanceTests
     }
 
     /// <remarks>
-    /// **The node's light is the vertex colour**, read once at creation (`c_rope.cpp:1911`, `:2046-2075`), and the
-    /// <c>Cable</c> shader multiplies its texture by it in linear space and writes sRGB — so a linear quarter is drawn as
-    /// <c>0.25^(1/2.2)</c>.
+    /// **The node's light is the vertex colour, as it is** (`c_rope.cpp:1706`), read once at creation (`:1911`, `:2046-2075`): the
+    /// <c>Cable</c> shader multiplies its texture by it in linear space (`cable_ps2x.fxc:49`), as the pass here does.
     /// </remarks>
     [Test]
-    public void Build_UnderAQuarterLight_ColoursTheStripByItsGamma()
+    public void Build_UnderAQuarterLight_ColoursTheStripByThatLight()
     {
         List<DetailSpriteVertex> solid = SolidPass(
             Build(new EntityRopes(), Cable(), fakeAntialiasing: false, light: new Vector3(0.25f)));
 
-        solid[0].Red.ShouldBe(BeamSegDraw.Packed(MathF.Pow(0.25f, 1f / 2.2f)));
+        solid[0].Red.ShouldBe(BeamSegDraw.Packed(0.25f));
     }
 
     /// <remarks>

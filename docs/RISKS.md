@@ -11761,7 +11761,7 @@ exactly this and it had never been run on the overlay lump.
 > handle-change transition (`FogControllerChanged`, `UpdateFogBlend`), the `lerptime` lerp at draw, and `blend`'s
 > two-colour view-angle mix, world and sky, on `DemoHost`. Not done: `PreThink`'s prediction-time `UpdateFogController`,
 > `farz` on the far plane, `fog_override` and its cvars, fog on
-> detail sprites, particles and the 2D sky (`$nofog`, already off there), and `$nofog` on world/model materials.
+> detail sprites (particles have it since B1109) and the 2D sky (`$nofog`, already off there), and `$nofog` on world/model materials.
 > Captures: `fog-before-long.png` / `fog-after-long.png` (f12, tick 20000, camera `-3000 -1280 900 8 0`): the far
 > building at (450,150) goes (102,104,117) → (102,105,119); process's fog is 100–11000, so it is faint, as in TF2.
 
@@ -51676,16 +51676,47 @@ frustums in one global place, so TF2's refraction view, whose list comes from a 
 *Seen* with B1214, and the same without it: `cp_badlands` as above, playing from tick 20000 against a seek to 20300. The pictures' weapons are the same until the recorder is in his own body again, 29 frames on; then the weapon is some pixels off, with a mean of up to 4.6 of 255 over its part of the picture, and nears the other for more than
 a second. D270 wants them the same. *Likely*, not checked: the view model's sway goes on from its last facing (`CalcViewModelLag`), which was before the seek. *Next*: what of that state the checkpoint holds.
 
-## B1213 — the lighthouse's searchlight on `koth_overcast_final` is not drawn (2026-12-28) — OPEN
+## B1213 — the lighthouse's searchlight on `koth_overcast_final` is not drawn (2026-12-28) — FIXED (branch `fix/b1213-searchlight`)
+
+**Fixed.** *Read*: a `point_spotlight` with a parent that turns sends a `CBeam` between two entities, itself and a `spotlight_end`, both hung from the parent (`point_spotlight.cpp:398-409`, `:553-575`); one that stands still sends two points, which is
+why the others were drawn. A `C_SpotlightEnd` never draws (`c_spotlight_end.cpp:70-73`), and the client asks a beam's end for where it is, not whether it is drawn (`ComputeBeamEntPosition`, `view_beams.cpp:218-270`). We asked only entities the frame
+had drawn, so the end was not found and the beam left out. Tests: `BeamEnd_AnEntityTheFrameDidNotDraw_IsWhereTheClientHoldsIt`, `BeamEnd_AChildThatIsNotDrawn_TurnsWithItsParent`.
+*Measured* beside TF2's film, with B1109 below: the same sweep. *Not known*: which of our frames is which of TF2's to better than about five, so the angle is not held closer than that. *Left*: a beam that ends at an attachment of an entity not drawn ends at its origin here (`view_beams.cpp:228`). As it was filed:
 
 *Seen* beside TF2 (`b990snow3.dem`): a wide pale beam sweeps the sky once in some 12 seconds; in 690 frames of ours there is none. *Read* in the map: a `func_rotating`, `lighthouselight_rot`, 30 degrees a second, with a `point_spotlight` that turns with it. Other spotlights of the map are drawn.
 *Next*: which entity the beam is in the demo (a `CBeam`?), and what we do with it.
 
-## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — OPEN
+## B1109 — sprites and beams took no fog, so a far one was too bright (2026-12-28) — OPEN, gated parts merge (D278): all but grass and what is seen through water fixed (branch `fix/b1213-searchlight`)
 
-**Most of it was TF2's playback, not a fault** (2026-12-28). *Measured* on live TF2, four ways, with `r_SnowEnable 0`: playing on the map it draws the storm, flakes and mist, as the viewer does; playing back `b990snow3`, recorded seconds after the server began, it draws none of it, after a jump neither;
-playing back `b1209storm`, recorded when that server's clock stood at 28 minutes, it draws it. *Read*: an `info_particle_system` starts its effect at a think set for the client's clock as the entity is made (`c_particle_system.cpp:92-100`), so (*reasoned*) a demo whose clock is behind the one TF2 had before never gets there in its length.
-Demos of real matches run far ahead of it. The viewer draws it in every demo, as the recorder saw it. *Left*: the flakes and the mist beside `b1209storm`'s film. As it was filed:
+*Found* beside TF2's film of B1213's searchlight: TF2's fades out over its length, ours stayed as bright to its end. B139 had listed it as not done. *Read*, each shader in its own dx9 file:
+
+| shader | what draws with it | to | under radial fog (official maps) by |
+|---|---|---|---|
+| `Sprite` | glows, halos, light shafts | black where it adds, else the fog's color | depth |
+| `Cable` | ropes | the fog's color | distance |
+| `UnlitGeneric` | many effects, trails | black where it adds, else the fog's color | distance |
+| `UnlitTwoTexture` | a few | the same | depth |
+| `ParticleSphere` | smoke stacks | the fog's color | depth |
+| `SpriteCard` | most particle effects | no fog | |
+
+They do now, in the main view, the 3D sky and a monitor, by the pixel, unless the material says `$nofog`. *Disassembly* (shaderapidx9.dll): `GetPixelFogCombo` (`0x18001c360`) never answers radial and `GetPixelFogCombo1( true )` (`0x18001c300`) does. What is written
+with no curve takes the fog's color as stored (the upload of c29, B653). The 3D sky's fog is in the sky room's small units, which a refracting effect there had wrong too.
+*Interpolated*, as in B139: `DefaultFog`, whose body is closed, goes to black where `$additive` is on.
+*Measured*, the beam over the sky behind it in steps of 255, from the top of the picture to its far end: TF2 28 falling to 4; ours 35 to 38 staying at 30; now 27 falling to 5 (22 at the top while it went by distance, so the depth is right). The storm behind ours (B1209) makes single rows uncertain.
+It changes every map with fog: a distant `env_sprite` glow is dimmer, one inside the fog's start is as it was. Tests: `SpriteFogRenderTests`.
+**What the view draws after its fog is off has none** (`DisableFog()`, `viewrender.cpp:1437` and `:2132`): the sun's glow and an `env_lightglow`'s (`:1444`), client effects such as tracers (`:1463`), voice icons (`:2140`) and the view model's effects (`:2160`). The first round of this fogged them; three reviews found it.
+*Not carried*: a `Sprite` of mode 5 fogs in two draws, to the color and to black (`sprite_dx9.cpp:297-330`), ours to black in one.
+*Left*: grass (`UnlitGeneric`), which has its own draws in each view; and water: a reflection takes the main view's fog, and a view under water has none of its own for these. Only the beam was compared with TF2.
+
+## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — FIXED (branch `fix/b1209-draw-distance`)
+
+**What was wrong**: an effect past its own `maximum draw distance` was drawn. `CNewParticleEffect::DrawModel` returns where the box is farther from the view's camera than that of the root's definition (`particles_new.cpp:523-539`, children not asked, the sleep pushed all the same); the viewer never read the number.
+The storm's is 1,000 and the map places seven of them, so TF2 draws the near ones and the viewer drew all, the far ones as a dense ball of small flakes and twice the clouds. *Measured* beside live TF2, small dots a frame in the same part of the picture: 151 and 127 there in two films, 268 here before and 130 after. Now `ParticleEffects.GatherRenderable` asks,
+for each view its own camera. Test: `Build_AnEffectAndItsDrawDistance_IsDrawnWithinItOnly`. It holds for every effect that declares a limit. **The box had to be the engine's as well**: ours was grown by each particle's radius, 611 units for this storm's clouds, so a far storm still counted as near. `RecomputeBounds` (particles.obj `0xe52f0`,
+*read* in Ghidra) adds the definition's `bounding_box_min` and `bounding_box_max` to the particles' centers and no radius. Tests: `ParticleBoundsTests`. How it was read before that:
+
+**TF2's own playback mostly leaves this storm out** (2026-12-28), so a playback is no oracle for it. *Measured*, with `r_SnowEnable 0`: playing on the map TF2 draws it, flakes and mist, also after a `cl_fullupdate`; playing back `b990snow3` twice and `b1209storm` (recorded when its server's clock stood at 28 minutes) three times, it drew it
+once, in the second playback of `b1209storm`. *Not known* what decides it; a clock left from before the demo was thought to, and the last playback, first after a start of TF2, spoke against it. The viewer draws it in every demo, as the recorder saw it. As it was filed:
 
 *Measured* on `koth_overcast_final` from one place (`b990snow3`; small bright dots a frame in the upper middle of a 1280 by 720 picture, over 40 frames): beta.75 has 243, all of this effect's; TF2 has 235 with the engine's own snow among them (B990), which adds
 some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 255 above what is behind it, ours 69. Older than beta.76. *Next*: TF2's film of the same demo with `r_SnowEnable 0`, for the effect alone; then its operators.
@@ -51702,7 +51733,12 @@ Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 *Seen* beside TF2 in B1074's comparison (`b1074water.dem`, frame 533 of our film from tick 10, frame 301 of TF2's): the Original fires from the middle of the view, and until its first step the rocket stands before the eye. In TF2 its tail is nearer than 7 units and gone, and one looks into the hollow of
 the body; ours is just beyond them, so a dark disk covers half the screen for 7 frames. *By the picture* the two stand less than a unit apart. *To do*: look again once the view's kick and eye height are TF2's (B1106); if it stays, compare the eye and the rocket's place at that tick.
 
-## B1211 — a distant cable is thinner and more broken than TF2's (2026-12-28) — OPEN
+## B1211 — a distant cable is thinner and more broken than TF2's (2026-12-28) — FIXED (branch `fix/b1209-draw-distance`)
+
+**What was wrong**: the wider back strip of a cable was blended by its alpha, 0.2 to 0.5, and TF2 draws it at full strength. *Measured* on TF2 with `rope_rendersolid 0`, so that strip alone: with `rope_smooth_minalpha` and `rope_smooth_maxalpha` at their 0.2 and 0.5, both at 0.25, and both at 0 the pictures are the same to the pixel, and it is gone with `rope_smooth 0`, the control.
+It is not an opaque surface for that: *seen* in the same pictures, a lamp's cone of light behind a cable shows over it, so the strip writes no depth, as `$Translucent 1` asks (`stdshader_dx9.dll` `0x1800172c5`, `cable_dx9.cpp:55-60`). So it is the vertex's alpha that does not arrive, against `cable_ps2x.fxc:50`; *not read* why. Both shipped cables of
+this kind have a texture without alpha. `VmtMaterial.TakesVertexAlpha` now answers no for the shader, so for a beam of such a material as well, which was not measured. *Measured after*, the far cable of `b1209storm`: whole, and dark in the same columns as TF2's. Test: `TakesVertexAlpha_ATranslucentCable_IsFalse`. **A second fault beside it**: a cable's light was brightened to its 2.2nd root before it was multiplied in; the engine hands it over as it is (`c_rope.cpp`, `pLightValues * vColorMod`).
+Test: `Build_UnderAQuarterLight_ColoursTheStripByThatLight`. As it was filed:
 
 *Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500): near cables are the same to the pixel. Farther off TF2's are drawn at their full width in one opaque color; ours are an opaque line 1.4 pixels narrower over a faint one, so a cable under a pixel wide breaks into short dashes. *Read*: that is
 `rope_smooth`, a false antialiasing TF2 leaves out where the screen has the real one (`ShouldUseFakeAA`, `c_rope.cpp:302-305`: `!IsAAEnabled()`). The TF2 it was compared with had `rope_smooth 1` and `mat_antialias 1`. *Not known*: what `IsAAEnabled` answers there, and with TF2's own defaults. *To do*: ask TF2 with
