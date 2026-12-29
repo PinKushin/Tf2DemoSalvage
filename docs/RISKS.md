@@ -46580,7 +46580,11 @@ viewer's own mode switch (`CameraPresenter.CycleCameraMode`) turns the director 
 **Fixed**: the camera keeps the last view's place and angles (`HeldCamera`), and in mode 3 turns to the living player followed, 3 times the seconds since it last turned of the way, at least a hundredth. As in TF2 the turn shows a frame late, a player just taken is looked
 at at once, and `spec_next` works. Any other number is stored: the view stays, the HUD has that number (2 is the freeze cam's, so most of it goes, as TF2's would) and a bare `spec_mode` counts on from it. A key bound to any `spec_mode n` is the config's now, which `bind k "+use; spec_mode"` with its
 `spec_mode 21` is too. *Above Valve*: a pause holds the turn (D279) and a seek steps it through its window (D270). *Not carried*: the `inertia` and the `hltv_fixed` shots of a recorded auto-director, which moves no camera here. Tests: `HeldCameraConformanceTests`, `CycleCameraMode_FromANumber_IsTheOneAfterIt`,
-`FrameView_InTheFixedCamera_*`, `ViewCameraAt_InTheFixedCamera_StepsAsPlayingDoes`. Two differences found beside it: B1236, B1237. As it was filed:
+`FrameView_InTheFixedCamera_*`, `ViewCameraAt_InTheFixedCamera_StepsAsPlayingDoes`. Two differences found beside it: B1236, B1237.
+
+**Beside TF2** (`demostf-cp_process_f12-2026-08-08-2207.dem`, near tick 12000, `cl_showpos 1`, playback slowed): after `spec_mode 3` from the chase camera TF2 holds -1233.63 -2169.25 545.25. `spec_next` turns it there to -0.03 56.99, a second one to -0.87 35.36.
+From that place the viewer's data at tick 12020 puts entity 4's eyes (feet + 72) at -0.87 35.39 and entity 3's at -0.05 56.61 (TF2's picture was not at that exact tick). `spec_mode 9` and `spec_next` change neither place nor angles, and the next bare `spec_mode` is first person. The easing's speed
+was not compared, only read. As it was filed:
 
 Found in B851's review. *Read*, not measured. `spec_mode 3` is `OBS_MODE_FIXED`: the camera stays where it last was and, with a
 living target, turns to look at him, eased (`CalcFixedView`, `hltvcamera.cpp:469-487`, `:536`; `SmoothCameraAngle`, `:817-840`).
