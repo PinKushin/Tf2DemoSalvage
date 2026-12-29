@@ -73,6 +73,12 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
     /// <summary>The newest events that print to the chat so far, oldest first (<see cref="TfHudChat.ListensFor"/>; B1012).</summary>
     public IReadOnlyList<SceneGameEvent> ChatEvents => _chatEvents;
 
+    /// <summary>
+    /// What Mann vs. Machine's status holds of what it heard (B1235): a wave's summary stands for 16 seconds, longer than the HUD's reach, and the server's
+    /// last message as long as the server lasts. *Interpolated*: stepped each tick, where the panel steps ten times a second and neither steps nor hears of spies in the freeze cam.
+    /// </summary>
+    public TfMannVsMachineHeard MannVsMachine { get; private set; }
+
     /// <summary>Who has been speaking, and since when: a spurt of speech has no bound, and the speaker list is in order of joining.</summary>
     public VoiceSpeakerWalk Voices { get; } = new();
 
@@ -125,6 +131,7 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         ArgumentNullException.ThrowIfNull(host);
 
         IReadOnlyList<SceneGameEvent> events = host.HudHeard.Events;
+        TfMannVsMachineHeard mannVsMachine = MannVsMachine;
 
         // What earlier frames heard is still held for the HUD's reach.
         int fresh = events.Count;
@@ -145,6 +152,11 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
             {
                 Keep(_chatEvents, events[at]);
             }
+
+            if (TfMannVsMachineHeard.ListensFor.Contains(events[at].Name))
+            {
+                mannVsMachine.Hear(events[at]);
+            }
         }
 
         if (events.Count > 0)
@@ -152,11 +164,18 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
             _heard = events[^1].Read;
         }
 
-        HearChat(host.HudHeard.Messages);
+        HudState state = HudStates.WithoutPlayers(host);
+
+        HearMessages(host.HudHeard.Messages, state, ref mannVsMachine);
+
+        if (state.Rules.MannVsMachine)
+        {
+            mannVsMachine.Tick(state);
+        }
+
+        MannVsMachine = mannVsMachine;
 
         Voices.Step(host.HudHeard, host.PlaybackTick, host.IntervalPerTick);
-
-        HudState state = HudStates.WithoutPlayers(host);
 
         // SourceTV's tip is the one string `#Tip_HLTV`.
         if (!state.IsHltv)
@@ -168,7 +187,7 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
         StepItemWalks(host, state);
     }
 
-    private void HearChat(IReadOnlyList<SceneUserMessage> messages)
+    private void HearMessages(IReadOnlyList<SceneUserMessage> messages, in HudState state, ref TfMannVsMachineHeard mannVsMachine)
     {
         int fresh = messages.Count;
 
@@ -183,6 +202,8 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
             {
                 Keep(_chatMessages, messages[at]);
             }
+
+            mannVsMachine.Hear(messages[at], state.Wave, state.CurTime);
         }
 
         if (messages.Count > 0)

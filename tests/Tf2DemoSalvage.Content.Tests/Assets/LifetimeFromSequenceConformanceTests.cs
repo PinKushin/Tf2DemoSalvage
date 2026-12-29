@@ -136,7 +136,8 @@ public sealed class LifetimeFromSequenceConformanceTests
 
     private static readonly ParticleControlPoint Here = ParticleControlPoint.Unoriented(Vector3.Zero);
 
-    private static SheetSequence Sequence(int id, float span) => new(id, false, span, []);
+    /// <summary>Two frames as long as that together; the total the file states is another, which the span is not (B1240).</summary>
+    private static SheetSequence Sequence(int id, float span) => new(id, false, 1f, [VtfSheet.Whole with { Duration = span - 5f }, VtfSheet.Whole with { Duration = 5f }]);
 
     private static ParticleSystem System() =>
         new(

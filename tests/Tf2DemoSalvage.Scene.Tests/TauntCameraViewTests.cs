@@ -93,6 +93,18 @@ public sealed class TauntCameraViewTests
         TfHudFlagObjectives.PaintedCompasses(frame, local, drawHud).ShouldBe(painted);
     }
 
+    /// <summary>In Mann vs. Machine the bomb's compass is painted while a wave runs (B1235).</summary>
+    [TestCase(4, 1)]
+    [TestCase(10, 0)]
+    public void PaintedCompasses_OfTheBomb_AreByTheRound(int round, int painted)
+    {
+        HostFrame frame = new(
+            0, RoundState: round, Rules: new SceneGameRules(true, 0, false),
+            Flags: new SceneFlags([new SceneFlag(50, 3, 0, Disabled: false, VisibleWhenDisabled: false, 0, string.Empty, default, 0, 0f)], []));
+
+        TfHudFlagObjectives.PaintedCompasses(frame, new ClientEntityList(_ => false).Create(1), drawHud: true).ShouldBe(painted);
+    }
+
     /// <summary>The carrier's compass points at a capture zone of his own team, awake and enabled; with none he has no compass at all (`:838-862`).</summary>
     [TestCase(2, false, 1)]
     [TestCase(3, false, 0)]

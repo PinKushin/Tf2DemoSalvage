@@ -50,14 +50,19 @@ public sealed class TfHudObjectiveStatus : VguiEditablePanel, IHudElement
     /// <summary>`m_pFlagPanel`.</summary>
     public TfHudFlagObjectives FlagPanel { get; }
 
-    /// <summary>`bCTFVisible` (:205): CTF by game or HUD type, never with a control-point or payload HUD; always on a hybrid map.</summary>
+    /// <summary>
+    /// `bCTFVisible` (:205): CTF by game or HUD type, never with a control-point or payload HUD; always on a hybrid map; in Mann vs. Machine, where the
+    /// flag is the bomb, by the round alone: not between waves nor once one is lost or the game over (:211-216).
+    /// </summary>
     /// <param name="rules">The game rules.</param>
+    /// <param name="roundState">`State_Get()`, or null for none.</param>
     /// <returns>Whether the flag panel shows.</returns>
-    /// <remarks>**Not ported:** Mann vs. Machine's round-state rule (:211-216).</remarks>
-    public static bool FlagsVisible(Core.Scene.SceneGameRules rules) =>
+    public static bool FlagsVisible(Core.Scene.SceneGameRules rules, int? roundState) =>
         rules.HudType != HudTypeTraining
-        && (rules.PlayingHybridCtfCp
-            || ((rules.GameType == GameTypeCtf || rules.HudType == HudTypeCtf) && rules.HudType != HudTypeCp && rules.HudType != HudTypeEscort));
+        && (rules.MannVsMachine
+            ? roundState is not (HudState.RoundStateBetweenRounds or HudState.RoundStateTeamWin or HudState.RoundStateGameOver)
+            : rules.PlayingHybridCtfCp
+                || ((rules.GameType == GameTypeCtf || rules.HudType == HudTypeCtf) && rules.HudType != HudTypeCp && rules.HudType != HudTypeEscort));
 
     /// <summary>`m_pEscortPanel`.</summary>
     public TfHudEscort Escort { get; }
@@ -144,7 +149,7 @@ public sealed class TfHudObjectiveStatus : VguiEditablePanel, IHudElement
             }
 
             _controlPointIcons.Visible = ControlPointsVisible(state.Rules);
-            FlagPanel.Visible = FlagsVisible(state.Rules);
+            FlagPanel.Visible = FlagsVisible(state.Rules, state.RoundState);
             Passtime.Visible = state.Rules.HudType != HudTypeTraining && state.Rules.GameType == GameTypePasstime;
             Training.Visible = state.Rules.HudType == HudTypeTraining || state.Rules.TrainingHudVisible;
 

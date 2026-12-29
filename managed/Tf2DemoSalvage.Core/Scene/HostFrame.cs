@@ -82,6 +82,9 @@ public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenSc
     /// </summary>
     public static SceneGameRules Unsent { get; } = new(false, 0, false);
 
+    /// <summary>`GetMannVsMachineAlarmStatus()`: `m_bMannVsMachineAlarmStatus`, the bomb close to the hatch (B1235).</summary>
+    public bool MannVsMachineAlarm { get; init; }
+
     /// <summary>`IsInWaitingForPlayers()`: `m_bInWaitingForPlayers` (teamplayroundbased_gamerules.cpp:108).</summary>
     public bool WaitingForPlayers { get; init; }
 

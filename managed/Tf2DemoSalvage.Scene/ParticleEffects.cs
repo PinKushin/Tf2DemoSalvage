@@ -2101,7 +2101,7 @@ public sealed class ParticleEffects
                         up,
                         corners,
                         material.Sequences,
-                        (float)renderer.Number("animation rate", 1d),
+                        (float)renderer.Number("animation rate", 0.1d),
                         renderer.Number("use animation rate as FPS", 0d) != 0d,
                         renderer.Number("animation_fit_lifetime", 0d) != 0d,
                         eye,

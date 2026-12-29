@@ -732,14 +732,14 @@ public static class ParticleSystems
         written[index] = scales ? mapped * written[index] : mapped;
     }
 
-    /// <summary>`m_flFrameSpan[ sequence ]`: the sequence's total time, zero for one the sheet does not declare.</summary>
+    /// <summary>`m_flFrameSpan[ sequence ]`: the sequence's frames' lengths together, zero for one the sheet does not declare.</summary>
     private static float SpanOf(IReadOnlyList<SheetSequence> sheet, int sequence)
     {
         foreach (SheetSequence one in sheet)
         {
             if (one.Id == sequence)
             {
-                return one.TotalTime;
+                return one.Span;
             }
         }
 

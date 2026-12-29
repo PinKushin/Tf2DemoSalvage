@@ -101,6 +101,7 @@ public static class HudStates
         return Local([], null, host.CurTime, host.IsHltv, host.SpectatorGuiShown, new HudConVars(host.ConVars.Lookup()), host.Frame, null, null) with
         {
             RoundState = host.Frame?.RoundState,
+            Wave = host.Frame?.Wave,
             DesiredPlayerClass = host.LocalDesiredClass,
         };
     }
@@ -236,7 +237,10 @@ public static class HudStates
             Coaching: local.IsCoaching,
             Student: local.Student ?? 0,
             Conditions: local.Conditions,
-            Flags: local.Flags ?? 0);
+            Flags: local.Flags ?? 0)
+        {
+            Currency = local.Currency ?? 0,
+        };
     }
 
     /// <summary>What the HUD reads at a tick: `CHud::IsHidden`'s state, the view's settings, and its camera.</summary>

@@ -63,7 +63,7 @@ public sealed class ParticleMaximumLifeTests
                 new ParticleFunction("Lifetime Random", "life", new Dictionary<string, DmxValue>(StringComparer.Ordinal)),
             ],
         };
-        IReadOnlyList<SheetSequence> sheet = [new SheetSequence(0, false, 50f, [])];
+        IReadOnlyList<SheetSequence> sheet = [new SheetSequence(0, false, 0f, [VtfSheet.Whole with { Duration = 50f }])];
 
         ParticleEffect.MaximumLife(flame, null, _ => sheet).ShouldBe(2d + 5d + 8d, 1e-6);
     }
@@ -126,7 +126,8 @@ public sealed class ParticleMaximumLifeTests
                 }),
             ],
         };
-        IReadOnlyList<SheetSequence> sheet = [new SheetSequence(0, false, 30f, []), new SheetSequence(1, false, 12f, [])];
+        IReadOnlyList<SheetSequence> sheet =
+            [new SheetSequence(0, false, 0f, [VtfSheet.Whole with { Duration = 30f }]), new SheetSequence(1, false, 0f, [VtfSheet.Whole with { Duration = 12f }])];
 
         ParticleEffect.MaximumLife(flame, null, _ => sheet).ShouldBe(2d + 3d + 8d, 1e-6, "30 frames at 10 a second");
         ParticleEffect.MaximumLife(flame, null, _ => null).ShouldBe(2d + 0.5d + 8d, 1e-6, "no sheet: the random lifetime stands");
