@@ -18,14 +18,20 @@ internal static class TwoFaceMap
     /// <param name="occluders">What hides things on it (B1229); nothing by default.</param>
     /// <param name="sky">Whether leaf 1 sees the 3D sky (`LEAF_FLAGS_SKY`).</param>
     /// <param name="water">Whether leaf 2 is water, seen from leaf 1 (`CONTENTS_TESTFOGVOLUME`).</param>
+    /// <param name="roomOfModels">Whether leaf 2 has a box to be seen and no face, as a sky room of models has (B1252).</param>
     public static WorldCulling Culling(
-        int skyArea = -1, bool oneWayPvs = false, BspAreas? areas = null, MapOccluders? occluders = null, bool sky = false, bool water = false)
+        int skyArea = -1, bool oneWayPvs = false, BspAreas? areas = null, MapOccluders? occluders = null, bool sky = false, bool water = false, bool roomOfModels = false)
     {
         // Leaf 0 is the solid leaf every tree carries; the two real ones follow it.
         byte[] leaves = new byte[32 * 3];
 
         Leaf(leaves, leaf: 1, area: 0, firstFace: 0, faces: 1, cluster: 0);
-        Leaf(leaves, leaf: 2, area: 1, firstFace: 1, faces: 1, cluster: oneWayPvs ? 1 : 0);
+        Leaf(leaves, leaf: 2, area: 1, firstFace: 1, faces: roomOfModels ? 0 : 1, cluster: oneWayPvs ? 1 : 0);
+
+        if (roomOfModels)
+        {
+            Box(leaves.AsSpan((32 * 2) + 8), top: 0);
+        }
 
         if (sky)
         {
@@ -57,7 +63,7 @@ internal static class TwoFaceMap
         BitConverter.TryWriteBytes(node.AsSpan(4), -2);
         BitConverter.TryWriteBytes(node.AsSpan(8), -3);
 
-        if (water)
+        if (water || roomOfModels)
         {
             Box(node.AsSpan(12), top: 400);
         }

@@ -17,18 +17,19 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 public sealed class Device3DSkyRoomTests
 {
     private const int Side = 64;
-    private const float Room = -1000f;
+    private const float Room = -200f;
     private const string Hill = "models/hill.mdl";
 
     private static readonly AmbientCube White = new((1f, 1f, 1f), (1f, 1f, 1f), (1f, 1f, 1f), (1f, 1f, 1f), (1f, 1f, 1f), (1f, 1f, 1f));
 
     /// <remarks>
-    /// A white card a hundred units before the sky's eye fills the view over a black clear; the room's one face, at the map's origin, is out of view.
-    /// The control: <c>r_3dsky 0</c> draws none.
+    /// A white card a hundred units before the sky's eye fills the view over a black clear, in the opaque pass or in the translucent walk over the room's
+    /// leaves. The room's one leaf is in view and has no face. The control: <c>r_3dsky 0</c> draws none.
     /// </remarks>
-    [TestCase(1, true)]
-    [TestCase(0, false)]
-    public void DrawAndPresent_ASkyRoomWithAModelAndNoFaceInView_IsDrawn(int r3dSky, bool drawn)
+    [TestCase(1, false, true)]
+    [TestCase(1, true, true)]
+    [TestCase(0, false, false)]
+    public void DrawScene_ASkyRoomOfAModelAndNoFace_IsDrawn(int r3dSky, bool translucent, bool drawn)
     {
         if (!OperatingSystem.IsWindows() || !Direct3DApi.IsAvailable)
         {
@@ -42,7 +43,8 @@ public sealed class Device3DSkyRoomTests
         try
         {
             using Device3D device = Device3D.Create(window, Side, Side, NullLoggerFactory.Instance);
-            MapAssets assets = MapAssets.ForMaterials([ModulateToneMapConformanceTests.Grey(255)], ["VertexLitGeneric"]);
+            MapAssets assets = MapAssets.ForMaterials([ModulateToneMapConformanceTests.Grey(255, translucent: translucent)], ["VertexLitGeneric"]);
+            WorldCulling culling = TwoFaceMap.Culling(skyArea: 1, sky: true, roomOfModels: true);
             EntityModelSet models = new();
             byte red = 0;
             string? failed = null;
@@ -54,10 +56,15 @@ public sealed class Device3DSkyRoomTests
             device.UploadWorld(new MapWorld(SceneDepthInAlphaConformanceTests.Wall(-4000f), [new WorldBatch(0, 0, 6)], [], []), assets);
             device.UploadWorldTextures(assets);
             device.UploadModels(models);
-            device.SetWorldCulling(TwoFaceMap.Culling(skyArea: 1, sky: true));
+            device.SetWorldCulling(culling);
             device.SetSkyCamera(((0f, 0f, Room), 16f));
             device.Draw3dSky = r3dSky;
             device.SetCamera(new FreeCamera { Origin = (0f, 0f, 16f), Angles = (0f, 0f, 0f), FieldOfView = 90f, Aspect = 1f });
+
+            // The premise: what is asked of the room's faces comes back empty while its leaf is seen, so the scene files its models there.
+            (device.Views.SkyLeaves?.Count ?? 0).ShouldBe(drawn ? 1 : 0);
+            culling.SkySurfaces.Count.ShouldBe(0);
+
             device.CaptureNextFrame(
                 (width, height, bgra, stride) => red = bgra[(height / 2 * stride) + (width / 2 * 4) + 2],
                 why => failed = why);

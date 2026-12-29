@@ -48407,9 +48407,9 @@ lost before too (*by reading, not seen*).
 
 *Read*: `CSkyboxView::Setup` and `Draw` (`viewrender.cpp:4962-5005`) ask `PreRender3dSkyboxWorld` alone, which is `SkyboxView.Draws`; what stands in the room is not asked.
 
-*Measured* over the maps on this machine: 76 of the 229 with a `sky_camera` have no drawn face in its area but displacements.
+*Measured* over the 246 maps on this machine: of the 228 with a `sky_camera`, 35 have a room of models alone, `cp_process_final`, `ctf_sawmill` and `pl_thundermountain` among them, and lost their sky everywhere. 40 more have terrain in the room and no other drawn face: terrain is in that list, so they lost it only from where none of it was in view.
 
-**Fixed:** the view is made whenever `SkyboxView.Draws` says so. Test, on the window's own renderer: `DrawAndPresent_ASkyRoomWithAModelAndNoFaceInView_IsDrawn`. The suites had asked the list of faces and never what is drawn of a room of models.
+**Fixed:** the view is made whenever `SkyboxView.Draws` says so. Test, on the window's own renderer: `DrawScene_ASkyRoomOfAModelAndNoFace_IsDrawn`. The suites had asked the list of faces and never what is drawn of a room of models.
 
 ## B1250 — dirt, stains and painted shadows on hills lie on the flat face under the terrain, and not on the ground (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
 
