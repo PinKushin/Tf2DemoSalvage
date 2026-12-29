@@ -99,6 +99,7 @@ internal sealed record ScenePlayerDetail
     public int? DesiredPlayerClass { get; init; }
     public bool IsCoaching { get; init; }
     public int? Student { get; init; }
+    public int? Currency { get; init; }
 
     /// <summary>Null for a detail equal to <see cref="Empty"/>, so a player with nothing set equals one built with defaults.</summary>
     /// <param name="detail">The detail.</param>

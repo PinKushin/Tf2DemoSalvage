@@ -9,9 +9,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 
 /// <summary>`CTFHudMannVsMachineStatus` (game/client/tf/tf_hud_mann_vs_machine_status.cpp:1622): Mann vs. Machine's own HUD, B1235.</summary>
 /// <remarks>
-/// **Not ported yet**: the tanks' health, the credits, the bomb carrier's progress, the wave's summary, the loss and victory panels, the server's
-/// message, the spy warning, and the announcer's countdown to a wave (`OnTick`, `:1824-1875`). `CEnemyCountPanel` starts its flash again at
-/// `localplayer_respawn` (:147-159), which its own test for a change makes nothing of.
+/// **Not ported yet**: the loss and victory panels. `CEnemyCountPanel` starts its flash again at `localplayer_respawn` (:147-159), which its own test
+/// for a change makes nothing of.
 /// </remarks>
 public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, IVguiTickSignal
 {
@@ -22,14 +21,38 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     private bool _spectating;
     private int? _team;
 
+    private readonly TfWarningSwoop _warning;
+    private readonly TfWaveCompleteSummaryPanel _summary;
+    private readonly TfResFilePanel _splash;
+    private readonly VguiEditablePanel _bomb;
+    private readonly VguiImagePanel[] _levels;
+    private readonly VguiImagePanel _boss;
+    private TfMannVsMachineHeard _heard;
+
+    // `m_nFlagCarrierUpgradeLevel`, and `m_nNextWaveTime`, null after a seek, which says no second it passed (D270).
+    private int _bombLevel = -1;
+    private int? _nextWave = 0;
+
     /// <summary>`CTFHudMannVsMachineStatus( "HudMannVsMachineStatus" )`.</summary>
     /// <param name="viewport">The viewport.</param>
     public TfHudMannVsMachineStatus(VguiPanel viewport)
         : base(viewport, "HudMannVsMachineStatus")
     {
+        _warning = new TfWarningSwoop(this);
         WaveStatus = new TfWaveStatusPanel(this);
+        _summary = new TfWaveCompleteSummaryPanel(this);
+        _splash = new TfResFilePanel(this, "VictorySplash", "CVictorySplash", "resource/UI/MvMVictorySplash.res");
+        _bomb = new VguiEditablePanel(this, "UpgradeLevelContainer");
+        _levels = [new VguiImagePanel(_bomb, "UpgradeLevel1"), new VguiImagePanel(_bomb, "UpgradeLevel2"), new VguiImagePanel(_bomb, "UpgradeLevel3")];
+        _boss = new VguiImagePanel(_bomb, "UpgradeLevelBoss");
         new HudTickSignal(this, this, 100).Add();
     }
+
+    /// <summary>What it holds of the events and messages it heard.</summary>
+    public TfMannVsMachineHeard Heard => _heard;
+
+    /// <summary>The events it listens for.</summary>
+    public static IReadOnlySet<string> ListensFor => TfMannVsMachineHeard.ListensFor;
 
     /// <summary>`g_pSpectatorGUI`, under whose bar the wave stands while it is shown; null until it is made, after this.</summary>
     public TfSpectatorGui? SpectatorGui { get; set; }
@@ -55,13 +78,52 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
         base.ApplySchemeSettings(context);
         LoadControlSettings("resource/UI/HudMannVsMachineStatus.res", context);
         _spectating = false;
+
+        // **Ours**: the engine hides the summary for good (:1672) as the scheme loads again; the next tick here shows it on.
+        _summary.Visible = false;
+
+        // At once (:1669), for it stands in a panel that is hidden, whose children no layout reaches.
+        _bomb.FindChildByName("UpgradeProgressTrack")?.ApplySchemeSettings(context);
+    }
+
+    /// <summary>`FireGameEvent` (:1684).</summary>
+    /// <param name="fired">The event.</param>
+    /// <param name="state">The game state.</param>
+    public void HandleGameEvent(SceneGameEvent fired, HudState state)
+    {
+        if (!ShouldDraw(state) || _heard.Hear(fired) is not { } line)
+        {
+            return;
+        }
+
+        HudViewport.Of(this)?.SoundEmitter?.Invoke(line);
+
+        if (line == TfMannVsMachineHeard.SpyAlert)
+        {
+            _warning.StartSwoop(state.CurTime);
+        }
+    }
+
+    /// <summary>The user messages (:52-116), heard whether it draws or not.</summary>
+    /// <param name="message">The message.</param>
+    /// <param name="state">The game state.</param>
+    public void HandleUserMessage(SceneUserMessage message, HudState state) => _heard.Hear(message, state.Wave, state.CurTime);
+
+    /// <summary>Stands as playing to here leaves it (D270, above Valve).</summary>
+    /// <param name="heard">What the host heard to here.</param>
+    public void SeekReset(TfMannVsMachineHeard heard)
+    {
+        _heard = heard;
+        _nextWave = null;
+        _warning.Visible = false;
+        WaveStatus.SeekReset();
     }
 
     /// <inheritdoc/>
-    /// <remarks>Its place alone (:1804-1826): under the spectator's bar while that is shown, else at the top.</remarks>
+    /// <remarks>:1786-1937.</remarks>
     public void OnTick()
     {
-        if (HudViewport.Of(this)?.State is not { Rules.MannVsMachine: true, Wave: not null } state)
+        if (HudViewport.Of(this) is not { State: { Rules.MannVsMachine: true, Wave: { } wave } state } viewport)
         {
             return;
         }
@@ -70,23 +132,126 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
         bool changedTeam = _team is { } was && was != state.Team;
         _team = state.Team;
 
-        // `if ( g_pSpectatorGUI && … )` (:1804).
-        if (!Visible || SpectatorGui is not { } bar || (_spectating == bar.Visible && !changedTeam))
+        if (!Visible)
         {
             return;
         }
 
-        _spectating = bar.Visible;
-        WaveStatus.Y = _spectating ? bar.GetTopBarHeight(state.Team == Defenders) : 0;
+        if (_heard.Tick(state))
+        {
+            viewport.SoundEmitter?.Invoke("MVM.RespecAwarded");
+            viewport.Animations.StartAnimationSequence("RespecEarnedPulse");
+        }
+
+        _summary.Show(_heard.Summary);
+
+        // `if ( g_pSpectatorGUI && … )` (:1804): under the spectator's bar while that is shown, else at the top.
+        if (SpectatorGui is { } bar && (_spectating != bar.Visible || changedTeam))
+        {
+            _spectating = bar.Visible;
+            WaveStatus.Y = _spectating ? bar.GetTopBarHeight(state.Team == Defenders) : 0;
+        }
+
+        CountDown(viewport, state, wave);
+        ShowBomb(state, wave);
+
+        bool over = state.RoundState == HudState.RoundStateGameOver;
+        _splash.Visible = _heard.SplashUntil is not null && over;
+        ShowServerMessage(viewport, state, over && _heard.SplashUntil is null);
+    }
+
+    /// <summary>The announcer's seconds before a wave (:1828-1889).</summary>
+    private void CountDown(HudViewport viewport, HudState state, SceneWave wave)
+    {
+        int left = wave.Times.NextWave > 0f ? (int)(wave.Times.NextWave - state.CurTime) : 0;
+
+        if (state.Rules.Setup && !state.ConVars.GetBool("mp_tournament") && state.RoundTimer(state.Rules.TimerToShowInHud) is { } timer)
+        {
+            left = (int)timer.TimeRemainingAt(state.CurTime);
+        }
+
+        left = Math.Max(left, 0);
+
+        if (state.RoundState is not > HudState.RoundStatePregame || _nextWave == left)
+        {
+            return;
+        }
+
+        bool sought = _nextWave is null;
+        _nextWave = left;
+
+        string? line = left switch
+        {
+            10 when wave.Count + 1 >= wave.MaxCount => "Announcer.MVM_Final_Wave_Start",
+            10 when wave.Count == 0 => "Announcer.MVM_First_Wave_Start",
+            10 => "Announcer.MVM_Wave_Start",
+            > 0 and <= 5 => string.Create(CultureInfo.InvariantCulture, $"Announcer.RoundBegins{left}Seconds"),
+            _ => null,
+        };
+
+        if (line is not null && !sought && (state.HasLocalPlayer || state.IsHltv))
+        {
+            viewport.SoundEmitter?.Invoke(line);
+        }
+    }
+
+    /// <summary>`UpdateBombCarrierProgress` (:1975): how strong the bomb's carrier has grown, and how soon he grows on.</summary>
+    private void ShowBomb(HudState state, SceneWave wave)
+    {
+        _bomb.Visible = state.RoundState == HudState.RoundStateRunning;
+        (float from, float to) = (wave.Times.BombBase, wave.Times.BombNext);
+        float grown = (wave.BombLevel, to - from) switch
+        {
+            ( >= 3, _) => 1f,
+            (_, <= 0f) => 0f,
+            (_, float whole) => Math.Min(1f, 1f - ((to - state.CurTime) / whole)),
+        };
+
+        if ((_bomb.FindChildByName("UpgradeProgressTrack") as VguiEditablePanel)?.FindChildByName("FillContainer") is { } fill)
+        {
+            int step = (int)HudViewport.YRes(this, 20);
+            fill.Wide = (int)((step * (wave.BombLevel + 1)) + (grown * step));
+        }
+
+        if (_bombLevel == wave.BombLevel)
+        {
+            return;
+        }
+
+        _bombLevel = wave.BombLevel;
+        _boss.Visible = _bombLevel == 4;
+
+        for (int at = 0; at < _levels.Length; at++)
+        {
+            _levels[at].SetImage(string.Create(
+                CultureInfo.InvariantCulture, $"../hud/hud_mvm_bomb_upgrade_{at + 1}{(_bombLevel is >= 1 and <= 3 && at < _bombLevel ? string.Empty : "_disabled")}"));
+            _levels[at].Visible = _bombLevel != 4;
+        }
+    }
+
+    /// <summary>What the server does once the game is over, and when (:1902-1937).</summary>
+    private void ShowServerMessage(HudViewport viewport, HudState state, bool shown)
+    {
+        if (FindChildByName("ServerChangeMessage") is not VguiEditablePanel message)
+        {
+            return;
+        }
+
+        message.Visible = shown;
+
+        if (shown)
+        {
+            int seconds = Math.Max(0, (int)(_heard.ServerEnds - state.CurTime));
+            string format = (_heard.Kicking ? "TF_PVE_Server_Message_Kick" : "TF_PVE_Server_Message_Reset") + (seconds > 1 ? string.Empty : "NoS");
+            message.SetDialogVariable(
+                "servermessage", VguiLocalize.ConstructString(viewport.Context?.Localize?.Invoke(format), 512, seconds.ToString(CultureInfo.InvariantCulture)));
+        }
     }
 }
 
 /// <summary>`CWaveStatusPanel` (:372-955): which wave it is, how much of it is left, and of what robots.</summary>
 public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
 {
-    /// <summary>`GR_STATE_RND_RUNNING` and `GR_STATE_GAME_OVER` (teamplayroundbased_gamerules.h:59-72).</summary>
-    private const int RoundRunning = 4, GameOver = 8;
-
     /// <summary>`MVM_EVENT_POPFILE_HALLOWEEN`.</summary>
     private const int HalloweenPopfile = 1;
 
@@ -192,7 +357,7 @@ public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
         // Every branch of `bVisible` (:473) together is always so; the game's end alone hides it.
         if (state.HasLocalPlayer || state.IsHltv)
         {
-            Visible = state.RoundState != GameOver;
+            Visible = state.RoundState != HudState.RoundStateGameOver;
         }
     }
 
@@ -208,7 +373,7 @@ public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
         bool between = state.Rules.Setup || wave.BetweenWaves;
         _remaining = between ? 0 : _remaining;
 
-        bool running = state.RoundState == RoundRunning;
+        bool running = state.RoundState == HudState.RoundStateRunning;
         List<SceneWaveClass> giants = [], normal = [], support = [], mission = [];
 
         foreach (SceneWaveClass kind in wave.Classes)

@@ -40,9 +40,6 @@ namespace Tf2DemoSalvage.Scene;
 ///   the vertex here takes floats, so the difference is under half a step of 8-bit output.
 /// - The render list's radius and alpha include the VISIBILITY scale (`Visibility Proxy …`), which no renderer in
 ///   this project evaluates.
-/// - The sheet is pre-sampled 1,024 times a play-through in the engine and indexed by
-///   <c>round( age · rate · 1024 )</c>; `VtfSheet.At` maps age by frame count, which agrees for equal frame durations
-///   and differs by at most one sample at a boundary.
 /// </remarks>
 public static class ParticleSpriteTrails
 {
@@ -138,7 +135,7 @@ public static class ParticleSpriteTrails
             SheetFrame frame = sheet.Count == 0
                 ? Whole
                 : VtfSheet.At(
-                    sheet[((particles.SequenceOf(index) % sheet.Count) + sheet.Count) % sheet.Count],
+                    VtfSheet.Numbered(sheet, particles.SequenceOf(index)),
                     age,
                     rate,
                     asFramesPerSecond: false,

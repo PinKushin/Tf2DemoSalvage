@@ -252,6 +252,9 @@ public readonly record struct ScenePlayer(
     /// <summary>`m_hStudent` resolved to an entity index (local-exclusive, as above), or null for none.</summary>
     public int? Student { get => D.Student; init => _detail = ScenePlayerDetail.Normal(D with { Student = value }); }
 
+    /// <summary>`GetCurrency()`: `m_nCurrency`, his credits (local-exclusive, as above); null when unsent (B1235).</summary>
+    public int? Currency { get => D.Currency; init => _detail = ScenePlayerDetail.Normal(D with { Currency = value }); }
+
     /// <summary>
     /// `m_iStunIndex` (:420, sent to everyone): `GetActiveStunInfo()` on the client is non-null exactly when this is
     /// `&gt;= 0` (:7474-7475).

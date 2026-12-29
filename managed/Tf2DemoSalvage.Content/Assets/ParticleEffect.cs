@@ -890,7 +890,7 @@ public sealed partial class ParticleEffect
 
                     foreach (SheetSequence sequence in sheet)
                     {
-                        longest = Math.Max(longest, sequence.TotalTime / rate);
+                        longest = Math.Max(longest, sequence.Span / rate);
                     }
 
                     lifetime = Math.Max(lifetime, longest);

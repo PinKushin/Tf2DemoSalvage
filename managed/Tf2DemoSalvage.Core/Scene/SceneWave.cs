@@ -11,6 +11,46 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="Active">Whether any is about.</param>
 public readonly record struct SceneWaveClass(string Icon, int Count, int Flags, bool Active);
 
+/// <summary>A `C_TFMvMBossProgressUser` whose health the HUD shows (c_tf_mvm_boss_progress_user.h): a tank, or a robot told to.</summary>
+/// <param name="Entity">Its entity index.</param>
+/// <param name="Icon">`GetBossProgressImageName()`, named as a <see cref="SceneWaveClass"/>'s.</param>
+/// <param name="Progress">`GetBossStatusProgress()`: how much of its health is left, of 1.</param>
+public readonly record struct SceneBoss(int Entity, string Icon, float Progress);
+
+/// <summary>Three times of a wave, on the server's clock; 0 for none.</summary>
+/// <param name="NextWave">`m_flMannVsMachineNextWaveTime`: when the next wave starts.</param>
+/// <param name="BombBase">`m_flMvMBaseBombUpgradeTime`: since when the bomb's carrier grows.</param>
+/// <param name="BombNext">`m_flMvMNextBombUpgradeTime`: when he will have.</param>
+public readonly record struct SceneWaveTimes(float NextWave, float BombBase, float BombNext);
+
+/// <summary>What a wave's credits came to, `CMannVsMachineWaveStats` (tf_mann_vs_machine_stats.h:90).</summary>
+/// <param name="Dropped">`nCreditsDropped`.</param>
+/// <param name="Acquired">`nCreditsAcquired`, without the bonus.</param>
+/// <param name="Bonus">`nCreditsBonus`.</param>
+public readonly record struct SceneWaveCredits(int Dropped, int Acquired, int Bonus);
+
+/// <summary>`C_MannVsMachineStats` as sent (tf_mann_vs_machine_stats.cpp:72-93).</summary>
+/// <param name="Wave">`m_iCurrentWaveIdx`, from 0.</param>
+/// <param name="Current">`m_currentWaveStats`.</param>
+/// <param name="Previous">`m_previousWaveStats`.</param>
+/// <param name="Running">`m_runningTotalWaveStats`: every wave before those two.</param>
+/// <param name="Respecs">`m_nRespecsAwardedInWave`.</param>
+public readonly record struct SceneWaveStats(int Wave, SceneWaveCredits Current, SceneWaveCredits Previous, SceneWaveCredits Running, int Respecs)
+{
+    /// <summary>`GetWaveStats` (:1466): this wave's or the last's; of -1 all of them together, of any other nothing.</summary>
+    /// <param name="wave">The wave, from 0.</param>
+    /// <returns>Its credits.</returns>
+    public SceneWaveCredits Of(int wave) =>
+        wave switch
+        {
+            _ when wave == Wave => Current,
+            >= 0 when wave == Wave - 1 => Previous,
+            -1 => new SceneWaveCredits(
+                Running.Dropped + Previous.Dropped + Current.Dropped, Running.Acquired + Previous.Acquired + Current.Acquired, Running.Bonus + Previous.Bonus + Current.Bonus),
+            _ => default,
+        };
+}
+
 /// <summary>What `C_TFObjectiveResource` holds of a Mann vs. Machine wave (c_tf_objective_resource.cpp:15-37), B1235.</summary>
 /// <param name="Classes">`MVM_CLASS_TYPES_PER_WAVE_MAX_NEW` places, those with no icon empty.</param>
 /// <param name="Count">`m_nMannVsMachineWaveCount`: which wave it is.</param>
@@ -48,10 +88,26 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
     private static readonly ElementKeys[] Active = [new("m_bMannVsMachineWaveClassActive", PerSet), new("m_bMannVsMachineWaveClassActive2", PerSet)];
     private static readonly string[] Names = [Table + "m_iszMannVsMachineWaveClassNames", Table + "m_iszMannVsMachineWaveClassNames2"];
 
+    /// <summary>`GetMvMInWorldMoney()`: `m_nMvMWorldMoney`, the credits that lie on the ground.</summary>
+    public int WorldMoney { get; init; }
+
+    /// <summary>When its changes come.</summary>
+    public SceneWaveTimes Times { get; init; }
+
+    /// <summary>`m_nFlagCarrierUpgradeLevel`: how strong the bomb's carrier has grown, to 3; 4 is a giant's.</summary>
+    public int BombLevel { get; init; }
+
+    /// <summary>`C_MannVsMachineStats`; all 0 without it, as `MannVsMachineStats_Get…Credits` answer.</summary>
+    public SceneWaveStats Stats { get; init; }
+
+    /// <summary>`ITFMvMBossProgressUserAutoList` without the dormant and those that name no image.</summary>
+    public IReadOnlyList<SceneBoss> Bosses { get; init; } = [];
+
     /// <inheritdoc/>
     public bool Equals(SceneWave? other) =>
         other is not null && Count == other.Count && MaxCount == other.MaxCount && EnemyCount == other.EnemyCount && BetweenWaves == other.BetweenWaves &&
-        EventPopfileType == other.EventPopfileType && Classes.SequenceEqual(other.Classes);
+        EventPopfileType == other.EventPopfileType && WorldMoney == other.WorldMoney && Times == other.Times && BombLevel == other.BombLevel &&
+        Stats == other.Stats && Bosses.SequenceEqual(other.Bosses) && Classes.SequenceEqual(other.Classes);
 
     /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(Count, MaxCount, EnemyCount, BetweenWaves);
@@ -59,8 +115,10 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
     /// <summary>Reads the resource, handing the last answer back when nothing changed.</summary>
     /// <param name="resource">The objective resource; null for none.</param>
     /// <param name="last">The frame before's.</param>
+    /// <param name="stats">The `tf_mann_vs_machine_stats`; null for none.</param>
+    /// <param name="bosses">What <see cref="BossesOf"/> found; null for none.</param>
     /// <returns>The wave; null with no resource.</returns>
-    internal static SceneWave? Read(EntityState? resource, SceneWave? last)
+    internal static SceneWave? Read(EntityState? resource, SceneWave? last, EntityState? stats = null, IReadOnlyList<SceneBoss>? bosses = null)
     {
         if (resource is null)
         {
@@ -85,8 +143,83 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
             resource.Integer(Table + "m_nMannVsMachineMaxWaveCount") ?? 0,
             resource.Integer(Table + "m_nMannVsMachineWaveEnemyCount") ?? 0,
             resource.Integer(Table + "m_bMannVsMachineBetweenWaves") is > 0,
-            resource.Integer(Table + "m_nMvMEventPopfileType") ?? 0);
+            resource.Integer(Table + "m_nMvMEventPopfileType") ?? 0)
+        {
+            WorldMoney = resource.Integer(Table + "m_nMvMWorldMoney") ?? 0,
+            Times = new SceneWaveTimes(
+                resource.Number(Table + "m_flMannVsMachineNextWaveTime") ?? 0f,
+                resource.Number(Table + "m_flMvMBaseBombUpgradeTime") ?? 0f,
+                resource.Number(Table + "m_flMvMNextBombUpgradeTime") ?? 0f),
+            BombLevel = resource.Integer(Table + "m_nFlagCarrierUpgradeLevel") ?? 0,
+            Bosses = bosses ?? [],
+            Stats = stats is null
+                ? default
+                : new SceneWaveStats(
+                    stats.Integer("DT_MannVsMachineStats.m_iCurrentWaveIdx") ?? 0,
+                    Credits(stats, "m_currentWaveStats"), Credits(stats, "m_previousWaveStats"), Credits(stats, "m_runningTotalWaveStats"),
+                    stats.Integer("DT_MannVsMachineStats.m_nRespecsAwardedInWave") ?? 0),
+        };
 
         return now.Equals(last) ? last : now;
     }
+
+    /// <summary>Whose health the HUD shows, `CMvMBossStatusPanel::OnTick`'s own list (tf_hud_mann_vs_machine_status.cpp:300-313).</summary>
+    /// <remarks>
+    /// **Ours:** the players first, then the tanks as they came; the engine's list is in the order the client made them, so a player who joins while a
+    /// tank rolls would stand after it.
+    /// </remarks>
+    /// <param name="entities">The frame's entities.</param>
+    /// <param name="resource">`g_TF_PR`; null for none.</param>
+    /// <param name="last">The frame before's.</param>
+    /// <param name="isDormant">Whether an entity index is dormant this frame; null treats none as dormant.</param>
+    /// <returns>Them, or null for none.</returns>
+    internal static List<SceneBoss>? BossesOf(EntityStateTable entities, EntityState? resource, SceneWave? last, Func<int, bool>? isDormant)
+    {
+        List<SceneBoss>? bosses = null;
+
+        foreach (EntityState player in entities.OfClass("CTFPlayer"))
+        {
+            // `C_TFPlayer::GetBossProgressImageName` and `GetBossStatusProgress` (c_tf_player.cpp:10754-10772).
+            if (player.Integer("DT_TFPlayer.m_bUseBossHealthBar") is > 0 && isDormant?.Invoke(player.EntityIndex) is not true)
+            {
+                float most = resource is null ? 1 : resource.Integer(ClientReads.ResourceKey.MaxHealth[player.EntityIndex]) ?? 1;
+                (bosses ??= []).Add(new SceneBoss(
+                    player.EntityIndex, player.Text("DT_TFPlayerClassShared.m_iszClassIcon") ?? string.Empty, (player.Integer("DT_BasePlayer.m_iHealth") ?? 0) / most));
+            }
+        }
+
+        List<SceneBoss>? tanks = null;
+
+        // `C_TFTankBoss` is `"tank"`; another `C_TFBaseBoss` names nothing (c_tf_tank_boss.h, c_tf_base_boss.h).
+        foreach (EntityState tank in entities.OfClass("CTFTankBoss"))
+        {
+            if (isDormant?.Invoke(tank.EntityIndex) is not true)
+            {
+                (tanks ??= []).Add(new SceneBoss(tank.EntityIndex, "tank", tank.Number("DT_TFBaseBoss.m_lastHealthPercentage") ?? 0f));
+            }
+        }
+
+        if (tanks is not null)
+        {
+            (bosses ??= []).AddRange(tanks.OrderBy(tank => PlaceIn(last?.Bosses ?? [], tank.Entity)));
+        }
+
+        return bosses;
+    }
+
+    private static int PlaceIn(IReadOnlyList<SceneBoss> bosses, int entity)
+    {
+        for (int at = 0; at < bosses.Count; at++)
+        {
+            if (bosses[at].Entity == entity)
+            {
+                return at;
+            }
+        }
+
+        return int.MaxValue;
+    }
+
+    private static SceneWaveCredits Credits(EntityState stats, string wave) => new(
+        stats.Integer(wave + ".nCreditsDropped") ?? 0, stats.Integer(wave + ".nCreditsAcquired") ?? 0, stats.Integer(wave + ".nCreditsBonus") ?? 0);
 }

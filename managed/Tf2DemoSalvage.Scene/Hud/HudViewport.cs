@@ -188,6 +188,9 @@ public readonly record struct HudState(
     /// <summary>`TFObjectiveResource()`'s Mann vs. Machine wave; null in any other mode (B1235).</summary>
     public Core.Scene.SceneWave? Wave { get; init; }
 
+    /// <summary>The local player's `GetCurrency()`: his credits (B1235).</summary>
+    public int Currency { get; init; }
+
     /// <summary>The `userinfo` table's players, by slot; null where nothing gave them.</summary>
     public IReadOnlyDictionary<int, Core.Net.PlayerInfo>? Roster { get; init; }
 
@@ -291,6 +294,9 @@ public readonly record struct HudState(
 
     /// <summary>`GR_STATE_STALEMATE` (teamplayroundbased_gamerules.h:69).</summary>
     public const int RoundStateStalemate = 7;
+
+    /// <summary>`GR_STATE_PREGAME`, `GR_STATE_RND_RUNNING`, `GR_STATE_TEAM_WIN`, `GR_STATE_GAME_OVER` and `GR_STATE_BETWEEN_RNDS` (:59-72).</summary>
+    public const int RoundStatePregame = 1, RoundStateRunning = 4, RoundStateTeamWin = 5, RoundStateGameOver = 8, RoundStateBetweenRounds = 10;
 
     /// <summary>A `team_round_timer` by entity index, or null — `ClientEntityList().GetEnt` cast to `CTeamRoundTimer`.</summary>
     /// <param name="index">The entity index.</param>

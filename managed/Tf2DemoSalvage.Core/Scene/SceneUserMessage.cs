@@ -24,6 +24,20 @@ public sealed record SceneUserMessage(int Tick, int Type, ReadOnlyMemory<byte> B
     /// </summary>
     public const string PlayerPickupWeapon = "PlayerPickupWeapon";
 
+    /// <summary>`MVMAnnouncement`: a byte of what, and one of which wave (tf_hud_mann_vs_machine_status.cpp:67), B1235.</summary>
+    public const string MvmAnnouncement = "MVMAnnouncement";
+
+    /// <summary>`MVMVictory`: whether the server kicks everyone, and in how many seconds (:91).</summary>
+    public const string MvmVictory = "MVMVictory";
+
+    /// <summary>`MVMServerKickTimeUpdate`: in how many seconds, anew (:105).</summary>
+    public const string MvmServerKickTimeUpdate = "MVMServerKickTimeUpdate";
+
+    /// <summary>A byte of the body, as `msg.ReadByte()` answers past the end of one too short.</summary>
+    /// <param name="at">Which, from 0.</param>
+    /// <returns>It, or 0.</returns>
+    public int ByteAt(int at) => at < Body.Length ? Body.Span[at] : 0;
+
     /// <summary>The registered name, where the message is kept by name rather than by a stable id.</summary>
     public string? Name { get; init; }
 }

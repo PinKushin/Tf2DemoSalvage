@@ -156,6 +156,35 @@ public sealed class HudCarryTests
     }
 
     /// <summary>
+    /// **A host landed by a seek carries what Mann vs. Machine's status heard** (B1235; D270, above Valve): the mission won at 300, long out of the HUD's
+    /// reach, and nothing of what is said after.
+    /// </summary>
+    [Test]
+    public void MannVsMachine_AHostLandedByASeek_IsWhatPlayingThereHeard()
+    {
+        byte[] demo = PovDemo(
+            Said(300, 61, SceneUserMessage.MvmVictory, [1, 60]), Said(1800, 68, SceneUserMessage.MvmServerKickTimeUpdate, [99]), SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 1900));
+        using DemoPlayback played = Playback(demo);
+        using DemoPlayback sought = Playback(demo);
+
+        for (int tick = 1; tick <= 1500; tick++)
+        {
+            played.AdvanceTo(tick, jumped: false).ShouldBeTrue();
+        }
+
+        sought.AdvanceTo(1840, jumped: true).ShouldBeTrue();
+        float after = Carry(sought).MannVsMachine.ServerEnds;
+        sought.AdvanceTo(1500, jumped: true).ShouldBeTrue();
+
+        TfMannVsMachineHeard heard = Carry(played).MannVsMachine;
+        (heard.Kicking, heard.ServerEnds > 60f, after > heard.ServerEnds).ShouldBe((true, true, true));
+        Carry(sought).MannVsMachine.ShouldBe(heard);
+
+        static DemoCommand Said(int tick, int id, string name, byte[] body) =>
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, tick, new UserMessage(id, name, body.Length * 8, Body: body));
+    }
+
+    /// <summary>
     /// **A host landed by a seek carries who speaks, and since when** (`IsPlayerSpeaking`; D270, above Valve): the player in
     /// slot 2 has talked without a pause since tick 120 and the one in slot 1 since 400, so at 1500 both speak, 3 the first to
     /// join — starts far before anything the host still holds. A watcher with `voice_enable 0`, or whose `cl_voice_filter`

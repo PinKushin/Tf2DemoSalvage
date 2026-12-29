@@ -556,7 +556,7 @@ public sealed class ParticleProbe : IProbe
                     {
                         ParticleSprites.Build(
                             child.Particles, -Vector3.UnitY, Vector3.UnitZ, corners, [],
-                            (float)renderer.Number("animation rate", 1d),
+                            (float)renderer.Number("animation rate", 0.1d),
                             renderer.Number("use animation rate as FPS", 0d) != 0d,
                             renderer.Number("animation_fit_lifetime", 0d) != 0d);
                     }
@@ -1345,7 +1345,7 @@ public sealed class ParticleProbe : IProbe
                     Vector3.UnitZ,
                     corners,
                     sheet,
-                    (float)(draws?.Number("animation rate", 1d) ?? 1d),
+                    (float)(draws?.Number("animation rate", 0.1d) ?? 0.1d),
                     (draws?.Number("use animation rate as FPS", 0d) ?? 0d) != 0d,
                     (draws?.Number("animation_fit_lifetime", 0d) ?? 0d) != 0d);
 

@@ -18,4 +18,9 @@ public sealed class PropertyKeysTests
                 PropertyKeys.Of(Definition("DT_KeysTest", "m_iRawValue32", "", elementScoped: true)))
             .ShouldBe(("DT_KeysTest.m_iHealth", "a.m_Attributes.001.m_iRawValue32", "DT_KeysTest.m_iRawValue32"));
     }
+
+    /// <remarks>`CMannVsMachineStats` holds one table for all waves, the last and this one (tf_mann_vs_machine_stats.cpp:75-77), B1235.</remarks>
+    [Test]
+    public void Of_AWavesStats_NamesWhichOfTheThree() =>
+        PropertyKeys.Of(Definition("DT_CMannVsMachineWaveStats", "nCreditsDropped", "m_previousWaveStats.nCreditsDropped")).ShouldBe("m_previousWaveStats.nCreditsDropped");
 }
