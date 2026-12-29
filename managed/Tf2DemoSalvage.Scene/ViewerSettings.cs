@@ -385,6 +385,18 @@ public sealed record ViewerSettings
     /// <summary>`r_portalsopenall`, a cheat, default "0": whether every view is the whole one, as if no area portal were shut (`clientleafsystem.cpp:34`, B1214).</summary>
     public const string PortalsOpenAllCommand = "r_portalsopenall";
 
+    /// <summary>`r_occlusion`, default "1": whether a map's `func_occluder`s hide the models behind them (engine.dll, B1229).</summary>
+    public const string OcclusionCommand = "r_occlusion";
+
+    /// <summary>`r_occludeemaxarea`, default "0", the map's own: the percent of the screen above which a model is not asked about.</summary>
+    public const string OccludeeMaxAreaCommand = "r_occludeemaxarea";
+
+    /// <summary>`r_occluderminarea`, default "0", the map's own: the percent of the screen below which an occluder does not count.</summary>
+    public const string OccluderMinAreaCommand = "r_occluderminarea";
+
+    /// <summary>`r_occludermincount`, default "0": how many occluders count however small they are.</summary>
+    public const string OccluderMinCountCommand = "r_occludermincount";
+
     /// <summary>Whether materials asking for <c>$phong</c> get their highlight.</summary>
     /// <remarks>
     /// **Valve's, default 1**, read from the game's own shipped list: <c>mat_phong : 1 : :</c>. No
@@ -871,6 +883,13 @@ public sealed record ViewerSettings
 
     /// <summary>Whether no view is clipped to the map's area portals: `r_portalsopenall` (B1214).</summary>
     public bool PortalsOpenAll { get; init; } = EngineConVars.ByName(PortalsOpenAllCommand).Number != 0f;
+
+    /// <summary>How the map's occluders are asked: `r_occlusion`, `r_occludeemaxarea`, `r_occluderminarea`, `r_occludermincount` (B1229).</summary>
+    public OcclusionSettings Occlusion { get; init; } = new(
+        EngineConVars.ByName(OcclusionCommand).Number != 0f,
+        EngineConVars.ByName(OccludeeMaxAreaCommand).Number,
+        EngineConVars.ByName(OccluderMinAreaCommand).Number,
+        (int)EngineConVars.ByName(OccluderMinCountCommand).Number);
 
     /// <summary>Whether <c>$phong</c> materials get their specular highlight — <c>mat_phong</c>.</summary>
     /// <remarks>
@@ -1434,6 +1453,26 @@ public sealed record ViewerSettings
         if (Read(values, PortalsOpenAllCommand) is { } portalsOpenAll)
         {
             settings = settings with { PortalsOpenAll = portalsOpenAll != 0 };
+        }
+
+        if (Read(values, OcclusionCommand) is { } occlusion)
+        {
+            settings = settings with { Occlusion = settings.Occlusion with { Enabled = occlusion != 0 } };
+        }
+
+        if (ReadNumber(values, OccludeeMaxAreaCommand) is { } occludeeMaxArea)
+        {
+            settings = settings with { Occlusion = settings.Occlusion with { MaxOccludeeArea = occludeeMaxArea } };
+        }
+
+        if (ReadNumber(values, OccluderMinAreaCommand) is { } occluderMinArea)
+        {
+            settings = settings with { Occlusion = settings.Occlusion with { MinOccluderArea = occluderMinArea } };
+        }
+
+        if (Read(values, OccluderMinCountCommand) is { } occluderMinCount)
+        {
+            settings = settings with { Occlusion = settings.Occlusion with { MinOccluders = occluderMinCount } };
         }
 
         // **`mat_phong`, read the same way and for the same reason** — a Source config writes a
@@ -2024,6 +2063,10 @@ public sealed record ViewerSettings
         (LightInterpCommand, s => EngineFloat(s.LightInterp)),
         (WorldLightsCommand, s => Int(s.WorldLights)),
         (PortalsOpenAllCommand, s => Switch(s.PortalsOpenAll)),
+        (OcclusionCommand, s => Switch(s.Occlusion.Enabled)),
+        (OccludeeMaxAreaCommand, s => EngineFloat(s.Occlusion.MaxOccludeeArea)),
+        (OccluderMinAreaCommand, s => EngineFloat(s.Occlusion.MinOccluderArea)),
+        (OccluderMinCountCommand, s => Int(s.Occlusion.MinOccluders)),
         (AmbientBoostCommand, s => Switch(s.AmbientBoost.Enabled)),
         (AmbientMinCommand, s => EngineFloat(s.AmbientBoost.Minimum)),
         (AmbientFractionCommand, s => EngineFloat(s.AmbientBoost.Fraction)),

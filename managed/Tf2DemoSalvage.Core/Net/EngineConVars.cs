@@ -342,6 +342,10 @@ public static class EngineConVars
         new("r_ambientmin", "0.3", Replicated: false, Cheat: false),                         // engine.dll FUN_180006950, flags 0x80, B672
         new("r_ambientfraction", "0.1", Replicated: false, Cheat: true),                     // engine.dll FUN_180006910, flags 0x4000, B672
         new("r_portalsopenall", "0", Replicated: false, Cheat: true),                        // clientleafsystem.cpp:34, B1214
+        new("r_occlusion", "1", Replicated: false, Cheat: false),                            // engine.dll OcclusionSystem.cpp, flags 0, B1229
+        new("r_occludeemaxarea", "0", Replicated: false, Cheat: false),                      // the same
+        new("r_occluderminarea", "0", Replicated: false, Cheat: false),                      // the same
+        new("r_occludermincount", "0", Replicated: false, Cheat: false),                     // the same
         new("mat_phong", "1", Replicated: false, Cheat: false),                              // engine; help
 
         // materialsystem.dll's registration, the default string at 0x1800b69b4 (finding 99; D229): threaded on 2+

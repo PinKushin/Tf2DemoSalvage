@@ -135,6 +135,7 @@ public sealed partial class EntityModelSet
         }
         _queriedSkinning.Clear();
         _inView.Clear();
+        _inCluster.Clear();
 
         // Every entity is destroyed with the level, so the rest of what `Forget` drops for one goes for all (B727).
         _transitions.Clear();

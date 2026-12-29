@@ -48,6 +48,9 @@ internal static class BspLumpIndex
     /// <summary>Lightmap samples, LDR.</summary>
     public const int Lighting = 8;
 
+    /// <summary>The `func_occluder`s, their faces and the faces' corners (B1229).</summary>
+    public const int Occlusion = 9;
+
     /// <summary>Leaves of the BSP tree.</summary>
     public const int Leafs = 10;
 

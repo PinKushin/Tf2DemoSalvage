@@ -156,6 +156,7 @@ public sealed partial class EntityModelSet
         if (string.Equals(pass, WorldPass, StringComparison.Ordinal))
         {
             _inView.Clear();
+            _inCluster.Clear();
         }
 
         // **There is no ordering here any more, and that is the change** (D88, B181). The engine has
@@ -318,6 +319,7 @@ public sealed partial class EntityModelSet
                 !string.Equals(pass, GlowPass, StringComparison.Ordinal))
             {
                 _inView.Add(prop.EntityIndex);
+                _inCluster.Add(prop.EntityIndex);
             }
 
             // **`C_BaseEntity::ShouldDraw`'s first test** (`c_baseentity.cpp:1447`): *"Some
