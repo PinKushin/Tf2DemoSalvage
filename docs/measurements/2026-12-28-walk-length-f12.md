@@ -22,4 +22,12 @@ The owner's machine, a Debug build of `5b79ba800` with the print.
 
 ## Result
 
+| tick | 9999 | 19999 | 29999 | 39999 | 49999 | 59999 | 69999 | 79999 | 89999 | 96628, the end |
+|---|---|---|---|---|---|---|---|---|---|---|
+| seconds since it began | 17.0 | 28.2 | 41.5 | 57.7 | 79.0 | 99.7 | 121.6 | 141.5 | 161.2 | 175.4 |
+
+It ended at `dem_stop`. The load beside the run was not recorded.
+
 ## Verdict
+
+175 seconds, for a match of 24 minutes. A viewer who starts at the beginning has the walk beside him for about the first three minutes, once; one who jumps to tick 30000 for about two and a quarter minutes after he lands.

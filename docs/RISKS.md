@@ -51638,6 +51638,22 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
+## B1218 — the walk ahead of a demo may slow the frame while it runs (2026-12-28) — OPEN
+
+The thread that plays the whole demo ahead for rewind and seeks (D284) keeps a processor busy: on f12, a match of 24 minutes, for 175 seconds from the start (measurements/2026-12-28-walk-length-f12.md). *Likely, not shown*: a frame 1 to 2 ms longer there meanwhile. Seven of eight pairs of runs favor a walk that is held, but the last
+five do not pass the rule set before them, for one pair went 5.5 ms the other way (measurements/2026-12-28-walk-ahead-pairs-f12.md); on a player's demo nothing is seen (measurements/2026-12-28-walk-ahead-and-the-frame.md). *Shown*, in five of five pairs: the collector pauses the frame about 0.13 ms a frame longer (the first of those files).
+
+*What would settle it*: pairs with the machine's load recorded beside each run, and a rule by the median, written before the runs. *Not to be done lightly*: a walk that yields to the frame makes the first jump slower (D292).
+
+## B1217 — the frame's processor time is many small costs, some of them ours and not TF2's (2026-12-28) — OPEN
+
+*Measured* with the kernel's samples on two demos (measurements/2026-12-28-frame-cost-breakdown.md): no method dominates. One by one, each toward what TF2 keeps:
+
+- **A beam's leaves, done.** Each beam's box went through the map's tree for the main view and again for the sky, every frame. TF2 links a renderable to its leaves when it is added or changed (`clientleafsystem.cpp:1274`, `:528`), and so does ours now, in a `ClientLeafSystem` of `BoxCollation`'s. Its two parts of the frame take 0.23 ms for 0.70 on f12; the
+  mean frame does not show it (measurements/2026-12-28-beam-leaves.md). A film of 150 frames differs from one of the build before by no more than two films of that build do. Tests: `Sees_ARenderable_IsLinkedAnewOnlyWhenItsBoxChanges`, `Build_AnEntsBeamAttachedToItself_StartsItsBoxAtItsOwnOrigin`.
+- **The overlays' order**, to do: the reached surfaces are walked once for each of four sort groups.
+- **What an entity is**, to be measured again before it is touched. *Wrong when listed*: "a new `SceneProp` for every entity every frame". The host keeps an entity's prop while nothing it was made from changed (`ReceivedProp`, `DrawnProp`), and the model set keeps a prop object's model. What is left there is the asking.
+
 ## B1214 — what lies behind a shut or far doorway was drawn: area portals were not asked (2026-12-28) — FIXED (branch `fix/b1214-area-portals`)
 
 *Why it was missing*: finding 42 said of area portals "a demo does not carry it", and nobody had asked the data. A recording player's own bits are in his demo, `m_chAreaBits` and `m_chAreaPortalBits` (`playerlocaldata.cpp:25-26`), and his client hands them to the engine (`c_baseplayer.cpp:1027-1029`).
