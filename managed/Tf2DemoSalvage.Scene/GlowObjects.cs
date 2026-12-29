@@ -22,11 +22,14 @@ public readonly record struct GlowObject(int Entity, Vector3 Color, float Alpha 
 /// </code>
 /// The engine's makers hold an object each and make it anew as what they are told changes; here each is asked again every frame what it would
 /// hold. *Interpolated* where that differs: a flag's is made anew only as its team, its carrier or its switch changes
-/// (entity_capture_flag.cpp:452-476), so one disabled while it lies keeps its outline in TF2 until the next of those.
+/// (entity_capture_flag.cpp:452-476), so one disabled while it lies keeps its outline in TF2 until the next of those, and one of no team that is
+/// home with no last carrier is taken for one never touched; a player's color changes in TF2 only with his health or team (c_tf_player.cpp:4480-4483),
+/// here as soon as he takes the flag or a disguise; and of two objects on one thing the later slot's color wins there, the spectator's here.
 /// The two draw flags of an object are left out: every way of drawing with either marks the whole shape in the stencil (:176-250), so the outline
 /// is the same.
 /// *Not kept* (B1228): a dropped weapon's (tf_dropped_weapon.cpp:416), the Mannpower and coach's (c_tf_player.cpp:11357-11371), and what
-/// `ForcedMaterialOverride` loses while an ÜberCharged player is among those outlined (c_tf_player.cpp:8446-8463).
+/// `ForcedMaterialOverride` loses while an ÜberCharged player is among those outlined (c_tf_player.cpp:8446-8463); a brush model's, should a map's
+/// `tf_glow` or train be one.
 /// Mann vs. Machine's money makes none: nothing sets `m_bShouldGlowForLocalPlayer` (c_entity_currencypack.cpp:16).
 /// </remarks>
 public static class GlowObjects
@@ -131,43 +134,48 @@ public static class GlowObjects
     /// <summary>The outline an entity makes, of itself or of another; null for none.</summary>
     private static GlowObject? Made(HudState state, EntityStateTable table, EntityState entity)
     {
-        int team = entity.Integer("DT_BaseEntity.m_iTeamNum") ?? 0;
-
         return entity.ClassName switch
         {
-            PlayerClass => (entity.Integer("DT_TFPlayer.m_bGlowEnabled") ?? entity.Integer("DT_BaseCombatCharacter.m_bGlowEnabled")) is > 0
-                && state.Player(entity.EntityIndex) is { } player
-                    ? new GlowObject(entity.EntityIndex, OfPlayer(state, player))
-                    : null,
-
             // c_team_train_watcher.cpp:77-92.
             "CTeamTrainWatcher" => table.Resolve(entity.Integer("DT_TeamTrainWatcher.m_hGlowEnt")) is { } train
-                ? new GlowObject(train, OfTeam(team))
+                ? new GlowObject(train, OfTeam(TeamOf(entity)))
                 : null,
 
-            FlagClass => IsShown(state, table, entity, team) ? new GlowObject(entity.EntityIndex, OfTeam(team)) : null,
+            FlagClass => IsShown(state, table, entity, TeamOf(entity)) ? new GlowObject(entity.EntityIndex, OfTeam(TeamOf(entity))) : null,
 
-            // c_tf_glow.cpp:54-82.
-            "CTFGlow" => entity.Integer("DT_TFGlow.m_bDisabled") is not > 0 && table.Resolve(entity.Integer("DT_TFGlow.m_hTarget")) is { } target
+            // c_tf_glow.cpp:54-82; a mode of none of the three draws nothing.
+            "CTFGlow" => entity.Integer("DT_TFGlow.m_bDisabled") is not > 0 && entity.Integer("DT_TFGlow.m_iMode") is null or (>= 0 and <= 2)
+                && table.Resolve(entity.Integer("DT_TFGlow.m_hTarget")) is { } target
                 ? OfColor32(target, unchecked((uint)(entity.Integer("DT_TFGlow.m_glowColor") ?? 0)))
                 : null,
 
             // tf_weapon_grenade_pipebomb.cpp:260-270: the Scottish Resistance's, for its thrower.
             "CTFGrenadePipebombProjectile" => entity.Integer("DT_TFProjectile_Pipebomb.m_bDefensiveBomb") is > 0
                 && table.Resolve(entity.Integer("DT_BaseGrenade.m_hThrower")) is { } thrower && thrower == state.LocalIndex
-                    ? new GlowObject(entity.EntityIndex, OfTrap(team))
+                    ? new GlowObject(entity.EntityIndex, OfTrap(TeamOf(entity)))
                     : null,
 
-            // `C_BaseCombatCharacter::UpdateGlowEffect` (c_basecombatcharacter.cpp:135-153), gray but for a building.
+            // `C_BaseCombatCharacter::UpdateGlowEffect` (c_basecombatcharacter.cpp:135-153).
             _ => entity.Integer("DT_BaseCombatCharacter.m_bGlowEnabled") is > 0
-                ? new GlowObject(entity.EntityIndex, OfOther(entity.ClassName, team))
+                ? new GlowObject(entity.EntityIndex, OfFighter(state, entity))
                 : null,
         };
     }
 
+    private static int TeamOf(EntityState entity) => entity.Integer("DT_BaseEntity.m_iTeamNum") ?? 0;
+
     private static Vector3 OfTrap(int team) => team == SceneTeams.Red ? new Vector3(150f, 0f, 0f) : new Vector3(0f, 0f, 150f);
 
-    private static Vector3 OfOther(string? className, int team) => OfTeam(SceneBuilding.IsBuilding(className) ? team : SceneTeams.Unassigned);
+    /// <summary>`GetGlowEffectColor` and its three overrides: a player's, a building's (c_baseobject.cpp:851), the tank's (c_tf_tank_boss.cpp:20); else gray.</summary>
+    private static Vector3 OfFighter(HudState state, EntityState entity)
+    {
+        if (entity.ClassName == PlayerClass && state.Player(entity.EntityIndex) is { } player)
+        {
+            return OfPlayer(state, player);
+        }
+
+        return OfTeam(entity.ClassName is PlayerClass or "CTFTankBoss" || SceneBuilding.IsBuilding(entity.ClassName) ? TeamOf(entity) : SceneTeams.Unassigned);
+    }
 
     /// <summary>`RecvProxy_IntToColor32`: red in the top byte, the alpha in the lowest.</summary>
     private static GlowObject OfColor32(int target, uint color) =>
@@ -178,6 +186,15 @@ public static class GlowObjects
     {
         // `m_bGlowEnabled = true` of the constructor until it is sent (:262).
         if (flag.Integer("DT_CaptureFlag.m_bGlowEnabled") is <= 0)
+        {
+            return false;
+        }
+
+        int? previous = table.Resolve(flag.Integer("DT_CaptureFlag.m_hPrevOwner"));
+        int status = flag.Integer("DT_CaptureFlag.m_nFlagStatus") ?? 0;
+
+        // One of no team that nobody has taken yet has had none of the changes that make its outline (:452-476).
+        if (team == SceneTeams.Unassigned && status == 0 && previous is null)
         {
             return false;
         }
@@ -197,11 +214,9 @@ public static class GlowObjects
 
         if (type == FlagPlayerDestruction && state.RobotDestruction is { } logic)
         {
-            return table.Resolve(flag.Integer("DT_CaptureFlag.m_hPrevOwner")) is { } owner && state.Player(owner) is { } was
-                && logic.TeamLeader(was.Team ?? 0) == owner;
+            return previous is { } owner && state.Player(owner) is { } was && logic.TeamLeader(was.Team ?? 0) == owner;
         }
 
-        int status = flag.Integer("DT_CaptureFlag.m_nFlagStatus") ?? 0;
         bool foes = type == FlagCtf ? state.Team == team : state.Team != SceneTeams.Spectator && state.Team != team;
         bool hide = state.Rules.MannVsMachine ? status == 0 : status == 1 && foes;
 

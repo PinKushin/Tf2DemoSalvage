@@ -73,23 +73,29 @@ public sealed class GlowObjectsConformanceTests
         Put(table, 15, 4, "CObjectSentrygun", Team(Red), Int("DT_BaseCombatCharacter", "m_bGlowEnabled", 1));
         Put(table, 16, 5, "CHeadlessHatman", Team(Red), Int("DT_BaseCombatCharacter", "m_bGlowEnabled", 1));
         Put(table, 17, 5, "CHeadlessHatman", Team(Red));
+        Put(table, 18, 6, "CTFTankBoss", Team(Blue), Int("DT_BaseCombatCharacter", "m_bGlowEnabled", 1));
+        Put(table, 19, 3, "CTFGlow", Int("DT_TFGlow", "m_hTarget", Handle(17)), Int("DT_TFGlow", "m_iMode", 3));
 
         Of(Watching(), table).ShouldBe(
         [
             new GlowObject(11, BlueGlow), new GlowObject(13, new Vector3(1f, 128f / 255f, 0f), 204f / 255f), new GlowObject(15, RedGlow), new GlowObject(16, Gray),
+            new GlowObject(18, BlueGlow),
         ]);
     }
 
     /// <summary>`tf_weapon_grenade_pipebomb.cpp:260-270`: to its thrower alone, past what a color holds.</summary>
-    [TestCase(1, true)]
-    [TestCase(2, false)]
-    public void Into_ADefensiveSticky_GlowsForItsThrower(int thrower, bool glows)
+    [TestCase(1, Blue, 1, true)]
+    [TestCase(1, Red, 1, true)]
+    [TestCase(2, Blue, 1, false)]
+    [TestCase(1, Blue, 0, false)]
+    public void Into_ADefensiveSticky_GlowsForItsThrower(int thrower, int team, int defensive, bool glows)
     {
         EntityStateTable table = new(EntityBaselines.None);
         Put(table, thrower, 1, "CTFPlayer");
-        Put(table, 20, 2, "CTFGrenadePipebombProjectile", Team(Blue), Int("DT_TFProjectile_Pipebomb", "m_bDefensiveBomb", 1), Int("DT_BaseGrenade", "m_hThrower", Handle(thrower)));
+        Put(table, 20, 2, "CTFGrenadePipebombProjectile", Team(team), Int("DT_TFProjectile_Pipebomb", "m_bDefensiveBomb", defensive), Int("DT_BaseGrenade", "m_hThrower", Handle(thrower)));
 
-        Of(Watching() with { IsHltv = false }, table).ShouldBe(glows ? [new GlowObject(20, new Vector3(0f, 0f, 150f))] : []);
+        Vector3 color = team == Red ? new Vector3(150f, 0f, 0f) : new Vector3(0f, 0f, 150f);
+        Of(Watching() with { IsHltv = false }, table).ShouldBe(glows ? [new GlowObject(20, color)] : []);
     }
 
     /// <summary>`CCaptureFlag::ShouldHideGlowEffect` (entity_capture_flag.cpp:537-590); types: 0 capture the flag, 3 invade, 5 robot destruction.</summary>
@@ -114,12 +120,42 @@ public sealed class GlowObjectsConformanceTests
     public void Into_AFlagSwitchedOffDisabledOrUndrawn_IsHidden()
     {
         EntityStateTable table = new(EntityBaselines.None);
-        Put(table, 30, 1, "CCaptureFlag", Int("DT_CaptureFlag", "m_bGlowEnabled", 0));
-        Put(table, 31, 1, "CCaptureFlag", Int("DT_CaptureFlag", "m_bDisabled", 1));
-        Put(table, 32, 1, "CCaptureFlag", Int("DT_BaseEntity", "m_fEffects", 0x20));
-        Put(table, 33, 1, "CCaptureFlag");
+        Put(table, 30, 1, "CCaptureFlag", Team(Blue), Int("DT_CaptureFlag", "m_bGlowEnabled", 0));
+        Put(table, 31, 1, "CCaptureFlag", Team(Blue), Int("DT_CaptureFlag", "m_bDisabled", 1));
+        Put(table, 32, 1, "CCaptureFlag", Team(Blue), Int("DT_BaseEntity", "m_fEffects", 0x20));
+        Put(table, 33, 1, "CCaptureFlag", Team(Blue));
 
-        Of(Watching(), table).ShouldBe([new GlowObject(33, Gray)], "the last is the control");
+        Of(Watching(), table).ShouldBe([new GlowObject(33, BlueGlow)], "the last is the control");
+    }
+
+    /// <summary>`OnDataChanged` (entity_capture_flag.cpp:452-476) makes one only at a change, and a flag of no team that nobody took has had none.</summary>
+    [Test]
+    public void Into_ANeutralFlag_GlowsOnceSomebodyHadIt()
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        Put(table, 3, 2, "CTFPlayer");
+        Put(table, 30, 1, "CCaptureFlag", Int("DT_CaptureFlag", "m_nType", 3));
+        Put(table, 31, 1, "CCaptureFlag", Int("DT_CaptureFlag", "m_nType", 3), Int("DT_CaptureFlag", "m_hPrevOwner", Handle(3)));
+        Put(table, 32, 1, "CCaptureFlag", Int("DT_CaptureFlag", "m_nType", 3), Int("DT_CaptureFlag", "m_nFlagStatus", 2));
+
+        Of(Watching(), table).ShouldBe([new GlowObject(31, Gray), new GlowObject(32, Gray)]);
+    }
+
+    /// <summary>`:544-562`: Mannpower's always; player destruction's while its last carrier leads his team.</summary>
+    [TestCase(true, 0, 9, true)]
+    [TestCase(false, 6, 3, true)]
+    [TestCase(false, 6, 9, false)]
+    public void Into_AFlagOfItsOwnRules_FollowsThem(bool mannpower, int type, int leader, bool glows)
+    {
+        EntityStateTable table = new(EntityBaselines.None);
+        Put(table, 3, 2, "CTFPlayer");
+        Put(table, 30, 1, "CCaptureFlag", Team(Blue), Int("DT_CaptureFlag", "m_nType", type), Int("DT_CaptureFlag", "m_bDisabled", 1), Int("DT_CaptureFlag", "m_hPrevOwner", Handle(3)));
+
+        Of(Watching() with
+        {
+            Rules = new SceneGameRules { PowerupMode = mannpower },
+            RobotDestruction = new SceneRobotDestruction(false, 300, 0, 0, 0, 0, 0f, 0f, 45f, string.Empty, 0f, []) { TeamLeaders = (0, leader) },
+        }, table).ShouldBe(glows ? [new GlowObject(30, BlueGlow)] : []);
     }
 
     /// <summary>`ShouldDraw` (glow_outline_effect.h:127): nothing dormant; and one entity once, the spectator's HUD's word first.</summary>
@@ -127,7 +163,7 @@ public sealed class GlowObjectsConformanceTests
     public void Into_TheDormantAndTheTwiceNamed_AreLeftOut()
     {
         EntityStateTable table = new(EntityBaselines.None);
-        Put(table, 3, 1, "CTFPlayer", Int("DT_TFPlayer", "m_bGlowEnabled", 1));
+        Put(table, 3, 1, "CTFPlayer", Int("DT_BaseCombatCharacter", "m_bGlowEnabled", 1));
         List<GlowObject> into = [];
 
         GlowObjects.Into(Watching(), table, static index => index == 4, [new GlowObject(3, Gray), new GlowObject(4, Gray)], into);
