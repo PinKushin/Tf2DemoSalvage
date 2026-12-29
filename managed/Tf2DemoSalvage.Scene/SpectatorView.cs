@@ -348,32 +348,33 @@ public sealed class SpectatorView
             return null;
         }
 
-        IReadOnlyList<ScenePlayer> players = eyes.PlayersAt(tick);
-
-        if (Spectating is { } wanted)
+        if (Picked(tick) is { } picked)
         {
-            foreach (ScenePlayer player in players)
-            {
-                if (player.EntityIndex == wanted)
-                {
-                    _saidAbsent = null;
-                    return player;
-                }
-            }
-
-            // Said once per absence, not once per asking: every camera, the HUD and the sound step ask several times
-            // a frame, and a viewer waiting at tick 0 for its seek wrote this line over a hundred times (B540).
-            if (_saidAbsent != wanted)
-            {
-                _saidAbsent = wanted;
-                _spectate.LogWarning(
-                    "{Message}",
-                    $"--spectate {wanted} is not playing at tick {tick}; following the default");
-            }
+            _saidAbsent = null;
+            return picked;
         }
 
-        return SpectatorTarget.Choose(players);
+        // Said once per absence, not once per asking: every camera, the HUD and the sound step ask several times
+        // a frame, and a viewer waiting at tick 0 for its seek wrote this line over a hundred times (B540).
+        if (Spectating is { } wanted && _saidAbsent != wanted)
+        {
+            _saidAbsent = wanted;
+            _spectate.LogWarning(
+                "{Message}",
+                $"--spectate {wanted} is not playing at tick {tick}; following the default");
+        }
+
+        return SpectatorTarget.Choose(eyes.PlayersAt(tick));
     }
+
+    /// <summary>
+    /// `GetPrimaryTarget` alone (`hltvcamera.cpp:275-292`): whom <see cref="Spectating"/> names, dead or alive, and nobody in his place. What a camera
+    /// that stays put turns to (B1108).
+    /// </summary>
+    /// <param name="tick">The tick being drawn.</param>
+    /// <returns>The player, or null with nobody picked or one who is not there.</returns>
+    public ScenePlayer? Picked(int tick) =>
+        Eyes is { } eyes && Spectating is { } wanted ? PlayerAt(eyes, tick, wanted) : null;
 
     /// <summary>Whether the first-person view can be entered at a tick, and what to say.</summary>
     /// <param name="tick">The tick being drawn.</param>
@@ -424,6 +425,9 @@ public sealed class SpectatorView
     /// <summary>Follow the next player along, or the previous one.</summary>
     /// <param name="tick">The tick whose roster to walk.</param>
     /// <param name="reverse">Whether to go backwards.</param>
+    /// <param name="fromPicked">
+    /// Whether only one picked counts as followed: with nobody, TF2 starts at 1 (`hltvcamera.cpp:619-622`), which is the first after SourceTV itself.
+    /// </param>
     /// <returns>Whether the target moved, and what to log.</returns>
     /// <remarks>
     /// **This was `MainForm.CycleTarget`** (B188, D90). Which player comes next is a question about
@@ -441,7 +445,7 @@ public sealed class SpectatorView
     /// claimed twelve candidates. Reporting both says which kind of nothing is happening: one
     /// reachable player out of twelve is a POV demo behaving correctly.
     /// </remarks>
-    public SpectatorSwitch Cycle(int tick, bool reverse)
+    public SpectatorSwitch Cycle(int tick, bool reverse, bool fromPicked = false)
     {
         if (Eyes is not { } eyes)
         {
@@ -463,7 +467,7 @@ public sealed class SpectatorView
 
         IReadOnlyList<ScenePlayer> players = eyes.PlayersAt(tick);
 
-        if (SpectatorTarget.Next(players, Spectating ?? Followed(tick), reverse) is not { } next)
+        if (SpectatorTarget.Next(players, Spectating ?? (fromPicked ? 1 : Followed(tick)), reverse) is not { } next)
         {
             return new SpectatorSwitch(Switched: false, "nobody else to follow at this tick");
         }
@@ -1147,15 +1151,15 @@ public sealed class SpectatorView
 
     /// <summary>What the fixed camera looks at: the living target where he is drawn, and `VEC_VIEW` above it, ducking or not (`hltvcamera.cpp:480-484`).</summary>
     /// <param name="drawn">The drawn frame's playback position, the fraction included.</param>
-    /// <returns>The point, or null with nobody watched or a dead one.</returns>
+    /// <returns>The point, or null with nobody picked or a dead one.</returns>
     public Vector3? LivingTarget(double drawn)
     {
-        if (Target((int)Math.Floor(drawn)) is not { IsAlive: true } chosen)
+        if (Picked((int)Math.Floor(drawn)) is not { IsAlive: true } picked)
         {
             return null;
         }
 
-        ScenePlayer target = AsDrawn(drawn, chosen, Interpolating?.Invoke() ?? true);
+        ScenePlayer target = AsDrawn(drawn, picked, Interpolating?.Invoke() ?? true);
 
         return new Vector3(target.X, target.Y, target.Z + PlayerEye.Spectated(ducking: false));
     }

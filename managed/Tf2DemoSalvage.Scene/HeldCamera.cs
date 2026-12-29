@@ -51,6 +51,10 @@ public sealed class HeldCamera
     /// <summary>Another target was taken: the next turn is all the way (`SetPrimaryTarget`, `hltvcamera.cpp:593`).</summary>
     public void Retarget() => _since = null;
 
+    /// <summary>A frame that shows and turns nothing of this camera, in a mode `CalcView` has no case for (`:531-545`): only its time passes.</summary>
+    /// <param name="seconds">How long it was.</param>
+    public void Wait(double seconds) => _since += seconds;
+
     /// <summary>One frame of the fixed view.</summary>
     /// <param name="at">The living target's eyes, or null for nobody to look at.</param>
     /// <param name="seconds">How long the frame was.</param>

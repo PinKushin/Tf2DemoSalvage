@@ -2965,6 +2965,8 @@ public sealed class ConfigConsoleConformanceTests
     [TestCase("spec_mode 3", "SwitchCameraMode 3")]
     [TestCase("spec_mode 6; spec_next", "SwitchCameraMode 6,CycleTargetForward ")]
     [TestCase("spec_mode x", "SwitchCameraMode 0")]
+    [TestCase("spec_mode -2", "SwitchCameraMode -2")]
+    [TestCase("spec_mode 99999999999", "SwitchCameraMode 1215752191", Description = "`Q_atoi` keeps the low 32 bits")]
     [TestCase("+use; spec_mode", "SwitchCameraMode 21", Description = "`k` is key 21")]
     [TestCase("spec_mode", "SwitchCameraMode ", Description = "the control: bare, it cycles")]
     public void KeyDown_AKeyBoundToSpecModeWithAnotherNumber_SetsThatMode(string bind, string expected)

@@ -181,6 +181,8 @@ public sealed class CameraPresenterTests
     [TestCase(1, 2)]
     [TestCase(2, 3)]
     [TestCase(-1, 0)]
+    [TestCase(0, 1, Description = "above Valve: in TF2 0 is no observer, and no spectator command does anything from there (`:811`, `:832`)")]
+    [TestCase(int.MaxValue, int.MinValue)]
     public void CycleCameraMode_FromANumber_IsTheOneAfterIt(int from, int to)
     {
         (CameraPresenter camera, _, _) = Camera(SourceTv());
@@ -245,31 +247,237 @@ public sealed class CameraPresenterTests
         }
     }
 
-    /// <summary>A seek's window turns it a tick at a time, as playing through those ticks would (D270).</summary>
-    [Test]
-    public void ViewCameraAt_InTheFixedCamera_StepsAsPlayingDoes()
+    /// <summary>A fixed camera left looking steeply down at a dead player who is alive again: it has a way to turn, and no new target to snap to.</summary>
+    private static (CameraPresenter Camera, SpectatorView Spectator) OverOneAliveAgain()
     {
-        FreeCamera Landed(bool seeking)
+        DemoMoments played = SourceTv();
+        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(played);
+        spectator.Spectating = First;
+        camera.EnterThirdPerson();
+        MoveTo(played, window, FirstDead);
+        camera.FrameView(0.01d, 0.01d, paused: false).Angles.Pitch.ShouldBe(ChaseCamera.DeadPitch, "the control: down at the dead");
+        camera.SetObserverMode(ObserverModes.Fixed);
+        MoveTo(played, window, BothAlive);
+
+        return (camera, spectator);
+    }
+
+    private static void MoveTo(DemoMoments played, FakeLoadView window, int tick)
+    {
+        played.Run(tick, playing: true);
+        window.Window = window.Window with { Tick = tick, ShownTick = tick };
+    }
+
+    /// <summary>
+    /// A seek's window turns it a tick at a time, as playing through those ticks would (D270): each is 3 times its length of what is left of the way,
+    /// and the last shows in the next frame.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ViewCameraAt_InTheFixedCamera_StepsAsPlayingDoes(bool seeking)
+    {
+        (CameraPresenter camera, SpectatorView spectator) = OverOneAliveAgain();
+        float tick = spectator.SecondsPerTick;
+
+        for (int each = 0; each < 5; each++)
         {
-            (CameraPresenter camera, _, SpectatorView spectator) = Camera(SourceTv());
-            spectator.Spectating = Second;
-            camera.EnterThirdPerson();
-            camera.FrameView(0.01d, 0.01d, paused: false);
-            camera.SetObserverMode(ObserverModes.Fixed);
-            camera.CycleTarget(reverse: false);
-
-            for (int tick = 0; tick < 3; tick++)
-            {
-                _ = seeking
-                    ? camera.ViewCameraAt(BothAlive)
-                    : camera.FrameView(spectator.SecondsPerTick, spectator.SecondsPerTick, paused: false);
-            }
-
-            return camera.ViewCameraNow(0d);
+            _ = seeking ? camera.ViewCameraAt(BothAlive) : camera.FrameView(tick, tick, paused: false);
         }
 
-        Landed(seeking: true).Angles.ShouldBe(Landed(seeking: false).Angles);
-        System.MathF.Abs(Landed(seeking: true).Angles.Yaw).ShouldBe(180f, 0.1f, "the control: it turned");
+        float landed = camera.ViewCameraNow(0d).Angles.Pitch;
+
+        camera.FrameView(1d, 1d, paused: false);
+        float whole = camera.FrameView(1d, 1d, paused: false).Angles.Pitch;
+
+        System.MathF.Abs(whole - ChaseCamera.DeadPitch).ShouldBeGreaterThan(5f, "the control: there is a way to turn");
+        ((landed - ChaseCamera.DeadPitch) / (whole - ChaseCamera.DeadPitch)).ShouldBe(1f - System.MathF.Pow(1f - (3f * tick), 4f), 0.01f);
+    }
+
+    /// <summary>A mode without a view leaves the picture as it was last SHOWN (`hltvcamera.cpp:531-545`), not a turn on.</summary>
+    [Test]
+    public void SetObserverMode_WithoutAViewInTheMiddleOfATurn_KeepsThePictureShown()
+    {
+        (CameraPresenter camera, _) = OverOneAliveAgain();
+        camera.FrameView(0.1d, 0.1d, paused: false);
+        FreeCamera shown = camera.FrameView(0.1d, 0.1d, paused: false);
+
+        camera.SetObserverMode(9);
+
+        camera.FrameView(0.1d, 0.1d, paused: false).Angles.ShouldBe(shown.Angles);
+        camera.ViewCameraAt(BothAlive).Angles.ShouldBe(shown.Angles);
+        camera.SetObserverMode(ObserverModes.Fixed);
+        camera.FrameView(0.1d, 0.1d, paused: false).Angles.ShouldNotBe(shown.Angles, "the control: the turn had gone on");
+    }
+
+    /// <summary>
+    /// `m_iTraget1` stays until a command changes it (`hltvcamera.cpp:568-573`): whom the view followed is held though nobody picked him, so one who
+    /// dies is waited for, and no other is turned to.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void FrameView_TheOneFollowedDiesWithNobodyPicked_WaitsForHim(bool seeking)
+    {
+        // The other is behind the camera: turned to him, it would look the other way.
+        DemoMoments played = Hosted.Build(SyntheticPlayer.DemoOfPlayersOverTicks(
+            0.015f,
+            (10, [(First, 100f, Alive), (Second, -300f, Alive)]),
+            (40, [(First, 110f, Dead), (Second, -300f, Alive)]),
+            (80, [(First, 110f, Alive), (Second, -300f, Alive)])));
+        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(played);
+        camera.EnterThirdPerson();
+        camera.FrameView(0.01d, 0.01d, paused: false);
+        camera.SetObserverMode(ObserverModes.Fixed);
+
+        foreach (int tick in (int[])[FirstDead, 85])
+        {
+            MoveTo(played, window, tick);
+
+            for (int frame = 0; frame < 3; frame++)
+            {
+                FreeCamera view = seeking ? camera.ViewCameraAt(tick) : camera.FrameView(1d, 1d, paused: false);
+
+                System.MathF.Abs(view.Angles.Yaw).ShouldBeLessThan(1f);
+                camera.FollowedEntity().ShouldBe(First);
+            }
+        }
+
+        spectator.Spectating = null;
+        MoveTo(played, window, FirstDead);
+        spectator.Followed(FirstDead).ShouldBe(Second, "the control: chosen anew, it is the other");
+    }
+
+    /// <summary>From a free camera that never followed anyone there is no target and no turn (`:475-476`), until `spec_next` takes the first after 1.</summary>
+    [Test]
+    public void FrameView_InTheFixedCameraWithNobodyFollowed_TurnsAfterSpecNextAlone()
+    {
+        (CameraPresenter camera, _, SpectatorView spectator) = Camera(Hosted.Build(SyntheticPlayer.DemoOfPlayersOverTicks(
+            0.015f, (10, [(2, 100f, Alive), (3, 400f, Alive)]), (80, [(2, 100f, Alive), (3, 400f, Alive)]))));
+        camera.Free.Origin = (100f, -100f, 72f);
+        camera.Free.Angles = (0f, 0f);
+        camera.FrameView(1d, 1d, paused: false);
+
+        camera.SetObserverMode(ObserverModes.Fixed);
+        camera.FrameView(1d, 1d, paused: false);
+        camera.FrameView(1d, 1d, paused: false).Angles.Yaw.ShouldBe(0f);
+        camera.FollowedEntity().ShouldBeNull();
+
+        camera.CycleTarget(reverse: false);
+        spectator.Spectating.ShouldBe(2);
+        camera.FrameView(0.01d, 0.01d, paused: false);
+        camera.FrameView(0.01d, 0.01d, paused: false).Angles.Yaw.ShouldBe(90f, 0.1f);
+    }
+
+    /// <summary>A free camera keeps whom it last watched, dead since or not, and the fixed one goes on with him.</summary>
+    [Test]
+    public void SetObserverMode_TheFixedCameraFromAFreeOne_TakesWhomWasLastFollowed()
+    {
+        DemoMoments played = SourceTv();
+        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(played);
+        camera.EnterThirdPerson();
+        camera.FrameView(0.01d, 0.01d, paused: false);
+        camera.EnterFreeCamera();
+        MoveTo(played, window, FirstDead);
+        camera.FrameView(0.01d, 0.01d, paused: false);
+
+        camera.SetObserverMode(ObserverModes.Fixed);
+
+        spectator.Spectating.ShouldBe(First);
+    }
+
+    /// <summary>
+    /// The time in another view counts towards the turn, once a frame though a flight shows it twice, and not while paused (above Valve, D279):
+    /// a tenth of a second is three tenths of the way.
+    /// </summary>
+    [TestCase(false, false, 0.3f)]
+    [TestCase(true, false, 0.3f)]
+    [TestCase(false, true, 0.01f)]
+    public void FrameView_InTheFreeCameraBefore_CountsItsTimeOnce(bool flies, bool paused, float share)
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+        camera.EnterThirdPerson();
+        camera.FrameView(0.01d, 0.01d, paused: false);
+        camera.Free.Origin = (100f, -500f, 72f);
+        camera.Free.Angles = (0f, 0f);
+        camera.EnterFreeCamera();
+
+        if (flies)
+        {
+            camera.Fly(static () => new FlightInput(Forward: 1f, Right: 0f, Up: 0f, Walk: false), 0.1d).ShouldBeTrue();
+            camera.FrameView(0.1d, 0.1d, paused);
+        }
+
+        camera.FrameView(0.1d, 0.1d, paused);
+        camera.SetObserverMode(ObserverModes.Fixed);
+        camera.FrameView(0d, 0d, paused: false).Angles.Yaw.ShouldBe(0f);
+        float turned = camera.FrameView(1d, 1d, paused: false).Angles.Yaw;
+        float whole = camera.FrameView(1d, 1d, paused: false).Angles.Yaw;
+
+        whole.ShouldBeGreaterThan(60f, "the control: he is to the left");
+        (turned / whole).ShouldBe(share, 0.005f);
+    }
+
+    /// <summary>`Reset` forgets the target and the time (`:90-108`): the same entity of the next demo is looked at at once, and whom the camera held is let go.</summary>
+    [Test]
+    public void DemoOpening_AfterAFixedCamera_ForgetsWhomItHeld()
+    {
+        DemoMoments played = SourceTv();
+        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(played);
+        spectator.Spectating = First;
+        camera.EnterThirdPerson();
+        MoveTo(played, window, FirstDead);
+        camera.FrameView(0.01d, 0.01d, paused: false).Angles.Pitch.ShouldBe(ChaseCamera.DeadPitch, "the control: down at the dead");
+
+        camera.DemoOpening(spectateWho: null);
+        spectator.Spectating.ShouldBe(First, "the watcher's own pick stays");
+        camera.SetObserverMode(ObserverModes.Fixed);
+        MoveTo(played, window, BothAlive);
+        camera.FrameView(0.01d, 0.01d, paused: false);
+        float at = camera.FrameView(1d, 1d, paused: false).Angles.Pitch;
+
+        camera.FrameView(1d, 1d, paused: false).Angles.Pitch.ShouldBe(at, 0.01f, "nothing was left to turn");
+        System.MathF.Abs(at - ChaseCamera.DeadPitch).ShouldBeGreaterThan(5f, "the control: it did turn");
+
+        (CameraPresenter other, _, SpectatorView its) = Camera(SourceTv());
+        other.EnterThirdPerson();
+        other.SetObserverMode(ObserverModes.Fixed);
+        its.Spectating.ShouldBe(First);
+        other.DemoOpening(spectateWho: null);
+        its.Spectating.ShouldBeNull();
+    }
+
+    /// <summary>From one number without a view to another is a change, which the window is told; the same again is none (`:549-550`).</summary>
+    [Test]
+    public void SetObserverMode_ToAnotherNumberWithoutAView_TellsTheWindowOnce()
+    {
+        (CameraPresenter camera, FakeLoadView window, _) = Camera(SourceTv());
+        camera.SetObserverMode(9);
+        int before = Changes();
+
+        camera.SetObserverMode(2);
+        (camera.ObserverMode, Changes()).ShouldBe((2, before + 1));
+        camera.SetObserverMode(2);
+        Changes().ShouldBe(before + 1);
+
+        int Changes() => window.Names.Count(static name => name == nameof(ICameraView.CameraChanged));
+    }
+
+    /// <summary>A demo a player recorded says once that it has no such camera: a `+` bind that ends in `spec_mode` asks at every press.</summary>
+    [Test]
+    public void SetObserverMode_InADemoAPlayerRecorded_IsRefusedAloudOnce()
+    {
+        (CameraPresenter camera, FakeLoadView window, _) = Camera(Pov());
+        camera.DemoOpening(spectateWho: null);
+
+        camera.SetObserverMode(ObserverModes.Fixed);
+        camera.SetObserverMode(21);
+        camera.SetObserverMode(ObserverModes.Fixed);
+        Said().ShouldBe(1);
+
+        camera.DemoOpening(spectateWho: null);
+        camera.SetObserverMode(21);
+        Said().ShouldBe(2, "the next demo says it too");
+
+        int Said() => window.Names.Count(static name => name.StartsWith("Say", System.StringComparison.Ordinal));
     }
 
     /// <summary>A number `CalcView` has no case for leaves the view where it was (`hltvcamera.cpp:531-545`), looking at nobody.</summary>
