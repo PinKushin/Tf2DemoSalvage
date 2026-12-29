@@ -17,6 +17,7 @@
 - **With HDR on, grass is as light as the ground it stands on (B1226).** TF2 brightens and darkens the picture as your eyes would, and the viewer left the grass out of that. How much it shows depends on the place: in 2fort's yard it is little. It follows TF2's source and was not compared with TF2 on screen.
 - **The far trees of a map's horizon keep their own color (B1233).** TF2 leaves fog off such pictures of trees, and the viewer laid the map's fog over them, so on `cp_sunshine` the violet woods behind the town were pale gray. Compared with TF2 there: the same color.
 - **Grass fades into a map's fog (B1109).** It stayed as clear as near grass. The difference is small, since grass is drawn only near you. It follows TF2's source and was not compared with TF2 on screen.
+- **A camera that stays put and turns to the player (B1108).** Bind a key to `spec_mode 3` in your config: in a SourceTV demo the camera stays where it is and follows the player with its eyes, and `spec_next` turns it to the next one. If he dies it waits for him. The viewer ignored that number. TF2's place and angles on a SourceTV demo were compared with where our data puts the players, and agree; pictures were not. After a death `spec_next` now goes to the next player and not to the first.
 
 ## Changes in 0.1.0-beta.76
 
@@ -1515,7 +1516,9 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   an old demo on a map TF2 has changed since without renaming it is drawn on the version you have installed when the recorded one cannot be found; of the 120 map versions this project's demos recorded, it holds 45 only in another version and has not searched for them yet; the status bar says so, and doors and players can then look wrong (B894, B1018);
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
   on a SourceTV demo, switching the camera or the player leaves the auto-director on, where TF2 turns it off (B855);
-  `spec_mode 3`, TF2's camera that stays in place and looks at the player, does nothing, nor does any number but 4, 5 and 7 (B1108);
+  the free camera starts where you last left it, where TF2's starts from the view before it (B1237);
+  while you watch from a dead player's eyes the HUD is laid out as for the camera behind him, where TF2 keeps the one for his eyes (B1236);
+  `spec_player`, which picks a player by name, does nothing, and in the free camera the player you point at is not named as in TF2 (B1239);
   after a jump the class portrait on the HUD stands at another point of its idle motion than when you play there (B1225).
 - **The world (beta.76), open:**
   a sapper has no name over it; with outlines on, a dropped weapon has none, nor what Mannpower and a coach outline, and all go for a moment while a jump runs (B1228);

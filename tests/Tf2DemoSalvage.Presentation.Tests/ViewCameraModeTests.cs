@@ -4,7 +4,7 @@ using Tf2DemoSalvage.Scene;
 namespace Tf2DemoSalvage.Presentation.Tests;
 
 /// <summary>
-/// <see cref="ViewCamera.Active(CameraMode, FreeCamera?, FreeCamera?, FreeCamera)"/> picks one camera.
+/// <see cref="ViewCamera.Active(CameraMode, FreeCamera?, FreeCamera?, FreeCamera, FreeCamera?)"/> picks one camera.
 /// </summary>
 /// <remarks>
 /// **One answer given once is the whole point of this type.** Its own remarks record why: a frustum

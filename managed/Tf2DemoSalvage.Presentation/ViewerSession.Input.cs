@@ -183,7 +183,7 @@ public sealed partial class ViewerSession
                 break;
 
             case ViewerAction.SwitchCameraMode:
-                _ = _camera.CycleCameraMode();
+                _ = e.ObserverMode is { } mode ? _camera.SetObserverMode(mode) : _camera.CycleCameraMode();
                 break;
 
             case ViewerAction.FirstPersonView:
