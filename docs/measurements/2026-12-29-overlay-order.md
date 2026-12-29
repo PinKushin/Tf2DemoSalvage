@@ -39,4 +39,4 @@ The owner's machine, Debug builds.
 
 ## Verdict
 
-The part takes less than half of what it took, in every pair: 0.29 to 0.13 ms on f12, 0.07 to 0.03 on badlands, on the mean. The mean frame does not show it: three pairs are shorter and three longer. No picture changed.
+On the mean the part takes less than half of what it took: 0.29 to 0.13 ms on f12, 0.07 to 0.03 on badlands. It is shorter in every pair, by a little less than half in the first of f12. The mean frame does not show it: three pairs are shorter and three longer. No picture changed.

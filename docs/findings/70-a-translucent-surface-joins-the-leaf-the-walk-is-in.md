@@ -60,6 +60,8 @@ B426 and B457 both filed the same omission: every surface treated as one group. 
 - **Assignment**, `0x180104530` (only at DX level 80 and up, which is every modern client): `0x10000` → `0xc00000`,
   group 3; `0x20000` and `0x40000` both → 2; `0x20000` → 1; `0x40000` → 0 (`0x1801045b5`..`0x1801045f4`). A surface
   with neither prints a warning (at most ten) and stays 0. These are `MAT_SORT_GROUP_*`, `ivrenderview.h:50`.
+  In the build of 2026-12-23 the two are at `0x180103720` and `0x180107180`, unchanged (B1217). So a surface's group is the water of the leaves it is
+  in, and its texture's say is only whether it is a water surface.
 - **The opaque world**, `0x1800e5e10`: a counter from 3 down to 0 indexes the table `0x18038ea98` = {0, 1, 2, 3}
   with the draw flag `8 >> n`, so groups draw **3, 2, 1, 0** — each its displacement chain (`0x1800e3a90`), brush
   chains (`0x1800e27d0`), overlay queue (`0x1800da3a0`) and `RenderOverlays`, then world decals (`0x1801158d0`).

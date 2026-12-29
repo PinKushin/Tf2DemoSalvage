@@ -36,9 +36,9 @@ public readonly record struct OverlayFragment(
 ///   was first reached, and each ID's surfaces in the order reached (<c>0x1800d1140</c> appends both), queueing each
 ///   surface's list. A translucent surface (texinfo SURF_TRANS or a translucent material, flag 0x20,
 ///   <c>0x1800fa3d0</c>) is on the other list, and its overlays are drawn with it (<see cref="ForTranslucentLeaves"/>).
-/// - **A surface is sorted once** (B1217, the build of 2026-12-23): its group is two bits of its flags (0xC00000), set as the level loads from its
-///   texture's (<c>0x180107180</c>); <c>R_DrawSurface</c> (<c>0x1800e24d0</c>) reads them and appends the surface to that group's list
-///   (<c>0x1800d3a10</c>, a table by group and sort ID with a bit for each ID already in the list). So the walk is one for all four groups.
+/// - **A surface is sorted once** (B1217, the build of 2026-12-23): its group is two bits of its flags (0xC00000), set as the level loads (finding 70,
+///   ported in <see cref="VisibleWorld.SortGroup"/>); <c>R_DrawSurface</c> (<c>0x1800e24d0</c>) reads them and appends the surface to that group's
+///   list (<c>0x1800d3a10</c>, a table by group and sort ID with a bit for each ID already in the list). So the walk is one for all four groups.
 /// - <c>0x18010a580</c> skips a fragment faded past its maximum and PREPENDS the rest to their material's bucket,
 ///   prepending the bucket to the list the first time it gets one that frame.
 /// - <c>COverlayMgr::RenderOverlays</c> (<c>0x180110630</c>) walks the bucket list and each bucket from the head,
@@ -154,6 +154,13 @@ public sealed class OverlayRenderLists
         ArgumentNullException.ThrowIfNull(blended);
 
         _drawn.Clear();
+
+        // Empty already, unless the last call threw half way.
+        for (int group = 0; group < VisibleWorld.SortGroups; group++)
+        {
+            _terrain[group].Clear();
+            _brushes[group].Clear();
+        }
 
         // Each reached surface once, into the list of its own group, as `R_DrawSurface` does.
         if (surfaces is null)

@@ -219,6 +219,36 @@ public sealed class OverlayRenderListsConformanceTests
         }
     }
 
+    /// <summary>One sort ID in two groups, and on a displacement and a brush of one group: each list has its own bit for it (<c>0x1800d3a10</c>), so each draws.</summary>
+    [Test]
+    public void Order_OneSortIdInSeveralLists_DrawsFromEach()
+    {
+        OverlayRenderLists queue = new(
+            [
+                Fragment(face: 0, material: 20, first: 100), Fragment(face: 1, material: 21, first: 106),
+                Fragment(face: 30, material: 40, first: 112), Fragment(face: 31, material: 41, first: 118),
+            ],
+            Spans((0, 10), (1, 10), (30, 10), (31, 10)));
+
+        Materials(queue.Order(
+            [0, 1], [new ReachedDisplacement(30, true), new ReachedDisplacement(31, true)], null, Opaque, static face => face is 0 or 31 ? 1 : 0))
+            .ShouldBe([41, 20, 40, 21]);
+    }
+
+    /// <summary>A view that threw half way leaves nothing behind for the next.</summary>
+    [Test]
+    public void Order_AfterAViewThatThrew_DrawsOnlyItsOwn()
+    {
+        OverlayRenderLists queue = new(
+            [Fragment(face: 0, material: 20, first: 100), Fragment(face: 1, material: 21, first: 106)],
+            Spans((0, 10), (1, 11), (2, 12)));
+
+        Should.Throw<InvalidOperationException>(() =>
+            queue.Order([0, 2], [], null, static material => material == 12 ? throw new InvalidOperationException() : false));
+
+        Materials(queue.Order([1], [], null, Opaque)).ShouldBe([21]);
+    }
+
     /// <summary>A surface without overlays holds its sort ID's place: reached first, it puts ID 10 ahead of 11, though what 10 draws is reached last.</summary>
     [Test]
     public void Order_ASurfaceWithoutOverlaysReachedFirst_GivesItsSortIdThePlace()
