@@ -11753,7 +11753,7 @@ exactly this and it had never been run on the overlay lump.
 > `BlendPixelFog`'s squared lerp, or `CalcRadialFog_NonFixedFunction` when `m_fog.radial` is set (modern TF2 forces it
 > on for official maps, fogcontroller.cpp:375). `FogConstants` packs `g_LinearFogColor` (gamma colour through
 > `pow(x, 2.2)` — the shader API is closed, so the curve is interpolated) and `fogParams`. Additive materials fog to
-> black (interpolated: `DefaultFog`'s body is closed; every additive pass the SDK shows does); modulating decals take
+> black (read since, B1233); modulating decals take
 > none where Valve fogs them to grey (`decalmodulate_dx9.cpp:80`) — named ceiling. The view's fog is the controller the
 > local player's `m_PlayerFog.m_hCtrl` names (`ViewFog`, `UpdateFogController`); the 3D skybox draws through the
 > player's `m_skybox3d.fog` with its distances over the sky scale (`Enable3dSkyboxFog`). POV demos carry the handle in
@@ -11761,7 +11761,7 @@ exactly this and it had never been run on the overlay lump.
 > handle-change transition (`FogControllerChanged`, `UpdateFogBlend`), the `lerptime` lerp at draw, and `blend`'s
 > two-colour view-angle mix, world and sky, on `DemoHost`. Not done: `PreThink`'s prediction-time `UpdateFogController`,
 > `farz` on the far plane, `fog_override` and its cvars, fog on
-> detail sprites (particles have it since B1109) and the 2D sky (`$nofog`, already off there), and `$nofog` on world/model materials.
+> detail sprites (particles have it since B1109) and the 2D sky (`$nofog`, already off there). `$nofog` on world and model materials: B1233, fixed.
 > Captures: `fog-before-long.png` / `fog-after-long.png` (f12, tick 20000, camera `-3000 -1280 900 8 0`): the far
 > building at (450,150) goes (102,104,117) → (102,105,119); process's fog is 100–11000, so it is faint, as in TF2.
 
@@ -48297,6 +48297,13 @@ Two parts of the engine, neither built nor filed until now (finding 38 named the
   **Left**: a brush model's; a dropped weapon's (it asks `CanPickupDroppedWeapon` and a line of sight), Mannpower's, the coach's; and what an ÜberCharged player does to it: his own draw sets and clears the forced material (`c_tf_player.cpp:8446-8463`), so he and all drawn after him have their own textures in the outline's picture. Not seen in TF2, not kept.
   Mann vs. Machine's money makes none, whatever the line above says: nothing sets `m_bShouldGlowForLocalPlayer`. A frame between a seek's batches has none, so outlines blink off while a jump runs.
 
+## B1233 — a surface or model whose material says `$nofog` took the map's fog (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1233-nofog`)
+
+**Fixed**: `WorldRenderer.FogModeOf` asks `MapTexture.IsNoFog` first. *Seen* beside TF2's film of `serveme-627619-stv-2026-08-07` (`cp_sunshine`): the woods behind the town are `7676a4` in TF2 and ran from `b0b1bf` to `a1a2b8` in ours, with HDR off or on; now `7676a4` at the same places. Their material, `skycards_forest1b`, has `$nofog 1` and
+`$color2 [.46 .46 .64]`, which is that color. *Disassembly*, `stdshader_dx9.dll`: `DefaultFog` (`0x180062b70`) gives `SHADER_FOGMODE_DISABLED` for `MATERIAL_VAR_NOFOG`, else black for `$additive`, else the fog's color, and each of the five `FogTo…` (`0x180062d90` to `0x180062e90`) asks the flag first too, so it holds for a modulating material as well.
+That also settles B139's *interpolated* black for `$additive`. Under water too: for a disabled mode `SetPixelShaderFogParams` (`shaderapidx9.dll` `0x180022dc0`) hands the shader (0, fog z, 1, 0), whose factor is 0 in every kind of fog, and an opaque draw still writes that 0 to alpha in a refraction view
+(`lightmappedgeneric_dx9_helper.cpp:914`). *Not kept*: a `Water` material with `$nofog` and no base texture would fog; no shipped `Water` has the flag. *Measured*: 656 of 31,350 shipped materials have the flag, 324 of them skies, 210 `UnlitGeneric`, 10 `VertexLitGeneric`, one `LightmappedGeneric`. B139 had named the gap and left it.
+
 ## B1230 — the pieces of the dead leave no blood where they land (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1230-gib-blood`)
 
 **Fixed**: `IvpRagdollWorld.Touch`, `ClientPhysics.Splats`, `ClientDecals.Splash`; tests `GibBloodConformanceTests`. *Read* in `vphysics.dll` (the build of 2026-09): its collision listener (vtable `0x1800ebf10`, flags `0xd`) tells the game of every contact POINT made (`0x180016570` → `StartTouch`) and gone (`0x180016690` → `EndTouch`), not of pairs, where neither object is static or either
@@ -51750,7 +51757,7 @@ had drawn, so the end was not found and the beam left out. Tests: `BeamEnd_AnEnt
 
 They do now, in the main view, the 3D sky and a monitor, by the pixel, unless the material says `$nofog`. *Disassembly* (shaderapidx9.dll): `GetPixelFogCombo` (`0x18001c360`) never answers radial and `GetPixelFogCombo1( true )` (`0x18001c300`) does. What is written
 with no curve takes the fog's color as stored (the upload of c29, B653). The 3D sky's fog is in the sky room's small units, which a refracting effect there had wrong too.
-*Interpolated*, as in B139: `DefaultFog`, whose body is closed, goes to black where `$additive` is on.
+`DefaultFog` goes to black where `$additive` is on (read since, B1233).
 *Measured*, the beam over the sky behind it in steps of 255, from the top of the picture to its far end: TF2 28 falling to 4; ours 35 to 38 staying at 30; now 27 falling to 5 (22 at the top while it went by distance, so the depth is right). The storm behind ours (B1209) makes single rows uncertain.
 It changes every map with fog: a distant `env_sprite` glow is dimmer, one inside the fog's start is as it was. Tests: `SpriteFogRenderTests`.
 **What the view draws after its fog is off has none** (`DisableFog()`, `viewrender.cpp:1437` and `:2132`): the sun's glow and an `env_lightglow`'s (`:1444`), client effects such as tracers (`:1463`), voice icons (`:2140`) and the view model's effects (`:2160`). The first round of this fogged them; three reviews found it.

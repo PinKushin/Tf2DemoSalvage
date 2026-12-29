@@ -48,6 +48,14 @@ public sealed class SkinShaderFallbackConformanceTests
             model: true);
     }
 
+    /// <summary><c>MATERIAL_VAR_NOFOG</c> rides with the texture the draw reads (B1233), on any shader.</summary>
+    [TestCase("UnlitGeneric", "\"$nofog\" 1", true)]
+    [TestCase("LightmappedGeneric", "\"$nofog\" 1", true)]
+    [TestCase("UnlitGeneric", "\"$nofog\" 0", false)]
+    [TestCase("UnlitGeneric", "", false)]
+    public void Resolve_AMaterialWithNoFog_SaysSo(string shader, string flag, bool noFog) =>
+        Resolve("\"$basetexture\" \"test/colour\"\n" + flag, shader).Texture.ShouldNotBeNull().IsNoFog.ShouldBe(noFog);
+
     [Test]
     public void Resolve_PhongTheSkinShaderDoesNotWant_DrawsNoHighlight() =>
         Resolve("\"$basetexture\" \"test/colour\"\n\"$phong\" 1").Phong.ShouldBeNull();

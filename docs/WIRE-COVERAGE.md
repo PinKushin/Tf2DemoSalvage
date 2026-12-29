@@ -14,7 +14,7 @@ ignorance rather than proof of use — a name can be mentioned and still not hon
 which is its own recurring bug here. A property this report calls read may still be
 decoded and dropped.
 
-**482 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
+**489 of 1122** declared table/property pairs are mentioned at all, across 173 tables.
 
 ## Tables an entity this viewer draws composes
 
@@ -60,12 +60,12 @@ Not declared in this SDK.
 
 ### DT_BaseCombatCharacter
 
-**2 of 4** mentioned.
+**3 of 4** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_bGlowEnabled, m_iPowerups
+m_iPowerups
 ```
 
 ### DT_BasePlayer
@@ -80,12 +80,12 @@ m_hUseEntity, m_hVehicle, m_hViewModel, m_hZoomOwner, m_iBonusChallenge, m_iBonu
 
 ### DT_TFPlayer
 
-**27 of 44** mentioned.
+**29 of 44** mentioned.
 
 Not mentioned anywhere in a shipped assembly:
 
 ```
-m_AttributeManager, m_PlayerClass, m_Shared, m_bArenaSpectator, m_bGlowEnabled, m_bIsABot, m_bRegenerating, m_bSaveMeParity, m_bUseBossHealthBar, m_bUsingActionSlot, m_flHelpmeButtonPressTime, m_flInspectTime, m_hHighFivePartner, m_hRagdoll, m_hSecondaryLastWeapon, m_iCampaignMedals, m_nBotSkill
+m_AttributeManager, m_PlayerClass, m_Shared, m_bArenaSpectator, m_bIsABot, m_bRegenerating, m_bSaveMeParity, m_bUseBossHealthBar, m_bUsingActionSlot, m_flHelpmeButtonPressTime, m_flInspectTime, m_hHighFivePartner, m_hRagdoll, m_hSecondaryLastWeapon, m_iCampaignMedals
 ```
 
 ### DT_TFPlayerShared
@@ -170,10 +170,10 @@ Not declared in this SDK.
 | `DT_DustTrail` | 8 | 13 |
 | `DT_EntityDissolve` | 8 | 10 |
 | `DT_PointWorldText` | 8 | 8 |
-| `DT_BaseObject` | 7 | 26 |
 | `DT_DynamicLight` | 7 | 7 |
 | `DT_SlideshowDisplay` | 7 | 8 |
 | `DT_BaseBeam` | 6 | 15 |
+| `DT_BaseObject` | 6 | 26 |
 | `DT_PointCommentaryNode` | 6 | 8 |
 | `DT_SporeExplosion` | 6 | 7 |
 | `DT_SporeTrail` | 6 | 7 |
