@@ -120,7 +120,32 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
         WipeChanged(host, list);
         GiveToCorpses(host, list);
         StepInSnow(host, list);
+        Splash(host);
         ShootFired(host, list);
+    }
+
+    /// <summary>
+    /// The blood of the pieces that landed, `UTIL_DecalTrace( &amp;tr, "Blood" )` with no trace behind it: `te->Decal` on the world at the place of
+    /// contact (B1230). In `PhysicsSimulate`, before `CL_FireEvents`.
+    /// </summary>
+    private void Splash(DemoHost host)
+    {
+        // `UTIL_ShouldShowBlood` (`util_shared.cpp:841-847`) asks `violence_hblood` alone: no Pyrovision and no truce hides this blood.
+        if (ClientPhysics.Of(host)?.Splats is not { Count: > 0 } splats || world() is not { } at ||
+            (int)MapClientProps.Number("violence_hblood", host.Entities?.ClientConVars) == 0)
+        {
+            return;
+        }
+
+        World ??= new WorldDecals(at.Faces, at.MaxDecals);
+
+        for (int index = 0; index < splats.Count; index++)
+        {
+            if (at.Impacts.Named("Blood", SeededDraw.For(SeededDraw.Of(host.PlaybackTick, index))) is { } material)
+            {
+                World.Shoot(material, splats[index]);
+            }
+        }
     }
 
     /// <summary>`SURFACE_SNOW` and `PLAYER_HALFWIDTH` (`c_tf_player.cpp:9062-9063`), and `COORD_EXTENT * 1.74`.</summary>

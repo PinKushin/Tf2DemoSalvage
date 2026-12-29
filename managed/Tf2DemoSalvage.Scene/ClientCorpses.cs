@@ -75,6 +75,56 @@ public sealed class CorpseBody
     /// <summary>What they are.</summary>
     public RagdollBody? Shape { get; internal set; }
 
+    /// <summary>Its `TOUCHLINK` list, null for the map; only one that bleeds keeps it. *A list and no set*: a copied host's objects hash anew.</summary>
+    private readonly List<object?> _touches = [];
+
+    /// <summary>`m_flTouchDelta`: it bleeds again when curtime is past this.</summary>
+    private float _touchDelta;
+
+    /// <summary>`PROPINTER_WORLD_BLOODSPLAT`; null until its model was asked.</summary>
+    internal bool? Bleeds { get; set; }
+
+    /// <summary>One contact point of it begun or ended (B1230).</summary>
+    /// <remarks>
+    /// <code>
+    /// TOUCH_START   PhysicsMarkEntityAsTouched (physics_main_shared.cpp:944-1040): a link there already → nothing; a new one → StartTouch
+    /// TOUCH_END     PhysicsNotifyOtherOfUntouch: the link goes, though other contact points of the two are left
+    /// StartTouch    (physpropclientside.cpp:149-178)   m_flTouchDelta &lt; curtime → HitSurface; m_flTouchDelta = curtime + 0.1
+    /// </code>
+    /// </remarks>
+    /// <param name="touch">Which.</param>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    /// <returns>Whether it is `HitSurface`.</returns>
+    internal bool Touch(PhysicsTouch touch, float curTime)
+    {
+        int link = _touches.FindIndex(other => ReferenceEquals(other, touch.Other));
+
+        if (!touch.Began)
+        {
+            if (link >= 0)
+            {
+                _touches.RemoveAt(link);
+            }
+
+            return false;
+        }
+
+        if (link >= 0)
+        {
+            return false;
+        }
+
+        _touches.Add(touch.Other);
+
+        if (_touchDelta >= curTime)
+        {
+            return false;
+        }
+
+        _touchDelta = curTime + 0.1f;
+        return true;
+    }
+
     /// <summary>Whether it is a physics prop and no ragdoll.</summary>
     public bool Gib { get; internal set; }
 
