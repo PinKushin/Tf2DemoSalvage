@@ -43,7 +43,7 @@ internal sealed class MonitorHalf(WorldCulling? culling, OverlayRenderLists? ove
     };
 
     /// <summary>What its water plan was made from, or null for none made (B711).</summary>
-    public (int Version, bool Skybox, float CheapEnd, float Aspect, float Near, float Far)? WaterFor { get; set; }
+    public (int Version, bool Skybox, float CheapEnd, float Aspect, float Near, float Far, Occlusion Occlusion)? WaterFor { get; set; }
 
     /// <summary>How many of the half's collated water views are its own (<see cref="WaterPlan.Collate"/>).</summary>
     public int WaterViews { get; set; }

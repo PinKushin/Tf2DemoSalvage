@@ -739,6 +739,19 @@ internal sealed unsafe partial class WorldRenderer
         !drew3dSkybox && visible == SkyboxVisibility.None && usesRadialVis;
 
     /// <summary>
+    /// Whether the main view is cleared to black after the 3D sky because its eye is in solid space (<c>viewrender.cpp:2108-2115</c>, B1210): "Force it to
+    /// clear the framebuffer if they're in solid space". Not where the main view draws the 2D sky itself, which there comes after the clear and
+    /// here before it.
+    /// </summary>
+    /// <param name="contents">`GetPointContents` of the eye: `CONTENTS_SOLID` and nothing besides.</param>
+    /// <param name="drew3dSkybox"><c>bDrew3dSkybox</c>.</param>
+    /// <param name="visible"><c>nSkyboxVisible</c>.</param>
+    /// <returns>True when the clear is taken.</returns>
+    /// <remarks>*Not carried*: the contents are the world's; the engine's are a door's or a solid prop's too.</remarks>
+    internal static bool ClearsMainViewInSolid(int contents, bool drew3dSkybox, SkyboxVisibility visible) =>
+        contents == BspLeafTree.ContentsSolid && (drew3dSkybox || visible == SkyboxVisibility.None);
+
+    /// <summary>
     /// <c>SetClearColorToFogColor</c> (<c>viewrender.cpp:754-768</c>) as the sRGB-view values that store its bytes: the render
     /// context's last fog colour, scaled by the tone map under <c>HDR_TYPE_INTEGER</c> only (<see cref="WaterClearColour"/>).
     /// </summary>

@@ -51834,13 +51834,30 @@ that draws the world says it without one (31,524 read).
 *Measured*, before and after in turn, 20 seconds of play each, first person at tick 20000 of two 2021 matches (979 by 551, `fps_max 0`, Debug): the world's share of the graphics card falls from 0.32 to 0.28 ms a frame on `cp_snakewater_final1` and from 0.26 to 0.23 on `cp_process_f7`, with 18
 percent fewer pixels shaded. A frame there takes about 10 ms, nearly all of it the processor's, so the frame rate does not move beyond its own spread (90 to 112 a second before and after). A larger window or a weaker card gains more.
 
-## B1210 — with the camera inside a wall TF2 draws no props and no sky (2026-12-28) — OPEN
+## B1229 — a map's occluders were not read, so models all behind a wall were drawn (2026-12-29) — FIXED (branch `fix/b1210-inside-a-wall`)
 
-*Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500, `koth_overcast_final`): the eye stands in a solid part of the map. TF2 draws the world's surfaces, the 3D sky's crane and the players' weapons over black; ours adds the static props (a rock, trees, lamps,
-a black figure cut out for a window), the sky's picture and the snow. *Not known* why. A free camera flown through a wall is where a viewer would see it, for the moment it is in the wall.
+*Found* asking B1210's question with TF2's own switches: `r_occlusion 0` brings every missing prop back. A `func_occluder` is a flat-sided shape, not drawn, that a mapper stands inside a building or a hill; TF2 leaves out every studio model whose whole box is behind one (`clientleafsystem.cpp:1652-1657`). In the open it changes nothing that is seen,
+and an eye inside the wall, just before the occluder, loses nearly everything. *Measured*: 149 of the 246 maps on this PC have some, 2,207 in all.
 
-*Ruled out* (*read in disassembly* with B1214, engine.dll x64 of 2026-12-23): the area portals, since with the eye in a solid leaf TF2 asks no area and a box goes by the whole view; and an empty list of leaves, since the visit that draws a leaf's surfaces (`0x1800e22f0`) puts the leaf in the list first (`0x1800eb180`), and the surfaces are
-drawn. *Likely for the sky*, not checked: `ViewDrawScene` draws no sky picture where `nSkyboxVisible` is `SKYBOX_NOT_VISIBLE` (`viewrender.cpp:1427-1431`), which goes by the eye's leaf. *Next*: what `CStaticPropMgr` and `CollateRenderablesInLeaf` ask of a prop besides its leaf and box, with a breakpoint in TF2 at that tick.
+*Read in disassembly*, engine.dll x64 of 2026-12-23; `ViewOccluders` and `OccluderEdges` name the functions. The faces turned to the eye are cut, by a scan down the screen, to a flat picture of what is nearest; a box is then scanned against it. *What the demo says*: which are on (`CFuncOccluder`), the world's two sizes, and the local player's area bits,
+which a SourceTV demo has too. A face under about 1 percent of the screen does not count and a box over 5 percent is not asked about, unless the map or a console variable says otherwise. `r_occlusion`, `r_occludeemaxarea`, `r_occluderminarea` and `r_occludermincount` are taken, none of them a cheat.
+
+*A fault of TF2's kept*: the scan ends as the box's last edge does and does not ask about that row, so a box whose top alone pokes over a slanted edge is hidden (`0x18010b36c`).
+
+*Compared* with TF2's `r_occlusionspew` on `koth_overcast_final`, hidden of asked: in the wall 709 of 709, ours 713 of 713; turned round, 4 of 137 in both; in the open 71 of 168, ours 78 of 180 (`b990snow` ticks 700 and 1450, `b990snow3` near 300; ours without what a distance fade has left out, which TF2 does not ask about and ours does, for nothing). The ticks of the
+last are not the same to better than some ten, and the few more of ours were not traced. The boxes agree with lines from the eye on 8,000 random ones. *Not carried*: `r_visocclusion` and `r_occlusionspew`, for developers. *Ours*: a map whose faces would take more than 65,536 rows hides nothing. Tests: `MapOccludersConformanceTests`, `BspOccludersConformanceTests`,
+`Occluders_AcrossASwitch_AreTheEntitysWordAndTheWorldsFirst`.
+
+## B1210 — with the camera inside a wall TF2 draws no props and no sky (2026-12-28) — FIXED (branch `fix/b1210-inside-a-wall`)
+
+*Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500, `koth_overcast_final`): the eye stands in a solid part of the map. A free camera flown through a wall is where a viewer would see it. It was three things:
+
+- **The props**: the map's occluders, B1229.
+- **The sky**: while the eye's contents are `CONTENTS_SOLID` and nothing besides, the picture is cleared to black after the 3D sky (`viewrender.cpp:2108-2115`). Test: `ClearsMainViewInSolid_TheEyesContents_AreSolidAlone`. *Left*: the contents asked are the world's; TF2's are a closed door's or a solid prop's too.
+- **The glows of the lamps**: an `env_lightglow` asks `IsBoxVisible` every second or three (`c_lightglow.cpp:202-215`), and with the eye in no cluster the engine keeps the visibility of the last place that had one, none before any (engine.dll `0x1801ccd43`). Ours said "everything". Test: `Sees_FromInsideAWall_IsWhatTheLastPlaceSaw`.
+
+*Wrong when filed*: the crane is no part of the 3D sky, it is a prop of the map; the "black figure" is the launcher in hand, unlit there; and the snow is TF2's too, once it has played for some seconds after a jump.
+*Not explained*: a faint gray arc over TF2's black sky, which ours has not. It is there with `r_drawstaticprops 0` and with `r_3dsky 0`.
 
 ## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
 

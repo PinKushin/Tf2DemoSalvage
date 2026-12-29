@@ -178,6 +178,10 @@ public sealed class CameraPresenter
     public AreaState? AreasNow() =>
         _effectiveMode == CameraMode.Free || _settings.PortalsOpenAll ? null : _client?.Host?.AreaState;
 
+    /// <summary>What the map's occluders are asked by (B1229, <see cref="DemoHost.Occluders"/>): every view, a free camera's too.</summary>
+    /// <returns>It; none before a demo.</returns>
+    public Occlusion OcclusionNow() => new(_client?.Host?.Occluders ?? default, _settings.Occlusion);
+
     /// <summary>The mode the user asked for, which death does not change; see <see cref="EffectiveMode"/>.</summary>
     public CameraMode Mode => _cameraMode;
 

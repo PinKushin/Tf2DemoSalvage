@@ -1734,7 +1734,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             ? MonitorViewEntries[collatedAt]
             : null;
         RenderableView? monitorView = entries is not null && monitorLeaves is not null
-            ? MonitorRenderable(monitor.Water.MainPruned?.Leaves ?? monitorLeaves, view)
+            ? MonitorRenderable(monitor.Water.MainPruned?.Leaves ?? monitorLeaves, view, view.Frustum())
             : null;
         List<int>? monitorActual = monitorView is { } listed
             ? monitor.Water.MainPruned?.Actual ?? IdentityPlaces(listed.Leaves.Count)
@@ -2879,10 +2879,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 {
                     // A simple view still draws only its sides of the water (CSimpleWorldView::Setup, viewrender.cpp:5710),
                     // and from inside a volume clears to its fog after the 3D sky (:5772-5780), which overrides the colour
-                    // `ViewDrawScene` set when it cleared to fog for radial vis (:1417-1424).
+                    // `ViewDrawScene` set when it cleared to fog for radial vis (:1417-1424); from solid space it is black (:2108-2115), the
+                    // colour every view leaves behind (:5789).
+                    (float Red, float Green, float Blue)? clear =
+                        view.Water.WaterMainClear ?? (view.ClearsToFog ? _world.MainViewRadialFogClear(view.Feeds.ClearFogColor) : null);
                     _world.BeginSimpleView(
-                        _context, _backBufferView, view.Water.SimpleViewDraws,
-                        view.Water.WaterMainClear ?? (view.ClearsToFog ? _world.MainViewRadialFogClear(view.Feeds.ClearFogColor) : null));
+                        _context, _backBufferView, view.Water.SimpleViewDraws, clear is null && view.ClearsInSolid ? (0f, 0f, 0f) : clear);
                 }
 
                 Passed(profile, RenderPass.WaterViews);
@@ -3583,7 +3585,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <param name="reflection">Whether it is the reflection, which prunes its own cull's list.</param>
     /// <param name="viewing">Its camera: the reflection's mirrored one, every other view's the main one.</param>
     /// <param name="frustum">That camera's volume, with its areas' (B1214).</param>
-    private static void PlanWaterLeaves(
+    private void PlanWaterLeaves(
         WaterPlan plan, WorldCulling culling, WaterView view, bool reflection, FreeCamera viewing, ViewFrustum frustum)
     {
         int at = plan.WaterPruned.Count;
@@ -3616,7 +3618,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         // Its glow queries are its kind's (`CurrentViewID()`), and its target is 1024 square (`AdjustView`, `:5251-5289`).
         plan.WaterRenderables.Add(new RenderableView(
             leaves,
-            frustum,
+            reflection ? Occluded(culling, frustum, viewing) : frustum,
             viewing.Origin,
             right,
             up,
@@ -3841,8 +3843,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         // The lens is the main view's (`MonitorView.Camera`), which the cull's key, the point camera, does not hold. A new
         // map's culling makes a new monitor, whose key starts empty.
-        (int, bool, float, float, float, float) key = (
-            monitor.Cull.Version, DrawSkybox, _waterLod.Current.End, monitorView.Aspect, monitorView.NearZ, monitorView.FarZ);
+        (int, bool, float, float, float, float, Occlusion) key = (
+            monitor.Cull.Version, DrawSkybox, _waterLod.Current.End, monitorView.Aspect, monitorView.NearZ, monitorView.FarZ, Occlusion);
 
         if (monitor.WaterFor is { } planned && planned.Equals(key))
         {
@@ -3850,7 +3852,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
 
         monitor.WaterFor = key;
-        PlanWater(monitor.Water, monitor.Cull.Culling, monitorView, walked: true, monitorView.Frustum(), areas: null);
+        PlanWater(
+            monitor.Water, monitor.Cull.Culling, monitorView, walked: true,
+            Occluded(monitor.Cull.Culling, monitorView.Frustum(), monitorView), areas: null);
 
         // Its reflection walked again: its sprites are built again though their key is the same.
         monitor.Water.ReflectionDetailBuiltFor = null;
@@ -4034,6 +4038,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// reads it: `SetAreaState` runs as the packet is read, before any view.
     /// </summary>
     public Core.Scene.AreaState? AreaState { get; set; }
+
+    /// <summary>What the map's occluders are asked by (B1229). Set BEFORE <see cref="SetCamera(FreeCamera, bool)"/>, as <see cref="AreaState"/> is.</summary>
+    public Occlusion Occlusion { get; set; }
+
+    /// <summary>A view's volume with the occluders its own eye has before it: each view pushed is `SetView` of its own (engine.dll <c>0x18010cbf0</c>).</summary>
+    private ViewFrustum Occluded(WorldCulling? culling, ViewFrustum frustum, FreeCamera camera) =>
+        culling?.Occluders?.In(frustum, camera, Occlusion) ?? frustum;
 
     /// <summary>
     /// The render context's fog colour `SetClearColorToFogColor` reads (`viewrender.cpp:754-768`), or null: the main view
@@ -5956,14 +5967,14 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         ViewHalf half = Half;
 
         (( float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles, float Fov, float Near, float Far,
-         float Aspect, Core.Scene.AreaState? Areas) view =
+         float Aspect, Core.Scene.AreaState? Areas, Occlusion Occlusion) view =
             ((camera.Origin.X, camera.Origin.Y, camera.Origin.Z),
-             camera.Angles, camera.FieldOfView, camera.NearZ, camera.FarZ, camera.Aspect, AreaState);
+             camera.Angles, camera.FieldOfView, camera.NearZ, camera.FarZ, camera.Aspect, AreaState, Occlusion);
 
         // With each area's own part of it (B1214), which the world and what collates by leaf is asked by. Kept while the view is the one it was made for.
         if (half.CulledFor != view)
         {
-            half.Frustum = half.Culling?.Portals?.Clip(camera, AreaState) ?? camera.Frustum();
+            half.Frustum = Occluded(half.Culling, half.Culling?.Portals?.Clip(camera, AreaState) ?? camera.Frustum(), camera);
         }
 
         half.FarZ = camera.FarZ;
@@ -6076,7 +6087,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             {
                 FreeCamera sky = SkyboxView.CameraFor(camera, room.Origin, room.Scale);
 
-                half.SkyFrustum = sky.Frustum();
+                half.SkyFrustum = Occluded(cull, sky.Frustum(), sky);
                 half.SkyEye = (sky.Origin.X, sky.Origin.Y, sky.Origin.Z);
                 // With the walk's surfaces, which the sky view's shadows are cut on (B702).
                 half.SkyBatches = cull.SkyRunsFrom(
@@ -6102,10 +6113,13 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             }
 
             // `ViewDrawScene`'s fog clear (`viewrender.cpp:1417-1424`): `bDrew3dSkybox` is the branch above, `SkyboxView.Draws`.
+            bool drew3dSky = _skyRoom is not null && culling is { } skyCull && SkyboxView.Draws(Draw3dSky, half.SkyVisible, skyCull.SkyArea);
             half.ClearsToFog = WorldRenderer.ClearsMainViewToFog(
-                _skyRoom is not null && culling is { } skyCull && SkyboxView.Draws(Draw3dSky, half.SkyVisible, skyCull.SkyArea),
+                drew3dSky,
                 half.SkyVisible,
                 culling?.UsesRadialVisFrom(camera.Origin.X, camera.Origin.Y, camera.Origin.Z) ?? false);
+            half.ClearsInSolid = WorldRenderer.ClearsMainViewInSolid(
+                culling?.Tree.ContentsAt(camera.Origin.X, camera.Origin.Y, camera.Origin.Z) ?? 0, drew3dSky, half.SkyVisible);
 
             ReportWorldCull(half);
 
@@ -6320,7 +6334,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
     /// <summary>The view the previous <see cref="SetCamera(FreeCamera, bool)"/> was given, culled or not.</summary>
     private ((float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles,
-             float Fov, float Near, float Far, float Aspect, Core.Scene.AreaState? Areas)? _previousView;
+             float Fov, float Near, float Far, float Aspect, Core.Scene.AreaState? Areas, Occlusion Occlusion)? _previousView;
 
     /// <summary>The parts of the last <see cref="SetCamera(FreeCamera, bool)"/>, refilled in place, so a frame allocates nothing.</summary>
     private readonly (string Part, long Ticks)[] _setCameraParts =
@@ -6712,7 +6726,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 if (monitor.Collated && monitor.View is { } monitorView && monitor.Cull.Leaves is { } monitorLeaves)
                 {
                     Half.MonitorViews.Add(new MonitorRenderableView(
-                        MonitorRenderable(monitor.Water.MainPruned?.Leaves ?? monitorLeaves, monitorView), monitor.WaterViews));
+                        MonitorRenderable(
+                            monitor.Water.MainPruned?.Leaves ?? monitorLeaves, monitorView, Occluded(culling, monitorView.Frustum(), monitorView)),
+                        monitor.WaterViews));
                 }
             }
 
@@ -6730,12 +6746,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// The monitor's world list under its own frustum, with the eye its static props fade from and its effects face, its glow
     /// identity and its 1024-square target (B711).
     /// </summary>
-    private static RenderableView MonitorRenderable(IReadOnlyList<int> leaves, FreeCamera view)
+    private static RenderableView MonitorRenderable(IReadOnlyList<int> leaves, FreeCamera view, ViewFrustum frustum)
     {
         ((float X, float Y, float Z) forward, (float X, float Y, float Z) right, (float X, float Y, float Z) up) = view.Basis();
 
         return new RenderableView(
-            leaves, view.Frustum(), view.Origin, right, up, forward, view, RenderableViews.MonitorGlowView,
+            leaves, frustum, view.Origin, right, up, forward, view, RenderableViews.MonitorGlowView,
             WorldRenderer.CameraTargetSize);
     }
 

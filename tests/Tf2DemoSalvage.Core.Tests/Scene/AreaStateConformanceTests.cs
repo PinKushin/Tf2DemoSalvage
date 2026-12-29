@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
@@ -50,5 +52,30 @@ public sealed class AreaStateConformanceTests
             (bits.HasArea(1), bits.HasArea(2), bits.HasArea(9)).ShouldBe((false, areas, false));
             (bits.HasPortal(1), bits.HasPortal(9)).ShouldBe((false, true));
         }
+    }
+
+    /// <summary>
+    /// What the client tells the engine of the occluders (B1229): the local player's area bits, in a SourceTV demo too; `ActivateOccluder` at each update
+    /// of a `CFuncOccluder` (`c_func_occluder.cpp:41-45`); and the world's two sizes as it was created, never again (`c_world.cpp:97-119`).
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Occluders_AcrossASwitch_AreTheEntitysWordAndTheWorldsFirst(bool sourceTv)
+    {
+        using DemoHost host = SyntheticFog.Host(SyntheticAreas.Demo(sourceTv, sent: true, occluder: true));
+        List<(int Count, bool On, float Occludee, float Least, bool? Area)> seen = [];
+
+        foreach (int tick in (int[])[3, 12])
+        {
+            while (host.PlaybackTick < tick)
+            {
+                host.RunFrame(host.IntervalPerTick);
+            }
+
+            OccluderState state = host.Occluders;
+            seen.Add((state.Switched.Count, state.Switched[3], state.MaxOccludeeArea, state.MinOccluderArea, state.Areas?.HasArea(2)));
+        }
+
+        seen.ShouldBe([(1, true, 10f, 1f, true), (1, false, 10f, 1f, true)]);
     }
 }

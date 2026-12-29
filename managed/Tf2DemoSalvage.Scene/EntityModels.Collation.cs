@@ -267,7 +267,7 @@ public sealed partial class EntityModelSet
             }
             else
             {
-                handle = _leafSystem.AddRenderable(box);
+                handle = _leafSystem.AddRenderable(box, prop.Kind == SceneModelKind.Studio);
                 _handleOf[key] = handle;
             }
 
@@ -369,11 +369,11 @@ public sealed partial class EntityModelSet
             collated += Gathered(_monitorCollated[at], byHandle, inSky: false, outsideMain: true);
         }
 
-        // **Carried from the collation, not re-derived** (B243): what no view collated, split by whether the frustum
+        // **Carried from the collation, not re-derived** (B243): what no view collated, split by whether the frustum, the occluders
         // or the leaf list turned it away. The static props count only on a frame that gathers them.
         int offered = byHandle.Count + _staticByHandle.Count;
         Culled = Math.Max(offered - collated, 0);
-        CulledByVisibility = Math.Max(Culled - _mainCollated.FrustumRejected, 0);
+        CulledByVisibility = Math.Max(Culled - _mainCollated.FrustumRejected - _mainCollated.Occluded, 0);
         Unjudgeable = _mainCollated.Unplaced;
 
         for (int at = 0; at < Culled; at++)
@@ -709,7 +709,7 @@ public sealed partial class EntityModelSet
             }
 
             (float, float, float, float, float, float) box = WorldBoxFor(prop);
-            _staticByHandle[_leafSystem.AddRenderable(box)] = (prop, box);
+            _staticByHandle[_leafSystem.AddRenderable(box, studio: true)] = (prop, box);
             StaticPropsFiled++;
         }
     }

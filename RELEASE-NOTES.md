@@ -5,6 +5,7 @@
 - **In a SourceTV demo every player has his name and health over his head, through walls too (B1228).** So have buildings, as in TF2; the player you watch has none. In a demo a player recorded, he sees his own team so while he is dead. In free camera the item panel of whom you last watched now stays up, as TF2's does. `tf_spec_xray_disable 1`, TF2's own switch, turns it off, and so does hiding the HUD. Compared with TF2 on a SourceTV demo; the rules for a recorder follow TF2's source and were not compared.
 - **A dead body falls from where the player was (B1094).** It started where the killer had seen him, which with a killer's high ping was a step or more behind him, so it jumped back as he died. Compared with TF2 on one death in the air: the body flies the same way, and rises as TF2's does. What beta.76's notes said of that body was a fault of the comparison.
 - **The eyes of Mann vs. Machine's robots glow (B1102).** Blue, or orange on the hard ones, as in TF2. Compared with TF2 in a recording of one wave.
+- **From inside a wall you see what TF2 shows from there (B1210, B1229).** The sky is black and most props are gone while the camera is in the wall. Many maps also have hidden shapes inside their buildings and hills that tell TF2 which props cannot be seen, and the viewer now goes by them as TF2 does; from anywhere else that changes nothing you see. `r_occlusion 0` turns it off. Compared with TF2 on `koth_overcast_final`.
 - **With HDR on, grass is as light as the ground it stands on (B1226).** TF2 brightens and darkens the picture as your eyes would, and the viewer left the grass out of that. How much it shows depends on the place: in 2fort's yard it is little. It follows TF2's source and was not compared with TF2 on screen.
 - **Grass fades into a map's fog (B1109).** It stayed as clear as near grass. The difference is small, since grass is drawn only near you. It follows TF2's source and was not compared with TF2 on screen.
 
@@ -1509,8 +1510,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   after a jump the class portrait on the HUD stands at another point of its idle motion than when you play there (B1225).
 - **The world (beta.76), open:**
   `replay_rendersetting_renderglow 1`, which has TF2 outline players, the payload cart and the flag through walls in a demo, does nothing (B1228; TF2 leaves it off, and mastercomfig's ultra preset turns it on); a sapper has no name over it;
-  glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
-  with the camera inside a wall, props and the sky are drawn, where TF2 leaves them out (B1210).
+  glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109).
 - **Effects, hats and corpses (beta.72), open:**
   a map's `env_steam` is not drawn (B990), nor text a map hangs in the world, `point_worldtext` (B1201);
   a taunt's kart throws its dust over its own rim, where TF2's stays clean (B1206), and a parachute over a Halloween kart is missing (B1097);
