@@ -60,6 +60,10 @@ public interface IFrameDevice : ILightmapUpload, IDecalUpload, IGlowOcclusion
     /// <param name="frame">The shadows; <see cref="ProjectedShadows.ShadowFrame.None"/> for none.</param>
     public void SetShadows(ProjectedShadows.ShadowFrame frame);
 
+    /// <summary>This frame's outlines (B1228), drawn over the main view before the viewmodels.</summary>
+    /// <param name="frame">The outlines; <see cref="GlowFrame.None"/> for none.</param>
+    public void SetGlows(GlowFrame frame);
+
     /// <summary>
     /// Whether a draw was handed the last <see cref="SetShadows"/> frame — answered on the game thread, where the frame is
     /// submitted, so it never races the draw (B702). False means its redraws are still owed

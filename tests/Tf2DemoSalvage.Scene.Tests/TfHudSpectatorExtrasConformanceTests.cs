@@ -17,6 +17,9 @@ public sealed class TfHudSpectatorExtrasConformanceTests
 {
     private const int Red = 2, Blue = 3, Soldier = 3, Spy = 8;
 
+    /// <summary>The element <see cref="Painted"/> made last.</summary>
+    private static TfHudSpectatorExtras? _painted;
+
     private static readonly float[] WorldToScreen =
     [
         0.01f, 0f, 0f, 0f,
@@ -41,11 +44,16 @@ public sealed class TfHudSpectatorExtrasConformanceTests
         ]);
     }
 
-    /// <summary>`:187-213`: the one watched has no name, and in a chase nothing.</summary>
-    [TestCase(ObserverModes.InEye)]
-    [TestCase(ObserverModes.Chase)]
-    public void Paint_ThePlayerWatched_IsNotNamed(int mode) =>
-        Names(Watching() with { ObserverMode = mode, ObserverTarget = 2 }).ShouldBe(["Foe"]);
+    /// <summary>`:187-213`: the one watched has no name, "but we still want them to glow", and in a chase nothing.</summary>
+    [TestCase(ObserverModes.InEye, new[] { 2, 3 })]
+    [TestCase(ObserverModes.Chase, new[] { 3 })]
+    public void Paint_ThePlayerWatched_IsNotNamed(int mode, int[] glowing)
+    {
+        HudState state = Watching() with { ObserverMode = mode, ObserverTarget = 2 };
+
+        Names(state).ShouldBe(["Foe"]);
+        _painted!.Glowing.Select(static glow => glow.Entity).ShouldBe(glowing);
+    }
 
     /// <summary>`:111-139`: who sees them, of a recorder's own demo.</summary>
     [TestCase(Red, true, 0, 1, "", TestName = "Paint_ALivingRecorder_SeesNobody")]
@@ -183,6 +191,7 @@ public sealed class TfHudSpectatorExtrasConformanceTests
         };
         HudViewport viewport = new() { Wide = 640, Tall = 480, Context = context };
         TfHudSpectatorExtras extras = new(viewport, new TfSpectatorTargetId(viewport));
+        _painted = extras;
         extras.PerformApplySchemeSettings(context);
 
         // The tick is a tenth of a second on.

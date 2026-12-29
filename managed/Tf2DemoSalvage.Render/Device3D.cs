@@ -3166,6 +3166,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     DrawParticleBatches(_playerSpriteBatches, labelCamera.Matrix);
                 }
 
+                if (view.WorldCamera is { } glowCamera)
+                {
+                    DrawGlows(models ?? [], glowCamera.Matrix, viewport);
+                }
+
                 Passed(profile, RenderPass.PlayerSprites);
                 DrawViewmodels(viewmodels, viewmodelCamera);
                 _sceneBehind = default;
@@ -4688,51 +4693,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             return;
         }
 
-        foreach (List<ModelInstance> list in _shadowInstances.Values)
-        {
-            list.Clear();
-        }
-
-        foreach (ModelInstance instance in models)
-        {
-            if (instance.EntityIndex < 0)
-            {
-                continue;
-            }
-
-            if (!_shadowInstances.TryGetValue(instance.EntityIndex, out List<ModelInstance>? list))
-            {
-                list = [];
-                _shadowInstances[instance.EntityIndex] = list;
-            }
-
-            list.Add(instance);
-        }
-
         // **A caster no view drew is drawn from its shadow's own pose** (B723): `DrawShadowHierarchy` draws it whether or
-        // not a view did (`clientshadowmgr.cpp:3774`). An entity the frame drew keeps the frame's instances.
-        foreach (ModelInstance instance in shadows.CasterInstances)
-        {
-            if (instance.EntityIndex < 0)
-            {
-                continue;
-            }
-
-            if (!_shadowInstances.TryGetValue(instance.EntityIndex, out List<ModelInstance>? list))
-            {
-                list = [];
-                _shadowInstances[instance.EntityIndex] = list;
-            }
-            else if (list.Count > 0 && !_shadowPosed.Contains(instance.EntityIndex))
-            {
-                continue;
-            }
-
-            _shadowPosed.Add(instance.EntityIndex);
-            list.Add(instance);
-        }
-
-        _shadowPosed.Clear();
+        // not a view did (`clientshadowmgr.cpp:3774`).
+        GatherInstances(models, shadows.CasterInstances);
 
         _world.BeginShadowTextures(_context, shadows.Colour);
 
@@ -4769,6 +4732,92 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _context.RSSetViewports(1, in viewport);
         _context.OMSetRenderTarget(_backBufferView, _depthView);
         _context.OMSetDepthStencilState(_depthOn, 0);
+    }
+
+    private GlowFrame _glows = GlowFrame.None;
+
+    /// <inheritdoc/>
+    public void SetGlows(GlowFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+
+        // Nothing to wait for where there was none and is none.
+        if (ReferenceEquals(frame, _glows))
+        {
+            return;
+        }
+
+        Lock();
+        _glows = frame;
+    }
+
+    /// <summary>`RenderGlowEffects`, after the view and before the viewmodels (`viewrender.cpp:2157`, clientmode_tf.cpp:1628; B1228).</summary>
+    /// <param name="models">The frame's posed instances.</param>
+    /// <param name="camera">The view's matrix.</param>
+    /// <param name="viewport">The frame's viewport, restored after.</param>
+    private void DrawGlows(IReadOnlyList<ModelInstance> models, float[] camera, Viewport viewport)
+    {
+        if (_world is null || _glows.Draws.Count == 0)
+        {
+            return;
+        }
+
+        GatherInstances(models, _glows.Instances);
+        _world.DrawGlows(_context, _glows.Draws, _shadowInstances, camera, _gammaView, _width, _height);
+        _context.RSSetViewports(1, in viewport);
+        _context.OMSetRenderTarget(_backBufferView, _depthView);
+        _context.OMSetDepthStencilState(_depthOn, 0);
+    }
+
+    /// <summary>
+    /// Each entity's posed instances into <see cref="_shadowInstances"/>: the frame's own, or those posed apart for one no view drew.
+    /// </summary>
+    private void GatherInstances(IReadOnlyList<ModelInstance> models, IReadOnlyList<ModelInstance> apart)
+    {
+        foreach (List<ModelInstance> list in _shadowInstances.Values)
+        {
+            list.Clear();
+        }
+
+        foreach (ModelInstance instance in models)
+        {
+            if (instance.EntityIndex < 0)
+            {
+                continue;
+            }
+
+            if (!_shadowInstances.TryGetValue(instance.EntityIndex, out List<ModelInstance>? list))
+            {
+                list = [];
+                _shadowInstances[instance.EntityIndex] = list;
+            }
+
+            list.Add(instance);
+        }
+
+        // An entity the frame drew keeps the frame's instances.
+        foreach (ModelInstance instance in apart)
+        {
+            if (instance.EntityIndex < 0)
+            {
+                continue;
+            }
+
+            if (!_shadowInstances.TryGetValue(instance.EntityIndex, out List<ModelInstance>? list))
+            {
+                list = [];
+                _shadowInstances[instance.EntityIndex] = list;
+            }
+            else if (list.Count > 0 && !_shadowPosed.Contains(instance.EntityIndex))
+            {
+                continue;
+            }
+
+            _shadowPosed.Add(instance.EntityIndex);
+            list.Add(instance);
+        }
+
+        _shadowPosed.Clear();
     }
 
     /// <summary>Each batch with corners and a sheet, its sheet uploaded once, into <paramref name="into"/>.</summary>

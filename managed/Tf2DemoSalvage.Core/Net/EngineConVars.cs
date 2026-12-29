@@ -474,6 +474,8 @@ public static class EngineConVars
         new("tf_spec_xray_disable", "0", Replicated: false, Cheat: false),                     // tf/tf_hud_spectator_extras.cpp:25
         new("tf_enable_glows_after_respawn", "1", Replicated: false, Cheat: false),            // tf/tf_hud_spectator_extras.cpp:26
         new("tf_spec_xray", "1", Replicated: true, Cheat: false),                              // shared/tf/tf_gamerules.cpp:747
+        new("replay_rendersetting_renderglow", "0", Replicated: false, Cheat: false),          // replay/vgui/replaybrowserrenderdialog.cpp:44
+        new("glow_outline_effect_enable", "1", Replicated: false, Cheat: false),               // glow_outline_effect.cpp:20
     ];
 
     private static readonly Dictionary<string, EngineConVar> ByEngineName =

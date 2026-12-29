@@ -176,6 +176,8 @@ public sealed partial class FramePresenter
     /// <summary>The render-to-texture shadows (B702).</summary>
     private readonly ShadowEffects _shadows;
 
+    private readonly GlowEffects _glows;
+
     /// <summary>How many shadows and decal corners the last frame drew, for an instrument.</summary>
     public (int Shadows, int Corners, int BrushCorners) ShadowCounts => _shadows.Last;
 
@@ -230,6 +232,7 @@ public sealed partial class FramePresenter
         };
         _frameParticles.SpritePlaces = _effectEntities.SpritePlace;
         _shadows = new ShadowEffects(models);
+        _glows = new GlowEffects(_models);
         _styleScale = _lights.Scale;
 
         // A played frame's whizzes go through the sound presenter's wait, as a seek's window's do (fix 11).
@@ -586,6 +589,16 @@ public sealed partial class FramePresenter
         }
 
         Part("camera particles/shadows", shadowsAt);
+
+        // The HUD as it last ran says who is watched and what is set (B1228). A frame between a seek's batches has none: it poses nothing (B1013).
+        if (_vguiHud is { } hud && !Skipping)
+        {
+            _glows.Step(hud.Viewport.State, hud.SpectatorExtras.Glowing, Host, _moment.Drawn, device);
+        }
+        else
+        {
+            device.SetGlows(GlowFrame.None);
+        }
 
         // **`RenderPlayerSprites`, every frame a skip's too** (viewrender.cpp:2140): the head labels are the view's, not an
         // effect stepped through time (B549).
