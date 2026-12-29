@@ -581,7 +581,57 @@ public sealed class MomentPresenterTests
 
         presenter.NextFrame(13d);
         presenter.PoseNow();
-        models.RealTime.ShouldBe(7d, "a paused frame");
+        models.RealTime.ShouldBe(7d, "drawn again");
+
+        double Pose(double tick, double wall)
+        {
+            presenter.Show(tick, View() with { RealTime = wall });
+            presenter.PoseNow();
+            return models.RealTime;
+        }
+    }
+
+    /// <summary>A seek made paused: its window plays, its landing is held, a tick on (D270, D279; B1224).</summary>
+    [Test]
+    public void Show_APausedSeeksLanding_HoldsTheSpringsATickOn()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { Interval = 0.25f } };
+        MomentView paused = View() with { Playing = false, ViewerPaused = true };
+
+        presenter.PlaysThrough = true;
+        presenter.Show(100d, paused with { RealTime = 5d });
+        presenter.PoseNow();
+        models.HoldsJiggle.ShouldBeFalse("a window tick is a played frame");
+
+        presenter.PlaysThrough = false;
+        presenter.Show(100d, paused with { RealTime = 8d });
+        presenter.PoseNow();
+
+        models.RealTime.ShouldBe(5.5d);
+        models.HoldsJiggle.ShouldBeTrue();
+    }
+
+    /// <summary>A seek dropped before it landed holds no spring after it, and another demo starts on the window's own clock (B1224).</summary>
+    [Test]
+    public void NextFrame_AfterADroppedSeek_RunsTheSpringsOn()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { Interval = 0.25f } };
+
+        presenter.PlaysThrough = true;
+        Pose(100d, 5d);
+        presenter.PlaysThrough = false;
+
+        presenter.NextFrame(6d);
+        presenter.PoseNow();
+        models.RealTime.ShouldBe(6.25d);
+        models.HoldsJiggle.ShouldBeFalse();
+
+        presenter.Source = new StubSource { Interval = 0.25f };
+        Pose(0d, 7d).ShouldBe(7d, "another demo");
 
         double Pose(double tick, double wall)
         {

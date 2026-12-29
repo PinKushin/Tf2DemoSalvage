@@ -37,7 +37,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="LightInterp">The watcher's own <c>r_lightinterp</c> (B676).</param>
 /// <param name="WorldLights">The watcher's own <c>r_worldlights</c> (B676).</param>
 /// <param name="AmbientBoost">The watcher's own <c>r_ambientboost</c> and its two thresholds (B672); null is their defaults.</param>
-/// <param name="RealTime">`gpGlobals->realtime`, the window's wall clock, which jiggle bones step on (B615); null is none.</param>
+/// <param name="RealTime">`gpGlobals->realtime`, the window's wall clock, which jiggle bones step on (B615), a seek's ticks apart (`SpringTime`); null is none.</param>
 /// <param name="ViewerPaused">Whether the viewer itself is paused, which holds the jiggle bones (D279, B912).</param>
 /// <param name="Jumps">The transport's count of jumps, after which a held jiggle bone re-seeds (D279 review 3).</param>
 public readonly record struct MomentView(
@@ -201,6 +201,10 @@ public sealed class MomentPresenter
 
             // The held build is the old source's: with none held, `NextFrame` and `PoseNow` return first.
             _builtFor = null;
+
+            // A seek under way was the old source's (B1224).
+            _windowSprings = null;
+            _springsAhead = 0d;
         }
     }
 
@@ -558,8 +562,10 @@ public sealed class MomentPresenter
         }
 
         // A frame drawn between a seek's batches draws the window's last tick again, so its springs hold at that tick (B1224).
-        _repose = _windowSprings ?? (realTime + _springsAhead) ?? info.RealTime;
-        _reposeHeld = viewerPaused || _windowSprings is not null;
+        // A seek dropped since holds nothing.
+        double? between = PlaysThrough ? _windowSprings : null;
+        _repose = between ?? (realTime + _springsAhead) ?? info.RealTime;
+        _reposeHeld = viewerPaused || between is not null;
         _reposing = true;
         _posed = false;
     }
