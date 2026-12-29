@@ -21180,7 +21180,11 @@ looks dead in the SDK may simply have been renamed. The check that settles it is
 schema, which is the one denominator that grows with the corpus rather than with Valve's release
 history.
 
-## B272 — `m_hLightingOrigin` is unread, and TF2 uses it only in MvM — OPEN, low
+## B272 — `m_hLightingOrigin` is unread, and TF2 uses it only in MvM — FIXED 2026-12-29 (branch `fix/b272-lighting-origin`)
+
+**Fixed.** `DemoHost` resolves the handle each frame to where that entity stands, and `SceneProp.LightingOrigin` carries it, before where a model hangs and after an econ item's owner (`econ_entity.cpp:1949-1962` runs after the base). *Seen* on `b1235tank.dem`, tick 2800: the hatch of `mvm_decoy`
+lay near black in full sun and is lit as the ground beside it. The carrier ship is the other that uses it there. *Compared with TF2 live* from two places (200 -1700 520 and 400 2200 1300): the hatch is lit alike, and the carrier. `m_hLightingOriginRelative` is sent as none by all 167 of that recording's entities that send it, and is still unread. Tests: `PropAt_AnEntityLitAtAnother_NamesWhereThatOneStands`,
+`IlluminationPoint_AMergeWithALightingOrigin_IsThereUnlessAnOwnedEconItem`. As it was filed:
 
 `C_BaseAnimating::OnInternalDrawModel` (`c_baseanimating.cpp:3299`) lets an entity take its lighting
 sample from somewhere other than itself:
@@ -46594,21 +46598,34 @@ after `spec_mode 3` it is first person and after `spec_mode 9` too. The viewer d
 `spec_mode` goes on from the view it has. Fix shape: a fourth `CameraMode` that keeps the last view's place and steps the easing
 each frame, through the HUD's observer mode, the ears and a seek; and the number held beside the mode as the cycle's base.
 
-## B1236 — in a dead player's eyes the HUD is told the chase camera is on (2026-12-29) — OPEN
+## B1236 — in a dead player's eyes the HUD is told the chase camera is on (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1239-spectator-target`)
 
 Found on B1108. *Read*, not measured. In first person on a SourceTV demo a dead target is seen from behind, but the mode stays in-eye: `GetObserverMode` is `m_nCameraMode` (`c_baseplayer.cpp:645`, `hltvcamera.cpp:262-273`), which `CalcInEyeCamView` does not change (`:307-312`). `HudStates.At` hands the HUD the mode drawn through,
-so until he is back it has 5 for 4: his crosshair's rule, the item panel and the scope's charge go by that. Fix shape: hand it `CameraPresenter.ObserverMode` in every mode. *Not fixed*: what each reader shows of it is to be compared with TF2 first.
+so until he is back it had 5 for 4: the crosshair's rule, the item panel and the scope's charge go by that.
+
+**Fixed**: the HUD is handed `CameraPresenter.ObserverMode` in every mode. What that changes in a dead man's eyes, by TF2's source: the crosshair is drawn (`tf_hud_crosshair`'s in-eye rule), the item panel stays up, the scope's charge is his. Test: `At_ASourceTvCamera_HasItsNumber`. *Not compared with TF2 on screen.*
 
 ## B1237 — the free camera starts where it was left, and TF2's where the last view was (2026-12-29) — OPEN
 
 Found on B1108. *Read*, not measured. `C_HLTVCamera` has one place for all its modes, so roaming goes on from the eyes or the chase camera it follows (`CalcRoamingView` moves `m_vCamOrigin`, `hltvcamera.cpp:452`). The viewer's free camera has a place of its own and goes back to it. Coming back to a spot the watcher chose may be wanted, and
 D246 keeps what is there, so it is the owner's to say. *Not fixed*.
 
-## B1239 — `spec_player` is missing, and the target ID is empty in a camera that follows nobody (2026-12-29) — OPEN
+## B1239 — `spec_player` is missing, and the target ID is empty in a camera that follows nobody (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1239-spectator-target`)
 
 Found in B1108's review. *Read*, not measured. Two things of TF2's spectator the viewer lacks.
-- `spec_player <steamid, #userid or part of a name>` turns the SourceTV camera to that player (`SpectatorGUI.cpp:881-911`, `C_HLTVCamera::SpecPlayerByPredicate`, `hltvcamera.cpp:661-673`), unless he is an observer who is not on the spectators' team. The viewer ignores it.
-- In a mode that is neither the chase nor the death camera, `C_TFPlayer::UpdateIDTarget` names the player in line with the view, from 10 units ahead of it and past whom it follows (`c_tf_player.cpp:7058-7079`): the fixed camera (3), the free one (7) and a number without a view (9) alike. The viewer names nobody there. *Not fixed*.
+- `spec_player <steamid, #userid or part of a name>` turns the SourceTV camera to that player (`SpectatorGUI.cpp:877-902`, `C_HLTVCamera::SpecPlayerByPredicate`, `hltvcamera.cpp:648-662`), unless he is an observer who is not on the spectators' team. The viewer ignores it.
+- In a mode that is neither the chase nor the death camera, `C_TFPlayer::UpdateIDTarget` names the player in line with the view, from 10 units ahead of it and past whom it follows (`c_tf_player.cpp:7058-7079`): the fixed camera (3), the free one (7) and a number without a view (9) alike. The viewer names nobody there.
+
+**Fixed.** `PlayerLookup.ByCommandArgument` is `UTIL_PlayerByCommandArg` (`util_shared.cpp:1072-1143`): a Steam id, `#` and a user id, a part of one player's name, a bare user id; nobody where two are meant. The auto-director is left on, as TF2 leaves it. `IdTargets` traces from the camera
+drawn through where an observer follows nobody, and past whom a view last followed or a command named: nobody before either (`CameraPresenter.ObserverTarget`), so the free camera's item panel is empty until then too. A free camera is put behind the player named, looking as it did (`SetPrimaryTarget`, `hltvcamera.cpp:575-582`). In a config read at startup the command does nothing.
+*Left*: the lock a server without `tv_transmitall` puts on every such command (B853). *Not measured*: what the trace costs a frame of the free camera, where it now runs each. Tests: `ByCommandArgument_WhatWasTyped_IsWhomTf2Means`, `SpectateNamed_InASourceTvDemo_TurnsToHim`, `WithOver_AnObserversCamera_NamesWhoIsInItsLineWhereItFollowsNobody`, `ShouldDraw_ByMode_NamesWhomTheLineMeetsOrWhomItFollows`.
+*Not compared with TF2 on screen.*
+
+## B1248 — after a seek an effect that sleeps out of view wakes at another point of its life than when played there (2026-12-29) — OPEN, low
+
+*Seen* in films of `b1235tank.dem` beside TF2's: the banner's ring under the robots (`soldierbuff_mvm`, a pulse a second) is on when they come into view at tick 3148. In TF2 and in ours played from tick 2220 it fades within 0.2 seconds; in ours begun at 2620 a whole pulse is there.
+*Read*: an effect not drawn for 8 seconds sleeps and its clock stands (`particles_new.cpp:536`, `particlemgr.cpp:1775`), so where it stands is when it was last in view, and a seek does not know what was in view before its window. The condition ended while they slept. D270 wants the two the same.
+*Not measured*: how often a match shows it; it takes an effect of more than 8 seconds, out of view for as long, met again after a seek. *Next*: nothing cheap is known, since what was drawn is the watcher's camera's own past.
 
 ## B850 — a key bound to `+duck` opens no spectator menu while spectating (2026-11-25) — OPEN
 
@@ -48365,6 +48382,44 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1291 — `m_hLightingOriginRelative` is not read (2026-12-29) — OPEN, low
+
+*Read* (`c_baseanimating.cpp:3301-3306`, `C_InfoLightingRelative::GetLightingOffset`, `:121`): an entity can take its light from a point set off from it by the difference between an `info_lighting_relative` and its landmark. B272 read the other handle alone. *Measured*: none of the 167 entities of `b1235tank` that send it names one; no other recording was asked,
+and no map was searched for the entity. Where a merged item that is no econ item is lit before its own pose, ours also gives it its wearer's lighting point, which B272 can now have moved, and TF2 the place it hangs from.
+
+## B1249 — the main map's hills stand as gray shapes in the sky of its backdrop (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1249-terrain-by-leaf`)
+
+*Seen* beside TF2 while B272's hatch was compared (`mvm_decoy`, camera 200 -1700 520, 20 -146): flat shapes of the fog's color over the horizon, where TF2 has the sky. They are the map's own hills, seen from the 3D skybox's camera at 16 times their distance, so wholly fogged.
+No leaf names a displacement, so `VisibleWorld.Batches` drew every one whose box was in view, whatever leaves were seen. The backdrop's view took all 514 of the map; the other views took those behind walls too, which cost time and showed nothing.
+
+*Read* (engine.dll `0x1800db7b0`, with B457's leaf lists): `R_DrawLeaf` draws the displacements filed in a leaf that is seen, and nothing else draws one. The lists were here since B457, for the overlays and the translucent walk.
+
+**Fixed:** the same lists decide what is drawn. *Observed*: on that picture the backdrop has 10 runs for 25 and the shapes are gone; the main view's 8,256 corners are the same there. Test: `Batches_ADisplacementInView_IsDrawnOnlyFromALeafItTouches`; `Batches_ForACameraInsideTheMap_DropNothingThatIsOnScreenAndUnoccluded` asked for the old rule and asks
+for this one now. *Not measured*: what it saves on a match map.
+Two reviews found the lists' boxes a unit too small each way: the engine files the collision tree's box, "Bloat a little" (`dispcoll_common.cpp:485-490`), so ground that lies on a leaf's own plane, or sinks from it, stood on the solid side alone and would not have been drawn.
+Until now that cost it its overlays (B457). The address is of B457's build of engine.dll, not of the December one.
+
+## B1250 — dirt, stains and painted shadows on hills lie on the flat face under the terrain, and not on the ground (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
+
+*Seen* beside TF2 while B272's hatch was compared (`mvm_decoy`, camera 200 -1700 520, 20 -146): two hard dark triangles on the ground by the hatch, where TF2 has a soft shadow all round it. They are `overlays/loot_base_shadow`, an `info_overlay` of 384 by 456 units over six faces, most of them terrain.
+An overlay was cut to its faces' flat outlines. On a displacement that is the plane the mapper drew the terrain on, so the mark lay under the ground where that rises and stood out over it where it sinks, and it was lit through the brush face's luxel mapping, which a displacement does not use.
+
+*Measured* over the 256 maps on this machine: 7,540 of 50,829 overlays name terrain, on 232 maps, 18,535 faces; 222 of 286 on `koth_harvest_final`, 125 of 332 on `cp_freight_final1`, 90 of 383 on `cp_dustbowl`.
+
+*Read in disassembly* (engine.dll of 2026-12-29, `0x18010f950`): a point of the flat face is found in its triangle of the displacement's flat grid and put at the same place in the displaced one, each vertex raised 0.1 along its normal.
+
+**Fixed:** `BspTerrain.ReadPatch` gives the grid as drawn beside the flat one, and `MapWorldBuilder.ClipTerrainToOverlay` cuts triangle by triangle on the flat face and lifts what is left. *Interpolated*: the cuts are this displacement's own triangles, so a mark lies on the ground as drawn; the engine's lift takes one diagonal for every
+cell, and its cutting was not read. Each triangle is turned round, as the terrain's are where they are drawn (B1208): three reviews found the first form anticlockwise, so its marks were culled and the picture looked right for having none.
+Tests: `ClipTerrainToOverlay_ARaisedCorner_LiftsTheFragmentOntoTheGround`, `ReadPatch_EveryDisplacement_IsWoundAgainstItsFaceAndStandsOnIt`. *Not measured*: what the added corners cost a frame or a load; each face's ground is read once.
+
+## B1290 — a mark drawn with `Modulate` darkens where its picture is see-through (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
+
+*Seen* once B1250 laid the hatch's shadow on the ground: a flat dark patch with straight edges, where TF2 has a soft shadow. *Read*: `Modulate` ends in `lerp( g_WhiteGrayMix.rgb, resultColor.rgb, resultColor.a )` (`modulate_ps2x.fxc:34`), the constant 0.5 with `$mod2x` and, whatever its name says, without (`modulate_dx9.cpp:226-237`), so a texel of no alpha leaves
+what is behind a `$mod2x` mark as it is. Ours multiplied by the texel alone. `DecalModulate` asks no alpha.
+*Measured* over TF2's own files: 7 of 29 `Modulate` materials have a texture with an alpha; two are marks, `loot_base_shadow` and `joshua_shadow`, 20 of them on 8 of the maps here. The Medic's revive marker of a Heavy and an energy field of the Nucleus props are two more, *not looked at*.
+
+**Fixed** in the world's shader, `tintControl.w` telling `Modulate` from `DecalModulate`; and such a mark now fades with its distance too, by `$vertexcolor` or `$vertexalpha` (`:134`, `VmtMaterial.TakesVertexAlpha`). *Seen* at the hatch: a soft dark edge all round it, as the texture has it. Tests: `Draw_AModulateTexelWithAlpha_GoesToGrayByIt`, `TakesVertexAlpha_Modulate_FollowsEitherFlag`.
+
 ## B1246 — terrain a map marks as no obstacle stops our traces: sunlight, lamps, bullets, the camera (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
 
 *Seen* beside TF2 in `b1235tank.dem`: in the tunnel of `mvm_decoy` TF2's tank turns from dark to sunlit as it moves on, and ours stayed dark. *Measured* with the `prop-light` probe: from the tank's lighting point our ray to the sun ends on a
@@ -48409,10 +48464,12 @@ Test: `AddOverheadIcons_AnIconWornForLong_IsOneEffectThroughout`. *Seen* after i
 
 *Not looked at yet*: a scoped view beside TF2.
 
-## B1247 — a glow seen through a scope is as dim, and one that grows with distance as large, as without it (2026-12-29) — OPEN
+## B1247 — a glow seen through a scope is as dim, and one that grows with distance as large, as without it (2026-12-29) — FIXED 2026-12-29 (branch `fix/b272-lighting-origin`)
 
 *Read* in the review of B1244: `GlowSightDistance` multiplies the distance by the local player's `GetFOVDistanceAdjustFactor()` too (`c_pixel_visibility.cpp:786-790`), and `EntitySpriteBatches` hands `EntitySprites.GlowBlend` the distance
-without it. At 20 of 75 a glow stays at full brightness to 4,500 units, not 1,200. Fire's overlay has the factor as well (`c_fire_smoke.h:250`); nothing here draws one. *Next*: `EntityModelSet.DistanceFactor` to the five `EntitySpriteBatches.Build` calls of `FrameParticles`.
+without it. At 20 of 75 a glow stays at full brightness to 4,500 units, not 1,200. Fire's overlay has the factor as well (`c_fire_smoke.h:250`); nothing here draws one. 
+
+**Fixed**: `ParticleFrame.DistanceFactor`, to the four `EntitySpriteBatches.Build` calls of `FrameParticles`: the view's, the sky's, the water's and the monitors', and to the 4 units its sight stops short by (`GlowSight`). Tests: `BuildOver_AFarGlowUnderAZoom_FadesByTheZoomedDistance` (the view's own), `Visible_ANearGlow_IsTracedToItself`. *Not compared with TF2 on screen.*
 
 ## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN, gated parts merge (D278): all but the loss and victory panels and the scoreboard built (branches `fix/b1235-wave-panel`, `fix/b1235-tank-and-credits`)
 
@@ -51810,7 +51867,10 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
-## B1232 — a hat that falls off the dead can be missing for good when its model was not loaded at that moment (2026-12-29) — OPEN
+## B1232 — a hat that falls off the dead can be missing for good when its model was not loaded at that moment (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1232-vision-models`)
+
+**It could happen to one kind of model alone**: *read*, D287 holds from the level load every model an item of the recording names, or an entity (`DemoModels.LookAhead`), and such a one is never on its way (`ModelLoader.IsTracked`). What an item wears only for a watcher with goggles, `m_nModelIndexOverrides`, was not on that list; it is now, from the look-ahead's
+`AttachedModels`, whether or not the watcher has that vision, which TF2 would not read: a few hats' memory, *not measured*. *Not seen*. Test: `Needed_WithAndWithoutTheLookAhead_DifferByTheLookAheadAlone`. As it was filed:
 
 *Read in our code, not seen*, while B1217's review was answered: `CorpseBodies.Thrown` and `CorpseBodies.Seed` ask `ModelLoader.Geometry` once, as the man dies, and that answers null for a dynamic model still on its way (`ModelLoader.cs`, `Geometry`). Then no hat falls, or it has no body. The walk ahead gets there first, before anything of that
 moment was drawn, so its checkpoints lack the hat and a seek shows none where playing may show one (D270). TF2 has the model, since the man wore it. *Not known*: how many hats of a match are of dynamic models. *Next*: the bounds and the `.phy` from the model's own files, as an outfit's body groups are now (`FileBodygroups`).
@@ -51927,7 +51987,10 @@ Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 *Found* by two reviews of B1109's grass. *Read*: the grass's shader ends in `TONEMAP_SCALE_LINEAR` (`vertexlit_and_unlit_generic_ps2x.fxc:504`), the light times the view's exposure, as the ground's does; ours gave that scale to particles alone. So wherever the exposure is not 1, grass was lighter or darker than the ground it stands on by that much.
 With HDR off the scale is 1 and nothing changes. *Observed*, before and after with HDR on in `ctf_2fort`'s yard, where the exposure is near 1: the grass in front changes by up to 7 of 255. Not compared with TF2. *Not known*: since when; it reads as if always. Test: `DrawDetailSprites_GrassAtHalfTheToneMapScale_IsHalfAsLight`.
 
-## B1225 — after a seek the class portrait on the HUD is at another point of its idle motion than when played there (2026-12-28) — OPEN
+## B1225 — after a seek the class portrait on the HUD is at another point of its idle motion than when played there (2026-12-28) — NO FAULT 2026-12-29: TF2's own runs on the computer's clock
+
+*Read*: `GetAutoPlayTime` counts `Plat_MSTime` (`mdlpanel.cpp:39-56`), and the panel's time is that less the moment its sequence was last set (`:547`, `:638`). So two playings of one demo in TF2 stand him differently too, by how long the computer took between the two, and there is no one pose for a tick that a seek could restore (D270 asks for what
+playing there gives). As it was filed:
 
 *Seen* with B1216 (`koth_product`, tick 30000, the 3D portrait by the health): the man stands a little differently by each route. D270 wants them the same. *Likely*, not checked: his animation runs from when the panel was made or last changed, on the window's clock (`VguiMdlPanel.CycleStartTime`), as in TF2, and a seek starts it anew.
 
@@ -52040,7 +52103,15 @@ Found on B1210 and B1229, none of it traced:
 - **TF2 hides one model more** in the open on `koth_overcast_final` (71 of 168, ours 70 of 167 without what has faded) and one more in the water's reflection (23 of 115, ours 22). In the open it has no box in TF2's `r_visocclusion` picture.
 - **The air inside the wall differs.** Ours has the map's snow and a pale patch of mist, as it has in the open; TF2's picture has neither, and a faint gray arc over its black sky, which is there with `r_drawstaticprops 0` and with `r_3dsky 0`. *A guess*: TF2's had just jumped and ran at `demo_timescale 0.02`, so its snow had barely begun. Next: the same picture after some seconds at full speed.
 
-## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
+## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — FIXED (branch `fix/b1206-kart-dust`)
+
+**Fixed.** *Read*: the kart is the player's own weapon with the kart for its model (`CTFWeaponBase::GetWorldModelIndex`, `tf_weaponbase.cpp:3559-3602`), so it is merged onto him, and `C_BaseAnimating::DrawModel` hands a merged model `STUDIO_RENDER` alone (`c_baseanimating.cpp:3232-3252`). `STUDIO_TWOPASS` is lost on the way:
+a two-pass model that follows another is in both passes, as ours was, but draws whole in each. In the translucent pass its solid body comes again after the dust behind it in the order, and covers it. Ours drew its headlights alone there. Its additive parts are drawn twice too.
+It holds for whatever is two-pass and follows another: hats, weapons. 88 of TF2's 14,109 models are two-pass (`StudioModelFlagCensus`). Following is the host's own `IsFollowingEntity`, move type included, so a map's merged `prop_dynamic` (`MOVETYPE_PUSH`, `props.cpp:228`) keeps its halves.
+**What an item has attached is in the item's passes**, in halves or whole as the item is, whatever its own model says: `DrawEconEntityAttachedModels` draws it inside the item's draw (`econ_entity.cpp:103-147`). Ours listed each by its own flags and materials. *Measured* (`two-pass` probe): of 193 shipped pairs of item and attached model 11 differ in the flag, always a two-pass item with a one-pass attachment: the flame throwers' pilot light and lights, the festive lights of the bread monsters, the jar and the Quick-Fix.
+**What it costs**, each such model being drawn whole once more: *measured* (`two-pass <demo> <ticks>`) at one or two ticks of three real matches, 0 of 45 followers on `serveme-627619-stv-2026-08-07`, 2 of 80 and 2 of 84 on `demostf-pl_upward_f12-1491354` (a Heavy's badge), 0 of 76 on `tf2-2026-pub-pov-clean`. None of them had a merged prop with a parent that did not follow.
+Tests: `Classify_ATwoPassModelMergedOntoAnother_IsInBothPassesAndNotInHalves`, `Classify_ATwoPassModelThatFades_IsWholeInTheTranslucentPassAlone`, `Classify_AModelAttachedToAnItem_IsInTheItemsPasses`, `Instances_AModelThatFollowsAnother_SaysSo`, `Instances_AModelAttachedToAnItem_IsListedAsTheItem`, `Follows_AMergedEntity_AsksItsMoveTypeAndItsMoveParent`, `Sdk_AFollowingModel_LosesTheTwoPassFlag`, `Sdk_AnAttachedModel_IsDrawnWithItsItemsFlags`.
+*Seen* beside TF2's film (`b899spec`, ticks 1040 and 1048): the rim is clean in both and the dust stands round it. *Not looked at*: any other two-pass model. As it was filed:
 
 *Seen* beside TF2's film of `b899spec`, ticks 1036 to 1060, once B1205 had put the dust there: the puffs lie over the kart's lower rim, where in TF2 the rim stays clean. *Not known* why. *Ruled out*: the fading of a card before what is behind it (B1081), which by the kart's width in the picture ends short of its 217 units. *Read*: the model is flagged two-pass (`bumpercar.mdl`, flags 0x9), so its opaque part should come before every effect in TF2 too (`clientleafsystem.cpp:651-660`). *Next*: which
 entity the taunt's kart is in TF2 and whether it overrides `GetRenderGroup`, and where TF2's nearest puffs stand.
@@ -52069,7 +52140,15 @@ and played nothing (`docs/findings/31-game-audio.md` left them "until something 
 linear light. A map's sprites had it right already (B391, B521), from their entity's mode. *Measured* (`vmt-param`, `particle-functions`): 45 shipped materials state a mode, 26 of them 5; `effects/electro_beam` is in 55 particle systems, `beam_generic01` in 24, `beam_generic_2` in 16, `beam_generic02` (mode 4, blended) in 11 and `bendibeam` in 6: unusual and
 taunt effects, teleporters' and torches' among them. *Seen* after: the kart's trails are TF2's. The others were not looked at. *Not built*: mode 8's second draw, in no particle system. *Measured*: each of the 23 materials of this shader that a `.pcf` names states its mode, 5 or 4, so none turned opaque for want of one. Tests: `ParticleSpriteShaderConformanceTests`.
 
-## B1201 — `point_worldtext` is not drawn (2026-12-28) — OPEN
+## B1201 — `point_worldtext` is not drawn (2026-12-28) — FIXED 2026-12-29 (branch `fix/b1201-world-text`)
+
+**Built.** *Read*: `C_PointWorldText` (`c_point_worldtext.cpp`) lays its text out by itself, from tables of 95 letters for five fonts in its own source, and draws a quad for each with one of thirteen `editor/worldtext_*` materials, `UnlitGeneric` with `$distancealpha`. It is one translucent renderable. Ported: the pen, the spacing and the lines; the three orientations; the rainbow and its two console variables; the font held to the thirteen; a byte outside the tables as the `~`; what hides it (`ClientEntity.ShowsText`).
+Kept as the engine has them, though they look like slips: the box takes 64 or 128 units for the first line whatever the text's size, and for a text of its own direction reaches UP from the origin, where the text goes down (`:668-691`, `:731-767`), so a view that sees the lower lines alone does not draw it; the box's middle is sorted by unturned (`clientleafsystem.cpp:1770-1776`).
+It goes the way of a map's smoke (`ImpactRenderables`), so every view has it: the water's, a monitor's, the 3D sky's. The sprite shader has the distance alpha now, from the one HLSL function (`DistanceAlphaShader`), and an `UnlitGeneric` its `$color` (`ParticleMaterial.UnlitColor`), which one of the thirteen draws in.
+The sheets are 1.4 to 5.6 MB each, so a demo loads those of the fonts it shows and no other (`CarriedItems.WorldTextFonts`): a script can make a text no map places.
+*Seen* beside TF2 on a recording made for it, `b1201text` (itemtest, a script's twenty texts: every font, a rainbow, both spacings, half transparent, turned, and the two that face the view), straight and with the head turned up and aside. *Measured* there, the largest channel's difference: over the twelve first fonts and the upright ones under 0.1% of the pixels are more than 24 apart, tilted 1.7%. The rainbow's hue was not compared at one tick.
+Its text is the server's bytes as they came, one letter each, UTF-8 or not (`SendPropDecoder.ReadString` keeps them all). `ParticleMaterial.UnlitColor` is `$color` times `$color2`, a channel above 1 as it stands (`BaseVSShader.cpp:656-658`); it holds for every effect drawn on an `UnlitGeneric`, and none of those was compared before and after.
+*Not carried*: a render effect that blinks it; that a `kRenderNone` one is drawn unsorted among what is opaque (`c_baseentity.cpp:5663-5665`). *Not looked at*: one in water, in a monitor or in the sky; one on a moving parent. Tests: `ClientWorldTextConformanceTests`, `WorldTextDrawConformanceTests`, `WorldTextRenderTests`, `WithOver_AMapWithAText_DrawsItInTheTimesRainbow`. As it was filed:
 
 *Found* while reading which shipped materials use `$distancealpha` (B1099): `editor/worldtextsheet_*`, the letters of TF2's `CPointWorldText`, text a map hangs in the world. Nothing here names the class. No demo with one has been looked for.
 *Measured* over the entity lumps of the 246 maps installed here: one places it, `cppl_gavle`, and that one with no text. So it waits for a map that shows it.

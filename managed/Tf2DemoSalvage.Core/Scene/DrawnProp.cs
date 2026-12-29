@@ -24,12 +24,12 @@ internal sealed record DrawnProp(ReceivedProp Received, ScenePropFacts Facts, Pl
 
     /// <summary>
     /// Whether the prop is still what the entity makes, asked before its facts are built: with the table unedited every handle
-    /// resolves as it did, so only what the client itself keeps is compared.
+    /// resolves as it did, so only what the client itself keeps is compared. Never for one lit at another entity, which may have moved (B272).
     /// </summary>
     internal bool Stands(ClientEntity entity, ReceivedProp received, long edits, in PlacedAt at, int? recorderTeam) =>
-        Edits == edits && HoldsStill(entity, received, at, recorderTeam) &&
+        Edits == edits && received.LitAt is null && HoldsStill(entity, received, at, recorderTeam) &&
         ReferenceEquals(Facts.ModelPath, entity.WorldViewModelPath) && ReferenceEquals(Facts.Vision, entity.Vision) &&
-        Facts.EffectsReceived == entity.EffectsReceived && Facts.Collision == entity.Collision &&
+        Facts.EffectsReceived == entity.EffectsReceived && Facts.Collision == entity.Collision && Facts.Follows == entity.IsFollowingEntity &&
         (received.Facts.ItemDefinitionIndex is null || Facts.Received == entity.ItemReceived);
 
     /// <summary>Whether the prop is still what these make.</summary>

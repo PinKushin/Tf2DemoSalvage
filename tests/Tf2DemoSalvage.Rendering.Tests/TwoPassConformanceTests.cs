@@ -218,6 +218,46 @@ public sealed class TwoPassConformanceTests
             .ShouldContain("STUDIORENDER_DRAW_ENTIRE_MODEL = 0,");
     }
 
+    /// <summary>
+    /// A model merged onto another is handed `STUDIO_RENDER` alone, whichever pass draws it (`c_baseanimating.cpp:3232-3252`), so a two-pass one
+    /// draws whole in both (B1206): its solid parts come again after what lies behind them.
+    /// </summary>
+    [Test]
+    public void Sdk_AFollowingModel_LosesTheTwoPassFlag()
+    {
+        // The branch whole: the flags as they came for one that follows nobody, and in its else the bare one, once the other is drawn.
+        Regex.IsMatch(
+            Flat(Sdk("src/game/client/c_baseanimating.cpp")),
+            @"if \( !IsFollowingEntity\(\) \)\s*\{\s*drawn = InternalDrawModel\( flags\|extraFlags \);\s*\}\s*else\s*\{" +
+            @"[^{}]*FindFollowedEntity\(\);\s*if \( follow \)\s*\{[^{}]*if \( baseDrawn \)\s*\{\s*drawn = InternalDrawModel\( STUDIO_RENDER\|extraFlags \);",
+            RegexOptions.None,
+            Limit).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// An item's attached models are drawn from the item's own draw with a copy of its `ClientModelRenderInfo_t`, flags included: nothing asks what
+    /// the attached model is (`econ_entity.cpp:103-147`, B1206).
+    /// </summary>
+    [Test]
+    public void Sdk_AnAttachedModel_IsDrawnWithItsItemsFlags()
+    {
+        string econ = Flat(Sdk("src/game/shared/econ/econ_entity.cpp"));
+        int from = econ.IndexOf("void DrawEconEntityAttachedModels(", StringComparison.Ordinal);
+        string body = econ[from..econ.IndexOf("//---", from, StringComparison.Ordinal)];
+
+        body.ShouldContain("ClientModelRenderInfo_t infoAttached = *pInfo;");
+        body.ShouldContain("pEnt->DoInternalDrawModel( &infoAttached,");
+        body.ShouldNotContain("infoAttached.flags =");
+        body.ShouldNotContain("TWOPASS");
+    }
+
+    [TestCase(true, true, false, true)]
+    [TestCase(true, true, true, false, Description = "a taunt's kart, a hat, a weapon in the hands")]
+    [TestCase(true, false, false, false)]
+    [TestCase(false, true, false, false)]
+    public void DrawnInHalves_ByItsListsAndWhetherItFollows_IsATwoPassModelsOwn(bool opaque, bool translucent, bool follows, bool halves) =>
+        RenderGroups.DrawnInHalves(opaque, translucent, follows).ShouldBe(halves);
+
     /// <summary>That TF2's own tooling treats the flag as required for a translucent model.</summary>
     /// <remarks>
     /// Not engine behaviour, and marked as such: it is TF2 content policy, and it is the reason a

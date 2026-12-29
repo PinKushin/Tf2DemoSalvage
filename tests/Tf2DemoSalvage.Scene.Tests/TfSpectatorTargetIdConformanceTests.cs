@@ -26,6 +26,14 @@ public sealed class TfSpectatorTargetIdConformanceTests
     public void ShouldDraw_Chasing_NamesTheTargetToo() =>
         Thought(InEye(2) with { ObserverMode = ObserverModes.Chase }).TargetName.ShouldBe("Blue");
 
+    /// <summary>A camera that follows nobody names whom its line meets, `GetIDTarget()` (c_tf_player.cpp:7058-7079, B1239); one that follows, whom it follows.</summary>
+    [TestCase(ObserverModes.Roaming, "Doc")]
+    [TestCase(ObserverModes.Fixed, "Doc")]
+    [TestCase(ObserverModes.InEye, "Blue")]
+    [TestCase(ObserverModes.Chase, "Blue")]
+    public void ShouldDraw_ByMode_NamesWhomTheLineMeetsOrWhomItFollows(int mode, string named) =>
+        Thought(InEye(2) with { ObserverMode = mode, IdTarget = 3 }).TargetName.ShouldBe(named);
+
     [Test]
     public void ShouldDraw_NotObserving_IsHidden()
     {

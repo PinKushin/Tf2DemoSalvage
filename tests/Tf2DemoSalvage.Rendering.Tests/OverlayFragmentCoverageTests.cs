@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Numerics;
 
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.SdkReference;
 
 namespace Tf2DemoSalvage.Rendering.Tests;
 
@@ -97,6 +100,82 @@ public sealed class OverlayFragmentCoverageTests
             // The wall lies at y = 0, so its plane is y = 0 and every marked point must be on it.
             corner.Y.ShouldBe(0f, 0.001f);
         }
+    }
+
+    /// <summary>
+    /// On a displacement an overlay is cut on the flat face and lifted onto the ground, 0.1 up its normals (engine.dll of 2026-12-29, `0x18010f950`,
+    /// B1250). One triangle, whose far top corner stands 40 out: at the band's lower edge the slanted side is 96 of its 256 up, so 15 out there, and has
+    /// that much of the corner's light. The texture goes by the flat face, so it does not stretch.
+    /// </summary>
+    [Test]
+    public void ClipTerrainToOverlay_ARaisedCorner_LiftsTheFragmentOntoTheGround()
+    {
+        DisplacementPatch patch = new(
+            [
+                new SurfaceVertex(0f, 0f, -128f, 0f, 0f, 0f, 0f),
+                new SurfaceVertex(400f, 0f, -128f, 0f, 0f, 0f, 0f),
+                new SurfaceVertex(400f, -40f, 128f, 0f, 0f, 1f, 0.5f),
+            ],
+            [new(0f, 0f, -128f), new(400f, 0f, -128f), new(400f, 0f, 128f)],
+            new DisplacementMesh(
+                2,
+                [new(0f, 0f, -128f), new(400f, 0f, -128f), new(400f, -40f, 128f)],
+                [new(0f, -1f, 0f), new(0f, -1f, 0f), new(0f, -1f, 0f)],
+                [0, 1, 2],
+                []));
+        BspOverlay overlay = Band();
+
+        List<MapWorldBuilder.OverlayCorner> fragment =
+            MapWorldBuilder.ClipTerrainToOverlay(patch, overlay, overlay.WorldCorners).ShouldHaveSingleItem();
+
+        MapWorldBuilder.OverlayCorner low = fragment.MinBy(static corner => (corner.OnFace.X, corner.OnFace.Z));
+        (low.OnFace.X, low.OnFace.Y, low.OnFace.Z).ShouldBe((150f, 0f, -32f));
+        low.At.X.ShouldBe(150f, 0.001f);
+        low.At.Y.ShouldBe(-15.1f, 0.001f);
+        low.At.Z.ShouldBe(-32f, 0.001f);
+        low.Light.U.ShouldBe(0.375f, 0.0001f);
+        low.Light.V.ShouldBe(0.1875f, 0.0001f);
+        fragment.ShouldAllBe(corner => MathF.Abs(corner.At.Y + 0.1f + (40f * (corner.OnFace.Z + 128f) / 256f)) < 0.001f);
+
+        // The patch's triangle goes round anticlockwise as seen from the front, along +Y; a drawn one goes clockwise, or it is culled.
+        Vector3 At(int corner) => new(fragment[corner].At.X, fragment[corner].At.Y, fragment[corner].At.Z);
+        Vector3.Cross(At(1) - At(0), At(2) - At(0)).Y.ShouldBeGreaterThan(0f);
+    }
+
+    /// <summary>
+    /// On a real map a fragment on terrain goes round the same way as one on a plain face, which is what the cull keeps (B1250): each triangle of a
+    /// displacement's flat grid, turned round, faces with its own face.
+    /// </summary>
+    [Test]
+    public void ReadPatch_EveryDisplacement_IsWoundAgainstItsFaceAndStandsOnIt()
+    {
+        ReadOnlyMemory<byte> map = File.ReadAllBytes(GameInstall.RequireFile("maps/cp_process_final.bsp"));
+        BspTerrain terrain = BspTerrain.Create(map);
+        int read = 0;
+
+        foreach (BspSurface surface in BspSurfaces.Read(map).Where(static surface => surface.IsDisplacement))
+        {
+            DisplacementPatch patch = terrain.ReadPatch(surface).ShouldNotBeNull();
+            Vector3 face = Across(Corner(surface, 0), Corner(surface, 1), Corner(surface, 2));
+
+            IReadOnlyList<int> indices = patch.Mesh.Indices;
+
+            for (int at = 0; at + 2 < indices.Count; at += 3)
+            {
+                Vector3 flat = Across(patch.Flat[indices[at]], patch.Flat[indices[at + 1]], patch.Flat[indices[at + 2]]);
+                Vector3.Dot(flat, face).ShouldBeLessThan(0f, $"face {surface.FaceIndex}");
+            }
+
+            patch.Flat[0].ShouldBeOneOf([.. Enumerable.Range(0, 4).Select(corner => Corner(surface, corner))]);
+            read++;
+        }
+
+        read.ShouldBeGreaterThan(100, "the control: the map has terrain");
+
+        static Vector3 Across(Vector3 a, Vector3 b, Vector3 c) => Vector3.Cross(b - a, c - a);
+
+        static Vector3 Corner(BspSurface surface, int corner) =>
+            new(surface.Vertices[corner].X, surface.Vertices[corner].Y, surface.Vertices[corner].Z);
     }
 
     /// <summary>A 400-long, 64-tall band on the y = 0 wall, facing -Y.</summary>

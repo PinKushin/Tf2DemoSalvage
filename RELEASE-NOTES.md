@@ -12,7 +12,12 @@
 - **Marks over players' heads stay over their heads (B1242).** The skull of one marked for death, the nemesis mark and Mannpower's powers left a trail of copies behind a player who walked. Compared with TF2 in a recording of one wave.
 - **A tank breaks through the boards of its tunnel (B1243).** They fly apart and lie there, as in TF2; no version drew them. The hatch's falling apart now moves to its end too, and so do birds and other Half-Life 2 models a map may have; those were not looked at.
 - **A model that takes its light from inside a wall is no longer black (B1245).** TF2 gives it the light beside the wall.
-- **Through a sniper's scope far props do not fade out (B1244).** TF2 counts the zoom in how far away they are. It follows TF2's source and was not compared with TF2 on screen.
+- **No gray shapes in the sky (B1249).** On some maps, `mvm_decoy` for one, the map's own hills showed as flat gray shapes over the horizon. Compared with TF2 from one spot: the same sky.
+- **The free camera names whom it looks at, and `spec_player` works (B1239).** In a SourceTV demo the player in the middle of the view is named with his health, as in TF2. `spec_player` with a part of a name, a Steam ID or `#` and a user ID turns the camera to that player, the free camera to just behind him; bind it to a key to jump to someone. It follows TF2's source and was not compared with TF2 on screen.
+- **Watching through a dead player's eyes keeps his HUD (B1236).** Until he is back the crosshair, his item panel and his scope's charge stay as TF2 keeps them. It follows TF2's source and was not compared with TF2 on screen.
+- **The hatch and the robots' carrier in Mann vs. Machine are lit where the map says (B272).** The hatch of `mvm_decoy` lay near black in the sun. Compared with TF2 on that map: lit alike.
+- **Through a sniper's scope far props and lamps' glows do not fade out (B1244, B1247).** TF2 counts the zoom in how far away they are. It follows TF2's source and was not compared with TF2 on screen.
+- **Dirt, stains and painted shadows lie on the hills (B1250).** On uneven ground they lay flat under it or stood out of it, so many were missing or cut to hard edges. Nearly every map has some, `koth_harvest_final` more than two hundred. The painted shadow round the hatch in Mann vs. Machine is soft, not a dark patch (B1290).
 - **The pieces of a player blown up leave blood where they land (B1230).** Streaks on floors, walls and steps, which no version had. Compared with TF2 on one fight: in the same places, about as many.
 - **A dead body falls from where the player was (B1094).** It started where the killer had seen him, which with a killer's high ping was a step or more behind him, so it jumped back as he died. Compared with TF2 on one death in the air: the body flies the same way, and rises as TF2's does. What beta.76's notes said of that body was a fault of the comparison.
 - **The eyes of Mann vs. Machine's robots glow (B1102).** Blue, or orange on the hard ones, as in TF2. Compared with TF2 in a recording of one wave.
@@ -23,7 +28,9 @@
 - **The far trees of a map's horizon keep their own color (B1233).** TF2 leaves fog off such pictures of trees, and the viewer laid the map's fog over them, so on `cp_sunshine` the violet woods behind the town were pale gray. Compared with TF2 there: the same color.
 - **Grass fades into a map's fog (B1109).** It stayed as clear as near grass. The difference is small, since grass is drawn only near you. It follows TF2's source and was not compared with TF2 on screen.
 - **Steam and hot air (B990).** Something steams on seven of TF2's maps, among them `cp_cargo` and `pd_watergate`, and on two more, over the fans of `pd_nutcracker` and in `koth_rotunda`, the air shimmers. Neither was drawn. Set beside TF2 in recordings made for it on `cp_cargo` and `pd_nutcracker` (docs/RISKS.md, B990): the steam is as thick and as bright, and the shimmer smears the same wall.
+- **Text that hangs in the world (B1201).** Community maps and server scripts can put lines of text in the air, some of which turn to face you or run through the colors of the rainbow. None was drawn. Compared with TF2 on a recording made for it, in all thirteen fonts: the same letters in the same places. No map of TF2's own shows any.
 - **A camera that stays put and turns to the player (B1108).** Bind a key to `spec_mode 3` in your config: in a SourceTV demo the camera stays where it is and follows the player with its eyes, and `spec_next` turns it to the next one. If he dies it waits for him. The viewer ignored that number. TF2's place and angles on a SourceTV demo were compared with where our data puts the players, and agree; pictures were not. After a death `spec_next` now goes to the next player and not to the first.
+- **The dust a taunt's kart throws up stays behind it (B1206).** It lay over the kart's own rim. Compared with TF2's film of the same landing: the rim is clean in both. The cause is general: TF2 draws some hats and weapons with see-through or glowing parts twice over, so they stand cleaner before smoke, and those parts are denser and brighter than they were. None of those was looked at beside TF2. What hangs on an item, such as a festive weapon's lights, is now drawn together with the item, as TF2 does.
 
 ## Changes in 0.1.0-beta.76
 
@@ -1522,16 +1529,12 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   an old demo on a map TF2 has changed since without renaming it is drawn on the version you have installed when the recorded one cannot be found; of the 120 map versions this project's demos recorded, it holds 45 only in another version and has not searched for them yet; the status bar says so, and doors and players can then look wrong (B894, B1018);
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
   on a SourceTV demo, switching the camera or the player leaves the auto-director on, where TF2 turns it off (B855);
-  the free camera starts where you last left it, where TF2's starts from the view before it (B1237);
-  while you watch from a dead player's eyes the HUD is laid out as for the camera behind him, where TF2 keeps the one for his eyes (B1236);
-  `spec_player`, which picks a player by name, does nothing, and in the free camera the player you point at is not named as in TF2 (B1239);
-  after a jump the class portrait on the HUD stands at another point of its idle motion than when you play there (B1225).
+  the free camera starts where you last left it, where TF2's starts from the view before it (B1237).
 - **The world (beta.76), open:**
   a sapper has no name over it; with outlines on, a dropped weapon has none, nor what Mannpower and a coach outline, and all go for a moment while a jump runs (B1228);
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109).
 - **Effects, hats and corpses (beta.72), open:**
-  text a map hangs in the world, `point_worldtext`, is not drawn; no map of TF2's own shows any (B1201);
-  a taunt's kart throws its dust over its own rim, where TF2's stays clean (B1206), and a parachute over a Halloween kart is missing (B1097);
+  a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);
   a new corpse's limbs all start with one motion, the player's, where TF2 also gives each its own as he turns his aim (B1227), and a corpse on the ground comes to rest up to an inch from TF2's physics, up to six inches on one limb of a scout (B983, measured against `vphysics.dll`).
 - **Wireframe and the debug views (beta.70), open:**

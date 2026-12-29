@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Text;
 
 using Tf2DemoSalvage.Core.Primitives;
 
@@ -192,7 +191,7 @@ public static class SendPropEncoder
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(value);
 
-        byte[] bytes = Encoding.UTF8.GetBytes(value);
+        byte[] bytes = Utf8Escaped.GetBytes(value);
         writer.Write((uint)bytes.Length, SendPropDecoder.StringLengthBits).WriteBytes(bytes);
     }
 

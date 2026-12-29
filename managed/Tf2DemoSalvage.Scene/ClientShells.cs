@@ -445,7 +445,7 @@ public sealed partial class ClientShells(Func<ShellWorld?> world) : IClientFrame
         _props.Add(new ThrownProp(_propsThrown++, model, host.PlaybackTick, host.CurTime, fadeTime, origin, yaw, velocity, spin, skin));
 
     /// <summary>`AngleVectors`.</summary>
-    private static (Vector3 Forward, Vector3 Right, Vector3 Up) Axes(float pitch, float yaw, float roll)
+    internal static (Vector3 Forward, Vector3 Right, Vector3 Up) Axes(float pitch, float yaw, float roll)
     {
         (float fx, float fy, float fz) = AngleVectors.Forward(pitch, yaw);
         (float rx, float ry, float rz) = AngleVectors.Right(pitch, yaw, roll);

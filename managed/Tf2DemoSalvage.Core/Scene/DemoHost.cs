@@ -2600,7 +2600,7 @@ public sealed partial class DemoHost : IDisposable
     private readonly List<SceneProp> _drawn = [];
 
     /// <summary>One entity's prop, or null for one with no place: neither an origin nor a parent (`RecordProp`'s rule).</summary>
-    private static SceneProp? Prop(
+    private SceneProp? Prop(
         ClientEntity entity,
         EntityState state,
         EntityStateTable table,
@@ -2642,6 +2642,10 @@ public sealed partial class DemoHost : IDisposable
             Received = received.Facts.ItemDefinitionIndex is null ? null : entity.ItemReceived,
             EffectsReceived = entity.EffectsReceived,
             Vision = entity.Vision,
+            Follows = entity.IsFollowingEntity,
+
+            // `m_hLightingOrigin->GetAbsOrigin()`, asked at the draw (`C_BaseAnimating::OnInternalDrawModel`, `c_baseanimating.cpp:3307-3310`; B272).
+            LightingOrigin = received.LitAt is { } lit ? Named(lit)?.AbsOrigin : null,
         };
 
         // A packet that changed other entities leaves this one's prop too.

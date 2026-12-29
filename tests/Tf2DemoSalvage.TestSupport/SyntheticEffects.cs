@@ -189,6 +189,8 @@ internal static class SyntheticEffects
                 Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Float("m_SpreadSpeed"), Float("m_Speed"), Float("m_Rate"), Float("m_JetLength"),
                 Int("m_bEmit"), Int("m_nType"), Float("m_flRollSpeed"),
             ]),
+            new(ClientWorldText.Table, NeedsDecoder: true,
+                [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Text("m_szText"), Int("m_bRainbow")]),
             new("DT_Precipitation", NeedsDecoder: true,
                 [Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"), Int("m_nPrecipType")]),
 
@@ -227,9 +229,9 @@ internal static class SyntheticEffects
                 .. players.Tables.Select(table => table.Name switch
                 {
                     "DT_BaseEntity" =>
-                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity"), Int("m_CollisionGroup"), Int("moveparent"), Int("m_nRenderMode"), Int(SimulationTime)]),
+                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity"), Int("m_CollisionGroup"), Int("moveparent"), Int("m_nRenderMode"), Int(SimulationTime), Int("movetype")]),
                     "DT_BaseAnimating" =>
-                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_nMuzzleFlashParity")]),
+                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_nMuzzleFlashParity"), Int("m_hLightingOrigin")]),
                     "DT_BasePlayer" =>
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_iHealth"), Table("localdata", "DT_LocalPlayerExclusive")]),
                     "DT_TFPlayer" =>
@@ -264,6 +266,7 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 13 + EffectTables.Length, ClientSmokeStackEntity.ClassName, ClientSmokeStackEntity.Table),
                 new ServerClass(players.ServerClasses.Count + 14 + EffectTables.Length, ClientPrecipitation.ClassName, "DT_Precipitation"),
                 new ServerClass(players.ServerClasses.Count + 15 + EffectTables.Length, ClientSteamJet.ClassName, ClientSteamJet.Table),
+                new ServerClass(players.ServerClasses.Count + 16 + EffectTables.Length, ClientWorldText.ClassName, ClientWorldText.Table),
             ]);
     }
 
@@ -662,6 +665,9 @@ internal static class SyntheticEffects
 
     private static SendProperty Vector(string name) =>
         new(SendPropType.Vector, name, NoScale, string.Empty, 0f, 0f, 32, 0);
+
+    private static SendProperty Text(string name) =>
+        new(SendPropType.String, name, 0, string.Empty, 0f, 0f, 0, 0);
 
     private static SendProperty Table(string name, string referenced) =>
         new(SendPropType.DataTable, name, 0, referenced, 0f, 0f, 0, 0);

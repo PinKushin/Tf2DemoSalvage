@@ -3157,7 +3157,7 @@ public sealed class ViewerSessionTests
         _gameFolder = Path.Combine(_folder, "tf");
         Directory.CreateDirectory(Path.Combine(_gameFolder, "cfg"));
         await File.WriteAllTextAsync(
-                Path.Combine(_gameFolder, "cfg", "autoexec.cfg"), "bind k \"spec_mode 5\"\nbind j \"spec_mode 4\"\nbind l \"spec_mode 7\"\nbind i \"spec_mode 3\"\n")
+                Path.Combine(_gameFolder, "cfg", "autoexec.cfg"), "bind k \"spec_mode 5\"\nbind j \"spec_mode 4\"\nbind l \"spec_mode 7\"\nbind i \"spec_mode 3\"\nbind n \"spec_player zzz\"\n")
             .ConfigureAwait(false);
         using Rig rig = Build(WriteDemo("modes"), "--tick", "300");
         rig.Session.PlanStartup();
@@ -3184,6 +3184,9 @@ public sealed class ViewerSessionTests
         rig.Session.Presenter.Camera.Mode.ShouldBe(CameraMode.Free);
 
         Press("i").ShouldBe(CameraMode.Fixed, "B1108");
+
+        Press("n");
+        rig.Log.Count("spec_player zzz: nobody to follow by that").ShouldBe(1, "the command reaches the camera (B1239)");
     }
 
     /// <remarks>
@@ -4040,7 +4043,7 @@ public sealed class ViewerSessionTests
                     rig.Session.Presenter.Camera.EnterCamera(CameraMode.ThirdPerson);
                 }
 
-                eyes.Add(rig.Session.Presenter.Camera.EffectiveMode == CameraMode.FirstPerson);
+                eyes.Add(rig.Session.Presenter.Camera.FirstPerson);
             }
         }
 

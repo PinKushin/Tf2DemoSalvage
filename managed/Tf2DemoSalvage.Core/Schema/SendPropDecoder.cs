@@ -1,5 +1,4 @@
 using System;
-using System.Text;
 using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Schema;
@@ -249,7 +248,8 @@ public static class SendPropDecoder
             bytes[i] = reader.ReadByte();
         }
 
-        return Encoding.UTF8.GetString(bytes);
+        // No byte lost: a server's text need not be UTF-8, and TF2 draws one letter for each of its bytes (B1201).
+        return Utf8Escaped.GetString(bytes);
     }
 
     /// <summary>Whether this property's encoding is implemented.</summary>

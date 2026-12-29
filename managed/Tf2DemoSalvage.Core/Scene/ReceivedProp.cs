@@ -15,6 +15,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// <param name="Facts">The identity, without what the holder keeps and what a handle resolves to.</param>
 /// <param name="Pose">The pose as received.</param>
 /// <param name="Beam">The pose's beam.</param>
+/// <param name="LitAt">`m_hLightingOrigin` as sent, resolved again each frame; null for none.</param>
 internal sealed record ReceivedProp(
     EntityState State,
     long Version,
@@ -24,7 +25,8 @@ internal sealed record ReceivedProp(
     (int Entity, int Serial)? Associated,
     ScenePropFacts Facts,
     ScenePose Pose,
-    SceneBeam? Beam)
+    SceneBeam? Beam,
+    int? LitAt)
 {
     /// <summary>An entity's, handed back as last read while nothing it was read from has moved.</summary>
     /// <param name="entity">The entity, which keeps it.</param>
@@ -71,10 +73,10 @@ internal sealed record ReceivedProp(
                 RepurposedForTaunt: state.RepurposedForTaunt(),
                 BoneMergeFastCull: state.IsBoneMergeFastCull || feed.MergesItself.Contains(classId),
                 ExtraWearable: state.ExtraWearable(),
-                ExtraWearableViewModel: state.ExtraWearableViewModel(),
-                MoveType: state.MoveType ?? 0),
+                ExtraWearableViewModel: state.ExtraWearableViewModel()),
             pose,
-            pose.Beam);
+            pose.Beam,
+            state.LightingOriginHandle() is { } lit && EntityState.Slot(lit) is not null ? lit : null);
         entity.Received = now;
         return now;
     }

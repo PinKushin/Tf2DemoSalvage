@@ -344,6 +344,56 @@ public sealed class EntityModelsTests
         instances[1].TwoPass.ShouldBeFalse("the crate declared nothing");
     }
 
+    /// <summary>
+    /// `IsFollowingEntity` reaches the draw, which halves no model that follows another (`c_baseanimating.cpp:3232-3252`, B1206). A merged one with a
+    /// parent need not follow it, as a map's `MOVETYPE_PUSH` prop does not.
+    /// </summary>
+    [Test]
+    public void Instances_AModelThatFollowsAnother_SaysSo()
+    {
+        SceneProp[] props =
+        [
+            Prop("models/props/crate.mdl", x: 20f, entity: 1),
+            Prop("models/props/glass.mdl", entity: 2, attachedTo: 1) with { BoneMerged = true, Follows = true },
+            Prop("models/props/lamp.mdl", entity: 3, attachedTo: 1) with { BoneMerged = true },
+        ];
+
+        Instanced(props, attachments: []).Select(static instance => (instance.EntityIndex, instance.Follows))
+            .ShouldBe([(1, false), (2, true), (3, false)], ignoreOrder: true);
+    }
+
+    /// <summary>
+    /// A model attached to an item is drawn inside the item's draw with the item's flags (`econ_entity.cpp:103-147`, B1206): it follows as the item does,
+    /// is two-pass as the item is, and is listed as the item, whatever its own model says.
+    /// </summary>
+    [TestCase(true, true)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(false, false)]
+    public void Instances_AModelAttachedToAnItem_IsListedAsTheItem(bool follows, bool itemIsTwoPass)
+    {
+        const string Item = "models/props/glass.mdl", Light = "models/props/light.mdl";
+
+        ModelInstance light = Instanced(
+                [Prop(Item, entity: 2) with { Follows = follows }],
+                [Light],
+                path => OneTriangle(path) with { TwoPass = path == Item ? itemIsTwoPass : !itemIsTwoPass })
+            .Single(static instance => instance.ModelPath == Light);
+
+        (light.Follows, light.TwoPass, light.DrawnInside?.ModelPath).ShouldBe((follows, itemIsTwoPass, Item));
+    }
+
+    private static List<ModelInstance> Instanced(SceneProp[] props, string[] attachments, Func<string, PropModels.ModelFrames>? load = null)
+    {
+        EntityModelSet models = new() { Attachments = _ => attachments };
+        List<ModelInstance> instances = [];
+        Func<string, PropModels.ModelFrames> from = load ?? OneTriangle;
+
+        models.Add([.. props, .. attachments.Select(static (path, at) => Prop(path, entity: 90 + at))], path => from(path));
+        models.Instances(props, instances);
+        return instances;
+    }
+
     private static PropModels.ModelFrames OneTriangle(string path) =>
         ModelFramesFixture.OneTriangle(path);
 

@@ -23,6 +23,30 @@ public sealed class PlayerLookupTests
         new PlayerInfo("SourceTV", UserId: 1, SteamId: "[U:1:42]", EntityIndex: 1, IsBot: true, IsSourceTv: true),
     ];
 
+    /// <summary>`UTIL_PlayerByCommandArg` (util_shared.cpp:1072-1143): each way, no preference for a whole name, and nobody where two are meant.</summary>
+    [TestCase("KOEL", 4)]
+    [TestCase("b4nny", null, Description = "a part of two names")]
+    [TestCase("b4nnyP", 2)]
+    [TestCase("#12", 3)]
+    [TestCase("12", 3)]
+    [TestCase("#99", null)]
+    [TestCase("[U:1:1234567]", 3)]
+    [TestCase("76561197961500295", 3)]
+    [TestCase("STEAM_0:1:500", 4)]
+    [TestCase("sourcetv", 1, Description = "SourceTV's own is a player like another")]
+    [TestCase("1234567", 3, Description = "an account number alone")]
+    [TestCase("steam_0:1:500", null, Description = "the prefix is of capitals")]
+    [TestCase("[u:1:1234567]", null)]
+    [TestCase("", null)]
+    [TestCase("nobody", null)]
+    public void ByCommandArgument_WhatWasTyped_IsWhomTf2Means(string typed, int? entity) =>
+        PlayerLookup.ByCommandArgument(Roster, typed).ShouldBe(entity);
+
+    /// <summary>A part of one player's name goes before another's user id ("does not count as ambiguous with higher priority items").</summary>
+    [Test]
+    public void ByCommandArgument_DigitsInANameThatAreAnothersUserId_IsTheName() =>
+        PlayerLookup.ByCommandArgument([Roster[0], new PlayerInfo("koel", 4, "b", 9, IsBot: false, IsSourceTv: false)], "4").ShouldBe(2);
+
     [Test]
     public void Resolve_ASteamId3_FindsThePlayer()
     {

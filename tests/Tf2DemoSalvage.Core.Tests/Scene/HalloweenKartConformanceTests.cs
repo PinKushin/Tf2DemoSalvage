@@ -22,8 +22,8 @@ public sealed class HalloweenKartConformanceTests
 
         Change(100, [Kart], []);
         SceneProp car = Shown().ShouldHaveSingleItem();
-        (car.EntityIndex, car.ModelPath, car.Pose.Skin, car.AttachedTo, car.BoneMerged, car.OwnedBy)
-            .ShouldBe((HalloweenKart.KartOf(Player), HalloweenKart.Model, skin, Player, true, null));
+        (car.EntityIndex, car.ModelPath, car.Pose.Skin, car.AttachedTo, car.BoneMerged, car.Follows, car.OwnedBy)
+            .ShouldBe((HalloweenKart.KartOf(Player), HalloweenKart.Model, skin, Player, true, true, null));
 
         Change(110, [Kart, Cage], [Kart]);
         Shown().Select(static prop => prop.ModelPath).ShouldBe([HalloweenKart.Model, HalloweenKart.CageModel]);

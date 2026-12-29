@@ -91,6 +91,51 @@ public static class PlayerLookup
         return number;
     }
 
+    /// <summary>`UTIL_PlayerByCommandArg` (util_shared.cpp:1072-1143), whom `spec_player` names: a Steam id, `#` and a user id, a part of one name, or a bare user id.</summary>
+    /// <param name="players">The players there are, SourceTV's own among them.</param>
+    /// <param name="argument">What was typed.</param>
+    /// <returns>His entity index, or null for nobody and for more than one.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static int? ByCommandArgument(IReadOnlyCollection<PlayerInfo> players, string argument)
+    {
+        ArgumentNullException.ThrowIfNull(players);
+        ArgumentNullException.ThrowIfNull(argument);
+
+        if (argument.Length == 0)
+        {
+            return null;
+        }
+
+        List<PlayerInfo> named = [.. players.Where(player => player.Name.Contains(argument, StringComparison.OrdinalIgnoreCase))];
+
+        // `SetFromStringStrict` takes plain digits of 32 bits as an account, and neither it nor the legacy prefix knows small letters.
+        uint? account = uint.TryParse(argument, NumberStyles.None, CultureInfo.InvariantCulture, out uint digits) ? digits : AccountId(argument);
+
+        if (argument.StartsWith("[u", StringComparison.Ordinal) || argument.StartsWith('s'))
+        {
+            account = null;
+        }
+        int? user = argument[0] == '#' ? UserId(argument[1..]) : null;
+
+        // Every way that finds somebody has to find the same one. Two men with that part of a name are nobody (`UTIL_PlayerByPartialName`).
+        HashSet<int> found =
+        [
+            .. players.Where(player => account is { } id && AccountId(player.SteamId) == id).Take(1).Select(static player => player.EntityIndex),
+            .. players.Where(player => player.UserId == user).Take(1).Select(static player => player.EntityIndex),
+            .. named.Count == 1 ? [named[0].EntityIndex] : Array.Empty<int>(),
+        ];
+
+        // "UserID not preceded by a pound: does not count as ambiguous with higher priority items".
+        if (found.Count == 0 && UserId(argument) is { } bare)
+        {
+            found.UnionWith(players.Where(player => player.UserId == bare).Take(1).Select(static player => player.EntityIndex));
+        }
+
+        return found.Count == 1 ? found.Single() : null;
+
+        static int? UserId(string digits) => int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int id) ? id : null;
+    }
+
     /// <summary>The Steam account id any of the three spellings names, or null for none.</summary>
     /// <remarks>
     /// **Compared by account, not by text,** because a demo's guid and what a person pastes need
