@@ -69,6 +69,9 @@ public sealed class VguiHud
         VoiceStatus = new TfHudVoiceStatus(Viewport);
         SpectatorExtras = new TfHudSpectatorExtras(Viewport, SpectatorTargetId);
 
+        // **Interpolated:** its place among those of depth 50, the element factory's order.
+        MannVsMachineStatus = new TfHudMannVsMachineStatus(Viewport);
+
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
 
@@ -81,9 +84,7 @@ public sealed class VguiHud
         // `CBaseViewport::CreateDefaultPanels` (baseviewport.cpp:236): the scoreboard, the info panel, then `specgui`.
         SpectatorGui = new TfSpectatorGui(Viewport, ObjectiveStatus);
         ItemEffectMeters = new TfItemEffectMeterManager(Viewport);
-
-        // Of depth 50 as the rest, made last for the bar it stands under. **Interpolated:** the element factory's order.
-        MannVsMachineStatus = new TfHudMannVsMachineStatus(Viewport, SpectatorGui);
+        MannVsMachineStatus.SpectatorGui = SpectatorGui;
     }
 
     /// <summary>`CTFHudMannVsMachineStatus` (B1235).</summary>

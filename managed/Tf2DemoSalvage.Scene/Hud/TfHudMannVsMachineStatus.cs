@@ -18,22 +18,21 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     /// <summary>`TF_TEAM_PVE_DEFENDERS`.</summary>
     private const int Defenders = SceneTeams.Red;
 
-    private readonly TfSpectatorGui _spectatorGui;
-
     // `m_bSpecPanelVisible`, and the team last seen, whose change is `localplayer_changeteam`.
     private bool _spectating;
     private int? _team;
 
     /// <summary>`CTFHudMannVsMachineStatus( "HudMannVsMachineStatus" )`.</summary>
     /// <param name="viewport">The viewport.</param>
-    /// <param name="spectatorGui">`g_pSpectatorGUI`, under whose bar the wave stands while it is shown.</param>
-    public TfHudMannVsMachineStatus(VguiPanel viewport, TfSpectatorGui spectatorGui)
+    public TfHudMannVsMachineStatus(VguiPanel viewport)
         : base(viewport, "HudMannVsMachineStatus")
     {
-        _spectatorGui = spectatorGui;
         WaveStatus = new TfWaveStatusPanel(this);
         new HudTickSignal(this, this, 100).Add();
     }
+
+    /// <summary>`g_pSpectatorGUI`, under whose bar the wave stands while it is shown; null until it is made, after this.</summary>
+    public TfSpectatorGui? SpectatorGui { get; set; }
 
     /// <summary>`m_pWaveStatusPanel`.</summary>
     public TfWaveStatusPanel WaveStatus { get; }
@@ -71,13 +70,14 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
         bool changedTeam = _team is { } was && was != state.Team;
         _team = state.Team;
 
-        if (!Visible || (_spectating == _spectatorGui.Visible && !changedTeam))
+        // `if ( g_pSpectatorGUI && … )` (:1804).
+        if (!Visible || SpectatorGui is not { } bar || (_spectating == bar.Visible && !changedTeam))
         {
             return;
         }
 
-        _spectating = _spectatorGui.Visible;
-        WaveStatus.Y = _spectating ? _spectatorGui.GetTopBarHeight(state.Team == Defenders) : 0;
+        _spectating = bar.Visible;
+        WaveStatus.Y = _spectating ? bar.GetTopBarHeight(state.Team == Defenders) : 0;
     }
 }
 

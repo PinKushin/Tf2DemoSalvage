@@ -257,7 +257,7 @@ public sealed class TfWaveStatusPanelConformanceTests
 
         TfSpectatorGui gui = new(viewport);
         spectatorGui?.Invoke(gui);
-        TfHudMannVsMachineStatus status = new(viewport, gui);
+        TfHudMannVsMachineStatus status = new(viewport) { SpectatorGui = gui };
         VguiLayout.SolveTraverse(viewport, context, forceApplySchemeSettings: true);
         return (status, state);
     }
