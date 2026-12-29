@@ -288,17 +288,18 @@ public sealed class HudStatesTests
 
     /// <remarks>
     /// On SourceTV the local player's observer mode and target are the HLTV camera's (`C_BasePlayer::GetObserverMode`,
-    /// c_baseplayer.cpp:645): this viewer's camera — first person is in-eye, the shoulder camera chase, free roaming.
+    /// c_baseplayer.cpp:645): this viewer's camera — first person is in-eye, the shoulder camera chase, free roaming. `GetPrimaryTarget` asks
+    /// no mode (hltvcamera.cpp:275-292), so a free camera keeps whom it last watched; *seen* in TF2 by his item panel, which stays up (B1228).
     /// </remarks>
-    [TestCase(CameraMode.FirstPerson, ObserverModes.InEye, 7)]
-    [TestCase(CameraMode.ThirdPerson, ObserverModes.Chase, 7)]
-    [TestCase(CameraMode.Free, ObserverModes.Roaming, 0)]
-    public void At_ADemoWithNoRecordedView_TakesItsObserverModeAndTargetFromTheCamera(CameraMode mode, int observerMode, int target)
+    [TestCase(CameraMode.FirstPerson, ObserverModes.InEye)]
+    [TestCase(CameraMode.ThirdPerson, ObserverModes.Chase)]
+    [TestCase(CameraMode.Free, ObserverModes.Roaming)]
+    public void At_ADemoWithNoRecordedView_TakesItsObserverModeAndTargetFromTheCamera(CameraMode mode, int observerMode)
     {
         HudState state = HudStates.At(View(SourceTv, mode, followed: 7), null, []);
 
         state.ObserverMode.ShouldBe(observerMode);
-        state.ObserverTarget.ShouldBe(target, "a target only while the camera follows somebody");
+        state.ObserverTarget.ShouldBe(7);
     }
 
     [Test]

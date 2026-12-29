@@ -994,8 +994,7 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
         {
             if (disguisedEnemy)
             {
-                // `GetDisguiseMaxHealth` (tf_player_shared.cpp:8358): the disguise class's own, else the player's.
-                int disguiseMax = HudViewport.Of(this)?.Scripts?.ClassMaxHealth(target.DisguiseClass ?? 0) ?? target.MaxHealth ?? 1;
+                int disguiseMax = DisguiseMaxHealth(target);
                 int disguiseHealth = target.DisguiseHealth ?? 0;
 
                 (health, maxHealth, maxBuffedHealth) = (disguiseHealth, disguiseMax, HudState.GetMaxBuffedHealth(disguiseMax, disguiseMax, disguiseHealth));
@@ -1107,13 +1106,21 @@ public abstract class TfTargetId : VguiEditablePanel, IHudElement
         local.PlayerClass == ClassMedic && local.ActiveMedigun?.HealTarget == target.EntityIndex;
 
     /// <summary>`C_BaseObject::GetTargetIDString` (c_baseobject.cpp:892), not as a spectator.</summary>
-    private string ObjectIdString(HudState state, ScenePlayer local, SceneBuilding obj)
-    {
-        if (!InSameDisguisedTeam(local, obj.Team ?? 0, null) && state.PlayerClass != ClassSpy)
-        {
-            return string.Empty;
-        }
+    private string ObjectIdString(HudState state, ScenePlayer local, SceneBuilding obj) =>
+        InSameDisguisedTeam(local, obj.Team ?? 0, null) || state.PlayerClass == ClassSpy ? SpectatorObjectIdString(state, obj) : string.Empty;
 
+    /// <summary>`GetDisguiseMaxHealth` (tf_player_shared.cpp:8358): the disguise class's own, else the player's.</summary>
+    /// <param name="spy">The disguised player.</param>
+    /// <returns>The most health his disguise has.</returns>
+    internal int DisguiseMaxHealth(ScenePlayer spy) =>
+        HudViewport.Of(this)?.Scripts?.ClassMaxHealth(spy.DisguiseClass ?? 0) ?? spy.MaxHealth ?? 1;
+
+    /// <summary>The same as a spectator, who is told of either team's.</summary>
+    /// <param name="state">The frame.</param>
+    /// <param name="obj">The building.</param>
+    /// <returns>What it is and whose.</returns>
+    internal string SpectatorObjectIdString(HudState state, SceneBuilding obj)
+    {
         (string? statusName, string? modeName, int altModes) = ObjectInfo(obj);
         string objectName = Find(StatusName(obj, statusName)) ?? string.Empty;
         string builder = obj.BuilderEntityIndex is { } owner ? state.Names?.GetValueOrDefault(owner) ?? string.Empty : string.Empty;

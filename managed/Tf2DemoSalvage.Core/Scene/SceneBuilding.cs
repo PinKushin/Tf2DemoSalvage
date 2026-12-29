@@ -64,6 +64,12 @@ public readonly record struct SceneBuilding(int EntityIndex)
     /// <summary>`m_bBuilding`: still under construction.</summary>
     public bool Building { get; init; }
 
+    /// <summary>`m_bWasMapPlaced`: the map's own (`IsMapPlaced`, c_baseobject.h:218).</summary>
+    public bool MapPlaced { get; init; }
+
+    /// <summary>Whether the client neither holds it dormant nor is told not to draw it (`EF_NODRAW`), as one carried is.</summary>
+    public bool Drawn { get; init; } = true;
+
     /// <summary>`m_bPlacing`: in the not-yet-committed placement ghost.</summary>
     public bool Placing { get; init; }
 
