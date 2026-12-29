@@ -51707,7 +51707,7 @@ Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 
 *Seen* beside TF2 once B1221 was fixed (`b1074water.dem`, tick 510, both at `mat_hdr_level 0`): the same waves and the same blue of the sky, but the dark bank in ours was silver where TF2's is brown. *Read*: the reflection's draw reads its cube raw and writes through the sRGB curve only while HDR is on (`water.cpp:399-453`), so without it what is stored is
 written and blended as it is. Ours took the stored values for light and wrote them through the curve. That draw goes through the target's view without the curve now, as a modulating material's (B641), its fog color as stored too. *Observed*: the same place beside TF2, the brown bank and the blue of the sky alike.
-*Not compared*: the same with HDR on, both sides. *Left*: `r_cheapwaterstart` and `r_cheapwaterend` are commands of TF2's that the viewer does not know (`viewrender.cpp:2957-2965`). Test: `DrawWaterWorld_WaterWithACubemapWithoutHdr_BlendsItAsStored`.
+With HDR on, TF2 at `mat_hdr_level 2`, the same place is alike as well. In passing: water that is `$forcecheap` took its fog color raw with HDR, where the shader makes it linear (`watercheap_ps2x.fxc:136-140`). *Left*: `r_cheapwaterstart` and `r_cheapwaterend` are commands of TF2's that the viewer does not know (`viewrender.cpp:2957-2965`). Test: `DrawWaterWorld_WaterWithACubemap_BlendsItAsStoredOnlyWithoutHdr`.
 
 ## B1221 — water reflected nothing: the second draw of a surface was thrown away (2026-12-28) — FIXED (branch `fix/b1212-own-rocket`)
 
@@ -51719,14 +51719,14 @@ Tests: `EqualDepthConformanceTests`.
 ## B1220 — a material that patches a patch was read one step deep (2026-12-28) — FIXED (branch `fix/b1212-own-rocket`)
 
 *Found* while B1221 was looked for. vbsp makes such a one for water with a depth (`water_2fort_…_depth_132` includes the patch that names the baked cube, which includes `water_2fort`). `VmtMaterial.Load` followed one `include`, so what it made had the shader `patch`. *Decompiled* (materialsystem.dll `0x180005670`, `0x180008740`): the engine follows up to ten and lays each one's keys over those
-before it, so the inner one stands where both say something in the same block; then every `insert` goes into the material, and after them every `replace` of what it has by then (`0x180005a50`, `0x180008080`). So it is here now. *Not seen* to change a picture: on `ctf_2fort` the faces looked at name the inner one.
-*Left*: a block inside `replace` (vbsp writes one where a material names its `$envmap` in a block of its own, `LightmappedGeneric_DX9`) is not read.
+before it, so the inner one stands where both say something in the same block; then every `insert` goes into the material, and after them every `replace` of what it has by then (`0x180005a50`, `0x180008080`). What a patch says outside those two blocks is read by nobody. So it is here now, with two gaps below. *Not seen* to change a picture: on `ctf_2fort` the faces looked at name the inner one.
+*Left*: a block inside `replace` (vbsp writes one where a material names its `$envmap` in a block of its own, `LightmappedGeneric_DX9` or `>=DX90`) is not read; and a `replace` at the top of a key that the material has only in such a block is applied here, where the engine looks at the top alone.
 Tests: `Load_APatchOfAPatch_IsTheMaterialAtItsEndWithBothLaidOver`, `Load_InsertsAndReplacesAcrossPatches_AreAllInsertsThenAllReplaces`, `Load_APatchThatIncludesItself_StopsAfterTen`.
 
 ## B1222 — a material that a map patched lost its proxies, so nothing in it moved (2026-12-28) — FIXED (branch `fix/b1212-own-rocket`)
 
 *Found* while B1220 was reviewed. vbsp patches every world material that reflects, to name its baked cube, and `VmtMaterial.ApplyPatch` made the merged one without the proxies of the material it patches. So water stood still (`AnimatedTexture` on `$normalmap`), took no cheap distances from the map (`WaterLOD`), and a moving or blinking wall that reflects did not.
-*Decompiled*: the patch's own `"Proxies" { }` under `replace` goes through the block and changes nothing in it (materialsystem.dll `0x180008080`). *Not known*: since when; it reads as if always. *Left*: a proxy that a patch itself names is not read; vbsp writes none. Test: `Load_APatchWithAnEmptyProxiesBlock_KeepsTheMaterialsProxies`.
+*Decompiled*: the patch's own `"Proxies" { }` under `replace` goes through the block and changes nothing in it (materialsystem.dll `0x180008080`). *Observed* on 2fort's water alone, by its waves and distances; a wall that moves or blinks was not looked for. *Not measured*: an animated `$basetexture` with several such patches is decoded and uploaded once for each. *Not known*: since when; it reads as if always. *Left*: a proxy that a patch itself names is not read; vbsp writes none. Test: `Load_APatchWithAnEmptyProxiesBlock_KeepsTheMaterialsProxies`.
 
 ## B1212 — the recorder's own rocket shows its tail for its first 0.1 second, where TF2's is cut away by the near plane (2026-12-28) — FIXED (branch `fix/b1212-own-rocket`)
 

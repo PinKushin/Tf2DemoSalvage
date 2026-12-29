@@ -835,7 +835,11 @@ internal sealed unsafe partial class WorldRenderer
 
             // SetPixelShaderConstant( 2, REFLECTTINT, REFLECTBLENDFACTOR ) — NOT gamma converted — and ( 0, FOGCOLOR ).
             Put(c, 56, water.ReflectTint.Red, water.ReflectTint.Green, water.ReflectTint.Blue, water.ReflectBlendFactor);
-            Put(c, 60, water.FogColor.Red, water.FogColor.Green, water.FogColor.Blue, 0f);
+            // The shader takes the latter to linear itself with an HDR type (watercheap_ps2x.fxc:136-140).
+            (float red, float green, float blue) = HdrType == HdrType.None
+                ? water.FogColor
+                : (Linear(water.FogColor.Red), Linear(water.FogColor.Green), Linear(water.FogColor.Blue));
+            Put(c, 60, red, green, blue, 0f);
         }
 
         _ = material;
@@ -1061,6 +1065,8 @@ internal sealed unsafe partial class WorldRenderer
             return false;
         }
 
+        // A modulating run that a model's earlier material left open ends here: neither draw below is one.
+        EndGammaRun(context);
         SetMaterial(context, material, category);
         WriteWater(context, water, material);
 

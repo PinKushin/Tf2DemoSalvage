@@ -8311,7 +8311,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             if (!_reportedMissingTwin)
             {
                 _reportedMissingTwin = true;
-                _render.LogWarning("A modulating run found no gamma twin for its target and drew the linear blend (B641)");
+                _render.LogWarning("A draw of stored values found no gamma twin for its target and drew the linear blend (B641, B1223)");
             }
 
             target.Dispose();

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Text;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Content.Bsp;
 using Tf2DemoSalvage.SdkReference;
 
 namespace Tf2DemoSalvage.Rendering.Tests;
@@ -46,12 +47,13 @@ public sealed class EqualDepthConformanceTests
 
     /// <remarks>
     /// **Without HDR the reflection is blended as stored** (`water.cpp:414-453`; B1223). The middle of the picture meets the water at 6 degrees, so ( 1 - sin 6 )^5 = 0.576 of the
-    /// cube's 128 over black: 74. In linear light, as with HDR, it would be 99.
+    /// cube's 128 over black: 74. With HDR the same 128 is light, 0.502, and 0.289 of it is stored as 146.
     /// </remarks>
-    [Test]
-    public void DrawWaterWorld_WaterWithACubemapWithoutHdr_BlendsItAsStored() => FlatWater(128).R.ShouldBeInRange(71, 77);
+    [TestCase(HdrType.None, 74)]
+    [TestCase(HdrType.IntegerHdr, 146)]
+    public void DrawWaterWorld_WaterWithACubemap_BlendsItAsStoredOnlyWithoutHdr(HdrType hdr, int red) => FlatWater(128, hdr).R.ShouldBeInRange(red - 3, red + 3);
 
-    private static (int R, int G, int B) FlatWater(byte cube)
+    private static (int R, int G, int B) FlatWater(byte cube, HdrType hdr = HdrType.None)
     {
         MapTexture red = new(1, 1, 1, 1, TextureImage.Rgba(new byte[] { cube, 0, 0, 255 }), IsTransparent: false);
         MapWater water = MapWater.From(
@@ -71,7 +73,8 @@ public sealed class EqualDepthConformanceTests
             [new WorldBatch(0, 0, Floor.Count)],
             new FreeCamera { Origin = (-300f, 0f, 32f), Angles = (6f, 0f, 0f), Aspect = 1f },
             assets,
-            new WaterDraw(WaterViews.Plan(info, new WaterFrame(false, false, 0f, false), ViewClears.Depth), 0, 0f, [], [], null, null));
+            new WaterDraw(WaterViews.Plan(info, new WaterFrame(false, false, 0f, false), ViewClears.Depth), 0, 0f, [], [], null, null),
+            hdr);
 
         (int r, int g, int b) = target.PixelAt(32, 32);
         TestContext.Out.WriteLine($"WATER, CUBE OVER: {r} {g} {b}; expensive {expensive}, cheap {cheap}");

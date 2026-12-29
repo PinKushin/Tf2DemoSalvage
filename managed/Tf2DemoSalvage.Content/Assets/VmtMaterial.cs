@@ -1968,8 +1968,8 @@ public sealed class VmtMaterial
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// A patch's own keys sit under <c>replace</c> or <c>insert</c> blocks in the original format;
-    /// <see cref="Parse"/> flattens those into the top level, so applying the patch is a straight
-    /// overlay. The shader comes from the included material, because that is what actually draws.
+    /// <see cref="Parse"/> flattens those into the top level and keeps each block apart as well, for here:
+    /// inserts go in first. The shader comes from the included material, because that is what actually draws.
     ///
     /// **This comment claimed that flattening for months while the parser did not do it**, and the
     /// consequence was invisible from here: a patch parsed to <c>include</c> and nothing else, this
@@ -1986,9 +1986,8 @@ public sealed class VmtMaterial
 
         Dictionary<string, string> merged = new(included._values, StringComparer.OrdinalIgnoreCase);
 
-        // Every insert, then every replace of what is there by then (materialsystem.dll `0x180005a50`, `0x180008080`; B1220).
-        Lay(merged, patch._values.Where(pair =>
-            !pair.Key.Equals("include", StringComparison.OrdinalIgnoreCase) && !patch._replaces.ContainsKey(pair.Key)));
+        // Every insert, then every replace of what is there by then (materialsystem.dll `0x180005a50`, `0x180008080`; B1220). What a patch says outside the
+        // two blocks nobody reads, its `include` apart (`0x180005670`).
         Lay(merged, patch._inserts);
         Lay(merged, patch._replaces.Where(pair => merged.ContainsKey(pair.Key)));
 
