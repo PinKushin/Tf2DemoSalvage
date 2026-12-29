@@ -825,13 +825,19 @@ public sealed class EffectEntities
     /// <param name="lighting">The map's light.</param>
     /// <param name="at">Where.</param>
     /// <returns>The light, 0..1 a channel.</returns>
-    internal static Vector3 LightAt(LevelLighting lighting, Vector3 at)
+    internal static Vector3 LightAt(LevelLighting lighting, Vector3 at) => Vector3.Min(UnclampedLightAt(lighting, at), Vector3.One);
+
+    /// <summary>`GetLightForPoint( at, false )`: the same, as bright as it is.</summary>
+    /// <param name="lighting">The map's light.</param>
+    /// <param name="at">Where.</param>
+    /// <returns>The light.</returns>
+    internal static Vector3 UnclampedLightAt(LevelLighting lighting, Vector3 at)
     {
         AmbientCube cube = lighting.ComputeLighting(at.X, at.Y, at.Z);
         Vector3 sum = Face(cube.PositiveX) + Face(cube.NegativeX) + Face(cube.PositiveY) +
             Face(cube.NegativeY) + Face(cube.PositiveZ) + Face(cube.NegativeZ);
 
-        return Vector3.Min(sum / 6f, Vector3.One);
+        return sum / 6f;
 
         static Vector3 Face((float Red, float Green, float Blue) face) => new(face.Red, face.Green, face.Blue);
     }

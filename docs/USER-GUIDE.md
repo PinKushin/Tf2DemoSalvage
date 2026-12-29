@@ -419,7 +419,7 @@ affect every user:
   reads them. They have not been tried on the current player.
 - A first jump into a part of the demo the viewer has not read yet freezes the last frame until it has, as TF2's
   does.
-- A hat that falls off a dying player is not drawn, and a map's dust, smoke stacks, rain and wind are not drawn.
+- A map's rain is not drawn (no map of TF2's own has any). Its dust, smoke, steam, snow and wind are.
 - Some options of TF2's highest-quality setups are missing: edge smoothing (`mat_antialias`),
   the flashlight's shadows, water quality options and a few effect options (B701 to B705). They are planned for after the viewer is faster.
 - With `demo_retimeview` on (the default), a point-of-view camera can stall or snap more often in places than TF2's
