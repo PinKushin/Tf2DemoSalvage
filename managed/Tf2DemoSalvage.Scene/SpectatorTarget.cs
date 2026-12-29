@@ -175,34 +175,12 @@ public static class SpectatorTarget
             return null;
         }
 
-        int at = current is { } entity
-            ? IndexOfEntity(playing, entity)
-            : -1;
-
-        if (at < 0)
+        // By index and not by place in the list, so from one who died or left it is still the one after him (`SpecNextPlayer`, `hltvcamera.cpp:617-652`).
+        if (reverse)
         {
-            // Either nothing was followed yet, or the followed player has left, died out of the
-            // list or gone to spectator. Resume from the default so a click always does something
-            // explicable — the SDK's equivalent guard resets the index rather than failing.
-            return reverse ? playing[^1] : playing[0];
+            return playing.LastOrDefault(player => player.EntityIndex < current, playing[^1]);
         }
 
-        int step = reverse ? -1 : 1;
-
-        return playing[((at + step) % playing.Count + playing.Count) % playing.Count];
-    }
-
-    /// <summary>Where an entity sits in the observable list, or −1.</summary>
-    private static int IndexOfEntity(IReadOnlyList<ScenePlayer> playing, int entity)
-    {
-        for (int at = 0; at < playing.Count; at++)
-        {
-            if (playing[at].EntityIndex == entity)
-            {
-                return at;
-            }
-        }
-
-        return -1;
+        return playing.FirstOrDefault(player => player.EntityIndex > current, playing[0]);
     }
 }

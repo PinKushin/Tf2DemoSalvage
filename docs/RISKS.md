@@ -46560,9 +46560,8 @@ sets the button, as TF2's does; **decided by the owner: TF2's way (D266)**. *Not
 
 **Fixed**: with exactly one argument, read by `Q_atoi` (`Tier1.Atoi`), 4 is first person, 5 third person and 7 the free camera
 (`OBS_MODE_IN_EYE`, `OBS_MODE_CHASE`, `OBS_MODE_ROAMING`, `shareddefs.h:491-501`). Asked for the mode it has, the camera does
-nothing (`hltvcamera.cpp:549-550`). Any other number does nothing and the log says so once, where TF2 stores it: B1108. That covers the
-`spec_mode 21` a bind such as `bind k "+use; spec_mode"` runs. A key bound to one of the three replaces that key's default,
-and a key bound to another number keeps it. The free camera had no action of its own, so it has one now, on `CTRL+g`.
+nothing (`hltvcamera.cpp:549-550`). Any other number is taken since B1108, the `spec_mode 21` of a bind such as `bind k "+use; spec_mode"` too,
+and a key bound to any of them is the config's. The free camera had no action of its own, so it has one now, on `CTRL+g`.
 `SetAutoDirector( false )`, which ends every `spec_mode`, is B855's. As it was filed:
 
 Found in B844 review 1 (Fable). `spec_mode` with an argument sets `mode = Q_atoi( args[1] )` rather than cycling
@@ -46575,7 +46574,17 @@ viewer does. Every `spec_mode` on SourceTV ends with `SetAutoDirector( false )` 
 viewer's own mode switch (`CameraPresenter.CycleCameraMode`) turns the director off is not read. *Read*, not measured.
 *Not fixed*.
 
-## B1108 — `spec_mode 3` is TF2's fixed camera, and a mode without a view is still kept (2026-12-28) — OPEN
+## B1108 — `spec_mode 3` is TF2's fixed camera, and a mode without a view is still kept (2026-12-28) — FIXED (branch `fix/b1108-fixed-camera`)
+
+**Fixed**: the camera keeps the last view's place and angles (`HeldCamera`), and in mode 3 turns to the living player followed, 3 times the seconds since it last turned of the way, at least a hundredth. As in TF2 the turn shows a frame late, a player just taken is looked
+at at once, and `spec_next` works. Whom the view followed is held as `m_iTraget1` is, though nobody picked him: he dies, and it waits for him; from a free camera that never followed anyone it turns to nobody until `spec_next`. `spec_next` goes on from one who died or left by his number, and no
+longer from the first player. Any other number is stored: the view stays as last shown, the HUD has that number (2 is the freeze cam's, so most of it goes; that TF2's does the same is *read*, not measured) and a bare `spec_mode` counts on from it. A key bound to any `spec_mode n` is the config's now, which `bind k "+use; spec_mode"` with its
+`spec_mode 21` is too. *Above Valve*: a pause holds the turn (D279), a seek steps it through its window (D270), a movie steps it by the frame it writes, and `spec_mode 0` is no dead end. *Not carried*: the `inertia` and the `hltv_fixed` shots of a recorded auto-director, which moves no camera here. Tests: `HeldCameraConformanceTests`, `CycleCameraMode_FromANumber_IsTheOneAfterIt`,
+`FrameView_InTheFixedCamera_*`, `ViewCameraAt_InTheFixedCamera_StepsAsPlayingDoes`. Two differences found beside it: B1236, B1237.
+
+**Beside TF2** (`demostf-cp_process_f12-2026-08-08-2207.dem`, near tick 12000, `cl_showpos 1`, playback slowed): after `spec_mode 3` from the chase camera TF2 holds -1233.63 -2169.25 545.25. `spec_next` turns it there to -0.03 56.99, a second one to -0.87 35.36.
+From that place the viewer's data at tick 12020 puts entity 4's eyes (feet + 72) at -0.87 35.39 and entity 3's at -0.05 56.61 (TF2's picture was not at that exact tick). `spec_mode 9` and `spec_next` change neither place nor angles, and the next bare `spec_mode` is first person. **Only TF2's place and
+angles were compared, with angles worked out from the viewer's data**: no picture of the viewer in this mode was taken. The easing's speed, and the wait for a dead player, are *read*. As it was filed:
 
 Found in B851's review. *Read*, not measured. `spec_mode 3` is `OBS_MODE_FIXED`: the camera stays where it last was and, with a
 living target, turns to look at him, eased (`CalcFixedView`, `hltvcamera.cpp:469-487`, `:536`; `SmoothCameraAngle`, `:817-840`).
@@ -46584,7 +46593,22 @@ next bare `spec_mode` goes on from the number stored, one up, past 7 back to 4 a
 after `spec_mode 3` it is first person and after `spec_mode 9` too. The viewer does nothing for these numbers and its next bare
 `spec_mode` goes on from the view it has. Fix shape: a fourth `CameraMode` that keeps the last view's place and steps the easing
 each frame, through the HUD's observer mode, the ears and a seek; and the number held beside the mode as the cycle's base.
-*Not fixed*.
+
+## B1236 — in a dead player's eyes the HUD is told the chase camera is on (2026-12-29) — OPEN
+
+Found on B1108. *Read*, not measured. In first person on a SourceTV demo a dead target is seen from behind, but the mode stays in-eye: `GetObserverMode` is `m_nCameraMode` (`c_baseplayer.cpp:645`, `hltvcamera.cpp:262-273`), which `CalcInEyeCamView` does not change (`:307-312`). `HudStates.At` hands the HUD the mode drawn through,
+so until he is back it has 5 for 4: his crosshair's rule, the item panel and the scope's charge go by that. Fix shape: hand it `CameraPresenter.ObserverMode` in every mode. *Not fixed*: what each reader shows of it is to be compared with TF2 first.
+
+## B1237 — the free camera starts where it was left, and TF2's where the last view was (2026-12-29) — OPEN
+
+Found on B1108. *Read*, not measured. `C_HLTVCamera` has one place for all its modes, so roaming goes on from the eyes or the chase camera it follows (`CalcRoamingView` moves `m_vCamOrigin`, `hltvcamera.cpp:452`). The viewer's free camera has a place of its own and goes back to it. Coming back to a spot the watcher chose may be wanted, and
+D246 keeps what is there, so it is the owner's to say. *Not fixed*.
+
+## B1239 — `spec_player` is missing, and the target ID is empty in a camera that follows nobody (2026-12-29) — OPEN
+
+Found in B1108's review. *Read*, not measured. Two things of TF2's spectator the viewer lacks.
+- `spec_player <steamid, #userid or part of a name>` turns the SourceTV camera to that player (`SpectatorGUI.cpp:881-911`, `C_HLTVCamera::SpecPlayerByPredicate`, `hltvcamera.cpp:661-673`), unless he is an observer who is not on the spectators' team. The viewer ignores it.
+- In a mode that is neither the chase nor the death camera, `C_TFPlayer::UpdateIDTarget` names the player in line with the view, from 10 units ahead of it and past whom it follows (`c_tf_player.cpp:7058-7079`): the fixed camera (3), the free one (7) and a number without a view (9) alike. The viewer names nobody there. *Not fixed*.
 
 ## B850 — a key bound to `+duck` opens no spectator menu while spectating (2026-11-25) — OPEN
 
@@ -51893,13 +51917,37 @@ that draws the world says it without one (31,524 read).
 *Measured*, before and after in turn, 20 seconds of play each, first person at tick 20000 of two 2021 matches (979 by 551, `fps_max 0`, Debug): the world's share of the graphics card falls from 0.32 to 0.28 ms a frame on `cp_snakewater_final1` and from 0.26 to 0.23 on `cp_process_f7`, with 18
 percent fewer pixels shaded. A frame there takes about 10 ms, nearly all of it the processor's, so the frame rate does not move beyond its own spread (90 to 112 a second before and after). A larger window or a weaker card gains more.
 
-## B1210 — with the camera inside a wall TF2 draws no props and no sky (2026-12-28) — OPEN
+## B1229 — a map's occluders were not read, so models all behind a wall were drawn (2026-12-29) — FIXED (branch `fix/b1210-inside-a-wall`)
 
-*Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500, `koth_overcast_final`): the eye stands in a solid part of the map. TF2 draws the world's surfaces, the 3D sky's crane and the players' weapons over black; ours adds the static props (a rock, trees, lamps,
-a black figure cut out for a window), the sky's picture and the snow. *Not known* why. A free camera flown through a wall is where a viewer would see it, for the moment it is in the wall.
+*Found* asking B1210's question with TF2's own switches: `r_occlusion 0` brings every missing prop back. A `func_occluder` is a flat-sided shape, not drawn, that a mapper stands inside a building or a hill; TF2 leaves out every studio model whose whole box is behind one (`clientleafsystem.cpp:1652-1657`). In the open it changes nothing that is seen,
+and an eye inside the wall, just before the occluder, loses nearly everything. *Measured* (`occluders maps` of the probe): 149 of the 246 maps on this PC have some, 2,207 in all.
 
-*Ruled out* (*read in disassembly* with B1214, engine.dll x64 of 2026-12-23): the area portals, since with the eye in a solid leaf TF2 asks no area and a box goes by the whole view; and an empty list of leaves, since the visit that draws a leaf's surfaces (`0x1800e22f0`) puts the leaf in the list first (`0x1800eb180`), and the surfaces are
-drawn. *Likely for the sky*, not checked: `ViewDrawScene` draws no sky picture where `nSkyboxVisible` is `SKYBOX_NOT_VISIBLE` (`viewrender.cpp:1427-1431`), which goes by the eye's leaf. *Next*: what `CStaticPropMgr` and `CollateRenderablesInLeaf` ask of a prop besides its leaf and box, with a breakpoint in TF2 at that tick.
+*Read in disassembly*, engine.dll x64 of 2026-12-23; `ViewOccluders` and `OccluderEdges` name the functions. The faces turned to the eye are cut, by a sweep over the screen row by row, to a flat picture of what is nearest; a box is then scanned against it. *What the demo says*: which are on (`CFuncOccluder`), the world's two sizes, and the local player's area bits,
+which a SourceTV demo has too. A face under about 1 percent of the screen does not count and a box over 5 percent is not asked about, unless the map or a console variable says otherwise. `r_occlusion`, `r_occludeemaxarea`, `r_occluderminarea` and `r_occludermincount` are taken, none of them a cheat.
+
+*A fault of TF2's kept*: the scan ends as the box's last edge does and does not ask about that row, so a box whose top alone pokes over a slanted edge is hidden (`0x18010b36c`).
+
+*Compared* with TF2's `r_occlusionspew` on `koth_overcast_final`, hidden of asked: in the wall 709 of 709, ours 713 of 713; turned round, 4 of 137 in both; in the open 71 of 168, ours 78 of 180 (`b990snow` ticks 700 and 1450, `b990snow3` tick 600). Laying our boxes over TF2's `r_visocclusion` picture: every box of TF2's is one of ours, in the same color, and ours has 13 more, 8 of them hidden: eight pickups, three lanterns, a door and a cone, all past their own fade distance. TF2
+does not ask about what has faded out (`clientleafsystem.cpp:1630-1632`); ours asks, for nothing, and draws none of them. Without them ours is 70 of 167; TF2's one more, hidden, has no box in its picture (B1238). The water's reflection, with `r_waterforcereflectentities 1` as TF2 was set (the viewer has 0, B703): 23 of 115, ours 22 of 115. The count for the wall leaves out static props that have faded and not entities, so its 4 more are likely the same (*interpolated*). The boxes agree with lines from the eye on 8,000 random ones. *Cost*: asking takes about 0.08 ms a frame on `cp_granary` and nothing measurable on `pl_goldrush`, and the frame is no longer for it (measurements/2026-12-29-occluders.md). *Not carried*: `r_visocclusion` and `r_occlusionspew`, for developers. *Ours*: a map whose faces would take more than 65,536 rows hides nothing, and one whose occluders name more than so many faces or corners is refused. *The review found*: a switched occluder was not seen by a camera that stood still, and a corpse behind one faded as if out of view, where TF2 asks its cluster and the
+volume alone (`c_tf_player.cpp:1350-1366`). Tests: `MapOccludersConformanceTests`, `BspOccludersConformanceTests`, `AreaStateConformanceTests`, `Device3DOccluderTests`, `OccludersMapTests` (seven props of TF2's own picture), `Step_APlayerBehindAnOccluder_KeepsHisOutline`. How it was found and how it works: finding 131.
+
+## B1210 — with the camera inside a wall TF2 draws no props and no sky (2026-12-28) — FIXED (branch `fix/b1210-inside-a-wall`)
+
+*Seen* beside TF2 in B1208's picture (`b990snow.dem`, tick 500, `koth_overcast_final`): the eye stands in a solid part of the map. A free camera flown through a wall is where a viewer would see it. It was three things:
+
+- **The props**: the map's occluders, B1229.
+- **The sky**: while the eye's contents are `CONTENTS_SOLID` and nothing besides, the picture is cleared to black after the 3D sky (`viewrender.cpp:2108-2115`). Test: `ClearsMainViewInSolid_TheEyesContents_AreSolidAlone`. **Not with real water in view, and that is TF2's**: `DrawWorldAndEntities` hands `nClearFlags` to `CSimpleWorldView` alone, for no water or cheap water (`:2689-2690`); `CAboveWaterView::Setup` is not given them (`:2708`) and clears depth alone (`:5870`), so there the sky stands. Three reviewers and the lead first took it for a fault. *Left*: B1238.
+- **The glows of the lamps**: an `env_lightglow` asks `IsBoxVisible` every second or three (`c_lightglow.cpp:202-215`), and with the eye in no cluster the engine keeps the visibility of the last place that had one, none before any (engine.dll `0x1801ccd43`). Every view's set-up writes it, so while the 3D sky is drawn it is the sky's room's (`viewrender.cpp:4901`), whence no lamp is seen. Ours said "everything". Tests: `Sees_FromInsideAWall_IsWhatTheLastPlaceSaw`, `Stand_WithTheMainEyeInAWall_IsWhereTheLastOtherViewStood`.
+
+*Wrong when filed*: the crane is no part of the 3D sky, it is a prop of the map; and the "black figure" is the launcher in hand, unlit there.
+
+## B1238 — what is left of the view from inside a wall and of the occluders (2026-12-29) — OPEN
+
+Found on B1210 and B1229, none of it traced:
+
+- **What the eye is in, for the black sky, is asked of the world alone.** `GetPointContents` (`viewrender.cpp:2110`) also asks the entities, so in TF2 an eye in a closed door or a solid prop may have it too. *Read*, not compared.
+- **TF2 hides one model more** in the open on `koth_overcast_final` (71 of 168, ours 70 of 167 without what has faded) and one more in the water's reflection (23 of 115, ours 22). In the open it has no box in TF2's `r_visocclusion` picture.
+- **The air inside the wall differs.** Ours has the map's snow and a pale patch of mist, as it has in the open; TF2's picture has neither, and a faint gray arc over its black sky, which is there with `r_drawstaticprops 0` and with `r_3dsky 0`. *A guess*: TF2's had just jumped and ran at `demo_timescale 0.02`, so its snow had barely begun. Next: the same picture after some seconds at full speed.
 
 ## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
 

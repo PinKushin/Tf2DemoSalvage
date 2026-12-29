@@ -72,6 +72,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public AreaState? AreaState { get => null; set => Note(nameof(AreaState), value is null ? "none" : "set"); }
 
+    public Occlusion Occlusion { get => default; set => Note(nameof(Occlusion), value.Settings.Enabled ? "on" : "off"); }
+
     public SceneFog? WorldFog { get => null; set => Note(nameof(WorldFog), value is null ? "none" : "set"); }
 
     public (float Red, float Green, float Blue)? ClearFogColor { get => null; set => Note(nameof(ClearFogColor), value is null ? "none" : "set"); }

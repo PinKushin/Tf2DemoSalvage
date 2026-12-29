@@ -332,7 +332,7 @@ public static class ChaseCamera
     /// A zero-length direction has no angles; this answers level rather than inventing one, which
     /// is the case a second target standing exactly on the first would otherwise produce.
     /// </remarks>
-    private static (float Pitch, float Yaw) Facing(float x, float y, float z)
+    internal static (float Pitch, float Yaw) Facing(float x, float y, float z)
     {
         float flat = MathF.Sqrt((x * x) + (y * y));
 

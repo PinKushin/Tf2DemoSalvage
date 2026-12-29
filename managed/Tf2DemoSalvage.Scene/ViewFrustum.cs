@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -122,6 +123,21 @@ public readonly record struct ViewFrustum
 
     /// <summary>Each area's own planes, null for one not reached; null where areas are not asked.</summary>
     private CullPlane[]?[]? Areas { get; init; }
+
+    /// <summary>What hides things from this view's eye; null for nothing.</summary>
+    private ViewOccluders? Occluders { get; init; }
+
+    /// <summary>This volume with the map's occluders as its eye has them (B1229, <see cref="MapOccluders"/>).</summary>
+    /// <param name="occluders">They.</param>
+    /// <returns>The volume.</returns>
+    internal ViewFrustum WithOccluders(ViewOccluders occluders) => this with { Occluders = occluders };
+
+    /// <summary>Whether the map's occluders hide all of a box this volume keeps: `engine->IsOccluded` (`clientleafsystem.cpp:1655`).</summary>
+    /// <param name="min">The box's lower corner, in world space.</param>
+    /// <param name="max">The box's upper corner, in world space.</param>
+    /// <returns>True when it need not be drawn.</returns>
+    public bool Hides((float X, float Y, float Z) min, (float X, float Y, float Z) max) =>
+        Occluders is { } occluders && occluders.Hides(new Vector3(min.X, min.Y, min.Z), new Vector3(max.X, max.Y, max.Z));
 
     private ViewFrustum(CullPlane[] planes) => _planes = planes;
 

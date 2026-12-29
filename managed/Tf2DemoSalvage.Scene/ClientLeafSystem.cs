@@ -57,12 +57,23 @@ public sealed class CollatedRenderables
     /// <summary>How many renderables met in a listed leaf the frustum then rejected (<c>CullBox</c>, <c>:1647</c>).</summary>
     public int FrustumRejected { get; internal set; }
 
+    /// <summary>How many more the map's occluders hid (<c>IsOccluded</c>, <c>:1655</c>, B1229).</summary>
+    public int Occluded => _hidden.Count;
+
+    /// <summary>Which ones those are: in a listed leaf and in the volume, but not drawn.</summary>
+    public IReadOnlyList<int> Hidden => _hidden;
+
+    private readonly List<int> _hidden = [];
+
+    internal void AddHidden(int handle) => _hidden.Add(handle);
+
     /// <summary>How many renderables with no placed box were collated without a frustum test.</summary>
     public int Unplaced { get; internal set; }
 
     internal void Clear()
     {
         FrustumRejected = 0;
+        _hidden.Clear();
         Unplaced = 0;
 
         foreach (List<(int, int)> bucket in _opaque)
@@ -121,6 +132,9 @@ public sealed class ClientLeafSystem
         /// <summary>`m_Area`: the one area all its leaves are in, or -1 (`clientleafsystem.cpp:256`, `:1196`, B1214).</summary>
         public int Area = -1;
 
+        /// <summary>`RENDER_FLAGS_STUDIO_MODEL` (`:618-621`).</summary>
+        public bool Studio;
+
         public (float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ) Box;
         public readonly List<int> Leaves = [];
         public bool Live;
@@ -168,8 +182,9 @@ public sealed class ClientLeafSystem
 
     /// <summary>Registers a renderable, dirty so it is linked at the next <see cref="PreRender"/>.</summary>
     /// <param name="box">Its world-space box.</param>
+    /// <param name="studio">Whether it is a studio model, the one kind the map's occluders hide (`:1652`, B1229).</param>
     /// <returns>Its handle.</returns>
-    public int AddRenderable((float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ) box)
+    public int AddRenderable((float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ) box, bool studio = false)
     {
         int handle;
 
@@ -186,6 +201,7 @@ public sealed class ClientLeafSystem
 
         Info info = _renderables[handle];
         info.Live = true;
+        info.Studio = studio;
         info.Box = box;
         info.Changed = true;
         _dirty.Add(handle);
@@ -333,6 +349,14 @@ public sealed class ClientLeafSystem
 
         if (group == LeafRenderGroup.None)
         {
+            return;
+        }
+
+        // TF2 leaves out what has faded out before this (`nAlpha == 0`, `:1630-1632`); here a fade is worked out after the collation, so some are asked
+        // about for nothing.
+        if (cull && _renderables[handle].Studio && frustum.Hides((minX, minY, minZ), (maxX, maxY, maxZ)))
+        {
+            into.AddHidden(handle);
             return;
         }
 

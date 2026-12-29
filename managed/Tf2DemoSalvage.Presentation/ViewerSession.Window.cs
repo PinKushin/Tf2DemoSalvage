@@ -379,16 +379,16 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
     public void WindowShown()
     {
         // The launch line's one-shots, in its order, before the demo it names opens (B829): TF2 runs `stuffcmds` at startup.
-        foreach (ViewerAction shot in _launchOneShots)
+        foreach (ViewerActionEventArgs shot in _launchOneShots)
         {
             // A dialog nobody sees would hang a capture or a measurement (B829 review 1, Sonnet); TF2 has no `opendemo`.
-            if (shot == ViewerAction.OpenDemo && IsHeadless)
+            if (shot.Action == ViewerAction.OpenDemo && IsHeadless)
             {
                 _log.LogWarning("{Message}", "+opendemo is not run on a capture or measurement run: its dialog would wait");
                 continue;
             }
 
-            OnConsoleAction(_console, new ViewerActionEventArgs(shot));
+            OnConsoleAction(_console, shot);
         }
 
         _launchOneShots.Clear();
@@ -552,13 +552,13 @@ public sealed partial class ViewerSession : IFrameSteps, ILoadView, ICameraView,
     }
 
     /// <summary>The launch line's one-shots, held until the window is up (B829).</summary>
-    private readonly List<ViewerAction> _launchOneShots = [];
+    private readonly List<ViewerActionEventArgs> _launchOneShots = [];
 
     /// <summary>The launch line's `startmovie`s and `endmovie`s, held as its one-shots are: neither window nor size exists yet.</summary>
     private readonly List<IReadOnlyList<string>> _launchMovieCommands = [];
 
     /// <summary>Holds a one-shot the launch line fired while the window was being built (B829).</summary>
-    private void KeepALaunchOneShot(object? sender, ViewerActionEventArgs e) => _launchOneShots.Add(e.Action);
+    private void KeepALaunchOneShot(object? sender, ViewerActionEventArgs e) => _launchOneShots.Add(e);
 
     /// <summary>The export or compile in flight, held rather than <c>async void</c> (see <see cref="Loading"/>).</summary>
     public Task<string> FileWork { get; private set; } = Task.FromResult(string.Empty);
