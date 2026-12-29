@@ -75,7 +75,7 @@ public sealed class HudCarry(Func<ItemSchema?>? items = null) : IHostHud
 
     /// <summary>
     /// What Mann vs. Machine's status holds of what it heard (B1235): a wave's summary stands for 16 seconds, longer than the HUD's reach, and the server's
-    /// last message as long as the server lasts. *Interpolated*: stepped each tick, where the panel steps ten times a second and not in the freeze cam.
+    /// last message as long as the server lasts. *Interpolated*: stepped each tick, where the panel steps ten times a second and neither steps nor hears of spies in the freeze cam.
     /// </summary>
     public TfMannVsMachineHeard MannVsMachine { get; private set; }
 

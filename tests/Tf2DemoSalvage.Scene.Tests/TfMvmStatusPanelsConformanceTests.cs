@@ -199,6 +199,9 @@ public sealed class TfMvmStatusPanelsConformanceTests
 
         status.HandleGameEvent(spies, state with { ObserverMode = observerMode });
         (_said.Count == 1, status.FindChildByName("WarningSwoop")!.Visible).ShouldBe((warned, warned));
+
+        status.SeekReset(default);
+        status.FindChildByName("WarningSwoop")!.Visible.ShouldBeFalse("nothing sweeps on into another moment");
     }
 
     /// <summary>After the mission: the splash for a second, then what the server does (:1892-1937).</summary>
@@ -222,6 +225,11 @@ public sealed class TfMvmStatusPanelsConformanceTests
         viewport.SetState(over with { CurTime = 118.5f });
         status.OnTick();
         message.DialogVariable("servermessage").ShouldBe("Reset at 1");
+
+        status.HandleUserMessage(new SceneUserMessage(1, 60, new byte[] { 1, 20 }) { Name = SceneUserMessage.MvmVictory }, over);
+        viewport.SetState(over with { CurTime = 105.5f });
+        status.OnTick();
+        message.DialogVariable("servermessage").ShouldBe("Kick in 14");
     }
 
     /// <summary>The summary's panel is what is heard of the wave (:1212-1575).</summary>
@@ -337,6 +345,7 @@ public sealed class TfMvmStatusPanelsConformanceTests
             {
                 "TF_PVE_Server_Message_Reset" => "Reset in %s1",
                 "TF_PVE_Server_Message_ResetNoS" => "Reset at %s1",
+                "TF_PVE_Server_Message_Kick" => "Kick in %s1",
                 "TF_PVE_WaveComplete" => "Over!",
                 _ => null,
             },

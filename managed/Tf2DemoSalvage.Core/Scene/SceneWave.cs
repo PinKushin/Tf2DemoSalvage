@@ -182,7 +182,7 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
             // `C_TFPlayer::GetBossProgressImageName` and `GetBossStatusProgress` (c_tf_player.cpp:10754-10772).
             if (player.Integer("DT_TFPlayer.m_bUseBossHealthBar") is > 0 && isDormant?.Invoke(player.EntityIndex) is not true)
             {
-                float most = resource is null ? 1 : resource.Integer(MaxHealth[player.EntityIndex]) ?? 1;
+                float most = resource is null ? 1 : resource.Integer(ClientReads.ResourceKey.MaxHealth[player.EntityIndex]) ?? 1;
                 (bosses ??= []).Add(new SceneBoss(
                     player.EntityIndex, player.Text("DT_TFPlayerClassShared.m_iszClassIcon") ?? string.Empty, (player.Integer("DT_BasePlayer.m_iHealth") ?? 0) / most));
             }
@@ -206,9 +206,6 @@ public sealed record SceneWave(IReadOnlyList<SceneWaveClass> Classes, int Count,
 
         return bosses;
     }
-
-    /// <summary>`C_TFPlayerResource::GetMaxHealth`'s array.</summary>
-    private static readonly ElementKeys MaxHealth = new("m_iMaxHealth", 102);
 
     private static int PlaceIn(IReadOnlyList<SceneBoss> bosses, int entity)
     {

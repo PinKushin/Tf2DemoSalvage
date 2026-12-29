@@ -32,11 +32,13 @@ public sealed class TfMannVsMachineHeardConformanceTests
         (summary.Rated, summary.Rating, summary.Visible).ShouldBe((rated, rating, visible));
     }
 
-    /// <summary>`RatingScoreUpdate` (:1427-1456).</summary>
+    /// <summary>`RatingScoreUpdate` (:1427-1456), a `float` held against `double`s: 0.9 and 0.7 are less as floats.</summary>
     [TestCase(100, 100, "A+")]
-    [TestCase(90, 100, "A")]
+    [TestCase(91, 100, "A")]
+    [TestCase(90, 100, "B")]
     [TestCase(80, 100, "B")]
-    [TestCase(70, 100, "C")]
+    [TestCase(71, 100, "C")]
+    [TestCase(70, 100, "D")]
     [TestCase(60, 100, "D")]
     [TestCase(59, 100, "F")]
     [TestCase(0, 0, "F")]
@@ -120,7 +122,7 @@ public sealed class TfMannVsMachineHeardConformanceTests
         heard.ServerEnds.ShouldBe(170f);
     }
 
-    /// <summary>Another announcement, and a body cut short, are no summary.</summary>
+    /// <summary>Another announcement is no summary.</summary>
     [Test]
     public void Hear_AnotherAnnouncement_IsNoSummary()
     {

@@ -78,6 +78,8 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
         base.ApplySchemeSettings(context);
         LoadControlSettings("resource/UI/HudMannVsMachineStatus.res", context);
         _spectating = false;
+
+        // **Ours**: the engine hides the summary for good (:1672) as the scheme loads again; the next tick here shows it on.
         _summary.Visible = false;
 
         // At once (:1669), for it stands in a panel that is hidden, whose children no layout reaches.
@@ -113,6 +115,7 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     {
         _heard = heard;
         _nextWave = null;
+        _warning.Visible = false;
         WaveStatus.SeekReset();
     }
 

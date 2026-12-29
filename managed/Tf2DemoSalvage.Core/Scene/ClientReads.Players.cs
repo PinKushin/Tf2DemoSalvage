@@ -490,7 +490,7 @@ internal static partial class ClientReads
     private static readonly ElementKeys DominatingMeKeys = new("m_bPlayerDominatingMe", DominatingMeSlots);
 
     /// <summary>The player resource's per-slot arrays, keyed by entity index (B613, <see cref="ElementKeys"/>).</summary>
-    private static class ResourceKey
+    internal static class ResourceKey
     {
         // `MAX_PLAYERS` (101) slots plus element zero, which the arrays carry and no player uses.
         private const int Slots = 102;

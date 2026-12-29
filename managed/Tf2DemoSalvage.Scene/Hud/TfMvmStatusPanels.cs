@@ -117,8 +117,8 @@ public sealed class TfMvmBossProgressBar : VguiEditablePanel, IVguiTickSignal
         _barOriginal = (_bar.X, _bar.Y, _bar.Wide, _bar.Tall);
         _frameOriginal = (_frame.X, _frame.Y, _frame.Wide, _frame.Tall);
 
-        // Whole again by the `.res`, so the next tick cuts it. **Ours**: the engine leaves it whole until the health changes, which playing to a tank, whole
-        // as it comes, never shows; a seek to one half gone would (D270).
+        // Whole again by the `.res`, so the next tick cuts it. **Ours**: the engine leaves it whole until the health next changes, after a reload of the scheme
+        // too. Playing to a tank, whole as it comes, never shows that; a seek to one half gone would (D270).
         _cutFor = 1f;
         _tick.AddOnce();
     }

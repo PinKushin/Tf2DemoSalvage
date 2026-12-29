@@ -10,7 +10,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </remarks>
 internal static class PropertyKeys
 {
-    /// <summary>`CMannVsMachineStats` holds this table three times, for all waves, the last and this one (tf_mann_vs_machine_stats.cpp:75-77, B1235).</summary>
+    /// <summary>`CMannVsMachineStats` holds this table three times, for all waves, the last and this one (tf_mann_vs_machine_stats.cpp:74-76, B1235).</summary>
     internal const string WaveStatsTable = "DT_CMannVsMachineWaveStats";
 
     /// <summary>The key a decoded property is stored under.</summary>

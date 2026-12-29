@@ -321,6 +321,7 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
 
     private int _validFlags = -1;
     private bool _playingHybrid;
+    private bool _mannVsMachine;
     private (int? Blue, int? Red, int CapsPerRound) _scores = (null, null, -1);
     private string? _specImageName;
     private bool _carryingFlag;
@@ -531,9 +532,11 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
             spec.Visible = targetFlag is not null;
         }
 
-        if (state.Rules.Present && _playingHybrid != state.Rules.PlayingHybridCtfCp)
+        // Mann vs. Machine too, *ours*: the engine reads it at a scheme pass alone, and its HUD does not go from one demo to the next.
+        if (state.Rules.Present && (_playingHybrid != state.Rules.PlayingHybridCtfCp || _mannVsMachine != state.Rules.MannVsMachine))
         {
             _playingHybrid = state.Rules.PlayingHybridCtfCp;
+            _mannVsMachine = state.Rules.MannVsMachine;
             InvalidateLayout(reloadScheme: true);
         }
     }

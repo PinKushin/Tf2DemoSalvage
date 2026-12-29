@@ -56,5 +56,15 @@ public sealed class VguiHudUserMessageTests
 
         hud.MannVsMachineStatus.Heard.ServerEnds.ShouldBe(31f);
         said.ShouldBe([TfMannVsMachineHeard.SpyAlert]);
+
+        // A seek takes what the host heard to there, none here, and the credits he has there without a sound (D270).
+        for (int frame = 0; frame < 3; frame++)
+        {
+            host.BeginFrame(640, 480);
+            hud.Frame(state with { PlayerClass = 3, Currency = 400, RealTime = 1f + (frame * 0.1f) }, reset: frame == 0);
+        }
+
+        (hud.MannVsMachineStatus.Heard, hud.CurrencyStatus.DialogVariable("currency")).ShouldBe((default, "$400"));
+        said.Count.ShouldBe(1);
     }
 }
