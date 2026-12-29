@@ -48444,7 +48444,7 @@ Such a road is many `info_overlay`s laid end to end, each pulled out of its rect
 **Fixed:** `OverlayFragments` is the engine's cutting, `QuadBarycentric` the published lookup. Tests: `OnFace_TwoMarksLaidEndToEnd_MeetAtTheEdgesOfTheirPictures` on two pieces of Harvest's road, `OnFace_ACornerInsideASlantedMark_ReadsThePictureThere`, `OnTerrain_ACornerInsideASlantedMark_HasThePictureOfItsCuts`, `OnTerrain_EveryMarkOfARealMap_LiesOnTheGroundAsDrawn`.
 **Signs drawn that TF2 does not show.** 72 of the 49,245 marks, on 18 maps, go round against their normal. The engine turns no piece, so the cull drops them; ours turned each as its face goes and drew them mirrored. *Seen* on `pd_watergate`: a red arrow (-2240 -60 368, 0 90), a "no trespassing" sign in mirror writing (-2230 -354 330, 0 180) and
 a drain (-1984 -304 420, 60 0) in ours, and none of them in TF2. A piece now keeps the quad's own turn. Test: `Fragments_OfAMarkWoundAgainstItsNormal_KeepItsTurn`.
-*Not seen*: the two pictures again with the fixed build. *Not measured*: what the added corners cost a frame or a load.
+*Seen* again with the fixed build: the arrow, the sign and the drain are gone, and the three pictures show what TF2's do. *Not measured*: what the added corners cost a frame or a load.
 
 ## B1253 — a map's color correction is not applied (2026-12-29) — OPEN
 
@@ -48455,12 +48455,26 @@ a drain (-1984 -304 420, 60 0) in ours, and none of them in TF2. A piece now kee
 keeps the larger of two weights and scales weights that add up to 0.999 or more to one.
 *Not known*: what `mat_colorcorrection` is on a TF2 nobody has set up: its built-in default is 0 and `dxsupport.cfg` sets it by graphics level.
 
-## B1254 — the grates of spawn doors are missing (2026-12-29) — OPEN
+## B1254 — the grates of spawn doors are missing (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1254-undrawn-parent`)
 
 *Seen* beside TF2: on `cp_dustbowl` (camera -1528 376 226, 11 254) the doorway at the end of the yard is empty where TF2 has a wire grate in an orange frame, and on `pl_badwater` (217 -2564 521, 18 85) the one at the left edge.
 They are `props_gameplay/door_grate002_top.mdl` and `_bottom.mdl`, `prop_dynamic`s parented to a `func_door` of `rendermode` 10, which is never drawn.
 *Measured* with `moment-dump` on the demo's tick: the two props are there, their parent is named (entity 500), and they stand at their offset from it, (0.125, -0.281, 5), so at the map's origin.
-*Seen*: 0.1.0-beta.76 misses them too, at the same spot and tick. *Not known*: whether the viewer places them there too or that is the probe's view alone, and why.
+*Seen*: 0.1.0-beta.76 misses them too, at the same spot and tick.
+
+**Cause:** a scene's props are what the client hands a view, and an entity of `kRenderNone` never is one (`UpdateVisibility`, `c_baseentity.cpp:1422-1431`). So the door was in no list, its child found no parent, and it was left out, or culled at its bare offset.
+`CalcAbsolutePosition` composes a child onto its parent and never asks whether that is drawn (`:4393-4401`). B240 had met the same trap one layer lower, when the props still came from the timeline.
+*Measured* over 246 maps on this machine: 2,095 entities with a model hang from a named one of `rendermode` 10, on 167 maps: 1,889 `prop_dynamic`s, 1,704 of all on a `func_door`, 240 on a `func_tracktrain`, 77 on a `func_door_rotating`; 55 on `pl_patagonia`, 30 on `pl_badwater`, 19 on `cp_dustbowl`. None by an attachment in the map itself.
+
+**Fixed:** `PlaceFrame` asks the host for each parent no list holds, and for what that hangs from; a dormant one has let its children go (`UnlinkFromHierarchy`, `:2113-2119`). One with a skeleton joins the hidden pass, so a child on its attachment is placed too. Every place that asked for a parent among the drawn props alone was gone through:
+- the box a hanging prop is culled by was its bare offset's, or its parent's grown by its own reach. That is for a merged one only (`IsFollowingEntity`, `clientleafsystem.cpp:348-369`); it is its own now, where it hangs;
+- its shadow was cast from its bare offset, or not at all under a parent that is not drawn. Such a parent has no shadow and is passed through (`clientshadowmgr.cpp:2845-2865`);
+- its hitboxes, for an effect born on it, were said to be posed at its offset;
+- beams and sprite trails walked the drawn props. They ask the models now (`IPosedEntities.PlaceOf`), so a parent's attachment counts there as well, and a trail on an entity that is held and not drawn follows it (`SpriteTrail.cpp:537-553`);
+- traces (`BulletSolids`), ropes, sprites and beam ends had it right.
+
+*Seen* beside TF2 at both spots: the grates stand in their doorways. The wire in them is thinner than TF2's at that distance, which is B1256. *Not compared*: a shadow of such a prop, and a trail or beam that hangs from an undrawn one.
+Tests: `Pose_AParentNoViewIsHanded_CarriesItsChildUnlessDormant`, `Pose_AChildOnAnUndrawnParentsAttachment_IsAttachmentTimesLocal`, `Instances_AChildOfADrawnParent_IsBoundedByItsParentOnlyWhenMerged`, `Gather_AGrateOnAnUndrawnDoor_CastsFromItsPlaceIntoTheNearestDrawnParent`, `PosedHitboxes_OnAPropHungFromAnother_ArePosedWhereItHangs`, `TrailOrigin_AnEntityNotDrawn_IsItsHeldPlaceUnlessTheClientDoesNotHoldIt`.
 
 ## B1255 — a tree of Dustbowl's sky room is lit in stripes (2026-12-29) — OPEN
 
@@ -48468,7 +48482,7 @@ They are `props_gameplay/door_grate002_top.mdl` and `_bottom.mdl`, `prop_dynamic
 
 ## B1256 — the wire of a far wooden fence is not drawn (2026-12-29) — OPEN
 
-*Seen* beside TF2 on `pl_upward` (camera -64 -2784 512, 6 43, right of the middle): the frames are there and the wire in them is gone, where TF2 (Direct3D 9) has it as dots. The same fence near by is equal. It is no level of detail: both draw the first. *Not known*: the model, and what its texture's alpha comes to at that distance on either side.
+*Seen* beside TF2 on `pl_upward` (camera -64 -2784 512, 6 43, right of the middle): the frames are there and the wire in them is gone, where TF2 (Direct3D 9) has it as dots. The wire of the grates of B1254 is the same: at the end of `cp_dustbowl`'s yard TF2 has it dense and ours is a few lines. The same fence near by is equal. It is no level of detail: both draw the first. *Not known*: the model, and what its texture's alpha comes to at that distance on either side.
 
 ## B1257 — a tower TF2 hides behind closed areaportals is drawn (2026-12-29) — OPEN
 

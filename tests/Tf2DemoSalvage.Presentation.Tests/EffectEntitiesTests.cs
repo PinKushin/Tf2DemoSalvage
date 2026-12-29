@@ -588,21 +588,31 @@ public sealed class EffectEntitiesTests
         effects.TrailOrigin(Trail(Handle(Rocket), 1)).ShouldBe(new Vector3(1f, 2f, 3f));
     }
 
+    /// <remarks>
+    /// <c>if ( ent )</c> asks whether the client holds it, never whether it is drawn (`SpriteTrail.cpp:542-550`; B1254): the
+    /// rocket no view is handed is where the client has it, (300, 0, 64) at the demo's end.
+    /// </remarks>
     [Test]
-    public void TrailOrigin_ATrailWhoseEntityIsNotInTheMoment_HasNoHead()
+    public void TrailOrigin_AnEntityNotDrawn_IsItsHeldPlaceUnlessTheClientDoesNotHoldIt()
     {
         (EffectEntities effects, _) = Built(Spotlight());
 
-        effects.TrailOrigin(Trail(Handle(Rocket))).ShouldBeNull("the head stops where the entity was last");
+        effects.TrailOrigin(Trail(Handle(Rocket))).ShouldBe(new Vector3(300f, 0f, 64f));
+        effects.TrailOrigin(Trail(Handle(Rocket, serialOff: 1))).ShouldBeNull("CBaseHandle::Get fails on the serial");
     }
 
+    /// <remarks>A move parent carries it drawn or not (`CalcAbsolutePosition`, `c_baseentity.cpp:4393-4401`; B1254).</remarks>
     [Test]
-    public void TrailOrigin_ATrailAttachedToNothing_IsItsOwnPlaceUnlessItsParentIsGone()
+    public void TrailOrigin_ATrailAttachedToNothing_IsItsOwnPlaceThroughAParentTheFrameHolds()
     {
-        (EffectEntities effects, _) = Built(RocketProp);
+        (EffectEntities effects, FakePosedEntities models) = Built(RocketProp);
 
         effects.TrailOrigin(Trail(NoHandle)).ShouldBe(new Vector3(5f, 6f, 7f));
-        effects.TrailOrigin(Trail(NoHandle, parent: 77)).ShouldBeNull("its move parent was not drawn");
+        effects.TrailOrigin(Trail(NoHandle, parent: 77)).ShouldBeNull("the frame holds no such parent");
+
+        models.Parents[77] = new SceneProp(77, "*3", SceneModelKind.Brush, new ScenePose { X = 100f, RenderMode = RenderModes.None });
+
+        effects.TrailOrigin(Trail(NoHandle, parent: 77)).ShouldBe(new Vector3(105f, 6f, 7f), "a parent that is not drawn");
     }
 
     private static SceneProp Glowing(int attachedTo, int attachment = 0) => new(

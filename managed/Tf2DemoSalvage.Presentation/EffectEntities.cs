@@ -89,8 +89,7 @@ public sealed class EffectEntities
         _renderLog = render;
 
         // **Each callback made once** (B599): a method group or a lambda over `this` is a new delegate every time it is
-        // passed, and these were passed every frame — the parent lookup once per prop placed.
-        _drawnParent = entity => _drawnByEntity.TryGetValue(entity, out SceneProp? parent) ? parent : null;
+        // passed, and these were passed every frame.
         _absolutePose = AbsolutePose;
         _beamEnd = BeamEnd;
         _trailOrigin = TrailOrigin;
@@ -134,7 +133,6 @@ public sealed class EffectEntities
 
     private readonly Func<bool> _christmas;
 
-    private readonly Func<int, SceneProp?> _drawnParent;
     private readonly Func<SceneProp, ScenePose> _absolutePose;
     private readonly BeamEntityPosition _beamEnd;
     private readonly Func<SceneProp, Vector3?> _trailOrigin;
@@ -866,10 +864,10 @@ public sealed class EffectEntities
     /// (`c_baseanimating.cpp:2129-2134`) — and the trail's own place when it is attached to nothing.
     /// </summary>
     /// <returns>
-    /// The head, or null when the entity the trail hangs from is not in this moment. Measured on z1800: 34 of its 41
-    /// trails outlive their projectile's track while still naming it (`trails` probe), and the client still holds that
-    /// entity — dormant, or unlinked from its children at its last place — so the head stops there. Placed through the
-    /// missing parent instead, the trail's local zero is the world origin.
+    /// The head, or null when the client no longer holds the entity the trail hangs from, or that is no move parent of the
+    /// moment. Measured on z1800: 34 of its 41 trails outlive their projectile's track while still naming it (`trails` probe).
+    /// Placed through the missing parent instead, the trail's local zero is the world origin. **Whether it is drawn is not
+    /// asked** (B1254): one the client holds answers its own place, which for a dormant one is its last.
     /// </returns>
     internal Vector3? TrailOrigin(SceneProp prop)
     {
@@ -878,29 +876,24 @@ public sealed class EffectEntities
         if (prop.Pose.SpriteTrail is { AttachedTo: not InvalidHandle } trail)
         {
             // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (Dereference(trail.AttachedTo) is not { } attached)
+            SceneProp? attached = Dereference(trail.AttachedTo, out ClientEntity? named);
+
+            if (named is null)
             {
                 return null;
             }
 
-            if (_models.AttachmentPosition(attached.EntityIndex, trail.Attachment) is { } at)
+            if (_models.AttachmentPosition(named.Index, trail.Attachment) is { } at)
             {
                 return new Vector3(at.X, at.Y, at.Z);
             }
 
-            ScenePose entity = AbsolutePose(attached);
+            ScenePose entity = attached is null ? Held(named) : AbsolutePose(attached);
 
             return new Vector3(entity.X, entity.Y, entity.Z);
         }
 
-        if (prop.AttachedTo is { } parent && !_drawnByEntity.ContainsKey(parent))
-        {
-            return null;
-        }
-
-        ScenePose own = AbsolutePose(prop);
-
-        return new Vector3(own.X, own.Y, own.Z);
+        return _models.PlaceOf(prop) is { } own ? new Vector3(own.X, own.Y, own.Z) : null;
     }
 
     /// <summary>
@@ -944,9 +937,6 @@ public sealed class EffectEntities
     /// The drawn prop an <c>EHANDLE</c> names this tick, or null — <c>CBaseHandle::Get</c>, whose serial must match the
     /// slot's occupant now (B231).
     /// </summary>
-    private SceneProp? Dereference(int handle) => Dereference(handle, out _);
-
-    /// <inheritdoc cref="Dereference(int)"/>
     private SceneProp? Dereference(int handle, out ClientEntity? named)
     {
         named = _frame.Host?.Named(handle);
@@ -962,8 +952,8 @@ public sealed class EffectEntities
         return new ScenePose { X = x, Y = y, Z = z, Pitch = pitch, Yaw = yaw, Roll = roll };
     }
 
-    /// <summary>A drawn prop's place in the world, through its move parents — <c>GetAbsOrigin()</c>.</summary>
-    private ScenePose AbsolutePose(SceneProp prop) => ParentChain.Absolute(prop, _drawnParent);
+    /// <summary>A drawn prop's place in the world, through its move parents, drawn or not — <c>GetAbsOrigin()</c>.</summary>
+    private ScenePose AbsolutePose(SceneProp prop) => _models.PlaceOf(prop) ?? prop.Pose;
 
     /// <summary><c>ComputeBeamEntPosition</c> for one beam end, the handle dereferenced as the client does (B231).</summary>
     /// <remarks>
@@ -1011,7 +1001,7 @@ public sealed class EffectEntities
     /// <summary>Where the camera was for the last effect-entity build — <c>MainViewOrigin()</c> for a hitbox end.</summary>
     private Vector3 _effectViewOrigin;
 
-    /// <summary>This frame's drawn props by entity index, for a parent chain or a beam end.</summary>
+    /// <summary>This frame's drawn props by entity index, for what a handle names.</summary>
     private readonly Dictionary<int, SceneProp> _drawnByEntity = [];
 
     /// <summary>Every <c>CBeam</c> in the moment, as strips.</summary>

@@ -1979,6 +1979,8 @@ public sealed class BurstEffects
 
         public Vector3? HitboxPointNearest(int entity, int number, Vector3 viewer) => null;
 
+        public ScenePose? PlaceOf(SceneProp prop) => prop.AttachedTo is null ? prop.Pose : null;
+
         public (Vector3 Min, Vector3 Max) RenderBoundsWorldspace(SceneProp prop) => default;
     }
 

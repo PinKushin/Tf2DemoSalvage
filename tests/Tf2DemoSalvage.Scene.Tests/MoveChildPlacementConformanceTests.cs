@@ -195,6 +195,97 @@ public sealed class MoveChildPlacementConformanceTests
         scene.Instances.Single(model => model.ModelPath == ChildModel).Matrix[12].ShouldBe(201f, 1e-3f);
     }
 
+    /// <summary>
+    /// **A parent no view is ever handed** (B1254): a setup gate's grate hangs from a `func_door` of `kRenderNone`, which
+    /// `UpdateVisibility` keeps out of the leaf system (`c_baseentity.cpp:1422-1431`), so the props do not hold it and the
+    /// moment asks the host. Here the door hangs from another such entity: 100 + 99 + 2. A dormant one has let its children go
+    /// (`:2113-2119`), so it carries nothing.
+    /// </summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void Pose_AParentNoViewIsHanded_CarriesItsChildUnlessDormant(bool dormant, bool carried)
+    {
+        SceneProp train = new(1, ParentModel, SceneModelKind.Brush, new ScenePose { X = 100f, RenderMode = RenderModes.None });
+        SceneProp door = new(3, ParentModel, SceneModelKind.Brush, new ScenePose { X = 99f, RenderMode = RenderModes.None }, AttachedTo: 1);
+        SceneProp child = new(2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: 3);
+
+        EntityModelSet models = new();
+        models.Add([child], _ => Baked() with { HeaderBounds = new StudioBox(-1f, -2f, -3f, 4f, 5f, 6f) });
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        MomentInfo info = Info() with
+        {
+            HiddenPropAt = entity => entity switch { 1 => train, 3 => door, _ => null },
+            EntityDormant = entity => dormant && entity == 3,
+        };
+
+        scene.Build([], [child], info);
+        scene.Pose(info);
+
+        scene.Drawn.Select(prop => prop.EntityIndex).ShouldBe([2], "the control: neither is drawn");
+        List<ModelInstance> drawn = [.. scene.Instances.Where(model => model.ModelPath == ChildModel)];
+
+        if (!carried)
+        {
+            drawn.ShouldBeEmpty();
+            models.PlaceOf(child).ShouldBeNull();
+            return;
+        }
+
+        ModelInstance grate = drawn.Single();
+        grate.Matrix[12].ShouldBe(201f, 1e-3f);
+        (grate.WorldBounds.MinX, grate.WorldBounds.MaxX).ShouldBe((200f, 205f), "and it is culled there");
+        models.PlaceOf(child).ShouldNotBeNull().X.ShouldBe(201f, 1e-3f);
+    }
+
+    /// <summary>
+    /// **And through an attachment of it** (`:4330-4339`): the undrawn parent's skeleton is posed when it is asked for. The place
+    /// is <see cref="Instances_ChildOnAParentAttachment_IsAttachmentTimesLocal"/>'s, (100, 203, 300).
+    /// </summary>
+    [Test]
+    public void Pose_AChildOnAnUndrawnParentsAttachment_IsAttachmentTimesLocal()
+    {
+        SceneProp parent = new(
+            1, ParentModel, SceneModelKind.Studio, new ScenePose { X = 100f, Y = 200f, Z = 300f, Yaw = 90f, RenderMode = RenderModes.None });
+        SceneProp child = new(2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: 1, AttachmentPoint: 1);
+
+        EntityModelSet models = new();
+        models.Add([parent, child], path => path == ParentModel ? WithMuzzle() : Baked());
+        MomentScene scene = new(models, new ViewmodelScene(), new RecordingLogger());
+        MomentInfo info = Info() with { HiddenPropAt = entity => entity == 1 ? parent : null };
+
+        scene.Build([], [child], info);
+        scene.Pose(info);
+
+        ModelInstance placed = scene.Instances.Single(model => model.ModelPath == ChildModel);
+        placed.Matrix[13].ShouldBe(203f, 1e-3f);
+        scene.Instances.ShouldNotContain(model => model.ModelPath == ParentModel);
+        models.AttachmentPosition(1, 1).ShouldNotBeNull("an effect asks it too").Y.ShouldBe(201f, 1e-3f);
+    }
+
+    /// <summary>
+    /// **A child that does not merge is culled by its own box**: `DefaultRenderBoundsWorldspace` takes the parent's, bloated, for
+    /// `IsFollowingEntity()` alone (`clientleafsystem.cpp:348-369`), which asks `EF_BONEMERGE` (`c_baseentity.cpp:3176`).
+    /// </summary>
+    [TestCase(false, 200f, 205f)]
+    [TestCase(true, 199f - 1f - 8.7749643f, 199f + 4f + 8.7749643f)]
+    public void Instances_AChildOfADrawnParent_IsBoundedByItsParentOnlyWhenMerged(bool merged, float min, float max)
+    {
+        SceneProp parent = new(1, ParentModel, SceneModelKind.Studio, new ScenePose { X = 199f });
+        SceneProp child = new(2, ChildModel, SceneModelKind.Studio, new ScenePose { X = 2f }, AttachedTo: 1, BoneMerged: merged);
+
+        EntityModelSet models = new();
+        models.Add([parent, child], _ => Baked() with { HeaderBounds = new StudioBox(-1f, -2f, -3f, 4f, 5f, 6f) });
+        models.PlaceFrame([parent, child]);
+        models.Instances([parent, child], [], seconds: 1d);
+
+        (System.Numerics.Vector3 low, System.Numerics.Vector3 high) = models.RenderBoundsWorldspace(child);
+        low.X.ShouldBe(min, 1e-3f);
+        high.X.ShouldBe(max, 1e-3f);
+    }
+
+    private static MomentInfo Info() => new(
+        Tick: 1d, CurrentTick: 1, FirstPerson: false, Followed: null, EyeCamera: null, IntervalPerTick: 0.015f, ViewmodelFieldOfView: 54f);
+
     /// <summary>A parent posed only in the UNDRAWN pass still carries a child the world pass draws.</summary>
     [Test]
     public void Instances_ParentOnlyInTheUndrawnPass_CarriesAVisibleChild()

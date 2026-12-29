@@ -35,8 +35,21 @@ public sealed class ShadowEntitiesConformanceTests
         IReadOnlyList<SceneProp> drawn, Func<SceneProp, bool> animates, Func<SceneProp, ShadowPhysics?> physics, params int[] players)
     {
         List<ShadowEntity> into = [];
-        new ShadowEntities().Gather(drawn, players.Contains, _ => Bounds, animates, prop => (byte)prop.EntityIndex, physics, Wire, default, into);
+        new ShadowEntities().Gather(
+            drawn, players.Contains, _ => Bounds, animates, prop => (byte)prop.EntityIndex, physics, Wire, Place(drawn), Held(drawn), default, into);
         return into;
+    }
+
+    /// <summary>The frame's props by entity.</summary>
+    private static Func<int, SceneProp?> Held(IReadOnlyList<SceneProp> held) =>
+        index => held.FirstOrDefault(prop => prop.EntityIndex == index);
+
+    /// <summary>Where a prop stands among the props held: null when a parent of it is not one.</summary>
+    private static Func<SceneProp, ScenePose?> Place(IReadOnlyList<SceneProp> held)
+    {
+        EntityModelSet models = new();
+        models.PlaceFrame(held);
+        return models.PlaceOf;
     }
 
     /// <remarks>
@@ -58,7 +71,8 @@ public sealed class ShadowEntitiesConformanceTests
         List<ShadowEntity> Run(ShadowGatherContext context)
         {
             List<ShadowEntity> into = [];
-            new ShadowEntities().Gather([standing, ducked, Prop(40)], index => index < 3, _ => Bounds, _ => false, _ => 0, _ => null, Wire, context, into);
+            new ShadowEntities().Gather(
+                [standing, ducked, Prop(40)], index => index < 3, _ => Bounds, _ => false, _ => 0, _ => null, Wire, Place([]), Held([]), context, into);
             return into;
         }
 
@@ -115,7 +129,8 @@ public sealed class ShadowEntitiesConformanceTests
         ShadowCast CastAt(SceneProp bot, Vector3? player, double seconds)
         {
             List<ShadowEntity> into = [];
-            gather.Gather([bot, tank], _ => false, _ => Bounds, _ => false, _ => 0, _ => null, Wire, new ShadowGatherContext(player, seconds), into);
+            gather.Gather(
+                [bot, tank], _ => false, _ => Bounds, _ => false, _ => 0, _ => null, Wire, Place([]), Held([]), new ShadowGatherContext(player, seconds), into);
             into[1].Cast.ShouldBe(ShadowCast.Dynamic, "the tank");
             return into[0].Cast;
         }
@@ -140,12 +155,14 @@ public sealed class ShadowEntitiesConformanceTests
         Vector3 local = new(1f + 401f, 2f, 3f);
         List<ShadowEntity> into = [];
 
-        gather.Gather([horseman], _ => false, _ => Bounds, _ => false, _ => 0, _ => null, Wire, new ShadowGatherContext(local, 0d), into);
+        gather.Gather(
+            [horseman], _ => false, _ => Bounds, _ => false, _ => 0, _ => null, Wire, Place([]), Held([]), new ShadowGatherContext(local, 0d), into);
         into[0].Cast.ShouldBe(ShadowCast.Simple, "the control: decided simple at 401 units");
 
         into.Clear();
         SceneProp next = horseman with { Pose = horseman.Pose with { X = 3f }, SerialNumber = secondSerial };
-        gather.Gather([next], _ => false, _ => Bounds, _ => false, _ => 0, _ => null, Wire, new ShadowGatherContext(local, 0.1d), into);
+        gather.Gather(
+            [next], _ => false, _ => Bounds, _ => false, _ => 0, _ => null, Wire, Place([]), Held([]), new ShadowGatherContext(local, 0.1d), into);
 
         into[0].Cast.ShouldBe(expected);
     }
@@ -296,9 +313,35 @@ public sealed class ShadowEntitiesConformanceTests
             .ShouldBe([ShadowCast.None, ShadowCast.None, ShadowCast.RenderToTexture]);
     }
 
-    /// <remarks>A hat keeps its wearer as its shadow parent; one whose wearer is not drawn has no origin, so it is left out.</remarks>
+    /// <remarks>
+    /// **An undrawn parent is passed through** (B1254): <c>RemoveFromLeafSystem</c> destroyed its shadow
+    /// (`c_baseentity.cpp:3997-4006`), so <c>GetActualShadowCastType</c> of its handle is <c>SHADOWS_NONE</c> and
+    /// <c>ShouldUseParentShadow</c> goes on to its own parent (`clientshadowmgr.cpp:2845-2865`). The grate on a door that hangs from
+    /// nothing casts for itself; the one on a door that hangs from a drawn train goes into the train's. Each stands at its parents'
+    /// place: every prop here is (1, 2, 3) turned 90 from what it hangs from, so (1, 2, 3) + (−2, 1, 3) once and
+    /// (−1, 3, 6) + (−1, −2, 3) twice.
+    /// </remarks>
     [Test]
-    public void Gather_AHatOnADrawnAndOnAnUndrawnWearer_KeepsTheFirstAndDropsTheSecond()
+    public void Gather_AGrateOnAnUndrawnDoor_CastsFromItsPlaceIntoTheNearestDrawnParent()
+    {
+        SceneProp train = Prop(10);
+        SceneProp door = Prop(20);
+        SceneProp hung = Prop(30, attachedTo: 10);
+        IReadOnlyList<SceneProp> held = [train, door, hung, Prop(21, attachedTo: 20), Prop(31, attachedTo: 30)];
+        List<ShadowEntity> into = [];
+
+        new ShadowEntities().Gather(
+            [train, held[3], held[4]], _ => false, _ => Bounds, _ => false, _ => 0, _ => null, Wire, Place(held), Held(held), default, into);
+
+        into.Select(entity => (entity.EntityIndex, entity.ShadowParent)).ShouldBe([(10, null), (21, null), (31, 10)]);
+        Vector3.Distance(into[1].RenderOrigin, new Vector3(-1f, 3f, 6f)).ShouldBeLessThan(1e-4f, $"{into[1].RenderOrigin}");
+        Vector3.Distance(into[2].RenderOrigin, new Vector3(-2f, 1f, 9f)).ShouldBeLessThan(1e-4f, $"{into[2].RenderOrigin}");
+        System.Math.Abs(into[1].RenderAngles.Yaw).ShouldBe(180f, 1e-3f);
+    }
+
+    /// <remarks>A hat keeps its wearer as its shadow parent; one whose wearer the frame does not hold has no origin, so it is left out.</remarks>
+    [Test]
+    public void Gather_AHatOnADrawnAndOnAnUnheldWearer_KeepsTheFirstAndDropsTheSecond()
     {
         List<ShadowEntity> entities = Gather([Prop(1), Prop(40, attachedTo: 1), Prop(41, attachedTo: 2)], 1);
 

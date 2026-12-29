@@ -105,13 +105,15 @@ internal sealed class ShadowEffects(EntityModelSet models)
 
     private (LoadedMap Map, ShadowReceivers? Receivers)? _receivers;
 
-    /// <summary>The two delegates the gather asks, made once.</summary>
+    /// <summary>The delegates the gather asks, made once.</summary>
     private Func<int, bool>? _isPlayer;
     private Func<SceneProp, (Vector3 Min, Vector3 Max)>? _bounds;
     private Func<SceneProp, bool>? _animates;
     private Func<SceneProp, byte>? _falloffBias;
     private Func<SceneProp, ShadowPhysics?>? _physics;
     private Func<SceneProp, (int Sequence, float Cycle)>? _animation;
+    private Func<SceneProp, ScenePose?>? _place;
+    private Func<int, SceneProp?>? _parentOf;
 
     /// <summary>How many shadows and decal corners — on the world, and on brush entities — the last frame handed over, for an instrument.</summary>
     public (int Shadows, int Corners, int BrushCorners) Last { get; private set; }
@@ -406,7 +408,9 @@ internal sealed class ShadowEffects(EntityModelSet models)
         _falloffBias ??= models.ShadowFalloffBias;
         _physics ??= models.SimulatedShadow;
         _animation ??= models.ShadowAnimation;
-        _gather.Gather(drawn, _isPlayer, _bounds, _animates, _falloffBias, _physics, _animation, context, _entities);
+        _place ??= models.PlaceOf;
+        _parentOf ??= models.ParentOf;
+        _gather.Gather(drawn, _isPlayer, _bounds, _animates, _falloffBias, _physics, _animation, _place, _parentOf, context, _entities);
         return _entities;
     }
 

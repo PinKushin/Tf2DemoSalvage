@@ -761,6 +761,12 @@ public sealed partial class EntityModelSet
         // is (0, 0, 0) by construction, and carrying its boxes by a control point minus that zero moved them a world away.
         ScenePose origin = seen.BoneMerged && seen.AttachedTo is { } wearer && InScene(wearer) is { } worn ? worn.Pose : seen.Pose;
 
+        // One that hangs without merging: its pose is its offset, and the transform its bones were just built by is where it stood (B1254).
+        if (seen is { AttachedTo: not null, BoneMerged: false } && animating.Pose is SkeletonPose { EntityTransform: { Count: 12 } stood })
+        {
+            return (posed, new System.Numerics.Vector3(stood[3], stood[7], stood[11]));
+        }
+
         return (posed, new System.Numerics.Vector3(origin.X, origin.Y, origin.Z));
     }
 

@@ -165,6 +165,22 @@ public sealed class AttachmentQueryTests
         Near(posedAt, new Vector3(100f, 200f, 300f));
     }
 
+    /// <remarks>**And one that hangs without merging** (B1254): its pose is its offset, and its boxes stand where its chain puts it.</remarks>
+    [Test]
+    public void PosedHitboxes_OnAPropHungFromAnother_ArePosedWhereItHangs()
+    {
+        EntityModelSet models = new();
+        SceneProp[] props = [Subject() with { EntityIndex = Entity + 1, Pose = new ScenePose { Z = 5f }, AttachedTo = Entity }, Subject()];
+
+        models.Add(props, _ => Model());
+        models.Instances(props, [], seconds: 0d);
+
+        (IReadOnlyList<ModelHitbox> boxes, Vector3 posedAt) = models.PosedHitboxes(Entity + 1).ShouldNotBeNull();
+
+        Near(boxes[0].Within(new Vector3(0.5f)), new Vector3(100f, 200f, 305f));
+        Near(posedAt, new Vector3(100f, 200f, 305f));
+    }
+
     [Test]
     public void AttachmentPosition_ByName_IsTheBoneTimesTheLocalOffset()
     {

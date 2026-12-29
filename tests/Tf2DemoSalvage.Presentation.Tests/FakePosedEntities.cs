@@ -133,6 +133,19 @@ internal sealed class FakePosedEntities : IPosedEntities
 
     public Tf2DemoSalvage.Scene.CollationView? WorldView { get; set; }
 
+    /// <summary>The props <see cref="PlaceOf"/> finds a move parent in.</summary>
+    public Dictionary<int, Tf2DemoSalvage.Core.Scene.SceneProp> Parents { get; } = [];
+
+    public Tf2DemoSalvage.Core.Scene.ScenePose? PlaceOf(Tf2DemoSalvage.Core.Scene.SceneProp prop)
+    {
+        if (prop.AttachedTo is not { } parent)
+        {
+            return prop.Pose;
+        }
+
+        return Parents.ContainsKey(parent) ? Tf2DemoSalvage.Scene.ParentChain.Absolute(prop, Parents.GetValueOrDefault) : null;
+    }
+
     /// <summary>Every prop's render box: its origin padded by this much each way.</summary>
     public float RenderReach { get; set; } = 16f;
 
