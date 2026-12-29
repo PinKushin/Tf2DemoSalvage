@@ -248,6 +248,9 @@ public static class IvpFrictionLinking
     public static IvpFrictionSystem FileNew(
         IvpContactPoint contact, IvpRigidBody firstCore, IvpRigidBody secondCore, IvpImpactEnvironment environment, IvpSimulationUnit? keep)
     {
+        ArgumentNullException.ThrowIfNull(environment);
+        environment.Touched?.Invoke(contact, true);
+
         IvpFrictionSystem system = LinkContactByCore(contact, firstCore, secondCore, environment, keep);
         contact.Weigh();
         return system;

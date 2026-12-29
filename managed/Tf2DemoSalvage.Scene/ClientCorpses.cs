@@ -75,6 +75,12 @@ public sealed class CorpseBody
     /// <summary>What they are.</summary>
     public RagdollBody? Shape { get; internal set; }
 
+    /// <summary>Its `TOUCHLINK` list, by entity, the map's as 0; only one that bleeds keeps it (<see cref="ClientPhysics.Splats"/>).</summary>
+    internal HashSet<int> Touches { get; } = [];
+
+    /// <summary>`m_flTouchDelta`: it bleeds again when curtime is past this.</summary>
+    internal float TouchDelta { get; set; }
+
     /// <summary>Whether it is a physics prop and no ragdoll.</summary>
     public bool Gib { get; internal set; }
 

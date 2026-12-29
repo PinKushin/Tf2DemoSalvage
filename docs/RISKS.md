@@ -48296,11 +48296,15 @@ Two parts of the engine, neither built nor filed until now (finding 38 named the
   **Left**: a dropped weapon's (it asks `CanPickupDroppedWeapon` and a line of sight), Mannpower's, the coach's; and what an ÜberCharged player does to it: his own draw sets and clears the forced material (`c_tf_player.cpp:8446-8463`), so he and all drawn after him have their own textures in the outline's picture. Not seen in TF2, not kept.
   Mann vs. Machine's money makes none, whatever the line above says: nothing sets `m_bShouldGlowForLocalPlayer`. A frame between a seek's batches has none, so outlines blink off while a jump runs.
 
-## B1230 — the pieces of the dead leave no blood where they land (2026-12-29) — OPEN
+## B1230 — the pieces of the dead leave no blood where they land (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1230-gib-blood`)
+
+**Fixed**: `IvpRagdollWorld.Touch`, `ClientPhysics.Splats`, `ClientDecals.Splash`; tests `GibBloodConformanceTests`. *Read* in `vphysics.dll` (the build of 2026-09): its collision listener (vtable `0x1800ebf10`, flags `0xd`) tells the game of every contact POINT made (`0x180016570` → `StartTouch`) and gone (`0x180016690` → `EndTouch`), not of pairs, where neither object is static or either
+has `CALLBACK_GLOBAL_TOUCH_STATIC`, which `C_PhysPropClientside` sets: "We want touch calls when we hit the world" (`physpropclientside.cpp:269-271`). A touch link there already makes no new touch, any one contact point gone takes the link away, so a piece that tumbles or slides bleeds again, a tenth of a second apart at least. A static prop's object has no game data (`game/client/physics.cpp:187`), so none is left on one.
+*Seen* beside TF2's film below: streaks on the same planks, steps and road, about as many; TF2 throws its pieces by its own random numbers, so not each at the same spot. *Not kept*: blood on a corpse a piece lands on; pieces of a map's props, of which none installed states it. As it was found:
 
 *Seen* beside TF2's film of `serveme-627619-stv-2026-08-07` (B1228's, ticks 1797 to 1980): red streaks lie on the point's floor, on the posts and the road after a fight; ours has none, played from the start or jumped to. *Measured* (`decal-events`): the server sent no decal of blood in those 1,900 ticks, 44 scorches alone, so the client makes them.
 *Read*: a player's gib states `"world_interactions" { "onworldimpact" "bloodsplat" }` (`soldiergib001`, `scoutgib001`, `demogib002`), and `C_PhysPropClientside::StartTouch` → `HitSurface` puts the decal `Blood` where it touches, a tenth of a second apart at most (`physpropclientside.cpp:149-178`). B1023 left `PROPINTER_WORLD_BLOODSPLAT` out for "0 of 1,330 props have it", which counted the loose props of maps and not
-the pieces of players. *To read*: when `vphysics.dll` tells of a touch begun and ended, for a piece that slides or rolls.
+the pieces of players.
 
 ## B1102 — the robots' eyes in Mann vs. Machine do not glow (2026-12-28) — FIXED 2026-12-29 (branch `fix/b1102-robot-eyes`)
 
@@ -52199,7 +52203,7 @@ viewer before this: the same fall and all but the same rest. Not compared with T
   `C_ClientRagdoll` joins (`c_baseanimating.cpp:371, 4836`). A dead player's `C_TFRagdoll` does not, so no number of them makes it hold.
 - **A corpse leaves the world with its entity** (*interpolated*). TF2 takes it out as it finishes fading, which depends on where the watcher looks (`c_tf_player.cpp:1350`).
 - **`func_proprrespawnzone`** (`physpropclientside.cpp:812-1060`): on 0 of 244 installed maps. The log says so when a map has one.
-- **`PROPINTER_WORLD_BLOODSPLAT`**: 0 of 1,330 loose props of maps have it. Every piece of a player does: B1230.
+- **`PROPINTER_WORLD_BLOODSPLAT`**: 0 of 1,330 loose props of maps have it. The pieces of players do: B1230.
 - **`placementbone` and `motiondisabled` of a piece** (`props_shared.cpp:1033-1049`, `:1082-1090`). Of the models TF2 installs, 19 pieces of Half-Life 2's gunship, strider and antlion name a
   bone, and one piece of `shelf_props01` is to stand still (*measured*: the text of every `.phy` in the archives). No map has the client make one of those. A map prop whose motion is off and which
   breaks would leave what others strike behind: 24 have their motion off and none of them can break.

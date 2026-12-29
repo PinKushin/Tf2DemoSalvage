@@ -37,6 +37,21 @@ public sealed record ClientPhysicsLevel(
     /// <summary>What the bodies of the dead are made of; null where none can be, with no install.</summary>
     public CorpseBodies? Corpses { get; init; }
 
+    /// <summary>Whether a piece of this model splashes blood where it touches: `PROPINTER_WORLD_BLOODSPLAT` in its own `prop_data`.</summary>
+    /// <param name="model">The model.</param>
+    /// <returns>Whether it does; false for a model that is not there.</returns>
+    public bool Bleeds(string model)
+    {
+        if (Model(model) is not { } made)
+        {
+            return false;
+        }
+
+        PropSettings own = new();
+        _ = Data.Parse(made.KeyValues.Span, ref own, made.Size);
+        return (own.Interactions & (1 << PropData.WorldBloodsplat)) != 0;
+    }
+
     /// <summary>A map's, as its level starts.</summary>
     /// <param name="map">The map's bytes.</param>
     /// <param name="collide">Its collide.</param>
@@ -162,6 +177,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         ArgumentNullException.ThrowIfNull(host);
         _impacts.Clear();
         _frictions.Clear();
+        _splats.Clear();
 
         if (level() is not { } now)
         {
@@ -180,6 +196,7 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         PhysicsFrame frame = PhysicsFrame.Of(host);
         _broken = 0;
         Corpses.Arrive(host, now.Corpses, world, this);
+        Listen(now);
         Corpses.Leave(frame, host.Corpses.All);
         Props.Fade(host);
 
@@ -322,8 +339,81 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         Corpses.AfterStep(frame);
         Props.AfterStep();
         Hear(world);
+        Bleed(world, frame.CurTime);
         Steps++;
         SteppingTicks += Stopwatch.GetTimestamp() - from;
+    }
+
+    /// <summary>Where a piece of the dead splashed blood on the map this frame, in order (`UTIL_BloodDecalTrace`, B1230).</summary>
+    public IReadOnlyList<Vector3> Splats => _splats;
+
+    private readonly List<Vector3> _splats = [];
+
+    /// <summary><see cref="ClientCorpses.Changes"/> as the pieces were last looked through for one that bleeds.</summary>
+    private int _bled = -1;
+
+    /// <summary>`HasInteraction( PROPINTER_WORLD_BLOODSPLAT )`, of each new piece's own model; a hat's is no `C_PhysPropClientside` (B1008).</summary>
+    private void Listen(ClientPhysicsLevel now)
+    {
+        if (_bled == Corpses.Changes)
+        {
+            return;
+        }
+
+        _bled = Corpses.Changes;
+
+        foreach (CorpseBody body in Corpses.Bodies.Values)
+        {
+            if (body is { Gib: true, Wearable: false, Prop: { } prop, Ragdoll: { HearsTouch: false } ragdoll } && now.Bleeds(prop.ModelPath))
+            {
+                ragdoll.HearsTouch = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// `CCollisionEvent::UpdateTouchEvents` for the pieces that bleed (B1230).
+    /// </summary>
+    /// <remarks>
+    /// <code>
+    /// TOUCH_START   PhysicsMarkEntityAsTouched (physics_main_shared.cpp:944-1040): a link there already → nothing; a new one → StartTouch
+    /// TOUCH_END     PhysicsNotifyOtherOfUntouch: the link goes, though other contact points of the two are left
+    /// StartTouch (physpropclientside.cpp:149-178)   m_flTouchDelta &lt; curtime → "Blood" where it touches; m_flTouchDelta = curtime + 0.1
+    /// </code>
+    /// Every contact point tells of itself (<see cref="IvpRagdollWorld.TakeTouches"/>), so a piece that rolls bleeds again and again. On another
+    /// client entity the decal finds nobody: `TE_Decal` asks for entity −1. *Not kept*: on a corpse, whose entity is the server's, it would find
+    /// him.
+    /// </remarks>
+    private void Bleed(IvpRagdollWorld world, float curTime)
+    {
+        foreach (PhysicsTouch touch in world.TakeTouches())
+        {
+            // One taken out of the environment tells of its last contacts too.
+            if (Corpses.EntityOf(touch.Ragdoll) is not { } entity || Corpses.Bodies.GetValueOrDefault(entity) is not { } piece)
+            {
+                continue;
+            }
+
+            int other = touch.Other is { } met ? Corpses.EntityOf(met) ?? Props.EntityOf(met) ?? -1 : 0;
+
+            if (!touch.Began)
+            {
+                piece.Touches.Remove(other);
+                continue;
+            }
+
+            if (!piece.Touches.Add(other) || piece.TouchDelta >= curTime)
+            {
+                continue;
+            }
+
+            piece.TouchDelta = curTime + 0.1f;
+
+            if (other == 0)
+            {
+                _splats.Add(touch.At);
+            }
+        }
     }
 
     private void Hear(IvpRagdollWorld world)

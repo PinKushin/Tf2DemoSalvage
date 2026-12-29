@@ -94,6 +94,7 @@ public sealed class IvpRagdollWorld
         };
 
         environment.Collided = PostCollision;
+        environment.Touched = Touch;
 
         Simulation = new IvpSimulation(environment, ivpGravity, _random.Next)
         {
@@ -182,12 +183,16 @@ public sealed class IvpRagdollWorld
 
             // Stryker restore all
 
-            made.Add(AddStatic(
+            IvpCollisionObject solid = AddStatic(
                 found.Surface,
                 new Vector3(prop.X, prop.Y, prop.Z),
                 AngleQuaternion(prop.Pitch, prop.Yaw, prop.Roll),
                 material,
-                ContentsSolid));
+                ContentsSolid);
+
+            // `CreateVPhysicsRepresentations( physenv, &g_SolidSetup, NULL )` (`game/client/physics.cpp:187`): no game data, where the map has the world's.
+            _nobodys.Add(solid);
+            made.Add(solid);
         }
 
         return made;
@@ -529,6 +534,70 @@ public sealed class IvpRagdollWorld
         }
     }
 
+    /// <summary>Static objects with no game data, which a touch of is told to nobody.</summary>
+    private readonly HashSet<IvpCollisionObject> _nobodys = [];
+
+    /// <summary>`CCollisionEvent::m_touchEvents`: what the last <see cref="Simulate"/> heard begin and end to touch, in order.</summary>
+    private readonly List<PhysicsTouch> _touches = [];
+
+    /// <summary>The touches the last <see cref="Simulate"/> heard; clears them.</summary>
+    /// <returns>Each, in order.</returns>
+    public IReadOnlyList<PhysicsTouch> TakeTouches()
+    {
+        if (_touches.Count == 0)
+        {
+            return [];
+        }
+
+        PhysicsTouch[] taken = [.. _touches];
+        _touches.Clear();
+        return taken;
+    }
+
+    /// <summary>
+    /// `CPhysicsListenerCollision::event_friction_created` and `_deleted` (`vphysics.dll` `0x180016570`, `0x180016690`) into `CCollisionEvent::StartTouch`
+    /// and `EndTouch` (`game/client/physics.cpp:585-647`): **every contact point, not every pair**.
+    /// </summary>
+    /// <remarks>
+    /// <code>
+    /// both objects made by the game;  either's callbacks have GLOBAL_TOUCH (4), which every object's do;
+    /// neither static, or either's have GLOBAL_TOUCH_STATIC (8), which C_PhysPropClientside sets (`physpropclientside.cpp:269-271`)
+    /// </code>
+    /// *Only those who listen are told* (<see cref="IvpRagdoll.HearsTouch"/>): on the others a touch does nothing.
+    /// </remarks>
+    private void Touch(IvpContactPoint contact, bool began)
+    {
+        IvpRagdoll? first = OwnerOf(contact.FirstObject);
+        IvpRagdoll? second = OwnerOf(contact.SecondObject);
+
+        if (ReferenceEquals(first, second) || _nobodys.Contains(contact.FirstObject) || _nobodys.Contains(contact.SecondObject) ||
+            !(first is { HearsTouch: true } || second is { HearsTouch: true }))
+        {
+            return;
+        }
+
+        Vector3 at = default;
+
+        if (contact.Record is { } record)
+        {
+            (float x, float y, float z) = IvpTransform.SourcePosition((float)record.Position.X, (float)record.Position.Y, (float)record.Position.Z);
+            at = new Vector3(x, y, z);
+        }
+
+        if (first is { HearsTouch: true })
+        {
+            _touches.Add(new PhysicsTouch(first, second, began, at));
+        }
+
+        if (second is { HearsTouch: true })
+        {
+            _touches.Add(new PhysicsTouch(second, first, began, at));
+        }
+
+        IvpRagdoll? OwnerOf(IvpCollisionObject of) =>
+            of.Core is { } core && _owners.TryGetValue(core, out (IvpRagdoll Ragdoll, int Element) owner) ? owner.Ragdoll : null;
+    }
+
     /// <summary>`CCollisionEvent::PostCollision`'s gate: a pair must have been apart this long, in seconds.</summary>
     private const float SoundGap = 0.1f;
 
@@ -700,6 +769,13 @@ public static class PhysicsImpactSoundList
 /// <param name="SurfaceProps">The sliding part's surface property.</param>
 /// <param name="SurfacePropsHit">What it slides on.</param>
 public readonly record struct PhysicsFriction(IvpRagdoll Ragdoll, float Energy, int SurfaceProps, int SurfacePropsHit);
+
+/// <summary>A contact point of a body begun or ended (`touchevent_t`, `game/client/physics.cpp`).</summary>
+/// <param name="Ragdoll">The body that hears it.</param>
+/// <param name="Other">The other one; null for the map.</param>
+/// <param name="Began">`TOUCH_START`, or `TOUCH_END`.</param>
+/// <param name="At">`GetContactPoint`, in Source units.</param>
+public readonly record struct PhysicsTouch(IvpRagdoll Ragdoll, IvpRagdoll? Other, bool Began, Vector3 At);
 
 /// <summary>One of a frame's physics impact sounds — `physicssound::impactsound_t` — or one raw `ObjectSound` before merging.</summary>
 /// <param name="SurfaceProps">The sounding object's surface, whose `impacthard`/`impactsoft` plays.</param>
@@ -884,6 +960,9 @@ public sealed class IvpRagdoll
 
         return (min - origin, max - origin);
     }
+
+    /// <summary>Whether what it touches is told to its owner (<see cref="IvpRagdollWorld.TakeTouches"/>): only one that does something about it.</summary>
+    public bool HearsTouch { get; set; }
 
     /// <summary>Whether this is a gib — a client physics prop in <c>COLLISION_GROUP_DEBRIS</c> — rather than a corpse (B409).</summary>
     public bool IsDebris { get; private set; }
