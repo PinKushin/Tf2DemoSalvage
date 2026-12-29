@@ -1,0 +1,403 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+using Tf2DemoSalvage.Core.Scene;
+
+namespace Tf2DemoSalvage.Scene.Hud;
+
+/// <summary>`CTFHudMannVsMachineStatus` (game/client/tf/tf_hud_mann_vs_machine_status.cpp:1622): Mann vs. Machine's own HUD, B1235.</summary>
+/// <remarks>
+/// **Not ported yet**: the tanks' health, the credits, the bomb carrier's progress, the wave's summary, the loss and victory panels, the server's
+/// message, the spy warning, and the announcer's countdown to a wave (`OnTick`, `:1827-1869`).
+/// </remarks>
+public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, IVguiTickSignal
+{
+    /// <summary>`TF_TEAM_PVE_DEFENDERS`.</summary>
+    private const int Defenders = SceneTeams.Red;
+
+    private readonly TfSpectatorGui _spectatorGui;
+
+    // `m_bSpecPanelVisible`, and the team `localplayer_changeteam` was last heard for, which sets `m_bAdjustWaveStatusPanel`.
+    private bool _spectating;
+    private int _team;
+
+    /// <summary>`CTFHudMannVsMachineStatus( "HudMannVsMachineStatus" )`.</summary>
+    /// <param name="viewport">The viewport.</param>
+    /// <param name="spectatorGui">`g_pSpectatorGUI`, under whose bar the wave stands while it is shown.</param>
+    public TfHudMannVsMachineStatus(VguiPanel viewport, TfSpectatorGui spectatorGui)
+        : base(viewport, "HudMannVsMachineStatus")
+    {
+        _spectatorGui = spectatorGui;
+        WaveStatus = new TfWaveStatusPanel(this);
+        new HudTickSignal(this, this, 100).Add();
+    }
+
+    /// <summary>`m_pWaveStatusPanel`.</summary>
+    public TfWaveStatusPanel WaveStatus { get; }
+
+    /// <inheritdoc/>
+    public override string ClassName => "CTFHudMannVsMachineStatus";
+
+    /// <inheritdoc/>
+    public int HiddenBits => HudVisibility.HideMiscStatus;
+
+    /// <summary>`ShouldDraw` (:1772): in Mann vs. Machine alone, and not in the freeze cam.</summary>
+    /// <param name="state">The game state.</param>
+    /// <returns>Whether it draws.</returns>
+    public bool ShouldDraw(HudState state) =>
+        (state.HasLocalPlayer || state.IsHltv) && state.ObserverMode != ObserverModes.FreezeCam && state.Rules.MannVsMachine && HudVisibility.ShouldDraw(state, this);
+
+    /// <inheritdoc/>
+    public override void ApplySchemeSettings(VguiContext context)
+    {
+        base.ApplySchemeSettings(context);
+        LoadControlSettings("resource/UI/HudMannVsMachineStatus.res", context);
+        _spectating = false;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Its place alone (:1804-1826): under the spectator's bar while that is shown, else at the top.</remarks>
+    public void OnTick()
+    {
+        if (HudViewport.Of(this)?.State is not { Rules.MannVsMachine: true, Wave: not null } state || !Visible || (_spectating == _spectatorGui.Visible && _team == state.Team))
+        {
+            return;
+        }
+
+        (_spectating, _team) = (_spectatorGui.Visible, state.Team);
+        WaveStatus.Y = _spectating ? _spectatorGui.GetTopBarHeight(state.Team == Defenders) : 0;
+    }
+}
+
+/// <summary>`CWaveStatusPanel` (:372-955): which wave it is, how much of it is left, and of what robots.</summary>
+public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
+{
+    /// <summary>`GR_STATE_RND_RUNNING` and `GR_STATE_GAME_OVER` (teamplayroundbased_gamerules.h:59-72).</summary>
+    private const int RoundRunning = 4, GameOver = 8;
+
+    /// <summary>`MVM_EVENT_POPFILE_HALLOWEEN`.</summary>
+    private const int HalloweenPopfile = 1;
+
+    private const int TeamSpectator = 1;
+
+    /// <summary>`wszFinal[256]`.</summary>
+    private const int WaveCountChars = 256;
+
+    private readonly VguiPanel _separator;
+    private readonly TfExLabel _support;
+    private readonly VguiScalableImagePanel _background;
+    private readonly TfEnemyCountPanel[] _enemies = new TfEnemyCountPanel[24]; // MVM_CLASS_TYPES_PER_WAVE_MAX_NEW
+
+    // As the `.res` has the bar and its frame, whose widths are cut from it.
+    private (int X, int Y, int Wide, int Tall) _bar;
+    private (int X, int Y, int Wide, int Tall) _frame;
+
+    private (int Wave, int Of) _wave = (-1, -1);
+    private int _remaining;
+    private bool _dirty;
+
+    /// <summary>`CWaveStatusPanel( parent, "WaveStatusPanel" )`.</summary>
+    /// <param name="parent">The status.</param>
+    public TfWaveStatusPanel(VguiPanel parent)
+        : base(parent, "WaveStatusPanel")
+    {
+        _separator = new VguiPanel(this, "SeparatorBar");
+        _support = new TfExLabel(this, "SupportLabel");
+        ProgressBar = new VguiScalableImagePanel(this, "ProgressBar");
+        ProgressBarFrame = new VguiScalableImagePanel(this, "ProgressBarBG");
+        _background = new VguiScalableImagePanel(this, "Background");
+
+        for (int at = 0; at < _enemies.Length; at++)
+        {
+            _enemies[at] = new TfEnemyCountPanel(this) { Visible = false };
+        }
+
+        // `CPanelAnimationVarAliasType` (tf_hud_mann_vs_machine_status.h).
+        DeclareAnimationVar("count_ypos", VguiPanelVarType.ProportionalYPos, "32");
+        DeclareAnimationVar("support_label_yOffset", VguiPanelVarType.ProportionalYPos, "20");
+        DeclareAnimationVar("count_offset", VguiPanelVarType.ProportionalXPos, "5");
+        DeclareAnimationVar("count_bg_min_width", VguiPanelVarType.ProportionalXPos, "200");
+        DeclareAnimationVar("color_normal", VguiPanelVarType.Color, "TanLight");
+        DeclareAnimationVar("color_miniboss", VguiPanelVarType.Color, "RedSolid");
+        DeclareAnimationVar("width_spacer", VguiPanelVarType.ProportionalXPos, "2");
+        DeclareAnimationVar("verbose", VguiPanelVarType.Bool, "0");
+        DeclareAnimationVar("normal_height", VguiPanelVarType.ProportionalYPos, "35");
+        DeclareAnimationVar("verbose_height_no_numbers", VguiPanelVarType.ProportionalYPos, "53");
+        DeclareAnimationVar("verbose_height", VguiPanelVarType.ProportionalYPos, "65");
+
+        new HudTickSignal(this, this, 100).Add();
+    }
+
+    /// <inheritdoc/>
+    public override string ClassName => "CWaveStatusPanel";
+
+    /// <summary>`m_pProgressBar`.</summary>
+    public VguiScalableImagePanel ProgressBar { get; }
+
+    /// <summary>`m_pProgressBarBG`.</summary>
+    public VguiScalableImagePanel ProgressBarFrame { get; }
+
+    /// <summary>`m_EnemyCountPanels`.</summary>
+    public IReadOnlyList<TfEnemyCountPanel> Enemies => _enemies;
+
+    /// <inheritdoc/>
+    public override void ApplySchemeSettings(VguiContext context)
+    {
+        base.ApplySchemeSettings(context);
+        LoadControlSettings("resource/UI/WaveStatusPanel.res", context, GetBool("verbose") ? ["if_verbose"] : null);
+        _dirty = true;
+        _bar = (ProgressBar.X, ProgressBar.Y, ProgressBar.Wide, ProgressBar.Tall);
+        _frame = (ProgressBarFrame.X, ProgressBarFrame.Y, ProgressBarFrame.Wide, ProgressBarFrame.Tall);
+    }
+
+    /// <inheritdoc/>
+    public void OnTick()
+    {
+        if (HudViewport.Of(this)?.State is not { Rules.MannVsMachine: true, Wave: { } wave } state)
+        {
+            return;
+        }
+
+        if (_dirty || _wave != (wave.Count, wave.MaxCount))
+        {
+            _wave = (wave.Count, wave.MaxCount);
+            _dirty = false;
+
+            string count = wave switch
+            {
+                { EventPopfileType: HalloweenPopfile } => "666",
+                { MaxCount: 0 } => wave.Count.ToString(CultureInfo.InvariantCulture),
+                _ => string.Create(CultureInfo.InvariantCulture, $"{wave.Count} / {wave.MaxCount}"),
+            };
+            SetDialogVariable("wave_count", VguiLocalize.ConstructString(HudViewport.Of(this)?.Context?.Localize?.Invoke("TF_PVE_WaveCount"), WaveCountChars, count));
+        }
+
+        UpdateEnemyCounts(state, wave);
+
+        // Every branch of `bVisible` (:473) together is always so; the game's end alone hides it.
+        if (state.HasLocalPlayer || state.IsHltv)
+        {
+            Visible = state.RoundState != GameOver;
+        }
+    }
+
+    /// <summary>`UpdateEnemyCounts` (:513-955).</summary>
+    /// <remarks>
+    /// <code>
+    /// shown whole while no wave runs, to a spectator, or by cl_mvm_wave_status_visible_during_wave; else the spies and what is on a mission alone
+    /// in a row from the middle: the giants, the others, a bar and "SUPPORT", the support, the missions
+    /// </code>
+    /// </remarks>
+    private void UpdateEnemyCounts(HudState state, SceneWave wave)
+    {
+        bool between = state.Rules.Setup || wave.BetweenWaves;
+        _remaining = between ? 0 : _remaining;
+
+        bool running = state.RoundState == RoundRunning;
+        List<SceneWaveClass> giants = [], normal = [], support = [], mission = [];
+
+        foreach (SceneWaveClass kind in wave.Classes)
+        {
+            List<SceneWaveClass>? into = kind switch
+            {
+                { Icon.Length: 0 } => null,
+                _ when (kind.Flags & SceneWave.Support) != 0 => support,
+                _ when (kind.Flags & SceneWave.Mission) != 0 => kind.Count > 0 || (!running && kind.Icon.ToUpperInvariant() is not ("SENTRY_BUSTER" or "TELEPORTER")) ? mission : null,
+                { Count: <= 0 } => null,
+                _ when (kind.Flags & SceneWave.MiniBoss) != 0 => giants,
+                _ when (kind.Flags & SceneWave.Normal) != 0 => normal,
+                _ => null,
+            };
+            into?.Add(kind);
+        }
+
+        SetBar(giants.Concat(normal).Sum(static kind => kind.Count), wave.EnemyCount);
+
+        bool whole = GetBool("verbose") || !running || TfSpectatorGui.LocalTeam(state) == TeamSpectator || state.ConVars.GetBool("cl_mvm_wave_status_visible_during_wave");
+        int kinds = whole
+            ? giants.Count + normal.Count + support.Count + mission.Count
+            : support.Count(static kind => kind.Active && (kind.Flags & SceneWave.SupportLimited) != 0) + mission.Count + normal.Count(IsSpy);
+
+        int gap = GetInt("count_offset");
+        int step = _enemies[0].Wide + gap;
+        int up = state.ConVars.GetBool("cl_hud_minmode") ? (int)-HudViewport.YRes(this, 12) : 0;
+        int y = GetInt("count_ypos") + up;
+        bool parted = support.Count > 0 || mission.Count > 0;
+        int row = (kinds * _enemies[0].Wide) + ((kinds - 1) * gap) + (parted ? _separator.Wide + gap : 0);
+
+        // Three gaps for a "little buffer to both ends of the background".
+        int wide = Math.Max(GetInt("count_bg_min_width"), row + (gap * 3));
+        int left = (int)((Wide * 0.5) - (wide * 0.5));
+        string height = whole ? "verbose_height" : "verbose_height_no_numbers";
+        int tall = GetInt(kinds == 0 ? "normal_height" : height) + up;
+        Tall = (int)(tall + HudViewport.YRes(this, 2));
+
+        int x = (int)(left + (wide * 0.5) - (row * 0.5));
+        int panel = 0;
+        int labelEnd = 0;
+
+        if (whole)
+        {
+            foreach (SceneWaveClass kind in giants)
+            {
+                Next(kind, kind.Count, "color_miniboss", flashes: false);
+            }
+        }
+
+        foreach (SceneWaveClass kind in normal.Where(kind => whole || IsSpy(kind)))
+        {
+            Next(kind, whole ? kind.Count : null, "color_normal", flashes: !whole);
+        }
+
+        _separator.Visible = _support.Visible = whole && parted;
+
+        if (whole && parted)
+        {
+            (_separator.X, _separator.Y) = (x, y);
+            x += _separator.Wide + gap;
+            _support.SizeToContents();
+            (_support.X, _support.Y) = (x, y + GetInt("support_label_yOffset"));
+            labelEnd = x + _support.Wide;
+        }
+
+        HashSet<string> shown = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (SceneWaveClass kind in support.Where(kind => whole || (kind.Active && (kind.Flags & SceneWave.SupportLimited) != 0)))
+        {
+            if (shown.Add(kind.Icon))
+            {
+                Next(kind, null, (kind.Flags & SceneWave.MiniBoss) != 0 ? "color_miniboss" : "color_normal", flashes: false);
+            }
+        }
+
+        foreach (SceneWaveClass kind in mission)
+        {
+            if (panel < _enemies.Length && shown.Add(kind.Icon))
+            {
+                Next(kind, null, "color_normal", flashes: !between && kind.Icon.ToUpperInvariant() is "SPY" or "SENTRY_BUSTER" or "ENGINEER", crit: false);
+            }
+            else
+            {
+                // An icon shown already leaves its panel as it was (:867, :869).
+                panel++;
+            }
+        }
+
+        // "final check to make sure the background covers the support label".
+        int over = labelEnd > left + wide ? (int)(labelEnd - (left + wide) + (gap * 1.5)) : 0;
+        (_background.X, _background.Wide, _background.Tall) = (left - over, wide + (over * 2), tall);
+
+        for (; panel < _enemies.Length; panel++)
+        {
+            _enemies[panel].Visible = false;
+            _enemies[panel].SetFlashing(false);
+        }
+
+        void Next(SceneWaveClass kind, int? count, string color, bool flashes, bool? crit = null)
+        {
+            if (panel >= _enemies.Length)
+            {
+                return;
+            }
+
+            TfEnemyCountPanel shows = _enemies[panel++];
+            shows.Visible = true;
+            shows.SetDialogVariable("enemy_count", count?.ToString(CultureInfo.InvariantCulture) ?? string.Empty);
+            (shows.X, shows.Y) = (x, y);
+            x += step;
+            shows.Show(kind.Icon, flashes, GetColor(color), crit ?? (kind.Flags & SceneWave.AlwaysCrit) != 0);
+        }
+    }
+
+    private static bool IsSpy(SceneWaveClass kind) => string.Equals(kind.Icon, "spy", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The bar (:607-627): as much of itself as is left of the wave, cut anew only when that changes.</summary>
+    private void SetBar(int remaining, int of)
+    {
+        if (of <= 0 || _remaining == remaining)
+        {
+            return;
+        }
+
+        _remaining = remaining;
+        int spacer = GetInt("width_spacer");
+        (ProgressBar.X, ProgressBar.Y, ProgressBar.Wide, ProgressBar.Tall) = (_bar.X, _bar.Y, (int)(_bar.Wide * ((float)remaining / of)) + spacer, _bar.Tall);
+        (ProgressBarFrame.X, ProgressBarFrame.Y, ProgressBarFrame.Wide, ProgressBarFrame.Tall) = (_frame.X, _frame.Y, _frame.Wide + spacer, _frame.Tall);
+    }
+}
+
+/// <summary>`CEnemyCountPanel` (:121-180): one kind of robot, its icon over how many are left.</summary>
+/// <param name="parent">The wave's panel.</param>
+public sealed class TfEnemyCountPanel(VguiPanel parent) : VguiEditablePanel(parent, "EnemyCountPanel")
+{
+    private TfImagePanel? _icon;
+    private VguiPanel? _back;
+    private TfImagePanel? _crit;
+    private bool _flashing;
+
+    /// <inheritdoc/>
+    public override string ClassName => "CEnemyCountPanel";
+
+    /// <summary>The icon shown, under `vgui/`.</summary>
+    public string? Icon => _icon?.ImageName;
+
+    /// <inheritdoc/>
+    public override void ApplySchemeSettings(VguiContext context)
+    {
+        bool shown = Visible;
+        base.ApplySchemeSettings(context);
+        LoadControlSettings("resource/UI/EnemyCountPanel.res", context);
+        Visible = shown;
+        _icon = FindChildByName("EnemyCountImage") as TfImagePanel;
+        _back = FindChildByName("EnemyCountImageBG");
+        _crit = FindChildByName("EnemyCountCritImageBG") as TfImagePanel;
+    }
+
+    /// <summary>What it stands for; one that flashes keeps the color the flash gives it, once begun.</summary>
+    internal void Show(string icon, bool flashes, (byte Red, byte Green, byte Blue, byte Alpha) back, bool crit)
+    {
+        string image = "../hud/leaderboard_class_" + icon;
+
+        if (_icon is { } picture)
+        {
+            if (!string.Equals(picture.ImageName, image, StringComparison.Ordinal))
+            {
+                picture.SetImage(image);
+            }
+
+            picture.Visible = true;
+        }
+
+        bool begun = flashes && _flashing;
+        SetFlashing(flashes);
+
+        if (begun)
+        {
+            return;
+        }
+
+        if (_back is { } behind)
+        {
+            behind.BgColor = back;
+        }
+
+        if (_crit is { } critical)
+        {
+            critical.Visible = crit;
+        }
+    }
+
+    /// <summary>`SetFlashing`: the animation that turns what is behind the icon red and back.</summary>
+    internal void SetFlashing(bool flashes)
+    {
+        if (_flashing == flashes)
+        {
+            return;
+        }
+
+        _flashing = flashes;
+        HudViewport.Of(this)?.Animations.StartAnimationSequence(this, flashes ? "SpyWarningFlash" : "SpyWarningFlashEnd");
+    }
+}

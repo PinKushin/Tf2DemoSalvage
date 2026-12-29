@@ -57,7 +57,11 @@ public readonly record struct HostFrame(
     SceneObjectives? Objectives = null,
     SceneFlags? Flags = null,
     ScenePasstime? Passtime = null,
-    SceneRobotDestruction? RobotDestruction = null);
+    SceneRobotDestruction? RobotDestruction = null)
+{
+    /// <summary>The Mann vs. Machine wave; null in any other mode.</summary>
+    public SceneWave? Wave { get; init; }
+}
 
 /// <summary>What the client's HUD asks of `TFGameRules()` and the logic entities at one tick.</summary>
 /// <param name="MannVsMachine">`IsMannVsMachineMode()`: `m_bPlayingMannVsMachine` (tf_gamerules.h:606).</param>

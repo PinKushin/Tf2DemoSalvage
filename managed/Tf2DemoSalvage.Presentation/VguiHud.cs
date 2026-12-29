@@ -81,7 +81,13 @@ public sealed class VguiHud
         // `CBaseViewport::CreateDefaultPanels` (baseviewport.cpp:236): the scoreboard, the info panel, then `specgui`.
         SpectatorGui = new TfSpectatorGui(Viewport, ObjectiveStatus);
         ItemEffectMeters = new TfItemEffectMeterManager(Viewport);
+
+        // Of depth 50 as the rest, made last for the bar it stands under. **Interpolated:** the element factory's order.
+        MannVsMachineStatus = new TfHudMannVsMachineStatus(Viewport, SpectatorGui);
     }
+
+    /// <summary>`CTFHudMannVsMachineStatus` (B1235).</summary>
+    public TfHudMannVsMachineStatus MannVsMachineStatus { get; }
 
     /// <summary>`g_ItemEffectMeterManager`.</summary>
     public TfItemEffectMeterManager ItemEffectMeters { get; }

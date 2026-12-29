@@ -216,6 +216,11 @@ public sealed class TfSpectatorGui : VguiEditablePanel
             && (state.ConVars.GetBool("cl_use_tournament_specgui") || state.Rules.MannVsMachine);
     }
 
+    /// <summary>`GetTopBarHeight` (:150-168): the bar's, and in Mann vs. Machine a card's under it for a defender.</summary>
+    /// <param name="defender">Whether the local player defends in Mann vs. Machine.</param>
+    /// <returns>The height.</returns>
+    public int GetTopBarHeight(bool defender) => TopBar.Tall + (defender && _playerPanels.Count > 0 ? _playerPanels[0].Tall : 0);
+
     /// <summary>`GetResFile` (tf_spectatorgui.cpp:1037), coaching and the Steam Controller aside.</summary>
     /// <param name="state">The game state.</param>
     /// <returns>The layout file.</returns>

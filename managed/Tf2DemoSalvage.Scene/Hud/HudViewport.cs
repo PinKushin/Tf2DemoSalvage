@@ -185,6 +185,9 @@ public readonly record struct HudState(
     /// </summary>
     public float SeekClock => RunTime ?? CurTime;
 
+    /// <summary>`TFObjectiveResource()`'s Mann vs. Machine wave; null in any other mode (B1235).</summary>
+    public Core.Scene.SceneWave? Wave { get; init; }
+
     /// <summary>`cl_entitylist->GetEnt` for a dropped weapon or revive marker: the one at that index, or null.</summary>
     /// <param name="index">The entity index.</param>
     /// <returns>The entity.</returns>
