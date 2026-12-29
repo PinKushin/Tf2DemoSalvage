@@ -51839,14 +51839,14 @@ percent fewer pixels shaded. A frame there takes about 10 ms, nearly all of it t
 *Found* asking B1210's question with TF2's own switches: `r_occlusion 0` brings every missing prop back. A `func_occluder` is a flat-sided shape, not drawn, that a mapper stands inside a building or a hill; TF2 leaves out every studio model whose whole box is behind one (`clientleafsystem.cpp:1652-1657`). In the open it changes nothing that is seen,
 and an eye inside the wall, just before the occluder, loses nearly everything. *Measured*: 149 of the 246 maps on this PC have some, 2,207 in all.
 
-*Read in disassembly*, engine.dll x64 of 2026-12-23; `ViewOccluders` and `OccluderEdges` name the functions. The faces turned to the eye are cut, by a scan down the screen, to a flat picture of what is nearest; a box is then scanned against it. *What the demo says*: which are on (`CFuncOccluder`), the world's two sizes, and the local player's area bits,
+*Read in disassembly*, engine.dll x64 of 2026-12-23; `ViewOccluders` and `OccluderEdges` name the functions. The faces turned to the eye are cut, by a sweep over the screen row by row, to a flat picture of what is nearest; a box is then scanned against it. *What the demo says*: which are on (`CFuncOccluder`), the world's two sizes, and the local player's area bits,
 which a SourceTV demo has too. A face under about 1 percent of the screen does not count and a box over 5 percent is not asked about, unless the map or a console variable says otherwise. `r_occlusion`, `r_occludeemaxarea`, `r_occluderminarea` and `r_occludermincount` are taken, none of them a cheat.
 
 *A fault of TF2's kept*: the scan ends as the box's last edge does and does not ask about that row, so a box whose top alone pokes over a slanted edge is hidden (`0x18010b36c`).
 
 *Compared* with TF2's `r_occlusionspew` on `koth_overcast_final`, hidden of asked: in the wall 709 of 709, ours 713 of 713; turned round, 4 of 137 in both; in the open 71 of 168, ours 78 of 180 (`b990snow` ticks 700 and 1450, `b990snow3` near 300; ours without what a distance fade has left out, which TF2 does not ask about and ours does, for nothing). The ticks of the
 last are not the same to better than some ten, and the few more of ours were not traced. The boxes agree with lines from the eye on 8,000 random ones. *Not carried*: `r_visocclusion` and `r_occlusionspew`, for developers. *Ours*: a map whose faces would take more than 65,536 rows hides nothing. Tests: `MapOccludersConformanceTests`, `BspOccludersConformanceTests`,
-`Occluders_AcrossASwitch_AreTheEntitysWordAndTheWorldsFirst`.
+`Occluders_AcrossASwitch_AreTheEntitysWordAndTheWorldsFirst`. How it was found and how it works: finding 131.
 
 ## B1210 — with the camera inside a wall TF2 draws no props and no sky (2026-12-28) — FIXED (branch `fix/b1210-inside-a-wall`)
 

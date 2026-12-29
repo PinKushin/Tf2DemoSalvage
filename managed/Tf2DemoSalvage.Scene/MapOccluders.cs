@@ -147,6 +147,7 @@ public sealed class ViewOccluders
         Outline(min, max);
         return _box.Count == 0 || Covered(_picture, _box);
     }
+
     /// <summary>The box's corners on the screen; false with one at or behind the eye, or before the near plane.</summary>
     private bool Project(Vector3 min, Vector3 size)
     {
