@@ -195,7 +195,10 @@ public sealed partial class EntityModelSet
                 continue;
             }
 
-            bool fixedProp = prop.AttachedTo is null;
+            // One the physics holds can move and stay the same object, so it is filed by where it is and never by which it is (B1219).
+            bool unparented = prop.AttachedTo is null;
+            ProjectedShadows.ShadowPhysics? held = unparented ? SimulatedShadow(prop) : null;
+            bool fixedProp = unparented && held is null;
 
             if (fixedProp)
             {
@@ -233,11 +236,11 @@ public sealed partial class EntityModelSet
             // over the same frames IS an unchanged box; a parented one follows its parent and is placed every frame.
             _frames.TryGetValue(prop.ModelPath, out PropModels.ModelFrames? filedFrames);
             FiledPlacement placement = new(
-                prop.Pose.X, prop.Pose.Y, prop.Pose.Z, prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll, prop.Pose.Scale, prop.Pose.Sequence);
+                prop.Pose.X, prop.Pose.Y, prop.Pose.Z, prop.Pose.Pitch, prop.Pose.Yaw, prop.Pose.Roll, prop.Pose.Scale, prop.Pose.Sequence, held);
             bool unmoved = false;
             (float, float, float, float, float, float) box = default;
 
-            if (fixedProp &&
+            if (unparented &&
                 _filedBoxes.TryGetValue(key, out (FiledPlacement Placement, PropModels.ModelFrames? Frames, (float, float, float, float, float, float) Box) filed) &&
                 filed.Placement == placement && ReferenceEquals(filed.Frames, filedFrames))
             {
@@ -248,13 +251,13 @@ public sealed partial class EntityModelSet
             {
                 box = WorldBoxFor(prop);
 
-                if (fixedProp)
+                if (unparented)
                 {
                     _filedBoxes[key] = (placement, filedFrames, box);
                 }
             }
 
-            if (!fixedProp)
+            if (!unparented)
             {
                 // A parented prop follows its parent: nothing filed for it may outlive the parenting.
                 _filedBoxes.Remove(key);
@@ -785,9 +788,10 @@ public sealed partial class EntityModelSet
     /// <remarks>
     /// **Every input of <c>WorldBoxFor</c> for a prop with no parent, and nothing else**: `Placed(prop)` reads the model's
     /// frames (compared by reference beside this), `RenderBoundsFor(Pose.Sequence)`, `Pose.Scale`, and the origin and
-    /// angles. A parent adds `_propsByEntity`, which is why a parented prop is never filed. Pinned by
-    /// `Instances_AnUnparentedPropChangingAnyPlacementField_IsRelinked`; a new input to `WorldBoxFor` belongs here too.
+    /// angles, or for a body the physics holds where that has it. That changes only on a `CRagdoll::VPhysicsUpdate`
+    /// (`ragdoll.cpp:189-225`), so one asleep is not filed again. A parent adds `_propsByEntity`, which is why a parented prop is never filed. Pinned by
+    /// `Instances_AnUnparentedPropChangingAnyPlacementField_IsRelinked` and `Show_ABodyAtRest_IsNotFiledAgain`; a new input to `WorldBoxFor` belongs here too.
     /// </remarks>
     private readonly record struct FiledPlacement(
-        float X, float Y, float Z, float Pitch, float Yaw, float Roll, float Scale, int Sequence);
+        float X, float Y, float Z, float Pitch, float Yaw, float Roll, float Scale, int Sequence, ProjectedShadows.ShadowPhysics? Held);
 }

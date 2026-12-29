@@ -7,6 +7,8 @@
 - **The pieces of a player blown up leave blood where they land (B1230).** Streaks on floors, walls and steps, which no version had. Compared with TF2 on one fight: in the same places, about as many.
 - **A dead body falls from where the player was (B1094).** It started where the killer had seen him, which with a killer's high ping was a step or more behind him, so it jumped back as he died. Compared with TF2 on one death in the air: the body flies the same way, and rises as TF2's does. What beta.76's notes said of that body was a fault of the comparison.
 - **The eyes of Mann vs. Machine's robots glow (B1102).** Blue, or orange on the hard ones, as in TF2. Compared with TF2 in a recording of one wave.
+- **A body that flies far is drawn where it lands (B1219).** If the place of the death was out of view, a corpse or a piece of one that flew into view could be missing. It follows TF2's source and was not compared with TF2 on screen.
+- **A blue player blown to pieces leaves blue pieces (B1231).** They were always red. It follows TF2's source and was not compared with TF2 on screen.
 - **With HDR on, grass is as light as the ground it stands on (B1226).** TF2 brightens and darkens the picture as your eyes would, and the viewer left the grass out of that. How much it shows depends on the place: in 2fort's yard it is little. It follows TF2's source and was not compared with TF2 on screen.
 - **Grass fades into a map's fog (B1109).** It stayed as clear as near grass. The difference is small, since grass is drawn only near you. It follows TF2's source and was not compared with TF2 on screen.
 

@@ -49,10 +49,11 @@ public sealed partial class EntityModelSet
         }
 
         // **An unparented object's placement is its own pose, which cannot change** (finding 82): computed once and copied
-        // in, the engine's clear `EFL_DIRTY_ABSTRANSFORM`. A parented one follows its parent and is composed every time.
+        // in, the engine's clear `EFL_DIRTY_ABSTRANSFORM`. A parented one follows its parent and is composed every time, and so is one the physics moves.
         ResolvedModel resolved = ResolvedFor(prop);
+        bool stands = StandsAtItsPose(prop);
 
-        if (prop.AttachedTo is null && resolved.Placement is { } known)
+        if (stands && resolved.Placement is { } known)
         {
             known.CopyTo(placement, 0);
             return placement;
@@ -71,13 +72,20 @@ public sealed partial class EntityModelSet
             new PropTransform(pose.X, pose.Y, pose.Z, pose.Pitch, pose.Yaw, pose.Roll, pose.Scale),
             placement);
 
-        if (prop.AttachedTo is null)
+        if (stands)
         {
             resolved.Placement = [.. placement];
         }
 
         return placement;
     }
+
+    /// <summary>
+    /// Whether a prop is where its own pose says, so that the same pose is the same place: one hung on nothing, that the client's physics does not hold.
+    /// Each move of one it holds marks its render handle in TF2 (`InvalidatePhysicsRecursive`, `baseentity_shared.cpp:1439`, to
+    /// `MarkPartitionHandleDirty`, `collisionproperty.cpp:1389`; B1219).
+    /// </summary>
+    private bool StandsAtItsPose(SceneProp prop) => prop.AttachedTo is null && SimulatedShadow(prop) is null;
 
     /// <summary>The pose a prop is actually AT, following its parent chain up.</summary>
     /// <remarks>

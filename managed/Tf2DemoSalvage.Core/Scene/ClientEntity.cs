@@ -372,11 +372,11 @@ public sealed class ClientEntity
     /// <summary>A sent body with the edits in it.</summary>
     private int BodyOver(int body)
     {
-        if (Model?.SetBodygroup is { } set)
+        if (Model is { FindBodygroup: { } find, SetBodygroup: { } set })
         {
             foreach ((string group, int value) in BodyEdits)
             {
-                body = set(group, value, body);
+                body = set(find(group), value, body);
             }
         }
 

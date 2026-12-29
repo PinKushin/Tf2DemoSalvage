@@ -237,7 +237,7 @@ public readonly record struct SceneRagdoll(
     /// <summary>`m_bElectrocuted`: killed by a medic's charged attack, whose sparks it is made with (`c_tf_player.cpp:934-940`, B1092).</summary>
     public bool Electrocuted { get; init; }
 
-    /// <summary>The player's own `m_nSkin` then, which a thrown hat is given (`:7607`); 0 when unsent.</summary>
+    /// <summary>The player's own `m_nSkin` then, which his pieces and a thrown hat are given (`:7506`, `:7607`); 0 when unsent.</summary>
     public int PlayerSkin { get; init; }
 
     /// <summary>The shipped value of <see cref="FadeTimeConVar"/>.</summary>
