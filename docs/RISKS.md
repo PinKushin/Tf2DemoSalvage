@@ -48406,6 +48406,18 @@ for this one now. *Not measured*: what it saves on a match map.
 Two reviews found the lists' boxes a unit too small each way: the engine files the collision tree's box, "Bloat a little" (`dispcoll_common.cpp:485-490`), so ground that lies on a leaf's own plane, or sinks from it, stood on the solid side alone and would not have been drawn.
 Until now that cost it its overlays (B457). The address is of B457's build of engine.dll, not of the December one.
 
+## B1252 — the 3D sky is gone where its room has no face in view (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1252-sky-of-models`)
+
+*Seen* beside TF2 on a tour of match maps: the cliffs and tree lines round `cp_process_f12`, `koth_product_final` and `cp_snakewater_final1` were missing and only the flat sky was left (`cp_process_f12`, camera -560 -513 1024, 12 42). No release has it: B1249 brought it out. One demo at one tick, built without B1249 and with it: there, and gone.
+`Device3D` made the sky's view only when a world face or a hill of its room was in view (`SkyBatches.Count > 0`), so its models, sprites, fog and depth clear went with it. Those rooms are models alone. The map's own hills, which B1249 rightly took out of that list, had kept the view alive; from a place where none was in the sky camera's view the sky was
+lost before too (*by reading, not seen*).
+
+*Read*: `CSkyboxView::Setup` and `Draw` (`viewrender.cpp:4962-5005`) ask `PreRender3dSkyboxWorld` alone, which is `SkyboxView.Draws`; what stands in the room is not asked.
+
+*Measured* over the 246 maps on this machine: of the 228 with a `sky_camera`, 35 have a room of models alone, `cp_process_final`, `ctf_sawmill` and `pl_thundermountain` among them, and lost their sky everywhere. 40 more have terrain in the room and no other drawn face: terrain is in that list, so they lost it only from where none of it was in view.
+
+**Fixed:** the view is made whenever `SkyboxView.Draws` says so. Test, on the window's own renderer: `DrawScene_ASkyRoomOfAModelAndNoFace_IsDrawn`. The suites had asked the list of faces and never what is drawn of a room of models.
+
 ## B1250 — dirt, stains and painted shadows on hills lie on the flat face under the terrain, and not on the ground (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
 
 *Seen* beside TF2 while B272's hatch was compared (`mvm_decoy`, camera 200 -1700 520, 20 -146): two hard dark triangles on the ground by the hatch, where TF2 has a soft shadow all round it. They are `overlays/loot_base_shadow`, an `info_overlay` of 384 by 456 units over six faces, most of them terrain.

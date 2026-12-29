@@ -5620,8 +5620,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>The 3D skybox room's runs, drawn by <see cref="DrawSky"/> before the world.</summary>
     /// <remarks>
     /// **Set from the cull, which is the only thing that knows which leaves are the sky's** — see
-    /// <c>WorldCulling.SkyBatches</c>. Empty for a map with no <c>sky_camera</c>, and empty when
-    /// the room is outside the PVS from where the eye stands, which indoors is most of the time.
+    /// <c>WorldCulling.SkyRunsFrom</c>. Empty for a map with no <c>sky_camera</c>, where the eye sees no
+    /// 3D sky, and for a room of models alone, whose view is drawn all the same (B1252).
     /// </remarks>
     public IReadOnlyList<WorldBatch> SkyBatches { get; set; } = [];
 
@@ -5630,9 +5630,8 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
     /// <remarks>
     /// **<c>CSkyboxView::DrawInternal</c> in the order it runs them** (<c>viewrender.cpp:4922</c>):
     /// <c>DrawWorld</c>, then <c>DrawOpaqueRenderables</c>, then the translucent passes. Only the
-    /// world half is here, because nothing in this project puts an ENTITY in the sky area — a
-    /// skybox room holds brushwork and static props, and a static prop comes through the ordinary
-    /// prop path with its own transform rather than through this.
+    /// world half is here; the room's models, props and entities alike, and its effects follow in
+    /// <c>Device3D.DrawSkyRenderables</c>.
     ///
     /// **The caller owns the camera and the depth clear, not this.** The sky is drawn from a
     /// compressed view and the world is drawn over it with depth reset; both are frame-level
