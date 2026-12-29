@@ -53442,7 +53442,7 @@ from the map's origin and was culled. Any entity is such an end, a player too, b
 **How many** (*measured*, `particles manifest`): of the 959 materials TF2's 9,737 particle systems name, 225 are `UnlitGeneric` and one states an `$alpha`: `particle/particle_smokegrenade`, .27. Five systems use it: `impact_concrete_child_base` and
 `impact_metal_child_base`, a bullet's smoke on concrete and metal, `bonzo_vomit2_red` and `_blue`, and `utaunt_cash_trail2`. They are about a quarter as thick now as they were. None names a `ParticleSphere`.
 
-## B990 — a map's `env_steam` is not drawn; its dust, smoke stacks, smoke volumes, wind and snow are (2026-12-23) — OPEN, gated parts merge (D278): what is drawn FIXED (branches `fix/b990-map-dust`, `fix/b990-snow`)
+## B990 — a map's dust, smoke stacks, smoke volumes, steam, wind and snow were not drawn (2026-12-23) — FIXED (branches `fix/b990-map-dust`, `fix/b990-snow`, `fix/b990-env-steam`)
 
 Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place one / how many): `func_dustmotes` 87 / 680, `env_spark` 67 /
 303, `env_wind` 25 / 25, `env_smokestack` 11 / 369, `env_steam` 9 / 22, `func_smokevolume` 8 / 15, `func_precipitation` 4 / 41,
@@ -53450,7 +53450,7 @@ Counted in the entity lumps of the maps TF2 ships (*measured*, maps that place o
 `CEnvWind`. `env_shake` (95 / 190) and what `env_spark` sends were not traced. Ranked 10, 11 and 13 in finding 117, which filed nothing.
 
 **Dust, smoke stacks, smoke volumes and wind are drawn since `fix/b990-map-dust` (2026-12-28), and were set beside TF2: see "Checked" at the end. Sparks were
-drawn already (B415). Snow is drawn since `fix/b990-snow`, the same day: its own part below; `env_steam` and `env_shake` are not looked at.**
+drawn already (B415). Snow is drawn since `fix/b990-snow`, the same day, and steam since `fix/b990-env-steam` (2026-12-29): their own parts below.**
 Paths are under `game/client` of the SDK unless they say otherwise.
 
 **The old particle manager, which both are effects of** (*read*). `UpdateAllEffects` (`particlemgr.cpp:1938-2024`) runs once a frame, after
@@ -53494,7 +53494,7 @@ client makes `FX_ElectricSpark` (`fx_sparks.cpp:300-536`). Here: `SparkFeed`, `I
 `rand()` is the host's own (`ClientEntityList.Rand`). Drawn by `ImpactDraw.Dust` and `Smoke` through `ImpactRenderables`, in every view.
 
 **What differs from TF2 as written:**
-- A smoke stack goes on out of view (*interpolated*: what a view drew is not the demo's; one that stood still looks like one that did not).
+- A smoke stack goes on out of view (`docs/ABOVE-VALVE.md`; what a view drew is not the demo's, and one that stood still looks like one that did not).
   **It may show on `cp_egypt_final`**: once all 247 torches have been met they ask for 2,964 puffs of the 2,048. In TF2 those out of view keep theirs
   and take no more, so what dies in view goes back to what is in view; here all of them take turns, and a torch in view may be a third thinner.
   To look at first there. If it shows, the stacks' puffs belong with the view, as TF2 has them, and out of the checkpoint.
@@ -53570,6 +53570,26 @@ So it follows the one who watches and is not the demo's: no state on the host, n
 - *Beside TF2* (`b990snow3`, `koth_overcast_final`, from the recorder's eye): the same small blue-grey flakes, as large and in the same part of the picture. *Measured*: some 125 small dots a frame more than beta.75 drew there. TF2 has 235 of them
   in all, and beta.75, without this snow, had 243 from the map's particle effect alone: that effect is too thick here (B1209), so the two cannot be told apart in TF2's film yet. TF2 loses its snow at a jump to the demo's start, as the old entities take
   the manager with them.
+
+**Steam, `env_steam`: `ClientSteamJet`, built 2026-12-29** (*read*, `c_steamjet.cpp`, `game/server/steamjet.cpp`). *Measured*: 9 maps, 22 jets. 17 are steam, 5 hot air (`koth_rotunda` 2, `pd_nutcracker` 3); 4 stand on a train or a cart.
+- *Makes*: a puff each time its rate says, at the jet, along its forward and up to its spread aside, by `rand()`. The rate and the material are the ones it was made with. An old `env_steamjet` faces its left. What the wire never says is as the
+  client's constructor has it, which steams.
+- *Sizes*: a puff keeps its two sizes as bytes, so the 700 and 600 of `pd_watergate`'s tower are 188 and 88. And it grows by the seconds it has lived, not by their share of its life (`:419`, `:428`): one that lives 7 seconds goes far past its end size. Hot air is drawn by the jet's own two numbers, uncut.
+- *Its box* (`:296-300`): from the jet to a second's way along it, taken as a puff is due and for good (`particlemgr.h:376`), wider by its larger size. So a view that has only the far end of a long jet in it draws none of it, in TF2 and here.
+- *Light* (`:465-523`): the map's at five places along the jet, taken again only once it has moved a tenth of a unit, with its color multiplied in or, by spawnflag 1, added.
+- *Hot air* draws `sprites/heatwave`, a `Refract` that smears the picture behind it. The random normal the engine gives it is read only for a reflection, which that material has none of (`refract_ps2x.fxc`), so it is left out.
+- *Differs*: its rolls come from a stream of its own. That random normal is three draws of `rand()` for each puff at each drawing (`:360`, `vector.h:556-562`), so beside hot air in view TF2's shared stream moves on by the frame rate, and here it does not: whatever else asks `rand()` there gets
+  other numbers than in TF2. *Above Valve* (`docs/ABOVE-VALVE.md`): it goes on out of view, and one of no speed and no length ends its puffs at once.
+- `CBaseParticleEntity::GetSortOrigin` is the topmost parent's place; the two smoke stacks with a parent (`cp_premuda`, `pl_cashworks`) were sorted by their own, and go by it now too.
+
+| recording made for it | beside TF2, from the recorder's eye, `mat_hdr_level 0` |
+|---|---|
+| `cp_cargo`, steam at a pipe's bend, tick 330 | *measured*, one picture each: the steam's middle is (115.9, 113.7, 106.6) of 255 here and (115.4, 113.4, 106.7) in TF2. Four patches beside it without steam differ by 0.8 at most. Which puffs there are is `rand()`'s |
+| `pd_nutcracker`, hot air over a fan, tick 330 | by eye: the pillar and the bricks behind it are smeared alike and are sharp beside it |
+
+**Not compared with TF2**: `pd_watergate`'s tower, which the map turns on; a jet on a train; `koth_rotunda`. **No frame time was measured.**
+
+`env_shake` sends the `Shake` message (`UTIL_ScreenShake`), which the recorder's view takes since B1106.
 
 **What a checkpoint pays** (*arithmetic*). A mote is two vectors and three floats, 36 bytes; a list grown to the limit of 2,048 is 73,728 bytes, 72 KB.
 A smoke stack's puff is 48 bytes, so 96 KB at the limit; the 247 torches of `cp_egypt_final` would hold 12 each, 2,964, and meet it. A volume's puff is 24 and its cell 16: 21.6 KB for `cp_steel`'s 540.

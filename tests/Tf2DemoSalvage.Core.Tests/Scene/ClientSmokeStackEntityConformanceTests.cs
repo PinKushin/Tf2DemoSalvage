@@ -102,6 +102,28 @@ public sealed class ClientSmokeStackEntityConformanceTests
         Smoke(list).Puffs.ShouldBeEmpty();
     }
 
+    /// <summary>A stack on something that moves smokes where it is itself, and is sorted by its topmost parent's place (`baseparticleentity.cpp:96-101`).</summary>
+    [Test]
+    public void SortOrigin_OfAStackOnATrain_IsTheTrains()
+    {
+        const int train = 12;
+        (ClientEntityList list, ClientEntityPackets packets, EntityStateTable table) = Fixture();
+        table.SetClassName(2, "CFuncTrackTrain");
+        Send(list, packets, table, new DecodedEntity(
+            train, ClassId: 2, SerialNumber: 5, EntityUpdateType.Enter,
+            [Of(0, "m_vecOrigin", PropertyValue.FromVector(1000f, 0f, 0f), SendPropType.Vector, "DT_BaseEntity")]));
+        DecodedEntity stack = Enter(10f, 0f);
+        Send(list, packets, table, stack with
+        {
+            Properties = [.. stack.Properties, Of(14, "moveparent", PropertyValue.FromInt((5 << 11) | train), SendPropType.Int, "DT_BaseEntity")],
+        });
+
+        list.SimulateMapParticles(0.0625f);
+
+        Smoke(list).SortOrigin.ShouldBe(new Vector3(1000f, 0f, 0f));
+        Smoke(list).Puffs[0].Position.X.ShouldBeInRange(1080f, 1120f);
+    }
+
     /// <summary>`m_ParticleSpawn.Init( m_Rate )` is `Start`'s (`:270`), so a rate that changes later changes nothing.</summary>
     [Test]
     public void DataChanged_AnotherRate_KeepsTheOneItWasMadeWith()

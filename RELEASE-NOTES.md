@@ -17,6 +17,7 @@
 - **With HDR on, grass is as light as the ground it stands on (B1226).** TF2 brightens and darkens the picture as your eyes would, and the viewer left the grass out of that. How much it shows depends on the place: in 2fort's yard it is little. It follows TF2's source and was not compared with TF2 on screen.
 - **The far trees of a map's horizon keep their own color (B1233).** TF2 leaves fog off such pictures of trees, and the viewer laid the map's fog over them, so on `cp_sunshine` the violet woods behind the town were pale gray. Compared with TF2 there: the same color.
 - **Grass fades into a map's fog (B1109).** It stayed as clear as near grass. The difference is small, since grass is drawn only near you. It follows TF2's source and was not compared with TF2 on screen.
+- **Steam and hot air (B990).** Something steams on seven of TF2's maps, among them `cp_cargo` and `pd_watergate`, and on two more, over the fans of `pd_nutcracker` and in `koth_rotunda`, the air shimmers. Neither was drawn. Set beside TF2 in recordings made for it on `cp_cargo` and `pd_nutcracker` (docs/RISKS.md, B990): the steam is as thick and as bright, and the shimmer smears the same wall.
 - **A camera that stays put and turns to the player (B1108).** Bind a key to `spec_mode 3` in your config: in a SourceTV demo the camera stays where it is and follows the player with its eyes, and `spec_next` turns it to the next one. If he dies it waits for him. The viewer ignored that number. TF2's place and angles on a SourceTV demo were compared with where our data puts the players, and agree; pictures were not. After a death `spec_next` now goes to the next player and not to the first.
 
 ## Changes in 0.1.0-beta.76
@@ -1524,7 +1525,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   a sapper has no name over it; with outlines on, a dropped weapon has none, nor what Mannpower and a coach outline, and all go for a moment while a jump runs (B1228);
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109).
 - **Effects, hats and corpses (beta.72), open:**
-  a map's `env_steam` is not drawn (B990), nor text a map hangs in the world, `point_worldtext` (B1201);
+  text a map hangs in the world, `point_worldtext`, is not drawn; no map of TF2's own shows any (B1201);
   a taunt's kart throws its dust over its own rim, where TF2's stays clean (B1206), and a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);
   a new corpse's limbs all start with one motion, the player's, where TF2 also gives each its own as he turns his aim (B1227), and a corpse on the ground comes to rest up to an inch from TF2's physics, up to six inches on one limb of a scout (B983, measured against `vphysics.dll`).

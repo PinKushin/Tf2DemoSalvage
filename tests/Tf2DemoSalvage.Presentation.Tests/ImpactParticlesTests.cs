@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -160,6 +161,134 @@ public sealed class ImpactParticlesTests
         new(
             played, null, tick, default, Camera, width, static _ => 1f,
             static _ => DecalWorld.Empty, drawMonitors, Hosted.Host(played), Hosted.Fired(played));
+
+    /// <summary>A demo of one jet at (500, 0, 64) that blows along X from the entities' tick on.</summary>
+    private static DemoMoments WithAJet() => Timeline(
+        [
+            new(
+                50,
+                ClientSteamJet.ClassName,
+                new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["DT_SteamJet.m_vecOrigin"] = PropertyValue.FromVector(500f, 0f, 64f),
+                    ["DT_SteamJet.m_Speed"] = PropertyValue.FromFloat(120f),
+                    ["DT_SteamJet.m_Rate"] = PropertyValue.FromFloat(26f),
+                    ["DT_SteamJet.m_JetLength"] = PropertyValue.FromFloat(80f),
+                }),
+        ],
+        [],
+
+        // Only so the demo is this long.
+        Effect(600, "CTETFBlood"));
+
+    /// <summary>A map of one leaf whose light is orange and far brighter than white: 8, 4 and 2.</summary>
+    private static LevelLighting Bright()
+    {
+        byte[] plane = new byte[20];
+        BinaryPrimitives.WriteSingleLittleEndian(plane.AsSpan(8), 1f);
+
+        // Leaf 1 on both sides of the node: a child below zero is a leaf, less one.
+        byte[] node = new byte[32];
+        BinaryPrimitives.WriteInt32LittleEndian(node.AsSpan(4), -2);
+        BinaryPrimitives.WriteInt32LittleEndian(node.AsSpan(8), -2);
+
+        (float, float, float) light = (8f, 4f, 2f);
+        AmbientSamples samples = new(
+            [new AmbientSample(new AmbientCube(light, light, light, light, light, light), 0.5f, 0.5f, 0.5f)], (490f, -10f, 54f, 600f, 10f, 74f));
+
+        return new LevelLighting(BspLeafTree.FromLumps(node, plane, new byte[64]), [samples, samples], [], null, new RecordingLogger());
+    }
+
+    /// <summary>
+    /// A map's steam jet through a frame's own path (B990): its puffs along it, in the map's light as bright as it is and then scaled to 1 at its most
+    /// (`c_steamjet.cpp:497`, `:517-521`), so its color stays the lamp's; cut to 1 first, it would be white.
+    /// </summary>
+    [Test]
+    public void WithOver_AMapWithASteamJet_DrawsItsPuffsAlongItInTheLampsColor()
+    {
+        DemoMoments played = WithAJet();
+        (ImpactParticles impacts, _) = Presenter();
+        ImpactMap map = new Map().Data() with { Lighting = Bright() };
+        DemoHost host = new Hosted.Walk(Hosted.DemoOf(played)!).To(400);
+        ClientSteamJet jet = host.Entities!.Get(50)!.SteamJet!;
+        ImpactFrame frame = Frame(played, 400) with { Host = host };
+
+        EffectEntities.UnclampedLightAt(map.Lighting, new Vector3(500f, 0f, 64f)).Z.ShouldBeGreaterThan(1f, "the control: all three are over 1");
+        EffectEntities.LightAt(map.Lighting, new Vector3(500f, 0f, 64f)).ShouldBe(Vector3.One);
+
+        impacts.StepOver(frame, map);
+        List<DetailSpriteVertex> drawn = Quads(impacts.WithOver([], frame, map));
+
+        jet.Puffs.Count.ShouldBeGreaterThan(5, "the control");
+        (drawn.Count / 6).ShouldBe(jet.Puffs.Count(static puff => puff.Lifetime > 0.001f));
+        drawn.Min(static corner => corner.X).ShouldBeGreaterThan(450f);
+        drawn.Max(static corner => corner.X).ShouldBeInRange(550f, 620f);
+        (drawn[0].Red, drawn[0].Green, drawn[0].Blue).ShouldSatisfyAllConditions(
+            color => color.Red.ShouldBe(1f, 0.01f), color => color.Green.ShouldBe(0.5f, 0.01f), color => color.Blue.ShouldBe(0.25f, 0.01f));
+    }
+
+    /// <summary>The map is asked for a jet's light once, again when the jet samples again, and again with another map.</summary>
+    [Test]
+    public void LightOf_AJet_IsAskedOnceForWhatItSampled()
+    {
+        DemoMoments played = WithAJet();
+        (ImpactParticles impacts, _) = Presenter();
+        ImpactFrame frame = Frame(played, 400) with { Host = new Hosted.Walk(Hosted.DemoOf(played)!).To(400) };
+        ImpactMap map = new Map().Data() with { Lighting = Bright() };
+        SteamRamp ramp = new(new Vector3(500f, 0f, 64f), new Vector3(580f, 0f, 64f), Vector3.One, Emissive: false);
+
+        impacts.StepOver(frame, map);
+        Vector3[] first = impacts.LightOf(50, ramp);
+
+        impacts.LightOf(50, ramp).ShouldBeSameAs(first);
+        impacts.LightOf(50, ramp with { Color = new Vector3(0.5f) }).ShouldNotBeSameAs(first);
+
+        Vector3[] again = impacts.LightOf(50, ramp);
+        impacts.ClearMap();
+        impacts.StepOver(frame, new Map().Data());
+        impacts.LightOf(50, ramp).ShouldNotBe(again, "the next map is dark");
+    }
+
+    /// <summary>
+    /// Above Valve (B990, D270): a jet no view has shown yet is full of steam when it is looked at, as one watched all along is. TF2's makes and moves
+    /// nothing while unseen (`c_steamjet.cpp:302`, `:441`).
+    /// </summary>
+    [Test]
+    public void WithOver_ASteamJetLookedAwayFrom_IsFullWhenLookedAt()
+    {
+        DemoMoments played = WithAJet();
+        FreeCamera away = new() { Origin = (500f, -300f, 64f), Angles = (0f, -90f, 0f) };
+
+        List<DetailSpriteVertex> Seen(bool watched)
+        {
+            (ImpactParticles impacts, _) = Presenter();
+            ImpactMap map = new Map().Data();
+            Hosted.Walk walk = new(Hosted.DemoOf(played)!);
+
+            for (int tick = 300; tick < 400; tick += 10)
+            {
+                At(tick, watched ? Camera : away);
+            }
+
+            return At(400, Camera);
+
+            List<DetailSpriteVertex> At(int tick, FreeCamera camera)
+            {
+                ImpactFrame frame = Frame(played, tick) with { Host = walk.To(tick), Viewing = camera };
+
+                impacts.StepOver(frame, map);
+                List<DetailSpriteVertex> drawn = Quads(impacts.WithOver([], frame, map));
+
+                drawn.Count.ShouldBe(ReferenceEquals(camera, away) ? 0 : drawn.Count, "the control: nothing is behind the eye");
+                return drawn;
+            }
+        }
+
+        List<DetailSpriteVertex> seen = Seen(watched: false);
+
+        seen.Count.ShouldBeGreaterThan(5 * 6);
+        seen.ShouldBe(Seen(watched: true));
+    }
 
     /// <summary>
     /// The falling snow through a frame's own path (B990): full as a map is met and after a seek (D270), moved by the frames between, still where

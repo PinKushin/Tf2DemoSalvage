@@ -169,7 +169,7 @@ public sealed class SmokeVolumeDrawConformanceTests
     [TestCase(-100f, 0f)]
     public void Volume_TooNearOrWalledIn_IsNotDrawn(float eye, float fade) => Drawn(eye, new SmokeCell(255, 255, 255, fade)).ShouldBeEmpty();
 
-    /// <summary>A map's stacks and volumes name their own materials; a stack with none has the server's.</summary>
+    /// <summary>A map's stacks and volumes name their own materials; a stack with none has the server's, and a steam jet's server precaches the heat wave (`steamjet.cpp:87`).</summary>
     [Test]
     public void SmokeMaterials_OfAMap_AreItsStacksAndVolumes() =>
         ImpactEffects.SmokeMaterials(BspEntities.Parse(Encoding.UTF8.GetBytes("""
@@ -177,8 +177,10 @@ public sealed class SmokeVolumeDrawConformanceTests
             { "classname" "env_smokestack" }
             { "classname" "func_smokevolume" "Material" "particle/b" }
             { "classname" "func_smokevolume" "Material" "particle/B.vmt" }
+            { "classname" "env_steam" "Type" "0" }
+            { "classname" "env_steamjet" }
             { "classname" "info_target" "Material" "particle/c" }
-            """))).ShouldBe(["particle/a", "particle/SmokeStack", "particle/b"]);
+            """))).ShouldBe(["particle/a", "particle/SmokeStack", "particle/b", "sprites/heatwave"]);
 
     private static List<DetailSpriteVertex> Drawn(float eye, SmokeCell cell)
     {

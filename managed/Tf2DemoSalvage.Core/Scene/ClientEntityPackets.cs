@@ -250,6 +250,7 @@ public sealed class ClientEntityPackets(
                 entity.SmokeStack = string.Equals(state.ClassName, ClientSmokeStackEntity.ClassName, StringComparison.Ordinal)
                     ? new ClientSmokeStackEntity(index)
                     : null;
+                entity.SteamJet = string.Equals(state.ClassName, ClientSteamJet.ClassName, StringComparison.Ordinal) ? new ClientSteamJet(index) : null;
                 entity.SmokeVolume = string.Equals(state.ClassName, ClientSmokeVolume.ClassName, StringComparison.Ordinal)
                     ? new ClientSmokeVolume()
                     : null;
@@ -394,6 +395,7 @@ public sealed class ClientEntityPackets(
         // `SendPropIntWithMinusOneFlag` sends the index plus one (`smokestack.cpp:41`).
         entity.SmokeStack?.Receive(
             state, state.Integer($"{ClientSmokeStackEntity.Table}.m_iMaterialModel") is > 0 and int smoke ? models?.Path(smoke - 1) : null);
+        entity.SteamJet?.Receive(state);
         entity.SmokeVolume?.Receive(state);
         entity.Wind?.Receive(state);
         entity.SniperDot?.Receive(state);
