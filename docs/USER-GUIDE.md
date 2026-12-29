@@ -440,6 +440,14 @@ plays, without the game's maps and models. File > TF2 folder sets the folder.
 If you have an old copy of TF2, choose its `tf` folder with File > Old TF2 folder for old demos, then restart the
 viewer: such a model is then read from there. Choose the menu item again to stop using it. The copy must have a
 `models` folder or files ending in `_dir.vpk`; one with `.gcf` files has to be unpacked first. The viewer does not download one.
+Other people have put old copies of TF2 on archive.org, and these have the folders the viewer needs:
+
+- [version 3862, June 2009](https://archive.org/details/team-fortress-2-3862), a 3.9 GB download
+- [version 1.0.9.5, 2010](https://archive.org/details/team-fortress-2-v-1.0.9.5.7z_20251228), 1.8 GB
+- [version 1.1.0.0, July 2010](https://archive.org/details/tf-2-1.1.0.0-19-jul-2010), 3 GB
+
+They are not ours and not Valve's own downloads. Unpack one into a folder of its own, outside your TF2 install, and do not start any program in
+it: the viewer only reads its models, and some of these copies come with a changed Steam program.
 
 **The map is missing.** If your install lacks the map, the viewer downloads it to
 `%LOCALAPPDATA%\Tf2DemoSalvage\maps`. It also downloads the older version of a map when your demo was recorded on

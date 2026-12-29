@@ -120,12 +120,12 @@ online viewer below needs.
 **Clips for a video editor (owner-stated, 2026-12-24; being built).** Export, then finding the moments, a queue, layers and
 motion blur, in that order. It feeds a video editor and is not one: D300.
 
-**An old demo with the look of its time — an addition above Valve (owner-stated, 2026-12-29; parked the same day).** *"i wanted the look of old tf2"*.
-**Parked** because hardly anybody would have the files: the owner calls it *"worthless work"* unless the old models are packaged, and the
-assistant will not package Valve's (D303). Of `download_depot`: *"it only goes back to like steam machine update or something. we got our clients
-from archive.org for a [...] reason"*. The setting that exists stays as it is.
-**It comes back if** an SDK release of Valve's holds old TF2 models under a license that lets them be passed on, which the owner pointed to (*"much of
-this is included in the source sdk to work with openly"*): those the assistant would package. *Not checked yet*. What it was to be:
+**An old demo with the look of its time — an addition above Valve (owner-stated, 2026-12-29; feature, begun).** *"i wanted the look of old tf2"*.
+**Parked and taken up again the same day.** Hardly anybody would have the files, so the owner called it *"worthless work"* unless the old models are
+packaged, and the assistant will not package Valve's (D303). Then he asked for links to the copies found on archive.org, *"because then at least we could
+show people where to get the correct stuff"*: three of them hold loose `models` folders, which the setting reads as they are, so the user guide names them. Of `download_depot`: *"it only goes back to like steam machine update or something. we got our clients
+from archive.org for a [...] reason"*. **Better still if** an SDK release of Valve's holds old TF2 models under a license that lets them be passed on, which the owner pointed to (*"much of
+this is included in the source sdk to work with openly"*): those the assistant would package. *Not checked yet*. What is to be built:
 `cl_old_game_folder` (D303) fills in only the models today's TF2 lacks. To come: a file both have is taken from the old folder, models and
 materials, for an old demo; `.gcf` archives, which the installs before SteamPipe have; and the drawing rules of the time.
 
