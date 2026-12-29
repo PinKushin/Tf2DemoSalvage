@@ -3058,6 +3058,39 @@ public sealed class ConfigConsoleConformanceTests
         console.Bindings().KeyFor(ViewerAction.CycleTargetForward).ShouldBe("MOUSE1");
     }
 
+    /// <summary>`spec_player` hands its one argument on, whatever case it is typed in; with none or two it says how it is used (`SpectatorGUI.cpp:888-892`, B1239).</summary>
+    [TestCase("spec_player gummo", "gummo")]
+    [TestCase("SPEC_PLAYER #12", "#12")]
+    [TestCase("spec_player", null)]
+    [TestCase("spec_player a b", null)]
+    public void KeyDown_SpecPlayer_HandsOnOneArgument(string typed, string? asked)
+    {
+        ConfigConsole console = new();
+        List<string> named = [];
+        console.SpecPlayer = named.Add;
+        console.Load($"bind k \"{typed}\"");
+
+        console.KeyDown("k");
+
+        named.ShouldBe(asked is null ? [] : [asked]);
+    }
+
+    /// <summary>In a config read at startup, or the viewer's replay of the launch line, it does nothing: TF2 has no local player then. An alias of its name is shadowed.</summary>
+    [Test]
+    public void Load_SpecPlayer_DoesNothingAndAnAliasDoesNotTakeItsName()
+    {
+        ConfigConsole console = new();
+        List<string> named = [];
+        console.SpecPlayer = named.Add;
+
+        console.Load("spec_player early\nalias spec_player \"echo mine\"\nbind k \"spec_player late\"");
+        console.Load("spec_player again", replaying: true);
+        named.ShouldBeEmpty();
+
+        console.KeyDown("k");
+        named.ShouldBe(["late"]);
+    }
+
     /// <remarks>
     /// **What the claim, the settings screen and the unbound report credit, route by route** (B844 review 4, Fable,
     /// Sonnet): after `unbindall` the only bind is `k`. A compound bind, another case, `spec_mode 5 6` and `spec_next x` are

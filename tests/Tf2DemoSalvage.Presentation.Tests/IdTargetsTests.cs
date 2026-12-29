@@ -114,6 +114,57 @@ public sealed class IdTargetsTests
         state.EyePosition.ShouldBe((0f, 0f, 64f));
     }
 
+    /// <summary>
+    /// An observer whose camera is on nobody is told who stands in its line (`UpdateIDTarget`, c_tf_player.cpp:7058-7100, B1239); in the death and the
+    /// chase camera, in first person and in the freeze camera nothing is traced.
+    /// </summary>
+    [TestCase(ObserverModes.Roaming, 0, Other)]
+    [TestCase(ObserverModes.Fixed, 0, Other)]
+    [TestCase(9, 0, Other)]
+    [TestCase(ObserverModes.Roaming, Other, Other, Description = "the second trace, with MASK_SHOT, passes the watcher alone, and there is a player to ask it for")]
+    [TestCase(ObserverModes.Roaming, Behind, Other)]
+    [TestCase(ObserverModes.Chase, 0, Other)]
+    [TestCase(ObserverModes.Chase, Other, null)]
+    [TestCase(ObserverModes.DeathCam, Other, null)]
+    [TestCase(ObserverModes.InEye, Other, null)]
+    [TestCase(ObserverModes.FreezeCam, 0, null)]
+    public void WithOver_AnObserversCamera_NamesWhoIsInItsLineWhereItFollowsNobody(int mode, int followed, int? named)
+    {
+        Looking looking = new();
+        HudState watching = Living with { Alive = false, LocalIndex = 20, Team = 1, ObserverMode = mode, ObserverTarget = followed, View = Eye };
+
+        HudState state = looking.With(watching, SourceTv, [Player(Other, 300f), Player(Behind, 400f)], Empty, null);
+
+        state.IdTarget.ShouldBe(named);
+        state.WeaponPickupTraceHit.ShouldBeNull("only the living pick up");
+        looking.EyeAsked.ShouldBe(0, "the view is the camera's own");
+    }
+
+    /// <summary>The first trace passes whom the camera last followed (`GetObserverTarget()`, c_tf_player.cpp:7076-7079): alone in the line he is not named.</summary>
+    [TestCase(Other, 0)]
+    [TestCase(Behind, Other)]
+    public void WithOver_AFreeCameraOnOnePlayer_NamesHimUnlessItLastFollowedHim(int followed, int named)
+    {
+        HudState watching = Living with { Alive = false, LocalIndex = 20, Team = 1, ObserverMode = ObserverModes.Roaming, ObserverTarget = followed, View = Eye };
+
+        new Looking().With(watching, SourceTv, [Player(Other, 300f)], Empty, null).IdTarget.ShouldBe(named);
+    }
+
+    /// <summary>"don't show IDs if mp_fadetoblack is on", to the dead of a team (c_tf_player.cpp:7047-7052).</summary>
+    [TestCase("1", SceneTeams.Red, null)]
+    [TestCase("0", SceneTeams.Red, Other)]
+    [TestCase("1", SceneTeams.Spectator, Other)]
+    public void WithOver_ADeadObserverUnderFadeToBlack_IsToldNobody(string fade, int team, int? named)
+    {
+        HudState watching = Living with
+        {
+            Alive = false, LocalIndex = 20, Team = team, ObserverMode = ObserverModes.Roaming, View = Eye,
+            ConVars = new HudConVars(name => name == "mp_fadetoblack" ? fade : null),
+        };
+
+        new Looking().With(watching, SourceTv, [Player(Other, 300f)], Empty, null).IdTarget.ShouldBe(named);
+    }
+
     [Test]
     public void WithOver_WithNoSampleOfThisTickFromTheFrame_TracesTheRecordingsOwnPlayers()
     {

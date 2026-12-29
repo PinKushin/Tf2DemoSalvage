@@ -157,15 +157,14 @@ public sealed partial class ViewerPresenter
             Window.ClientConVars,
             (float)Window.VguiSeconds(),
             _camera.ViewFovNow().World,
-            _camera.EffectiveMode,
-            _camera.Followed(hudTick),
+            _camera.ObserverMode,
+            _camera.ObserverTarget(hudTick),
             _lastViewing,
 
             // The live channels are the transport's tick's: at any other, a seek's window, the host there answers.
             hudTick == Window.Frame().Tick ? SpeakingNow : null,
             Window.ClientConVarsAt,
-            Host: _client?.Host,
-            ObserverMode: _camera.ObserverMode),
+            Host: _client?.Host),
          _camera.ViewMatrix(),
          ViewFrameNow);
 

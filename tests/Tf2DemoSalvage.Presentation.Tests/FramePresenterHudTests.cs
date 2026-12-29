@@ -132,7 +132,7 @@ public sealed class FramePresenterHudTests
         public Func<string, string?>? ClientConVars { get; set; }
 
         /// <summary>The camera the window draws through: free by default.</summary>
-        public CameraMode Mode { get; set; } = CameraMode.Free;
+        public int Mode { get; set; } = ObserverModes.Roaming;
 
         /// <summary>Whom the camera follows at a tick (`CameraPresenter.Followed`): nobody by default.</summary>
         public Func<int, int?> FollowedAt { get; set; } = static _ => null;
@@ -1995,7 +1995,7 @@ public sealed class FramePresenterHudTests
             {
                 PlaysFrames = true,
                 Wall = 0d,
-                Mode = CameraMode.FirstPerson,
+                Mode = ObserverModes.InEye,
                 Spectating = asked,
                 FollowedAt = _ => asked ?? 1,
             };
@@ -2028,7 +2028,7 @@ public sealed class FramePresenterHudTests
         {
             PlaysFrames = true,
             Wall = 0d,
-            Mode = CameraMode.FirstPerson,
+            Mode = ObserverModes.InEye,
             FollowedAt = static _ => 1,
         };
 
