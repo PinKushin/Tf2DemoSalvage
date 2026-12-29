@@ -10,11 +10,14 @@ namespace Tf2DemoSalvage.Core.Scene;
 /// </remarks>
 internal static class PropertyKeys
 {
+    /// <summary>`CMannVsMachineStats` holds this table three times, for all waves, the last and this one (tf_mann_vs_machine_stats.cpp:75-77, B1235).</summary>
+    internal const string WaveStatsTable = "DT_CMannVsMachineWaveStats";
+
     /// <summary>The key a decoded property is stored under.</summary>
     /// <param name="definition">The property's flattened definition.</param>
-    /// <returns>The element path for an element-scoped property; otherwise <c>Table.Prop</c>.</returns>
+    /// <returns>The path for an element-scoped property and a wave's stats, whose flat names stand for several; otherwise <c>Table.Prop</c>.</returns>
     public static string Of(in FlatProperty definition) =>
-        definition.ElementScoped && definition.Path.Length > 0
+        (definition.ElementScoped || definition.OwnerTable == WaveStatsTable) && definition.Path.Length > 0
             ? definition.Path
             : $"{definition.OwnerTable}.{definition.Property.Name}";
 }

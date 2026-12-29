@@ -32,4 +32,29 @@ public sealed class VguiHudUserMessageTests
         // `UpdateModelPanel` with the player model in use hides the 2D image (tf_hud_playerstatus.cpp:436-442).
         hud.PlayerStatus.PlayerClass.ClassImage.Visible.ShouldBe(imageStillShown);
     }
+
+    /// <summary>`USER_MESSAGE( MVMVictory )` and `mvm_mission_update` (tf_hud_mann_vs_machine_status.cpp:91, :1684) reach Mann vs. Machine's status, B1235.</summary>
+    [Test]
+    public void Frame_AMissionsMessageAndEvent_ReachItsStatus()
+    {
+        VguiSurfaceHost host = VguiHudTests.EmptySchemeHost();
+        VguiHud hud = new(host, new EntityModelSet());
+        HudState state = new(true, true, 0, 100, true, 100, 150, 1f, 2, LocalIndex: 1, Players: [new ScenePlayer(1, 0f, 0f, 0f, 2, 100, 3)])
+        {
+            Rules = new SceneGameRules(true, 0, false),
+        };
+        SceneGameEvent spies = new(
+            10, "mvm_mission_update", new Dictionary<string, object?> { ["class"] = 8, ["count"] = 2 }, new Dictionary<int, Core.Net.PlayerInfo>()) { Read = 1 };
+        List<string> said = [];
+        hud.Viewport.SoundEmitter = said.Add;
+
+        host.BeginFrame(640, 480);
+        hud.Frame(
+            state,
+            [new HudGameEvent(spies, 1f, [], 1, state.Rules, string.Empty, 0)],
+            userMessages: [new SceneUserMessage(10, 60, new byte[] { 1, 30 }) { Name = SceneUserMessage.MvmVictory }]);
+
+        hud.MannVsMachineStatus.Heard.ServerEnds.ShouldBe(31f);
+        said.ShouldBe([TfMannVsMachineHeard.SpyAlert]);
+    }
 }

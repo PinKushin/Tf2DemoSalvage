@@ -71,6 +71,7 @@ public sealed class VguiHud
 
         // **Interpolated:** its place among those of depth 50, the element factory's order.
         MannVsMachineStatus = new TfHudMannVsMachineStatus(Viewport);
+        CurrencyStatus = new TfCurrencyStatusPanel(Viewport);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
@@ -89,6 +90,9 @@ public sealed class VguiHud
 
     /// <summary>`CTFHudMannVsMachineStatus` (B1235).</summary>
     public TfHudMannVsMachineStatus MannVsMachineStatus { get; }
+
+    /// <summary>`CCurrencyStatusPanel` (B1235).</summary>
+    public TfCurrencyStatusPanel CurrencyStatus { get; }
 
     /// <summary>`g_ItemEffectMeterManager`.</summary>
     public TfItemEffectMeterManager ItemEffectMeters { get; }
@@ -125,7 +129,7 @@ public sealed class VguiHud
         [
             .. TfHudDeathNotice.ListensFor, .. TfHudTimeStatus.ListensFor, .. TfHudChat.ListensFor, .. TfHudMatchStatus.ListensFor,
             .. TfHudPlayerClass.ListensFor, .. TfItemEffectMeterManager.ListensFor, .. TfHudPasstimeBallStatus.ListensFor,
-            .. TfFreezePanel.ListensFor,
+            .. TfFreezePanel.ListensFor, .. TfHudMannVsMachineStatus.ListensFor,
         ],
         StringComparer.Ordinal);
 
@@ -463,7 +467,8 @@ public sealed class VguiHud
 
             // The countdowns' announcer lines: a seek spends the ones the skipped ticks would have played.
             ArenaCapPointCountdown.SeekLanded = true;
-            MannVsMachineStatus.WaveStatus.SeekReset();
+            MannVsMachineStatus.SeekReset(carry?.MannVsMachine ?? default);
+            CurrencyStatus.SeekReset();
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
             {
@@ -564,6 +569,11 @@ public sealed class VguiHud
                 FreezePanel.HandleGameEvent(fired, heard);
             }
 
+            if (TfHudMannVsMachineStatus.ListensFor.Contains(fired.Event.Name))
+            {
+                MannVsMachineStatus.HandleGameEvent(fired.Event, heard);
+            }
+
             HeardNow(state);
         }
 
@@ -614,6 +624,10 @@ public sealed class VguiHud
 
                 PlayerStatus.PlayerClass.HandleGameEvent(pickup, heard);
                 ItemEffectMeters.HandleGameEvent(pickup, heard);
+            }
+            else if (message.Name is not null)
+            {
+                MannVsMachineStatus.HandleUserMessage(message, heard);
             }
             else
             {

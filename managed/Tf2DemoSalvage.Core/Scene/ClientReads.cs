@@ -377,7 +377,7 @@ internal static partial class ClientReads
 
     /// <summary>
     /// A user message the HUD keeps (<see cref="SceneUserMessage"/>): the chat's, bodies kept, since the HUD needs what
-    /// `CBaseHudChat::MsgFunc_SayText2` reads, colour codes and all; and `PlayerPickupWeapon`, by its registered name.
+    /// `CBaseHudChat::MsgFunc_SayText2` reads, colour codes and all; and `PlayerPickupWeapon` and Mann vs. Machine's, by their registered names.
     /// </summary>
     /// <param name="message">The message read.</param>
     /// <param name="tick">The tick of the packet that carried it.</param>
@@ -387,8 +387,10 @@ internal static partial class ClientReads
         ChatMessage chat => new SceneUserMessage(tick, SceneUserMessage.SayText2, chat.Body),
         UserMessage { UserMessageType: SceneUserMessage.SayText or SceneUserMessage.SayText2 or SceneUserMessage.TextMsg } user =>
             new SceneUserMessage(tick, user.UserMessageType, user.Body),
-        UserMessage { Name: SceneUserMessage.PlayerPickupWeapon } pickup =>
-            new SceneUserMessage(tick, pickup.UserMessageType, pickup.Body) { Name = pickup.Name },
+        UserMessage
+        {
+            Name: SceneUserMessage.PlayerPickupWeapon or SceneUserMessage.MvmAnnouncement or SceneUserMessage.MvmVictory or SceneUserMessage.MvmServerKickTimeUpdate
+        } named => new SceneUserMessage(tick, named.UserMessageType, named.Body) { Name = named.Name },
         _ => null,
     };
 
@@ -446,6 +448,7 @@ internal static partial class ClientReads
                 gameRules?.Integer(HalloweenScenarioProperty) ?? 0,
                 entities.OfClass(PlayerDestructionClass).Any())
             {
+                MannVsMachineAlarm = gameRules?.Integer("DT_TFGameRules.m_bMannVsMachineAlarmStatus") is > 0,
                 WaitingForPlayers = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInWaitingForPlayers") is > 0,
                 Overtime = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInOvertime") is > 0,
                 Setup = gameRules?.Integer("DT_TeamplayRoundBasedRules.m_bInSetup") is > 0,
@@ -500,7 +503,11 @@ internal static partial class ClientReads
                 ScenePasstime.Read(entities, last?.Passtime),
                 SceneRobotDestruction.Read(entities, last?.RobotDestruction, isDormant))
             {
-                Wave = rules.MannVsMachine ? SceneWave.Read(entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Wave) : null,
+                Wave = rules.MannVsMachine
+                    ? SceneWave.Read(
+                        entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Wave, entities.OfClass("CMannVsMachineStats").FirstOrDefault(),
+                        SceneWave.BossesOf(entities, entities.OfClass(ResourceClass).FirstOrDefault(), last?.Wave, isDormant))
+                    : null,
             };
     }
 

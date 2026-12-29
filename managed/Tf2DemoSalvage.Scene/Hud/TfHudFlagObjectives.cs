@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
@@ -15,6 +16,7 @@ public sealed class TfArrowPanel : VguiPanel, IVguiTickSignal
     private const int TeamRed = 2;
     private const int TeamBlue = 3;
     private const string Neutral = "hud/objectives_flagpanel_compass_grey";
+    private const float SwitchTime = 0.2f;
 
     private readonly HudTickSignal _tick;
 
@@ -49,7 +51,6 @@ public sealed class TfArrowPanel : VguiPanel, IVguiTickSignal
     /// <param name="team">The entity's team.</param>
     /// <param name="carriedByTarget">Whether the in-eye observer target carries this flag.</param>
     /// <returns>The material.</returns>
-    /// <remarks>**Not ported:** Mann vs. Machine's alarm flashing (:88-117).</remarks>
     public static string Material(int team, bool carriedByTarget) => team switch
     {
         TeamRed => carriedByTarget ? "hud/objectives_flagpanel_compass_red_noArrow" : "hud/objectives_flagpanel_compass_red",
@@ -118,8 +119,14 @@ public sealed class TfArrowPanel : VguiPanel, IVguiTickSignal
         return null;
     }
 
-    /// <summary>`OnTick` (:78): nothing without its entity; else the team's material, without the arrow when the in-eye target carries it.</summary>
-    /// <remarks>**Not ported:** Mann vs. Machine's alarm flashing (:88-117).</remarks>
+    // `m_bUseRed` and `m_flNextColorSwitch`.
+    private bool _red;
+    private float _nextSwitch;
+
+    /// <summary>
+    /// `OnTick` (:78): nothing without its entity; else the team's material, without the arrow when the in-eye target carries it; in Mann vs. Machine
+    /// gray, by turns with a red ring while the bomb is carried near the hatch (:88-117).
+    /// </summary>
     public void OnTick()
     {
         if (HudViewport.Of(this) is not { } viewport || Resolve(viewport.State, Entity) is not { } entity)
@@ -128,6 +135,23 @@ public sealed class TfArrowPanel : VguiPanel, IVguiTickSignal
         }
 
         HudState state = viewport.State;
+
+        if (state.Rules.MannVsMachine)
+        {
+            CurrentMaterial = _red ? "hud/objectives_flagpanel_compass_grey_with_red" : Neutral;
+            bool alarmed = state.Rules.MannVsMachineAlarm && (state.CaptureFlags?.Flags.Any(flag => flag.EntityIndex == Entity && flag.IsStolen) ?? false);
+
+            // A seek back leaves the next turn far ahead (above Valve, D270).
+            if (alarmed && (_nextSwitch < state.CurTime || _nextSwitch > state.CurTime + SwitchTime))
+            {
+                _nextSwitch = state.CurTime + SwitchTime;
+                _red = !_red;
+            }
+
+            _red &= alarmed;
+            return;
+        }
+
         int target = state.ObserverMode == ObserverModes.InEye ? state.ObserverTarget : 0;
         bool carriedByTarget = false;
 
@@ -193,6 +217,7 @@ public sealed class TfArrowPanel : VguiPanel, IVguiTickSignal
 public sealed class TfFlagStatus : VguiEditablePanel
 {
     private readonly TfImagePanel _statusIcon;
+    private readonly TfImagePanel _briefcase;
     private string? _image;
 
     /// <summary>`CTFFlagStatus( parent, name )`.</summary>
@@ -203,7 +228,7 @@ public sealed class TfFlagStatus : VguiEditablePanel
     {
         Arrow = new TfArrowPanel(this, "Arrow");
         _statusIcon = new TfImagePanel(this, "StatusIcon");
-        _ = new TfImagePanel(this, "Briefcase");
+        _briefcase = new TfImagePanel(this, "Briefcase");
     }
 
     /// <summary>`m_pArrow`.</summary>
@@ -226,7 +251,6 @@ public sealed class TfFlagStatus : VguiEditablePanel
     /// <summary>The status icon `UpdateStatus` (:327) sets.</summary>
     /// <param name="flag">The flag.</param>
     /// <returns>The image.</returns>
-    /// <remarks>**Not ported:** Mann vs. Machine's bomb images.</remarks>
     public static string StatusImage(SceneFlag flag)
     {
         if (flag.IsDropped)
@@ -241,9 +265,11 @@ public sealed class TfFlagStatus : VguiEditablePanel
     public override void ApplySchemeSettings(VguiContext context)
     {
         base.ApplySchemeSettings(context);
-        LoadControlSettings("resource/UI/FlagStatus.res", context);
+        LoadControlSettings("resource/UI/FlagStatus.res", context, InMannVsMachine ? ["if_mvm"] : null);
         _image = null;
     }
+
+    private bool InMannVsMachine => HudViewport.Of(this)?.State.Rules.MannVsMachine is true;
 
     /// <summary>`UpdateStatus` (:327): the status icon for its flag's state; nothing without one.</summary>
     /// <param name="flags">This frame's flags.</param>
@@ -265,6 +291,12 @@ public sealed class TfFlagStatus : VguiEditablePanel
             {
                 _image = image;
                 _statusIcon.SetImage(image);
+
+                // The bomb (:329-357): one on the ground at home too.
+                if (InMannVsMachine)
+                {
+                    _briefcase.SetImage(flag is { IsStolen: true, IsDropped: false } ? "../hud/bomb_carried" : "../hud/bomb_dropped");
+                }
             }
         }
     }
@@ -274,7 +306,7 @@ public sealed class TfFlagStatus : VguiEditablePanel
 /// <remarks>
 /// Its own 250 ms tick (:380), hidden or not, hands each flag to its panel and sets the scores; what the local player carries
 /// is looked at only by `UpdateStatus`, at a scheme pass, at `Reset`, when a team's flag panel takes another flag, and on
-/// `flagstatus_update` (:927). **Not ported:** Mann vs. Machine, special delivery and power-up mode (the poison timer), and
+/// `flagstatus_update` (:927). **Not ported:** special delivery and power-up mode (the poison timer), and
 /// the robot-destruction callouts.
 /// </remarks>
 public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
@@ -329,15 +361,16 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
     /// <summary>The `.res` conditions `ApplySchemeSettings` (:401) builds from how many flag panels point at a flag.</summary>
     /// <param name="flags">0, 1 or 2 — one when both point at the same flag.</param>
     /// <param name="hybrid">`IsPlayingHybrid_CTF_CP()`.</param>
+    /// <param name="mannVsMachine">`IsMannVsMachineMode()`.</param>
     /// <returns>The conditions, or null for none.</returns>
-    public static string[]? Conditions(int flags, bool hybrid)
+    public static string[]? Conditions(int flags, bool hybrid, bool mannVsMachine = false)
     {
         if (flags == 0)
         {
             return ["if_no_flags"];
         }
 
-        if (!hybrid && flags != 1)
+        if (!hybrid && !mannVsMachine && flags != 1)
         {
             return null;
         }
@@ -350,6 +383,11 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
         }
 
         conditions.Add(flags == 1 ? "if_hybrid_single" : "if_hybrid_double");
+
+        if (mannVsMachine)
+        {
+            conditions.Add("if_mvm");
+        }
 
         return [.. conditions];
     }
@@ -373,7 +411,7 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
     {
         ArgumentNullException.ThrowIfNull(local);
         if (!drawHud || frame.Flags is not { } held || local.Conditions.Has(PlayerConditions.HalloweenKart) ||
-            !TfHudObjectiveStatus.FlagsVisible(frame.Rules))
+            !TfHudObjectiveStatus.FlagsVisible(frame.Rules, frame.RoundState))
         {
             return 0;
         }
@@ -444,7 +482,7 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
             flags = 1;
         }
 
-        LoadControlSettings("resource/UI/HudObjectiveFlagPanel.res", context, Conditions(flags, _playingHybrid));
+        LoadControlSettings("resource/UI/HudObjectiveFlagPanel.res", context, Conditions(flags, _playingHybrid, HudViewport.Of(this)?.State.Rules.MannVsMachine is true));
 
         FindChildByName("OutlineImage")?.SetAlpha(0f);
         _scores = (null, null, -1);
@@ -614,7 +652,7 @@ public sealed class TfHudFlagObjectives : VguiEditablePanel, IVguiTickSignal
     /// <summary>:636-667: flag captures against `tf_flag_caps_per_round`, else the straight score.</summary>
     private void UpdateScores(HudState state)
     {
-        if (state.Rules.PlayingHybridCtfCp)
+        if (state.Rules.PlayingHybridCtfCp || state.Rules.MannVsMachine)
         {
             return;
         }

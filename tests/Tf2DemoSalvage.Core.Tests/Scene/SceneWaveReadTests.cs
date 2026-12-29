@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
@@ -34,6 +35,54 @@ public sealed class SceneWaveReadTests
 
         SceneWave.Read(Resource(), first).ShouldBeSameAs(first);
         SceneWave.Read(null, first).ShouldBeNull();
+    }
+
+    /// <summary>The ground's credits, the next wave and the bomb's carrier (c_tf_objective_resource.cpp:18-24), and each wave's credits (tf_mann_vs_machine_stats.cpp:81-90).</summary>
+    [Test]
+    public void Read_TheRestOfAWave_IsWhatTheServerSaysOfIt()
+    {
+        EntityState stats = new EntityWorld().Add(
+            "CMannVsMachineStats", 2, 1,
+            Int("DT_MannVsMachineStats.m_iCurrentWaveIdx", 2), Int("DT_MannVsMachineStats.m_nRespecsAwardedInWave", 1),
+            Int("m_currentWaveStats.nCreditsDropped", 1), Int("m_currentWaveStats.nCreditsAcquired", 2), Int("m_currentWaveStats.nCreditsBonus", 3),
+            Int("m_previousWaveStats.nCreditsDropped", 600), Int("m_previousWaveStats.nCreditsAcquired", 200), Int("m_previousWaveStats.nCreditsBonus", 100),
+            Int("m_runningTotalWaveStats.nCreditsDropped", 1000));
+        EntityState resource = new EntityWorld().Add(
+            "CTFObjectiveResource", 1, 1,
+            Int(Table + "m_nMvMWorldMoney", 400), Float(Table + "m_flMannVsMachineNextWaveTime", 12.5f), Int(Table + "m_nFlagCarrierUpgradeLevel", 2),
+            Float(Table + "m_flMvMBaseBombUpgradeTime", 3f), Float(Table + "m_flMvMNextBombUpgradeTime", 4f));
+        SceneBoss tank = new(40, "tank", 0.5f);
+        SceneWave wave = SceneWave.Read(resource, null, stats, [tank]).ShouldNotBeNull();
+
+        (wave.WorldMoney, wave.BombLevel, wave.Times, wave.Stats.Respecs, wave.Bosses.Single()).ShouldBe((400, 2, new SceneWaveTimes(12.5f, 3f, 4f), 1, tank));
+        (wave.Stats.Of(2), wave.Stats.Of(1), wave.Stats.Of(-1), wave.Stats.Of(0)).ShouldBe(
+            (new SceneWaveCredits(1, 2, 3), new SceneWaveCredits(600, 200, 100), new SceneWaveCredits(1601, 202, 103), default));
+        SceneWave.Read(resource, wave, stats, [tank]).ShouldBeSameAs(wave);
+        SceneWave.Read(resource, wave, stats, [tank with { Progress = 0.4f }]).ShouldNotBeSameAs(wave);
+    }
+
+    /// <summary>
+    /// A robot told to by its own share of health and its class' picture, then the tanks as they came whatever their numbers; nobody dormant
+    /// (tf_hud_mann_vs_machine_status.cpp:300-313, c_tf_player.cpp:10754-10772, c_tf_base_boss.h).
+    /// </summary>
+    [Test]
+    public void BossesOf_ATankOfALowerNumberComeLater_StandsAfter()
+    {
+        EntityWorld world = new();
+        EntityState resource = world.Add("CTFPlayerResource", 1, 1, Int("m_iMaxHealth.003", 5000), Int("m_iMaxHealth.004", 300));
+        world.Add(
+            "CTFPlayer", 3, 1, Int("DT_TFPlayer.m_bUseBossHealthBar", 1), Int("DT_BasePlayer.m_iHealth", 1250), Str("DT_TFPlayerClassShared.m_iszClassIcon", "heavy_giant"));
+        world.Add("CTFPlayer", 4, 1, Int("DT_TFPlayer.m_bUseBossHealthBar", 0), Int("DT_BasePlayer.m_iHealth", 300));
+        world.Add("CTFTankBoss", 90, 1, Float("DT_TFBaseBoss.m_lastHealthPercentage", 0.75f));
+
+        List<SceneBoss> first = SceneWave.BossesOf(world.Table, resource, null, null).ShouldNotBeNull();
+        first.ShouldBe([new SceneBoss(3, "heavy_giant", 0.25f), new SceneBoss(90, "tank", 0.75f)]);
+
+        world.Add("CTFTankBoss", 80, 1, Float("DT_TFBaseBoss.m_lastHealthPercentage", 1f));
+        SceneWave before = SceneWave.Read(Resource(), null, null, first).ShouldNotBeNull();
+        SceneWave.BossesOf(world.Table, resource, before, null).ShouldNotBeNull().Select(static boss => boss.Entity).ShouldBe([3, 90, 80]);
+        SceneWave.BossesOf(world.Table, resource, before, static index => index is 3 or 90).ShouldNotBeNull().Select(static boss => boss.Entity).ShouldBe([80]);
+        SceneWave.BossesOf(new EntityWorld().Table, null, before, null).ShouldBeNull();
     }
 
     private static EntityState Resource() => new EntityWorld().Add(

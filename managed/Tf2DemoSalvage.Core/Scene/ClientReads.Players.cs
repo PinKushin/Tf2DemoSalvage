@@ -261,6 +261,7 @@ internal static partial class ClientReads
             DesiredPlayerClass = player.Integer(DesiredClassProperty),
             IsCoaching = IsCoaching(player),
             Student = Student(entities, player),
+            Currency = player.Integer($"{CoachTable}.m_nCurrency"),
             IsMiniBoss = player.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0,
             ActiveWeaponClip = player.Integer("DT_TFSendHealersDataTable.m_nActiveWpnClip"),
             Gravity = player.Gravity() ?? 0f,

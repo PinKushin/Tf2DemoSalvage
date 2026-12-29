@@ -439,6 +439,7 @@ public static class EngineConVars
         new("mp_respawnwavetime", "10.0", Replicated: true, Cheat: false),
         new("mp_disable_respawn_times", "0", Replicated: true, Cheat: false),
         new("tf_mvm_buybacks_method", "0", Replicated: true, Cheat: false), // tf_gamerules.cpp:918
+        new("tf_mvm_respec_enabled", "1", Replicated: true, Cheat: true), // tf_gamerules.cpp:915
 
         // src/game/shared/gamevars_shared.cpp:24,51: what `CTFSpectatorGUI::UpdateKeyLabels` (tf_spectatorgui.cpp:562,595)
         // hides a dead player's camera keys by (B733). Not CSTRIKE, so `mp_forcecamera` defaults to 1, `OBS_ALLOW_TEAM`.

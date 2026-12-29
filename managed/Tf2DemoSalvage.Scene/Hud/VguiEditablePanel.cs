@@ -332,6 +332,9 @@ public static class VguiControlFactory
         ["CItemModelPanel"] = () => new TfItemModelPanel(null, null),
         ["CEmbeddedItemModelPanel"] = () => new TfEmbeddedItemModelPanel(null, null),
         ["CItemMaterialCustomizationIconPanel"] = () => new TfPaintIconPanel(null, null),
+        ["CMvMBossStatusPanel"] = () => new TfMvmBossStatusPanel(null, null),
+        ["CInWorldCurrencyStatus"] = () => new TfInWorldCurrencyStatus(null, null),
+        ["CMvMBombCarrierProgress"] = () => new TfResFilePanel(null, null, "CMvMBombCarrierProgress", "resource/UI/MvMBombCarrierProgressPanel.res"),
     };
 
     /// <summary>`InstancePanel`: a new control of that class, or null when none is registered.</summary>
