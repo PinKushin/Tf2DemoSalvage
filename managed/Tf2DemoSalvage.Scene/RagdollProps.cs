@@ -516,7 +516,7 @@ public static class RagdollProps
         HostPlayerPose? died = corpse.Died?.On(model);
         return new ScenePose
         {
-            // `SetAbsOrigin( /* m_vecRagdollOrigin : */ pPlayer->GetRenderOrigin() )` (`:772`, B1094).
+            // Posed where he is (`:911`), or `SetAbsOrigin( /* m_vecRagdollOrigin : */ pPlayer->GetRenderOrigin() )` (`:772`, `:844`; B1094).
             X = corpse.Start.X,
             Y = corpse.Start.Y,
             Z = corpse.Start.Z,

@@ -231,7 +231,7 @@ public sealed partial class ClientEntityList
     /// <summary>
     /// Where the dead man is drawn and how he moved, which his corpse starts at (B1094) and every limb of it with (B1093):
     /// `GetRagdollInitBoneArrays` poses him at `curtime` and 0.05 seconds before (`c_baseanimating.cpp:4775-4782`,
-    /// `c_tf_player.cpp:893`), and `RagdollApplyAnimationAsVelocity` gives each body the difference.
+    /// `c_tf_player.cpp:911`), and `RagdollApplyAnimationAsVelocity` gives each body the difference.
     /// </summary>
     /// <param name="index">The player; null for none found.</param>
     /// <param name="clock">The frame's clocks.</param>
@@ -253,16 +253,17 @@ public sealed partial class ClientEntityList
 
         if (player.Index == LocalPlayer)
         {
-            return (player.AbsOrigin, (player.Velocity[0], player.Velocity[1], player.Velocity[2]));
+            return (player.RenderOrigin(player.AbsOrigin), (player.Velocity[0], player.Velocity[1], player.Velocity[2]));
         }
 
-        // `Interpolate` leaves `m_vecOrigin` as it is when there is no history.
+        // Asked anew, and not extrapolated where the frame's own may be: no `CInterpolationContext` is open here (`interpolatedvar.h:67-68`,
+        // `c_baseentity.cpp:3255-3259`). `Interpolate` leaves `m_vecOrigin` as it is when there is no history.
         Span<float> now = [player.Origin[0], player.Origin[1], player.Origin[2]];
         Span<float> before = [now[0], now[1], now[2]];
         player.OriginWatcher.Interpolate(clock.CurTime, clock.Interpolation, now, default, default, extrapolation: null);
         player.OriginWatcher.Interpolate(clock.CurTime - BoneDt, clock.Interpolation, before, default, default, extrapolation: null);
         return (
-            (now[0], now[1], now[2]),
+            player.RenderOrigin(player.MoveParent is null ? (now[0], now[1], now[2]) : player.AbsOrigin),
             ((now[0] - before[0]) / BoneDt, (now[1] - before[1]) / BoneDt, (now[2] - before[2]) / BoneDt));
     }
 

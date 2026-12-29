@@ -72,7 +72,7 @@ public sealed class ClientPhysicsConformanceTests
     }
 
     /// <summary>
-    /// A corpse left whole starts where its player is drawn (`GetRagdollInitBoneArrays`, `c_tf_player.cpp:893`, B1094), not at
+    /// A corpse left whole starts where its player is drawn (`GetRagdollInitBoneArrays`, `c_tf_player.cpp:911`, B1094), not at
     /// `m_vecRagdollOrigin`, which says 3000 units away; one blown to pieces has its pieces there (`:1106`).
     /// </summary>
     [Test]
@@ -109,6 +109,11 @@ public sealed class ClientPhysicsConformanceTests
 
         list.StartOfTheDead(2, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((dormant ? null : (50f, 0f, 0f), (speed, 0f, 0f)));
         list.StartOfTheDead(null, new ClientFrameClock(10f, 0.1f, 0f)).ShouldBe((null, (0f, 0f, 0f)));
+
+        player.CustomModelOffset = (0f, 0f, 7f);
+        (list.StartOfTheDead(2, new ClientFrameClock(10f, 0.1f, 0f)).Stood?.Z ?? 0f).ShouldBe(0f, "no custom model to offset");
+        player.CustomModel = "models/bots/skeleton.mdl";
+        list.StartOfTheDead(2, new ClientFrameClock(10f, 0.1f, 0f)).Stood.ShouldBe(dormant ? null : (50f, 0f, 7f), "`c_tf_player.cpp:10697-10706`");
     }
 
     /// <summary>A gib is `COLLISION_GROUP_DEBRIS` and meets a loose prop too, as another gib it does not.</summary>

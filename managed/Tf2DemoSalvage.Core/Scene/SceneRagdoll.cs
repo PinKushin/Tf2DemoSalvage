@@ -226,7 +226,7 @@ public readonly record struct SceneRagdoll(
 
     /// <summary>
     /// Where its player was drawn as it was made, from whose bones a whole corpse starts (`GetRagdollInitBoneArrays`,
-    /// `c_tf_player.cpp:893`, B1094); null for a dormant one, whose corpse lies at `m_vecRagdollOrigin` (`:797-799`).
+    /// `c_tf_player.cpp:911`, B1094); null for a dormant one, whose corpse lies at `m_vecRagdollOrigin` (`:797-799`).
     /// The server writes that one while lag compensation has him moved back, so it is behind him by his killer's ping.
     /// </summary>
     public (float X, float Y, float Z)? Stood { get; init; }

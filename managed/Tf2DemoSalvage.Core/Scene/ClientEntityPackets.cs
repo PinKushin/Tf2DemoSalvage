@@ -816,6 +816,7 @@ public sealed class ClientEntityPackets(
         entity.GroundEntity = table.Resolve(state.GroundEntityHandle());
         entity.DisguiseClass = state.DisguiseClass() ?? 0;
         entity.CustomModel = state.CustomModel();
+        entity.CustomModelOffset = state.CustomModelOffset() ?? default;
         (entity.Velocity[0], entity.Velocity[1], entity.Velocity[2]) = state.LocalVelocity() ?? default;
         entity.TickBase = state.TickBase() ?? 0;
         ReceivePlayerExclusive(ref entity.PlayerNetworked, state);
