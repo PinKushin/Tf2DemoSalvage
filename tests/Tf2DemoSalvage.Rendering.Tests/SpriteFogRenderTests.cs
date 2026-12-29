@@ -121,16 +121,40 @@ public sealed class SpriteFogRenderTests
     {
         using OffscreenTarget target = Skip.Unless(OffscreenTarget.TryCreate(Size, Size), "no Direct3D on this machine");
 
-        List<DetailSpriteVertex> corners =
+        StripPicture.Draw(target, Identity, MapCache.Effects(), []);
+        target.DrawSprites(new ParticleBatch(Quad(), material), Identity, fog, toneMapScale);
+
+        return target.PixelAt(x, Size / 2).Red;
+    }
+
+    /// <summary>
+    /// Grass is an <c>UnlitGeneric</c> that covers: to the fog's color, 0.2, stored as it is, and in radial fog by its distance: a unit at the left
+    /// edge, where its depth is 0. With no fog 0.4 in linear light is stored as 170.
+    /// </summary>
+    [TestCase(Size - 1, false, 51)]
+    [TestCase(0, false, 170)]
+    [TestCase(0, true, 51)]
+    [TestCase(Size - 1, null, 170)]
+    [Category(TestCategories.MutationHeavy)]
+    public void DrawDetailSprites_GrassInFog_GoesToTheFogsColor(int x, bool? radial, int expected)
+    {
+        using OffscreenTarget target = Skip.Unless(OffscreenTarget.TryCreate(Size, Size), "no Direct3D on this machine");
+        MapTexture white = new(1, 1, 1, 1, TextureImage.Rgba(new byte[] { 255, 255, 255, 255 }), IsTransparent: true);
+
+        StripPicture.Draw(target, Identity, MapCache.Effects(), []);
+        target.DrawDetailSprites(Quad(), white, Identity, 0, 1, radial is { } round ? Fog with { End = 0.5f, Radial = round } : null);
+
+        target.PixelAt(x, Size / 2).Red.ShouldBeInRange(expected - 3, expected + 3);
+    }
+
+    /// <summary>The whole target at 0.4, its depth 0 at the left and 1 at the right.</summary>
+    private static List<DetailSpriteVertex> Quad()
+    {
+        return
         [
             Corner(-1f, -1f), Corner(1f, 1f), Corner(1f, -1f),
             Corner(-1f, -1f), Corner(-1f, 1f), Corner(1f, 1f),
         ];
-
-        StripPicture.Draw(target, Identity, MapCache.Effects(), []);
-        target.DrawSprites(new ParticleBatch(corners, material), Identity, fog, toneMapScale);
-
-        return target.PixelAt(x, Size / 2).Red;
 
         static DetailSpriteVertex Corner(float x, float y) =>
             new(x, y, (x + 1f) / 2f, 0.5f, 0.5f, 0.4f, 0.4f, 0.4f, 1f, 0.5f, 0.5f, 0f);

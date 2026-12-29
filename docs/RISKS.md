@@ -51668,7 +51668,7 @@ had drawn, so the end was not found and the beam left out. Tests: `BeamEnd_AnEnt
 *Seen* beside TF2 (`b990snow3.dem`): a wide pale beam sweeps the sky once in some 12 seconds; in 690 frames of ours there is none. *Read* in the map: a `func_rotating`, `lighthouselight_rot`, 30 degrees a second, with a `point_spotlight` that turns with it. Other spotlights of the map are drawn.
 *Next*: which entity the beam is in the demo (a `CBeam`?), and what we do with it.
 
-## B1109 — sprites and beams took no fog, so a far one was too bright (2026-12-28) — OPEN, gated parts merge (D278): all but grass and what is seen through water fixed (branch `fix/b1213-searchlight`)
+## B1109 — sprites and beams took no fog, so a far one was too bright (2026-12-28) — OPEN, gated parts merge (D278): all but what is seen in water fixed (branches `fix/b1213-searchlight`, `fix/b1109-grass-fog`)
 
 *Found* beside TF2's film of B1213's searchlight: TF2's fades out over its length, ours stayed as bright to its end. B139 had listed it as not done. *Read*, each shader in its own dx9 file:
 
@@ -51688,7 +51688,9 @@ with no curve takes the fog's color as stored (the upload of c29, B653). The 3D 
 It changes every map with fog: a distant `env_sprite` glow is dimmer, one inside the fog's start is as it was. Tests: `SpriteFogRenderTests`.
 **What the view draws after its fog is off has none** (`DisableFog()`, `viewrender.cpp:1437` and `:2132`): the sun's glow and an `env_lightglow`'s (`:1444`), client effects such as tracers (`:1463`), voice icons (`:2140`) and the view model's effects (`:2160`). The first round of this fogged them; three reviews found it.
 *Not carried*: a `Sprite` of mode 5 fogs in two draws, to the color and to black (`sprite_dx9.cpp:297-330`), ours to black in one.
-*Left*: grass (`UnlitGeneric`), which has its own draws in each view; and water: a reflection takes the main view's fog, and a view under water has none of its own for these. Only the beam was compared with TF2.
+**Grass** (branch `fix/b1109-grass-fog`): `detail/detailsprites` and each map's own like it are an `UnlitGeneric`, translucent, without `$nofog`, so it goes to the fog's color, by distance in radial fog, in every view by the fog that view's sprites take (`Device3D.FogOf`). *Observed*, before and after: `ctf_2fort`'s far tufts change by up to 6 of 255,
+`koth_toxic`'s through a doorway by up to 9, nothing else at all. It is little because the grass fades out by 1,200 units and most fog is thin there. Not compared with TF2. Test: `DrawDetailSprites_GrassInFog_GoesToTheFogsColor`.
+*Left*: water. A reflection, and what is seen down through the surface, take the main view's fog; with the camera under water they take the water's. Only the beam was compared with TF2.
 
 ## B1209 — the snow storm a map places as a particle effect, `env_snow_stormfront_001`, is thicker here than in TF2 (2026-12-28) — FIXED (branch `fix/b1209-draw-distance`)
 

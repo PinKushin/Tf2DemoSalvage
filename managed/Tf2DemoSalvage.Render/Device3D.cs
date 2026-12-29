@@ -2312,7 +2312,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 {
                     if (draw.View is { } viewing && draw.Matrix is { } matrix)
                     {
-                        DrawWaterDetailStep(step, viewing.Origin, matrix, draw.Effects);
+                        DrawWaterDetailStep(step, viewing.Origin, matrix, draw.Effects, draw.EffectRefract);
                     }
 
                     continue;
@@ -2461,7 +2461,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         place >= 0 && place < leaves.Count && store.Has(leaves[place]);
 
     /// <summary>One detail step of a water view's interleave, as <see cref="DrawDetailStep"/> draws the main view's.</summary>
-    private void DrawWaterDetailStep(InterleaveStep step, (float X, float Y, float Z) eye, float[] matrix, PlacedEffects? effects)
+    private void DrawWaterDetailStep(
+        InterleaveStep step, (float X, float Y, float Z) eye, float[] matrix, PlacedEffects? effects,
+        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView)
     {
         if (_waterDetailStore is not { } store || _waterDetailLeaves is not { } leaves)
         {
@@ -2501,12 +2503,12 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         if (step.Kind != InterleaveKind.Detail)
         {
-            DrawDetailRun(_waterDetailSprites, matrix, store.Take(leaf, nearest, fast: true));
+            DrawDetailRun(_waterDetailSprites, matrix, store.Take(leaf, nearest, fast: true), fogView);
         }
 
         if (step.Kind != InterleaveKind.DetailFast)
         {
-            DrawDetailRun(_waterDetailSprites, matrix, store.Take(leaf, nearest, fast: false));
+            DrawDetailRun(_waterDetailSprites, matrix, store.Take(leaf, nearest, fast: false), fogView);
         }
     }
 
@@ -2964,6 +2966,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     // No leaves to interleave the grass by either: all of it, after the translucent world (B434).
                     if (_detailSprites is not null && view.WorldCamera is { } grassCamera)
                     {
+                        SetGrass(_detailSprites);
                         _detailSprites.Draw(_device, _context, grassCamera.Matrix);
                     }
                 }
@@ -4903,12 +4906,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
             return;
         }
 
-        (Tf2DemoSalvage.Core.Scene.SceneFog? fog, (float X, float Y, float Z) eye) =
-            fogView ?? (Drawn.Water.WaterMainFog ?? Drawn.Feeds.WorldFog, Drawn.TranslucentEye);
+        (Tf2DemoSalvage.Core.Scene.SceneFog? fog, System.Numerics.Vector3 eye) = FogOf(fogView);
 
         _particleSprites ??= DetailSpriteRenderer.Create(_device);
         _particleSprites.SetSceneDepth(_sceneBehind);
-        _particleSprites.SetFog(fog, new System.Numerics.Vector3(eye.X, eye.Y, eye.Z), _world?.LinearLightScale ?? 1f);
+        _particleSprites.SetFog(fog, eye, _world?.LinearLightScale ?? 1f);
 
         foreach ((ComPtr<ID3D11ShaderResourceView> sheet,
                   SpriteBlend blend,
@@ -4945,7 +4947,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
                 _particleSprites.SetRefract(
                     refract, normal, _world.UpdateRefractTexture(_context, target), tint, fog,
-                    new System.Numerics.Vector3(eye.X, eye.Y, eye.Z),
+                    eye,
                     _world.LinearLightScale);
             }
             else
@@ -6824,19 +6826,39 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         DrawDetailRun(_detailSprites, camera.Matrix, run);
 
     /// <summary>Draws one run of a sprite buffer's quads through a camera.</summary>
-    private void DrawDetailRun(DetailSpriteRenderer? sprites, float[] matrix, (int First, int Count) run)
+    private void DrawDetailRun(
+        DetailSpriteRenderer? sprites, float[] matrix, (int First, int Count) run,
+        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView = null)
     {
         if (run.Count == 0 || sprites is null)
         {
             return;
         }
 
+        SetGrass(sprites, fogView);
         sprites.Draw(
             _device, _context, matrix,
             run.First * DetailSprites.CornersPerQuad, run.Count * DetailSprites.CornersPerQuad);
 
         // The sprite pass owns its state; the models' depth state goes back after it, as after a world leaf.
         _context.OMSetDepthStencilState(_depthReadOnly, 0);
+    }
+
+    /// <summary>The grass's material, in the fog the sprites of the same view take (<see cref="FogOf"/>, B1109).</summary>
+    private void SetGrass(DetailSpriteRenderer sprites, (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView = null)
+    {
+        (Tf2DemoSalvage.Core.Scene.SceneFog? fog, System.Numerics.Vector3 eye) = FogOf(fogView);
+        sprites.SetGrass(fog, eye, _world?.LinearLightScale ?? 1f);
+    }
+
+    /// <summary>The fog and eye a view's sprites and grass are drawn under: its own where it names one, else the main view's.</summary>
+    private (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, System.Numerics.Vector3 Eye) FogOf(
+        (Tf2DemoSalvage.Core.Scene.SceneFog? Fog, (float X, float Y, float Z) Eye)? fogView)
+    {
+        (Tf2DemoSalvage.Core.Scene.SceneFog? fog, (float X, float Y, float Z) eye) =
+            fogView ?? (Drawn.Water.WaterMainFog ?? Drawn.Feeds.WorldFog, Drawn.TranslucentEye);
+
+        return (fog, new(eye.X, eye.Y, eye.Z));
     }
 
     /// <summary>Whether the opaque draw order has been reported.</summary>

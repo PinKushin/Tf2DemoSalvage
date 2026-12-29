@@ -704,6 +704,19 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         _fogScale = toneMapScale;
     }
 
+    /// <summary>
+    /// The grass's material and the view's fog: `detail/detailsprites` is an <c>UnlitGeneric</c>, translucent and without `$nofog`, so it goes to the
+    /// fog's color, by its distance in radial fog (`vertexlit_and_unlit_generic_ps2x.fxc`, B1109).
+    /// </summary>
+    /// <param name="fog">The fog in force, or null for none.</param>
+    /// <param name="eye">Where the camera is.</param>
+    /// <param name="toneMapScale">The view's tone-map scale.</param>
+    public void SetGrass(Tf2DemoSalvage.Core.Scene.SceneFog? fog, System.Numerics.Vector3 eye, float toneMapScale)
+    {
+        SetBlend(SpriteBlend.Translucent, new SpriteAdds(0f) { Fog = SpriteFog.ToColor, FogsByDistance = true }, overbright: 1f);
+        SetFog(fog, eye, toneMapScale);
+    }
+
     private SpriteAdds _fogs;
     private Tf2DemoSalvage.Core.Scene.SceneFog? _fogged;
     private System.Numerics.Vector4 _fog;
