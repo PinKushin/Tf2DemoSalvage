@@ -1506,7 +1506,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   `spec_mode 3`, TF2's camera that stays in place and looks at the player, does nothing, nor does any number but 4, 5 and 7 (B1108);
   after a jump the class portrait on the HUD stands at another point of its idle motion than when you play there (B1225).
 - **The world (beta.76), open:**
-  nothing glows through a wall, where TF2 outlines the payload cart, a carried flag and, in a SourceTV demo, every player, with his name and health over his head (B1228);
+  TF2 writes every player's name and health over his head in a SourceTV demo, and outlines the payload cart and the flag through walls, and the viewer does neither (B1228);
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   with the camera inside a wall, props and the sky are drawn, where TF2 leaves them out (B1210).
 - **Effects, hats and corpses (beta.72), open:**

@@ -27,7 +27,8 @@ public sealed class RobotEyesConformanceTests
         client.Frame(100, skill: skill, giant: giant);
         client.Frame(110, skill: skill, giant: giant);
 
-        client.Running.Select(static one => one.Attachment).ShouldBe([first, second], "once, and not again while nothing changes");
+        client.Running.Select(static one => one.Attachment).ShouldBe([first, second]);
+        client.Made.Count.ShouldBe(2, "once, and not again while nothing changes");
         client.Running.Select(static one => (one.System, one.DamageType, one.HasControlPoint1, one.ControlPoint1))
             .ShouldAllBe(one => one.Equals(new("bot_eye_glow", 4, true, new(red, green, blue))));
     }
@@ -58,8 +59,38 @@ public sealed class RobotEyesConformanceTests
         client.Running.Count.ShouldBe(2);
         client.Frame(130, playerClass: Spy, lifeState: 1);
         client.Running.ShouldBeEmpty();
-        client.Frame(140, playerClass: Spy, spawn: 1);
+        client.Frame(140, playerClass: Spy);
+        client.Running.ShouldBeEmpty("alive again is not yet a respawn");
+        client.Frame(150, playerClass: Spy, spawn: 1);
         client.Running.Count.ShouldBe(2);
+    }
+
+    /// <summary>`:4441`, `:4600`: a disguise is a Spy's alone to be put out by, and a disguised Spy whose skill changes is lit again.</summary>
+    [Test]
+    public void Think_ADisguisedRobot_IsPutOutByTheChangeAndNotByTheState()
+    {
+        Client heavy = new();
+        heavy.Frame(100);
+        heavy.Frame(110, condition: PlayerConditions.Disguised);
+        heavy.Running.Count.ShouldBe(2);
+
+        Client spy = new();
+        spy.Frame(100, playerClass: Spy);
+        spy.Frame(110, playerClass: Spy, condition: PlayerConditions.Disguised);
+        spy.Running.ShouldBeEmpty();
+        spy.Frame(120, playerClass: Spy, condition: PlayerConditions.Disguised, skill: 2);
+        spy.Running.Count.ShouldBe(2);
+    }
+
+    /// <summary>One who becomes a giant has a giant's eyes.</summary>
+    [Test]
+    public void Think_ARobotThatBecomesAGiant_HasAGiantsEyes()
+    {
+        Client client = new();
+        client.Frame(100);
+        client.Frame(110, giant: true);
+
+        client.Running.Select(static one => one.Attachment).ShouldBe([3, 4]);
     }
 
     /// <summary>`:4441`: a skill that changes gives them the other color.</summary>

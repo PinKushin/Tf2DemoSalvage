@@ -295,7 +295,7 @@ public sealed class EffectDispatchFeed
     /// <param name="flame"><see cref="SceneEffectDispatch.Flame"/>.</param>
     /// <param name="eyeGlow"><see cref="SceneEffectDispatch.EyeGlow"/>.</param>
     /// <param name="raised"><see cref="SceneEffectDispatch.Raised"/>.</param>
-    /// <param name="colour">`SetControlPoint( 1, … )`, or null for none.</param>
+    /// <param name="color">`SetControlPoint( 1, … )`, or null for none.</param>
     /// <returns>Its place in <see cref="Created"/>, for <see cref="StopCreated"/>.</returns>
     internal int Create(
         int entity,
@@ -316,12 +316,12 @@ public sealed class EffectDispatchFeed
         int? inEyesOf = null,
         bool eyeGlow = false,
         float raised = 0f,
-        (float X, float Y, float Z)? colour = null)
+        (float X, float Y, float Z)? color = null)
     {
         Create(new SceneEffectDispatch(
             tick, -1, at.Origin, default, default, at.Angles, FromEntity, 0f, attachment, -1, 0, attach, -1, entity, 0,
             CustomColours: colours is not null, ColourOne: colours?.One ?? default, ColourTwo: colours?.Two ?? default,
-            HasControlPoint1: colour is not null, ControlPoint1: colour ?? default)
+            HasControlPoint1: color is not null, ControlPoint1: color ?? default)
         {
             Bearer = bearer,
             Projectile = projectile,
