@@ -13,6 +13,7 @@
 - **A tank breaks through the boards of its tunnel (B1243).** They fly apart and lie there, as in TF2; no version drew them. The hatch's falling apart now moves to its end too, and so do birds and other Half-Life 2 models a map may have; those were not looked at.
 - **A model that takes its light from inside a wall is no longer black (B1245).** TF2 gives it the light beside the wall.
 - **Through a sniper's scope far props do not fade out (B1244).** TF2 counts the zoom in how far away they are. It follows TF2's source and was not compared with TF2 on screen.
+- **No gray shapes in the sky (B1249).** On some maps, `mvm_decoy` for one, the map's own hills showed as flat gray shapes over the horizon. Compared with TF2 from one spot: the same sky.
 - **The pieces of a player blown up leave blood where they land (B1230).** Streaks on floors, walls and steps, which no version had. Compared with TF2 on one fight: in the same places, about as many.
 - **A dead body falls from where the player was (B1094).** It started where the killer had seen him, which with a killer's high ping was a step or more behind him, so it jumped back as he died. Compared with TF2 on one death in the air: the body flies the same way, and rises as TF2's does. What beta.76's notes said of that body was a fault of the comparison.
 - **The eyes of Mann vs. Machine's robots glow (B1102).** Blue, or orange on the hard ones, as in TF2. Compared with TF2 in a recording of one wave.

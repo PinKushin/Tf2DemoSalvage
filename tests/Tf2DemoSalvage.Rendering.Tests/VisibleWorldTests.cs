@@ -184,6 +184,27 @@ public sealed class VisibleWorldTests
         batches.Sum(batch => batch.VertexCount).ShouldBe(3, "only the leaf's own face");
     }
 
+    /// <summary>
+    /// A displacement is drawn from the leaves its box touches, as `R_DrawLeaf` reaches it (engine.dll 0x1800db7b0, B1249): not where none of them is seen,
+    /// however well it is in view. Drawn by its box alone, the hills of a whole map stood in the sky view of its backdrop.
+    /// </summary>
+    [TestCase(1, true, Description = "x above 50, where the displacement is")]
+    [TestCase(2, false)]
+    public void Batches_ADisplacementInView_IsDrawnOnlyFromALeafItTouches(int seen, bool drawn)
+    {
+        byte[] plane = new byte[20], node = new byte[32];
+        BitConverter.TryWriteBytes(plane, 1f);
+        BitConverter.TryWriteBytes(plane.AsSpan(12), 50f);
+        BitConverter.TryWriteBytes(node.AsSpan(4), -2);
+        BitConverter.TryWriteBytes(node.AsSpan(8), -3);
+        WorldFaceSpan[] spans = [new(11, 0, 3, 5, SurfaceCategory.Terrain, (90f, -8f, -8f), (110f, 8f, 8f), Displacement: 0)];
+
+        VisibleWorld world = new(spans, BspLeafTree.FromLumps(node, plane, new byte[32 * 3]), FaceList());
+
+        world.UnreachableSpans.ShouldBe(0);
+        world.Batches([seen], Looking()).Sum(batch => batch.VertexCount).ShouldBe(drawn ? 3 : 0);
+    }
+
     /// <summary>A camera at the origin looking down +X.</summary>
     private static ViewFrustum Looking() =>
         ViewFrustum.PerspectiveFromAspect(
