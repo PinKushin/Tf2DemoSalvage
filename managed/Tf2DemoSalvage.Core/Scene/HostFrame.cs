@@ -67,6 +67,9 @@ public readonly record struct HostFrame(
 /// `TYPE_PLAYER_DESTRUCTION`.</param>
 public readonly record struct SceneGameRules(bool MannVsMachine, int HalloweenScenario, bool PlayerDestruction)
 {
+    /// <summary>`TF_GAMETYPE_CTF`.</summary>
+    public const int GameTypeCtf = 1;
+
     /// <summary>`TF_GAMETYPE_ARENA` (tf_shareddefs.h:283).</summary>
     public const int GameTypeArena = 4;
 

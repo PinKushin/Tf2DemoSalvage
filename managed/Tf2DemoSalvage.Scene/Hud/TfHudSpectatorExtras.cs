@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
 
 using Tf2DemoSalvage.Core.Scene;
 
@@ -17,9 +19,9 @@ namespace Tf2DemoSalvage.Scene.Hud;
 ///     everyone: SourceTV, a spectator, or a dead man with tf_spec_xray above 1;  else his team, and Spies who look like it
 /// Paint, each frame:    `GetAbsOrigin()` and the height of what it is;  the name 35 above, a bar of 70 by 6 ten above
 /// </code>
-/// It also switches on each one's outline (<c>SetClientSideGlowEnabled</c>), which a demo shows only under `replay_rendersetting_renderglow 1`
-/// (clientmode_shared.cpp:804-814): not built. *Not kept*: a building destroyed stays in TF2's list, and its name is written over whatever takes
-/// its slot; buildings that overlap are painted by kind and not by age; a sapper has no name here.
+/// Each one in the list has his outline switched on (<c>SetClientSideGlowEnabled</c>, <see cref="Glowing"/>), named or not.
+/// *Not kept*: a building destroyed stays in TF2's list, and its name is written over whatever takes its slot; buildings that overlap are
+/// painted by kind and not by age; a sapper has no name here.
 /// </remarks>
 public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVguiTickSignal
 {
@@ -51,6 +53,9 @@ public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVgui
         DeclareAnimationVar("player_name_font", VguiPanelVarType.Font, "SpectatorVerySmall");
         new HudTickSignal(this, this, 100).Add();
     }
+
+    /// <summary>Those whose outline is switched on (`IsClientSideGlowEnabled`), for <see cref="GlowObjects"/>.</summary>
+    public IEnumerable<GlowObject> Glowing => _shown.Select(static shown => new GlowObject(shown.Entity, shown.Glow));
 
     /// <inheritdoc/>
     public int HiddenBits => 0;
@@ -193,19 +198,15 @@ public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVgui
             return;
         }
 
-        bool looksOurs = !state.IsHltv && state.Team >= FirstGameTeam && disguised && foe;
-
         // One who has left is no target, and the Spy's own name and health are shown (:222).
-        int? worn = looksOurs && player.DisguiseTarget is { } target && state.Names?.ContainsKey(target) == true ? target : null;
+        int? worn = GlowObjects.LooksOurs(state, player) && player.DisguiseTarget is { } target && state.Names?.ContainsKey(target) == true ? target : null;
         (int health, int most) = worn is null
             ? (player.EntityHealth ?? 0, player.MaxHealth ?? 0)
             : (player.DisguiseHealth ?? 0, _spectatorTarget.DisguiseMaxHealth(player));
 
-        // `GetGlowEffectColor` (c_tf_player.cpp:11423-11475). *Not kept*: a flag carrier's by his health, in CTF, which a living recorder has
-        // for the moments after his respawn.
         Show(new Extra(
             index, false, state.Names?.GetValueOrDefault(worn ?? index) ?? string.Empty, (int)(HullMaxZ * (player.ModelScale ?? 1f)),
-            Share(health, most), TeamGlowColor(looksOurs ? player.DisguiseTeam ?? team : team), !watched));
+            Share(health, most), GlowObjects.OfPlayer(state, player), !watched));
     }
 
     /// <summary>One building of the second (:265-357).</summary>
@@ -231,7 +232,7 @@ public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVgui
 
         Show(new Extra(
             index, true, _spectatorTarget.SpectatorObjectIdString(state, building), offset, Share(building.Health, building.MaxHealth),
-            TeamGlowColor(team), state.ObserverTarget != index));
+            GlowObjects.OfTeam(team), state.ObserverTarget != index));
     }
 
     /// <summary>In its place in the list, or at the tail.</summary>
@@ -262,15 +263,11 @@ public sealed class TfHudSpectatorExtras : VguiEditablePanel, IHudElement, IVgui
     /// <summary>Health of the most, "don't show buffed health for this simple bar"; full where the most is not known.</summary>
     private static float Share(int health, int most) => most > 0 ? MathF.Min((float)health / most, 1f) : 1f;
 
-    /// <summary>`CTFGameRules::GetTeamGlowColor` (tf_gamerules.cpp:17565) times 255, cut to whole numbers as `Color` takes them.</summary>
-    private static (byte Red, byte Green, byte Blue, byte Alpha) TeamGlowColor(int team) => team switch
+    /// <summary>`spec_extra_t`, its color as `GetGlowEffectColor` gives it.</summary>
+    private readonly record struct Extra(int Entity, bool IsBuilding, string Name, int Offset, float Health, Vector3 Glow, bool Named)
     {
-        SceneTeams.Red => (188, 58, 58, 255),
-        SceneTeams.Blu => (124, 168, 196, 255),
-        _ => (193, 193, 193, 255),
-    };
-
-    /// <summary>`spec_extra_t`.</summary>
-    private readonly record struct Extra(
-        int Entity, bool IsBuilding, string Name, int Offset, float Health, (byte Red, byte Green, byte Blue, byte Alpha) Color, bool Named);
+        /// <summary>`Color( r * 255, g * 255, b * 255, 255 )`: cut to whole numbers.</summary>
+        public (byte Red, byte Green, byte Blue, byte Alpha) Color =>
+            ((byte)(Glow.X * 255f), (byte)(Glow.Y * 255f), (byte)(Glow.Z * 255f), 255);
+    }
 }

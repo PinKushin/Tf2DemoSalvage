@@ -51,6 +51,9 @@ public sealed class SceneDepthInAlphaConformanceTests
 
         /// <summary><c>$additive</c> and <c>$alphatest</c>.</summary>
         AlphaTestedAdditive,
+
+        /// <summary><c>$nofog</c>, opaque.</summary>
+        Unfogged,
     }
 
     [TestCase("LightmappedGeneric", Made.Solid, DepthOf100)]
@@ -91,8 +94,10 @@ public sealed class SceneDepthInAlphaConformanceTests
 
     /// <remarks>
     /// Half the way to the surface is under the water and the fog is whole at four times the surface's clip z: an eighth, 32. The alpha-tested one
-    /// is not drawn a second time here (`ShouldWriteDepthToDestAlpha` is false, `BaseVSShader.cpp:2241`).
+    /// is not drawn a second time here (`ShouldWriteDepthToDestAlpha` is false, `BaseVSShader.cpp:2241`). One with no fog writes its factor all the
+    /// same, which is none (`shaderapidx9.dll` `0x180022dc0`, B1233).
     /// </remarks>
+    [TestCase(Made.Unfogged, 0)]
     [TestCase(Made.Solid, 32)]
     [TestCase(Made.AlphaTested, Kept)]
     [TestCase(Made.Translucent, Kept)]
@@ -169,7 +174,10 @@ public sealed class SceneDepthInAlphaConformanceTests
             ModulateToneMapConformanceTests.Grey(
                 200,
                 additive: made is Made.Additive or Made.TranslucentAdditive or Made.AlphaTestedAdditive,
-                translucent: made is Made.Translucent or Made.TranslucentAdditive) with { IsTransparent = made is Made.AlphaTested or Made.AlphaTestedAdditive },
+                translucent: made is Made.Translucent or Made.TranslucentAdditive) with
+            {
+                IsTransparent = made is Made.AlphaTested or Made.AlphaTestedAdditive, IsNoFog = made is Made.Unfogged,
+            },
         ],
         [shader]);
 

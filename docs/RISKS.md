@@ -11753,7 +11753,7 @@ exactly this and it had never been run on the overlay lump.
 > `BlendPixelFog`'s squared lerp, or `CalcRadialFog_NonFixedFunction` when `m_fog.radial` is set (modern TF2 forces it
 > on for official maps, fogcontroller.cpp:375). `FogConstants` packs `g_LinearFogColor` (gamma colour through
 > `pow(x, 2.2)` — the shader API is closed, so the curve is interpolated) and `fogParams`. Additive materials fog to
-> black (interpolated: `DefaultFog`'s body is closed; every additive pass the SDK shows does); modulating decals take
+> black (read since, B1233); modulating decals take
 > none where Valve fogs them to grey (`decalmodulate_dx9.cpp:80`) — named ceiling. The view's fog is the controller the
 > local player's `m_PlayerFog.m_hCtrl` names (`ViewFog`, `UpdateFogController`); the 3D skybox draws through the
 > player's `m_skybox3d.fog` with its distances over the sky scale (`Enable3dSkyboxFog`). POV demos carry the handle in
@@ -11761,7 +11761,7 @@ exactly this and it had never been run on the overlay lump.
 > handle-change transition (`FogControllerChanged`, `UpdateFogBlend`), the `lerptime` lerp at draw, and `blend`'s
 > two-colour view-angle mix, world and sky, on `DemoHost`. Not done: `PreThink`'s prediction-time `UpdateFogController`,
 > `farz` on the far plane, `fog_override` and its cvars, fog on
-> detail sprites (particles have it since B1109) and the 2D sky (`$nofog`, already off there), and `$nofog` on world/model materials.
+> detail sprites (particles have it since B1109) and the 2D sky (`$nofog`, already off there). `$nofog` on world and model materials: B1233, fixed.
 > Captures: `fog-before-long.png` / `fog-after-long.png` (f12, tick 20000, camera `-3000 -1280 900 8 0`): the far
 > building at (450,150) goes (102,104,117) → (102,105,119); process's fog is 100–11000, so it is faint, as in TF2.
 
@@ -48280,17 +48280,56 @@ and the cloak's refraction smears them; until he is wholly visible again, 68 fra
 Not read: which box and which point TF2 sorts the effect by (`CClientLeafSystem::SortEntities`, `CNewParticleEffect`'s render bounds) and how ours differs. A real Spy's glow is stopped as he cloaks and fades within a second, so little of it is
 seen in play; any other effect on a cloaking player may show it longer.
 
-## B1228 — nothing shows through a wall: TF2 outlines players, the payload cart, the flag and more, and names every player in a SourceTV demo (2026-12-29) — OPEN, gated parts merge (D278): names and bars built (branch `fix/b1228-spectator-names`), the outline to do
+## B1228 — nothing shows through a wall: TF2 outlines players, the payload cart, the flag and more, and names every player in a SourceTV demo (2026-12-29) — OPEN, gated parts merge (D278): names and bars (branch `fix/b1228-spectator-names`) and the outline (branch `fix/b1228-outline`) built, some makers of one left
 
 Two parts of the engine, neither built nor filed until now (finding 38 named the second and left it):
-- **Names and health bars, built** (`TfHudSpectatorExtras`; tests `TfHudSpectatorExtrasConformanceTests`). *Seen* on `b1102robots` from the spot of TF2's film: over the same robots, in the same color and place. Not kept: a flag carrier's color by his health in CTF, for the moments after a recorder's respawn; a destroyed building's name over whatever takes its slot; the order of buildings that overlap. **Left**: a sapper's name, which `IBaseObjectAutoList` gives it and `ClientReads.Buildings` does not hold.
+- **Names and health bars, built** (`TfHudSpectatorExtras`; tests `TfHudSpectatorExtrasConformanceTests`). *Seen* on `b1102robots` from the spot of TF2's film: over the same robots, in the same color and place. Not kept: a destroyed building's name over whatever takes its slot; the order of buildings that overlap. **Left**: a sapper's name, which `IBaseObjectAutoList` gives it and `ClientReads.Buildings` does not hold.
   *Found with it*: a free camera keeps whom it last watched (`C_HLTVCamera::GetPrimaryTarget` asks no mode, `hltvcamera.cpp:275-292`), *seen* in TF2 by his item panel, which stays up, and by his missing name; ours forgot him. `CTFHudSpectatorExtras` (`tf_hud_spectator_extras.cpp`). In a SourceTV demo it writes a name and a health bar over every living player and every building a player made, walls or no walls, but not over the one watched. A dead or spectating recorder has it by the server's `tf_spec_xray`: at 1 a dead one sees his own team alone, at 2 everybody (`:137-166`).
   `tf_spec_xray_disable` turns it off and is saved by TF2. *Seen* in TF2 on two SourceTV demos, `b1102robots` and `serveme-627619-stv-2026-08-07`.
 - **The outline**: `CGlowObjectManager` (`glow_outline_effect.cpp`), drawn after the scene (`clientmode_tf.cpp:1628`), `glow_outline_effect_enable` 1. Who makes one: a player or building with the networked `m_bGlowEnabled` or the switch the first part sets (`c_basecombatcharacter.cpp:150`); the train a team's watcher points at (`c_team_train_watcher.cpp:90`);
   the flag, gray or its team's (`entity_capture_flag.cpp:514`); a map's `tf_glow` (`c_tf_glow.cpp:78`); Mann vs. Machine's money (`c_entity_currencypack.cpp:64`); a dropped weapon (`tf_dropped_weapon.cpp:458`); a defensive sticky, for its thrower (`tf_weapon_grenade_pipebomb.cpp:260`); the coach's student and power-ups (`c_tf_player.cpp:11361`, `:11370`).
   It is not blurred, whatever the function's comments say: `dev/halo_add_to_screen` is `haloaddoutline_ps20`, two pixels of the thing's color round its shape, by the largest of four diagonal samples, where no shape is (the stencil), blended one to one less the brightest channel.
   *Seen* in TF2: live on `ctf_2fort` the flag and, for a spectator, every player have it through walls. **In a demo nobody has**, though the first part's code switches it on there: `ClientModeShared::DoPostScreenSpaceEffects` returns before it while a demo plays unless `replay_rendersetting_renderglow` is 1 (`clientmode_shared.cpp:804-814`; default 0, saved, `replaybrowserrenderdialog.cpp:44`). mastercomfig's ultra preset sets it (`docs/measurements/2026-10-27-mastercomfig-ultra-preset.md`).
-  *Seen* with it at 1 on both demos: outlines on everyone but the one watched, his hat and weapon in it. So this viewer's default is right as it is, and the setting is what is missing.
+  *Seen* with it at 1 on both demos: outlines on everyone but the one watched, his hat and weapon in it. So this viewer's default was right as it was, and the setting is what was missing.
+  **Built** (`GlowObjects`, `GlowEffects`, `WorldRenderer.Glows`; tests `GlowObjectsConformanceTests`, `GlowEffectsTests`, `GlowOutlineRenderTests`): players and buildings, the train, the flag, `tf_glow`, the defensive sticky, and any other fighter with the networked switch. *Seen* beside TF2's film of `serveme-627619-stv-2026-08-07`, ticks 1797 to 1980, FLICK's eyes:
+  the same men have it, before and behind walls, and a pixel of it over the same wall is the same number (`5986ac`). *Arithmetic*, from the call's own numbers: the rectangle's rows are counted against a quarter of the frame, so the edge is one pixel above a shape and three below it at the middle of the picture; the render test holds ours to it.
+  What the list is asked of is the HUD's state, a frame old. *Interpolated*, with the reasons in `GlowObjects`: when a flag gets its first outline, when a player's color changes, and whose color wins where two are on one thing.
+  **Left**: a brush model's; a dropped weapon's (it asks `CanPickupDroppedWeapon` and a line of sight), Mannpower's, the coach's; and what an ÜberCharged player does to it: his own draw sets and clears the forced material (`c_tf_player.cpp:8446-8463`), so he and all drawn after him have their own textures in the outline's picture. Not seen in TF2, not kept.
+  Mann vs. Machine's money makes none, whatever the line above says: nothing sets `m_bShouldGlowForLocalPlayer`. A frame between a seek's batches has none, so outlines blink off while a jump runs.
+
+## B1233 — a surface or model whose material says `$nofog` took the map's fog (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1233-nofog`)
+
+**Fixed**: `WorldRenderer.FogModeOf` asks `MapTexture.IsNoFog` first. *Seen* beside TF2's film of `serveme-627619-stv-2026-08-07` (`cp_sunshine`): the woods behind the town are `7676a4` in TF2 and ran from `b0b1bf` to `a1a2b8` in ours, with HDR off or on; now `7676a4` at the same places. Their material, `skycards_forest1b`, has `$nofog 1` and
+`$color2 [.46 .46 .64]`, which is that color. *Disassembly*, `stdshader_dx9.dll`: `DefaultFog` (`0x180062b70`) gives `SHADER_FOGMODE_DISABLED` for `MATERIAL_VAR_NOFOG`, else black for `$additive`, else the fog's color, and each of the five `FogTo…` (`0x180062d90` to `0x180062e90`) asks the flag first too, so it holds for a modulating material as well.
+That also settles B139's *interpolated* black for `$additive`. Under water too: for a disabled mode `SetPixelShaderFogParams` (`shaderapidx9.dll` `0x180022dc0`) hands the shader (0, fog z, 1, 0), whose factor is 0 in every kind of fog, and an opaque draw still writes that 0 to alpha in a refraction view
+(`lightmappedgeneric_dx9_helper.cpp:914`). *Not kept*: a `Water` material with `$nofog` and no base texture would fog; no shipped `Water` has the flag. *Measured*: 656 of 31,350 shipped materials have the flag, 324 of them skies, 210 `UnlitGeneric`, 10 `VertexLitGeneric`, one `LightmappedGeneric`. B139 had named the gap and left it.
+
+## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN
+
+*Seen* beside TF2's film of `b1102robots`: TF2 has "WAVE 5/8" with a bar and the robots to come at the top; ours has nothing there. *Read*: `tf_hud_mann_vs_machine_status.cpp` is 2,046 lines and none of it is ported: `CWaveStatusPanel` with `CEnemyCountPanel` (what `CTFObjectiveResource` sends of the wave), `CMvMBossStatusPanel` (tanks), `CCurrencyStatusPanel`
+and `CInWorldCurrencyStatus`, `CWaveCompleteSummaryPanel`, `CMvMBombCarrierProgress`, `CVictorySplash`, `CWarningSwoop`. With it go the scoreboard's half (`tf_hud_mann_vs_machine_scoreboard.cpp`). *Next*: the wave panel first, by its order in the file.
+
+## B1234 — a dead recorder was not told when he would be back, and the spectator HUD in Mann vs. Machine was wrong (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1234-mvm-spectator`)
+
+**Fixed.** *Read* in `tf_spectatorgui.cpp` and `tf_hud_match_status.cpp`:
+
+- `UpdateReinforcements` (`:344-446`) was not ported; its label was always hidden. A dead player of a recorder's demo sees "Respawn in: N seconds", "Prepare to respawn", or that the round or the mode lets nobody back. *Seen* in `20171113_2240_cp_badlands_red_blu` at tick 2609: "Respawn in: 5 seconds", the server's own number cut to whole seconds, and he is alive at tick 3009, 6.0 seconds later. Where the server says 0 nothing is shown (`:376-398`). *Measured*: the recordings of 2007 to 2009 send no such time, those of 2010 on do;
+  for the first the next wave is worked out here, as TF2 does with no player resource (D288).
+- `BuyBackLabel`, of the same function, was left as the `.res` has it, so in Mann vs. Machine the top of the screen read `Hit '%use_action_slot_item%'…` over everything.
+- `RecalculatePlayerPanels` (`:1094-1124`): the row showed the robots and left the players out; it is the other way, with no bot at all, centered (`:1201-1229`).
+- `SetPanelsVisible` (`:343`) runs at each layout, after the `.res` that shows the round counter; ours ran before it, so the match clock's empty frame lay over the row.
+
+*Seen* beside TF2's film of `b1102robots`: the one defender alone in both and no clock (that TF2 has another HUD's layout, so not the same places). *Not compared*: the words of the respawn line with TF2 on screen. Tests in `TfSpectatorGuiConformanceTests` and `PerformLayout_ByMode_ShowsTheRoundCounterOnlyInTheMatchHud`.
+
+## B1230 — the pieces of the dead leave no blood where they land (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1230-gib-blood`)
+
+**Fixed**: `IvpRagdollWorld.Touch`, `ClientPhysics.Splats`, `ClientDecals.Splash`; tests `GibBloodConformanceTests`. *Read* in `vphysics.dll` (the build of 2026-09): its collision listener (vtable `0x1800ebf10`, flags `0xd`) tells the game of every contact POINT made (`0x180016570` → `StartTouch`) and gone (`0x180016690` → `EndTouch`), not of pairs, where neither object is static or either
+has `CALLBACK_GLOBAL_TOUCH_STATIC`, which `C_PhysPropClientside` sets: "We want touch calls when we hit the world" (`physpropclientside.cpp:269-271`). A touch link there already makes no new touch, any one contact point gone takes the link away, so a piece that tumbles or slides bleeds again, a tenth of a second apart at least. A static prop's object has no game data (`game/client/physics.cpp:187`), so none is left on one.
+*Seen* beside TF2's film below: streaks on the same planks, steps and road, about as many (by eye, not counted); TF2 throws its pieces by its own random numbers, so not each at the same spot. `violence_hblood` 0 leaves none, and a prop whose motion is off is no map. The story: `docs/findings/130-blood-from-the-dead-is-the-clients.md`. *Not kept*: blood on a corpse a piece lands on; pieces of a map's props, of which none installed states it. As it was found:
+
+*Seen* beside TF2's film of `serveme-627619-stv-2026-08-07` (B1228's, ticks 1797 to 1980): red streaks lie on the point's floor, on the posts and the road after a fight; ours has none, played from the start or jumped to. *Measured* (`decal-events`): the server sent no decal of blood in those 1,900 ticks, 44 scorches alone, so the client makes them.
+*Read*: a player's gib states `"world_interactions" { "onworldimpact" "bloodsplat" }` (`soldiergib001`, `scoutgib001`, `demogib002`), and `C_PhysPropClientside::StartTouch` → `HitSurface` puts the decal `Blood` where it touches, a tenth of a second apart at most (`physpropclientside.cpp:149-178`). B1023 left `PROPINTER_WORLD_BLOODSPLAT` out for "0 of 1,330 props have it", which counted the loose props of maps and not
+the pieces of players.
 
 ## B1102 — the robots' eyes in Mann vs. Machine do not glow (2026-12-28) — FIXED 2026-12-29 (branch `fix/b1102-robot-eyes`)
 
@@ -51653,6 +51692,22 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
+## B1232 — a hat that falls off the dead can be missing for good when its model was not loaded at that moment (2026-12-29) — OPEN
+
+*Read in our code, not seen*, while B1217's review was answered: `CorpseBodies.Thrown` and `CorpseBodies.Seed` ask `ModelLoader.Geometry` once, as the man dies, and that answers null for a dynamic model still on its way (`ModelLoader.cs`, `Geometry`). Then no hat falls, or it has no body. The walk ahead gets there first, before anything of that
+moment was drawn, so its checkpoints lack the hat and a seek shows none where playing may show one (D270). TF2 has the model, since the man wore it. *Not known*: how many hats of a match are of dynamic models. *Next*: the bounds and the `.phy` from the model's own files, as an outfit's body groups are now (`FileBodygroups`).
+
+## B1231 — a blue man's pieces were red (2026-12-29) — FIXED (branch `fix/b1217-corpse-outfit`)
+
+`CreateGibsFromList` gives each piece the `m_nSkin` of its owner (`props_shared.cpp:1353`), the player's (`c_tf_player.cpp:7488` for a head, `:7506` for all), and each of the 67 gibs of the nine classes' bodies has two families in its file (the skin counts of `models/player/gibs` in `tf2_misc`). Ours had the first always. A thrown hat had the
+player's already (B1008). Test: `Fill_AManInPieces_GivesEachHisSkin`, red for a gibbing and for a head. *Not compared with TF2 on screen.*
+
+## B1219 — a body thrown far was culled by where it died (2026-12-29) — FIXED (branch `fix/b1217-corpse-outfit`)
+
+A corpse or a gib that flew into view from a place out of view was not drawn, and one that flew out of view was still posed: `EntityModelSet` files a prop's box again only when its own pose changed, and the physics moves a body without touching that. Found by reading, as B1217's kept corpse was about to make it certain. In TF2 every move marks the
+render handle (`InvalidatePhysicsRecursive`, `baseentity_shared.cpp:1439`, to `MarkPartitionHandleDirty`, `collisionproperty.cpp:1389`). Now a body the physics holds is filed by where that has it: again after each of its updates, and not once it is asleep (`ragdoll.cpp:189-225`). The corpse's fade asks the same cull, so one near the edge of the view
+can fade at another moment than before. Tests: `Show_ABodyThatFliesIntoTheView_IsCollatedWhereItIs`, `Show_ABodyAtRest_IsNotFiledAgain`, red for both kinds. *Not seen in a demo*, and not compared with TF2. It costs about 0.05 ms a frame on f12, no more than two runs differ, and nothing seen on badlands (measurements/2026-12-29-corpse-collation.md).
+
 ## B1218 — the walk ahead of a demo may slow the frame while it runs (2026-12-28) — OPEN
 
 The thread that plays the whole demo ahead for rewind and seeks (D284) keeps a processor busy: on f12, a match of 24 minutes, for 175 seconds from the start (measurements/2026-12-28-walk-length-f12.md). *Likely, not shown*: a frame 1 to 2 ms longer there meanwhile. Seven of eight pairs of runs favor a walk that is held, but the last
@@ -51670,7 +51725,8 @@ five do not pass the rule set before them, for one pair went 5.5 ms the other wa
 - **What still goes through the tree each time a view asks**, left: sprite trails, ropes, snipers' dots, the holiday lights, and the sprites, smoke and impact effects of `FrameParticles` and `ImpactParticles`. In TF2 the entities among them have a handle too; the others were not read.
 - **The overlays' order, done.** The reached surfaces were walked once for each of the four water sort groups. *Read in disassembly*, engine.dll x64 of 2026-12-23: the group is two bits of a surface's flags (0xC00000), set as the level loads (findings/70, "The water sort groups"), and `R_DrawSurface` (`0x1800e24d0`) appends the surface once, to that group's list, by its sort
   ID (`0x1800d3a10`). So does `OverlayRenderLists` now. Its part takes less than half of what it took on the mean, and the mean frame does not show it; 200 pictures of 2fort's moat are the same to the byte (measurements/2026-12-29-overlay-order.md). Tests: `Order_SurfacesOfFourGroupsInOneWalk_DrawsGroupByGroupAskingEachOnce`, `Order_ASurfaceWithoutOverlaysReachedFirst_GivesItsSortIdThePlace`.
-- **A corpse's outfit**, to do: `RagdollProps.Fill` works out each corpse's gear, body groups and gibs every frame, some 0.1 ms (measurements/2026-12-28-frame-cost-breakdown.md). TF2 does it once, as the corpse is made (`C_TFRagdoll::CreateTFRagdoll`, `c_tf_player.cpp:681`, `:869`).
+- **A corpse's outfit, done.** `RagdollProps.Fill` worked out each corpse's body groups, gear and pieces every frame. TF2 fixes them as the corpse is made (`CreateTFRagdoll`, `c_tf_player.cpp:681-993`, `:10169-10251`), and so does ours: `RagdollProps.Dress`, called by `ClientCorpses.Arrive` and kept in the client's physics, which a checkpoint copies. With no install
+  there is no physics and the draw calls the same `Dress`. The body groups come from the model's own file (`FileBodygroups`), since an outfit is made once and a model may still be on its way. `Fill` takes about a quarter of what it took, 67 to 19 µs on f12, and the mean frame does not show it (measurements/2026-12-29-corpse-outfit.md). Tests: `PropsInto_ACorpseTheClientMade_IsDressedOnceAndTheSameAfterASeek`, `PropsInto_ACorpseOfAnInstall_WearsWhatTheInstallSays`, `Frame_ALevelBegunAgain_DressesEachCorpseOnceMore`, `Frame_AnInstallThatOpensAfterADeath_MakesTheDeadThen`.
 - **What an entity is**, to be measured again before it is touched. *Wrong when listed*: "a new `SceneProp` for every entity every frame". The host keeps an entity's prop while nothing it was made from changed (`ReceivedProp`, `DrawnProp`), and the model set keeps a prop object's model. What is left there is the asking.
 
 ## B1214 — what lies behind a shut or far doorway was drawn: area portals were not asked (2026-12-28) — FIXED (branch `fix/b1214-area-portals`)
@@ -51718,7 +51774,7 @@ had drawn, so the end was not found and the beam left out. Tests: `BeamEnd_AnEnt
 
 They do now, in the main view, the 3D sky and a monitor, by the pixel, unless the material says `$nofog`. *Disassembly* (shaderapidx9.dll): `GetPixelFogCombo` (`0x18001c360`) never answers radial and `GetPixelFogCombo1( true )` (`0x18001c300`) does. What is written
 with no curve takes the fog's color as stored (the upload of c29, B653). The 3D sky's fog is in the sky room's small units, which a refracting effect there had wrong too.
-*Interpolated*, as in B139: `DefaultFog`, whose body is closed, goes to black where `$additive` is on.
+`DefaultFog` goes to black where `$additive` is on (read since, B1233).
 *Measured*, the beam over the sky behind it in steps of 255, from the top of the picture to its far end: TF2 28 falling to 4; ours 35 to 38 staying at 30; now 27 falling to 5 (22 at the top while it went by distance, so the depth is right). The storm behind ours (B1209) makes single rows uncertain.
 It changes every map with fog: a distant `env_sprite` glow is dimmer, one inside the fog's start is as it was. Tests: `SpriteFogRenderTests`.
 **What the view draws after its fog is off has none** (`DisableFog()`, `viewrender.cpp:1437` and `:2132`): the sun's glow and an `env_lightglow`'s (`:1444`), client effects such as tracers (`:1463`), voice icons (`:2140`) and the view model's effects (`:2160`). The first round of this fogged them; three reviews found it.
@@ -51844,8 +51900,8 @@ which a SourceTV demo has too. A face under about 1 percent of the screen does n
 
 *A fault of TF2's kept*: the scan ends as the box's last edge does and does not ask about that row, so a box whose top alone pokes over a slanted edge is hidden (`0x18010b36c`).
 
-*Compared* with TF2's `r_occlusionspew` on `koth_overcast_final`, hidden of asked: in the wall 709 of 709, ours 713 of 713; turned round, 4 of 137 in both; in the open 71 of 168, ours 78 of 180 (`b990snow` ticks 700 and 1450, `b990snow3` near 300; ours without what a distance fade has left out, which TF2 does not ask about and ours does, for nothing). The ticks of the
-last are not the same to better than some ten, and the few more of ours were not traced. The boxes agree with lines from the eye on 8,000 random ones. *Not carried*: `r_visocclusion` and `r_occlusionspew`, for developers. *Ours*: a map whose faces would take more than 65,536 rows hides nothing. Tests: `MapOccludersConformanceTests`, `BspOccludersConformanceTests`,
+*Compared* with TF2's `r_occlusionspew` on `koth_overcast_final`, hidden of asked: in the wall 709 of 709, ours 713 of 713; turned round, 4 of 137 in both; in the open 71 of 168, ours 78 of 180 (`b990snow` ticks 700 and 1450, `b990snow3` tick 600). Laying our boxes over TF2's `r_visocclusion` picture: every box of TF2's is one of ours, in the same color, and ours has 13 more, 8 of them hidden: eight pickups, three lanterns, a door and a cone, all past their own fade distance. TF2
+does not ask about what has faded out (`clientleafsystem.cpp:1630-1632`); ours asks, for nothing, and draws none of them. Without them ours is 70 of 167; TF2's one more, hidden, has no box in its picture and was not traced. The water's reflection, with `r_waterforcereflectentities 1` as TF2 was set (the viewer has 0, B703): 23 of 115, ours 22 of 115. The count for the wall leaves out static props that have faded and not entities, so its 4 more are likely the same (*interpolated*). The boxes agree with lines from the eye on 8,000 random ones. *Cost*: asking takes about 0.08 ms a frame on `cp_granary` and nothing measurable on `pl_goldrush`, and the frame is no longer for it (measurements/2026-12-29-occluders.md). *Not carried*: `r_visocclusion` and `r_occlusionspew`, for developers. *Ours*: a map whose faces would take more than 65,536 rows hides nothing. Tests: `MapOccludersConformanceTests`, `BspOccludersConformanceTests`,
 `Occluders_AcrossASwitch_AreTheEntitysWordAndTheWorldsFirst`. How it was found and how it works: finding 131.
 
 ## B1210 — with the camera inside a wall TF2 draws no props and no sky (2026-12-28) — FIXED (branch `fix/b1210-inside-a-wall`)
@@ -52206,7 +52262,7 @@ viewer before this: the same fall and all but the same rest. Not compared with T
   `C_ClientRagdoll` joins (`c_baseanimating.cpp:371, 4836`). A dead player's `C_TFRagdoll` does not, so no number of them makes it hold.
 - **A corpse leaves the world with its entity** (*interpolated*). TF2 takes it out as it finishes fading, which depends on where the watcher looks (`c_tf_player.cpp:1350`).
 - **`func_proprrespawnzone`** (`physpropclientside.cpp:812-1060`): on 0 of 244 installed maps. The log says so when a map has one.
-- **`PROPINTER_WORLD_BLOODSPLAT`**: 0 of 1,330 props have it.
+- **`PROPINTER_WORLD_BLOODSPLAT`**: 0 of 1,330 loose props of maps have it. The pieces of players do: B1230.
 - **`placementbone` and `motiondisabled` of a piece** (`props_shared.cpp:1033-1049`, `:1082-1090`). Of the models TF2 installs, 19 pieces of Half-Life 2's gunship, strider and antlion name a
   bone, and one piece of `shelf_props01` is to stand still (*measured*: the text of every `.phy` in the archives). No map has the client make one of those. A map prop whose motion is off and which
   breaks would leave what others strike behind: 24 have their motion off and none of them can break.

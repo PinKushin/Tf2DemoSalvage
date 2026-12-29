@@ -508,6 +508,7 @@ internal static partial class ClientReads
         public static readonly ElementKeys MaxHealth = new("m_iMaxHealth", Slots);
         public static readonly ElementKeys MaxBuffedHealth = new("m_iMaxBuffedHealth", Slots);
         public static readonly ElementKeys NextRespawnTime = new("m_flNextRespawnTime", Slots);
+        public static readonly ElementKeys BuybackCredits = new("m_iBuybackCredits", Slots);
         public static readonly ElementKeys ChargeLevel = new("m_iChargeLevel", Slots);
         public static readonly ElementKeys PlayerClassWhenKilled = new("m_iPlayerClassWhenKilled", Slots);
     }

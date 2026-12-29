@@ -521,6 +521,7 @@ internal sealed unsafe partial class WorldRenderer
         _cloakDepth.Dispose();
         ReleaseScreenOverlays();
         DisposeShadows();
+        DisposeGlows();
         _powerOfTwoTarget.Dispose();
         _powerOfTwoTexture.Dispose();
         _frameCopyView.Dispose();

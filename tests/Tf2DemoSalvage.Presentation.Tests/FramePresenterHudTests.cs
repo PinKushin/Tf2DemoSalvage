@@ -285,6 +285,23 @@ public sealed class FramePresenterHudTests
             new(Demo, null, null, (int)shown, shown, PlaysFrames, false, null, 1280, 720, 0.016f, PlaysFrames ? _timeline.IntervalPerTick : 0d, true, true, true) { ViewerPaused = ViewerPaused, TransportPaused = !PlaysFrames, HudExact = HudExact };
     }
 
+    /// <summary>`replay_rendersetting_renderglow` of the watcher's config has the frame work outlines out for the device (B1228); without it, none.</summary>
+    [TestCase("1", true)]
+    [TestCase(null, false)]
+    public void DrawOver_WithOutlinesAskedFor_HandsTheDeviceAList(string? wanted, bool asked)
+    {
+        Window window = new(hud: SchemeHud()) { ClientConVars = name => name == GlowObjects.DemoConVar ? wanted : null };
+        FakeFrameDevice device = new();
+        int tick = Timeline.FirstTick + 10;
+
+        window.Overlay(tick);
+        window.Moments.Show(tick, new MomentView(CurrentTick: tick, FirstPerson: false, Followed: null, Eye: null, ViewmodelFieldOfView: 54f));
+        window.Frames.DrawOver(
+            new ViewFrame(Timeline, null, null, tick, tick, false, false, null, 1280, 720, 0.016f, 0d, true, true, true) { TransportPaused = true }, new FreeCamera(), device);
+
+        ReferenceEquals(device.Glows, GlowFrame.None).ShouldBe(!asked);
+    }
+
     /// <remarks>
     /// **The HUD's scheme loads with the level, on the screen the loading frame drew** (B941): `CHud::Init` loads it at the
     /// client DLL's load (hud.cpp:395-475). The loading frame here has no install, so it builds no HUD and only states the

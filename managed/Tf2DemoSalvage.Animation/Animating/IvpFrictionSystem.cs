@@ -572,8 +572,8 @@ public sealed class IvpFrictionSystem(IvpImpactEnvironment environment)
     /// (<see cref="IvpRigidBody.TestRest"/>) cannot call a core settled on the strength of an anchor older than the
     /// contact that has just gone.
     ///
-    /// **The destructor is not carried.** `FUN_180083210` releases each synapse's ledge through its surface manager and
-    /// tells the environment's listeners; this port holds neither, and the contact is simply dropped for collection.
+    /// **Of the destructor, `FUN_180083210`, the word to the listeners is carried** (<see cref="IvpImpactEnvironment.Touched"/>, B1230). It also
+    /// releases each synapse's ledge through its surface manager, which this port has none of; the contact is simply dropped for collection.
     /// </remarks>
     internal void RemoveContact(
         IvpContactPoint contact, IvpRigidBody firstCore, IvpRigidBody secondCore, double now)
@@ -597,6 +597,8 @@ public sealed class IvpFrictionSystem(IvpImpactEnvironment environment)
 
         RemoveCoreContact(contact, firstCore);
         RemoveCoreContact(contact, secondCore);
+
+        Environment.Touched?.Invoke(contact, false);
 
         // `FUN_180083210`'s last step: both friction synapses off their objects' `+0x50` lists.
         contact.FirstObject.ContactPoints.Remove(contact);

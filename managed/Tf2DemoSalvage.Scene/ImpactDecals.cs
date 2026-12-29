@@ -246,13 +246,14 @@ public sealed class ImpactDecals
     public DecalMaterial? For(ShotImpact impact, bool bloodless = false) =>
         For(impact, SeededDraw.For(SeededDraw.Of(impact.Shot, impact.Bullet)), bloodless);
 
-    /// <summary>`GetDecalIndexForName` for a decal named outright, which TF2 lists one material for: a footprint in snow.</summary>
+    /// <summary>`GetDecalIndexForName` for a decal named outright: a footprint in snow, of one material; blood, of six.</summary>
     /// <param name="group">The decal's name.</param>
+    /// <param name="random">`random->RandomFloat( min, max )` for the weighted pick; null for a name with one material.</param>
     /// <returns>The material, or null for a decal the game does not list.</returns>
-    public DecalMaterial? Named(string group)
+    public DecalMaterial? Named(string group, Func<float, float, float>? random = null)
     {
         ArgumentNullException.ThrowIfNull(group);
-        return Picked(group, static (low, _) => low, bloodless: false);
+        return Picked(group, random ?? (static (low, _) => low), bloodless: false);
     }
 
     /// <summary>

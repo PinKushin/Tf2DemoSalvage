@@ -38,6 +38,8 @@ public sealed class ModulateFogConformanceTests
     private const int ModulateTwice = 2;
     private const int Lit = 3;
     private const int PlainModulate128 = 4;
+    private const int LitNoFog = 5;
+    private const int ModulateNoFog = 6;
 
     /// <summary>The quad's clip depth under the identity camera, which is also its world z.</summary>
     private const float Depth = 0.9f;
@@ -64,8 +66,10 @@ public sealed class ModulateFogConformanceTests
             ModulateToneMapConformanceTests.Grey(64, modulate: true, twice: true),
             ModulateToneMapConformanceTests.Grey(100),
             ModulateToneMapConformanceTests.Grey(128, modulate: true),
+            ModulateToneMapConformanceTests.Grey(100) with { IsNoFog = true },
+            ModulateToneMapConformanceTests.Grey(64, modulate: true) with { IsNoFog = true },
         ],
-        ["DecalModulate", "Modulate", "Modulate", "LightmappedGeneric", "Modulate"]);
+        ["DecalModulate", "Modulate", "Modulate", "LightmappedGeneric", "Modulate", "LightmappedGeneric", "Modulate"]);
 
     /// <remarks>
     /// **The unfogged control**: the same draws with no fog land on the plain blend, so every fogged case below differs
@@ -202,6 +206,17 @@ public sealed class ModulateFogConformanceTests
         (int, int, int) drawn = Draw(Lit, 0.5f, fog: HalfRange with { MaxDensity = 1f }) ?? Skip();
 
         drawn.ShouldBe((255, 0, 0), "full red range fog over a lit surface");
+    }
+
+    /// <summary><c>$nofog</c> (B1233): under full range fog and under height fog, a material is as it is with none. The control is the test above.</summary>
+    [TestCase(LitNoFog)]
+    [TestCase(ModulateNoFog)]
+    public void Draw_AMaterialWithNoFogUnderFullFog_IsAsWithNone(int material)
+    {
+        (int, int, int) clear = Draw(material, 0.5f) ?? Skip();
+
+        Draw(material, 0.5f, fog: HalfRange with { MaxDensity = 1f }).ShouldBe(clear, "range fog");
+        Draw(material, 0.5f, heightFog: HalfHeight).ShouldBe(clear, "height fog");
     }
 
     /// <remarks>
@@ -367,7 +382,7 @@ public sealed class ModulateFogConformanceTests
             target.DrawWorld(Wall(), [new WorldBatch(material, 0, 6)], Identity, Assets, fog: fog, toneMapScale: toneMapScale, heightFog: heightFog);
         }
 
-        if (material != Lit)
+        if (material is not (Lit or LitNoFog))
         {
             target.MissingGammaTwins.ShouldBe(0, "every modulating run drew through the target's gamma twin (B641)");
         }

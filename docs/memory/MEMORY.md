@@ -1,5 +1,5 @@
 - [[merge-gated-parts-as-they-land]] (D278) READ FIRST.
-- [[handoff-2026-12-27]] READ FIRST — 12-29 02:10: beta.76 published, `release/beta.77` open, each open branch and what is left; lead plus ONE helper.
+- [[handoff-2026-12-27]] READ FIRST — 12-29 06:20: beta.76 published, `release/beta.77` open, each open branch and what is left; lead plus ONE helper.
 - [[compare-with-tf2-at-its-best]] — reference TF2 at frag-video max, cheats included; read settings back live before calling a fault.
 - [[play-one-particle-effect-alone-in-tf2]] (B1205) — `particle_test_start`; count its parts before doubting the math.
 - [[a-refusal-in-a-log-is-a-report-nobody-reads]] (B1204) — left out on purpose = filed OPEN the same day.

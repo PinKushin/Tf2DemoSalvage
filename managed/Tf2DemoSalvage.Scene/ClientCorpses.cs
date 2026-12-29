@@ -75,6 +75,56 @@ public sealed class CorpseBody
     /// <summary>What they are.</summary>
     public RagdollBody? Shape { get; internal set; }
 
+    /// <summary>Its `TOUCHLINK` list, null for the map; only one that bleeds keeps it. *A list and no set*: a copied host's objects hash anew.</summary>
+    private readonly List<object?> _touches = [];
+
+    /// <summary>`m_flTouchDelta`: it bleeds again when curtime is past this.</summary>
+    private float _touchDelta;
+
+    /// <summary>`PROPINTER_WORLD_BLOODSPLAT`; null until its model was asked.</summary>
+    internal bool? Bleeds { get; set; }
+
+    /// <summary>One contact point of it begun or ended (B1230).</summary>
+    /// <remarks>
+    /// <code>
+    /// TOUCH_START   PhysicsMarkEntityAsTouched (physics_main_shared.cpp:944-1040): a link there already → nothing; a new one → StartTouch
+    /// TOUCH_END     PhysicsNotifyOtherOfUntouch: the link goes, though other contact points of the two are left
+    /// StartTouch    (physpropclientside.cpp:149-178)   m_flTouchDelta &lt; curtime → HitSurface; m_flTouchDelta = curtime + 0.1
+    /// </code>
+    /// </remarks>
+    /// <param name="touch">Which.</param>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    /// <returns>Whether it is `HitSurface`.</returns>
+    internal bool Touch(PhysicsTouch touch, float curTime)
+    {
+        int link = _touches.FindIndex(other => ReferenceEquals(other, touch.Other));
+
+        if (!touch.Began)
+        {
+            if (link >= 0)
+            {
+                _touches.RemoveAt(link);
+            }
+
+            return false;
+        }
+
+        if (link >= 0)
+        {
+            return false;
+        }
+
+        _touches.Add(touch.Other);
+
+        if (_touchDelta >= curTime)
+        {
+            return false;
+        }
+
+        _touchDelta = curTime + 0.1f;
+        return true;
+    }
+
     /// <summary>Whether it is a physics prop and no ragdoll.</summary>
     public bool Gib { get; internal set; }
 
@@ -135,6 +185,14 @@ public sealed class ClientCorpses
 
     private readonly Dictionary<int, (int Tick, int Contacts, Vector3 At)> _fell = [];
 
+    /// <summary>
+    /// Each corpse as it was made, by its place in the host's list (B1217): dressed once, in the frame whose `OnDataChanged` makes it, and never again
+    /// (`c_tf_player.cpp:1157-1264`). Kept as long as the host keeps the corpse itself; none of those still waiting for the install.
+    /// </summary>
+    public IReadOnlyList<CorpseOutfit> Outfits => _outfits;
+
+    private readonly List<CorpseOutfit> _outfits = [];
+
     /// <summary>Counts each one put in the environment and each taken out.</summary>
     internal int Changes { get; private set; }
 
@@ -151,6 +209,7 @@ public sealed class ClientCorpses
         _bodies.Clear();
         _fell.Clear();
         _refused.Clear();
+        _outfits.Clear();
         _corpses = 0;
         _thrown = 0;
         _wearables = 0;
@@ -174,7 +233,8 @@ public sealed class ClientCorpses
 
         // Counted only for a frame that brings something, and before `Leave`: `ProcessOnDataChangedEvents`, where a man is blown to pieces, comes before
         // `SimulateEntities`, where a piece whose time is up goes (`cdll_client_int.cpp:2194-2207`), so one that goes this frame still takes up room.
-        int room = _corpses < dead.Count || _thrown < thrown.Count ? physics.RoomFor(host) : 0;
+        CorpseWardrobe? wardrobe = _corpses < dead.Count ? bodies.Wardrobe(host) : null;
+        int room = wardrobe is not null || _thrown < thrown.Count ? physics.RoomFor(host) : 0;
 
         // The last frame's `FireEvents` threw these, so they were there first.
         for (; _thrown < thrown.Count; _thrown++)
@@ -189,8 +249,12 @@ public sealed class ClientCorpses
             Join(frame, bodies, body, -1, thrown[_thrown].FadeTime);
         }
 
-        for (; _corpses < dead.Count; _corpses++)
+        // Until there is something to dress them from they wait, and are made when it comes.
+        for (; wardrobe is { } from && _corpses < dead.Count; _corpses++)
         {
+            CorpseOutfit outfit = RagdollProps.Dress(dead, _corpses, from);
+            _outfits.Add(outfit);
+
             // One released before its event ran was never built, and one gone before a level's first frame has no part in it.
             if (dead[_corpses].LastTick < Math.Max(dead[_corpses].FirstTick, host.PlaybackTick))
             {
@@ -198,7 +262,7 @@ public sealed class ClientCorpses
             }
 
             ClientPhysics.PieceCount pieces = physics.Breaks(host);
-            foreach ((SceneProp body, float fade) in bodies.Of(host, _corpses, frame.Clock))
+            foreach ((SceneProp body, float fade) in RagdollProps.BodiesOf(outfit))
             {
                 if (RagdollProps.IsGib(body.ClassName) && (!pieces.Next() || room-- <= 0))
                 {

@@ -75,6 +75,11 @@ internal sealed class FakeFrameDevice : IFrameDevice
 
     public void SetShadows(Scene.ProjectedShadows.ShadowFrame frame) => Shadows.Add(frame);
 
+    /// <summary>The outlines handed over last.</summary>
+    public GlowFrame Glows { get; private set; } = GlowFrame.None;
+
+    public void SetGlows(GlowFrame frame) => Glows = frame;
+
     /// <summary>Whether a draw took the last shadow frame; every frame is taken unless a test says otherwise.</summary>
     public bool ShadowsTaken { get; set; } = true;
 

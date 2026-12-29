@@ -15,6 +15,12 @@ public sealed class IvpImpactEnvironment
     /// </summary>
     public Action<IvpCollisionEvent>? Collided { get; set; }
 
+    /// <summary>
+    /// The same listener's friction half (`vphysics.dll` `0x1800ebf10`, flags `0xd`): told of every contact point as it is made, measured and not yet
+    /// filed (`+0x18`, from `FUN_180081e50` in <c>FUN_180090e50</c>), and as it goes (`+0x20`, from `FUN_180081eb0` in <c>FUN_180083210</c>); null for none.
+    /// </summary>
+    public Action<IvpContactPoint, bool>? Touched { get; set; }
+
     /// <summary>The reciprocal of the PSI step, <c>env+0x110</c>, which the spin limit narrows to float.</summary>
     public required double InverseStep { get; init; }
 

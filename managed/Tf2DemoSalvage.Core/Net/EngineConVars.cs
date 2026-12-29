@@ -378,6 +378,7 @@ public static class EngineConVars
         new("hud_medichealtargetmarker", "0", Replicated: false, Cheat: false),              // tf/tf_weapon_medigun.cpp:205
         new("demo_fov_override", "0", Replicated: false, Cheat: false),                      // c_baseplayer.cpp:120
         new("r_decals", "2048", Replicated: false, Cheat: false),                            // EffectsClient.cpp:77
+        new("violence_hblood", "1", Replicated: false, Cheat: false),                        // util_shared.cpp:817
         new("r_maxmodeldecal", "50", Replicated: false, Cheat: false),                       // matsys_controls/mdlpanel.cpp:276
         new("cl_ragdoll_fade_time", "15", Replicated: false, Cheat: false),                  // tf/c_tf_player.cpp:514
         new("cl_ragdoll_forcefade", "0", Replicated: false, Cheat: false),                   // tf/c_tf_player.cpp:515
@@ -441,6 +442,7 @@ public static class EngineConVars
         // the non-CSTRIKE branch): what a revive marker's respawn time is built from.
         new("mp_respawnwavetime", "10.0", Replicated: true, Cheat: false),
         new("mp_disable_respawn_times", "0", Replicated: true, Cheat: false),
+        new("tf_mvm_buybacks_method", "0", Replicated: true, Cheat: false), // tf_gamerules.cpp:918
 
         // src/game/shared/gamevars_shared.cpp:24,51: what `CTFSpectatorGUI::UpdateKeyLabels` (tf_spectatorgui.cpp:562,595)
         // hides a dead player's camera keys by (B733). Not CSTRIKE, so `mp_forcecamera` defaults to 1, `OBS_ALLOW_TEAM`.
@@ -478,6 +480,8 @@ public static class EngineConVars
         new("tf_spec_xray_disable", "0", Replicated: false, Cheat: false),                     // tf/tf_hud_spectator_extras.cpp:25
         new("tf_enable_glows_after_respawn", "1", Replicated: false, Cheat: false),            // tf/tf_hud_spectator_extras.cpp:26
         new("tf_spec_xray", "1", Replicated: true, Cheat: false),                              // shared/tf/tf_gamerules.cpp:747
+        new("replay_rendersetting_renderglow", "0", Replicated: false, Cheat: false),          // replay/vgui/replaybrowserrenderdialog.cpp:44
+        new("glow_outline_effect_enable", "1", Replicated: false, Cheat: false),               // glow_outline_effect.cpp:20
     ];
 
     private static readonly Dictionary<string, EngineConVar> ByEngineName =
