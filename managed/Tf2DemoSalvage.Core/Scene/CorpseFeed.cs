@@ -383,7 +383,7 @@ public sealed class CorpseFeed
     /// <param name="frameTick">The host frame's playback tick (<see cref="SceneRagdoll.BuiltTick"/>).</param>
     /// <param name="posed">A player as his last frame posed him (<see cref="SceneRagdoll.Died"/>).</param>
     /// <param name="fadeTime"><see cref="SceneRagdoll.FadeTime"/> of those built.</param>
-    /// <param name="moved">How a player moved (<see cref="SceneRagdoll.Motion"/>).</param>
+    /// <param name="started">Where a player is drawn and how he moved (<see cref="SceneRagdoll.Stood"/>, <see cref="SceneRagdoll.Motion"/>).</param>
     internal void DataChanged(
         EntityStateTable table,
         int? recorderSlot,
@@ -392,12 +392,12 @@ public sealed class CorpseFeed
         int? frameTick = null,
         Func<int, HostPlayerPose?>? posed = null,
         float fadeTime = SceneRagdoll.DefaultFadeTime,
-        Func<int?, (float X, float Y, float Z)>? moved = null)
+        Func<int?, ((float X, float Y, float Z)? Stood, (float X, float Y, float Z) Motion)>? started = null)
     {
         // The caller names no child when there is nothing to build: most frames, which skip the build's closures.
         if (child is not null)
         {
-            Build(table, recorderSlot, child, renders, frameTick, posed, fadeTime, moved);
+            Build(table, recorderSlot, child, renders, frameTick, posed, fadeTime, started);
         }
 
         _created.Clear();
@@ -416,7 +416,7 @@ public sealed class CorpseFeed
         int? frameTick,
         Func<int, HostPlayerPose?>? posed,
         float fadeTime,
-        Func<int?, (float X, float Y, float Z)>? moved)
+        Func<int?, ((float X, float Y, float Z)? Stood, (float X, float Y, float Z) Motion)>? started)
     {
         // Built in creation order, so each is appended in place (a frame's ticks follow the frames before); a slot's released
         // corpse before the one made in it after, the order being stable.
@@ -457,7 +457,11 @@ public sealed class CorpseFeed
                 gearVision = built.GearRevalidated ? flags.Now : flags.Before;
             }
 
-            _all.Add(built with { LastTick = last, GearVision = gearVision, BuiltTick = frameTick, FadeTime = fadeTime, Motion = moved?.Invoke(dead) });
+            ((float X, float Y, float Z)? Stood, (float X, float Y, float Z) Motion)? start = started?.Invoke(dead);
+            _all.Add(built with
+            {
+                LastTick = last, GearVision = gearVision, BuiltTick = frameTick, FadeTime = fadeTime, Motion = start?.Motion, Stood = start?.Stood,
+            });
         }
     }
 

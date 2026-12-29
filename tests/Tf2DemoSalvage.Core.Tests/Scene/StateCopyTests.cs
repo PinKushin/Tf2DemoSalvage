@@ -238,7 +238,9 @@ public sealed class StateCopyTests
 
         copy[9_999].Item2.ShouldBeSameAs(copy[0].Item2);
         copy[0].Item2.ShouldNotBeSameAs(named);
-        allocated.ShouldBeInRange(240_000, 245_000);
+
+        // A box each would be 400,000 more; the runtime compiling a method on this thread can be some hundreds.
+        allocated.ShouldBeInRange(240_000, 300_000);
     }
 
     private sealed class Link

@@ -38,6 +38,7 @@ public sealed class FallenHatsConformanceTests
         (hat.Pose.X, hat.Pose.Y).ShouldBe((10f, 20f));
         hat.Pose.Z.ShouldBe(30f + HeadHeight, 0.01f);
         (hat.Pose.Pitch, hat.Pose.Yaw, hat.Pose.Roll).ShouldBe((0f, 90f, 0f));
+        Thrown(Corpse(Worn(Falls)) with { Stood = (110f, 20f, 30f) }).ShouldHaveSingleItem().Pose.X.ShouldBe(110f, "where he was drawn (B1094)");
     }
 
     /// <summary>The player's own skin and team, the item for its paint, and no body group.</summary>

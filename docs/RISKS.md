@@ -51904,17 +51904,27 @@ A weapon asks for its world model in its `OnDataChanged` (`c_basecombatweapon.cp
 command, for everything the recorder predicts (`prediction.cpp:1255-1258`). *Seen* in `b899spec`: the taunt's kart came 45 to 75 pictures after TF2's, a bonesaw or a launcher in the hands until then, and stayed one picture on a man already standing. Now both agree to the picture (`DemoHost.WeaponDataChanged`,
 `ClientEntityList.AddDataChangeEvent`). In a demo of a real match the server marks the weapon as the taunt's own, so it is updated in that packet and only the end could show. Tests: `At_AWeaponQueuedByItsOwnersTaunt_HoldsThePropUntilItsEndWithNoUpdateOfItsOwn`, `RunPrediction_AnotherPredictable_IsLatchedAtEachCommand`.
 
-## B1094 — one corpse still rises where TF2's does not (2026-12-27) — OPEN
+## B1227 — a corpse's limbs have no motion of their own, and it starts up to a frame ahead of TF2's (2026-12-29) — OPEN
 
-*Measured* after B1093, the same death (`tf2-2026-pub-pov-clean` tick 21417, struck in the air under the edge of an upper floor): ours leaves at some 180 a second upward and TF2's at 40, and a tick after its making ours is 17 units higher. TF2's goes sideways a little faster. So the upward part of the blow
-(14306 of 24000) does not reach it. *Not known* why. To look at first: something above that stops it at once (ours has 4 to 10 contacts in its first 8 ticks, with what is not looked at).
-*Left of B1093*: no limb has a motion of its own. TF2's two poses differ in the pose parameters and the overlay layers too, so a man who dies flinching or turning his aim throws his arms (`c_baseanimating.cpp:889-890`, `c_baseanimatingoverlay.cpp:107`), and the recorder's also by his cycle, set 0.05 seconds
-back (`c_baseplayer.cpp:2666-2686`); how much is not measured. And a corpse is put at `PhysGetSyncCreateTime()` (`physics.cpp:1038-1052`, `c_baseanimating.cpp:4784-4793`), up to a frame back along its player's way, so as to reach his place at `curtime`: ours starts there and is up to a frame ahead, some units and no more.
+*Read*, left of B1093 and B1094; seen in no picture. `GetRagdollInitBoneArrays` interpolates the player anew at each of its two times, and his pose parameters with him (`c_baseanimating.cpp:890`, `:4763-4782`), so a man who dies turning his aim throws his arms; the recorder's also by his cycle, set 0.05 seconds back
+(`c_baseplayer.cpp:2666-2686`). Ours gives every limb his place's motion and poses him as his last frame left him, where TF2's pose parameters are some two ticks older. *How much is not measured.* His gestures are not among them: `SetNumAnimOverlays` makes his layers without a history (`c_baseanimatingoverlay.cpp:156-166`, against `:107`).
+And a corpse is put at `PhysGetSyncCreateTime()` (`physics.cpp:1038-1052`, `c_baseanimating.cpp:4784-4793`), up to a frame back along its player's way, so as to reach his place at `curtime`: ours starts there and is up to a frame ahead, some units and no more.
+Two more of its places: the death animation of a player out of the client's sight stands where he was last drawn (`c_tf_player.cpp:844`) and ours where the server says; and pieces made late, of a body that dissolves or bursts by the Bombinomicon, start where the player is drawn (`:1106`, `bCurrentPosition`, `:1432-1490`), which ours does not have.
+
+## B1094 — a corpse started where the server had moved its player back to, not where he was seen (2026-12-27) — FIXED 2026-12-29 (branch `fix/b1094-corpse-place`)
+
+Every whole corpse was put at `m_vecRagdollOrigin`. TF2 uses that for its pieces (`c_tf_player.cpp:1075`, `:1106`, `:1149`) and for a player the client does not see (`:797-799`); one it sees is posed on his own bones where he is drawn (`:748-787`, `:911`, `GetRagdollInitBoneArrays`), and so says the source beside it:
+`SetAbsOrigin( /* m_vecRagdollOrigin : */ pPlayer->GetRenderOrigin() )`. The server writes that place while lag compensation has the dead man moved back to where his killer saw him, so it is behind him by the killer's ping: *measured* on `tf2-2026-pub-pov-clean` tick 21417, 33 units, the place he had stood at 13 ticks before.
+Now `SceneRagdoll.Start`: where he is drawn, for the body, its death animation, the hats that fall from it, the camera on it and a decapitation's sound. Tests: `Frame_ACorpseLeftWhole_StartsWhereItsPlayerIsDrawn`, `StartOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisPlaceAndVelocityAndNone`; the fixture's server now says 3000 units away.
+*Seen* beside a new film of TF2's, played from the demo's start: the corpse goes the same way and leaves the picture with TF2's. It tumbles otherwise, as it must: he dies floating, and each picks one of three floating animations at random (`primary_floatA` to `C`).
+
+**What this entry said before was wrong**: "ours leaves at 180 a second upward and TF2's at 40". TF2's film had been taken after a jump to tick 21000, 380 ticks before. TF2's clock keeps the offset it lands with until a packet is more than 10 ticks off, so in that film everything but the recorder's view was some 6 ticks late, the dead man with it, and he died higher, in another pose.
+The physics had been looked for first, and was right: `vphysics.dll` and the port agree on this corpse within 0.15 units over 12 ticks (`vphysics-drop corpse`). The rule is in `docs/memory/driving-tf2-demo-playback.md`.
 
 ## B1093 — a corpse was flung off with the killing blow counted twice (2026-12-27) — FIXED (branch `fix/b1093-corpse-speed`)
 
-Every whole corpse but one that plays a death animation, wherever the kill had thrown its player. Now it starts with his own movement (`ClientEntityList.MotionOfTheDead`): his place at `curtime` less his place 0.05 seconds before. *Seen* beside TF2's film, `b1008hat` tick 332, a BLU Soldier shot by a rocket on the flat: he folds up and lands
-where TF2's does, picture for picture through the first second, where he had flown down the hall. A dormant player's corpse starts at rest, as in TF2. The fixtures that slid a corpse along by `m_vecRagdollVelocity` now have a man who runs. Tests: `Frame_ACorpse_StartsAsItsPlayerMoved`, `MotionOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisVelocityAndNone`. How it was found:
+Every whole corpse but one that plays a death animation, wherever the kill had thrown its player. Now it starts with his own movement (`ClientEntityList.StartOfTheDead`): his place at `curtime` less his place 0.05 seconds before. *Seen* beside TF2's film, `b1008hat` tick 332, a BLU Soldier shot by a rocket on the flat: he folds up and lands
+where TF2's does, picture for picture through the first second, where he had flown down the hall. A dormant player's corpse starts at rest, as in TF2. The fixtures that slid a corpse along by `m_vecRagdollVelocity` now have a man who runs. Tests: `Frame_ACorpse_StartsAsItsPlayerMoved`, `StartOfTheDead_OfTheRecorderAndOfOneOutOfSight_IsHisPlaceAndVelocityAndNone`. How it was found, with TF2's upward speed wrong (B1094):
 
 *Seen* once, beside TF2's film for B1092: `tf2-2026-pub-pov-clean` tick 21417, a RED Soldier backstabbed in the air. His body is in TF2's picture for some 25 ticks and has left ours after 8, upward. *Measured* in ours: force (−17770, −7454, 14306), velocity
 (−162, 117, 204), force bone 0; the root bone moves 7 to 10 units a tick, about 480 a second up and as much along x. *Measured* in TF2's, by the pelvis's place in its pictures against the recorded view: sideways as ours (−506, −16 against −522, −7), and upward some 40 a second where ours has 471: it stays at 135 and falls to 112 in 19 ticks.
@@ -53562,7 +53572,7 @@ The whole list as counted:
 an inch apart (a heavy), up to six on one limb (a scout), both at rest within the same second. Not run down: which contact first
 answers differently. The brushes are the same; the port's world also holds the map's other two brush objects, which a corpse passes.
 
-## B982 — a new corpse's speed is the one on the wire, not its player's (2026-12-23) — OPEN
+## B982 — a new corpse's speed is the one on the wire, not its player's (2026-12-23) — FIXED by B1093; what is left is B1227
 
 `CRagdoll::Init` gives each limb the motion between two poses, `boneDt` apart (`ragdoll.cpp:121`, `c_baseanimating.cpp:4775`): the
 living player's, 0.05 seconds apart. We give every limb `m_vecRagdollVelocity`. Stated at `IvpRagdoll.Inherit` since corpses had
