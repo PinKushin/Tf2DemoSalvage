@@ -135,6 +135,14 @@ public sealed class ClientCorpses
 
     private readonly Dictionary<int, (int Tick, int Contacts, Vector3 At)> _fell = [];
 
+    /// <summary>
+    /// Each corpse as it was made, by its place in the host's list (B1217): dressed once, in the frame whose `OnDataChanged` makes it, and never again
+    /// (`c_tf_player.cpp:1157-1264`). Kept as long as the host keeps the corpse itself; null for one made before the install was open.
+    /// </summary>
+    public IReadOnlyList<CorpseOutfit?> Outfits => _outfits;
+
+    private readonly List<CorpseOutfit?> _outfits = [];
+
     /// <summary>Counts each one put in the environment and each taken out.</summary>
     internal int Changes { get; private set; }
 
@@ -151,6 +159,7 @@ public sealed class ClientCorpses
         _bodies.Clear();
         _fell.Clear();
         _refused.Clear();
+        _outfits.Clear();
         _corpses = 0;
         _thrown = 0;
         _wearables = 0;
@@ -191,6 +200,9 @@ public sealed class ClientCorpses
 
         for (; _corpses < dead.Count; _corpses++)
         {
+            CorpseOutfit? outfit = bodies.Dress(dead, _corpses, host.IntervalPerTick);
+            _outfits.Add(outfit);
+
             // One released before its event ran was never built, and one gone before a level's first frame has no part in it.
             if (dead[_corpses].LastTick < Math.Max(dead[_corpses].FirstTick, host.PlaybackTick))
             {
@@ -198,7 +210,7 @@ public sealed class ClientCorpses
             }
 
             ClientPhysics.PieceCount pieces = physics.Breaks(host);
-            foreach ((SceneProp body, float fade) in bodies.Of(host, _corpses, frame.Clock))
+            foreach ((SceneProp body, float fade) in outfit is null ? [] : RagdollProps.BodiesOf(outfit))
             {
                 if (RagdollProps.IsGib(body.ClassName) && (!pieces.Next() || room-- <= 0))
                 {

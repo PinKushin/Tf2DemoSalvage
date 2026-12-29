@@ -304,19 +304,11 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
             _fade.FadeTime = SceneRagdoll.FadeTimeOf(host.Entities?.ClientConVars);
             RagdollProps.Fill(
                 host.Corpses.All, _shown, classes, into, _fade, InView?.Invoke(), Items?.Invoke(), Gibs, IntervalPerTick,
-                Appearance?.Invoke(), Bodygroups?.Invoke(), Recorder, Clock, CorpseGearVision, Skins?.Invoke());
+                Appearance?.Invoke(), Bodygroups?.Invoke(), Recorder, Clock, gearVision: null, Skins?.Invoke(), ClientPhysics.Of(host)?.Corpses.Outfits);
         }
 
         ClientPhysics.Of(host)?.Corpses.LeaveOutRefused(into);
     }
-
-    /// <summary>The flags a corpse took its gear's models with, baked at its creation by the render before (B873).</summary>
-    /// <remarks>
-    /// `CreateBoneAttachmentsFromWearables` copies the wearable's model NAME into a `C_EconWearableGib`
-    /// (`c_tf_player.cpp:10219`, `:10232`), so a later vision change never reaches it.
-    /// </remarks>
-    private static readonly Func<SceneRagdoll, (int Vision, int WeaponVision)> CorpseGearVision =
-        static corpse => corpse.GearVision ?? (0, 0);
 
     /// <summary>The tick <see cref="PropsInto"/> last filled at.</summary>
     private double _filled;

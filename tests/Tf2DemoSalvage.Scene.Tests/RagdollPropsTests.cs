@@ -388,7 +388,7 @@ public sealed class RagdollPropsTests
             Worn = [new SceneWornItem("models/player/items/all/beard.mdl", ItemDefinitionIndex: null)],
         };
 
-        SceneProp body = RagdollProps.BodiesOf([dressed], 0, Classes).ShouldHaveSingleItem().Body;
+        SceneProp body = RagdollProps.BodiesOf(RagdollProps.Dress([dressed], 0, new CorpseWardrobe(Classes))).ShouldHaveSingleItem().Body;
 
         body.ClassName.ShouldBe(RagdollProps.RagdollClassName);
         body.EntityIndex.ShouldBe(RagdollProps.FirstCorpseEntityIndex);
@@ -401,7 +401,8 @@ public sealed class RagdollPropsTests
     {
         SceneRagdoll gibbed = Corpse(SceneTeams.Blu) with { Gib = true, LastTick = 100000 };
 
-        IReadOnlyList<(SceneProp Body, float FadeTime)> bodies = RagdollProps.BodiesOf([gibbed], 0, Classes, gibsOf: Gibs, intervalPerTick: 0.015f);
+        IReadOnlyList<(SceneProp Body, float FadeTime)> bodies = RagdollProps.BodiesOf(
+            RagdollProps.Dress([gibbed], 0, new CorpseWardrobe(Classes, GibsOf: Gibs, IntervalPerTick: 0.015f)));
 
         bodies.Count.ShouldBe(3);
         bodies.ShouldAllBe(piece => piece.Body.ClassName == RagdollProps.GibClassName);
@@ -472,7 +473,7 @@ public sealed class RagdollPropsTests
             ? [.. Enumerable.Range(1, 5).Select(piece => new PhysicsBreakPiece($@"buildables\gibs\dispenser_gib{piece}", 0f, 5f))]
             : Gibs(model);
 
-        RagdollProps.BodiesOf([gibbed], 0, Classes, gibsOf: DispenserGibs, intervalPerTick: 0.015f)
+        RagdollProps.BodiesOf(RagdollProps.Dress([gibbed], 0, new CorpseWardrobe(Classes, GibsOf: DispenserGibs, IntervalPerTick: 0.015f)))
             .Select(static piece => piece.FadeTime).ShouldBe([5f, 5f, 5f, 5f, 5f]);
 
         List<SceneProp> scene = [];

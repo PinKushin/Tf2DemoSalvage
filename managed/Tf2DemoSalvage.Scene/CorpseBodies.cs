@@ -48,6 +48,12 @@ public sealed class CorpseBodies
     /// <summary>A class model's break list.</summary>
     public Func<string, IReadOnlyList<PhysicsBreakPiece>>? Gibs { get; init; }
 
+    /// <summary>What each item hides of its wearer.</summary>
+    public Func<IPlayerAppearance?>? Appearance { get; init; }
+
+    /// <summary>What each worn item's own `GetSkin()` says.</summary>
+    public Func<ItemSkin?>? Skins { get; init; }
+
     /// <summary>An install's.</summary>
     /// <param name="game">It.</param>
     /// <param name="geometry">A model's frames by its path, asked from any thread.</param>
@@ -64,16 +70,21 @@ public sealed class CorpseBodies
             Geometry = geometry,
             ClassModels = () => game.Classes is { } classes ? classes.Model : null,
             Items = () => game.Weapons.Items,
+            Appearance = () => new GameAppearance(game.Classes, Roles: null, game.Weapons.Items),
+            Skins = () => game.Weapons.Skins,
             Gibs = model => pieces.GetOrAdd(model, asked => DemoModels.BreakPiecesOf(asked, game)),
             World = world,
         };
     }
 
-    /// <summary>One corpse's bodies as they start: its own, or each of its pieces with its `fadetime`.</summary>
-    internal IReadOnlyList<(SceneProp Body, float FadeTime)> Of(DemoHost host, int corpse, ClientClock clock) =>
+    /// <summary>One corpse as it is made; null before the install is open.</summary>
+    /// <remarks>Its body groups by the models' own files: the set that draws answers for a model only once it has been in view, and this is asked once.</remarks>
+    internal CorpseOutfit? Dress(IReadOnlyList<SceneRagdoll> corpses, int corpse, float interval) =>
         ClassModels() is { } classes
-            ? RagdollProps.BodiesOf(host.Corpses.All, corpse, classes, Items?.Invoke(), Gibs, host.IntervalPerTick, clock)
-            : [];
+            ? RagdollProps.Dress(
+                corpses, corpse,
+                new CorpseWardrobe(classes, Items?.Invoke(), Gibs, Appearance?.Invoke(), new ModelBodygroups(Geometry), Skins?.Invoke(), interval))
+            : null;
 
     /// <summary>The loaded map to ask whether a falling hat would start in a wall; null before one, when none does.</summary>
     public Func<ShotWorld?>? World { get; init; }

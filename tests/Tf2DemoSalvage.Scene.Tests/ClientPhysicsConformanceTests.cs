@@ -274,6 +274,33 @@ public sealed class ClientPhysicsConformanceTests
         ClientPhysics.Of(host)!.Corpses.Count.ShouldBe(0);
     }
 
+    /// <summary>A level begun again makes every corpse again, each at its own place in the list (B1217): one outfit more would be the next man's.</summary>
+    [Test]
+    public void Frame_ALevelBegunAgain_DressesEachCorpseOnceMore()
+    {
+        ClientPhysicsLevel level = World(Silent()) with { Corpses = Bodies() };
+        List<CorpseOutfit?> worn = [];
+        using DemoHost host = SyntheticEffects.Played(
+            DemoOfADeath(6f, 0f),
+            now =>
+            {
+                if (now.PlaybackTick is Death + 2 or Death + 8)
+                {
+                    ClientPhysics.Of(now)!.Corpses.Outfits.Count.ShouldBe(now.Corpses.All.Count);
+                    worn.Add(ClientPhysics.Of(now)!.Corpses.Outfits[^1]);
+                }
+
+                if (now.PlaybackTick == Death + 5)
+                {
+                    level = level with { };
+                }
+            },
+            () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
+
+        worn.Count.ShouldBe(2);
+        worn[1].ShouldNotBeNull().ShouldNotBeSameAs(worn[0], "the control: it was made again");
+    }
+
     /// <summary>
     /// A corpse made in a frame is simulated in it (`cdll_client_int.cpp:2194-2208`), one step: `PhysicsSimulate` has run the environment since the
     /// level began, whoever is in it, and only a fresh one takes two steps in its first (as its first frame does for the props of the level).
@@ -306,6 +333,7 @@ public sealed class ClientPhysicsConformanceTests
         return
         [
             .. physics.Props.Props.Select(static prop => (object)(prop.Entity, prop.Origin, prop.Orientation)),
+            .. physics.Corpses.Outfits.Select(static made => (object)(made?.Body?.EntityIndex, made?.Body?.ModelPath, made?.Worn.Count, made?.Pieces.Count)),
             .. physics.Corpses.Bodies.Values.Select(static body => (object)(body.Entity, body.Ragdoll!.AnyAwake, body.Update?.Count)),
             .. physics.Corpses.Bodies.Values.SelectMany(static body =>
                 body.Ragdoll!.State().Select((at, bone) => (object)(body.Entity, bone, at.Position, at.Orientation))),

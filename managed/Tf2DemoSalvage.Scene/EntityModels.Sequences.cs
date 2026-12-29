@@ -279,23 +279,7 @@ public sealed partial class EntityModelSet
     public int FindBodygroup(string modelPath, string group)
     {
         ArgumentNullException.ThrowIfNull(modelPath);
-        ArgumentNullException.ThrowIfNull(group);
-
-        if (!_frames.TryGetValue(modelPath, out PropModels.ModelFrames? model)
-            || model.BodyPartNames is not { Count: > 0 } names)
-        {
-            return -1;
-        }
-
-        for (int part = 0; part < names.Count; part++)
-        {
-            if (string.Equals(names[part], group, StringComparison.OrdinalIgnoreCase))
-            {
-                return part;
-            }
-        }
-
-        return -1;
+        return ModelBodygroups.Find(_frames.GetValueOrDefault(modelPath), group);
     }
 
     /// <inheritdoc/>
@@ -307,18 +291,7 @@ public sealed partial class EntityModelSet
     public int SetBodygroup(string modelPath, int group, int value, int body)
     {
         ArgumentNullException.ThrowIfNull(modelPath);
-
-        if (group < 0
-            || !_frames.TryGetValue(modelPath, out PropModels.ModelFrames? model)
-            || model.BodyParts is not { Count: > 0 } parts
-            || group >= parts.Count)
-        {
-            return body;
-        }
-
-        (int place, int count) = parts[group];
-
-        return StudioModelInfo.WithBodygroup(body, place, count, value);
+        return ModelBodygroups.Set(_frames.GetValueOrDefault(modelPath), group, value, body);
     }
 
     /// <summary>Which material paints which skinref, for one skin family.</summary>

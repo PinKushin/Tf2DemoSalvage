@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 using Tf2DemoSalvage.Core.Scene;
 
@@ -87,6 +89,94 @@ public sealed class DemoMomentsTests
         scene[0].Pose.Body.ShouldBe(
             HeadGroup,
             "neither supplier reached RagdollProps.Fill, so every corpse draws at body 0");
+    }
+
+    /// <summary>
+    /// A corpse is dressed as it is made and never again (`CreateTFRagdoll`, `c_tf_player.cpp:681-993`; B1217): by the client's physics, from the model's
+    /// own file, so not by what the watcher's set has loaded; its body and gear are the same objects frame after frame. A seek back to it, and one past its
+    /// death from before it, land on what playing there shows (D270).
+    /// </summary>
+    [Test]
+    public void PropsInto_ACorpseTheClientMade_IsDressedOnceAndTheSameAfterASeek()
+    {
+        int asked = 0;
+        DemoMoments moments = Moments(() => asked++);
+        using DemoPlayback playback = moments.Playback;
+
+        // The watcher's own appearance and parts are none, so a body that says anything was dressed by the client.
+        moments.Run(103d, playing: true);
+        List<SceneProp> first = Dead(moments);
+        int once = asked;
+
+        once.ShouldBeGreaterThan(0, "the control: it was dressed");
+        (first.Count, first[0].Pose.Body).ShouldBe((3, 4), "the body, its third part at its second look, and two things it wears");
+
+        for (double tick = 103.5; tick <= 108d; tick += 0.5)
+        {
+            moments.Run(tick, playing: true);
+            List<SceneProp> later = Dead(moments);
+            later.Count.ShouldBe(3);
+            later.Zip(first).ShouldAllBe(static pair => ReferenceEquals(pair.First, pair.Second));
+        }
+
+        asked.ShouldBe(once);
+
+        moments.Jumps = static () => 1;
+        moments.Run(90d, playing: true);
+        Dead(moments).ShouldBeEmpty("the control: sought to before it");
+        moments.Run(103d, playing: true);
+        asked.ShouldBeGreaterThan(once, "the control: played to it again, it was made again");
+        Dead(moments).Select(Shown).ShouldBe(first.Select(Shown), "sought back to and played over");
+
+        DemoMoments sought = Moments(static () => { });
+        using DemoPlayback other = sought.Playback;
+        sought.Run(90d, playing: true);
+        sought.Jumps = static () => 1;
+        sought.Run(107d, playing: true);
+        Dead(sought).Select(Shown).ShouldBe(first.Select(Shown), "jumped past its death from before it");
+
+        moments.Run(108d, playing: true);
+        moments.Jumps = static () => 2;
+        moments.Run(105d, playing: true);
+        Dead(moments).Select(Shown).ShouldBe(first.Select(Shown), "sought back to while it lies there");
+
+        static (int, string, int, int, string?, int?) Shown(SceneProp prop) =>
+            (prop.EntityIndex, prop.ModelPath, prop.Pose.Skin, prop.Pose.Body, prop.MaterialOverride, prop.AttachedTo);
+
+        static List<SceneProp> Dead(DemoMoments of)
+        {
+            List<SceneProp> scene = [];
+            of.PropsInto(scene);
+            scene.RemoveAll(static prop => prop.EntityIndex < RagdollProps.FirstCorpseEntityIndex);
+            return scene;
+        }
+
+        static DemoMoments Moments(Action dressing)
+        {
+            CorpseBodies whole = LoosePropFixture.Bodies();
+            PropModels.ModelFrames parted = whole.Geometry("any").ShouldNotBeNull() with
+            {
+                BodyParts = [(1, 2), (2, 2), (4, 2)], BodyPartNames = ["body", "hat", "head"],
+            };
+            ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent()) with
+            {
+                Corpses = new CorpseBodies
+                {
+                    Geometry = _ => parted,
+                    ClassModels = whole.ClassModels,
+                    Appearance = () =>
+                    {
+                        dressing();
+                        return new HidesTheHead();
+                    },
+                },
+            };
+            DemoMoments made = OpenedDemo.Moments(
+                Core.Tests.SyntheticPlayer.DemoOfACorpse(5, string.Empty, gear: true, corpseLater: [(110, Core.Schema.EntityUpdateType.Leave)]),
+                () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
+            made.ClassModels = whole.ClassModels;
+            return made;
+        }
     }
 
     /// <summary>The part it hides, and so the body a corpse wearing it must have.</summary>
