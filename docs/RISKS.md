@@ -48297,7 +48297,11 @@ Rows are per animation, so an animation without any pays one test.
    flamethrower. The taunt camera shows it in the recorder's own view.
 3. **Without a specimen**: a probe over the matches for a player whose sequence or layer is one in the table.
 
-## B1101 — a cloaking player is drawn before the effects on him, where TF2 draws him after (2026-12-28) — OPEN
+## B1101 — a cloaking player is drawn before the effects on him, where TF2 draws him after (2026-12-28) — FIXED 2026-12-28 by B1209, seen 2026-12-29 (branch `fix/b1101-cloak-order`)
+
+**It is right now, with nothing changed for it.** *Seen* on the same recording, `b1056eyes`, ticks 900 to 1100, beside the kept film of TF2: from the cloak on his head hides the beams and the refraction smears them, at 970 and 980 he is whole and still hides them, and by 1000 their light is on his face again, as in TF2.
+*Read*, what sorts them: the center of each box along the view (`CClientLeafSystem::SortEntities`, `clientleafsystem.cpp:1758-1810`), and an effect's box takes in every control point its definition reads from the second step on (particles.obj `0xdd560`). Point 9 of these effects holds a color, a place near the map's origin, so their box reaches there and its center with it. Whether an effect is behind or before its player so depends on where on the map he stands and is looked at from.
+*Interpolated*, that the center is behind him here and that B1209 mended it: it gave the effects that box on 2026-12-28 at 15:12 and 15:39, after this was filed at 01:33; the picture was not taken again without it. Held by `Bounds_APointFarFromItsParticle_IsInTheBoxFromTheSecondStep`. As it was filed:
 
 *Measured* beside TF2 on a recording made for B1056 (an Engineer given `TF_COND_STEALTHED` by a script, ten kills): from the frame the cloak begins TF2 draws the two beams of his eyes first and his body over them, so his head hides them
 and the cloak's refraction smears them; until he is wholly visible again, 68 frames later, no light lies on his face. Here the beams stay in front of him throughout. Both frames are in the translucent pass by then, so it is their order there.
@@ -48458,7 +48462,7 @@ An effect told to be gone at once (`StopEmissionAndDestroyImmediately`) went on 
 `curtime`, at 557. So whatever shows a phase of the absolute time through `Seconds` runs at another phase than TF2's. `MomentScene` hands it to the model set's `Instances`, the dynamic lights and the view model's bob; which of them take only
 differences of it, and so are right, was not read. Not a matter of speed, only of where in its round each one is.
 
-## B1056 — no player's eyes glow with his kill streak (2026-12-26) — FIXED (branch `fix/b1014-worn-effects`), but for a seek's color, below, and a cloak's draw order (B1101)
+## B1056 — no player's eyes glow with his kill streak (2026-12-26) — FIXED (branch `fix/b1014-worn-effects`), but for a seek's color, below
 
 *Read*: `C_TFPlayer::UpdateKillStreakEffects` (`c_tf_player.cpp`) puts a particle system at `eyeglow_R` and `eyeglow_L` of a player whose weapon has `killstreak_effect` and `killstreak_idleeffect` once his streak reaches
 `tf_killstreakeyes_minkills`, a brighter one from `tf_killstreakeyes_maxkills`, and a flash at each kill; none while he is cloaked or seen from his own eyes. The HUD's picture of the player has it (`TfKillStreakEyes`); nobody in the
@@ -48487,7 +48491,7 @@ client class here asks, walked the first two alone; it walks all three now. An e
 The robots' eyes are B1102.
 
 **Checked** (2026-12-28): a listen server's recording made for it, a BLU Medic and then an Engineer with `killstreak effect` 2002 and `killstreak idleeffect` 1 at 4, 5 and 10 kills, filmed in TF2 and here from the recorder's eyes. *Measured* on the
-brightness of the face, less the 3 frames the films start apart: the flashes begin within a frame of TF2's (196, 396 and 664 there; 196, 396 and 663 here), and flash, glow and beams look the same side by side. As he cloaks they differ: B1101.
+brightness of the face, less the 3 frames the films start apart: the flashes begin within a frame of TF2's (196, 396 and 664 there; 196, 396 and 663 here), and flash, glow and beams look the same side by side. As he cloaks they differed until B1209: B1101.
 In real demos: `tf2-2026-pub-pov-cheater` and `demostf-ctf_tinybine-1491056` make the glows of both levels, by the `made-effects` probe. Not looked at: the other classes, and the other effects (2003 to 2008) but in tests.
 A second `dem_datatables` keeps the shared `static bool` (`TakeClientState`), which the first test run found missing. Each rule was broken once and its own test went red.
 
