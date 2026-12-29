@@ -627,7 +627,10 @@ internal static partial class ClientReads
             ExtraWearable: facts.ExtraWearable,
             ExtraWearableViewModel: facts.ExtraWearableViewModel,
             Vision: facts.Vision,
-            AssociatedItem: facts.AssociatedItem);
+            AssociatedItem: facts.AssociatedItem)
+        {
+            Follows = facts.Follows,
+        };
 
     /// <summary>Whether one team is the other's enemy: RED against BLU, and nothing against anything else.</summary>
     /// <remarks>`GetEnemyTeam` (`tf_shareddefs.h:90`) and `IsEnemyPlayer`'s switch (`c_tf_player.cpp:5384`) both reduce to it.</remarks>

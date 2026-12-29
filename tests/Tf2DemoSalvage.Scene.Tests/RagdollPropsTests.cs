@@ -274,6 +274,7 @@ public sealed class RagdollPropsTests
         foreach (SceneProp item in scene.GetRange(1, scene.Count - 1))
         {
             item.BoneMerged.ShouldBeTrue("a worn item takes the corpse's bones, not a position");
+            item.Follows.ShouldBeTrue();
             item.AttachedTo.ShouldBe(body.EntityIndex);
             item.EntityIndex.ShouldNotBe(body.EntityIndex);
         }

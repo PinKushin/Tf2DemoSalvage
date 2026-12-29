@@ -849,6 +849,12 @@ public sealed record SceneProp(
 
     /// <summary>For a model the client made for its owner alone, which views draw it.</summary>
     public SeenFrom Seen { get; init; }
+
+    /// <summary>
+    /// <see cref="ClientEntity.IsFollowingEntity"/> as the prop was made (B1206). Not <see cref="BoneMerged"/> with a parent: a map's `prop_dynamic` can
+    /// have both and be `MOVETYPE_PUSH` (`props.cpp:228`). A model the client makes and has follow another says so itself.
+    /// </summary>
+    public bool Follows { get; init; }
 }
 
 /// <summary>What a prop track's entity was at one moment — the fields an update can change while it stays itself (B548).</summary>
@@ -870,7 +876,7 @@ public sealed record SceneProp(
 /// <param name="EffectsReceived">The last update that carried <c>m_fEffects</c>, or the creation (B69 h).</param>
 /// <param name="ExtraWearable">A weapon's <c>m_hExtraWearable</c>, slot and serial, or null (B69).</param>
 /// <param name="ExtraWearableViewModel">A weapon's <c>m_hExtraWearableViewModel</c>, slot and serial, or null (B69).</param>
-/// <param name="MoveType"><c>m_MoveType</c>: the wire's <c>movetype</c>, or <c>MOVETYPE_NONE</c> (0) until one is stated (B876 review 3).</param>
+/// <param name="Follows"><see cref="ClientEntity.IsFollowingEntity"/>, which the move type decides too (B1206).</param>
 /// <param name="Vision">What <c>ValidateModelIndex</c> chooses among at every draw, or null (B873 review 6).</param>
 /// <param name="Collision">Its networked solidity and bounds, or null when it states no solid type.</param>
 /// <param name="AssociatedItem">The item of the weapon <paramref name="WeaponAssociatedWith"/> names; null with it (B1002).</param>
@@ -893,7 +899,7 @@ public readonly record struct ScenePropFacts(
     int EffectsReceived = 0,
     (int Entity, int Serial)? ExtraWearable = null,
     (int Entity, int Serial)? ExtraWearableViewModel = null,
-    int MoveType = 0,
+    bool Follows = false,
     VisionModels? Vision = null,
     SceneCollision? Collision = null,
     (int? DefinitionIndex, EconAttributeWire? Econ)? AssociatedItem = null)

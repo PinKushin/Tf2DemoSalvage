@@ -205,4 +205,22 @@ public static class RenderGroups
 
         return (twoPass && alpha == FullyOpaque, true);
     }
+
+    /// <summary>`STUDIO_TWOPASS` as it reaches the draw (B1206).</summary>
+    /// <param name="opaque">Whether it draws in the opaque pass.</param>
+    /// <param name="translucent">Whether it draws in the translucent one.</param>
+    /// <param name="follows">`IsFollowingEntity()`.</param>
+    /// <returns>Whether each pass draws a half of it, and not the whole twice.</returns>
+    /// <remarks>
+    /// <code>
+    /// if ( !IsFollowingEntity() )  InternalDrawModel( flags|extraFlags );
+    /// else                         InternalDrawModel( STUDIO_RENDER|extraFlags );     (c_baseanimating.cpp:3232-3252)
+    /// </code>
+    /// A model merged onto another loses the flag. In both passes it is drawn whole, so in the translucent one its solid parts cover the effects drawn
+    /// before it, those that lie in front of it too.
+    ///
+    /// **One that fades is in the translucent list alone and draws whole there, following or not**: the flag goes with `bTwoPass`, which asks for alpha
+    /// 255 (`clientleafsystem.cpp:1696-1714`), so its solid parts fade with the rest.
+    /// </remarks>
+    public static bool DrawnInHalves(bool opaque, bool translucent, bool follows) => opaque && translucent && !follows;
 }

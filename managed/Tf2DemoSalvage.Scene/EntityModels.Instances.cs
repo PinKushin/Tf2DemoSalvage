@@ -1003,6 +1003,7 @@ public sealed partial class EntityModelSet
             {
                 RenderColor = prop.Pose.RenderColor,
                 Conditions = conditions,
+                Follows = prop.Follows,
             });
 
             long instancedAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1094,7 +1095,7 @@ public sealed partial class EntityModelSet
                     Tint: EntityTint(attachment),
                     Locals: rawLocals,
                     WorldBounds: bounds,
-                    TwoPass: attachedParts?.TwoPass ?? false,
+                    TwoPass: parts?.TwoPass ?? false,
                     Alpha: fx.Blend,
                     RenderMode: prop.Pose.RenderMode,
 
@@ -1118,6 +1119,10 @@ public sealed partial class EntityModelSet
                 {
                     Conditions = conditions,
                     RenderColor = prop.Pose.RenderColor,
+
+                    // `infoAttached = *pInfo`, its flags too, inside the item's draw: the item's passes, whatever its own model is.
+                    Follows = prop.Follows,
+                    DrawnInside = (prop.ModelPath, parts?.BodyParts),
                 });
             }
         }

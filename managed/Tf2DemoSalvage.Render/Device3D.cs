@@ -7212,23 +7212,27 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 ? DetailModelsIn(Drawn.SkyDetail, skyLeaves)
                 : null);
 
-        _collatedInstances.Clear();
-
-        foreach (List<(int Place, ModelInstance Instance, bool TwoPass)> bucket in _opaqueDraw)
+        // The report's alone, and it is written once.
+        if (!_reportedDrawOrder)
         {
-            foreach ((int _, ModelInstance instance, bool twoPass) in bucket)
-            {
-                if (!twoPass)
-                {
-                    _collatedInstances.Add(instance);
-                }
-            }
+            KeptOnce(_opaqueDraw, _translucentEntries, instance => Classify(instance).Translucent, _collatedInstances);
         }
+    }
 
-        foreach ((int _, ModelInstance instance, bool _) in _translucentEntries)
-        {
-            _collatedInstances.Add(instance);
-        }
+    /// <summary>Every instance the view kept, one in both lists counted once: in halves or whole twice (B1206).</summary>
+    /// <param name="opaque">The opaque groups.</param>
+    /// <param name="translucent">The translucent entries.</param>
+    /// <param name="joinsTranslucent">Whether an instance is in the translucent list.</param>
+    /// <param name="into">Filled; cleared first.</param>
+    internal static void KeptOnce(
+        IEnumerable<List<(int Place, ModelInstance Instance, bool TwoPass)>> opaque,
+        List<(int Place, ModelInstance Instance, bool TwoPass)> translucent,
+        Predicate<ModelInstance> joinsTranslucent,
+        List<ModelInstance> into)
+    {
+        into.Clear();
+        into.AddRange(opaque.SelectMany(static bucket => bucket).Select(static entry => entry.Instance).Where(instance => !joinsTranslucent(instance)));
+        into.AddRange(translucent.Select(static entry => entry.Instance));
     }
 
     private readonly TranslucencyCache _translucency = new();
@@ -7768,13 +7772,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// model with no blended material was still walked in the translucent pass, batch by batch, to
     /// draw nothing.
     ///
-    /// **The alpha is <see cref="RenderGroups.FullyOpaque"/> because nothing decodes it yet.**
-    /// <c>m_clrRender</c> and <c>m_nRenderFX</c> are not read from the demo — <c>ComputeFxBlend</c>
-    /// is a 210-line time-based switch over the render-FX kinds — so no entity here can be faded,
-    /// cloaked or pulsing. That is a real gap and it is named rather than assumed: a fading two-pass
-    /// model should stop being split, and until the alpha arrives none can fade. See RISKS.
+    /// **A model attached to an item is asked as the item**, inside whose draw it is drawn (<see cref="ModelInstance.DrawnInside"/>).
     /// </remarks>
-    private (bool Opaque, bool Translucent, bool TwoPass) Classify(ModelInstance instance)
+    internal (bool Opaque, bool Translucent, bool TwoPass) Classify(ModelInstance instance)
     {
         if (_world is null)
         {
@@ -7783,14 +7783,11 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         // **The model's flag, asked once at its default skin and body** (B262) — see TranslucencyCache. The alpha
         // and render mode below are applied every frame, as ComputeFxBlend → GetRenderGroup does.
+        (string listed, IReadOnlyList<(int Base, int Count)>? bodyParts) = instance.DrawnInside ?? (instance.ModelPath, instance.BodyParts);
         bool translucent = _translucency.For(
-            instance.ModelPath,
-            (World: _world, Instance: instance),
-            static asked => asked.World.IsTranslucent(
-                asked.World.ModelBatches(asked.Instance.ModelPath, asked.Instance.Frame),
-                null,
-                asked.Instance.BodyParts,
-                0));
+            listed,
+            (World: _world, Path: listed, instance.Frame, BodyParts: bodyParts),
+            static asked => asked.World.IsTranslucent(asked.World.ModelBatches(asked.Path, asked.Frame), null, asked.BodyParts, 0));
 
         // **The alpha and the render mode are real now** (B221). These were `FullyOpaque` and
         // `Normal` from every caller because nothing decoded `m_clrRender`, `m_nRenderFX` or
@@ -7882,7 +7879,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _classified[key] =
             (requested, opaque, blended, moved ? was.Reported + 1 : was.Reported);
 
-        return (opaque, blended, twoPass);
+        return (opaque, blended, RenderGroups.DrawnInHalves(opaque, blended, instance.Follows));
     }
 
     /// <summary>How many viewmodels the last frame drew: −1 for no pass at all.</summary>

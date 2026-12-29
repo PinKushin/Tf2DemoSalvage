@@ -29,7 +29,7 @@ internal sealed record DrawnProp(ReceivedProp Received, ScenePropFacts Facts, Pl
     internal bool Stands(ClientEntity entity, ReceivedProp received, long edits, in PlacedAt at, int? recorderTeam) =>
         Edits == edits && HoldsStill(entity, received, at, recorderTeam) &&
         ReferenceEquals(Facts.ModelPath, entity.WorldViewModelPath) && ReferenceEquals(Facts.Vision, entity.Vision) &&
-        Facts.EffectsReceived == entity.EffectsReceived && Facts.Collision == entity.Collision &&
+        Facts.EffectsReceived == entity.EffectsReceived && Facts.Collision == entity.Collision && Facts.Follows == entity.IsFollowingEntity &&
         (received.Facts.ItemDefinitionIndex is null || Facts.Received == entity.ItemReceived);
 
     /// <summary>Whether the prop is still what these make.</summary>
