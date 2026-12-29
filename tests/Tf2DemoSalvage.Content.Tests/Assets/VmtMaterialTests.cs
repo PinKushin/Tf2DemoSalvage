@@ -166,7 +166,8 @@ public sealed class VmtMaterialTests
         VmtMaterial patch = Parse(
             "\"Patch\"\n{\n" +
             "  \"include\" \"materials/models/base.vmt\"\n" +
-            "  \"$color\" \"[1 0 0]\"\n}\n");
+            "  \"$alpha\" \"0.5\"\n" +
+            "  \"replace\"\n  {\n    \"$color\" \"[1 0 0]\"\n  }\n}\n");
 
         VmtMaterial included = Parse(
             "\"VertexLitGeneric\"\n{\n" +
@@ -181,6 +182,7 @@ public sealed class VmtMaterialTests
         merged.Shader.ShouldBe("VertexLitGeneric", "the shader comes from the included material");
         merged.BaseTexture.ShouldBe("models/base");
         merged.Value("$color").ShouldBe("[1 0 0]", "the patch's value must win");
+        merged.Value("$alpha").ShouldBeNull("a patch's key outside its two blocks is read by nobody (B1220)");
     }
 
     [Test]

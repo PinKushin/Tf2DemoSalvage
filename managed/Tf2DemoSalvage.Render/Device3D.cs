@@ -8328,10 +8328,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         {
             DepthEnable = new Silk.NET.Core.Bool32(enabled),
             DepthWriteMask = enabled && writes ? DepthWriteMask.All : DepthWriteMask.Zero,
-
-            // LessEqual rather than Less for the read-only state: a blended pass redraws geometry
-            // at exactly the depth an earlier pass wrote, and Less rejects all of it.
-            DepthFunc = writes ? ComparisonFunc.Less : ComparisonFunc.LessEqual,
+            DepthFunc = DefaultDepth.Func,
         };
 
         ComPtr<ID3D11DepthStencilState> state = default;

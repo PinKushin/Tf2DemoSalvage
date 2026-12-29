@@ -62,6 +62,12 @@ public sealed class VmtMaterial
 {
     private readonly Dictionary<string, string> _values;
 
+    /// <summary>A patch's `insert` block, apart; its keys are among <see cref="_values"/> too.</summary>
+    private readonly Dictionary<string, string> _inserts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A patch's `replace` block, apart; its keys are among <see cref="_values"/> too.</summary>
+    private readonly Dictionary<string, string> _replaces = new(StringComparer.OrdinalIgnoreCase);
+
     private VmtMaterial(
         string shader, Dictionary<string, string> values, List<MaterialProxy>? proxies = null)
     {
@@ -1592,6 +1598,8 @@ public sealed class VmtMaterial
         List<string> blocks = [];
 
         List<MaterialProxy> proxies = [];
+        List<KeyValuePair<string, string>> inserts = [];
+        List<KeyValuePair<string, string>> replaces = [];
 
         while (tokens.Next() is { } token)
         {
@@ -1669,6 +1677,15 @@ public sealed class VmtMaterial
                 if (surface && Conditioned(pendingKey) is { } parameter)
                 {
                     values[parameter] = token.Text;
+
+                    if (blocks.Count == 2 && blocks[1].Equals("insert", StringComparison.OrdinalIgnoreCase))
+                    {
+                        inserts.Add(new(parameter, token.Text));
+                    }
+                    else if (blocks.Count == 2 && blocks[1].Equals("replace", StringComparison.OrdinalIgnoreCase))
+                    {
+                        replaces.Add(new(parameter, token.Text));
+                    }
                 }
                 else if (pendingHolds && !surface && IsAProxyArgument(blocks))
                 {
@@ -1682,7 +1699,11 @@ public sealed class VmtMaterial
             }
         }
 
-        return new VmtMaterial(shader, values, proxies);
+        VmtMaterial material = new(shader, values, proxies);
+        Lay(material._inserts, inserts);
+        Lay(material._replaces, replaces);
+
+        return material;
     }
 
     /// <summary>Reads past a block whose opening brace has just been read.</summary>
@@ -1947,8 +1968,8 @@ public sealed class VmtMaterial
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// A patch's own keys sit under <c>replace</c> or <c>insert</c> blocks in the original format;
-    /// <see cref="Parse"/> flattens those into the top level, so applying the patch is a straight
-    /// overlay. The shader comes from the included material, because that is what actually draws.
+    /// <see cref="Parse"/> flattens those into the top level and keeps each block apart as well, for here:
+    /// inserts go in first. The shader comes from the included material, because that is what actually draws.
     ///
     /// **This comment claimed that flattening for months while the parser did not do it**, and the
     /// consequence was invisible from here: a patch parsed to <c>include</c> and nothing else, this
@@ -1965,15 +1986,21 @@ public sealed class VmtMaterial
 
         Dictionary<string, string> merged = new(included._values, StringComparer.OrdinalIgnoreCase);
 
-        IEnumerable<KeyValuePair<string, string>> overrides = patch._values
-            .Where(pair => !pair.Key.Equals("include", StringComparison.OrdinalIgnoreCase));
+        // Every insert, then every replace of what is there by then (materialsystem.dll `0x180005a50`, `0x180008080`; B1220). What a patch says outside the
+        // two blocks nobody reads, its `include` apart (`0x180005670`).
+        Lay(merged, patch._inserts);
+        Lay(merged, patch._replaces.Where(pair => merged.ContainsKey(pair.Key)));
 
-        foreach (KeyValuePair<string, string> pair in overrides)
+        // **Its proxies are the included material's** (B1222): what a map's patch says of them is an empty block, which changes nothing.
+        return new VmtMaterial(included.Shader, merged, [.. included.Proxies]);
+    }
+
+    private static void Lay(Dictionary<string, string> over, IEnumerable<KeyValuePair<string, string>> pairs)
+    {
+        foreach (KeyValuePair<string, string> pair in pairs)
         {
-            merged[pair.Key] = pair.Value;
+            over[pair.Key] = pair.Value;
         }
-
-        return new VmtMaterial(included.Shader, merged);
     }
 
     /// <summary>Parses a VMT and, if it is a <c>Patch</c>, merges it over the material it includes.</summary>
@@ -1998,9 +2025,32 @@ public sealed class VmtMaterial
 
         VmtMaterial material = Parse(content);
 
-        return material.IsPatch && material.Include is { } include && find(include) is { } based
-            ? ApplyPatch(material, Parse(based))
-            : material;
+        for (int followed = 0; followed < MostPatches && material.IsPatch && material.Include is { } include && find(include) is { } file; followed++)
+        {
+            VmtMaterial based = Parse(file);
+
+            material = based.IsPatch ? Accumulated(material, based) : ApplyPatch(material, based);
+        }
+
+        return material;
+    }
+
+    /// <summary>How many patches of patches the engine follows before "Infinite recursion in patch file?" (materialsystem.dll `0x180005670`).</summary>
+    private const int MostPatches = 10;
+
+    /// <summary>A patch with the keys of the patch it includes laid over its own, block by block, and that one's `include` (`0x180008740`; B1220).</summary>
+    private static VmtMaterial Accumulated(VmtMaterial outer, VmtMaterial inner)
+    {
+        Dictionary<string, string> merged = new(outer._values, StringComparer.OrdinalIgnoreCase);
+        VmtMaterial both = new(inner.Shader, merged);
+
+        Lay(merged, inner._values);
+        Lay(both._inserts, outer._inserts);
+        Lay(both._inserts, inner._inserts);
+        Lay(both._replaces, outer._replaces);
+        Lay(both._replaces, inner._replaces);
+
+        return both;
     }
 
     /// <summary>Reads a float parameter.</summary>

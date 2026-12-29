@@ -435,7 +435,7 @@ public sealed class EyeShaderRenderTests
 
     /// <remarks>
     /// **Only the wireframe material skips the depth test** (B788 review 4, Fable): with it loaded and `mat_wireframe` off,
-    /// a second, different material drawn over the first at the same depth is refused by the strict test, so the first's
+    /// a second, different material drawn a unit behind the first is refused (at the same depth it would show, B1221), so the first's
     /// red stays, (89, 0, 0), inside the quad. Every material taking `$ignorez` would let the blue through.
     /// </remarks>
     [Test]
@@ -458,7 +458,7 @@ public sealed class EyeShaderRenderTests
         target.PixelAt(20, 20).ShouldBe((0, 0, 89), "the control: the forced draw on its own is blue");
 
         Draw(target, assets, null);
-        Draw(target, assets, null, clear: false, overrideMaterial: "forced.vmt");
+        Draw(target, assets, null, clear: false, overrideMaterial: "forced.vmt", behind: 1f);
 
         target.PixelAt(20, 20).ShouldBe((89, 0, 0));
     }
@@ -1710,10 +1710,11 @@ public sealed class EyeShaderRenderTests
         Tf2DemoSalvage.Core.Scene.SceneFog? fog = null,
         bool frontFacing = false,
         bool[]? faceEdges = null,
-        float normalY = -1f)
+        float normalY = -1f,
+        float behind = 0f)
     {
         WorldVertex Corner(float x, float z, float u, float v) =>
-            new(x, 0f, z, u, v, 0f, 0f, 0f)
+            new(x, behind, z, u, v, 0f, 0f, 0f)
             {
                 NormalX = 0f,
                 NormalY = normalY,

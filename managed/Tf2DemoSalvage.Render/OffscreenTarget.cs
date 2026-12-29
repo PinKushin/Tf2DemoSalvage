@@ -553,6 +553,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         world.UploadTextures(_device, _context, assets);
         _uploaded = assets;
         world.HdrType = hdr ?? assets.Hdr;
+        world.WaterLod = assets.WaterLod ?? new WaterLodSession().Current;
         world.UploadGeometry(_device, vertices, batches);
         world.Overlays = [];
 

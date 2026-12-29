@@ -82,7 +82,7 @@ public sealed class WorldWireframeConformanceTests
 
     /// <remarks>
     /// **Mode 1's edges draw through a nearer face; mode 2's are hidden by it** — `$ignorez 1` against `$ignorez 0`. A blue
-    /// face 5 units nearer covers the probe, which lies on the far face's diagonal and off the near face's own (the near
+    /// face 2 units nearer, past the near plane, covers the probe, which lies on the far face's diagonal and off the near face's own (the near
     /// face is split along its other diagonal). Mode 0 is the control: blue.
     /// </remarks>
     [TestCase(0, 0, 0, 255)]
@@ -337,7 +337,7 @@ public sealed class WorldWireframeConformanceTests
 
         if (nearer)
         {
-            vertices.AddRange(Face(-8f, 2f, 5f, alongDiagonal: false));
+            vertices.AddRange(Face(-8f, 2f, 2f, alongDiagonal: false));
             batches.Add(new WorldBatch(5, 6, 6));
         }
 
