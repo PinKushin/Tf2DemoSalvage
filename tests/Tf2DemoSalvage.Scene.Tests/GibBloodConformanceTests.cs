@@ -94,6 +94,64 @@ public sealed class GibBloodConformanceTests
     }
 
     /// <summary>
+    /// `PhysicsMarkEntityAsTouched` (`physics_main_shared.cpp:944-1040`): touched again while it touches, nothing, however late; any one contact
+    /// point gone ends the touch; and a second thing touched is another, held to the same tenth of a second.
+    /// </summary>
+    [Test]
+    public void Touch_OfWhatItTouchesAlready_IsNoneUntilOnePointIsGone()
+    {
+        IvpRagdollWorld world = new(SyntheticEffects.Interval, Vector3.Zero, Silent());
+        RagdollBody shape = Model(string.Empty).Body!;
+        IvpRagdoll piece = IvpRagdoll.CreateProp(world, shape, [(Vector3.Zero, Quaternion.Identity)]);
+        IvpRagdoll another = IvpRagdoll.CreateProp(world, shape, [(new Vector3(100f, 0f, 0f), Quaternion.Identity)]);
+        CorpseBody body = new() { Entity = 1, Died = 0, Corpse = 1, FadeTime = 0f, Ragdoll = piece };
+
+        Told(null, true, 1f).ShouldBeTrue("the map");
+        Told(null, true, 5f).ShouldBeFalse("a second contact point of the same");
+        Told(null, false, 5f).ShouldBeFalse();
+        Told(null, true, 5f).ShouldBeTrue("the first point went, though the second is there");
+        Told(another, true, 5.05f).ShouldBeFalse("another thing, too soon");
+        Told(another, false, 6f).ShouldBeFalse();
+        Told(another, true, 6f).ShouldBeTrue();
+        Told(null, true, 7f).ShouldBeFalse("the map's own touch is there yet");
+
+        bool Told(object? other, bool began, float at) => body.Touch(new PhysicsTouch(piece, other, began, Vector3.Zero), at);
+    }
+
+    /// <summary>A prop whose motion is off is static and yet no map: it is a `C_PhysPropClientside`, on which the decal finds nobody.</summary>
+    [Test]
+    public void Simulate_ABodyOnAFixedProp_IsToldOfThePropAndNotOfTheMap()
+    {
+        IvpRagdollWorld world = new(SyntheticEffects.Interval, new Vector3(0f, 0f, -800f), Silent());
+        RagdollBody shape = Model(string.Empty).Body!;
+        world.AddFixed(shape, Vector3.Zero, Quaternion.Identity);
+        IvpRagdoll hears = IvpRagdoll.CreateProp(world, shape, [(new Vector3(0f, 0f, 20f), Quaternion.Identity)]);
+        hears.HearsTouch = true;
+        List<PhysicsTouch> touches = [];
+
+        for (int tick = 0; tick < 30; tick++)
+        {
+            world.Simulate(SyntheticEffects.Interval);
+            touches.AddRange(world.TakeTouches());
+        }
+
+        touches.ShouldNotBeEmpty();
+        touches.ShouldAllBe(static touch => touch.Other != null);
+    }
+
+    /// <summary>`UTIL_ShouldShowBlood` (`util_shared.cpp:841-847`): the watcher's `violence_hblood`.</summary>
+    [TestCase(null, true)]
+    [TestCase("0", false)]
+    public void Frame_BloodByTheWatchersSetting_IsThereOrNot(string? set, bool blood)
+    {
+        int splats = 0;
+        using DemoHost host = Played(Level(Bloody), now => splats += ClientPhysics.Of(now)!.Splats.Count, name => name == "violence_hblood" ? set : null);
+
+        splats.ShouldBeGreaterThan(0, "the control: it landed");
+        (ClientDecals.Of(host)!.World is not null).ShouldBe(blood);
+    }
+
+    /// <summary>
     /// `UTIL_DecalTrace( &amp;tr, "Blood" )`: one of its materials on the floor there; and a host resumed in the middle of it holds what the playthrough
     /// did and bleeds on as it (D270).
     /// </summary>
@@ -145,13 +203,16 @@ public sealed class GibBloodConformanceTests
         };
     }
 
-    private static DemoHost Played(ClientPhysicsLevel level, Action<DemoHost> eachFrame)
+    private static DemoHost Played(ClientPhysicsLevel level, Action<DemoHost> eachFrame, Func<string, string?>? conVar = null)
     {
         ClientDecalWorld floor = Floor();
         return SyntheticEffects.Played(
             DemoOfADeath(60f, 100f, gib: true),
             eachFrame,
-            () => new ClientEntityList(static _ => false) { Physics = new ClientPhysics(() => level), ClientDecals = new ClientDecals(() => floor) });
+            () => new ClientEntityList(static _ => false)
+            {
+                ClientConVars = conVar, Physics = new ClientPhysics(() => level), ClientDecals = new ClientDecals(() => floor),
+            });
     }
 
     private static BspStaticProp Solid(float z) => new("models/floor.mdl", 0f, 0f, z, 0f, 0f, 0f, 1f, Solid: 6);

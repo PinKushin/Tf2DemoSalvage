@@ -142,7 +142,7 @@ public sealed class IvpRagdollWorld
         RagdollElement element = prop.Elements[0];
         if (element.Surface is { } surface && Surfaces.ObjectMaterial(element.SurfaceProp) is { } material)
         {
-            AddStatic(surface, origin, angles, material, ContentsSolid);
+            _fixed.Add(AddStatic(surface, origin, angles, material, ContentsSolid));
         }
     }
 
@@ -537,10 +537,13 @@ public sealed class IvpRagdollWorld
     /// <summary>Static objects with no game data, which a touch of is told to nobody.</summary>
     private readonly HashSet<IvpCollisionObject> _nobodys = [];
 
-    /// <summary>`CCollisionEvent::m_touchEvents`: what the last <see cref="Simulate"/> heard begin and end to touch, in order.</summary>
+    /// <summary>The props of <see cref="AddFixed"/>: static, and each an entity of its own, not the map.</summary>
+    private readonly HashSet<IvpCollisionObject> _fixed = [];
+
+    /// <summary>`CCollisionEvent::m_touchEvents`: what was heard begin and end to touch since they were last taken, in order.</summary>
     private readonly List<PhysicsTouch> _touches = [];
 
-    /// <summary>The touches the last <see cref="Simulate"/> heard; clears them.</summary>
+    /// <summary>The touches heard since the last call; clears them.</summary>
     /// <returns>Each, in order.</returns>
     public IReadOnlyList<PhysicsTouch> TakeTouches()
     {
@@ -586,13 +589,15 @@ public sealed class IvpRagdollWorld
 
         if (first is { HearsTouch: true })
         {
-            _touches.Add(new PhysicsTouch(first, second, began, at));
+            _touches.Add(new PhysicsTouch(first, second ?? Fixed(contact.SecondObject), began, at));
         }
 
         if (second is { HearsTouch: true })
         {
-            _touches.Add(new PhysicsTouch(second, first, began, at));
+            _touches.Add(new PhysicsTouch(second, first ?? Fixed(contact.FirstObject), began, at));
         }
+
+        object? Fixed(IvpCollisionObject of) => _fixed.Contains(of) ? of : null;
 
         IvpRagdoll? OwnerOf(IvpCollisionObject of) =>
             of.Core is { } core && _owners.TryGetValue(core, out (IvpRagdoll Ragdoll, int Element) owner) ? owner.Ragdoll : null;
@@ -772,10 +777,10 @@ public readonly record struct PhysicsFriction(IvpRagdoll Ragdoll, float Energy, 
 
 /// <summary>A contact point of a body begun or ended (`touchevent_t`, `game/client/physics.cpp`).</summary>
 /// <param name="Ragdoll">The body that hears it.</param>
-/// <param name="Other">The other one; null for the map.</param>
+/// <param name="Other">Which other: an <see cref="IvpRagdoll"/>, a fixed prop's own object, or null for the map.</param>
 /// <param name="Began">`TOUCH_START`, or `TOUCH_END`.</param>
 /// <param name="At">`GetContactPoint`, in Source units.</param>
-public readonly record struct PhysicsTouch(IvpRagdoll Ragdoll, IvpRagdoll? Other, bool Began, Vector3 At);
+public readonly record struct PhysicsTouch(IvpRagdoll Ragdoll, object? Other, bool Began, Vector3 At);
 
 /// <summary>One of a frame's physics impact sounds — `physicssound::impactsound_t` — or one raw `ObjectSound` before merging.</summary>
 /// <param name="SurfaceProps">The sounding object's surface, whose `impacthard`/`impactsoft` plays.</param>

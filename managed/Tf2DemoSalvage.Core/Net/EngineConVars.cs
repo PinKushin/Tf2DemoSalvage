@@ -374,6 +374,7 @@ public static class EngineConVars
         new("hud_medichealtargetmarker", "0", Replicated: false, Cheat: false),              // tf/tf_weapon_medigun.cpp:205
         new("demo_fov_override", "0", Replicated: false, Cheat: false),                      // c_baseplayer.cpp:120
         new("r_decals", "2048", Replicated: false, Cheat: false),                            // EffectsClient.cpp:77
+        new("violence_hblood", "1", Replicated: false, Cheat: false),                        // util_shared.cpp:817
         new("r_maxmodeldecal", "50", Replicated: false, Cheat: false),                       // matsys_controls/mdlpanel.cpp:276
         new("cl_ragdoll_fade_time", "15", Replicated: false, Cheat: false),                  // tf/c_tf_player.cpp:514
         new("cl_ragdoll_forcefade", "0", Replicated: false, Cheat: false),                   // tf/c_tf_player.cpp:515

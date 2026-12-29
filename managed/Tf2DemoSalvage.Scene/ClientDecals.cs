@@ -130,8 +130,9 @@ public sealed class ClientDecals(Func<ClientDecalWorld?> world) : IClientFrameSt
     /// </summary>
     private void Splash(DemoHost host)
     {
-        // `UTIL_ShouldShowBlood` asks `violence_hblood` alone, 1 and not kept here: no Pyrovision and no truce hides this blood.
-        if (ClientPhysics.Of(host)?.Splats is not { Count: > 0 } splats || world() is not { } at)
+        // `UTIL_ShouldShowBlood` (`util_shared.cpp:841-847`) asks `violence_hblood` alone: no Pyrovision and no truce hides this blood.
+        if (ClientPhysics.Of(host)?.Splats is not { Count: > 0 } splats || world() is not { } at ||
+            (int)MapClientProps.Number("violence_hblood", host.Entities?.ClientConVars) == 0)
         {
             return;
         }

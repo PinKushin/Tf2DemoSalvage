@@ -364,9 +364,11 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
 
         foreach (CorpseBody body in Corpses.Bodies.Values)
         {
-            if (body is { Gib: true, Wearable: false, Prop: { } prop, Ragdoll: { HearsTouch: false } ragdoll } && now.Bleeds(prop.ModelPath))
+            if (body is { Gib: true, Wearable: false, Bleeds: null, Prop: { } prop, Ragdoll: { } ragdoll })
             {
-                ragdoll.HearsTouch = true;
+                bool bleeds = now.Bleeds(prop.ModelPath);
+                body.Bleeds = bleeds;
+                ragdoll.HearsTouch = bleeds;
             }
         }
     }
@@ -375,11 +377,6 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
     /// `CCollisionEvent::UpdateTouchEvents` for the pieces that bleed (B1230).
     /// </summary>
     /// <remarks>
-    /// <code>
-    /// TOUCH_START   PhysicsMarkEntityAsTouched (physics_main_shared.cpp:944-1040): a link there already → nothing; a new one → StartTouch
-    /// TOUCH_END     PhysicsNotifyOtherOfUntouch: the link goes, though other contact points of the two are left
-    /// StartTouch (physpropclientside.cpp:149-178)   m_flTouchDelta &lt; curtime → "Blood" where it touches; m_flTouchDelta = curtime + 0.1
-    /// </code>
     /// Every contact point tells of itself (<see cref="IvpRagdollWorld.TakeTouches"/>), so a piece that rolls bleeds again and again. On another
     /// client entity the decal finds nobody: `TE_Decal` asks for entity −1. *Not kept*: on a corpse, whose entity is the server's, it would find
     /// him.
@@ -389,27 +386,8 @@ public sealed class ClientPhysics(Func<ClientPhysicsLevel?> level) : IClientFram
         foreach (PhysicsTouch touch in world.TakeTouches())
         {
             // One taken out of the environment tells of its last contacts too.
-            if (Corpses.EntityOf(touch.Ragdoll) is not { } entity || Corpses.Bodies.GetValueOrDefault(entity) is not { } piece)
-            {
-                continue;
-            }
-
-            int other = touch.Other is { } met ? Corpses.EntityOf(met) ?? Props.EntityOf(met) ?? -1 : 0;
-
-            if (!touch.Began)
-            {
-                piece.Touches.Remove(other);
-                continue;
-            }
-
-            if (!piece.Touches.Add(other) || piece.TouchDelta >= curTime)
-            {
-                continue;
-            }
-
-            piece.TouchDelta = curTime + 0.1f;
-
-            if (other == 0)
+            if (Corpses.EntityOf(touch.Ragdoll) is { } entity && Corpses.Bodies.GetValueOrDefault(entity) is { } piece &&
+                piece.Touch(touch, curTime) && touch.Other is null)
             {
                 _splats.Add(touch.At);
             }
