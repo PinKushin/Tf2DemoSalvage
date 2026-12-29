@@ -23,4 +23,17 @@ The owner's machine, Debug builds.
 
 ## Result
 
+*After* is `3bbb8a794`, *before* `f73f86441`. The load beside the runs was not recorded. In the order they ran:
+
+| run | mean frame | beams | sky | systems (untouched) |
+|---|---|---|---|---|
+| before | 12.24 ms | 0.414 ms | 0.325 ms | 0.428 ms |
+| after | 11.50 ms | 0.156 ms | 0.068 ms | 0.424 ms |
+| after | 11.40 ms | 0.157 ms | 0.069 ms | 0.421 ms |
+| before | 10.70 ms | 0.374 ms | 0.307 ms | 0.380 ms |
+| before | 10.88 ms | 0.381 ms | 0.305 ms | 0.388 ms |
+| after | 10.33 ms | 0.150 ms | 0.077 ms | 0.388 ms |
+
 ## Verdict
+
+The two parts together take 0.23 ms where they took 0.70, in every run, and the untouched part stands where it stood. The mean frame does not show it: the pairs differ by +0.74, -0.70 and +0.55 ms, more than what is saved.
