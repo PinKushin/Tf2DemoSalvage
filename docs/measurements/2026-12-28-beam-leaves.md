@@ -34,6 +34,16 @@ The owner's machine, Debug builds.
 | before | 10.88 ms | 0.381 ms | 0.305 ms | 0.388 ms |
 | after | 10.33 ms | 0.150 ms | 0.077 ms | 0.388 ms |
 
+**The picture**, not part of the question above and filmed after the timing. *Method*: `--movie` at 640 by 360, first person, a picture a tick, of *before*, *after*, *before* again as the control, and, for `b1209storm.dem`, a build that leaves every beam out, never committed. A pixel counts as differing where its brightness does. How many beams
+the main view drew was printed by another build that is never committed.
+
+| demo, ticks | pictures | before against after | before against before | before against no beams |
+|---|---|---|---|---|
+| `b1209storm.dem` (the lighthouse's searchlight of `koth_overcast_final`), 200 to 800 | 600 | no pixel differs in any | no pixel differs in any | every picture differs, by 19,443 of 230,400 pixels on the mean |
+| f12, 30000 to 30150; 29 to 69 beams drawn in each | 150 | 181 pixels on the mean, 3.5 of them by 8 steps of 255 or more | 208, and 5.1 | not filmed |
+
+The f12 film is of a fight, which two runs of one build do not draw alike.
+
 ## Verdict
 
-The two parts together take 0.23 ms where they took 0.70, in every run, and the untouched part stands where it stood. The mean frame does not show it: the pairs differ by +0.74, -0.70 and +0.55 ms, more than what is saved.
+The two parts together take 0.23 ms where they took 0.70, in every run, and the untouched part stands where it stood. The mean frame does not show it: the pairs differ by +0.74, -0.70 and +0.55 ms, more than what is saved. No picture changed: where the scene is drawn alike twice, not a pixel in 600 pictures with beams in every one.

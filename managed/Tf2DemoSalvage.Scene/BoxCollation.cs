@@ -7,8 +7,8 @@ using Tf2DemoSalvage.Content.Bsp;
 namespace Tf2DemoSalvage.Scene;
 
 /// <summary>
-/// Whether a frame's views would collate one world box — the leaf system's answer for a single renderable, for a
-/// collection small enough not to need its own <see cref="ClientLeafSystem"/>.
+/// Whether a frame's views would collate one world box — the leaf system's answer for a single renderable. One that says whose it is
+/// (<see cref="CollatedBox.Renderable"/>) is held in a <see cref="ClientLeafSystem"/>; a box of nobody's is looked up as it is asked for.
 /// </summary>
 /// <remarks>
 /// **The same two questions <see cref="ClientLeafSystem.BuildRenderablesList"/> asks** (`clientleafsystem.cpp:1574-1716`,
@@ -133,7 +133,7 @@ public sealed class BoxCollation
     /// The index in <paramref name="leaves"/> of the first listed leaf the box is in; 0 for an unplaced box, no list, or a box
     /// in none of it.
     /// </summary>
-    private int PlaceIn(CollationView view, IReadOnlyList<int>? leaves, ViewPlaces places, Vector3 min, Vector3 max, int renderable = -1)
+    private int PlaceIn(CollationView view, IReadOnlyList<int>? leaves, ViewPlaces places, Vector3 min, Vector3 max, int renderable)
     {
         if (leaves is null || !WorldSpaceBounds.IsPlaced((min.X, min.Y, min.Z, max.X, max.Y, max.Z)))
         {
@@ -344,7 +344,7 @@ public sealed class BoxCollation
     /// The leaves the box is in, or leaf 0 on a map with no tree: a renderable's as the leaf system keeps them, linked anew when its box changed
     /// (`RenderableChanged`, `PreRender`, `clientleafsystem.cpp:1274`, `:528`; B1217), and a box asked for by itself through the tree each time.
     /// </summary>
-    private void Touch(CollationView view, Vector3 min, Vector3 max, int renderable = -1)
+    private void Touch(CollationView view, Vector3 min, Vector3 max, int renderable)
     {
         if (renderable >= 0 && view.Tree is { IsEmpty: false } map)
         {
@@ -352,6 +352,7 @@ public sealed class BoxCollation
             return;
         }
 
+        Walked++;
         _alone.Clear();
         _touched = _alone;
 
@@ -366,6 +367,13 @@ public sealed class BoxCollation
     }
 
     /// <summary>A renderable's leaves, as the leaf system holds them.</summary>
+    /// <remarks>
+    /// **What marks a beam changed in TF2**: its bounds are computed anew at each update (<c>CBeam::OnDataChanged</c>, `beam_shared.cpp:1036`), and at each
+    /// `AddEntity` while an end is attached (`:1072`). <c>SetCollisionBounds</c> marks its surrounding box dirty only where they differ from those held
+    /// (`collisionproperty.cpp:682-709`), and that marks the render handle (`:1389`, `c_baseentity.cpp:4539`), as does the entity's own move. A temporary
+    /// beam, which is no entity and does not come through here, marks itself every frame (`view_beams.cpp:1667`). **Ours compares the box as a view asks**, which finds the same
+    /// changes later: it is computed for each ask, where TF2 computes it once a change.
+    /// </remarks>
     private IReadOnlyList<int> Linked(
         BspLeafTree tree, int renderable, (float MinX, float MinY, float MinZ, float MaxX, float MaxY, float MaxZ) box)
     {
@@ -391,7 +399,7 @@ public sealed class BoxCollation
 
         _handles[renderable] = (handle, _views);
         leaves.PreRender();
-        Relinked += leaves.Relinked;
+        Walked += leaves.Relinked;
 
         return leaves.LeavesOf(handle);
     }
@@ -414,8 +422,8 @@ public sealed class BoxCollation
     private BspLeafTree? _leavesOf;
     private long _views;
 
-    /// <summary>How many times a renderable was put through the tree.</summary>
-    internal long Relinked { get; private set; }
+    /// <summary>How many times a box was put through the map's tree: a renderable's as it was linked, one of nobody's at each ask.</summary>
+    public long Walked { get; private set; }
 
     /// <summary>Indexed, so a frame's new view boxes no enumerator (B599).</summary>
     private static void AddAll(IReadOnlyList<int>? leaves, HashSet<int> into)

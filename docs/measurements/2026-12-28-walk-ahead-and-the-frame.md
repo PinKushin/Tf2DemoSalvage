@@ -1,4 +1,4 @@
-# Does the walk ahead of a demo slow the frame while it runs? (B1217)
+# Does the walk ahead of a demo slow the frame while it runs? (B1218)
 
 ## Observation
 

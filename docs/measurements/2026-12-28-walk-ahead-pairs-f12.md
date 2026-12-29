@@ -1,4 +1,4 @@
-# The walk ahead against the frame on f12, pair by pair (B1217)
+# The walk ahead against the frame on f12, pair by pair (B1218)
 
 ## Observation
 
@@ -41,5 +41,5 @@ Mean difference 0.10 ms, standard error 1.43 ms. In the third pair's held run ev
 
 By the rule set before the runs, not shown: four of five pairs have the same sign, but the mean is far within twice its standard error. With the three pairs of the first file, counted beside these, seven of eight favor the held walk, by 0.8 to 3.0 ms.
 
-One part is shown, since it holds in all five pairs, the third too: the collector stops the frame about 0.13 ms longer a frame while the walk runs, with two to five times the gen1 collections. Where the draw is slower along with the game thread, a lock the game thread alone waits on does not explain it; memory traffic, or
+One part is shown, since it holds in all five pairs, the third too: the collector stops the frame about 0.13 ms longer a frame while the walk runs, with 2.2 to 5.5 times the gen1 collections. Where the draw is slower along with the game thread, a lock the game thread alone waits on does not explain it; memory traffic, or
 processors shared between more busy threads, would. That is reasoned, not measured.

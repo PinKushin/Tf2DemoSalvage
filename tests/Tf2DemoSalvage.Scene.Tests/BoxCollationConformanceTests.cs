@@ -192,9 +192,9 @@ public sealed class BoxCollationConformanceTests
         Frame(tree, down, down).ShouldBe((false, false, 4), "a frame without it");
         Frame(tree, up, down).ShouldBe((true, false, 5), "its handle went with it");
         Frame(OneWayLeaves.Tree(), up, down).ShouldBe((true, false, 7), "another map");
-        Frame(tree, up with { Renderable = -1 }, down with { Renderable = -1 }).ShouldBe((true, false, 7), "boxes of nobody are not kept");
+        Frame(tree, up with { Renderable = -1 }, down with { Renderable = -1 }).ShouldBe((true, false, 10), "a box of nobody's at each of three asks");
 
-        (bool First, bool Second, long Relinked) Frame(BspLeafTree on, CollatedBox first, CollatedBox second)
+        (bool First, bool Second, long Walked) Frame(BspLeafTree on, CollatedBox first, CollatedBox second)
         {
             CollationView view = new(default, new RenderableViews([OneWayLeaves.Above], [OneWayLeaves.Above], default), on);
             bool seen = collation.Sees(view, first.Min, first.Max, first.Renderable);
@@ -202,7 +202,7 @@ public sealed class BoxCollationConformanceTests
 
             collation.SeesInSky(view, first.Min, first.Max, first.Renderable).ShouldBe(seen, "the sky view lists the same leaf");
 
-            return (seen, other, collation.Relinked);
+            return (seen, other, collation.Walked);
         }
     }
 }
