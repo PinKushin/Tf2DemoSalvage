@@ -83,7 +83,7 @@ public sealed class CorpsePhysicsConformanceTests
 
     /// <summary>
     /// One that flies into a view that cannot see where it began is drawn there (B1219): its box is filed again as it moves (`InvalidatePhysicsRecursive`
-    /// marks its render handle, `baseentity_shared.cpp:1456`), though the prop it is drawn as is the same throughout.
+    /// marks its render handle, `baseentity_shared.cpp:1439`), though the prop it is drawn as is the same throughout.
     /// </summary>
     [TestCase(true)]
     [TestCase(false)]
@@ -97,6 +97,28 @@ public sealed class CorpsePhysicsConformanceTests
 
         stage.Models.Corpses.Roots[9].X.ShouldBeGreaterThan(300f, "the control: it is before the camera now");
         drawn.ShouldHaveSingleItem();
+    }
+
+    /// <summary>
+    /// One at rest is not filed again (B1219): its place and box change on a `CRagdoll::VPhysicsUpdate` alone (`ragdoll.cpp:189-225`), which an object
+    /// asleep has none of.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Show_ABodyAtRest_IsNotFiledAgain(bool gib)
+    {
+        SceneProp body = (gib ? Gib() : CorpseFixture.Corpse()) with { FirstTick = Death };
+        CorpseStage falling = new(_ => gib ? GibFrames() : CorpseFixture.Frames(), body);
+        CorpseStage resting = new(_ => gib ? GibFrames() : CorpseFixture.Frames(), body) { Weightless = true };
+        falling.Show(Later);
+        resting.Show(Later * 4);
+        resting.Body.Ragdoll!.AnyAwake.ShouldBeFalse("the control: it is asleep");
+        (int Falling, int Resting) before = (falling.Models.Relinked, resting.Models.Relinked);
+
+        falling.Show(Later + 1);
+        resting.Show((Later * 4) + 1);
+
+        (falling.Models.Relinked - before.Falling, resting.Models.Relinked - before.Resting).ShouldBe((1, 0));
     }
 
     /// <remarks>

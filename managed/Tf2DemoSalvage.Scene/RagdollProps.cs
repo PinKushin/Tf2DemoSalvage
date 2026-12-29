@@ -118,7 +118,7 @@ public static class RagdollProps
         ClientClock? clock = null,
         Func<SceneRagdoll, (int Vision, int WeaponVision)>? gearVision = null,
         ItemSkin? skins = null,
-        IReadOnlyList<CorpseOutfit?>? made = null)
+        IReadOnlyList<CorpseOutfit>? made = null)
     {
         ArgumentNullException.ThrowIfNull(corpses);
         ArgumentNullException.ThrowIfNull(modelForClass);
@@ -262,7 +262,7 @@ public static class RagdollProps
         int at,
         double tick,
         in CorpseWardrobe from,
-        IReadOnlyList<CorpseOutfit?>? made,
+        IReadOnlyList<CorpseOutfit>? made,
         ICollection<SceneProp> into,
         RagdollFade? fade,
         IReadOnlySet<int>? visible,
@@ -278,8 +278,8 @@ public static class RagdollProps
             return 0;
         }
 
-        // The client's physics made it as it died; with no map there is none, and it is made at each draw.
-        CorpseOutfit outfit = (made is not null && at < made.Count ? made[at] : null) ?? Dress(corpses, at, from);
+        // The client's physics made it as it died; with no install there is no physics, and it is made at each draw.
+        CorpseOutfit outfit = made is not null && at < made.Count ? made[at] : Dress(corpses, at, from);
 
         // Its age in ticks on the client's clocks, which a server pause holds (B880 review 14, item 1; `Fill`'s clock): the
         // frametime steps' (the cloak) and curtime's (the pieces' fades), which a slam also moves (item 5).
@@ -999,6 +999,9 @@ public static class RagdollProps
                 Y = corpse.Y,
                 Z = corpse.Z,
                 Yaw = corpse.Yaw,
+
+                // `nSkin = pOwnerAnim->m_nSkin` (`props_shared.cpp:1353`), the player's (B1231).
+                Skin = corpse.PlayerSkin,
             },
             ClassName: className,
             FirstTick: corpse.FirstTick,

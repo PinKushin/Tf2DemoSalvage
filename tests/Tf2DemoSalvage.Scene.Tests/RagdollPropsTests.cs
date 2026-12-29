@@ -317,6 +317,24 @@ public sealed class RagdollPropsTests
         scene[0].ModelPath.ShouldBe("models/player/gibs/medicgib001.mdl");
     }
 
+    /// <summary>
+    /// Each piece has the skin of the man it is of (B1231): `CreateGibsFromList` takes its owner's `m_nSkin` (`props_shared.cpp:1353`), the player's
+    /// (`c_tf_player.cpp:7488`, `:7506`), and every gib of a man has a red family and a blue one.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Fill_AManInPieces_GivesEachHisSkin(bool gib)
+    {
+        List<SceneProp> scene = [];
+        SceneRagdoll blue = Corpse(SceneTeams.Blu) with { Gib = gib, DamageCustom = gib ? null : Decapitation, PlayerSkin = 1 };
+
+        RagdollProps.Fill([blue], tick: 150d, Classes, scene, gibsOf: HeadedGibs, intervalPerTick: 0.015f);
+
+        List<SceneProp> pieces = [.. scene.Where(static prop => RagdollProps.IsGib(prop.ClassName))];
+        pieces.ShouldNotBeEmpty();
+        pieces.ShouldAllBe(static piece => piece.Pose.Skin == 1);
+    }
+
     /// <remarks>
     /// **Two gibbed corpses of one ragdoll slot are two sets of pieces** (B727): the gib index is the slot's, so it repeats,
     /// and the corpse's serial tells the second set's objects from the first's. Serials 3 and 4 in slot 5 give pieces under

@@ -77,14 +77,24 @@ public sealed class CorpseBodies
         };
     }
 
-    /// <summary>One corpse as it is made; null before the install is open.</summary>
-    /// <remarks>Its body groups by the models' own files: the set that draws answers for a model only once it has been in view, and this is asked once.</remarks>
-    internal CorpseOutfit? Dress(IReadOnlyList<SceneRagdoll> corpses, int corpse, float interval) =>
-        ClassModels() is { } classes
-            ? RagdollProps.Dress(
-                corpses, corpse,
-                new CorpseWardrobe(classes, Items?.Invoke(), Gibs, Appearance?.Invoke(), new ModelBodygroups(Geometry), Skins?.Invoke(), interval))
-            : null;
+    /// <summary>What a client dresses its dead from; null before the install is open.</summary>
+    /// <remarks>
+    /// Its body groups by the models' own files (<see cref="ClientEntityList.Install"/>), never by <see cref="Geometry"/>: that answers null for a model still
+    /// on its way, and each corpse is dressed once.
+    /// </remarks>
+    internal CorpseWardrobe? Wardrobe(DemoHost host)
+    {
+        Func<IModelFacts?>? install = host.Entities?.Install;
+        IModelFacts? files = install?.Invoke();
+
+        if (ClassModels() is not { } classes || (install is not null && files is null))
+        {
+            return null;
+        }
+
+        IModelBodygroups parts = files is null ? NoBodygroups.Instance : new FileBodygroups(files);
+        return new CorpseWardrobe(classes, Items?.Invoke(), Gibs, Appearance?.Invoke(), parts, Skins?.Invoke(), host.IntervalPerTick);
+    }
 
     /// <summary>The loaded map to ask whether a falling hat would start in a wall; null before one, when none does.</summary>
     public Func<ShotWorld?>? World { get; init; }

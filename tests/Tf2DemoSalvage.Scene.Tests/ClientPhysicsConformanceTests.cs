@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Tests;
 
@@ -279,7 +280,7 @@ public sealed class ClientPhysicsConformanceTests
     public void Frame_ALevelBegunAgain_DressesEachCorpseOnceMore()
     {
         ClientPhysicsLevel level = World(Silent()) with { Corpses = Bodies() };
-        List<CorpseOutfit?> worn = [];
+        List<CorpseOutfit> worn = [];
         using DemoHost host = SyntheticEffects.Played(
             DemoOfADeath(6f, 0f),
             now =>
@@ -298,7 +299,36 @@ public sealed class ClientPhysicsConformanceTests
             () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
 
         worn.Count.ShouldBe(2);
-        worn[1].ShouldNotBeNull().ShouldNotBeSameAs(worn[0], "the control: it was made again");
+        worn[1].ShouldNotBeSameAs(worn[0], "the control: it was made again");
+    }
+
+    /// <summary>An install that opens after a death: the dead wait for its class table, or for its model files, and are made when it comes (B1217).</summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void Frame_AnInstallThatOpensAfterADeath_MakesTheDeadThen(bool classesFirst, bool filesFirst)
+    {
+        bool open = false;
+        CorpseBodies whole = Bodies();
+        StudioModelFacts files = new(static _ => null);
+        ClientPhysicsLevel level = World(Silent()) with
+        {
+            Corpses = new CorpseBodies { Geometry = whole.Geometry, ClassModels = () => open || classesFirst ? whole.ClassModels() : null },
+        };
+        List<(int Dressed, int Held)> seen = [];
+        using DemoHost host = SyntheticEffects.Played(
+            DemoOfADeath(6f, 0f),
+            now =>
+            {
+                if (now.PlaybackTick is Death + 2 or Death + 8)
+                {
+                    seen.Add((ClientPhysics.Of(now)!.Corpses.Outfits.Count, ClientPhysics.Of(now)!.Corpses.Count));
+                }
+
+                open |= now.PlaybackTick == Death + 5;
+            },
+            () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level), Install = () => open || filesFirst ? files : null });
+
+        seen.ShouldBe([(0, 0), (1, 1)]);
     }
 
     /// <summary>
@@ -333,7 +363,8 @@ public sealed class ClientPhysicsConformanceTests
         return
         [
             .. physics.Props.Props.Select(static prop => (object)(prop.Entity, prop.Origin, prop.Orientation)),
-            .. physics.Corpses.Outfits.Select(static made => (object)(made?.Body?.EntityIndex, made?.Body?.ModelPath, made?.Worn.Count, made?.Pieces.Count)),
+            .. physics.Corpses.Outfits.SelectMany(static made => (SceneProp?[])[made.Body, .. made.Worn, .. made.Pieces.Select(static thrown => thrown.Piece)])
+                .Select(static prop => (object)(prop?.EntityIndex, prop?.ModelPath, prop?.Pose.Body, prop?.Pose.Skin, prop?.MaterialOverride)),
             .. physics.Corpses.Bodies.Values.Select(static body => (object)(body.Entity, body.Ragdoll!.AnyAwake, body.Update?.Count)),
             .. physics.Corpses.Bodies.Values.SelectMany(static body =>
                 body.Ragdoll!.State().Select((at, bone) => (object)(body.Entity, bone, at.Position, at.Orientation))),

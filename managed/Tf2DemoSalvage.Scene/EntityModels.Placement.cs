@@ -81,8 +81,9 @@ public sealed partial class EntityModelSet
     }
 
     /// <summary>
-    /// Whether a prop is where its own pose says, so that the same pose is the same place: one hung on nothing, that the client's physics does not hold,
-    /// whose every move in TF2 marks its render handle (`InvalidatePhysicsRecursive`, `baseentity_shared.cpp:1456`; B1219).
+    /// Whether a prop is where its own pose says, so that the same pose is the same place: one hung on nothing, that the client's physics does not hold.
+    /// Each move of one it holds marks its render handle in TF2 (`InvalidatePhysicsRecursive`, `baseentity_shared.cpp:1439`, to
+    /// `MarkPartitionHandleDirty`, `collisionproperty.cpp:1389`; B1219).
     /// </summary>
     private bool StandsAtItsPose(SceneProp prop) => prop.AttachedTo is null && SimulatedShadow(prop) is null;
 

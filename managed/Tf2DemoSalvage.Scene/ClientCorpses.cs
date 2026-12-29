@@ -137,11 +137,11 @@ public sealed class ClientCorpses
 
     /// <summary>
     /// Each corpse as it was made, by its place in the host's list (B1217): dressed once, in the frame whose `OnDataChanged` makes it, and never again
-    /// (`c_tf_player.cpp:1157-1264`). Kept as long as the host keeps the corpse itself; null for one made before the install was open.
+    /// (`c_tf_player.cpp:1157-1264`). Kept as long as the host keeps the corpse itself; none of those still waiting for the install.
     /// </summary>
-    public IReadOnlyList<CorpseOutfit?> Outfits => _outfits;
+    public IReadOnlyList<CorpseOutfit> Outfits => _outfits;
 
-    private readonly List<CorpseOutfit?> _outfits = [];
+    private readonly List<CorpseOutfit> _outfits = [];
 
     /// <summary>Counts each one put in the environment and each taken out.</summary>
     internal int Changes { get; private set; }
@@ -183,7 +183,8 @@ public sealed class ClientCorpses
 
         // Counted only for a frame that brings something, and before `Leave`: `ProcessOnDataChangedEvents`, where a man is blown to pieces, comes before
         // `SimulateEntities`, where a piece whose time is up goes (`cdll_client_int.cpp:2194-2207`), so one that goes this frame still takes up room.
-        int room = _corpses < dead.Count || _thrown < thrown.Count ? physics.RoomFor(host) : 0;
+        CorpseWardrobe? wardrobe = _corpses < dead.Count ? bodies.Wardrobe(host) : null;
+        int room = wardrobe is not null || _thrown < thrown.Count ? physics.RoomFor(host) : 0;
 
         // The last frame's `FireEvents` threw these, so they were there first.
         for (; _thrown < thrown.Count; _thrown++)
@@ -198,9 +199,10 @@ public sealed class ClientCorpses
             Join(frame, bodies, body, -1, thrown[_thrown].FadeTime);
         }
 
-        for (; _corpses < dead.Count; _corpses++)
+        // Until there is something to dress them from they wait, and are made when it comes.
+        for (; wardrobe is { } from && _corpses < dead.Count; _corpses++)
         {
-            CorpseOutfit? outfit = bodies.Dress(dead, _corpses, host.IntervalPerTick);
+            CorpseOutfit outfit = RagdollProps.Dress(dead, _corpses, from);
             _outfits.Add(outfit);
 
             // One released before its event ran was never built, and one gone before a level's first frame has no part in it.
@@ -210,7 +212,7 @@ public sealed class ClientCorpses
             }
 
             ClientPhysics.PieceCount pieces = physics.Breaks(host);
-            foreach ((SceneProp body, float fade) in outfit is null ? [] : RagdollProps.BodiesOf(outfit))
+            foreach ((SceneProp body, float fade) in RagdollProps.BodiesOf(outfit))
             {
                 if (RagdollProps.IsGib(body.ClassName) && (!pieces.Next() || room-- <= 0))
                 {

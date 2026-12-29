@@ -40,42 +40,13 @@ public readonly record struct CorpseWardrobe(
     Func<SceneRagdoll, (int Vision, int WeaponVision)>? GearVision = null);
 
 /// <summary>The parts of models by their files, whichever are loaded.</summary>
-/// <param name="geometry">A model's frames by its path; null for none.</param>
-public sealed class ModelBodygroups(Func<string, PropModels.ModelFrames?> geometry) : IModelBodygroups
+/// <param name="install">Reads the files.</param>
+public sealed class FileBodygroups(IModelFacts install) : IModelBodygroups
 {
     /// <inheritdoc/>
-    public int FindBodygroup(string modelPath, string group) => Find(geometry(modelPath), group);
+    public int FindBodygroup(string modelPath, string group) => install.FactsOf(modelPath)?.FindBodygroup?.Invoke(group) ?? -1;
 
     /// <inheritdoc/>
-    public int SetBodygroup(string modelPath, int group, int value, int body) => Set(geometry(modelPath), group, value, body);
-
-    /// <summary>`FindBodygroupByName` (`shared/animation.cpp:927`): a search of the model's part names, whatever their case; -1 for none.</summary>
-    internal static int Find(PropModels.ModelFrames? model, string group)
-    {
-        ArgumentNullException.ThrowIfNull(group);
-
-        IReadOnlyList<string> names = model?.BodyPartNames ?? [];
-        for (int part = 0; part < names.Count; part++)
-        {
-            if (string.Equals(names[part], group, StringComparison.OrdinalIgnoreCase))
-            {
-                return part;
-            }
-        }
-
-        return -1;
-    }
-
-    /// <summary>`SetBodygroup` (`shared/animation.cpp:863`), whose arithmetic is <see cref="StudioModelInfo"/>'s; the body as it was for a part the model has not.</summary>
-    internal static int Set(PropModels.ModelFrames? model, int group, int value, int body)
-    {
-        IReadOnlyList<(int Base, int Count)> parts = model?.BodyParts ?? [];
-        if (group < 0 || group >= parts.Count)
-        {
-            return body;
-        }
-
-        (int place, int count) = parts[group];
-        return StudioModelInfo.WithBodygroup(body, place, count, value);
-    }
+    public int SetBodygroup(string modelPath, int group, int value, int body) =>
+        install.FactsOf(modelPath)?.SetBodygroup?.Invoke(group, value, body) ?? body;
 }

@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text;
 
+using Tf2DemoSalvage.Content.Assets;
 using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene.Tests;
@@ -93,13 +96,15 @@ public sealed class DemoMomentsTests
 
     /// <summary>
     /// A corpse is dressed as it is made and never again (`CreateTFRagdoll`, `c_tf_player.cpp:681-993`; B1217): by the client's physics, from the model's
-    /// own file, so not by what the watcher's set has loaded; its body and gear are the same objects frame after frame. A seek back to it, and one past its
-    /// death from before it, land on what playing there shows (D270).
+    /// own file, so not by what has loaded, which here is nothing until it is dead; its body and gear, or its pieces, are the same objects frame after
+    /// frame. A seek back to it, and one past its death from before it, land on what playing there shows (D270).
     /// </summary>
-    [Test]
-    public void PropsInto_ACorpseTheClientMade_IsDressedOnceAndTheSameAfterASeek()
+    [TestCase("m_bGoldRagdoll", ExpectedResult = "3 props, body 4, skin 1, models/player/shared/gold_player.vmt; the last skin 1, models/player/shared/gold_player.vmt")]
+    [TestCase("m_bGib", ExpectedResult = "2 props, body 0, skin 0, none; the last skin 0, none")]
+    public string PropsInto_ACorpseTheClientMade_IsDressedOnceAndTheSameAfterASeek(string death)
     {
         int asked = 0;
+        bool loaded = false;
         DemoMoments moments = Moments(() => asked++);
         using DemoPlayback playback = moments.Playback;
 
@@ -107,15 +112,15 @@ public sealed class DemoMomentsTests
         moments.Run(103d, playing: true);
         List<SceneProp> first = Dead(moments);
         int once = asked;
+        loaded = true;
 
         once.ShouldBeGreaterThan(0, "the control: it was dressed");
-        (first.Count, first[0].Pose.Body).ShouldBe((3, 4), "the body, its third part at its second look, and two things it wears");
 
         for (double tick = 103.5; tick <= 108d; tick += 0.5)
         {
             moments.Run(tick, playing: true);
             List<SceneProp> later = Dead(moments);
-            later.Count.ShouldBe(3);
+            later.Count.ShouldBe(first.Count);
             later.Zip(first).ShouldAllBe(static pair => ReferenceEquals(pair.First, pair.Second));
         }
 
@@ -140,6 +145,9 @@ public sealed class DemoMomentsTests
         moments.Run(105d, playing: true);
         Dead(moments).Select(Shown).ShouldBe(first.Select(Shown), "sought back to while it lies there");
 
+        SceneProp body = first[0], last = first[^1];
+        return $"{first.Count} props, body {body.Pose.Body}, skin {body.Pose.Skin}, {body.MaterialOverride ?? "none"}; the last skin {last.Pose.Skin}, {last.MaterialOverride ?? "none"}";
+
         static (int, string, int, int, string?, int?) Shown(SceneProp prop) =>
             (prop.EntityIndex, prop.ModelPath, prop.Pose.Skin, prop.Pose.Body, prop.MaterialOverride, prop.AttachedTo);
 
@@ -151,19 +159,18 @@ public sealed class DemoMomentsTests
             return scene;
         }
 
-        static DemoMoments Moments(Action dressing)
+        DemoMoments Moments(Action dressing)
         {
             CorpseBodies whole = LoosePropFixture.Bodies();
-            PropModels.ModelFrames parted = whole.Geometry("any").ShouldNotBeNull() with
-            {
-                BodyParts = [(1, 2), (2, 2), (4, 2)], BodyPartNames = ["body", "hat", "head"],
-            };
+            StudioModelFacts files = new(static _ => SyntheticStudioFile.WithParts("body", "hat", "head"));
+            PhysicsBreakPiece[] broken = [new("shard", 0f, 10f), new("shard", 0f, 10f)];
             ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent()) with
             {
                 Corpses = new CorpseBodies
                 {
-                    Geometry = _ => parted,
+                    Geometry = path => loaded ? whole.Geometry(path) : null,
                     ClassModels = whole.ClassModels,
+                    Gibs = _ => broken,
                     Appearance = () =>
                     {
                         dressing();
@@ -172,10 +179,60 @@ public sealed class DemoMomentsTests
                 },
             };
             DemoMoments made = OpenedDemo.Moments(
-                Core.Tests.SyntheticPlayer.DemoOfACorpse(5, string.Empty, gear: true, corpseLater: [(110, Core.Schema.EntityUpdateType.Leave)]),
-                () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level) });
+                Core.Tests.SyntheticPlayer.DemoOfACorpse(
+                    5, string.Empty, gear: true, corpseLater: [(110, Core.Schema.EntityUpdateType.Leave)], corpseFlags: [death]),
+                () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level), Install = () => files });
             made.ClassModels = whole.ClassModels;
             return made;
+        }
+    }
+
+    /// <summary>
+    /// The dead are dressed by all the install says of them (<see cref="CorpseBodies.Of"/>): the class's model, what the hat hides of it, by the model's
+    /// own file, and the hat's own skin. Each of the three is another answer without its part of the install.
+    /// </summary>
+    [Test]
+    public void PropsInto_ACorpseOfAnInstall_WearsWhatTheInstallSays()
+    {
+        DirectoryInfo tf = Directory.CreateTempSubdirectory("tf2demosalvage-corpse-");
+
+        try
+        {
+            Write("scripts/playerclasses/medic.txt", Encoding.ASCII.GetBytes("\"PlayerClass\"\n{\n  \"model\" \"models/player/medic.mdl\"\n}\n"));
+            Write("models/player/medic.mdl", SyntheticStudioFile.WithParts("body", "hat", "head"));
+            Write("scripts/items/items_game.txt", Encoding.ASCII.GetBytes("""
+                "items_game"
+                {
+                    "items"
+                    {
+                        "30" { "item_slot" "misc" "used_by_classes" { "medic" "1" } "visuals" { "skin" "4" "player_bodygroups" { "head" "1" } } "model_player" "models/hat.mdl" }
+                    }
+                }
+                """));
+            GameContent game = GameContent.Open(tf.FullName, new RecordingLoggerFactory());
+            ClientPhysicsLevel level = LoosePropFixture.World(LoosePropFixture.Silent()) with { Corpses = CorpseBodies.Of(game, static _ => null) };
+            DemoMoments moments = OpenedDemo.Moments(
+                Core.Tests.SyntheticPlayer.DemoOfACorpse(5, string.Empty, gear: true),
+                () => new ClientEntityList(_ => false) { Physics = new ClientPhysics(() => level), Install = () => game.ModelFacts });
+            using DemoPlayback playback = moments.Playback;
+            moments.ClassModels = static () => static _ => null;
+
+            moments.Run(103d, playing: true);
+
+            CorpseOutfit made = ClientPhysics.Of(playback.Host)!.Corpses.Outfits.ShouldHaveSingleItem();
+            (made.Body?.ModelPath, made.Body?.Pose.Body).ShouldBe(("models/player/medic.mdl", 4));
+            made.Worn.Select(static worn => (worn.GibItem?.DefinitionIndex, worn.Pose.Skin)).ShouldBe([(31, 0), (30, 4)]);
+        }
+        finally
+        {
+            tf.Delete(recursive: true);
+        }
+
+        void Write(string path, byte[] bytes)
+        {
+            string at = Path.Combine(tf.FullName, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(at)!);
+            File.WriteAllBytes(at, bytes);
         }
     }
 
