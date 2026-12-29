@@ -91,6 +91,10 @@ TF2; `tf_taunt_first_person 1` keeps it in their eyes.
 A SourceTV demo keeps the free camera. So does a demo recorded by a player watching through a SourceTV relay (the PC
 Gamer 2008 tournament demos): TF2 plays it as SourceTV, because the server info says so, and so does the viewer.
 
+**Names and outlines through walls.** In a SourceTV demo every player and building has a name and a health bar over it, walls or no walls, but for
+the player you watch; a dead recorder has them over his own team. `tf_spec_xray_disable 1` in your config turns them off.
+`replay_rendersetting_renderglow 1` adds TF2's colored outlines, round players, buildings, the payload cart and the flag; it is off by default, as in TF2.
+
 ## Use your own TF2 config
 
 A real TF2 config works as is: `config.cfg`, `autoexec.cfg`, or a mastercomfig-style `.vpk`. Your key

@@ -363,6 +363,36 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         world.EndShadowTextures(_context);
     }
 
+    /// <summary>Outlines one model over what is drawn, as <c>Device3D</c> does before the viewmodels (B1228).</summary>
+    /// <param name="draw">The outline; its entities are not asked, the model is each one's.</param>
+    /// <param name="vertices">The model's triangles.</param>
+    /// <param name="camera">The view's matrix.</param>
+    /// <param name="assets">The materials, uploaded first.</param>
+    public void DrawGlow(Scene.GlowDraw draw, IReadOnlyList<WorldVertex> vertices, float[] camera, MapAssets assets)
+    {
+        const string Model = "offscreen/glowing.mdl";
+
+        WorldRenderer world = EnsureWorld();
+
+        world.UploadTextures(_device, _context, assets);
+        _uploaded = assets;
+        world.ClearModels();
+        world.UploadModels(_device, new Dictionary<string, PackedModel>(StringComparer.Ordinal)
+        {
+            [Model] = new PackedModel(vertices, new[] { new[] { new WorldBatch(0, 0, vertices.Count) } }),
+        });
+
+        Dictionary<int, List<ModelInstance>> instances = [];
+
+        foreach (int entity in draw.Entities)
+        {
+            instances[entity] = [new(Model, [1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f], null, null)];
+        }
+
+        world.DrawGlows(_context, [draw], instances, camera, GammaView(), _width, _height);
+        _context.OMSetRenderTarget(_view, _depthView);
+    }
+
     /// <summary>The last <see cref="DrawWorld"/>'s decals on brush entities, over what is drawn and with its camera.</summary>
     public void DrawEntityDecals() => EnsureWorld().DrawEntityDecals(_context);
 
