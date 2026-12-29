@@ -7783,7 +7783,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         // **The model's flag, asked once at its default skin and body** (B262) — see TranslucencyCache. The alpha
         // and render mode below are applied every frame, as ComputeFxBlend → GetRenderGroup does.
-        (string listed, IReadOnlyList<(int Base, int Count)>? bodyParts) = instance.DrawnInside ?? (instance.ModelPath, instance.BodyParts);
+        string listed = instance.DrawnInside?.ModelPath ?? instance.ModelPath;
+        IReadOnlyList<(int Base, int Count)>? bodyParts = instance.DrawnInside is { } item ? item.BodyParts : instance.BodyParts;
         bool translucent = _translucency.For(
             listed,
             (World: _world, Path: listed, instance.Frame, BodyParts: bodyParts),

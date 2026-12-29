@@ -1122,7 +1122,7 @@ public sealed partial class EntityModelSet
 
                     // `infoAttached = *pInfo`, its flags too, inside the item's draw: the item's passes, whatever its own model is.
                     Follows = prop.Follows,
-                    DrawnInside = (prop.ModelPath, parts?.BodyParts),
+                    DrawnInside = ListedAs(prop.ModelPath, parts?.BodyParts),
                 });
             }
         }
@@ -1135,6 +1135,19 @@ public sealed partial class EntityModelSet
         }
 
         _tally.Report();
+    }
+
+    /// <summary>Each item model something is attached to, made once and not each frame.</summary>
+    private readonly Dictionary<string, ListedModel> _listedAs = new(StringComparer.Ordinal);
+
+    private ListedModel ListedAs(string modelPath, IReadOnlyList<(int Base, int Count)>? bodyParts)
+    {
+        if (!_listedAs.TryGetValue(modelPath, out ListedModel? held) || !ReferenceEquals(held.BodyParts, bodyParts))
+        {
+            _listedAs[modelPath] = held = new ListedModel(modelPath, bodyParts);
+        }
+
+        return held;
     }
 
     /// <summary>`cl_threaded_bone_setup`: pose this frame's eligible roots ahead of the draw loop (finding 105 A7). Off is the engine's default.</summary>
