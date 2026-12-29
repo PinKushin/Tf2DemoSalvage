@@ -274,6 +274,7 @@ public sealed class DemoHostConformanceTests
 
         ViewModelBob bob = OffHand(resumed).Bob;
         bob.ShouldBe(OffHand(played).Bob);
+        resumed.Viewmodel(1, mainHand: false).ShouldNotBeNull().Bob.ShouldBe(bob, "what the scene is handed");
 
         // Each tick slews the speed down 4.8 before it adds: 315.2, 310.4, 305.6, 300.8 and 296 of 320.
         bob.LastSpeed.ShouldBe(296f, 0.01f);

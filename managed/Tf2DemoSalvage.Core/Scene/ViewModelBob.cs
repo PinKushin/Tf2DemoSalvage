@@ -4,7 +4,7 @@ namespace Tf2DemoSalvage.Core.Scene;
 
 /// <summary>
 /// A viewmodel's head bob, `CTFViewModel::m_BobState` with `CalcViewModelBobHelper` (`tf_weaponbase.h:70-85`,
-/// `tf_weaponbase.cpp:4713-4788`, B525).
+/// `tf_weaponbase.cpp:4713-4796`, B525).
 /// </summary>
 /// <remarks>
 /// **State the engine steps once a frame and keeps on the viewmodel**: the speed of its owner, slewed at 320 units a second per

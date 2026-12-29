@@ -34,7 +34,7 @@ commit as the feature. The list came from `docs/DECISIONS.md` and the transport 
 | A seek's chat holds the older lines playing there left, faded, so the newest stand where they would | D270 | `Seek_AfterOneNoFrameLanded_DrawsThePlaythroughsChat` |
 | A seek holds the decals the playthrough placed: they are the host's, copied with a snapshot | D246, D270 | `Checkpoint_BetweenShots_HoldsThePlaythroughsDecals` |
 | A seek holds each minigun's barrel as playing left it: the angle is the host's, copied with a snapshot | D270 | `Checkpoint_OfATurningMinigun_HoldsItsBarrel` |
-| A seek holds the bob of the weapon in hand as playing left it: every viewmodel's is stepped from its start, watched or not, and copied with a snapshot (TF2 steps the one on screen) | D270 | `Checkpoint_OfAViewModelInMidBob_HoldsItsBob` |
+| A seek holds the bob of the weapon in hand as playing left it: every viewmodel's in the demo's sight is stepped, watched or not, and copied with a snapshot (TF2 steps the one on screen) | D270 | `Checkpoint_OfAViewModelInMidBob_HoldsItsBob` |
 | Particles a seek meets | D221 | `AddHealBeams_ABeamMetBySeek_IsSteppedFromTwoSecondsBackAndKeepsThatUntilASeekBackward` |
 | A demo played on another version of its map shows no orange trigger boxes where its doors' numbers have moved (TF2 would draw them) | D162, B1099 | `Build_TheTriggerTool_IsLeftOutByItsName` |
 | A demo opens with no map | D224 | `LoadDemo_WithNoMapAnywhere_OpensTheDemoAndSaysTheMapIsMissing` |

@@ -426,7 +426,7 @@ public readonly record struct ViewmodelPlacement(
         return held.Slot is null or SceneViewmodel.MainHand ? placed : placed.Bobbed(held.Bob);
     }
 
-    /// <summary>`AddViewModelBobHelper` (`tf_weaponbase.cpp:4790-4818`).</summary>
+    /// <summary>`AddViewModelBobHelper` (`tf_weaponbase.cpp:4801-4822`).</summary>
     private ViewmodelPlacement Bobbed(in ViewModelBob bob)
     {
         (float fx, float fy, float fz) = AngleVectors.Forward(Pitch, Yaw);

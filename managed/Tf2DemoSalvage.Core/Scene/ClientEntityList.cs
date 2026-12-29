@@ -2717,22 +2717,27 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>
-    /// `CalcViewModelBobHelper` for every viewmodel, as `SetUpViews` reaches it for the one on screen (`view.cpp:676`,
-    /// `C_BasePlayer::CalcViewModelView`, `baseviewmodel_shared.cpp:393-409`): nothing while the frame stands still
-    /// (`tf_weaponbase.cpp:4735`) or he is dead, and for the weapon's hand only with a weapon.
+    /// `CalcViewModelBobHelper` for every viewmodel, as `SetUpViews` reaches it for those before the eyes (`view.cpp:767`,
+    /// `CBasePlayer::CalcViewModelView`, `baseplayer_shared.cpp:1570`): with a weapon at the speed of the weapon's owner
+    /// (`tf_weaponbase.cpp:4830`), and the off hand's with a model and no weapon at the caller's (`tf_viewmodel.cpp:77-79`), who is the local
+    /// player. Nothing while the frame stands still (`tf_weaponbase.cpp:4735`). A player's own client asks nothing of his life; SourceTV's camera
+    /// leaves the eyes of the dead (`hltvcamera.cpp:307-312`).
     /// </summary>
     /// <remarks>
     /// **Every player's, not the watched one's alone** (B1216, above Valve, D270): the state is the sum of what was stepped, so whom the
     /// watcher watched, and from when, would be in it, and a seek could not land on what playing there shows. Each is as if watched
     /// from the start.
     ///
+    /// *Left*, as in TF2: the first step, and one after a viewmodel was dormant, adds the whole time before it at that moment's speed.
+    /// A viewer at another frame rate samples that speed elsewhere, so where a player runs just then the phases differ.
+    ///
     /// *Interpolated:* the speed. The engine reads `GetLocalVelocity().Length2D()`, for another player the network origin's change
     /// over the simulation time's (`C_BasePlayer::PostDataUpdate`); this is <see cref="EstimateAbsVelocity"/>, his own for the local player.
     /// </remarks>
     /// <param name="clock">The frame's clocks.</param>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>
-    /// <param name="ownerless">Whether a viewmodel that names no owner is the local player's: a player's client, not SourceTV's.</param>
-    public void BobViewModels(ClientFrameClock clock, float frameTime, bool ownerless)
+    /// <param name="isSourceTv">Whether the client is a SourceTV relay's, whose viewmodels name their owners.</param>
+    public void BobViewModels(ClientFrameClock clock, float frameTime, bool isSourceTv)
     {
         if (frameTime <= 0f)
         {
@@ -2741,10 +2746,23 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         foreach (ClientEntity entity in _entities.Values)
         {
-            if (!entity.IsViewModel || entity.IsDormant ||
-                (entity.ViewModelSlot == SceneViewmodel.MainHand && entity.ViewModelWeapon is null) ||
-                (entity.ViewModelOwner ?? (ownerless ? (int?)LocalPlayer : null)) is not { } owner ||
-                Get(owner) is not { IsPlayer: true, LifeState: 0 } player)
+            if (!entity.IsViewModel || entity.IsDormant)
+            {
+                continue;
+            }
+
+            ClientEntity? weapon = entity.ViewModelWeapon is { } held ? Get(held) : null;
+
+            if (weapon is null && (entity.ViewModelSlot == SceneViewmodel.MainHand || string.IsNullOrEmpty(entity.ModelPath)))
+            {
+                continue;
+            }
+
+            int? caller = isSourceTv ? entity.ViewModelOwner : LocalPlayer;
+
+            if ((weapon is null ? caller : weapon.WeaponOwner) is not { } owner ||
+                Get(owner) is not { IsPlayer: true } player ||
+                (isSourceTv && player.LifeState != 0))
             {
                 continue;
             }

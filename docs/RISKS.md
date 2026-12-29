@@ -38454,22 +38454,9 @@ Both were filed open under B523 (4). *Read from published source*, `tf_viewmodel
   item's `min_viewmodel_offset` string attribute (`CTFWeaponBase::GetViewmodelOffset`, `:6937-6953`; 206 statements
   in `items_game.txt`). **Seen:** `b521d/min-cmp.png`, gummo's sticky launcher at tick 63606 with it off and on.
   *Not built:* `tf_viewmodels_offset_override` (a cheat) and the inspect animation's blend of the offset.
-- **The bob.** `ViewmodelBob` is `BobState_t` with its two helpers (`:4713-4822`): the owner's horizontal speed
-  slewed at 320 a second, integrated into a bob time, two sines off it, laid onto the origin and the three angles.
-  Valve's lateral cycle is `bobTime / cycle * 2`, twice the quotient; kept as written. `cl_bobcycle` and `cl_bobup`
-  are cheats, so constants. Stepped once per built moment while playback runs (`MomentInfo.Playing`), from the
-  followed player's speed — SourceTV in-eye and a point-of-view recording alike, since both follow a player.
-  **Unseen:** a paused frame does not step it (`frametime` 0), so no `--shot` shows it; it is in the unit tests
-  and in the build, and whether it looks like TF2's while a demo plays is a question for someone watching.
-  *Interpolated:* the speed is the scene player's, not `GetLocalVelocity()`. *Not built:* an off-hand viewmodel's
-  second helping (`CTFViewModel::AddViewModelBob`, index 1) and the view shake.
-- **The phase is nobody's to match.** The bob time integrates from whenever the client's viewmodel was made, over
-  whoever's weapon it has shown, so two TF2 clients watching one demo sway out of step. This steps from the
-  viewer's own playback.
+- **The bob.** `BobState_t` with its two helpers (`:4713-4822`). It moved into the host in B1216, which has the account.
 
-**Tests:** `ViewmodelViewConformanceTests` (10: the helper's arithmetic at two hand-worked states, the paused and
-no-player returns, the add, the offset along turned axes) and `UseMinViewmodels_ByDefaultAndFromAConfig_IsValvesCvar`.
-Written before the code; they were not run red — until `ViewmodelBob` existed they did not compile.
+**Tests:** `ViewmodelViewConformanceTests` and `UseMinViewmodels_ByDefaultAndFromAConfig_IsValvesCvar`.
 
 ## B526 — the other places the window read the recording's newest frame for a player's position — CLOSED 2026-10-12
 
@@ -51710,10 +51697,12 @@ Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 ## B1216 — after a seek the weapon in hand stands a little elsewhere than when played there (2026-12-28) — FIXED (branch `fix/b1216-bob-after-a-seek`)
 
 *Seen* with B1214 on `cp_badlands` and again with B1224 on `koth_product`, the pictures of a seek beside those of playing there: the world the same, the gun some pixels off. *Read*: the bob's phase, `m_flBobTime`, is the sum of the owner's speed over the time since the viewmodel was made, kept on the viewmodel
-(`CalcViewModelBobHelper`, `tf_weaponbase.cpp:4713-4788`), and TF2 steps the one on screen. Ours was one state in the scene, stepped with the frames drawn (B525), so a seek added the whole jump to it as one step, and the window's two seconds could not make the sum again. `CalcViewModelLag`, the other thing that could sway it, returns at once: `cl_wpn_sway_interp` is 0.0 (`tf_viewmodel.cpp:64`, `:94`).
+(`CalcViewModelBobHelper`, `tf_weaponbase.cpp:4713-4796`), and TF2 steps the one on screen. Ours was one state in the scene, stepped with the frames drawn (B525), so a seek added the whole jump to it as one step, and the window's two seconds could not make the sum again. `CalcViewModelLag`, the other thing that could sway it, returns at once: `cl_wpn_sway_interp` is 0.0 (`tf_viewmodel.cpp:64`, `:94`).
 *Fix* (D270, above Valve): the host steps every viewmodel's, watched or not, and its checkpoints hold it. With it the off hand's viewmodel takes its own bob, twice with a weapon, as `CTFViewModel::AddViewModelBob` has it (`:72-83`); it took the gun's before.
 *Observed*: `koth_product` at tick 30000, reached by a seek and played to from 29700: the gun in one place, 2.04 percent of the pixels different where it was 14.25. What is left is the botkiller head by a pixel or two (B1224) and the class portrait on the HUD (B1225).
-*Left*: a viewmodel's min-mode offset is the gun's for the off hand too. Tests: `ViewModelBobConformanceTests`, `Checkpoint_OfAViewModelInMidBob_HoldsItsBob`, `Bobbed_ByHandAndWeapon_TakesTheBobThatManyTimes`, `Build_TwoHandsWithTheirOwnBobs_PlacesEachByItsOwn`.
+Two things follow the engine with it: the speed is that of the weapon's owner, and a dead recorder's is stepped on, where SourceTV's camera leaves the dead.
+*Left*: the first step, and one after a viewmodel was out of the demo's sight, adds all the time before it at that moment's speed, as in TF2, so a viewer at another frame rate can be at another phase where the player runs just then. *Interpolated*: another player's speed comes from his places, where TF2 takes the packet's change.
+A viewmodel's min-mode offset is the gun's for the off hand too. Tests: `ViewModelBobConformanceTests`, `Checkpoint_OfAViewModelInMidBob_HoldsItsBob`, `Bobbed_ByHandAndWeapon_TakesTheBobThatManyTimes`, `Build_TwoHandsWithTheirOwnBobs_PlacesEachByItsOwn`.
 
 ## B1224 — after a seek what hangs on a spring stood elsewhere each time, or hung limp (2026-12-28) — FIXED (branch `fix/b1224-springs-after-a-seek`)
 

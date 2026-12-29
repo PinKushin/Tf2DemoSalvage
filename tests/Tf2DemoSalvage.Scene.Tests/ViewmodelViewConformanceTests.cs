@@ -8,7 +8,7 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// adds the weapon's `min_viewmodel_offset` along the eye's forward, right and up when `tf_use_min_viewmodels` is on
 /// (`:196-221`), and calls the base (`baseviewmodel_shared.cpp:385-412`), which lets the weapon add its bob
 /// (`CTFWeaponBase::AddViewmodelBob`, `tf_weaponbase.cpp:4845`), and the off hand's viewmodel its own after it
-/// (`tf_viewmodel.cpp:72-83`). The state is the host's (`ViewModelBobConformanceTests`); `AddViewModelBobHelper` (`:4790-4818`):
+/// (`tf_viewmodel.cpp:72-83`). The state is the host's (`ViewModelBobConformanceTests`); `AddViewModelBobHelper` (`:4801-4822`):
 ///
 /// <code>
 /// // forward and right from the angles as they come in

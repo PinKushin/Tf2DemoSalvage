@@ -2,7 +2,7 @@ using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Core.Tests.Scene;
 
-/// <summary>`CalcViewModelBobHelper` (`tf_weaponbase.cpp:4713-4788`, B525), and which viewmodels the host steps it for (B1216).</summary>
+/// <summary>`CalcViewModelBobHelper` (`tf_weaponbase.cpp:4713-4796`, B525), and which viewmodels the host steps it for (B1216).</summary>
 /// <remarks>
 /// <code>
 /// if ( ( !gpGlobals->frametime ) || ( player == NULL ) ) return 0.0f; // just use old value
@@ -25,12 +25,13 @@ public sealed class ViewModelBobConformanceTests
 
     /// <remarks>
     /// Ten seconds at full speed from a fresh state: bob time 10; the vertical cycle is exactly half way (sine of π,
-    /// nothing), the lateral one lands on a sine of one.
+    /// nothing), the lateral one lands on a sine of one. Faster than 320 is no more.
     /// </remarks>
-    [Test]
-    public void Step_TenSecondsAtFullSpeed_IsTheHelpersArithmetic()
+    [TestCase(320f)]
+    [TestCase(520f)]
+    public void Step_TenSecondsAtFullSpeed_IsTheHelpersArithmetic(float speed)
     {
-        ViewModelBob bob = default(ViewModelBob).Step(speed: 320f, curtime: 10f);
+        ViewModelBob bob = default(ViewModelBob).Step(speed, curtime: 10f);
 
         bob.Vertical.ShouldBe(0.48f, 0.001f);
         bob.Lateral.ShouldBe(1.6f, 0.001f);
@@ -46,56 +47,78 @@ public sealed class ViewModelBobConformanceTests
         bob.Lateral.ShouldBe(0.7056f, 0.001f);
     }
 
-    /// <summary>The recorder's viewmodel, which a player's own demo leaves without an owner, and SourceTV's, which names him.</summary>
-    [TestCase(null, true, true)]
-    [TestCase(null, false, false)]
-    [TestCase(Recorder, false, true)]
-    [TestCase(Other, false, false, TestName = "BobViewModels_AnOwnerTheClientDoesNotHold_StandsStill")]
-    public void BobViewModels_ByOwner_StepsHisSpeed(int? owner, bool ownerless, bool steps)
+    /// <remarks>
+    /// The weapon's bob is at the speed of the weapon's owner (`tf_weaponbase.cpp:4830`), whoever the viewmodel names: watching another through his
+    /// eyes, his. The recorder goes 200 along and 500 up; the other stands.
+    /// </remarks>
+    [TestCase(Recorder, 200f)]
+    [TestCase(Other, 0f)]
+    public void BobViewModels_WithAWeapon_StepsAtItsOwnersSpeed(int owner, float speed)
     {
-        (ClientEntityList list, ClientEntity viewModel, _) = Walking();
-        viewModel.ViewModelOwner = owner;
+        (ClientEntityList list, ClientEntity viewModel) = Walking(owner);
 
-        list.BobViewModels(At(10f), frameTime: 0.015f, ownerless);
+        list.BobViewModels(At(10f), frameTime: 0.015f, isSourceTv: false);
 
-        viewModel.Bob.ShouldBe(steps ? default(ViewModelBob).Step(320f, 10f) : default);
+        viewModel.Bob.ShouldBe(default(ViewModelBob).Step(speed, 10f));
     }
 
     /// <remarks>
-    /// `if ( pWeapon != NULL )` guards the weapon's bob (`baseviewmodel_shared.cpp:395`); the off hand's own needs none
-    /// (`tf_viewmodel.cpp:77`). A dead man's view is not his eyes (`c_baseplayer.cpp`, `CalcView`).
+    /// `if ( pWeapon != NULL )` guards the weapon's bob (`baseviewmodel_shared.cpp:393-395`); the off hand's own needs a model
+    /// (`tf_viewmodel.cpp:77`) and takes the caller's speed, the local player's or, on SourceTV, the watched one's.
     /// </remarks>
-    [TestCase(0, true, 0, 0.015f, true)]
-    [TestCase(0, false, 0, 0.015f, false, TestName = "BobViewModels_AnEmptyHand_StandsStill")]
-    [TestCase(1, false, 0, 0.015f, true, TestName = "BobViewModels_AnOffHandWithNoWeapon_Steps")]
-    [TestCase(0, true, 1, 0.015f, false, TestName = "BobViewModels_ADeadOwner_StandsStill")]
-    [TestCase(0, true, 0, 0f, false, TestName = "BobViewModels_AFrameThatStandsStill_KeepsTheOldValues")]
-    public void BobViewModels_ByWhatTheEngineAsks_StepsOrNot(int slot, bool armed, int lifeState, float frameTime, bool steps)
+    [TestCase(0, "v.mdl", false, false, TestName = "BobViewModels_AnEmptyHand_StandsStill")]
+    [TestCase(1, "v.mdl", false, true, TestName = "BobViewModels_AnOffHandWithNoWeapon_StepsAtTheLocalPlayersSpeed")]
+    [TestCase(1, null, false, false, TestName = "BobViewModels_AnOffHandWithNoModel_StandsStill")]
+    [TestCase(1, "v.mdl", true, true, TestName = "BobViewModels_AnOffHandOnSourceTv_StepsAtItsOwnersSpeed")]
+    public void BobViewModels_WithNoWeapon_StepsTheOffHandAlone(int slot, string? model, bool isSourceTv, bool steps)
     {
-        (ClientEntityList list, ClientEntity viewModel, ClientEntity recorder) = Walking();
+        (ClientEntityList list, ClientEntity viewModel) = Walking(Recorder);
         viewModel.ViewModelSlot = slot;
-        viewModel.ViewModelWeapon = armed ? Gun : null;
-        recorder.LifeState = lifeState;
+        viewModel.ModelPath = model;
+        viewModel.ViewModelWeapon = null;
 
-        list.BobViewModels(At(10f), frameTime, ownerless: true);
+        // On SourceTV the local player is the relay's, who is nobody: the viewmodel names its owner.
+        list.LocalPlayer = isSourceTv ? Other : Recorder;
+        viewModel.ViewModelOwner = isSourceTv ? Recorder : null;
+        float speed = isSourceTv ? 0f : 200f;
 
-        viewModel.Bob.ShouldBe(steps ? default(ViewModelBob).Step(320f, 10f) : default);
+        list.BobViewModels(At(10f), frameTime: 0.015f, isSourceTv);
+
+        viewModel.Bob.ShouldBe(steps ? default(ViewModelBob).Step(speed, 10f) : default);
+    }
+
+    /// <remarks>`SetUpViews` asks nothing of the player's life (`view.cpp:767`); SourceTV's camera leaves a dead man's eyes (`hltvcamera.cpp:307-312`).</remarks>
+    [TestCase(false, 0.015f, false, true, TestName = "BobViewModels_ADeadRecorder_StepsOn")]
+    [TestCase(true, 0.015f, false, false, TestName = "BobViewModels_ADeadPlayerOnSourceTv_StandsStill")]
+    [TestCase(false, 0f, false, false, TestName = "BobViewModels_AFrameThatStandsStill_KeepsTheOldValues")]
+    [TestCase(false, 0.015f, true, false, TestName = "BobViewModels_ADormantViewmodel_StandsStill")]
+    public void BobViewModels_ByLifeFrameAndDormancy_StepsOrNot(bool isSourceTv, float frameTime, bool dormant, bool steps)
+    {
+        (ClientEntityList list, ClientEntity viewModel) = Walking(Recorder);
+        list.Get(Recorder)!.LifeState = 2;
+        viewModel.IsDormant = dormant;
+
+        list.BobViewModels(At(10f), frameTime, isSourceTv);
+
+        viewModel.Bob.ShouldBe(steps ? default(ViewModelBob).Step(200f, 10f) : default);
     }
 
     private static ClientFrameClock At(float curtime) => new(curtime, 0.1f, curtime);
 
-    /// <summary>The recorder at full speed, up as well as along, with his weapon's viewmodel.</summary>
-    private static (ClientEntityList List, ClientEntity ViewModel, ClientEntity Recorder) Walking()
+    /// <summary>The recorder at 200 along and 500 up, another player standing, and a viewmodel with the weapon of one of them.</summary>
+    private static (ClientEntityList List, ClientEntity ViewModel) Walking(int weaponOwner)
     {
         ClientEntityList list = new(_ => false) { LocalPlayer = Recorder };
         ClientEntity recorder = list.Create(Recorder, animating: true);
         recorder.IsPlayer = true;
-        recorder.AbsVelocity = new System.Numerics.Vector3(192f, -256f, 500f);
+        recorder.AbsVelocity = new System.Numerics.Vector3(120f, -160f, 500f);
+        list.Create(Other, animating: true).IsPlayer = true;
+        list.Create(Gun, animating: true).WeaponOwner = weaponOwner;
         ClientEntity viewModel = list.Create(ViewModel, animating: true);
         viewModel.AlwaysInterpolate = true;
         viewModel.ViewModelWeapon = Gun;
         viewModel.IsDormant = false;
 
-        return (list, viewModel, recorder);
+        return (list, viewModel);
     }
 }
