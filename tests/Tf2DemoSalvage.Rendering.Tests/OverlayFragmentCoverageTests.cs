@@ -338,7 +338,8 @@ public sealed class OverlayFragmentCoverageTests
     private static BspSurface Floor(float fromY, float toY) =>
         OnFloor((0f, fromY), (0f, toY), (2000f, toY), (2000f, fromY));
 
-    private static BspSurface Square(float side) => OnFloor((0f, 0f), (0f, side), (side, side), (side, 0f));
+    /// <summary>From a corner whose edges cut the slanted mark across first, so what the cuts carry is not what stands there.</summary>
+    private static BspSurface Square(float side) => OnFloor((side, 0f), (side, side), (0f, side), (0f, 0f));
 
     private static BspSurface OnFloor(params (float X, float Y)[] corners) =>
         Wall(0f, 1f, 0f, 1f) with
