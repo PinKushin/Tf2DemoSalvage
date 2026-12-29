@@ -51703,6 +51703,13 @@ some 125 here. TF2's are fewer and brighter: the brightest tenth stands 117 of 2
 picker took a table; the presenter gave it none, so each was the default, `ExplosionCore_wall`, the largest there is. It had been left so on purpose, because the demo then measured held no such blast. The names have been the host's since the dispatches needed them.
 Test: `StepOver_AnExplosionThatNamesItsEffect_IsThatEffect`.
 
+## B1224 — after a seek what hangs on a spring stood elsewhere each time, or hung limp (2026-12-28) — FIXED (branch `fix/b1224-springs-after-a-seek`)
+
+*Seen* by accident in a before and after of B1212: `20210813_2117_koth_product_rcx_red_snipr.dem`, tick 30000, the recorder's gold botkiller head. The same build drew it elsewhere each time (9.6 percent of the picture's pixels), the gun itself in one place. *Read*: the jiggle bones step on `gpGlobals->realtime` (`c_baseanimating.cpp:1586`), so ours on the window's
+clock (B615), and a seek's window ticks asked that clock too: each stepped the spring by the time the machine took to pose it. While a movie is made the clock stands still within a frame, so there each step was the smallest there is and the spring hung limp from the movie's first picture.
+*Fix* (D270, above Valve): the window's ticks are a tick apart on the springs' clock, the landing one more, and the clock goes on from there (`MomentPresenter.SpringTime`); a frame drawn between two batches holds them. The HUD's clock has had the like since B876. *Observed*: two pictures of that tick now agree but for 0.03 percent of their pixels, along the head's outline (*reasoned*: the clock is a float, so a step's last digit goes by when the seek began); and the head hangs low, by the gun, where it had stood up over half the view. *Compared* with playing from tick 29700: near it, not equal, because the gun it hangs on is some pixels off after a seek (B1216).
+*Not looked at*: a movie. Test: `Show_ASeeksWindowTicks_StepTheSpringsATickEach` and the two after it.
+
 ## B1223 — with `mat_hdr_level 0` water's reflection was paler than TF2's (2026-12-28) — FIXED (branch `fix/b1223-ldr-water`)
 
 *Seen* beside TF2 once B1221 was fixed (`b1074water.dem`, tick 510, both at `mat_hdr_level 0`): the same waves and the same blue of the sky, but the dark bank in ours was silver where TF2's is brown. *Read*: the reflection's draw reads its cube raw and writes through the sRGB curve only while HDR is on (`water.cpp:399-453`), so without it what is stored is

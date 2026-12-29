@@ -37,7 +37,7 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="LightInterp">The watcher's own <c>r_lightinterp</c> (B676).</param>
 /// <param name="WorldLights">The watcher's own <c>r_worldlights</c> (B676).</param>
 /// <param name="AmbientBoost">The watcher's own <c>r_ambientboost</c> and its two thresholds (B672); null is their defaults.</param>
-/// <param name="RealTime">`gpGlobals->realtime`, the window's wall clock, which jiggle bones step on (B615); null is none.</param>
+/// <param name="RealTime">`gpGlobals->realtime`, the window's wall clock, which jiggle bones step on (B615), a seek's ticks apart (`SpringTime`); null is none.</param>
 /// <param name="ViewerPaused">Whether the viewer itself is paused, which holds the jiggle bones (D279, B912).</param>
 /// <param name="Jumps">The transport's count of jumps, after which a held jiggle bone re-seeds (D279 review 3).</param>
 public readonly record struct MomentView(
@@ -201,6 +201,10 @@ public sealed class MomentPresenter
 
             // The held build is the old source's: with none held, `NextFrame` and `PoseNow` return first.
             _builtFor = null;
+
+            // A seek under way was the old source's (B1224).
+            _windowSprings = null;
+            _springsAhead = 0d;
         }
     }
 
@@ -365,6 +369,39 @@ public sealed class MomentPresenter
         }
     }
 
+    /// <summary>
+    /// `gpGlobals->realtime` as the jiggle bones read it (B615) — the window's clock, except that **a seek's window ticks are a tick
+    /// apart**, as they are when played at 1x (D270, above Valve; B1224), the landing one more, and the clock goes on from there. On the
+    /// window's own clock a tick took what the machine took to pose it, so a spring landed elsewhere at each seek. The HUD's is
+    /// `FramePresenter.HudClockAt`.
+    /// </summary>
+    /// <param name="wall">The window's clock; null is none, and stays so.</param>
+    /// <param name="interval">Seconds per tick.</param>
+    /// <returns>The clock.</returns>
+    private double? SpringTime(double? wall, double interval)
+    {
+        if (wall is not { } now)
+        {
+            return null;
+        }
+
+        if (PlaysThrough || _windowSprings is not null)
+        {
+            double clock = (_windowSprings ?? (now + _springsAhead)) + interval;
+
+            _springsAhead = clock - now;
+            _windowSprings = PlaysThrough ? clock : null;
+        }
+
+        return now + _springsAhead;
+    }
+
+    /// <summary>The clock the seek's last window tick was posed at; null outside one.</summary>
+    private double? _windowSprings;
+
+    /// <summary>How far the springs' clock is ahead of the window's, from the seeks so far.</summary>
+    private double _springsAhead;
+
     /// <summary><see cref="Show"/>'s body, under the view it settled on.</summary>
     private void ShowAs(double tick, in MomentView view)
     {
@@ -458,7 +495,7 @@ public sealed class MomentPresenter
             view.WorldLights,
             view.AmbientBoost,
             source.DormantPlayers,
-            view.RealTime,
+            SpringTime(view.RealTime, LastInterval),
             _entityDormant ??= entity => Source?.IsDormant(entity) == true)
         {
             LastReceived = _lastReceived ??= entity => Source?.LastReceived(entity),
@@ -524,8 +561,11 @@ public sealed class MomentPresenter
             return;
         }
 
-        _repose = realTime ?? info.RealTime;
-        _reposeHeld = viewerPaused;
+        // A frame drawn between a seek's batches draws the window's last tick again, so its springs hold at that tick (B1224).
+        // A seek dropped since holds nothing.
+        double? between = PlaysThrough ? _windowSprings : null;
+        _repose = between ?? (realTime + _springsAhead) ?? info.RealTime;
+        _reposeHeld = viewerPaused || between is not null;
         _reposing = true;
         _posed = false;
     }
