@@ -5572,6 +5572,9 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         {
             half.VisibleBatches = null;
             half.TranslucentLeaves = null;
+
+            // Its frustum was clipped to the old map's areas.
+            half.CulledFor = null;
         }
 
         if (_world is not null)
@@ -5934,8 +5937,17 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
 
         ViewHalf half = Half;
 
-        // With each area's own part of it (B1214), which everything collated over this view is asked by.
-        half.Frustum = half.Culling?.Portals?.Clip(camera, AreaState) ?? camera.Frustum();
+        (( float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles, float Fov, float Near, float Far,
+         float Aspect, Core.Scene.AreaState? Areas) view =
+            ((camera.Origin.X, camera.Origin.Y, camera.Origin.Z),
+             camera.Angles, camera.FieldOfView, camera.NearZ, camera.FarZ, camera.Aspect, AreaState);
+
+        // With each area's own part of it (B1214), which the world and what collates by leaf is asked by. Kept while the view is the one it was made for.
+        if (half.CulledFor != view)
+        {
+            half.Frustum = half.Culling?.Portals?.Clip(camera, AreaState) ?? camera.Frustum();
+        }
+
         half.FarZ = camera.FarZ;
 
         // The main view the static props' screen fades measure through (B432), from the same camera.
@@ -5972,12 +5984,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         //
         // The engine builds its world lists once per view for exactly this reason; a view that has
         // not changed has the same lists. `FreeCamera` is a class without value equality, so the
-        // comparison is on the values the answer depends on and nothing else.
-        (( float X, float Y, float Z) Origin, (float Pitch, float Yaw, float Roll) Angles, float Fov, float Near, float Far,
-         float Aspect, Core.Scene.AreaState? Areas) view =
-            ((camera.Origin.X, camera.Origin.Y, camera.Origin.Z),
-             camera.Angles, camera.FieldOfView, camera.NearZ, camera.FarZ, camera.Aspect, AreaState);
-
+        // comparison is on the values the answer depends on and nothing else (`view`, above).
+        //
         // **Also when the translucent runs were dropped** by a material upload, which the view did not change (B426).
         // **And when the PREVIOUS frame saw another view** (B581 rung 2). Added when the sky and water decision was the
         // device's, which the other half's frame could rewrite; it is each half's own now (finding 98 §9 step 1), so this

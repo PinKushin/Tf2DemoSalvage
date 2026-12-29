@@ -51656,7 +51656,7 @@ fill what the viewer has never saved, which `settings.cfg` can tell, since it wr
 *Why it was missing*: finding 42 said of area portals "a demo does not carry it", and nobody had asked the data. A recording player's own bits are in his demo, `m_chAreaBits` and `m_chAreaPortalBits` (`playerlocaldata.cpp:25-26`), and his client hands them to the engine (`c_baseplayer.cpp:1027-1029`).
 
 *Read in disassembly*, engine.dll x64 of 2026-12-23; `AreaPortals` names each function. The walk starts in the area of the eye's leaf, for a water reflection in that of the water's (`viewrender.cpp:6009`), and goes through each portal whose bit and whose far area's bit are set and which the eye is not behind. Each area gets one rectangle of
-the screen, round all the ways into it, and what is in one area alone is culled by that: the world's nodes and leaves (`0x180116810`), and boxes (`DoesBoxTouchAreaFrustum`). A map's bits rarely change; most of the saving is the rectangle.
+the screen, round all the ways into it, and what is in one area alone is culled by that: the world's nodes and leaves (`0x180116810`), and boxes (`DoesBoxTouchAreaFrustum`). A map's bits rarely change in the demos looked at.
 
 **The whole view, no area asked**, has one switch and five reasons: a SourceTV demo (`0x180117003`), the eye in a solid leaf, no bits yet, `r_portalsopenall` (a cheat, `clientleafsystem.cpp:34`), and a free camera, the one that is ours (D246): the bits are of where the recorder stood.
 
@@ -51668,7 +51668,8 @@ tested and the whole view drawn. It would be above Valve for speed alone. It is 
 *Seen*: films of the same demo with and without it, 600 frames, and of 2fort's moat, 200 frames. 2fort's are the same to the bit. On badlands no wall, prop or player is missing in the frames looked at; corpses differ, as they do between two runs of the same settings, and the weapon in hand by less than one step of 255 for two frames as the recorder
 spawns, fading within 20; that last one is the portals' doing and was not traced. A film from a seek to tick 20300, with and without, differs by no more than that either: corpses, and the weapon at the same moment.
 
-*Left*: monitors' views ask no area (they draw more than TF2 there). Ours is a limit of 65,536 portals looked at in one view, past which it is the whole view, since a map can be made with ways without number. Tests: `AreaPortalsConformanceTests`, `AreaStateConformanceTests`, `AreasNow_InAPointOfViewDemo_IsTheRecordersInHisOwnView`.
+*Left*: monitors' views ask no area, and what does not collate by leaf (shadows' own culls and a few more) goes by the whole view; both draw more than TF2 there, never less. `0x1805404e9`, a second byte that gives the whole view, was not traced (likely the replay's). *A question*: the walk leaves its areas'
+frustums in one global place, so TF2's refraction view, whose list comes from a cache, may cull its boxes by the reflection's. Ours is a limit of 65,536 portals looked at in one view, past which it is the whole view, since a map can be made with ways without number; it is not logged. Tests: `AreaPortalsConformanceTests`, `AreaStateConformanceTests`, `AreasNow_InAPointOfViewDemo_IsTheRecordersInHisOwnView`.
 
 ## B1216 — after a seek the next weapon in hand stands a little elsewhere than when played there (2026-12-28) — OPEN
 

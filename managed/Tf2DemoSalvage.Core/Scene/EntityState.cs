@@ -606,12 +606,23 @@ public sealed partial class EntityState
     /// <returns>The area.</returns>
     public int Skybox3dArea() => Integer($"{LocalTable}.m_skybox3d.area") ?? 0;
 
-    /// <summary>The local player's area and portal bits (B1214), or null when neither array was ever sent him.</summary>
+    /// <summary>The local player's area and portal bits (B1214), one not sent 0; or null when none was ever sent him.</summary>
     /// <returns>The state.</returns>
-    public AreaState? AreaState() =>
-        Integer(AreaBitKeys[0]) is null && Integer(AreaPortalBitKeys[0]) is null
-            ? null
-            : Scene.AreaState.Of(at => Integer(AreaBitKeys[at]) ?? 0, at => Integer(AreaPortalBitKeys[at]) ?? 0);
+    public AreaState? AreaState()
+    {
+        bool sent = false;
+        AreaState state = Scene.AreaState.Of(at => Byte(AreaBitKeys[at]), at => Byte(AreaPortalBitKeys[at]));
+
+        return sent ? state : null;
+
+        int Byte(string key)
+        {
+            int? value = Integer(key);
+            sent |= value is not null;
+
+            return value ?? 0;
+        }
+    }
 
     /// <summary>The elements of a `SendPropArray3`, a table named as the array with a property for each: `m_chAreaBits.000`.</summary>
     private static string[] ElementKeys(string array, int count)

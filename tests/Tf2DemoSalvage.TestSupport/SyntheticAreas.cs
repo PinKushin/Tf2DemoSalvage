@@ -11,8 +11,9 @@ internal static class SyntheticAreas
 {
     /// <param name="sourceTv">Whether <c>svc_ServerInfo</c> says SourceTV recorded it.</param>
     /// <param name="sent">Whether he is sent the bits.</param>
+    /// <param name="areas">Whether his area array is among them; without it he is sent portal byte 1 alone.</param>
     /// <returns>The demo's commands, to tick 20.</returns>
-    public static List<DemoCommand> Demo(bool sourceTv, bool sent)
+    public static List<DemoCommand> Demo(bool sourceTv, bool sent, bool areas = true)
     {
         DemoSchema schema = new(
             [
@@ -32,9 +33,13 @@ internal static class SyntheticAreas
         IReadOnlyList<FlatProperty> flat = decoder.FlattenedFor(0);
         List<DecodedProperty> player = [SyntheticFog.Property(flat, "m_iHideHUD", PropertyValue.FromInt(8))];
 
-        if (sent)
+        if (sent && areas)
         {
             player.Add(SyntheticFog.Property(flat, "000", PropertyValue.FromInt(0xFC)));
+        }
+
+        if (sent)
+        {
             player.Add(SyntheticFog.Property(flat, "001", PropertyValue.FromInt(2)));
             player.Sort(static (a, b) => a.Index.CompareTo(b.Index));
         }

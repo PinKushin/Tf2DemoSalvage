@@ -31,7 +31,13 @@ public sealed class AreaPortals(BspAreas areas, BspLeafTree tree)
     private const float Near = 0.1f;
 
     /// <summary>The most corners a portal has as it is clipped (<c>0x180115d99</c>).</summary>
-    private const int MostCorners = 32;
+    private const int MostCorners = BspAreas.MostCorners;
+
+    /// <summary>The depth nearer than which `ScreenTransform` does not divide but multiplies, by <see cref="AtTheEye"/> (<c>0x1800d7d40</c>).</summary>
+    private const float LeastDepth = 0.001f;
+
+    /// <summary>What it multiplies by there.</summary>
+    private const float AtTheEye = 100_000f;
 
     /// <summary>
     /// The most portals one view looks at, ours: the ways through areas that all join each other are without number, and a map is a stranger's
@@ -69,7 +75,7 @@ public sealed class AreaPortals(BspAreas areas, BspLeafTree tree)
         int leaf = fromLeaf == -1 ? tree.LeafAt(x, y, z) : fromLeaf;
         int area = tree.Area(leaf);
 
-        if (state is not { } bits || tree.Contents(leaf) == BspLeafTree.ContentsSolid || area < 0 || area >= areas.Portals.Count)
+        if (state is not { } bits || (tree.Contents(leaf) & BspLeafTree.ContentsSolid) != 0 || area < 0 || area >= areas.Portals.Count)
         {
             return view;
         }
@@ -150,9 +156,12 @@ public sealed class AreaPortals(BspAreas areas, BspLeafTree tree)
             Span<(float X, float Y, float Z)> from = stackalloc (float, float, float)[MostCorners];
             Span<(float X, float Y, float Z)> to = stackalloc (float, float, float)[MostCorners];
 
+            // Set once, before the passes (`0x180115da7`): the mirrored one takes as many corners as the last plane that left any of the first left.
+            int corners = portal.CornerCount;
+
             for (int pass = 0; pass < (_water is null ? 1 : 2); pass++)
             {
-                int count = Math.Min(portal.Corners.Count, MostCorners);
+                int count = Math.Min(corners, portal.Corners.Count);
 
                 for (int at = 0; at < count; at++)
                 {
@@ -164,6 +173,7 @@ public sealed class AreaPortals(BspAreas areas, BspLeafTree tree)
                 for (int side = 0; side < 4 && count > 0; side++)
                 {
                     count = Cut(from[..count], to, _view.Plane(side));
+                    corners = count > 0 ? count : corners;
 
                     Span<(float X, float Y, float Z)> cut = to;
                     to = from;
@@ -174,8 +184,9 @@ public sealed class AreaPortals(BspAreas areas, BspLeafTree tree)
                 {
                     (float X, float Y, float Z) off = (from[at].X - _eye.X, from[at].Y - _eye.Y, from[at].Z - _eye.Z);
                     float depth = Dot(off, _forward);
-                    float across = Dot(off, _right) / (depth * _tanX);
-                    float up = Dot(off, _up) / (depth * _tanY);
+                    float scale = depth < LeastDepth ? AtTheEye : 1f / depth;
+                    float across = Dot(off, _right) / _tanX * scale;
+                    float up = Dot(off, _up) / _tanY * scale;
                     Part point = new(across, up, across, up);
 
                     round = round is { } so ? so.Join(point) : point;

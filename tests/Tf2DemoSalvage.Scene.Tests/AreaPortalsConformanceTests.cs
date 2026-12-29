@@ -99,6 +99,8 @@ public sealed class AreaPortalsConformanceTests
 
         Rooms().Clip(Eye, null).CullWorld(3, (1400f, -10f, -10f), (1500f, 10f, 10f)).ShouldBeFalse("no bits");
         Rooms().Clip(At(2500f, 0f), shut).CullWorld(1, (2600f, -10f, -10f), (2700f, 10f, 10f)).ShouldBeFalse("in the solid");
+        Rooms(BspLeafTree.ContentsSolid | 0x20).Clip(At(2500f, 0f), shut).CullWorld(1, (2600f, -10f, -10f), (2700f, 10f, 10f))
+            .ShouldBeFalse("solid is a bit (`0x180116ff9`)");
         new AreaPortals(BspAreas.None, Tree()).Clip(Eye, shut).CullWorld(3, (1400f, -10f, -10f), (1500f, 10f, 10f)).ShouldBeFalse("no areas");
         Rooms().Clip(Eye, shut).CullWorld(3, (1400f, -10f, -10f), (1500f, 10f, 10f)).ShouldBeTrue("the control");
     }
@@ -116,7 +118,7 @@ public sealed class AreaPortalsConformanceTests
         [
             .. Enumerable.Range(0, count).Select(area => (IReadOnlyList<BspAreaPortal>)
             [
-                .. Enumerable.Range(0, count).Where(other => other != area).Select(static other => new BspAreaPortal(1, other, (1f, 0f, 0f), -100f, [])),
+                .. Enumerable.Range(0, count).Where(other => other != area).Select(static other => new BspAreaPortal(1, other, (1f, 0f, 0f), -100f, [], 0)),
             ]),
             [],
         ]);
@@ -141,6 +143,42 @@ public sealed class AreaPortalsConformanceTests
     public void Clip_FromALeafThatIsNamed_StartsInItsArea(int leaf, bool culled) =>
         Rooms().Clip(At(2500f, 0f), State(AllAreas, 0), waterHeight: null, leaf)
             .CullWorld(1, (2600f, -10f, -10f), (2700f, 10f, 10f)).ShouldBe(culled);
+
+    /// <summary>A doorway seen from behind its plane, by more than a tenth of a unit, is no way: the walk is from the first room, the eye past its wall.</summary>
+    [TestCase(0.05f, false)]
+    [TestCase(0.5f, true)]
+    public void Clip_AnEyeBehindADoorwaysPlane_DoesNotPassIt(float x, bool culled) =>
+        Rooms().Clip(At(x, 0f), State(AllAreas, First), waterHeight: null, fromLeaf: 1)
+            .CullWorld(2, (500f, -10f, -10f), (510f, 10f, 10f)).ShouldBe(culled);
+
+    /// <summary>
+    /// A doorway half behind the eye is cut by the view's side before it is put on the screen: from 20 before it, turned 60 degrees to the left, it
+    /// runs from 0.14 left of the middle to the right edge.
+    /// </summary>
+    [TestCase(0.5f, false)]
+    [TestCase(-0.3f, true)]
+    public void Clip_ADoorwayPartlyBehindTheEye_IsCutByTheViewsSide(float slope, bool culled)
+    {
+        FreeCamera turned = new() { Origin = (-20f, 0f, 0f), Angles = (0f, 60f, 0f), FieldOfView = 90f, Aspect = 1f };
+        float x = -20f + (200f * (0.5f + (slope * 0.8660254f)));
+        float y = 200f * (0.8660254f - (slope * 0.5f));
+
+        Rooms().Clip(turned, State(AllAreas, First)).CullWorld(2, (x - 2f, y - 2f, -2f), (x + 2f, y + 2f, 2f)).ShouldBe(culled);
+    }
+
+    /// <summary>
+    /// The mirrored opening is given as many corners as the clipped one had (`0x180115da7`, `0x1801164d2`). Rolled 45 degrees, the eye sees one
+    /// corner of the doorway, a triangle; so the mirrored one is its first three corners, and the one that would be in view is the fourth.
+    /// </summary>
+    [TestCase(-0.1f, false)]
+    [TestCase(0.1f, true)]
+    public void Clip_AMirroredDoorway_HasAsManyCornersAsTheClippedOne(float up, bool culled)
+    {
+        FreeCamera rolled = new() { Origin = (-100f, -160f, 60f), Angles = (0f, 0f, 45f), FieldOfView = 90f, Aspect = 1f };
+        float z = 60f + (600f * up);
+
+        Rooms().Clip(rolled, State(AllAreas, First), waterHeight: 60f).CullWorld(2, (500f, 559f, z - 1f), (501f, 561f, z + 1f)).ShouldBe(culled);
+    }
 
     /// <summary>The world's walk: a room is listed while a way leads to it.</summary>
     [TestCase(First | Second, new[] { 1, 2, 3 })]
@@ -179,6 +217,35 @@ public sealed class AreaPortalsConformanceTests
         Should.Throw<InvalidDataException>(() => BspAreas.FromLumps(lumps[0], lumps[1], lumps[2], lumps[3]));
     }
 
+    /// <summary>`MAX_MAP_AREAS` and `MAX_MAP_AREAPORTALS` (`bspfile.h:70`, `:72`): a small file cannot ask for more than those hold.</summary>
+    [TestCase(256, 1024, false)]
+    [TestCase(257, 0, true)]
+    [TestCase(1, 1025, true)]
+    public void FromLumps_MoreThanAMapMayHave_IsRefused(int areas, int portals, bool refused)
+    {
+        void Read() => BspAreas.FromLumps(new byte[8 * areas], new byte[12 * portals], new byte[12], new byte[20]);
+
+        if (refused)
+        {
+            Should.Throw<InvalidDataException>(Read);
+            return;
+        }
+
+        Should.NotThrow(Read);
+    }
+
+    /// <summary>An opening of more corners than the engine takes is its first 32 (`0x180115d99`).</summary>
+    [Test]
+    public void FromLumps_AnOpeningOfFortyCorners_IsItsFirst32()
+    {
+        byte[] portal = new byte[12];
+        portal[6] = 40;
+
+        BspAreaPortal read = BspAreas.FromLumps(new byte[] { 1, 0, 0, 0, 0, 0, 0, 0 }, portal, new byte[12 * 40], new byte[20]).Portals[0][0];
+
+        (read.CornerCount, read.Corners.Count).ShouldBe((32, 32));
+    }
+
     private static bool CullsAt(ViewFrustum view, int area, float x, float across, float up)
     {
         float depth = x + 100f;
@@ -187,11 +254,11 @@ public sealed class AreaPortalsConformanceTests
             area, (x, (across * depth) - 1f, (up * depth) - 1f), (x + 1f, (across * depth) + 1f, (up * depth) + 1f));
     }
 
-    private static AreaPortals Rooms()
+    private static AreaPortals Rooms(int solid = BspLeafTree.ContentsSolid)
     {
         byte[][] lumps = Lumps();
 
-        return new(BspAreas.FromLumps(lumps[0], lumps[1], lumps[2], lumps[3]), Tree());
+        return new(BspAreas.FromLumps(lumps[0], lumps[1], lumps[2], lumps[3]), Tree(solid));
     }
 
     /// <summary>`LUMP_AREAS`, `LUMP_AREAPORTALS`, `LUMP_CLIPPORTALVERTS`, `LUMP_PLANES`.</summary>
@@ -253,10 +320,10 @@ public sealed class AreaPortalsConformanceTests
     }
 
     /// <summary>The three rooms' leaves, 1 to 3, and leaf 0, the solid past x = 2000.</summary>
-    private static BspLeafTree Tree()
+    private static BspLeafTree Tree(int solid = BspLeafTree.ContentsSolid)
     {
         byte[] leaves = new byte[32 * 4];
-        BitConverter.TryWriteBytes(leaves.AsSpan(0), BspLeafTree.ContentsSolid);
+        BitConverter.TryWriteBytes(leaves.AsSpan(0), solid);
         BitConverter.TryWriteBytes(leaves.AsSpan(4), (short)-1);
 
         for (int room = 1; room <= 3; room++)

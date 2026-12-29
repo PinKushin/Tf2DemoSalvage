@@ -27,12 +27,13 @@ public sealed class AreaStateConformanceTests
     /// A player's own bits in his own demo, an element that was not sent 0; none for a player with neither array; and none in a SourceTV demo,
     /// whoever has them: the engine asks no area there (engine.dll <c>0x180117003</c>).
     /// </summary>
-    [TestCase(false, true, true)]
-    [TestCase(false, false, false)]
-    [TestCase(true, true, false)]
-    public void AreaState_OfTheLocalPlayer_IsWhatHeWasSentOutsideSourceTv(bool sourceTv, bool sent, bool has)
+    [TestCase(false, true, true, true)]
+    [TestCase(false, true, false, true, Description = "a later element of one array alone")]
+    [TestCase(false, false, false, false)]
+    [TestCase(true, true, true, false)]
+    public void AreaState_OfTheLocalPlayer_IsWhatHeWasSentOutsideSourceTv(bool sourceTv, bool sent, bool areas, bool has)
     {
-        using DemoHost host = SyntheticFog.Host(SyntheticAreas.Demo(sourceTv, sent));
+        using DemoHost host = SyntheticFog.Host(SyntheticAreas.Demo(sourceTv, sent, areas));
 
         host.RunFrame(host.IntervalPerTick);
         while (host.PlaybackTick < 3)
@@ -46,7 +47,7 @@ public sealed class AreaStateConformanceTests
 
         if (state is { } bits)
         {
-            (bits.HasArea(1), bits.HasArea(2), bits.HasArea(9)).ShouldBe((false, true, false));
+            (bits.HasArea(1), bits.HasArea(2), bits.HasArea(9)).ShouldBe((false, areas, false));
             (bits.HasPortal(1), bits.HasPortal(9)).ShouldBe((false, true));
         }
     }
