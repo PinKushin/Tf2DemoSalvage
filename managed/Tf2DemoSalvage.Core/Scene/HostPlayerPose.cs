@@ -49,4 +49,19 @@ public sealed record PlayerBoneState(IReadOnlyList<FadingSequence> Fading, float
 {
     /// <summary>Nothing fading and no duck jump.</summary>
     public static PlayerBoneState None { get; } = new([], 0f);
+
+    /// <summary>How his limbs were moving as he died (<see cref="ClientEntityList.PoseOfTheDead"/>); null for the living.</summary>
+    public LimbSwing? Swing { get; init; }
+}
+
+/// <summary>
+/// What of a dead player's pose is another in the first of the two `GetRagdollInitBoneArrays` takes, <see cref="Seconds"/> before he died, whose
+/// difference is his limbs' motion (B1227).
+/// </summary>
+/// <param name="PoseParameters">`m_flPoseParameter` as interpolated then.</param>
+/// <param name="Cycle">`m_flCycle`: the recorder's own set back, anyone else's as it is (`EXCLUDE_AUTO_INTERPOLATE`).</param>
+public sealed record LimbSwing(IReadOnlyList<float> PoseParameters, float Cycle)
+{
+    /// <summary>`boneDt` (`c_tf_player.cpp:890`).</summary>
+    public const float Seconds = 0.05f;
 }

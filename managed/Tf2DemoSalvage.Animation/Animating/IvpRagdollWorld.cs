@@ -1322,19 +1322,24 @@ public sealed class IvpRagdoll
         IvpPush.Limit(body, _world.Simulation.Environment.Limits, _world.Simulation.Environment.InverseStep);
 
     /// <summary>Gives every body the corpse's inherited velocity — <c>AddVelocity</c>, in Source in/s.</summary>
-    /// <param name="velocity">How the player moved (`ClientEntityList.StartOfTheDead`, B1093).</param>
+    /// <param name="velocity">How the player moved (`ClientEntityList.StartOfTheDead`, B1093), each body's alike.</param>
+    /// <param name="limbs">What each body has beside, by element: inches a second, and degrees a second about its own axes (B1227); null for none.</param>
     /// <remarks>
-    /// `RagdollApplyAnimationAsVelocity` (`ragdoll_shared.cpp:458`) derives a velocity for each body from two poses 0.05 seconds apart
-    /// (`GetRagdollInitBoneArrays`, `c_tf_player.cpp:890`). Of a player it is mostly his place that differs, and that alone is carried: one for all.
+    /// `RagdollApplyAnimationAsVelocity` (`ragdoll_shared.cpp:458-473`) derives a velocity for each body from two poses 0.05 seconds apart
+    /// (`GetRagdollInitBoneArrays`, `c_tf_player.cpp:890`).
     /// </remarks>
-    public void Inherit(Vector3 velocity)
+    public void Inherit(Vector3 velocity, IReadOnlyList<(Vector3 Velocity, Vector3 Spin)>? limbs = null)
     {
-        (float X, float Y, float Z) ivp = IvpTransform.Position(velocity.X, velocity.Y, velocity.Z);
-
-        foreach (IvpRigidBody body in _bodies)
+        for (int index = 0; index < _bodies.Length; index++)
         {
-            IvpPush.AddVelocity(body, ivp, (0f, 0f, 0f));
-            Hold(body);
+            (Vector3 own, Vector3 spin) = limbs is null ? default : limbs[index];
+            Vector3 whole = velocity + own;
+
+            IvpPush.AddVelocity(
+                _bodies[index],
+                IvpTransform.Position(whole.X, whole.Y, whole.Z),
+                (spin.X * DegreesToRadians, -(spin.Z * DegreesToRadians), spin.Y * DegreesToRadians));
+            Hold(_bodies[index]);
         }
     }
 

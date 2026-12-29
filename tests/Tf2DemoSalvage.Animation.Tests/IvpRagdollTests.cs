@@ -241,6 +241,23 @@ public sealed class IvpRagdollTests
         SourceVelocity(ragdoll.Bodies[1]).X.ShouldBe(200f, 1e-2f);
     }
 
+    /// <summary>A limb's own motion is beside the whole's, its body's alone (`RagdollApplyAnimationAsVelocity`, `ragdoll_shared.cpp:458-473`, B1227).</summary>
+    [Test]
+    public void Inherit_WithALimbsOwnMotion_GivesItToThatBodyAlone()
+    {
+        IvpRagdoll ragdoll = KillRagdoll(out _, out IvpSimulation simulation);
+
+        ragdoll.Inherit(new Vector3(200f, 0f, 0f), [(Vector3.Zero, Vector3.Zero), (new Vector3(50f, 0f, 0f), new Vector3(0f, 0f, 90f))]);
+        simulation.Advance(Step * 0.5d);
+
+        SourceVelocity(ragdoll.Bodies[0]).X.ShouldBe(200f, 1e-2f);
+        SourceVelocity(ragdoll.Bodies[1]).X.ShouldBe(250f, 1e-2f);
+        ragdoll.Bodies[0].AngularVelocity.Y.ShouldBe(0f, 1e-3f);
+
+        // vphysics' second axis is Source's third turned over.
+        ragdoll.Bodies[1].AngularVelocity.Y.ShouldBe(-MathF.PI / 2f, 0.05f);
+    }
+
     /// <summary>A two-body ragdoll, ten kilos and two, with no joint and no world to land on — the Kill/Inherit fixture.</summary>
     private static IvpRagdoll KillRagdoll(out IvpRagdollWorld world, out IvpSimulation simulation)
     {

@@ -130,6 +130,21 @@ public sealed class ClientEntity
         RemoveVar(Cycle);
     }
 
+    /// <summary>
+    /// `m_flPoseParameter` as `Interpolate( flTime )` leaves it (`ForceSetupBonesAtTime`, `c_baseanimating.cpp:4760-4772`); as it is while it is not
+    /// interpolated, the recorder's (`UpdateRelevantInterpolatedVars`).
+    /// </summary>
+    internal float[] PoseParametersAt(float time, float interpolation)
+    {
+        float[] at = [.. PoseParameters];
+        if (_poseParameters is { } watcher && Vars.Any(entry => ReferenceEquals(entry.Watcher, watcher)))
+        {
+            watcher.Interpolate(time, interpolation, at, watcher.Looping, default, extrapolation: null);
+        }
+
+        return at;
+    }
+
     /// <summary>The entity index.</summary>
     public int Index { get; }
 

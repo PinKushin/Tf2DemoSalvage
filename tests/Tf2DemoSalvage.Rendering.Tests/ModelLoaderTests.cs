@@ -71,7 +71,29 @@ public sealed class ModelLoaderTests
 
         assets.Geometry(soldier).ShouldBeNull("the control: the level did not load it");
         bodies.DeathSeconds(dead).ShouldNotBeNull().ShouldBeGreaterThan(1f);
-        bodies.Seed(dead with { DeathSequence = null }, 1, 0.015f, ClientClock.None).ShouldNotBeNull().Shape.Elements.Count.ShouldBeGreaterThan(10);
+        CorpseSeed still = bodies.Seed(dead with { DeathSequence = null }, 1, 0.015f, ClientClock.None).ShouldNotBeNull();
+        still.Shape.Elements.Count.ShouldBeGreaterThan(10);
+        still.Limbs.ShouldBeNull("the control: nobody said how he moved");
+
+        // B1227: with other pose parameters 0.05 seconds before, his limbs swing, by body; with the same ones none does.
+        int standing = assets.Geometry(soldier).ShouldNotBeNull().Skinned.ShouldNotBeNull().Find("stand_PRIMARY");
+        standing.ShouldBeGreaterThan(0, "the control: a sequence that aims, by autolayer, where the first does not");
+
+        float LargestSpin(float before)
+        {
+            ScenePose pose = new()
+            {
+                Sequence = standing,
+                PoseParameters = [.. Enumerable.Repeat(0.6f, 16)],
+                HostBones = PlayerBoneState.None with { Swing = new LimbSwing([.. Enumerable.Repeat(before, 16)], 0f) },
+            };
+
+            return bodies.Seed(dead with { DeathSequence = null, Pose = pose }, 1, 0.015f, ClientClock.None).ShouldNotBeNull()
+                .Limbs.ShouldNotBeNull().Max(static limb => limb.Spin.Length());
+        }
+
+        LargestSpin(0.6f).ShouldBeLessThan(0.1f);
+        LargestSpin(0.5f).ShouldBeGreaterThan(20f, "a tenth of the aim's 90 degrees either way is 18 in 0.05 seconds");
     }
 
     /// <summary>

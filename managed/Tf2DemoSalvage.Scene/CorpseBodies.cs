@@ -19,6 +19,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Gib">Whether it is a physics prop of `BreakModelCreateSingle`'s, thrown with `AddVelocity`, and no corpse (B409).</param>
 /// <param name="Spin">A piece's turn, degrees a second about its own axes.</param>
 /// <param name="RotationDampingScale">A decapitated head's extra rotational damping, 6, or 1 (B746).</param>
+/// <param name="Limbs">A corpse's own motion of each body, inches a second and degrees a second about its own axes (B1227); null for none.</param>
 public sealed record CorpseSeed(
     RagdollBody Shape,
     (Vector3 Position, Quaternion Orientation)[] Start,
@@ -27,7 +28,8 @@ public sealed record CorpseSeed(
     (float X, float Y, float Z)? Velocity,
     bool Gib,
     (float X, float Y, float Z)? Spin,
-    float RotationDampingScale);
+    float RotationDampingScale,
+    IReadOnlyList<(Vector3 Velocity, Vector3 Spin)>? Limbs = null);
 
 /// <summary>What the bodies of the dead are made of, from the install and the map's models: read by every client's host, on whichever thread it runs.</summary>
 [SharedByCopies]

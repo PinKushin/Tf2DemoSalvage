@@ -915,7 +915,7 @@ public sealed partial class DemoHost : IDisposable
                 Corpses.Building ? Child : null,
                 (renderBefore, RenderVision),
                 PlaybackTick,
-                Corpses.Building ? player => Entities?.PoseOfTheDead(player) : null,
+                Corpses.Building ? player => Entities?.PoseOfTheDead(player, frame) : null,
                 Corpses.Building ? SceneRagdoll.FadeTimeOf(Entities?.ClientConVars) : SceneRagdoll.DefaultFadeTime,
                 Corpses.Building ? player => Entities?.StartOfTheDead(player, frame) ?? default : null);
         }

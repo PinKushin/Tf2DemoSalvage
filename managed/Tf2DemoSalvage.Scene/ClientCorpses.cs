@@ -445,9 +445,9 @@ public sealed class ClientCorpses
             made.Kill(Vector(seed.Force), seed.ForceBone ?? -1);
         }
 
-        if (seed.Velocity is not null)
+        if (seed.Velocity is not null || seed.Limbs is not null)
         {
-            made.Inherit(Vector(seed.Velocity));
+            made.Inherit(Vector(seed.Velocity), seed.Limbs);
         }
 
         return made;

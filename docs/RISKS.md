@@ -52198,7 +52198,11 @@ A weapon asks for its world model in its `OnDataChanged` (`c_basecombatweapon.cp
 command, for everything the recorder predicts (`prediction.cpp:1255-1258`). *Seen* in `b899spec`: the taunt's kart came 45 to 75 pictures after TF2's, a bonesaw or a launcher in the hands until then, and stayed one picture on a man already standing. Now both agree to the picture (`DemoHost.WeaponDataChanged`,
 `ClientEntityList.AddDataChangeEvent`). In a demo of a real match the server marks the weapon as the taunt's own, so it is updated in that packet and only the end could show. Tests: `At_AWeaponQueuedByItsOwnersTaunt_HoldsThePropUntilItsEndWithNoUpdateOfItsOwn`, `RunPrediction_AnotherPredictable_IsLatchedAtEachCommand`.
 
-## B1227 — a corpse's limbs have no motion of their own, and it starts up to a frame ahead of TF2's (2026-12-29) — OPEN
+## B1227 — a corpse's limbs have no motion of their own, and it starts up to a frame ahead of TF2's (2026-12-29) — OPEN, gated parts merge (D278): his limbs' motion FIXED (branch `fix/b1227-limbs`); the frame's part he starts early, and the two other places, are left
+
+**His limbs**: `ClientEntityList.PoseOfTheDead` interpolates his pose parameters anew at `curtime` and 0.05 seconds before, and sets the recorder's cycle back; `EntityModelSet.SeedCorpse` poses him at both, the second being what he starts in, and `LimbsBetween` is `CalcBoneDerivatives` for each body (`bone_setup.cpp:2521-2541`), its turn in the body's own axes
+(`ragdoll_shared.cpp:458-473`). *Not carried*: foot IK and autoplay sequences, which take the time; his fading sequences, which are weighed at one time for both. Tests: `PoseOfTheDeadConformanceTests`, `LimbSwingConformanceTests`, `Inherit_WithALimbsOwnMotion_GivesItToThatBodyAlone`,
+`Geometry_ACorpseWhoseModelNothingHasRead_HasItsRagdollInTheAskingCall`. *Not compared with TF2 on screen.* As it was filed:
 
 *Read*, left of B1093 and B1094; seen in no picture. `GetRagdollInitBoneArrays` interpolates the player anew at each of its two times, and his pose parameters with him (`c_baseanimating.cpp:890`, `:4763-4782`), so a man who dies turning his aim throws his arms; the recorder's also by his cycle, set 0.05 seconds back
 (`c_baseplayer.cpp:2666-2686`). Ours gives every limb his place's motion and poses him as his last frame left him, where TF2's pose parameters are some two ticks older. *How much is not measured.* His gestures are not among them: `SetNumAnimOverlays` makes his layers without a history (`c_baseanimatingoverlay.cpp:156-166`, against `:107`).

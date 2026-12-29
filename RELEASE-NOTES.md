@@ -2,6 +2,7 @@
 
 ## Changes in 0.1.0-beta.77
 
+- **A player who dies while turning throws his arms (B1227).** Each limb of a dead body now starts with the motion it had, where all of them had the player's own way alone. It follows TF2's source and was not compared with TF2 on screen.
 - **In a SourceTV demo every player has his name and health over his head, through walls too (B1228).** So have buildings, as in TF2; the player you watch has none. In a demo a player recorded, he sees his own team so while he is dead. In free camera the item panel of whom you last watched now stays up, as TF2's does. `tf_spec_xray_disable 1`, TF2's own switch, turns it off, and so does hiding the HUD. Compared with TF2 on a SourceTV demo; the rules for a recorder follow TF2's source and were not compared.
 - **Outlines through walls (B1228).** With `replay_rendersetting_renderglow 1` in your config, players, buildings, the payload cart and the flag have TF2's colored outline, seen through walls. TF2 has it off in demos and so has the viewer; mastercomfig's ultra preset turns it on in both. Compared with TF2 for the players of a SourceTV demo: the same outlines in the same colors; buildings, cart and flag follow its source.
 - **A dead recorder is told when he will be back (B1234).** "Respawn in: 5 seconds" under the top bar, as in TF2, with TF2's other words for a last second, a won round and sudden death. It was never there. It follows TF2's source and was not compared with TF2 on screen; on one death it said 5 seconds with 6.0 to go, as TF2 rounds down.
@@ -1536,7 +1537,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
 - **Effects, hats and corpses (beta.72), open:**
   a parachute over a Halloween kart is missing (B1097);
   the HUD's item pictures show an item's ordinary paint and not its Halloween spell (B1009);
-  a new corpse's limbs all start with one motion, the player's, where TF2 also gives each its own as he turns his aim (B1227), and a corpse on the ground comes to rest up to an inch from TF2's physics, up to six inches on one limb of a scout (B983, measured against `vphysics.dll`).
+  a corpse starts up to a frame ahead of TF2's (B1227), and one on the ground comes to rest up to an inch from TF2's physics, up to six inches on one limb of a scout (B983, measured against `vphysics.dll`).
 - **Wireframe and the debug views (beta.70), open:**
   the other debug views (`mat_drawflat`, `mat_luxels`, `mat_normalmaps`, `mat_bumpbasis`, `mat_leafvis`, `mat_showlowresimage`) are not yet checked against TF2's cheat gate or its drawing (B806);
   a map's own `Wireframe` material would draw the textures it names, where TF2's wireframe shader reads none (B807; TF2's own wireframe material names none, so nothing differs on screen);

@@ -71,14 +71,12 @@ public sealed partial class EntityModelSet
                 corpse.ClassName == RagdollProps.HeadGibClassName ? HeadRotationDamping : 1f);
         }
 
-        List<SceneProp> alone = [corpse];
-        Occupy(alone);
-        _boneFrames.Advance();
-        SweepResolved();
-        Simulate(alone, seconds);
+        // The pose of 0.05 seconds before first, as `GetRagdollInitBoneArrays` takes them, so the set is left at the one he starts in (B1227).
+        (Vector3 Position, Quaternion Orientation)[]? before = corpse.Pose.HostBones?.Swing is { } swing
+            ? Posed(corpse with { Pose = corpse.Pose with { PoseParameters = swing.PoseParameters, Cycle = swing.Cycle } })
+            : null;
 
-        if (entry.Skinned is null || !_entities.TryGetValue(corpse.EntityIndex, out AnimatingEntity? animating) ||
-            CorpsePhysics.Seed(shape, animating, seconds) is not { } start)
+        if (Posed(corpse) is not { } start)
         {
             return null;
         }
@@ -88,9 +86,56 @@ public sealed partial class EntityModelSet
         // either: `GetRagdollInitBoneArrays` poses the corpse twice at one `m_flCycle`, which a client-animated entity leaves out of interpolation
         // (`EXCLUDE_AUTO_INTERPOLATE`, `c_baseanimating.cpp:892-896`). Its origin and angles are interpolated, and stand still by then. Not checked:
         // IK, which takes the time too (`:2981-2997`).
-        return DeathOf(corpse) is null
-            ? new CorpseSeed(shape, start, corpse.Force, corpse.ForceBone, corpse.RagdollVelocity, Gib: false, null, 1f)
-            : new CorpseSeed(shape, start, null, null, null, Gib: false, null, 1f);
+        if (DeathOf(corpse) is not null)
+        {
+            return new CorpseSeed(shape, start, null, null, null, Gib: false, null, 1f);
+        }
+
+        return new CorpseSeed(
+            shape, start, corpse.Force, corpse.ForceBone, corpse.RagdollVelocity, Gib: false, null, 1f, before is null ? null : LimbsBetween(before, start));
+
+        (Vector3 Position, Quaternion Orientation)[]? Posed(SceneProp at)
+        {
+            List<SceneProp> alone = [at];
+            Occupy(alone);
+            _boneFrames.Advance();
+            SweepResolved();
+            Simulate(alone, seconds);
+
+            return entry.Skinned is not null && _entities.TryGetValue(at.EntityIndex, out AnimatingEntity? animating)
+                ? CorpsePhysics.Seed(shape, animating, seconds)
+                : null;
+        }
+    }
+
+    /// <summary>
+    /// `CalcBoneDerivatives` of each body (`bone_setup.cpp:2521-2541`), its turn put into its own axes (`RagdollApplyAnimationAsVelocity`,
+    /// `ragdoll_shared.cpp:458-473`; B1227).
+    /// </summary>
+    /// <param name="before">Each body's place <see cref="LimbSwing.Seconds"/> before.</param>
+    /// <param name="now">And now.</param>
+    /// <returns>Inches a second, and degrees a second about its own axes.</returns>
+    internal static (Vector3 Velocity, Vector3 Spin)[] LimbsBetween(
+        IReadOnlyList<(Vector3 Position, Quaternion Orientation)> before, IReadOnlyList<(Vector3 Position, Quaternion Orientation)> now)
+    {
+        (Vector3, Vector3)[] limbs = new (Vector3, Vector3)[now.Count];
+
+        for (int index = 0; index < limbs.Length; index++)
+        {
+            Quaternion turn = Quaternion.Normalize(now[index].Orientation * Quaternion.Conjugate(before[index].Orientation));
+
+            // `QuaternionAxisAngle`: the short way round.
+            turn = turn.W < 0f ? -turn : turn;
+            Vector3 axis = new(turn.X, turn.Y, turn.Z);
+            float degrees = 2f * MathF.Atan2(axis.Length(), turn.W) * (180f / MathF.PI);
+            Vector3 spin = axis.LengthSquared() > 0f ? Vector3.Normalize(axis) * (degrees / LimbSwing.Seconds) : Vector3.Zero;
+
+            limbs[index] = (
+                (now[index].Position - before[index].Position) / LimbSwing.Seconds,
+                Vector3.Transform(spin, Quaternion.Conjugate(now[index].Orientation)));
+        }
+
+        return limbs;
     }
 
     /// <summary>
