@@ -93,6 +93,9 @@ public sealed partial class EntityModelSet
     /// </summary>
     public const string ShadowPass = "shadow";
 
+    /// <summary>The same for what is outlined through a wall (B1228): a pass of its own, since one run twice in a frame is taken for a new frame.</summary>
+    public const string GlowPass = "glow";
+
     /// <summary>The viewmodel's pass — the arms and the gun, posed after the world (`MomentScene.AddViewmodel`).</summary>
     public const string ViewmodelPass = "viewmodel";
 

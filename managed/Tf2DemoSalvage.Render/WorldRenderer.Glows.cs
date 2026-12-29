@@ -97,13 +97,14 @@ internal sealed unsafe partial class WorldRenderer
         float* clear = stackalloc float[4] { 0f, 0f, 0f, 0f };
         float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
 
-        // `RenderGlowModels` (:88-154): no depth, `$ignorez`.
+        // `RenderGlowModels` (:88-154): no depth, `$ignorez`; back faces culled whatever the model's own materials say, `dev/glow_color` stating no `$nocull`.
         context.OMSetRenderTarget(_glowTarget, default(ComPtr<ID3D11DepthStencilView>));
         context.ClearRenderTargetView(_glowTarget, clear);
 
         Viewport scene = PixelCentre.Scene(0, 0, width, height);
         context.RSSetViewports(1, in scene);
         BindShadowBuild(context);
+        context.RSSetState(_modelCull);
         context.PSSetShader(_glowPixel, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.OMSetBlendState(_glowBlend, factor, 0xFFFFFFFF);
         camera.AsSpan(0, 16).CopyTo(_shadowContents);
@@ -146,6 +147,7 @@ internal sealed unsafe partial class WorldRenderer
         context.RSSetViewports(1, in whole);
         context.OMSetRenderTarget(gammaTarget, default(ComPtr<ID3D11DepthStencilView>));
         context.IASetInputLayout(default(ComPtr<ID3D11InputLayout>));
+        context.RSSetState(_bothSides);
         context.VSSetShader(_glowEdgeVertex, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.PSSetShader(_glowEdgePixel, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.OMSetBlendState(_glowEdgeBlend, factor, 0xFFFFFFFF);

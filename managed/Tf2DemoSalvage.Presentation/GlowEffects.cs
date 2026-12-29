@@ -8,8 +8,8 @@ using Tf2DemoSalvage.Scene.Hud;
 namespace Tf2DemoSalvage.Presentation;
 
 /// <summary>
-/// The outlines TF2 draws through walls, worked out each frame and handed to the device (B1228): the list is <see cref="GlowObjects"/>', and what
-/// no view drew is posed here, as `DrawModel` poses it (glow_outline_effect.cpp:383-400).
+/// The outlines TF2 draws through walls, worked out each frame they are asked for and handed to the device (B1228): the list is
+/// <see cref="GlowObjects"/>', and what no view drew is posed here, as `DrawModel` poses it (glow_outline_effect.cpp:383-400).
 /// </summary>
 /// <param name="models">The posed models.</param>
 internal sealed class GlowEffects(EntityModelSet models)
@@ -17,7 +17,11 @@ internal sealed class GlowEffects(EntityModelSet models)
     private readonly List<GlowObject> _glows = [];
     private readonly List<SceneProp> _undrawn = [];
 
-    /// <summary>Works out this frame's outlines and hands them over.</summary>
+    /// <summary>Two lists, one a frame: the device may still be drawing the last one's, and the models keep matrices for each list they fill.</summary>
+    private readonly List<ModelInstance>[] _instances = [[], []];
+    private int _half;
+
+    /// <summary>Works out this frame's outlines and hands them over; only where <see cref="GlowObjects.Shown"/>.</summary>
     /// <param name="state">The frame as the HUD reads it.</param>
     /// <param name="spectated">Those the spectator's HUD switched on.</param>
     /// <param name="host">The client, or null for none.</param>
@@ -28,7 +32,7 @@ internal sealed class GlowEffects(EntityModelSet models)
         ArgumentNullException.ThrowIfNull(drawn);
         ArgumentNullException.ThrowIfNull(device);
 
-        if (host is not { Table: { } table } || !GlowObjects.Shown(state))
+        if (host?.Table is not { } table)
         {
             device.SetGlows(GlowFrame.None);
             return;
@@ -48,17 +52,16 @@ internal sealed class GlowEffects(EntityModelSet models)
         // `ShouldDraw()`: an entity the moment does not draw has none, nor has what hangs from it.
         foreach (SceneProp prop in drawn)
         {
-            if (entities.TryGetValue(prop.EntityIndex, out List<int>? own))
-            {
-                own.Insert(0, prop.EntityIndex);
-            }
-            else if (prop.AttachedTo is not { } parent || !entities.TryGetValue(parent, out own))
+            bool itself = entities.TryGetValue(prop.EntityIndex, out List<int>? own);
+
+            if (!itself && (prop.AttachedTo is not { } parent || !entities.TryGetValue(parent, out own)))
             {
                 continue;
             }
-            else
+
+            if (!own!.Contains(prop.EntityIndex))
             {
-                own.Add(prop.EntityIndex);
+                own.Insert(itself ? 0 : own.Count, prop.EntityIndex);
             }
 
             if (!models.InView.Contains(prop.EntityIndex))
@@ -67,9 +70,7 @@ internal sealed class GlowEffects(EntityModelSet models)
             }
         }
 
-        // New lists each frame: the device may still be drawing the last one's.
         List<GlowDraw> draws = [];
-        List<ModelInstance> instances = [];
 
         foreach (GlowObject glow in _glows)
         {
@@ -79,7 +80,9 @@ internal sealed class GlowEffects(EntityModelSet models)
             }
         }
 
-        models.ShadowInstances(_undrawn, instances);
+        List<ModelInstance> instances = _instances[_half];
+        _half ^= 1;
+        models.ShadowInstances(_undrawn, instances, EntityModelSet.GlowPass);
         device.SetGlows(new GlowFrame(draws, instances));
     }
 }

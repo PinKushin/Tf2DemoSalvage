@@ -4757,13 +4757,15 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// <param name="viewport">The frame's viewport, restored after.</param>
     private void DrawGlows(IReadOnlyList<ModelInstance> models, float[] camera, Viewport viewport)
     {
-        if (_world is null || _glows.Draws.Count == 0)
+        GlowFrame glows = _glows;
+
+        if (_world is null || glows.Draws.Count == 0)
         {
             return;
         }
 
-        GatherInstances(models, _glows.Instances);
-        _world.DrawGlows(_context, _glows.Draws, _shadowInstances, camera, _gammaView, _width, _height);
+        GatherInstances(models, glows.Instances);
+        _world.DrawGlows(_context, glows.Draws, _shadowInstances, camera, _gammaView, _width, _height);
         _context.RSSetViewports(1, in viewport);
         _context.OMSetRenderTarget(_backBufferView, _depthView);
         _context.OMSetDepthStencilState(_depthOn, 0);

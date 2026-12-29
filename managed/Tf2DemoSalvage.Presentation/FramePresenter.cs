@@ -591,7 +591,7 @@ public sealed partial class FramePresenter
         Part("camera particles/shadows", shadowsAt);
 
         // The HUD as it last ran says who is watched and what is set (B1228). A frame between a seek's batches has none: it poses nothing (B1013).
-        if (_vguiHud is { } hud && !Skipping)
+        if (_vguiHud is { } hud && !Skipping && GlowObjects.Shown(hud.Viewport.State))
         {
             _glows.Step(hud.Viewport.State, hud.SpectatorExtras.Glowing, Host, _moment.Drawn, device);
         }

@@ -332,7 +332,8 @@ public sealed partial class EntityModelSet
     /// The <see cref="ShadowPass"/>, at the last simulated time: no event walks, nothing enters <see cref="InView"/>, no
     /// frustum. Its <c>Simulate</c> repeats this frame's at the same time, which advances nothing.
     /// </remarks>
-    public void ShadowInstances(IReadOnlyList<SceneProp> casters, ICollection<ModelInstance> into)
+    /// <param name="pass"><see cref="ShadowPass"/>, or <see cref="GlowPass"/> for those to outline.</param>
+    public void ShadowInstances(IReadOnlyList<SceneProp> casters, ICollection<ModelInstance> into, string pass = ShadowPass)
     {
         ArgumentNullException.ThrowIfNull(casters);
         ArgumentNullException.ThrowIfNull(into);
@@ -343,7 +344,7 @@ public sealed partial class EntityModelSet
             return;
         }
 
-        Instances(casters, into, seconds: _simulatedSeconds, pass: ShadowPass);
+        Instances(casters, into, seconds: _simulatedSeconds, pass: pass);
     }
 
     /// <summary>Where the corpse physics has put a corpse or a gib, as its shadow is cast from — or null for anything else.</summary>
