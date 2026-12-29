@@ -13,7 +13,7 @@ metadata:
 **How to apply:**
 - Before a comparison: read the setting that could explain the difference back from the live game; `differences` lists what is not default. "Off in his cfg" and "lowered by a hardware level" both look like our fault.
 - The highest value is the one TF2's code draws most with, read there. The largest number is not always it.
-- Same settings on both sides, passed as `+name value` to the viewer.
+- Same settings on both sides: `tools/frag-max.cfg` in the repo is the list, run by TF2 and by the viewer. It marks which ones TF2 stores.
 - Archived settings go back to what they were, and are read back, before `quit`.
 
 Related: [[compare-with-the-same-camera]], [[modern-tf2-is-not-a-stock-reference]], [[a-config-default-off-can-be-on-for-everyone]], [[defaults-are-highest-quality]].
