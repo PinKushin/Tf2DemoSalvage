@@ -344,6 +344,29 @@ public sealed class EntityModelsTests
         instances[1].TwoPass.ShouldBeFalse("the crate declared nothing");
     }
 
+    /// <summary>
+    /// `IsFollowingEntity` reaches the draw, which halves no model that follows another (`c_baseanimating.cpp:3232-3252`, B1206), nor what is attached to
+    /// one, drawn with its flags (`econ_entity.cpp:103-147`).
+    /// </summary>
+    [Test]
+    public void Instances_AModelMergedOntoAnother_FollowsIt()
+    {
+        EntityModelSet models = new() { Attachments = static prop => prop.EntityIndex == 2 ? ["models/props/light.mdl"] : [] };
+        List<ModelInstance> instances = [];
+
+        SceneProp[] props =
+        [
+            Prop("models/props/crate.mdl", x: 20f, entity: 1),
+            Prop("models/props/glass.mdl", entity: 2, attachedTo: 1) with { BoneMerged = true },
+            Prop("models/props/lamp.mdl", entity: 3, attachedTo: 1),
+        ];
+
+        models.Add(props, OneTriangle);
+        models.Instances(props, instances);
+
+        instances.Select(static instance => (instance.EntityIndex, instance.Follows)).ShouldBe([(1, false), (2, true), (2, true), (3, false)], ignoreOrder: true);
+    }
+
     private static PropModels.ModelFrames OneTriangle(string path) =>
         ModelFramesFixture.OneTriangle(path);
 

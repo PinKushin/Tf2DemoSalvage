@@ -77,7 +77,7 @@ public sealed class Device3DOccluderTests
     private static BspOccluder WallBefore(float y, float z) => new(
         false, 1, [new BspOccluderPolygon(new(-1f, 0f, 0f), -100f, [new(100f, y + 50f, z + 50f), new(100f, y - 50f, z + 50f), new(100f, y - 50f, z - 50f), new(100f, y + 50f, z - 50f)])]);
 
-    private static void WithDevice(Action<Device3D> with)
+    internal static void WithDevice(Action<Device3D> with)
     {
         if (!OperatingSystem.IsWindows() || !Direct3DApi.IsAvailable)
         {

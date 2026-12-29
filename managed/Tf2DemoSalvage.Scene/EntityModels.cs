@@ -270,6 +270,9 @@ public readonly record struct ModelInstance(
     /// <summary>What <c>InvulnLevel</c> and <c>ShieldFalloff</c> write for this entity (B991); null for both at 1.</summary>
     public ConditionProxies? Conditions { get; init; }
 
+    /// <summary>`IsFollowingEntity()`: merged onto another's bones, so drawn whole in every pass it is in (`c_baseanimating.cpp:3232-3252`, B1206).</summary>
+    public bool Follows { get; init; }
+
     /// <summary>`m_clrRender`'s red, green and blue, kept as sent since this struct is copied on every sort; null for none.</summary>
     public (byte Red, byte Green, byte Blue)? RenderColor { get; init; }
 

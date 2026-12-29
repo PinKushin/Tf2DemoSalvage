@@ -51,4 +51,15 @@ public sealed class TwoPassWiringTests
         // this one always. A loader that set it unconditionally fails here.
         scout.TwoPass.ShouldBeFalse("models/player/scout.mdl declares no such flag");
     }
+
+    /// <summary>The device draws a two-pass model in halves, and one merged onto another whole in each pass it is in (B1206).</summary>
+    [Test]
+    public void Classify_ATwoPassModelMergedOntoAnother_IsInBothPassesAndNotInHalves() => Device3DOccluderTests.WithDevice(static device =>
+    {
+        // Half cloaked, so translucent whatever it is made of.
+        ModelInstance own = new("models/kart.mdl", [], null, null, TwoPass: true, Cloak: new CloakBind(0f, 0.5f));
+
+        device.Classify(own).ShouldBe((true, true, true));
+        device.Classify(own with { Follows = true }).ShouldBe((true, true, false));
+    });
 }

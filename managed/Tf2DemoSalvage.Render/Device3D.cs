@@ -7774,7 +7774,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
     /// cloaked or pulsing. That is a real gap and it is named rather than assumed: a fading two-pass
     /// model should stop being split, and until the alpha arrives none can fade. See RISKS.
     /// </remarks>
-    private (bool Opaque, bool Translucent, bool TwoPass) Classify(ModelInstance instance)
+    internal (bool Opaque, bool Translucent, bool TwoPass) Classify(ModelInstance instance)
     {
         if (_world is null)
         {
@@ -7882,7 +7882,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         _classified[key] =
             (requested, opaque, blended, moved ? was.Reported + 1 : was.Reported);
 
-        return (opaque, blended, twoPass);
+        return (opaque, blended, RenderGroups.DrawnInHalves(opaque, blended, instance.Follows));
     }
 
     /// <summary>How many viewmodels the last frame drew: −1 for no pass at all.</summary>

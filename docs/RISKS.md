@@ -51967,7 +51967,12 @@ Found on B1210 and B1229, none of it traced:
 - **TF2 hides one model more** in the open on `koth_overcast_final` (71 of 168, ours 70 of 167 without what has faded) and one more in the water's reflection (23 of 115, ours 22). In the open it has no box in TF2's `r_visocclusion` picture.
 - **The air inside the wall differs.** Ours has the map's snow and a pale patch of mist, as it has in the open; TF2's picture has neither, and a faint gray arc over its black sky, which is there with `r_drawstaticprops 0` and with `r_3dsky 0`. *A guess*: TF2's had just jumped and ran at `demo_timescale 0.02`, so its snow had barely begun. Next: the same picture after some seconds at full speed.
 
-## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — OPEN
+## B1206 — a taunt kart's dust passes before its rim, TF2's behind it (2026-12-28) — FIXED (branch `fix/b1206-kart-dust`)
+
+**Fixed.** *Read*: the kart is the player's own weapon with the kart for its model (`CTFWeaponBase::GetWorldModelIndex`, `tf_weaponbase.cpp:3559-3602`), so it is merged onto him, and `C_BaseAnimating::DrawModel` hands a merged model `STUDIO_RENDER` alone (`c_baseanimating.cpp:3232-3252`). `STUDIO_TWOPASS` is lost on the way:
+a two-pass model that follows another is in both passes, as ours was, but draws whole in each. In the translucent pass its solid body comes again after the dust behind it in the order, and covers it. Ours drew its headlights alone there. Its additive parts are drawn twice too.
+It holds for whatever is two-pass and merged: hats, weapons and their attached models. 88 of TF2's 14,109 models are two-pass (`StudioModelFlagCensus`). Tests: `Classify_ATwoPassModelMergedOntoAnother_IsInBothPassesAndNotInHalves`, `Instances_AModelMergedOntoAnother_FollowsIt`, `Sdk_AFollowingModel_LosesTheTwoPassFlag`.
+*Seen* beside TF2's film (`b899spec`, ticks 1040 and 1048): the rim is clean in both and the dust stands round it. *Not looked at*: any other two-pass model. As it was filed:
 
 *Seen* beside TF2's film of `b899spec`, ticks 1036 to 1060, once B1205 had put the dust there: the puffs lie over the kart's lower rim, where in TF2 the rim stays clean. *Not known* why. *Ruled out*: the fading of a card before what is behind it (B1081), which by the kart's width in the picture ends short of its 217 units. *Read*: the model is flagged two-pass (`bumpercar.mdl`, flags 0x9), so its opaque part should come before every effect in TF2 too (`clientleafsystem.cpp:651-660`). *Next*: which
 entity the taunt's kart is in TF2 and whether it overrides `GetRenderGroup`, and where TF2's nearest puffs stand.

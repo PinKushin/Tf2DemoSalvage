@@ -218,6 +218,27 @@ public sealed class TwoPassConformanceTests
             .ShouldContain("STUDIORENDER_DRAW_ENTIRE_MODEL = 0,");
     }
 
+    /// <summary>
+    /// A model merged onto another is handed `STUDIO_RENDER` alone, whichever pass draws it (`c_baseanimating.cpp:3232-3252`), so a two-pass one
+    /// draws whole in both (B1206): its solid parts come again after what lies behind them.
+    /// </summary>
+    [Test]
+    public void Sdk_AFollowingModel_LosesTheTwoPassFlag()
+    {
+        string animating = Flat(Sdk("src/game/client/c_baseanimating.cpp"));
+
+        animating.ShouldContain("if ( !IsFollowingEntity() )");
+        animating.ShouldContain("drawn = InternalDrawModel( flags|extraFlags );");
+        animating.ShouldContain("drawn = InternalDrawModel( STUDIO_RENDER|extraFlags );");
+    }
+
+    [TestCase(true, true, false, true)]
+    [TestCase(true, true, true, false, Description = "a taunt's kart, a hat, a weapon in the hands")]
+    [TestCase(true, false, false, false)]
+    [TestCase(false, true, false, false)]
+    public void DrawnInHalves_ByItsListsAndWhetherItFollows_IsATwoPassModelsOwn(bool opaque, bool translucent, bool follows, bool halves) =>
+        RenderGroups.DrawnInHalves(opaque, translucent, follows).ShouldBe(halves);
+
     /// <summary>That TF2's own tooling treats the flag as required for a translucent model.</summary>
     /// <remarks>
     /// Not engine behaviour, and marked as such: it is TF2 content policy, and it is the reason a

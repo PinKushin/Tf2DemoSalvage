@@ -1005,6 +1005,7 @@ public sealed partial class EntityModelSet
             {
                 RenderColor = prop.Pose.RenderColor,
                 Conditions = conditions,
+                Follows = prop is { BoneMerged: true, AttachedTo: not null },
             });
 
             long instancedAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1120,6 +1121,9 @@ public sealed partial class EntityModelSet
                 {
                     Conditions = conditions,
                     RenderColor = prop.Pose.RenderColor,
+
+                    // `infoAttached = *pInfo`, its flags too.
+                    Follows = prop is { BoneMerged: true, AttachedTo: not null },
                 });
             }
         }
