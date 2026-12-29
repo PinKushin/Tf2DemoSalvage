@@ -154,9 +154,9 @@ public sealed class EntityTrails
         Vector3 camera,
         IReadOnlyDictionary<string, EngineSprite> sprites,
         float currentTime,
-        Func<(Vector3 Min, Vector3 Max), bool>? sees = null,
+        Func<CollatedBox, bool>? sees = null,
         int slot = 0,
-        Func<(Vector3 Min, Vector3 Max), int>? placeOf = null)
+        Func<CollatedBox, int>? placeOf = null)
     {
         ArgumentNullException.ThrowIfNull(sprites);
         ArgumentOutOfRangeException.ThrowIfNegative(slot);
@@ -348,7 +348,7 @@ public sealed class EntityTrails
         Vector3 camera,
         IReadOnlyDictionary<string, EngineSprite> sprites,
         float currentTime,
-        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+        Func<CollatedBox, int>? placeOf)
     {
         // "Must have at least one point".
         if (trail.StepCount < 1)

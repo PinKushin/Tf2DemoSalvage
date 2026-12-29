@@ -110,8 +110,8 @@ public sealed class SniperDots
     /// <returns>The batches.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="sprites"/> is null.</exception>
     public IReadOnlyList<ParticleBatch> Draw(
-        BeamView view, IReadOnlyDictionary<string, EngineSprite> sprites, Func<(Vector3 Min, Vector3 Max), bool>? sees = null, int slot = 0,
-        Func<(Vector3 Min, Vector3 Max), int>? placeOf = null)
+        BeamView view, IReadOnlyDictionary<string, EngineSprite> sprites, Func<CollatedBox, bool>? sees = null, int slot = 0,
+        Func<CollatedBox, int>? placeOf = null)
     {
         ArgumentNullException.ThrowIfNull(sprites);
 

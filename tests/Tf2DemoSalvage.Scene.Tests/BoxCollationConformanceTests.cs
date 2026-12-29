@@ -1,5 +1,7 @@
 using System.Numerics;
 
+using Tf2DemoSalvage.Content.Bsp;
+
 namespace Tf2DemoSalvage.Scene.Tests;
 
 /// <summary>
@@ -168,5 +170,39 @@ public sealed class BoxCollationConformanceTests
 
         collation.Sees(View([0], default), Low, High).ShouldBeTrue();
         collation.Sees(View([], default), Low, High).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// A renderable is put through the tree when its box changed, not for each view and frame that asks (`RenderableChanged`, `PreRender`,
+    /// `clientleafsystem.cpp:1274`, `:528`; B1217). Its answer is its own leaf's all the same: when it moves, when the index is another entity's after a
+    /// frame without it, and on another map.
+    /// </summary>
+    [Test]
+    public void Sees_ARenderable_IsLinkedAnewOnlyWhenItsBoxChanges()
+    {
+        BoxCollation collation = new();
+        BspLeafTree tree = OneWayLeaves.Tree();
+        CollatedBox up = new(new(-1f, -1f, 0f), new(1f, 1f, 1f), Renderable: 5);
+        CollatedBox down = new(new(-1f, -1f, -1f), new(1f, 1f, 0f), Renderable: 6);
+
+        Frame(tree, up, down).ShouldBe((true, false, 2));
+        Frame(tree, up, down).ShouldBe((true, false, 2), "the same boxes, another frame");
+        Frame(tree, down with { Renderable = 5 }, down).ShouldBe((false, false, 3), "one moved below");
+        Frame(tree, up, down).ShouldBe((true, false, 4), "and back");
+        Frame(tree, down, down).ShouldBe((false, false, 4), "a frame without it");
+        Frame(tree, up, down).ShouldBe((true, false, 5), "its handle went with it");
+        Frame(OneWayLeaves.Tree(), up, down).ShouldBe((true, false, 7), "another map");
+        Frame(tree, up with { Renderable = -1 }, down with { Renderable = -1 }).ShouldBe((true, false, 10), "a box of nobody's at each of three asks");
+
+        (bool First, bool Second, long Walked) Frame(BspLeafTree on, CollatedBox first, CollatedBox second)
+        {
+            CollationView view = new(default, new RenderableViews([OneWayLeaves.Above], [OneWayLeaves.Above], default), on);
+            bool seen = collation.Sees(view, first.Min, first.Max, first.Renderable);
+            bool other = collation.Sees(view, second.Min, second.Max, second.Renderable);
+
+            collation.SeesInSky(view, first.Min, first.Max, first.Renderable).ShouldBe(seen, "the sky view lists the same leaf");
+
+            return (seen, other, collation.Walked);
+        }
     }
 }
