@@ -860,6 +860,9 @@ public sealed class ClientEntity
     /// <summary>`m_Shared.m_flStunMid`: when the part of the stun animation playing now is over.</summary>
     internal float StunMid { get; set; }
 
+    /// <summary>`m_Shared.m_iPasstimeThrowAnimState` and `m_flPasstimeThrowAnimStateTime`, when the part playing now is over; the client's own.</summary>
+    internal (ThrowAnimState State, float Until) ThrowAnim { get; set; }
+
     /// <summary>`m_flStunLerpTarget`: client state `StunMove` keeps across predictions (`tf_gamemovement.cpp:569-607`).</summary>
     public float StunLerpTarget { get; set; }
 

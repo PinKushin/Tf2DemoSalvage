@@ -320,8 +320,9 @@ public sealed class PlayerAnimState
     /// `CalcMainActivity` is `PlayerActivityState.For` with the feed's `HandleJumping`, `HandleSwimming` and
     /// `HandleMoving`'s cancel, stepped here once a frame as the engine steps it. Its `RestartMainSequence` calls
     /// (`:787-795`) set the cycle at once (<see cref="ClientEntityList.ApplyMainRestarts"/>).
-    /// **Not ported:** the passtime and CYOA checks before the base (`tf_playeranimstate.cpp:725-726`, B1079),
-    /// `m_nSpecificMainSequence`, and `ResetGroundSpeed` (`:1206`), whose interpolators are not ported.
+    /// **`CheckCYOAPDAAnimtion` before the base (`tf_playeranimstate.cpp:726`) plays for nobody in a demo** (B1079): it asks the player's
+    /// Steam inventory for the ConTracker (`:600-622`), a client has its own user's alone, and anybody else's answers an item that is not it
+    /// (`tf_item_inventory.cpp:355-357`, `:705-706`). **Not ported:** `m_nSpecificMainSequence`, and `ResetGroundSpeed` (`:1206`), whose interpolators are not ported.
     /// **Above Valve (D233):** the engine's `RandomInt` is keyed on (entity, activity, tick) so a seek shows what playing
     /// through showed; it decides which variant comes up, never how often.
     /// </remarks>
@@ -333,6 +334,7 @@ public sealed class PlayerAnimState
         int restarts = gestures.MainRestarts(index);
 
         CheckStunAnimation(player, model, frame);
+        CheckPasstimeThrowAnimation(player, model, frame);
 
         // `GetOuterXYSpeed()` and `GetOuterAbsVelocity().z`, both `EstimateAbsVelocity` on the client.
         float speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y));
@@ -459,6 +461,45 @@ public sealed class PlayerAnimState
 
     private void PlayStun(ClientEntity player, ModelFacts model, AnimStateFrame frame, PlayerAnimEvent stun) =>
         DoAnimationEvent(player, stun, frame.Body.Context, Translator(model, frame), frame.Tick);
+
+    /// <summary>
+    /// `CTFPlayerAnimState::CheckPasstimeThrowAnimation` (`tf_playeranimstate.cpp:521-571`): begin and loop while he winds up to throw the ball, and an
+    /// end. Its server's events are dropped as the stun's are (B1079).
+    /// </summary>
+    private void CheckPasstimeThrowAnimation(ClientEntity player, ModelFacts model, AnimStateFrame frame)
+    {
+        float now = frame.CurTime;
+        (ThrowAnimState state, float until) = player.ThrowAnim;
+
+        switch (state)
+        {
+            case ThrowAnimState.None when frame.ChargesThrow:
+                Play(PlayerAnimEvent.PasstimeThrowBegin, "ACT_MP_PASSTIME_THROW_BEGIN", ThrowAnimState.Loop);
+                break;
+
+            case ThrowAnimState.Loop when !frame.ChargesThrow:
+                Play(PlayerAnimEvent.PasstimeThrowEnd, "ACT_MP_PASSTIME_THROW_END", ThrowAnimState.End);
+                break;
+
+            case ThrowAnimState.Loop when now > until:
+                Play(PlayerAnimEvent.PasstimeThrowMiddle, "ACT_MP_PASSTIME_THROW_MIDDLE", ThrowAnimState.Loop);
+                break;
+
+            // One who winds up again in the end waits: `PASSTIME_THROW_ANIM_END` is left only by one who does not.
+            case ThrowAnimState.End when !frame.ChargesThrow && now > until:
+                player.ThrowAnim = default;
+                break;
+
+            default:
+                break;
+        }
+
+        void Play(PlayerAnimEvent part, string activity, ThrowAnimState next)
+        {
+            player.ThrowAnim = (next, now + DurationOf(player, model, activity, frame.Tick));
+            DoAnimationEvent(player, part, frame.Body.Context, Translator(model, frame), frame.Tick);
+        }
+    }
 
     /// <summary>`SequenceDuration( SelectWeightedSequence( activity ) )`, untranslated as the stun asks it; 0.1 for none (`c_baseanimating.cpp:5588-5610`).</summary>
     private static float DurationOf(ClientEntity player, ModelFacts model, string activity, long tick) =>
@@ -757,6 +798,7 @@ public sealed class PlayerAnimState
 /// </param>
 /// <param name="WeaponPoseParameters">The active weapon's `GetPlayerPoseParamList`, answered by the install; null for none.</param>
 /// <param name="KartGround">The ground's normal under a player in a kart (<see cref="ClientEntityList.KartGround"/>); null for none met, or no kart.</param>
+/// <param name="ChargesThrow">Whether his Pass Time gun's `GetCurrentCharge()` is above 0 (<see cref="ClientReads.ChargesPasstimeThrow"/>).</param>
 public readonly record struct AnimStateFrame(
     PlayerBody Body,
     PlayerGestureFeed Gestures,
@@ -764,7 +806,21 @@ public readonly record struct AnimStateFrame(
     long Tick,
     Func<GestureHolder, string, Func<string, bool>?, string>? Translate,
     Func<GestureHolder, IReadOnlyList<(string Name, float Value)>>? WeaponPoseParameters = null,
-    Vector3? KartGround = null);
+    Vector3? KartGround = null,
+    bool ChargesThrow = false);
+
+/// <summary>`TFPassTimeThrowAnimState_t` (`tf_player_shared.h:212-217`).</summary>
+internal enum ThrowAnimState
+{
+    /// <summary>`PASSTIME_THROW_ANIM_NONE`.</summary>
+    None,
+
+    /// <summary>`PASSTIME_THROW_ANIM_LOOP`.</summary>
+    Loop,
+
+    /// <summary>`PASSTIME_THROW_ANIM_END`.</summary>
+    End,
+}
 
 /// <summary>`TFStunAnimState_t` (`tf_player_shared.h:205-210`).</summary>
 internal enum StunAnimState

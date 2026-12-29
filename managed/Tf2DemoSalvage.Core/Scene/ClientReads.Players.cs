@@ -38,6 +38,27 @@ internal static partial class ClientReads
         return null;
     }
 
+    /// <summary>Whether a player winds up to throw Pass Time's ball: `CPasstimeGun::GetCurrentCharge() > 0` (`tf_weapon_passtime_gun.cpp:226-231`; B1079).</summary>
+    /// <remarks>
+    /// Above 0 as soon as the clock is past `m_fChargeBeginTime`, whatever `GetChargeMaxTime` divides by, which is 0 in TF2 as shipped (`:218-223`).
+    /// Of the weapon in his hands, where the engine asks his utility slot: the gun leaves the two states as it is holstered (`:149-151`).
+    /// </remarks>
+    /// <param name="index">His entity.</param>
+    /// <param name="entities">The entities.</param>
+    /// <param name="curTime">`gpGlobals->curtime`.</param>
+    /// <returns>Whether he does.</returns>
+    internal static bool ChargesPasstimeThrow(int index, EntityStateTable entities, float curTime)
+    {
+        // `THROWSTATE_CHARGING` and `THROWSTATE_CHARGED` (`tf_weapon_passtime_gun.h:94-102`).
+        const int Charging = 1, Charged = 2;
+
+        return entities.TryGet(index, out EntityState? player) &&
+            entities.Resolve(player.ActiveWeaponHandle()) is { } slot &&
+            entities.TryGet(slot, out EntityState? gun) &&
+            gun.Integer("DT_PasstimeGun.m_eThrowState") is Charging or Charged &&
+            curTime > (gun.Number("DT_PasstimeGun.m_fChargeBeginTime") ?? 0f);
+    }
+
     /// <summary>The items a player carries and wears — the attribute providers `ProvideTo` registers — or null for none.</summary>
     /// <remarks>Weapons first, then wearables; `m_hMyWeapons` is sent to every player (`basecombatcharacter.cpp:204`).</remarks>
     private static List<SceneItem>? CarriedItems(EntityState player, EntityStateTable entities, Dictionary<int, RememberedItem> remembered)
