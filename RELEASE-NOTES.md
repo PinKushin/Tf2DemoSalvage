@@ -1322,6 +1322,8 @@ writes no log file; send its console output.
 
 Each claim below is a measurement, not an expectation.
 
+- **Merge gate (beta.76):** the release's own code (`4fc4ae326`) read 27,805 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 107 passed, 0 failed, 3 checks against TF2's pictures not run. What was set beside TF2, and what follows its source alone, is said at each change above.
+
 - **Merge gate (beta.75):** the release's own code (`eb5b5ae64`) read 26,777 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 103 passed, 2 failed. One of the two held that the picture with HDR off is darker everywhere than TF2's with HDR on, which B514's fix made untrue; TF2's own picture with HDR off is what the viewer is now held to there, within 1 step of 255 in twelve parts of the frame, a check that had been switched off as failing since October. The other lost one press of the space key just after full screen was left; it passed three times when run again in the same company, and why it was lost is not known (B1082). A medigun's beam was not compared with TF2 after B1072 changed the order in which effects are set up; a flame, a rocket, an explosion and a damaged sentry's smoke were.
 
 - **Merge gate (beta.74):** the release's own code (`d772e9147`) read 25,884 tests executed and 0 failed, all twelve assemblies above their floors, and the UI suite 99 passed, 0 failed. Its first run found that a document named a test by a name it no longer had, which was fixed, and lost three UI tests to somebody using the desktop before it was stopped; the whole of both was run again. The movie file was read back with `ffmpeg` and Windows' own readers, picture for picture and sample for sample.
