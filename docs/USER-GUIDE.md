@@ -449,8 +449,9 @@ Other people have put old copies of TF2 on archive.org, and these have the folde
 They are not ours and not Valve's own downloads. Unpack one into a folder of its own, outside your TF2 install, and do not start any program in
 it: the viewer only reads its models, and some of these copies come with a changed Steam program.
 
-**The status bar says *this file is damaged*.** Something in the middle of the file is no part of a demo. The viewer plays up to that place and ends
-there, as TF2 does. When nothing of it can be played, look for another copy of the file.
+**The status bar says *this file is damaged*.** The file breaks off, or holds something that is no part of a demo, well before the end it states. The
+viewer plays up to that place and ends there, as TF2 does. Another copy of the file may be whole. If it says *this file could not be read*, nothing plays,
+and the log says why.
 
 **The map is missing.** If your install lacks the map, the viewer downloads it to
 `%LOCALAPPDATA%\Tf2DemoSalvage\maps`. It also downloads the older version of a map when your demo was recorded on

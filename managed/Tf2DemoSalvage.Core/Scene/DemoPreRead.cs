@@ -77,6 +77,9 @@ public sealed class DemoPreRead
     /// </summary>
     public int StopTick { get; private init; }
 
+    /// <summary>Where and why the file is cut or damaged; null for one that ends on a whole command (B1293).</summary>
+    public string? Broken { get; private set; }
+
     /// <summary>
     /// Whether the recording carries a camera of its own: a packet's `democmdinfo_t` with an origin, in a demo SourceTV did not
     /// record. SourceTV leaves every one blank.
@@ -102,8 +105,14 @@ public sealed class DemoPreRead
     /// <summary>Reads a whole demo file.</summary>
     /// <param name="file">The file, header included.</param>
     /// <returns>The lists.</returns>
-    public static DemoPreRead Read(ReadOnlyMemory<byte> file) =>
-        Read(DemoHeader.Parse(file.Span).NetworkProtocol, DemoCommandReader.Read(file[DemoHeader.SizeBytes..]));
+    public static DemoPreRead Read(ReadOnlyMemory<byte> file)
+    {
+        string? broken = null;
+        DemoPreRead read = Read(
+            DemoHeader.Parse(file.Span).NetworkProtocol, DemoCommandReader.Read(file[DemoHeader.SizeBytes..], reason => broken = reason));
+        read.Broken = broken;
+        return read;
+    }
 
     /// <summary>Reads a demo's commands, in file order.</summary>
     /// <param name="networkProtocol">The header's network protocol, which the message reader needs.</param>

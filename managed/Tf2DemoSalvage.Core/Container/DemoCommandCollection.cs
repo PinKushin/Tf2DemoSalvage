@@ -11,7 +11,7 @@ namespace Tf2DemoSalvage.Core.Container;
 /// <remarks>
 /// **Memory is one command, not the file.** Opening walks the file once for the count and the tail —
 /// the two things a writer needs before it starts — and every enumeration opens the file again and
-/// streams it through <see cref="DemoCommandReader.Read(Stream, Action{ReadOnlyMemory{byte}, string})"/>.
+/// streams it through <see cref="DemoCommandReader.Read(Stream, Action{long, string})"/>.
 /// A writer that makes a second pass (the trace's schema scan, the assembly's type width) reads the
 /// file twice instead of holding it once: a 2 GB idle-server recording is the case this exists for.
 /// </remarks>
@@ -34,8 +34,27 @@ public sealed class DemoCommandCollection : IReadOnlyCollection<DemoCommand>
     /// <summary>How many whole commands the file holds.</summary>
     public int Count { get; private set; }
 
-    /// <summary>The bytes after the last whole command — empty unless the file was cut (B448).</summary>
-    public ReadOnlyMemory<byte> Tail { get; private set; } = ReadOnlyMemory<byte>.Empty;
+    /// <summary>The bytes after the last whole command — empty unless the file was cut (B448) or is damaged (B1293).</summary>
+    /// <remarks>Read off the file when asked: a file damaged early is nearly all tail, and few ask.</remarks>
+    public ReadOnlyMemory<byte> Tail
+    {
+        get
+        {
+            if (_tailStart is not { } start)
+            {
+                return ReadOnlyMemory<byte>.Empty;
+            }
+
+            using FileStream stream = OpenRead(_path);
+            stream.Seek(start, SeekOrigin.Begin);
+            byte[] tail = new byte[checked((int)(stream.Length - start))];
+            stream.ReadExactly(tail);
+            return tail;
+        }
+    }
+
+    /// <summary>Where the tail starts in the file; null for none.</summary>
+    private long? _tailStart;
 
     /// <summary>Why the walk stopped short, or <c>null</c> for a file that ends on a whole command.</summary>
     public string? Truncated { get; private set; }
@@ -53,7 +72,8 @@ public sealed class DemoCommandCollection : IReadOnlyCollection<DemoCommand>
 
         DemoCommandCollection file = new(path, DemoHeader.Parse(header.AsSpan(0, read)));
 
-        foreach (DemoCommand _ in DemoCommandReader.Read(stream, (tail, reason) => (file.Tail, file.Truncated) = (tail, reason)))
+        foreach (DemoCommand _ in DemoCommandReader.Read(
+            stream, (start, reason) => (file._tailStart, file.Truncated) = (DemoHeader.SizeBytes + start, reason)))
         {
             file.Count++;
         }

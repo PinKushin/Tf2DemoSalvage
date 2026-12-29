@@ -77,16 +77,17 @@ public sealed class DemoCommandStreamTests
             DemoCommandReader.ReadWhole(body, reason => memoryReason = reason);
 
         string? streamReason = null;
-        ReadOnlyMemory<byte> tail = ReadOnlyMemory<byte>.Empty;
+        ReadOnlyMemory<byte> whole = body;
+        long tail = whole.Length;
         using MemoryStream stream = new(body, writable: false);
-        List<DemoCommand> actual = [.. DemoCommandReader.Read(stream, (bytes, reason) =>
+        List<DemoCommand> actual = [.. DemoCommandReader.Read(stream, (start, reason) =>
         {
-            tail = bytes;
+            tail = start;
             streamReason = reason;
         })];
 
         ShouldMatch(actual, expected);
-        tail.ToArray().ShouldBe(expectedTail.ToArray());
+        whole[(int)tail..].ToArray().ShouldBe(expectedTail.ToArray());
         streamReason.ShouldBe(memoryReason);
     }
 
@@ -101,15 +102,15 @@ public sealed class DemoCommandStreamTests
             : [0x63, 5, 6, 7, 8, 9];
         using MemoryStream stream = new([.. good, .. bad]);
         string? fromStream = null, fromArray = null;
-        byte[] tail = [];
+        long tail = 0;
 
-        DemoCommandReader.Read(stream, (kept, reason) => (tail, fromStream) = (kept.ToArray(), reason)).Count().ShouldBe(1);
+        DemoCommandReader.Read(stream, (start, reason) => (tail, fromStream) = (start, reason)).Count().ShouldBe(1);
         (IReadOnlyList<DemoCommand> commands, ReadOnlyMemory<byte> arrayTail) =
             DemoCommandReader.ReadWhole(new byte[][] { good, bad }.SelectMany(static part => part).ToArray(), reason => fromArray = reason);
 
         commands.Count.ShouldBe(1);
         fromStream.ShouldNotBeNull().ShouldBe(fromArray);
-        tail.ShouldBe(bad);
+        tail.ShouldBe(good.Length);
         arrayTail.ToArray().ShouldBe(bad);
     }
 
@@ -122,10 +123,10 @@ public sealed class DemoCommandStreamTests
         using CountingStream stream = new(body, seekable: false);
 
         string? reason = null;
-        ReadOnlyMemory<byte> tail = default;
-        DemoCommandReader.Read(stream, (bytes, why) => (tail, reason) = (bytes, why)).ShouldBeEmpty();
+        long tail = -1;
+        DemoCommandReader.Read(stream, (start, why) => (tail, reason) = (start, why)).ShouldBeEmpty();
 
-        tail.ToArray().ShouldBe(body);
+        tail.ShouldBe(0);
         reason.ShouldNotBeNull().ShouldContain(int.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
@@ -164,11 +165,19 @@ public sealed class DemoCommandStreamTests
         stream.LargestRead.ShouldBeLessThanOrEqualTo(LargestCommand(body));
     }
 
-    [Test]
-    public void File_CutDemo_CountsAndCarriesTheTailLikeReadWhole()
+    /// <summary>A cut file, or one damaged at its second packet (B1293).</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void File_CutOrDamagedDemo_CountsAndCarriesTheTailLikeReadWhole(bool damaged)
     {
         byte[] two = TwoPackets();
-        byte[] cut = two[..(two.Length - 7)];
+        byte[] cut = damaged ? two : two[..(two.Length - 7)];
+
+        if (damaged)
+        {
+            two[two.Length - LastPacketBytes(two)] = 0x63;
+        }
+
         string path = Path.GetTempFileName();
 
         try

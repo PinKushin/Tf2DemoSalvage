@@ -62,8 +62,9 @@ public static class DemoCommandReader
     /// this project, and a file the game wrote badly is the easiest case of it.
     ///
     /// **So does damage** (B1293): a byte that is no command, or a length below zero, ends the walk there and is reported the
-    /// same way. The engine says "unknown command" and takes it for <c>dem_stop</c> (<c>CDemoFile::ReadCmdHeader</c>,
-    /// engine.dll <c>0x1800bf520</c>), so the demo plays up to it and ends.
+    /// same way. The engine says "unknown command" of the first and takes it for <c>dem_stop</c>
+    /// (<c>CDemoFile::ReadCmdHeader</c>, engine.dll <c>0x1800bf520</c>), so the demo plays up to it and ends. Of the second it
+    /// reads nothing and goes on at the next byte (<c>0x1800bf8a0</c>); ours ends there (B1294).
     /// </remarks>
     public static IEnumerable<DemoCommand> Read(
         ReadOnlyMemory<byte> data, Action<string>? onTruncated) =>
@@ -72,8 +73,9 @@ public static class DemoCommandReader
     /// <summary>Reads the command stream off a stream, one command at a time (B449).</summary>
     /// <param name="stream">Positioned at the end of the demo's header.</param>
     /// <param name="onTruncated">
-    /// Called if the file stops inside a command or is damaged at one, with the bytes from that command's start to the
-    /// end of the stream — the same tail <see cref="ReadWhole"/> returns — and the same explanation.
+    /// Called if the file stops inside a command or is damaged at one, with where that command starts, counted from where the
+    /// stream stood, and why. From there to the end is the tail <see cref="ReadWhole"/> returns; it is not read here, since a
+    /// file damaged early is nearly all tail.
     /// </param>
     /// <returns>A lazy sequence of commands, each in arrays of its own.</returns>
     /// <remarks>
@@ -84,7 +86,7 @@ public static class DemoCommandReader
     /// earlier command is kept. Same commands, tail, reports and exceptions as the array walk.
     /// </remarks>
     public static IEnumerable<DemoCommand> Read(
-        Stream stream, Action<ReadOnlyMemory<byte>, string>? onTruncated = null)
+        Stream stream, Action<long, string>? onTruncated = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         return ReadStream(stream, onTruncated);
@@ -96,7 +98,7 @@ public static class DemoCommandReader
     /// <remarks>
     /// For a reader that is reopened rather than held: a demo player's snapshot resumes by enumerating again (D283 step 4),
     /// and holding the bytes instead is the whole file for the demo's life. A tail cut off mid-command ends it, as
-    /// <see cref="Read(Stream, Action{ReadOnlyMemory{byte}, string})"/> does.
+    /// <see cref="Read(Stream, Action{long, string})"/> does.
     /// </remarks>
     public static IEnumerable<DemoCommand> ReadFile(string path)
     {
@@ -141,7 +143,7 @@ public static class DemoCommandReader
     }
 
     private static IEnumerable<DemoCommand> ReadStream(
-        Stream stream, Action<ReadOnlyMemory<byte>, string>? onTruncated)
+        Stream stream, Action<long, string>? onTruncated)
     {
         // The command header, the largest prologue and the length: everything before a payload.
         byte[] head = new byte[CommandHeaderBytes + CommandInfoBytes + SequenceNumberBytes + Int32Bytes];
@@ -155,14 +157,15 @@ public static class DemoCommandReader
                 yield break;
             }
 
+            long start = position;
             DemoCommandType type = (DemoCommandType)first;
-            head[0] = (byte)first;
             if (!Enum.IsDefined(type))
             {
-                Report(1, Unrecognised(first, position));
+                onTruncated?.Invoke(start, Unrecognised(first, position));
                 yield break;
             }
 
+            head[0] = (byte)first;
             int tickBytes = stream.ReadAtLeast(head.AsSpan(1, Int32Bytes), Int32Bytes, throwOnEndOfStream: false);
 
             if (type == DemoCommandType.Stop)
@@ -176,7 +179,7 @@ public static class DemoCommandReader
             int held = 1 + tickBytes;
             if (tickBytes < Int32Bytes)
             {
-                onTruncated?.Invoke(head.AsSpan(0, held).ToArray(), HeaderShort(type, position, held));
+                onTruncated?.Invoke(start, HeaderShort(type, position, held));
                 yield break;
             }
 
@@ -195,22 +198,21 @@ public static class DemoCommandReader
 
             if (shortBy is not null)
             {
-                onTruncated?.Invoke(head.AsSpan(0, held).ToArray(), shortBy);
+                onTruncated?.Invoke(start, shortBy);
                 yield break;
             }
 
             int length = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(held - Int32Bytes));
             if (length < 0)
             {
-                Report(held, NegativeLength(type, position - Int32Bytes, length));
+                onTruncated?.Invoke(start, NegativeLength(type, position - Int32Bytes, length));
                 yield break;
             }
 
             byte[] payload = ReadUpTo(stream, length);
             if (payload.Length < length)
             {
-                byte[] tail = [.. head.AsSpan(0, held), .. payload];
-                onTruncated?.Invoke(tail, PayloadShort(type, length, position, payload.Length));
+                onTruncated?.Invoke(start, PayloadShort(type, length, position, payload.Length));
                 yield break;
             }
 
@@ -219,18 +221,6 @@ public static class DemoCommandReader
             ViewInfo? view = type is DemoCommandType.Signon or DemoCommandType.Packet ? ViewInfo.Read(prologue) : null;
 
             yield return new DemoCommand(type, tick, payload, prologue, view);
-        }
-
-        // The tail is all that is left, which is read only for a caller that keeps it.
-        void Report(int heldBytes, string reason)
-        {
-            if (onTruncated is not null)
-            {
-                using MemoryStream rest = new();
-                rest.Write(head, 0, heldBytes);
-                stream.CopyTo(rest);
-                onTruncated(rest.ToArray(), reason);
-            }
         }
     }
 

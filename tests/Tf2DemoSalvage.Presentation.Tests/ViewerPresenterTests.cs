@@ -356,9 +356,7 @@ public sealed class ViewerPresenterTests
 
             // The last status keeps both reasons the read gave, rather than a bare "(map not found)" over them (B556).
             // The map's own reason first, so a clipped status bar still shows it, then the install.
-            // Before both, what is wrong with the demo itself (B1293): this one says three minutes and holds nothing.
-            result.Message.ShouldContain(
-                "(this file is damaged: nothing of it can be played; Map " + Map + " is not installed; " + ViewerPresenter.NoGameInstalled + ")");
+            result.Message.ShouldContain("(Map " + Map + " is not installed; " + ViewerPresenter.NoGameInstalled + ")");
             result.Message.ShouldNotContain(ViewerPresenter.MapNotFound);
             loader.Demo.ShouldNotBeNull();
             loader.Map.ShouldBeNull();

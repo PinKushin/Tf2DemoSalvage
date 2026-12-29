@@ -48388,6 +48388,8 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 Five are damaged only in the load data at the start, some 11 KB from within `dem_stringtables` to the signon's end, and the packets after it run on; in `163984_auto-20120825-1303-cp_badlands` they are all 56,661 the header states, ticks 1 to 226,663. In the other seven the packets break off and go on at another tick, forwards or back.
 Most breaks lie within a few hundred bytes of a multiple of 65,536, and so does what two servers writing into one file would leave (*interpolated*).
 
+The engine itself goes on after one kind of damage: of a payload whose length is below zero it reads nothing and takes the next byte for a command (`0x1800bf8a0`, `0x1800741e0`), and ours ends there. *Not seen* to matter: in the one file here that has one, `163984_auto-20120825-1536-cp_granary`, what follows is no command.
+
 *To find out*: whether the string tables and baselines of the damaged start can be read up to the damage and the rest taken from what follows, or from another demo of the same server and map (then said so on screen); and whether a packet after a break is of the same server, since entity deltas mean nothing without the snapshot they count from.
 The file is never written to: this is the viewer reading past damage, not demo repair (D1).
 
@@ -48398,7 +48400,8 @@ The file is never written to: this is the viewer reading past damage, not demo r
 
 *Read* (engine.dll `0x1800bf520`, `CDemoFile::ReadCmdHeader`): a byte that is no command is reported, "unknown command", and taken for `dem_stop`, so the demo ends there; so does a file with no end (`dem_stop` missing). Ours threw, the pre-read failed on it, and no demo player was made.
 
-**Fixed:** `DemoCommandReader` ends at such a byte, as it did at a cut tail, and reports it to whoever asks; the text dump writes what comes before it. A length below zero ends it too: that the engine does the same is *not read*. `DecodedDemo.Damage` tells the status bar how long the file plays.
+**Fixed:** `DemoCommandReader` ends at such a byte, as it did at a cut tail, and reports it to whoever asks; the text dump writes what comes before it. A length below zero ends it too, where the engine reads nothing and goes on at the next byte (`0x1800bf8a0`, B1294). `DecodedDemo.Damage` tells the status bar how long the file plays: of 224 demos here whose header states a length, the 221 with a `dem_stop` are whole
+and the three without are damaged. How far the last packet lies before the header's tick says nothing alone: up to 20,749 ticks in a whole demo (Sonnet's count over up to 700 files). A demo damaged in its load data, as the first one here, now says that nothing of it plays, and plays nothing still. The tail of such a file is nearly all of it, so it is read off the file only for the assembly text that writes it back (`DemoCommandCollection.Tail`).
 Tests: `Read_UnknownCommandByte_EndsThereAndSaysSo`, `Read_ADamagedCommand_EndsLikeTheArrayReader`, `Damage_OfAFileDamagedHalfway_SaysHowLongItPlays`.
 
 ## B1292 — in a demo older than `m_hGlowEnt` the payload cart has no outline (2026-12-29) — OPEN, above Valve
