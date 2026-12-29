@@ -48280,9 +48280,22 @@ and the cloak's refraction smears them; until he is wholly visible again, 68 fra
 Not read: which box and which point TF2 sorts the effect by (`CClientLeafSystem::SortEntities`, `CNewParticleEffect`'s render bounds) and how ours differs. A real Spy's glow is stopped as he cloaks and fades within a second, so little of it is
 seen in play; any other effect on a cloaking player may show it longer.
 
-## B1102 — the robots' eyes in Mann vs. Machine do not glow (2026-12-28) — OPEN
+## B1228 — nothing shows through a wall: TF2 outlines players, the payload cart, the flag and more, and names every player in a SourceTV demo (2026-12-29) — OPEN
 
-*Read* while B1056 was built: `C_TFPlayer::UpdateMVMEyeGlowEffect` (`c_tf_player.cpp:10612-10660`) puts `bot_eye_glow` at a robot's eyes in a color by his skill, apart from a kill streak's glow. Nothing here does.
+Two parts of the engine, neither built nor filed until now (finding 38 named the first and left it):
+- **Names and health bars**: `CTFHudSpectatorExtras` (`tf_hud_spectator_extras.cpp`). In a SourceTV demo it writes a name and a health bar over every living player and every building a player made, walls or no walls, but not over the one watched. A dead or spectating recorder has it by the server's `tf_spec_xray`: at 1 a dead one sees his own team alone, at 2 everybody (`:137-166`).
+  `tf_spec_xray_disable` turns it off and is saved by TF2. *Seen* in TF2 on two SourceTV demos, `b1102robots` and `serveme-627619-stv-2026-08-07`.
+- **The outline**: `CGlowObjectManager` (`glow_outline_effect.cpp`), drawn after the scene (`clientmode_tf.cpp:1628`), `glow_outline_effect_enable` 1. Who makes one: a player or building with the networked `m_bGlowEnabled` or the switch the first part sets (`c_basecombatcharacter.cpp:150`); the train a team's watcher points at (`c_team_train_watcher.cpp:90`);
+  the flag, gray or its team's (`entity_capture_flag.cpp:514`); a map's `tf_glow` (`c_tf_glow.cpp:78`); Mann vs. Machine's money (`c_entity_currencypack.cpp:64`); a dropped weapon (`tf_dropped_weapon.cpp:458`); a defensive sticky, for its thrower (`tf_weapon_grenade_pipebomb.cpp:260`); the coach's student and power-ups (`c_tf_player.cpp:11361`, `:11370`).
+  It is not blurred, whatever the function's comments say: `dev/halo_add_to_screen` is `haloaddoutline_ps20`, two pixels of the thing's color round its shape, by the largest of four diagonal samples, where no shape is (the stencil), blended one to one less the brightest channel.
+  *Seen* in TF2: live on `ctf_2fort` the flag and, for a spectator, every player have it through walls. **In both SourceTV demos nobody has**, though the first part's code switches it on there, on Direct3D 9 and `-vulkan`, `glow_outline_effect_enable` 0 and 1 alike. *Not known* why. A point-of-view demo was not tried.
+
+## B1102 — the robots' eyes in Mann vs. Machine do not glow (2026-12-28) — FIXED 2026-12-29 (branch `fix/b1102-robot-eyes`)
+
+`C_TFPlayer::UpdateMVMEyeGlowEffect` (`c_tf_player.cpp:10612-10650`) puts `bot_eye_glow` at a robot's eyes, blue, or orange from a skill of 2 up, and a giant's at eyes of his own; nothing here did. `RobotEyes`, thought beside a kill streak's. A Spy's go out while he is disguised, and everybody's as he dies.
+*Interpolated*: TF2 asks again as his most health changes, which is the player resource's; here as his model or his being a giant does. And it puts them out as his corpse is made, here as he dies; so a robot whose death is feigned keeps his. `m_nBotSkill` had not been read before.
+An effect told to be gone at once (`StopEmissionAndDestroyImmediately`) went on fading for everything but a flame; it goes now (`BurstEffects.AddOwned`).
+*Seen* on a recording made for it, `b1102robots` (SourceTV, wave 5 of `mvm_decoy`, 25 robots): beside TF2's film from the same spot and tick, the scouts have the same blue points under the cap's rim; the giant heavy's are orange in both, TF2's seen from afar and ours close up. Tests: `RobotEyesConformanceTests`.
 
 ## B1103 — `MomentInfo.Seconds` calls itself `curtime` and is not the server's (2026-12-28) — OPEN
 

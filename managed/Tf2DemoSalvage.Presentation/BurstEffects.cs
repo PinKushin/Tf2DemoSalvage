@@ -2928,7 +2928,13 @@ public sealed class BurstEffects
                 ? _particles.IsGone(walk.Keys + index)
                 : dispatch.System is not null && IsOver(dispatch, names, tick, systems);
 
-            if (gone || (stopped is { } stop && tick >= stop + ParticleDispatchWindowTicks))
+            // `StopEmissionAndDestroyImmediately` (B1102): seen no more, and gone with what it had when it is not offered again.
+            if (dispatch.Removed && !gone && !dispatch.Flame && _particles.BurstParticles(walk.Keys + index) is not null)
+            {
+                AddParticleEffect(walk.Keys + index, dispatch, names, systems, stopped, walk.Asked.GetValueOrDefault(index));
+            }
+
+            if (gone || dispatch.Removed || (stopped is { } stop && tick >= stop + ParticleDispatchWindowTicks))
             {
                 walk.Asked.Remove(index);
                 continue;
@@ -3068,7 +3074,8 @@ public sealed class BurstEffects
             {
                 DormantAt = owner?.DormantAt,
                 Model = owner?.Model,
-                Undrawn = undrawn || skipped,
+                Undrawn = undrawn || skipped || dispatch.Removed,
+                RemovedWhenUnoffered = dispatch.Removed,
                 Unplaced = unplaced,
                 Standing = dispatch.Standing,
                 Skip = dispatch.Skip,

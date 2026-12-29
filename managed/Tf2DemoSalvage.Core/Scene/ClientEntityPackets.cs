@@ -803,6 +803,7 @@ public sealed class ClientEntityPackets(
         entity.Gravity = state.Gravity() ?? 0f;
         entity.HypeMeter = state.HypeMeter();
         entity.IsMiniBoss = state.Integer("DT_TFPlayer.m_bIsMiniBoss") is > 0;
+        entity.BotSkill = state.Integer("DT_TFPlayer.m_nBotSkill") ?? 0;
         entity.PlayerState = state.PlayerState();
         entity.ViewOffsetZ = state.ViewOffsetZ();
         entity.MovementStunAmount = state.MovementStunAmount();

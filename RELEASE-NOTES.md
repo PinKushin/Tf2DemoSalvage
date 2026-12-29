@@ -3,6 +3,7 @@
 ## Changes in 0.1.0-beta.77
 
 - **A dead body falls from where the player was (B1094).** It started where the killer had seen him, which with a killer's high ping was a step or more behind him, so it jumped back as he died. Compared with TF2 on one death in the air: the body flies the same way, and rises as TF2's does. What beta.76's notes said of that body was a fault of the comparison.
+- **The eyes of Mann vs. Machine's robots glow (B1102).** Blue, or orange on the hard ones, as in TF2. Compared with TF2 in a recording of one wave.
 - **With HDR on, grass is as light as the ground it stands on (B1226).** TF2 brightens and darkens the picture as your eyes would, and the viewer left the grass out of that. How much it shows depends on the place: in 2fort's yard it is little. It follows TF2's source and was not compared with TF2 on screen.
 - **Grass fades into a map's fog (B1109).** It stayed as clear as near grass. The difference is small, since grass is drawn only near you. It follows TF2's source and was not compared with TF2 on screen.
 
@@ -1506,6 +1507,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   `spec_mode 3`, TF2's camera that stays in place and looks at the player, does nothing, nor does any number but 4, 5 and 7 (B1108);
   after a jump the class portrait on the HUD stands at another point of its idle motion than when you play there (B1225).
 - **The world (beta.76), open:**
+  TF2 writes every player's name and health over his head in a SourceTV demo, and outlines the payload cart and the flag through walls, and the viewer does neither (B1228);
   glows, light shafts, ropes, smoke stacks and grass in water, seen from above it, take the air's fog and not the water's (B1109);
   with the camera inside a wall, props and the sky are drawn, where TF2 leaves them out (B1210).
 - **Effects, hats and corpses (beta.72), open:**

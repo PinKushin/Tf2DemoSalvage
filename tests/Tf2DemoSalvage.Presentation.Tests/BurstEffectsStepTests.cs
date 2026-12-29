@@ -1313,6 +1313,41 @@ public sealed class BurstEffectsStepTests
         }
     }
 
+    /// <summary>
+    /// B1102: a robot's eye has its color at control point 1 (`c_tf_player.cpp:10636`), and one put out is gone with its particles
+    /// (`StopParticlesNamed( …, bForceRemoveInstantly )`, `particle_property.cpp:373-383`), where one that is stopped lives them out.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StepOver_AnEffectDestroyed_IsNotSeenAgain(bool destroyed)
+    {
+        EffectFeeds feeds = new();
+        int glow = feeds.Dispatches.Create(Scout, "rocketjump_smoke", 4, 2, 100, whoeverWatches: true, color: (255f, 180f, 36f));
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Numbered[(Scout, 2)] = ParticleControlPoint.Unoriented(new Vector3(0f, 0f, 70f));
+
+        bursts.StepOver(Frame(Timeline(), 100) with { Effects = feeds }, World());
+        ParticleBurst lit = bursts.Bursts.ShouldHaveSingleItem();
+        (lit.Undrawn, lit.End?.At, lit.RemovedWhenUnoffered).ShouldBe((false, new Vector3(255f, 180f, 36f), false));
+        bursts.StepOver(Frame(Timeline(), 110) with { Effects = feeds }, World());
+
+        if (destroyed)
+        {
+            feeds.Dispatches.DestroyCreated(Scout, glow, 111);
+        }
+        else
+        {
+            feeds.Dispatches.StopCreated(Scout, glow, 111);
+        }
+
+        bursts.StepOver(Frame(Timeline(), 111) with { Effects = feeds }, World());
+        ParticleBurst put = bursts.Bursts.ShouldHaveSingleItem();
+        (put.Undrawn, put.RemovedWhenUnoffered).ShouldBe((destroyed, destroyed));
+
+        bursts.StepOver(Frame(Timeline(), 112) with { Effects = feeds }, World());
+        bursts.Bursts.Count.ShouldBe(destroyed ? 0 : 1);
+    }
+
     private static ClientEntity Projectile(ClientEntityList entities, int index, float born)
     {
         ClientEntity made = entities.Create(index);

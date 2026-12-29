@@ -1239,6 +1239,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             {
                 entity.KillStreakEyes ??= new KillStreakEyes();
                 entity.KillStreakEyes.Think(this, entity);
+
+                // `UpdateMVMEyeGlowEffect`'s own first test (`:10614`), asked before one is made.
+                if (GameRules.MannVsMachine)
+                {
+                    entity.RobotEyes ??= new RobotEyes();
+                    entity.RobotEyes.Think(this, entity);
+                }
             }
 
             // `C_SceneEntity::ClientThink`, at `CLIENT_THINK_ALWAYS` from its creation (`c_sceneentity.cpp:317`, `:995-998`).
