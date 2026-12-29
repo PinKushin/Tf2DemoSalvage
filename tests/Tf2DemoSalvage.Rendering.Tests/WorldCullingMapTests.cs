@@ -347,6 +347,9 @@ public sealed class WorldCullingMapTests
             }
         }
 
+        HashSet<int> seen =
+            [.. new WorldVisibility(tree, level.Visibility ?? BspVisibility.None).Leaves(eye.X, eye.Y, eye.Z, frustum)];
+        List<int> touched = [];
         int orphans = 0;
         int drawnOrphans = 0;
 
@@ -366,10 +369,13 @@ public sealed class WorldCullingMapTests
                 continue;
             }
 
-            // Not drawn, and no leaf and no PVS can excuse it — so it had better be off screen.
-            frustum.Cull(span.Min.X, span.Min.Y, span.Min.Z, span.Max.X, span.Max.Y, span.Max.Z)
+            // Not drawn: it is off screen, or no leaf its box touches is seen (B1249).
+            touched.Clear();
+            tree.LeavesTouchingBox(span.Min, span.Max, touched);
+
+            (frustum.Cull(span.Min.X, span.Min.Y, span.Min.Z, span.Max.X, span.Max.Y, span.Max.Z) || !touched.Any(seen.Contains))
                 .ShouldBeTrue(
-                    $"face {span.Face} ({span.Category}) is on screen, belongs to no leaf, and was "
+                    $"face {span.Face} ({span.Category}) is on screen, touches a leaf that is seen, and was "
                     + "not drawn");
         }
 

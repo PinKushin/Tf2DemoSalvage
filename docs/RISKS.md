@@ -48365,6 +48365,18 @@ engine's is while a block streams in. `EntityModelSet.FadePointOf` is the entity
 
 *Differs*: the engine streams a block in when it is first asked for and holds the frame before it until then; here it is read with the model.
 
+## B1249 — the main map's hills stand as gray shapes in the sky of its backdrop (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1249-terrain-by-leaf`)
+
+*Seen* beside TF2 while B272's hatch was compared (`mvm_decoy`, camera 200 -1700 520, 20 -146): flat shapes of the fog's color over the horizon, where TF2 has the sky. They are the map's own hills, seen from the 3D skybox's camera at 16 times their distance, so wholly fogged.
+No leaf names a displacement, so `VisibleWorld.Batches` drew every one whose box was in view, whatever leaves were seen. The backdrop's view took all 514 of the map; the other views took those behind walls too, which cost time and showed nothing.
+
+*Read* (engine.dll `0x1800db7b0`, with B457's leaf lists): `R_DrawLeaf` draws the displacements filed in a leaf that is seen, and nothing else draws one. The lists were here since B457, for the overlays and the translucent walk.
+
+**Fixed:** the same lists decide what is drawn. *Observed*: on that picture the backdrop has 10 runs for 25 and the shapes are gone; the main view's 8,256 corners are the same there. Test: `Batches_ADisplacementInView_IsDrawnOnlyFromALeafItTouches`; `Batches_ForACameraInsideTheMap_DropNothingThatIsOnScreenAndUnoccluded` asked for the old rule and asks
+for this one now. *Not measured*: what it saves on a match map.
+Two reviews found the lists' boxes a unit too small each way: the engine files the collision tree's box, "Bloat a little" (`dispcoll_common.cpp:485-490`), so ground that lies on a leaf's own plane, or sinks from it, stood on the solid side alone and would not have been drawn.
+Until now that cost it its overlays (B457). The address is of B457's build of engine.dll, not of the December one.
+
 ## B1246 — terrain a map marks as no obstacle stops our traces: sunlight, lamps, bullets, the camera (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
 
 *Seen* beside TF2 in `b1235tank.dem`: in the tunnel of `mvm_decoy` TF2's tank turns from dark to sunlit as it moves on, and ours stayed dark. *Measured* with the `prop-light` probe: from the tank's lighting point our ray to the sun ends on a
