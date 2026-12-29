@@ -735,6 +735,7 @@ public sealed class FrameParticles
         // `GlowSightDistance` traces from `CurrentViewOrigin()` along `CurrentViewForward()`: the asking view's own eye (B711).
         Vector3 mainEye = new(viewing.Origin.X, viewing.Origin.Y, viewing.Origin.Z);
         Vector3 mainAhead = new(ahead, across, above);
+        float distanceFactor = frame.DistanceFactor;
         _pixelVisibility.BeginFrame(
             frame.FrameSeconds,
             (entity, view) => occluding.OcclusionResult(entity, view),
@@ -750,7 +751,7 @@ public sealed class FrameParticles
                 (Vector3 eye, Vector3 forward) = view != 0 && _asking is { } other ? other : (mainEye, mainAhead);
 
                 return GlowSight.Visible(
-                    eye, forward, glow, (from, to) => level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f).Fraction >= 1f);
+                    eye, forward, glow, (from, to) => level.Trace((from.X, from.Y, from.Z), (to.X, to.Y, to.Z), 0f).Fraction >= 1f, distanceFactor);
             });
 
         float Sees(GlowQuery glow) => _pixelVisibility.FractionVisible(glow);

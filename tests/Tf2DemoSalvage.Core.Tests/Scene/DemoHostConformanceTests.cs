@@ -1956,6 +1956,10 @@ public sealed class DemoHostConformanceTests
 
         host.PropAt(40).ShouldNotBeNull().LightingOrigin.ShouldBe(x is { } there ? (there, 5f, 6f) : null);
         host.PropAt(41).ShouldNotBeNull().LightingOrigin.ShouldBeNull("the control: the other is lit at itself");
+
+        // Moved between two packets, as interpolation does: the prop kept from the last frame would still have its old light.
+        host.Entities.ShouldNotBeNull().Get(41).ShouldNotBeNull().Origin[0] = 950f;
+        host.PropAt(40).ShouldNotBeNull().LightingOrigin.ShouldBe(x is null ? null : (950f, 5f, 6f));
     }
 
     /// <summary>
