@@ -499,7 +499,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             //    colour. Zero is the common case and TF2's cosmetics use it.
             // z: the material's fog mode (B139) — 0 toward the fog colour, 1 toward black
             //    (additive), 2 no fog (modulating decals; see the C# side for the ceiling).
-            // w: the tone-map type (B635) — 1 TONEMAP_SCALE_NONE (Modulate, DecalModulate), 0 TONEMAP_SCALE_LINEAR.
+            // w: the tone-map type (B635) — 1 or 2 TONEMAP_SCALE_NONE (DecalModulate, Modulate; B1290), 0 TONEMAP_SCALE_LINEAR.
             //    Its own component so that giving a modulate decal Valve's grey fog cannot drop the exemption.
             //
             // **Appended rather than folded into an existing float4**, and every array feeding this
@@ -2457,6 +2457,15 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // (vertexlit_and_unlit_generic_ps2x.fxc:374-378) and $basemapalphaphongmask (skin_ps20b.fxc:370-374).
             bool alphaIsMask = bump.z > 0.5f || tintControl.x > 0.5f || (phongControl.z > 0.5f && phongControl.w > 0.5f) ||
                 (envmapControl.y > 0.5f && envmapControl.y < 1.5f);
+
+            // **`Modulate` goes to a gray of 0.5 as its alpha does to nothing** (B1290): `lerp( g_WhiteGrayMix.rgb, resultColor.rgb, resultColor.a )`
+            // (modulate_ps2x.fxc:34), 0.5 for `$mod2x`, where it leaves what is behind alone, and for plain Modulate too, whose constant is
+            // called white (modulate_dx9.cpp:226-237). DecalModulate asks no alpha.
+            if (tintControl.w > 1.5f)
+            {
+                lit = lerp(float3(0.5f, 0.5f, 0.5f), saturate(lit), saturate(albedo.a));
+            }
+
             float4 result = float4(
                 ViewFog(lit, input.wpos, tintControl.z, tintControl.w),
                 DestinationAlpha(input.wpos, tintControl.z, alphaIsMask ? modulation.a : albedo.a));
@@ -5085,7 +5094,7 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
             // (modulate_dx9.cpp:141-148) and `DecalModulate`'s is fixed (DecalModulate_dx9.cpp:78), so `$additive` changes
             // neither. Five shipped Modulate materials declare `$additive 1` (vmt-param $additive shader=Modulate).
             float fogMode = FogModeOf(surface, shader);
-            float toneMapScaleNone = ToneMapScaleNoneOf(surface);
+            float toneMapScaleNone = ToneMapScaleNoneOf(surface, shader);
 
             // **The two colours TF2's paint chain works on, kept apart from their product** (B330).
             // `$colortint_base` non-null is also what marks a material as tintable at all, so a
@@ -8408,12 +8417,21 @@ internal sealed unsafe partial class WorldRenderer : IDisposable
         _ => 0f,
     };
 
-    /// <summary>A material's tone-map type, <c>tintControl.w</c>: 1 <c>TONEMAP_SCALE_NONE</c>, 0 <c>TONEMAP_SCALE_LINEAR</c> (B635).</summary>
+    /// <summary>A material's tone-map type, <c>tintControl.w</c>: 1 or 2 <c>TONEMAP_SCALE_NONE</c>, 0 <c>TONEMAP_SCALE_LINEAR</c> (B635).</summary>
     /// <param name="surface">The material's base texture and flags, or null.</param>
-    /// <returns>1 for a modulating material, whose colour multiplies the framebuffer rather than lighting it.</returns>
+    /// <param name="shader">Its shader.</param>
+    /// <returns>1 for DecalModulate and 2 for Modulate, whose colour multiplies the framebuffer rather than lighting it; Modulate's goes to a gray by its alpha (B1290).</returns>
     /// <remarks>Both modulating shaders end in <c>FinalOutput( …, TONEMAP_SCALE_NONE )</c> (modulate_ps2x.fxc:37,
     /// decalmodulate_ps2x.fxc:44).</remarks>
-    internal static float ToneMapScaleNoneOf(MapTexture? surface) => Modulates(surface) ? 1f : 0f;
+    internal static float ToneMapScaleNoneOf(MapTexture? surface, string? shader)
+    {
+        if (!Modulates(surface))
+        {
+            return 0f;
+        }
+
+        return VmtMaterial.IsDecalModulateShader(shader) ? 1f : 2f;
+    }
 
     /// <summary>The world's placed decals, drawn after the overlays; rebuilt when the decal list changes.</summary>
     private IReadOnlyList<WorldBatch> _shotDecals = [];

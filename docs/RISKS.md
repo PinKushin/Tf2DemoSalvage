@@ -48399,6 +48399,27 @@ for this one now. *Not measured*: what it saves on a match map.
 Two reviews found the lists' boxes a unit too small each way: the engine files the collision tree's box, "Bloat a little" (`dispcoll_common.cpp:485-490`), so ground that lies on a leaf's own plane, or sinks from it, stood on the solid side alone and would not have been drawn.
 Until now that cost it its overlays (B457). The address is of B457's build of engine.dll, not of the December one.
 
+## B1250 — dirt, stains and painted shadows on hills lie on the flat face under the terrain, and not on the ground (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
+
+*Seen* beside TF2 while B272's hatch was compared (`mvm_decoy`, camera 200 -1700 520, 20 -146): two hard dark triangles on the ground by the hatch, where TF2 has a soft shadow all round it. They are `overlays/loot_base_shadow`, an `info_overlay` of 384 by 456 units over six faces, most of them terrain.
+An overlay was cut to its faces' flat outlines. On a displacement that is the plane the mapper drew the terrain on, so the mark lay under the ground where that rises and stood out over it where it sinks, and it was lit through the brush face's luxel mapping, which a displacement does not use.
+
+*Measured* over the 256 maps on this machine: 7,540 of 50,829 overlays name terrain, on 232 maps, 18,535 faces; 222 of 286 on `koth_harvest_final`, 125 of 332 on `cp_freight_final1`, 90 of 383 on `cp_dustbowl`.
+
+*Read in disassembly* (engine.dll of 2026-12-29, `0x18010f950`): a point of the flat face is found in its triangle of the displacement's flat grid and put at the same place in the displaced one, each vertex raised 0.1 along its normal.
+
+**Fixed:** `BspTerrain.ReadPatch` gives the grid as drawn beside the flat one, and `MapWorldBuilder.ClipTerrainToOverlay` cuts triangle by triangle on the flat face and lifts what is left. *Interpolated*: the cuts are this displacement's own triangles, so a mark lies on the ground as drawn; the engine's lift takes one diagonal for every
+cell, and its cutting was not read. Each triangle is turned round, as the terrain's are where they are drawn (B1208): three reviews found the first form anticlockwise, so its marks were culled and the picture looked right for having none.
+Tests: `ClipTerrainToOverlay_ARaisedCorner_LiftsTheFragmentOntoTheGround`, `ReadPatch_EveryDisplacement_IsWoundAgainstItsFaceAndStandsOnIt`. *Not measured*: what the added corners cost a frame or a load; each face's ground is read once.
+
+## B1290 — a mark drawn with `Modulate` darkens where its picture is see-through (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
+
+*Seen* once B1250 laid the hatch's shadow on the ground: a flat dark patch with straight edges, where TF2 has a soft shadow. *Read*: `Modulate` ends in `lerp( g_WhiteGrayMix.rgb, resultColor.rgb, resultColor.a )` (`modulate_ps2x.fxc:34`), the constant 0.5 with `$mod2x` and, whatever its name says, without (`modulate_dx9.cpp:226-237`), so a texel of no alpha leaves
+what is behind a `$mod2x` mark as it is. Ours multiplied by the texel alone. `DecalModulate` asks no alpha.
+*Measured* over TF2's own files: 7 of 29 `Modulate` materials have a texture with an alpha; two are marks, `loot_base_shadow` and `joshua_shadow`, 20 of them on 8 of the maps here. The Medic's revive marker of a Heavy and an energy field of the Nucleus props are two more, *not looked at*.
+
+**Fixed** in the world's shader, `tintControl.w` telling `Modulate` from `DecalModulate`; and such a mark now fades with its distance too, by `$vertexcolor` or `$vertexalpha` (`:134`, `VmtMaterial.TakesVertexAlpha`). *Seen* at the hatch: a soft dark edge all round it, as the texture has it. Tests: `Draw_AModulateTexelWithAlpha_GoesToGrayByIt`, `TakesVertexAlpha_Modulate_FollowsEitherFlag`.
+
 ## B1246 — terrain a map marks as no obstacle stops our traces: sunlight, lamps, bullets, the camera (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
 
 *Seen* beside TF2 in `b1235tank.dem`: in the tunnel of `mvm_decoy` TF2's tank turns from dark to sunlit as it moves on, and ours stayed dark. *Measured* with the `prop-light` probe: from the tank's lighting point our ray to the sun ends on a
