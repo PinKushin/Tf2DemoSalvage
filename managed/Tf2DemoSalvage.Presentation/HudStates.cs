@@ -62,6 +62,7 @@ public static class HudStates
             Players = players,
             Names = Names(host.Roster),
             AccountIds = AccountIds(host.Roster),
+            Roster = host.Roster,
 
             // The server's clock, which a timer's end time is on: the last `net_Tick`.
             ServerTime = (frame?.ServerTick ?? host.ServerTick) * interval,

@@ -172,7 +172,7 @@ public sealed class TfTeamStatusPlayerPanel : TfPlayerPanel
             if (!alive && playerClass != 0 && slot is { } dead)
             {
                 // `flRespawnAt - gpGlobals->curtime`, truncated to an int (:129-132); the clock the spectator panel reads.
-                respawnWait = (int)(dead.NextRespawnTime - state.ServerTime);
+                respawnWait = (int)((dead.NextRespawnTime ?? 0f) - state.ServerTime);
 
                 if (respawnWait <= 0)
                 {

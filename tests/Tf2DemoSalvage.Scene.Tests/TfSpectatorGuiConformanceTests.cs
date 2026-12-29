@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Scene.Hud;
 
@@ -162,6 +163,182 @@ public sealed class TfSpectatorGuiConformanceTests
         medic.DialogVariable("respawntime").ShouldBe(string.Empty);
         medic.ClassImage!.ImageName.ShouldBe("class_portraits/medic_blue_alpha");
         medic.ClassImage.DrawColor.ShouldBe(((byte)255, (byte)255, (byte)255, (byte)255));
+    }
+
+    /// <summary>
+    /// "Spectators see all players (except in MvM)": there the defenders alone, no bot among them, centered (:1108-1124, :1201-1229, B1234).
+    /// </summary>
+    /// <param name="team">The watcher's team.</param>
+    /// <param name="y">Where the row is: under the top bar for one of a team, else where the `.res` says.</param>
+    [TestCase(1, 100)]
+    [TestCase(SceneTeams.Red, 50)]
+    public void RecalculatePlayerPanels_InMannVsMachine_ShowsTheDefendersInTheMiddle(int team, int y)
+    {
+        (TfSpectatorGui gui, HudState state) = Built();
+
+        // The first frame loads the layout.
+        Frame(gui, state);
+        gui.SetAnimationValue("team1_player_delta_x", 40);
+        gui.SetAnimationValue("team1_player_delta_y", 0);
+
+        Frame(gui, state with
+        {
+            Team = team,
+            CurTime = 13f,
+            Rules = new SceneGameRules(true, 0, false),
+            Roster = new Dictionary<int, PlayerInfo> { [4] = new PlayerInfo("Bot", 105, string.Empty, 5, IsBot: true, IsSourceTv: false) },
+            ScoreboardPlayers =
+            [
+                new SceneScoreboardPlayer(1) { Connected = true, Team = team, PlayerClass = 0 },
+                .. state.ScoreboardPlayers!.Skip(1),
+                new SceneScoreboardPlayer(5) { Connected = true, Team = SceneTeams.Red, PlayerClass = Medic },
+                new SceneScoreboardPlayer(6) { Connected = true, Team = SceneTeams.Red, PlayerClass = Medic },
+            ],
+        });
+
+        // Two of them, 40 apart: from 40 left of the middle.
+        gui.PlayerPanels.Where(static panel => panel.Visible).Select(static panel => (panel.PlayerIndex, panel.X, panel.Y)).ShouldBe([(3, 280, y), (6, 320, y)]);
+    }
+
+    /// <summary>`UpdateReinforcements` (:344-446, B1234): who is told when he will be back, and in what words.</summary>
+    /// <param name="playerState">`TF_STATE_*`: 0 alive, 2 observing, 3 dying.</param>
+    /// <param name="observerMode">`OBS_MODE_*`: 2 the freeze cam, 4 in eye.</param>
+    /// <param name="respawns">`m_flNextRespawnTime`; it is 12.5 now.</param>
+    /// <param name="round">`GR_STATE_*`: 4 running, 5 won, 7 stalemate.</param>
+    /// <param name="arena">Whether it is arena.</param>
+    /// <param name="told">What he is told; null for nothing.</param>
+    [TestCase(3, 4, 20.4f, 4, false, "Respawn in: 7 seconds")]
+    [TestCase(2, 4, 14.4f, 4, false, "Respawn in: 1 second")]
+    [TestCase(2, 4, 13f, 4, false, "Prepare to respawn")]
+    [TestCase(2, 4, 0f, 7, false, "No respawning in Sudden Death")]
+    [TestCase(2, 4, 0f, 7, true, "No respawning in Arena Mode")]
+    [TestCase(2, 4, 20f, 5, false, "Respawn in: Wait for next round")]
+    [TestCase(0, 0, 20f, 4, false, null)]
+    [TestCase(2, 2, 20f, 4, false, null)]
+    public void Update_ARecorderDeadOrNot_IsToldWhenHeIsBack(int playerState, int observerMode, float respawns, int round, bool arena, string? told)
+    {
+        (TfSpectatorGui gui, HudState state) = Dead(playerState, respawns);
+
+        gui.Update(state with
+        {
+            ObserverMode = observerMode,
+            RoundState = round,
+            Rules = new SceneGameRules(false, 0, false) { GameType = arena ? SceneGameRules.GameTypeArena : 0 },
+        });
+
+        (gui.ReinforcementsLabel.Visible ? gui.ReinforcementsLabel.Text : null).ShouldBe(told);
+        gui.BuyBackLabel.Visible.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// A resource that says 0 hides it (:376-398), though a wave is known; a recording that sends no such time is told the next wave's
+    /// (`GetNextRespawnWave`, :384-387), and there a Mann vs. Machine scout has none.
+    /// </summary>
+    [TestCase(0f, false, Soldier, null)]
+    [TestCase(null, false, Soldier, "Respawn in: 17 seconds")]
+    [TestCase(null, true, Soldier, "Respawn in: 17 seconds")]
+    [TestCase(null, true, Scout, null)]
+    public void Update_ADeadRecorderWithNoTime_IsToldTheWavesOnlyWhereNoneIsEverSent(float? sent, bool mannVsMachine, int playerClass, string? told)
+    {
+        (TfSpectatorGui gui, HudState state) = Dead(playerState: 2, respawns: sent);
+
+        gui.Update(state with
+        {
+            Rules = new SceneGameRules(mannVsMachine, 0, false) { NextRespawnWave = (30f, 0f), TeamRespawnWaveTimes = (0f, 0f) },
+            Players = [state.Players![0] with { PlayerClass = playerClass }],
+        });
+
+        (gui.ReinforcementsLabel.Visible ? gui.ReinforcementsLabel.Text : null).ShouldBe(told);
+    }
+
+    /// <summary>In Mann vs. Machine a second costs five credits, or a coming back one of so many (:414-435); with none left nothing is offered.</summary>
+    [TestCase("0", 0, "Hit 'H' to pay 35 credits")]
+    [TestCase("1", 2, "Hit 'H' (2 remaining)")]
+    [TestCase("1", 0, null)]
+    public void Update_ADeadDefender_IsToldWhatComingBackCosts(string method, int credits, string? told)
+    {
+        (TfSpectatorGui gui, HudState state) = Dead(playerState: 2, respawns: 20f, credits);
+
+        gui.Update(state with
+        {
+            Rules = new SceneGameRules(true, 0, false),
+            ConVars = new HudConVars(name => name == "tf_mvm_buybacks_method" ? method : null, static _ => null),
+        });
+
+        gui.ReinforcementsLabel.Text.ShouldBe("Respawn in: 7 seconds");
+        (gui.BuyBackLabel.Visible ? gui.BuyBackLabel.Text : null).ShouldBe(told);
+    }
+
+    /// <summary>
+    /// Both lines follow the seconds, the language and the keys from one frame to the next; `wSecs[4]` holds three figures; and in the last
+    /// second nothing is offered (:399-435).
+    /// </summary>
+    [Test]
+    public void Update_WhatTheLinesAreMadeOfChanges_MakesThemAnew()
+    {
+        (TfSpectatorGui gui, HudState state) = Dead(playerState: 2, respawns: 250f);
+        HudState now = state with { Rules = new SceneGameRules(true, 0, false) };
+        Dictionary<string, string> german = new()
+        {
+            ["game_respawntime_in_secs"] = "Wiedereinstieg in %s1", ["game_respawntime_in_sec"] = "Gleich", ["TF_PVE_Buyback"] = "'%use_action_slot_item%': %s1",
+        };
+
+        gui.Update(now);
+        gui.BuyBackLabel.Text.ShouldBe("Hit 'H' to pay 118 credits", "237 seconds, 1185 credits");
+
+        HudViewport viewport = (HudViewport)gui.Parent!;
+        viewport.Context = viewport.Context! with { Localize = german.GetValueOrDefault };
+        gui.Update(now);
+        (gui.ReinforcementsLabel.Text, gui.BuyBackLabel.Text).ShouldBe(("Wiedereinstieg in 237", "'H': 118"));
+
+        gui.Update(now with { ServerTime = 230f, KeyLookupBinding = new Dictionary<string, string> { ["use_action_slot_item"] = "k" }.GetValueOrDefault });
+        (gui.ReinforcementsLabel.Text, gui.BuyBackLabel.Text).ShouldBe(("Wiedereinstieg in 20", "'K': 100"));
+
+        gui.Update(now with { ServerTime = 248.5f });
+        (gui.ReinforcementsLabel.Text, gui.BuyBackLabel.Visible).ShouldBe(("Gleich", false));
+
+        gui.Update(now with { Team = 1 });
+        gui.ReinforcementsLabel.Visible.ShouldBeFalse("a spectator comes back to nothing (:351)");
+    }
+
+    /// <summary>SourceTV is told neither: `IsHLTV()` (:350). The `.res` shows both labels.</summary>
+    [Test]
+    public void Update_OnSourceTv_ShowsNeitherReinforcementsNorBuyback()
+    {
+        (TfSpectatorGui gui, HudState state) = Dead(playerState: 2, respawns: 20f);
+
+        gui.Update(state with { IsHltv = true, Rules = new SceneGameRules(true, 0, false) });
+
+        (gui.ReinforcementsLabel.Visible, gui.BuyBackLabel.Visible).ShouldBe((false, false));
+    }
+
+    /// <summary>A red soldier who recorded, in some state, at 12.5 seconds.</summary>
+    private static (TfSpectatorGui Gui, HudState State) Dead(int playerState, float? respawns, int credits = 0)
+    {
+        (TfSpectatorGui gui, HudState state, Dictionary<string, string> strings) = BuiltPlainWithStrings();
+        strings["game_respawntime_now"] = "Prepare to respawn";
+        strings["game_respawntime_in_sec"] = "Respawn in: 1 second";
+        strings["game_respawntime_in_secs"] = "Respawn in: %s1 seconds";
+        strings["game_respawntime_stalemate"] = "No respawning in Sudden Death";
+        strings["game_respawntime_next_round"] = "Respawn in: Wait for next round";
+        strings["TF_Arena_NoRespawning"] = "No respawning in Arena Mode";
+        strings["TF_PVE_Buyback"] = "Hit '%use_action_slot_item%' to pay %s1 credits";
+        strings["TF_PVE_Buyback_Fixed"] = "Hit '%use_action_slot_item%' (%s1 remaining)";
+
+        return (gui, state with
+        {
+            IsHltv = false,
+            HasLocalPlayer = true,
+            SpectatorGuiShown = true,
+            LocalIndex = 3,
+            Team = SceneTeams.Red,
+            ServerTime = 12.5f,
+            RoundState = 4,
+            ObserverMode = 4,
+            Players = [new ScenePlayer(3, 0f, 0f, 0f, SceneTeams.Red, 0, Soldier) { PlayerState = playerState }],
+            ScoreboardPlayers = [new SceneScoreboardPlayer(3) { Connected = true, Team = SceneTeams.Red, NextRespawnTime = respawns, BuybackCredits = credits }],
+            KeyLookupBinding = static command => command == "use_action_slot_item" ? "h" : null,
+        });
     }
 
     /// <summary>

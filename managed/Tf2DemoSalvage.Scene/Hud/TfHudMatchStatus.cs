@@ -145,7 +145,7 @@ public sealed class TfHudMatchStatus : VguiEditablePanel, IHudElement
     /// <returns>Whether it draws.</returns>
     public bool ShouldDraw(HudState state) => state.Rules.ShowMatchSummary || !HudVisibility.IsHidden(state, HiddenBits);
 
-    /// <summary>`Reset` (:323): the timer's and the teams'. Its `SetPanelsVisible` is run by the scheme just applied.</summary>
+    /// <summary>`Reset` (:323): the timer's and the teams'. Its `SetPanelsVisible` is each layout's here, and the mode it asks reloads the scheme when it changes.</summary>
     /// <param name="curTime">`gpGlobals->curtime`.</param>
     public void Reset(float curTime)
     {
@@ -165,8 +165,6 @@ public sealed class TfHudMatchStatus : VguiEditablePanel, IHudElement
         TimePanel.UseMatchHud = useMatchHud && _useMatchHud;
         RoundCounter.UseMatchHud = useMatchHud;
 
-        // `SetPanelsVisible` (:339): `m_pRoundCounter->SetVisible( ShouldUseMatchHUD() )`.
-        RoundCounter.Visible = useMatchHud;
         LoadControlSettings(ResFile, context, useMatchHud ? ["if_match"] : null);
 
         // (:386-395): the lists made again, the "Default" font proportional, and filled.
@@ -175,6 +173,14 @@ public sealed class TfHudMatchStatus : VguiEditablePanel, IHudElement
         _playerListFont = context.GetFont("Default", proportional: true);
         UpdatePlayerList(state);
         UpdateTeamInfo(state);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>`PerformLayout` (:397) → `SetPanelsVisible` (:343), after the `.res`, which shows the counter to every mode (B1234).</remarks>
+    protected override void PerformLayout()
+    {
+        base.PerformLayout();
+        RoundCounter.Visible = ShouldUseMatchHud(HudViewport.Of(this)?.State ?? default);
     }
 
     private const int TeamRed = 2;
