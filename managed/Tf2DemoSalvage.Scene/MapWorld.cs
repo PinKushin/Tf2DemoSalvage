@@ -608,6 +608,9 @@ public static class MapWorldBuilder
             byFace[surface.FaceIndex] = surface;
         }
 
+        // Many overlays name the same ground, so each face's is read once.
+        Dictionary<int, DisplacementPatch?> patches = [];
+
         int placed = 0;
         int unlit = 0;
 
@@ -715,7 +718,12 @@ public static class MapWorldBuilder
                     continue;
                 }
 
-                List<List<OverlayCorner>> pieces = Patch(terrain, piece) is { } patch
+                if (!patches.TryGetValue(face, out DisplacementPatch? patch))
+                {
+                    patches[face] = patch = Patch(terrain, piece);
+                }
+
+                List<List<OverlayCorner>> pieces = patch is not null
                     ? ClipTerrainToOverlay(patch, overlay, quad)
                     : [[.. ClipFaceToOverlay(piece, overlay, quad).Select(at => new OverlayCorner(at, at, piece.Lighting.Project(at.X, at.Y, at.Z)))]];
 
@@ -1072,10 +1080,12 @@ public static class MapWorldBuilder
         DisplacementPatch patch, BspOverlay overlay, IReadOnlyList<(float X, float Y, float Z)> quad)
     {
         List<List<OverlayCorner>> pieces = [];
+        DisplacementMesh ground = patch.Mesh;
 
-        for (int at = 0; at + 2 < patch.Indices.Count; at += 3)
+        for (int at = 0; at + 2 < ground.Indices.Count; at += 3)
         {
-            (int one, int two, int three) = (patch.Indices[at], patch.Indices[at + 1], patch.Indices[at + 2]);
+            // Each triangle turned round, as the terrain's own are where they are drawn (B1208): the back of one is culled.
+            (int one, int two, int three) = (ground.Indices[at], ground.Indices[at + 2], ground.Indices[at + 1]);
             (Vector3 a, Vector3 b, Vector3 c) = (patch.Flat[one], patch.Flat[two], patch.Flat[three]);
             Vector3 across = Vector3.Cross(b - a, c - a);
             float whole = across.LengthSquared();
@@ -1100,8 +1110,7 @@ public static class MapWorldBuilder
 
         return pieces;
 
-        Vector3 Raised(int index) =>
-            new Vector3(patch.Grid[index].X, patch.Grid[index].Y, patch.Grid[index].Z) + (patch.Normals[index] * AboveTerrain);
+        Vector3 Raised(int index) => ground.Positions[index] + (ground.Normals[index] * AboveTerrain);
 
         static float Blend(float a, float b, float c, float ofB, float ofC) => (a * (1f - ofB - ofC)) + (b * ofB) + (c * ofC);
     }

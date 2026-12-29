@@ -282,6 +282,18 @@ public sealed class BspTerrain
     {
         ArgumentNullException.ThrowIfNull(surface);
 
+        return ReadPatch(surface)?.Mesh;
+    }
+
+    /// <summary>One face's displacement as an overlay is laid on it: each vertex as drawn, beside where it stands on the flat face.</summary>
+    /// <param name="surface">A surface.</param>
+    /// <returns>The patch, or null for a face that is not a displacement.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="surface"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The displacement's data is malformed.</exception>
+    public DisplacementPatch? ReadPatch(BspSurface surface)
+    {
+        ArgumentNullException.ThrowIfNull(surface);
+
         if (Grid(surface) is not { } built)
         {
             return null;
@@ -300,22 +312,10 @@ public sealed class BspTerrain
             positions[index] = new System.Numerics.Vector3(built.Grid[index].X, built.Grid[index].Y, built.Grid[index].Z);
         }
 
-        return new DisplacementMesh(built.Side, positions, DisplacementMesh.NormalsOf(positions, built.Side), indices, nodes);
-    }
-
-    /// <summary>One face's displacement as an overlay is laid on it: each vertex as drawn, beside where it stands on the flat face.</summary>
-    /// <param name="surface">A surface.</param>
-    /// <returns>The patch, or null for a face that is not a displacement.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="surface"/> is null.</exception>
-    /// <exception cref="InvalidDataException">The displacement's data is malformed.</exception>
-    public DisplacementPatch? ReadPatch(BspSurface surface)
-    {
-        if (ReadMesh(surface) is not { } mesh || Grid(surface) is not { } built)
-        {
-            return null;
-        }
-
-        return new DisplacementPatch(built.Grid, built.Flat, mesh.Normals, mesh.Indices);
+        return new DisplacementPatch(
+            built.Grid,
+            built.Flat,
+            new DisplacementMesh(built.Side, positions, DisplacementMesh.NormalsOf(positions, built.Side), indices, nodes));
     }
 
     /// <summary>

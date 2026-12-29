@@ -48375,7 +48375,16 @@ An overlay was cut to its faces' flat outlines. On a displacement that is the pl
 *Read in disassembly* (engine.dll of 2026-12-29, `0x18010f950`): a point of the flat face is found in its triangle of the displacement's flat grid and put at the same place in the displaced one, each vertex raised 0.1 along its normal.
 
 **Fixed:** `BspTerrain.ReadPatch` gives the grid as drawn beside the flat one, and `MapWorldBuilder.ClipTerrainToOverlay` cuts triangle by triangle on the flat face and lifts what is left. *Interpolated*: the cuts are this displacement's own triangles, so a mark lies on the ground as drawn; the engine's lift takes one diagonal for every
-cell, and its cutting was not read. Test: `ClipTerrainToOverlay_ARaisedCorner_LiftsTheFragmentOntoTheGround`.
+cell, and its cutting was not read. Each triangle is turned round, as the terrain's are where they are drawn (B1208): three reviews found the first form anticlockwise, so its marks were culled and the picture looked right for having none.
+Tests: `ClipTerrainToOverlay_ARaisedCorner_LiftsTheFragmentOntoTheGround`, `ReadPatch_EveryDisplacement_IsWoundAgainstItsFaceAndStandsOnIt`. *Not measured*: what the added corners cost a frame or a load; each face's ground is read once.
+
+## B1290 — a mark drawn with `Modulate` darkens where its picture is see-through (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
+
+*Seen* once B1250 laid the hatch's shadow on the ground: a flat dark patch with straight edges, where TF2 has a soft shadow. *Read*: `Modulate` ends in `lerp( g_WhiteGrayMix.rgb, resultColor.rgb, resultColor.a )` (`modulate_ps2x.fxc:34`), the constant 0.5 with `$mod2x` and, whatever its name says, without (`modulate_dx9.cpp:226-237`), so a texel of no alpha leaves
+what is behind a `$mod2x` mark as it is. Ours multiplied by the texel alone. `DecalModulate` asks no alpha.
+*Measured* over TF2's own files: 7 of 29 `Modulate` materials have a texture with an alpha; two are marks, `loot_base_shadow` and `joshua_shadow`, 20 of them on 8 of the maps here. The Medic's revive marker of a Heavy and an energy field of the Nucleus props are two more, *not looked at*.
+
+**Fixed** in the world's shader, `tintControl.w` telling `Modulate` from `DecalModulate`. Test: `Draw_AModulateTexelWithAlpha_GoesToGrayByIt`.
 
 ## B1246 — terrain a map marks as no obstacle stops our traces: sunlight, lamps, bullets, the camera (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
 
