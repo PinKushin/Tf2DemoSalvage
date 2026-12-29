@@ -51645,7 +51645,7 @@ five do not pass the rule set before them, for one pair went 5.5 ms the other wa
 
 *What would settle it*: pairs with the machine's load recorded beside each run, and a rule by the median, written before the runs. *Not to be done lightly*: a walk that yields to the frame makes the first jump slower (D292).
 
-## B1217 — the frame's processor time is many small costs, some of them ours and not TF2's (2026-12-28) — OPEN
+## B1217 — the frame's processor time is many small costs, some of them ours and not TF2's (2026-12-28) — OPEN, gated parts merge (D278)
 
 *Measured* with the kernel's samples on two demos (measurements/2026-12-28-frame-cost-breakdown.md): no method dominates. One by one, each toward what TF2 keeps:
 
