@@ -2824,7 +2824,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                             tick,
                             TranslateActivity,
                             WeaponPoseParameters,
-                            ground)
+                            ground,
+                            ClientReads.ChargesPasstimeThrow(entity.Index, entities, clock.CurTime, entity.ThrowAnim.State != ThrowAnimState.None))
                         : null;
                 (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);

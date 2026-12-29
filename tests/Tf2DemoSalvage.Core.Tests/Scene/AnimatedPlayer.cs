@@ -77,6 +77,21 @@ internal sealed class AnimatedPlayer
         _packets.Apply([entity], _table, new ClientFrameClock(1f, 0.1f, 1f));
     }
 
+    /// <summary>A packet that puts a weapon with the given properties in his hands, or changes the one there.</summary>
+    public void Hold(params DecodedProperty[] properties)
+    {
+        const int Weapon = 9, WeaponSerial = 4;
+        bool there = _table.TryGet(Weapon, out _);
+
+        _table.Apply(new DecodedEntity(
+            Weapon,
+            2,
+            there ? 0 : WeaponSerial,
+            there ? EntityUpdateType.Delta : EntityUpdateType.Enter,
+            [.. properties.Select(static (property, index) => property with { Index = index })]));
+        Receive(Property("DT_BaseCombatCharacter", "m_hActiveWeapon", Weapon | (WeaponSerial << 11)));
+    }
+
     /// <summary>One frame.</summary>
     /// <param name="curTime">`gpGlobals->curtime`.</param>
     /// <param name="frameTime">`gpGlobals->frametime`.</param>

@@ -54212,7 +54212,14 @@ early. B961 moves the end to the end animation's, which would have made that ear
 asserts that the stars stay until the condition leaves. *Seen (2026-12-28)* in `b899spec` beside TF2: both have the stars through the
 end animation.
 
-## B1079 — a pass-time throw and a player reading his ConTracker have no animation (2026-12-27) — OPEN
+## B1079 — a pass-time throw and a player reading his ConTracker have no animation (2026-12-27) — FIXED 2026-12-29 (branch `fix/b1079-throw`), the throw; TF2 shows nobody else's ConTracker either
+
+**The throw**: `PlayerAnimState.CheckPasstimeThrowAnimation`, stepped each frame behind the stun's, from the wire's `m_eThrowState` and `m_fChargeBeginTime` of his gun (`ClientReads.ChargesPasstimeThrow`). The charge is above 0 as soon as the clock is past the second: `GetChargeMaxTime` is 0 as shipped (`tf_weapon_passtime_gun.cpp:218-231`).
+*Seen* in `demostf-pass_sanctum_a2a-1491285`, tick 20742: a demoman winds up with the ball over his head, where he held it low before. *Not compared* with TF2 on screen. The recorder's own gun TF2 may predict, so his wind-up may start about a ping earlier than ours, which reads the wire: *not checked*.
+Tests: `PasstimeThrowAnimationConformanceTests`.
+
+**The ConTracker**: *read*, the client asks for the item in the player's action slot (`tf_playeranimstate.cpp:600-622`). An inventory Steam has not filled answers `m_pDefaultItem` (`tf_item_inventory.cpp:705-706`), which is an item and not the tracker, so the state stays none. *Interpolated*, and in Steam's closed half: that a client is given its own user's items and nobody else's.
+So in TF2 a demo should show the pose on the watcher's own body at most, if he has the tracker on today, and on a player without a Steam ID, for whom no inventory is asked and the test is passed over; that is a bot, and none opens one. Nothing to build. *Not compared* with TF2 on a demo where somebody reads one. As it was filed:
 
 **Read** while B961 was read. `CheckPasstimeThrowAnimation` and `CheckCYOAPDAAnimtion` (`tf_playeranimstate.cpp:518-655`) are the
 same kind of client machine as the stun's, and their events are dropped from the wire by the same switch
