@@ -67,6 +67,7 @@ public sealed class VguiHud
         Chat = new TfHudChat(Viewport);
 
         VoiceStatus = new TfHudVoiceStatus(Viewport);
+        SpectatorExtras = new TfHudSpectatorExtras(Viewport, SpectatorTargetId);
 
         // `DECLARE_HUDELEMENT_DEPTH( CTFFreezePanel, 1 )` (tf_hud_freezepanel.cpp:44): after every element of depth 50.
         FreezePanel = new TfFreezePanel(Viewport);
@@ -93,6 +94,9 @@ public sealed class VguiHud
 
     /// <summary>The client-side freeze events, derived from the recorder's observer mode.</summary>
     private readonly FreezeEvents _freezeEvents = new();
+
+    /// <summary>`CTFHudSpectatorExtras`: a spectator's names and health bars over heads (B1228).</summary>
+    public TfHudSpectatorExtras SpectatorExtras { get; }
 
     /// <summary>`CHudVoiceStatus`: who is speaking (B549).</summary>
     public TfHudVoiceStatus VoiceStatus { get; }

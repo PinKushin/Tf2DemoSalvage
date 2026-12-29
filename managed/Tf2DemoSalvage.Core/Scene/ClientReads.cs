@@ -177,6 +177,8 @@ internal static partial class ClientReads
                 Building = building.Integer("DT_BaseObject.m_bBuilding") is > 0,
                 Placing = building.Integer("DT_BaseObject.m_bPlacing") is > 0,
                 Carried = building.Integer("DT_BaseObject.m_bCarried") is > 0,
+                MapPlaced = building.Integer("DT_BaseObject.m_bWasMapPlaced") is > 0,
+                Drawn = building.IsDrawn,
                 MiniBuilding = building.Integer("DT_BaseObject.m_bMiniBuilding") is > 0,
                 DisposableBuilding = building.Integer("DT_BaseObject.m_bDisposableBuilding") is > 0,
                 UpgradeLevel = building.Integer("DT_BaseObject.m_iUpgradeLevel") ?? 0,

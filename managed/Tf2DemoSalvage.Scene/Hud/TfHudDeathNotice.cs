@@ -494,7 +494,7 @@ public sealed class TfHudDeathNotice : VguiPanel, IHudElement
         }
 
         int xMargin = XRes(10);
-        int xSpacing = StringWidth(surface, font, " ");
+        int xSpacing = surface.ComputeStringWidth(font, " ");
         int lineTall = (int)GetFloat("LineHeight");
         float lineSpacing = GetFloat("LineSpacing");
         int textTall = font is null ? 0 : surface.GetFontTall(font);
@@ -506,11 +506,11 @@ public sealed class TfHudDeathNotice : VguiPanel, IHudElement
             string victim = msg.VictimName;
             string killer = msg.KillerName;
 
-            int victimTextWide = StringWidth(surface, font, victim) + xSpacing;
-            int infoTextWide = msg.InfoText.Length > 0 ? StringWidth(surface, font, msg.InfoText) + xSpacing : 0;
-            int infoEndTextWide = msg.InfoTextEnd.Length > 0 ? StringWidth(surface, font, msg.InfoTextEnd) + xSpacing : 0;
-            int killerTextWide = killer.Length > 0 ? StringWidth(surface, font, killer) + xSpacing : 0;
-            int preKillerTextWide = msg.PreKillerText.Length > 0 ? StringWidth(surface, font, msg.PreKillerText) - xSpacing : 0;
+            int victimTextWide = surface.ComputeStringWidth(font, victim) + xSpacing;
+            int infoTextWide = msg.InfoText.Length > 0 ? surface.ComputeStringWidth(font, msg.InfoText) + xSpacing : 0;
+            int infoEndTextWide = msg.InfoTextEnd.Length > 0 ? surface.ComputeStringWidth(font, msg.InfoTextEnd) + xSpacing : 0;
+            int killerTextWide = killer.Length > 0 ? surface.ComputeStringWidth(font, killer) + xSpacing : 0;
+            int preKillerTextWide = msg.PreKillerText.Length > 0 ? surface.ComputeStringWidth(font, msg.PreKillerText) - xSpacing : 0;
             int deathInfoOffset = 0;
             int victimTextOffset = 0;
 
@@ -619,24 +619,6 @@ public sealed class TfHudDeathNotice : VguiPanel, IHudElement
 
     /// <summary>`V_wcsncpy` into a 32-character buffer.</summary>
     private static string Copy(string? text) => text is null ? string.Empty : text[..Math.Min(text.Length, InfoChars - 1)];
-
-    /// <summary>`UTIL_ComputeStringWidth` (cdll_util.cpp:768): the characters' widths summed, unkerned.</summary>
-    private static int StringWidth(IVguiSurface surface, VguiFontAmalgam? font, string text)
-    {
-        if (font is null)
-        {
-            return 0;
-        }
-
-        float pixels = 0f;
-
-        foreach (char character in text)
-        {
-            pixels += surface.GetCharacterWidth(font, character);
-        }
-
-        return (int)MathF.Ceiling(pixels);
-    }
 
     /// <summary>An icon's width, height and drawn width at a line's height less `YRES(2)`: `EffectiveWidth( 1.0f )` scaled, int by float.</summary>
     private (int Wide, int Tall, int ActualWide) Scaled(IVguiSurface surface, HudTexture? icon, int lineTall, int spacing)

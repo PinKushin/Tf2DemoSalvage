@@ -81,6 +81,10 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
     /// <summary>`TF_COND_COMPETITIVE_WINNER` (`tf_shareddefs.h:806`).</summary>
     public const int CompetitiveWinner = 116;
 
+    /// <summary>`TF_COND_TEAM_GLOWS`: a player just respawned, who sees his team through walls for a while.</summary>
+    public const int TeamGlows = 114;
+
+
     /// <summary>`TF_COND_COMPETITIVE_LOSER` (`tf_shareddefs.h:807`).</summary>
     public const int CompetitiveLoser = 117;
 
