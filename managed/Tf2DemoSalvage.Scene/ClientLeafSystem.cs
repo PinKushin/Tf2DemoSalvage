@@ -58,7 +58,14 @@ public sealed class CollatedRenderables
     public int FrustumRejected { get; internal set; }
 
     /// <summary>How many more the map's occluders hid (<c>IsOccluded</c>, <c>:1655</c>, B1229).</summary>
-    public int Occluded { get; internal set; }
+    public int Occluded => _hidden.Count;
+
+    /// <summary>Which ones those are: in a listed leaf and in the volume, but not drawn.</summary>
+    public IReadOnlyList<int> Hidden => _hidden;
+
+    private readonly List<int> _hidden = [];
+
+    internal void AddHidden(int handle) => _hidden.Add(handle);
 
     /// <summary>How many renderables with no placed box were collated without a frustum test.</summary>
     public int Unplaced { get; internal set; }
@@ -66,7 +73,7 @@ public sealed class CollatedRenderables
     internal void Clear()
     {
         FrustumRejected = 0;
-        Occluded = 0;
+        _hidden.Clear();
         Unplaced = 0;
 
         foreach (List<(int, int)> bucket in _opaque)
@@ -345,11 +352,11 @@ public sealed class ClientLeafSystem
             return;
         }
 
-        // TF2 leaves out what has faded out before this (`nAlpha == 0`, `:1631-1633`); here a fade is worked out after the collation, so some are asked
+        // TF2 leaves out what has faded out before this (`nAlpha == 0`, `:1630-1632`); here a fade is worked out after the collation, so some are asked
         // about for nothing.
         if (cull && _renderables[handle].Studio && frustum.Hides((minX, minY, minZ), (maxX, maxY, maxZ)))
         {
-            into.Occluded++;
+            into.AddHidden(handle);
             return;
         }
 

@@ -54,6 +54,24 @@ public sealed class BspOccludersConformanceTests
         Should.Throw<InvalidDataException>(() => BspOccluders.FromLumps(lump, 2, Planes, Vertices));
     }
 
+    /// <summary>
+    /// Faces may name the same corners and occluders the same faces, so a small lump could name any number: over 65,536 together is refused. Two faces of
+    /// 40,000 corners each, and two occluders of 40,000 faces each.
+    /// </summary>
+    [TestCase(1, 2, 40_000)]
+    [TestCase(2, 40_000, 1)]
+    public void FromLumps_TheSameNamedOverAndOver_IsRefused(int occluders, int faces, int corners)
+    {
+        byte[] lump =
+        [
+            .. Bytes(occluders), .. Enumerable.Repeat(Bytes(0, 0, faces, 0f, 0f, 0f, 0f, 0f, 0f, 1), occluders).SelectMany(static one => one),
+            .. Bytes(faces), .. Enumerable.Repeat(Bytes(0, corners, 1), faces).SelectMany(static one => one),
+            .. Bytes(corners), .. new byte[corners * sizeof(int)],
+        ];
+
+        Should.Throw<InvalidDataException>(() => BspOccluders.FromLumps(lump, 2, Planes, Vertices)).Message.ShouldContain("more than 65536");
+    }
+
     private static byte[] Lump(int version) =>
     [
         .. Bytes(2),

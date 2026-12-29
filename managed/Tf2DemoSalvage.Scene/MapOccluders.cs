@@ -145,6 +145,8 @@ public sealed class ViewOccluders
         }
 
         Outline(min, max);
+
+        // A box with no edge that rises, one of no size among them, is hidden (0x18010b288 to 0x18010b4ca).
         return _box.Count == 0 || Covered(_picture, _box);
     }
 

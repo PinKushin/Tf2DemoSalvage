@@ -8,13 +8,35 @@ namespace Tf2DemoSalvage.Scene;
 /// <remarks>
 /// *Read in disassembly*, engine.dll x64 of 2026-12-23: the view's set-up (<c>0x1801cc870</c> on) writes the row of the eye's cluster, but with an eye in none,
 /// inside a wall or outside the map, it marks the whole world to be drawn (<c>0x1801ccd43</c>) and leaves the row as it was. So what asks by the row
-/// goes by where the eye was last, and sees nothing where it never was anywhere.
+/// goes by where the eye was last, and sees nothing where it never was anywhere. Every view's set-up writes it, so in a wall it is the 3D sky's room's
+/// while that is drawn, which `CSkyboxView` sets up just before (`viewrender.cpp:4901`, `:2094-2122`).
 /// </remarks>
 public sealed class CurrentVis
 {
     private BspLeafTree? _leaves;
     private BspVisibility? _visibility;
     private int _cluster = -1;
+
+    /// <summary>A frame's views are set up, in the order they draw: the monitors (`viewrender.cpp:2074-2081`), the 3D sky and the main one.</summary>
+    /// <param name="leaves">The map's tree, or null for none.</param>
+    /// <param name="visibility">Its visibility, or null for none.</param>
+    /// <param name="views">The frame's other views.</param>
+    /// <param name="skyRoom">The `sky_camera`'s origin, which the sky's visibility is asked from; null for none.</param>
+    /// <param name="eye">The main view's origin.</param>
+    public void Stand(BspLeafTree? leaves, BspVisibility? visibility, in RenderableViews views, Vector3? skyRoom, Vector3 eye)
+    {
+        foreach (MonitorRenderableView monitor in views.Monitors ?? [])
+        {
+            Stand(leaves, visibility, new Vector3(monitor.World.Origin.X, monitor.World.Origin.Y, monitor.World.Origin.Z));
+        }
+
+        if (views.SkyCamera is not null && skyRoom is { } room)
+        {
+            Stand(leaves, visibility, room);
+        }
+
+        Stand(leaves, visibility, eye);
+    }
 
     /// <summary>A view is set up.</summary>
     /// <param name="leaves">The map's tree, or null for none.</param>

@@ -38,6 +38,39 @@ public sealed class CurrentVisConformanceTests
         vis.Sees(Above).ShouldBeFalse("another map");
     }
 
+    /// <summary>
+    /// A frame sets up the monitors, the 3D sky and the main view in that order (`viewrender.cpp:2074-2122`, `:4901`), so with the main eye in a wall it is the
+    /// sky's room that is asked by, else a monitor's place, else where the eye last was. Below is the wall; only what stands above sees above.
+    /// </summary>
+    [TestCase(false, false, false)]
+    [TestCase(true, false, true, Description = "the sky's room is above")]
+    [TestCase(false, true, true, Description = "a monitor's camera is above")]
+    public void Stand_WithTheMainEyeInAWall_IsWhereTheLastOtherViewStood(bool sky, bool monitor, bool sees)
+    {
+        CurrentVis vis = new();
+        RenderableView above = new([], default, (Above.X, Above.Y, Above.Z));
+        RenderableViews views = new(
+            null, null, default,
+            Monitors: monitor ? [new MonitorRenderableView(above, 0)] : null,
+            SkyCamera: sky ? new FreeCamera() : null);
+
+        vis.Stand(OneWayLeaves.Tree(below: -1), OneWayLeaves.Pvs(), views, skyRoom: Above, Below);
+
+        vis.Sees(Above).ShouldBe(sees);
+    }
+
+    /// <summary>The main eye goes last: what the sky's room and a monitor see is nothing to it where it stands somewhere.</summary>
+    [Test]
+    public void Stand_WithTheMainEyeSomewhere_IsThere()
+    {
+        CurrentVis vis = new();
+        RenderableViews views = new(null, null, default, SkyCamera: new FreeCamera());
+
+        vis.Stand(OneWayLeaves.Tree(), OneWayLeaves.Pvs(), views, skyRoom: Below, Above);
+
+        vis.Sees(Below).ShouldBeFalse("from the sky's room it is seen");
+    }
+
     /// <summary>A map without visibility hides nothing, and neither does no map.</summary>
     [Test]
     public void Sees_WithNoVisibility_IsTrue()

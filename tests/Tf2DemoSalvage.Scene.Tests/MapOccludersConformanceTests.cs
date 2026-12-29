@@ -242,6 +242,62 @@ public sealed class MapOccludersConformanceTests
         (into.Collated.Count, into.Occluded, into.FrustumRejected).ShouldBe((drawn, occluded, 0));
     }
 
+    /// <summary>
+    /// A camera turned both ways, on a wide screen: a wall and small boxes behind it are given by where they are on that screen, from -1 to 1 each way. In
+    /// the last five the wall ends at the screen's edge and the box lies over that. What is over the top or past the left is not asked, so where the screen
+    /// ends decides, and with it the scale each way; past the right TF2 goes on asking (<c>0x18010b4e0</c> holds only a row's first edge against 1).
+    /// </summary>
+    [TestCase(0f, 0f, true)]
+    [TestCase(0.57f, -0.2f, true)]
+    [TestCase(0.63f, -0.2f, false, Description = "past its right")]
+    [TestCase(-0.17f, -0.2f, true)]
+    [TestCase(-0.23f, -0.2f, false, Description = "past its left")]
+    [TestCase(0.2f, 0.06f, true)]
+    [TestCase(0.2f, 0.14f, false, Description = "over it")]
+    [TestCase(0.2f, -0.46f, true)]
+    [TestCase(0.2f, -0.54f, false, Description = "under it")]
+    [TestCase(0.2f, 1f, true, 0.6f, 1.004f)]
+    [TestCase(0.2f, 1f, false, 0.6f, 0.99f)]
+    [TestCase(-1f, 0f, true, 0.6f, 0.1f, -1.002f)]
+    [TestCase(-1f, 0f, false, 0.6f, 0.1f, -0.994f)]
+    [TestCase(1f, 0f, false, 1.002f, 0.1f)]
+    public void Hides_FromATurnedCameraOnAWideScreen_IsByWhereItIsOnTheScreen(
+        float across, float up, bool hidden, float wallRight = 0.6f, float wallTop = 0.1f, float wallLeft = -0.2f)
+    {
+        FreeCamera camera = new() { Origin = (500f, -300f, 200f), Angles = (20f, 35f, 0f), FieldOfView = 75f, Aspect = 16f / 9f };
+        Vector3 eye = new(500f, -300f, 200f), right, over, ahead;
+        ((float X, float Y, float Z) f, (float X, float Y, float Z) r, (float X, float Y, float Z) u) = camera.Basis();
+        (ahead, right, over) = (new(f.X, f.Y, f.Z), new(r.X, r.Y, r.Z), new(u.X, u.Y, u.Z));
+        float tan = MathF.Tan(75f * MathF.PI / 360f);
+        Vector3 At(float x, float y, float away) => away * (ahead + (x * tan * right) + (y * tan / camera.Aspect * over));
+        BspOccluderPolygon wall = Facing(At(wallLeft, -0.5f, Wall), At(wallRight, -0.5f, Wall), At(wallRight, wallTop, Wall), At(wallLeft, wallTop, Wall));
+        BspOccluder there = new(
+            false, Here, [new BspOccluderPolygon(wall.Normal, wall.Distance + Vector3.Dot(wall.Normal, eye), [.. wall.Corners.Select(corner => corner + eye)])]);
+        Vector3 middle = eye + At(across, up, Behind);
+
+        new MapOccluders([there]).In(camera.Frustum(), camera, new Occlusion(new OccluderState(Areas, None), Shipped))
+            .Hides(Tuple(middle - Vector3.One), Tuple(middle + Vector3.One)).ShouldBe(hidden);
+    }
+
+    /// <summary>
+    /// A corpse behind an occluder is not drawn, yet its fade takes it for seen: `IsRagdollVisible` asks the cluster and `CullBox` alone
+    /// (`c_tf_player.cpp:1350-1366`). One beside the view is neither.
+    /// </summary>
+    [TestCase(200f, 0f, false, true)]
+    [TestCase(200f, 150f, true, true, Description = "beside the wall")]
+    [TestCase(-200f, 0f, false, false, Description = "behind the eye")]
+    public void Instances_BehindAWall_IsNotDrawnButInTheCluster(float x, float y, bool drawn, bool inCluster)
+    {
+        const string Model = "models/items/medkit_medium.mdl";
+        SceneProp corpse = new(2, Model, SceneModelKind.Studio, new ScenePose { X = x, Y = y }, null);
+        EntityModelSet models = new();
+        models.Add([corpse], static path => ModelFramesFixture.OneSecondLoop(path) with { HeaderBounds = new Content.Assets.StudioBox(-5f, -5f, -5f, 5f, 5f, 5f) });
+
+        models.Instances([corpse], new List<ModelInstance>(), frustum: View(new OccluderState(Areas, None), Shipped, WallAt(-0.5f, 0.5f, -0.5f, 0.5f)));
+
+        (models.InView.Contains(2), models.InCluster.Contains(2)).ShouldBe((drawn, inCluster));
+    }
+
     private static readonly AreaState Areas = AreaState.Of(static at => at == 0 ? 1 << Here : 0, static _ => 0);
 
     private static readonly Dictionary<int, bool> None = [];

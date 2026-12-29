@@ -725,6 +725,7 @@ public sealed partial class FramePresenter
                     (ViewFrustum frustum, RenderableViews views) =
                         ViewLeaves?.From(camera, AreasNow?.Invoke(), OcclusionNow?.Invoke() ?? default) ?? (camera.Frustum(), default);
                     _moments.PoseNow(frustum, views, eye: camera.Origin);
+                    _frameParticles.Stand(_frame.Loaded?.Level, camera.Origin);
                 }
                 else
                 {

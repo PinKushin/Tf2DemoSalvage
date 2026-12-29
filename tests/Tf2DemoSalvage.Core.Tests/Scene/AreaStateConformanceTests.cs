@@ -56,7 +56,7 @@ public sealed class AreaStateConformanceTests
 
     /// <summary>
     /// What the client tells the engine of the occluders (B1229): the local player's area bits, in a SourceTV demo too; `ActivateOccluder` at each update
-    /// of a `CFuncOccluder` (`c_func_occluder.cpp:41-45`); and the world's two sizes as it was created, never again (`c_world.cpp:97-119`).
+    /// of a `CFuncOccluder` (`c_func_occluder.cpp:36-40`); and the world's two sizes as it was created, never again (`c_world.cpp:97-119`).
     /// </summary>
     [TestCase(false)]
     [TestCase(true)]
@@ -77,5 +77,49 @@ public sealed class AreaStateConformanceTests
         }
 
         seen.ShouldBe([(1, true, 10f, 1f, true), (1, false, 10f, 1f, true)]);
+    }
+
+    /// <summary>
+    /// What was handed out before a switch is not what is handed out after it, and stays as it was: a view that stands still is culled by whether they are
+    /// equal. With none they are.
+    /// </summary>
+    [Test]
+    public void Occluders_HandedOutBeforeASwitch_StayAsTheyWere()
+    {
+        using DemoHost host = SyntheticFog.Host(SyntheticAreas.Demo(sourceTv: true, sent: true, occluder: true));
+        To(host, 3);
+        OccluderState before = host.Occluders;
+        To(host, 5);
+        host.Occluders.ShouldBe(before, "nothing was switched");
+
+        To(host, 12);
+
+        host.Occluders.ShouldNotBe(before);
+        before.Switched[3].ShouldBeTrue();
+    }
+
+    /// <summary>A seek back over a switch has the occluder as it was there, and playing on switches it again (D270).</summary>
+    [Test]
+    public void Occluders_AfterASeekBackOverASwitch_AreAsTheyWereThere()
+    {
+        using DemoHost host = SyntheticFog.Host(SyntheticAreas.Demo(sourceTv: true, sent: true, occluder: true));
+        To(host, 3);
+        DemoHost checkpoint = host.Checkpoint();
+        To(host, 12);
+        host.Occluders.Switched[3].ShouldBeFalse("the control");
+
+        using DemoHost back = DemoHost.FromCheckpoint(checkpoint);
+        back.Occluders.Switched[3].ShouldBeTrue();
+
+        To(back, 12);
+        back.Occluders.Switched[3].ShouldBeFalse();
+    }
+
+    private static void To(DemoHost host, int tick)
+    {
+        while (host.PlaybackTick < tick)
+        {
+            host.RunFrame(host.IntervalPerTick);
+        }
     }
 }

@@ -72,18 +72,25 @@ public static class BspOccluders
         ReadOnlySpan<byte> polygons = Counted(ref rest, PolygonStride);
         ReadOnlySpan<byte> corners = Counted(ref rest, sizeof(int));
 
+        // Two occluders may name the same faces and two faces the same corners, so what they name together is held to the same number: 65,536 faces of
+        // the same 65,536 corners would be 50 GB.
+        int named = 0;
+
         BspOccluderPolygon[] faces = new BspOccluderPolygon[polygons.Length / PolygonStride];
         for (int at = 0; at < faces.Length; at++)
         {
+            Name(ref named, Int(polygons, (at * PolygonStride) + 4));
             faces[at] = Polygon(polygons[(at * PolygonStride)..], corners, planes.Span, vertices.Span);
         }
 
+        named = 0;
         BspOccluder[] read = new BspOccluder[occluders.Length / stride];
         for (int at = 0; at < read.Length; at++)
         {
             ReadOnlySpan<byte> own = occluders[(at * stride)..];
             int first = Int(own, 4), count = Int(own, 8);
             Require(first, count, faces.Length);
+            Name(ref named, count);
             read[at] = new BspOccluder((Int(own, 0) & 1) != 0, version == 1 ? AreaOfV1 : Int(own, 36), new ArraySegment<BspOccluderPolygon>(faces, first, count));
         }
 
@@ -107,6 +114,17 @@ public static class BspOccluders
 
         ReadOnlySpan<byte> on = planes[(plane * PlaneStride)..];
         return new BspOccluderPolygon(Vector(on), BinaryPrimitives.ReadSingleLittleEndian(on[12..]), at);
+    }
+
+    /// <summary>Counts what is named so far, up to the most there may be.</summary>
+    private static void Name(ref int named, int count)
+    {
+        if (count < 0 || count > Most - named)
+        {
+            throw new InvalidDataException($"The map's occluders name more than {Most} faces or corners.");
+        }
+
+        named += count;
     }
 
     /// <summary>The next array: a count, then so many of a size.</summary>

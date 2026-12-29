@@ -2880,7 +2880,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                     // A simple view still draws only its sides of the water (CSimpleWorldView::Setup, viewrender.cpp:5710),
                     // and from inside a volume clears to its fog after the 3D sky (:5772-5780), which overrides the colour
                     // `ViewDrawScene` set when it cleared to fog for radial vis (:1417-1424); from solid space it is black (:2108-2115), the
-                    // colour every view leaves behind (:5789).
+                    // colour every view leaves behind (:5789). Real water loses both: `CAboveWaterView` is not handed the flags and clears depth
+                    // alone (:2708, :5870), so from a wall by it the sky stands.
                     (float Red, float Green, float Blue)? clear =
                         view.Water.WaterMainClear ?? (view.ClearsToFog ? _world.MainViewRadialFogClear(view.Feeds.ClearFogColor) : null);
                     _world.BeginSimpleView(
@@ -3857,9 +3858,8 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
         }
 
         monitor.WaterFor = key;
-        PlanWater(
-            monitor.Water, monitor.Cull.Culling, monitorView, walked: true,
-            Occluded(monitor.Cull.Culling, monitorView.Frustum(), monitorView), areas: null);
+        monitor.Frustum = Occluded(monitor.Cull.Culling, monitorView.Frustum(), monitorView);
+        PlanWater(monitor.Water, monitor.Cull.Culling, monitorView, walked: true, monitor.Frustum, areas: null);
 
         // Its reflection walked again: its sprites are built again though their key is the same.
         monitor.Water.ReflectionDetailBuiltFor = null;
@@ -6777,8 +6777,7 @@ public sealed unsafe class Device3D : IDisposable, IModelUpload, IWorldUpload, I
                 if (monitor.Collated && monitor.View is { } monitorView && monitor.Cull.Leaves is { } monitorLeaves)
                 {
                     Half.MonitorViews.Add(new MonitorRenderableView(
-                        MonitorRenderable(
-                            monitor.Water.MainPruned?.Leaves ?? monitorLeaves, monitorView, Occluded(culling, monitorView.Frustum(), monitorView)),
+                        MonitorRenderable(monitor.Water.MainPruned?.Leaves ?? monitorLeaves, monitorView, monitor.Frustum),
                         monitor.WaterViews));
                 }
             }

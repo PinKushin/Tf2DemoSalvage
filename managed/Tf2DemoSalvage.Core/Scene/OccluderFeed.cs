@@ -13,7 +13,7 @@ public readonly record struct OccluderState(
 
 /// <summary>
 /// What `CFuncOccluder` and the world say of the occluders, as the client passes it on (B1229): `ActivateOccluder( m_nOccluderIndex, m_bActive )` at each
-/// update of one (`c_func_occluder.cpp:41-45`), `SetOcclusionParameters` as the world is created and never again (`c_world.cpp:116-119`).
+/// update of one (`c_func_occluder.cpp:36-40`), `SetOcclusionParameters` as the world is created and never again (`c_world.cpp:116-119`).
 /// </summary>
 public sealed class OccluderFeed
 {
@@ -26,10 +26,11 @@ public sealed class OccluderFeed
     /// <summary>`MAX_MAP_OCCLUDERS`-many by the ten bits its number is sent in (`func_occluder.cpp:46`).</summary>
     private const int Most = 1024;
 
-    private readonly Dictionary<int, bool> _switched = [];
-
-    /// <summary>Each occluder an entity switched.</summary>
-    public IReadOnlyDictionary<int, bool> Switched => _switched;
+    /// <summary>
+    /// Each occluder an entity switched. Another object once one changes, so that who kept the old one still has it and sees that this is not it: a view
+    /// that stands still is culled again (`ActivateOccluder` marks the picture as old, engine.dll <c>0x1801091a0</c>).
+    /// </summary>
+    public IReadOnlyDictionary<int, bool> Switched { get; private set; } = new Dictionary<int, bool>();
 
     /// <summary>`m_flMaxOccludeeArea` as the world was created.</summary>
     public float MaxOccludeeArea { get; private set; }
@@ -59,7 +60,11 @@ public sealed class OccluderFeed
 
         if (entity.ClassName == ClassName && (entity.Integer($"{Table}.m_nOccluderIndex") ?? 0) is >= 0 and < Most and int number)
         {
-            _switched[number] = entity.Integer($"{Table}.m_bActive") is int and not 0;
+            bool on = entity.Integer($"{Table}.m_bActive") is int and not 0;
+            if (!Switched.TryGetValue(number, out bool was) || was != on)
+            {
+                Switched = new Dictionary<int, bool>(Switched) { [number] = on };
+            }
         }
     }
 }

@@ -263,6 +263,9 @@ public sealed partial class FramePresenter
         LoadedMap? loaded, GameContent? game, int tick, FreeCamera camera, IMomentSource? source, SoundScriptCatalog? scripts) =>
         new(loaded, game, tick, camera, [], source, tick, Playing: true, FirstPerson: false, Followed: null, DrawViewmodel: false, HealTargetMarker: false, scripts);
 
+    /// <summary>What the light glows are asked by (B1210), for a test to read.</summary>
+    internal CurrentVis Vis => _frameParticles.Vis;
+
     /// <summary>Whether every glow's brightness has settled, for a capture that waits on it.</summary>
     public bool GlowsSettled => _frameParticles.GlowsSettled;
 
