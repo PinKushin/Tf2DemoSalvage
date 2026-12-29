@@ -51638,6 +51638,11 @@ recording, ticks 6560 to 8200 of TF2's and 6600 to 6720 of ours. The Pomson was 
 *Found* by B1028's comparison: TF2's menu had written `snd_surround_speakers "2"` and the viewer played as for headphones, so sounds stood nearer the middle than in that player's TF2. It is D264 as decided: `config.cfg` ranks below the viewer's own settings, and a setting never saved answers with its default. Not offered then: let `config.cfg`
 fill what the viewer has never saved, which `settings.cfg` can tell, since it writes such a line as a comment. It would change what many see and hear on the first start: volume, `fps_max`, `mat_hdr_level`, the HUD's own. *Until then* every comparison with this PC's TF2 needs `+snd_surround_speakers 2`.
 
+## B1219 — a body thrown far was culled by where it died (2026-12-29) — FIXED (branch `fix/b1217-corpse-outfit`)
+
+A corpse or a gib that flew into view from a place out of view was not drawn, and one that flew out of view was still posed: `EntityModelSet` files a prop's box again only when its own pose changed, and the physics moves a body without touching that. Found by reading, as B1217's kept corpse was about to make it certain. In TF2 every move marks the
+render handle (`InvalidatePhysicsRecursive`, `baseentity_shared.cpp:1456`). Now only what stands at its own pose is filed once. The corpse's fade asks the same cull, so one near the edge of the view can fade at another moment than before. Test: `Show_ABodyThatFliesIntoTheView_IsCollatedWhereItIs`, red for both. *Not seen in a demo*, and not compared with TF2.
+
 ## B1218 — the walk ahead of a demo may slow the frame while it runs (2026-12-28) — OPEN
 
 The thread that plays the whole demo ahead for rewind and seeks (D284) keeps a processor busy: on f12, a match of 24 minutes, for 175 seconds from the start (measurements/2026-12-28-walk-length-f12.md). *Likely, not shown*: a frame 1 to 2 ms longer there meanwhile. Seven of eight pairs of runs favor a walk that is held, but the last

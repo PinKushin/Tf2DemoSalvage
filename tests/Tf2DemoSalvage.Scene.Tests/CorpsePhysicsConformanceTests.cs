@@ -81,6 +81,24 @@ public sealed class CorpsePhysicsConformanceTests
         unseen.Models.Corpses.Roots[9].ShouldBe(seen.Models.Corpses.Roots[9]);
     }
 
+    /// <summary>
+    /// One that flies into a view that cannot see where it began is drawn there (B1219): its box is filed again as it moves (`InvalidatePhysicsRecursive`
+    /// marks its render handle, `baseentity_shared.cpp:1456`), though the prop it is drawn as is the same throughout.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Show_ABodyThatFliesIntoTheView_IsCollatedWhereItIs(bool gib)
+    {
+        SceneProp body = (gib ? Gib(thrown: (400f, 0f, 0f)) : CorpseFixture.Corpse() with { RagdollVelocity = (400f, 0f, 0f) }) with { FirstTick = Death };
+        CorpseStage stage = new(_ => gib ? GibFrames() : CorpseFixture.Frames(), body) { Weightless = true };
+
+        stage.Show(Death + 1, LookingAwayFromTheOrigin()).ShouldBeEmpty("the control: it begins behind the camera");
+        List<ModelInstance> drawn = stage.Show(Later, LookingAwayFromTheOrigin());
+
+        stage.Models.Corpses.Roots[9].X.ShouldBeGreaterThan(300f, "the control: it is before the camera now");
+        drawn.ShouldHaveSingleItem();
+    }
+
     /// <remarks>
     /// **What is gone leaves the environment**, `ClearRagdoll` destroying its constraints and then its objects; the bookkeeping alone does not say so,
     /// which is why the environment's own units are asked.

@@ -192,7 +192,7 @@ public sealed partial class EntityModelSet
                 continue;
             }
 
-            bool fixedProp = prop.AttachedTo is null;
+            bool fixedProp = StandsAtItsPose(prop);
 
             if (fixedProp)
             {
