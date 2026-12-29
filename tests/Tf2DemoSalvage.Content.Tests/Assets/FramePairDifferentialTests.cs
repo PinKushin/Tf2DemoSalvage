@@ -22,8 +22,8 @@ namespace Tf2DemoSalvage.Content.Tests.Assets;
 /// The synthetic model is built to reach every branch of the old reader: both packed rotations, a raw position, the
 /// run-length walk across blocks with <c>valid &lt; total</c>, a terminator, a missing channel, per-track and
 /// whole-animation deltas, a fixed-alignment bone, a bone named twice, sections whose pair straddles a boundary and the
-/// trailing last-frame section, a trailing section held in an external block (so the frame after the last regular one
-/// reads nothing), sections sharing one chain, a one-frame animation, a blocked one and an empty one. The
+/// trailing last-frame section, a trailing section held in a block that is not there (so the last frame is the section
+/// before's last), sections sharing one chain, a one-frame animation, a blocked one and an empty one. The
 /// real test then runs every player's animations both ways, unremapped and remapped onto its player skeleton, which is
 /// the shape production calls.
 /// </remarks>

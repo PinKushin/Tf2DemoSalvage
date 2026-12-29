@@ -62,13 +62,12 @@ internal static class StudioLocalHierarchy
         int count = Int(bytes, description + AnimationLocalHierarchyCountOffset);
         int index = Int(bytes, description + AnimationLocalHierarchyIndexOffset);
 
-        // `pHierarchy( i )` (`studio.cpp:206-226`) is null with no index. In a block the rows are in the `.ani`, which nothing here reads.
-        if (count <= 0 || index == 0 || Int(bytes, description + AnimationBlockOffset) != 0)
+        // `pHierarchy( i )` (`studio.cpp:206-226`) is null with no index, and with a block that is not there.
+        if (count <= 0 || index == 0 ||
+            StudioAnimationBlocks.At(bytes, (int)description, Int(bytes, description + AnimationBlockOffset), index) is not { } rows)
         {
             return pose;
         }
-
-        long rows = description + index;
 
         if (rows < 0 || rows + ((long)count * Stride) > bytes.Length)
         {

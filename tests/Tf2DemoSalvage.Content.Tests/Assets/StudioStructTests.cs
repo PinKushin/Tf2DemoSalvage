@@ -92,6 +92,19 @@ public sealed class StudioStructTests
         header.Offset("includemodelindex").ShouldBe(StudioLayout.HeaderIncludeIndexOffset);
     }
 
+    /// <summary>Where a model names its <c>.ani</c> (B1243).</summary>
+    [Test]
+    public void AnimationBlockFields_InStudiohdr_SitWhereTheEngineDeclaresThem()
+    {
+        CLayout header = Layout("studiohdr_t");
+
+        header.Offset("length").ShouldBe(StudioLayout.HeaderLengthOffset);
+        header.Offset("szanimblocknameindex").ShouldBe(StudioLayout.HeaderAnimationBlockNameOffset);
+        header.Offset("numanimblocks").ShouldBe(StudioLayout.HeaderAnimationBlockCountOffset);
+        header.Offset("animblockindex").ShouldBe(StudioLayout.HeaderAnimationBlockIndexOffset);
+        Layout("mstudioanimblock_t").Size.ShouldBe(StudioLayout.AnimationBlockStride);
+    }
+
     [Test]
     public void AttachmentLayout_InStudiohdr_MatchesItsDeclaration()
     {
@@ -219,6 +232,7 @@ public sealed class StudioStructTests
         animation.Offset("numframes").ShouldBe(StudioLayout.AnimationFrameCountOffset);
         animation.Offset("animblock").ShouldBe(StudioLayout.AnimationBlockOffset);
         animation.Offset("animindex").ShouldBe(StudioLayout.AnimationDataOffset);
+        animation.Offset("animblockikruleindex").ShouldBe(StudioLayout.AnimationBlockIkRuleIndexOffset);
 
         // The two that point at the movement table, checked here because the table itself is
         // checked below and a correct stride reached from a wrong index reads the wrong bytes.

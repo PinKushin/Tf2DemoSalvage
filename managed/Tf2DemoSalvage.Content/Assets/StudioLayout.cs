@@ -124,6 +124,21 @@ internal static class StudioLayout
     /// <summary>Byte offset of <c>includemodelindex</c>.</summary>
     public const int HeaderIncludeIndexOffset = 340;
 
+    /// <summary>Byte offset of <c>length</c>: the file's own, and in a joined one where the `.ani` begins (<see cref="StudioAnimationBlocks"/>).</summary>
+    public const int HeaderLengthOffset = 76;
+
+    /// <summary>Byte offset of <c>szanimblocknameindex</c> (`studio.h:2343`): the <c>.ani</c>'s path.</summary>
+    public const int HeaderAnimationBlockNameOffset = 348;
+
+    /// <summary>Byte offset of <c>numanimblocks</c>, block 0 counted, which is the model itself.</summary>
+    public const int HeaderAnimationBlockCountOffset = 352;
+
+    /// <summary>Byte offset of <c>animblockindex</c>.</summary>
+    public const int HeaderAnimationBlockIndexOffset = 356;
+
+    /// <summary>Bytes per <c>mstudioanimblock_t</c>: <c>datastart</c>, <c>dataend</c>, both in the <c>.ani</c>.</summary>
+    public const int AnimationBlockStride = 8;
+
     /// <summary>Byte offset of <c>constdirectionallightdot</c> (`studio.h:2373`), a byte.</summary>
     /// <remarks>
     /// Nine on-disk ints after <see cref="HeaderIncludeIndexOffset"/> (the pointers are 4 bytes in the file): 376, the
@@ -643,11 +658,12 @@ internal static class StudioLayout
 
     /// <summary>Byte offset of <c>ikruleindex</c>: where this animation's IK rules begin.</summary>
     /// <remarks>
-    /// Relative to the ANIMATION description. <c>animblockikruleindex</c> follows at 68 and is a
-    /// second home for the same data, used when the rules live in an external animation block —
-    /// which TF2's player animations do not, measured.
+    /// Relative to the ANIMATION description.
     /// </remarks>
     public const int AnimationIkRuleIndexOffset = 64;
+
+    /// <summary>Byte offset of <c>animblockikruleindex</c>: where they begin in the animation's block, where <c>ikruleindex</c> is 0.</summary>
+    public const int AnimationBlockIkRuleIndexOffset = 68;
 
     /// <summary>Byte offset of <c>numlocalhierarchy</c>.</summary>
     /// <remarks>
@@ -662,7 +678,7 @@ internal static class StudioLayout
     /// </remarks>
     public const int AnimationLocalHierarchyCountOffset = 72;
 
-    /// <summary>Byte offset of <c>localhierarchyindex</c>, from the animation description where <c>animblock</c> is 0.</summary>
+    /// <summary>Byte offset of <c>localhierarchyindex</c>, from the animation description where <c>animblock</c> is 0 and in that block otherwise.</summary>
     public const int AnimationLocalHierarchyIndexOffset = 76;
 
     /// <summary>Byte offset of <c>zeroframecount</c>, a short.</summary>

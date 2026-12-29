@@ -575,7 +575,7 @@ public sealed partial class EntityModelSet
         ScreenFadeView? lens = LensOf(view);
 
         byte fade = StaticPropFade.Opacity(
-            prop.StaticFade, prop.StaticScreen ?? default, (prop.Pose.X, prop.Pose.Y, prop.Pose.Z), view.Origin, 1f,
+            prop.StaticFade, prop.StaticScreen ?? default, (prop.Pose.X, prop.Pose.Y, prop.Pose.Z), view.Origin, DistanceFactor,
             lens, LevelScreenFade, ViewScreenFade);
 
         return FxBlend.Compute(

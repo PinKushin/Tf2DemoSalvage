@@ -96,14 +96,29 @@ public sealed class BspHullTraceConformanceTests
         Ground().SweepSurface(10f, 10f, 50f, 10f, 10f, -50f, (1f, 1f, 1f), BspLeafTree.ContentsWater).Fraction.ShouldBe(1f);
     }
 
+    /// <summary>
+    /// A line passes terrain marked `SURF_NORAY_COLL` and a box terrain marked `SURF_NOHULL_COLL` (`dispcoll_common.cpp:656`, `:896`), each the other's
+    /// not; `SURF_NOPHYSICS_COLL` is no trace's business (B1246).
+    /// </summary>
+    [TestCase(0, 0f, true)]
+    [TestCase(0, 10f, true)]
+    [TestCase(BspTerrain.NoRay, 0f, false)]
+    [TestCase(BspTerrain.NoRay, 10f, true)]
+    [TestCase(BspTerrain.NoHull, 0f, true)]
+    [TestCase(BspTerrain.NoHull, 10f, false)]
+    [TestCase(BspTerrain.NoPhysics, 0f, true)]
+    [TestCase(BspTerrain.NoPhysics, 10f, true)]
+    public void SweepSurface_MarkedTerrain_LetsThroughWhatItIsMarkedFor(int flags, float extent, bool stops) =>
+        (Ground(flags).SweepSurface(10f, 10f, 50f, 10f, 10f, -50f, (extent, extent, extent), BspLeafTree.MaskSolid).Fraction < 1f).ShouldBe(stops);
+
     /// <summary>One square of terrain at z = 0, 100 on a side.</summary>
-    private static DisplacementCollision Ground() => DisplacementCollision.FromTriangles(
+    private static DisplacementCollision Ground(int flags = 0) => DisplacementCollision.FromTriangles(
     [
         (7, (IReadOnlyList<SurfaceVertex>)
         [
             new(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f), new(100f, 0f, 0f, 0f, 0f, 0f, 0f, 0f), new(0f, 100f, 0f, 0f, 0f, 0f, 0f, 0f),
             new(100f, 0f, 0f, 0f, 0f, 0f, 0f, 0f), new(100f, 100f, 0f, 0f, 0f, 0f, 0f, 0f), new(0f, 100f, 0f, 0f, 0f, 0f, 0f, 0f),
-        ]),
+        ], flags),
     ]);
 
     /// <summary>A world of one half-space through the origin with the normal and contents given, as the mask suite builds.</summary>

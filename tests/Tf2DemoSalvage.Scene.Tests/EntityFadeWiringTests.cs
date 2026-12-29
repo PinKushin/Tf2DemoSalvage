@@ -316,6 +316,37 @@ public sealed class EntityFadeWiringTests
             },
             null);
 
+    /// <summary>
+    /// The distance is to `WorldSpaceCenter()` (`cdll_util.cpp:1080`), the middle of what the entity collides by, wherever its model is lit (B1243).
+    /// </summary>
+    [Test]
+    public void Instances_AModelLitFarFromItself_FadesByItsOwnMiddle()
+    {
+        EntityModelSet models = new() { ViewOrigin = (0f, 0f, 0f) };
+        List<ModelInstance> instances = [];
+        SceneProp[] props =
+            [Faded(x: 190f) with { Collision = new SceneCollision(3, 4, 0) { Mins = (0f, -5f, -5f), Maxs = (20f, 5f, 5f) } }];
+
+        models.Add(props, static model => OneTriangle(model) with { Illumination = (0f, 2600f, 0f) });
+        models.Instances(props, instances);
+
+        instances[0].Alpha.ShouldBe(159);
+    }
+
+    /// <summary>`flCurrentDistanceSq *= flDistFactor * flDistFactor` (`cdll_util.cpp:1082-1087`): 400 away through a half is 200 (B1244).</summary>
+    [Test]
+    public void Instances_WhileTheLocalPlayerIsZoomed_FadeFartherOut()
+    {
+        EntityModelSet models = new() { ViewOrigin = (0f, 0f, 0f), DistanceFactor = 0.5f };
+        List<ModelInstance> instances = [];
+        SceneProp[] props = [Faded(x: 400f)];
+
+        models.Add(props, OneTriangle);
+        models.Instances(props, instances);
+
+        instances[0].Alpha.ShouldBe(159);
+    }
+
     /// <remarks>`GetColorModulation` (`c_baseentity.cpp:3568-3573`), B974: each over 255, and white as none.</remarks>
     [Test]
     public void Instances_AnEntityWithAColor_CarryItOverTwoFiftyFive()

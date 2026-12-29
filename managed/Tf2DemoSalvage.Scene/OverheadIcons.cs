@@ -9,7 +9,7 @@ namespace Tf2DemoSalvage.Scene;
 /// <summary>One overhead icon this frame (B765).</summary>
 /// <param name="Entity">The player wearing it.</param>
 /// <param name="Name">Its particle system.</param>
-/// <param name="From">The tick it was added, or the window's start when a seek met it already running.</param>
+/// <param name="From">The tick it was added, which with the first two is which effect it is: the same one for as long as he wears it (B1242).</param>
 /// <param name="Index">Its place in `m_mapOverheadEffects`' walk.</param>
 /// <param name="Count">How many he carries.</param>
 public readonly record struct OverheadIconRun(int Entity, string Name, int From, int Index, int Count);
@@ -80,13 +80,11 @@ public sealed class OverheadIcons
     }
 
     /// <summary>Every icon shown at a tick, with its start: the players', then the dormant players'.</summary>
-    /// <param name="tick">The tick being shown.</param>
     /// <param name="players">The recorded players at the tick.</param>
     /// <param name="dormant">The dormant players at the tick, whose think keeps a rune and a mark (B765).</param>
     /// <returns>The icons, valid until the next call.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public IReadOnlyList<OverheadIconRun> At(
-        int tick, IReadOnlyList<ScenePlayer> players, IReadOnlyList<SceneDormantPlayer> dormant)
+    public IReadOnlyList<OverheadIconRun> At(IReadOnlyList<ScenePlayer> players, IReadOnlyList<SceneDormantPlayer> dormant)
     {
         ArgumentNullException.ThrowIfNull(players);
         ArgumentNullException.ThrowIfNull(dormant);
@@ -95,18 +93,18 @@ public sealed class OverheadIcons
 
         foreach (ScenePlayer player in players)
         {
-            Report(tick, player.EntityIndex, player.OverheadEffects);
+            Report(player.EntityIndex, player.OverheadEffects);
         }
 
         foreach (SceneDormantPlayer asleep in dormant)
         {
-            Report(tick, asleep.EntityIndex, asleep.OverheadEffects);
+            Report(asleep.EntityIndex, asleep.OverheadEffects);
         }
 
         return _runs;
     }
 
-    private void Report(int tick, int entity, IReadOnlyList<OverheadIcon>? icons)
+    private void Report(int entity, IReadOnlyList<OverheadIcon>? icons)
     {
         if (icons is null)
         {
@@ -116,7 +114,7 @@ public sealed class OverheadIcons
         for (int index = 0; index < icons.Count; index++)
         {
             OverheadIcon icon = icons[index];
-            _runs.Add(new OverheadIconRun(entity, icon.Name, Math.Max(icon.Since, tick - ReplayTicks), index, icons.Count));
+            _runs.Add(new OverheadIconRun(entity, icon.Name, icon.Since, index, icons.Count));
         }
     }
 }

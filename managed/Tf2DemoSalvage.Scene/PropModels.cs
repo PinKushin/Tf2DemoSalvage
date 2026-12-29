@@ -840,6 +840,23 @@ public static class PropModels
         byte[]? Find(string file) =>
             ahead is not null && ahead.TryRemove(file, out byte[]? held) ? held : FindFile(file, pak, archives);
 
+        // Its animation blocks behind it, where it has any (`mdlcache->GetAnimBlock`, B1243).
+        byte[] WithBlocks(byte[] file)
+        {
+            if (StudioAnimationBlocks.FileOf(file) is not { } name)
+            {
+                return file;
+            }
+
+            if (Find(name) is { } blocks)
+            {
+                return StudioAnimationBlocks.Joined(file, blocks);
+            }
+
+            props.LogWarning("{Path} keeps animations in {Blocks}, which was not found", path, name);
+            return file;
+        }
+
         // The index file is named by replacing the extension, and the game writes several - dx80,
         // dx90, sw. dx90 is the one every machine that can run this viewer has.
         string stem = Stem(path);
@@ -851,6 +868,8 @@ public static class PropModels
             props.LogWarning("{Path}: one of its three files is missing", path);
             return null;
         }
+
+        modelFile = WithBlocks(modelFile);
 
         try
         {
@@ -901,7 +920,7 @@ public static class PropModels
                 }
 
                 groups.Add((groupModels.Count, StudioSequences.Read(animations)));
-                groupModels.Add(animations);
+                groupModels.Add(WithBlocks(animations));
             }
 
             // In the order of the demo's own time, as the host's facts have it (`StudioModelFacts`): a number is one animation to both (B380).

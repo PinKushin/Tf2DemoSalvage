@@ -300,6 +300,29 @@ public sealed partial class EntityModelSet
     /// </remarks>
     public (float X, float Y, float Z)? ViewOrigin { get; set; }
 
+    /// <summary>
+    /// The local player's `GetFOVDistanceAdjustFactor()`, which every distance fade's distance is multiplied by: a brush's or a model's
+    /// (`cdll_util.cpp:1082-1087`), a static prop's, an areaportal window's (`c_func_areaportalwindow.cpp:131`). Below 1 while he looks through a scope (B1244).
+    /// </summary>
+    public float DistanceFactor { get; set; } = 1f;
+
+    /// <summary>
+    /// `WorldSpaceCenter()`, which `ComputeDistanceFade` measures to (`cdll_util.cpp:1080`). *Until 2026-12-29* it was the point the model is lit at,
+    /// 2,600 units from the boards a tank breaks on `mvm_decoy`, which were never drawn (B1243).
+    /// </summary>
+    private (float X, float Y, float Z) FadePointOf(SceneProp prop)
+    {
+        // `ComputeDistanceFade`'s first line: with neither distance there is nothing to measure.
+        if (prop.Pose is { FadeMinimumDistance: <= 0f, FadeMaximumDistance: <= 0f })
+        {
+            return default;
+        }
+
+        System.Numerics.Vector3 center = WorldSpaceCenter.Of(
+            prop.AttachedTo is null ? prop.Pose : Absolute(prop, Animation.Animating.AnimatingEntity.MaximumFollowDepth), prop.Collision);
+        return (center.X, center.Y, center.Z);
+    }
+
     /// <summary>The main view a static prop's screen width is measured through (B432); null measures none.</summary>
     public ScreenFadeView? ScreenView { get; set; }
 
@@ -319,15 +342,14 @@ public sealed partial class EntityModelSet
     /// </summary>
     /// <param name="prop">The entity.</param>
     /// <param name="eye">The view's origin, <c>CurrentViewOrigin()</c>.</param>
-    /// <param name="fadePoint">Where its distance is measured to. *Interpolated:* the illumination point, where the engine
-    /// takes <c>WorldSpaceCenter()</c>.</param>
+    /// <param name="fadePoint">Where its distance is measured to, <see cref="FadePointOf"/>.</param>
     /// <param name="lens">The view as a screen width is measured through, or null for none.</param>
     /// <returns>0 to 255.</returns>
     private byte EntityFadeFrom(
         SceneProp prop, (float X, float Y, float Z) eye, (float X, float Y, float Z) fadePoint, ScreenFadeView? lens)
     {
         byte alpha = EntityFade.DistanceAlpha(
-            prop.Pose.FadeMinimumDistance, prop.Pose.FadeMaximumDistance, EntityFade.Distance(eye, fadePoint));
+            prop.Pose.FadeMinimumDistance, prop.Pose.FadeMaximumDistance, EntityFade.Distance(eye, fadePoint) * DistanceFactor);
 
         // The sphere `UTIL_ComputeEntityFade` builds: half the render bounds' diagonal, at the render origin (`:1119-1135`).
         // Measured only when a fade could read it, so an entity that never fades on screen asks for no bounds.

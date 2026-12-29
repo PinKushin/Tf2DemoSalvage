@@ -1006,6 +1006,28 @@ public sealed class BurstEffectsTests
         bursts.Bursts[0].At.At.ShouldNotBe(bursts.Bursts[1].At.At, "the control: side by side, not stacked");
     }
 
+    /// <summary>
+    /// `AddOverheadEffect` makes nothing where the effect is there already (c_tf_player.cpp:11574-11576): an icon worn for minutes is one effect, stepped from
+    /// where a seek met it, and `RemoveOverheadEffect` destroys it at once (B1242).
+    /// </summary>
+    [Test]
+    public void AddOverheadIcons_AnIconWornForLong_IsOneEffectThroughout()
+    {
+        (BurstEffects bursts, _) = Drawn();
+        List<(long Key, int Tick)> seen = [];
+
+        foreach ((int tick, bool seeked) in new[] { (5000, true), (5001, false), (5400, false), (6000, true) })
+        {
+            bursts.AddOverheadIcons(Marked, NobodyDormant, Medic, _ => Played, paused: false, inEyes: null, Vector3.Zero, tick, Icons, seeked);
+            seen.Add((bursts.Bursts[^1].Key, bursts.Bursts[^1].Tick));
+            bursts.Bursts[^1].RemovedWhenUnoffered.ShouldBeTrue();
+        }
+
+        seen.Select(static one => one.Key).Distinct().ShouldHaveSingleItem();
+        seen.Select(static one => one.Tick).ShouldBe(
+            [5000 - OverheadIcons.ReplayTicks, 5000 - OverheadIcons.ReplayTicks, 5000 - OverheadIcons.ReplayTicks, 6000 - OverheadIcons.ReplayTicks]);
+    }
+
     /// <remarks>
     /// **A recorder observing in chase sees from the camera** (`CBasePlayer::EyePosition`, baseplayer_shared.cpp:343-351):
     /// the line runs from the view's origin, not from his body. The camera at (200, -100) puts him due north: the icons
