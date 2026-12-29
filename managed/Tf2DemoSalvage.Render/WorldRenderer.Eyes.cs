@@ -481,7 +481,7 @@ internal sealed unsafe partial class WorldRenderer
             float3 result = lerp(baseSample.rgb, irisSample.rgb, irisSample.a) * input.vertexLight;
             result += eyeGlint.Sample(clampSampler, input.glintUv).rgb * EyeGlintDamping();
 
-            return float4(ViewFog(result, input.wpos, tintControl.z, tintControl.w), baseSample.a);
+            return float4(ViewFog(result, input.wpos, tintControl.z, tintControl.w), DepthOr(input.wpos, baseSample.a));
         }
 
         // **`teeth_bump_ps2x.fxc:54-101`, ps_2_b** (B725 open 4): the bump map's normal in the tangent frame, lit by
@@ -525,7 +525,7 @@ internal sealed unsafe partial class WorldRenderer
 
             float3 result = (specular * baseSample.a + baseSample.rgb * diffuse) * input.vertexLight.x;
 
-            return float4(ViewFog(result, input.wpos, tintControl.z, tintControl.w), 1.0f);
+            return float4(ViewFog(result, input.wpos, tintControl.z, tintControl.w), DepthOr(input.wpos, 1.0f));
         }
 
         // **`teeth_ps2x.fxc:37-48`**: the base times the vertex's light.
@@ -533,7 +533,7 @@ internal sealed unsafe partial class WorldRenderer
         {
             float4 baseSample = albedoMap.Sample(baseSampler, input.uv);
 
-            return float4(ViewFog(baseSample.rgb * input.vertexLight, input.wpos, tintControl.z, tintControl.w), baseSample.a);
+            return float4(ViewFog(baseSample.rgb * input.vertexLight, input.wpos, tintControl.z, tintControl.w), DepthOr(input.wpos, baseSample.a));
         }
         """;
 

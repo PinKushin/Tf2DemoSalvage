@@ -40,7 +40,7 @@ command-line value and the saved folder (`docs/DECISIONS.md` D210).
 `.vpk`) are used as they are, and commands the viewer does not implement are ignored (D69).
 Without a config, defaults are: Space switch camera mode, Mouse1/Mouse2 next/previous player,
 O play/pause, Home normal speed, Tab scoreboard (held), W/A/S/D with `'` and `/` fly the free camera
-(up and down), Shift slows it, Ctrl+E first person, Ctrl+B third person, Ctrl+R reset camera, F5
+(up and down), Shift slows it, Ctrl+E first person, Ctrl+B third person, Ctrl+G free camera, Ctrl+R reset camera, F5
 screenshot, F8 frame rate, F11 full screen. The full table is `KeyBindings.Defaults` in
 `managed/Tf2DemoSalvage.Presentation/ViewerAction.cs`.
 

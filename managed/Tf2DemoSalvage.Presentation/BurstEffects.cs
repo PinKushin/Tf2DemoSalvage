@@ -164,6 +164,9 @@ public sealed class BurstEffects
     /// <summary>A decapitated corpse's `blood_decap` keys sit above the overheals', one per corpse.</summary>
     private const long DecapitationKeys = 10L << 32;
 
+    /// <summary>A corpse's flames, cold and shocks sit above what the client created itself, up to four a corpse (B1092).</summary>
+    private const long CorpseKeys = 14L << 32;
+
     /// <summary>The decapitation's spurt (`c_tf_player.cpp:1256`).</summary>
     private const string DecapitationBlood = "blood_decap";
 
@@ -658,8 +661,8 @@ public sealed class BurstEffects
 
         foreach ((int index, SceneExplosion blast) in _blastsNow)
         {
-            // `bIsPlayer` was resolved against the entity table as the blast fired, which is when the client asks.
-            string name = _explosions.NameFor(blast, blast.StruckPlayer);
+            // `bIsPlayer` and `bIsWater` were asked as the blast fired, which is when the client asks.
+            string name = _explosions.NameFor(blast, frame.Effects!.Dispatches.ParticleNames.Name);
 
             if (!systems.TryGetValue(name, out ParticleSystem? definition))
             {
@@ -718,7 +721,7 @@ public sealed class BurstEffects
         partAt = Part("camera particles/bursts/dispatches", partAt);
         AddWeaponMuzzleFlashes(source.Recorder, tick, systems);
         partAt = Part("camera particles/bursts/muzzles", partAt);
-        AddDecapitationBlood((source as DemoMoments)?.Host, tick, systems);
+        AddCorpseEffects((source as DemoMoments)?.Host, tick, systems);
         partAt = Part("camera particles/bursts/decapitations", partAt);
 
         DrawnPlayers(frame.Players);
@@ -1270,28 +1273,28 @@ public sealed class BurstEffects
         }
     }
 
-    /// <summary>A decapitated corpse's spurt from its head — `C_TFRagdoll::OnDataChanged` (B762).</summary>
+    /// <summary>What a corpse is made with: its flames, its cold, its shocks (B1092) and a decapitated one's spurt (B762).</summary>
     /// <remarks>
     /// <code>
-    /// // c_tf_player.cpp:1242-1257, when the ragdoll is created rather than gibbed
+    /// // C_TFRagdoll::CreateTFRagdoll, c_tf_player.cpp:735-740, :928-940
+    /// if ( m_bIceRagdoll )    ParticleProp()->Create( "xms_icicle_impact_dryice", PATTACH_ABSORIGIN_FOLLOW );
+    /// if ( m_bBurning )       ParticleProp()->Create( "burningplayer_corpse", PATTACH_ABSORIGIN_FOLLOW );
+    /// if ( m_bElectrocuted )  ParticleProp()->Create( m_iTeam == TF_TEAM_RED ? "electrocuted_red" : "electrocuted_blue", PATTACH_ABSORIGIN_FOLLOW );
+    /// // C_TFRagdoll::OnDataChanged, :1242-1257, when the ragdoll is created rather than gibbed
     /// if ( IsDecapitation() ) { …; bBlood = !( UseSillyGibs() || ( MvM &amp;&amp; player on TF_TEAM_PVE_INVADERS ) );
     ///                          if ( bBlood ) ParticleProp()->Create( "blood_decap", PATTACH_POINT_FOLLOW, "head" ); }
     /// </code>
-    /// The ragdoll owns it, so it follows the `head` attachment of the drawn body, which a decapitated corpse answers with
-    /// the head left on (`GetAttachment`, `:1321-1333`), and it is offered while the body is posed. A finished one is not
-    /// offered while playing, as an owned dispatch is not (finding 86). **The corpses are the client's.** The bleeding
-    /// places are listed as the list grows, so a frame walks only them; a list replaced or shorter is listed again.
+    /// The ragdoll owns each, so the spurt follows the `head` attachment of the drawn body, which a decapitated corpse answers with
+    /// the head left on (`GetAttachment`, `:1321-1333`), and it is offered while the body is posed. **The others follow the entity's origin**, which goes with a body
+    /// that falls (<see cref="Fallen"/>). A finished one is not
+    /// offered while playing, as an owned dispatch is not (finding 86). **The corpses are the client's.** The effects
+    /// are listed as the list grows, so a frame walks only them; a list replaced or shorter is listed again.
     /// *Interpolated:* `UseSillyGibs` is false (no `-sillygibs`, an ordinary client's violence, and no Pyrovision, which is
     /// not built), and the corpse's own team stands for its found player's.
     /// </remarks>
-    private void AddDecapitationBlood(
+    private void AddCorpseEffects(
         DemoHost? host, int tick, IReadOnlyDictionary<string, ParticleSystem> systems)
     {
-        if (!systems.TryGetValue(DecapitationBlood, out ParticleSystem? definition))
-        {
-            return;
-        }
-
         IReadOnlyList<SceneRagdoll> corpses = host?.Corpses.All ?? [];
         bool mannVsMachine = host?.Frame?.Rules.MannVsMachine == true;
 
@@ -1299,30 +1302,86 @@ public sealed class BurstEffects
         {
             _bleedingOf = corpses;
             _bleedingListed = 0;
-            _bleeding.Clear();
+            _corpseEffects.Clear();
         }
 
         for (; _bleedingListed < corpses.Count; _bleedingListed++)
         {
-            if (Bleeds(mannVsMachine, corpses[_bleedingListed]))
+            SceneRagdoll made = corpses[_bleedingListed];
+            long next = CorpseKeys + ((long)_bleedingListed << 2);
+            foreach (string system in MadeWith(made))
             {
-                _bleeding.Add(_bleedingListed);
+                _corpseEffects.Add((_bleedingListed, system, next++));
+            }
+
+            if (Bleeds(mannVsMachine, made))
+            {
+                _corpseEffects.Add((_bleedingListed, DecapitationBlood, DecapitationKeys + _bleedingListed));
             }
         }
 
-        foreach (int index in _bleeding)
+        foreach ((int index, string system, long key) in _corpseEffects)
         {
             SceneRagdoll corpse = corpses[index];
-            long key = DecapitationKeys + index;
-
-            // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-            if (corpse.FirstTick > tick || (_played && _particles.IsGone(key)) ||
-                _models.AttachmentPoint(RagdollProps.FirstCorpseEntityIndex + index, "head") is not { } head)
+            if (corpse.FirstTick > tick || (_played && _particles.IsGone(key)) || !systems.TryGetValue(system, out ParticleSystem? definition))
             {
                 continue;
             }
 
-            _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick));
+            // Past the corpses' own range nothing is drawn, and the index is the arms' (`RagdollProps.Fill`).
+            int body = RagdollProps.FirstCorpseEntityIndex + index;
+            if (body >= ViewmodelScene.ArmsEntityIndex)
+            {
+                break;
+            }
+
+            if (system == DecapitationBlood)
+            {
+                if (_models.AttachmentPoint(body, "head") is { } head)
+                {
+                    _burstsNow.Add(new ParticleBurst(key, definition, head, corpse.FirstTick));
+                }
+            }
+            else if ((Animates(host, body) ? _models.AbsOrigin(body) : Fallen(body)) is { } at)
+            {
+                _burstsNow.Add(new ParticleBurst(key, definition, at, corpse.FirstTick)
+                {
+                    // The boxes are on the bones, and the prop's own pose is where he died: they were posed with this point.
+                    Model = () => _models.PosedHitboxes(body) is { } posed ? (posed.Boxes, at.At) : null,
+                });
+            }
+        }
+    }
+
+    /// <summary>Whether a corpse still plays its death animation, an entity standing at its origin and no ragdoll.</summary>
+    private static bool Animates(DemoHost? host, int body) =>
+        ClientPhysics.Of(host)?.Corpses.Bodies.TryGetValue(body, out CorpseBody? made) == true && made.Ragdoll is null;
+
+    /// <summary>`GetRagdollOrigin()` and no angles, which `RagdollMoved` puts the entity at (`c_baseanimating.cpp:4608-4609`).</summary>
+    private ParticleControlPoint? Fallen(int body) => _models.RootBone(body) is { } root ? ParticleControlPoint.Facing(root.At, 0f) : null;
+
+    /// <summary>The effects `CreateTFRagdoll` makes on a corpse, in its order; none on one in pieces, which it never makes.</summary>
+    /// <param name="corpse">The corpse.</param>
+    internal static IEnumerable<string> MadeWith(SceneRagdoll corpse)
+    {
+        if (corpse.Gib)
+        {
+            yield break;
+        }
+
+        if (corpse.Ice)
+        {
+            yield return "xms_icicle_impact_dryice";
+        }
+
+        if (corpse.Burning)
+        {
+            yield return "burningplayer_corpse";
+        }
+
+        if (corpse.Electrocuted)
+        {
+            yield return corpse.Team == SceneTeams.Red ? "electrocuted_red" : "electrocuted_blue";
         }
     }
 
@@ -1334,14 +1393,14 @@ public sealed class BurstEffects
         !corpse.Gib && RagdollProps.IsDecapitation(corpse) &&
         !(corpse.PlayerIndex is not null && corpse.Team == SceneTeams.Blu && mannVsMachine);
 
-    /// <summary>The corpse list <see cref="_bleeding"/> lists.</summary>
+    /// <summary>The corpse list <see cref="_corpseEffects"/> lists.</summary>
     private IReadOnlyList<SceneRagdoll>? _bleedingOf;
 
-    /// <summary>How many of <see cref="_bleedingOf"/>'s corpses have been asked whether they bleed.</summary>
+    /// <summary>How many of <see cref="_bleedingOf"/>'s corpses have been asked what they were made with.</summary>
     private int _bleedingListed;
 
-    /// <summary>The corpses that spurt, by their place in the list.</summary>
-    private readonly List<int> _bleeding = [];
+    /// <summary>What the corpses were made with, each by its corpse's place in the list, its system and its key.</summary>
+    private readonly List<(int Corpse, string System, long Key)> _corpseEffects = [];
 
     /// <summary>Draws every medigun beam at this tick — `CWeaponMedigun::UpdateEffects` (B396).</summary>
     /// <remarks>
@@ -1903,6 +1962,11 @@ public sealed class BurstEffects
 
         public ParticleControlPoint? HeadBone(int entity) => null;
 
+        public void SetUpUnposed(int entity)
+        {
+            // One weapon, posed as it is made.
+        }
+
         public ParticleControlPoint? RootBone(int entity) => null;
 
         public ParticleControlPoint ViewModelEffectPoint(ParticleControlPoint point) => point;
@@ -2423,7 +2487,7 @@ public sealed class BurstEffects
                 _ when run.HeadOrigin && owner == run.Entity => head,
 
                 // An extra wearable holding control point 0 asks its OWN hook and stands on its own head bone (B69 review 3).
-                _ when run.OwnerHeadOrigin && owner != run.Entity => HeadPoint(owner, run.OwnerVerticalOffset),
+                _ when run.OwnerHeadOrigin && owner != run.Entity => HeadPoint(owner, run.OwnerVerticalOffset, run.MetRunning),
                 { Attachment: { } attachment } => ViewModelFormatted(_models.AttachmentPoint(run.AttachmentsOf(owner), attachment), formatted),
                 { Attach: EconParticleAttach.RootBoneFollow } => _models.RootBone(owner),
                 _ => _models.AbsOrigin(owner),
@@ -2572,11 +2636,20 @@ public sealed class BurstEffects
     /// The item's head bone with its vertical offset added to the height — <c>vecOrigin + Vector( 0, 0, flOffset )</c>, the
     /// orientation the bone's (particle_property.cpp:583-588, :661-665; B69 review K) — or null when it cannot be placed.
     /// </summary>
-    private ParticleControlPoint? HeadPoint(in EconParticleRun run) => HeadPoint(run.Entity, run.VerticalOffset);
+    private ParticleControlPoint? HeadPoint(in EconParticleRun run) => HeadPoint(run.Entity, run.VerticalOffset, run.MetRunning);
 
     /// <summary><see cref="HeadPoint(in EconParticleRun)"/> for any entity holding a point, with its own offset.</summary>
-    private ParticleControlPoint? HeadPoint(int entity, float offset) =>
-        _models.HeadBone(entity) is { } head ? head with { At = head.At + new Vector3(0f, 0f, offset) } : null;
+    private ParticleControlPoint? HeadPoint(int entity, float offset, bool metRunning)
+    {
+        // One made while playing stands at the map's origin until something draws it, as in TF2; one a seek met was drawn
+        // before the seek's window, which poses only what its camera sees (B1014).
+        if (metRunning)
+        {
+            _models.SetUpUnposed(entity);
+        }
+
+        return _models.HeadBone(entity) is { } head ? head with { At = head.At + new Vector3(0f, 0f, offset) } : null;
+    }
 
     /// <summary>A point-attached control point, through <see cref="IPosedEntities.ViewModelEffectPoint"/> for a view-model effect.</summary>
     private ParticleControlPoint? ViewModelFormatted(ParticleControlPoint? point, bool viewModel) =>
@@ -2871,6 +2944,13 @@ public sealed class BurstEffects
                     ColoursOf(dispatch));
             }
 
+            // `ClientKillStreakBuffThink` moves the color of the eyes he holds (`tf_player_shared.cpp:6539-6546`, B1056).
+            if (dispatch.EyeGlow && stopped is null && asked.Colours is { } colors &&
+                _frame.Entities?.Get(dispatch.Entity)?.KillStreakEyes?.Color is { } eyes)
+            {
+                colors[0] = (colors[0].Point, ParticleControlPoint.Unoriented(new Vector3(eyes.X, eyes.Y, eyes.Z)));
+            }
+
             AddParticleEffect(walk.Keys + index, dispatch, names, systems, stopped, asked);
         }
 
@@ -3023,7 +3103,7 @@ public sealed class BurstEffects
 
         return dispatch is { WhoeverWatches: true, DamageType: AttachAbsOriginFollow }
             ? then => (_drawn.PlayersAt(then).TryGetValue(dispatch.Entity, out ScenePlayer was)
-                ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z), was.Yaw)
+                ? ParticleControlPoint.Facing(new Vector3(was.X, was.Y, was.Z + dispatch.Raised), was.Yaw)
                 : now, null)
             : null;
     }
@@ -3250,8 +3330,9 @@ public sealed class BurstEffects
             // An event's `follow_rootbone` is this too: `GetAttachTypeFromString`'s list skips `PATTACH_WORLDORIGIN`, so the
             // name gives its number (`particle_parse.cpp:43-51`), whose point is the switch's `default` and is kept up.
             case AttachAbsOriginFollow or AttachWorldOrigin:
-                return _models.AbsOrigin(dispatch.Entity) ??
+                ParticleControlPoint? follows = _models.AbsOrigin(dispatch.Entity) ??
                     (_frame.Entities?.Get(dispatch.Entity) is { } stands && (stands.ParticleSystem is not null || dispatch.WhoeverWatches) ? StandsAt(stands) : null);
+                return follows is { } origin ? origin with { At = origin.At + new Vector3(0f, 0f, dispatch.Raised) } : null;
             case AttachRootBoneFollow:
                 return _models.RootBone(dispatch.Entity);
             default:

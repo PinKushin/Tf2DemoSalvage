@@ -134,6 +134,8 @@ public sealed partial class ViewerPresenter
             window.ViewerPaused)
         {
             TransportPaused = window.TransportPaused,
+            Fov = _camera.ViewFovNow(),
+
             // Either policy's HUD is exact while reverse play is not running, so the ConVar is read only while it is.
             HudExact = !_jumps.Reversing || ReverseHudPolicies.For(Window.ClientConVars).PreRolls(_jumps.Reversing),
         };

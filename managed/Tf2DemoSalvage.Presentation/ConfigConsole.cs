@@ -2582,11 +2582,22 @@ public sealed class ConfigConsole
             return true;
         }
 
-        // **`spec_mode <n>` sets mode n rather than cycling** (`SpectatorGUI.cpp:847-851`, B844 review 1, Fable), which this
-        // viewer does not implement: B851. Cycling there would be the wrong mode, so it does nothing, as it did before B844.
-        // Exactly one argument (`ArgC() == 2`); with more it cycles, as TF2's does (review 2, Fable, Sonnet).
+        // **`spec_mode <n>` sets mode n rather than cycling** (`SpectatorGUI.cpp:847-851`, B851), with exactly one argument
+        // (`ArgC() == 2`); with more it cycles, as TF2's does (B844 review 2, Fable, Sonnet).
         if (SetsASpectatorMode(asTyped))
         {
+            if (SpectatorActionOf(asTyped) is { } moded)
+            {
+                Triggered?.Invoke(this, new ViewerActionEventArgs(moded));
+                acted = true;
+            }
+            else if (!_saidUnknownMode)
+            {
+                // Once: a `+` bind that ends in `spec_mode` runs `spec_mode <key>` at every press.
+                _saidUnknownMode = true;
+                Log.LogInformation("{Message}", $"spec_mode {asTyped[1]}: no such view here; 4 is first person, 5 third person, 7 the free camera");
+            }
+
             return true;
         }
 
@@ -2656,11 +2667,36 @@ public sealed class ConfigConsole
 
     /// <summary>
     /// Whether a clause is `spec_mode` with exactly one argument (`ArgC() == 2`, `SpectatorGUI.cpp:847-851`), which sets a
-    /// mode this viewer does not implement (B851) and so does nothing here, for every reader: a key bound to it keeps its
-    /// default, as before B844 (review 10, Sonnet).
+    /// mode rather than cycling.
     /// </summary>
     private static bool SetsASpectatorMode(IReadOnlyList<string> tokens) =>
         tokens.Count == 2 && SpectatorCommands.TryGetValue(tokens[0], out ViewerAction moded) && moded == ViewerAction.SwitchCameraMode;
+
+    /// <summary>
+    /// What a spectator's command raises, its argument read (B851): `spec_mode`'s mode by `Q_atoi` against `shareddefs.h:491-501`.
+    /// Null for any other command, and for a mode this viewer has no camera for (fixed, point of interest, or no mode at all),
+    /// so a key bound to one keeps its default (B844 review 10, Sonnet).
+    /// </summary>
+    private static ViewerAction? SpectatorActionOf(IReadOnlyList<string> tokens)
+    {
+        const int InEye = 4, Chase = 5, Roaming = 7; // OBS_MODE_IN_EYE, OBS_MODE_CHASE, OBS_MODE_ROAMING
+
+        if (!SetsASpectatorMode(tokens))
+        {
+            return SpectatorCommands.TryGetValue(tokens[0], out ViewerAction named) ? named : null;
+        }
+
+        return Core.Primitives.Tier1.Atoi(tokens[1]) switch
+        {
+            InEye => ViewerAction.FirstPersonView,
+            Chase => ViewerAction.ThirdPersonView,
+            Roaming => ViewerAction.FreeView,
+            _ => null,
+        };
+    }
+
+    /// <summary>Whether a `spec_mode` of a mode without a camera has been reported.</summary>
+    private bool _saidUnknownMode;
 
     /// <summary>What a key's bind FIRES, for the claim, the settings projection and the unbound report (B844).</summary>
     /// <param name="command">The key's bind.</param>
@@ -2702,8 +2738,8 @@ public sealed class ConfigConsole
     /// Whether to count only what the bind FIRES (B844 review 3, Fable, Sonnet), for the claim, the settings projection and
     /// the unbound report: a spectator button as a clause only sets its button — a key's whole, exact binding is answered
     /// before any clause is read (<see cref="Credited"/>, reviews 4 and 7). Without it, what a bind names, which decides
-    /// whether the key is the config's. `spec_mode n` sets a mode this viewer does not implement (B851), so it counts for
-    /// neither reading (review 10, Sonnet).
+    /// whether the key is the config's. A `spec_mode n` whose mode has no camera here counts for neither reading (review 10,
+    /// Sonnet; B851).
     /// </param>
     private List<ViewerAction> Expand(string commandLine, int depth, Dictionary<string, int>? walked = null, bool credit = false)
     {
@@ -2752,12 +2788,18 @@ public sealed class ConfigConsole
             // A client ConVar's name with any argument is a set (`RunClause`'s `SetConVar`), never its bare one-shot, so it
             // does not fall back to the verb: `mat_wireframe 20` sets 20 (B844 review 9, Fable, Sonnet). For the "names"
             // reading this changes nothing, since `SetsState` counts the set (review 10, Fable, Sonnet).
-            ViewerAction? action =
-                KeyBindings.ActionOf(string.Join(' ', tokens)) ??
-                (tokens.Count > 2 ? KeyBindings.ActionOf(string.Concat(tokens[0], " ", tokens[1])) : null) ??
-                (tokens.Count > 1 && IsClientConVar(tokens[0]) ? null : OneShotOf(tokens[0]));
+            // A spectator's command reads its own arguments, so `spec_mode 7 1` is no `spec_mode 7` (B851).
+            ViewerAction? action = SpectatorActionOf(tokens);
 
-            if ((credit && IsSpectatorButton(tokens[0])) || SetsASpectatorMode(tokens))
+            if (!SpectatorCommands.ContainsKey(tokens[0]))
+            {
+                action =
+                    KeyBindings.ActionOf(string.Join(' ', tokens)) ??
+                    (tokens.Count > 2 ? KeyBindings.ActionOf(string.Concat(tokens[0], " ", tokens[1])) : null) ??
+                    (tokens.Count > 1 && IsClientConVar(tokens[0]) ? null : KeyBindings.ActionOf(tokens[0]));
+            }
+
+            if (credit && IsSpectatorButton(tokens[0]))
             {
                 continue;
             }

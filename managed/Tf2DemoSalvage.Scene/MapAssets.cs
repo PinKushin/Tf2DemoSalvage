@@ -92,7 +92,7 @@ public readonly record struct WireframeMaterial(int Material, bool IgnoresZ);
 /// </param>
 /// <param name="AlphaTestReference">
 /// The alpha value at and above which an alpha-tested texel is kept, or 0 when the material named
-/// none and the shader API's own default of half applies. Valve overrides the reference only when
+/// none and the shader API's own default of 0.7 applies. Valve overrides the reference only when
 /// the material states one above zero.
 /// </param>
 /// <param name="Modulation">
@@ -198,6 +198,9 @@ public readonly record struct MapTexture(
 
     /// <summary><c>$selfillumfresnelminmaxexp</c> of a material whose glow is by the angle seen at (<c>$selfillumfresnel</c>, B991); else null.</summary>
     public (float Min, float Max, float Exponent)? SelfIllumFresnel { get; init; }
+
+    /// <summary><c>$distancealpha</c> of a surface of the world or a model (B1099); null without it. The HUD's is <c>Vgui</c>'s.</summary>
+    public VguiDistanceAlpha? DistanceAlpha { get; init; }
 
     /// <summary>Whether <c>IsTranslucent</c>, where it is so, comes of the material's own <c>$alpha</c> alone, which a model's draw writes over (B974).</summary>
     public bool IsOpaqueAtFullAlpha { get; init; }
@@ -678,7 +681,8 @@ public sealed class MapAssets
     /// <param name="particleMaterials">The particle materials, by name; none when null.</param>
     /// <param name="variables">What each material declares for its proxies to read, by the same index (B904); none when null.</param>
     /// <param name="details">Each material's <c>$detail</c> by the same index, or null for none (B991).</param>
-    /// <returns>Assets whose every other per-material slot is empty, with an atlas holding only the reserved white texel.</returns>
+    /// <param name="lightmaps">The lightmap page, or null for one that holds only the reserved white texels (B1084).</param>
+    /// <returns>Assets whose every other per-material slot is empty.</returns>
     internal static MapAssets ForMaterials(
         IReadOnlyList<MapTexture?> textures,
         IReadOnlyList<string> shaders,
@@ -698,7 +702,8 @@ public sealed class MapAssets
         IReadOnlyDictionary<string, WireframeMaterial>? engineWireframes = null,
         IReadOnlyDictionary<string, ParticleMaterial>? particleMaterials = null,
         IReadOnlyList<IReadOnlyDictionary<string, (float Red, float Green, float Blue)>?>? variables = null,
-        IReadOnlyList<MapDetail?>? details = null)
+        IReadOnlyList<MapDetail?>? details = null,
+        LightmapAtlas? lightmaps = null)
     {
         ArgumentNullException.ThrowIfNull(textures);
         ArgumentNullException.ThrowIfNull(shaders);
@@ -714,7 +719,7 @@ public sealed class MapAssets
             proxies ?? [.. Enumerable.Repeat<IReadOnlyList<MaterialProxy>>([], count)],
             [.. Enumerable.Range(0, count).Select(index => new BspMaterial($"synthetic/{index}", (1f, 1f, 1f), 1, 1))],
             shaders,
-            LightmapAtlas.Pack([]),
+            lightmaps ?? LightmapAtlas.Pack([]),
             count,
             0)
         {
@@ -2160,26 +2165,10 @@ public sealed class MapAssets
 
         foreach (string name in effectMaterials ?? [])
         {
-            if (allParticleMaterials.ContainsKey(name))
+            if (!allParticleMaterials.ContainsKey(name))
             {
-                continue;
+                allParticleMaterials[name] = ParticleMaterialOf(assets, name, pak, archives, maximumTextureSize, textures);
             }
-
-            VmtMaterial? vmt = ReadVmt(name, pak, archives);
-            (IReadOnlyList<SheetSequence> frames, SpriteBlend how) = Sequences(vmt, pak, archives);
-            float alpha = float.TryParse(
-                vmt?.Value("srgb?$alpha") ?? vmt?.Value("$alpha"),
-                System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out float stated)
-                ? stated
-                : 1f;
-
-            allParticleMaterials[name] = ParticleMaterial.Of(
-                vmt, Resolve(assets, name, pak, archives, maximumTextureSize, textures: textures).Texture, frames, how) with
-            {
-                Alpha = alpha,
-            };
         }
 
         // The decal materials continue the same table; a name that resolves to no texture is left out and draws nothing.
@@ -2222,7 +2211,9 @@ public sealed class MapAssets
         {
             foreach ((string name, PropModels.ModelFrames geometry) in brushes)
             {
-                models[name] = geometry;
+                models[name] = PropModels.WearsAWatchersMaterial(geometry.Geometry[0].Select(static corner => corner.MaterialIndex), table)
+                    ? geometry with { AsksTheWatcher = true }
+                    : geometry;
             }
 
             assets.LogInformation(
@@ -3264,26 +3255,7 @@ public sealed class MapAssets
 
         foreach (string named in inOrder)
         {
-            (IReadOnlyList<SheetSequence> frames, SpriteBlend how) =
-                Sequences(named, pak, archives);
-
-            VmtMaterial? stated = ReadVmt(named, pak, archives);
-
-            // An airblast's rings and their like: a `Refract` has no colour of its own but the frame it warps (B1023), as a sprite's (B476).
-            if (RefractSprite(assets, named, pak, archives, maximumTextureSize) is { Material: { Refract: { } warps } warping })
-            {
-                materials[named] = warping with
-                {
-                    // Written unless $nowritez (refract_dx9_helper.cpp:119).
-                    Depth = warps.WritesDepth ? SpriteDepth.TestAndWrite : SpriteDepth.TestNoWrite,
-                    Shader = stated?.Shader,
-                };
-                continue;
-            }
-
-            MapTexture? sheet = Resolve(assets, named, pak, archives, maximumTextureSize, textures: textures).Texture;
-
-            materials[named] = ParticleMaterial.Of(stated, sheet, frames, how);
+            materials[named] = ParticleMaterialOf(assets, named, pak, archives, maximumTextureSize, textures);
         }
 
         // Stryker disable all : the String mutator wraps the interpolated literal in a
@@ -3466,6 +3438,11 @@ public sealed class MapAssets
                 vmt?.TakesVertexColour ?? false,
                 vmt?.TakesVertexAlpha ?? false,
                 vmt?.SpriteNoSrgb ?? true);
+
+            if (vmt is { NoFog: true })
+            {
+                sprites[path] = sprites[path] with { Material = sprites[path].Material with { NoFog = true } };
+            }
 
             // **A rope's `Cable` material shades by its normal map** (`cable_ps2x.fxc:40-49`, B478), loaded raw beside it.
             if (vmt?.CableBumpMap is { } bump &&
@@ -3717,9 +3694,39 @@ public sealed class MapAssets
             : null;
     }
 
-    private static (IReadOnlyList<SheetSequence> Sequences, SpriteBlend Blend) Sequences(
-        string material, PakFile pak, GameArchives archives) =>
-        Sequences(ReadVmt(material, pak, archives), pak, archives);
+    /// <summary>A material of the particle materials' one list, made one way for a particle system and for a legacy effect: whichever asks first (B990).</summary>
+    internal static ParticleMaterial ParticleMaterialOf(
+        ILogger assets, string named, PakFile pak, GameArchives archives, int maximumTextureSize, TextureFiles? textures = null)
+    {
+        VmtMaterial? vmt = ReadVmt(named, pak, archives);
+
+        // An airblast's rings and their like: a `Refract` has no colour of its own but the frame it warps (B1023), as a sprite's (B476).
+        if (RefractSprite(assets, named, pak, archives, maximumTextureSize) is { Material: { Refract: { } warps } warping })
+        {
+            return warping with
+            {
+                // Written unless $nowritez (refract_dx9_helper.cpp:119).
+                Depth = warps.WritesDepth ? SpriteDepth.TestAndWrite : SpriteDepth.TestNoWrite,
+                Shader = vmt?.Shader,
+            };
+        }
+
+        // A smoke stack's own shader (B990), which draws its normal map: its base texture is only what a card without pixel shaders drew
+        // (`particlesphere_dx9.cpp:67-80`).
+        if (string.Equals(vmt?.Shader, ParticleMaterial.SphereShader, StringComparison.OrdinalIgnoreCase))
+        {
+            return ParticleMaterial.OfSphere(
+                vmt?.Value("$bumpmap") is { } bumps
+                    ? LoadPackedTexture(assets, archives, pak, maximumTextureSize, "materials/" + bumps.Replace('\\', '/') + ".vtf")
+                    : null,
+                vmt);
+        }
+
+        (IReadOnlyList<SheetSequence> frames, SpriteBlend how) = Sequences(vmt, pak, archives);
+
+        return ParticleMaterial.Of(
+            vmt, Resolve(assets, named, pak, archives, maximumTextureSize, textures: textures).Texture, frames, how);
+    }
 
     private static (IReadOnlyList<SheetSequence> Sequences, SpriteBlend Blend) Sequences(
         VmtMaterial? parsed, PakFile pak, GameArchives archives)
@@ -5024,6 +5031,9 @@ public sealed class MapAssets
                 Flags = decoded.Flags,
                 SecondColourFactor = material.SecondColourFactor,
                 SelfIllumFresnel = VertexLitGeneric() && material.HasSelfIllumFresnel ? material.SelfIllumFresnelMinMaxExp : null,
+
+                // `UnlitGeneric` alone declares it (`unlitgeneric_dx9.cpp:47`).
+                DistanceAlpha = material.Shader.Equals("UnlitGeneric", StringComparison.OrdinalIgnoreCase) ? VguiDistanceAlpha.Read(material.Value) : null,
             };
         }
     }

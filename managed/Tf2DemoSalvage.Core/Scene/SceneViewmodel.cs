@@ -98,11 +98,26 @@ public readonly record struct SceneViewmodel(
     /// <summary>The cycle `C_BaseViewModel::Interpolate` left this frame, which the scene draws as it stands.</summary>
     public float Cycle { get; init; }
 
+    /// <summary>Its head bob as the frame left it (B1216).</summary>
+    public ViewModelBob Bob { get; init; }
+
     /// <summary>Seconds of curtime since `m_flAnimTime`, when its animation last restarted: what hangs from it runs from there.</summary>
     public float AgeSeconds { get; init; }
 
     /// <summary>The body groups its animation set on the weapon model on the hands (<see cref="ClientEntity.HandsBodyEdits"/>, B963).</summary>
     public IReadOnlyList<(string Group, int Value)>? HandsBodyEdits { get; init; }
+
+    /// <summary>
+    /// The model the held weapon puts on the hands in place of its item's: a burst Caber's
+    /// (`CTFStickBomb::SwitchBodyGroups`, `tf_weapon_bottle.cpp:294-309`, B1091); null for any other.
+    /// </summary>
+    public string? HandsModel { get; init; }
+
+    /// <summary>
+    /// Whether the held weapon shows on the hands that it is broken, by a body group of its model (`CTFBreakableMelee::SwitchBodyGroups`,
+    /// `CTFLunchBox::SwitchBodyGroups`, B1091; <see cref="ClientEntity.HandsBroken"/>).
+    /// </summary>
+    public bool HandsBroken { get; init; }
 
     /// <summary>
     /// The held weapon's barrel or chamber, which its own hook puts on the attachment's bone in first person

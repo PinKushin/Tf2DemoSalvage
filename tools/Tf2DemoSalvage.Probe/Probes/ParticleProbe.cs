@@ -659,6 +659,23 @@ public sealed class ParticleProbe : IProbe
                 output.WriteLine($"    absent: {one}");
             }
 
+            IEnumerable<string> Users(string material) => all
+                .Where(one => string.Equals(ParticleEffects.MaterialOf(one.Value), material, StringComparison.OrdinalIgnoreCase))
+                .Select(static one => one.Key);
+
+            // Their shaders, and which state an `$alpha`: an `UnlitGeneric` is weighed by its own and a `SpriteCard` is not (B1105).
+            foreach (IGrouping<string, (string Name, float Alpha)> shader in distinct
+                .Select(name => (Name: name, Vmt: content.Read($"materials/{name}.vmt") is { Length: > 0 } vmt ? VmtMaterial.Load(vmt, content.Read) : null))
+                .GroupBy(
+                    static one => one.Vmt?.Shader ?? "(no file)",
+                    static one => (one.Name, ParticleMaterial.Of(one.Vmt, null, [], SpriteBlend.Translucent).Alpha),
+                    StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(static shader => shader.Count()))
+            {
+                output.WriteLine($"    {shader.Count()} {shader.Key}; an $alpha other than one: " +
+                    string.Join(", ", shader.Where(static one => MathF.Abs(one.Alpha - 1f) > 0.0001f).Select(one => $"{one.Name} {one.Alpha:0.##} ({string.Join(' ', Users(one.Name))})")));
+            }
+
             // **The names the explosion work needs, asked of the merged set.** Each is a name Valve's code or a
             // shipped weapon script spells, and an absence here is the whole feature not drawing.
             foreach (string needed in new[]

@@ -41,29 +41,35 @@ public readonly record struct AtlasRegion(int X, int Y, int Width, int Height);
 public sealed class LightmapAtlas
 {
     /// <summary>
-    /// The texel unlit faces sample, kept white.
+    /// How many texels each way, from (0,0), are kept white for unlit faces.
     /// </summary>
     /// <remarks>
     /// **A face with no baked light must not come out black.** Its rectangle is empty, so it
-    /// samples the atlas at (0,0) — which is padding, and padding is zeroes. Multiplying a texture
-    /// by black gives black, so every unlit surface in the map drew as a dark blob over otherwise
+    /// samples the atlas at (0,0), and black there drew every unlit surface in the map as a dark blob over otherwise
     /// correct geometry.
     ///
-    /// Reserving the first texel and pointing empty rectangles at it means an unlit face is drawn
+    /// Reserving the first texels and pointing empty rectangles at them means an unlit face is drawn
     /// at full texture brightness, which is what "no lightmap" should look like, and it needs no
-    /// branch in the shader.
+    /// branch in the shader. Two each way, because `r_lightmap_bicubic` at (0,0) reads the second as well.
     /// </remarks>
-    private const int WhiteTexel = 0;
+    private const int WhiteSize = 2;
 
-    /// <summary>Gap between packed lightmaps, in texels.</summary>
+    /// <summary>How many texels of its own edge each lightmap carries around it.</summary>
     /// <remarks>
-    /// One texel of padding on each side, so a bilinear sample at the edge of a face cannot reach
-    /// its neighbour even before the half-texel inset is applied.
+    /// `r_lightmap_bicubic` reads one texel past the outermost luxel, so the page writers write each lightmap from -1 to its size, the source clamped, and put
+    /// a bump-lit face's four sets a width plus two apart (`materialsystem.dll` of 2026-12-16, `0x1800290f0` flat, `0x180026130` and `0x180024420` bump lit,
+    /// *read in disassembly*; the SDK's `PAD_LIGHTMAP_ATLAS`, `platform.h:1910`). Without it a face's edge takes its neighbour's light (B1084).
     /// </remarks>
-    private const int Padding = 1;
+    private const int Border = 1;
 
-    /// <summary>Every lit face by index: where it sits, and its style layers (<see cref="BspFaceLighting.Styles"/>); null where it has no lightmap.</summary>
-    private readonly (int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers)?[] _faces;
+    /// <summary>The longest side Direct3D 11 makes a texture with (`D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION`).</summary>
+    private const int LongestSide = 16384;
+
+    /// <summary>Where a lit face's lightmaps lie: the first one's top left luxel, one one's size, how many, and the face's style layers (<see cref="BspFaceLighting.Styles"/>).</summary>
+    private readonly record struct Placed(int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers);
+
+    /// <summary>Every lit face by index; null where it has no lightmap.</summary>
+    private readonly Placed?[] _faces;
 
     /// <summary>The scale each of a face's style slots was last built at, four a face; packed, the first alone is lit.</summary>
     /// <remarks>
@@ -81,7 +87,7 @@ public sealed class LightmapAtlas
         byte[] pixels,
         IReadOnlyList<AtlasRect> rectangles,
         IReadOnlyList<float> directionalSteps,
-        (int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers)?[] faces)
+        Placed?[] faces)
     {
         Width = width;
         Height = height;
@@ -131,7 +137,7 @@ public sealed class LightmapAtlas
             // Every bump-lit face `BspLightmaps.ReadAll` reads comes this way, so the added light is inside the
             // page writer's normalization, as it is in the engine.
             Write(face, placed, scale, added);
-            dirty.Add(new AtlasRegion(x, y, setWidth * sets, height));
+            dirty.Add(WithBorder(placed));
 
             return;
         }
@@ -142,7 +148,7 @@ public sealed class LightmapAtlas
         {
             for (int luxel = 0; luxel < luxels; luxel++)
             {
-                int at = ((((y + (luxel / setWidth)) * Width) + x + (set * setWidth) + (luxel % setWidth)) * 4);
+                int at = ((((y + (luxel / setWidth)) * Width) + x + (set * StepOf(setWidth)) + (luxel % setWidth)) * 4);
 
                 (float red, float green, float blue) = BspLightmaps.Load(_baked.AsSpan(at, 4));
 
@@ -159,15 +165,42 @@ public sealed class LightmapAtlas
             }
         }
 
-        dirty.Add(new AtlasRegion(x, y, setWidth * sets, height));
+        CopyEdges(Pixels, Width, placed);
+        dirty.Add(WithBorder(placed));
+    }
+
+    /// <summary>How far one set of a face is from the next, its own border and the next one's between them.</summary>
+    private static int StepOf(int setWidth) => setWidth + (2 * Border);
+
+    /// <summary>A face's strip with the border around it: what one rebuild changes.</summary>
+    private static AtlasRegion WithBorder(Placed placed) =>
+        new(placed.X - Border, placed.Y - Border, StepOf(placed.SetWidth) * placed.Sets, placed.Height + (2 * Border));
+
+    /// <summary>Writes the border of each of a face's sets from the set's own outermost luxels.</summary>
+    private static void CopyEdges(byte[] pixels, int atlasWidth, Placed placed)
+    {
+        for (int set = 0; set < placed.Sets; set++)
+        {
+            int left = placed.X + (set * StepOf(placed.SetWidth)) - Border;
+
+            for (int line = 0; line < placed.Height; line++)
+            {
+                Span<byte> row = Row(placed.Y + line);
+
+                row.Slice(4, 4).CopyTo(row);
+                row.Slice(placed.SetWidth * 4, 4).CopyTo(row[^4..]);
+            }
+
+            // The rows after the columns, so the corners are copied with them.
+            Row(placed.Y).CopyTo(Row(placed.Y - Border));
+            Row(placed.Y + placed.Height - 1).CopyTo(Row(placed.Y + placed.Height));
+
+            Span<byte> Row(int y) => pixels.AsSpan(((y * atlasWidth) + left) * 4, StepOf(placed.SetWidth) * 4);
+        }
     }
 
     /// <summary>Composes a layered face — styles, added light, bump normalization — and writes its strip into the atlas.</summary>
-    private void Write(
-        int face,
-        (int X, int Y, int SetWidth, int Height, int Sets, IReadOnlyList<BspStyleLayer> Layers) placed,
-        Func<int, float> scale,
-        ReadOnlySpan<float> added)
+    private void Write(int face, Placed placed, Func<int, float> scale, ReadOnlySpan<float> added)
     {
         int stride = placed.SetWidth * 4;
         byte[] built = new byte[placed.Sets * placed.Height * stride];
@@ -184,9 +217,11 @@ public sealed class LightmapAtlas
             for (int line = 0; line < placed.Height; line++)
             {
                 built.AsSpan((((set * placed.Height) + line) * stride), stride)
-                    .CopyTo(Pixels.AsSpan((((placed.Y + line) * Width) + placed.X + (set * placed.SetWidth)) * 4));
+                    .CopyTo(Pixels.AsSpan((((placed.Y + line) * Width) + placed.X + (set * StepOf(placed.SetWidth))) * 4));
             }
         }
+
+        CopyEdges(Pixels, Width, placed);
     }
 
     /// <summary>Rebuilds every face with a changed style it does not already hold at that value — `R_BuildLightMap` for a stamped style.</summary>
@@ -213,7 +248,7 @@ public sealed class LightmapAtlas
             }
 
             Write(face, placed, scale, []);
-            dirty.Add(new AtlasRegion(placed.X, placed.Y, placed.SetWidth * placed.Sets, placed.Height));
+            dirty.Add(WithBorder(placed));
         }
 
         bool Answers(int face, IReadOnlyList<BspStyleLayer> layers)
@@ -236,8 +271,7 @@ public sealed class LightmapAtlas
     /// <remarks>
     /// **Valve's own layout.** lightmappedgeneric_vs20.fxc builds the three directional coordinates
     /// by adding a per-vertex offset to the base one, once, twice and three times, so the four sets
-    /// sit adjacent in a page and the shader walks them. Packing a strip mirrors that, and any
-    /// bilinear bleed at a seam is behaviour the engine already ships.
+    /// sit side by side in a page, each with its own <see cref="Border"/>, and the shader walks them.
     ///
     /// Zero for a face that is not bump lit, which is most of them.
     /// </remarks>
@@ -275,7 +309,7 @@ public sealed class LightmapAtlas
 
     /// <summary>Packs every face's lighting, directional sets included, into one image.</summary>
     /// <param name="lighting">One entry per face; empty entries are skipped.</param>
-    /// <param name="maximumWidth">Width to pack into.</param>
+    /// <param name="maximumWidth">Width to pack into; doubled while the atlas would be higher than a texture can be.</param>
     /// <returns>The atlas.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="lighting"/> is null.</exception>
     /// <remarks>
@@ -292,11 +326,11 @@ public sealed class LightmapAtlas
         List<BspLightmap> lightmaps = [.. lighting.Select(face => face.Flat)];
         List<AtlasRect> rectangles = new(lightmaps.Count);
         List<float> steps = new(lightmaps.Count);
-        List<(int Face, int X, int Y, int Width, int Height)> placements = [];
+        Placed?[] faces = new Placed?[lightmaps.Count];
 
-        // The reserved white texel sits at (0,0), so packing starts past it.
-        int shelfX = Padding + 1;
-        int shelfY = Padding;
+        // The reserved white texels sit at (0,0), so packing starts past them.
+        int shelfX = WhiteSize;
+        int shelfY = 0;
         int shelfHeight = 0;
         int usedWidth = 0;
 
@@ -306,7 +340,7 @@ public sealed class LightmapAtlas
 
             if (lightmap.IsEmpty)
             {
-                // Points at the reserved white texel rather than at nothing: see WhiteTexel.
+                // Points at the reserved white texels rather than at nothing: see WhiteSize.
                 rectangles.Add(new AtlasRect(0f, 0f, 0f, 0f));
                 steps.Add(0f);
                 continue;
@@ -316,41 +350,53 @@ public sealed class LightmapAtlas
             // writing four is how the next face on the shelf gets overwritten - and the damage
             // reads as a lighting artefact on a neighbour rather than as a packing bug.
             int sets = 1 + lighting[face].Directional.Count;
-            int width = lightmap.Width * sets;
-            int height = lightmap.Height;
+            int width = StepOf(lightmap.Width) * sets;
+            int height = lightmap.Height + (2 * Border);
 
-            if (shelfX + width + Padding > maximumWidth)
+            if (shelfX + width > maximumWidth)
             {
-                // Start a new shelf. The row's height is whatever the tallest entry in it needed.
-                shelfX = Padding;
-                shelfY += shelfHeight + Padding;
+                // Start a new shelf. The row's height is whatever the tallest entry in it needed, and never less than the white texels'.
+                shelfX = 0;
+                shelfY += Math.Max(shelfHeight, WhiteSize);
                 shelfHeight = 0;
             }
 
-            placements.Add((face, shelfX, shelfY, width, height));
+            faces[face] = new Placed(shelfX + Border, shelfY + Border, lightmap.Width, lightmap.Height, sets, lighting[face].Styles);
             rectangles.Add(default);
-            steps.Add(sets > 1 ? lightmap.Width : 0f);
+            steps.Add(sets > 1 ? StepOf(lightmap.Width) : 0f);
 
             shelfHeight = Math.Max(shelfHeight, height);
-            usedWidth = Math.Max(usedWidth, shelfX + width + Padding);
-            shelfX += width + Padding;
+            usedWidth = Math.Max(usedWidth, shelfX + width);
+            shelfX += width;
         }
 
-        int atlasWidth = Math.Max(2, usedWidth);
-        int atlasHeight = Math.Max(2, shelfY + shelfHeight + Padding);
+        int atlasWidth = Math.Max(WhiteSize, usedWidth);
+        int atlasHeight = Math.Max(WhiteSize, shelfY + shelfHeight);
+
+        // TF2 takes another page of 1024 by 512 for what does not fit; this is one page, so a map with too much light for it gets a wider one:
+        // `pl_redwood` packs to 23,801 high at 2048 across (docs/measurements/2026-12-27-b1084-smooth-lightmaps.md).
+        if (atlasHeight > LongestSide && maximumWidth <= LongestSide / 2)
+        {
+            return PackAll(lighting, maximumWidth * 2);
+        }
+
         byte[] pixels = new byte[atlasWidth * atlasHeight * 4];
 
-        // The reserved texel for faces with no baked light: light 2.0, what a full byte times the old overbright gave.
-        BspLightmaps.Store(pixels.AsSpan(WhiteTexel * 4, 4), 510f, 510f, 510f);
-
-        (int, int, int, int, int, IReadOnlyList<BspStyleLayer>)?[] faces = new (int, int, int, int, int, IReadOnlyList<BspStyleLayer>)?[lightmaps.Count];
-
-        foreach ((int face, int x, int y, int _, int height) in placements)
+        // The reserved texels for faces with no baked light: light 2.0, what a full byte times the old overbright gave.
+        for (int white = 0; white < WhiteSize * WhiteSize; white++)
         {
-            int setWidth = lightmaps[face].Width;
-            int set = 0;
+            BspLightmaps.Store(pixels.AsSpan((((white / WhiteSize) * atlasWidth) + (white % WhiteSize)) * 4, 4), 510f, 510f, 510f);
+        }
 
-            faces[face] = (x, y, setWidth, height, 1 + lighting[face].Directional.Count, lighting[face].Styles);
+        for (int face = 0; face < faces.Length; face++)
+        {
+            if (faces[face] is not { } placed)
+            {
+                continue;
+            }
+
+            (int x, int y, int setWidth, int height, int _, IReadOnlyList<BspStyleLayer> _) = placed;
+            int set = 0;
 
             // Set 0 first, then each directional set one lightmap further along, which is the
             // order the shader's stepped coordinates expect to find them in.
@@ -363,11 +409,13 @@ public sealed class LightmapAtlas
                 {
                     bytes.Slice(row * setWidth * 4, setWidth * 4)
                         .CopyTo(pixels.AsSpan(
-                            (((y + row) * atlasWidth) + x + (set * setWidth)) * 4));
+                            (((y + row) * atlasWidth) + x + (set * StepOf(setWidth))) * 4));
                 }
 
                 set++;
             }
+
+            CopyEdges(pixels, atlasWidth, placed);
 
             // **Half a texel in from each edge.** A sample sits at its texel's centre, so a
             // coordinate of exactly 0 or 1 lands on the boundary and bilinear filtering reaches the

@@ -288,10 +288,15 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
         if (host.Entities is { } entities)
         {
             host.Shields.Fill(entities, _shown, IntervalPerTick, Clock, into);
+            foreach (ClientEntity entity in entities.All)
+            {
+                entity.Kart?.Fill(entity.Index, into);
+            }
         }
 
         ClientShells.Of(host)?.Fill(into, host.CurTime);
         ClientProps.Of(host)?.Fill(into, host.CurTime);
+        ClientPhysics.Of(host)?.Corpses.Fill(into, host);
 
         if (ClassModels?.Invoke() is { } classes)
         {
@@ -390,6 +395,9 @@ public sealed class DemoMoments(DemoPlayback playback, DemoPreRead preRead) : IM
 
     /// <inheritdoc />
     public float? LocalChargeGlow => Host?.ChargeGlow;
+
+    /// <inheritdoc/>
+    public (System.Numerics.Vector3 Offset, float Angle) Shake => Host?.Shake ?? default;
 
     /// <inheritdoc />
     public SceneProp? HiddenProp(int entity) => Host?.HiddenProp(entity);

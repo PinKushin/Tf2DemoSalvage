@@ -32,7 +32,7 @@ namespace Tf2DemoSalvage.Scene;
 /// paints share a material and must draw different colours, so this cannot live on the material.
 /// </param>
 /// <param name="Burn">
-/// How alight this entity's wearer is, 0 to 1 (B336). Feeds TF2's <c>BurnLevel</c> proxy, which
+/// How alight this body is, 0 to 1 (B336, B1092). Feeds TF2's <c>BurnLevel</c> proxy, which
 /// writes <c>$detailblendfactor</c> on 6,715 of the 6,718 shipped materials that run it — so it is
 /// what blends in the fire overlay a player material already carries in <c>$detail</c>. Zero for
 /// everything not on fire, which is the proxy's own resting value.
@@ -126,7 +126,7 @@ public readonly record struct ModelInstance(
     // hat in different paints share one material and draw different colours.
     (float Red, float Green, float Blue)? Paint = null,
 
-    // **How alight the wearer is** (B336), feeding TF2's `BurnLevel` proxy at the same bind. Per
+    // **How alight the body is** (B336), feeding TF2's `BurnLevel` proxy at the same bind. Per
     // entity for the same reason the paint is: two players in the same class share one material,
     // and only one of them may be on fire.
     float Burn = 0f,
@@ -595,7 +595,7 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
     /// <summary>The war paint each prop's `WeaponSkin` proxy binds, or null (B754); production supplies `WeaponModels.WeaponSkinFor`.</summary>
     public Func<SceneProp, WeaponSkin?>? WeaponSkin { get; set; }
 
-    /// <summary>How alight each prop's wearer is, for <c>CProxyBurnLevel</c> (B336).</summary>
+    /// <summary>How alight each body is, for <c>CProxyBurnLevel</c> (B336).</summary>
     /// <remarks>
     /// **The same shape as <see cref="Paint"/> and for the same reason**: the value needs the
     /// player's conditions, which live a layer up, and the engine binds the proxy against the
@@ -619,6 +619,12 @@ public sealed partial class EntityModelSet : Hud.IMdlCache, IPosedEntities
 
     /// <summary>What each prop's <c>InvulnLevel</c> and <c>ShieldFalloff</c> write (B991); null for both at 1.</summary>
     public Func<SceneProp, ConditionProxies?>? Conditions { get; set; }
+
+    /// <summary>
+    /// The local player's <c>WorldSpaceCenter()</c>, which <c>PlayerProximity</c> measures to (`proxyplayer.cpp:46-64`, B1099): the
+    /// recorder's, or SourceTV's own player's on its recording. Null with none.
+    /// </summary>
+    public System.Numerics.Vector3? Watcher { get; set; }
 
     /// <summary>What the invisibility proxies bind for each prop; production supplies `MomentScene.CloakOf`.</summary>
     /// <remarks>Null means nobody is cloaked, which is both proxies' value for an entity no spy owns.</remarks>

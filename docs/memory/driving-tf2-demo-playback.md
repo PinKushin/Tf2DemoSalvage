@@ -12,6 +12,11 @@ metadata:
 2026-12-27 a launch came up in the middle of a release's window tests. Hold the lock first: a background script under `run-exclusive.ps1`
 that writes a `held` file, and ends when a `release` file appears, when `tf_win64` has gone, or at its deadline. Launch only once `held` is there.
 
+**Always launch with `-nomouse`** (`in_mouse.cpp:275`). TF2 takes the owner's mouse when a map loads, though another window is in front (owner, 2026-12-28).
+
+**`demo_gototick` back to the start loses a map's snow** (B990, 2026-12-28): TF2 deletes its one snow manager with the old entities. To film from the
+start, wait for "Redownloading all lightmaps" after `playdemo`, then `startmovie`. And check that a `setpos` is not inside a wall: TF2 draws no back sides, so it looks fine there.
+
 Measured 2026-09-23 driving `f12.dem` through the `tf2` MCP server:
 
 - **TF2 cannot rewind** — `demo_gototick` to an earlier tick reloads and replays up to it. Seek
@@ -40,6 +45,9 @@ Measured 2026-10-09 for the golden comparison (B161, findings 76):
 - **Exposure**: read `mat_hdr_tonemapscale`, pin with `mat_force_tonemap_scale` (cheat), bloom off with
   `mat_disable_bloom`. Read every cvar before changing it and read all back after restoring.
 - Never play a 2009 demo in live TF2 — it wedges the client.
+
+**A picture taken right after `demo_gototick` is not what playing shows** (2026-12-27, B1090, twice in one evening): a taunt begun before the landing starts there from its
+first frame, and the blasts skipped over smoke all at once. Seek at least 5 s before the moment, let it play, then `startmovie`. Ours draws the playthrough (D270).
 
 Measured 2026-10-11 (B378 pause-glow):
 
@@ -76,6 +84,8 @@ Measured 2026-10-11 (B378 pause-glow):
 
 **Every TF2 picture for a comparison: launch with `extraArguments: -vulkan`** (the lead's order, 2026-12-27). On Direct3D 9 this PC's NVIDIA driver adds ambient occlusion,
 4 to 23% darker by every crease (B514, [[a-d3d9-reference-can-carry-a-driver-halo]]). The owner's driver setting stays as it is.
+**Except far textures and cut-outs (fence, leaves, detail layer): those on Direct3D 9.** Vulkan samples them coarser: 130 wire pixels of a far fence where Direct3D 9 has 399 and ours 387.
+A difference there: take both renderers before believing either.
 
 - `mat_debug_autoexposure 1` prints the exposure on screen: range, target, `Actual`. Nothing printed = HDR off on that map.
 - `mat_hdr_level` takes a map load; read back inside a map it still shows the old value, `config.cfg` after quitting shows the new one.
@@ -88,5 +98,16 @@ Measured 2026-12-27 (B1053, `b1023pyrostv`):
   demo_timescale 0.3; +forward; wait 300; -forward; sv_friction 300; wait 15; demo_timescale 0.02; spec_pos`: 144 units, distance ~ frames².
   Round trips are 2 to 4 s, too coarse to steer by. `spec_pos` comes back empty while a `wait` runs: ask again.
 - Seek back = camera at 0 0 0, angles exactly 0, `cl_showpos`/`snd_show` kept. Restore `sv_specspeed` (archived).
+
+Measured 2026-12-27 and 28 (B899, B1008, B1028):
+
+- **A moment no demo has is made in two minutes**: `map pl_upward` on a listener's own server, `bot -team red -class medic`, and a VScript in `tf/scripts/vscripts` run by
+  `script_execute`: a timeline of `EntFireByHandle( worldspawn, "RunScriptCode", …, seconds )` whose steps `SendToConsole( "record x" )`, `StunPlayer`, `AddCond`, `HandleTauntCommand`,
+  `SendToConsole( "+forward" )`. Any taunt: a `tf_weapon_bat` given the taunt's item index as the active weapon for the one call. Join (`jointeam blue`, then `joinclass`, two calls) and wait 4 s
+  first: an unassigned recorder films the map's overview camera. A line of `script` typed over RCON loses its quotes and semicolons: use the file.
+- **Filming it**: play a copy without the typed commands (they open menus and write settings), `gameui_hide` for the item screen, follow a player with `spec_mode 4; spec_player <name>` (`spec_goto` does nothing in
+  a demo). TF2 picture `n` is ours `n` where both start at one tick; picture `n` is tick `n` + the start.
+- **A TF2 film past the demo's end shows the main menu with the friends list**: delete those pictures.
+- **This PC's TF2 has `snd_surround_speakers 2`**: ours needs `+snd_surround_speakers 2`, or every sound stands nearer the middle (B1100).
 
 **How to apply:** use the MCP tools, never manual RCON scripts — built for token savings.

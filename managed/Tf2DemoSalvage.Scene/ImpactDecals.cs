@@ -205,6 +205,19 @@ public sealed class ImpactDecals
         return texdata >= 0 && texdata < _surfaceProps.Length ? _surfaceProps[texdata] : -1;
     }
 
+    /// <summary>
+    /// Whether `Impact` has a decal for the surface and does not skip it (`fx_impact.cpp:127-146`), which is all it asks before its own trace.
+    /// A nodraw surface keeps no mark of it, and nor does a material that will not load, but it is no refusal (B795).
+    /// </summary>
+    /// <param name="impact">The bullet.</param>
+    /// <param name="bloodless">Whether `Impact` skips a flesh decal (<see cref="Bleeds"/>).</param>
+    /// <returns>False where `GetDecalIndexForName` has none, or it is skipped.</returns>
+    public bool Takes(ShotImpact impact, bool bloodless) =>
+        Surface(impact) is { } surface &&
+        DamageDecal(impact.DamageType, impact.Brush?.RenderMode ?? RenderModes.Normal, surface.GameMaterial) is { } decal &&
+        _emitters.Translate(decal, surface.GameMaterial) is { Length: > 0 } group &&
+        !(bloodless && Bleeds(group)) && _emitters.Pick(group, static (low, _) => low) is not null;
+
     /// <summary>The decal a bullet leaves where the world stopped it, or null for none.</summary>
     /// <param name="impact">The bullet.</param>
     /// <param name="random">`random->RandomFloat( min, max )` for the weighted pick.</param>

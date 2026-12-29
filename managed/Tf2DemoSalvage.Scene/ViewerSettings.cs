@@ -382,6 +382,9 @@ public sealed record ViewerSettings
     /// <summary>`r_worldlights`, default "4": how many world lights take a slot per model, the rest folding (`engine.dll` `FUN_180010150`, B676).</summary>
     public const string WorldLightsCommand = "r_worldlights";
 
+    /// <summary>`r_portalsopenall`, a cheat, default "0": whether every view is the whole one, as if no area portal were shut (`clientleafsystem.cpp:34`, B1214).</summary>
+    public const string PortalsOpenAllCommand = "r_portalsopenall";
+
     /// <summary>Whether materials asking for <c>$phong</c> get their highlight.</summary>
     /// <remarks>
     /// **Valve's, default 1**, read from the game's own shipped list: <c>mat_phong : 1 : :</c>. No
@@ -866,6 +869,9 @@ public sealed record ViewerSettings
     /// <summary>How many world lights take a slot per model: `r_worldlights` (B676).</summary>
     public int WorldLights { get; init; } = (int)EngineConVars.ByName(WorldLightsCommand).Number;
 
+    /// <summary>Whether no view is clipped to the map's area portals: `r_portalsopenall` (B1214).</summary>
+    public bool PortalsOpenAll { get; init; } = EngineConVars.ByName(PortalsOpenAllCommand).Number != 0f;
+
     /// <summary>Whether <c>$phong</c> materials get their specular highlight — <c>mat_phong</c>.</summary>
     /// <remarks>
     /// **The term is large and additive, which is why a switch for it is worth having.** Valve
@@ -1070,13 +1076,24 @@ public sealed record ViewerSettings
     public const string DisableBloomCommand = "mat_disable_bloom";
 
     /// <summary>
-    /// <c>r_lightmap_bicubic</c>, default 0 (`lightmappedgeneric_dx9_helper.cpp:24`): every lightmap sample through
-    /// `LightMapSample`'s bicubic branch (`common_lightmappedgeneric_fxc.h:195-224`) rather than bilinear (B679).
+    /// <c>r_lightmap_bicubic</c>: every lightmap sample through `LightMapSample`'s bicubic branch
+    /// (`common_lightmappedgeneric_fxc.h:195-224`) rather than bilinear (B679); ON, as in TF2 on a machine with DirectX 9.5.
     /// </summary>
-    public bool BicubicLightmap { get; init; }
+    /// <remarks>
+    /// The ConVar's own default is 0 (`lightmappedgeneric_dx9_helper.cpp:24`), but the client sets it to 1 on a first start where the card has DirectX 9.5
+    /// or later (`cdll_client_int.cpp:1187-1195`), and the viewer needs a newer one than that. TF2 keeps it with its video settings in the registry
+    /// (`engine.dll` of 2026-12-23, `0x1800f9fe0`), not in `config.cfg`. A config's own value wins (B1084).
+    /// </remarks>
+    public bool BicubicLightmap { get; init; } = true;
 
     /// <summary>Command name for <see cref="BicubicLightmap"/>.</summary>
     public const string BicubicLightmapCommand = "r_lightmap_bicubic";
+
+    /// <summary><c>mat_filterlightmaps</c>, 1 by default (`materialsystem.dll` `0x180001690`): lightmaps blended between their luxels, or each luxel a square (B1084).</summary>
+    public bool FilterLightmaps { get; init; } = true;
+
+    /// <summary>Command name for <see cref="FilterLightmaps"/>.</summary>
+    public const string FilterLightmapsCommand = "mat_filterlightmaps";
 
     /// <summary>
     /// <c>r_glint_alwaysdraw</c>, default 0, flags 0 (<c>studiorender.dll</c>'s ConVar at <c>0x180001060</c>): an eye's
@@ -1230,16 +1247,19 @@ public sealed record ViewerSettings
         try
         {
             // Every byte kept (B823 review 1, Fable): a ConVar value can hold a lone byte, saved below as itself.
-            return File.Exists(file) ? Parse(Text(File.ReadAllBytes(file))) : new ViewerSettings();
+            return File.Exists(file) ? Parse(Text(Content.Assets.FileLimits.ReadAllBytes(file, Content.Assets.FileLimits.Text))) : new ViewerSettings();
         }
         catch (Exception failure) when (
-            failure is IOException or UnauthorizedAccessException or ArgumentException)
+            failure is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         {
             // Deliberately silent. See the remarks on the type: a settings file that cannot be
-            // read must not stop the viewer opening a demo.
-            return new ViewerSettings();
+            // read must not stop the viewer opening a demo. It is said when a choice is not saved over it.
+            return new ViewerSettings { Unread = failure.Message };
         }
     }
+
+    /// <summary>Why the settings file could not be read, or null: what it holds is not known, so nothing is written over it (B1046).</summary>
+    internal string? Unread { get; init; }
 
     /// <summary>Whether a command is a cheat ConVar (B718).</summary>
     /// <param name="command">The command's name.</param>
@@ -1411,6 +1431,11 @@ public sealed record ViewerSettings
             settings = settings with { WorldLights = worldLights };
         }
 
+        if (Read(values, PortalsOpenAllCommand) is { } portalsOpenAll)
+        {
+            settings = settings with { PortalsOpenAll = portalsOpenAll != 0 };
+        }
+
         // **`mat_phong`, read the same way and for the same reason** — a Source config writes a
         // boolean convar as a number, and plenty of real configs carry `mat_phong 0` for
         // performance. Ignoring it would be D69's exact failure: a pasted config that silently does
@@ -1564,6 +1589,11 @@ public sealed record ViewerSettings
         if (Read(values, BicubicLightmapCommand) is { } bicubic)
         {
             settings = settings with { BicubicLightmap = bicubic != 0 };
+        }
+
+        if (Read(values, FilterLightmapsCommand) is { } filterLightmaps)
+        {
+            settings = settings with { FilterLightmaps = filterLightmaps != 0 };
         }
 
         if (Read(values, GlintAlwaysDrawCommand) is { } alwaysDraw)
@@ -1993,6 +2023,7 @@ public sealed record ViewerSettings
         (LightAverageCommand, s => Switch(s.LightAverage)),
         (LightInterpCommand, s => EngineFloat(s.LightInterp)),
         (WorldLightsCommand, s => Int(s.WorldLights)),
+        (PortalsOpenAllCommand, s => Switch(s.PortalsOpenAll)),
         (AmbientBoostCommand, s => Switch(s.AmbientBoost.Enabled)),
         (AmbientMinCommand, s => EngineFloat(s.AmbientBoost.Minimum)),
         (AmbientFractionCommand, s => EngineFloat(s.AmbientBoost.Fraction)),
@@ -2028,6 +2059,7 @@ public sealed record ViewerSettings
         (AutoDirectorCommand, s => Switch(s.AutoDirector)),
         (DisableBloomCommand, s => Switch(s.DisableBloom)),
         (BicubicLightmapCommand, s => Switch(s.BicubicLightmap)),
+        (FilterLightmapsCommand, s => Switch(s.FilterLightmaps)),
         (GlintAlwaysDrawCommand, s => Switch(s.GlintAlwaysDraw)),
         (GlintProceduralCommand, s => Switch(s.GlintProcedural)),
         (BumpMapCommand, s => Switch(s.BumpMap)),
@@ -2077,6 +2109,11 @@ public sealed record ViewerSettings
     /// </remarks>
     public string? Save(string? path = null)
     {
+        if (Unread is not null)
+        {
+            return Unread;
+        }
+
         string file = path ?? Path;
 
         try

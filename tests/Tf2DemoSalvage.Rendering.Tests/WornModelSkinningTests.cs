@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -36,8 +35,6 @@ namespace Tf2DemoSalvage.Rendering.Tests;
 /// </remarks>
 public sealed class WornModelSkinningTests
 {
-    private static string Game => GameInstall.Require();
-
     /// <summary>The Original, one bone, and the model the owner reported.</summary>
     private const string Original =
         "models/weapons/c_models/c_bet_rocketlauncher/c_bet_rocketlauncher.mdl";
@@ -48,18 +45,8 @@ public sealed class WornModelSkinningTests
 
     private static MapAssets? Load(string model)
     {
-        string map = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Tf2DemoSalvage", "maps", "cp_process_f12.bsp");
-
-        if (!Directory.Exists(Game) || !File.Exists(map))
-        {
-            Assert.Ignore("the map or the game is not installed");
-            return null;
-        }
-
         return MapAssets.Load(
-            File.ReadAllBytes(map),
+            MapCache.Bytes("cp_process_f12"),
             SharedGame.Archives,
             maximumTextureSize: 256,
             entityModels: [model],

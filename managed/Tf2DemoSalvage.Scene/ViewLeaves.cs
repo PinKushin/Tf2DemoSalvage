@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Content.Bsp;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -17,20 +18,23 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="tree">The map's nodes, planes and leaves.</param>
 /// <param name="pvs">Its visibility lump, or <see cref="BspVisibility.None"/>.</param>
 /// <param name="skyArea">The 3D sky room's area, or −1 for none.</param>
-public sealed class ViewLeaves(BspLeafTree tree, BspVisibility pvs, int skyArea)
+/// <param name="portals">Its area portals, or null for none.</param>
+public sealed class ViewLeaves(BspLeafTree tree, BspVisibility pvs, int skyArea, AreaPortals? portals = null)
 {
     private readonly WorldVisibility _visibility = new(tree, pvs);
     private readonly List<int> _main = [];
 
     /// <summary>The views a camera's main view collates over.</summary>
     /// <param name="camera">The camera.</param>
-    /// <returns>Its main leaves, nearest first, valid until the next call.</returns>
-    public RenderableViews From(FreeCamera camera)
+    /// <param name="areas">What the server says of the map's areas at the tick, or null for the whole view (<see cref="AreaPortals.Clip"/>).</param>
+    /// <returns>Its volume and its main leaves, nearest first, valid until the next call.</returns>
+    public (ViewFrustum Frustum, RenderableViews Views) From(FreeCamera camera, AreaState? areas = null)
     {
         System.ArgumentNullException.ThrowIfNull(camera);
 
         (float x, float y, float z) = camera.Origin;
-        IReadOnlyList<int> leaves = _visibility.Leaves(x, y, z, camera.Frustum());
+        ViewFrustum frustum = portals?.Clip(camera, areas) ?? camera.Frustum();
+        IReadOnlyList<int> leaves = _visibility.Leaves(x, y, z, frustum);
 
         _main.Clear();
 
@@ -42,6 +46,6 @@ public sealed class ViewLeaves(BspLeafTree tree, BspVisibility pvs, int skyArea)
             }
         }
 
-        return new RenderableViews(_main, null, default);
+        return (frustum, new RenderableViews(_main, null, default));
     }
 }

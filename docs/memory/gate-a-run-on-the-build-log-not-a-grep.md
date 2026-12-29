@@ -11,6 +11,8 @@ metadata:
 `dotnet build … | grep … | head && run` runs the viewer even when the build failed, because the pipeline's exit
 code is `head`'s. On 2026-11-06 three f12 measurements read an old binary: Sonar `error S` had failed every build
 since a debug edit, and the numbers stayed oddly constant while the instrumented code changed meaning.
+**Again on 2026-12-28** (B1221): the picture script printed the build error and went on, the caller took `| tail -1`, and "the pass never
+runs" and "the surface is never drawn" were both concluded from an old viewer. A script that builds and runs must END at a failed build.
 
 **Why:** a stale binary measures confidently and wrongly. That is the instrument fault
 [[instrument-bugs-outnumber-decoder-bugs]] warns about.

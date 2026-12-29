@@ -249,13 +249,6 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The corpse falls already reported, so each is logged once rather than every rebuild.</summary>
     private readonly HashSet<(int Entity, int Tick)> _reportedFalls = [];
 
-    /// <summary>Names weapons whose model the wire never carried, and remembers the answers.</summary>
-    /// <remarks>
-    /// An instance rather than a static call, because the cache inside it is the whole point: the
-    /// lookup runs every frame over every prop awaiting one, and re-asking cost 44 ms of a frame.
-    /// </remarks>
-    private readonly WeaponPropModels _weaponModels = new();
-
     /// <summary>What the last build drew: the full build's list or the entities-only one's (<see cref="Build"/>).</summary>
     private List<SceneProp> _drawn;
 
@@ -636,25 +629,13 @@ public sealed class MomentScene : IGameSystemPerFrame
         // a `CStaticProp` is never on.
         _models.GathersStaticProps = !EntitiesOnly;
 
-        // **A weapon's model comes from its ITEM, and some weapons network no model index at all.**
-        // `CEconEntity::SetModel` resolves `pItem->GetPlayerDisplayModel( iClass, team )` —
-        // `model_player` from `items_game.txt`, `econ_entity.cpp:1167` — which `Weapons.For` has
-        // implemented for the viewmodel and the followed player since B222. The weapon entities
-        // OTHER players carry were the one caller that never asked, so every medigun in every demo
-        // went undrawn: measured on `cp_fulgur`, all three `CWeaponMedigun` entities network
-        // neither `m_nModelIndex` nor `m_iWorldModelIndex` while stating item 211, the stock Medi
-        // Gun. A minigun does it too, so this is not one weapon's quirk.
-        //
-        // Before the visibility filters, because a prop with no model would otherwise be judged on
-        // a name it has not been given yet.
-        //
-        // **A held weapon asks the item's `model_world` first** (`CTFWeaponBase::GetWorldModel`,
-        // `tf_weaponbase.cpp:686-687`); the Hot Hand's is not its first-person glove (B105).
-        _weaponModels.Resolve(_drawn, players, Weapons.For, Weapons.WorldDisplayModel, Weapons.Shipped);
+        // **An entity's model is the host's** (B957): a TF weapon's `UpdateModelIndex` chose it as its update arrived
+        // (`TfWeaponModels`), and everything else draws its wire's. Only a worn item's lost file is named here (D303), before
+        // the visibility filters, which judge a prop by its model.
+        WornItemFiles.Resolve(_drawn, players, Weapons.Shipped);
 
-        // The no-draw weapons, which the props leave out, with their item's model (B903, `_holstered`).
+        // The no-draw weapons, which the props leave out (B903, `_holstered`).
         NoDrawWeapons(players, info);
-        _weaponModels.Resolve(_holstered, players, Weapons.For, Weapons.WorldDisplayModel);
 
         // **`ValidateModelIndex` at the draw** (B873 review 6, item 2): `C_BaseAnimating::DrawModel` validates before it
         // draws (`c_baseanimating.cpp:3194-3196`), so an override or a translation follows THIS frame's vision flags, an
@@ -694,8 +675,11 @@ public sealed class MomentScene : IGameSystemPerFrame
         // the owner's team is the scene's to know — a worn item carries none of its own.
         //
         // Set every rebuild, like the line above, because `players` is this moment's list.
+        // And the server's time, which a paint spell's color moves with while it is Halloween (`econ_item_view.cpp:1583`, B1009):
+        // measured in TF2, whose color is the server clock's place in the table and not the demo's own.
+        float? spellTime = (info.HolidayVisionFlags & VisionVisibility.HalloweenFlag) != 0 ? info.ServerTime : null;
         _models.Paint = prop => Weapons.PaintFor(
-            prop, TeamOf(prop.OwnedBy ?? prop.AttachedTo, players));
+            prop, TeamOf(prop.OwnedBy ?? prop.AttachedTo, players), spellTime);
 
         // **A war painted item's forced material and its composite** (B754), asked the same way. The material is chosen by
         // the entity's team (`GetEconWeaponMaterialOverride( GetTeamNumber() )`, c_baseanimating.cpp:3430). The composite is
@@ -709,17 +693,11 @@ public sealed class MomentScene : IGameSystemPerFrame
             prop, TeamOf(prop.OwnedBy ?? prop.AttachedTo, players) ?? prop.ItemTeam);
         _models.WeaponSkin = prop => Weapons.WeaponSkinFor(prop, fullSize: prop.FirstPerson && localHands);
 
-        // **How alight the wearer is, asked the same way and for the same reason** (B336).
-        // `CProxyBurnLevel` reads the entity it is bound to — a player, or a `C_TFRagdoll` through
-        // `GetBurnStartTime()` — and writes `$detailblendfactor`, which 6,715 of the 6,718 shipped
-        // materials running it name as their result. So the fire overlay a player already carries
-        // in `$detail` is blended by this and by nothing else.
-        //
-        // **A worn item burns with its wearer**, which is why this resolves through the same
-        // owner-or-wearer chain the paint does rather than asking the prop: a hat has no condition
-        // of its own and the engine binds the proxy against the entity being drawn, whose material
-        // came from the player.
-        _models.BurnLevel = prop => BurnLevelOf(prop.OwnedBy ?? prop.AttachedTo, players);
+        // **How alight the body is** (B336, B1092). `CProxyBurnLevel` asks the entity drawn and no owner of it
+        // (`c_tf_player.cpp:1848-1865`): a player, or a `C_TFRagdoll` through `GetBurnStartTime()`. A hat, a weapon or a view
+        // model stays 0. It writes `$detailblendfactor`, which 6,715 of the 6,718 shipped materials running it name as their
+        // result, so the fire overlay a player already carries in `$detail` is blended by this and by nothing else.
+        _models.BurnLevel = prop => BurnLevelOf(prop, players);
 
         // **Every scene and voice line in the recording, for the faces** (B513).
         _models.Faces = Appearance.Faces;
@@ -755,10 +733,10 @@ public sealed class MomentScene : IGameSystemPerFrame
             }
         }
 
-        // **And the jarate tint, resolved the same way** (B336). `CProxyUrineLevel` takes the
-        // player from the entity OR from its owner — `pEntity->GetOwnerEntity()->IsPlayer()`
-        // (`c_tf_player.cpp:1935`) — which is the same chain, written out in the engine.
-        _models.UrineTint = prop => UrineTintOf(prop.OwnedBy ?? prop.AttachedTo, players);
+        // **And the jarate tint** (B336, B1092). `CProxyUrineLevel` does ask the owner: the player is the entity drawn, or
+        // `pEntity->GetOwnerEntity()` (`c_tf_player.cpp:1931-1938`).
+        int? watching = info.Recorder;
+        _models.UrineTint = prop => UrineTintOf(prop.OwnedBy ?? prop.AttachedTo ?? prop.EntityIndex, players, watching);
 
         // **The crit, hype and buff tint** (B903). `CProxyModelGlowColor` binds only through `IHasOwner` — a TF weapon, a
         // view model or their attachment models (`tf_weaponbase.h:266`, `baseviewmodel_shared.h:31`, `econ_entity.h:229`) —
@@ -775,6 +753,9 @@ public sealed class MomentScene : IGameSystemPerFrame
             return MaterialProxies.ModelGlowColor(
                 PlayerOf(owner, players), isLocal: owner is not null && owner == localPlayer, localCooldown, weaponCrits);
         };
+
+        // `PlayerProximity` asks of the local player, SourceTV's own on its recording (B1099).
+        _models.Watcher = WatcherOf(info, players);
 
         // **An übercharge wearing off, and a resist's bubble** (B991). `CProxyInvulnLevel` asks the player drawn or an
         // `IHasOwner`'s owner, and stays 1 for a wearable (`c_tf_player.cpp:1776-1811`).
@@ -1844,9 +1825,6 @@ public sealed class MomentScene : IGameSystemPerFrame
         UploadNow(upload, MomentRoute);
     }
 
-    /// <summary>The main viewmodel's bob state — `CTFViewModel::m_BobState` — stepped as frames advance (B525).</summary>
-    private readonly ViewmodelBob _viewmodelBob = new();
-
     /// <summary>Poses whatever the first-person view shows at this moment.</summary>
     /// <remarks>
     /// **A viewmodel has no position of its own, so this is where it gets one.** Its table is
@@ -1882,35 +1860,20 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// Null for an entity no player occupies, which is the honest answer for a dropped weapon and
     /// leaves the caller to decide rather than guessing a side.
     /// </remarks>
-    /// <summary>How alight the player in an entity slot is, 0 to 1 (B336).</summary>
-    /// <param name="entity">The slot, or null for a prop nobody owns.</param>
+    /// <summary>How alight a player's body or a corpse is, 0 to 1 (B336, B1092).</summary>
+    /// <param name="prop">What is drawn.</param>
     /// <param name="players">This moment's players.</param>
     /// <returns><c>CProxyBurnLevel</c>'s value, and zero where nothing is burning.</returns>
     /// <remarks>
     /// **Zero is the engine's own resting value**, not a fallback: `CProxyBurnLevel` starts
-    /// `flResult` at 0 and leaves it there unless a burn start time is set. So an unowned prop, a
+    /// `flResult` at 0 and leaves it there unless a burn start time is set. So anything but a body, a
     /// player who is not alight, and a demo too old to carry the condition all answer the same
     /// thing the engine answers.
     /// </remarks>
-    private static float BurnLevelOf(int? entity, IReadOnlyList<ScenePlayer> players)
+    private static float BurnLevelOf(SceneProp prop, IReadOnlyList<ScenePlayer> players)
     {
-        if (entity is null)
-        {
-            return 0f;
-        }
-
-        // Indexed: `players` is interface-typed, and a `foreach` boxed its enumerator per prop per frame (B599).
-        for (int playerAt = 0; playerAt < players.Count; playerAt++)
-        {
-            ScenePlayer player = players[playerAt];
-
-            if (player.EntityIndex == entity)
-            {
-                return player.BurningFor is { } since ? MaterialProxies.BurnLevel(since) : 0f;
-            }
-        }
-
-        return 0f;
+        // No other thing has a player's index: what he wears and holds, the view model and the corpses have their own.
+        return (prop.CorpseBurningFor ?? PlayerOf(prop.EntityIndex, players)?.BurningFor) is { } since ? MaterialProxies.BurnLevel(since) : 0f;
     }
 
     /// <summary>Each prop's `ValidateModelIndex` with the drawn frame's flags (B873 review 6, item 2), in place.</summary>
@@ -2110,28 +2073,38 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// <summary>The jarate multiplier for the player in an entity slot (B336).</summary>
     /// <param name="entity">The slot, or null for a prop nobody owns.</param>
     /// <param name="players">This moment's players.</param>
+    /// <param name="recorder">The local player, or null for a SourceTV recording.</param>
     /// <returns><c>CProxyUrineLevel</c>'s value, white where nobody is jarate'd.</returns>
     /// <remarks>
-    /// **The team is the one the VIEWER sees, and this uses the player's own** — a divergence, and
-    /// it is stated rather than hidden. The engine tints for the DISGUISE team when a disguised spy
-    /// is seen by the other side (`c_tf_player.cpp:1946-1953`); reproducing that needs the same
-    /// enemy-of-the-recorder test `Disguise` already applies, and it is not wired here yet. It
-    /// changes the tint only for a jarate'd disguised spy, which needs both conditions at once.
-    ///
-    /// **No demo checked contains `TF_COND_URINE` at all**, so this has never been exercised on
-    /// real data — see B336. White for everyone is exactly what an unimplemented proxy produced, so
-    /// nothing regresses either way.
+    /// The team is the one the VIEWER sees: a disguised spy's disguise, to the other side (`c_tf_player.cpp:1946-1953`), and RED's color for
+    /// RED alone.
     /// </remarks>
     private static (float Red, float Green, float Blue) UrineTintOf(
-        int? entity, IReadOnlyList<ScenePlayer> players)
+        int? entity, IReadOnlyList<ScenePlayer> players, int? recorder)
     {
-        return PlayerOf(entity, players) is { } player
-            ? MaterialProxies.YellowLevel(player.Conditions.Has(PlayerConditions.Urine), isBlue: player.Team == SceneTeams.Blu)
-            : (1f, 1f, 1f);
+        if (PlayerOf(entity, players) is not { } player || !player.Conditions.Has(PlayerConditions.Urine))
+        {
+            return (1f, 1f, 1f);
+        }
+
+        // `!IsLocalPlayer() && iVisibleTeam != GetLocalPlayerTeam()`: a SourceTV watcher is on no team, so he is shown the disguise.
+        bool fooled = player.Conditions.Has(PlayerConditions.Disguised) && player.EntityIndex != recorder && player.Team != TeamOf(recorder, players);
+        return MaterialProxies.YellowLevel(urine: true, isBlue: (fooled ? player.DisguiseTeam : player.Team) != SceneTeams.Red);
     }
 
     /// <summary>The player in an entity slot among this moment's players, or null.</summary>
     private static ScenePlayer? PlayerOf(int? entity, IReadOnlyList<ScenePlayer> players) => PlayerLookup.Of(players, entity);
+
+    /// <summary>The local player's <c>WorldSpaceCenter()</c>: the drawn player's, or for one not drawn (SourceTV's own) his received place.</summary>
+    private static System.Numerics.Vector3? WatcherOf(in MomentInfo info, IReadOnlyList<ScenePlayer> players)
+    {
+        if (info.Recorder is not { } index || (PlayerOf(index, players) ?? info.LastReceived?.Invoke(index)) is not { } player)
+        {
+            return null;
+        }
+
+        return new(player.X, player.Y, player.Z + (PlayerHull.CenterHeight(player.Flags) * (player.ModelScale ?? 1f)));
+    }
 
     private static int? TeamOf(int? entity, IReadOnlyList<ScenePlayer> players) => PlayerOf(entity, players)?.Team;
 
@@ -2147,32 +2120,24 @@ public sealed class MomentScene : IGameSystemPerFrame
         // source and a demo that genuinely carries no viewmodel look identical from the outside, and
         // the first of those shipped: nothing assigned `Viewmodels` when this moved out of the form,
         // so the weapon never drew and the suite stayed green (B193).
-        // **`DrawViewmodel` is part of the condition, not just of the guard below** (B166). With
-        // `r_drawviewmodel 0` nothing was going to be drawn, so an unset source is not a wiring
-        // fault — warning about it would be the same mistake as warning in third person, which the
-        // clause above already avoids.
-        if (info.FirstPerson && info.DrawViewmodel && Viewmodels is null && !_reportedNoViewmodels)
+        // **With `r_drawviewmodel 0` as well** (B1083): the hidden weapon still says where a beam starts.
+        if (info.FirstPerson && Viewmodels is null && !_reportedNoViewmodels)
         {
             _reportedNoViewmodels = true;
 
             _render.LogWarning(
                 "{Message}",
                 "no viewmodel source: first person is on but nothing set MomentScene.Viewmodels, " +
-                "so no weapon will be drawn in hand");
+                "so no weapon is in hand, drawn or hidden, and effects start at the world model's");
         }
 
-        // **`r_drawviewmodel` is checked here because this is where the engine checks it** (B166).
-        // `ClientModeTFNormal::ShouldDrawViewModel` (`clientmode_tf.cpp:584`) gates the whole
-        // viewmodel on it, and it ships `"1"` — so a viewer that never read it behaved correctly for
-        // anyone who had not turned it off, and wrongly for the owner, who had.
-        //
-        // It joins the existing early return rather than getting one of its own: every clause here
-        // means "draw no weapon in hand", and they must all drop the camera the same way.
+        // **`r_drawviewmodel` is not one of these** (B1083). `ClientModeTFNormal::ShouldDrawViewModel`
+        // (`clientmode_tf.cpp:584`) decides whether the view model is DRAWN; it is an entity either way, and a
+        // beam, a flame or a tracer starts at its muzzle. So it is posed below, and only its camera waits for the setting.
         // Stryker disable all : a mutant that empties the guard body leaves 'source', 'follower'
         // and 'camera' unassigned below (CS0165), and Safe Mode then drops every mutation in
         // this method — B410.
-        if (!info.DrawViewmodel ||
-            !info.FirstPerson ||
+        if (!info.FirstPerson ||
             Viewmodels is not { } source ||
             info.Followed is not { } follower ||
             info.EyeCamera is not { } camera)
@@ -2260,7 +2225,8 @@ public sealed class MomentScene : IGameSystemPerFrame
         string? weaponModel = held is { } holder ? Weapons.For(holder) : null;
 
         string? fromViewmodel = inHand is { WeaponItem: not null } or { WeaponClassName: not null }
-            ? Weapons.For(inHand.Value.WeaponItem, inHand.Value.WeaponClassName, held?.PlayerClass)
+            ? Weapons.For(
+                inHand.Value.WeaponItem, inHand.Value.WeaponClassName, held?.PlayerClass, held?.Team ?? 0, inHand.Value.WeaponEcon)
             : null;
 
         // **Which weapon the follower is holding, reported when it CHANGES.** Measured 2026-08-28: a
@@ -2352,10 +2318,8 @@ public sealed class MomentScene : IGameSystemPerFrame
         bool alive = held?.LifeState is null or LifeAlive;
 
         // **`CTFViewModel::CalcViewModelView`, in its order** (B525): the eye; the weapon's min-mode offset along the
-        // eye's own axes when the watcher asks for it (`tf_viewmodel.cpp:196-221`); then the base, where the weapon
-        // adds its bob from its OWNER's speed (`baseviewmodel_shared.cpp:402`). The bob steps once a frame and only
-        // while a frame advances, so a paused capture draws whatever the playing before it left — nothing, from a
-        // fresh seek.
+        // eye's own axes when the watcher asks for it (`tf_viewmodel.cpp:196-221`); then the base, where each viewmodel
+        // takes the bob the host stepped for it (B1216) and a tenth of the shake (`ViewmodelScene.Build`).
         ViewmodelPlacement eye = MinViewmodel.Offset(
             new ViewmodelPlacement(
                 camera.Origin.X,
@@ -2366,13 +2330,6 @@ public sealed class MomentScene : IGameSystemPerFrame
                 camera.Angles.Roll),
             info.UseMinViewmodels,
             MinViewmodel.OffsetAttribute(held, Weapons.Items));
-
-        // No weapon, no bob: `if ( pWeapon != NULL )` guards the call.
-        if (weaponModel is not null)
-        {
-            _viewmodelBob.Calc(held?.Speed, (float)info.Seconds, info.Playing);
-            eye = _viewmodelBob.Add(eye);
-        }
 
         long buildAt = Stopwatch.GetTimestamp();
 
@@ -2401,7 +2358,8 @@ public sealed class MomentScene : IGameSystemPerFrame
 
                 // B771: the wearables that follow a viewmodel, judged in `Build`.
                 _viewmodelWearables,
-                _models);
+                _models,
+                info.Shake);
 
         long addAt = Stopwatch.GetTimestamp();
 
@@ -2530,15 +2488,18 @@ public sealed class MomentScene : IGameSystemPerFrame
                 $"{_viewmodelInstances.Count} instances");
         }
 
-        ViewmodelCamera = new FreeCamera
-        {
-            Origin = camera.Origin,
-            Angles = camera.Angles,
-            Aspect = camera.Aspect,
-            FarZ = camera.FarZ,
-            FieldOfView = info.ViewmodelFieldOfView,
-            NearZ = ViewmodelPass.NearPlane,
-        };
+        // `if ( bShouldDrawPlayerViewModel … )` (`viewrender.cpp:1111`): no camera, no pass, its effects included (B166).
+        ViewmodelCamera = !info.DrawViewmodel
+            ? null
+            : new FreeCamera
+            {
+                Origin = camera.Origin,
+                Angles = camera.Angles,
+                Aspect = camera.Aspect,
+                FarZ = camera.FarZ,
+                FieldOfView = info.ViewmodelFieldOfView,
+                NearZ = ViewmodelPass.NearPlane,
+            };
 
         long endedAt = Stopwatch.GetTimestamp();
         _viewmodelSplit = new ViewmodelSplit(
@@ -2554,7 +2515,7 @@ public sealed class MomentScene : IGameSystemPerFrame
     /// `ViewmodelScene` forgets its own last report, so a skin that returns is logged again. A new demo
     /// builds a new presenter and so a new scene. Compares <c>Props[0]</c> only, which is always the main hand:
     /// `ViewmodelScene` appends the off-hand after it, and the two share a team's skin family.
-    /// **Deliberately NOT cleared by the early return above** (first person off, `DrawViewmodel` off): the line
+    /// **Deliberately NOT cleared by the early return above** (first person off): the line
     /// reports a skin CHANGE, and toggling V does not change the skin, so writing it again on the way back would be
     /// the noise B595 removed.
     /// </remarks>

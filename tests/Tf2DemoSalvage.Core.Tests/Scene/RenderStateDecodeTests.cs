@@ -141,8 +141,8 @@ public sealed class RenderStateDecodeTests
     {
         // `RecvPropEHandle( RECVINFO(m_hObserverTarget) )` (`c_baseplayer.cpp:301`): the invalid handle is tested before the
         // mask, or "nobody" becomes entity 2047 (B417).
-        Player(PlayerProperty("m_hObserverTarget", (5 << 11) | 3)).ObserverTarget().ShouldBe(3);
-        Player(PlayerProperty("m_hObserverTarget", EntityState.NoHandle)).ObserverTarget().ShouldBeNull();
+        EntityState.Slot(Player(PlayerProperty("m_hObserverTarget", (5 << 11) | 3)).ObserverTargetHandle()).ShouldBe(3);
+        EntityState.Slot(Player(PlayerProperty("m_hObserverTarget", EntityState.NoHandle)).ObserverTargetHandle()).ShouldBeNull();
     }
 
     /// <summary>An entity carrying the given <c>DT_BasePlayer</c> properties.</summary>

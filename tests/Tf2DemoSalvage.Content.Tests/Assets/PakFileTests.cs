@@ -81,6 +81,20 @@ public sealed class PakFileTests
         (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(1_000_000);
     }
 
+    /// <remarks>46 more than a start next to the largest int is a negative number, which was less than any length (B1046).</remarks>
+    [TestCase(int.MaxValue - 10)]
+    [TestCase(int.MaxValue)]
+    [TestCase(-1)]
+    public void Read_ADirectorySaidToStartPastTheZip_HoldsNothing(int start)
+    {
+        const string Name = "materials/custom/b.vmt";
+        byte[] zip = Zip(CompressionLevel.NoCompression, (Name, "x"u8.ToArray()));
+        PakFile.Read(zip).Contains(Name).ShouldBeTrue("the control");
+        BinaryPrimitives.WriteInt32LittleEndian(zip.AsSpan(zip.AsSpan().LastIndexOf("PK\u0005\u0006"u8) + 16), start);
+
+        PakFile.Read(zip).Contains(Name).ShouldBeFalse();
+    }
+
     [Test]
     public void Read_SeveralEntries_FindsEachOne()
     {

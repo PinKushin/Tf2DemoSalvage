@@ -27,6 +27,17 @@ public sealed class SoundLengthTests
         Seconds(Wave(format: 2, rate: 11025, blockAlign: 512, dataBytes: 5120, samplesPerBlock: 1012)).ShouldBe(10120f / 11025f, 1e-6f);
     }
 
+    /// <summary>One block and one of 112 bytes, 400 short of a block and so 800 samples; the control is a rest too short for a block's header.</summary>
+    [TestCase(112, 1012 + 212)]
+    [TestCase(6, 1012)]
+    public void Seconds_AnAdpcmWaveWithAShortLastBlock_CountsWhatItHolds(int rest, int samples)
+    {
+        byte[] file = Wave(format: 2, rate: 11025, blockAlign: 512, dataBytes: 512 + rest, samplesPerBlock: 1012);
+        file[22] = 1;
+
+        Seconds(file).ShouldBe(samples / 11025f, 0.000001f);
+    }
+
     [Test]
     public void Seconds_AnMp3AfterAnId3Tag_IsItsFramesTimesSamplesPerFrame()
     {

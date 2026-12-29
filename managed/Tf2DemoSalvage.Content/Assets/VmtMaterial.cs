@@ -62,6 +62,12 @@ public sealed class VmtMaterial
 {
     private readonly Dictionary<string, string> _values;
 
+    /// <summary>A patch's `insert` block, apart; its keys are among <see cref="_values"/> too.</summary>
+    private readonly Dictionary<string, string> _inserts = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A patch's `replace` block, apart; its keys are among <see cref="_values"/> too.</summary>
+    private readonly Dictionary<string, string> _replaces = new(StringComparer.OrdinalIgnoreCase);
+
     private VmtMaterial(
         string shader, Dictionary<string, string> values, List<MaterialProxy>? proxies = null)
     {
@@ -164,7 +170,7 @@ public sealed class VmtMaterial
     /// <summary>The alpha value at and above which an alpha-tested texel is kept.</summary>
     /// <remarks>
     /// **Zero means "use the hardware default", not "keep everything".** Valve applies the override
-    /// only when the material's value is above zero — <c>BaseVSShader.cpp:927</c>:
+    /// only when the material's value is above zero — <c>vertexlitgeneric_dx9_helper.cpp:508</c>:
     ///
     /// <code>
     /// if( alphaTestReferenceVar != -1 &amp;&amp; params[alphaTestReferenceVar]->GetFloatValue() > 0.0f )
@@ -456,6 +462,9 @@ public sealed class VmtMaterial
     /// </remarks>
     public bool SpriteNoSrgb => Value("$nosrgb") is null || Flag("$nosrgb");
 
+    /// <summary>Whether it takes no fog — <c>$nofog</c>, <c>MATERIAL_VAR_NOFOG</c> (`imaterial.h`).</summary>
+    public bool NoFog => Flag("$nofog");
+
     /// <summary>
     /// How a <c>Sprite</c> material's quad is turned — <c>$spriteorientation</c>, as the shader
     /// translates it (B390).
@@ -599,10 +608,14 @@ public sealed class VmtMaterial
     /// UnlitGeneric lerps alpha toward <c>alpha * i.color.a</c> by <c>$vertexalpha</c>
     /// (<c>vertexlitgeneric_dx9_helper.cpp:1472</c>, <c>vertexlit_and_unlit_generic_ps2x.fxc:419</c>).
     /// A lit VertexLitGeneric clears both (<c>vertexlitgeneric_dx9_helper.cpp:454-455</c>).
+    ///
+    /// **A <c>Cable</c> does not, whatever its shader says** (B1211). `cable_ps2x.fxc:50` multiplies by it, and *measured* on TF2 none arrives: a rope's back strip
+    /// alone (`rope_rendersolid 0`; <c>cable/cable_back</c>, `$Translucent 1`) is the same picture to the pixel with `rope_smooth_minalpha` and
+    /// `rope_smooth_maxalpha` at 0.2 and 0.5, both at 0.25, and both at 0. Why is not read. It writes no depth all the same: a lamp's cone behind it shows over it.
     /// </remarks>
     public bool TakesVertexAlpha =>
         Shader.StartsWith("LightmappedGeneric", StringComparison.OrdinalIgnoreCase) ? Flag("$vertexcolor")
-        : IsCable || (Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase) && Flag("$vertexalpha"));
+        : Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase) && Flag("$vertexalpha");
 
     /// <summary>Whether an <c>UnlitGeneric</c> or <c>Cable</c> material multiplies its texture by the vertex colour.</summary>
     /// <remarks>
@@ -611,9 +624,8 @@ public sealed class VmtMaterial
     /// its "lighting" (`vertexlit_and_unlit_generic_ps2x.fxc:345-348`), multiplied into the albedo at `:421`. Without it
     /// <c>diffuseLighting</c> stays one. A sprite trail's ribbon is coloured only through this.
     ///
-    /// **The <c>Cable</c> shader takes both unconditionally**: <c>resultColor.xyz = … textureColor.rgb *
-    /// i.directionalLightColor.rgb</c> and <c>resultColor.a = textureColor.a * i.directionalLightColor.a</c>
-    /// (`cable_ps2x.fxc:49-50`), whatever the material's flags say — a rope's light values and its anti-aliasing alpha
+    /// **The <c>Cable</c> shader takes it unconditionally**: <c>resultColor.xyz = … textureColor.rgb *
+    /// i.directionalLightColor.rgb</c> (`cable_ps2x.fxc:49`), whatever the material's flags say — a rope's light values
     /// reach the screen only through the vertex (B477).
     /// </remarks>
     public bool TakesVertexColour =>
@@ -1586,6 +1598,8 @@ public sealed class VmtMaterial
         List<string> blocks = [];
 
         List<MaterialProxy> proxies = [];
+        List<KeyValuePair<string, string>> inserts = [];
+        List<KeyValuePair<string, string>> replaces = [];
 
         while (tokens.Next() is { } token)
         {
@@ -1663,6 +1677,15 @@ public sealed class VmtMaterial
                 if (surface && Conditioned(pendingKey) is { } parameter)
                 {
                     values[parameter] = token.Text;
+
+                    if (blocks.Count == 2 && blocks[1].Equals("insert", StringComparison.OrdinalIgnoreCase))
+                    {
+                        inserts.Add(new(parameter, token.Text));
+                    }
+                    else if (blocks.Count == 2 && blocks[1].Equals("replace", StringComparison.OrdinalIgnoreCase))
+                    {
+                        replaces.Add(new(parameter, token.Text));
+                    }
                 }
                 else if (pendingHolds && !surface && IsAProxyArgument(blocks))
                 {
@@ -1676,7 +1699,11 @@ public sealed class VmtMaterial
             }
         }
 
-        return new VmtMaterial(shader, values, proxies);
+        VmtMaterial material = new(shader, values, proxies);
+        Lay(material._inserts, inserts);
+        Lay(material._replaces, replaces);
+
+        return material;
     }
 
     /// <summary>Reads past a block whose opening brace has just been read.</summary>
@@ -1941,8 +1968,8 @@ public sealed class VmtMaterial
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
     /// A patch's own keys sit under <c>replace</c> or <c>insert</c> blocks in the original format;
-    /// <see cref="Parse"/> flattens those into the top level, so applying the patch is a straight
-    /// overlay. The shader comes from the included material, because that is what actually draws.
+    /// <see cref="Parse"/> flattens those into the top level and keeps each block apart as well, for here:
+    /// inserts go in first. The shader comes from the included material, because that is what actually draws.
     ///
     /// **This comment claimed that flattening for months while the parser did not do it**, and the
     /// consequence was invisible from here: a patch parsed to <c>include</c> and nothing else, this
@@ -1959,15 +1986,21 @@ public sealed class VmtMaterial
 
         Dictionary<string, string> merged = new(included._values, StringComparer.OrdinalIgnoreCase);
 
-        IEnumerable<KeyValuePair<string, string>> overrides = patch._values
-            .Where(pair => !pair.Key.Equals("include", StringComparison.OrdinalIgnoreCase));
+        // Every insert, then every replace of what is there by then (materialsystem.dll `0x180005a50`, `0x180008080`; B1220). What a patch says outside the
+        // two blocks nobody reads, its `include` apart (`0x180005670`).
+        Lay(merged, patch._inserts);
+        Lay(merged, patch._replaces.Where(pair => merged.ContainsKey(pair.Key)));
 
-        foreach (KeyValuePair<string, string> pair in overrides)
+        // **Its proxies are the included material's** (B1222): what a map's patch says of them is an empty block, which changes nothing.
+        return new VmtMaterial(included.Shader, merged, [.. included.Proxies]);
+    }
+
+    private static void Lay(Dictionary<string, string> over, IEnumerable<KeyValuePair<string, string>> pairs)
+    {
+        foreach (KeyValuePair<string, string> pair in pairs)
         {
-            merged[pair.Key] = pair.Value;
+            over[pair.Key] = pair.Value;
         }
-
-        return new VmtMaterial(included.Shader, merged);
     }
 
     /// <summary>Parses a VMT and, if it is a <c>Patch</c>, merges it over the material it includes.</summary>
@@ -1992,9 +2025,32 @@ public sealed class VmtMaterial
 
         VmtMaterial material = Parse(content);
 
-        return material.IsPatch && material.Include is { } include && find(include) is { } based
-            ? ApplyPatch(material, Parse(based))
-            : material;
+        for (int followed = 0; followed < MostPatches && material.IsPatch && material.Include is { } include && find(include) is { } file; followed++)
+        {
+            VmtMaterial based = Parse(file);
+
+            material = based.IsPatch ? Accumulated(material, based) : ApplyPatch(material, based);
+        }
+
+        return material;
+    }
+
+    /// <summary>How many patches of patches the engine follows before "Infinite recursion in patch file?" (materialsystem.dll `0x180005670`).</summary>
+    private const int MostPatches = 10;
+
+    /// <summary>A patch with the keys of the patch it includes laid over its own, block by block, and that one's `include` (`0x180008740`; B1220).</summary>
+    private static VmtMaterial Accumulated(VmtMaterial outer, VmtMaterial inner)
+    {
+        Dictionary<string, string> merged = new(outer._values, StringComparer.OrdinalIgnoreCase);
+        VmtMaterial both = new(inner.Shader, merged);
+
+        Lay(merged, inner._values);
+        Lay(both._inserts, outer._inserts);
+        Lay(both._inserts, inner._inserts);
+        Lay(both._replaces, outer._replaces);
+        Lay(both._replaces, inner._replaces);
+
+        return both;
     }
 
     /// <summary>Reads a float parameter.</summary>

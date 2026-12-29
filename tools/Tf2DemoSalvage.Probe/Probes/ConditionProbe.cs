@@ -71,7 +71,13 @@ public sealed class ConditionProbe : IProbe
             return;
         }
 
-        PlayedDemo played = ProbeInstall.Play(File.ReadAllBytes(path), output);
+        byte[] file = File.ReadAllBytes(path);
+        PlayedDemo played = ProbeInstall.Play(file, output);
+        DemoPreRead read = DemoPreRead.Read(file);
+        DemoPlayer view = new(read, read.Interpolation(ProbeInstall.Interp()));
+
+        // Who burns, or is in jarate, before the recorder's eyes, once for each burn; walls are not asked about.
+        List<(int Tick, int Player, string What, float Distance, float Off)> watched = [];
 
         output.WriteLine($"{Path.GetFileName(path)}: ticks {played.FirstTick} to {played.LastTick}");
         output.WriteLine();
@@ -137,6 +143,13 @@ public sealed class ConditionProbe : IProbe
                     holding[(index, player.EntityIndex)] = now;
                 }
 
+                bool wet = player.Conditions.Has(PlayerConditions.Urine);
+                if ((wet || player.BurningFor is > 0.2f and < 0.8f) &&
+                    FallenHatsProbe.InView(view.InterpolateViewpoint(tick), player.X, player.Y, player.Z) is { Distance: > 60f and < 500f, Off: < 25f } seen)
+                {
+                    watched.Add((tick, player.EntityIndex, wet ? "in jarate" : "burning", seen.Distance, seen.Off));
+                }
+
                 if (player.BurningFor is { } burning)
                 {
                     burnClocks.Add(burning);
@@ -157,6 +170,15 @@ public sealed class ConditionProbe : IProbe
         }
 
         output.WriteLine($"{samples} player-frames");
+        output.WriteLine();
+
+        foreach ((int tick, int player, string what, float distance, float off) in watched
+            .GroupBy(static one => (one.Player, one.What, one.Tick / 200)).Select(static burn => burn.MinBy(static one => one.Off)).OrderBy(static one => one.Distance).Take(15))
+        {
+            output.WriteLine(string.Create(
+                CultureInfo.InvariantCulture, $"  --tick {tick,-8} player {player} {what}, {distance:F0} units off and {off:F0} degrees from the middle of the view"));
+        }
+
         output.WriteLine();
 
         foreach ((int index, string name) in Interesting)

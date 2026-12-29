@@ -78,6 +78,10 @@ public sealed partial class EntityState
             // that never sends it.
             ["DT_WeaponMinigun"] = ["m_iWeaponState"],
 
+            // Their own angles, a number each, and a turning brush's own simulation time (B1089).
+            ["DT_AmmoPack"] = [$"{AnglesProperty}[0]", $"{AnglesProperty}[1]", $"{AnglesProperty}[2]"],
+            ["DT_FuncRotating"] = [$"{AnglesProperty}[0]", $"{AnglesProperty}[1]", $"{AnglesProperty}[2]", SimulationTimeProperty],
+
             // The chamber's two tube numbers (B348), which say both where it is and whether it is
             // turning. Listed for the same reason as the line above.
             ["DT_WeaponGrenadeLauncher"] = ["m_iCurrentTube", "m_iGoalTube"],
@@ -115,6 +119,28 @@ public sealed partial class EntityState
             [
                 "m_clrRender", "m_nHorizontalSize", "m_nVerticalSize", "m_nMinDist", "m_nMaxDist", "m_nOuterMaxDist", "m_spawnflags",
                 "m_flGlowProxySize", "HDRColorScale", OriginProperty, AnglesProperty, ParentProperty,
+            ],
+            [ClientFuncDust.Table] =
+            [
+                "m_Color", "m_SpawnRate", "m_flSizeMin", "m_flSizeMax", "m_SpeedMax", "m_LifetimeMin", "m_LifetimeMax", "m_DistMax",
+                "m_FallSpeed", "m_DustFlags", ModelIndexProperty,
+            ],
+            [ClientPrecipitation.Table] = ["m_nPrecipType"],
+            [ClientSmokeStackEntity.Table] =
+            [
+                "m_SpreadSpeed", "m_Speed", "m_StartSize", "m_EndSize", "m_Rate", "m_JetLength", "m_bEmit", "m_flBaseSpread", "m_flTwist",
+                "m_flRollSpeed", "m_iMaterialModel", "m_vWind", "m_AmbientLight.m_vPos", "m_AmbientLight.m_vColor",
+                "m_AmbientLight.m_flIntensity", "m_DirLight.m_vPos", "m_DirLight.m_vColor", "m_DirLight.m_flIntensity",
+            ],
+            [ClientSmokeVolume.Table] =
+            [
+                "m_Color1", "m_Color2", "m_MaterialName", "m_ParticleDrawWidth", "m_ParticleSpacingDistance", "m_DensityRampSpeed",
+                "m_RotationSpeed", "m_MovementSpeed", "m_Density", "m_spawnflags",
+            ],
+            [ClientWind.Table] =
+            [
+                "m_iMinWind", "m_iMaxWind", "m_iMinGust", "m_iMaxGust", "m_flMinGustDelay", "m_flMaxGustDelay", "m_iGustDirChange",
+                "m_iWindSeed", "m_iInitialWindDir", "m_flInitialWindSpeed", "m_flStartTime", "m_flGustDuration",
             ],
             [ClientSniperDot.Table] = ["m_flChargeStartTime"],
             ["DT_Sprite"] = ["m_hAttachedToEntity", "m_nAttachment", "m_flScaleTime", "m_flBrightnessTime"],
@@ -580,6 +606,40 @@ public sealed partial class EntityState
     /// <returns>The area.</returns>
     public int Skybox3dArea() => Integer($"{LocalTable}.m_skybox3d.area") ?? 0;
 
+    /// <summary>The local player's area and portal bits (B1214), one not sent 0; or null when none was ever sent him.</summary>
+    /// <returns>The state.</returns>
+    public AreaState? AreaState()
+    {
+        bool sent = false;
+        AreaState state = Scene.AreaState.Of(at => Byte(AreaBitKeys[at]), at => Byte(AreaPortalBitKeys[at]));
+
+        return sent ? state : null;
+
+        int Byte(string key)
+        {
+            int? value = Integer(key);
+            sent |= value is not null;
+
+            return value ?? 0;
+        }
+    }
+
+    /// <summary>The elements of a `SendPropArray3`, a table named as the array with a property for each: `m_chAreaBits.000`.</summary>
+    private static string[] ElementKeys(string array, int count)
+    {
+        string[] keys = new string[count];
+
+        for (int at = 0; at < count; at++)
+        {
+            keys[at] = array + "." + at.ToString("000", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return keys;
+    }
+
+    private static readonly string[] AreaBitKeys = ElementKeys("m_chAreaBits", Scene.AreaState.AreaBytes);
+    private static readonly string[] AreaPortalBitKeys = ElementKeys("m_chAreaPortalBits", Scene.AreaState.PortalBytes);
+
     /// <summary>`fogparams_t`'s fields as <see cref="FogParamsAt"/> reads them, their keys built once: every frame reads both.</summary>
     private static string[] FogKeys(string path) =>
     [
@@ -1010,6 +1070,9 @@ public sealed partial class EntityState
     /// <summary>`m_flSimulationTime`'s key.</summary>
     internal const string SimulationTimeKey = $"{BaseEntityTable}.{SimulationTimeProperty}";
 
+    /// <summary>The same of a rotating brush, which leaves the base's out and sends its own (`bmodels.cpp:590`, `:597`), B1089.</summary>
+    internal const string RotatingSimulationTimeKey = $"DT_FuncRotating.{SimulationTimeProperty}";
+
     /// <summary>`m_iNextMeleeCrit`'s key (`DT_TFPlayerShared`, `tf_player_shared.cpp:380`).</summary>
     internal const string NextMeleeCritKey = "DT_TFPlayerShared.m_iNextMeleeCrit";
 
@@ -1159,6 +1222,8 @@ public sealed partial class EntityState
     private static readonly PropertyBag.KeyFilter OverlayKeys = new(key => PathTail(key, "m_AnimOverlay") is not null);
 
     private static readonly PropertyBag.KeyFilter AnglesKeys = new(key => key.EndsWith($".{AnglesProperty}", StringComparison.Ordinal));
+
+    private static readonly PropertyBag.KeyFilter SplitAnglesKeys = new(key => key.Contains($".{AnglesProperty}[", StringComparison.Ordinal));
 
     /// <summary>Every pose parameter this entity sent, normalised, in the model's own order.</summary>
     /// <returns>Empty when the entity sends none, which is what a player does.</returns>
@@ -1407,7 +1472,7 @@ public sealed partial class EntityState
         SimulationTimeWritten = _simulationTimeWritten;
         AnimationTimeWritten = _animTimeWritten;
 
-        if (_simulationTimeWritten && TickFromOffset(Integer(SimulationTimeKey), tick) is { } simulated)
+        if (_simulationTimeWritten && TickFromOffset(Integer(SimulationTimeKey) ?? Integer(RotatingSimulationTimeKey), tick) is { } simulated)
         {
             SimulatedAtTick = simulated;
         }
@@ -1769,6 +1834,14 @@ public sealed partial class EntityState
 
     /// <summary>The Ullapool Caber's `m_iDetonated` (`tf_weapon_bottle.cpp:83-89`, B873); null for any other weapon.</summary>
     public int? Detonated() => Integer("DT_TFWeaponStickBomb.m_iDetonated");
+
+    /// <summary>
+    /// A breakable melee weapon's or a lunch box's `m_bBroken` (`tf_weapon_bottle.cpp:28-34`, `tf_weapon_lunchbox.cpp:28-34`): a broken bottle, a
+    /// bitten Sandvich. False when unsent and for any other weapon. The bottle's own table declares it in demos to 2013 at least (*measured*,
+    /// one demo of each year from 2007 to 2013), and no lunch box does there.
+    /// </summary>
+    public bool Broken() =>
+        (Integer("DT_TFWeaponBreakableMelee.m_bBroken") ?? Integer("DT_TFWeaponBottle.m_bBroken") ?? Integer("DT_WeaponLunchBox.m_bBroken") ?? 0) != 0;
 
     /// <summary>A builder's `m_iObjectType` (`c_tf_weapon_builder.h:86`, B873 review 2); null for any other weapon or unsent.</summary>
     /// <remarks>
@@ -2932,7 +3005,32 @@ public sealed partial class EntityState
             _properties.TryGetValue(declaring, out PropertyValue found) &&
             found.Kind == PropertyValueKind.Vector
                 ? found.AsVector
-                : null;
+                : SplitAngles();
+    }
+
+    /// <summary>
+    /// The same, sent as `m_angRotation[0]` to `[2]` (B1089): a dropped ammo box and a rotating brush, which leave the base's out
+    /// (`tf_ammo_pack.cpp:25-28`, `bmodels.cpp:588-595`), in every schema seen from 2010's build 4231 on; the older ones send one vector.
+    /// </summary>
+    /// <returns>The rotation, a number not sent yet at the new object's 0; null when none was.</returns>
+    private (float Pitch, float Yaw, float Roll)? SplitAngles()
+    {
+        (float Pitch, float Yaw, float Roll)? angles = null;
+        foreach ((string key, PropertyValue value) in _properties.Matching(SplitAnglesKeys))
+        {
+            if (value.Kind == PropertyValueKind.Float)
+            {
+                (float pitch, float yaw, float roll) = angles ?? default;
+                angles = key[^2] switch
+                {
+                    '0' => (value.AsFloat, yaw, roll),
+                    '1' => (pitch, value.AsFloat, roll),
+                    _ => (pitch, yaw, value.AsFloat),
+                };
+            }
+        }
+
+        return angles;
     }
 
     /// <summary>Which animation the entity is playing.</summary>
@@ -2999,16 +3097,9 @@ public sealed partial class EntityState
     /// someone who never observed, not an unknown — the same rule as <see cref="LifeState"/>, and
     /// the reason a caller must not treat null as "refuse to answer".
     ///
-    /// The companion field is <see cref="ObserverTarget"/>.
+    /// The companion field is <see cref="ObserverTargetHandle"/>.
     /// </remarks>
     public int? ObserverMode() => Integer($"{BasePlayerTable}.{ObserverModeProperty}");
-
-    /// <summary>Who the player is observing — <c>m_hObserverTarget</c> — or null for nobody (B417).</summary>
-    /// <remarks>
-    /// An EHandle, so it goes through <see cref="Slot"/>, which tests for the invalid handle before masking; masking first
-    /// turns "nobody" into entity 2047, a legal index.
-    /// </remarks>
-    public int? ObserverTarget() => Slot(Integer($"{BasePlayerTable}.m_hObserverTarget"));
 
     /// <summary>`m_Shared.m_hDisguiseTarget` raw, serial included; null when unsent.</summary>
     public int? DisguiseTargetHandle() => Integer($"{PlayerSharedTable}.m_hDisguiseTarget");
@@ -3369,6 +3460,10 @@ public sealed partial class EntityState
     /// <summary>Whether this corpse fades out, a Your Eternal Reward victim's — <c>m_bCloaked</c> (`c_tf_player.cpp:530`).</summary>
     /// <returns>True when the flag is set.</returns>
     public bool RagdollCloaked() => Integer($"{RagdollTable}.m_bCloaked") is int and not 0;
+
+    /// <summary>Whether this corpse was shocked — <c>m_bElectrocuted</c> (`c_tf_player.cpp:526`).</summary>
+    /// <returns>True when the flag is set.</returns>
+    public bool RagdollElectrocuted() => Integer($"{RagdollTable}.m_bElectrocuted") is int and not 0;
 
     /// <summary>Whether this corpse froze — <c>m_bIceRagdoll</c>.</summary>
     /// <returns>True when the flag is set.</returns>
@@ -3733,7 +3828,8 @@ public sealed partial class EntityState
     {
         _properties.Set(key, value, ++_sequence);
         Version++;
-        _simulationTimeWritten |= string.Equals(key, SimulationTimeKey, StringComparison.Ordinal);
+        _simulationTimeWritten |= string.Equals(key, SimulationTimeKey, StringComparison.Ordinal) ||
+            string.Equals(key, RotatingSimulationTimeKey, StringComparison.Ordinal);
         _animTimeWritten |= string.Equals(key, AnimTimeKey, StringComparison.Ordinal);
 
         // Both lists' keys, and their length props, run through this component.

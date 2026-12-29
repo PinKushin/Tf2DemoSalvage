@@ -284,41 +284,15 @@ public sealed partial class ParticleEffect
     /// </remarks>
     public IReadOnlyList<ParticleEffect> Children { get; }
 
-    /// <summary>The effect's world box: its particles and its children's, each grown by its radius, holding control point 0.</summary>
-    /// <returns>The box's two corners; with no particles anywhere, control point 0 alone.</returns>
+    /// <summary>The effect's world box, as its last simulation kept it (<see cref="KeepBounds"/>); control point 0 alone where that is inside out.</summary>
+    /// <returns>The box's two corners.</returns>
     /// <remarks>
-    /// What the leaf system files the effect by (finding 84, D1). `BloatBoundsUsingControlPoint` keeps control point 0
-    /// inside the box, and a collection with no particles is its sort origin (particles_new.cpp:351-361). **The radius is
-    /// interpolated**: the per-particle growth happens inside the closed `particles.lib`.
+    /// What the leaf system files the effect by (finding 84, D1): `RecalculateBoundingBox`, whose empty box is the sort origin
+    /// (particles_new.cpp:351-361). **No particle's radius is in it** (`RecomputeBounds`, particles.obj `0xe52f0`, read in Ghidra): grown by them, a map's snow
+    /// storm with clouds of 611 units was always near enough to be drawn (B1209).
     /// </remarks>
-    public (Vector3 Min, Vector3 Max) Bounds()
-    {
-        Vector3 point = ControlPoint(0).At;
-        Vector3 min = new(float.MaxValue);
-        Vector3 max = new(float.MinValue);
-
-        Grow(this, ref min, ref max);
-
-        return min.X > max.X ? (point, point) : (Vector3.Min(min, point), Vector3.Max(max, point));
-    }
-
-    private static void Grow(ParticleEffect effect, ref Vector3 min, ref Vector3 max)
-    {
-        ParticleStore store = effect.Particles;
-
-        for (int index = 0; index < store.Count; index++)
-        {
-            Vector3 reach = new(store.Radius[index]);
-
-            min = Vector3.Min(min, store.Position[index] - reach);
-            max = Vector3.Max(max, store.Position[index] + reach);
-        }
-
-        foreach (ParticleEffect child in effect.Children)
-        {
-            Grow(child, ref min, ref max);
-        }
-    }
+    public (Vector3 Min, Vector3 Max) Bounds() =>
+        !HasBounds || Particles.Bounds.Min.X > Particles.Bounds.Max.X ? (ControlPoint(0).At, ControlPoint(0).At) : Particles.Bounds;
 
     /// <summary>Starts an instance of one system.</summary>
     /// <param name="system">The definition.</param>
@@ -376,11 +350,10 @@ public sealed partial class ParticleEffect
     /// <summary>What this collection asks of the game, its children's too.</summary>
     private readonly ParticleQuery _query;
 
-    /// <summary>The names above this collection, nearest first: a child naming one of them is the cycle the guard ends.</summary>
-    private sealed record Ancestry(string Name, Ancestry? Parent)
+    /// <summary>The definitions above this collection, nearest first: a child that is one of them is the cycle the guard ends.</summary>
+    private sealed record Ancestry(ParticleSystem System, Ancestry? Parent)
     {
-        public bool Contains(string named) =>
-            string.Equals(Name, named, StringComparison.OrdinalIgnoreCase) || (Parent?.Contains(named) ?? false);
+        public bool Contains(ParticleSystem system) => ReferenceEquals(System, system) || (Parent?.Contains(system) ?? false);
     }
 
     private ParticleEffect(
@@ -432,16 +405,17 @@ public sealed partial class ParticleEffect
 
         // **The cycle guard is the chain of names above, not a copy of the lookup without them.** The copy was the
         // whole game's 9,050 systems once per child: 342 MB of large-object allocations in twenty seconds of f12
-        // (finding 80). Same rule: a child naming this system or any ancestor is not resolved.
-        Ancestry path = new(system.Name, ancestors);
+        // (finding 80). Same rule: a child that is this system or any ancestor is not made. By the definition and not its name, which one looked up by
+        // its id is not found by (B1205).
+        Ancestry path = new(system, ancestors);
 
         foreach (ParticleChild named in system.Children)
         {
             running = running == 0 ? 0 : unchecked(running + ChildSeedStep);
 
             if (others is not null &&
-                !path.Contains(named.Name) &&
-                others.TryGetValue(named.Name, out ParticleSystem? child))
+                others.TryGetValue(named.Name, out ParticleSystem? child) &&
+                !path.Contains(child))
             {
                 // `m_Children[i].m_flDelay - m_flCurTime`: the child's own delay plus this collection's (B564).
                 children.Add(new ParticleEffect(child, others, sheets, running, _query, path, named.Delay - Particles.Age) { Parent = Particles });
@@ -449,11 +423,6 @@ public sealed partial class ParticleEffect
         }
 
         Children = children;
-
-        if (system.Operators.Any(static one => one.Function is PointToCenter))
-        {
-            AskForBounds();
-        }
     }
 
     /// <summary>What each entry of a seeded definition's `children` adds to the seed — the <c>0x81</c> in its <c>lea</c>.</summary>
@@ -741,6 +710,12 @@ public sealed partial class ParticleEffect
     /// <returns>The no-draw time, in seconds.</returns>
     public static double SleepAfter(ParticleSystem system) =>
         ParticleSystems.Declared(system, "time to sleep when not drawn", 8d);
+
+    /// <summary>`m_flMaxDrawDistance` (`particles.h:2244`): `maximum draw distance`, default "100000" (particles.obj `0xd82f0`, read in Ghidra).</summary>
+    /// <param name="system">The definition.</param>
+    /// <returns>How far from a camera it is drawn, in units.</returns>
+    public static float DrawDistance(ParticleSystem system) =>
+        (float)ParticleSystems.Declared(system, "maximum draw distance", 100000d);
 
     /// <summary>
     /// The longest an effect of this definition can be alive, drawn throughout: its last emission, plus the longest particle

@@ -21,4 +21,18 @@ public sealed class VmtCableBumpConformanceTests
     {
         VmtMaterial.Parse(Encoding.UTF8.GetBytes(text)).CableBumpMap.ShouldBe(expected);
     }
+
+    /// <remarks>
+    /// **A cable's strip takes no strength from its vertices** (B1211), measured on TF2 with the shipped `cable/cable_back`: `rope_smooth_minalpha` and
+    /// `rope_smooth_maxalpha` change no pixel of it. It stays a translucent surface, one that writes no depth. The control is another shader with the same flags.
+    /// </remarks>
+    [TestCase("Cable", false)]
+    [TestCase("UnlitGeneric", true)]
+    public void TakesVertexAlpha_ATranslucentCable_IsFalse(string shader, bool expected)
+    {
+        VmtMaterial material = VmtMaterial.Parse(Encoding.UTF8.GetBytes($"\"{shader}\" {{ \"$basetexture\" \"cable\\dx8cable\" $Translucent 1 $vertexalpha 1 }}"));
+
+        material.TakesVertexAlpha.ShouldBe(expected);
+        material.MaterialBlending.ShouldBe(SpriteBlend.Translucent);
+    }
 }

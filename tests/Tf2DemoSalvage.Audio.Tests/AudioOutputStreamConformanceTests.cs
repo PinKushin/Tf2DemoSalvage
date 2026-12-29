@@ -133,6 +133,75 @@ public sealed class AudioOutputStreamConformanceTests
 
     private static float Peak(float[] mix) => mix.Max(MathF.Abs);
 
+    private const int Block = SoundPaint.BufferSamples;
+
+    /// <summary>
+    /// A voice that speaks as a movie begins is in it where one that starts in it would be (B1058): moved on by the blocks it was kept behind
+    /// for the speaker, one, or five with the paint's thread. Nine blocks were painted, so it has played eight; at half the rate, half of each.
+    /// </summary>
+    /// <param name="apart">`snd_mix_async`, turned on after it began, so that no thread of the test's paints.</param>
+    /// <param name="rate">The voice's rate.</param>
+    [TestCase(false, 44100)]
+    [TestCase(false, 22050)]
+    [TestCase(true, 44100)]
+    public void OpenMovie_WhileAVoiceSpeaks_BringsItUpToThePaint(bool apart, int rate)
+    {
+        using AudioOutput output = OnASpeaker();
+        int voice = output.PlayStream(Long(rate), 1f, 1f, 1f, entity: 3, channel: 8, default);
+        output.Update(default, 0f);
+        output.Painted.ShouldBe(9 * Block, "the control");
+        output.OffsetOf(voice).ShouldBe(8 * Block * rate / Rate, "the control: a block behind");
+        output.Painting = new SoundPainting(0.1f, apart);
+
+        AudioOutput.OpenMovie(output, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        (output.StartsAt(voice), output.OffsetOf(voice)).ShouldBe(((long?)null, (int?)(9 * Block * rate / Rate)));
+        _ = output.Render(Block);
+        output.OffsetOf(voice).ShouldBe(10 * Block * rate / Rate, "and it plays on");
+    }
+
+    /// <summary>Back on the speaker it is a block behind again, and with the thread five; without it, one: it waits once, or is moved on.</summary>
+    [Test]
+    public void Painting_WhileAVoiceSpeaks_KeepsItAsFarBehindAsItsPaintNeeds()
+    {
+        using AudioOutput output = OnASpeaker();
+        int voice = output.PlayStream(Long(Rate), 1f, 1f, 1f, entity: 3, channel: 8, default);
+        output.Update(default, 0f);
+        AudioOutput.OpenMovie(output, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        output.EndMovie();
+        output.StartsAt(voice).ShouldBe(output.Painted + Block);
+
+        output.Painting = new SoundPainting(0.1f, Apart: true);
+        output.StartsAt(voice).ShouldBe(output.Painted + (5 * Block));
+
+        output.Painting = new SoundPainting(0.5f, Apart: false);
+        output.StartsAt(voice).ShouldBe(output.Painted + Block);
+        output.OffsetOf(voice).ShouldBe(9 * Block, "nothing it had not played is lost");
+    }
+
+    /// <summary>The control: a sound that is no player's voice has no reader to wait for, and stays where it is.</summary>
+    [Test]
+    public void Painting_WhileASoundPlays_LeavesItWhereItIs()
+    {
+        using AudioOutput output = OnASpeaker();
+        int sound = output.Play(AudioOutputDeviceTests.Tone(Rate), 1f, 1f, entity: 3, channel: 1);
+        output.Update(default, 0f);
+
+        output.Painting = new SoundPainting(0.1f, Apart: true);
+
+        (output.StartsAt(sound), output.OffsetOf(sound)).ShouldBe(((long?)null, (int?)(9 * Block)));
+    }
+
+    /// <summary>An output on a speaker that plays nothing out, so that only what a test asks for is painted.</summary>
+    private static AudioOutput OnASpeaker() => AudioOutput.Through(
+        new SpeakerStream(new SpeakerStreamTests.FakeDevice(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, TimeProvider.System),
+        Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+        TimeProvider.System);
+
+    /// <summary>A second of a player's voice, read at once.</summary>
+    private static SoundSample Long(int rate) => new(rate, 1, ReadOnlyMemory<float>.Empty) { Pcm16 = new short[rate] };
+
     /// <summary>A stream silenced is gone: its handle takes no more reads.</summary>
     [Test]
     public void Feed_AfterTheStreamIsSilenced_IsRefused()

@@ -44,7 +44,7 @@ public readonly record struct PredictedCommand(
     public int TickBaseAfter => TickBase + (Paused ? 0 : 1);
 
     /// <summary>
-    /// The landing its movement made, at <see cref="Origin"/>: `PlayerRoughLandingEffects`' `PlayStepSound` volume and the
+    /// The landing its movement made, or the jump (B1203), at <see cref="Origin"/>: `PlayerRoughLandingEffects`' `PlayStepSound` volume and the
     /// ground's surfaceprop name, `m_pSurfaceData` (`gamemovement.cpp:3996`); null for none. The host sounds it only the
     /// first time the command is predicted (<see cref="ClientEntityList.Landings"/>).
     /// </summary>
@@ -56,19 +56,56 @@ public readonly record struct PredictedCommand(
     /// </summary>
     public bool? OnGround { get; init; }
 
-    /// <summary>`GetViewOffset().z` as its move left it, ducking included: his `Weapon_ShootPosition` is this above <see cref="Origin"/> (B945).</summary>
-    public float EyeHeight { get; init; }
+    /// <summary>
+    /// `GetViewOffset().z` as its move left it, ducking included: his `Weapon_ShootPosition` is this above <see cref="Origin"/> (B945), and
+    /// his eyes, once interpolated (B1106). Null where a test states none.
+    /// </summary>
+    public float? EyeHeight { get; init; }
 
     /// <summary>
     /// The roll its landing set the punch angle to, `m_flFallVelocity * 0.013` (`PlayerRoughLandingEffects`,
     /// `gamemovement.cpp:4001`); null for no <see cref="Landing"/>.
     /// </summary>
     public float? LandingPunchRoll { get; init; }
+
+    /// <summary>His conditions as its move left them, of which it takes one (`tf_gamemovement.cpp`'s lost footing); null where a test states none.</summary>
+    public PlayerConditions? Conditions { get; init; }
+
+    /// <summary>`m_Shared.m_bJumping` as its move left it, set by a jump and cleared by the ground and by water; null where a test states none.</summary>
+    public bool? Jumping { get; init; }
+
+    /// <summary>
+    /// The yaw its `TauntMove` gave `SetTauntYaw` (`tf_gamemovement.cpp:641`, `:742`); null for a command neither in a kart nor in
+    /// a taunt that moves.
+    /// </summary>
+    public float? TauntYaw { get; init; }
+
+    /// <summary>`m_flCurrentTauntMoveSpeed` as its move left it, which the next command's `SharedThink` reads (B1097); null where a test states no move.</summary>
+    public float? TauntMoveSpeed { get; init; }
+
+    /// <summary>The scripts its move of a kart played, in order (`tf_gamemovement.cpp:1271`, `:2017`, `:2022`, `:2943`; B1097); null for none.</summary>
+    public IReadOnlyList<string>? KartSounds { get; init; }
+
+    /// <summary>Where sparks fly from its kart against a wall (`:2018`): a unit toward it from where he stood before the move; null for none.</summary>
+    public System.Numerics.Vector3? KartImpact { get; init; }
+
+    /// <summary>What its `VehicleMove` gave `Vehicle_LeanAccel` (`tf_gamemovement.cpp:865-867`); null out of a kart.</summary>
+    public float? VehicleLeanAccel { get; init; }
 }
+
+/// <summary>What the local player is once a command's weapons have run after its move (<see cref="ClientEntityList.LocalAfter"/>).</summary>
+/// <param name="Origin">`m_vecOrigin`.</param>
+/// <param name="Velocity">`m_vecVelocity`.</param>
+/// <param name="OnGround">Whether `m_hGroundEntity` holds one.</param>
+/// <param name="Conditions">`m_Shared`'s conditions.</param>
+/// <param name="Stunned">`GetActiveStunInfo() != NULL`: `m_iStunIndex` at zero or above.</param>
+public readonly record struct PredictedAfter(
+    (float X, float Y, float Z) Origin, (float X, float Y, float Z) Velocity, bool OnGround, PlayerConditions Conditions, bool Stunned);
 
 /// <summary>What <c>CPrediction::Update</c> left on the local player in one frame (D205, B862).</summary>
 /// <param name="Commands">
-/// The commands it ran, oldest first; empty when every command read is already acknowledged. Each carries what it left —
+/// The commands it ran, oldest first, in production each made as the loop comes to it (<see cref="PredictedMoves"/>); empty when every
+/// command read is already acknowledged. Each carries what it left —
 /// his origin, velocity and, from its time, his tick base after it — so the loop reads the command it ran and nothing
 /// describes a command it did not (B862 review, round 4).
 /// </param>

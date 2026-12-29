@@ -6,6 +6,7 @@ using System.Numerics;
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
 using Tf2DemoSalvage.Core.Scene;
+using Tf2DemoSalvage.Core.Schema;
 using Tf2DemoSalvage.Core.Tests;
 using Tf2DemoSalvage.TestSupport;
 
@@ -277,7 +278,7 @@ public sealed class ObserverRagdollsTests
     /// starts at its first origin, so from the frame that reads it the host draws it at the new place on every tick.
     /// </summary>
     [Test]
-    public void BuildingOf_ASentryRebuiltAtAReusedIndexWithTheLandedHost_IsWhereTheHostDrawsIt()
+    public void EntityOf_ASentryRebuiltAtAReusedIndexWithTheLandedHost_IsWhereTheHostDrawsIt()
     {
         byte[] demo = SyntheticPlayer.DemoWithBuilding((110, 928.5f));
         ReadOnlyMemory<byte> file = demo;
@@ -291,13 +292,49 @@ public sealed class ObserverRagdollsTests
         while (!host.Stopped && host.PlaybackTick < 119)
         {
             host.RunFrame(host.IntervalPerTick);
-            if (host.PlaybackTick >= 110 && ObserverRagdolls.BuildingOf(host, 55) is { } building)
+            if (host.PlaybackTick >= 110 && ObserverRagdolls.EntityOf(host, 55) is { } building)
             {
                 aimed.Add(building.Origin.X);
+                building.Kind.ShouldBe(ObserverSubjectKind.Building);
             }
         }
 
         aimed.ShouldBe(Enumerable.Repeat(928.5f, 10), "every landed tick from 110 to 119");
+        ObserverRagdolls.EntityOf(host, 1999).ShouldBeNull("no entity there");
+    }
+
+    /// <summary>Any other entity as a target (B1096): its place, its angles and what it is, which `CalcChaseCamView` asks (`c_baseplayer.cpp:1498-1588`).</summary>
+    [TestCase(SyntheticEffects.DoorClass, false, ObserverSubjectKind.Point)]
+    [TestCase(SyntheticEffects.DoorClass, true, ObserverSubjectKind.Other)]
+    [TestCase(SyntheticEffects.WeaponClass, false, ObserverSubjectKind.Animating)]
+    public void EntityOf_WhatIsNoBuilding_IsWhereItStandsAndLooks(string className, bool model, ObserverSubjectKind kind)
+    {
+        const int Target = 60;
+        Dictionary<string, PropertyValue> values = new(StringComparer.Ordinal)
+        {
+            ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(0),
+        };
+        if (className == SyntheticEffects.DoorClass)
+        {
+            values["m_vecOrigin"] = PropertyValue.FromVector(100f, 200f, 300f);
+            values["m_angRotation"] = PropertyValue.FromVector(20f, 45f, 0f);
+        }
+
+        if (model)
+        {
+            values["m_nModelIndex"] = PropertyValue.FromInt(1);
+        }
+
+        using DemoHost host = SyntheticEffects.Played(SyntheticEffects.Demo([new SyntheticEffects.Placed(Target, className, values)], [], [], []));
+
+        (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale) entity =
+            ObserverRagdolls.EntityOf(host, Target).ShouldNotBeNull();
+
+        entity.Kind.ShouldBe(kind);
+        if (className == SyntheticEffects.DoorClass)
+        {
+            (entity.Origin, entity.Angles).ShouldBe((new Vector3(100f, 200f, 300f), (20f, 45f, 0f)));
+        }
     }
 
     private const int Decapitation = DamageCustoms.Decapitation;

@@ -286,6 +286,9 @@ public sealed class TauntCamera
         if ((!input.Alive && input.ForceTauntCam < 2) || (_wasTaunting && !keeps))
         {
             _wasTaunting = false;
+
+            // "Clear the vcd slot." (`:5728-5729`)
+            _player?.AnimState?.Slots.Reset(GestureSlot.Vcd);
             TurnOff(input);
         }
 
@@ -339,6 +342,7 @@ public sealed class TauntCamera
             _desired = Vector3.Zero;
             _overriding = true;
             ToThirdPerson(input);
+            RestartEyes();
         }
 
         _interpolating = true;
@@ -374,10 +378,23 @@ public sealed class TauntCamera
         }
 
         ToFirstPerson();
+        RestartEyes();
         _hasData = false;
         _offsetAngles = default;
+
+        // "Force the feet to line up with the view direction post taunt." (`:5652-5657`)
+        _player?.AnimState?.ForceAimYaw();
         _interpolating = false;
         SetAppropriate(input);
+    }
+
+    /// <summary>`UpdateKillStreakEffects( m_Shared.GetStreak( kTFStreak_Kills ) )` as the camera goes out and comes back (`:5576`, `:5642`).</summary>
+    private void RestartEyes()
+    {
+        if (_player is { KillStreakEyes: { } eyes })
+        {
+            eyes.CameraSwitched(_player);
+        }
     }
 
     /// <summary>`C_TFPlayer::TauntCamInterpolation` (`c_tf_player.cpp:5745-5791`).</summary>

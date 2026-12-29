@@ -221,6 +221,42 @@ public readonly record struct PlayerConditions(int Cond, int Ex, int Ex2, int Ex
             sent.Ex4 != last.Ex4 ? sent.Ex4 : client.Ex4);
     }
 
+    /// <summary>`TF_COND_TELEPORTED` (`tf_shareddefs.h:696`).</summary>
+    public const int Teleported = 6;
+
+    /// <summary>`TF_COND_DISGUISE_WEARINGOFF` (`tf_shareddefs.h:737`).</summary>
+    public const int DisguiseWearingOff = 47;
+
+    /// <summary>`TF_COND_MARKEDFORDEATH_SILENT` (`tf_shareddefs.h:738`).</summary>
+    public const int MarkedForDeathSilent = 48;
+
+    /// <summary>
+    /// These with one set or cleared, the bit `AddCond` and `RemoveCond` write (`tf_player_shared.cpp:1106-1205`). One past the last
+    /// variable changes nothing.
+    /// </summary>
+    /// <param name="condition">An <c>ETFCond</c> value.</param>
+    /// <param name="set">Whether to set it.</param>
+    /// <returns>The conditions after it.</returns>
+    public PlayerConditions With(int condition, bool set)
+    {
+        if (condition < 0)
+        {
+            return this;
+        }
+
+        int mask = unchecked((int)(1u << (condition % PerVariable)));
+        int Changed(int bits) => set ? bits | mask : bits & ~mask;
+        return (condition / PerVariable) switch
+        {
+            0 => this with { Cond = Changed(Cond) },
+            1 => this with { Ex = Changed(Ex) },
+            2 => this with { Ex2 = Changed(Ex2) },
+            3 => this with { Ex3 = Changed(Ex3) },
+            4 => this with { Ex4 = Changed(Ex4) },
+            _ => this,
+        };
+    }
+
     /// <summary>How many conditions one variable carries.</summary>
     private const int PerVariable = 32;
 

@@ -77,7 +77,7 @@ screenshot taken seconds later is the same picture.
 - **Space** switches camera mode.
 - **Mouse1** and **Mouse2** select the next and previous player. As in TF2, this is any key whose whole binding is
   exactly `+attack` or `+attack2` (`+jump` switches camera mode); a key bound to anything longer, or an alias, only sets the button.
-- **Ctrl+E** is first person. **Ctrl+B** is third person, the chase camera. **Ctrl+R** resets the camera.
+- **Ctrl+E** is first person. **Ctrl+B** is third person, the chase camera. **Ctrl+G** is the free camera. **Ctrl+R** resets the camera.
 - **W, A, S, D** fly the free camera. **`'`** moves it up and **`/`** moves it down. **Shift** slows it.
 - **Tab** shows the scoreboard while held.
 - Start options: `--first-person`, `--third-person`, `--spectate <who>` (a name, a Steam id, a user id or an
@@ -105,7 +105,8 @@ Without a config, the defaults apply. A bind in your config replaces the default
 |---|---|
 | `SPACE` | `+jump`: switch camera mode |
 | `MOUSE1`, `MOUSE2` | `+attack`, `+attack2`: next and previous player |
-| `CTRL+e`, `CTRL+b` | `firstperson`, `thirdperson` |
+| `CTRL+e`, `CTRL+b` | `firstperson`, `thirdperson` (`spec_mode 4` and `spec_mode 5` do the same) |
+| `CTRL+g` | `spec_mode 7`: the free camera |
 | `CTRL+r` | `resetcamera` |
 | `w`, `s`, `a`, `d` | `+forward`, `+back`, `+moveleft`, `+moveright` |
 | `'`, `/` | `+moveup`, `+movedown` |
@@ -261,7 +262,7 @@ face into triangles. Set from your config, a bind or the command line, `mat_wire
 and `CTRL+w` do not.
 
 `r_3dsky`, `cl_detaildist` and `cl_detailfade` take effect the moment they are set, from your config, the console, an
-exec'd cfg or a key, as do `r_lightmap_bicubic`, `mat_disable_bloom`, `r_shader_srgb`, `cl_drawmonitors`,
+exec'd cfg or a key, as do `r_lightmap_bicubic`, `mat_filterlightmaps`, `mat_disable_bloom`, `r_shader_srgb`, `cl_drawmonitors`,
 `mat_force_tonemap_scale` and `cl_drawhud`. Before, a set made while a demo played changed nothing until the next load.
 A live `cl_detaildist` or `cl_detailfade` stays under a map's own detail cap and lasts until the next level load, where
 TF2's overrides the cap and reverts at the next level (B800).
@@ -276,9 +277,12 @@ to the delay of a sound the server timed.
 
 Every sound plays at the level TF2's own mix gives its kind (`scripts/soundmixers.txt`, read through your TF2 install and its
 `custom` folder), and during the recorder's freeze cam almost everything goes quiet, as in TF2. A voice line turns some of the
-map's ambience down; `snd_disable_mixer_duck 1` stops that. The viewer chooses the mix itself and ignores `snd_soundmixer`. In a
-config that is no difference, since TF2 resets it as a demo starts; typed or bound while a demo plays, it changes TF2's mix for a while
-and not the viewer's.
+map's ambience down; `snd_disable_mixer_duck 1` stops that. `snd_soundmixer`, typed or bound
+while a demo plays, chooses the mix until the demo chooses its own again (a new soundscape, a freeze cam) or you seek back, as in TF2.
+In a config it changes nothing, since TF2 resets it as a demo starts.
+
+Sound follows Windows' default output: pull your headphones out, plug them in or choose another output while a demo plays, and within
+about two seconds it goes on there. A viewer started with no output at all stays silent until it is opened again.
 
 Sounds fall off with distance as TF2's do, and a wall between you and a sound turns it down, by up to 8 dB.
 

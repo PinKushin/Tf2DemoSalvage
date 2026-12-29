@@ -69,6 +69,19 @@ internal static class MaterialCensus
         "$detailtint",
         "$translucent",
 
+        // A sign whose alpha is a distance, with its soft edge and its outline (B1099): `VguiDistanceAlpha`, `DistanceAlphaShader`.
+        "$distancealpha",
+        "$softedges",
+        "$edgesoftnessstart",
+        "$edgesoftnessend",
+        "$outline",
+        "$outlinecolor",
+        "$outlinealpha",
+        "$outlinestart0",
+        "$outlinestart1",
+        "$outlineend0",
+        "$outlineend1",
+
         // Whether the shader reads vertex alpha, which carries an overlay's fade (B329,
         // `VmtMaterial.TakesVertexAlpha`); the colour itself is white on every world vertex.
         "$vertexcolor",

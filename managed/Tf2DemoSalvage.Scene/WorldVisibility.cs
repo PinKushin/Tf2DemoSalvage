@@ -32,9 +32,8 @@ namespace Tf2DemoSalvage.Scene;
 /// and not published in `source-sdk-2013`; what is published is the data it walks, and the cull
 /// boxes on nodes and the leaf-keyed output together only make sense for this shape.
 ///
-/// **What this does NOT do, and why each is deliberate.** No area portals — their open/shut state
-/// is server-side and a demo does not carry it, so a viewer that guessed would hide rooms that are
-/// open. No occlusion queries and no `func_occluder`. Both make the result more conservative, the
+/// **Area portals come with the frustum** (B1214, <see cref="AreaPortals"/>): a node or leaf is asked by its area.
+/// **What this does NOT do.** No occlusion queries and no `func_occluder`: that makes the result more conservative, the
 /// safe direction: this keeps leaves the engine would drop. **Two cases, both outside a TF2 main view
 /// as read, could go the other way:** a view with several vis origins
 /// (`ViewCustomVisibility_t::m_rgVisOrigins`, `viewrender.cpp:1900-1903`), whose clusters the engine
@@ -350,8 +349,7 @@ public sealed class WorldVisibility
         }
 
         // The node's own cull box, which rejects everything below it in one test.
-        if (frustum.Cull(
-            split.Min.X, split.Min.Y, split.Min.Z, split.Max.X, split.Max.Y, split.Max.Z))
+        if (frustum.CullWorld(split.Area, split.Min, split.Max))
         {
             return;
         }
@@ -405,8 +403,7 @@ public sealed class WorldVisibility
             return;
         }
 
-        if (_tree.Bounds(leaf) is { } box &&
-            frustum.Cull(box.Min.X, box.Min.Y, box.Min.Z, box.Max.X, box.Max.Y, box.Max.Z))
+        if (_tree.Bounds(leaf) is { } box && frustum.CullWorld(_tree.Area(leaf), box.Min, box.Max))
         {
             return;
         }

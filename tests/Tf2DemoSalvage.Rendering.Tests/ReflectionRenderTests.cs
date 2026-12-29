@@ -167,11 +167,11 @@ public sealed class ReflectionRenderTests
         List<WorldVertex> vertices =
         [
             Vertex(-256f, 0f, -256f, uv.U, uv.V, normal),
+            Vertex(256f, 0f, 256f, uv.U, uv.V, normal),
             Vertex(256f, 0f, -256f, uv.U, uv.V, normal),
-            Vertex(256f, 0f, 256f, uv.U, uv.V, normal),
             Vertex(-256f, 0f, -256f, uv.U, uv.V, normal),
-            Vertex(256f, 0f, 256f, uv.U, uv.V, normal),
             Vertex(-256f, 0f, 256f, uv.U, uv.V, normal),
+            Vertex(256f, 0f, 256f, uv.U, uv.V, normal),
         ];
 
         target.Clear(0f, 0f, 0f);
@@ -227,8 +227,7 @@ public sealed class ReflectionRenderTests
 
         least.Apart.ShouldBeGreaterThan(4d, "the two runs' cubes must differ, or this measures nothing");
 
-        // Wound the other way: the decal rasteriser culls, as the world pass's does not.
-        List<WorldVertex> pane = [.. Enumerable.Reverse(FacingQuad(0f))];
+        List<WorldVertex> pane = FacingQuad(0f);
         List<WorldVertex> behindTheCamera = FacingQuad(-2000f);
         List<WorldVertex> both = [.. behindTheCamera, .. pane];
 
@@ -406,11 +405,11 @@ public sealed class ReflectionRenderTests
         return
         [
             Vertex(-256f, y, -256f, 0f, 0f, facing),
+            Vertex(256f, y, 256f, 1f, 1f, facing),
             Vertex(256f, y, -256f, 1f, 0f, facing),
-            Vertex(256f, y, 256f, 1f, 1f, facing),
             Vertex(-256f, y, -256f, 0f, 0f, facing),
-            Vertex(256f, y, 256f, 1f, 1f, facing),
             Vertex(-256f, y, 256f, 0f, 1f, facing),
+            Vertex(256f, y, 256f, 1f, 1f, facing),
         ];
     }
 
@@ -425,11 +424,11 @@ public sealed class ReflectionRenderTests
         List<WorldVertex> vertices =
         [
             Corner(-256f, -256f),
+            Corner(256f, 256f),
             Corner(256f, -256f),
-            Corner(256f, 256f),
             Corner(-256f, -256f),
-            Corner(256f, 256f),
             Corner(-256f, 256f),
+            Corner(256f, 256f),
         ];
 
         target.Clear(0f, 0f, 0f);
@@ -996,11 +995,11 @@ public sealed class ReflectionRenderTests
         List<WorldVertex> vertices =
         [
             Vertex(-256f, Y, -256f, 0f, 0f, normal),
+            Vertex(256f, Y, 256f, 1f, 1f, normal),
             Vertex(256f, Y, -256f, 1f, 0f, normal),
-            Vertex(256f, Y, 256f, 1f, 1f, normal),
             Vertex(-256f, Y, -256f, 0f, 0f, normal),
-            Vertex(256f, Y, 256f, 1f, 1f, normal),
             Vertex(-256f, Y, 256f, 0f, 1f, normal),
+            Vertex(256f, Y, 256f, 1f, 1f, normal),
         ];
 
         target.Clear(0f, 0f, 0f);

@@ -51,7 +51,8 @@ public sealed class BoxCollation
 
         bool listed = view.Views.MainLeaves is null || TouchesAny(_main);
 
-        return listed && !view.Frustum.Cull(min.X, min.Y, min.Z, max.X, max.Y, max.Z);
+        return listed && !view.Frustum.CullRenderable(
+            view.Tree?.AreaOf(_touched) ?? -1, (min.X, min.Y, min.Z), (max.X, max.Y, max.Z));
     }
 
     /// <summary>
@@ -252,7 +253,8 @@ public sealed class BoxCollation
 
         Touch(view, min, max);
 
-        return TouchesAny(_water[water]) && !view.Views.Water![water].Frustum.Cull(min.X, min.Y, min.Z, max.X, max.Y, max.Z);
+        return TouchesAny(_water[water]) && !view.Views.Water![water].Frustum.CullRenderable(
+            view.Tree?.AreaOf(_touched) ?? -1, (min.X, min.Y, min.Z), (max.X, max.Y, max.Z));
     }
 
     /// <summary>

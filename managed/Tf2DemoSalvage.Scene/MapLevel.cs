@@ -163,6 +163,9 @@ public sealed record MapLevel(
             : brushes;
     }
 
+    /// <summary>The map's areas and the portals between them (B1214).</summary>
+    public BspAreas Areas { get; init; } = BspAreas.None;
+
     /// <summary>The map's texinfo, which says what a trace's struck brush side is — `SURF_SKY` among it.</summary>
     public IReadOnlyList<BspTexinfo> Texinfo { get; init; } = [];
 
@@ -436,6 +439,45 @@ public sealed record MapLevel(
         };
     }
 
+    /// <summary>Whether a point is in a `CONTENTS_SOLID` brush of a brush model standing unturned at the map's origin (B990).</summary>
+    /// <param name="model">The model, `*N`.</param>
+    /// <param name="at">The point.</param>
+    /// <returns>True in one; false outside, and for a model the map has not.</returns>
+    /// <remarks>
+    /// `CEngineTrace::GetPointContents_Collideable`. *Inferred, not read in the binary*: that it asks the brushes of the model's own leaf, as a
+    /// trace of no length does here.
+    /// </remarks>
+    public bool SolidInModel(string? model, Vector3 at) =>
+        SolidBrushEntities.HeadNode(model, BrushModels ?? []) is { } head && Leaves is { } tree &&
+        tree.Trace(at.X, at.Y, at.Z, at.X, at.Y, at.Z, 0f, head, BspLeafTree.ContentsSolid).StartSolid;
+
+    /// <summary>`IsRenderableInPVS` (`clientleafsystem.cpp:843-853`): whether any leaf a box is in may be seen from a point, whichever way it looks (B990).</summary>
+    /// <param name="eye">The point.</param>
+    /// <param name="min">The box's lower corner.</param>
+    /// <param name="max">Its upper corner.</param>
+    /// <returns>True for one that may be, and for every box where the map has no tree or no visibility, or the point is outside it.</returns>
+    public bool BoxInPvs(Vector3 eye, Vector3 min, Vector3 max)
+    {
+        if (Leaves is not { IsEmpty: false } tree || Visibility is not { HasData: true } pvs || tree.ClusterAt(eye.X, eye.Y, eye.Z) is not (>= 0 and int from))
+        {
+            return true;
+        }
+
+        List<int> leaves = [];
+
+        tree.EnumerateLeavesInBox((min.X, min.Y, min.Z), (max.X, max.Y, max.Z), leaves);
+
+        foreach (int leaf in leaves)
+        {
+            if (pvs.Visible(from, tree.Cluster(leaf)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The solid static props a line meets, set once their models are read; empty until then.</summary>
     public StaticPropCollision StaticProps { get; init; } = StaticPropCollision.Empty;
 
@@ -466,6 +508,7 @@ public sealed record MapLevel(
         WorldCulling culling = new(tree, Visibility ?? BspVisibility.None, faces, spans)
         {
             SkyArea = SkyArea(tree),
+            Portals = new AreaPortals(Areas, tree),
         };
 
         return culling.CanCull ? culling : null;
@@ -477,7 +520,7 @@ public sealed record MapLevel(
     /// </summary>
     /// <returns>The map's own, with working state of its own; null with no tree.</returns>
     public ViewLeaves? ViewLeaves() =>
-        Leaves is { IsEmpty: false } tree ? new ViewLeaves(tree, Visibility ?? BspVisibility.None, SkyArea(tree)) : null;
+        Leaves is { IsEmpty: false } tree ? new ViewLeaves(tree, Visibility ?? BspVisibility.None, SkyArea(tree), new AreaPortals(Areas, tree)) : null;
 
     /// <summary>
     /// **Which AREA the 3D skybox room is, found once from the map's own `sky_camera`.** The engine sets exactly that area's
@@ -596,6 +639,18 @@ public sealed record MapLevel(
         // cp_process.
         IReadOnlyList<BspWorldLight> lights = BspWorldLights.Read(bytes);
 
+        BspAreas areas = BspAreas.None;
+
+        try
+        {
+            areas = BspAreas.Read(bytes);
+        }
+        catch (InvalidDataException failure)
+        {
+            // The whole view then, which draws more and never less.
+            assets.LogWarning(failure, "{Message}", "reading the map's areas");
+        }
+
         MapLevel level = new(
             terrain,
             overlays,
@@ -615,6 +670,7 @@ public sealed record MapLevel(
             // gracefully without them once something does consume them (D93).
             BspVertexNormals.Read(bytes))
         {
+            Areas = areas,
             Texinfo = BspMaterials.ReadTexinfo(bytes),
             LightSamples = BspLightmaps.ReadSamples(bytes),
             Materials = BspMaterials.Read(bytes),

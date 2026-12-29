@@ -120,6 +120,9 @@ public readonly record struct ViewFrustum
 
     private readonly CullPlane[]? _planes;
 
+    /// <summary>Each area's own planes, null for one not reached; null where areas are not asked.</summary>
+    private CullPlane[]?[]? Areas { get; init; }
+
     private ViewFrustum(CullPlane[] planes) => _planes = planes;
 
     /// <summary>Whether this frustum was built, as opposed to being a default value.</summary>
@@ -324,11 +327,11 @@ public readonly record struct ViewFrustum
     public bool Cull(
         float minX, float minY, float minZ, float maxX, float maxY, float maxZ)
     {
-        if (_planes is not { } planes)
-        {
-            return false;
-        }
+        return _planes is { } planes && Outside(planes, minX, minY, minZ, maxX, maxY, maxZ);
+    }
 
+    private static bool Outside(CullPlane[] planes, float minX, float minY, float minZ, float maxX, float maxY, float maxZ)
+    {
         for (int at = 0; at < planes.Length; at++)
         {
             if (planes[at].SideOf(minX, minY, minZ, maxX, maxY, maxZ) == 2)
@@ -339,6 +342,37 @@ public readonly record struct ViewFrustum
 
         return false;
     }
+
+    /// <summary>This volume with what is seen of each area through its portals (B1214, <see cref="AreaPortals"/>).</summary>
+    /// <param name="areas">Each area's planes, null for one that is not reached.</param>
+    /// <returns>The volume.</returns>
+    internal ViewFrustum WithAreas(CullPlane[]?[] areas) => _planes is { } planes ? new(planes) { Areas = areas } : this;
+
+    /// <summary>
+    /// Whether a node or leaf of the world is outside the view, by its area's own part of it: all of an area no portal leads to is. A node of
+    /// several areas (-1), and the solid leaf's area 0, go by the whole view (engine.dll <c>0x180116810</c>).
+    /// </summary>
+    /// <param name="area">Its area.</param>
+    /// <param name="min">The box's lower corner, in world space.</param>
+    /// <param name="max">The box's upper corner, in world space.</param>
+    /// <returns>True when it need not be walked.</returns>
+    public bool CullWorld(int area, (float X, float Y, float Z) min, (float X, float Y, float Z) max) =>
+        Areas is { } areas && area > 0 && area < areas.Length
+            ? areas[area] is not { } planes || Outside(planes, min.X, min.Y, min.Z, max.X, max.Y, max.Z)
+            : Cull(min.X, min.Y, min.Z, max.X, max.Y, max.Z);
+
+    /// <summary>
+    /// Whether a renderable is outside the view: by its area's own part where all of it is in one area this view reaches, else by the whole view
+    /// (`DoesBoxTouchAreaFrustum`, engine.dll <c>0x180071a00</c>, <c>0x180115ce0</c>; `clientleafsystem.cpp:1637-1649`).
+    /// </summary>
+    /// <param name="area">The one area it is in, or -1.</param>
+    /// <param name="min">The box's lower corner, in world space.</param>
+    /// <param name="max">The box's upper corner, in world space.</param>
+    /// <returns>True when it need not be drawn.</returns>
+    public bool CullRenderable(int area, (float X, float Y, float Z) min, (float X, float Y, float Z) max) =>
+        Areas is { } areas && area >= 0 && area < areas.Length && areas[area] is { } planes
+            ? Outside(planes, min.X, min.Y, min.Z, max.X, max.Y, max.Z)
+            : Cull(min.X, min.Y, min.Z, max.X, max.Y, max.Z);
 
     /// <summary>Valve's index for the right plane.</summary>
     public const int Right = 0;

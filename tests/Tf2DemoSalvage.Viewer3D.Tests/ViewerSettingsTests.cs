@@ -66,6 +66,22 @@ public sealed class ViewerSettingsTests
         ViewerSettings.Load(file).FullScreenMode.ShouldBe(FullScreenMode.Exclusive);
     }
 
+    /// <summary>A settings file past its limit is as one that cannot be read (B1046): the defaults, and nothing of it read.</summary>
+    [Test]
+    public void Load_AFilePastTheLimit_GivesTheDefaults()
+    {
+        string file = Path.Combine(_folder, "settings.cfg");
+        File.WriteAllText(file, "dsp_room 14\n");
+        ViewerSettings.Load(file).RoomEffectRoom.ShouldBe(14, "the control");
+
+        using (FileStream grown = File.OpenWrite(file))
+        {
+            grown.SetLength(Content.Assets.FileLimits.Text + 1L);
+        }
+
+        ViewerSettings.Load(file).RoomEffectRoom.ShouldBe(0);
+    }
+
     /// <summary>`room_type` is another name of `dsp_room`, which has the last word where a file has both (B1020).</summary>
     [TestCase("room_type 14", 14)]
     [TestCase("room_type 14\ndsp_room 1", 1)]
@@ -502,7 +518,8 @@ public sealed class ViewerSettingsTests
 
     /// <summary>
     /// The three switches the golden comparison isolates a term with (B161): Valve's own names, so the same line
-    /// pins both sides. Defaults are the engine's — bloom on, no forced scale, HUD drawn.
+    /// pins both sides. Defaults are the engine's — bloom on, no forced scale, HUD drawn — and smooth lightmaps on, which
+    /// is what TF2's client sets on a first start with DirectX 9.5 or later (`cdll_client_int.cpp:1187-1195`, B1084).
     /// </summary>
     [Test]
     public void Load_NoFile_LeavesPostProcessingAndHudAtTheEngineDefaults()
@@ -510,7 +527,7 @@ public sealed class ViewerSettingsTests
         ViewerSettings settings = ViewerSettings.Load(Path.Combine(_folder, "absent.cfg"));
 
         settings.DisableBloom.ShouldBeFalse();
-        settings.BicubicLightmap.ShouldBeFalse();
+        settings.BicubicLightmap.ShouldBeTrue();
         settings.ForceToneMapScale.ShouldBe(0f);
         settings.DrawHud.ShouldBeTrue();
     }
@@ -519,12 +536,12 @@ public sealed class ViewerSettingsTests
     public void Load_PostProcessingSwitches_ReadsEachOne()
     {
         string file = Path.Combine(_folder, "settings.cfg");
-        File.WriteAllText(file, "mat_disable_bloom 1\nr_lightmap_bicubic 1\nmat_force_tonemap_scale 0.7\ncl_drawhud 0\n");
+        File.WriteAllText(file, "mat_disable_bloom 1\nr_lightmap_bicubic 0\nmat_force_tonemap_scale 0.7\ncl_drawhud 0\n");
 
         ViewerSettings settings = ViewerSettings.Load(file);
 
         settings.DisableBloom.ShouldBeTrue();
-        settings.BicubicLightmap.ShouldBeTrue();
+        settings.BicubicLightmap.ShouldBeFalse();
         settings.ForceToneMapScale.ShouldBe(0.7f);
         settings.DrawHud.ShouldBeFalse();
     }

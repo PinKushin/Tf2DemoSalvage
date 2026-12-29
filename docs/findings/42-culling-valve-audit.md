@@ -111,7 +111,7 @@ Everything here makes our result strictly MORE conservative — we draw what Val
 
 | Mechanism | Status | Note |
 |---|---|---|
-| Area portals (`DoesBoxTouchAreaFrustum`) | absent | open/shut state is server-side; a demo does not carry it |
+| Area portals (`DoesBoxTouchAreaFrustum`) | done (B1214) | *Wrong when written:* "a demo does not carry it". It does, in the recording player's `m_chAreaBits` and `m_chAreaPortalBits` (`playerlocaldata.cpp:25-26`), and nobody had asked the data |
 | Occlusion (`engine->IsOccluded`, `func_occluder`) | absent | studio models only in Valve |
 | Screen-size fade / `r_propsmaxdist` | absent | |
 | Detail props | absent | not drawn at all |

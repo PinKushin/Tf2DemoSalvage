@@ -170,6 +170,14 @@ public sealed class CameraPresenter
     /// </returns>
     public TickFeeds FeedsNow() => TickFeeds.Of(_client?.Host, _window().Tick);
 
+    /// <summary>
+    /// What the server says of the map's areas to the player who records (B1214, <see cref="DemoHost.AreaState"/>), or null for the whole view: in a
+    /// SourceTV demo, under `r_portalsopenall`, and through a free camera, which he does not stand at (above Valve: it loses no room, D246).
+    /// </summary>
+    /// <returns>The state.</returns>
+    public AreaState? AreasNow() =>
+        _effectiveMode == CameraMode.Free || _settings.PortalsOpenAll ? null : _client?.Host?.AreaState;
+
     /// <summary>The mode the user asked for, which death does not change; see <see cref="EffectiveMode"/>.</summary>
     public CameraMode Mode => _cameraMode;
 
@@ -186,6 +194,10 @@ public sealed class CameraPresenter
     /// <summary>The third-person action: enters the chase camera outright.</summary>
     /// <returns>Always true: the key was the camera's.</returns>
     public bool EnterThirdPerson() => EnterCamera(CameraMode.ThirdPerson);
+
+    /// <summary>The free-camera action: leaves the players outright (B851).</summary>
+    /// <returns>Always true: the key was the camera's.</returns>
+    public bool EnterFreeCamera() => EnterCamera(CameraMode.Free);
 
     /// <summary>The free camera's controller: where it is and how it is placed.</summary>
     public FreeCameraController Free => _freeCamera;
@@ -426,6 +438,12 @@ public sealed class CameraPresenter
         // **Before anything else, because a refused mode must change nothing** (D128). The key was
         // still ours — returning true stops it falling through to whatever else Space means.
         if (RefusedByTheDemo(mode))
+        {
+            return true;
+        }
+
+        // `C_HLTVCamera::SetMode` returns where the mode is the one it has (`hltvcamera.cpp:549-550`).
+        if (mode == _cameraMode)
         {
             return true;
         }

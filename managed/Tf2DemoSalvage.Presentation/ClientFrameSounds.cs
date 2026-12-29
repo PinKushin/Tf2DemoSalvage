@@ -170,8 +170,9 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         foreach (SceneSound sound in _frame.OrderBy(static one => (
                      one.Order.Phase, one.Order.Phase == ClientSoundPhase.TempEntities ? 0 : one.Tick, one.Order.TempEntity, one.Order.Within)))
         {
-            // On the frame's tick, which is when it starts.
-            if (Deck.Dealt(sound, at.Scripts) is not { } dealt)
+            // On the frame's tick, which is when it starts. **One with a camera gate is not dealt here**: `ImpactCallback` asks the camera before it
+            // emits anything (`tf_fx_impacts.cpp:75-92`), and only the view has one, so the sound presenter deals it, once near enough (B783).
+            if ((sound.AudibleWithin > 0f ? sound : Deck.Dealt(sound, at.Scripts)) is not { } dealt)
             {
                 continue;
             }
@@ -278,7 +279,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             else if (EntitySounds.PlayedPatch(
                 EntitySounds.Emit(host.PlaybackTick, weapon.Index, name, RootOf(weapon).LocalOrigin, at.Scripts, emitted: false, act.Phase), kept: true) is { } played)
             {
-                SceneSound start = played with { Volume = patch.StartVolume };
+                SceneSound start = played with { Volume = patch.StartVolume, Pitch = patch.StartPitch };
                 _patches[patch.Id] = (start, start.Volume, start.Pitch);
                 _frame.Add(start);
             }
@@ -304,8 +305,9 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
         // `CheckFalling` -> `PlayStepSound` (`gamemovement.cpp:3995`): only the recorder's, as no client runs movement for
         // anyone else and the server sends their landings beyond the PVS (`baseplayer_shared.cpp:717-722`). First, as
-        // `CL_RunPrediction` runs before the frame renders.
-        foreach (PredictedCommand landed in list.Landings)
+        // `CL_RunPrediction` runs before the frame renders. None while he is seen from outside: "animevents will take care of that"
+        // (`CTFPlayer::PlayStepSound`, `tf_player_shared.cpp:12826-12832`).
+        foreach (PredictedCommand landed in host.ThirdPersonView is null ? list.Landings : [])
         {
             (float volume, string? name) = landed.Landing!.Value;
             SceneSound? sound = _footsteps.Land(tick, list.LocalPlayer, landed.Origin, name is null ? null : Named(at, name), volume, at.Scripts);
@@ -330,7 +332,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             }
             else if (own.Script is { } script)
             {
-                Emit(host, own.FromWeapon ? weapon : shooter, script, fromAttachment: false, at, ClientSoundPhase.Prediction);
+                Emit(host, own.FromWeapon ? weapon : shooter, script, fromAttachment: false, at, own.Phase);
             }
             else if (!own.FromWeapon)
             {
@@ -450,6 +452,25 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
             return;
         }
 
+        // One on the world that the client's own trace missed, a grate's say, is on no surface: `Impact` answers false, and `PlayImpactSound`
+        // takes the server's origin and surfaceprop (`fx_impact.cpp:378-390`, B795, B802).
+        for (int index = firstDispatch; index < dispatches.All.Count; index++)
+        {
+            SceneEffectDispatch missed = dispatches.All[index];
+
+            if (missed.Entity == 0 && string.Equals(dispatches.Names.Name(missed.Name), ServerImpacts.ImpactEffect, StringComparison.Ordinal) &&
+                !MetTheWorld(impacts, firstImpact, missed.TempEntity))
+            {
+                BulletLanding landing = new(missed.Tick, missed.Origin, at.Surfaces?.GetSurfaceData(missed.SurfaceProp)?.BulletImpactSound, Ricochets: false)
+                {
+                    Order = BulletStrikes.ShotOrder(missed.TempEntity, 0),
+                    Refused = true,
+                };
+
+                _frame.AddRange(ImpactSounds.For(landing, ImpactSounds.SeedFor((-1 - index) * 32), at.Scripts));
+            }
+        }
+
         List<(int Index, SceneEffectDispatch Dispatch)> onEntities = [];
         ServerImpacts.CollectOnEntities(dispatches.All, dispatches.Names.Name, firstDispatch, onEntities);
 
@@ -466,12 +487,27 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
                     impact.DamageType == ImpactSounds.DamageBullet)
                 {
                     Order = BulletStrikes.ShotOrder(impact.TempEntity, 0),
+                    Refused = !ClientDecals.Marks(host, surfaces, impact.SurfaceProp, impact.DamageType, list.Get(impact.Entity)),
                 };
 
                 // The dispatch's number among every dispatch fired, as a server impact on the world draws by (`ShotImpact.Shot`).
                 _frame.AddRange(ImpactSounds.For(landing, ImpactSounds.SeedFor((-1 - index) * 32), at.Scripts));
             }
         }
+    }
+
+    /// <summary>Whether the client's trace of a server's impact met the world: one of this frame's impacts is it. By index, as the list is the whole demo's.</summary>
+    private static bool MetTheWorld(IReadOnlyList<ShotImpact> impacts, int first, int place)
+    {
+        for (int index = first; index < impacts.Count; index++)
+        {
+            if (impacts[index].FromServer && impacts[index].Place == place)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -489,18 +525,25 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
 
         if (bullet.Struck is not { } who)
         {
-            return at.Surfaces is { } props ? ImpactSounds.OnWorld(bullet, surfaces, props) : null;
+            // No decal on the surface, or a skipped one, and `Impact` traced nothing (B795).
+            return at.Surfaces is { } props && ImpactSounds.OnWorld(bullet, surfaces, props) is { } landing
+                ? landing with { Refused = bullet.MetRagdoll || !surfaces.Takes(bullet, ClientDecals.IsBloodless(host)) }
+                : null;
         }
 
         // `FireBullet`'s teammate rule, then `ImpactCallback`'s gate on what `UTIL_ImpactTrace` dispatched (B796).
         // *Interpolated:* the surface is `flesh`, what TF2's player bones declare, not read from the struck hitbox's bone.
+        int flesh = at.Surfaces?.GetSurfaceIndex("flesh") ?? -1;
         return list.Get(who) is { } entity && host.PlayerOf(entity) is { } victim &&
             victim.Team != bullet.Team && ServerImpacts.Impacts(bullet.DamageType, victim)
                 ? new BulletLanding(
                     bullet.Tick,
                     bullet.End,
-                    at.Surfaces?.GetSurfaceData(at.Surfaces.GetSurfaceIndex("flesh"))?.BulletImpactSound,
+                    at.Surfaces?.GetSurfaceData(flesh)?.BulletImpactSound,
                     bullet.DamageType == ImpactSounds.DamageBullet)
+                {
+                    Refused = bullet.MetRagdoll || !ClientDecals.Marks(host, surfaces, flesh, bullet.DamageType, entity),
+                }
                 : null;
     }
 
@@ -522,7 +565,7 @@ public sealed class ClientFrameSounds(Func<ClientSoundWorld?> world) : IClientSo
         }
 
         _frame.AddRange(ImpactSounds.For(
-            landing with { Order = BulletStrikes.ShotOrder(bullet.Place, bullet.Bullet), Refused = bullet.MetRagdoll },
+            landing with { Order = BulletStrikes.ShotOrder(bullet.Place, bullet.Bullet) },
             ImpactSounds.SeedFor((bullet.Shot * 32) + bullet.Bullet),
             at.Scripts));
     }

@@ -342,6 +342,33 @@ public sealed class ClientEntity
     /// <summary>The attachment released, as its weapon leaves the hands (`UpdateAttachmentModels`, `econ_entity.cpp:1203-1208`).</summary>
     internal void HandsReleased() => HandsBodyEdits = [];
 
+    /// <summary>Whether its model on the hands is the broken one (B1091), as <see cref="StepHands"/> last left it.</summary>
+    internal bool HandsBroken { get; private set; }
+
+    private bool _onHands;
+    private bool _broken;
+
+    /// <summary>
+    /// A breakable weapon's model on the hands over one update of it (`CEconEntity::UpdateAttachmentModels`, `econ_entity.cpp:1138-1208`, from its
+    /// `OnDataChanged`): there while it is the active weapon (`tf_weaponbase.h:588`), and made anew, whole, each time it becomes that.
+    /// </summary>
+    /// <remarks>
+    /// `SwitchBodyGroups` breaks it as the news is received, where there is one (`tf_weapon_bottle.cpp:140-167`, `:193-202`, `:294-309`, `:344-353`). The
+    /// local player's own is set again with his body groups whenever his hands are drawn after a change (`tf_viewmodel.cpp:237-246`), so his is always as the
+    /// weapon stands. That asks the local player and nobody watched: *seen* in TF2, a watched player's spent Caber is whole when he draws it again.
+    /// Taken as watched all along: who begins to watch later sees it whole in TF2.
+    /// </remarks>
+    /// <param name="active">Whether it is the active weapon, and not lent to a taunt: `AttachmentModelsShouldBeVisible()`.</param>
+    /// <param name="broken">Whether it is broken.</param>
+    /// <param name="local">Whether its owner is the local player.</param>
+    internal void StepHands(bool active, bool broken, bool local)
+    {
+        bool received = _onHands && broken != _broken;
+        HandsBroken = active && (local || received ? broken : _onHands && HandsBroken);
+        _onHands = active;
+        _broken = broken;
+    }
+
     /// <summary>A sent body with the edits in it.</summary>
     private int BodyOver(int body)
     {
@@ -384,6 +411,34 @@ public sealed class ClientEntity
 
     /// <summary>A TF weapon's `m_iCachedModelIndex` as a model: null while 0, from its constructor; "" for -1.</summary>
     internal string? CachedWorldModel { get; set; }
+
+    /// <summary>
+    /// `GetWorldModelIndex()` of a TF weapon its owner sees in first person, "" for -1, as its last `OnDataChanged` asked it
+    /// (`tf_weaponbase.cpp:3515`), or the switch back into his eyes since; null while the weapon holds its world model itself, and for anything else (B957).
+    /// </summary>
+    internal string? FirstPersonWorldModel { get; set; }
+
+    /// <summary>
+    /// The model a world view draws it with. The engine never draws a weapon that holds its view model
+    /// (`C_BaseCombatWeapon::ShouldDraw`, `c_basecombatweapon.cpp:426-446`), so a camera of the viewer's own outside the
+    /// recorder's eyes takes what `ThirdPersonSwitch`'s `UpdateModelIndex` would set, its world model. A weapon left with no model
+    /// for want of an index takes <see cref="UnindexedWorldModel"/>.
+    /// </summary>
+    internal string? WorldViewModelPath
+    {
+        get
+        {
+            string? held = FirstPersonWorldModel ?? ModelPath;
+            return held is { Length: 0 } ? UnindexedWorldModel ?? held : held;
+        }
+    }
+
+    /// <summary>
+    /// The name a TF weapon's own world model has when the demo indexes no such file, so that `GetModelIndex` is -1; else null. Above
+    /// the engine, which then draws none: today's item list names files an old demo's server never precached, and lacks items it had,
+    /// for which this is the model that server sent (B957).
+    /// </summary>
+    internal string? UnindexedWorldModel { get; set; }
 
     /// <summary>The `m_iViewModelIndex` a builder's creation set, "" for -1; null for none.</summary>
     internal string? CreatedViewModel { get; set; }
@@ -556,10 +611,36 @@ public sealed class ClientEntity
     /// </summary>
     internal float[] EyeAngles { get; } = new float[3];
 
+    /// <summary>A player's `EyeAngles().y`, which a knife asks which way its victim faces (B947).</summary>
+    public float EyeYaw => EyeAngles[1];
+
+    /// <summary>
+    /// `m_vecViewOffset[2]` and `m_Local.m_vecPunchAngle` as a frame shows them, interpolated (B1106). TF2 has one member for both this and
+    /// what was received or predicted, which <see cref="PlayerNetworked"/> is here: prediction and the shots read that one unblended.
+    /// </summary>
+    internal float[] ShownViewOffset { get; } = new float[1];
+
+    /// <summary>`GetViewOffset().z` as anything outside prediction reads it; null when his was never sent, as nobody else's is.</summary>
+    public float? ShownEyeHeight => ViewOffsetZ is null ? null : ShownViewOffset[0];
+
+    /// <inheritdoc cref="ShownViewOffset"/>
+    internal float[] ShownPunch { get; } = new float[3];
+
+    /// <summary>A packet, a restore or a command wrote the two: what is shown is that until it is interpolated.</summary>
+    internal void ShowPlayerSent()
+    {
+        ShownViewOffset[0] = _player.ViewOffsetZ ?? 0f;
+        (ShownPunch[0], ShownPunch[1], ShownPunch[2]) = (_player.PunchAngle.X, _player.PunchAngle.Y, _player.PunchAngle.Z);
+    }
+
     /// <summary>`C_TFPlayer`'s constructor half of the var map: `m_iv_angEyeAngles` (`c_tf_player.cpp:3874`).</summary>
     internal void AddPlayerVars()
     {
         AddVar(new InterpolatedVar(3) { Angles = true }, EyeAngles, LatchSimulationVar);
+
+        // `C_BasePlayer`'s (`c_baseplayer.cpp:420-422`). *Not kept:* `m_vecPunchAngleVel`'s, which nothing reads interpolated.
+        AddVar(new InterpolatedVar(1), ShownViewOffset, LatchSimulationVar);
+        AddVar(new InterpolatedVar(3) { Angles = true }, ShownPunch, LatchSimulationVar);
 
         // `m_PlayerAnimState = CreateTFPlayerAnimState( this )` in the constructor (`c_tf_player.cpp`).
         AnimState = new PlayerAnimState();
@@ -590,14 +671,24 @@ public sealed class ClientEntity
     /// <summary>What his conditions put on him, made at his first update (B987).</summary>
     internal ConditionParticles? ConditionParticles { get; set; }
 
+    /// <summary>A player's eyes on a kill streak, made at his first think (B1056).</summary>
+    public KillStreakEyes? KillStreakEyes { get; internal set; }
+
     /// <summary>`m_PlayerClass.m_iClass` (`DT_TFPlayerClassShared`).</summary>
     public int PlayerClass { get; set; }
 
     /// <summary>`m_hActiveWeapon.Get()`'s index; null for an invalid handle or an entity the client does not hold.</summary>
     public int? ActiveWeapon { get; set; }
 
-    /// <summary>`m_Shared`'s conditions, as `InCond` reads them (<see cref="EntityState.Conditions"/>).</summary>
-    public PlayerConditions Conditions { get; set; }
+    /// <summary>
+    /// `m_Shared`'s conditions, as `InCond` reads them (<see cref="EntityState.Conditions"/>). The local player's are predicted
+    /// (<see cref="PlayerSent.Conditions"/>).
+    /// </summary>
+    public PlayerConditions Conditions
+    {
+        get => _player.Conditions;
+        set => _player.Conditions = value;
+    }
 
     /// <summary>
     /// The conditions the client's copy holds after its last `CTFPlayerShared::OnDataChanged`, which the next one's hooks are
@@ -625,7 +716,7 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `gpGlobals->curtime` as the first packet of the frame was read, when `CTFPlayerShared::OnPreDataChanged` runs
-    /// `SharedThink` (`tf_player_shared.cpp:1425-1430`).
+    /// `SharedThink` (`tf_player_shared.cpp:1425-1430`); of a player a command ran for, that command's.
     /// </summary>
     internal float SharedThinkTime { get; set; }
 
@@ -642,10 +733,14 @@ public sealed class ClientEntity
     public int StunFlags { get; set; }
 
     /// <summary>`m_Shared.m_iStunIndex`: −1 until sent (`tf_player_shared.cpp:1025`); `GetActiveStunInfo()` is non-null at zero or above.</summary>
-    public int StunIndex { get; set; } = -1;
+    public int StunIndex
+    {
+        get => _player.StunIndex;
+        set => _player.StunIndex = value;
+    }
 
-    /// <summary>`m_flTauntYaw`, 0 when unsent.</summary>
-    public float TauntYaw { get; set; }
+    /// <summary>`m_flTauntYaw`, 0 when unsent: networked and predicted, so it is <see cref="PlayerNetworked"/>'s.</summary>
+    public float TauntYaw { get => _player.TauntYaw; set => _player.TauntYaw = value; }
 
     /// <summary>`m_bUseClassAnimations`, false when unsent.</summary>
     public bool CustomModelUsesClassAnimations { get; set; }
@@ -665,7 +760,10 @@ public sealed class ClientEntity
     /// <summary>`m_iOldClassModelParity`, which `CustomModelHasChanged` moves up to <see cref="ClassModelParity"/>.</summary>
     internal int OldClassModelParity { get; set; }
 
-    /// <summary>`m_flPrevTauntYaw`: <see cref="TauntYaw"/> as `OnPreDataChanged` found it (`c_tf_player.cpp:4390`).</summary>
+    /// <summary>
+    /// `m_flPrevTauntYaw`: <see cref="TauntYaw"/> as `OnPreDataChanged` found it (`c_tf_player.cpp:4390`), or as the last
+    /// `SetTauntYaw` of a predicted command did (`tf_player_shared.cpp:13201-13209`). No prediction slot restores it.
+    /// </summary>
     public float PrevTauntYaw { get; internal set; }
 
     /// <summary>`m_bAllowMoveDuringTaunt`, false when unsent.</summary>
@@ -698,6 +796,15 @@ public sealed class ClientEntity
     /// <summary>`m_flCurrentTauntMoveSpeed`, a moving taunt's speed; null when unsent.</summary>
     public float? CurrentTauntMoveSpeed { get; set; }
 
+    /// <summary>`m_iKartHealth` and `m_iKartState` (`c_tf_player.cpp:3825-3826`), 0 when unsent.</summary>
+    public int KartHealth { get; set; }
+
+    /// <inheritdoc cref="KartHealth"/>
+    public int KartState { get; set; }
+
+    /// <summary>His Halloween kart and what is on it (B1097), made at the first condition of its two; null before.</summary>
+    public HalloweenKart? Kart { get; internal set; }
+
     /// <summary>`m_flVehicleReverseTime`, when a kart began reversing; null when unsent.</summary>
     public float? VehicleReverseTime { get; set; }
 
@@ -714,7 +821,11 @@ public sealed class ClientEntity
     public int? PlayerState { get; set; }
 
     /// <summary>`m_vecViewOffset[2]`, the eye height, sent only to the player himself; null when unsent.</summary>
-    public float? ViewOffsetZ { get; set; }
+    public float? ViewOffsetZ
+    {
+        get => _player.ViewOffsetZ;
+        set => _player.ViewOffsetZ = value;
+    }
 
     /// <summary>`m_Shared.m_iMovementStunAmount`; null when unsent.</summary>
     public int? MovementStunAmount { get; set; }
@@ -733,6 +844,15 @@ public sealed class ClientEntity
     /// (`m_flStunEnd`), `flStunAmount` and `iStunFlags`, which `GetAmountStunned` and `GetStunFlags` read.
     /// </summary>
     public (float ExpireTime, int Amount, int Flags) ActiveStun { get; set; }
+
+    /// <summary>`m_Shared.m_iStunAnimState`, `STUN_ANIM_NONE` from `Init` (`tf_player_shared.cpp:927`); the client's own.</summary>
+    internal StunAnimState StunAnim { get; set; }
+
+    /// <summary>`m_Shared.m_flStunFade`: when the stun animation ends its loop.</summary>
+    internal float StunFade { get; set; }
+
+    /// <summary>`m_Shared.m_flStunMid`: when the part of the stun animation playing now is over.</summary>
+    internal float StunMid { get; set; }
 
     /// <summary>`m_flStunLerpTarget`: client state `StunMove` keeps across predictions (`tf_gamemovement.cpp:569-607`).</summary>
     public float StunLerpTarget { get; set; }
@@ -779,6 +899,9 @@ public sealed class ClientEntity
 
     /// <summary>`m_flTauntTurnAccelerationTime`, parsed off the taunt item by `UpdateTauntItem`; 0 until it is.</summary>
     public float TauntTurnAccelerationTime { get; internal set; }
+
+    /// <summary>`m_flTauntMoveAccelerationTime`, parsed with it.</summary>
+    public float TauntMoveAccelerationTime { get; internal set; }
 
     /// <summary>The player's anim state, made with the entity for a player (<see cref="AddPlayerVars"/>); null otherwise.</summary>
     public PlayerAnimState? AnimState { get; private set; }
@@ -834,6 +957,9 @@ public sealed class ClientEntity
     /// <summary>The arrow's `m_nextNearMissCheck`.</summary>
     internal float NextNearMissCheck { get; set; }
 
+    /// <summary>The Dragon's Fury's fireball's `m_flLastNearMissCheck`, which it keeps in place of the next.</summary>
+    internal float LastNearMissCheck { get; set; }
+
     /// <summary>`m_flSimulationTime`, in seconds (`RecvProxy_SimulationTime`, `c_baseentity.cpp:344-370`).</summary>
     public float SimulationTime { get; set; }
 
@@ -845,6 +971,13 @@ public sealed class ClientEntity
 
     /// <summary>`m_iParentAttachment`.</summary>
     public int ParentAttachment { get; set; }
+
+    /// <summary>
+    /// Where the parent's attachment stands in the world, twelve floats as `matrix3x4_t`, for a brush hung from one: what
+    /// `pMoveParent->GetAttachment( m_iParentAttachment )` answered as this frame was simulated
+    /// (<see cref="ClientEntityList.PlaceOnAttachments"/>, B942). Null for none, where the parent's own frame carries it.
+    /// </summary>
+    internal float[]? AttachmentFrame { get; set; }
 
     /// <summary>`m_ubInterpolationFrame`, bumped by the server for a frame that must not interpolate (`EF_NOINTERP`).</summary>
     public byte InterpolationFrame { get; set; }
@@ -903,6 +1036,9 @@ public sealed class ClientEntity
     /// <summary>A minigun's barrel (<see cref="MinigunBarrel"/>); zero for anything else.</summary>
     public BarrelSpin Barrel { get; internal set; }
 
+    /// <summary>A viewmodel's `m_BobState` (<see cref="ClientEntityList.BobViewModels"/>); zero for anything else.</summary>
+    public ViewModelBob Bob { get; internal set; }
+
     /// <summary>A minigun's `m_iPrevMinigunState`, its state at its last `OnDataChanged` (`tf_weapon_minigun.cpp:1145`).</summary>
     internal int PrevMinigunState { get; set; }
 
@@ -947,7 +1083,7 @@ public sealed class ClientEntity
 
     private WeaponSent _weapon;
     private WeaponHeld _weaponLocal;
-    private PlayerSent _player;
+    private PlayerSent _player = new(0f, default);
     private PlayerHeld _playerLocal;
 
     /// <summary>A TF weapon's networked predicted fields (B862).</summary>
@@ -977,6 +1113,12 @@ public sealed class ClientEntity
     /// <summary>A TF weapon's `m_nKillComboCount` (`DT_TFWeaponBase`), which `ApplyFireDelay` reads.</summary>
     public int KillComboCount { get; set; }
 
+    /// <summary>
+    /// A Righteous Bison's or Pomson's `m_bUseNewProjectileCode` (`tf_weapon_raygun.cpp:28-34`): the ring it fires is the server's
+    /// entity. False in an old demo, whose client made its own (`tf_projectile_energy_ring.cpp:146-172`).
+    /// </summary>
+    public bool ServerRing { get; set; }
+
     /// <summary>A TF player's `m_iCritMult` (`DT_TFPlayerShared`, `tf_player_shared.cpp:362`), 0 until sent.</summary>
     public int CritMult { get; set; }
 
@@ -996,6 +1138,9 @@ public sealed class ClientEntity
     /// <summary>A TF player's `m_iDecapitations` (`DT_TFPlayerShared`, `tf_player_shared.cpp:381`), which a kill-grown clip adds.</summary>
     public int Decapitations { get; set; }
 
+    /// <summary>A TF player's `m_nStreaks[ kTFStreak_Kills ]` (`tf_player_shared.cpp:604`).</summary>
+    internal int KillStreak { get; set; }
+
     /// <summary>
     /// A TF player's `m_iRevengeCrits` (`DT_TFPlayerShared`, `tf_player_shared.cpp:382`), not predicted: the Frontier
     /// Justice's shot refuses on it (<c>TfWeaponPrediction</c>).
@@ -1004,6 +1149,9 @@ public sealed class ClientEntity
 
     /// <summary>A TF player's `m_bHasPasstimeBall` (`DT_TFPlayerShared`, `tf_player_shared.cpp:430`).</summary>
     public bool HasPasstimeBall { get; set; }
+
+    /// <summary>A TF player's `m_bIsMiniBoss` (`DT_TFPlayer`, `c_tf_player.cpp:3779`): a giant robot.</summary>
+    public bool IsMiniBoss { get; set; }
 
     /// <summary>A TF player's `m_bViewingCYOAPDA` (`DT_TFPlayer`, `c_tf_player.cpp:3834`).</summary>
     public bool ViewingCyoaPda { get; set; }
@@ -1091,6 +1239,21 @@ public sealed class ClientEntity
     /// <summary>A `C_LightGlow`'s overlay, set on creation; null for every other class (B988).</summary>
     public ClientLightGlow? LightGlow { get; internal set; }
 
+    /// <summary>A `C_Func_Dust`'s motes, set on creation; null for every other class (B990).</summary>
+    public ClientFuncDust? Dust { get; internal set; }
+
+    /// <summary>What a `CClient_Precipitation` was made with, set on creation; null for every other class (B990).</summary>
+    public ClientPrecipitation? Precipitation { get; internal set; }
+
+    /// <summary>A `C_SmokeStack`'s smoke, set on creation; null for every other class (B990).</summary>
+    public ClientSmokeStackEntity? SmokeStack { get; internal set; }
+
+    /// <summary>A `C_FuncSmokeVolume`'s puffs, set on creation; null for every other class (B990).</summary>
+    public ClientSmokeVolume? SmokeVolume { get; internal set; }
+
+    /// <summary>A `C_EnvWind`'s wind, set on creation; null for every other class (B990).</summary>
+    public ClientWind? Wind { get; internal set; }
+
     /// <summary>A `CSniperDot`'s own fields, set on creation; null for every other class (B989).</summary>
     public ClientSniperDot? SniperDot { get; internal set; }
 
@@ -1108,6 +1271,13 @@ public sealed class ClientEntity
 
     /// <summary>`m_vecVelocity`, which only the local player receives (`c_baseplayer.cpp:242-244`); zero for the rest.</summary>
     internal float[] Velocity { get; } = new float[3];
+
+    /// <summary>`GetAbsVelocity` and `SetAbsVelocity` of an entity with no move parent: his `m_vecVelocity`.</summary>
+    public System.Numerics.Vector3 AbsVelocity
+    {
+        get => new(Velocity[0], Velocity[1], Velocity[2]);
+        set => (Velocity[0], Velocity[1], Velocity[2]) = (value.X, value.Y, value.Z);
+    }
 
     /// <summary>`GetPredictable()`: set by `InitPredictable` from `CheckInitPredictable` (`c_baseentity.cpp:2674-2713`).</summary>
     internal bool Predictable { get; set; }
@@ -1153,8 +1323,11 @@ public sealed class ClientEntity
     /// <summary>An Engineer building's smoke and fire; null for anything else (B1043).</summary>
     public ClientBuilding? Building { get; internal set; }
 
-    /// <summary>A sentry gun's `m_hBuilder`, resolved: its `GetOwner()`.</summary>
-    internal int? Builder { get; set; }
+    /// <summary>
+    /// A sentry gun's, dispenser's or teleporter's `m_hBuilder`, resolved: a sentry's `GetOwner()`, and whose attack2 may pick it
+    /// up (B947).
+    /// </summary>
+    public int? Builder { get; internal set; }
 
     /// <summary>A projectile's `m_hLauncher`; a pipebomb's sticky launcher lists it (`tf_weapon_grenade_pipebomb.cpp:249-254`).</summary>
     public int? Launcher { get; internal set; }
@@ -1201,15 +1374,30 @@ public sealed class ClientEntity
     /// <summary>`IsVisible()`: `m_hRender != INVALID_CLIENT_RENDER_HANDLE`, which `UpdateVisibility` sets (`:1422-1431`).</summary>
     public bool HasRenderHandle { get; internal set; }
 
+    /// <summary>
+    /// Whether a view is handed it: `IsVisible()`, and above the engine a weapon that lacks nothing for it but the model the demo never
+    /// indexed (<see cref="UnindexedWorldModel"/>, B957).
+    /// </summary>
+    internal bool IsHandedToAView =>
+        HasRenderHandle || (UnindexedWorldModel is not null && !IsDormant && DrawsWithAModel);
+
     /// <summary>`m_bOldShouldDraw`, kept by `PreDataUpdate` (`:2199`).</summary>
     internal bool OldShouldDraw { get; set; }
 
     /// <summary>
     /// `ShouldDraw()` (`:1437-1451`): not `kRenderNone`, a model, no `EF_NODRAW`, not the world. The model is the one
-    /// `SetModelPointer` took, not the wire's index.
+    /// `SetModelPointer` took, not the wire's index. A rope's own asks for `ROPE_SIMULATE` and nothing else (`c_rope.cpp:1475-1484`; B1104).
     /// </summary>
-    public bool ShouldDraw =>
-        RenderMode != RenderModes.None && !string.IsNullOrEmpty(LoadedModelPath) && (Effects & NoDrawEffect) == 0 && Index != 0;
+    public bool ShouldDraw => RopeFlags is { } rope ? (rope & SimulatesRope) != 0 : !string.IsNullOrEmpty(LoadedModelPath) && DrawsWithAModel;
+
+    /// <summary>A rope's `m_RopeFlags`; null for anything else.</summary>
+    internal int? RopeFlags { get; set; }
+
+    /// <summary>`ROPE_SIMULATE` (`rope_shared.h`).</summary>
+    private const int SimulatesRope = 1 << 3;
+
+    /// <summary>`ShouldDraw()`'s other three terms.</summary>
+    private bool DrawsWithAModel => RenderMode != RenderModes.None && (Effects & NoDrawEffect) == 0 && Index != 0;
 
     /// <summary>
     /// `m_hNetworkMoveParent.Get()`: the slot <see cref="NetworkMoveParent"/>'s handle resolves to, serial checked, or null
@@ -1244,8 +1432,8 @@ public sealed class ClientEntity
     /// <returns>The absolute angles.</returns>
     /// <remarks>
     /// `GetParentToWorldTransform` (`:4320-4343`) reads an attachment through `GetAttachment`, which needs the parent's
-    /// bones; the host has none, so it takes the function's own fall-through to the parent's `EntityToWorldTransform()`
-    /// (B936). The origin is not carried because no reader of this needs it. `MoveToAimEnt` reads `GetAimEntOrigin`, whose
+    /// bones. A brush's is kept each frame (<see cref="AttachmentFrame"/>, B942); any other entity's is not asked for here, so
+    /// it takes the function's own fall-through to the parent's `EntityToWorldTransform()` (B936). The origin is not carried because no reader of this needs it. `MoveToAimEnt` reads `GetAimEntOrigin`, whose
     /// base gives the parent's abs angles; `C_BaseAnimating`'s override (`c_baseanimating.cpp:5986-6000`) gives
     /// `GetRenderAngles` under `EF_BONEMERGE_FASTCULL` and the bone-merge cache's follow bone otherwise, and is not
     /// ported (B936, open).
@@ -1282,7 +1470,9 @@ public sealed class ClientEntity
 
         Span<float> local = stackalloc float[ValveMatrix.Length];
         ValveMatrix.AngleMatrix(Angles[0], Angles[1], Angles[2], local);
+        AttachmentFrame?.CopyTo(parentFrame);
         ValveMatrix.ConcatTransforms(parentFrame, local, frame);
+        (frame[3], frame[7], frame[11]) = (0f, 0f, 0f);
         return Angles[0] == 0f && Angles[1] == 0f && Angles[2] == 0f && ParentAttachment == 0
             ? parentAngles
             : ValveMatrix.MatrixAngles(frame);
@@ -1293,8 +1483,8 @@ public sealed class ClientEntity
 
     /// <summary>
     /// `GetAbsOrigin()`: `CalcAbsolutePosition` (`c_baseentity.cpp:4350-4427`) for the place, beside
-    /// <see cref="EntityToWorld"/>'s rotation and with its two limits: an attachment answers the parent's own frame, and a
-    /// looping chain ends.
+    /// <see cref="EntityToWorld"/>'s rotation and with its two limits: an attachment is a brush's alone
+    /// (<see cref="AttachmentFrame"/>), and a looping chain ends.
     /// </summary>
     public (float X, float Y, float Z) AbsOrigin => AbsOriginWithin(MaximumParents);
 
@@ -1317,7 +1507,16 @@ public sealed class ClientEntity
         }
 
         Span<float> frame = stackalloc float[ValveMatrix.Length];
-        parent.EntityToWorld(frame);
+        if (AttachmentFrame is { } attachment)
+        {
+            attachment.CopyTo(frame);
+            (x, y, z) = (frame[3], frame[7], frame[11]);
+        }
+        else
+        {
+            parent.EntityToWorld(frame);
+        }
+
         return (
             x + (frame[0] * Origin[0]) + (frame[1] * Origin[1]) + (frame[2] * Origin[2]),
             y + (frame[4] * Origin[0]) + (frame[5] * Origin[1]) + (frame[6] * Origin[2]),
@@ -1522,7 +1721,10 @@ public sealed class ClientEntity
 
         if (IsPlayer)
         {
+            // The condition list's boost is in no prediction table, so no restore moves it (`tf_player_shared.cpp:445-481`).
+            bool boosted = _player.Conditions.Has(PlayerConditions.CritBoosted);
             _player = networked ? from.Player : _player;
+            _player.Conditions = _player.Conditions.With(PlayerConditions.CritBoosted, boosted);
             _playerLocal = local ? from.PlayerLocal : _playerLocal;
         }
     }
@@ -1567,6 +1769,8 @@ public sealed class ClientEntity
             (Origin[0], Origin[1], Origin[2]) = from.Origin;
             (Angles[0], Angles[1], Angles[2]) = from.Angles;
         }
+
+        ShowPlayerSent();
     }
 
     /// <summary>`SaveData( i, PC_EVERYTHING )` (`StorePredictionResults`, `prediction.cpp:1646`): slot <paramref name="slot"/> now.</summary>
@@ -1576,14 +1780,24 @@ public sealed class ClientEntity
     internal PredictedSlot? PredictedFrame(int slot) => _predictedFrames?[_slotBuffers[slot % CommandBuffer.MultiplayerBackup]];
 
     /// <summary>
-    /// `C_BaseEntity::PostNetworkDataReceived`'s compare (`c_baseentity.cpp:4666-4717`) for what a weapon and a view model have to get
-    /// wrong: a TF weapon's networked predicted fields, each within its own tolerance, and either's `m_nMuzzleFlashParity`.
+    /// `C_BaseEntity::PostNetworkDataReceived`'s compare (`c_baseentity.cpp:4666-4717`) of the copied fields, his motion apart: a
+    /// player's and a TF weapon's networked predicted ones, each within its own tolerance, and a weapon's or a view model's
+    /// `m_nMuzzleFlashParity`.
     /// </summary>
     /// <param name="acknowledged">The newest acknowledged command's slot.</param>
     /// <returns>Whether what the packet left is what that command was predicted to leave; true for any other entity.</returns>
-    internal bool WeaponAgrees(int acknowledged) =>
-        (!IsTfWeapon && !IsViewModel) || PredictedFrame(acknowledged) is not { } told ||
-        (told.Fields.MuzzleFlashParity == MuzzleFlashParity && (!IsTfWeapon || told.Fields.Weapon.Agrees(_weapon, ClassName)));
+    internal bool FieldsAgree(int acknowledged)
+    {
+        if (PredictedFrame(acknowledged)?.Fields is not { } told)
+        {
+            return true;
+        }
+
+        return IsPlayer
+            ? told.Player.Agrees(_player)
+            : (!IsTfWeapon && !IsViewModel) ||
+              (told.MuzzleFlashParity == MuzzleFlashParity && (!IsTfWeapon || told.Weapon.Agrees(_weapon, ClassName)));
+    }
 
     /// <summary>
     /// `InitPredictable`'s copy (`c_baseentity.cpp:4561-4585`): the original saved, then copied into every slot, "so we

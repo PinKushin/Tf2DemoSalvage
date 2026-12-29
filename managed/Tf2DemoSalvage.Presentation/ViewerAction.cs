@@ -45,6 +45,9 @@ public enum ViewerAction
     /// <remarks>See <see cref="FirstPersonView"/>; the pair is meaningless apart.</remarks>
     ThirdPersonView,
 
+    /// <summary>Leave the players for the free camera — the spectator's <c>spec_mode 7</c>, `OBS_MODE_ROAMING` (B851).</summary>
+    FreeView,
+
     /// <summary>Put the camera back where it starts — above the map, looking down.</summary>
     ResetCamera,
 
@@ -289,6 +292,9 @@ public sealed class KeyBindings
             [ViewerAction.FirstPersonView] = "CTRL+e",
             [ViewerAction.ThirdPersonView] = "CTRL+b",
 
+            // G for going anywhere; a CTRL chord, as its two neighbors.
+            [ViewerAction.FreeView] = "CTRL+g",
+
             // **`f` and `k` until 2026-08-26, and both were taken by a pasted config** (B214). TF2
             // binds `f` to `+inspect` and `k` to `cl_decline_first_notification` — commands this
             // viewer does not implement — so loading a real config removed reset-camera and
@@ -421,6 +427,7 @@ public sealed class KeyBindings
             // key away from anyone. Verified against the shipped file rather than assumed.
             [ViewerAction.FirstPersonView] = "firstperson",
             [ViewerAction.ThirdPersonView] = "thirdperson",
+            [ViewerAction.FreeView] = "spec_mode 7",
             [ViewerAction.CycleTargetForward] = "+attack",
             [ViewerAction.CycleTargetReverse] = "+attack2",
             [ViewerAction.FlyForward] = "+forward",

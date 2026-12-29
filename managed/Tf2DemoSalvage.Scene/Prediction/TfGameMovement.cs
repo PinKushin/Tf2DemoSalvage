@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 using Tf2DemoSalvage.Animation.Animating;
@@ -138,11 +139,19 @@ public sealed class TfGameMovement
     private const float KartCoastAccel = 300f;
     private const float KartBombHeadScale = 1.5f;
 
-    /// <summary><c>g_TFViewVectors</c> (<c>tf_gamerules.cpp:1313-1317</c>).</summary>
-    private static readonly Vector3 HullMin = new(-24f, -24f, 0f);
-    private static readonly Vector3 HullMax = new(24f, 24f, 82f);
-    private static readonly Vector3 DuckHullMin = new(-24f, -24f, 0f);
-    private static readonly Vector3 DuckHullMax = new(24f, 24f, 62f);
+    /// <summary><c>g_TFViewVectors</c> (<c>tf_gamerules.cpp:1313-1317</c>) times his model's scale: <c>VEC_HULL_MIN_SCALED</c> and the rest (<c>shareddefs.h:88-99</c>).</summary>
+    private Vector3 HullMin => new Vector3(-24f, -24f, 0f) * _player.ModelScale;
+
+    private Vector3 HullMax => new Vector3(24f, 24f, 82f) * _player.ModelScale;
+
+    private Vector3 DuckHullMin => new Vector3(-24f, -24f, 0f) * _player.ModelScale;
+
+    private Vector3 DuckHullMax => new Vector3(24f, 24f, 62f) * _player.ModelScale;
+
+    /// <summary><c>CTFGameMovement::GetPlayerViewOffset</c> (<c>tf_gamemovement.cpp:251-254</c>).</summary>
+    private float StandingEyes => PlayerEye.Standing(_player.PlayerClass) * _player.ModelScale;
+
+    private float DuckedEyes => PlayerEye.Ducking(_player.PlayerClass) * _player.ModelScale;
 
     private readonly PlayerTraceRay _trace;
     private readonly MovementConVars _convars;
@@ -242,9 +251,14 @@ public sealed class TfGameMovement
         }
 
         _player = player;
+        (_startVelocity, _startOrigin) = (player.Velocity, player.Origin);
         _declined = false;
         LandingVolume = null;
         LandingPunchRoll = null;
+        _kartSounds = null;
+        KartImpact = null;
+        TauntYaw = null;
+        VehicleLeanAccel = null;
         _frametime = frametime;
 
         // SetupMove (prediction.cpp:610).
@@ -768,6 +782,12 @@ public sealed class TfGameMovement
         // c_basedoor.cpp:17-19), and nothing predicts them. *Interpolated:* a player as ground is taken as zero too.
         bool newGround = trace is not null;
 
+        // CTFGameMovement::SetGroundEntity (tf_gamemovement.cpp:2941-2944).
+        if (newGround && !_player.OnGround && _player.Conditions.Has(CondKart))
+        {
+            (_kartSounds ??= []).Add("BumperCar.JumpLand");
+        }
+
         if (newGround != _player.OnGround)
         {
             _player.BaseVelocity = _player.BaseVelocity with { Z = 0f };
@@ -821,7 +841,7 @@ public sealed class TfGameMovement
                 OnUnDuck(released);
             }
         }
-        else if (MathF.Abs(_player.ViewOffsetZ - PlayerEye.Standing(_player.PlayerClass)) > 0.1f)
+        else if (!_player.MatchSummary && MathF.Abs(_player.ViewOffsetZ - StandingEyes) > 0.1f)
         {
             // "this code will sense the problem and restore the eye to the proper position" (`tf_gamemovement.cpp:3444-3466`).
             SetDuckedEyeOffset(0f);
@@ -982,10 +1002,10 @@ public sealed class TfGameMovement
     /// (`tf_gamemovement.cpp:251-254`); both hulls stand on the same floor, so `fMore` is 0.
     /// </summary>
     private void SetDuckedEyeOffset(float fraction) =>
-        _player.ViewOffsetZ = (PlayerEye.Ducking(_player.PlayerClass) * fraction) + (PlayerEye.Standing(_player.PlayerClass) * (1f - fraction));
+        _player.ViewOffsetZ = (DuckedEyes * fraction) + (StandingEyes * (1f - fraction));
 
     /// <summary>How far the origin moves when the hull changes in the air: the standing hull's height less the ducked one's.</summary>
-    private static Vector3 ViewDelta => (HullMax - HullMin) - (DuckHullMax - DuckHullMin);
+    private Vector3 ViewDelta => (HullMax - HullMin) - (DuckHullMax - DuckHullMin);
 
     private bool CanUnduck()
     {
@@ -1008,7 +1028,7 @@ public sealed class TfGameMovement
         _player.FlDucking = false;
         _player.Ducking = false;
         _player.InDuckJump = false;
-        _player.ViewOffsetZ = PlayerEye.Standing(_player.PlayerClass);
+        _player.ViewOffsetZ = StandingEyes;
         _player.DuckTime = 0f;
         _player.Origin = newOrigin;
 
@@ -1025,7 +1045,7 @@ public sealed class TfGameMovement
         _player.FlDucking = true;
         _player.Ducked = true;
         _player.Ducking = false;
-        _player.ViewOffsetZ = PlayerEye.Ducking(_player.PlayerClass);
+        _player.ViewOffsetZ = DuckedEyes;
 
         _player.Origin = _player.OnGround
             ? _player.Origin - (DuckHullMin - HullMin)
@@ -1174,14 +1194,35 @@ public sealed class TfGameMovement
     }
 
     /// <summary>
-    /// The <c>fvol</c> the last command's landing, or its slam into a wall, handed <c>PlayStepSound</c>
-    /// (<c>gamemovement.cpp:3995</c>), or null for none: <c>m_pSurfaceData</c>'s step sound, forced, on <c>CHAN_BODY</c> at this
+    /// The <c>fvol</c> the last command's landing, its slam into a wall, or its jump handed <c>PlayStepSound</c>
+    /// (<c>gamemovement.cpp:3995</c>, <c>tf_gamemovement.cpp:1266</c>), or null for none: <c>m_pSurfaceData</c>'s step sound, forced, on <c>CHAN_BODY</c> at this
     /// volume (B172).
     /// </summary>
     public float? LandingVolume { get; private set; }
 
     /// <summary>The roll that set the punch angle to, `m_flFallVelocity * 0.013` (<c>gamemovement.cpp:4001</c>), or null for none.</summary>
     public float? LandingPunchRoll { get; private set; }
+
+    /// <summary>
+    /// The scripts the last command's move of a kart had it play (<c>tf_gamemovement.cpp:1271</c>, <c>:2017</c>, <c>:2022</c>, <c>:2943</c>),
+    /// all on <c>CHAN_STATIC</c>, so none cuts another; null for none.
+    /// </summary>
+    public IReadOnlyList<string>? KartSounds => _kartSounds;
+
+    /// <summary>Where the last command's kart sparked against a wall: <c>kart_impact_sparks</c>, offset a unit its way from him (<c>:2018</c>); null for none.</summary>
+    public Vector3? KartImpact { get; private set; }
+
+    /// <summary>Made anew for a command that has any: a command keeps its own.</summary>
+    private List<string>? _kartSounds;
+
+    /// <summary>The player's velocity and place as the command began: `FinishMove` alone writes the move's to him.</summary>
+    private Vector3 _startVelocity, _startOrigin;
+
+    /// <summary>What the last command's <c>TauntMove</c> gave <c>SetTauntYaw</c> (<c>tf_gamemovement.cpp:641</c>, <c>:742</c>); null for none (B899).</summary>
+    public float? TauntYaw { get; private set; }
+
+    /// <summary>What the last command's <c>VehicleMove</c> gave <c>Vehicle_LeanAccel</c> (<c>:865-867</c>); null out of a kart (B899).</summary>
+    public float? VehicleLeanAccel { get; private set; }
 
     /// <summary><c>PLAYER_FALL_PUNCH_THRESHOLD</c> and <c>PLAYER_MAX_SAFE_FALL_SPEED</c> outside HL2 (<c>shareddefs.h:416-419</c>).</summary>
     private const float FallPunchThreshold = 350f;
@@ -1246,8 +1287,15 @@ public sealed class TfGameMovement
 
         PreventBunnyJumping();
 
-        // tf_gamemovement.cpp:1267, after the animation event and the step sound.
+        // tf_gamemovement.cpp:1265-1273: the step sound of the ground he leaves, at full volume whatever his class, and a kart's own (B1203, B1097).
+        LandingVolume = 1f;
         _player.Jumping = true;
+
+        if (_player.Conditions.Has(CondKart))
+        {
+            (_kartSounds ??= []).Add("BumperCar.Jump");
+        }
+
         SetGroundEntity(null);
 
         // :1277-1315: m_pSurfaceData survives SetGroundEntity( NULL ), so this is the ground just left.
@@ -2064,12 +2112,13 @@ public sealed class TfGameMovement
 
     /// <summary>
     /// <c>TauntMove</c> (<c>tf_gamemovement.cpp:633</c>). <c>CanPlayerMove</c> is taken as true: its refusals are the game
-    /// rules' (B450). <c>SetTauntYaw</c> turns the model and moves nothing.
+    /// rules' (B450). <c>SetTauntYaw</c> turns the model and moves nothing: <see cref="TauntYaw"/>.
     /// </summary>
     private void TauntMove()
     {
         if (_player.Conditions.Has(CondKart))
         {
+            TauntYaw = _viewAngles.Y;
             VehicleMove();
             return;
         }
@@ -2079,6 +2128,8 @@ public sealed class TfGameMovement
             _player.CurrentTauntMoveSpeed = 0f;
             return;
         }
+
+        TauntYaw = _viewAngles.Y;
 
         // Stryker disable once all : emptying the guard leaves `taunt` unassigned, and Safe Mode drops the method.
         if (_player.TauntMovement is not { } taunt)
@@ -2124,7 +2175,7 @@ public sealed class TfGameMovement
     }
 
     /// <summary>
-    /// <c>VehicleMove</c> (<c>tf_gamemovement.cpp:738</c>). <c>m_iKartState</c> and the lean feed the animation alone. The
+    /// <c>VehicleMove</c> (<c>tf_gamemovement.cpp:738</c>). <c>m_iKartState</c> feeds the sounds and the lights alone. The
     /// kart's steering is <c>CreateVehicleMove</c>'s, on the client's usercmd before it was recorded, so the yaw is the cmd's.
     /// </summary>
     private void VehicleMove()
@@ -2201,12 +2252,18 @@ public sealed class TfGameMovement
 
         if (_player.Conditions.Has(CondKartDash))
         {
+            // Its own acceleration (:861) would only reach the lean, which is 0 with the smoothed speed at the target.
+            targetSpeed = KartDashSpeed;
             maxMoveSpeed = KartDashSpeed;
             targetMoveSpeed = KartDashSpeed;
             smoothMoveSpeed = KartDashSpeed;
         }
 
         _player.CurrentTauntMoveSpeed = targetMoveSpeed;
+
+        // :865-867: with the acceleration below the target speed, against it above, and turned over across zero.
+        float lean = acceleration * MathF.Sign(targetSpeed - smoothMoveSpeed);
+        VehicleLeanAccel = (targetMoveSpeed < 0f) != (targetSpeed < 0f) ? -lean : lean;
 
         _maxSpeed = maxMoveSpeed;
         _forwardMove = smoothMoveSpeed;
@@ -2216,7 +2273,9 @@ public sealed class TfGameMovement
 
     /// <summary>
     /// <c>CheckKartWallBumping</c> (<c>tf_gamemovement.cpp:1968</c>), the client's half: the kart's speed clamped to what the
-    /// move kept. The flinch and spark are effects; the bounce and the stop are <c>GAME_DLL</c>.
+    /// move kept, and a bump's sound and sparks for more than 100 units a second lost against a wall within 64 units; the bounce and the stop
+    /// are <c>GAME_DLL</c>. *Interpolated*: its trace is the movement's own, whose mask and entities are nearly those of
+    /// <c>COLLISION_GROUP_DEBRIS</c>. *Not built*: its flinch, and a wall of sky, which has neither.
     /// </summary>
     private void CheckKartWallBumping()
     {
@@ -2227,7 +2286,23 @@ public sealed class TfGameMovement
 
         float maxSpeed = _player.Velocity.Length();
 
-        _player.CurrentTauntMoveSpeed = Math.Clamp(_player.CurrentTauntMoveSpeed, -maxSpeed, maxSpeed);
+        float before = _player.CurrentTauntMoveSpeed;
+        _player.CurrentTauntMoveSpeed = Math.Clamp(before, -maxSpeed, maxSpeed);
+
+        if (MathF.Abs(before) <= 100f || before - _player.CurrentTauntMoveSpeed <= 100f)
+        {
+            return;
+        }
+
+        // `GetLocalVelocity()` and `GetAbsOrigin()` are the entity's, from before this command.
+        Vector3 aim = Normalize(_startVelocity with { Z = 0f });
+        BspTrace wall = TraceBox(_startOrigin, _startOrigin + (aim * 64f), Vector3.Zero, Vector3.Zero);
+
+        if (wall.Fraction < 1f && wall.Normal.Z <= 0f)
+        {
+            (_kartSounds ??= []).Add(_player.Conditions.Has(CondKartDash) ? "BumperCar.BumpHard" : "BumperCar.Bump");
+            KartImpact = _startOrigin + aim;
+        }
     }
 
     /// <summary>

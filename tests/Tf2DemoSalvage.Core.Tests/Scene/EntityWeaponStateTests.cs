@@ -184,6 +184,23 @@ public sealed class EntityWeaponStateTests
         weapon.RepurposedForTaunt().ShouldBe(expected);
     }
 
+    /// <remarks>
+    /// **`m_bBroken` is declared by three tables** (B1091): the bottle's own in demos to 2013, the breakable melee weapons' and the lunch box's
+    /// today (`tf_weapon_bottle.cpp:28-34`, `tf_weapon_lunchbox.cpp:28-34`). The control is another table's property of that name.
+    /// </remarks>
+    [TestCase("DT_TFWeaponBreakableMelee.m_bBroken", 1, true)]
+    [TestCase("DT_TFWeaponBreakableMelee.m_bBroken", 0, false)]
+    [TestCase("DT_TFWeaponBottle.m_bBroken", 1, true)]
+    [TestCase("DT_WeaponLunchBox.m_bBroken", 1, true)]
+    [TestCase("DT_BreakableProp.m_bBroken", 1, false)]
+    public void Broken_ByEachTableThatDeclaresIt_IsRead(string property, int sent, bool expected)
+    {
+        EntityState weapon = Weapon(EntityState.WeaponActive);
+        weapon.Set(property, PropertyValue.FromInt(sent));
+
+        weapon.Broken().ShouldBe(expected);
+    }
+
     /// <summary>A weapon in the given state.</summary>
     private static EntityState Weapon(int state)
     {

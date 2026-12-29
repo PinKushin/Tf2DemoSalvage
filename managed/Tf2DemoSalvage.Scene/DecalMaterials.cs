@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Globalization;
 
 using Tf2DemoSalvage.Content.Assets;
@@ -26,7 +26,9 @@ public sealed class DecalMaterials
 {
     private readonly Func<string, byte[]?> _read;
     private readonly Func<string, (int Width, int Height)?> _textureSize;
-    private readonly Dictionary<string, DecalMaterial?> _resolved = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What each name came to. Asked by the drawn client's frame and, for an impact's sound (B795), by the walk's on its own thread.</summary>
+    private readonly ConcurrentDictionary<string, DecalMaterial?> _resolved = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>A resolver over the game's content.</summary>
     /// <param name="read">Opens a path out of the game's content, or answers null.</param>

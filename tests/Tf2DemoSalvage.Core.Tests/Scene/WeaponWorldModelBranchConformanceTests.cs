@@ -181,6 +181,41 @@ public sealed class WeaponWorldModelBranchConformanceTests
             models: facts);
 
         facts.FactsAsked.ShouldBe(setsTheProp ? [ItemModel, TauntProp] : [ItemModel]);
+
+        // What a view is handed is that model, not the item's (B957).
+        _lastBuilt.PropsAt(20).Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex)
+            .ModelPath.ShouldBe(setsTheProp ? TauntProp : ItemModel);
+    }
+
+    /// <summary>
+    /// **The recorder's own weapon holds its view model while he looks through his eyes** (`tf_weaponbase.cpp:3468-3471`),
+    /// and the engine then never draws it (`c_basecombatweapon.cpp:426-446`). A camera of the viewer's own does, and gets what
+    /// `ThirdPersonSwitch` would set, `GetWorldModelIndex()` (`c_tf_player.cpp:9952-9957`), never the hands (B957). The
+    /// control is another player's weapon, which holds its world model itself.
+    /// </summary>
+    /// <param name="recorders">Whether the weapon's owner is the recorder.</param>
+    /// <param name="holds">The model the weapon holds.</param>
+    [TestCase(true, WireModel)]
+    [TestCase(false, ItemModel)]
+    public void PropsAt_AWeaponHeldInFirstPerson_IsItsWorldModel(bool recorders, string holds)
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 5,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = recorders ? SyntheticAnimatingProp.OwnerSlot - 1 : null,
+                    ViewModelIndex = 1,
+                },
+                Frames(2)),
+            models: Facts());
+
+        string drawn = played.PropsAt(10).Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath;
+
+        (Track(played).ModelPath, drawn).ShouldBe((holds, ItemModel));
     }
 
     /// <summary>
@@ -326,6 +361,223 @@ public sealed class WeaponWorldModelBranchConformanceTests
 
         facts.FactsAsked.ShouldBe(fullPacket ? [ItemModel, ItemModel] : [ItemModel]);
         facts.Questions.Count.ShouldBe(fullPacket ? 2 : 1, "the recreated weapon's cache is asked again");
+    }
+
+    /// <summary>
+    /// **A weapon whose model the demo never indexed is drawn by its name** (B957; above the engine, `docs/ABOVE-VALVE.md`). Today's item
+    /// list names a file an old demo's server did not precache, so `GetModelIndex` is -1 and the engine sets no model
+    /// (`tf_weaponbase.cpp:3597-3607`). The host's weapon holds none either; what a view is handed is the name. The controls are the same
+    /// weapon with its model indexed, and an item whose own answer is "", which is no weapon to draw.
+    /// </summary>
+    /// <param name="named">The model today's item list names.</param>
+    /// <param name="recorders">Whether the weapon's owner is the recorder.</param>
+    /// <param name="holds">The model the weapon holds.</param>
+    /// <param name="drawn">The model a view is handed, or null for no weapon.</param>
+    [TestCase(Unprecached, false, "", Unprecached)]
+    [TestCase(Unprecached, true, WireModel, Unprecached)]
+    [TestCase(ItemModel, false, ItemModel, ItemModel)]
+    [TestCase("", false, "", null)]
+    public void PropsAt_AWeaponWhoseModelTheDemoNeverIndexed_IsDrawnByItsName(string named, bool recorders, string holds, string? drawn)
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 5,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = recorders ? SyntheticAnimatingProp.OwnerSlot - 1 : null,
+                    ViewModelIndex = 1,
+                },
+                Frames(2)),
+            models: Facts().Answering(_ => new WeaponModelAnswer(named, FromScript: false)));
+
+        string? handed = played.PropsAt(10).SingleOrDefault(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex)?.ModelPath;
+
+        (Track(played).ModelPath, handed).ShouldBe((holds, drawn));
+    }
+
+    /// <summary>
+    /// **An item today's list no longer has is drawn with the model its own server sent** (B957, D288; above the engine, whose
+    /// `GetWorldModel` is NULL without static data, `econ_item_view.cpp:1034-1041`). The control is an item that is listed and has no
+    /// model, as the Gunslinger: the wire's index is no reason to draw it.
+    /// </summary>
+    /// <param name="undefined">Whether the list lacks the item.</param>
+    /// <param name="drawn">The model a view is handed, or null for no weapon.</param>
+    [TestCase(true, WireModel)]
+    [TestCase(false, null)]
+    public void PropsAt_AWeaponWhoseItemIsNotListed_IsTheWiresModel(bool undefined, string? drawn)
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(Models, new TfWeaponSpec { Item = Item, OwnerClass = 5, WorldModelIndex = 1 }, Frames(2)),
+            models: Facts().Answering(_ => new WeaponModelAnswer(null, FromScript: false, undefined)));
+
+        string? handed = played.PropsAt(10).SingleOrDefault(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex)?.ModelPath;
+
+        (Track(played).ModelPath, handed).ShouldBe((string.Empty, drawn));
+    }
+
+    /// <summary>**A Caber the demo never indexed is drawn by its name, whole and then broken** (B957; `tf_weapon_bottle.cpp:322-339`).</summary>
+    [Test]
+    public void PropsAt_ACaberTheDemoNeverIndexed_IsDrawnByItsNameWholeAndBroken()
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec { ClassName = SyntheticAnimatingProp.StickBombClass, Item = 307, OwnerClass = 4, DetonatedFromFrame = 1 },
+                Frames(2)),
+            models: Facts());
+
+        string At(int tick) => played.PropsAt(tick).Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath;
+
+        (At(5), At(10)).ShouldBe((
+            "models/workshop/weapons/c_models/c_caber/c_caber.mdl", "models/workshop/weapons/c_models/c_caber/c_caber_exploded.mdl"));
+    }
+
+    /// <summary>
+    /// **A Caber bursts on the hands as the news is received, and drawn again it is whole on a watched player's and burst on the recorder's own**
+    /// (B1091): the model on the hands is made anew with the weapon (`econ_entity.cpp:1138-1208`), and only the local player's is set again as it is
+    /// drawn (`tf_viewmodel.cpp:237-246`). *Seen* in TF2, `demostf-pass_sanctum_a2a-1491285` from tick 35960. In hand and whole, in hand and burst, put
+    /// away, in hand again.
+    /// </summary>
+    /// <param name="recorders">Whether its owner recorded the demo.</param>
+    /// <param name="again">Whether it is burst when drawn again.</param>
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void HandsBroken_ABurstCaberDrawnAgain_IsBurstOnTheRecordersHandsAlone(bool recorders, bool again)
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    ClassName = SyntheticAnimatingProp.StickBombClass,
+                    Item = 307,
+                    OwnerClass = 4,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = recorders ? SyntheticAnimatingProp.OwnerSlot - 1 : null,
+                    DetonatedFromFrame = 1,
+                    StateFrames = [EntityState.WeaponActive, EntityState.WeaponActive, EntityState.WeaponCarried, EntityState.WeaponActive],
+                },
+                Frames(4)),
+            models: Facts());
+
+        bool At(int tick) => played.At(tick).Entities!.Get(SyntheticAnimatingProp.EntityIndex)!.HandsBroken;
+
+        (At(5), At(15), At(25), At(35)).ShouldBe((false, true, false, again));
+    }
+
+    /// <summary>
+    /// **An unindexed weapon that is put away is a hidden prop, as an indexed one is** (B957, B903): `EF_NODRAW`, or out of the PVS. A view is
+    /// handed it before and not after, and the hidden pass the other way round.
+    /// </summary>
+    /// <param name="leaves">Whether it leaves the PVS rather than stating `EF_NODRAW`.</param>
+    /// <param name="named">The model its item names.</param>
+    [TestCase(false, Unprecached)]
+    [TestCase(true, Unprecached)]
+    [TestCase(false, ItemModel)]
+    [TestCase(true, ItemModel)]
+    public void HiddenProp_AWeaponPutAway_IsItAndNoViewIsHandedIt(bool leaves, string named)
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 5,
+                    Effects = leaves ? null : [0, ClientEntity.NoDrawEffect],
+                    Kinds = [EntityUpdateType.Enter, leaves ? EntityUpdateType.Leave : EntityUpdateType.Delta],
+                },
+                Frames(2)),
+            models: Facts().Answering(_ => new WeaponModelAnswer(named, FromScript: false)));
+
+        (bool Handed, string? Hidden) At(int tick) => (
+            played.PropsAt(tick).Any(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex),
+            played.At(tick).HiddenProp(SyntheticAnimatingProp.EntityIndex)?.ModelPath);
+
+        (At(5), At(10)).ShouldBe(((true, null), (false, named)));
+    }
+
+    /// <summary>
+    /// **Back in his eyes, what a camera outside them is handed is the weapon and not the taunt's prop** (B957). The packet that ends the
+    /// taunt leaves the weapon out, so nothing but `ThirdPersonSwitch` asks it again (`c_tf_player.cpp:9952-9957`). The control is the prop
+    /// while he taunts.
+    /// </summary>
+    [Test]
+    public void PropsAt_TheRecordersTauntOver_IsHisWeaponAgain()
+    {
+        PlayedDemo played = PlayedDemo.Build(
+            SyntheticAnimatingProp.Weapon(
+                Models,
+                new TfWeaponSpec
+                {
+                    Item = Item,
+                    OwnerClass = 6,
+                    OwnerObserverMode = ObserverModes.None,
+                    RecorderSlot = SyntheticAnimatingProp.OwnerSlot - 1,
+                    ViewModelIndex = 1,
+                    Unlisted = [false, false, true, true],
+                    OwnerFrames = frame => frame switch
+                    {
+                        0 => new Dictionary<string, int>(Taunt(NoTauntItem, taunting: false, tauntIndex: 3)) { ["m_hActiveWeapon"] = WeaponHandle },
+                        1 => Taunt(TauntItem, taunting: true, tauntIndex: 3),
+                        2 => Taunt(TauntItem, taunting: false, tauntIndex: 3),
+                        _ => null,
+                    },
+                },
+                Frames(4)),
+            models: new RecordingWeaponFacts(ItemModel, FactsByModel()) { Props = new Dictionary<int, string> { [TauntItem] = TauntProp } });
+
+        string At(int tick) => played.PropsAt(tick).Single(prop => prop.EntityIndex == SyntheticAnimatingProp.EntityIndex).ModelPath;
+
+        (At(5), At(10), At(20)).ShouldBe((ItemModel, TauntProp, ItemModel));
+    }
+
+    /// <summary>
+    /// **The taunt's own animation event is enough for its prop to take the weapon's place** (B1095). No packet brings the weapon after the taunt's
+    /// first, as it changed nothing of it; `AE_WPN_UNHIDE` runs `SetWeaponVisible`, whose `PreDataUpdate` queues the weapon's `OnDataChanged`
+    /// (`c_tf_player.cpp:9147-9152`, `tf_weaponbase.cpp:2747-2750`, `c_baseentity.cpp:2153-2157`), which asks for the model
+    /// (`c_basecombatweapon.cpp:157-164`). The taunt's end does the same from his own `OnDataChanged` (`tf_player_shared.cpp:4110-4115`). The control is
+    /// not queued.
+    /// </summary>
+    /// <param name="queued">Whether the weapon is queued as the event does it.</param>
+    /// <param name="during">What he holds in the taunt.</param>
+    [TestCase(true, TauntProp)]
+    [TestCase(false, ItemModel)]
+    public void At_AWeaponQueuedByItsOwnersTaunt_HoldsThePropUntilItsEndWithNoUpdateOfItsOwn(bool queued, string during)
+    {
+        RecordingWeaponFacts facts = new(ItemModel, FactsByModel()) { Props = new Dictionary<int, string> { [TauntItem] = TauntProp } };
+        byte[] demo = SyntheticAnimatingProp.Weapon(
+            Models,
+            new TfWeaponSpec
+            {
+                Item = Item,
+                OwnerClass = 6,
+                RecorderSlot = SyntheticAnimatingProp.WatcherSlot - 1,
+                WatcherFrames = frame => frame == 0 ? new Dictionary<string, int> { ["m_iTeamNum"] = 2 } : null,
+                Unlisted = [false, true, true, true],
+                OwnerFrames = frame => frame switch
+                {
+                    0 => new Dictionary<string, int>(Taunt(NoTauntItem, taunting: false, tauntIndex: 3)) { ["m_hActiveWeapon"] = WeaponHandle },
+                    1 => Taunt(TauntItem, taunting: true, tauntIndex: 3),
+                    2 => Taunt(TauntItem, taunting: false, tauntIndex: 3),
+                    _ => null,
+                },
+            },
+            Frames(4));
+        PlayedDemo played = PlayedDemo.Build(demo, models: facts);
+
+        string? At(int tick) => played.At(tick).Entities!.Get(SyntheticAnimatingProp.EntityIndex)!.ModelPath;
+
+        At(12).ShouldBe(ItemModel, "the taunt alone changes no weapon");
+        if (queued)
+        {
+            ClientEntityList.PreDataUpdate(played.At(12).Entities!.Get(SyntheticAnimatingProp.EntityIndex)!, created: false);
+        }
+
+        (At(13), At(19), At(20)).ShouldBe((during, during, ItemModel));
     }
 
     /// <summary>

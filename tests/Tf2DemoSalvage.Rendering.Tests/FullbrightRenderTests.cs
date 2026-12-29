@@ -44,7 +44,7 @@ public sealed class FullbrightRenderTests
 
         (int Red, int Green, int Blue) Draw(Fullbright mode)
         {
-            (List<WorldVertex> wall, WorldBatch batch) = Quad(0.9f, material: 0, colour: (1f, 1f, 1f));
+            (List<WorldVertex> wall, WorldBatch batch) = Quad(0.9f, material: 0, colour: (1f, 1f, 1f), MapCache.LitPlace(assets));
 
             target.Clear(0f, 0f, 0f);
             target.DrawWorld(wall, [batch], Identity, assets, fullbright: mode);
@@ -100,7 +100,7 @@ public sealed class FullbrightRenderTests
             return;
         }
 
-        (List<WorldVertex> wall, WorldBatch batch) = Quad(0.9f, material: 0, colour: (1f, 1f, 1f), lit: 0f);
+        (List<WorldVertex> wall, WorldBatch batch) = Quad(0.9f, material: 0, colour: (1f, 1f, 1f), lit: (0f, 0f));
 
         target.Clear(0f, 0f, 0f);
         target.DrawWorld(wall, [batch], Identity, assets, fullbright: Fullbright.LightingOnly);
@@ -115,9 +115,10 @@ public sealed class FullbrightRenderTests
     }
 
     private static (List<WorldVertex> Vertices, WorldBatch Batch) Quad(
-        float depth, int material, (float Red, float Green, float Blue) colour, float lit = 0.5f)
+        float depth, int material, (float Red, float Green, float Blue) colour, (float U, float V) lit)
     {
         (float r, float g, float b) = colour;
+        (float u, float v) = lit;
 
         // **The lightmap coordinate is the CONDITION, and (0,0) is the wrong one.** That corner of
         // the atlas is the reserved white texel props use when they have no lightmap, so a quad
@@ -125,18 +126,18 @@ public sealed class FullbrightRenderTests
         // changes nothing at all. Measured: normal and mat_fullbright 1 produced the identical
         // pixel, (255,255,8), and the test could not fail however broken the mode was.
         //
-        // Half way into the atlas lands on a real face's baked lighting, which is darker. That is
+        // A real face's baked lighting (`MapCache.LitPlace`) is darker. That is
         // an input where correct and broken differ, which is the property a test needs before its
-        // assertion matters — and it is the default here; the grey test asks for the white texel on purpose.
+        // assertion matters; the grey test asks for the white texel on purpose.
 
         List<WorldVertex> vertices =
         [
-            new(-1f, -1f, depth, 0f, 0f, lit, lit, 0f, r, g, b),
-            new(1f, 1f, depth, 1f, 1f, lit, lit, 0f, r, g, b),
-            new(1f, -1f, depth, 1f, 0f, lit, lit, 0f, r, g, b),
-            new(-1f, -1f, depth, 0f, 0f, lit, lit, 0f, r, g, b),
-            new(-1f, 1f, depth, 0f, 1f, lit, lit, 0f, r, g, b),
-            new(1f, 1f, depth, 1f, 1f, lit, lit, 0f, r, g, b),
+            new(-1f, -1f, depth, 0f, 0f, u, v, 0f, r, g, b),
+            new(1f, 1f, depth, 1f, 1f, u, v, 0f, r, g, b),
+            new(1f, -1f, depth, 1f, 0f, u, v, 0f, r, g, b),
+            new(-1f, -1f, depth, 0f, 0f, u, v, 0f, r, g, b),
+            new(-1f, 1f, depth, 0f, 1f, u, v, 0f, r, g, b),
+            new(1f, 1f, depth, 1f, 1f, u, v, 0f, r, g, b),
         ];
 
         return (vertices, new WorldBatch(material, 0, vertices.Count));

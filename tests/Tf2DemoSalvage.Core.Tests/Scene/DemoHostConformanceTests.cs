@@ -257,6 +257,41 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// D270 (B1216): the bob is a sum over all he walked, so a seek lands on what playing drew only where the checkpoint holds it.
+    /// </summary>
+    [Test]
+    public void Checkpoint_OfAViewModelInMidBob_HoldsItsBob()
+    {
+        using DemoHost played = Host(SyntheticPlayer.DemoWithViewmodel(owner: null, offHandModelIndex: 3), TwoTicks);
+        Play(played, 100);
+
+        // At full speed; standing now, so what follows slews it down.
+        OffHand(played).Bob = OffHand(played).Bob with { Time = 10f, LastSpeed = 320f };
+        using DemoHost resumed = DemoHost.FromCheckpoint(played.Checkpoint());
+
+        Play(played, 5);
+        Play(resumed, 5);
+
+        ViewModelBob bob = OffHand(resumed).Bob;
+        bob.ShouldBe(OffHand(played).Bob);
+        resumed.Viewmodel(1, mainHand: false).ShouldNotBeNull().Bob.ShouldBe(bob, "what the scene is handed");
+
+        // Each tick slews the speed down 4.8 before it adds: 315.2, 310.4, 305.6, 300.8 and 296 of 320.
+        bob.LastSpeed.ShouldBe(296f, 0.01f);
+        bob.Time.ShouldBe(10f + (0.015f * (315.2f + 310.4f + 305.6f + 300.8f + 296f) / 320f), 0.0001f);
+
+        static ClientEntity OffHand(DemoHost host) => host.Entities!.All.Single(static entity => entity is { IsViewModel: true, ViewModelSlot: 1 });
+
+        static void Play(DemoHost host, int frames)
+        {
+            for (int frame = 0; frame < frames; frame++)
+            {
+                host.RunFrame(host.IntervalPerTick);
+            }
+        }
+    }
+
+    /// <summary>
     /// The HUD reads `TFGameRules()` where it stands as received (D283 group B): once the packet carrying the game rules is
     /// read, <see cref="DemoHost.Frame"/> holds its round state and winning team.
     /// </summary>
@@ -1865,6 +1900,36 @@ public sealed class DemoHostConformanceTests
             System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(body.AsSpan(8), z);
             return new EntityMessage(entity, classId, 96, body);
         }
+    }
+
+    /// <summary>
+    /// `C_RopeKeyframe::ShouldDraw` (`c_rope.cpp:1475-1484`) asks for `ROPE_SIMULATE` and never for a model, which a rope has none of; what
+    /// it draws with is the material `m_iRopeMaterialModelIndex` names (`:1294-1309`; B1104).
+    /// </summary>
+    [TestCase(8, true)]
+    [TestCase(0, false)]
+    public void PropsInto_ARope_IsDrawnWhenItSimulates(int flags, bool drawn)
+    {
+        using DemoHost host = SyntheticEffects.Played(SyntheticEffects.Demo(
+            [
+                new(40, RopeImpulseFeed.RopeClassName, new Dictionary<string, PropertyValue>(StringComparer.Ordinal)
+                {
+                    ["DT_RopeKeyframe.m_vecOrigin"] = PropertyValue.FromVector(10f, 20f, 30f),
+                    ["DT_RopeKeyframe.m_nSegments"] = PropertyValue.FromInt(10),
+                    ["DT_RopeKeyframe.m_RopeFlags"] = PropertyValue.FromInt(flags),
+                    ["DT_RopeKeyframe.m_iRopeMaterialModelIndex"] = PropertyValue.FromInt(4),
+                }),
+            ],
+            [],
+            [],
+            []));
+        List<SceneProp> props = [];
+
+        host.PropsInto(props);
+
+        props.Where(static prop => prop.Pose.Rope is { Segments: 10 }).Select(static prop => prop.ModelPath)
+            .ShouldBe(drawn ? ["cable/cable.vmt"] : []);
+        host.Entities.ShouldNotBeNull().Get(40).ShouldNotBeNull("the control: the client holds it either way");
     }
 
     /// <summary>

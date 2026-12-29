@@ -135,6 +135,7 @@ public sealed class ViewmodelScene
     /// on it. Null for none.
     /// </param>
     /// <param name="bodygroups">The models' body groups, for what an animation set on the weapon (B963); null sets none.</param>
+    /// <param name="shake">The frame's view shake, which each viewmodel takes after its own bob (B1106).</param>
     public ViewmodelSceneResult Build(
         IViewmodelSource viewmodels,
         int follower,
@@ -146,9 +147,11 @@ public sealed class ViewmodelScene
         bool watcherFlips = false,
         Func<int, bool>? itemFlips = null,
         IReadOnlyList<SceneProp>? wearables = null,
-        IModelBodygroups? bodygroups = null)
+        IModelBodygroups? bodygroups = null,
+        (System.Numerics.Vector3 Offset, float Angle) shake = default)
     {
         ArgumentNullException.ThrowIfNull(viewmodels);
+        ViewmodelPlacement eye = at;
 
         // **B515: `ShouldFlipViewModel`, per viewmodel** — its weapon's item against the owner's preference, or the
         // watcher's `cl_flipviewmodels` when the viewmodel names no owner. The attached `c_` weapon takes its
@@ -167,11 +170,19 @@ public sealed class ViewmodelScene
             return new ViewmodelSceneResult([], Changed(string.Empty, -1, -1));
         }
 
+        at = eye.Bobbed(weapon).Shaken(shake);
+
         // **Whether the networked viewmodel IS the weapon** decides where the item lives. Under
         // attach-to-hands the first prop is the ARMS — no item, no attributes — and the weapon is
         // the second prop below; otherwise this one model is the weapon itself and the pilot light
         // hangs off IT (B252).
         bool isHands = AttachesToHands(weapon.ModelPath, hands);
+
+        // A weapon's body as made, 0, or broken (B1091), on what `GetAppropriateWorldOrViewModel()` answers: the model on the hands, by its first
+        // group (`TF_BREAKABLE_MELEE_BREAK_BODYGROUP`, `LUNCHBOX_BREAK_BODYGROUP`, both 0), or a view model that is the weapon, by its second:
+        // `v_bottle_demoman.mdl` has the arms in the first, with one model.
+        bodygroups ??= NoBodygroups.Instance;
+        int BodyOf(string model, int breakGroup) => weapon.HandsBroken ? bodygroups.SetBodygroup(model, breakGroup, 1, 0) : 0;
 
         List<SceneProp> props =
         [
@@ -179,7 +190,11 @@ public sealed class ViewmodelScene
                 ArmsEntityIndex,
                 weapon.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, SkinOf(weapon, false), weapon.NewSequenceParity) with { Cycle = weapon.Cycle },
+                at.PoseFor(weapon.Sequence, weapon.PlaybackRate, SkinOf(weapon, false), weapon.NewSequenceParity) with
+                {
+                    Cycle = weapon.Cycle,
+                    Body = isHands ? 0 : BodyOf(weapon.ModelPath, 1),
+                },
                 ItemDefinitionIndex: isHands ? null : weapon.WeaponItem,
                 Econ: isHands ? null : weapon.WeaponEcon,
                 ItemTeam: isHands ? null : weapon.WeaponItemTeam,
@@ -209,11 +224,12 @@ public sealed class ViewmodelScene
         //
         // The lesson is the one the owner had already given: check the SDK before swapping a hop,
         // rather than inferring the hop from a memory and measuring afterwards.
-        if (isHands && heldWeapon is { Length: > 0 } held)
+        if (isHands && heldWeapon is { Length: > 0 } item)
         {
-            // Its body as made, 0, with what the reload's events set on it (B963).
-            int body = 0;
-            bodygroups ??= new NoBodygroups();
+            string held = weapon.HandsModel ?? item;
+
+            // With what the reload's events set on it (B963).
+            int body = BodyOf(held, 0);
             foreach ((string group, int value) in weapon.HandsBodyEdits ?? [])
             {
                 body = bodygroups.SetBodygroup(held, bodygroups.FindBodygroup(held, group), value, body);
@@ -296,7 +312,7 @@ public sealed class ViewmodelScene
                 OffHandEntityIndex,
                 offHand.ModelPath,
                 SceneModelKind.Studio,
-                at.PoseFor(offHand.Sequence, offHand.PlaybackRate, SkinOf(offHand, false), offHand.NewSequenceParity) with { Cycle = offHand.Cycle },
+                eye.Bobbed(offHand).Shaken(shake).PoseFor(offHand.Sequence, offHand.PlaybackRate, SkinOf(offHand, false), offHand.NewSequenceParity) with { Cycle = offHand.Cycle },
                 ItemDefinitionIndex: offHand.WeaponItem,
                 Econ: offHand.WeaponEcon,
                 ItemTeam: offHand.WeaponItemTeam,
@@ -396,6 +412,46 @@ public sealed class ViewmodelScene
 public readonly record struct ViewmodelPlacement(
     float X, float Y, float Z, float Pitch, float Yaw, float Roll)
 {
+    /// <summary>
+    /// `CBaseViewModel::CalcViewModelView`'s two bobs (`baseviewmodel_shared.cpp:393-409`, B525): the weapon's own where it holds
+    /// one (`CTFWeaponBase::AddViewmodelBob`, `tf_weaponbase.cpp:4845-4854`), then the off hand's viewmodel's, the same state
+    /// again (`CTFViewModel::AddViewModelBob`, `tf_viewmodel.cpp:72-83`).
+    /// </summary>
+    /// <param name="held">The viewmodel, with the bob the host left it.</param>
+    /// <returns>The placement after them.</returns>
+    public ViewmodelPlacement Bobbed(in SceneViewmodel held)
+    {
+        ViewmodelPlacement placed = held.WeaponClassName is null ? this : Bobbed(held.Bob);
+
+        return held.Slot is null or SceneViewmodel.MainHand ? placed : placed.Bobbed(held.Bob);
+    }
+
+    /// <summary>`AddViewModelBobHelper` (`tf_weaponbase.cpp:4801-4822`).</summary>
+    private ViewmodelPlacement Bobbed(in ViewModelBob bob)
+    {
+        (float fx, float fy, float fz) = AngleVectors.Forward(Pitch, Yaw);
+        (float rx, float ry, float rz) = AngleVectors.Right(Pitch, Yaw, Roll);
+
+        float forward = bob.Vertical * 0.4f;
+        float sideways = bob.Lateral * 0.2f;
+
+        return new ViewmodelPlacement(
+            X + (fx * forward) + (rx * sideways),
+            Y + (fy * forward) + (ry * sideways),
+            Z + (fz * forward) + (bob.Vertical * 0.1f) + (rz * sideways),
+            Pitch - (bob.Vertical * 0.4f),
+            Yaw - (bob.Lateral * 0.3f),
+            Roll + (bob.Vertical * 0.5f));
+    }
+
+    /// <summary>`vieweffects->ApplyShake( vmorigin, vmangles, 0.1 )` (`baseviewmodel_shared.cpp:413-414`), over what the eye itself took.</summary>
+    /// <param name="shake">The frame's shake.</param>
+    /// <returns>The placement after it.</returns>
+    public ViewmodelPlacement Shaken((System.Numerics.Vector3 Offset, float Angle) shake) => this with
+    {
+        X = X + (shake.Offset.X * 0.1f), Y = Y + (shake.Offset.Y * 0.1f), Z = Z + (shake.Offset.Z * 0.1f), Roll = Roll + (shake.Angle * 0.1f),
+    };
+
     /// <summary>The pose a viewmodel prop gets: this placement, playing that sequence.</summary>
     /// <param name="sequence">What the demo says the weapon is playing.</param>
     /// <param name="playbackRate">How fast, as the wire sent it.</param>

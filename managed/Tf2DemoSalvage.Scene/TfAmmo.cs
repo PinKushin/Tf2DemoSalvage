@@ -190,6 +190,19 @@ public static class TfAmmo
     public static int MaxAmmo(
         ScenePlayer player, int playerClass, int ammoType, TfWeaponData scripts, Func<ScenePlayer, string, float, float> onPlayer)
     {
+        ArgumentNullException.ThrowIfNull(onPlayer);
+        return MaxAmmo(player.Conditions, playerClass, ammoType, scripts, (name, value) => onPlayer(player, name, value));
+    }
+
+    /// <summary>The same for a player known by his conditions, as the prediction holds him (B947).</summary>
+    /// <param name="conditions">The player's conditions.</param>
+    /// <param name="playerClass">`m_PlayerClass`'s class.</param>
+    /// <param name="ammoType">The ammo index.</param>
+    /// <param name="scripts">The class scripts' `AmmoMax`.</param>
+    /// <param name="onPlayer">`CALL_ATTRIB_HOOK_INT` on the player.</param>
+    /// <returns>The maximum.</returns>
+    public static int MaxAmmo(PlayerConditions conditions, int playerClass, int ammoType, TfWeaponData scripts, Func<string, float, float> onPlayer)
+    {
         ArgumentNullException.ThrowIfNull(scripts);
         ArgumentNullException.ThrowIfNull(onPlayer);
 
@@ -205,7 +218,7 @@ public static class TfAmmo
 
         if (hook is not null)
         {
-            max = Int(onPlayer(player, hook, max));
+            max = Int(onPlayer(hook, max));
         }
         else if (ammoType == AmmoGrenades3)
         {
@@ -214,7 +227,7 @@ public static class TfAmmo
         }
 
         // "Haste Powerup Rune adds multiplier to Max Ammo": `iMax *= 2.0f`, a float product truncated back.
-        return CarryingRuneType(player.Conditions) == RuneHaste ? (int)(max * 2.0f) : max;
+        return CarryingRuneType(conditions) == RuneHaste ? (int)(max * 2.0f) : max;
     }
 
     // `RUNE_HASTE`, `RUNE_VAMPIRE`, `RUNE_PRECISION`, `RUNE_KING` (tf_shareddefs.h:2642-2650).

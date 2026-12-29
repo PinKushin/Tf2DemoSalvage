@@ -1,3 +1,5 @@
+using System.Numerics;
+
 using Tf2DemoSalvage.Core.Schema;
 
 namespace Tf2DemoSalvage.Core.Scene;
@@ -28,4 +30,34 @@ public interface ITempEntityReceiver
     /// <param name="host">The host predicting, as it stands when `CL_RunPrediction` returns.</param>
     /// <param name="smack">The swing.</param>
     public void Smack(DemoHost host, OwnSmack smack);
+
+    /// <summary>
+    /// What a swing of the local player's would meet, asked while his command is predicted: `DoSwingTrace`, whose answer some weapons'
+    /// state hangs on (B947).
+    /// </summary>
+    /// <param name="host">The host predicting.</param>
+    /// <param name="smack">The swing.</param>
+    /// <returns>What it meets, or null where this receiver cannot say, as before a map.</returns>
+    public SwingStruck? Struck(DemoHost host, OwnSmack smack) => null;
+
+    /// <summary>
+    /// The end of `UTIL_BPerformNearMiss` (`cdll_util.cpp:1360-1376`, B1034): a projectile about to hit something makes no sound; any other
+    /// sounds from the local player, whom it passes.
+    /// </summary>
+    /// <param name="host">The host, as it stands when the think list has run.</param>
+    /// <param name="miss">The projectile's line.</param>
+    public void NearMiss(DemoHost host, NearMiss miss);
 }
+
+/// <summary>A projectile that passes near the local player (B1034).</summary>
+/// <param name="Projectile">Its entity index: the entity its trace passes over, with what it owns.</param>
+/// <param name="Owner">`GetOwnerEntity()`, who fired it, whom the trace passes over too; null for none.</param>
+/// <param name="From">Where it is.</param>
+/// <param name="To">400 units ahead of it.</param>
+/// <param name="Sound">The sound script.</param>
+public readonly record struct NearMiss(int Projectile, int? Owner, Vector3 From, Vector3 To, string Sound);
+
+/// <summary>What a swing's trace met.</summary>
+/// <param name="Hit">Whether anything (`trace.fraction &lt; 1`).</param>
+/// <param name="Player">The player it met; null for anything else.</param>
+public readonly record struct SwingStruck(bool Hit, int? Player);

@@ -490,7 +490,8 @@ public sealed class ViewerSessionTests
     /// the hand-over itself: it set the property, and not to the key's value.
     /// </remarks>
     [TestCase("mat_disable_bloom 1", "DisableBloom True")]
-    [TestCase("r_lightmap_bicubic 1", "BicubicLightmap True")]
+    [TestCase("r_lightmap_bicubic 0", "BicubicLightmap False")]
+    [TestCase("mat_filterlightmaps 0", "FilterLightmaps False")]
     [TestCase("r_shader_srgb 1", "ShaderSrgb 1")]
     [TestCase("mat_force_tonemap_scale 2", "ForceToneMapScale 2")]
     [TestCase("cl_drawhud 0", "DrawHud False")]
@@ -1641,6 +1642,7 @@ public sealed class ViewerSessionTests
     [TestCase(ViewerAction.SwitchCameraMode)]
     [TestCase(ViewerAction.FirstPersonView)]
     [TestCase(ViewerAction.ThirdPersonView)]
+    [TestCase(ViewerAction.FreeView)]
     [TestCase(ViewerAction.ResetSpeed)]
     [TestCase(ViewerAction.ResetCamera)]
     [TestCase(ViewerAction.Screenshot)]
@@ -1688,6 +1690,7 @@ public sealed class ViewerSessionTests
     [TestCase(ViewerAction.SwitchCameraMode)]
     [TestCase(ViewerAction.FirstPersonView)]
     [TestCase(ViewerAction.ThirdPersonView)]
+    [TestCase(ViewerAction.FreeView)]
     [TestCase(ViewerAction.ResetSpeed)]
     [TestCase(ViewerAction.ResetCamera)]
     [TestCase(ViewerAction.Screenshot)]
@@ -3147,6 +3150,40 @@ public sealed class ViewerSessionTests
         (afterK, rig.Settings.ConVar("spec_autodirector")).ShouldBe((expected, "2"));
     }
 
+    /// <summary>`spec_mode 5`, `4` and `7` on keys, and the free camera's own chord, move a SourceTV demo's camera to that view (B851).</summary>
+    [Test]
+    public async Task KeyPressed_KeysBoundToSpecModes_EnterThoseViews()
+    {
+        _gameFolder = Path.Combine(_folder, "tf");
+        Directory.CreateDirectory(Path.Combine(_gameFolder, "cfg"));
+        await File.WriteAllTextAsync(
+                Path.Combine(_gameFolder, "cfg", "autoexec.cfg"), "bind k \"spec_mode 5\"\nbind j \"spec_mode 4\"\nbind l \"spec_mode 7\"\n")
+            .ConfigureAwait(false);
+        using Rig rig = Build(WriteDemo("modes"), "--tick", "300");
+        rig.Session.PlanStartup();
+        rig.Session.WindowShown();
+        (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+        // Past the opening, where there is a player to enter.
+        for (int frame = 0; frame < 400 && rig.Log.Count("opening state applied at tick 300") == 0; frame++)
+        {
+            rig.Session.RenderFrame();
+        }
+
+        CameraMode Press(string key)
+        {
+            rig.Session.KeyPressed(Key(key, static _ => false)).ShouldBeTrue();
+            rig.Session.KeyUp(key);
+            return rig.Session.Presenter.Camera.Mode;
+        }
+
+        (Press("k"), Press("j"), Press("l")).ShouldBe((CameraMode.ThirdPerson, CameraMode.FirstPerson, CameraMode.Free));
+
+        Press("k").ShouldBe(CameraMode.ThirdPerson, "the control: out of the free camera again");
+        rig.Session.KeyPressed(Key("g", static binding => binding == "CTRL+g", controlOrAlt: true)).ShouldBeTrue();
+        rig.Session.Presenter.Camera.Mode.ShouldBe(CameraMode.Free);
+    }
+
     /// <remarks>
     /// **A demo still loading is already playing back** (B841 review 10, Fable, Sonnet): `playdemo` starts playback before
     /// the map loads, so the console is told a demo plays back from the open on, until it is closed or failed. A pure rule,
@@ -3560,6 +3597,37 @@ public sealed class ViewerSessionTests
             await File.ReadAllTextAsync(shot + ".json").ConfigureAwait(false))!["convars"]!.AsObject();
         convars["mat_fullbright"]!.GetValue<string>().ShouldBe("1", "the control: the cheat it admitted");
         convars["sv_cheats"]!.GetValue<string>().ShouldBe("1");
+    }
+
+    /// <remarks>
+    /// **A shot records a ConVar at its declared default where the viewer starts it at another** (B1084's review): the smooth lightmaps and the threaded bones
+    /// are declared 0, as TF2 declares them, and are on here, so a shot with either off replayed with it on. The control: one left alone is recorded too, as it
+    /// differs from what is declared.
+    /// </remarks>
+    [Test]
+    public async Task RenderFrame_WithAConVarTurnedBackToItsDeclaredDefault_RecordsIt()
+    {
+        string shot = Path.Combine(_folder, "out.png");
+        using Rig rig = Build(WriteDemo("shot"), "--shot", shot, "--tick", "40", "+r_lightmap_bicubic", "0").WithDevice();
+        rig.Session.PlanStartup();
+        rig.Session.WindowShown();
+        (await rig.Session.Loading.ConfigureAwait(false)).Loaded.ShouldBeTrue();
+
+        Frames(rig.Session, 104);
+
+        System.Text.Json.Nodes.JsonObject convars = System.Text.Json.Nodes.JsonNode.Parse(
+            await File.ReadAllTextAsync(shot + ".json").ConfigureAwait(false))!["convars"]!.AsObject();
+        convars["cl_threaded_bone_setup"]!.GetValue<string>().ShouldBe("1", "the control");
+        convars["r_lightmap_bicubic"].ShouldNotBeNull().GetValue<string>().ShouldBe("0");
+    }
+
+    /// <summary>A config's `toggle` starts from the value in force, not from the declared one (B1084's review).</summary>
+    [Test]
+    public void LoadUserConfig_AToggleOfTheSmoothLightmaps_TurnsThemOff()
+    {
+        using Rig rig = BuildWithAutoexec("toggle r_lightmap_bicubic\n");
+
+        rig.Settings.Current.BicubicLightmap.ShouldBeFalse();
     }
 
     [TestCase("Debug")]
@@ -4437,6 +4505,27 @@ public sealed class ViewerSessionTests
             sink.Room.ShouldNotBeNull().Landing.ShouldBeTrue($"a skip, ahead or back, to {tick}");
             _ = Asked();
             sink.Room.Landing.ShouldBeFalse("once");
+        }
+
+        // The watcher's own set is a write like theirs (B1022): it holds, whoever's the ears are, until the client writes again, and a
+        // seek back is a demo started again, whose local player reverts it. The same value typed again is another write.
+        // The frame after a landing writes its tick to the window; none is drawn here, so the test writes it.
+        rig.Transport.CurrentTick = 80;
+        Asked().ShouldBe("Default_Mix", "the control: nothing typed");
+
+        foreach ((int typedAt, int landsAt, string expected) in new[]
+        {
+            (80, 20, "Default_Mix"), (20, 30, "No_Voice"), (30, 55, "FreezeCam_Only"), (55, 58, "No_Voice"), (58, 80, "Default_Mix"),
+        })
+        {
+            rig.Settings.SetConVar("SND_soundmixer", "No_Voice");
+            Asked().ShouldBe("No_Voice", $"typed at {typedAt}");
+            Asked().ShouldBe("No_Voice", "and it stands");
+            Asked(eyes: null).ShouldBe("No_Voice", "a free camera hears it too");
+            rig.Transport.Scrub(landsAt);
+            rig.Session.Presenter.FinishSkip();
+            rig.Transport.CurrentTick = landsAt;
+            Asked().ShouldBe(expected, $"typed at {typedAt}, landed on {landsAt}");
         }
 
         // A soundscape simulated here sets the mix in his eyes only where the demo carries none of his.

@@ -175,7 +175,17 @@ internal static class SyntheticEffects
             new(PointCameraFeed.Table, NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity"), Float("m_FOV"), Int("m_bActive")]),
 
             // A rope, which takes `SetForce`'s entity message as its impulse (B478).
-            new("DT_RopeKeyframe", NeedsDecoder: true, [Table("baseclass", "DT_BaseEntity")]),
+            new("DT_RopeKeyframe", NeedsDecoder: true,
+                [Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Int("m_nSegments"), Int("m_RopeFlags"), Int("m_iRopeMaterialModelIndex")]),
+
+            // A map's smoke stack, which the client moves by itself (B990).
+            new(ClientSmokeStackEntity.Table, NeedsDecoder: true,
+            [
+                Table("baseclass", "DT_BaseEntity"), Vector("m_vecOrigin"), Float("m_SpreadSpeed"), Float("m_Speed"), Float("m_Rate"), Float("m_JetLength"),
+                Int("m_bEmit"), Float("m_flTwist"), Float("m_flRollSpeed"),
+            ]),
+            new("DT_Precipitation", NeedsDecoder: true,
+                [Table("baseclass", "DT_BaseEntity"), Table("m_Collision", "DT_CollisionProperty"), Int("m_nPrecipType")]),
 
             // The first players' classes, which name their models, and the rules a bullet's trace filter asks.
             new("m_iPlayerClass", NeedsDecoder: true, [Int("000"), Int("001"), Int("002"), Int("003")]),
@@ -212,7 +222,7 @@ internal static class SyntheticEffects
                 .. players.Tables.Select(table => table.Name switch
                 {
                     "DT_BaseEntity" =>
-                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity"), Int("m_CollisionGroup"), Int("moveparent"), Int("m_nRenderMode")]),
+                        new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_hOwnerEntity"), Int("m_CollisionGroup"), Int("moveparent"), Int("m_nRenderMode"), Int(SimulationTime)]),
                     "DT_BaseAnimating" =>
                         new SendTable(table.Name, table.NeedsDecoder, [.. table.Properties, Int("m_nMuzzleFlashParity")]),
                     "DT_BasePlayer" =>
@@ -246,6 +256,8 @@ internal static class SyntheticEffects
                 new ServerClass(players.ServerClasses.Count + 10 + EffectTables.Length, RifleClass, "DT_TFScattergun"),
                 new ServerClass(players.ServerClasses.Count + 11 + EffectTables.Length, FireballClass, "DT_TFProjectile_BallOfFire"),
                 new ServerClass(players.ServerClasses.Count + 12 + EffectTables.Length, CombatItemClass, "DT_ObjectDispenser"),
+                new ServerClass(players.ServerClasses.Count + 13 + EffectTables.Length, ClientSmokeStackEntity.ClassName, ClientSmokeStackEntity.Table),
+                new ServerClass(players.ServerClasses.Count + 14 + EffectTables.Length, ClientPrecipitation.ClassName, "DT_Precipitation"),
             ]);
     }
 
@@ -423,9 +435,10 @@ internal static class SyntheticEffects
             SyntheticDemo.StringTable(DecalFeed.TableName, [string.Empty, DecalName], maxEntries: 64),
         ];
 
-        if (entities.Any(static entity => entity.ClassName is DoorClass or SolidClass))
+        if (entities.Any(static entity => entity.ClassName is DoorClass or SolidClass or RopeImpulseFeed.RopeClassName))
         {
-            signon.Add(SyntheticDemo.StringTable("modelprecache", [string.Empty, "*1", "models/solid.mdl", "models/other.mdl"], maxEntries: 64));
+            signon.Add(SyntheticDemo.StringTable(
+                "modelprecache", [string.Empty, "*1", "models/solid.mdl", "models/other.mdl", "cable/cable.vmt"], maxEntries: 64));
         }
 
         if (roster is not null)
@@ -502,10 +515,12 @@ internal static class SyntheticEffects
 
             byte[] body = decoder.EncodeEntities([changed], change.OnDeletionList ? [change.EntityIndex] : [], isDelta: true, 0, out int bits);
 
+            // A time is stated against the server's tick, which these packets otherwise leave out.
+            INetMessage[] ticked = change.Values.ContainsKey(SimulationTime) ? [new NetTickMessage(change.Tick, 0, 0)] : [];
             later.Add((change.Tick, 0, SyntheticDemo.PacketAfter(
                 serverInfo,
                 change.Tick,
-                new PacketEntitiesMessage(
+                [.. ticked, new PacketEntitiesMessage(
                     MaxEntries: 64,
                     IsDelta: true,
                     DeltaFromTick: from,
@@ -513,7 +528,7 @@ internal static class SyntheticEffects
                     UpdatedEntries: 1,
                     LengthBits: bits,
                     UpdateBaseline: false,
-                    Body: body))));
+                    Body: body)])));
 
             from = change.Tick;
         }
@@ -553,6 +568,24 @@ internal static class SyntheticEffects
             ["DT_BaseEntity.m_iTeamNum"] = PropertyValue.FromInt(team),
             ["m_lifeState"] = PropertyValue.FromInt(0),
         };
+
+    /// <summary>
+    /// The same for one on his way, whom the client interpolates by the time he says he was there; its packet carries its `net_Tick`.
+    /// </summary>
+    /// <param name="entity">His slot.</param>
+    /// <param name="tick">The packet's tick.</param>
+    /// <param name="x">X.</param>
+    /// <param name="y">Y.</param>
+    /// <param name="z">Z.</param>
+    /// <param name="team">`m_iTeamNum`.</param>
+    /// <returns>His properties.</returns>
+    public static IReadOnlyDictionary<string, PropertyValue> Passing(int entity, int tick, float x, float y, float z, int team) =>
+        new Dictionary<string, PropertyValue>(Standing(x, y, z, team), StringComparer.Ordinal)
+        {
+            [SimulationTime] = PropertyValue.FromInt((tick - EntityState.NetworkBase(tick, entity)) & 0xff),
+        };
+
+    private const string SimulationTime = "m_flSimulationTime";
 
     private static int ClassId(DemoSchema schema, string className) =>
         schema.ServerClasses.First(entry => string.Equals(entry.ClassName, className, StringComparison.Ordinal)).Id;

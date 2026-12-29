@@ -42,14 +42,23 @@ public sealed partial class TfWeaponPredictionConformanceTests
         ["ACT_VM_PULLBACK"] = (Pullback, 0.3f),
         ["ACT_VM_SECONDARYATTACK"] = (Spin, 0.5f),
         ["ACT_MP_ATTACK_STAND_POSTFIRE"] = (PostFire, 0.3f),
+        ["ACT_MP_ATTACK_STAND_PREFIRE"] = (PreFire, 0.3f),
         ["ACT_BACKSTAB_VM_DOWN"] = (BackstabDown, 0.4f),
         ["ACT_BACKSTAB_VM_IDLE"] = (BackstabIdle, 2f),
         ["ACT_ITEM2_VM_SWINGHARD"] = (ArmSwingHard, 0.7f),
         ["ACT_ITEM2_VM_HITCENTER"] = (ArmHitCenter, 0.6f),
         ["ACT_SECONDARY_VM_ALTATTACK"] = (Shove, 0.5f),
+        ["ACT_ITEM2_VM_CHARGE"] = (BowDrawing, 0.5f),
+        ["ACT_ITEM2_VM_DRYFIRE"] = (BowLowering, 0.5f),
+        ["ACT_ITEM2_VM_IDLE_2"] = (BowDrawnIdle, 2f),
     };
 
-    private const int Shove = 25;
+    private const int BowDrawing = 27, BowLowering = 28, BowDrawnIdle = 29;
+
+    /// <summary>The item with `minigun_no_spin_sounds`.</summary>
+    private const int Tomislav = 424;
+
+    private const int Shove = 25, PreFire = 26;
     private const int HitLeft = 12, HitRight = 13, Pullback = 17, Spin = 18, PostFire = 19, BackstabDown = 21, BackstabIdle = 22;
     private const int ArmSwingHard = 23, ArmHitCenter = 24;
     private const int ClassSpy = 8; // TF_CLASS_SPY
@@ -481,21 +490,20 @@ public sealed partial class TfWeaponPredictionConformanceTests
     /// <summary>
     /// An energy weapon's charge is `m_flEnergy` (`tf_weaponbase.cpp:6356-6420`): the most is `ENERGY_WEAPON_MAX_CHARGE` 20
     /// over the shot cost, 5 for `CTFRaygun` (`tf_weapon_raygun.h`), as whole shots times `mult_clipsize_upgrade`, times
-    /// the cost. Short of it, `ItemPostFrame` presses reload and `ReloadSinglyPostFrame` reloads (`:2451`, `:2663-2669`), a
-    /// recharge this port does not run, so the frame refuses and is left as it came. At the most, a frame with no button
+    /// the cost. Short of it, `ItemPostFrame` presses reload and the recharge begins (`:2451`, `:1812-1815`). At the most, a frame with no button
     /// idles. The fixture's attribute adds: 1.5 makes 5.5 shots, held as 5, so 25 and not 27.5. An empty clip with no
     /// reserve still idles, since `UsesPrimaryAmmo` is false (`:640-646`) and so `HasAnyAmmo` is true: no switch. The
     /// Manmelter's `CTFFlareGun_Revenge` keeps the base's shot cost, 4 (`tf_weaponbase.h:509`), so 1.5 makes 6.5 shots, held
     /// as 6: 24, which a cost of 5 would leave short.
     /// </summary>
     [TestCase("CTFFlareGun_Revenge", 1, 20f, 0f, Idle)]
-    [TestCase("CTFFlareGun_Revenge", 1, 16f, 0f, 0)]
+    [TestCase("CTFFlareGun_Revenge", 1, 16f, 0f, ReloadStart)]
     [TestCase("CTFFlareGun_Revenge", 1, 24f, 1.5f, Idle)]
     [TestCase("CTFRaygun", 4, 20f, 0f, Idle)]
     [TestCase("CTFDRGPomson", 4, 20f, 0f, Idle)]
     [TestCase("CTFParticleCannon", 4, 20f, 0f, Idle)]
-    [TestCase("CTFRaygun", 4, 15f, 0f, 0)]
-    [TestCase("CTFRaygun", 4, 20f, 1.5f, 0)]
+    [TestCase("CTFRaygun", 4, 15f, 0f, ReloadStart)]
+    [TestCase("CTFRaygun", 4, 20f, 1.5f, ReloadStart)]
     [TestCase("CTFRaygun", 4, 25f, 1.5f, Idle)]
     [TestCase("CTFRaygun", 0, 20f, 0f, Idle)]
     public void Run_AnEnergyWeaponDueItsIdle_IdlesOnlyFullyCharged(string className, int clip, float energy, float upgrade, int sequence)
@@ -510,16 +518,17 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// A fully charged energy weapon's `Reload` is the base's (`tf_weaponbase.cpp:1812-1836`), but `GetMaxClip1` is its most
-    /// charge, 20 (`:563-569`), so four rounds of reserve-backed clip are short of it and the reload starts. The control is
-    /// the rocket launcher, whose four of four are full.
+    /// A fully charged energy weapon does not reload (`tf_weaponbase.cpp:1812-1836`): `Clip1()` is its charge (`tf_weaponbase.h:301`) and
+    /// `GetMaxClip1` its most (`:563-569`), whatever `m_iClip1` holds. The controls are the same gun a shot short, and a rocket launcher,
+    /// whose four of four are full.
     /// </summary>
-    [TestCase("CTFRaygun", ReloadStart)]
-    [TestCase("CTFRocketLauncher", 0)]
-    public void Run_AReloadFullyCharged_TakesTheChargeAsTheClip(string className, int sequence)
+    [TestCase("CTFRaygun", 20f, 0)]
+    [TestCase("CTFRaygun", 15f, ReloadStart)]
+    [TestCase("CTFRocketLauncher", 0f, 0)]
+    public void Run_AReloadFullyCharged_TakesTheChargeAsTheClip(string className, float energy, int sequence)
     {
         (ClientEntityList list, _, ClientEntity weapon, _) = Build(className, reloadsSingly: true, clip: 4, ammo: 32);
-        weapon.Weapon = weapon.Weapon with { Energy = 20f };
+        weapon.Weapon = weapon.Weapon with { Energy = energy };
 
         Prediction().Run(list, Command(10f, 1 << 13), firstTime: true);
 
@@ -616,21 +625,28 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// `CTFSword::WeaponIdle` (`tf_weapon_sword.cpp:472-511`) rolls `RandomFloat` for a sound when `CanDecapitate`
-    /// (`decapitate_type`), a draw this machine does not mirror, so it refuses; the control idles as the base does, on
-    /// `ACT_VM_IDLE` itself since no schema attaches it to the hands.
+    /// `CTFSword::WeaponIdle` (`tf_weapon_sword.cpp:472-511`) idles as the base does, on `ACT_VM_IDLE` itself since no schema attaches
+    /// it to the hands; and when `CanDecapitate` (`decapitate_type`) it rolls for a sound: a roll past its time puts the next 30 to 60
+    /// seconds on, one not due stands, and a head since the last idle brings it to 3 to 5 seconds at most. The first waits what `Deploy`
+    /// drew (`:439-447`), 3 or 5 to 30.
     /// </summary>
-    [TestCase(false, Idle)]
-    [TestCase(true, 0)]
-    public void Run_ASwordThatDecapitatesIdling_IsRefusedForItsSoundRoll(bool decapitates, int sequence)
+    [TestCase(false, null, 0, 0f, 0f)]
+    [TestCase(true, null, 0, 13f, 40f)]
+    [TestCase(true, 9f, 0, 40f, 70f)]
+    [TestCase(true, 30f, 0, 30f, 30f)]
+    [TestCase(true, 30f, 2, 13f, 15f)]
+    public void Run_ASwordIdling_RollsForItsVoiceOnlyIfItTakesHeads(bool decapitates, float? roll, int heads, float least, float most)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 3, className: "CTFSword");
         weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = 9f };
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { NextIdleRoll = roll };
+        player.Decapitations = heads;
         AttributeHooks? hooks = decapitates ? OwnAttribute(player, "decapitate_type", 1f) : null;
 
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, 0), firstTime: true);
 
-        weapon.Sequence.ShouldBe(sequence);
+        (weapon.Sequence, weapon.WeaponUnpredicted.IdleRollHeads).ShouldBe((Idle, heads));
+        (weapon.WeaponUnpredicted.NextIdleRoll ?? 0f).ShouldBeInRange(least, most);
     }
 
     public enum Flip
@@ -693,27 +709,40 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     /// <summary>
     /// A smack whose client effect needs the swing's trace (`OnSwingHit`, `DoMeleeDamage`, `m_bConnected`,
-    /// `tf_weaponbase_melee.cpp:553-694`, `:959-966`) is refused, so the smack time stays: a bottle that crits breaks on a
+    /// `tf_weaponbase_melee.cpp:553-694`, `:959-966`) is refused, once: a bottle that crits breaks on a
     /// `ConnectedHit` (`CTFBreakableMelee::Smack`, `tf_weapon_bottle.cpp:176-184`), and a bonesaw with `add_head_on_hit` or
     /// `ubercharge_preserved_on_spawn_max` counts a head on an enemy hit (`CTFBonesaw::DoMeleeDamage`,
-    /// `tf_weapon_bonesaw.cpp:81-118`). The controls are each class's plain smack, which runs as the bat's.
+    /// `tf_weapon_bonesaw.cpp:81-118`), as a Gunslinger does its combo (`tf_weapon_wrench.cpp:490-527`), which neither can with no enemy
+    /// in reach. The controls are each class's plain smack, which runs as the bat's. Refused or not the smack is over: its time
+    /// left standing would refuse every command after it.
     /// </summary>
-    [TestCase("CTFBottle", true, null, 10.2f)]
-    [TestCase("CTFBottle", false, null, -1f)]
-    [TestCase("CTFBonesaw", false, "add_head_on_hit", 10.2f)]
-    [TestCase("CTFBonesaw", false, "ubercharge_preserved_on_spawn_max", 10.2f)]
-    [TestCase("CTFBonesaw", true, null, -1f)]
-    public void Run_ASmackThatNeedsTheTrace_IsRefused(string className, bool crit, string? attribute, float smackTime)
+    [TestCase("CTFBottle", true, null, false, 0)]
+    [TestCase("CTFBottle", false, null, true, 1)]
+    [TestCase("CTFBonesaw", false, "add_head_on_hit", true, 0)]
+    [TestCase("CTFBonesaw", false, "add_head_on_hit", false, 1)]
+    [TestCase("CTFBonesaw", false, "ubercharge_preserved_on_spawn_max", true, 0)]
+    [TestCase("CTFBonesaw", true, null, true, 1)]
+    [TestCase("CTFRobotArm", false, null, true, 0)]
+    [TestCase("CTFRobotArm", false, null, false, 1)]
+    public void Run_ASmackThatNeedsTheTrace_IsRefusedOnce(string className, bool crit, string? attribute, bool enemy, int smacks)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMelee(playerClass: 5, className: className);
         AttributeHooks? hooks = attribute is null ? null : OwnAttribute(player, attribute, 1f);
         weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 10.2f };
         weapon.WeaponLocal = weapon.WeaponLocal with { CurrentAttackIsCrit = crit };
         weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = 10.5f, TimeWeaponIdle = 11.5f };
+        player.NextMeleeCrit = MeleeCrit;
+        if (enemy)
+        {
+            Enemy(list, player, new System.Numerics.Vector3(40f, 0f, 0f), yaw: 180f);
+        }
 
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10.3f, 0), firstTime: true);
 
-        weapon.WeaponUnpredicted.SmackTime.ShouldBe(smackTime);
+        (weapon.WeaponUnpredicted.SmackTime, list.OwnSmacks.Count).ShouldBe((-1f, smacks));
+
+        // `SetNextMeleeCrit( MELEE_NOCRIT )` after it (`tf_weaponbase_melee.cpp:379-386`), refused or not.
+        player.NextMeleeCrit.ShouldBe(0);
     }
 
     /// <summary>
@@ -825,12 +854,13 @@ public sealed partial class TfWeaponPredictionConformanceTests
     /// (`tf_weapon_laser_pointer.cpp`, `PrimaryAttack`, `SecondaryAttack`). So the base frame runs (`m_fFireDuration`
     /// grows, a press resets the next attack to now) and the secondary is not a gun's refused one. Its `UsesClipsForAmmo1`
     /// is false whatever the script's clip, so an empty clip with reserve still attacks rather than firing on empty. The
-    /// control is the rocket launcher, whose secondary refuses.
+    /// control is the rocket launcher, whose held attack2 blocks the primary (`ShouldBlockPrimaryFire`,
+    /// `tf_weapon_rocketlauncher.cpp:283-286`) after `m_fFireDuration` has grown (`basecombatweapon_shared.cpp:1703`, `:1740`, `:1758`).
     /// </summary>
     [TestCase("CTFLaserPointer", InAttack, 4, 0.25f, 10f, false)]
     [TestCase("CTFLaserPointer", InAttack | InAttack2, 4, 0.25f, 10f, false)]
     [TestCase("CTFLaserPointer", InAttack, 0, 0.25f, 10f, false)]
-    [TestCase("CTFRocketLauncher", InAttack | InAttack2, 4, 0f, 5f, false)]
+    [TestCase("CTFRocketLauncher", InAttack | InAttack2, 4, 0.25f, 5f, false)]
     public void Run_AWranglerAttacking_RunsTheBaseFrameAndOrdersNothing(
         string className, int buttons, int clip, float fireDuration, float nextAttack, bool fireOnEmpty)
     {
@@ -879,17 +909,17 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     /// <summary>
     /// `CTFLunchBox::PrimaryAttack` on the client is `m_flNextPrimaryAttack = curtime + 2.0f` with ammo left, and nothing
-    /// else: the taunt that eats is the server's (`tf_weapon_lunchbox.cpp`). With none left the base frame fires on empty
-    /// and never calls it. `SecondaryAttack` returns before the drop when `DropAllowed` is false, for the drink always
+    /// else: the taunt that eats is the server's (`tf_weapon_lunchbox.cpp`). With none left it returns: its script says a melee
+    /// weapon, which the base frame never fires on empty (`basecombatweapon_shared.cpp:1761`), and the press has set the time to now. `SecondaryAttack` returns before the drop when `DropAllowed` is false, for the drink always
     /// and for a taunting owner, or when `HasAmmo` is false; `ShouldBlockPrimaryFire` is the base's false, so the primary
     /// still eats after it.
     /// </summary>
     [TestCase("CTFLunchBox", InAttack, 1, false, 12f, false)]
     [TestCase("CTFLunchBox_Drink", InAttack, 1, false, 12f, false)]
-    [TestCase("CTFLunchBox", InAttack, 0, false, 0f, true)]
+    [TestCase("CTFLunchBox", InAttack, 0, false, 10f, false)]
     [TestCase("CTFLunchBox_Drink", InAttack | InAttack2, 1, false, 12f, false)]
     [TestCase("CTFLunchBox", InAttack | InAttack2, 1, true, 12f, false)]
-    [TestCase("CTFLunchBox", InAttack | InAttack2, 0, false, 0f, true)]
+    [TestCase("CTFLunchBox", InAttack | InAttack2, 0, false, 10f, false)]
     public void Run_ALunchboxAttacking_WaitsTwoSecondsWithAmmoAndDropsNothing(
         string className, int buttons, int ammo, bool taunting, float nextAttack, bool fireOnEmpty)
     {
@@ -942,7 +972,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
         player.Conditions = new PlayerConditions(taunting ? 1 << Taunting : 0, 0, 0, 0, 0);
         AmmoCounts counts = default;
         counts[TfWeaponData.AmmoMetal] = metal;
-        player.PlayerNetworked = new PlayerSent(0f, counts);
+        player.PlayerNetworked = player.PlayerNetworked with { Ammo = counts };
         weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = TfWeaponData.AmmoMetal };
 
         Prediction().Run(list, Command(10f, buttons), firstTime: true);
@@ -999,10 +1029,9 @@ public sealed partial class TfWeaponPredictionConformanceTests
     /// <summary>
     /// `CTFJar::PrimaryAttack` is the base attack while a jar is left (`tf_weapon_jar.cpp:114-128`). Its `FireJar` starts
     /// the effect bar's recharge and schedules `TossJarThink`, whose client body is the shoot sound (`:133-139`, `:163-221`).
-    /// The timer is zero here, or the frame's `CheckEffectBarRegen` would have refused, so `StartEffectBarRegen` always
+    /// The timer is zero here, so `StartEffectBarRegen`
     /// sets it to now plus `InternalGetEffectBarRechargeTime`: 20.1 for a jar and 5.1 for the cleaver (`tf_weapon_jar.h:59`,
-    /// `:120`, `tf_weaponbase.cpp:6525-6539`). The cleaver's `SecondaryAttack` is its `PrimaryAttack` (`:936-940`). The
-    /// control for the secondary is the refusal test's `JarSpecialSkill`.
+    /// `:120`, `tf_weaponbase.cpp:6525-6539`). The cleaver's `SecondaryAttack` is its `PrimaryAttack` (`:936-940`).
     /// </summary>
     [TestCase("CTFJar", InAttack, 30.1f)]
     [TestCase("CTFJarMilk", InAttack, 30.1f)]
@@ -1126,12 +1155,12 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     /// <summary>
     /// `CTFGrenadeLauncher::SecondaryAttack` is the server's alone (`:491-502`) and `ShouldBlockPrimaryFire` is false, so a
-    /// demoman's attack2 does nothing on the client and the pipe still fires. The control is a rocket launcher, whose gun
-    /// `SecondaryAttack` is not ported.
+    /// demoman's attack2 does nothing on the client and the pipe still fires. The control is a rocket launcher, whose
+    /// `ShouldBlockPrimaryFire` is true (`tf_weapon_rocketlauncher.cpp:283-286`).
     /// </summary>
     [TestCase("CTFGrenadeLauncher", 4, 3)]
     [TestCase("CTFRocketLauncher", 3, 4)]
-    public void Run_AttackWithAttack2_FiresAGrenadeLauncherButRefusesAGunsSecondary(string className, int playerClass, int clip)
+    public void Run_AttackWithAttack2_FiresAGrenadeLauncherButBlocksARocketLauncher(string className, int playerClass, int clip)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build(className, reloadsSingly: true, clip: 4);
         player.PlayerClass = playerClass;
@@ -1298,36 +1327,53 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// `WindUp` and `WindDown` add and remove `TF_COND_AIMING` (`:749-778`, `:848-894`), a condition this port does not
-    /// predict, so an attack from idle and an idle past its time while spinning (`WeaponIdle`, `:899-920`) refuse. The
-    /// control idles at rest: the base idle, then 12.5 seconds to the next.
+    /// `WindUp` and `WindDown` (`:749-782`, `:848-894`): an attack of either button from idle starts firing with `TF_COND_AIMING`, the
+    /// barrel's full 20 and every timer the spin-up's 0.75 on (`:255-277`); an idle past its time while spinning (`WeaponIdle`,
+    /// `:899-920`) winds down, no longer aiming, with the barrel at 0 and 2 seconds to the next idle. The control idles at rest:
+    /// the base idle, then 12.5 seconds to the next.
     /// </summary>
-    [TestCase(MinigunIdle, InAttack, 0f)]
-    [TestCase(MinigunSpinning, 0, 0f)]
-    [TestCase(MinigunIdle, 0, 22.5f)]
-    public void Run_AMinigunWindingUpOrDown_IsRefusedForTheAimingCondition(int from, int buttons, float idle)
+    [TestCase(MinigunIdle, InAttack, false, MinigunStarting, 10.75f, true, 20f, PreFire)]
+    [TestCase(MinigunIdle, InAttack2, false, MinigunStarting, 10.75f, true, 20f, PreFire)]
+    [TestCase(MinigunSpinning, 0, true, MinigunIdle, 12f, false, 0f, PostFire)]
+    [TestCase(MinigunIdle, 0, false, MinigunIdle, 22.5f, false, 0f, Idle)]
+    public void Run_AMinigunWindingUpOrDown_AimsAndTurnsItsBarrel(
+        int from, int buttons, bool aimed, int state, float idle, bool aims, float barrel, int sequence)
     {
-        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(from);
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = BuildMinigun(from);
+        player.Conditions = new PlayerConditions(aimed ? Aiming : 0, 0, 0, 0, 0);
 
         Prediction().Run(list, Command(10f, buttons), firstTime: true);
 
-        (weapon.Weapon.WeaponState, weapon.Weapon.TimeWeaponIdle).ShouldBe((from, idle));
+        (weapon.Weapon.WeaponState, weapon.Weapon.TimeWeaponIdle, player.Conditions.Has(PlayerConditions.Aiming), weapon.Barrel.Target, weapon.Sequence)
+            .ShouldBe((state, idle, aims, barrel, sequence));
+    }
+
+    /// <summary>The wind-up's attack waits `mult_minigun_spinup_time` and the view model plays that much faster (`:259-275`); the hooks here add.</summary>
+    [Test]
+    public void Run_AMinigunWithASlowSpinUp_WaitsItAndSlowsItsAnimation()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, ClientEntity viewModel) = BuildMinigun(MinigunIdle);
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "mult_minigun_spinup_time", 0.75f), items: null).Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.NextPrimaryAttack, weapon.Weapon.NextSecondaryAttack, viewModel.PlaybackRate).ShouldBe((11.5f, 11.5f, 0.5f));
     }
 
     /// <summary>
     /// Out of ammo, the primary is `CTFMinigun::HandleFireOnEmpty` (`:978-991`), which calls no base: a firing or spinning
-    /// minigun dry-fires, then spins in the last command's mode, which the client keeps and this port does not, so it
-    /// refuses. At rest it does nothing, and `ItemPostFrame`'s empty sound time still moves.
+    /// minigun dry-fires (4), and one that was spinning spins on, its last mode being the secondary's. At rest it does nothing.
+    /// `ItemPostFrame`'s empty sound time moves each time.
     /// </summary>
-    [TestCase(MinigunFiring, 0f)]
-    [TestCase(MinigunIdle, 11f)]
-    public void Run_AMinigunOutOfAmmo_IsRefusedOnlyWhileSpun(int from, float emptySound)
+    [TestCase(MinigunFiring, 4, Spin)]
+    [TestCase(MinigunSpinning, MinigunSpinning, Spin)]
+    [TestCase(MinigunIdle, MinigunIdle, 0)]
+    public void Run_AMinigunOutOfAmmo_DryFiresOnlyWhileSpun(int from, int state, int sequence)
     {
         (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(from, ammo: 0);
 
         Prediction().Run(list, Command(10f, InAttack), firstTime: true);
 
-        (weapon.Weapon.WeaponState, weapon.WeaponLocal.NextEmptySoundTime).ShouldBe((from, emptySound));
+        (weapon.Weapon.WeaponState, weapon.Sequence, weapon.WeaponLocal.NextEmptySoundTime).ShouldBe((state, sequence, 11f));
     }
 
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) BuildMinigun(int state, int ammo = 200)
@@ -1842,13 +1888,13 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// A nocked arrow held (`PrimaryAttack`'s else, `:254-263`) changes nothing but the fire duration. At a full charge,
-    /// `GetCurrentCharge() == 1` asks whether the view model's sequence finished (`:468-471`), which this port does not
-    /// hold, so it refuses and nothing commits.
+    /// A nocked arrow held (`PrimaryAttack`'s else, `:254-263`) changes nothing but the fire duration, at a full charge too: its idle
+    /// waits for the view model's sequence to finish (`:468-471`), which on the client it never says
+    /// (`c_baseanimating.cpp:5371`, `:5543`).
     /// </summary>
     [TestCase(9.5f, 0.25f)]
-    [TestCase(9f, 0f)]
-    public void Run_ABowHeldDrawn_KeepsItsChargeUntilFull(float chargeBegin, float fireDuration)
+    [TestCase(9f, 0.25f)]
+    public void Run_ABowHeldDrawn_KeepsItsCharge(float chargeBegin, float fireDuration)
     {
         (ClientEntityList list, _, ClientEntity weapon, _) = BuildBow();
         weapon.Weapon = weapon.Weapon with { ChargeBeginTime = chargeBegin, NextPrimaryAttack = 9f };
@@ -2136,21 +2182,97 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// `CTFScatterGun::FireBullet` with `set_scattergun_has_knockback` pushes an airborne firer back and stuns him
-    /// (`tf_weapon_shotgun.cpp:317-361`), on the client too; not ported, so the shot refuses and nothing moves. The control:
-    /// without the attribute it fires, one shell gone.
+    /// `CTFScatterGun::FireBullet` with `set_scattergun_has_knockback` (`tf_weapon_shotgun.cpp:317-361`) shoots, and pushes and stuns the
+    /// firer the first time since he left the ground: not from it, not twice in one jump, not without the attribute. The stun is 0.3
+    /// of forward movement, `TF_STUN_MOVEMENT | TF_STUN_MOVEMENT_FORWARD_ONLY`, 5.
     /// </summary>
-    [TestCase(1f, 2)]
-    [TestCase(0f, 1)]
-    public void Run_AScattergunWithKnockbackFiring_Refuses(float knockback, int clip)
+    [TestCase(1f, false, false, true)]
+    [TestCase(1f, true, false, false)]
+    [TestCase(1f, false, true, false)]
+    [TestCase(0f, false, false, false)]
+    public void Run_AScattergunWithKnockbackFiring_PushesHimOnceAJump(float knockback, bool grounded, bool pushed, bool pushes)
     {
         (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFScatterGun", reloadsSingly: true);
-        weapon.Weapon = weapon.Weapon with { ReloadMode = 1 };
+        player.GroundEntity = grounded ? 0 : null;
+        player.PlayerLocal = player.PlayerLocal with { ScattergunJump = pushed };
         AttributeHooks hooks = OwnAttribute(player, "set_scattergun_has_knockback", knockback);
 
         new TfWeaponPrediction(Scripts(), hooks, items: null).Run(list, Command(10f, InAttack), firstTime: true);
 
-        weapon.Weapon.Clip1.ShouldBe(clip);
+        (weapon.Weapon.Clip1, list.OwnShots.Count).ShouldBe((1, 1));
+        (player.PlayerLocal.ScattergunJump, player.Conditions.Has(PlayerConditions.Stunned), player.StunIndex).ShouldBe((pushes || pushed, pushes, pushes ? 0 : -1));
+        player.ActiveStun.ShouldBe(pushes ? (10.3f, 255, 5) : default);
+
+        // Level and facing +x: 300 back and 50 up, left on him for his next move.
+        player.AbsVelocity.ShouldBe(pushes ? new System.Numerics.Vector3(-300f, 0f, 50f) : default);
+    }
+
+    /// <summary>
+    /// `CTFMinigun::WindDown` on the client (`tf_weapon_minigun.cpp:848-894`), the command run for the first time or again: a gun with no spin
+    /// sounds ends its fire on `special2`, and one let go from spinning says nothing. The control has its spin sounds and a barrel at rest.
+    /// </summary>
+    [TestCase(MinigunFiring, Tomislav, true, "special2")]
+    [TestCase(MinigunFiring, Tomislav, false, "special2")]
+    [TestCase(MinigunSpinning, Tomislav, true, null)]
+    [TestCase(MinigunFiring, 15, true, null)]
+    public void Run_AMinigunLetGo_StopsItsFireWithItsSound(int state, int item, bool firstTime, string? heard)
+    {
+        (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(state);
+        weapon.Minigun = new ClientMinigun();
+        weapon.Item = weapon.Item! with { DefinitionIndex = item };
+        weapon.Weapon = weapon.Weapon with { TimeWeaponIdle = 9f };
+
+        Prediction().Run(list, Command(10f, 0), firstTime);
+
+        weapon.Weapon.WeaponState.ShouldBe(0);
+        list.WeaponSounds.Playing.Select(static patch => patch.Slot).ShouldBe(heard is null ? [] : [heard]);
+    }
+
+    /// <summary>A knockback gun's shot in a round's freeze spends its shell and fires nothing (`tf_weapon_shotgun.cpp:327-329`).</summary>
+    [Test]
+    public void Run_AScattergunWithKnockbackInAFreeze_FiresNoBullet()
+    {
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFScatterGun", reloadsSingly: true);
+        list.GameRules = new GameRulesState(3, 0, false);
+
+        new TfWeaponPrediction(Scripts(), OwnAttribute(player, "set_scattergun_has_knockback", 1f), items: null)
+            .Run(list, Command(10f, InAttack), firstTime: true);
+
+        (weapon.Weapon.Clip1, list.OwnShots.Count, player.Conditions.Has(PlayerConditions.Stunned)).ShouldBe((1, 0, false));
+    }
+
+    /// <summary>
+    /// The push (`tf_weapon_shotgun.cpp:343-356`): whatever he had along his view becomes 300 backward, the rest stays, and 50 goes up.
+    /// Level and facing +x, (400, 30, -20) leaves at (-300, 30, 30); looking straight down, at (400, 30, 300 + 50).
+    /// </summary>
+    [TestCase(0f, -300f, 30f, 30f)]
+    [TestCase(90f, 400f, 30f, 350f)]
+    public void Push_AlongTheView_LeavesThreeHundredBackward(float pitch, float x, float y, float z)
+    {
+        System.Numerics.Vector3 velocity = ScattergunKnockback.Push(new System.Numerics.Vector3(400f, 30f, -20f), new System.Numerics.Vector3(pitch, 0f, 0f));
+
+        velocity.X.ShouldBe(x, 0.001f);
+        velocity.Y.ShouldBe(y, 0.001f);
+        velocity.Z.ShouldBe(z, 0.001f);
+    }
+
+    /// <summary>
+    /// `StunPlayer` on the client (`tf_player_shared.cpp:9766-9933`): Bonk is immune; an equal stun outlasting this one is kept and one
+    /// ending sooner replaced; an active stun whose condition was taken off ends.
+    /// </summary>
+    [TestCase(PlayerConditions.Phase, -1, 0f, 0, -1, 0f, false)]
+    [TestCase(PlayerConditions.Stunned, 0, 11f, 255, 0, 11f, true)]
+    [TestCase(PlayerConditions.Stunned, 0, 10.1f, 255, 0, 10.3f, true)]
+    [TestCase(PlayerConditions.Stunned, 0, 11f, 100, 0, 10.3f, true)]
+    [TestCase(PlayerConditions.EnergyBuff, 0, 11f, 100, -1, 11f, false)]
+    public void Stun_WithAnotherAlready_KeepsTheOneTheEngineKeeps(
+        int condition, int index, float expires, int amount, int indexAfter, float expiresAfter, bool stunned)
+    {
+        PlayerConditions conditions = default(PlayerConditions).With(condition, set: true);
+
+        (PlayerConditions after, int now, (float ExpireTime, int Amount, int Flags) active) = ScattergunKnockback.Stun(conditions, index, (expires, amount, 1), 10f);
+
+        (after.Has(PlayerConditions.Stunned), now, active.ExpireTime).ShouldBe((stunned, indexAfter, expiresAfter));
     }
 
     /// <summary>
@@ -2262,30 +2384,18 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     public enum Refusal
     {
-        AttackWhileDisguised,
-        DemomanSwing,
-        SelfMarkForDeath,
         FlameRocketProjectile,
         FullClipAllAtOnce,
         RingOfFire,
         AmmoWhileAiming,
         FlameSpinUp,
         FlameRage,
-        SniperZoom,
-        SniperUnzoom,
-        SniperRezoom,
-        SniperJumpWhileZoomed,
         SniperEnemyUnderCrosshair,
         SniperRage,
         MedigunHeal,
         MedigunAutoHealing,
         MedigunDrainingHolstered,
-        BowDraw,
-        BowRelease,
-        BowLower,
-        BowLowerWhenUnable,
         BowOutOfArrows,
-        BowShotPlaying,
         KnifeStab,
         KnifeBackstabTrace,
         KnifeCloak,
@@ -2298,71 +2408,43 @@ public sealed partial class TfWeaponPredictionConformanceTests
         PdaDisguiseImpulse,
         BuilderPrimary,
         SapperCloak,
-        RevengeCritSpent,
-        RevengeCritBoostRemoved,
         SyringeUberChargeAmmo,
-        SodaPopperHype,
         RevolverLastShotCrits,
-        RevolverSapperCrit,
-        ChargedSmgMinicrit,
         CrossbowMilkBolt,
         FlareGunCharging,
-        JarSpecialSkill,
-        JarRecharging,
         GasPasserThrow,
         CaberSmack,
         SandmanBall,
         BannerHorn,
         EnergyShot,
         EnergyNoDrain,
-        EnergyInReload,
-        ParticleCannonCharging,
-        ClassicCannotAttack,
-        ClassicZoom,
-        ClassicCharge,
-        ClassicFire,
         FlameBallAirblast,
         FlameBallShot,
-        ManmelterRevengeCrit,
         ManmelterCharging,
         ManmelterVacuum,
         LunchboxDrop,
-        MetalAmmo,
         RocketPackTransition,
         RocketPackWaiting,
         RocketPackLaunch,
         RocketPackPress,
         Switch,
         Inspect,
-        EffectBarOnAnotherWeapon,
         Dead,
         UnsupportedClass,
     }
 
-    [TestCase(Refusal.AttackWhileDisguised)]
-    [TestCase(Refusal.DemomanSwing)]
-    [TestCase(Refusal.SelfMarkForDeath)]
     [TestCase(Refusal.FlameRocketProjectile)]
     [TestCase(Refusal.FullClipAllAtOnce)]
     [TestCase(Refusal.RingOfFire)]
     [TestCase(Refusal.AmmoWhileAiming)]
     [TestCase(Refusal.FlameSpinUp)]
     [TestCase(Refusal.FlameRage)]
-    [TestCase(Refusal.SniperZoom)]
-    [TestCase(Refusal.SniperUnzoom)]
-    [TestCase(Refusal.SniperRezoom)]
-    [TestCase(Refusal.SniperJumpWhileZoomed)]
     [TestCase(Refusal.SniperEnemyUnderCrosshair)]
     [TestCase(Refusal.SniperRage)]
     [TestCase(Refusal.MedigunHeal)]
     [TestCase(Refusal.MedigunAutoHealing)]
     [TestCase(Refusal.MedigunDrainingHolstered)]
-    [TestCase(Refusal.BowDraw)]
-    [TestCase(Refusal.BowRelease)]
-    [TestCase(Refusal.BowLower)]
-    [TestCase(Refusal.BowLowerWhenUnable)]
     [TestCase(Refusal.BowOutOfArrows)]
-    [TestCase(Refusal.BowShotPlaying)]
     [TestCase(Refusal.KnifeStab)]
     [TestCase(Refusal.KnifeBackstabTrace)]
     [TestCase(Refusal.KnifeCloak)]
@@ -2375,43 +2457,27 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [TestCase(Refusal.PdaDisguiseImpulse)]
     [TestCase(Refusal.BuilderPrimary)]
     [TestCase(Refusal.SapperCloak)]
-    [TestCase(Refusal.RevengeCritSpent)]
-    [TestCase(Refusal.RevengeCritBoostRemoved)]
     [TestCase(Refusal.SyringeUberChargeAmmo)]
-    [TestCase(Refusal.SodaPopperHype)]
     [TestCase(Refusal.RevolverLastShotCrits)]
-    [TestCase(Refusal.RevolverSapperCrit)]
-    [TestCase(Refusal.ChargedSmgMinicrit)]
     [TestCase(Refusal.CrossbowMilkBolt)]
     [TestCase(Refusal.FlareGunCharging)]
-    [TestCase(Refusal.JarSpecialSkill)]
-    [TestCase(Refusal.JarRecharging)]
     [TestCase(Refusal.GasPasserThrow)]
     [TestCase(Refusal.CaberSmack)]
     [TestCase(Refusal.SandmanBall)]
     [TestCase(Refusal.BannerHorn)]
     [TestCase(Refusal.EnergyShot)]
     [TestCase(Refusal.EnergyNoDrain)]
-    [TestCase(Refusal.EnergyInReload)]
-    [TestCase(Refusal.ParticleCannonCharging)]
-    [TestCase(Refusal.ClassicCannotAttack)]
-    [TestCase(Refusal.ClassicZoom)]
-    [TestCase(Refusal.ClassicCharge)]
-    [TestCase(Refusal.ClassicFire)]
     [TestCase(Refusal.FlameBallAirblast)]
     [TestCase(Refusal.FlameBallShot)]
-    [TestCase(Refusal.ManmelterRevengeCrit)]
     [TestCase(Refusal.ManmelterCharging)]
     [TestCase(Refusal.ManmelterVacuum)]
     [TestCase(Refusal.LunchboxDrop)]
-    [TestCase(Refusal.MetalAmmo)]
     [TestCase(Refusal.RocketPackTransition)]
     [TestCase(Refusal.RocketPackWaiting)]
     [TestCase(Refusal.RocketPackLaunch)]
     [TestCase(Refusal.RocketPackPress)]
     [TestCase(Refusal.Switch)]
     [TestCase(Refusal.Inspect)]
-    [TestCase(Refusal.EffectBarOnAnotherWeapon)]
     [TestCase(Refusal.Dead)]
     [TestCase(Refusal.UnsupportedClass)]
     public void Run_ACommandReachingAPathNotPorted_ChangesNoWeaponButMovesTheButtons(Refusal refusal)
@@ -2421,41 +2487,34 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 refusal switch
                 {
                     Refusal.UnsupportedClass => "CTFGrapplingHook",
-                    Refusal.DemomanSwing or Refusal.SelfMarkForDeath => "CTFBat",
                     Refusal.FullClipAllAtOnce => "CTFGrenadeLauncher",
                     Refusal.RingOfFire or Refusal.AmmoWhileAiming => "CTFMinigun",
                     Refusal.FlameSpinUp or Refusal.FlameRage => "CTFFlameThrower",
-                    >= Refusal.SniperZoom and <= Refusal.SniperRage => "CTFSniperRifle",
+                    Refusal.SniperEnemyUnderCrosshair or Refusal.SniperRage => "CTFSniperRifle",
                     Refusal.MedigunHeal or Refusal.MedigunAutoHealing => "CWeaponMedigun",
-                    >= Refusal.BowDraw and <= Refusal.BowShotPlaying => "CTFCompoundBow",
+                    Refusal.BowOutOfArrows => "CTFCompoundBow",
                     >= Refusal.KnifeStab and <= Refusal.KnifeDisguiseImpulse => "CTFKnife",
                     Refusal.RobotArmSmack or Refusal.RobotArmTeleport => "CTFRobotArm",
                     >= Refusal.PdaCancel and <= Refusal.PdaDisguiseImpulse => "CTFWeaponPDA_Spy",
                     Refusal.BuilderPrimary => "CTFWeaponBuilder",
                     Refusal.SapperCloak => "CTFWeaponSapper",
-                    Refusal.RevengeCritSpent or Refusal.RevengeCritBoostRemoved => "CTFShotgun_Revenge",
                     Refusal.SyringeUberChargeAmmo => "CTFSyringeGun",
-                    Refusal.SodaPopperHype => "CTFSodaPopper",
-                    Refusal.RevolverLastShotCrits or Refusal.RevolverSapperCrit => "CTFRevolver",
-                    Refusal.ChargedSmgMinicrit => "CTFChargedSMG",
+                    Refusal.RevolverLastShotCrits => "CTFRevolver",
                     Refusal.CrossbowMilkBolt => "CTFCrossbow",
                     Refusal.FlareGunCharging => "CTFFlareGun",
-                    Refusal.JarSpecialSkill or Refusal.JarRecharging => "CTFJar",
                     Refusal.GasPasserThrow => "CTFJarGas",
                     Refusal.CaberSmack => "CTFStickBomb",
                     Refusal.SandmanBall => "CTFBat_Wood",
                     Refusal.BannerHorn => "CTFBuffItem",
-                    Refusal.EnergyShot or Refusal.EnergyNoDrain or Refusal.EnergyInReload => "CTFRaygun",
-                    Refusal.ParticleCannonCharging => "CTFParticleCannon",
-                    >= Refusal.ClassicCannotAttack and <= Refusal.ClassicFire => "CTFSniperRifleClassic",
+                    Refusal.EnergyShot or Refusal.EnergyNoDrain => "CTFRaygun",
                     Refusal.FlameBallAirblast or Refusal.FlameBallShot => "CTFWeaponFlameBall",
-                    >= Refusal.ManmelterRevengeCrit and <= Refusal.ManmelterVacuum => "CTFFlareGun_Revenge",
+                    Refusal.ManmelterCharging or Refusal.ManmelterVacuum => "CTFFlareGun_Revenge",
                     Refusal.LunchboxDrop => "CTFLunchBox",
                     >= Refusal.RocketPackTransition and <= Refusal.RocketPackPress => "CTFRocketPack",
                     _ => "CTFShotgun_Soldier",
                 },
                 reloadsSingly: true);
-        if (refusal is >= Refusal.SniperZoom and <= Refusal.SniperRage)
+        if (refusal is Refusal.SniperEnemyUnderCrosshair or Refusal.SniperRage)
         {
             // A charge, so the frame each refusal stops would uncharge it; the timers at `ResetTimers`' -1.
             player.PlayerClass = 2;
@@ -2471,14 +2530,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false, CanChangeTarget = true };
         }
 
-        if (refusal is >= Refusal.ClassicCannotAttack and <= Refusal.ClassicFire)
-        {
-            // A sniper's Classic due its idle, so an unrefused frame would send it.
-            player.PlayerClass = 2;
-            weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
-            weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
-        }
-
         if (refusal is >= Refusal.RocketPackTransition and <= Refusal.RocketPackPress)
         {
             // A Thermal Thruster out of transition and due its idle, so an unrefused frame would send it.
@@ -2486,7 +2537,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
-        if (refusal is >= Refusal.ManmelterRevengeCrit and <= Refusal.ManmelterVacuum)
+        if (refusal is Refusal.ManmelterCharging or Refusal.ManmelterVacuum)
         {
             // A pyro's Manmelter, fully charged so the energy rules let it through, and due its idle.
             player.PlayerClass = 7;
@@ -2502,7 +2553,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
             weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
         }
 
-        if (refusal is >= Refusal.BowDraw and <= Refusal.BowShotPlaying)
+        if (refusal is Refusal.BowOutOfArrows)
         {
             // One arrow, due its idle, so an unrefused frame would send it or move the fire duration.
             player.PlayerClass = 2;
@@ -2523,13 +2574,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
         int buttons = 0, select = 0, impulse = 0;
         switch (refusal)
         {
-            case Refusal.MetalAmmo:
-                // `CTFWeaponBaseGun::RemoveProjectileAmmo` takes metal from the owner on both sides
-                // (`tf_weaponbase_gun.cpp:376-410`); only the Short Circuit's frame is ported with metal. The primary is
-                // held, so an unrefused frame would fire.
-                buttons = InAttack;
-                weapon.Weapon = weapon.Weapon with { PrimaryAmmoType = TfWeaponData.AmmoMetal };
-                break;
             case Refusal.RocketPackTransition:
                 // A toggle running: the frame zeroes `m_flLaunchTime`, and at its end `ResetTransition`
                 // (`tf_weapon_rocketpack.cpp`, `ItemPostFrame`).
@@ -2547,11 +2591,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 // `InitiateLaunch`'s `CanFire` reads `m_flRefireTime`, client-local and not held, the rocket pack meter,
                 // the game rules' state and whether the owner can move.
                 buttons = InAttack;
-                break;
-            case Refusal.SelfMarkForDeath:
-                // A melee weapon's `ItemPreFrame` adds `TF_COND_MARKEDFORDEATH_SILENT` (`tf_weaponbase_melee.cpp:354-368`),
-                // with no button held, so an unrefused frame would send the idle animation.
-                hooks = OwnAttribute(player, "self_mark_for_death", 3f);
                 break;
             case Refusal.FlameRocketProjectile:
                 // `override_projectile_type` 9 is `TF_PROJECTILE_FLAME_ROCKET` (`tf_shareddefs.h:557`), whose `FireFlameRocket` is not
@@ -2583,23 +2622,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 buttons = InAttack2;
                 hooks = OwnAttribute(player, "set_buff_type", 1f);
                 break;
-            case Refusal.SniperZoom:
-                // `Zoom` toggles the zoom's conditions and the field of view (`tf_weapon_sniperrifle.cpp:479-494`).
-                buttons = InAttack2;
-                break;
-            case Refusal.SniperUnzoom:
-                // A shot's unzoom come due (`:283-296`).
-                weapon.WeaponLocal = weapon.WeaponLocal with { UnzoomTime = 9.5f };
-                break;
-            case Refusal.SniperRezoom:
-                // A rezoom come due with ammo (`:298-305`, `ZoomIn` `:523-545`).
-                weapon.WeaponLocal = weapon.WeaponLocal with { RezoomTime = 9.5f };
-                break;
-            case Refusal.SniperJumpWhileZoomed:
-                // A zoomed jump toggles the zoom (`:367-379`).
-                player.Conditions = new PlayerConditions(Zoomed | Aiming, 0, 0, 0, 0);
-                player.PlayerNetworked = player.PlayerNetworked with { Jumping = true };
-                break;
             case Refusal.SniperEnemyUnderCrosshair:
                 // The charge rate's trace for an enemy (`:643-664`), which this machine does not run.
                 player.Conditions = new PlayerConditions(Aiming, 0, 0, 0, 0);
@@ -2621,60 +2643,26 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 medigun.Item = new SceneItem(OtherWeapon, "CWeaponMedigun", null, new EconAttributeWire([], [], HasValidItemId: true), IsWeapon: true);
                 medigun.Weapon = medigun.Weapon with { ChargeRelease = true };
                 break;
-            case Refusal.BowDraw:
-                // Nocking adds `TF_COND_AIMING` (`tf_weapon_compound_bow.cpp:250-252`).
-                buttons = InAttack;
-                break;
-            case Refusal.BowRelease:
-                // The release's `LaunchGrenade` removes it and fires (`CTFPipebombLauncher::ItemPostFrame`, `:156-180`; `:105-174`).
-                player.PlayerLocal = player.PlayerLocal with { Buttons = InAttack };
-                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f };
-                break;
-            case Refusal.BowLower:
-                // `LowerBow` removes it (`:338-358`). Already lowered once, so a frame that did not lower would idle.
-                buttons = InAttack2;
-                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f, NoFire = true };
-                break;
-            case Refusal.BowLowerWhenUnable:
-                // A drawn bow that cannot attack lowers (`:441-444`).
-                buttons = InAttack;
-                player.Conditions = new PlayerConditions(1 << Taunting, 0, 0, 0, 0);
-                weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 9.5f };
-                break;
             case Refusal.BowOutOfArrows:
                 // `SwitchToNextBestWeapon` once the last arrow is gone (`:449-453`).
                 // Not due its next attack, so the base's own switch for no ammo (`ReloadOrSwitchWeapons`) waits.
                 weapon.Weapon = weapon.Weapon with { Clip1 = 0, ReloadedThroughAnimEvent = true, NextPrimaryAttack = 11f };
                 player.PlayerNetworked = player.PlayerNetworked with { Ammo = default };
                 break;
-            case Refusal.BowShotPlaying:
-                // `IsViewModelSequenceFinished` after a shot (`:462-465`), which this port does not hold. Lowered and not
-                // due its idle, so an unrefused frame would clear `m_bNoFire` and nothing else.
-                weapon.Weapon = weapon.Weapon with { NoFire = true, TimeWeaponIdle = 20f };
-                weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_ITEM2_VM_PRIMARYATTACK") };
-                break;
             case Refusal.SniperRage:
-                // `ActivateRageBuff` adds conditions, and `GetRageMeter` is not held (`:419-431`).
+                // `ActivateRageBuff`, with more than 1 of rage to spend (`:419-431`).
                 buttons = 1 << 13;
+                player.RageMeter = 2f;
                 hooks = OwnAttribute(player, "set_buff_type", 1f);
                 break;
-            case Refusal.DemomanSwing:
-                // `EndClassSpecialSkill` ends a demoman's shield charge (`tf_player_shared.cpp:12389-12416`).
-                buttons = InAttack;
-                player.PlayerClass = 4;
-                player.Conditions = new PlayerConditions(1 << PlayerConditions.ShieldCharge, 0, 0, 0, 0);
-                break;
-            case Refusal.AttackWhileDisguised:
-                // `RemoveDisguise` changes conditions, which this port does not predict.
-                buttons = InAttack;
-                player.Conditions = new PlayerConditions(1 << PlayerConditions.Disguised, 0, 0, 0, 0);
-                break;
             case Refusal.KnifeStab:
-                // `CTFKnife::PrimaryAttack` traces for a backstab and removes the disguise (`tf_weapon_knife.cpp:176-290`).
+                // `CTFKnife::PrimaryAttack` crits on the back its trace finds (`tf_weapon_knife.cpp:193-216`), and one is in reach.
                 buttons = InAttack;
+                Enemy(list, player, new System.Numerics.Vector3(40f, 0f, 0f), yaw: 0f);
                 break;
             case Refusal.KnifeBackstabTrace:
-                // An idling knife that can attack traces for a backstab every frame (`:650-686`).
+                // An idling knife that can attack traces for a backstab every frame (`:650-686`), and one is in reach.
+                Enemy(list, player, new System.Numerics.Vector3(40f, 0f, 0f), yaw: 0f);
                 weapon.WeaponLocal = weapon.WeaponLocal with { Activity = SharedActivities.IndexOf("ACT_VM_IDLE") };
                 break;
             case Refusal.KnifeCloak:
@@ -2694,7 +2682,8 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 impulse = 221;
                 break;
             case Refusal.RobotArmSmack:
-                // `CTFRobotArm::Smack` counts the combo from its swing trace (`tf_weapon_wrench.cpp:490-527`).
+                // `CTFRobotArm::Smack` counts the combo from its swing trace (`tf_weapon_wrench.cpp:490-527`), and an enemy is in reach.
+                Enemy(list, player, new System.Numerics.Vector3(40f, 0f, 0f), yaw: 180f);
                 weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { SmackTime = 9.5f };
                 break;
             case Refusal.RobotArmTeleport:
@@ -2734,43 +2723,16 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 player.PlayerClass = ClassSpy;
                 weapon.WeaponLocal = weapon.WeaponLocal with { ReloadsSingly = false };
                 break;
-            case Refusal.RevengeCritSpent:
-                // `SetRevengeCrits` spends one, a field the prediction does not hold, and may change `TF_COND_CRITBOOSTED`
-                // (`tf_weapon_shotgun.cpp:140-145`, `tf_player_shared.cpp:14472-14488`).
-                buttons = InAttack;
-                player.RevengeCrits = 2;
-                break;
-            case Refusal.RevengeCritBoostRemoved:
-                // With none left, a crit boost from anywhere is removed by the shot.
-                buttons = InAttack;
-                player.Conditions = new PlayerConditions(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0);
-                break;
             case Refusal.SyringeUberChargeAmmo:
                 // `ubercharge_ammo` spends the medigun's charge, not the clip, and its `HasPrimaryAmmo` reads that charge
                 // (`tf_weapon_syringegun.cpp:83-122`, `tf_weaponbase.h:299`); with no button an unrefused frame would idle.
                 hooks = OwnAttribute(player, "ubercharge_ammo", 10f);
-                break;
-            case Refusal.SodaPopperHype:
-                // `CTFSodaPopper::SecondaryAttack` adds `TF_COND_SODAPOPPER_HYPE` on a full meter
-                // (`tf_weapon_shotgun.cpp:484-494`); the meter is the movement's, so every secondary refuses.
-                buttons = InAttack2;
                 break;
             case Refusal.RevolverLastShotCrits:
                 // `last_shot_crits` removes `TF_COND_CRITBOOSTED` after the shot (`tf_weapon_revolver.cpp:143-155`).
                 buttons = InAttack;
                 hooks = OwnAttribute(player, "last_shot_crits", 1f);
                 player.Conditions = new PlayerConditions(1 << PlayerConditions.CritBoosted, 0, 0, 0, 0);
-                break;
-            case Refusal.RevolverSapperCrit:
-                // The Diamondback spends a revenge crit, which the prediction does not hold (`:159-171`).
-                buttons = InAttack;
-                hooks = OwnAttribute(player, "sapper_kills_collect_crits", 1f);
-                player.RevengeCrits = 2;
-                break;
-            case Refusal.ChargedSmgMinicrit:
-                // `CTFChargedSMG::SecondaryAttack` adds `TF_COND_ENERGY_BUFF` on a full `m_flMinicritCharge`, a field not
-                // held, so every secondary refuses with every gun's (`tf_weapon_smg.cpp:101-172`).
-                buttons = InAttack2;
                 break;
             case Refusal.CrossbowMilkBolt:
                 // `fires_milk_bolt` fires and writes `m_flRegenerateDuration` and `m_flLastUsedTimestamp`, received and not
@@ -2786,23 +2748,11 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 buttons = InAttack;
                 weapon.Weapon = weapon.Weapon with { ChargeBeginTime = 5f };
                 break;
-            case Refusal.JarSpecialSkill:
-                // A jar keeps `CTFWeaponBaseGun::SecondaryAttack`, whose `DoClassSpecialSkill` this port does not run
-                // (`tf_weaponbase_gun.cpp:234-252`). The primary is held, so an unrefused frame would throw.
-                buttons = InAttack | InAttack2;
-                weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
-                break;
             case Refusal.GasPasserThrow:
                 // `CTFJarGas::CanAttack` asks for a full secondary item charge meter (`tf_weapon_jar_gas.cpp:278-290`),
                 // which the prediction does not hold. The primary is held, so an unrefused frame would throw.
                 buttons = InAttack;
                 weapon.Weapon = weapon.Weapon with { Clip1 = -1 };
-                break;
-            case Refusal.JarRecharging:
-                // A recharge running: the frame's `CheckEffectBarRegen` gives the jar back when it ends, on the server
-                // alone (`tf_weaponbase.cpp:6544-6590`). The primary is held, so an unrefused frame would throw.
-                buttons = InAttack;
-                weapon.Weapon = weapon.Weapon with { Clip1 = -1, EffectBarRegenTime = 20f };
                 break;
             case Refusal.CaberSmack:
                 // `CTFStickBomb::Smack` detonates on the first `ConnectedHit`, which needs the swing trace, and writes
@@ -2827,8 +2777,7 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 weapon.Weapon = weapon.Weapon with { Clip1 = -1, PrimaryAmmoType = -1 };
                 break;
             case Refusal.EnergyShot:
-                // Fully charged, the shot fires an energy ring, a client projectile, and drains the charge through
-                // `ModifyProjectile` (`tf_weaponbase_gun.cpp:332-338`, `tf_weapon_raygun.cpp:98-120`).
+                // An old demo's ring is the client's own (`tf_projectile_energy_ring.cpp:146-172`): `m_bUseNewProjectileCode` is not set.
                 buttons = InAttack;
                 weapon.Weapon = weapon.Weapon with { Energy = 20f };
                 break;
@@ -2838,45 +2787,10 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 weapon.Weapon = weapon.Weapon with { Energy = 20f };
                 hooks = OwnAttribute(player, "energy_weapon_no_drain", 1f);
                 break;
-            case Refusal.EnergyInReload:
-                // Fully charged mid-reload, `CheckReload`'s energy branch finishes the reload and resets both attacks to now
-                // (`tf_weaponbase.cpp:6466-6497`), so an unrefused frame would end the reload.
-                weapon.Weapon = weapon.Weapon with { Energy = 20f };
-                weapon.WeaponLocal = weapon.WeaponLocal with { InReload = true };
-                break;
-            case Refusal.ParticleCannonCharging:
-                // A charged shot under way: `CTFParticleCannon::ItemPostFrame` fires it when the charge runs out, a client
-                // projectile, and `m_flChargeBeginTime` is received and not predicted (`tf_weapon_particle_cannon.cpp`).
-                // Fully charged and due its idle, so an unrefused frame would send it.
-                weapon.Weapon = weapon.Weapon with { Energy = 20f, ChargeBeginTime = 5f };
-                break;
-            case Refusal.ClassicCannotAttack:
-                // A taunt fails `CanAttack`, and the frame toggles a zoom and runs `WeaponReset`, whose conditions and
-                // field of view are not held here (`CTFSniperRifleClassic::ItemPostFrame`, `WeaponReset`).
-                player.Conditions = new PlayerConditions(1 << Taunting, 0, 0, 0, 0);
-                break;
-            case Refusal.ClassicZoom:
-                // `CTFSniperRifleClassic::HandleZooms`' `Zoom` toggles the zoom.
-                buttons = InAttack2;
-                break;
-            case Refusal.ClassicCharge:
-                // A due attack starts the charge, adding `TF_COND_AIMING`.
-                buttons = InAttack;
-                break;
-            case Refusal.ClassicFire:
-                // The attack released mid-charge fires, a hitscan shot this port does not trace.
-                weapon.Weapon = weapon.Weapon with { Charging = true };
-                break;
             case Refusal.FlameBallAirblast:
                 // The secondary airblasts at full pressure, and the pressure, `m_flItemChargeMeter`, is not held here
                 // (`tf_weapon_dragons_fury.cpp:196-234`).
                 buttons = InAttack2;
-                break;
-            case Refusal.ManmelterRevengeCrit:
-                // `CTFFlareGun_Revenge::PrimaryAttack` spends a revenge crit after the shot, a field the prediction does
-                // not hold (`tf_weapon_flaregun.cpp`).
-                buttons = InAttack;
-                player.RevengeCrits = 2;
                 break;
             case Refusal.ManmelterCharging:
                 // A lit vacuum, `m_flChargeBeginTime`, received and not predicted: the frame runs `ChargePostFrame`'s
@@ -2904,10 +2818,6 @@ public sealed partial class TfWeaponPredictionConformanceTests
             case Refusal.Inspect:
                 weapon.InspectStage = 0;
                 break;
-            case Refusal.EffectBarOnAnotherWeapon:
-                ClientEntity other = list.Get(OtherWeapon)!;
-                other.Weapon = other.Weapon with { EffectBarRegenTime = 20f };
-                break;
             case Refusal.Dead:
                 player.LifeState = 2;
                 break;
@@ -2931,11 +2841,14 @@ public sealed partial class TfWeaponPredictionConformanceTests
 
     private static TfWeaponPrediction Prediction() => new(Scripts(), hooks: null, items: null);
 
-    private static TfWeaponData Scripts()
+    private static TfWeaponData Scripts() => new(ScriptFile);
+
+    private static byte[]? ScriptFile(string path)
     {
-        static byte[] Script(int clip, string fireDelay = "0.625", int rapid = 0, string projectile = "projectile_bullet") => Encoding.UTF8.GetBytes($$"""
+        static byte[] Script(int clip, string fireDelay = "0.625", int rapid = 0, string projectile = "projectile_bullet", int melee = 0) => Encoding.UTF8.GetBytes($$"""
             WeaponData
             {
+                "MeleeWeapon" "{{melee}}"
                 "clip_size" "{{clip}}"
                 "primary_ammo" "TF_AMMO_PRIMARY"
                 "secondary_ammo" "None"
@@ -2960,15 +2873,15 @@ public sealed partial class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_charged_smg.txt"] = Script(25, "0.1"),
             ["scripts/tf_weapon_crossbow.txt"] = Script(1, "0.24", projectile: "projectile_healing_bolt"),
             ["scripts/tf_weapon_flaregun.txt"] = Script(1, "2", projectile: "projectile_flare"),
-            ["scripts/tf_weapon_jar.txt"] = Script(-1, "2", projectile: "projectile_jar"),
+            ["scripts/tf_weapon_jar.txt"] = Script(-1, "2", projectile: "projectile_jar", melee: 1), // as the game ships it, with the milk, the cleaver and those below
             ["scripts/tf_weapon_jar_gas.txt"] = Script(-1, "2", projectile: "projectile_jar_gas"),
-            ["scripts/tf_weapon_laser_pointer.txt"] = Script(4),
-            ["scripts/tf_weapon_lunchbox.txt"] = Script(-1, "0.5"),
-            ["scripts/tf_weapon_lunchbox_drink.txt"] = Script(-1, "0.5"),
+            ["scripts/tf_weapon_laser_pointer.txt"] = Script(-1, melee: 1),
+            ["scripts/tf_weapon_lunchbox.txt"] = Script(-1, "0.5", melee: 1),
+            ["scripts/tf_weapon_lunchbox_drink.txt"] = Script(-1, "0.5", melee: 1),
             ["scripts/tf_weapon_mechanical_arm.txt"] = Script(-1, "0.25"),
-            ["scripts/tf_weapon_rocketpack.txt"] = Script(-1),
-            ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk"),
-            ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver"),
+            ["scripts/tf_weapon_rocketpack.txt"] = Script(-1, melee: 1),
+            ["scripts/tf_weapon_jar_milk.txt"] = Script(-1, "2", projectile: "projectile_jar_milk", melee: 1),
+            ["scripts/tf_weapon_cleaver.txt"] = Script(-1, "2", projectile: "projectile_cleaver", melee: 1),
             ["scripts/tf_weapon_rocketlauncher.txt"] = Script(4, "0.8", projectile: "projectile_rocket"),
             ["scripts/tf_weapon_raygun.txt"] = Script(4, "0.8", projectile: "projectile_energy_ring"),
             ["scripts/tf_weapon_flaregun_revenge.txt"] = Script(1, "2", projectile: "projectile_flare"),
@@ -2989,8 +2902,8 @@ public sealed partial class TfWeaponPredictionConformanceTests
             ["scripts/tf_weapon_sniperrifle_classic.txt"] = Script(-1, "1.5"),
             ["scripts/tf_weapon_medigun.txt"] = Script(-1, "0.5"),
             ["scripts/tf_weapon_compound_bow.txt"] = Script(1, "0.5"),
-            ["scripts/tf_weapon_pda_spy.txt"] = Script(-1),
-            ["scripts/tf_weapon_pda_engineer_build.txt"] = Script(-1),
+            ["scripts/tf_weapon_pda_spy.txt"] = Script(-1, melee: 1),
+            ["scripts/tf_weapon_pda_engineer_build.txt"] = Script(-1, melee: 1),
             ["scripts/tf_weapon_builder.txt"] = Script(-1),
             ["scripts/tf_weapon_sapper.txt"] = Script(-1),
         };
@@ -3054,13 +2967,14 @@ public sealed partial class TfWeaponPredictionConformanceTests
                 "Damage" "{{MeleeDamage}}"
             }
             """);
-        return new TfWeaponData(files.GetValueOrDefault);
+        return files.GetValueOrDefault(path);
     }
 
     private static (ClientEntityList List, ClientEntity Player, ClientEntity Weapon, ClientEntity ViewModel) Build(
         string className, bool reloadsSingly, int clip = 2, int ammo = 32, Func<int, int, int>? transition = null)
     {
-        ClientEntityList list = new(_ => true) { LocalPlayer = Player, ClientPredicts = true };
+        Core.Tests.RecordingWeaponFacts install = new(null, new Dictionary<string, ModelFacts>()) { Silent = new HashSet<int> { Tomislav } };
+        ClientEntityList list = new(_ => true) { LocalPlayer = Player, ClientPredicts = true, Install = () => install };
 
         ClientEntity player = list.Create(Player);
         player.PlayerClass = 3;

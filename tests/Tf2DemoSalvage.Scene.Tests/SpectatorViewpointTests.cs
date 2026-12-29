@@ -15,6 +15,10 @@ namespace Tf2DemoSalvage.Scene.Tests;
 /// </remarks>
 public sealed class SpectatorViewpointTests
 {
+    /// <summary>
+    /// The angles are his `pl.v_angle`, the recording's local ones (`CalcPlayerView`, `baseplayer_shared.cpp:1592-1604`), and not the view's beside
+    /// them, which a taunt that turned him leaves apart (B899).
+    /// </summary>
     [Test]
     public void Eye_BetweenTwoPackets_IsTheViewpointAtTheFractionalTick()
     {
@@ -104,7 +108,7 @@ public sealed class SpectatorViewpointTests
         public RecordedView? ViewpointAt(double tick, bool interpolating = true)
         {
             AskedInterpolating = interpolating;
-            return new RecordedView { ViewOrigin = (((float)tick * 10f) + Offset, 0f, 0f), ViewAngles = (0f, (float)tick / 2f, 0f) };
+            return new RecordedView { ViewOrigin = (((float)tick * 10f) + Offset, 0f, 0f), ViewAngles = (0f, 7f, 0f), LocalViewAngles = (0f, (float)tick / 2f, 0f) };
         }
 
         /// <summary>How many times the players of a whole tick were asked for.</summary>

@@ -31,11 +31,14 @@ public sealed class ExplosionEffectsConformanceTests
     /// <summary>`TF_WEAPON_ROCKETLAUNCHER`.</summary>
     private const string RocketLauncherAlias = "TF_WEAPON_ROCKETLAUNCHER";
 
+    /// <summary>A demo whose `ParticleEffectNames` holds nothing.</summary>
+    private static readonly Func<int, string?> NoNames = static _ => null;
+
     [Test]
     public void NameFor_ABlastAgainstAWall_IsTheScriptsExplosionEffect()
     {
         Effects(RocketLauncherAlias, wall: "wall_fx", player: "air_fx")
-            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f)), struckPlayer: false)
+            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f)), NoNames)
             .ShouldBe("wall_fx");
     }
 
@@ -48,7 +51,7 @@ public sealed class ExplosionEffectsConformanceTests
     public void NameFor_ABlastInMidAir_IsTheScriptsPlayerEffect()
     {
         Effects(RocketLauncherAlias, wall: "wall_fx", player: "air_fx")
-            .NameFor(Blast(RocketLauncher, normal: (0.01f, -0.02f, 0.0f)), struckPlayer: false)
+            .NameFor(Blast(RocketLauncher, normal: (0.01f, -0.02f, 0.0f)), NoNames)
             .ShouldBe("air_fx");
     }
 
@@ -57,7 +60,7 @@ public sealed class ExplosionEffectsConformanceTests
     public void NameFor_ABlastThatStruckAPlayer_IsTheScriptsPlayerEffect()
     {
         Effects(RocketLauncherAlias, wall: "wall_fx", player: "air_fx")
-            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f)), struckPlayer: true)
+            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f)) with { StruckPlayer = true }, NoNames)
             .ShouldBe("air_fx");
     }
 
@@ -69,7 +72,7 @@ public sealed class ExplosionEffectsConformanceTests
     public void NameFor_ABlastUnderwaterThatStruckAPlayer_IsTheScriptsWaterEffect()
     {
         Effects(RocketLauncherAlias, wall: "wall_fx", player: "air_fx", water: "wet_fx")
-            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f)), struckPlayer: true, inWater: true)
+            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f)) with { StruckPlayer = true, InWater = true }, NoNames)
             .ShouldBe("wet_fx");
     }
 
@@ -82,7 +85,7 @@ public sealed class ExplosionEffectsConformanceTests
     public void NameFor_AScriptMissingThatBranchsEffect_IsTheDefault()
     {
         Effects(RocketLauncherAlias, wall: "wall_fx")
-            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 0f)), struckPlayer: false)
+            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 0f)), NoNames)
             .ShouldBe(ExplosionEffects.DefaultEffect);
     }
 
@@ -91,7 +94,7 @@ public sealed class ExplosionEffectsConformanceTests
     public void NameFor_AWeaponWithNoScript_IsTheDefault()
     {
         Effects("TF_WEAPON_SOMETHING_ELSE", wall: "wall_fx")
-            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f)), struckPlayer: false)
+            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f)), NoNames)
             .ShouldBe(ExplosionEffects.DefaultEffect);
     }
 
@@ -104,7 +107,7 @@ public sealed class ExplosionEffectsConformanceTests
     public void NameFor_AStickyBomb_ReadsThePipebombLaunchersScript()
     {
         Effects(PipebombLauncher, wall: "sticky_fx")
-            .NameFor(Blast(GrenadeDemoman, normal: (0f, 0f, 1f)), struckPlayer: false)
+            .NameFor(Blast(GrenadeDemoman, normal: (0f, 0f, 1f)), NoNames)
             .ShouldBe("sticky_fx");
     }
 
@@ -117,23 +120,20 @@ public sealed class ExplosionEffectsConformanceTests
     {
         Effects(RocketLauncherAlias, wall: "wall_fx", player: "air_fx")
             .NameFor(
-                Blast(RocketLauncher, normal: (0f, 0f, 1f), custom: 12),
-                struckPlayer: false,
-                customParticleName: index => index == 12 ? "custom_fx" : null)
+                Blast(RocketLauncher, normal: (0f, 0f, 1f), custom: 12) with { InWater = true },
+                static index => index == 12 ? "custom_fx" : null)
             .ShouldBe("custom_fx");
     }
 
     /// <remarks>
-    /// An index this project cannot resolve — the `ParticleEffectNames` table is not decoded — answers the
-    /// default rather than the weapon's, because the engine had already overwritten `pszEffect` by then. Measured
-    /// on `demostf-cp_process_f12`: no blast in it takes this branch at all.
+    /// An index the demo's table lacks is "error" and no effect, neither the weapon's nor the default: the engine had already overwritten `pszEffect` by then.
     /// </remarks>
     [Test]
-    public void NameFor_ACustomIndexThatCannotBeResolved_IsTheDefault()
+    public void NameFor_ACustomIndexThatCannotBeResolved_IsNoEffect()
     {
         Effects(RocketLauncherAlias, wall: "wall_fx", player: "air_fx")
-            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f), custom: 12), struckPlayer: false)
-            .ShouldBe(ExplosionEffects.DefaultEffect);
+            .NameFor(Blast(RocketLauncher, normal: (0f, 0f, 1f), custom: 12), NoNames)
+            .ShouldBe("error");
     }
 
     /// <remarks>

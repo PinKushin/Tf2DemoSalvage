@@ -204,6 +204,12 @@ public sealed partial class DemoHost : IDisposable
     public float CurTime { get; private set; }
 
     /// <summary>
+    /// `gpGlobals->curtime` of a frame drawn while `demo_pause` holds: `cl.IsPaused()` (engine.dll `0x1800a47c0`) answers for the demo
+    /// player's pause too, so `GetTime` (`0x1800a4320`) leaves the tick remainder out.
+    /// </summary>
+    public float WholeTickTime => ClientTick * IntervalPerTick;
+
+    /// <summary>
     /// The last frame's `gpGlobals->frametime`, which its client-side animation, thinks and simulation advance by: 0 while
     /// a recorded `svc_SetPause` holds (`GetFrameTime`, engine.dll `0x1800a4040`; B949).
     /// </summary>
@@ -370,6 +376,9 @@ public sealed partial class DemoHost : IDisposable
             entity.ModelPath = null;
             entity.ClientModelIndex = null;
             entity.CachedWorldModel = null;
+            entity.FirstPersonWorldModel = null;
+            entity.UnindexedWorldModel = null;
+            entity.StepHands(active: false, broken: false, local: false);
         }
 
         WeaponCall call = new(state, entity, owner, firstPerson, WeaponContextFor(install));
@@ -489,20 +498,12 @@ public sealed partial class DemoHost : IDisposable
 
             weapons.DataChanged(queued.Index);
 
-            // `C_BaseCombatWeapon::OnDataChanged` after the whole of `PostDataUpdate` (`c_basecombatweapon.cpp:134-164`).
-            if (Props.WeaponCalls.Remove(queued.Index, out WeaponCall call))
-            {
-                call.FirstPerson = InFirstPerson(call.Owner);
-                if (weapons.AfterUpdate(ref call) is { } world)
-                {
-                    queued.ModelPath = world;
-                    Entities.SetModelPointer(queued, CurTime);
-                }
-            }
+            WeaponDataChanged(queued);
         }
 
         // A weapon's update not queued this frame — released before it — asks nothing more.
         Props.WeaponCalls.Clear();
+        Entities.WeaponsShown.Clear();
         weapons.DataChangedDone();
 
         // Each player's `m_Providers` is his own: an item's `OnDataChanged` changes its owner's list, queued or not.
@@ -512,6 +513,31 @@ public sealed partial class DemoHost : IDisposable
             {
                 player.Providers = weapons.Providers(player.Index);
             }
+        }
+    }
+
+    /// <summary>
+    /// `C_BaseCombatWeapon::OnDataChanged` after the whole of `PostDataUpdate` (`c_basecombatweapon.cpp:134-164`): the weapon asks its
+    /// world model again. A packet need not have brought it: `CTFWeaponBase::SetWeaponVisible` queues one of its own
+    /// (`tf_weaponbase.cpp:2747-2750`, `c_baseentity.cpp:2153-2157`), which is how a taunt's prop takes the weapon's place as the taunt starts.
+    /// </summary>
+    private void WeaponDataChanged(ClientEntity weapon)
+    {
+        if (!Props!.WeaponCalls.Remove(weapon.Index, out WeaponCall call))
+        {
+            if (!weapon.IsTfWeapon || Entities!.Install?.Invoke() is not { } install || !_table!.TryGet(weapon.Index, out EntityState? state))
+            {
+                return;
+            }
+
+            call = new WeaponCall(state, weapon, _table.Resolve(state.WeaponOwnerHandle()), firstPerson: false, WeaponContextFor(install));
+        }
+
+        call.FirstPerson = InFirstPerson(call.Owner);
+        if (Props.Weapons.AfterUpdate(ref call) is { } world)
+        {
+            weapon.ModelPath = world;
+            Entities!.SetModelPointer(weapon, CurTime);
         }
     }
 
@@ -687,6 +713,36 @@ public sealed partial class DemoHost : IDisposable
     /// </remarks>
     internal static bool AcceptsTickInterval(float interval) => (double)interval is >= MinimumTickInterval and <= MaximumTickInterval;
 
+    /// <summary>
+    /// A frame's time, made to end on the whole tick it would end a hair short of (B954). The caller works the time out as the way
+    /// to a tick, and the float `host_frametime` can round it below what the remainder still needs: the frame then draws at the
+    /// tick with the tick itself, and its packet, not run. `demo_gototick` lands on whole ticks, so it has no such frame.
+    /// </summary>
+    /// <param name="frameTime">The frame's time in seconds.</param>
+    /// <param name="within">How far short of a tick, in seconds, still counts as meant for it.</param>
+    /// <returns>The time to run: the frame's own unless it ends that little short, then the least float that reaches the tick.</returns>
+    internal double TimeOntoWholeTick(double frameTime, double within)
+    {
+        float time = (float)frameTime;
+        double end = _remainder + time;
+
+        // Exact in a double: a whole number of ticks times the float interval.
+        double whole = Math.Round(end / IntervalPerTick) * IntervalPerTick;
+        double left = whole - end;
+        if (left <= 0d || left >= within)
+        {
+            return frameTime;
+        }
+
+        time = (float)(whole - _remainder);
+        while (_remainder + time < whole)
+        {
+            time = MathF.BitIncrement(time);
+        }
+
+        return time;
+    }
+
     /// <summary>One host frame (`_Host_RunFrame`).</summary>
     /// <param name="frameTime">The frame's time in seconds, as <see cref="RequireFrameTime"/> takes it.</param>
     public void RunFrame(double frameTime)
@@ -801,6 +857,7 @@ public sealed partial class DemoHost : IDisposable
 
         // `input->CAM_Think()` (`:2179`) before it, and its own `CalcView` and `OverrideView` (B1042).
         StepCamera();
+        Entities?.BobViewModels(frame, FrameTime, IsHltv);
         Entities?.UpdateClientSideAnimations(frame, FrameTime, ClientTick, _table, _conVars.GetBool(LoserState.AlwaysLoserConVar));
 
         // `C_BasePlayer::OnDataChanged`, local player only: `Soundscape_Update( m_Local.m_audio )`, then
@@ -810,7 +867,7 @@ public sealed partial class DemoHost : IDisposable
         {
             if (SceneSoundscape.Of(local!) is { } audio)
             {
-                Entities.SoundMixer = Entities.SoundMixer.Started(Soundscape, audio, changed.InFreezeCam);
+                Entities.WriteSoundMixer(SoundMixerChoice.Started(Soundscape, audio, changed.InFreezeCam));
                 Soundscape = audio;
             }
 
@@ -830,6 +887,17 @@ public sealed partial class DemoHost : IDisposable
             ? (true, updated.TauntItemChanged)
             : default;
         Entities?.ProcessOnDataChangedEvents(frame.CurTime, _received ??= ReceivedOf);
+
+        // Those a player's own `OnDataChanged` queued behind him, as at a taunt's end.
+        if (Props is { Weapons.Step: not null } && _table is not null)
+        {
+            foreach (ClientEntity weapon in Entities?.WeaponsShown ?? [])
+            {
+                WeaponDataChanged(weapon);
+            }
+        }
+
+        Entities?.WeaponsShown.Clear();
         if (cameraChanged)
         {
             CameraDataChanged(tauntChanged);
@@ -848,13 +916,22 @@ public sealed partial class DemoHost : IDisposable
                 (renderBefore, RenderVision),
                 PlaybackTick,
                 Corpses.Building ? player => Entities?.PoseOfTheDead(player) : null,
-                Corpses.Building ? SceneRagdoll.FadeTimeOf(Entities?.ClientConVars) : SceneRagdoll.DefaultFadeTime);
+                Corpses.Building ? SceneRagdoll.FadeTimeOf(Entities?.ClientConVars) : SceneRagdoll.DefaultFadeTime,
+                Corpses.Building ? player => Entities?.MotionOfTheDead(player, frame) ?? default : null);
         }
+
+        // The place of a brush hung from a model's attachment, which what follows traces against (B942).
+        Entities?.PlaceOnAttachments(this);
 
         // `SimulateEntities`: the think list, then each entity's `Simulate` (`cdll_client_int.cpp:2005-2014`), the local
         // player's running `UpdateFogController` (`c_baseplayer.cpp:2174-2180`). The render's fog is RenderView's.
         Entities?.PerformThinkFunctions(
             frame.CurTime, FrameTime, PlaybackTick, _table is { } table ? table.Resolve : null, frame.Interpolation, Flames);
+        foreach (NearMiss miss in Entities?.NearMisses ?? [])
+        {
+            Entities!.TempEntities?.NearMiss(this, miss);
+        }
+
         Entities?.Simulate(frame, FrameTime, _received);
         if (Entities is { } flashing)
         {
@@ -889,6 +966,9 @@ public sealed partial class DemoHost : IDisposable
         // `tempents->Update()`, after the events (`cdll_client_int.cpp:2218`): what a syringe strikes is marked and sounds below.
         Entities?.ClientTempModels?.Frame(this);
 
+        // `ParticleMgr()->Simulate( gpGlobals->frametime )` (`cdll_client_int.cpp:2234`), of what a map's own entities hold.
+        Entities?.SimulateMapParticles(FrameTime);
+
         // What this frame's data changes wiped and its events shot, in the order the events fired. Before the sounds, which play
         // the ricochets it made.
         Entities?.ClientDecals?.Frame(this);
@@ -914,7 +994,17 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     private void Predict(ClientEntityList list)
     {
-        list.RunPrediction(PlaybackTick, TickCount);
+        // Held for the pass alone: a checkpoint shares delegates, and one kept would ask this host for a resumed copy (B947).
+        list.SwingTrace = smack => list.TempEntities?.Struck(this, smack);
+        try
+        {
+            list.RunPrediction(PlaybackTick, TickCount);
+        }
+        finally
+        {
+            list.SwingTrace = null;
+        }
+
         foreach (OwnShot shot in list.OwnShots)
         {
             list.TempEntities?.Shoot(this, shot);
@@ -1069,6 +1159,12 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     public (float Red, float Green, float Blue)? ClearFogColor { get; private set; }
 
+    /// <summary>
+    /// The local player's area bits as `OnDataChanged` hands them to `SetAreaState` (`c_baseplayer.cpp:1027-1029`, B1214). Null before he has any, and
+    /// in a SourceTV demo, where the engine asks none (engine.dll <c>0x180117003</c> tests what <c>IsHLTV</c> returns).
+    /// </summary>
+    public AreaState? AreaState => !IsHltv && TryLocal(out EntityState? local) ? local!.AreaState() : null;
+
     /// <summary>`m_skybox3d.area`'s "no 3D sky" (`viewrender.cpp:4859`, `playerlocaldata.cpp:243`).</summary>
     private const int NoSkyArea = 255;
 
@@ -1156,9 +1252,13 @@ public sealed partial class DemoHost : IDisposable
             index => ShotShooter.Of(table, index),
             Frame?.RecorderTeam,
             PlaybackTick,
-            entities.Get);
+            entities.Get,
+            (x, y, z) => ((entities.PointContents?.Invoke(entities)?.Invoke(x, y, z) ?? 0) & ContentsWater) != 0);
         Entities.TempEntities?.Receive(this, name, effect);
     }
+
+    /// <summary>`CONTENTS_WATER` (`bspflags.h`).</summary>
+    private const int ContentsWater = 0x20;
 
     /// <summary>How many temp entities this host has fired: the place of the one firing among them (B505).</summary>
     public int Fired => Effects.Offered;
@@ -1574,7 +1674,7 @@ public sealed partial class DemoHost : IDisposable
                 (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]),
                 state.LocalVelocity() ?? default,
                 local.TickBase,
-                state.ObserverTarget() is not null);
+                _table.Resolve(state.ObserverTargetHandle()) is not null);
         }
     }
 
@@ -1615,6 +1715,10 @@ public sealed partial class DemoHost : IDisposable
                 _isSourceTv = info.IsSourceTv;
                 LocalPlayer = info.PlayerSlot + 1;
                 LevelName = info.Map;
+
+                // A new level: his entity is another, and `CViewEffects::LevelInit` ends the shakes (`view_effects.cpp:192-196`).
+                _eyes = new RecorderEyes();
+                Shake = default;
                 _viewEntity = info.PlayerSlot + 1;
                 _maxClients = info.MaxPlayers;
                 if (Entities is not null)
@@ -1689,6 +1793,11 @@ public sealed partial class DemoHost : IDisposable
             // `CHudControlPointIcons::Reset` (:753) at `CHud::ResetHUD`.
             case UserMessage { Name: ClientReads.ResetHudMessage }:
                 TouchedPoint = -1;
+                break;
+
+            // `__MsgFunc_Shake` (`view_effects.cpp:147-157`, B1106), at the packet's curtime.
+            case UserMessage shook when ClientReads.ShakeOf(shook) is { } shake:
+                _eyes.Shakes.Shake(shake.Command, shake.Amplitude, shake.Frequency, shake.Duration, LastTimeStamp);
                 break;
 
             // `__MsgFunc_VGUIMenu` for `specgui` (B516).
@@ -1923,7 +2032,7 @@ public sealed partial class DemoHost : IDisposable
                 Stamp(stamped, observed!, entity, tick, seconds);
                 if (stamped.IsPlayer)
                 {
-                    StampPlayer(stamped, observed!, entity.UpdateType == EntityUpdateType.Leave, tick, seconds);
+                    StampPlayer(stamped, observed!, entity.UpdateType == EntityUpdateType.Leave, tick);
                 }
             }
 
@@ -1966,14 +2075,13 @@ public sealed partial class DemoHost : IDisposable
     }
 
     /// <summary>
-    /// What a player's client keeps from an update he received (D283 group G): `SyncConditions`' burn clock and, for the local
+    /// What a player's client keeps from an update he received (D283 group G): for the local
     /// player, the screen overlay (`tf_player_shared.cpp:7295-7306`, `:6884`; <see cref="ScreenOverlay"/>), and
     /// `OnDataChanged`'s overhead icons, or `SetDormant`'s on a PVS exit (B765).
     /// </summary>
-    private void StampPlayer(ClientEntity player, EntityState state, bool left, int tick, double seconds)
+    private void StampPlayer(ClientEntity player, EntityState state, bool left, int tick)
     {
         PlayerConditions conditions = state.Conditions();
-        player.BurnStartSeconds = conditions.Has(PlayerConditions.Burning) ? player.BurnStartSeconds ?? seconds : null;
 
         player.OverheadInputs = ClientReads.HostOverheadInputs(state, _table!, _playerSlot, ConVars, Entities?.ClientConVars);
         player.Overhead ??= new OverheadEffects();
@@ -2068,6 +2176,12 @@ public sealed partial class DemoHost : IDisposable
                     : received.GroundEntity,
                 ViewAngles = local && Viewpoint is { } view ? (view.Angles.Pitch, view.Angles.Yaw) : received.ViewAngles,
             });
+
+            // His `GetViewOffset()` is the interpolated member (`c_baseplayer.cpp:420`, `:1779`), and he alone is sent one.
+            if (local && entity.ShownEyeHeight is { } height)
+            {
+                players[^1] = players[^1] with { ViewOffsetZ = height };
+            }
         }
 
         players.Sort(static (left, right) => left.EntityIndex.CompareTo(right.EntityIndex));
@@ -2180,7 +2294,7 @@ public sealed partial class DemoHost : IDisposable
         {
             if (TryPlayer(entity, table, out EntityState? state))
             {
-                into.Add((entity.Index, state.ObserverTarget() ?? 0));
+                into.Add((entity.Index, table.Resolve(state.ObserverTargetHandle()) ?? 0));
             }
         }
     }
@@ -2318,7 +2432,7 @@ public sealed partial class DemoHost : IDisposable
 
         foreach (ClientEntity entity in list.All)
         {
-            if (entity.HasRenderHandle && !entity.IsPlayer &&
+            if (entity.IsHandedToAView && !entity.IsPlayer &&
                 table.TryGet(entity.Index, out EntityState? state) && state.ViewmodelModelIndex() is null &&
                 Prop(entity, state, table, feed, _precache, protocol, recorderTeam) is { } prop)
             {
@@ -2345,7 +2459,7 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     /// <param name="index">The entity's slot.</param>
     /// <returns>The prop, or null.</returns>
-    public SceneProp? HiddenProp(int index) => Entities?.Get(index) is { HasRenderHandle: false } ? PropAt(index) : null;
+    public SceneProp? HiddenProp(int index) => Entities?.Get(index) is { IsHandedToAView: false } ? PropAt(index) : null;
 
     /// <summary>Any entity as a prop, drawn or not, in view or not; null for a player, a viewmodel, or one with no place.</summary>
     /// <param name="index">The entity's slot.</param>
@@ -2436,6 +2550,7 @@ public sealed partial class DemoHost : IDisposable
         EntityState? carried = entity.ViewModelWeapon is { } weapon && table.TryGet(weapon, out EntityState? named) ? named : null;
 
         ClientEntity? gun = carried is null ? null : Entities!.Get(carried.EntityIndex);
+        string? burst = gun is { HandsBroken: true } ? TfWeaponModels.CaberModel(carried!) : null;
         bool? ownerFlips = entity.ViewModelOwner is { } owner && table.TryGet(owner, out EntityState? holder)
             ? (holder.Integer(FlipViewModelsProperty) ?? 0) != 0
             : null;
@@ -2453,8 +2568,12 @@ public sealed partial class DemoHost : IDisposable
             EntityIndex = entity.Index,
             NewSequenceParity = entity.NewSequenceParity,
             Cycle = entity.CurrentCycle,
+            Bob = entity.Bob,
             AgeSeconds = Math.Max(CurTime - entity.AnimTime, 0f),
             HandsBodyEdits = gun?.HandsBodyEdits ?? [],
+
+            HandsModel = burst,
+            HandsBroken = burst is null && gun is { HandsBroken: true },
             BarrelAngle = gun is { IsMinigun: true } ? gun.Barrel.Angle : null,
             Chamber = gun is not null && carried!.ChamberTubes() is { } tubes
                 ? (tubes.Current, tubes.Goal, gun.ChamberStartedSeconds)
@@ -2498,7 +2617,7 @@ public sealed partial class DemoHost : IDisposable
         int classId = state.ClassId;
         ScenePropFacts facts = received.Facts with
         {
-            ModelPath = entity.ModelPath ?? string.Empty,
+            ModelPath = entity.WorldViewModelPath ?? string.Empty,
             AttachedTo = attachedTo,
             WeaponAssociatedWith = weapon is null ? null : received.Associated,
             AssociatedItem = weapon is null

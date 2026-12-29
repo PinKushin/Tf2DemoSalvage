@@ -286,7 +286,7 @@ public sealed class EffectEntities
 
         RopeView ropeView = new(view.Origin, forward, Math.Max(1, _frame.ViewportWidth));
 
-        _ropes.Think(_frame.Drawn, ropeView, _ropeEnd, _ropeLight, _ropeCollide, elapsed);
+        _ropes.Think(_frame.Drawn, ropeView, _ropeEnd, _ropeLight, _ropeCollide, elapsed, _frame.Host?.Entities?.Windspeed() ?? Vector3.Zero);
         _sniperDots.Place(_frame.Host, _sniperLines, _frame.OwnEyes);
         Lap("think");
 
@@ -755,24 +755,27 @@ public sealed class EffectEntities
     internal RopeEndPoint? RopeEnd(int handle, int attachment, bool playerWeapon)
     {
         // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (Dereference(handle, out ClientEntity? named) is not { } prop || named is null)
+        SceneProp? prop = Dereference(handle, out ClientEntity? named);
+
+        if (named is null)
         {
             return null;
         }
 
-        ScenePose placed = AbsolutePose(prop);
+        // Drawn or not, a player or not: an end's handle is followed all the same, and a rope's last keyframe is never drawn (`:1475-1484`; B1104).
+        ScenePose placed = prop is null ? Held(named) : AbsolutePose(prop);
         Vector3 forward = AngleForward(placed.Pitch, placed.Yaw);
         bool player = named.IsPlayer;
 
         if (playerWeapon && player)
         {
-            return _drawnByEntity.Values.FirstOrDefault(weapon => weapon.OwnedBy == prop.EntityIndex && weapon.WeaponState == 2)
+            return _drawnByEntity.Values.FirstOrDefault(weapon => weapon.OwnedBy == named.Index && weapon.WeaponState == 2)
                     is { } weapon && _models.AttachmentPosition(weapon.EntityIndex, "buff_attach") is { } buff
                 ? new RopeEndPoint(new Vector3(buff.X, buff.Y, buff.Z), forward)
                 : null;
         }
 
-        if (attachment > 0 && _models.AttachmentPosition(prop.EntityIndex, attachment) is { } at)
+        if (attachment > 0 && _models.AttachmentPosition(named.Index, attachment) is { } at)
         {
             return new RopeEndPoint(new Vector3(at.X, at.Y, at.Z), forward);
         }
@@ -941,6 +944,15 @@ public sealed class EffectEntities
         return named is not null && _drawnByEntity.TryGetValue(named.Index, out SceneProp? prop) ? prop : null;
     }
 
+    /// <summary>Where an entity stands that is not drawn: its `GetAbsOrigin()` and `GetAbsAngles()`.</summary>
+    private static ScenePose Held(ClientEntity named)
+    {
+        (float x, float y, float z) = named.AbsOrigin;
+        (float pitch, float yaw, float roll) = named.AbsAngles;
+
+        return new ScenePose { X = x, Y = y, Z = z, Pitch = pitch, Yaw = yaw, Roll = roll };
+    }
+
     /// <summary>A drawn prop's place in the world, through its move parents — <c>GetAbsOrigin()</c>.</summary>
     private ScenePose AbsolutePose(SceneProp prop) => ParentChain.Absolute(prop, _drawnParent);
 
@@ -949,31 +961,31 @@ public sealed class EffectEntities
     /// **The serial decides, as <c>CBaseHandle::Get</c>'s does**: the slot's occupant must carry the handle's
     /// serial, or the handle names an entity that is gone and the end is "not found". Then the engine's three answers —
     /// the attachment (or the hitbox point nearest the view), a player's <c>WorldSpaceCenter</c>, anything else's render
-    /// origin.
+    /// origin. **Whether it is drawn is not asked** (B1213): a turning <c>point_spotlight</c>'s beam ends at a
+    /// <c>C_SpotlightEnd</c>, which has no model and never draws (`c_spotlight_end.cpp:70-73`).
     /// </remarks>
     internal Vector3? BeamEnd(int handle, int attachment, bool hitboxes)
     {
-        // Stryker disable once all : a mutated guard leaves its pattern variables unassigned (CS0165) and Safe Mode drops the method - B410
-        if (Dereference(handle, out ClientEntity? named) is not { } prop || named is null)
+        SceneProp? prop = Dereference(handle, out ClientEntity? named);
+
+        if (named is null)
         {
             return null;
         }
 
-        int slot = prop.EntityIndex;
-
-        if (!hitboxes)
+        if (prop is not null && !hitboxes)
         {
-            if (_models.AttachmentPosition(slot, attachment) is { } at)
+            if (_models.AttachmentPosition(named.Index, attachment) is { } at)
             {
                 return new Vector3(at.X, at.Y, at.Z);
             }
         }
-        else if (_models.HitboxPointNearest(slot, attachment, _effectViewOrigin) is { } nearest)
+        else if (prop is not null && _models.HitboxPointNearest(named.Index, attachment, _effectViewOrigin) is { } nearest)
         {
             return nearest;
         }
 
-        ScenePose placed = AbsolutePose(prop);
+        ScenePose placed = prop is null ? Held(named) : AbsolutePose(prop);
 
         // "Player origins are at their feet": a player answers the middle of its hull.
         return named.IsPlayer

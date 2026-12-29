@@ -39,7 +39,7 @@ public sealed class CameraPresenterTests
         (0, (0f, 0f, 64f)), (200, (0f, 0f, 64f))));
 
     private static (CameraPresenter Camera, FakeLoadView Window, SpectatorView Spectator) Camera(
-        DemoMoments? played, int tick = BothAlive, System.Func<Core.Net.ServerConVars?>? server = null)
+        DemoMoments? played, int tick = BothAlive, System.Func<Core.Net.ServerConVars?>? server = null, string config = "")
     {
         // The camera reads the client where the frame drawn left it.
         played?.Run(tick, playing: true);
@@ -52,9 +52,27 @@ public sealed class CameraPresenterTests
 
         CameraPresenter camera = new(
             window, spectator, NullLoggerFactory.Instance, () => window.Window, () => played, server ?? (static () => null), static () => null,
-            static () => new ViewerSettings());
+            () => ViewerSettings.Parse(config));
 
         return (camera, window, spectator);
+    }
+
+    /// <summary>The map's areas are asked by the recorder's bits in his own view alone: not through a free camera, nor under `r_portalsopenall` (B1214).</summary>
+    [TestCase(false, "", true)]
+    [TestCase(true, "", false, Description = "a free camera loses no room (D246)")]
+    [TestCase(false, "sv_cheats 1\nr_portalsopenall 1", false)]
+    public void AreasNow_InAPointOfViewDemo_IsTheRecordersInHisOwnView(bool free, string config, bool his)
+    {
+        (CameraPresenter camera, _, _) = Camera(
+            Hosted.Build(SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. SyntheticAreas.Demo(sourceTv: false, sent: true)])), tick: 3, config: config);
+
+        if (!free)
+        {
+            camera.DemoOpening(spectateWho: null);
+        }
+
+        camera.Mode.ShouldBe(free ? CameraMode.Free : CameraMode.FirstPerson);
+        (camera.AreasNow() is { } bits && bits.HasArea(2)).ShouldBe(his);
     }
 
     [Test]
@@ -149,6 +167,23 @@ public sealed class CameraPresenterTests
         camera.Mode.ShouldBe(CameraMode.Free);
 
         window.Names.Count(static name => name == nameof(ICameraView.CameraChanged)).ShouldBe(3);
+    }
+
+    /// <summary>Asked for the mode it has, the camera does nothing (`C_HLTVCamera::SetMode`, `hltvcamera.cpp:549-550`), so it says nothing either.</summary>
+    [TestCase(CameraMode.Free)]
+    [TestCase(CameraMode.FirstPerson)]
+    [TestCase(CameraMode.ThirdPerson)]
+    public void EnterCamera_TheModeItHas_ChangesNothing(CameraMode mode)
+    {
+        (CameraPresenter camera, FakeLoadView window, _) = Camera(SourceTv());
+        camera.EnterCamera(mode);
+        int changes = window.Names.Count(static name => name == nameof(ICameraView.CameraChanged));
+
+        camera.EnterCamera(mode).ShouldBeTrue("the key is still the camera's");
+
+        camera.Mode.ShouldBe(mode);
+        window.Names.Count(static name => name == nameof(ICameraView.CameraChanged)).ShouldBe(changes);
+        changes.ShouldBe(mode == CameraMode.Free ? 0 : 1, "the control: it opens in the free camera");
     }
 
     [Test]

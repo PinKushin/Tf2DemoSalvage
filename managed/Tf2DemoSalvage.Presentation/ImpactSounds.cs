@@ -14,15 +14,17 @@ namespace Tf2DemoSalvage.Presentation;
 /// <param name="Tick">When the impact fires.</param>
 /// <param name="At">Where the sound plays: the decal trace's end, or the server's origin when it met nothing.</param>
 /// <param name="ImpactSound">The struck surface's `bulletimpact` script name, or null when it declares none.</param>
-/// <param name="Ricochets">Whether its damage is exactly `DMG_BULLET`, which offers the shrapnel ricochet. Every landing is
-/// TAKEN as a hit `Impact` returned true for, so every landing draws the ricochet's number either way (B786); the hits
-/// `Impact` refuses are not modelled (B795), but for <see cref="Refused"/>.</param>
+/// <param name="Ricochets">Whether its damage is exactly `DMG_BULLET`, which offers the shrapnel ricochet; every landing `Impact`
+/// accepted draws the ricochet's number either way (B786).</param>
 public readonly record struct BulletLanding(int Tick, (float X, float Y, float Z) At, string? ImpactSound, bool Ricochets)
 {
     /// <summary>Where on its tick's frame its temp entity fires (B505); its sounds carry it.</summary>
     public ClientSoundOrder Order { get; init; }
 
-    /// <summary>Whether `Impact` answered false for a corpse in the way (<see cref="ShotImpact.MetRagdoll"/>): no ricochet, nor a draw for one.</summary>
+    /// <summary>
+    /// Whether `Impact` answered false, for a corpse in the way (<see cref="ShotImpact.MetRagdoll"/>) or an entity that takes no mark
+    /// (<see cref="ClientDecals.Marks"/>, B795): no ricochet, nor a draw for one.
+    /// </summary>
     public bool Refused { get; init; }
 }
 
@@ -33,8 +35,8 @@ public readonly record struct BulletLanding(int Tick, (float X, float Y, float Z
 /// if ( Impact( … ) )  … if ( bPlaySound &amp;&amp; RandomInt( 1, 10 ) ≤ 3 &amp;&amp; iDamageType == DMG_BULLET )  "Bounce.Shrapnel" at vecOrigin
 /// if ( bPlaySound )  PlayImpactSound( … )   // the surface's bulletimpact, CLocalPlayerFilter, at the trace's end
 /// </code>
-/// **The camera gate is decided when the sound starts**, so each sound carries it as <see cref="SceneSound.AudibleWithin"/>
-/// rather than being filtered here. **`PlayImpactSound` IS routed in TF, for bullets**: `FX_FireBullets` sets the route to
+/// **The camera gate is the view's**, so each sound carries it as <see cref="SceneSound.AudibleWithin"/>, undealt, and the sound
+/// presenter asks it and only then deals the wave (B783). **`PlayImpactSound` IS routed in TF, for bullets**: `FX_FireBullets` sets the route to
 /// `ImpactSoundGroup` around every shot (`tf_fx_shared.cpp:226`), which drops a repeat of the same sound within 300 units
 /// in that shot — `ShotSoundGroup`, applied where a client bullet lands. This said the route was never set until a
 /// comparison with TF2 heard 26 impact sounds from us against its 16. *Interpolated:* the draws, as for explosions — each
@@ -73,7 +75,7 @@ public static class ImpactSounds
                 : null;
 
         // `random->RandomInt( 1, 10 ) <= 3 && ( iDamageType == DMG_BULLET )`, left to right: every hit `Impact` accepted
-        // takes the number, and only then is the damage type tested (B786). Every landing is taken as accepted (B795).
+        // takes the number, and only then is the damage type tested (B786).
         if (!landing.Refused && random.RandomInt(1, 10) <= 3 && landing.Ricochets &&
             scripts.TryGetValue(Shrapnel, out SoundScriptEntry bounce) && bounce.Waves.Count > 0)
         {
@@ -152,7 +154,7 @@ public static class ImpactSounds
             impact.DamageType == DamageBullet);
     }
 
-    /// <summary>`DMG_BULLET` — the only damage type `ImpactCallback` offers the ricochet, which no TF gun has.</summary>
+    /// <summary>`DMG_BULLET` — the only damage type `ImpactCallback` offers the ricochet, a sniper rifle's out of its scope alone (`ClientShots.DamageOf`, B799).</summary>
     internal const int DamageBullet = 1 << 1;
 
     /// <summary>The seed of the landing numbered <paramref name="index"/>.</summary>

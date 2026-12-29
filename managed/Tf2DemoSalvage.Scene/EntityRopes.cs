@@ -60,9 +60,8 @@ public readonly record struct RopeView(Vector3 Origin, Vector3 Forward, float Sc
 /// swaying in random gusts while the camera is near, and smooths them with a Catmull-Rom spline when it draws. So this
 /// class keeps a <see cref="RopePhysics"/> per rope across frames, the way the entity does.
 ///
-/// **What is not here, and why.** <c>GetWindspeedAtTime</c> is always zero: no demo in either corpus carries an
-/// <c>env_wind</c> (`entity-census`), so only the gust branch is reachable. The random gusts draw from a stream seeded by
-/// the entity index rather than the client's global stream, whose state cannot be reproduced.
+/// **What is not here, and why.** The random gusts, which blow only where the map has no wind of its own, draw from a stream
+/// seeded by the entity index rather than the client's global stream, whose state cannot be reproduced.
 ///
 /// **Told, not asked** (B478): a rope's entity-message impulse (<see cref="Impulse"/>) and a <c>ShakeRopes</c> effect
 /// (<see cref="Shake"/>) arrive before the frame's think, as they do in the client, where both are handled while the
@@ -258,6 +257,7 @@ public sealed class EntityRopes
     /// <param name="lighting"><c>engine-&gt;ComputeLighting</c> at a point, averaged over the cube and clamped.</param>
     /// <param name="collide">The world sweep a <c>ROPE_COLLIDE</c> rope's nodes take.</param>
     /// <param name="frameTime"><c>gpGlobals-&gt;frametime</c>; zero while paused.</param>
+    /// <param name="wind"><c>GetWindspeedAtTime</c>: the map's own wind, none for a map without one.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public void Think(
         IReadOnlyList<SceneProp> props,
@@ -265,7 +265,8 @@ public sealed class EntityRopes
         RopeEndPointResolver endPoints,
         Func<Vector3, Vector3> lighting,
         RopeCollision collide,
-        float frameTime)
+        float frameTime,
+        Vector3 wind = default)
     {
         ArgumentNullException.ThrowIfNull(props);
         ArgumentNullException.ThrowIfNull(endPoints);
@@ -293,7 +294,7 @@ public sealed class EntityRopes
 
             Rope rope = RopeFor(prop, parameters);
 
-            rope.Context = new Context(endPoints, lighting, collide, view);
+            rope.Context = new Context(endPoints, lighting, collide, view, wind);
             rope.Think(frameTime);
             thought.Add((rope, prop));
         }
@@ -548,13 +549,16 @@ public sealed class EntityRopes
 
     /// <summary>What one frame's think and draw read from outside the rope.</summary>
     private readonly record struct Context(
-        RopeEndPointResolver EndPoints, Func<Vector3, Vector3> Lighting, RopeCollision Collide, RopeView View);
+        RopeEndPointResolver EndPoints, Func<Vector3, Vector3> Lighting, RopeCollision Collide, RopeView View, Vector3 Wind);
 
     /// <summary>One <c>C_RopeKeyframe</c>'s client state, and its <c>ClientThink</c>, <c>DrawModel</c> and <c>BuildRope</c>.</summary>
     private sealed class Rope
     {
         /// <summary><c>rope_wind_dist</c>: no gusts past this far from the camera.</summary>
         private const float WindDistance = 1000f;
+
+        /// <summary><c>WIND_FORCE_FACTOR</c> (`c_rope.cpp:879`).</summary>
+        private const float WindForceFactor = 10f;
 
         /// <summary><c>ROPE_IMPULSE_SCALE</c>.</summary>
         private const float ImpulseScale = 20f;
@@ -791,7 +795,7 @@ public sealed class EntityRopes
 
             for (int node = 0; node < nodeCount; node++)
             {
-                Vector3 colour = LinearToGamma(_lightValues[node]);
+                Vector3 colour = _lightValues[node];
                 segments.Add(new BeamSegment(nodes[node].Predicted, colour, 0f, 0f, 0f));
 
                 if (node < lastNode)
@@ -809,7 +813,7 @@ public sealed class EntityRopes
                         nextNext = lastNode;
                     }
 
-                    Vector3 colourIncrement = subdivisionScale * (LinearToGamma(_lightValues[node + 1]) - colour);
+                    Vector3 colourIncrement = subdivisionScale * (_lightValues[node + 1] - colour);
 
                     for (int step = 0; step < subdivisionCount; step++)
                     {
@@ -828,8 +832,8 @@ public sealed class EntityRopes
         }
 
         /// <summary>
-        /// The fake anti-aliasing widths (`c_rope.cpp:1771-1827`): a translucent rope at least
-        /// <c>rope_smooth_minwidth</c> pixels wide under a solid one 1.4 pixels narrower.
+        /// The fake anti-aliasing widths (`c_rope.cpp:1771-1827`): a back strip at least
+        /// <c>rope_smooth_minwidth</c> pixels wide under a solid one 1.4 pixels narrower. Its alpha is written and reaches no pixel (B1211).
         /// </summary>
         private (float Width, float Alpha, float BackWidth) Smoothed(Vector3 position, in RopeView view)
         {
@@ -985,8 +989,11 @@ public sealed class EntityRopes
             // **ROPE_NO_GRAVITY leaves the engine's vector uninitialised**; zero here, which is what it is meant to be.
             Vector3 acceleration = (_parameters.Flags & NoGravityFlag) == 0 ? Gravity : Vector3.Zero;
 
-            // `GetWindspeedAtTime` is zero without an `env_wind`, so the gust is the only wind (see the remarks).
-            if (!_linksTouching[node] && _applyWind && _gustTimer < _gustLifetime)
+            if (!_linksTouching[node] && _applyWind && Context.Wind.LengthSquared() > 0f)
+            {
+                acceleration += WindForceFactor * Context.Wind;
+            }
+            else if (!_linksTouching[node] && _applyWind && _gustTimer < _gustLifetime)
             {
                 float fraction = _gustTimer / _gustLifetime;
                 float scale = 1f - MathF.Cos(fraction * MathF.PI);
@@ -1294,14 +1301,5 @@ public sealed class EntityRopes
 
             return Vector3.Distance(point, start + (along * t));
         }
-
-        /// <summary>
-        /// A linear light value as the Cable shader writes it: it reads its texture as sRGB and writes sRGB
-        /// (`cable_dx9.cpp:68`, `:93`), so a light multiplied in linear space is the gamma of that light here.
-        /// </summary>
-        private static Vector3 LinearToGamma(Vector3 linear) => new(
-            MathF.Pow(Math.Max(linear.X, 0f), 1f / 2.2f),
-            MathF.Pow(Math.Max(linear.Y, 0f), 1f / 2.2f),
-            MathF.Pow(Math.Max(linear.Z, 0f), 1f / 2.2f));
     }
 }

@@ -287,6 +287,7 @@ public sealed class WeaponModelReflectionTests
             Origin = (at.X, at.Y - range, at.Z),
             Angles = (0f, 90f, 0f),
             Aspect = 1f,
+            NearZ = ViewmodelPass.NearPlane,
         }.ToMatrix();
 
         target.Clear(0f, 0f, 0f);

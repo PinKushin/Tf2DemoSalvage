@@ -25,8 +25,7 @@ namespace Tf2DemoSalvage.Audio.Tests;
 /// | <c>.wav</c> | 2,817 | 18% |
 ///
 /// and of the WAVs, **2,815 plain PCM against 2 ADPCM**. So the WAV reader is a chunk walk and a
-/// copy, and ADPCM is a case to REPORT rather than one to implement now — the whole hazard in this
-/// area is a sound that silently does not play.
+/// copy but for those two (B1204) — the whole hazard in this area is a sound that silently does not play.
 ///
 /// **Measuring one archive would have got that backwards**: `tf2_sound_misc` alone reads 2,757 WAV
 /// to 472 MP3, which says MP3 is a corner. The voice archive is what inverts it.
@@ -221,12 +220,10 @@ public sealed class RiffConformanceTests
     }
 
     [Test]
-    public void Read_AnAdpcmFile_IsReportedRatherThanDecodedOrSkipped()
+    public void Read_AnAdpcmFile_SaysSo()
     {
-        // **Two files in the whole game, and they still must not be silent-by-omission.** The
-        // format is surfaced so a caller can say "this one is ADPCM and is not supported yet"
-        // rather than playing nothing and reporting nothing — the failure this whole area is prone
-        // to (docs/memory/decode-must-be-total.md).
+        // The format is surfaced so a caller can pick its decoder, or say which one it lacks, rather than playing nothing and
+        // reporting nothing (docs/memory/decode-must-be-total.md).
         byte[] wave = Wave(
             format: (int)WaveFormat.Adpcm, channels: 1, rate: 22050, bits: 4, data: [0x11, 0x22]);
 

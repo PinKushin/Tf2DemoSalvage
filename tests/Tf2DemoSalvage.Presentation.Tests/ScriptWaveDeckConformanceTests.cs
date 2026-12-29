@@ -209,6 +209,80 @@ public sealed class ScriptWaveDeckConformanceTests
         presenter.DeckFingerprint.ShouldNotBe(fresh, "the control: the view's own is dealt");
     }
 
+    /// <remarks>
+    /// B783. `ImpactCallback` (`tf_fx_impacts.cpp:75-92`) asks the camera before it emits anything, so an impact beyond 1024 uses up no wave of
+    /// its script. The host leaves one with a gate undealt, and it is dealt here once it is near enough. Without the gate, the control, the far
+    /// one is the host's own deal and plays as named.
+    /// </remarks>
+    [Test]
+    public void Update_AnImpactBeyondItsGate_UsesUpNoWave()
+    {
+        List<string> played = [];
+        SoundPresenter presenter = Presenter(played, Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+        Silent sink = new();
+        HostReads host = new([], Made: [Gated(10, 2000f), Gated(20, 0f), Gated(30, 2000f), Gated(40, 0f), Gated(50, 0f)]);
+
+        presenter.DemoOpen = true;
+        presenter.Update(sink, 0, Listener, Right, now: 0d, host: host);
+        presenter.Update(sink, 60, Listener, Right, now: 0.9d, host: host);
+
+        sink.Started.ShouldBe([(0, "a.wav"), (0, "b.wav"), (0, "c.wav")]);
+    }
+
+    /// <remarks>D270: a landing's impacts deal on from what playing there would have left, with the camera where it is now.</remarks>
+    [Test]
+    public void Update_ALanding_LeavesTheImpactsWavesAsPlayingDoes()
+    {
+        HostReads host = new([], Made: [Gated(10, 0f), Gated(20, 2000f), Gated(30, 0f), Gated(90, 0f)]);
+
+        SoundPresenter played = Presenter([], Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+        played.DemoOpen = true;
+        foreach (int tick in new[] { 0, 15, 25, 35 })
+        {
+            played.Update(new Silent(), tick, Listener, Right, now: tick * 0.015d, host: host);
+        }
+
+        string left = played.ImpactFingerprint;
+        left.ShouldNotBe(new ScriptWaveDeck().Fingerprint(), "the control: a deal is under way");
+
+        SoundPresenter sought = Presenter([], Entry(channel: 0, "a.wav", "b.wav", "c.wav"));
+        Silent sink = new();
+        sought.DemoOpen = true;
+        sought.Update(sink, 35, Listener, Right, now: 0d, host: host);
+
+        sink.Started.ShouldBeEmpty("a landing starts none");
+        sought.ImpactFingerprint.ShouldBe(left);
+    }
+
+    /// <summary>An impact's sound as the host leaves it: undealt, heard within 1024.</summary>
+    private static SceneSound Gated(int tick, float x) => Dealt(tick, 0) with { AudibleWithin = ImpactSounds.AudibleWithin, OriginX = Listener.X + x };
+
+    /// <remarks>
+    /// B798. `CSoundPatch::Shutdown` (`soundenvelope.cpp:480`) stops nothing unless `m_isPlaying`, so a stop of a patch never started must not end
+    /// another voice playing the wave its producer drew. The control starts it first.
+    /// </remarks>
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    public void Update_AStopOfAPatchNotPlaying_SilencesNothing(bool started, int silenced)
+    {
+        SoundPresenter presenter = Presenter([], Entry(channel: 6, "a.wav"));
+        Silent sink = new();
+        SceneSound loop = Dealt(20, 0, emitted: false) with { EntityIndex = 5, Channel = 6 };
+        loop = loop with { WaveDraw = loop.WaveDraw! with { Scaled = true, Kept = true } };
+
+        presenter.DemoOpen = true;
+        presenter.Update(sink, 0, Listener, Right, now: 0d);
+        if (started)
+        {
+            presenter.Emit(loop);
+        }
+
+        presenter.Emit(loop with { Tick = 30, IsStop = true });
+        presenter.Update(sink, 40, Listener, Right, now: 0.6d);
+
+        sink.Silenced.Count.ShouldBe(silenced);
+    }
+
     /// <summary>Hands the presenter sounds the view made.</summary>
     private static void Emit(SoundPresenter presenter, params SceneSound[] sounds)
     {

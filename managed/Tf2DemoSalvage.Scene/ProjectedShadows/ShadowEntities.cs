@@ -96,6 +96,11 @@ public sealed class ShadowEntities
     /// <summary><c>C_TFBaseBoss</c> and its tank (`c_tf_base_boss.cpp:16-24`): always render-to-texture dynamic.</summary>
     private static readonly HashSet<string> BaseBosses = new(StringComparer.Ordinal) { "CTFBaseBoss", "CTFTankBoss" };
 
+    /// <summary><c>IsNextBot()</c> (`C_NextBot.h:46`), which a base boss is too.</summary>
+    /// <param name="className">The networked class name.</param>
+    /// <returns>True for a <c>C_NextBotCombatCharacter</c>.</returns>
+    public static bool IsNextBot(string? className) => className is not null && (NextBots.Contains(className) || BaseBosses.Contains(className));
+
     /// <summary>
     /// <c>CRagdoll::m_radius</c> — <c>BuildRagdollBounds</c> (`ragdoll.cpp:81-90`): <c>|(maxs − mins) · 0.5|</c> of
     /// <c>modelinfo-&gt;GetModelBounds</c>.

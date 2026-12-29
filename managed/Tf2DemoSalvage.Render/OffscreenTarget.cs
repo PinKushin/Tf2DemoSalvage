@@ -183,6 +183,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// after the draw.
     /// </param>
     /// <param name="bicubicLightmap">`r_lightmap_bicubic` for this draw (B679); every draw sets it, so none inherits it.</param>
+    /// <param name="filterLightmaps">`mat_filterlightmaps` for this draw (B1084); as above.</param>
     /// <param name="specular">Valve's <c>mat_specular</c> for this draw (B720 part 5 review).</param>
     /// <param name="shotDecals">
     /// The game's decals for this draw, as <c>Device3D</c> uploads them, or none (B803). Every draw sets them, null to none,
@@ -219,7 +220,8 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         bool bicubicLightmap = false,
         bool specular = true,
         (IReadOnlyList<WorldVertex> Vertices, IReadOnlyList<WorldBatch> Batches)? shotDecals = null,
-        IReadOnlyList<WorldBatch>? entityDecals = null)
+        IReadOnlyList<WorldBatch>? entityDecals = null,
+        bool filterLightmaps = true)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(batches);
@@ -228,6 +230,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
         WorldRenderer world = EnsureWorld();
         world.BicubicLightmap = bicubicLightmap;
+        world.FilterLightmaps = filterLightmaps;
 
         // The constant buffer takes the scale at SetCamera; restored after, so a later draw never inherits it.
         float before = world.LinearLightScale;
@@ -275,7 +278,6 @@ internal sealed unsafe class OffscreenTarget : IDisposable
                 if (heightFog is { } again)
                 {
                     world.SetWaterView(_context, HeightClip.None, again);
-                    world.WriteWaterFogToAlpha(_context, opaque: false);
                 }
             };
 
@@ -289,8 +291,6 @@ internal sealed unsafe class OffscreenTarget : IDisposable
 
             if (translucent)
             {
-                // A refraction view's order (`ExecuteView`): only the opaque draws write the height fog factor to alpha.
-                world.WriteWaterFogToAlpha(_context, opaque: false);
                 world.DrawTranslucentWorld(_context);
             }
         }
@@ -553,6 +553,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         world.UploadTextures(_device, _context, assets);
         _uploaded = assets;
         world.HdrType = hdr ?? assets.Hdr;
+        world.WaterLod = assets.WaterLod ?? new WaterLodSession().Current;
         world.UploadGeometry(_device, vertices, batches);
         world.Overlays = [];
 
@@ -733,6 +734,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     }
 
     private DetailSpriteRenderer? _sprites;
+    private readonly SceneDepthCopy _sceneDepth = new();
     private ComPtr<ID3D11ShaderResourceView> _spriteSheet;
     private ComPtr<ID3D11ShaderResourceView> _refractNormal;
     private ComPtr<ID3D11ShaderResourceView> _refractTint;
@@ -743,7 +745,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="camera">The view-projection matrix.</param>
     /// <exception cref="ArgumentNullException">The camera is null.</exception>
     /// <exception cref="ArgumentException">The batch has no sheet.</exception>
-    /// <param name="fog">The fog a refracting batch blends toward, or null for none.</param>
+    /// <param name="fog">The fog it is drawn in, or null for none.</param>
     /// <param name="toneMapScale">The view's tone-map scale, which shaderapi folds into the fog colour (B653 review).</param>
     public void DrawSprites(ParticleBatch batch, float[] camera, Tf2DemoSalvage.Core.Scene.SceneFog? fog = null, float toneMapScale = 1f)
     {
@@ -787,13 +789,17 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             : default;
         _sprites.SetCableBump(_cableBump);
 
-        _sprites.SetBlend(batch.Material.Blend, batch.Material.Adds, batch.Material.Overbright);
+        // What was drawn before this batch is what it fades against (B1081).
+        _sprites.SetSceneDepth(batch.Material.Adds.Feather > 0f ? _sceneDepth.Take(_device, _context, _view) : default);
+        _sprites.SetBlend(batch.Material.Blend, batch.Material.ShaderAdds, batch.Material.Overbright);
+        _sprites.SetFog(fog, default, toneMapScale);
         _sprites.SetDepth(batch.Material.Depth);
 
         // The world's tone-map scale, one until a world pass sets one, through the same rule `Device3D` draws by (B378);
         // SpriteCard's `$overbrightfactor` is one for every material that states none (B523). Refract takes none.
+        // ParticleSphere writes stored values by the linear scale (B990).
         _sprites.SetColourScale(SpriteLightScale.For(
-            batch.Material.GammaSpace,
+            batch.Material.GammaSpace && !batch.Material.Adds.Sphere,
             batch.Material.ScalesByToneMap ? ToneMapScale : 1f,
             batch.Material.Overbright));
         _sprites.Upload(_device, _context, batch.Corners);
@@ -845,6 +851,9 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <summary>Releases the water targets so the next water read makes them afresh (B641 review).</summary>
     internal void ReleaseWaterTargets() => _world?.ReleaseWaterTargets();
 
+    /// <summary>Whether what is drawn is a main view's, its opaque draws' depth in alpha (B781). Set before the first draw.</summary>
+    public bool DepthToAlpha { get; set; }
+
     /// <summary>The world renderer, created on first ask with this target's gamma twin registered (B641).</summary>
     [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(_world))]
     private WorldRenderer EnsureWorld()
@@ -853,6 +862,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         {
             _world = WorldRenderer.Create(_device, _loggers);
             _world.SetGammaTwin(_view, GammaView());
+            _world.DepthToAlpha = DepthToAlpha;
         }
 
         return _world;
@@ -1403,9 +1413,10 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <param name="red">Red channel, 0 to 1.</param>
     /// <param name="green">Green channel, 0 to 1.</param>
     /// <param name="blue">Blue channel, 0 to 1.</param>
-    public void Clear(float red, float green, float blue)
+    /// <param name="alpha">Alpha channel, 0 to 1.</param>
+    public void Clear(float red, float green, float blue, float alpha = 1f)
     {
-        Span<float> colour = [red, green, blue, 1f];
+        Span<float> colour = [red, green, blue, alpha];
 
         fixed (float* first = colour)
         {
@@ -1512,6 +1523,18 @@ internal sealed unsafe class OffscreenTarget : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">The coordinates are outside the target.</exception>
     public (int Red, int Green, int Blue) PixelAt(int x, int y)
     {
+        (int red, int green, int blue, _) = Stored(x, y);
+        return (red, green, blue);
+    }
+
+    /// <summary>The alpha beside <see cref="PixelAt"/>'s colour: what the opaque draws of a view left there (B781).</summary>
+    /// <param name="x">Column, from the left.</param>
+    /// <param name="y">Row, from the top.</param>
+    /// <returns>The byte.</returns>
+    public int AlphaAt(int x, int y) => Stored(x, y).Alpha;
+
+    private (int Red, int Green, int Blue, int Alpha) Stored(int x, int y)
+    {
         ArgumentOutOfRangeException.ThrowIfNegative(x);
         ArgumentOutOfRangeException.ThrowIfNegative(y);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(x, _width);
@@ -1532,7 +1555,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
             byte* pixel = row + (x * 4);
 
             // The target is B8G8R8A8, so the bytes arrive blue first.
-            return (pixel[2], pixel[1], pixel[0]);
+            return (pixel[2], pixel[1], pixel[0], pixel[3]);
         }
         finally
         {
@@ -1564,6 +1587,7 @@ internal sealed unsafe class OffscreenTarget : IDisposable
         _detail?.Dispose();
         _detailSheet.Dispose();
         _sprites?.Dispose();
+        _sceneDepth.Dispose();
         _spriteSheet.Dispose();
         _refractNormal.Dispose();
         _refractTint.Dispose();

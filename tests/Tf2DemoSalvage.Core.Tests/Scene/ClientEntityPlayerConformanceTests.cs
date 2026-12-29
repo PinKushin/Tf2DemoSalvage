@@ -434,6 +434,44 @@ public sealed class ClientEntityPlayerConformanceTests
     }
 
     /// <summary>
+    /// What a recorder's taunt camera does to him as it comes back (B1055): `HandleTaunting` ends the scene's gesture
+    /// (`ResetGestureSlot( GESTURE_SLOT_VCD )`, `c_tf_player.cpp:5729`), and `TurnOffTauntCam_Finish` sets `m_bForceAimYaw`
+    /// (`:5657`), so the next aim turns the feet to eyes 10 degrees away in one step. While he still taunts, the control, the
+    /// gesture plays on and the feet stay where the first update planted them.
+    /// </summary>
+    [TestCase(true, false, 100f)]
+    [TestCase(false, true, 90f)]
+    public void HandleTaunting_TheTauntOver_DropsTheSceneGestureAndTurnsTheFeetToTheEyes(bool over, bool plays, float renderYaw)
+    {
+        (ClientEntityList list, _, _) = AnimatedSpy(
+            Property(3, "DT_TFNonLocalPlayerExclusive", "m_angEyeAngles[1]", PropertyValue.FromFloat(90f), SendPropType.Float));
+        ClientEntity entity = list.Get(Player)!;
+        list.UpdateClientSideAnimations(Clock, frameTime: 0.015f);
+        TauntCameraInput taunting = new(
+            Alive: true,
+            new PlayerConditions(1 << PlayerConditions.Taunting, 0, 0, 0, 0),
+            ControlStunned: false,
+            Loser: false,
+            ReadyToHighFive: false,
+            ForceTauntCam: 0,
+            Eye: default,
+            ViewAngles: (0f, 0f),
+            CurTime: 1f,
+            FrameTime: 0.015f);
+        TauntCamera camera = new();
+        camera.Follow(entity, taunting);
+        camera.CalcView(taunting);
+        PlayerAnimState state = entity.AnimState!;
+        state.Slots.AddVcd(GestureSlot.Vcd, sequence: 1, cycle: 0.5f, autoKill: false);
+        entity.EyeAngles[1] = 100f;
+
+        camera.CalcView(over ? taunting with { Conditions = default } : taunting);
+        list.UpdateClientSideAnimations(Clock with { CurTime = 1.015f }, frameTime: 0.015f);
+
+        (state.Slots.IsActive(GestureSlot.Vcd), state.RenderYaw).ShouldBe((plays, renderYaw));
+    }
+
+    /// <summary>
     /// The aim runs when not immobilized, taunting, or in a kart (`tf_playeranimstate.cpp:493-500`): a control-stunned
     /// player in a kart still aims his pitch, so 45 on −90..90 is 0.25.
     /// </summary>
@@ -515,8 +553,8 @@ public sealed class ClientEntityPlayerConformanceTests
     /// once the yaw holds; the prev is taken in `OnPreDataChanged` (`c_tf_player.cpp:4390`), so it holds between packets. The
     /// acceleration is the taunt item's `taunt turn acceleration time` (`tf_player_shared.cpp:13176-13181`), parsed by
     /// `UpdateTauntItem` when `m_iTauntItemDefIndex` changes (`c_tf_player.cpp:4455-4458`, `:4899-4926`). Drawn as
-    /// `Sign * SimpleSpline(|v|)` on −1..1: 0.2 is 0.552, 0.4 is 0.676. `move_x` reads `m_nButtons`, which the demo does not
-    /// carry, so it stays 0 (0.5). A taunt that cannot move zeroes both.
+    /// `Sign * SimpleSpline(|v|)` on −1..1: 0.2 is 0.552, 0.4 is 0.676. `move_x` reads `m_nButtons`, which only prediction
+    /// fills, so another player's stays 0 (0.5). A taunt that cannot move zeroes both.
     /// </summary>
     [TestCase(1, 0.5f, 0.552f, 0.676f, 0.552f)]
     [TestCase(1, 0f, 1f, 1f, 0.5f)]

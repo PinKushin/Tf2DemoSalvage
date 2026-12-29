@@ -33,7 +33,7 @@ public sealed class AttributeCensusProbe : IProbe
     public string Name => "attribute-census";
 
     /// <inheritdoc/>
-    public string Summary => "demos networking an econ attribute, with a control attribute: attribute-census [attr=520] [control=134] [stride=660]";
+    public string Summary => "demos networking an econ attribute, with a control attribute: attribute-census [attr=520] [control=134] [stride=660] [demo ...]";
 
     /// <inheritdoc/>
     public void Run(TextWriter output, IReadOnlyList<string> arguments)
@@ -47,7 +47,11 @@ public sealed class AttributeCensusProbe : IProbe
         (int Demos, int WithAsked, int WithControl, int Failed) totals = default;
         List<ScenePlayer> players = [];
 
-        foreach (string path in DemoCorpus.Files(output))
+        IEnumerable<string> paths = arguments.Count > 3
+            ? arguments.Skip(3).Select(name => DemoCorpus.Find(name, output)).OfType<string>()
+            : DemoCorpus.Files(output);
+
+        foreach (string path in paths)
         {
             PlayedDemo played;
 

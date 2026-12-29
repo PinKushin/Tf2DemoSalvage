@@ -320,6 +320,17 @@ public sealed class ObserverCameraConformanceTests
         ShouldBe(view.Angles, (10f, 20f, 0f));
     }
 
+    /// <summary>`VectorAdd( eyeAngles, GetPunchAngle(), eyeAngles )` (`c_baseplayer.cpp:1759`, B1106): the recorder's own punch on another's eyes.</summary>
+    [Test]
+    public void InEye_WithThePunchOfTheRecorder_TurnsTheTargetsEyesByIt()
+    {
+        ObserverInput death = Death(curTime: 10d, frameTime: 0f);
+
+        ObserverView view = Camera().Calc(death with { Mode = ObserverModes.InEye, Self = death.Self with { PunchAngle = new Vector3(-3f, 1f, 2f) } });
+
+        ShouldBe(view.Angles, (7f, 21f, 2f));
+    }
+
     [Test]
     public void InEye_OnADeadTarget_ChasesHimAtTheLastViewsAngles()
     {
@@ -336,22 +347,59 @@ public sealed class ObserverCameraConformanceTests
     }
 
     [Test]
-    public void Roaming_WithATarget_IsHisFeetAtHisEyeAngles()
+    public void Fixed_WithATarget_IsHisFeetAtHisEyeAngles()
     {
-        ObserverView view = Camera().Calc(Death(curTime: 10d, frameTime: 0f) with { Mode = ObserverModes.Roaming });
+        ObserverView view = Camera().Calc(Death(curTime: 10d, frameTime: 0f) with { Mode = ObserverModes.Fixed });
 
         ShouldBe(view.Origin, new Vector3(500f, 0f, 0f));
         ShouldBe(view.Angles, (10f, 20f, 0f));
     }
 
-    [Test]
-    public void Roaming_WithNoTarget_IsTheRecordersEye()
+    /// <summary>`GetObserverTarget()` is NULL in `OBS_MODE_ROAMING` whatever the handle holds (`c_baseplayer.cpp:556-559`): `this`, his own eye.</summary>
+    [TestCase(ObserverModes.Roaming, true)]
+    [TestCase(ObserverModes.Roaming, false)]
+    [TestCase(ObserverModes.Fixed, false)]
+    public void Roaming_OrFixedWithNoTarget_IsTheRecordersEye(int mode, bool target)
     {
-        ObserverView view = Camera().Calc(Death(curTime: 10d, frameTime: 0f) with { Mode = ObserverModes.Roaming, Target = null });
+        ObserverView view = Camera().Calc(Death(curTime: 10d, frameTime: 0f) with { Mode = mode, Target = target ? Shooter : null });
 
         ShouldBe(view.Origin, new Vector3(0f, 0f, 68f));
         ShouldBe(view.Angles, (0f, 90f, 0f));
     }
+
+    /// <summary>
+    /// A chase of what is no player (`c_baseplayer.cpp:1498-1588`), 14 over its origin: a train's grows toward 240 from 16; a boss of twice the size is 960
+    /// away at once, and what else animates 384. A point with neither model nor animation is not orbited: its place, its angles.
+    /// </summary>
+    [TestCase(ObserverSubjectKind.Other, 16f)]
+    [TestCase(ObserverSubjectKind.Train, 16f)]
+    [TestCase(ObserverSubjectKind.Animating, 384f)]
+    [TestCase(ObserverSubjectKind.Boss, 960f)]
+    [TestCase(ObserverSubjectKind.Point, null)]
+    public void Chase_OnWhatIsNoPlayer_IsAsFarAsItsKindSays(ObserverSubjectKind kind, float? back)
+    {
+        ObserverInput input = Death(curTime: 10d, frameTime: 0f) with
+        {
+            Mode = ObserverModes.Chase,
+            Target = Shooter with { Kind = kind, ModelScale = 2f },
+            ViewAngles = (0f, 0f, 0f),
+        };
+        ObserverView view = Camera().Calc(input);
+
+        ShouldBe(view.Origin, back is { } away ? new Vector3(500f - away, 0f, 14f) : new Vector3(500f, 0f, 0f));
+        ShouldBe(view.Angles, back is null ? (10f, 20f, 0f) : (0f, 0f, 0f));
+    }
+
+    /// <summary>Ten seconds on, a train is 240 away and anything else 96.</summary>
+    [TestCase(ObserverSubjectKind.Other, 96f)]
+    [TestCase(ObserverSubjectKind.Train, 240f)]
+    public void Chase_OnWhatDoesNotAnimate_GrowsToItsKindsMost(ObserverSubjectKind kind, float back) =>
+        ShouldBe(
+            Camera().Calc(Death(curTime: 10d, frameTime: 10f) with
+            {
+                Mode = ObserverModes.Chase, Target = Shooter with { Kind = kind }, ViewAngles = (0f, 0f, 0f),
+            }).Origin,
+            new Vector3(500f - back, 0f, 14f));
 
     private const int Seed = 7;
 

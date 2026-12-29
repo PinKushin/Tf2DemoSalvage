@@ -410,6 +410,9 @@ internal static class SyntheticPlayer
     /// </param>
     public readonly record struct InterpolationSnapshot(int Tick, bool Updated, int? NoInterp, bool UnplacedFull = false);
 
+    /// <summary>The server's tick as the recording of <see cref="DemoOfConditionsOverTicks"/> began: 53 seconds in.</summary>
+    private const int ConditionsServerStart = 3546;
+
     /// <summary>One player whose conditions change over several snapshots (B336).</summary>
     /// <param name="intervalPerTick">Seconds per tick, as <c>svc_ServerInfo</c> declares it.</param>
     /// <param name="states">One entry per snapshot: the tick and the <c>m_nPlayerCond</c> word.</param>
@@ -501,10 +504,14 @@ internal static class SyntheticPlayer
             commands.Add(SyntheticDemo.Packet(
                 SyntheticDemo.DefaultProtocol,
                 tick,
+
+                // The server ran before it was recorded, as every real one had, and is a little ahead of its client after the first
+                // packet: neither the demo's ticks nor the client's clock are its own (B1092).
+                new NetTickMessage(ServerTickOf(index), 0, 0),
                 new PacketEntitiesMessage(
                     MaxEntries: 64,
                     IsDelta: index > 0,
-                    DeltaFromTick: index > 0 ? states[index - 1].Tick : null,
+                    DeltaFromTick: index > 0 ? ServerTickOf(index - 1) : null,
                     BaselineIndex: false,
                     UpdatedEntries: 1,
                     LengthBits: bits,
@@ -519,6 +526,8 @@ internal static class SyntheticPlayer
         }
 
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+
+        int ServerTickOf(int state) => ConditionsServerStart + states[state].Tick + (state > 0 ? 3 : 0);
     }
 
     /// <summary>
@@ -548,6 +557,9 @@ internal static class SyntheticPlayer
                             UnsignedInt("m_iSpawnCounter", bits: 8),
                             Int("m_nActiveTauntSlot", bits: 8),
                             UnsignedInt("m_iTauntItemDefIndex", bits: 16),
+                            UnsignedInt("m_iKartState", bits: 8),
+                            UnsignedInt("m_iKartHealth", bits: 16),
+                            NoScaleFloat("m_flCurrentTauntMoveSpeed"),
                         ],
                     }
                     : table),
@@ -581,7 +593,7 @@ internal static class SyntheticPlayer
 
             foreach ((string property, int value) in values(tick))
             {
-                sent[property] = PropertyValue.FromInt(value);
+                sent[property] = property.StartsWith("m_fl", StringComparison.Ordinal) ? PropertyValue.FromFloat(value) : PropertyValue.FromInt(value);
             }
 
             List<DecodedEntity> entities =
@@ -1367,6 +1379,7 @@ internal static class SyntheticPlayer
     /// <param name="wasDisguised">
     /// Whether each corpse says <c>m_bWasDisguised</c>, and the second hat is the disguise's; both in the schema only when set.
     /// </param>
+    /// <param name="corpseFlags">More of `DT_TFRagdoll`'s flags, each in the schema and set on each corpse (B1092).</param>
     /// <returns>A demo's bytes.</returns>
     /// <remarks>
     /// **The capture is what this specimen exists for**: <c>CreateTFRagdoll</c> asks the PLAYER for the model when the
@@ -1386,7 +1399,7 @@ internal static class SyntheticPlayer
         bool corpseAfterFullPacket = false, bool asRecorded = false, (int Tick, bool TouchedFirst)? corpseRemadeAt = null,
         (int Tick, bool Alone)? gearRemadeAt = null, bool ownerLate = false, int? madeTwiceAt = null, int? damageCustom = null,
         bool playerHandle = false, int? ownerReturnsAt = null, bool feignDeath = false, int? disguiseTeam = null,
-        bool wasDisguised = false)
+        bool wasDisguised = false, IReadOnlyList<string>? corpseFlags = null)
     {
         const int RagdollClassId = 5;
         const int CorpseResourceClassId = 6;
@@ -1484,6 +1497,7 @@ internal static class SyntheticPlayer
                     .. damageCustom is null ? Array.Empty<SendProperty>() : [UnsignedInt("m_iDamageCustom", bits: 8)],
                     .. feignDeath ? [UnsignedInt("m_bFeignDeath", bits: 1)] : Array.Empty<SendProperty>(),
                     .. wasDisguised ? [UnsignedInt("m_bWasDisguised", bits: 1)] : Array.Empty<SendProperty>(),
+                    .. (corpseFlags ?? []).Select(static flag => UnsignedInt(flag, bits: 1)),
                 ]),
                 ArrayTable("m_iTeam"),
                 new SendTable("DT_TFPlayerResource", NeedsDecoder: true, [Table("m_iTeam", "m_iTeam")]),
@@ -1602,6 +1616,11 @@ internal static class SyntheticPlayer
             if (feignDeath)
             {
                 sent["m_bFeignDeath"] = PropertyValue.FromInt(1);
+            }
+
+            foreach (string flag in corpseFlags ?? [])
+            {
+                sent[flag] = PropertyValue.FromInt(1);
             }
 
             if (wasDisguised)
@@ -4098,12 +4117,116 @@ internal static class SyntheticPlayer
         return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
     }
 
+    /// <summary>
+    /// What a recorder's eyes hang off (B1106): from tick 1 a packet a tick with his `m_vecViewOffset[2]`, `m_Local.m_vecPunchAngle`,
+    /// height and observer mode as given, his recorded view at (100, 200) with a local yaw of 20, and what messages a tick has.
+    /// </summary>
+    /// <param name="lastTick">The last packet's tick.</param>
+    /// <param name="sourceTv">Whether the same is a SourceTV recording.</param>
+    /// <param name="at">Each tick's state.</param>
+    /// <returns>A demo's bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="at"/> is null.</exception>
+    public static byte[] DemoOfRecorderEyes(int lastTick, bool sourceTv, Func<int, RecorderEyesTick> at)
+    {
+        const int WorldClassId = PlayerClassId + 1;
+        ArgumentNullException.ThrowIfNull(at);
+        DemoSchema baseline = Schema(OriginTable.NonLocal);
+        DemoSchema schema = new(
+            [
+                .. baseline.Tables.Select(static table => table.Name switch
+                {
+                    "DT_BasePlayer" => table with
+                    {
+                        Properties = [.. table.Properties, Table("localdata", "DT_LocalPlayerExclusive"), UnsignedInt("m_iObserverMode", bits: 3)],
+                    },
+                    "DT_BaseEntity" => table with
+                    {
+                        Properties = [.. table.Properties, UnsignedInt("m_flSimulationTime", bits: 8), UnsignedInt("movetype", bits: 4)],
+                    },
+                    _ => table,
+                }),
+                new SendTable("DT_LocalPlayerExclusive", NeedsDecoder: true,
+                [
+                    Table("m_Local", "DT_Local"), NoScaleFloat("m_vecViewOffset[2]"), UnsignedInt("m_hGroundEntity", bits: 21),
+                ]),
+                new SendTable("DT_Local", NeedsDecoder: true, [NoScaleVector("m_vecPunchAngle")]),
+            ],
+            [.. baseline.ServerClasses, new ServerClass(WorldClassId, "CWorld", "DT_BaseEntity")]);
+        EntityDecoder decoder = new(schema, EntityDecoder.ClassIdBits(schema.ServerClasses.Count));
+        List<DemoCommand> commands =
+        [
+            SyntheticDemo.Packet(SyntheticDemo.DefaultProtocol, 0, ServerInfo(0.015f, playerSlot: 0, sourceTv: sourceTv)),
+            SyntheticDemo.DataTables(schema),
+        ];
+
+        for (int tick = 1; tick <= lastTick; tick++)
+        {
+            bool enter = tick == 1;
+            RecorderEyesTick now = at(tick);
+            Dictionary<string, PropertyValue> values = new()
+            {
+                ["m_vecOrigin"] = PropertyValue.FromVectorXY(100f, 200f),
+                ["m_vecOrigin[2]"] = PropertyValue.FromFloat(now.Z),
+                ["m_vecViewOffset[2]"] = PropertyValue.FromFloat(now.ViewOffset),
+                ["m_vecPunchAngle"] = PropertyValue.FromVector(now.Punch.Pitch, now.Punch.Yaw, now.Punch.Roll),
+                ["m_iObserverMode"] = PropertyValue.FromInt(now.ObserverMode),
+                ["m_lifeState"] = PropertyValue.FromInt(0),
+                ["movetype"] = PropertyValue.FromInt(now.MoveType),
+
+                // He simulated this tick, which is what latches an entity that has not moved.
+                ["m_flSimulationTime"] = PropertyValue.FromInt((tick - EntityState.NetworkBase(tick, 1)) & 0xff),
+            };
+            DecodedEntity him = Entity(decoder, PlayerClassId, 1, values) with { UpdateType = enter ? EntityUpdateType.Enter : EntityUpdateType.Delta };
+
+            // The world's handle is 0, its serial being 0 here; another entity to stand on the fixture has only in himself.
+            values["m_hGroundEntity"] = PropertyValue.FromInt(now.Ground switch { 0 => 0, 1 => 1 | (him.SerialNumber << 11), _ => (1 << 21) - 1 });
+            him = Entity(decoder, PlayerClassId, 1, values) with { UpdateType = him.UpdateType };
+            DecodedEntity[] updated = enter
+                ? [Entity(decoder, WorldClassId, 0, new() { ["movetype"] = PropertyValue.FromInt(0) }), him]
+                : [him];
+            byte[] body = decoder.EncodeEntities(updated, [], isDelta: !enter, 0, out int bits);
+            PacketEntitiesMessage entities = new(
+                MaxEntries: 64, IsDelta: !enter, DeltaFromTick: enter ? null : tick - 1, BaselineIndex: false, UpdatedEntries: updated.Length, LengthBits: bits,
+                UpdateBaseline: false, Body: body);
+            commands.Add(SyntheticDemo.Packet(
+                SyntheticDemo.DefaultProtocol, tick, [new NetTickMessage(tick, 0, 0), .. now.Messages ?? [], entities]) with
+            {
+                Prologue = ViewPrologue((100f, 200f, now.Z), localYaw: 20f),
+            });
+        }
+
+        return SyntheticDemo.From(SyntheticDemo.DefaultProtocol, [.. commands]);
+    }
+
+    /// <summary>A tick of <see cref="DemoOfRecorderEyes"/>.</summary>
+    /// <param name="ViewOffset">`m_vecViewOffset[2]`.</param>
+    /// <param name="Punch">`m_vecPunchAngle`.</param>
+    /// <param name="Z">How high he stands.</param>
+    /// <param name="ObserverMode">`m_iObserverMode`.</param>
+    /// <param name="Messages">What else the packet carries, before its entities.</param>
+    /// <param name="Ground">Whom `m_hGroundEntity` names: 0 the world, 1 himself, who is all there is besides; null for no one.</param>
+    /// <param name="MoveType">His own `movetype`, and so his ground's where he stands on himself.</param>
+    public readonly record struct RecorderEyesTick(
+        float ViewOffset, (float Pitch, float Yaw, float Roll) Punch = default, float Z = 0f, int ObserverMode = 0,
+        IReadOnlyList<INetMessage>? Messages = null, int? Ground = null, int MoveType = 0);
+
+    /// <summary>A `Shake` user message that starts one (`view_effects.cpp:147-157`).</summary>
+    /// <param name="amplitude">How far, in units.</param>
+    /// <param name="frequency">How often, a second.</param>
+    /// <param name="duration">How long, in seconds.</param>
+    /// <returns>The message.</returns>
+    public static UserMessage ShakeStart(float amplitude, float frequency, float duration)
+    {
+        byte[] body = [0, .. BitConverter.GetBytes(amplitude), .. BitConverter.GetBytes(frequency), .. BitConverter.GetBytes(duration)];
+        return new UserMessage(10, "Shake", body.Length * 8, Body: body);
+    }
+
     /// <summary>A packet prologue whose <c>democmdinfo_t</c> is a view at an origin, angles derived from it.</summary>
     /// <remarks>
     /// Flags zero, so the ORIGINAL copy is the live one rather than the resampled; see <see cref="DemoWithRecordedViews"/>.
     /// The local view angles follow at offset 28 (pitch, yaw, roll); only the yaw is ever set.
     /// </remarks>
-    private static byte[] ViewPrologue((float X, float Y, float Z) origin, float localYaw = 0f)
+    internal static byte[] ViewPrologue((float X, float Y, float Z) origin, float localYaw = 0f)
     {
         byte[] prologue = new byte[PrologueBytes];
 

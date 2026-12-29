@@ -36,7 +36,9 @@ public sealed class OwnShotsRig
         TfWeaponData scripts = new(one => game.HudArchives.Read(one));
         scripts.Precache();
 
-        ClientSoundWorld world = new(SoundScriptCatalog.Load(game.Archives.Read).Entries, level.Level, level.ImpactDecals, game.Surfaces)
+        Scripts = SoundScriptCatalog.Load(game.Archives.Read);
+        BrushModels = level.Level.BrushModels ?? [];
+        ClientSoundWorld world = new(Scripts.Entries, level.Level, level.ImpactDecals, game.Surfaces)
         {
             WeaponSound = game.WeaponSound,
             Items = game.Weapons.Items,
@@ -51,7 +53,7 @@ public sealed class OwnShotsRig
         Collide = IvpMapWorld.CollideOf(map, game, NullLogger.Instance);
         PhysicsLevel = ClientPhysicsLevel.Of(map, Collide, game.Archives.Read, game.Surfaces, conVar: null, NullLogger.Instance) with
         {
-            Corpses = level.Assets is { } assets ? CorpseBodies.Of(game, assets.Geometry) : null,
+            Corpses = level.Assets is { } assets ? CorpseBodies.Of(game, assets.Geometry, () => level.Shots) : null,
         };
         Physics = new ClientPhysics(() => PhysicsLevel);
         _prediction = new OwnPrediction(
@@ -62,6 +64,18 @@ public sealed class OwnShotsRig
             },
             new TfWeaponPrediction(scripts, hooks, game.Weapons.Items));
     }
+
+    /// <summary>A weapon as its class and its item's own name, which tells a Force-A-Nature from a scattergun.</summary>
+    /// <param name="weapon">The weapon, or null.</param>
+    /// <returns>The name.</returns>
+    public string NameOf(ClientEntity? weapon) =>
+        weapon?.Item?.DefinitionIndex is { } item ? $"{weapon.ClassName} {_game.Weapons.Items?.ItemDefinitionName(item)}" : weapon?.ClassName ?? "none";
+
+    /// <summary>The install's sound scripts.</summary>
+    public SoundScriptCatalog Scripts { get; }
+
+    /// <summary>The map's brush models.</summary>
+    public IReadOnlyList<Content.Bsp.BspModel> BrushModels { get; }
 
     /// <summary>The client's own sounds.</summary>
     public ClientFrameSounds Sounds { get; }
@@ -109,5 +123,6 @@ public sealed class OwnShotsRig
     /// <returns>The walk, as <see cref="HostTicks"/> plays it.</returns>
     public IEnumerable<(DemoHost Host, HostFrame Frame)> Frames(Func<int, float>? ticksPerFrame = null) => HostTicks.Frames(
         _file, ProbeInstall.LevelFacts(_file, _game), ProbeInstall.Interp(), Shots, sounds: Sounds,
-        players: (_game, _appearance), thrown: Shells, prediction: _prediction, ticksPerFrame: ticksPerFrame, physics: Physics);
+        players: (_game, _appearance), thrown: Shells, prediction: _prediction, ticksPerFrame: ticksPerFrame, physics: Physics,
+        view: DemoPreRead.Read(_file) is { } read ? new DemoPlayer(read, read.Interpolation(ProbeInstall.Interp())) : null);
 }

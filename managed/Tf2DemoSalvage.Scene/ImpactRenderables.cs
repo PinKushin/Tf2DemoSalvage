@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 
+using Tf2DemoSalvage.Core.Scene;
+
 namespace Tf2DemoSalvage.Scene;
 
 /// <summary>
@@ -74,7 +76,6 @@ public sealed class ImpactRenderables
     /// <param name="forward">Its forward.</param>
     /// <param name="right">Its right.</param>
     /// <param name="up">Its up.</param>
-    /// <param name="materialAlpha">A material's own <c>$alpha</c>.</param>
     /// <param name="sees">Whether the view collates a box; null collates every emitter (no view walk ran).</param>
     /// <param name="placeOf">The view's place for a collated box; null places none.</param>
     /// <param name="clientEffects">
@@ -88,14 +89,12 @@ public sealed class ImpactRenderables
         Vector3 forward,
         Vector3 right,
         Vector3 up,
-        Func<string, float> materialAlpha,
         Func<(Vector3 Min, Vector3 Max), bool>? sees,
         Func<(Vector3 Min, Vector3 Max), int>? placeOf,
         bool clientEffects,
         bool singletons)
     {
         ArgumentNullException.ThrowIfNull(effect);
-        ArgumentNullException.ThrowIfNull(materialAlpha);
 
         for (int e = 0; e < effect.Emitters.Count; e++)
         {
@@ -110,7 +109,7 @@ public sealed class ImpactRenderables
             {
                 if (singletons)
                 {
-                    ImpactDraw.BuildEmitter(emitter, eye, forward, right, up, materialAlpha, _singletonFor);
+                    ImpactDraw.BuildEmitter(emitter, eye, forward, right, up, _singletonFor);
                 }
 
                 continue;
@@ -118,27 +117,138 @@ public sealed class ImpactRenderables
 
             (Vector3 Min, Vector3 Max) box = emitter.RenderBox();
 
-            if (sees is not null && !sees(box))
+            if (Collates(box, emitter.SortOrigin, sees, placeOf))
             {
-                Culled++;
-                continue;
+                ImpactDraw.BuildEmitter(emitter, eye, forward, right, up, _cornersFor);
             }
-
-            Vector3 centre = (box.Min + box.Max) * 0.5f;
-
-            _placement = placeOf is null
-                ? null
-                : new TranslucentPlacement(
-                    placeOf(box), (centre.X, centre.Y, centre.Z), _renderable++, (emitter.SortOrigin.X, emitter.SortOrigin.Y, emitter.SortOrigin.Z));
-            _start = _used;
-
-            ImpactDraw.BuildEmitter(emitter, eye, forward, right, up, materialAlpha, _cornersFor);
         }
 
         if (clientEffects)
         {
-            ImpactDraw.Quads(effect, materialAlpha, _quads);
+            ImpactDraw.Quads(effect, _quads);
         }
+    }
+
+    /// <summary>A map's dust volume, a `CParticleEffectBinding` as an emitter is (B990).</summary>
+    /// <param name="dust">The volume.</param>
+    /// <param name="eye">The view's origin.</param>
+    /// <param name="forward">Its forward.</param>
+    /// <param name="right">Its right.</param>
+    /// <param name="up">Its up.</param>
+    /// <param name="sees">Whether the view collates a box; null collates every one.</param>
+    /// <param name="placeOf">The view's place for a collated box; null places none.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public void Add(
+        ClientFuncDust dust,
+        Vector3 eye,
+        Vector3 forward,
+        Vector3 right,
+        Vector3 up,
+        Func<(Vector3 Min, Vector3 Max), bool>? sees,
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+    {
+        ArgumentNullException.ThrowIfNull(dust);
+
+        if (dust.Motes.Count > 0 && Collates(dust.Box ?? BoxOf(dust.Motes, static mote => mote.Position), dust.SortOrigin, sees, placeOf))
+        {
+            ImpactDraw.Dust(dust, eye, forward, right, up, CornersFor(ClientFuncDust.Material));
+        }
+    }
+
+    /// <summary>A map's smoke stack, likewise (B990).</summary>
+    /// <param name="stack">The stack.</param>
+    /// <param name="eye">The view's origin.</param>
+    /// <param name="forward">Its forward.</param>
+    /// <param name="right">Its right.</param>
+    /// <param name="up">Its up.</param>
+    /// <param name="sees">Whether the view collates a box; null collates every one.</param>
+    /// <param name="placeOf">The view's place for a collated box; null places none.</param>
+    /// <param name="sphere">Whether its material's shader is `ParticleSphere`.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public void Add(
+        ClientSmokeStackEntity stack,
+        Vector3 eye,
+        Vector3 forward,
+        Vector3 right,
+        Vector3 up,
+        Func<(Vector3 Min, Vector3 Max), bool>? sees,
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf,
+        bool sphere)
+    {
+        ArgumentNullException.ThrowIfNull(stack);
+
+        if (stack is { Material: { } material, Puffs.Count: > 0 } &&
+            Collates(BoxOf(stack.Puffs, static puff => puff.Position), stack.SortOrigin, sees, placeOf))
+        {
+            ImpactDraw.Smoke(stack, eye, forward, right, up, sphere, CornersFor(material));
+        }
+    }
+
+    /// <summary>A map's smoke volume, likewise (B990).</summary>
+    /// <param name="volume">The volume.</param>
+    /// <param name="at">Where its entity is, which moves its box and not its puffs.</param>
+    /// <param name="cells">Its cells.</param>
+    /// <param name="eye">The view's origin.</param>
+    /// <param name="forward">Its forward.</param>
+    /// <param name="right">Its right.</param>
+    /// <param name="up">Its up.</param>
+    /// <param name="sees">Whether the view collates a box; null collates every one.</param>
+    /// <param name="placeOf">The view's place for a collated box; null places none.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public void Add(
+        ClientSmokeVolume volume,
+        Vector3 at,
+        IReadOnlyList<SmokeCell> cells,
+        Vector3 eye,
+        Vector3 forward,
+        Vector3 right,
+        Vector3 up,
+        Func<(Vector3 Min, Vector3 Max), bool>? sees,
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+    {
+        ArgumentNullException.ThrowIfNull(volume);
+
+        if (volume is { Material: { } material, Puffs.Count: > 0, Density: > 0f } &&
+            Collates((volume.Box.Min + at, volume.Box.Max + at), at, sees, placeOf))
+        {
+            ImpactDraw.Volume(volume, cells, eye, forward, right, up, CornersFor(material));
+        }
+    }
+
+    /// <summary>`GrowBBoxFromParticlePositions` (`particlemgr.cpp:638-651`), for an effect that sets no box: a stack, and a frozen volume of dust.</summary>
+    private static (Vector3 Min, Vector3 Max) BoxOf<T>(IReadOnlyList<T> particles, Func<T, Vector3> position)
+    {
+        Vector3 min = position(particles[0]);
+        Vector3 max = min;
+
+        for (int at = 1; at < particles.Count; at++)
+        {
+            min = Vector3.Min(min, position(particles[at]));
+            max = Vector3.Max(max, position(particles[at]));
+        }
+
+        return (min, max);
+    }
+
+    /// <summary>Whether the view collates a box; where it does, what is built next is placed by it.</summary>
+    private bool Collates(
+        (Vector3 Min, Vector3 Max) box, Vector3 sortOrigin, Func<(Vector3 Min, Vector3 Max), bool>? sees,
+        Func<(Vector3 Min, Vector3 Max), int>? placeOf)
+    {
+        if (sees is not null && !sees(box))
+        {
+            Culled++;
+            return false;
+        }
+
+        Vector3 centre = (box.Min + box.Max) * 0.5f;
+
+        _placement = placeOf is null
+            ? null
+            : new TranslucentPlacement(
+                placeOf(box), (centre.X, centre.Y, centre.Z), _renderable++, (sortOrigin.X, sortOrigin.Y, sortOrigin.Z));
+        _start = _used;
+        return true;
     }
 
     /// <summary>A client-side effect's corners — a tracer line's — drawn after the view with the quads.</summary>
@@ -232,7 +342,9 @@ public sealed class ImpactRenderables
             if (corners.Count > 0 && materials.TryGetValue(name, out ParticleMaterial material))
             {
                 material.ToShader(corners);
-                _batches.Add(new ParticleBatch(corners, material));
+
+                // `clienteffects->DrawEffects` comes after `DisableFog()` (`viewrender.cpp:1437`, `:1463`; B1109).
+                _batches.Add(new ParticleBatch(corners, material with { NoFog = true }));
             }
         }
 

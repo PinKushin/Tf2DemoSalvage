@@ -185,6 +185,9 @@ public record struct WeaponSent(
 /// A revolver's `m_flLastAccuracyCheck`, predicted and not sent (`tf_weapon_revolver.cpp:30`): its last shot, which the
 /// Ambassador's spread reads (`:187-201`). 0 at construction (`:51`) and for any other class.
 /// </param>
+/// <param name="FiringWholeClip">
+/// `m_bFiringWholeClip` (`basecombatweapon_shared.cpp:2593`): the Beggar's Bazooka is firing what it loaded, until the clip is empty.
+/// </param>
 public record struct WeaponHeld(
     bool InReload,
     bool FireOnEmpty,
@@ -202,7 +205,8 @@ public record struct WeaponHeld(
     bool CanChangeTarget = true,
     int ComboCount = 0,
     float LastComboHit = 0f,
-    float LastAccuracyCheck = 0f);
+    float LastAccuracyCheck = 0f,
+    bool FiringWholeClip = false);
 
 /// <summary>
 /// A weapon's fields outside its prediction data (`basecombatweapon_shared.cpp:2569-2617`, `tf_weaponbase.cpp:231-248`) and
@@ -226,6 +230,8 @@ public record struct WeaponHeld(
 /// <param name="LastDenySoundTime">A sticky launcher's `m_flLastDenySoundTime` (`tf_weapon_pipebomblauncher.cpp:449-452`), 0 at construction.</param>
 /// <param name="TossTick">The tick a thrown jar's `TossJarThink` waits for (`tf_weapon_jar.cpp:136`), or null for none.</param>
 /// <param name="MinBurstUntil">A flamethrower's `m_flMinPrimaryAttackBurstTime` (`tf_weapon_flamethrower.cpp:591-593`, `:757-760`), its 0 as null.</param>
+/// <param name="NextIdleRoll">A sword's `m_flNextIdleWavRoll` (`tf_weapon_sword.h:109`), null from the switch away until its next idle.</param>
+/// <param name="IdleRollHeads">A sword's `m_iPrevWavDecap` (`tf_weapon_sword.h:110`): the heads it had at its last idle.</param>
 /// <remarks>
 /// Not kept, as nothing here reads them (D180): `m_iReloadStartClipAmount`, read only to pick the player's reload animation
 /// event, and `m_nIdealSequence`, read only by `MaintainIdealActivity`, whose transition refuses (B947).
@@ -233,7 +239,7 @@ public record struct WeaponHeld(
 public readonly record struct WeaponUnpredicted(
     int IdealActivity, float SmackTime = 0f, float SecondaryAnimTime = 0f, bool FiredBothAttacks = false,
     bool WasTaunting = false, float? StartedFiringAt = null, float? StartedWindUpAt = null, float LastDenySoundTime = 0f, int? TossTick = null,
-    float? MinBurstUntil = null);
+    float? MinBurstUntil = null, float? NextIdleRoll = null, int IdleRollHeads = 0);
 
 /// <summary>The game rules the weapons read (B862).</summary>
 /// <param name="RoundState">`m_iRoundState`; `GR_STATE_TEAM_WIN` is 5.</param>
@@ -246,9 +252,10 @@ public readonly record struct WeaponUnpredicted(
 /// <param name="MannVsMachine">`m_bPlayingMannVsMachine` (`tf_gamerules.cpp:1517`).</param>
 /// <param name="ForceUpgrades">`m_nForceUpgrades` (`tf_gamerules.cpp:1480`): 1 a map's logic turned upgrades off, 2 on, 0 the mode decides.</param>
 /// <param name="MapHoliday">`m_nMapHolidayType` (`tf_gamerules.h:595`).</param>
+/// <param name="ShowMatchSummary">`m_bShowMatchSummary` (`tf_gamerules.cpp:1540`).</param>
 public readonly record struct GameRulesState(
     int RoundState, int WinningTeam, bool PowerupMode, int MatchGroup = -1, bool Exists = false, bool MannVsMachine = false, int ForceUpgrades = 0,
-    int MapHoliday = 0)
+    int MapHoliday = 0, bool ShowMatchSummary = false)
 {
     /// <summary>`GameModeUsesUpgrades()` (`tf_gamerules.cpp:2156`); `IsBountyMode()` is always false (`tf_gamerules.h:716`).</summary>
     public bool UsesUpgrades => Upgrades(ForceUpgrades, MannVsMachine);
@@ -317,9 +324,9 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 }
 
 /// <summary>
-/// The player's predicted fields in his send table that the weapons read: `C_BaseCombatCharacter`'s
-/// (`c_basecombatcharacter.cpp`, `BEGIN_PREDICTION_DATA`), sent to him alone (`DT_BCCLocalPlayerExclusive`), and
-/// `m_Shared.m_bJumping`.
+/// The player's predicted fields in his send table that the weapons and the anim state read: `C_BaseCombatCharacter`'s
+/// (`c_basecombatcharacter.cpp`, `BEGIN_PREDICTION_DATA`), sent to him alone (`DT_BCCLocalPlayerExclusive`),
+/// `m_Shared.m_bJumping` and `m_flTauntYaw`.
 /// </summary>
 /// <param name="NextAttack">`m_flNextAttack`.</param>
 /// <param name="Ammo">`m_iAmmo`.</param>
@@ -332,12 +339,54 @@ public struct AmmoCounts : IEquatable<AmmoCounts>
 /// `playerlocaldata.cpp:39-51`): every bullet leaves along it (`tf_weaponbase_gun.cpp:500`).
 /// </param>
 /// <param name="PunchVelocity">`m_Local.m_vecPunchAngleVel`, likewise.</param>
+/// <param name="Conditions">
+/// `m_Shared`'s `m_nPlayerCond` and its four extensions, predicted and sent to everyone (`tf_player_shared.cpp:445-481`): a weapon
+/// adds and removes them (B947). The client times none out (`ConditionThink`, `:3108`), so one added stands until a packet's word
+/// replaces it. `TF_COND_CRITBOOSTED`, in the first word here, is the engine's condition list's, which is in no prediction table: no
+/// restore moves it, and no command does, as the list adds and removes nothing on a client (`tf_condition.cpp:48-55`, `:98-111`).
+/// </param>
+/// <param name="Fov">
+/// `m_iFOV`, predicted and sent (`c_baseplayer.cpp:365`): the zoom a rifle sets, 0 for his default. *Not held:* `m_iFOVStart` and
+/// `m_flFOVTime`, which only the view's lerp reads, and that reads the packet's (B947).
+/// </param>
+/// <param name="StunIndex">`m_Shared.m_iStunIndex`, predicted and sent (`tf_player_shared.cpp:480`): -1 for no active stun.</param>
+/// <param name="TauntYaw">`m_flTauntYaw`, predicted and sent to everyone (`c_tf_player.cpp:3797`, `:3852`).</param>
+/// <param name="ViewOffsetZ">`m_vecViewOffset[2]`, predicted and sent to him alone (`c_baseentity.cpp:505`, `c_baseplayer.cpp:229`); null when unsent.</param>
 public record struct PlayerSent(
-    float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default);
+    float NextAttack, AmmoCounts Ammo, bool Jumping = false, Vector3 PunchAngle = default, Vector3 PunchVelocity = default,
+    PlayerConditions Conditions = default, int Fov = 0, int StunIndex = -1, float TauntYaw = 0f, float? ViewOffsetZ = null)
+{
+    /// <summary>
+    /// `CPredictionCopy`'s compare of them (`predictioncopy.cpp:900-934`): the punch and its velocity within 0.125 a component
+    /// (`c_baseplayer.cpp:336-337`), the eye height within 0.25 (`c_baseentity.cpp:505`), the rest exactly. The condition list's boost is
+    /// not compared, being in no prediction table.
+    /// </summary>
+    /// <param name="networked">What the packet left.</param>
+    /// <returns>Whether nothing differs.</returns>
+    public readonly bool Agrees(PlayerSent networked) =>
+        Within(PunchAngle, networked.PunchAngle) && Within(PunchVelocity, networked.PunchVelocity) &&
+        (this with
+        {
+            PunchAngle = networked.PunchAngle,
+            PunchVelocity = networked.PunchVelocity,
+            ViewOffsetZ = MathF.Abs((ViewOffsetZ - networked.ViewOffsetZ) ?? float.MaxValue) <= 0.25f ? networked.ViewOffsetZ : ViewOffsetZ,
+            Conditions = Conditions.With(PlayerConditions.CritBoosted, networked.Conditions.Has(PlayerConditions.CritBoosted)),
+        }) == networked;
+
+    private static bool Within(Vector3 predicted, Vector3 networked)
+    {
+        Vector3 off = Vector3.Abs(predicted - networked);
+        return MathF.Max(off.X, MathF.Max(off.Y, off.Z)) <= 0.125f;
+    }
+}
 
 /// <summary>The player's button state, predicted and not networked (`C_BasePlayer`'s prediction data, `c_baseplayer.cpp`).</summary>
 /// <param name="Buttons">`m_nButtons`.</param>
 /// <param name="ButtonLast">`m_afButtonLast`.</param>
 /// <param name="ButtonPressed">`m_afButtonPressed`.</param>
 /// <param name="ButtonReleased">`m_afButtonReleased`.</param>
-public record struct PlayerHeld(int Buttons, int ButtonLast, int ButtonPressed, int ButtonReleased);
+/// <param name="ScattergunJump">
+/// `m_Shared.m_bScattergunJump`, predicted and not sent (`tf_player_shared.cpp:481`): the Force-A-Nature has pushed him since he last
+/// stood on the ground (`tf_gamemovement.cpp:2957`).
+/// </param>
+public record struct PlayerHeld(int Buttons, int ButtonLast, int ButtonPressed, int ButtonReleased, bool ScattergunJump = false);

@@ -333,6 +333,7 @@ public sealed partial class ViewerPresenter : IDisposable
         {
             // A seek's pre-roll culls its window's ticks by the camera the view would have at each (D271).
             CameraAt = _camera.ViewCameraAt,
+            AreasNow = _camera.AreasNow,
             ClientStands = () => _camera.FindSpectated(),
         };
 
@@ -595,9 +596,9 @@ public sealed partial class ViewerPresenter : IDisposable
             ? ObserverRagdolls.Of(client.Corpses, _models.Corpses.Roots, player, tick, _models.Corpses.MassCentres, _models.Corpses.Placements)
             : null;
 
-    /// <summary>A building as an observer target, by entity index (B745): its position, size and model scale.</summary>
-    private (Vector3 Origin, ObserverSubjectKind Kind, float Scale)? ObjectOf(int entity, int tick) =>
-        ObserverRagdolls.BuildingOf(_client?.Host, entity);
+    /// <summary>An observer target that is no player (B745, B1096): <see cref="ObserverRagdolls.EntityOf"/>.</summary>
+    private (Vector3 Origin, (float Pitch, float Yaw, float Roll) Angles, ObserverSubjectKind Kind, float Scale)? ObjectOf(int entity, int tick) =>
+        ObserverRagdolls.EntityOf(_client?.Host, entity);
 
     /// <summary>Closes the sound device, which a closing window does after the display device.</summary>
     public void Dispose()
@@ -886,6 +887,9 @@ public sealed partial class ViewerPresenter : IDisposable
     // render loop. `MapProvider.PrepareAsync`, awaited inside `LoadDemoAsync`, replaces it. The D162 history it
     // carried — the recorded version is wanted, from the first source that has it — is in `docs/DECISIONS.md`.
 
+    /// <summary>The most bytes a map may have and be read (B1046).</summary>
+    internal int MostOfAMap { get; set; } = FileLimits.Map;
+
     /// <summary>Reads a map file into the viewport's geometry.</summary>
     private bool ReadMap(
         string mapName, string path, IReadOnlyList<PrecacheArrival>? precached, CarriedItems items,
@@ -897,7 +901,7 @@ public sealed partial class ViewerPresenter : IDisposable
 
         try
         {
-            byte[] bytes = File.ReadAllBytes(path);
+            byte[] bytes = FileLimits.ReadAllBytes(path, MostOfAMap);
 
             _mapLog.LogInformation(
                 "{Message}",
@@ -1614,7 +1618,7 @@ public sealed partial class ViewerPresenter : IDisposable
         game?.Surfaces ?? new Tf2DemoSalvage.Animation.Animating.VphysicsSurfaceProps([]);
 
     /// <summary>What the dead are made of, by the install; null with none. Read by the walk's host too, off this thread.</summary>
-    private CorpseBodies? CorpseBodiesOf(GameContent? game) => game is null ? null : CorpseBodies.Of(game, path => _models.Geometry(path));
+    private CorpseBodies? CorpseBodiesOf(GameContent? game) => game is null ? null : CorpseBodies.Of(game, path => _models.Geometry(path), () => _loaded?.Shots);
 
     /// <summary>Lets go of the open demo's player.</summary>
     private void ClosePlayback()
@@ -1684,6 +1688,11 @@ public sealed partial class ViewerPresenter : IDisposable
 
                     FlameTrace = host => _loaded?.Shots is { } shots ? FlameTraces.Through(shots, host) : null,
 
+                    KartGround = (list, kart) => _loaded?.Level is { } ground ? Scene.Prediction.MovementWorld.GroundUnder(list, ground, kart) : null,
+
+                    // What a brush hung from a prop's attachment is carried by (B942), from the map's own models.
+                    AttachmentToWorld = (host, entity, number) => _loaded?.Shots?.Bodies?.AttachmentToWorld(host, entity, number),
+
                     // The taunt camera (B1042): what stops it, a taunt item's own distances, and the HUD compasses that step it again.
                     CameraTrace = host => _loaded?.Level is { } around ? FlameTraces.ForCamera(around, host) : null,
                     ItemTauntCamera = definition => _game?.Weapons.Items?.TauntCamera(definition) ?? default,
@@ -1697,6 +1706,7 @@ public sealed partial class ViewerPresenter : IDisposable
                     PlayerAttribute = (player, name) =>
                         _game?.Weapons.Items is { } hooked ? new AttributeHooks(hooked).OnPlayer(player, name, 0f) : 0f,
                     PointContents = entities => BrushWater.Now(_loaded?.Level, entities),
+                    SolidInModel = (model, at) => _loaded?.Level is { } level && level.SolidInModel(model, at),
 
                     // Asked per update of a boosted player, the walk behind playback's too, so nothing is shared (B903).
                     CritRules = new CritWeaponRules(

@@ -65,17 +65,17 @@ public sealed class WaterCullConformanceTests
     }
 
     /// <remarks>
-    /// **The cull is the Water shader's alone**: after a Plain water batch the next material draws two-sided again, as every
-    /// world batch here does. The wall is a non-water face turned away from the eye, above the water and drawn after it;
+    /// **The cull is each material's own**: after a Plain water batch a `$nocull` material draws from both sides. The wall is
+    /// a non-water face turned away from the eye, above the water and drawn after it;
     /// the control is the wall drawn alone, which shows the pixel it paints when it is not culled.
     /// </remarks>
     [Test]
-    public void DrawWaterWorld_TwoSidedFaceAfterPlainWater_StillDraws()
+    public void DrawWaterWorld_NoCullFaceAfterPlainWater_StillDraws()
     {
         const int water = 0;
         const int wall = 1;
         MapAssets assets = MapAssets.ForMaterials(
-            [ModulateToneMapConformanceTests.Grey(200), ModulateToneMapConformanceTests.Grey(40)],
+            [ModulateToneMapConformanceTests.Grey(200), ModulateToneMapConformanceTests.Grey(40) with { IsNoCull = true }],
             ["Water", "UnlitGeneric"],
             [Plain(above: true), null]);
         List<WorldVertex> awayFromTheEye = [.. Down().Select(vertex => vertex with { Depth = 100f })];

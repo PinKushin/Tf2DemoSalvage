@@ -200,7 +200,7 @@ public sealed class ImpactEffectsConformanceTests
 
         Dictionary<string, List<DetailSpriteVertex>> corners = [];
 
-        ImpactDraw.Build(effect, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, static _ => 1f, corners);
+        ImpactDraw.Build(effect, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, corners);
 
         corners["m"].Count.ShouldBe(6);
         corners["m"][0].Alpha.ShouldBe(MathF.Round(0.25f * 254.9f) / 255f, 1e-6f);
@@ -217,7 +217,7 @@ public sealed class ImpactEffectsConformanceTests
 
         Dictionary<string, List<DetailSpriteVertex>> corners = [];
 
-        ImpactDraw.Build(effect, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, static _ => 1f, corners);
+        ImpactDraw.Build(effect, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, corners);
 
         corners["m"].ShouldBeEmpty();
     }

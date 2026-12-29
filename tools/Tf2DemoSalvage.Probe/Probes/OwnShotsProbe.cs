@@ -76,7 +76,7 @@ public sealed class OwnShotsProbe : IProbe
             }
 
             frames++;
-            Row held = RowOf(rows, list.Get(recorder.ActiveWeapon ?? ClientEntity.NoParent)?.ClassName);
+            Row held = RowOf(rows, rig.NameOf(list.Get(recorder.ActiveWeapon ?? ClientEntity.NoParent)));
 
             foreach (ClientEntity weapon in list.All)
             {
@@ -84,7 +84,7 @@ public sealed class OwnShotsProbe : IProbe
                 {
                     if (fired.TryGetValue(weapon.Index, out float last) && item.LastFireTime > last)
                     {
-                        RowOf(rows, weapon.ClassName).Shots++;
+                        RowOf(rows, rig.NameOf(weapon)).Shots++;
                     }
 
                     fired[weapon.Index] = item.LastFireTime;
@@ -135,7 +135,9 @@ public sealed class OwnShotsProbe : IProbe
 
             foreach (OwnSound own in list.OwnSounds)
             {
-                RowOf(rows, list.Get(own.Weapon)?.ClassName).Ticks.Add(host.PlaybackTick);
+                Row sounded = RowOf(rows, rig.NameOf(list.Get(own.Weapon)));
+                sounded.Ticks.Add(host.PlaybackTick);
+                sounded.Fired += own.Slot is "single_shot" or "burst" or "double_shot" ? 1 : 0;
             }
 
             landings += list.Landings.Count;
@@ -143,12 +145,12 @@ public sealed class OwnShotsProbe : IProbe
         }
 
         output.WriteLine($"{Path.GetFileName(path)}: {frames} frames with the recorder in them, {landings} predicted landings");
-        output.WriteLine("weapon                          shots | demo: bullets sounds | client: sounds tracers impacts flashes shells");
+        output.WriteLine("weapon                                               shots | demo: bullets sounds | client: shots sounds tracers impacts flashes shells");
         foreach ((string name, Row row) in rows.OrderByDescending(static one => one.Value.Shots))
         {
             output.WriteLine(string.Create(
                 CultureInfo.InvariantCulture,
-                $"{name,-30} {row.Shots,6} | {row.Bullets,13} {row.Carried,6} | {row.Made,14} {row.Tracers,7} {row.Impacts,7} {row.Flashes,7} {row.Shells,6}"));
+                $"{name,-51} {row.Shots,6} | {row.Bullets,13} {row.Carried,6} | {row.Fired,13} {row.Made,6} {row.Tracers,7} {row.Impacts,7} {row.Flashes,7} {row.Shells,6}"));
         }
 
         // Where to look for one: the first ticks his client sounded each weapon.
@@ -211,9 +213,8 @@ public sealed class OwnShotsProbe : IProbe
         }
     }
 
-    private static Row RowOf(Dictionary<string, Row> rows, string? weapon)
+    private static Row RowOf(Dictionary<string, Row> rows, string name)
     {
-        string name = weapon ?? "none";
         if (!rows.TryGetValue(name, out Row? row))
         {
             rows[name] = row = new Row { Name = name };
@@ -232,6 +233,9 @@ public sealed class OwnShotsProbe : IProbe
         public int Shots;
         public int Bullets;
         public int Carried;
+
+        /// <summary>The shot sounds his client made for this weapon, whichever was held: what <see cref="Shots"/> is compared with.</summary>
+        public int Fired;
         public int Made;
         public int Tracers;
         public int Impacts;

@@ -485,9 +485,14 @@ internal sealed class TfWeaponModels
         call.TranslatedFrom = null;
 
         bool known = WorldModelIndex(ref call, call.State, call.Track, out string? world);
+        call.Track.FirstPersonWorldModel = call.FirstPerson && known ? world ?? string.Empty : null;
 
-        bool localsOwnInFirstPerson = call.FirstPerson && !call.Context.IsSourceTv
-            && call.Owner is { } holder && holder == call.Context.RecorderSlot + 1;
+        bool locals = !call.Context.IsSourceTv && call.Owner is { } holder && holder == call.Context.RecorderSlot + 1;
+        bool localsOwnInFirstPerson = call.FirstPerson && locals;
+        call.Track.StepHands(
+            call.State.WeaponState() == EntityState.WeaponActive && !call.State.RepurposedForTaunt(),
+            CaberModel(call.State) is null ? call.State.Broken() : call.State.Detonated() == 1,
+            locals);
 
         // `if ( overrideModelIndex != -1 && overrideModelIndex != GetModelIndex() ) SetModelIndex( overrideModelIndex )`:
         // compared with the client's `m_nModelIndex`, which an override's pointer leaves alone (review 5, item 5).
@@ -858,9 +863,16 @@ internal sealed class TfWeaponModels
     {
         ModelPrecache precache = call.Context.Precache;
 
-        if (string.Equals(weapon.ClassName, StickBombClass, StringComparison.Ordinal))
+        if (CaberModel(weapon) is { } caber)
         {
-            model = Index(weapon.Detonated() == 1 ? CaberBroken : CaberNormal, precache);
+            model = Index(caber, precache);
+
+            // An old demo's server indexed the file under the name it had then.
+            if (track is not null)
+            {
+                track.UnindexedWorldModel = model is null ? caber : null;
+            }
+
             return true;
         }
 
@@ -953,11 +965,11 @@ internal sealed class TfWeaponModels
         if (!own || !call.WorldModelAsked)
         {
             WeaponModelQuestion question = own ? call.Question : Question(weapon, call.Context);
-            bool known = GetWorldModel(weapon, call.Context, question, out string? named);
+            bool known = GetWorldModel(weapon, call.Context, question, out string? named, out string? unindexed);
 
             if (own)
             {
-                (call.WorldModelAsked, call.WorldModelKnown, call.WorldModelNamed) = (true, known, named);
+                (call.WorldModelAsked, call.WorldModelKnown, call.WorldModelNamed, call.WorldModelUnindexed) = (true, known, named, unindexed);
             }
             else if (!known)
             {
@@ -966,7 +978,7 @@ internal sealed class TfWeaponModels
             }
             else
             {
-                return Cache(track, Index(named, call.Context.Precache), out cached);
+                return Cache(track, named, unindexed, call.Context.Precache, out cached);
             }
         }
 
@@ -976,18 +988,20 @@ internal sealed class TfWeaponModels
             return false;
         }
 
-        return Cache(track, Index(call.WorldModelNamed, call.Context.Precache), out cached);
+        return Cache(track, call.WorldModelNamed, call.WorldModelUnindexed, call.Context.Precache, out cached);
     }
 
-    /// <summary>Keeps a computed index unless it is 0 (an empty name's), and answers it.</summary>
-    private static bool Cache(ClientEntity? track, string? index, out string? cached)
+    /// <summary>Indexes a name and keeps the answer unless it is 0 (an empty name's); what is drawn for want of an index is kept beside it.</summary>
+    private static bool Cache(ClientEntity? track, string? named, string? unindexed, ModelPrecache precache, out string? cached)
     {
-        if (index is not { Length: 0 } && track is not null)
+        cached = Index(named, precache);
+
+        if (cached is not { Length: 0 } && track is not null)
         {
-            track.CachedWorldModel = index ?? string.Empty;
+            track.CachedWorldModel = cached ?? string.Empty;
+            track.UnindexedWorldModel = cached is null ? unindexed : null;
         }
 
-        cached = index;
         return true;
     }
 
@@ -997,20 +1011,21 @@ internal sealed class TfWeaponModels
     /// `szWorldModel` (`basecombatweapon_shared.cpp:339-342`), which the server's `Precache` indexed into the networked
     /// `m_iWorldModelIndex` (`:248-318`), so the demo's own index is preferred to the install's script; with no install at
     /// all the wire's index is the best answer there is.
+    ///
+    /// **<paramref name="unindexed"/> is above the engine** (<see cref="ClientEntity.UnindexedWorldModel"/>): the name itself, and for
+    /// an item today's list no longer has, the wire's, which its own server took from the list of its day. An item that is listed
+    /// and has no model (the Gunslinger) keeps none.
     /// </remarks>
-    private static bool GetWorldModel(EntityState weapon, in WeaponContext context, WeaponModelQuestion question, out string? named)
+    private static bool GetWorldModel(
+        EntityState weapon, in WeaponContext context, WeaponModelQuestion question, out string? named, out string? unindexed)
     {
         WeaponModelAnswer? answer = context.Facts.WeaponWorldModel(question);
         string? wire = weapon.WorldModelIndex() is { } index ? context.Precache.Path(ModelPrecache.Unpack(index, context.Protocol)) : null;
+        wire = string.IsNullOrEmpty(wire) ? null : wire;
 
-        if (answer is not { FromScript: false } && !string.IsNullOrEmpty(wire))
-        {
-            named = wire;
-            return true;
-        }
-
-        named = answer?.Path;
-        return answer is not null;
+        named = answer is not { FromScript: false } && wire is not null ? wire : answer?.Path;
+        unindexed = answer is { Undefined: true } ? wire : named;
+        return named is not null || answer is not null;
     }
 
     /// <summary>
@@ -1227,7 +1242,27 @@ internal sealed class TfWeaponModels
 
     private const string CaberBroken = "models/workshop/weapons/c_models/c_caber/c_caber_exploded.mdl";
 
-    private const string StickBombClass = "CTFStickBomb";
+    /// <summary>The four above (<see cref="CarriedItems.NamedByClass"/>).</summary>
+    public static IReadOnlyList<string> NamedByClass { get; } = [BubbleWandModel, GuitarModel, CaberNormal, CaberBroken];
+
+    /// <summary>The Caber's two (<see cref="CarriedItems.CaberModels"/>).</summary>
+    public static IReadOnlyList<string> CaberModels { get; } = [CaberNormal, CaberBroken];
+
+    /// <summary>A Caber's model by `m_iDetonated`, in the hand and in the world (`tf_weapon_bottle.cpp:294-339`); null for any other weapon.</summary>
+    /// <param name="weapon">The weapon.</param>
+    /// <returns>The model's name.</returns>
+    public static string? CaberModel(EntityState weapon)
+    {
+        if (!string.Equals(weapon.ClassName, StickBombClass, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return weapon.Detonated() == 1 ? CaberBroken : CaberNormal;
+    }
+
+    /// <summary>`CTFStickBomb`, the Caber's server class.</summary>
+    public const string StickBombClass = "CTFStickBomb";
 
     private const string RevengeShotgunClass = "CTFShotgun_Revenge";
 
@@ -1250,7 +1285,8 @@ internal sealed class TfWeaponModels
 
     private const string ActiveTauntSlotProperty = "DT_TFPlayer.m_nActiveTauntSlot";
 
-    private const string TauntItemProperty = "DT_TFPlayer.m_iTauntItemDefIndex";
+    /// <summary>`m_iTauntItemDefIndex`.</summary>
+    internal const string TauntItemProperty = "DT_TFPlayer.m_iTauntItemDefIndex";
 
     private const string ItemInitializedProperty = "DT_ScriptCreatedItem.m_bInitialized";
 
@@ -1310,4 +1346,7 @@ internal struct WeaponCall(EntityState state, ClientEntity track, int? owner, bo
 
     /// <summary>The answer.</summary>
     public string? WorldModelNamed { get; set; }
+
+    /// <summary>What a view draws when the answer has no index (<see cref="ClientEntity.UnindexedWorldModel"/>).</summary>
+    public string? WorldModelUnindexed { get; set; }
 }

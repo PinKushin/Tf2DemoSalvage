@@ -12,41 +12,13 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// sees the streak or the weapon's slot change, or the player dead, and when stealth is added or removed (:7036, :7124).
 /// </summary>
 /// <remarks>
-/// Only what `GetEyeGlowEffect`/`GetEyeGlowColor` read (c_tf_player.h:501-502). The player's own world eye effects are the
-/// world renderer's. The wearable fallback (:10457-10473) matches `GetEquippedPositionForClass`, which reads SOC data
-/// (econ_item_view.h:321) a demo does not have, so it never matches here.
+/// Only what `GetEyeGlowEffect`/`GetEyeGlowColor` read (c_tf_player.h:501-502). The effects in every player's own eyes in the world
+/// are <see cref="KillStreakEyes"/>' (B1056), whose colors and system these are. The wearable fallback (:10457-10473) matches
+/// `GetEquippedPositionForClass`, which reads SOC data (econ_item_view.h:321) a demo does not have, so it never matches here.
 /// </remarks>
 public sealed class TfKillStreakEyes
 {
-    private const int TeamBlue = 3;
     private const int ClassDemoman = 4;
-    private const int HighGlow = 20000;
-
-    /// <summary>`tf_killstreakeyes_minkills` (c_tf_player.cpp:203), `FCVAR_DEVELOPMENTONLY`.</summary>
-    private const int MinKills = 5;
-
-    /// <summary>`tf_killstreakeyes_maxkills` (:204).</summary>
-    private const int MaxKills = 10;
-
-    /// <summary>`g_KillStreakEffectsBase` (c_tf_player.cpp:336-346): whether it has a blue table row, and colors 1 and 2 in 0..255.</summary>
-    private static readonly (bool TeamColor, (int R, int G, int B) Color1, (int R, int G, int B) Color2)[] EffectsBase =
-    [
-        (false, (0, 0, 0), (0, 0, 0)),
-        (true, (255, 118, 118), (255, 35, 28)),
-        (false, (255, 237, 138), (255, 213, 65)),
-        (false, (255, 111, 5), (255, 137, 31)),
-        (false, (230, 255, 60), (193, 255, 61)),
-        (false, (103, 255, 121), (165, 255, 193)),
-        (false, (105, 20, 255), (185, 145, 255)),
-        (false, (255, 120, 255), (255, 176, 217)),
-    ];
-
-    /// <summary>`g_KillStreakEffectsBlue` (:349-353).</summary>
-    private static readonly ((int R, int G, int B) Color1, (int R, int G, int B) Color2)[] EffectsBlue =
-    [
-        ((0, 0, 0), (0, 0, 0)),
-        ((0, 92, 255), (134, 203, 243)),
-    ];
 
     private int _oldKillStreak;
     private int _oldKillStreakSlot;
@@ -122,52 +94,20 @@ public sealed class TfKillStreakEyes
             return;
         }
 
-        bool blue = player.Team == TeamBlue;
+        if (KillStreakEyes.ColorsOf(colorIndex, player.Team == SceneTeams.Blu) is { } colors)
+        {
+            Color1 = new Vector3(colors.One.X, colors.One.Y, colors.One.Z);
+            Color2 = new Vector3(colors.Two.X, colors.Two.Y, colors.Two.Z);
+        }
 
-        Color1 = ColorFor(colorIndex, blue, useColor2: false, Color1);
-        Color2 = ColorFor(colorIndex, blue, useColor2: true, Color2);
-
-        if (count < MinKills || player.Conditions.Has(PlayerConditions.Stealthed))
+        if (count < KillStreakEyes.MinKills || effectIndex < 0 || player.Conditions.Has(PlayerConditions.Stealthed))
         {
             EffectName = null;
             return;
         }
 
-        if (effectIndex <= 0 || count <= 0)
-        {
-            EffectName = null;
-            return;
-        }
-
-        // "This is the wrong type, value is too large" (:10532) and "no eyeglows for tier0" (:10536).
-        if (effectIndex > HighGlow || effectIndex == 2001)
-        {
-            return;
-        }
-
-        if (count >= MaxKills)
-        {
-            effectIndex += HighGlow;
-        }
-
-        AttributeParticleSystem? system = schema.AttributeControlledParticleSystem(effectIndex);
-
-        if (system?.SystemName is { } name)
-        {
-            if (blue && name.Contains("_teamcolor_red", StringComparison.OrdinalIgnoreCase))
-            {
-                system = schema.FindAttributeControlledParticleSystem(Substitute(name, "_teamcolor_red", "_teamcolor_blue"));
-            }
-            else if (player.Team == 2 && name.Contains("_teamcolor_blue", StringComparison.OrdinalIgnoreCase))
-            {
-                system = schema.FindAttributeControlledParticleSystem(Substitute(name, "_teamcolor_blue", "_teamcolor_red"));
-            }
-        }
-
-        if (system?.SystemName is { } effect)
-        {
-            EffectName = effect;
-        }
+        // None found leaves the last one's name (:10570-10604).
+        EffectName = schema.EyeGlow(effectIndex, count, player.Team ?? 0) ?? EffectName;
     }
 
     /// <summary>`C_TFPlayer::GetDemomanEyeEffectName( iDecapitations )` (c_tf_player.cpp:10370).</summary>
@@ -181,29 +121,6 @@ public sealed class TfKillStreakEyes
         3 => "eye_powerup_green_lvl_3",
         _ => "eye_powerup_green_lvl_4",
     };
-
-    /// <summary>`GetVectorColorForParticleSystem` (c_tf_player.cpp:10389): out of range leaves the vector as it was.</summary>
-    private static Vector3 ColorFor(int system, bool blue, bool useColor2, Vector3 current)
-    {
-        if (system < 0 || system >= EffectsBase.Length)
-        {
-            return current;
-        }
-
-        ((int R, int G, int B) color1, (int R, int G, int B) color2) = (EffectsBase[system].Color1, EffectsBase[system].Color2);
-
-        if (blue && EffectsBase[system].TeamColor)
-        {
-            (color1, color2) = EffectsBlue[system];
-        }
-
-        (int r, int g, int b) = useColor2 ? color2 : color1;
-
-        return new Vector3(r / 255f, g / 255f, b / 255f);
-    }
-
-    /// <summary>`V_StrSubst`: every occurrence, case sensitive as `V_strstr` is.</summary>
-    private static string Substitute(string text, string find, string replace) => text.Replace(find, replace, StringComparison.Ordinal);
 
     /// <summary>`TF_CLASS_DEMOMAN`, whose left eye is the Eyelander's (tf_playermodelpanel.cpp:1742).</summary>
     internal const int Demoman = ClassDemoman;

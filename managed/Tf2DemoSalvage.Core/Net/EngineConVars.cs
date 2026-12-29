@@ -129,6 +129,11 @@ public static class EngineConVars
         new("sv_maxvelocity", "3500", Replicated: true, Cheat: false),
         new("sv_stepsize", "18", Replicated: true, Cheat: false),
 
+        // **What CalcPlayerView reads** (B1106): movevars_shared.cpp:81-82 and baseplayer_shared.cpp:1440.
+        new("sv_rollangle", "0", Replicated: true, Cheat: false),
+        new("sv_rollspeed", "200", Replicated: true, Cheat: false),
+        new("smoothstairs", "1", Replicated: true, Cheat: false),
+
         // CTFGameMovement::DuckOverrides' gate on the duck timer and the one-duck-per-air rule (tf_gamemovement.cpp:49, :3190).
         new("tf_clamp_airducks", "1", Replicated: true, Cheat: false),
 
@@ -336,6 +341,7 @@ public static class EngineConVars
         new("r_ambientboost", "1", Replicated: false, Cheat: false),                         // engine.dll FUN_180006890, flags 0x80, B672
         new("r_ambientmin", "0.3", Replicated: false, Cheat: false),                         // engine.dll FUN_180006950, flags 0x80, B672
         new("r_ambientfraction", "0.1", Replicated: false, Cheat: true),                     // engine.dll FUN_180006910, flags 0x4000, B672
+        new("r_portalsopenall", "0", Replicated: false, Cheat: true),                        // clientleafsystem.cpp:34, B1214
         new("mat_phong", "1", Replicated: false, Cheat: false),                              // engine; help
 
         // materialsystem.dll's registration, the default string at 0x1800b69b4 (finding 99; D229): threaded on 2+
@@ -354,6 +360,7 @@ public static class EngineConVars
         new("spec_autodirector", "1", Replicated: false, Cheat: false),                      // hltvcamera.cpp:25
         new("mat_disable_bloom", "0", Replicated: false, Cheat: false),                      // viewpostprocess.cpp:57
         new("r_lightmap_bicubic", "0", Replicated: false, Cheat: false),                     // lightmappedgeneric_dx9_helper.cpp:24
+        new("mat_filterlightmaps", "1", Replicated: false, Cheat: false),                    // materialsystem.dll 0x180001690, flags 0, B1084
         new("r_glint_alwaysdraw", "0", Replicated: false, Cheat: false),                     // studiorender.dll 0x180001060, B725
         new("r_glint_procedural", "0", Replicated: false, Cheat: false),                     // studiorender.dll 0x1800010a0, B725
         new("mat_bumpmap", "1", Replicated: false, Cheat: false),                            // cvarlist.log, no flags; B720

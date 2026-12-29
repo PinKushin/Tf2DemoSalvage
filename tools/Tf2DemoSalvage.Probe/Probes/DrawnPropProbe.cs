@@ -75,23 +75,9 @@ public sealed class DrawnPropProbe : IProbe
         List<ScenePlayer> players = [];
         played.PlayersAt(tick, players);
 
-        // **The item schema resolves the models the WIRE never carries, and this probe skipped it**
-        // (B263). A cosmetic's model comes from `model_player` in `items_game.txt` — Valve's
-        // `CEconEntity::SetModel` asking `pItem->GetPlayerDisplayModel` — so its `SceneProp` leaves
-        // the demo with an empty path and `MomentScene.Build` fills it in through
-        // `WeaponPropModels.Resolve`. Reporting before that step made 24 cosmetics on `z1800` read
-        // as naming no model at all, while the viewer's own log showed them drawing: the probe was
-        // describing an intermediate state and calling it the answer.
-        //
-        // `CarriedProbe` already ran the resolution and its own notes already warn that a probe
-        // skipping it "cannot report a weapon named only by its item". Same rule, applied here:
-        // **a probe runs the production path or it is worthless.**
+        // A weapon's model is the host's, named from its item with the install the host was given (B957).
         output.WriteLine(
             $"game {ProbeInstall.Folder(output) ?? "NOT FOUND - every schema-named model will read as absent"}");
-
-        GameContent game = ProbeInstall.Game(output);
-
-        new WeaponPropModels().Resolve(props, players, game.Weapons.For, game.Weapons.WorldDisplayModel);
 
         // **Through the scene's own visibility rules, so this reports what a screen shows.** The
         // demo holds everything the demo mentions; `MomentScene` then applies the engine's

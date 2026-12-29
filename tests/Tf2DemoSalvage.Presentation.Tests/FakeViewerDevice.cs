@@ -44,6 +44,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public bool BicubicLightmap { get => false; set => Note(nameof(BicubicLightmap), value); }
 
+    public bool FilterLightmaps { get => false; set => Note(nameof(FilterLightmaps), value); }
+
     public GlintSwitches EyeGlint { get => default; set => Note(nameof(EyeGlint), value); }
 
     public bool BumpMap { get => true; set => Note(nameof(BumpMap), value); }
@@ -67,6 +69,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
     public double ShaderSeconds { get; set; } = double.NaN;
 
     public bool HasWorld { get; set; } = true;
+
+    public AreaState? AreaState { get => null; set => Note(nameof(AreaState), value is null ? "none" : "set"); }
 
     public SceneFog? WorldFog { get => null; set => Note(nameof(WorldFog), value is null ? "none" : "set"); }
 

@@ -37,6 +37,28 @@ public sealed class SpectatorViewObserverTests
         view.LastObserved.ShouldNotBeNull().FreezeFrameStarted.ShouldBeTrue("1.5 s in, the 0.4 s travel is over");
     }
 
+    /// <summary>
+    /// One who has not joined a team: `OBS_MODE_FIXED` on the map's own camera is `CalcRoamingView`, that entity's `EyePosition()` and
+    /// `EyeAngles()` (`c_baseplayer.cpp:1612-1625`, B1096), not his own recorded eyes. The control: with no such entity, his own.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Eye_ARecorderFixedOnAMapsCamera_SeesFromIt(bool known)
+    {
+        const int Camera = 60;
+        SpectatorView view = new(new RecordingLogger())
+        {
+            Eyes = new Demo(ObserverModes.Fixed, target: Camera),
+            SecondsPerTick = 0.015f,
+            EntityOf = (entity, _) => known && entity == Camera ? (new Vector3(100f, 200f, 300f), (20f, 45f, 0f), ObserverSubjectKind.Other, 1f) : null,
+        };
+
+        FreeCamera eye = view.Eye(tick: 100, aspect: 16f / 9f).ShouldNotBeNull();
+
+        (eye.Origin == (100f, 200f, 300f)).ShouldBe(known);
+        (eye.Angles == (20f, 45f, 0f)).ShouldBe(known);
+    }
+
     [Test]
     public void Eye_ARecorderTenTicksIntoHisFreezeCam_IsAThirdOfTheWayFromTheLastView()
     {
@@ -83,6 +105,30 @@ public sealed class SpectatorViewObserverTests
 
         (eye.Origin.X, eye.Origin.Y, eye.Origin.Z).ShouldBe((0f, 0f, PlayerEye.Standing(3)));
         view.LastObserved.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// Where the host knows his eyes the view is them (`CalcPlayerView`, B1106), under the taunt camera's offset, and it is the view kept; an
+    /// observer's is his observer view, his punch on it.
+    /// </summary>
+    [Test]
+    public void Eye_ARecorderWhoseEyesTheHostKnows_IsThem()
+    {
+        EyeView own = new(new Vector3(1f, 2f, 63f), (-3f, 20f, 2f));
+        SpectatorView view = new(new RecordingLogger()) { Eyes = new Demo(ObserverModes.None, own: own), SecondsPerTick = 0.015f };
+
+        FreeCamera eye = view.Eye(tick: 100, aspect: 16f / 9f).ShouldNotBeNull();
+
+        (eye.Origin, eye.Angles).ShouldBe(((1f, 2f, 63f), (-3f, 20f, 2f)));
+        (view.Observer.LastOrigin, view.Observer.LastAngles).ShouldBe((own.Origin, own.Angles));
+
+        SpectatorView observing = new(new RecordingLogger())
+        {
+            Eyes = new Demo(ObserverModes.InEye, own: own, punch: new Vector3(-4f, 0f, 0f)), SecondsPerTick = 0.015f,
+        };
+        SpectatorView unpunched = View(ObserverModes.InEye);
+        float kicked = observing.Eye(tick: 100, aspect: 1f).ShouldNotBeNull().Angles.Pitch - unpunched.Eye(tick: 100, aspect: 1f).ShouldNotBeNull().Angles.Pitch;
+        kicked.ShouldBe(-4f, 0.001f);
     }
 
     private static SpectatorView View(int observerMode) =>
@@ -347,8 +393,16 @@ public sealed class SpectatorViewObserverTests
         bool moving = false,
         int noViewFrom = int.MaxValue,
         float eyesTurn = 0f,
-        double? curTime = null) : IEyeSource
+        double? curTime = null,
+        EyeView? own = null,
+        Vector3 punch = default) : IEyeSource
     {
+        /// <inheritdoc/>
+        public EyeView? RecorderEyes => own;
+
+        /// <inheritdoc/>
+        public Vector3 RecorderPunch => punch;
+
         /// <inheritdoc/>
         public double? CurTime => curTime;
 

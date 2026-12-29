@@ -516,10 +516,10 @@ public sealed class GameContent
             {
                 if (File.Exists(path))
                 {
-                    read.Add(File.ReadAllText(path));
+                    read.Add(FileLimits.ReadAllText(path));
                 }
             }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidDataException)
             {
                 assets.LogWarning(failure, "{Message}", $"reading {path}");
             }

@@ -500,6 +500,25 @@ public sealed class ClientFrameSoundsTests
         (made.Name, made.EntityIndex, made.Channel, made.IsStop, made.Order.Phase).ShouldBe(("Test.Reload.wav", weapon, 4, stops, ClientSoundPhase.Prediction));
     }
 
+    /// <summary>
+    /// What comes out of a near miss (B1034): `EmitSound( localFilter, pLocalPlayer->entindex(), params )` (`cdll_util.cpp:1367-1375`) from the projectile's
+    /// `ClientThink`, so the script's wave, from him, among `SimulateEntities`' sounds.
+    /// </summary>
+    [Test]
+    public void Frame_AProjectileThatJustMissesHim_IsHeardFromHimInTheThink()
+    {
+        using DemoHost host = Host(Walking(waterLevel: 0, recorder: true), StudioEvent.FootstepId);
+        Play(host, First + 1);
+        ClientEntityList list = host.Entities.ShouldNotBeNull();
+        int before = Made(host).Count;
+
+        list.AddOwnSound(new OwnSound(Player, string.Empty, "Test.Reload") { FromWeapon = true, Phase = ClientSoundPhase.Simulate });
+        list.ClientSounds.ShouldNotBeNull().Frame(host);
+
+        SceneSound made = Made(host).Skip(before).ShouldHaveSingleItem();
+        (made.Name, made.EntityIndex, made.Order.Phase).ShouldBe(("Test.Reload.wav", Player, ClientSoundPhase.Simulate));
+    }
+
     /// <summary>`if ( !IsLocalPlayer() ) EmitSound( options )` (`c_tf_player.cpp:9194-9200`).</summary>
     [TestCase(true)]
     [TestCase(false)]
@@ -557,6 +576,30 @@ public sealed class ClientFrameSoundsTests
         (made.Count - before).ShouldBe(3, "one a frame");
         made.ShouldAllBe(static sound => sound.Name.StartsWith("Water.Step") && sound.EntityIndex == Player);
         (made[0].OriginX, made[0].OriginY, made[0].OriginZ).ShouldBe((1f, 2f, 3f));
+    }
+
+    /// <summary>
+    /// `CTFPlayer::PlayStepSound` (`tf_player_shared.cpp:12826-12832`): none of his own in third person, as in a taunt (B1203). The control: before it
+    /// each landing sounds.
+    /// </summary>
+    [Test]
+    public void Frame_APredictedLandingSeenFromOutside_IsSilent()
+    {
+        const int Taunts = 20;
+        byte[] demo = SyntheticPlayer.DemoOfConditionListOverTicks(
+            0.015f, playerSlot: 0, sourceTv: false, [.. Enumerable.Range(First, 40).Select(static tick => (tick, tick >= Taunts ? 1 << PlayerConditions.Taunting : 0, 0))]);
+        using DemoHost host = Host(demo, StudioEvent.FootstepId, predictsLandings: true);
+
+        Play(host, Taunts - 4);
+        int before = Made(host).Count;
+        Play(host, Taunts - 1);
+        Made(host).Count.ShouldBe(before + 3, "the control: in his own eyes");
+        Play(host, Taunts + 2);
+        host.ThirdPersonView.ShouldNotBeNull();
+        int outside = Made(host).Count;
+        Play(host, Taunts + 8);
+
+        Made(host).Count.ShouldBe(outside);
     }
 
     /// <summary>

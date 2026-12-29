@@ -1,6 +1,6 @@
 ---
 name: a-water-surface-is-two-faces
-description: vbsp writes a water surface as two coplanar faces, the downward one with $bottommaterial; only the hardware cull separates them, and this renderer draws the world two-sided (B657).
+description: vbsp writes a water surface as two coplanar faces, the downward one with $bottommaterial; only the hardware cull separates them, and this renderer drew the world two-sided until B1208 (B657).
 metadata:
   type: project
 ---
@@ -10,8 +10,8 @@ downward face with that material's `$bottommaterial` (`utils/vbsp/faces.cpp:1255
 both, because a surface in a water leaf skips the plane-side test (`VisibleWorld.Surfaces`, engine.dll `0x1800e0600`).
 The `Water` shader's hardware cull is what hides the far one. It is off only in the editor (`water.cpp:393-397`).
 
-**This renderer draws world batches two-sided** (`_bothSides`), so any pair of coplanar opposed faces z-fights, and the
-one that draws first wins. On ctf_2fort that was `water_2fort_beneath`. From above, the whole river was the beneath's
+**This renderer drew world batches two-sided until B1208 (2026-12-28)**, so any pair of coplanar opposed faces z-fought, and
+the one that drew first won. On ctf_2fort that was `water_2fort_beneath`. From above, the whole river was the beneath's
 grey-green fog colour, 20-50 levels off TF2's brown. `WaterBatch` now culls back faces.
 
 **Why it took a session:** every first suspect was a shader quantity, such as the reflection, the cubemap, the fog or

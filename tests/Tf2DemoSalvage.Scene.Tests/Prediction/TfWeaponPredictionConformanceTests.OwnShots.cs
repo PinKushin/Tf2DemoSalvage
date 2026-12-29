@@ -152,12 +152,16 @@ public sealed partial class TfWeaponPredictionConformanceTests
     [Test]
     public void Run_ARefusedShot_PlaysNothing()
     {
-        (ClientEntityList list, ClientEntity player, _, _) = Build("CTFScatterGun", reloadsSingly: true);
+        // `last_shot_crits` with the boost on, which no shipped item has.
+        (ClientEntityList list, ClientEntity player, ClientEntity weapon, _) = Build("CTFRevolver", reloadsSingly: false);
+        player.Conditions = default(PlayerConditions).With(PlayerConditions.CritBoosted, set: true);
+        int clip = weapon.Weapon.Clip1;
 
-        new TfWeaponPrediction(Guns(), OwnAttribute(player, "set_scattergun_has_knockback", 1f), items: null).Run(list, Aimed(10f), firstTime: true);
+        new TfWeaponPrediction(Guns(), OwnAttribute(player, "last_shot_crits", 1f), items: null).Run(list, Aimed(10f), firstTime: true);
 
         list.OwnShots.ShouldBeEmpty();
         list.OwnSounds.ShouldBeEmpty();
+        weapon.Weapon.Clip1.ShouldBe(clip);
     }
 
     /// <summary>
@@ -310,17 +314,18 @@ public sealed partial class TfWeaponPredictionConformanceTests
     }
 
     /// <summary>
-    /// A gun winding up began `TF_MINIGUN_SPINUP_TIME` before the attack `SharedAttack` set (`tf_weapon_minigun.cpp:259-275`): the
-    /// wind-up itself is refused here, and the attack time it set is sent. Spinning unfired forgets the firing and keeps it
-    /// (`:415`).
+    /// `WindUp` stamps the wind-up's start only when none stands (`tf_weapon_minigun.cpp:774-777`), and neither the start nor the spin
+    /// moves it. A host that joined after it has none, and the attack `SharedAttack` set `TF_MINIGUN_SPINUP_TIME` later is sent
+    /// (`:259-275`). Spinning unfired forgets the firing (`:415`).
     /// </summary>
-    [TestCase(MinigunStarting, 10.5f, 9.75f)]
-    [TestCase(MinigunSpinning, 10f, 8f)]
-    public void Run_AMinigunSpun_KnowsWhenItBegan(int state, float nextAttack, float began)
+    [TestCase(MinigunStarting, null, 10.5f, 9.75f)]
+    [TestCase(MinigunStarting, 8f, 10.5f, 8f)]
+    [TestCase(MinigunSpinning, 8f, 10f, 8f)]
+    public void Run_AMinigunSpun_KnowsWhenItBegan(int state, float? windUpAt, float nextAttack, float began)
     {
         (ClientEntityList list, _, ClientEntity weapon, _) = BuildMinigun(state);
         weapon.Weapon = weapon.Weapon with { NextPrimaryAttack = nextAttack, NextSecondaryAttack = 10f };
-        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { StartedFiringAt = 7f, StartedWindUpAt = 8f };
+        weapon.WeaponUnpredicted = weapon.WeaponUnpredicted with { StartedFiringAt = 7f, StartedWindUpAt = windUpAt };
 
         new TfWeaponPrediction(Guns(4), hooks: null, items: null).Run(list, Aimed(10f, InAttack2), firstTime: true);
 

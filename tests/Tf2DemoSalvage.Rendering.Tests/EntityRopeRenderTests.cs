@@ -91,6 +91,7 @@ public sealed class EntityRopeRenderTests
                 .Single(batch => batch.Material.Blend == SpriteBlend.Translucent);
 
             back.Material.CableBump.ShouldNotBeNull("cable_back names cable\\cablenormalmap");
+            back.Corners.ShouldAllBe(static corner => corner.Alpha >= 1f, "at full strength, whatever `rope_smooth_minalpha` says (B1211)");
 
             // `cable/rope` — the same normal map over a light texture — so the shading is resolvable in eight bits;
             // `cable_back`'s own base is nearly black.

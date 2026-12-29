@@ -634,6 +634,7 @@ public readonly record struct ScenePose
 /// <param name="StaticFade">A static prop's distance fade entry (B430); null everywhere else.</param>
 /// <param name="StaticScreen">A static prop's screen-fade inputs (B432); null everywhere else.</param>
 /// <param name="CorpseInvisibility">A cloaked corpse's own invisibility; 0 everywhere else.</param>
+/// <param name="CorpseBurningFor">Seconds since a corpse that burns caught fire; null everywhere else (B1092).</param>
 /// <param name="FaceOf">A corpse's dead player, whose face it draws (B513); null everywhere else.</param>
 /// <param name="AttachmentPoint">
 /// Which of that entity's named attachment points it hangs from, one-based, or <c>null</c> when it
@@ -684,13 +685,8 @@ public sealed record SceneProp(
     // brushwork looking for a skeleton that does not exist.
     bool BoneMerged = false,
 
-    // **Which econ item this is, and which class it is, so a model-less weapon can still be
-    // named.** A weapon's model comes from `items_game.txt` rather than from the wire —
-    // `pItem->GetPlayerDisplayModel( iClass, team )`, `econ_entity.cpp:1167` — and measured on
-    // `cp_fulgur` every `CWeaponMedigun` networks neither `m_nModelIndex` nor
-    // `m_iWorldModelIndex` while stating item 211, the stock Medi Gun. `WeaponPropModels` turns
-    // the pair into a path; the item is the answer and the class name is the stock fallback for
-    // an item that has no `model_player` of its own.
+    // **Which econ item this is**, for its skin, paint, attachments and vision filter. Its model is <c>ModelPath</c>, which
+    // the host has already named from it (<c>TfWeaponModels</c>, B957).
     //
     // Appended, like OwnedBy and WeaponState above and for the same reason: every parameter here
     // is positional, so inserting one silently re-maps every call site.
@@ -713,8 +709,8 @@ public sealed record SceneProp(
     // compares against the local player, and in a recording that is whoever recorded it — which
     // only the host knows.
     //
-    // **Not `IsEnemy`, and the difference matters.** With no local player at all — a SourceTV
-    // recording — the engine's `pLocalPlayer &&` short-circuits and the visualizer DRAWS. "On the
+    // **Not `IsEnemy`, and the difference matters.** With no local player at all, or SourceTV's own on
+    // no team that has a wall, the engine's `pLocalPlayer &&` short-circuits and the visualizer DRAWS. "On the
     // recorder's team" is false there, which is the same answer; "is an enemy" would also be false
     // and would give the opposite one.
     bool OfRecordersTeam = false,
@@ -789,6 +785,9 @@ public sealed record SceneProp(
     // **A cloaked corpse's own invisibility, 0 for everything else** — `C_TFRagdoll::GetPercentInvisible`, which
     // both invisibility proxies read off a ragdoll (`PlayerInvisibility.Ragdoll`). Only `RagdollProps` sets it.
     float CorpseInvisibility = 0f,
+
+    // **How long a corpse has burned, in seconds** (B1092): `curtime - C_TFRagdoll::GetBurnStartTime()`, for its fire overlay.
+    float? CorpseBurningFor = null,
 
     // **Whose face a corpse draws** (B513): `C_TFRagdoll::SetupWeights` hands its flex to the dead player's own
     // `SetupWeights` (`c_tf_player.cpp:626`). The player's entity index; null for everything else.

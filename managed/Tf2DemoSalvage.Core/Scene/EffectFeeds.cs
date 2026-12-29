@@ -41,6 +41,7 @@ public sealed class EffectFeeds
     /// <param name="localTeam">The local player's team as it fires, or null (<see cref="SceneExplosion.LocalTeam"/>).</param>
     /// <param name="frameTick">The firing frame's playback tick (<see cref="SceneExplosion.FrameTick"/>), or null for the stamp's.</param>
     /// <param name="entity">The host's client entity at an index (<see cref="SceneEffectDispatch.Struck"/>), or null off the host.</param>
+    /// <param name="inWater">Whether a place is in water right now (<see cref="SceneExplosion.InWater"/>), or null off a map.</param>
     /// <returns>Whether a feed took it.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <remarks>
@@ -56,11 +57,12 @@ public sealed class EffectFeeds
         Func<int, ShotShooter?> shooter,
         int? localTeam = null,
         int? frameTick = null,
-        Func<int, ClientEntity?>? entity = null)
+        Func<int, ClientEntity?>? entity = null,
+        Func<float, float, float, bool>? inWater = null)
     {
         int place = ++_offered;
 
-        return Explosions.Record(className, effect, tick, isPlayer, place, localTeam, frameTick) ||
+        return Explosions.Record(className, effect, tick, isPlayer, place, localTeam, frameTick, inWater) ||
             Shots.Record(className, effect, tick, shooter, place) ||
             Decals.Record(className, effect, tick, place) ||
             Blood.Record(className, effect, tick, isPlayer) ||

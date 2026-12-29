@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 
 using Tf2DemoSalvage.Content.Assets;
+using Tf2DemoSalvage.Core.Scene;
 
 namespace Tf2DemoSalvage.Scene;
 
@@ -11,8 +12,8 @@ namespace Tf2DemoSalvage.Scene;
 /// <param name="Sequences">The animation sequences that texture declares, empty when it has none.</param>
 /// <param name="Blend">How it blends, from its own <c>$additive</c> and friends.</param>
 /// <param name="Alpha">
-/// Its own <c>$alpha</c>, which scales every vertex's: `particle/particle_smokegrenade` states <c>srgb?$alpha .27</c>, and
-/// TF2 on the PC takes the sRGB branch. Read for the legacy impact effects (B415); one for a material that states none.
+/// Its own <c>$alpha</c>, which scales every vertex's of an <c>UnlitGeneric</c> (<see cref="ToShader"/>): `particle/particle_smokegrenade`
+/// states <c>srgb?$alpha .27</c>, and TF2 on the PC takes the sRGB branch. One for a material that states none.
 /// </param>
 /// <param name="Depth">
 /// The depth state. Tested and unwritten for every particle and detail sprite; an entity sprite's render
@@ -87,29 +88,52 @@ public readonly record struct ParticleMaterial(
     /// <remarks>
     /// <c>UnlitGeneric</c>'s vertex shader takes the color from gamma, `GammaToLinear( v.vColor.rgb )`
     /// (`vertexlit_and_unlit_generic_vs20.fxc:238`), and leaves the alpha; without `$vertexcolor` or `$vertexalpha` it takes neither
-    /// (`vertexlit_and_unlit_generic_ps2x.fxc:345-348`, `:419`). A sprite's is <see cref="EntitySprites.ShaderInput"/>'s (B995).
+    /// (`vertexlit_and_unlit_generic_ps2x.fxc:345-348`, `:419`). `$alpha` weighs it either way, as `g_DiffuseModulation.a` (`:374-377`; B1105).
+    /// A sprite's is <see cref="EntitySprites.ShaderInput"/>'s (B995).
     /// </remarks>
     internal void ToShader(List<DetailSpriteVertex> corners, int from = 0)
     {
+        for (int at = from; IgnoresCorners && at < corners.Count; at++)
+        {
+            corners[at] = corners[at] with { Red = 1f, Green = 1f, Blue = 1f, Alpha = 1f };
+        }
+
+        if (Constant is { } times && times != (1f, 1f, 1f, 1f))
+        {
+            for (int at = from; at < corners.Count; at++)
+            {
+                DetailSpriteVertex corner = corners[at];
+
+                corners[at] = corner with
+                {
+                    Red = corner.Red * times.Red,
+                    Green = corner.Green * times.Green,
+                    Blue = corner.Blue * times.Blue,
+                    Alpha = corner.Alpha * times.Alpha,
+                };
+            }
+        }
+
         if (Unlit is not { } takes)
         {
             return;
         }
 
+        // A quad's corners share their color, and three powers each for the 3,240 of cp_steel's smoke are a good part of drawing it (B990).
+        (float R, float G, float B) color = (1f, 1f, 1f), linear = color;
+
         for (int at = from; at < corners.Count; at++)
         {
             DetailSpriteVertex corner = corners[at];
 
-            corners[at] = corner with
+            if (takes.Color && !color.Equals((corner.Red, corner.Green, corner.Blue)))
             {
-                Red = takes.Color ? Linear(corner.Red) : 1f,
-                Green = takes.Color ? Linear(corner.Green) : 1f,
-                Blue = takes.Color ? Linear(corner.Blue) : 1f,
-                Alpha = takes.Alpha ? corner.Alpha : Alpha,
-            };
-        }
+                color = (corner.Red, corner.Green, corner.Blue);
+                linear = (Linear(color.R), Linear(color.G), Linear(color.B));
+            }
 
-        static float Linear(float gamma) => System.MathF.Pow(gamma, 2.2f);
+            corners[at] = corner with { Red = linear.R, Green = linear.G, Blue = linear.B, Alpha = (takes.Alpha ? corner.Alpha : 1f) * Alpha };
+        }
     }
 
     /// <summary>
@@ -165,8 +189,70 @@ public readonly record struct ParticleMaterial(
     /// <param name="sequences">What the texture declares.</param>
     /// <param name="blend">How it blends.</param>
     /// <returns>The material.</returns>
-    public static ParticleMaterial Of(VmtMaterial? vmt, MapTexture? sheet, IReadOnlyList<SheetSequence> sequences, SpriteBlend blend) =>
-        new(sheet, sequences, blend)
+    public static ParticleMaterial Of(VmtMaterial? vmt, MapTexture? sheet, IReadOnlyList<SheetSequence> sequences, SpriteBlend blend)
+    {
+        ParticleMaterial built = Stating(vmt, sheet, sequences, blend);
+
+        return vmt is not null && vmt.Shader.Equals(EngineSprite.SpriteShader, System.StringComparison.OrdinalIgnoreCase)
+            ? built.AsSprite(vmt)
+            : built;
+    }
+
+    /// <summary>
+    /// What the <c>Sprite</c> shader makes of it (B1202): blended and tested by its own <c>$spriterendermode</c>, 0 where it states none
+    /// (`sprite_dx9.cpp:21`, `:227-441`), and in gamma space unless it clears <c>$nosrgb</c> (`:63-67`).
+    /// </summary>
+    /// <remarks>
+    /// *Not built*: the second draw of mode 8, <c>kRenderTransAlphaAdd</c>, whose seven shipped materials no particle system uses.
+    /// </remarks>
+    private ParticleMaterial AsSprite(VmtMaterial vmt)
+    {
+        int mode = int.TryParse(vmt.Value("$spriterendermode"), out int stated) ? stated : RenderModes.Normal;
+        IReadOnlyList<SpritePass> passes = EntitySprites.PassesFor(mode);
+        bool adds = mode is RenderModes.TransAdd or RenderModes.TransAddFrameBlend;
+
+        if (passes.Count == 0)
+        {
+            return this with { Sheet = null };
+        }
+
+        (float Red, float Green, float Blue, float Alpha) constant = vmt.SpriteConstantColor;
+
+        // `flFade * frameBlendAlpha` in the color and 1 in the alpha (`:409-415`): a particle's `$frame` is 0, so the whole of its first draw.
+        if (mode == RenderModes.TransAddFrameBlend)
+        {
+            constant = (constant.Alpha, constant.Alpha, constant.Alpha, 1f);
+        }
+
+        // `SetPixelShaderConstantGammaToLinear` (`:203-206`), the color alone.
+        if (!vmt.SpriteNoSrgb)
+        {
+            constant = (Linear(constant.Red), Linear(constant.Green), Linear(constant.Blue), constant.Alpha);
+        }
+
+        return this with
+        {
+            Blend = passes[0].Blend,
+            Depth = passes[0].Depth,
+            GammaSpace = vmt.SpriteNoSrgb,
+            Constant = adds ? constant : null,
+            IgnoresCorners = mode == RenderModes.Normal || (adds && vmt.IgnoresVertexColors),
+        };
+    }
+
+    /// <summary>What a <c>Sprite</c>'s additive modes multiply by (`sprite_dx9.cpp:334`, `sprite_ps2x.fxc:39-41`), of <c>$color</c> and <c>$alpha</c>; null elsewhere.</summary>
+    public (float Red, float Green, float Blue, float Alpha)? Constant { get; init; }
+
+    /// <summary>
+    /// Whether a <c>Sprite</c> draws without its corners' color: in mode 0, `SetSpriteCommonShadowState( 0 )` (`sprite_dx9.cpp:229-241`), and
+    /// under <c>$ignorevertexcolors</c> in the additive two (`:335`, `:361`).
+    /// </summary>
+    public bool IgnoresCorners { get; init; }
+
+    private static float Linear(float gamma) => System.MathF.Pow(gamma, 2.2f);
+
+    private static ParticleMaterial Stating(VmtMaterial? vmt, MapTexture? sheet, IReadOnlyList<SheetSequence> sequences, SpriteBlend blend) =>
+        new(sheet, sequences, blend, AlphaOf(vmt))
         {
             // The `srgb?` form first, as TF2 on the PC does; the medigun's beam states 3 (B523).
             Overbright = OverbrightOf(vmt?.Shader, vmt?.Value("srgb?$overbrightfactor") ?? vmt?.Value("$overbrightfactor")),
@@ -178,13 +264,82 @@ public readonly record struct ParticleMaterial(
                 : null,
             SecondSequenceZoom = vmt is null ? null : SecondSequenceZoomOf(vmt.Shader, vmt.Value),
             Shader = vmt?.Shader,
+            NoFog = vmt is { NoFog: true },
 
             // Whether an effect on it is a translucent renderable (B734).
             IsTranslucent = IsTranslucentOf(vmt, sheet?.IsTransparent ?? false),
         };
 
+    /// <summary>Its `$alpha`, the `srgb?` form first; one for a material that states none.</summary>
+    private static float AlphaOf(VmtMaterial? vmt) =>
+        float.TryParse(
+            vmt?.Value("srgb?$alpha") ?? vmt?.Value("$alpha"),
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out float stated)
+            ? stated
+            : 1f;
+
+    /// <summary>A `ParticleSphere` material, a smoke stack's (`particlesphere_dx9.cpp`; B990).</summary>
+    /// <param name="normals">Its `$bumpmap`, which it reads as stored, and whose alpha is the puff's shape.</param>
+    /// <param name="vmt">What it states of its fade near what is behind it; null for a hard edge.</param>
+    /// <returns>The material.</returns>
+    /// <remarks>
+    /// Blended by alpha and written with no curve: its shadow state asks for neither `EnableSRGBRead` nor `EnableSRGBWrite` (`:85-118`), so it
+    /// draws on the stored values, as the Sprite shader does under `$nosrgb`; but its scale is `TONEMAP_SCALE_LINEAR` (`particlesphere_ps2x.fxc:77`).
+    /// </remarks>
+    public static ParticleMaterial OfSphere(MapTexture? normals, VmtMaterial? vmt = null) =>
+        new(normals, [], SpriteBlend.Translucent)
+        {
+            Adds = vmt is null ? new SpriteAdds(0f, Sphere: true) : SpriteAdds.Of(vmt),
+            GammaSpace = true,
+            Shader = SphereShader,
+            NoFog = vmt is { NoFog: true },
+        };
+
+    /// <summary>The shader's name.</summary>
+    public const string SphereShader = "ParticleSphere";
+
     /// <summary>The material's shader name, or null when its VMT did not resolve.</summary>
     public string? Shader { get; init; }
+
+    /// <summary><c>$nofog</c>, or drawn where the view has its fog off.</summary>
+    public bool NoFog { get; init; }
+
+    /// <summary>
+    /// What the pixel shader makes of the texel beside its color: <see cref="Adds"/>, and the fog it takes (B1109).
+    /// </summary>
+    /// <remarks>
+    /// To black where it adds, else to the fog's color: `FogToBlack()` and `FogToFogColor()` by the pass (`sprite_dx9.cpp:232-371`,
+    /// `cable_dx9.cpp:95`, `particlesphere_dx9.cpp:115`), `DefaultFog()` for the unlit ones (`vertexlitgeneric_dx9_helper.cpp:913`,
+    /// `unlittwotexture_dx9.cpp:208`). <c>SpriteCard</c> takes none (`spritecard_ps2x.fxc:192`), and a <c>Refract</c> has its own.
+    /// By the distance itself, where the fog is radial, for those that ask `GetPixelFogCombo1( true )` (`cable_dx9.cpp:128`,
+    /// `vertexlitgeneric_dx9_helper.cpp:1398`); the others ask `GetPixelFogCombo()`, which never says radial (shaderapidx9.dll `0x18001c360`),
+    /// so by the depth. *Not carried*: the first draw of a <c>Sprite</c>'s mode 9 asks as those do (`sprite_dx9.cpp:391`).
+    /// </remarks>
+    public SpriteAdds ShaderAdds
+    {
+        get
+        {
+            bool radial = Is("Cable") || Shader?.StartsWith("UnlitGeneric", System.StringComparison.OrdinalIgnoreCase) == true;
+            bool fogs = !NoFog && Refract is null &&
+                (radial || Is(EngineSprite.SpriteShader) || Is(SphereShader) || Is("UnlitTwoTexture"));
+
+            if (!fogs)
+            {
+                return Adds;
+            }
+
+            return Adds with
+            {
+                Fog = Blend is SpriteBlend.Additive or SpriteBlend.InverseAlphaAdd && !Is("Cable") && !Is(SphereShader) ? SpriteFog.ToBlack : SpriteFog.ToColor,
+                FogsByDistance = radial,
+                FogsAsStored = GammaSpace,
+            };
+        }
+    }
+
+    private bool Is(string shader) => string.Equals(Shader, shader, System.StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// <c>IMaterial::IsTranslucent()</c>, which decides whether a particle definition's effect is a translucent renderable
@@ -270,22 +425,90 @@ public readonly record struct ParticleMaterial(
     public static ParticleMaterial None => new(null, [], SpriteBlend.Translucent);
 }
 
+/// <summary>What fog takes a sprite's color to (B1109).</summary>
+public enum SpriteFog
+{
+    /// <summary>It takes no fog.</summary>
+    None = 0,
+
+    /// <summary>Black, `FogToBlack()`: what adds light adds less of it.</summary>
+    ToBlack = 1,
+
+    /// <summary>The fog's own color, `FogToFogColor()`.</summary>
+    ToColor = 2,
+}
+
 /// <summary>The light a <c>SpriteCard</c> material adds to its texel, each a weight, 0 for none (B1023).</summary>
 /// <param name="Self"><c>$addself</c>: the texel by its own alpha, and that again by this and the vertex's alpha (`spritecard_ps2x.fxc:182-186`).</param>
 /// <param name="Second">
 /// <c>$addbasetexture2</c>: the frame's second image from the same texture (<see cref="SheetFrame.Second"/>), by this and the vertex's alpha
 /// (`:157-178`). It has the pixel before <paramref name="Self"/> does.
 /// </param>
-public readonly record struct SpriteAdds(float Self, float Second = 0f)
+/// <param name="Sphere">
+/// Not SpriteCard's: `ParticleSphere` (B990), whose texture is a normal map and which adds the light on it to the vertex color
+/// (`particlesphere_ps2x.fxc:41-78`), from what <see cref="ImpactDraw.OnSphere"/> left in the corner. Here as one more way to make the pixel.
+/// </param>
+public readonly record struct SpriteAdds(float Self, float Second = 0f, bool Sphere = false)
 {
+    /// <summary>`INIT_FLOAT_PARM( DEPTHBLENDSCALE, 50.0 )` (`spritecard.cpp:109`).</summary>
+    private const float DepthBlendScale = 50f;
+
+    /// <summary>
+    /// How far from what is behind it a card is whole again, in units: <c>$depthblendscale</c> where <c>$depthblend</c> is on, as it is for a
+    /// <c>SpriteCard</c> that does not state it (`spritecard.cpp:36-60`, `:115-118`); 0 for a hard edge (B1081).
+    /// </summary>
+    public float Feather { get; init; }
+
+    /// <summary>
+    /// Whether it fades by the scene's depth alone, wherever it is itself: an <c>UnlitGeneric</c> with <c>$depthblend</c> on hands its own depth over
+    /// as clip w less clip z (`vertexlit_and_unlit_generic_ps2x.fxc:489`), the console's reversed one, which on a PC is the near plane whatever
+    /// the card's distance. Six shipped materials do, five of them unusual effects'.
+    /// </summary>
+    public bool FeathersBySceneAlone { get; init; }
+
+    /// <summary>What fog takes it to; as the next two, set by <see cref="ParticleMaterial.ShaderAdds"/>.</summary>
+    public SpriteFog Fog { get; init; }
+
+    /// <summary>Whether radial fog is asked of its distance; else of its depth.</summary>
+    public bool FogsByDistance { get; init; }
+
+    /// <summary>Whether it is written with no curve, so the fog's color is taken as stored (shaderapidx9.dll, the upload of c29; B653).</summary>
+    public bool FogsAsStored { get; init; }
+
     /// <summary>What a material states.</summary>
     /// <param name="vmt">The material, or null when it did not resolve.</param>
     /// <returns>Its weights.</returns>
     public static SpriteAdds Of(VmtMaterial? vmt)
     {
+        // Off unless it says so, `InitIntParam( info.m_nDepthBlend, params, 0 )` (`vertexlitgeneric_dx9_helper.cpp:225`).
+        if (vmt is not null && vmt.Shader.StartsWith("UnlitGeneric", System.StringComparison.OrdinalIgnoreCase))
+        {
+            float feather = FeatherOf(vmt.Value("$depthblend") ?? "0", vmt.Value("$depthblendscale"));
+            return new SpriteAdds(0f) { Feather = feather, FeathersBySceneAlone = feather > 0f };
+        }
+
+        // On unless it says not, as SpriteCard's (`particlesphere_dx9.cpp:36-45`).
+        if (vmt is not null && string.Equals(vmt.Shader, ParticleMaterial.SphereShader, System.StringComparison.OrdinalIgnoreCase))
+        {
+            return new SpriteAdds(0f, Sphere: true) { Feather = FeatherOf(vmt.Value("$depthblend"), vmt.Value("$depthblendscale")) };
+        }
+
         return vmt is not null && ParticleMaterial.TintIsGammaOf(vmt.Shader)
             ? new SpriteAdds(Stated(vmt.Value("$addself")), Stated(vmt.Value("$addbasetexture2")))
+            {
+                Feather = FeatherOf(vmt.Value("$depthblend"), vmt.Value("$depthblendscale")),
+            }
             : default;
+
+        static float FeatherOf(string? on, string? scale)
+        {
+            if (on is not null && (int)Stated(on) == 0)
+            {
+                return 0f;
+            }
+
+            return scale is null ? DepthBlendScale : Stated(scale);
+        }
 
         static float Stated(string? text) =>
             float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float weight)

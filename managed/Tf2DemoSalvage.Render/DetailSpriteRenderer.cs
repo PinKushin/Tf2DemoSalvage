@@ -43,8 +43,11 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     /// <summary>Sixteen floats of camera, in the slot the other renderers use.</summary>
     private const int CameraConstants = 16;
 
-    /// <summary>The floats after the camera: the colour scale and `$addself`.</summary>
-    private const int SpriteConstants = 8;
+    /// <summary>The floats after the camera: the colour scale, `$addself`, the fade against the scene, and the fog and its eye.</summary>
+    private const int SpriteConstants = 24;
+
+    /// <summary>The scene's depth's slot.</summary>
+    private const uint SceneDepthSlot = 4;
 
     /// <summary>The constant buffer slot, matching <c>WorldRenderer</c>'s.</summary>
     private const uint CameraSlot = 4;
@@ -53,13 +56,35 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     /// **`row_major`, multiplied from the LEFT**, matching every other renderer here and
     /// `FreeCamera.ToMatrix`.
     /// </summary>
-    private const string ShaderSource = """
+    private const string ShaderSource = SceneDepthCopy.Shader + """
         cbuffer Camera : register(b4)
         {
             row_major float4x4 viewProjection;
             float4 colourScale;     // sprite_ps2x.fxc's GAMMA_LIGHT_SCALE for a gamma-space batch, else one (B521)
-            float4 adds;            // spritecard_ps2x.fxc's combo, 1 ADDSELF, 2 ADDBASETEXTURE2, and what the vertex alpha weighs in it (B1023)
+            float4 adds;            // spritecard_ps2x.fxc's combo, 1 ADDSELF, 2 ADDBASETEXTURE2, and what the vertex alpha weighs in it (B1023);
+                                    // 3 is ParticleSphere (B990)
+            float4 soft;            // DEPTHBLEND (B1081): one over $depthblendscale, 0 for none; 1 for UnlitGeneric's reversed z
+            float4 fog;             // FogConstants (B1109): start/range, the fog type (0 off, 1 range, 2 radial), max density, 1/range
+            float4 fogEye;
+            float4 fogColour;       // what it goes to: black for what adds
         };
+
+        // CalcPixelFogFactor (common_ps_fxc.h:250), squared as BlendPixelFog takes it.
+        float Fogged(float4 params, float type, float3 eye, float4 worldPosProjZ)
+        {
+            float projZ = type > 1.5f ? distance(eye, worldPosProjZ.xyz) : worldPosProjZ.w;
+            float factor = saturate(min(params.z, (projZ * params.w) - params.x));
+            return factor * factor;
+        }
+
+        // FinalOutput's fog for the batch's shader (B1109): by the pixel, since a beam is one quad from one end to the other.
+        float3 InFog(float3 colour, float4 worldPosProjZ)
+        {
+            return fog.y > 0.5f ? lerp(colour, fogColour.rgb, Fogged(fog, fog.y, fogEye.xyz, worldPosProjZ)) : colour;
+        }
+
+        // The frame as the opaques left it, its alpha their clip z over the range (B781).
+        Texture2D<float4> sceneDepth : register(t4);
 
         Texture2D sheet : register(t0);
         SamplerState sheetSampler : register(s0);
@@ -83,6 +108,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             float4 wpos : TEXCOORD3;
             float4 second : TEXCOORD4;
             float2 adds : TEXCOORD5;
+            float3 soft : TEXCOORD6;
         };
 
         VsOut VsMain(VsIn input)
@@ -94,6 +120,20 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             output.next = input.next;
             output.second = input.second;
             output.adds = float2(adds.x, adds.y * input.col.a);
+            output.soft = float3(soft.x, soft.y > 0.5f ? output.pos.w - output.pos.z : output.pos.z, 0.0f);
+
+            // splinecard_vsxx.fxc:62, "o.vScreenPos = float4(0,0,0,0)" (DetailSpriteVertex.Spline).
+            if (input.next.z > 3.5f)
+            {
+                output.next.z -= 4.0f;
+                output.soft.yz = float2(0.0f, 1.0f);
+            }
+
+            // ParticleSphere's light is added to the vertex color before FinalOutput scales both.
+            if (adds.x > 2.5f)
+            {
+                output.second.rgb *= colourScale.rgb;
+            }
 
             // Refract_vs20.fxc: "Map projected position to the refraction texture", y inverted, divided per pixel.
             output.refract = float3(
@@ -177,22 +217,48 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             // colour arrives already times the tone-map scale, as shaderapi uploads it (SetRefract; B653 review).
             if (refractFlags.w > 0.5f && refractFogColour.w > 0.5f)
             {
-                // Refract_vs20.fxc's worldPos_projPosZ: the projected z, carried from the vertex shader (the camera
-                // buffer is bound to the vertex stage only).
-                float projZ = refractFogColour.w > 1.5f
-                    ? distance(refractEye.xyz, input.wpos.xyz)
-                    : input.wpos.w;
-                float fogFactor = saturate(min(refractFogParams.z, (projZ * refractFogParams.w) - refractFogParams.x));
-                result = lerp(result, refractFogColour.rgb, fogFactor * fogFactor);
+                // Refract_vs20.fxc's worldPos_projPosZ.
+                result = lerp(result, refractFogColour.rgb, Fogged(refractFogParams, refractFogColour.w, refractEye.xyz, input.wpos));
             }
 
             return float4(result, colorModulate.a * vNormal.a);
         }
 
+        // DepthFeathering (common_ps_fxc.h:769-816). "as the sprite approaches the edge of our compressed depth space, the math stops working".
+        // A rope's screen position is all zeros, so its own depth is 0 and its lookup is at 0 / 0. **Where that looks is not known**: 0 times one over 0 is
+        // no number, and what a card samples there is its own affair. The first texel is a guess (B1081), so a rope fades here all at once, by how near
+        // the scene is in the picture's corner.
+        float Feathered(VsOut input)
+        {
+            [branch]
+            if (input.soft.x <= 0.0f)
+            {
+                return 1.0f;
+            }
+
+            float scene = sceneDepth.Load(input.soft.z > 0.5f ? int3(0, 0, 0) : int3(input.pos.xy, 0)).a;
+            float sprite = SoftParticleDepth(input.soft.y);
+
+            return saturate(max(smoothstep(0.75f, 1.0f, scene), abs(scene - sprite) * input.soft.x * DestinationAlphaRange));
+        }
+
         float4 PsMain(VsOut input) : SV_TARGET
         {
+            // "i.argbcolor.a *= fDepthBlend" (spritecard_ps2x.fxc:147-154), which the second image's share is weighed by too.
+            float feathered = Feathered(input);
+            input.col.a *= feathered;
+            input.adds.y *= feathered;
+
             float4 first = sheet.Sample(sheetSampler, input.uv);
             float4 second = sheet.Sample(sheetSampler, input.next.xy);
+
+            // particlesphere_ps2x.fxc:41-78 (B990): the normal map less a half, by the way to the light, and a half; times the light there, on
+            // the vertex color; the map's alpha is the puff's shape. What the vertex shader worked out is in the corner (ImpactDraw.OnSphere).
+            if (input.adds.x > 2.5f)
+            {
+                float facing = dot(first.rgb - 0.5f, (input.next - 0.5f) * 2.0f) + 0.5f;
+                return float4(InFog((facing * input.second.rgb) + input.col.rgb, input.wpos), first.a * input.col.a);
+            }
 
             // spritecard_ps2x.fxc's DUALSEQUENCE (B984), for what every shipped material asks of it: SEQUENCE_BLEND_MODE 1, the
             // first sequence's alpha over the second's color, and MAXLUMFRAMEBLEND2, whichever of its two frames is the brighter,
@@ -230,7 +296,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
                 return float4((lit + (added * input.adds.y)) * input.col.rgb, alpha);
             }
 
-            return float4(texel.rgb * input.col.rgb, texel.a * input.col.a);
+            return float4(InFog(texel.rgb * input.col.rgb, input.wpos), texel.a * input.col.a);
         }
 
         // cable_ps2x.fxc:40-49 (B478): the normal map, read raw, is expanded and dotted with +Z — its blue, 2b - 1 —
@@ -241,7 +307,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             float4 texel = sheet.Sample(sheetSampler, input.uv);
             float3 normal = normalMap.Sample(normalSampler, input.uv).xyz * 2.0f - 1.0f;
             float lambert = dot(normal, float3(0.0f, 0.0f, 1.0f)) * 0.5f + 0.5f;
-            return float4(lambert * lambert * (texel.rgb * input.col.rgb), texel.a * input.col.a);
+            return float4(InFog(lambert * lambert * (texel.rgb * input.col.rgb), input.wpos), texel.a * input.col.a);
         }
         """;
 
@@ -274,7 +340,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
     /// <summary>How many corners the last upload put in it.</summary>
     private int _corners;
 
-    /// <summary>One blend state, since the three differ only in two fields.</summary>
+    /// <summary>One blend state, since the three differ only in two fields. No alpha: `EnableAlphaWrites( false )` (`spritecard.cpp:228`).</summary>
     private static ComPtr<ID3D11BlendState> MakeBlend(
         ComPtr<ID3D11Device> device, Blend source, Blend destination)
     {
@@ -287,7 +353,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         description.RenderTarget[0].SrcBlendAlpha = Blend.One;
         description.RenderTarget[0].DestBlendAlpha = Blend.InvSrcAlpha;
         description.RenderTarget[0].BlendOpAlpha = BlendOp.Add;
-        description.RenderTarget[0].RenderTargetWriteMask = (byte)ColorWriteEnable.All;
+        description.RenderTarget[0].RenderTargetWriteMask = (byte)(ColorWriteEnable.Red | ColorWriteEnable.Green | ColorWriteEnable.Blue);
 
         ComPtr<ID3D11BlendState> blend = default;
         SilkMarshal.ThrowHResult(device.CreateBlendState(in description, ref blend));
@@ -303,7 +369,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         {
             DepthEnable = enable,
             DepthWriteMask = write,
-            DepthFunc = ComparisonFunc.Less,
+            DepthFunc = DefaultDepth.Func,
         };
 
         ComPtr<ID3D11DepthStencilState> depth = default;
@@ -608,11 +674,80 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         _mode = mode;
         _adds = adds switch
         {
+            { Sphere: true } => (3f, 0f),
             { Second: not 0f } => (2f, adds.Second),
             { Self: not 0f } => (1f, adds.Self * overbright),
             _ => default,
         };
+        _feather = (adds.Feather, adds.FeathersBySceneAlone ? 1f : 0f);
+        _fogs = adds;
     }
+
+    /// <summary>The view's fog, which the next draws take where their material does (B1109).</summary>
+    /// <param name="fog">The fog in force, or null for none.</param>
+    /// <param name="eye">Where the camera is, for radial fog.</param>
+    /// <param name="toneMapScale">The view's tone-map scale, which the fog's color is uploaded times (<see cref="SetRefract"/>).</param>
+    public void SetFog(Tf2DemoSalvage.Core.Scene.SceneFog? fog, System.Numerics.Vector3 eye, float toneMapScale)
+    {
+        if (fog != _fogged)
+        {
+            float[] packed = FogConstants.For(fog);
+            _fogged = fog;
+            _fog = new(packed[4], packed[3], packed[6], packed[7]);
+            _fogLinear = new(packed[0], packed[1], packed[2]);
+            _fogStored = fog is { } on
+                ? new(FogConstants.StoredChannel(on.Red), FogConstants.StoredChannel(on.Green), FogConstants.StoredChannel(on.Blue))
+                : default;
+        }
+
+        _fogEye = eye;
+        _fogScale = toneMapScale;
+    }
+
+    private SpriteAdds _fogs;
+    private Tf2DemoSalvage.Core.Scene.SceneFog? _fogged;
+    private System.Numerics.Vector4 _fog;
+    private System.Numerics.Vector3 _fogLinear;
+    private System.Numerics.Vector3 _fogStored;
+    private System.Numerics.Vector3 _fogEye;
+    private float _fogScale = 1f;
+
+    /// <summary>What the next draw is fogged by; nothing where its material takes none.</summary>
+    private (System.Numerics.Vector4 Fog, System.Numerics.Vector3 Eye, System.Numerics.Vector3 Color) Fog
+    {
+        get
+        {
+            if (_fogs.Fog == SpriteFog.None || _fog.Y < 0.5f)
+            {
+                return default;
+            }
+
+            System.Numerics.Vector3 color = _fogs.FogsAsStored ? _fogStored : _fogLinear;
+
+            return (
+                _fogs.FogsByDistance ? _fog : _fog with { Y = 1f },
+                _fogEye,
+                _fogs.Fog == SpriteFog.ToColor ? color * _fogScale : default);
+        }
+    }
+
+    private (System.Numerics.Vector4 Fog, System.Numerics.Vector3 Eye, System.Numerics.Vector3 Color) _lastFog;
+
+    /// <summary>What the next draws fade against, or none: no view but the main one has any (`viewrender.cpp:4511-4529`, B1081).</summary>
+    /// <param name="scene">The frame as its opaques left it, depth in its alpha (<see cref="SceneDepthCopy"/>).</param>
+    public void SetSceneDepth(ComPtr<ID3D11ShaderResourceView> scene) => _scene = scene;
+
+    private ComPtr<ID3D11ShaderResourceView> _scene;
+    private (float Units, float Reversed) _feather;
+
+    /// <summary>
+    /// `SetDepthFeatheringPixelShaderConstant` (shaderapidx9.dll `0x180021c50`), one over the scale, which the shader multiplies by the range; nothing
+    /// where there is no scene or no scale.
+    /// </summary>
+    private (float Slope, float Reversed) Soft =>
+        _scene.Handle is not null && _feather.Units > 0f ? (1f / _feather.Units, _feather.Reversed) : default;
+
+    private (float Slope, float Reversed) _lastSoft;
 
     /// <summary>Which depth state this pass draws with — an entity sprite's render mode's (B391).</summary>
     /// <param name="depth">The depth state; particles and detail sprites keep the default, tested and unwritten.</param>
@@ -763,8 +898,15 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         context.IASetVertexBuffers(0, 1, ref _vertices, in stride, in offset);
         context.VSSetShader(_vertexShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         context.VSSetConstantBuffers(CameraSlot, 1, ref _camera);
+        context.PSSetConstantBuffers(CameraSlot, 1, ref _camera);
         context.PSSetShader(_pixelShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
         BindTexture(device, context, 0, 0, _sheet);
+
+        if (Soft.Slope > 0f)
+        {
+            ComPtr<ID3D11ShaderResourceView> behind = _scene;
+            context.PSSetShaderResources(SceneDepthSlot, 1, ref behind);
+        }
 
         if (_refract is { } refract)
         {
@@ -970,7 +1112,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         // Identity, not nearness: whether the buffer already holds these very floats (`float.Equals` per element, which
         // calls +0 and −0 the same — the same matrix to the GPU).
         if (!created &&
-            BitConverter.SingleToInt32Bits(_colourScale) == BitConverter.SingleToInt32Bits(_lastScale) && _adds == _lastAdds &&
+            BitConverter.SingleToInt32Bits(_colourScale) == BitConverter.SingleToInt32Bits(_lastScale) && _adds == _lastAdds && Soft == _lastSoft && Fog == _lastFog &&
             viewProjection.AsSpan().SequenceEqual(_lastCamera))
         {
             return;
@@ -985,8 +1127,14 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
             Unsafe.CopyBlock(mapped.PData, first, CameraConstants * sizeof(float));
         }
 
-        // `colourScale`, after the matrix: rgb the scale, alpha untouched. Then `adds`.
-        Span<float> scale = [_colourScale, _colourScale, _colourScale, 1f, _adds.Combo, _adds.Weight, 0f, 0f];
+        // `colourScale`, after the matrix: rgb the scale, alpha untouched. Then `adds`, `soft` and the fog's three.
+        (float Slope, float Reversed) soft = Soft;
+        (System.Numerics.Vector4 fog, System.Numerics.Vector3 eye, System.Numerics.Vector3 color) = Fog;
+        Span<float> scale =
+        [
+            _colourScale, _colourScale, _colourScale, 1f, _adds.Combo, _adds.Weight, 0f, 0f, soft.Slope, soft.Reversed, 0f, 0f,
+            fog.X, fog.Y, fog.Z, fog.W, eye.X, eye.Y, eye.Z, 0f, color.X, color.Y, color.Z, 0f,
+        ];
 
         fixed (float* first = scale)
         {
@@ -999,5 +1147,7 @@ public sealed unsafe class DetailSpriteRenderer : IDisposable
         viewProjection.AsSpan().CopyTo(_lastCamera);
         _lastScale = _colourScale;
         _lastAdds = _adds;
+        _lastSoft = soft;
+        _lastFog = (fog, eye, color);
     }
 }

@@ -74,7 +74,7 @@ namespace Tf2DemoSalvage.Scene;
 /// </remarks>
 /// <param name="FlipViewModels">The watcher's own <c>cl_flipviewmodels</c> (B515).</param>
 /// <param name="UseMinViewmodels">The watcher's own <c>tf_use_min_viewmodels</c> (B525).</param>
-/// <param name="Playing">Whether playback is running, which the viewmodel's bob steps on (B525).</param>
+/// <param name="Playing">Whether playback is running.</param>
 /// <param name="EntityDormant">Whether an entity is dormant at this moment, its own <c>IsDormant()</c> (B69); null for none kept.</param>
 /// <param name="EntityModel">The model an entity's occupant names at this moment, or null for an empty slot (D283 group D); null for none kept.</param>
 public readonly record struct MomentInfo(
@@ -123,8 +123,7 @@ public readonly record struct MomentInfo(
     // The watcher's `tf_use_min_viewmodels` (B525): each weapon at its item's min-mode offset from the eye.
     bool UseMinViewmodels = false,
 
-    // Whether playback is running — `gpGlobals->frametime` is not zero — which is all the viewmodel's bob asks of a
-    // frame before it steps (`CalcViewModelBobHelper`, tf_weaponbase.cpp:4735; B525).
+    // Whether playback is running: `gpGlobals->frametime` is not zero.
     bool Playing = true,
 
     // The watcher's `r_lightaverage` and `r_lightinterp` (B676): defaults as `engine.dll` registers them.
@@ -172,6 +171,9 @@ public readonly record struct MomentInfo(
 
     /// <summary>The local player's charge-glow cool-down, `flGlow` of `ModelGlowColor`'s two fade branches (B903); null for none.</summary>
     public float? LocalChargeGlow { get; init; }
+
+    /// <summary>The screen's shake this frame, a tenth of which the hands take over the view's (B1106).</summary>
+    public (System.Numerics.Vector3 Offset, float Angle) Shake { get; init; }
 
     /// <summary>Whether the viewer is paused, which holds every jiggle bone (D279, above Valve; B912).</summary>
     /// <remarks>The viewer's own transport, never a pause recorded in the demo, which TF2 plays through.</remarks>

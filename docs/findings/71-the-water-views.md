@@ -44,8 +44,8 @@ and its water height go only to `0x180113f00`. That function is the area bits: t
 flood `0x180113b60`, which hands the height to the portal test `0x180112dd0`. The world walk itself,
 `R_RecursiveWorldNode` (`0x1800e0600`), takes neither. It walks from the view `DrawSetup` pushed (`:5419`) against the
 PVS stamps of the last `ViewSetupVis`. That is the main view's (`SetupVis`, `:1415`), as no water view calls it. **So
-the reflection is the main eye's PVS, walked from the mirrored eye.** This project models no area portals
-(`WorldVisibility`), so neither the force leaf nor the height changes its list here.
+the reflection is the main eye's PVS, walked from the mirrored eye.** This project modeled no area portals when
+this was written; since B1214 the force leaf and the height do their part here too (`AreaPortals.Clip`).
 
 **The wrong turn this replaced:** the water views drew the main view's culled runs, the reflection included. A surface
 outside the main camera's frustum that the mirrored camera sees was missing from the reflection. A naive fix, a twin

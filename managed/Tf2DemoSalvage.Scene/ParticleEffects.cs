@@ -1468,7 +1468,6 @@ public sealed class ParticleEffects
 
             if (view is null || _mainKeys.Contains(key))
             {
-                Gathered += running.Effect.Empty ? 0 : 1;
                 GatherRenderable(key, running.Effect, eye, right, up, materials, _mainGather);
             }
         }
@@ -1563,9 +1562,19 @@ public sealed class ParticleEffects
             return;
         }
 
+        (Vector3 min, Vector3 max) = _collating && _boxOfKey.TryGetValue(key, out (Vector3, Vector3) filed) ? filed : effect.Bounds();
+        float limit = ParticleEffect.DrawDistance(effect.System);
+
+        // **An effect whose box is past its definition's draw distance from this view's camera is not drawn, children and all, and stays awake**
+        // (`CNewParticleEffect::DrawModel`, `particles_new.cpp:523-539`; B1209). A model panel renders its own without that call.
+        if (!ReferenceEquals(view, _panelGather) && Vector3.DistanceSquared(eye, Vector3.Clamp(eye, min, max)) > limit * limit)
+        {
+            return;
+        }
+
+        Gathered += effect.Empty || !ReferenceEquals(view, _mainGather) ? 0 : 1;
         Gather(effect, eye, right, up, materials, target);
 
-        (Vector3 min, Vector3 max) = _collating && _boxOfKey.TryGetValue(key, out (Vector3, Vector3) filed) ? filed : effect.Bounds();
         Vector3 centre = (min + max) * 0.5f;
         // `SetSortOrigin` follows each control point `UpdateControlPoint` sets (`particle_property.cpp:665`); point 0 is
         // the one every effect has. *Interpolated:* an effect with several points takes the last one updated.
@@ -1702,7 +1711,7 @@ public sealed class ParticleEffects
         {
             _effectTree = view.Tree;
             _effectLeaves = view.Tree is { IsEmpty: false } tree
-                ? new ClientLeafSystem(tree.LeafCount, tree.EnumerateLeavesInBox)
+                ? new ClientLeafSystem(tree.LeafCount, tree.EnumerateLeavesInBox, tree.AreaOf)
                 : new ClientLeafSystem(1, static (_, _, into) => into.Add(0));
             _everyEffectLeaf = new int[view.Tree is { IsEmpty: false } listed ? listed.LeafCount : 1];
 
@@ -1829,6 +1838,12 @@ public sealed class ParticleEffects
     /// <summary>A view-model effect held for the main view's view-model pass; any other filed in the leaf system.</summary>
     private void FileOrHold(long key, ParticleEffect effect)
     {
+        // Neither in the frame it is made, whose `Simulate( 0.0f )` leaves it no box: `DrawModel` culls it by its distance (B1080).
+        if (!effect.HasBounds)
+        {
+            return;
+        }
+
         if (effect.MarkedViewModel || IsViewModelEffect(effect.System))
         {
             _viewModelKeys.Add(key);

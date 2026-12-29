@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -154,7 +155,21 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public int LocalPlayer { get; set; }
 
     /// <summary>`snd_soundmixer` as the local player's data left it (B1019), copied with the list.</summary>
-    public SoundMixerChoice SoundMixer { get; internal set; }
+    public SoundMixerChoice SoundMixer { get; private set; }
+
+    /// <summary>How often the client has written it, a write of the same value included: each ends what the watcher typed (B1022).</summary>
+    public int SoundMixerWrites { get; private set; }
+
+    /// <summary>Takes a write of `snd_soundmixer`.</summary>
+    /// <param name="written">What <see cref="SoundMixerChoice"/> says was written, or null for nothing.</param>
+    internal void WriteSoundMixer(SoundMixerChoice? written)
+    {
+        if (written is { } choice)
+        {
+            SoundMixer = choice;
+            SoundMixerWrites++;
+        }
+    }
 
     /// <summary>
     /// `cl_predict->GetInt()`: `sv_client_predict` where the server's is not -1, else the client's, which TF2 forces to 1
@@ -174,6 +189,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>What the client makes of each temp entity as it fires (D283 group G); null makes nothing.</summary>
     /// <remarks>Copied with the list: what it made is this client's state, and a checkpoint keeps it.</remarks>
     public ITempEntityReceiver? TempEntities { get; init; }
+
+    /// <summary>
+    /// What a swing of the local player's meets, while a host predicts (<see cref="ITempEntityReceiver.Struck"/>, B947); null outside it, and
+    /// its answer null where nothing can say.
+    /// </summary>
+    public Func<OwnSmack, SwingStruck?>? SwingTrace { get; set; }
 
     /// <summary>The sounds the client's entities make each frame (D283 group G), copied with the list; null makes none.</summary>
     public IClientSounds? ClientSounds { get; init; }
@@ -284,7 +305,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// every member here standing for an engine global: `CClientState`'s `cl.viewangles` and `last_command_ack`;
     /// `CPrediction`'s `m_bOldCLPredictValue`, `m_nCommandsPredicted`, `m_nServerCommandsAcknowledged`,
     /// `m_bPreviousAckHadErrors` and what this port keeps of `m_EntsWithPredictionErrorsInLastAck` (`prediction.h:130-148`);
-    /// vstdlib's stream; `snd_soundmixer`; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
+    /// vstdlib's stream; `snd_soundmixer`; the kill streak eyes' `static bool`; and the usercmd ring, which holds `cmd->hasbeenpredicted`. The rest is the list's own or set by the
     /// host (`gpGlobals->framecount` among them); `ClientEntityListClientStateConformanceTests` holds that partition.
     /// </summary>
     /// <param name="previous">The list being replaced.</param>
@@ -297,13 +318,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         _commandsPredicted = previous._commandsPredicted;
         _serverCommandsAcknowledged = previous._serverCommandsAcknowledged;
         _previousAckHadErrors = previous._previousAckHadErrors;
-        _weaponsHadErrors = previous._weaponsHadErrors;
+        _fieldsHadErrors = previous._fieldsHadErrors;
         _observing = previous._observing;
         _errorTickBase = previous._errorTickBase;
         RandomStream = previous.RandomStream;
         RandState = previous.RandState;
         Input = previous.Input;
         SoundMixer = previous.SoundMixer;
+        SoundMixerWrites = previous.SoundMixerWrites;
+        EyeColorsTurn = previous.EyeColorsTurn;
     }
 
     /// <summary>
@@ -387,6 +410,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         WeaponSounds.ForgetActs();
         _ownSyringes.Clear();
         _fireballs.Clear();
+        _nearMisses.Clear();
         Particles.BeginFrame();
         _acted = 0;
         _brokenGuitars.Clear();
@@ -413,6 +437,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         if (_entities.Remove(index, out ClientEntity? entity))
         {
+            // Its particles go with it; counted again when next asked.
+            _particles = null;
+            _winds.Remove(index);
+
             // `~C_SceneEntity` → `UnloadScene` (`c_sceneentity.cpp:64-68`): the actors' events of it cleared.
             entity.Scene?.Unload(this);
 
@@ -426,6 +454,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             {
                 // `C_TFPlayer::UpdateOnRemove` → `RemoveAllCond` (`c_tf_player.cpp:4209-4212`).
                 Shields.Removed(this, entity);
+                entity.Kart?.Removed(this, entity);
             }
 
             if (entity.Item is not null)
@@ -496,28 +525,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         entity.OldSequence = entity.Sequence;
         entity.EncodedControllers.CopyTo(entity.OldEncodedControllers, 0);
         entity.PoseParameters.CopyTo(entity.OldPoseParameters, 0);
-
-        // `AddDataChangeEvent` (`cdll_client_int.cpp:2020-2041`) queues once per entity until `ProcessOnDataChangedEvents`,
-        // and only a queuing call runs `OnPreDataChanged` (`c_baseentity.cpp:2153-2157`).
-        if (!entity.DataChangeEventQueued)
-        {
-            entity.DataChangeEventQueued = true;
-            entity.OldMoveParent = entity.NetworkMoveParent;
-            entity.OldParentAttachment = entity.ParentAttachment;
-
-            // `C_BaseAnimating::OnPreDataChanged` (`c_baseanimating.cpp:4756-4761`).
-            entity.LastClientSideFrameReset = entity.ClientSideFrameReset;
-
-            // `C_TFPlayer::OnPreDataChanged` (`c_tf_player.cpp:4390-4393`).
-            entity.PrevTauntYaw = entity.TauntYaw;
-            entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
-            entity.OldObserving = entity.Observing;
-            entity.OldWaterLevel = entity.WaterLevel;
-
-            // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1424`).
-            entity.OldMovementStunParity = entity.MovementStunParity;
-            entity.SharedThinkTime = curtime;
-        }
+        AddDataChangeEvent(entity, curtime);
 
         // "DATA_UPDATE_CREATED always overrides DATA_UPDATE_CHANGED." (`cdll_client_int.cpp:2028-2030`)
         entity.DataChangeEventCreated |= created;
@@ -540,6 +548,41 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         // `C_SceneEntity::PreDataUpdate`, after the base (`c_sceneentity.cpp:364-369`), and `C_BaseObject`'s (`c_baseobject.cpp:153-165`).
         entity.Scene?.PreDataUpdate();
         entity.Building?.PreDataUpdate();
+    }
+
+    /// <summary>
+    /// `AddDataChangeEvent` (`cdll_client_int.cpp:2020-2041`) queues once per entity until `ProcessOnDataChangedEvents`, and only a queuing call
+    /// runs `OnPreDataChanged` (`c_baseentity.cpp:2153-2157`, `prediction.cpp:1255-1258`).
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="curtime">`gpGlobals->curtime` as the packet is read; null in prediction, where no `SharedThink` runs here.</param>
+    private static void AddDataChangeEvent(ClientEntity entity, float? curtime)
+    {
+        if (entity.DataChangeEventQueued)
+        {
+            return;
+        }
+
+        entity.DataChangeEventQueued = true;
+        entity.OldMoveParent = entity.NetworkMoveParent;
+        entity.OldParentAttachment = entity.ParentAttachment;
+
+        // `C_BaseAnimating::OnPreDataChanged` (`c_baseanimating.cpp:4756-4761`).
+        entity.LastClientSideFrameReset = entity.ClientSideFrameReset;
+
+        // `C_TFPlayer::OnPreDataChanged` (`c_tf_player.cpp:4390-4393`).
+        entity.PrevTauntYaw = entity.TauntYaw;
+        entity.PrevTauntItem = (entity.ActiveTauntSlot, entity.TauntItemDefIndex);
+        entity.OldObserving = entity.Observing;
+        entity.OldWaterLevel = entity.WaterLevel;
+
+        // `CTFPlayerShared::OnPreDataChanged` (`tf_player_shared.cpp:1405-1430`), whose `SharedThink` waits for his own `PreThink` in prediction.
+        entity.OldMovementStunParity = entity.MovementStunParity;
+        entity.SharedThinkTime = curtime ?? entity.SharedThinkTime;
+        if (curtime is not null && entity.List is { } list)
+        {
+            entity.Kart?.Think(list, entity, entity.SharedConditions, entity.CurrentTauntMoveSpeed ?? 0f);
+        }
     }
 
     /// <summary>
@@ -623,6 +666,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             CheckInitPredictable(entity);
             entity.LightGlow?.DataChanged(entity);
+            entity.Dust?.DataChanged(this, created);
+            entity.SmokeStack?.DataChanged(created);
+            entity.SmokeVolume?.DataChanged(this, created);
+            entity.Wind?.DataChanged();
             entity.Building?.DataChanged(this, entity);
 
             // `CTFWeaponBase::OnDataChanged`, after the base: `if ( GetPredictable() && !ShouldPredict() )
@@ -676,6 +723,14 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 {
                     entity.ProjectileSpawnTime = curtime;
                 }
+            }
+
+            if (created && string.Equals(entity.ClassName, "CTFAmmoPack", StringComparison.Ordinal))
+            {
+                // `C_TFAmmoPack::OnDataChanged` (`c_tf_ammo_pack.cpp:82-88`): where it is, once, as if 0.15 seconds ago (B1089).
+                InterpolatedVar origin = entity.WatcherOf(entity.Origin)!;
+                origin.ClearHistory();
+                origin.AddToHead(LastSimulationChangeTime(entity, curtime) - 0.15f, entity.Origin, flushNewer: false);
             }
 
             entity.DataChangeEventQueued = false;
@@ -764,6 +819,27 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
     }
 
+    /// <summary>
+    /// What `WindUp` and `WindDown` do on the client beside the prediction's fields (`tf_weapon_minigun.cpp:749-782`, `:848-894`): the
+    /// barrel's target speed, and `WeaponSoundUpdate` for the state just set, which no first-time guard holds back: a command run
+    /// again asks for the sound that already plays.
+    /// </summary>
+    /// <param name="minigun">The local player's minigun, its state already set.</param>
+    /// <param name="target">`m_flBarrelTargetVelocity`.</param>
+    /// <param name="stopsFiring">Whether it winds down from firing, which a gun with no spin sounds ends with a sound of its own.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="minigun"/> is null.</exception>
+    public void WindBarrel(ClientEntity minigun, float target, bool stopsFiring)
+    {
+        ArgumentNullException.ThrowIfNull(minigun);
+        minigun.Barrel = minigun.Barrel with { Target = target };
+        if (stopsFiring)
+        {
+            minigun.Minigun?.PlayStopFiringSound(this, minigun, ClientSoundPhase.TempEntities);
+        }
+
+        minigun.Minigun?.Update(this, minigun, ClientSoundPhase.TempEntities);
+    }
+
     private void UpdateBarrelMovement(ClientEntity minigun, float frameTime)
     {
         BarrelSpin spin = minigun.Barrel;
@@ -800,7 +876,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         return conditions.Has(RuneKing) || conditions.Has(KingBuffed) ? delay * 0.75f : delay;
     }
 
-    /// <summary>`CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list; 0 without an install.</summary>
+    /// <summary>
+    /// `CALL_ATTRIB_HOOK_INT` on a weapon from 0: its item's own, then its owner's list, then what provides to him but his other weapons, his
+    /// worn items (`CAttributeManager::ApplyAttributeFloat`, `attribute_manager.cpp:456-491`; B1056); 0 without an install.
+    /// </summary>
     internal int WeaponAttribute(ClientEntity weapon, string attributeClass) =>
         (int)MathF.Round(WeaponHook(weapon, attributeClass, 0f), MidpointRounding.ToEven);
 
@@ -812,11 +891,21 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return value;
         }
 
-        AttributeSource[] sources =
+        ClientEntity? owner = weapon.WeaponOwner is { } held ? Get(held) : null;
+        List<AttributeSource> sources =
         [
             new(weapon.Item?.DefinitionIndex, weapon.Item?.Wire, null),
-            new(null, null, weapon.WeaponOwner is { } owner ? Get(owner)?.OwnAttributes : null),
+            new(null, null, owner?.OwnAttributes),
         ];
+
+        // "Don't allow weapons to provide to other weapons being carried by the same person".
+        foreach (int provider in owner?.Providers ?? [])
+        {
+            if (Get(provider)?.Item is { IsWeapon: false } worn)
+            {
+                sources.Add(new(worn.DefinitionIndex, worn.Wire, null));
+            }
+        }
 
         return install.AttributeHook(attributeClass, value, sources);
     }
@@ -857,21 +946,93 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         return PointContents?.Invoke(this) is { } contents ? at => (contents(at.X, at.Y, at.Z) & Mask) != 0 : static _ => false;
     }
 
+    /// <summary>
+    /// `enginetrace->GetPointContents_Collideable( … ) &amp; CONTENTS_SOLID` of a brush model, `*N`, standing unturned at the map's origin: what a
+    /// dust volume asks of itself (B990). Null for no map, where nothing is solid.
+    /// </summary>
+    public Func<string, System.Numerics.Vector3, bool>? SolidInModel { get; init; }
+
+    /// <summary>`ParticleMgr()->Simulate( gpGlobals->frametime )` for the effects of the old kind that map entities hold (B990).</summary>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    internal void SimulateMapParticles(float frameTime)
+    {
+        System.Numerics.Vector3 wind = Windspeed();
+
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (entity.Dust is { } dust)
+            {
+                int before = dust.Motes.Count;
+
+                dust.Simulate(frameTime, wind);
+                ParticlesMade(dust.Motes.Count - before);
+            }
+
+            entity.SmokeStack?.Update(this, entity, frameTime);
+            entity.SmokeVolume?.Update(this, frameTime);
+        }
+    }
+
+    /// <summary>`GetWindspeedAtTime` (`env_wind_shared.cpp:363-375`): the first `env_wind`'s wind, whatever the time asked; none without one.</summary>
+    /// <returns>Units a second.</returns>
+    public System.Numerics.Vector3 Windspeed() =>
+        _winds.Count > 0 && _entities[_winds[0]].Wind is { } wind ? wind.Current : System.Numerics.Vector3.Zero;
+
+    /// <summary>
+    /// `s_windControllers` (`env_wind_shared.cpp:84-98`): each `env_wind`, the first made first. Not the entities' own order, where a dictionary
+    /// gives the place of one that left to the next made.
+    /// </summary>
+    private readonly List<int> _winds = [];
+
+    /// <summary>`CEnvWindShared`'s constructor, onto its list's tail.</summary>
+    /// <param name="entity">The `env_wind`.</param>
+    internal void WindMade(ClientEntity entity)
+    {
+        entity.Wind = new ClientWind();
+        _winds.Add(entity.Index);
+    }
+
+    /// <summary>`MAX_TOTAL_PARTICLES` (`particle_iterators.h:21`), what `CParticleMgr` allows every effect of the old kind together.</summary>
+    private const int MaximumParticles = 2048;
+
+    /// <summary>`CParticleMgr::AllocParticle` (`particlemgr.cpp:1173-1184`): how many more may be made.</summary>
+    /// <returns>0 at the limit.</returns>
+    /// <remarks>*Not counted*: impacts' and sparks', which are the view's here.</remarks>
+    internal int ParticleRoom()
+    {
+        if (_particles is not { } held)
+        {
+            held = 0;
+
+            foreach (ClientEntity entity in _entities.Values)
+            {
+                held += (entity.Dust?.Motes.Count ?? 0) + (entity.SmokeStack?.Puffs.Count ?? 0) + (entity.SmokeVolume?.Puffs.Count ?? 0);
+            }
+
+            _particles = held;
+        }
+
+        return Math.Max(0, MaximumParticles - held);
+    }
+
+    /// <summary>`m_nCurrentParticlesAllocated`; null after an entity left, until next asked.</summary>
+    private int? _particles;
+
+    /// <summary>What an effect made, or let go of when below zero, once it is in the effect's own list.</summary>
+    /// <param name="count">How many.</param>
+    internal void ParticlesMade(int count) => _particles += count;
+
     /// <summary>`CONTROL_STUN_ANIM_TIME` (`tf_player_shared.h:202`).</summary>
     internal const float ControlStunAnimTime = 1.5f;
 
     /// <summary>
     /// `CTFPlayerShared::OnDataChanged`'s stun half (`tf_player_shared.cpp:1440-1450`): when the parity moved, the fade and
     /// the end are stamped from this curtime, a control stun's end 1.5 s later (`CONTROL_STUN_ANIM_TIME`,
-    /// `tf_player_shared.h:202`) while its animation has not begun, and `UpdateLegacyStunSystem` mirrors the networked amount
-    /// and flags into the active stun (`:7458-7463`).
+    /// `tf_player_shared.h:202`) while its animation has not begun (`m_iStunAnimState == STUN_ANIM_NONE`), and
+    /// `UpdateLegacyStunSystem` mirrors the networked amount and flags into the active stun (`:7458-7463`).
     /// </summary>
     /// <param name="player">The player updated.</param>
     /// <param name="curtime">The frame's `gpGlobals->curtime`.</param>
-    /// <remarks>
-    /// ponytail: `m_iStunAnimState` is taken as `STUN_ANIM_NONE`. The animation state machine that moves it, and that
-    /// rewrites the end as the stun animation finishes (`tf_playeranimstate.cpp:673-716`), is not ported (B961).
-    /// </remarks>
     internal static void StunDataChanged(ClientEntity player, float curtime)
     {
         // Unsent is the zeroed entity's 0.
@@ -880,9 +1041,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return;
         }
 
-        // `m_flStunFade`, read only by the stun animation (`tf_playeranimstate.cpp:693`), which is not ported.
-        float fade = curtime + (player.MovementStunTime ?? 0f);
-        float end = fade + (IsControlStunned(player, player.Conditions) ? ControlStunAnimTime : 0f);
+        player.StunFade = curtime + (player.MovementStunTime ?? 0f);
+        bool animates = player.StunAnim == StunAnimState.None && IsControlStunned(player, player.Conditions);
+        float end = player.StunFade + (animates ? ControlStunAnimTime : 0f);
         player.ActiveStun = (end, player.MovementStunAmount ?? 0, player.StunFlags);
     }
 
@@ -902,6 +1063,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         PlayerConditions now = landed;
         bool local = player.Index == LocalPlayer;
         WeaponConditions(player, was, landed, curtime);
+        if (was.Has(PlayerConditions.HalloweenKart) && !landed.Has(PlayerConditions.HalloweenKart))
+        {
+            player.AnimState?.ResetTilt();
+        }
+
         if (was.Has(PlayerConditions.Disguised) != landed.Has(PlayerConditions.Disguised))
         {
             // `SetBodygroupsDirty()` (`c_tf_player.cpp:4591-4597`).
@@ -929,6 +1095,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             CritBoosts.Add(new ChargeCritEdge(FrameTick, player.Index, charging, (player.Origin[0], player.Origin[1], player.Origin[2])));
         }
 
+        // `OnAddSodaPopperHype` and `OnRemoveSodaPopperHype` (`:7619-7637`): his own ears alone.
+        bool hyped = landed.Has(PlayerConditions.SodaPopperHype);
+        if (local && hyped != was.Has(PlayerConditions.SodaPopperHype))
+        {
+            AddOwnSound(new OwnSound(player.Index, string.Empty, hyped ? "DisciplineDevice.PowerUp" : "DisciplineDevice.PowerDown"));
+        }
+
         // `m_nOldDisguiseClass != GetDisguiseClass() || m_nOldDisguiseTeam != GetDisguiseTeam()` (`:1476`).
         (int Class, int Team) disguise = (player.DisguiseClass, player.DisguiseTeam ?? 0);
         bool updates = OverhealEffects.Updates(was, now) || disguise != player.SharedDisguise;
@@ -953,6 +1126,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         player.ConditionParticles.DataChanged(this, player, was, landed, now, disguise != player.SharedDisguise, curtime);
 
         Shields.DataChanged(this, player, was, now, disguise != player.SharedDisguise);
+        if (player.Kart is not null || HalloweenKart.Has(now))
+        {
+            player.Kart ??= new HalloweenKart();
+            player.Kart.DataChanged(this, player, was, now);
+        }
 
         player.CritGlow ??= new CritBoostGlow();
         player.CritGlow.DataChanged(
@@ -969,8 +1147,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>
-    /// `C_TFPlayer::UpdateTauntItem` (`c_tf_player.cpp:4899-4926`) with `ParseSharedTauntDataFromEconItemView`'s turn
-    /// acceleration (`tf_player_shared.cpp:13176-13181`), the one value the anim state reads: a view `Init` from
+    /// `C_TFPlayer::UpdateTauntItem` (`c_tf_player.cpp:4899-4926`) with `ParseSharedTauntDataFromEconItemView`'s move and turn
+    /// acceleration times (`tf_player_shared.cpp:13168-13181`), the two values the anim state reads: a view `Init` from
     /// `m_iTauntItemDefIndex` while `m_nActiveTauntSlot` is `LOADOUT_POSITION_INVALID`, an absent attribute reading 0. A
     /// loadout slot names the GC inventory's item, which no demo carries, and an invalidated view parses nothing: both keep
     /// the previous value, as a view left as it was re-parses to the same one.
@@ -980,8 +1158,10 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     {
         if (ParsedTauntItem(player) is { } item)
         {
-            int raw = ItemDefinitionAttribute?.Invoke(item, "taunt turn acceleration time") ?? 0;
-            player.TauntTurnAccelerationTime = BitConverter.Int32BitsToSingle(raw);
+            player.TauntMoveAccelerationTime = Attribute("taunt move acceleration time");
+            player.TauntTurnAccelerationTime = Attribute("taunt turn acceleration time");
+
+            float Attribute(string name) => BitConverter.Int32BitsToSingle(ItemDefinitionAttribute?.Invoke(item, name) ?? 0);
         }
     }
 
@@ -998,6 +1178,13 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>A taunt item's `camera_dist` and `camera_dist_up` (`tf_item_schema.cpp:860-867`), each 0 where it names none; null for no items.</summary>
     public Func<int, (float Back, float Up)>? ItemTauntCamera { get; init; }
+
+    /// <summary>
+    /// The normal of what stands within 64 units under a player in a kart (`tf_playeranimstate.cpp:447-453`): `MASK_SOLID`,
+    /// `COLLISION_GROUP_PLAYER_MOVEMENT`, past himself. A null answer for nothing met, and null for no map (B899). Asked for once in a
+    /// frame that has a kart, with the first of them, and what it hands back answers for them all.
+    /// </summary>
+    public Func<ClientEntityList, ClientEntity, Func<ClientEntity, System.Numerics.Vector3?>?>? KartGround { get; init; }
 
     /// <summary>What the taunt camera is kept out of on a host (B1042): asked only in a frame whose camera is out. Null for no map.</summary>
     public Func<DemoHost, TauntCameraTrace?>? CameraTrace { get; init; }
@@ -1039,8 +1226,20 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             entity.Trails?.Think(this, entity, curtime, interpolation);
 
+            if (entity.Trails is not null && string.Equals(entity.ClassName, ProjectileTrails.FireballClass, StringComparison.Ordinal))
+            {
+                FireballThink(entity, curtime);
+            }
+
             // A player's `ClientThink` for his overhead icons, dormant or not (`c_tf_player.cpp:6109-6111`, B765).
             entity.Overhead?.Think(entity.OverheadInputs, tick);
+
+            // And for his kill streak's eyes (`:6074`, B1056): before the icons there, which neither reads of the other.
+            if (entity.IsPlayer)
+            {
+                entity.KillStreakEyes ??= new KillStreakEyes();
+                entity.KillStreakEyes.Think(this, entity);
+            }
 
             // `C_SceneEntity::ClientThink`, at `CLIENT_THINK_ALWAYS` from its creation (`c_sceneentity.cpp:317`, `:995-998`).
             entity.Scene?.DoThink(this, frameTime);
@@ -1057,8 +1256,17 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             // `C_ParticleSystem::ClientThink`, where its `PostDataUpdate` asked for one (`c_particle_system.cpp:119-176`).
             entity.ParticleSystem?.Think(this, entity, curtime, resolve ?? (static _ => null));
+
+            // `C_Func_Dust::ClientThink`, always from its creation (`c_func_dust.cpp:164`, `:180-202`).
+            entity.Dust?.Think(this, frameTime);
+
+            // `C_EnvWind::ClientThink` (`c_effects.cpp:1237-1242`).
+            entity.Wind?.Think(curtime);
         }
     }
+
+    /// <summary>`ClientKillStreakBuffThink`'s `static bool bAlternate` (`tf_player_shared.cpp:6536`), one for every player (<see cref="KillStreakEyes"/>).</summary>
+    internal bool EyeColorsTurn { get; set; }
 
     /// <summary>What the mediguns' sound patches did (<see cref="ClientMedigun"/>), handed by the host.</summary>
     public MedigunSoundFeed MedigunSounds { get; set; } = new();
@@ -1068,6 +1276,43 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// to another, as `UTIL_TraceRay` under `MASK_SOLID` and `COLLISION_GROUP_DEBRIS`, which no player or building stops. Null for no map.
     /// </summary>
     public Func<DemoHost, Func<System.Numerics.Vector3, System.Numerics.Vector3, float, FlameHit?>?>? FlameTrace { get; init; }
+
+    /// <summary>
+    /// `C_BaseAnimating::GetAttachment( number, matrix )` (`c_baseanimating.cpp:2148-2158`) of an entity on a host: the attachment's
+    /// place in the world, twelve floats, from bones set up on demand; null where it answers false. The entity's index, then the
+    /// attachment's number, from 1. Null for no map, whose models hold the bones.
+    /// </summary>
+    public Func<DemoHost, int, int, float[]?>? AttachmentToWorld { get; init; }
+
+    /// <summary>
+    /// Asks where the attachment of each brush hung from one stands this frame, which every trace of the brush then reads
+    /// (<see cref="ClientEntity.AbsOrigin"/>; B942). `GetParentToWorldTransform` (`c_baseentity.cpp:4330-4338`) asks it as the
+    /// brush's place is next wanted after its parent moved, and keeps the answer until the parent moves again.
+    /// </summary>
+    /// <param name="host">The host whose list this is.</param>
+    /// <remarks>
+    /// Run once the frame's animation is where its bones are asked for, before anything is traced in `SimulateEntities`. A trace
+    /// before that, prediction's among them, meets it where the last frame left it, as it meets the prop it hangs from.
+    /// *Not here yet*: any other entity hung from an attachment, whose parent is most often a player, whom
+    /// <see cref="AttachmentToWorld"/> does not pose. Drawn, it is placed by its own draw (`ParentChain`).
+    /// </remarks>
+    internal void PlaceOnAttachments(DemoHost host)
+    {
+        foreach (ClientEntity entity in All)
+        {
+            entity.AttachmentFrame = null;
+            if (entity is { ParentAttachment: > 0, IsDormant: false, MoveParent: { } parent, ModelPath: ['*', ..] } &&
+                AttachmentToWorld?.Invoke(host, parent.Index, entity.ParentAttachment) is { } placed)
+            {
+                // `AngleMatrix( vAngles, vOrigin, tempMatrix )` (`:4337`): an origin and angles, so the parent's model scale is left out.
+                (float pitch, float yaw, float roll) = ValveMatrix.MatrixAngles(placed);
+                float[] frame = new float[ValveMatrix.Length];
+                ValveMatrix.AngleMatrix(pitch, yaw, roll, frame);
+                (frame[3], frame[7], frame[11]) = (placed[3], placed[7], placed[11]);
+                entity.AttachmentFrame = frame;
+            }
+        }
+    }
 
     /// <summary>The miniguns' and flamethrowers' sound patches (B1023).</summary>
     public SoundPatches WeaponSounds { get; } = new();
@@ -1132,22 +1377,40 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return;
         }
 
-        if (PerformNearMiss(arrow))
+        if (PerformNearMiss(arrow, "Weapon_Arrow.Nearmiss", NearMissThreshold))
         {
             arrow.ThinksAlways = false;
             arrow.NearMiss = true;
         }
     }
 
+    /// <summary>
+    /// `CTFProjectile_BallOfFire::ClientThink`'s last branch (`tf_projectile_dragons_fury.cpp:532-536`): every fireball but the local player's own
+    /// asks until it has its answer, 0.05 seconds or more after it last did, 200 units off.
+    /// </summary>
+    private void FireballThink(ClientEntity fireball, float curtime)
+    {
+        if (fireball.Shot.Owner != LocalPlayer && !fireball.NearMiss && curtime - fireball.LastNearMissCheck >= 0.05f)
+        {
+            fireball.NearMiss = PerformNearMiss(fireball, "Weapon_DragonsFury.Nearmiss", 200f);
+            fireball.LastNearMissCheck = curtime;
+        }
+    }
+
+    /// <summary>The projectiles that passed near the local player this frame, whose sound a trace has yet to allow; forgotten as the next begins.</summary>
+    public IReadOnlyList<NearMiss> NearMisses => _nearMisses;
+
+    private readonly List<NearMiss> _nearMisses = [];
+
     /// <summary>`MOVETYPE_NONE`.</summary>
     private const int MoveTypeNone = 0;
 
     /// <summary>
     /// `UTIL_BPerformNearMiss` (`cdll_util.cpp:1327-1378`), its answer: both outcomes of its trace return true, so the trace
-    /// only chooses whether the near-miss sound plays, which is not ported. A networked arrow is never parented (the server
+    /// only chooses whether the near-miss sound plays, which <see cref="ITempEntityReceiver.NearMiss"/> does. A networked arrow is never parented (the server
     /// parents only the grappling hook, `tf_projectile_arrow.cpp:1436`), nor is a player, so each origin is its abs origin.
     /// </summary>
-    private bool PerformNearMiss(ClientEntity arrow)
+    private bool PerformNearMiss(ClientEntity arrow, string sound, float threshold)
     {
         // `!pLocalPlayer || !pLocalPlayer->IsAlive()`; `IsAlive` is `m_lifeState == LIFE_ALIVE`.
         if (Get(LocalPlayer) is not { IsPlayer: true } local || local.LifeState != 0 || local.Team == arrow.Team)
@@ -1177,7 +1440,14 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         float t = divisor < 0.00001f ? 0f : (Dot(direction, player) - Dot(direction, from)) / divisor;
         t = Math.Clamp(t, 0f, 1f);
         float[] closest = [from[0] + (direction[0] * t), from[1] + (direction[1] * t), from[2] + (direction[2] * t)];
-        return MathF.Sqrt(DistanceSquared(player, closest)) <= NearMissThreshold;
+        if (MathF.Sqrt(DistanceSquared(player, closest)) > threshold)
+        {
+            return false;
+        }
+
+        System.Numerics.Vector3 start = new(from[0], from[1], from[2]);
+        _nearMisses.Add(new NearMiss(arrow.Index, arrow.Shot.Owner, start, start + (new System.Numerics.Vector3(forward[0], forward[1], forward[2]) * 400f), sound));
+        return true;
     }
 
     private static float Dot(float[] a, float[] b) => (a[0] * b[0]) + (a[1] * b[1]) + (a[2] * b[2]);
@@ -1337,7 +1607,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             SetLocalAngles(entity, _engineViewAngles);
 
             // `if ( !m_bWasFreezeFraming && GetObserverMode() == OBS_MODE_FREEZECAM )` (`:885-888`), and the mixer with it.
-            SoundMixer = SoundMixer.Updated(created, entity.FreezeFrameStart is not null, entity.InFreezeCam);
+            WriteSoundMixer(SoundMixerChoice.Updated(created, entity.FreezeFrameStart is not null, entity.InFreezeCam));
             entity.FreezeFrameStart = entity.InFreezeCam ? entity.FreezeFrameStart ?? clock.CurTime : null;
         }
 
@@ -1549,12 +1819,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>
     /// The frame TF2 draws while its demo is paused (B399, B944): `InterpolateServerEntities` with `s_bInterpolate` false
     /// (`c_baseentity.cpp:3226-3229`) runs `BaseInterpolatePart1`'s `MoveToLastReceivedPosition( false )` on each entity of
-    /// the interpolation list (`:2843-2849`, `:3020-3027`), which then draws at its last received origin and angles; every
-    /// other interpolated value keeps the last frame's. Held while the viewer is paused and given back by
-    /// <see cref="ReleasePaused"/> before the next frame runs, so the viewer's pause changes nothing played (D279). The
+    /// the interpolation list (`:2843-2849`, `:3020-3027`), which then draws at its last received origin and angles; a
+    /// viewmodel works its cycle out again, at the whole tick (<see cref="ViewModelCycle"/>, B951), and every other
+    /// interpolated value keeps the last frame's. Held while the viewer is paused and given back by
+    /// <see cref="ReleasePaused"/> before the next frame runs, so the viewer's pause changes nothing played (D279), and the
+    /// animation events walk on from the cycle played (B541). The
     /// engine's frame also takes each entity off the list, which this leaves, for the same reason.
     /// </summary>
-    public void HoldPaused()
+    /// <param name="curtime">A paused frame's `gpGlobals->curtime`: the client tick with no remainder (<see cref="DemoHost.WholeTickTime"/>).</param>
+    public void HoldPaused(float curtime)
     {
         if (_pausedHold is not null)
         {
@@ -1564,8 +1837,12 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         _pausedHold = [];
         foreach (ClientEntity entity in _interpolationList)
         {
-            _pausedHold.Add((entity, [.. entity.Origin], [.. entity.Angles]));
+            _pausedHold.Add((entity, [.. entity.Origin], [.. entity.Angles], entity.Cycle[0]));
             entity.MoveToLastReceivedPosition(false);
+            if (entity.IsViewModel)
+            {
+                entity.Cycle[0] = ViewModelCycle(entity, curtime, paused: true);
+            }
         }
     }
 
@@ -1578,10 +1855,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return false;
         }
 
-        foreach ((ClientEntity entity, float[] origin, float[] angles) in held)
+        foreach ((ClientEntity entity, float[] origin, float[] angles, float cycle) in held)
         {
             origin.CopyTo(entity.Origin, 0);
             angles.CopyTo(entity.Angles, 0);
+            entity.Cycle[0] = cycle;
         }
 
         _pausedHold = null;
@@ -1591,8 +1869,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <summary>Whether the entities stand as <see cref="HoldPaused"/> put them.</summary>
     internal bool HoldsPaused => _pausedHold is not null;
 
-    /// <summary>The origins and angles <see cref="HoldPaused"/> moved, or null when nothing is held.</summary>
-    private List<(ClientEntity Entity, float[] Origin, float[] Angles)>? _pausedHold;
+    /// <summary>The origins, angles and cycles <see cref="HoldPaused"/> moved, or null when nothing is held.</summary>
+    private List<(ClientEntity Entity, float[] Origin, float[] Angles, float Cycle)>? _pausedHold;
 
     /// <summary>
     /// What `CPrediction::Update` leaves on the local player (D205, B862): each command's origin latched at its `curtime`
@@ -1774,9 +2052,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             return;
         }
 
-        if (frame is { Commands.Count: > 0 } predicted)
+        if (frame is not null)
         {
-            Perform(local, predicted, skip, tickCount);
+            _skipped = skip;
+            Perform(local, frame, skip, tickCount);
+            (_skipped, _ran) = (0, -1);
         }
 
         // "Overwrite predicted angles with the actual view angles" (`:1790-1791`), whether or not a command ran.
@@ -1803,15 +2083,22 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             }
         }
 
+        // His `m_flCurrentTauntMoveSpeed`, restored to what was acknowledged and moved on by each command (B1097).
+        float tauntSpeed = local.CurrentTauntMoveSpeed ?? 0f;
+
         // `PerformPrediction`'s loop (`:1611-1679`): command `i` from `1 + skipahead`, its results in slot `i − 1`, and none
-        // past the outgoing command (`:1617-1618`).
-        for (int index = 0; index < predicted.Commands.Count && index < predicted.Outstanding; index++)
+        // past the outgoing command (`:1617-1618`). Each move is made as the loop comes to it, after the weapons of the one before.
+        int index = -1;
+        foreach (PredictedCommand moved in predicted.Commands.Take(predicted.Outstanding))
         {
+            index++;
+
             // A skipped command is never visited: his state stays the slot the restore put back (`:1455`, `:1478`). A run
             // command's is what it left, which this port holds as that command's recorded motion: `FinishMove` writes it to
             // both origins (`prediction.cpp:710`, `:721`).
             if (index < skip)
             {
+                tauntSpeed = moved.TauntMoveSpeed ?? tauntSpeed;
                 continue;
             }
 
@@ -1819,8 +2106,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             // since every pass restores him; before, nothing restores him, so it is where his networked one and the commands
             // that reached him left it.
             PredictedCommand command = local.Predictable
-                ? predicted.Commands[index]
-                : predicted.Commands[index] with { TickBase = local.TickBase, CurTime = null };
+                ? moved
+                : moved with { TickBase = local.TickBase, CurTime = null };
             float changeTime = command.ChangeTime(IntervalPerTick);
 
             // `RunSimulation` resets the guard on every predictable for each command (`:1213-1220`), him included once he
@@ -1831,39 +2118,59 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 local.SimulationTick = -1;
             }
 
+            // Every predictable has its `OnDataChanged` this frame, whatever the packets brought (`:1255-1258`): so his weapons ask for their
+            // models again, as a taunt's prop taken by one he no longer holds has to be given back.
+            foreach (ClientEntity entity in All)
+            {
+                if (entity.Predictable)
+                {
+                    AddDataChangeEvent(entity, curtime: null);
+                }
+            }
+
             bool runsHim = reachesHim && local.SimulationTick != tickCount;
             if (runsHim)
             {
                 local.SimulationTick = tickCount;
 
+                // His `SharedThink` is his command's own (`tf_player_shared.cpp:1425-1430`, `C_TFPlayer::UpdateTimers`, `c_tf_player.cpp:6149-6152`).
+                local.SharedThinkTime = changeTime;
+                local.Kart?.Think(this, local, local.SharedConditions, tauntSpeed);
+                tauntSpeed = command.TauntMoveSpeed ?? tauntSpeed;
+
                 // ponytail: his origin is the command's recorded result, which assumes the commands before it ran from his
                 // restored state. Before he is predictable that holds only for the first command to reach him; a later
                 // one (a later tick in the same window, with a skip) runs from where the earlier left him. Movement run on
                 // the host replaces the recorded result with group G step 3b+3c, before group G merges.
-                (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
-                (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]) = command.Origin;
-                local.Velocity[0] = command.Velocity.X;
-                local.Velocity[1] = command.Velocity.Y;
-                local.Velocity[2] = command.Velocity.Z;
+                Moved(local, command);
+                HalloweenKart.Moved(this, local, command);
 
-                // The move's `SetGroundEntity` into the predicted `m_hGroundEntity` (`c_baseplayer.cpp:405`).
-                if (command.OnGround is { } grounded)
+                // `SetTauntYaw` (`tf_player_shared.cpp:13201-13209`), whose `SetLocalAngles` the pass's end writes over, and
+                // `Vehicle_LeanAccel`: what the move left the anim state, a command run again among them (B899).
+                if (command.TauntYaw is { } tauntYaw)
                 {
-                    local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
+                    local.PrevTauntYaw = local.TauntYaw;
+                    local.TauntYaw = tauntYaw;
+                }
+
+                if (command.VehicleLeanAccel is { } lean)
+                {
+                    local.AnimState?.VehicleLeanAccel(lean, command.Paused ? 0f : IntervalPerTick);
                 }
 
                 // His `PhysicsSimulate` runs the command (`RunCommand`, `prediction.cpp:882-980`) at its curtime, its
                 // effects only the first time it is predicted (`:1208`, `:1632`, `:1675`).
-                bool first = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
-                if (first)
+                bool firstTime = command.Sequence is not { } sequence || !Input.HasBeenPredicted(sequence);
+                if (firstTime)
                 {
                     TurnHeldBarrel(local, command);
                 }
 
-                CommandSimulation?.Invoke(this, command, first);
+                CommandSimulation?.Invoke(this, command, firstTime);
+                _ran = index;
 
                 // `PlayStepSound` plays in prediction only `IsFirstTimePredicted` (`baseplayer_shared.cpp:673-676`).
-                if (first && command.Landing is not null)
+                if (firstTime && command.Landing is not null)
                 {
                     _landings.Add(command);
                 }
@@ -1921,6 +2228,66 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
     }
 
+    /// <summary>What a command's move left on him: both origins, his velocity, his ground, his conditions and whether he is jumping.</summary>
+    private static void Moved(ClientEntity local, PredictedCommand command)
+    {
+        (local.Origin[0], local.Origin[1], local.Origin[2]) = command.Origin;
+        (local.NetworkOrigin[0], local.NetworkOrigin[1], local.NetworkOrigin[2]) = command.Origin;
+        local.Velocity[0] = command.Velocity.X;
+        local.Velocity[1] = command.Velocity.Y;
+        local.Velocity[2] = command.Velocity.Z;
+
+        // The move's `SetGroundEntity` into the predicted `m_hGroundEntity` (`c_baseplayer.cpp:405`).
+        if (command.OnGround is { } grounded)
+        {
+            local.GroundEntity = ClientReads.PredictedGround(local.GroundEntity, grounded);
+        }
+
+        // `SetViewOffset` as he ducks (`gamemovement.cpp`), into the predicted `m_vecViewOffset` (`c_baseentity.cpp:505`).
+        // One that was never sent stays unsent: the mover had to assume it.
+        if (local.ViewOffsetZ is { } sent)
+        {
+            local.ViewOffsetZ = command.EyeHeight ?? sent;
+        }
+
+        // The boost is the client's condition list's and no move's: the mover may hold it from a slot older than the packet.
+        if (command.Conditions is { } conditions)
+        {
+            local.Conditions = conditions.With(PlayerConditions.CritBoosted, local.Conditions.Has(PlayerConditions.CritBoosted));
+        }
+
+        local.PlayerNetworked.Jumping = command.Jumping ?? local.PlayerNetworked.Jumping;
+    }
+
+    /// <summary>
+    /// What an outstanding command left on the local player, his weapons having run after its move: what the next move starts from
+    /// (`RunCommand`, `prediction.cpp:925-961`; B947). A command just run left it on him, and one skipped in its slot.
+    /// </summary>
+    /// <param name="index">The command's place among the outstanding.</param>
+    /// <returns>It, or null where this pass neither ran that command on him nor holds its slot.</returns>
+    public PredictedAfter? LocalAfter(int index)
+    {
+        if (index < 0 || Get(LocalPlayer) is not { } local)
+        {
+            return null;
+        }
+
+        PredictedSlot? slot = index < _skipped && local.Predictable ? local.PredictedFrame(index) : null;
+        if ((index == _ran ? local.SavePredictedSlot() : slot) is not { } after)
+        {
+            return null;
+        }
+
+        PlayerSent player = after.Fields.Player;
+        return new PredictedAfter(after.NetworkOrigin, after.Velocity, after.GroundEntity is not null, player.Conditions, player.StunIndex >= 0);
+    }
+
+    /// <summary>How many of this pass's commands are restored from their slots, while it runs.</summary>
+    private int _skipped;
+
+    /// <summary>The last command this pass ran on the local player, -1 for none.</summary>
+    private int _ran = -1;
+
     /// <summary>`SetLocalAngles` on <paramref name="entity"/>'s `m_angRotation`.</summary>
     private static void SetLocalAngles(ClientEntity entity, (float Pitch, float Yaw, float Roll) angles) =>
         (entity.Angles[0], entity.Angles[1], entity.Angles[2]) = angles;
@@ -1944,9 +2311,18 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <returns>The number.</returns>
     public float Rand(float minimum, float maximum)
     {
-        const float Most = 0x7fff;
+        return minimum + ((float)RandInt() / RandMost * (maximum - minimum));
+    }
+
+    /// <summary>`VALVE_RAND_MAX`.</summary>
+    internal const int RandMost = 0x7fff;
+
+    /// <summary>`rand()`, Microsoft's.</summary>
+    /// <returns>0 to <see cref="RandMost"/>.</returns>
+    internal int RandInt()
+    {
         RandState = unchecked((RandState * 214013u) + 2531011u);
-        return minimum + (((RandState >> 16) & 0x7fff) / Most * (maximum - minimum));
+        return (int)((RandState >> 16) & RandMost);
     }
 
     /// <summary>
@@ -1981,8 +2357,8 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     /// <remarks>
     /// The count is added to `m_nServerCommandsAcknowledged`, and the check reads that sum's slot whatever filled it: an
     /// acknowledgement past the commands last predicted is compared with what an earlier frame, or `InitPredictable`, left.
-    /// His weapons' networked fields are compared too (<see cref="ClientEntity.WeaponAgrees"/>), and a difference runs the commands
-    /// again. **Not ported:** the reset of the histories with it, and the other fields the engine compares (B946); and `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`), which a demo
+    /// His other networked fields and his weapons' are compared too (<see cref="ClientEntity.FieldsAgree"/>), and a difference runs the
+    /// commands again. **Not ported:** the reset of the histories with it, and the other fields the engine compares (B946); and `CheckError`'s view smoothing (`prediction.cpp:128-200`, `NotePredictionError`), which a demo
     /// never shows.
     /// </remarks>
     public void PostNetworkDataReceived(
@@ -1995,7 +2371,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         // Each acknowledgement starts clean (`prediction.cpp:435-437`): a second packet before the next `_Update` replaces
         // the first's errors with its own.
         _previousAckHadErrors = false;
-        _weaponsHadErrors = false;
+        _fieldsHadErrors = false;
 
         // His networked `m_nTickBase` came with the packet (`c_baseplayer.cpp:403`; B949), so the original holds it.
         if (Get(LocalPlayer) is { } received)
@@ -2020,7 +2396,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
                 }
 
                 entity.OriginalPredicted = entity.SavePredictedSlot();
-                _weaponsHadErrors |= _serverCommandsAcknowledged > 0 && !entity.WeaponAgrees(_serverCommandsAcknowledged - 1);
+                _fieldsHadErrors |= _serverCommandsAcknowledged > 0 && !entity.FieldsAgree(_serverCommandsAcknowledged - 1);
             }
         }
 
@@ -2181,15 +2557,15 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
     /// <summary>`ComputeFirstCommandToExecute`'s second branch: no errors, and the acknowledged commands were all predicted.</summary>
     private bool RestoresPredicted =>
-        !_previousAckHadErrors && !_weaponsHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted;
+        !_previousAckHadErrors && !_fieldsHadErrors && _commandsPredicted > 0 && _serverCommandsAcknowledged <= _commandsPredicted;
 
     /// <summary>
-    /// Whether the last acknowledgement found a weapon or a muzzle flash counter not as predicted, which has every command after it
+    /// Whether the last acknowledgement found a weapon, a muzzle flash counter or a player's other field not as predicted, which has every command after it
     /// run again from the packet's state: a clip a reload's animation event refilled, or a shot of a command the prediction
     /// refuses (B945). *Not ported (B946):* the histories the engine's error also resets, since a refused command, which the
     /// engine predicts, is an error here alone.
     /// </summary>
-    private bool _weaponsHadErrors;
+    private bool _fieldsHadErrors;
 
     /// <summary>`CPredictionCopy::CompareVector` with a tolerance (`predictioncopy.cpp:912-929`): any component past it.</summary>
     private static bool Differs((float X, float Y, float Z) predicted, (float X, float Y, float Z) networked, float tolerance) =>
@@ -2241,7 +2617,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         _commandsPredicted = 0;
         _previousAckHadErrors = false;
-        _weaponsHadErrors = false;
+        _fieldsHadErrors = false;
         _serverCommandsAcknowledged = 0;
         return skip;
     }
@@ -2341,6 +2717,62 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     }
 
     /// <summary>
+    /// `CalcViewModelBobHelper` for every viewmodel, as `SetUpViews` reaches it for those before the eyes (`view.cpp:767`,
+    /// `CBasePlayer::CalcViewModelView`, `baseplayer_shared.cpp:1570`): with a weapon at the speed of the weapon's owner
+    /// (`tf_weaponbase.cpp:4830`), and the off hand's with a model and no weapon at the caller's (`tf_viewmodel.cpp:77-79`), who is the local
+    /// player. Nothing while the frame stands still (`tf_weaponbase.cpp:4735`). A player's own client asks nothing of his life; SourceTV's camera
+    /// leaves the eyes of the dead (`hltvcamera.cpp:307-312`).
+    /// </summary>
+    /// <remarks>
+    /// **Every player's, not the watched one's alone** (B1216, above Valve, D270): the state is the sum of what was stepped, so whom the
+    /// watcher watched, and from when, would be in it, and a seek could not land on what playing there shows. Each is as if watched
+    /// from the start.
+    ///
+    /// *Left*, as in TF2: the first step, and one after a viewmodel was dormant, adds the whole time before it at that moment's speed.
+    /// A viewer at another frame rate samples that speed elsewhere, so where a player runs just then the phases differ.
+    ///
+    /// *Interpolated:* the speed. The engine reads `GetLocalVelocity().Length2D()`, for another player the network origin's change
+    /// over the simulation time's (`C_BasePlayer::PostDataUpdate`); this is <see cref="EstimateAbsVelocity"/>, his own for the local player.
+    /// </remarks>
+    /// <param name="clock">The frame's clocks.</param>
+    /// <param name="frameTime">`gpGlobals->frametime`.</param>
+    /// <param name="isSourceTv">Whether the client is a SourceTV relay's, whose viewmodels name their owners.</param>
+    public void BobViewModels(ClientFrameClock clock, float frameTime, bool isSourceTv)
+    {
+        if (frameTime <= 0f)
+        {
+            return;
+        }
+
+        foreach (ClientEntity entity in _entities.Values)
+        {
+            if (!entity.IsViewModel || entity.IsDormant)
+            {
+                continue;
+            }
+
+            ClientEntity? weapon = entity.ViewModelWeapon is { } held ? Get(held) : null;
+
+            if (weapon is null && (entity.ViewModelSlot == SceneViewmodel.MainHand || string.IsNullOrEmpty(entity.ModelPath)))
+            {
+                continue;
+            }
+
+            int? caller = isSourceTv ? entity.ViewModelOwner : LocalPlayer;
+
+            if ((weapon is null ? caller : weapon.WeaponOwner) is not { } owner ||
+                Get(owner) is not { IsPlayer: true } player ||
+                (isSourceTv && player.LifeState != 0))
+            {
+                continue;
+            }
+
+            (float x, float y, _) = EstimateAbsVelocity(player, clock);
+            entity.Bob = entity.Bob.Step(MathF.Sqrt((x * x) + (y * y)), clock.CurTime);
+        }
+    }
+
+    /// <summary>
     /// `C_BaseAnimating::UpdateClientSideAnimations` (`c_baseanimating.cpp:6368-6381`), which `OnRenderStart` runs after
     /// `InterpolateServerEntities` (`cdll_client_int.cpp:2156`, `:2189`): each list entry whose flags hold
     /// `FCLIENTANIM_SEQUENCE_CYCLE` runs `UpdateClientSideAnimation` (`:5134-5146`), which for a sequence other than −1
@@ -2361,6 +2793,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
     public void UpdateClientSideAnimations(
         ClientFrameClock clock, float frameTime, long tick = 0, EntityStateTable? entities = null, bool alwaysLoser = false)
     {
+        Func<ClientEntity, System.Numerics.Vector3?>? under = null;
         foreach (ClientEntity entity in _clientSideAnimationList)
         {
             if (!entity.AdvancesSequenceCycle)
@@ -2370,9 +2803,18 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
             if (entity.AnimState is { } animState)
             {
+                System.Numerics.Vector3? ground =
+                    entity.Conditions.Has(PlayerConditions.HalloweenKart) ? (under ??= KartGround?.Invoke(this, entity))?.Invoke(entity) : null;
                 AnimStateFrame? frame = entities is not null &&
                     ClientReads.PlayerBodyOf(entity.Index, entities, alwaysLoser, ClassScripts?.Invoke()) is { } body
-                        ? new AnimStateFrame(body, Gestures, clock.CurTime, tick, TranslateActivity, WeaponPoseParameters)
+                        ? new AnimStateFrame(
+                            body,
+                            Gestures,
+                            clock.CurTime,
+                            tick,
+                            TranslateActivity,
+                            WeaponPoseParameters,
+                            ground)
                         : null;
                 (float Pitch, float Yaw) eyes = EyeAnglesOf(entity);
                 animState.Update(entity, EstimateAbsVelocity(entity, clock), (frameTime, clock.CurTime), eyes, frame);
@@ -2659,6 +3101,11 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         float? lastTimeStamp = omitLastNetworked ? null : clock.LastTimeStamp;
+        if ((flags & ClientEntity.LatchSimulationVar) != 0)
+        {
+            entity.ShowPlayerSent();
+        }
+
         foreach (VarMapEntry entry in entity.Vars)
         {
             if ((entry.Type & flags) != 0
@@ -2810,6 +3257,9 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
 
         entity.MoveParent?.MoveChildren.Remove(entity);
         entity.MoveParent = parent;
+
+        // The old parent's attachment carries it no more (`InvalidatePhysicsRecursive`, `:2401`).
+        entity.AttachmentFrame = null;
         parent?.MoveChildren.Add(entity);
     }
 
@@ -2876,13 +3326,25 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
         }
 
         BaseInterpolate(entity, clock, interpolate, lastTimeStamp);
+        entity.Cycle[0] = ViewModelCycle(entity, clock.CurTime, EnginePaused);
+    }
 
-        float elapsed = clock.CurTime - entity.AnimTime;
+    /// <summary>
+    /// The cycle `C_BaseViewModel::Interpolate` leaves (`c_baseviewmodel.cpp:173-218`): the time since `m_flAnimTime`, never below 0,
+    /// at its sequence's rate, looped or held at 0.999 past the end.
+    /// </summary>
+    /// <param name="entity">The viewmodel.</param>
+    /// <param name="now">`gpGlobals->curtime`.</param>
+    /// <param name="paused">`engine->IsPaused()`: a pause recorded in the demo, or the viewer's own.</param>
+    /// <returns>The cycle.</returns>
+    private float ViewModelCycle(ClientEntity entity, float now, bool paused)
+    {
+        float elapsed = now - entity.AnimTime;
         if (entity.Predictable)
         {
-            float curtime = Get(LocalPlayer)?.FinalPredictedTime ?? clock.CurTime;
+            float curtime = Get(LocalPlayer)?.FinalPredictedTime ?? now;
             // "Adjust for interpolated partial frame" only `if ( !engine->IsPaused() )` (`:184-187`; B949).
-            elapsed = curtime - entity.AnimTime + (EnginePaused ? 0f : InterpolationFraction * IntervalPerTick);
+            elapsed = curtime - entity.AnimTime + (paused ? 0f : InterpolationFraction * IntervalPerTick);
         }
 
         float cycle = MathF.Max(elapsed, 0f) * SequenceCycleRate(entity) * entity.PlaybackRate;
@@ -2891,7 +3353,7 @@ public sealed partial class ClientEntityList(Func<ClientEntity, bool> alwaysInte
             cycle = entity.Model?.SequenceLoops?.Invoke(entity.Sequence) == true ? cycle % 1f : 0.999f;
         }
 
-        entity.Cycle[0] = cycle;
+        return cycle;
     }
 
     /// <summary>`C_BaseEntity::Interpolate` (`:2914-2938`) through `BaseInterpolatePart1` (`:2838-2872`).</summary>

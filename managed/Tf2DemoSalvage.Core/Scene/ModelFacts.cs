@@ -274,6 +274,19 @@ public interface IWeaponModelFacts
     /// <param name="mapHolidayType">`m_nMapHolidayType`.</param>
     /// <returns>Whether it is active, the calendar half on the watcher's clock; false when the install cannot say.</returns>
     public bool HalloweenOrFullMoon(Func<string, string?> serverConVar, int mapHolidayType);
+
+    /// <summary>`GetStaticData()->GetLoadoutSlot( iClass )` of an item (`tf_item_schema.cpp:1271`); 0, the primary, without a schema.</summary>
+    /// <param name="item">The item's definition index.</param>
+    /// <param name="playerClass">The class holding it.</param>
+    /// <returns>The slot.</returns>
+    public int LoadoutSlot(int item, int playerClass);
+
+    /// <summary>The system a kill streak puts in a player's eyes (`c_tf_player.cpp:10523-10573`); null for none, or without a schema.</summary>
+    /// <param name="effect">His weapon's `killstreak_effect`.</param>
+    /// <param name="count">The streak.</param>
+    /// <param name="team">His team.</param>
+    /// <returns>The system, or null.</returns>
+    public string? EyeGlow(int effect, int count, int team);
 }
 
 /// <summary>One attribute list an attribute hook walks (B873 review 3).</summary>
@@ -327,4 +340,5 @@ public sealed record WeaponModelQuestion(
 /// server's `Precache` indexed that same string into the networked `m_iWorldModelIndex`
 /// (`basecombatweapon_shared.cpp:248-318`), so the build prefers the demo's own wire to the install's script.
 /// </param>
-public readonly record struct WeaponModelAnswer(string? Path, bool FromScript);
+/// <param name="Undefined">Whether <paramref name="Path"/> is null because this install's item list has no such item, not because the item has no model (B957).</param>
+public readonly record struct WeaponModelAnswer(string? Path, bool FromScript, bool Undefined = false);

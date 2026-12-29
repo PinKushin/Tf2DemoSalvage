@@ -787,6 +787,16 @@ public static class PropModels
         materials.Any(material => material >= 0 && material < materialTable.Shaders.Count &&
             EyeMaterial.ShaderOf(materialTable.Shaders[material]) == EyeShader.Teeth);
 
+    /// <summary>Whether a model wears a material whose proxies ask where the local player is, or whose team he is on (B1099).</summary>
+    /// <param name="materials">The materials it is painted with, by table index.</param>
+    /// <param name="materialTable">The table.</param>
+    /// <returns>True for `PlayerProximity` or `PlayerTeamMatch` (`proxyplayer.cpp:75`, `:119`).</returns>
+    internal static bool WearsAWatchersMaterial(IEnumerable<int> materials, MaterialTable materialTable) =>
+        materials.Distinct().Any(material => material >= 0 && material < materialTable.Proxies.Count &&
+            materialTable.Proxies[material].Any(static proxy =>
+                proxy.Name.Equals("PlayerProximity", StringComparison.OrdinalIgnoreCase) ||
+                proxy.Name.Equals("PlayerTeamMatch", StringComparison.OrdinalIgnoreCase)));
+
     private static long _skeletonsPosed;
 
     /// <summary>Skeletons posed at load, every model this process has read (finding 80); for the load-cost test.</summary>
@@ -1468,6 +1478,7 @@ public static class PropModels
                     Eyeballs = model.Eyeballs,
                     Mouths = model.Mouths,
                     HasTeeth = PaintsWithTeeth(byFamily.SelectMany(family => family.Values).Concat(materialByMesh), materialTable),
+                    AsksTheWatcher = WearsAWatchersMaterial(byFamily.SelectMany(family => family.Values).Concat(materialByMesh), materialTable),
                     MaxEyeDeflection = model.MaxEyeDeflection,
                     Flex = flex,
                     CornerVertex = flex.HasVertexAnimation ? cornerVvd : [],
@@ -2160,8 +2171,12 @@ public static class PropModels
             int group, int animation, float cycle, bool loops, StudioPoseWorkspace workspace, int slot)
         {
             (int frame, float fraction) = StudioSequences.FrameAt(cycle, FramesOfAnimation(group, animation), loops);
+            StudioRemap remap = RemapOf(group);
+            List<StudioBonePose> pose = StudioAnimation.PoseBetweenInto(Models[group], remap, animation, frame, fraction, workspace, slot);
 
-            return StudioAnimation.PoseBetweenInto(Models[group], RemapOf(group), animation, frame, fraction, workspace, slot);
+            // The end of `CalcAnimation` (`bone_setup.cpp:990-1022`, `:1134-1157`), so inside each corner of a grid (B1077).
+            return StudioLocalHierarchy.Apply(
+                Models[group], remap, animation, StudioSequences.PoseCycle(cycle, loops), (frame, fraction), pose, workspace);
         }
 
         /// <summary>An animation's IK rules, read once.</summary>
@@ -3220,6 +3235,9 @@ public static class PropModels
         /// <summary>Whether any of the model's skin families paints a mesh with a <c>Teeth</c> material (B725).</summary>
         /// <remarks>Only a teeth material reads <c>$forward</c> and <c>$illumfactor</c>, so the mouth is set up for these alone.</remarks>
         public bool HasTeeth { get; init; }
+
+        /// <summary>Whether a material of it asks for the local player's distance or team (B1099), so that only its props are given them.</summary>
+        public bool AsksTheWatcher { get; init; }
 
         /// <summary>The model's mouths (B725); the teeth shader reads the first.</summary>
         public IReadOnlyList<StudioMouth> Mouths { get; init; } = [];

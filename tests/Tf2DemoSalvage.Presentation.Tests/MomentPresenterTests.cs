@@ -124,6 +124,19 @@ public sealed class MomentPresenterTests
         presenter.BuiltFor.ShouldNotBeNull().RoundState.ShouldBe(RespawnRoomVisibility.TeamWin, "the scene cannot derive the round; it must be asked for");
     }
 
+    /// <summary>The scene shakes the hands by what the host's view left (`baseviewmodel_shared.cpp:413-414`, B1106), so the frame carries it.</summary>
+    [Test]
+    public void Show_WithASource_HandsItsShakeToTheScene()
+    {
+        (System.Numerics.Vector3 Offset, float Angle) shake = (new(1f, -2f, 3f), 4f);
+        MomentPresenter presenter = Presenter(out FrameLedger _);
+        presenter.Source = new StubSource { Shake = shake };
+
+        presenter.Show(tick: 123.5, View());
+
+        presenter.BuiltFor.ShouldNotBeNull().Shake.ShouldBe(shake);
+    }
+
     /// <remarks>
     /// **The frame's vision flags have to ARRIVE at the scene, not merely be asked for** (B354; B873 review 7, item 3).
     /// Asserted through the SCENE: the source's flags for the frame decide both whether the Pyroland item is drawn and
@@ -539,6 +552,95 @@ public sealed class MomentPresenterTests
         models.RealTime.ShouldBe(7d);
     }
 
+    /// <summary>
+    /// D270 (B1224): a seek's window ticks are played frames, so the springs' clock moves a tick for each, whatever the machine took;
+    /// a frame drawn between two batches holds; the landing is one tick more, and the clock runs on from there with the window's.
+    /// </summary>
+    [Test]
+    public void Show_ASeeksWindowTicks_StepTheSpringsATickEach()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { Interval = 0.25f } };
+
+        presenter.PlaysThrough = true;
+        Pose(100d, 5d).ShouldBe(5.25d, "the window's first tick");
+        Pose(101d, 5d).ShouldBe(5.5d, "a movie's clock stands still within a frame");
+
+        presenter.NextFrame(9d);
+        presenter.PoseNow();
+        models.RealTime.ShouldBe(5.5d, "between two batches");
+        models.HoldsJiggle.ShouldBeTrue();
+
+        Pose(102d, 9d).ShouldBe(5.75d, "a slow batch");
+        models.HoldsJiggle.ShouldBeFalse();
+
+        presenter.PlaysThrough = false;
+        Pose(103d, 12d).ShouldBe(6d, "the landing");
+        Pose(103d, 12.5d).ShouldBe(6.5d, "played on");
+
+        presenter.NextFrame(13d);
+        presenter.PoseNow();
+        models.RealTime.ShouldBe(7d, "drawn again");
+
+        double Pose(double tick, double wall)
+        {
+            presenter.Show(tick, View() with { RealTime = wall });
+            presenter.PoseNow();
+            return models.RealTime;
+        }
+    }
+
+    /// <summary>A seek made paused: its window plays, its landing is held, a tick on (D270, D279; B1224).</summary>
+    [Test]
+    public void Show_APausedSeeksLanding_HoldsTheSpringsATickOn()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { Interval = 0.25f } };
+        MomentView paused = View() with { Playing = false, ViewerPaused = true };
+
+        presenter.PlaysThrough = true;
+        presenter.Show(100d, paused with { RealTime = 5d });
+        presenter.PoseNow();
+        models.HoldsJiggle.ShouldBeFalse("a window tick is a played frame");
+
+        presenter.PlaysThrough = false;
+        presenter.Show(100d, paused with { RealTime = 8d });
+        presenter.PoseNow();
+
+        models.RealTime.ShouldBe(5.5d);
+        models.HoldsJiggle.ShouldBeTrue();
+    }
+
+    /// <summary>A seek dropped before it landed holds no spring after it, and another demo starts on the window's own clock (B1224).</summary>
+    [Test]
+    public void NextFrame_AfterADroppedSeek_RunsTheSpringsOn()
+    {
+        EntityModelSet models = new();
+        MomentScene scene = new(models, new ViewmodelScene(), NullLogger.Instance);
+        MomentPresenter presenter = new(scene, new FrameLedger(), NullLogger.Instance) { Source = new StubSource { Interval = 0.25f } };
+
+        presenter.PlaysThrough = true;
+        Pose(100d, 5d);
+        presenter.PlaysThrough = false;
+
+        presenter.NextFrame(6d);
+        presenter.PoseNow();
+        models.RealTime.ShouldBe(6.25d);
+        models.HoldsJiggle.ShouldBeFalse();
+
+        presenter.Source = new StubSource { Interval = 0.25f };
+        Pose(0d, 7d).ShouldBe(7d, "another demo");
+
+        double Pose(double tick, double wall)
+        {
+            presenter.Show(tick, View() with { RealTime = wall });
+            presenter.PoseNow();
+            return models.RealTime;
+        }
+    }
+
     [Test]
     public void NextFrame_BeforeAnyBuild_PosesNothing()
     {
@@ -736,6 +838,9 @@ public sealed class MomentPresenterTests
         public bool SawOneBufferThroughout { get; private set; } = true;
 
         public float IntervalPerTick => Interval;
+
+        /// <summary>The shake every frame answers with (B1106).</summary>
+        public (System.Numerics.Vector3 Offset, float Angle) Shake { get; init; }
 
         /// <summary>The dormant players the source answers with (B725).</summary>
         public IReadOnlyList<SceneDormantPlayer> Dormant { get; init; } = [];

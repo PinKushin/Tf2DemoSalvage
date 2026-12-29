@@ -449,12 +449,47 @@ public sealed class EffectEntitiesTests
         effects.BeamEnd(NoHandle, 0, hitboxes: false).ShouldBeNull();
     }
 
-    [Test]
-    public void BeamEnd_AnEntityTheFrameDidNotDraw_IsNotFound()
+    /// <summary>
+    /// An end the frame does not draw is where the client holds it (B1213): `ComputeBeamEntPosition` asks for the entity and nothing more
+    /// (`view_beams.cpp:218-270`), and a turning spotlight's end, a `C_SpotlightEnd`, never draws.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void BeamEnd_AnEntityTheFrameDidNotDraw_IsWhereTheClientHoldsIt(bool hitboxes)
     {
         (EffectEntities effects, _) = Built(Spotlight());
+        ClientEntity rocket = Hosted.Host(Timeline).ShouldNotBeNull().Entities.ShouldNotBeNull().Get(Rocket).ShouldNotBeNull();
+        (float x, float y, float z) = rocket.AbsOrigin;
 
-        effects.BeamEnd(Handle(Rocket), 0, hitboxes: false).ShouldBeNull();
+        effects.BeamEnd(Handle(Rocket), 0, hitboxes).ShouldBe(new Vector3(x, y, z));
+        new Vector3(x, y, z).Length().ShouldBeGreaterThan(1f, "the control: it is somewhere");
+    }
+
+    /// <summary>And carried by what it hangs on, as the lighthouse's end is by its turning lamp (B1213): the child is 100 ahead of a parent turned 90.</summary>
+    [Test]
+    public void BeamEnd_AChildThatIsNotDrawn_TurnsWithItsParent()
+    {
+        const int Parent = 41, Child = 40;
+        DemoMoments turned = Hosted.Build(SyntheticEffects.Demo(
+            [new(Parent, SyntheticEffects.SolidClass, Placed(0, 0f, 90f)), new(Child, SyntheticEffects.SolidClass, Placed((Parent << 11) | Parent, 100f, 0f))],
+            [],
+            [],
+            []));
+        DemoHost host = Hosted.Host(turned).ShouldNotBeNull();
+        host.Table.ShouldNotBeNull().TryGet(Child, out EntityState? state).ShouldBeTrue();
+        EffectEntities effects = new(new FakePosedEntities(), new RecordingLogger());
+
+        effects.Take(new EffectEntityFrame(null, Tick, Camera, [], 1280, 0, host));
+
+        Vector3.Distance(effects.BeamEnd((state.SerialNumber << 11) | Child, 0, hitboxes: false).ShouldNotBeNull(), new Vector3(0f, 100f, 0f))
+            .ShouldBeLessThan(0.001f);
+
+        static Dictionary<string, Core.Schema.PropertyValue> Placed(int parent, float x, float yaw) => new(StringComparer.Ordinal)
+        {
+            ["DT_BaseObject.m_vecOrigin"] = Core.Schema.PropertyValue.FromVector(x, 0f, 0f),
+            ["DT_BaseObject.m_angRotation"] = Core.Schema.PropertyValue.FromVector(0f, yaw, 0f),
+            ["DT_BaseEntity.moveparent"] = Core.Schema.PropertyValue.FromInt(parent == 0 ? (1 << 21) - 1 : parent),
+        };
     }
 
     [Test]
@@ -602,6 +637,58 @@ public sealed class EffectEntitiesTests
 
         end.Position.ShouldBe(new Vector3(1f, 2f, 3f));
         Vector3.Distance(end.Forward, Vector3.UnitY).ShouldBeLessThan(1e-5f, "AngleVectors of the entity's own angles");
+    }
+
+    /// <summary>
+    /// `m_hEndPoint` is followed whether its entity is drawn or not (`c_rope.cpp:1949-1966`): a rope's last keyframe has no
+    /// `ROPE_SIMULATE` and so never is (B1104).
+    /// </summary>
+    [Test]
+    public void RopeEnd_AnEntityThatIsNotDrawn_IsItsOwnPlace()
+    {
+        (EffectEntities effects, _) = Built();
+
+        effects.RopeEnd(Handle(Rocket), 0, playerWeapon: false).ShouldNotBeNull().Position.ShouldBe(new Vector3(300f, 0f, 64f));
+        effects.RopeEnd(Handle(Rocket, serialOff: 1), 0, playerWeapon: false).ShouldBeNull("CBaseHandle::Get fails on the serial");
+    }
+
+    /// <summary>A player the view does not draw, its own in first person, is an end as any entity is (`c_rope.cpp:1961-1964`).</summary>
+    [Test]
+    public void RopeEnd_APlayerThatIsNotDrawn_IsTheMiddleOfHisHull()
+    {
+        EffectEntities effects = new(new FakePosedEntities(), new RecordingLogger());
+
+        effects.Take(new EffectEntityFrame(null, Tick, Camera, [], 1280, 0, Hosted.Host(Players)));
+
+        effects.RopeEnd(Handle(Player), 0, playerWeapon: false).ShouldNotBeNull().Position
+            .ShouldBe(new Vector3(10f, 20f, 30f + PlayerHull.CenterHeight(null)));
+    }
+
+    /// <summary>`*pAngles = pEnt->GetAbsAngles()` (`c_rope.cpp:1961-1965`) of an end that is not drawn: its own turn and its move parent's.</summary>
+    [Test]
+    public void RopeEnd_ATurnedChildThatIsNotDrawn_FacesAsItDoesInTheMap()
+    {
+        const int Parent = 41, Child = 40;
+        DemoMoments turned = Hosted.Build(SyntheticEffects.Demo(
+            [new(Parent, SyntheticEffects.SolidClass, Turned(0)), new(Child, SyntheticEffects.SolidClass, Turned((Parent << 11) | Parent))],
+            [],
+            [],
+            []));
+        DemoHost host = Hosted.Host(turned).ShouldNotBeNull();
+        host.Entities.ShouldNotBeNull().Get(Child).ShouldNotBeNull().MoveParent.ShouldNotBeNull("the control: it is a child");
+        host.Table.ShouldNotBeNull().TryGet(Child, out EntityState? state).ShouldBeTrue();
+        EffectEntities effects = new(new FakePosedEntities(), new RecordingLogger());
+
+        effects.Take(new EffectEntityFrame(null, Tick, Camera, [], 1280, 0, host));
+
+        Vector3.Distance(effects.RopeEnd((state.SerialNumber << 11) | Child, 0, playerWeapon: false).ShouldNotBeNull().Forward, -Vector3.UnitX)
+            .ShouldBeLessThan(0.0001f, "90 and 90");
+
+        static Dictionary<string, Core.Schema.PropertyValue> Turned(int parent) => new(StringComparer.Ordinal)
+        {
+            ["DT_BaseObject.m_angRotation"] = Core.Schema.PropertyValue.FromVector(0f, 90f, 0f),
+            ["DT_BaseEntity.moveparent"] = Core.Schema.PropertyValue.FromInt(parent == 0 ? (1 << 21) - 1 : parent),
+        };
     }
 
     [Test]

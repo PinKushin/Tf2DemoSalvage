@@ -34,15 +34,16 @@ internal sealed class ReflectionCull(WorldCulling? main)
     /// <param name="twoSided">Whether a material is <c>$nocull</c>; null for none.</param>
     /// <param name="blended">Whether a material is translucent or additive.</param>
     /// <param name="overlays">The reflection's own overlay queues, or null.</param>
+    /// <param name="frustum">The mirrored camera's volume, with its areas' (B1214); null for the camera's own.</param>
     /// <returns>The lists, valid until the next call.</returns>
     public ReflectionWorld Cull(
         FreeCamera reflected, (float X, float Y, float Z) visOrigin, Func<int, bool>? twoSided, Func<int, bool> blended,
-        OverlayRenderLists? overlays)
+        OverlayRenderLists? overlays, ViewFrustum? frustum = null)
     {
         ArgumentNullException.ThrowIfNull(reflected);
 
         (float x, float y, float z) = reflected.Origin;
-        IReadOnlyList<WorldBatch>? batches = _culling?.BatchesMarkedFrom(x, y, z, reflected.Frustum(), twoSided, visOrigin);
+        IReadOnlyList<WorldBatch>? batches = _culling?.BatchesMarkedFrom(x, y, z, frustum ?? reflected.Frustum(), twoSided, visOrigin);
 
         _walked = batches is not null;
 

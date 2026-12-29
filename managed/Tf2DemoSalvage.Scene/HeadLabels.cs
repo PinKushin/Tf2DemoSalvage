@@ -146,6 +146,7 @@ public sealed class HeadLabels
             }
         }
 
-        _batches.Add(new ParticleBatch(corners, sprite.Material with { Blend = pass.Blend, Depth = pass.Depth }));
+        // `RenderPlayerSprites` comes after `DisableFog()` (`viewrender.cpp:2132-2140`; B1109).
+        _batches.Add(new ParticleBatch(corners, sprite.Material with { Blend = pass.Blend, Depth = pass.Depth, NoFog = true }));
     }
 }

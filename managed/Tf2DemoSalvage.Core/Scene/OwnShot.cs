@@ -48,6 +48,9 @@ public readonly record struct OwnSound(int Weapon, string Slot, string? Script =
     /// <summary>Whether the weapon itself emits it, `CBaseEntity::EmitSound( name )`, rather than its owner.</summary>
     public bool FromWeapon { get; init; }
 
+    /// <summary>When in the frame it is made: his prediction, but for one that another entity's think plays to him.</summary>
+    public ClientSoundPhase Phase { get; init; } = ClientSoundPhase.Prediction;
+
     /// <summary>Whether it is `StopSound( name )`, which ends the script's sounds from that entity.</summary>
     public bool Stops { get; init; }
 }

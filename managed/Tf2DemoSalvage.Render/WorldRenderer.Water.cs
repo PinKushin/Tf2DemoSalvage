@@ -41,6 +41,9 @@ internal sealed record WaterDraw(
     /// </summary>
     public Func<WaterView, IReadOnlyList<int>?>? PrunedLeaves { get; init; }
 
+    /// <summary>Whether a `CIntersectionView` draws after the main one.</summary>
+    public bool Intersects => Views.Any(static view => view.Kind == WaterViewKind.Intersection);
+
     /// <summary>The volume's SURFACE material, which <c>SetFogVolumeState( ..., true )</c> takes its fog from; −1 means <see cref="Material"/>.</summary>
     public int SurfaceMaterial { get; init; } = -1;
 
@@ -265,7 +268,14 @@ internal sealed unsafe partial class WorldRenderer
                 result = float4(0.0f, 0.0f, 0.0f, 0.0f);
             }
 
-            return float4(PixelFog(result.rgb, input.wpos, tintControl.z, tintControl.w), 1.0f);
+            // `FinalOutput( …, WRITE_DEPTH_TO_DESTALPHA != 0, … )` (water_ps2x.fxc:111), alpha writes always on (water.cpp:265); else 1 (B781).
+            return float4(PixelFog(result.rgb, input.wpos, tintControl.z, tintControl.w), DepthOr(input.wpos, 1.0f));
+        }
+
+        float3 Stored(float3 light)
+        {
+            light = saturate(light);
+            return light <= 0.0031308f ? light * 12.92f : (1.055f * pow(light, 1.0f / 2.4f)) - 0.055f;
         }
 
         float4 PsWaterCheap(VsOut input) : SV_TARGET
@@ -286,6 +296,7 @@ internal sealed unsafe partial class WorldRenderer
             // CalcReflectionVectorUnnormalized: 2 * N * dot(N, E) - E * dot(N, N).
             float3 reflectVect = 2.0f * worldSpaceNormal * dot(worldSpaceNormal, worldSpaceEye) -
                 worldSpaceEye * dot(worldSpaceNormal, worldSpaceNormal);
+            // The cube as it is stored: no EnableSRGBRead (water.cpp:399-402), and its bytes are uploaded without the curve.
             float3 specularLighting = envMap.Sample(cubeSampler, reflectVect).rgb * cheapReflectTint.rgb;
 
             float flFresnelFactor;
@@ -322,6 +333,17 @@ internal sealed unsafe partial class WorldRenderer
             {
                 flAlpha = 1.0f;
                 specularLighting = lerp(cheapFogColour.rgb, specularLighting, flFresnelFactor);
+            }
+
+            // **Without HDR this draw knows no curve**: EnableSRGBWrite only for an HDR type (water.cpp:449-453), so it fogs and blends what is
+            // stored, through the target's twin (B1223).
+            if (gammaOutput.x > 0.5f)
+            {
+                // The view's fog, its color as stored too: what it adds to black, and what it leaves of white.
+                float3 added = PixelFog(float3(0.0f, 0.0f, 0.0f), input.wpos, tintControl.z, tintControl.w);
+                float3 left = PixelFog(float3(1.0f, 1.0f, 1.0f), input.wpos, tintControl.z, tintControl.w) - added;
+
+                return float4((specularLighting * left) + (Stored(added / max(1.0f - left, 1e-6f)) * (1.0f - left)), flAlpha);
             }
 
             return float4(PixelFog(specularLighting, input.wpos, tintControl.z, tintControl.w), flAlpha);
@@ -491,6 +513,7 @@ internal sealed unsafe partial class WorldRenderer
         _gammaTwins.Clear();
         _gammaOutputOn.Dispose();
         _gammaOutputOff.Dispose();
+        _distanceAlphaBuffer.Dispose();
         _powerOfTwoView.Dispose();
         _refractModelShader.Dispose();
         _refractModelConstants.Dispose();
@@ -564,7 +587,7 @@ internal sealed unsafe partial class WorldRenderer
 
         view[4] = 1f;
         view[5] = fog.FogZ;
-        view[6] = 1f;
+        view[6] = 0f;
         view[7] = range != 0f ? 1f / range : 0f;
         view[8] = FogConstants.HeightFogChannel(fog.Color.Red, shaderSrgb);
         view[9] = FogConstants.HeightFogChannel(fog.Color.Green, shaderSrgb);
@@ -737,18 +760,6 @@ internal sealed unsafe partial class WorldRenderer
     internal (float Red, float Green, float Blue)? MainViewRadialFogClear((float Red, float Green, float Blue)? fogColor) =>
         RadialVisFogClear(fogColor, LinearLightScale, HdrType == HdrType.IntegerHdr);
 
-    /// <summary>Whether the draws that follow write the height fog factor to alpha — only fully opaque ones do.</summary>
-    /// <param name="context">The context.</param>
-    /// <param name="opaque">True before the opaque draws, false before the blended ones.</param>
-    public void WriteWaterFogToAlpha(ComPtr<ID3D11DeviceContext> context, bool opaque)
-    {
-        if (_waterView[4] > 0.5f)
-        {
-            _waterView[6] = opaque ? 1f : 0f;
-            WriteWater(context, null, -1);
-        }
-    }
-
     private void BindWaterView(ComPtr<ID3D11DeviceContext> context)
     {
         if (_waterBuffer.Handle is null)
@@ -779,6 +790,8 @@ internal sealed unsafe partial class WorldRenderer
 
         c.Clear();
         _waterView.CopyTo(c);
+
+        c[6] = DepthToAlpha ? 1f : 0f;
 
         if (water is not null)
         {
@@ -822,7 +835,11 @@ internal sealed unsafe partial class WorldRenderer
 
             // SetPixelShaderConstant( 2, REFLECTTINT, REFLECTBLENDFACTOR ) — NOT gamma converted — and ( 0, FOGCOLOR ).
             Put(c, 56, water.ReflectTint.Red, water.ReflectTint.Green, water.ReflectTint.Blue, water.ReflectBlendFactor);
-            Put(c, 60, water.FogColor.Red, water.FogColor.Green, water.FogColor.Blue, 0f);
+            // The shader takes the latter to linear itself with an HDR type (watercheap_ps2x.fxc:136-140).
+            (float red, float green, float blue) = HdrType == HdrType.None
+                ? water.FogColor
+                : (Linear(water.FogColor.Red), Linear(water.FogColor.Green), Linear(water.FogColor.Blue));
+            Put(c, 60, red, green, blue, 0f);
         }
 
         _ = material;
@@ -870,7 +887,7 @@ internal sealed unsafe partial class WorldRenderer
     /// model cull, so <c>TF2VIEW_MODEL_CULL</c> leaves water alone.
     /// </remarks>
     private ComPtr<ID3D11RasterizerState> WaterRaster(int material) =>
-        Raster(_noCull.Contains(material) ? _bothSides : _waterCull);
+        Raster(SideOf(material));
 
     /// <summary>Draws one water batch with the <c>Water</c> shader's passes.</summary>
     /// <returns>True when handled here; false for the Plain fallback, which the opaque loop draws white.</returns>
@@ -889,7 +906,7 @@ internal sealed unsafe partial class WorldRenderer
 
         if (!DrawWaterPasses(context, water, batch.MaterialIndex, batch.Category, batch.VertexCount, batch.FirstVertex))
         {
-            // The opaque loop's draw takes the water raster and hands the two-sided one back after it (B657 review).
+            // The opaque loop sets the state again for its own draw (B1208).
             return false;
         }
 
@@ -1048,6 +1065,8 @@ internal sealed unsafe partial class WorldRenderer
             return false;
         }
 
+        // A modulating run that a model's earlier material left open ends here: neither draw below is one.
+        EndGammaRun(context);
         SetMaterial(context, material, category);
         WriteWater(context, water, material);
 
@@ -1098,16 +1117,20 @@ internal sealed unsafe partial class WorldRenderer
 
         if ((passes & WaterPass.Cheap) != 0)
         {
-            // EnableAlphaBlending( SRC_ALPHA, ONE_MINUS_SRC_ALPHA ) when bBlend (water.cpp:384).
-            if (!forceCheap)
-            {
-                float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
-
-                context.OMSetBlendState(_alphaBlend, factor, 0xFFFFFFFF);
-            }
+            // EnableAlphaBlending( SRC_ALPHA, ONE_MINUS_SRC_ALPHA ) when bBlend (water.cpp:384); alpha is never asked for, so not written (B781).
+            float* factor = stackalloc float[4] { 1f, 1f, 1f, 1f };
+            context.OMSetBlendState(forceCheap ? _opaqueColour : _alphaBlend, factor, 0xFFFFFFFF);
 
             context.PSSetShader(_cheapWaterShader, ref Unsafe.NullRef<ComPtr<ID3D11ClassInstance>>(), 0);
+
+            // `if( GetHDRType() != HDR_TYPE_NONE ) EnableSRGBWrite( true )` (water.cpp:449-453).
+            if (HdrType == HdrType.None)
+            {
+                OpenGammaRun(context);
+            }
+
             DrawCorners(context, vertexCount, firstVertex);
+            EndGammaRun(context);
             ResetBlend(context);
             cheap++;
         }
@@ -1306,6 +1329,11 @@ internal sealed unsafe partial class WorldRenderer
 
     private void ExecuteView(ComPtr<ID3D11DeviceContext> context, WaterDraw frame, WaterView view)
     {
+        // `INT_RENDERPARM_WRITE_DEPTH_TO_DESTALPHA` is set with a view's id (`SetupCurrentView`, `viewrender.cpp:866-894`), which a reflection and a
+        // refraction do for themselves (:6003, :6056). The intersection does not (:6090-6101), so it keeps the main view's.
+        bool depthToAlpha = DepthToAlpha;
+        DepthToAlpha = depthToAlpha && view.Kind == WaterViewKind.Intersection;
+
         SetWaterView(
             context, view.Clip,
             view.Fog == WaterViewFog.VolumeHeight ? WaterViews.VolumeFogFor(Water(frame.Surface), frame.WaterHeight, true) : null);
@@ -1336,8 +1364,6 @@ internal sealed unsafe partial class WorldRenderer
 
             if (!drewTranslucent)
             {
-                WriteWaterFogToAlpha(context, opaque: false);
-
                 if (TranslucentLeaves is not null && frame.PrunedLeaves?.Invoke(view) is { } pruned)
                 {
                     DrawTranslucentWorldInLeaves(context, pruned);
@@ -1346,12 +1372,11 @@ internal sealed unsafe partial class WorldRenderer
                 {
                     DrawTranslucentWorld(context);
                 }
-
-                WriteWaterFogToAlpha(context, opaque: true);
             }
         }
         finally
         {
+            DepthToAlpha = depthToAlpha;
             ViewDraws = drawn;
             _shadowWorldList = shadows;
 
@@ -1561,7 +1586,7 @@ internal sealed unsafe partial class WorldRenderer
 
             depth.DepthEnable = 1;
             depth.DepthWriteMask = DepthWriteMask.All;
-            depth.DepthFunc = ComparisonFunc.LessEqual;
+            depth.DepthFunc = DefaultDepth.Func;
 
             SilkMarshal.ThrowHResult(_device.CreateDepthStencilState(in depth, ref _cloakDepth));
         }

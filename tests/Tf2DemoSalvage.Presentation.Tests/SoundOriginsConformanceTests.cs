@@ -46,7 +46,7 @@ public sealed class SoundOriginsConformanceTests
             0.015f, (100, 0f, 0f, 64f), (110, 150f, 0f, 64f), (120, 300f, 0f, 64f), (130, 450f, 0f, 64f), (140, 600f, 0f, 64f)));
         bool open = true;
         Func<int, double, (float X, float Y, float Z, float Radius)?> lookup =
-            SoundOrigins.For(() => open ? moments.Host : null, null, static _ => null);
+            SoundOrigins.For(() => open ? moments.Host : null, static () => default, null, static _ => null);
 
         // Past the spline's first span, which eases in from the spawn.
         Play(100, 131);
@@ -68,6 +68,69 @@ public sealed class SoundOriginsConformanceTests
                 moments.Playback.Render(ViewGates.Drawn);
             }
         }
+    }
+
+    /// <summary>
+    /// A train is heard from the point of its long axis nearest the listener, with half its cross-section's diagonal as the radius
+    /// (`c_func_tracktrain.cpp:48-119`, B1028): a cart 100 by 30 by 40 with its middle at (1000, 0, 20), turned a quarter left so
+    /// its length runs along Y.
+    /// </summary>
+    /// <param name="listenerY">How far along the cart the listener is, 500 units to its side.</param>
+    /// <param name="y">Where along it the sound is.</param>
+    [TestCase(0f, 0f)]
+    [TestCase(30f, 30f)]
+    [TestCase(400f, 50f)]
+    [TestCase(-400f, -50f)]
+    public void OfTrain_AListenerBesideATurnedCart_IsTheNearestPointOfItsLongAxis(float listenerY, float y)
+    {
+        ClientEntity cart = Train(yaw: 90f, (-50f, -15f, 0f), (50f, 15f, 40f));
+
+        (float atX, float atY, float atZ, float radius) = SoundOrigins.OfTrain(cart, (1500f, listenerY, 90f));
+
+        atX.ShouldBe(1000f, 1e-3f);
+        atY.ShouldBe(y, 1e-3f);
+        atZ.ShouldBe(20f, 1e-3f);
+        radius.ShouldBe(25f, 1e-4f, "half of the 30 by 40 cross-section's diagonal of 50");
+    }
+
+    /// <summary>The axis is the longest side's, a tie going to the later one (`c_func_tracktrain.cpp:57-73`).</summary>
+    /// <param name="x">The box's size along X.</param>
+    /// <param name="y">The box's size along Y.</param>
+    /// <param name="z">The box's size along Z.</param>
+    /// <param name="atX">Where the sound is for a listener far out along all three axes.</param>
+    /// <param name="atY">The same.</param>
+    /// <param name="atZ">The same.</param>
+    /// <param name="radius">Half the diagonal of the other two sides.</param>
+    [TestCase(80f, 6f, 8f, 1040f, 0f, 0f, 5f)]
+    [TestCase(6f, 80f, 8f, 1000f, 40f, 0f, 5f)]
+    [TestCase(6f, 8f, 80f, 1000f, 0f, 40f, 5f)]
+    [TestCase(80f, 80f, 60f, 1000f, 40f, 0f, 50f)]
+    [TestCase(80f, 60f, 80f, 1000f, 0f, 40f, 50f)]
+    public void OfTrain_EachLongestSide_IsTheAxisTheSoundRunsAlong(float x, float y, float z, float atX, float atY, float atZ, float radius)
+    {
+        ClientEntity cart = Train(yaw: 0f, (x * -0.5f, y * -0.5f, z * -0.5f), (x * 0.5f, y * 0.5f, z * 0.5f));
+
+        (float foundX, float foundY, float foundZ, float found) = SoundOrigins.OfTrain(cart, (9000f, 9000f, 9000f));
+
+        foundX.ShouldBe(atX, 1e-3f);
+        foundY.ShouldBe(atY, 1e-3f);
+        foundZ.ShouldBe(atZ, 1e-3f);
+        found.ShouldBe(radius, 1e-4f);
+    }
+
+    /// <summary>A `CFuncTrackTrain` at (1000, 0, 0), its box in its own space (`SOLID_BSP`).</summary>
+    private static ClientEntity Train(float yaw, (float X, float Y, float Z) mins, (float X, float Y, float Z) maxs)
+    {
+        ClientEntity cart = new(7)
+        {
+            ClassName = "CFuncTrackTrain",
+            Collision = new SceneCollision(1, 0, 0) { Mins = mins, Maxs = maxs },
+        };
+
+        cart.Origin[0] = 1000f;
+        cart.Angles[1] = yaw;
+
+        return cart;
     }
 
     [Test]

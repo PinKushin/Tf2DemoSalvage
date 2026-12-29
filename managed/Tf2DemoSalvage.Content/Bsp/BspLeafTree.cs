@@ -59,6 +59,7 @@ namespace Tf2DemoSalvage.Content.Bsp;
 /// </remarks>
 /// <param name="FirstFace">`firstface`, offset 24: the first of the faces lying on this node's plane.</param>
 /// <param name="FaceCount">`numfaces`, offset 26. The engine's decal walk tries these faces for a node (B415).</param>
+/// <param name="Area">`area`, offset 28: the one area all its leaves are in, or -1 (B1214).</param>
 public readonly record struct BspNode(
     int Front,
     int Back,
@@ -69,7 +70,8 @@ public readonly record struct BspNode(
     float NormalZ,
     float Distance,
     int FirstFace = 0,
-    int FaceCount = 0);
+    int FaceCount = 0,
+    int Area = -1);
 
 public sealed class BspLeafTree
 {
@@ -291,6 +293,24 @@ public sealed class BspLeafTree
         }
 
         return BinaryPrimitives.ReadInt16LittleEndian(leaves[(at + 6)..]) & 0x1FF;
+    }
+
+    /// <summary>The one area leaves are in, or -1 where they are in several or there are none: `GetLeavesArea` (`cdll_int.h:371`, B1214).</summary>
+    /// <param name="leaves">The leaves.</param>
+    /// <returns>The area.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="leaves"/> is null.</exception>
+    public int AreaOf(IReadOnlyList<int> leaves)
+    {
+        ArgumentNullException.ThrowIfNull(leaves);
+
+        int area = leaves.Count > 0 ? Area(leaves[0]) : -1;
+
+        for (int at = 1; at < leaves.Count && area >= 0; at++)
+        {
+            area = Area(leaves[at]) == area ? area : -1;
+        }
+
+        return area;
     }
 
     /// <summary>Which area contains a point, or −1.</summary>
@@ -522,7 +542,8 @@ public sealed class BspLeafTree
             BinaryPrimitives.ReadSingleLittleEndian(planes[(planeAt + 8)..]),
             BinaryPrimitives.ReadSingleLittleEndian(planes[(planeAt + 12)..]),
             BinaryPrimitives.ReadUInt16LittleEndian(nodes[(at + 24)..]),
-            BinaryPrimitives.ReadUInt16LittleEndian(nodes[(at + 26)..]));
+            BinaryPrimitives.ReadUInt16LittleEndian(nodes[(at + 26)..]),
+            BinaryPrimitives.ReadInt16LittleEndian(nodes[(at + 28)..]));
     }
 
     /// <summary>How many leaves the map has.</summary>

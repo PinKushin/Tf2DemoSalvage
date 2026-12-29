@@ -45,11 +45,12 @@ public record struct SoundEnvelope
 /// <param name="slot">The `GetShootSound` slot it was named by, or null for a script named outright.</param>
 /// <param name="script">The script, or null for a slot's.</param>
 /// <param name="tick">The playback tick of the frame that started it.</param>
-/// <param name="volume">`Play`'s volume; its pitch is 100.</param>
-public sealed class SoundPatch(int id, int weapon, string? slot, string? script, int tick, float volume)
+/// <param name="volume">`Play`'s volume.</param>
+/// <param name="pitch">`Play`'s pitch.</param>
+public sealed class SoundPatch(int id, int weapon, string? slot, string? script, int tick, float volume, float pitch = 100f)
 {
     private SoundEnvelope _volume = new(volume);
-    private SoundEnvelope _pitch = new(100f);
+    private SoundEnvelope _pitch = new(pitch);
 
     /// <summary>What tells it from every other patch of its client.</summary>
     public int Id => id;
@@ -67,10 +68,13 @@ public sealed class SoundPatch(int id, int weapon, string? slot, string? script,
     public int Tick => tick;
 
     /// <summary>
-    /// `Play`'s volume, which with a pitch of 100 is what it starts at: what its maker changes in the same frame is sent by the next one's
-    /// `SystemUpdate` (`StartSound`, `:569-593`; `:500-556`).
+    /// `Play`'s volume, which with <see cref="StartPitch"/> is what it starts at: what its maker changes in the same frame is sent by the next
+    /// one's `SystemUpdate` (`StartSound`, `:569-593`; `:500-556`).
     /// </summary>
     public float StartVolume => volume;
+
+    /// <summary>`Play`'s pitch.</summary>
+    public int StartPitch => (int)pitch;
 
     /// <summary>Its volume, 0 to 1, which multiplies its script's (`GetVolumeForEngine`, `:469-472`).</summary>
     public float Volume => _volume.Value;
@@ -141,10 +145,10 @@ public sealed class SoundPatches
         }
     }
 
-    /// <summary>`SoundCreate` then `Play( patch, volume, 100 )`.</summary>
-    internal SoundPatch Play(int weapon, string? slot, int tick, ClientSoundPhase phase, float volume = 1f, string? script = null)
+    /// <summary>`SoundCreate` then `Play( patch, volume, pitch )`.</summary>
+    internal SoundPatch Play(int weapon, string? slot, int tick, ClientSoundPhase phase, float volume = 1f, string? script = null, float pitch = 100f)
     {
-        SoundPatch patch = new(_made++, weapon, slot, script, tick, volume);
+        SoundPatch patch = new(_made++, weapon, slot, script, tick, volume, pitch);
         _playing.Add(patch);
         _acts.Add(new WeaponSoundAct(weapon, phase, patch));
 

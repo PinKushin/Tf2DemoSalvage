@@ -46,6 +46,9 @@ public sealed class ImpactRenderablesConformanceTests
 
         batches.Single(batch => batch.Pass == ParticlePass.Singletons).Placement.ShouldBeNull();
         batches.Count(batch => batch.Pass == ParticlePass.Translucent && batch.Placement is null).ShouldBe(1, "the quad");
+        batches.ShouldAllBe(
+            static batch => batch.Material.NoFog == (batch.Pass == ParticlePass.Translucent && batch.Placement == null),
+            "`DrawEffects` after `DisableFog()`, `viewrender.cpp:1437`, `:1463`; the others before it");
     }
 
     /// <remarks>
@@ -63,7 +66,7 @@ public sealed class ImpactRenderablesConformanceTests
         ImpactRenderables renderables = new();
 
         renderables.Begin();
-        renderables.Add(Effect(), Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, _ => 1f, _ => false, _ => 3, true, true);
+        renderables.Add(Effect(), Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, _ => false, _ => 3, true, true);
 
         renderables.Batches(Materials).ShouldNotContain(batch => batch.Placement != null);
         renderables.Culled.ShouldBe(1);
@@ -72,11 +75,11 @@ public sealed class ImpactRenderablesConformanceTests
     /// <remarks>
     /// `vertexlit_and_unlit_generic_vs20.fxc:238`: `o.color.rgb = ( DONT_GAMMA_CONVERT_VERTEX_COLOR ) ? v.vColor.rgb : GammaToLinear( v.vColor.rgb )`,
     /// the alpha as it is, and nothing of a vertex the material does not ask for (B1030). The shipped dust's own parameters. In shade a
-    /// floor's color is about 0.4: 0.13 as light, where the puff was lit with the 0.4. Without the vertex's alpha there is the material's own, half.
+    /// floor's color is about 0.4: 0.13 as light, where the puff was lit with the 0.4. The material's own alpha, half, is in it either way (B1105).
     /// </remarks>
-    [TestCase(1, 1, 0.13f, 200f / 255f)]
+    [TestCase(1, 1, 0.13f, 100f / 255f)]
     [TestCase(1, 0, 0.13f, 0.5f)]
-    [TestCase(0, 1, 1f, 200f / 255f)]
+    [TestCase(0, 1, 1f, 100f / 255f)]
     public void Batches_DustOnUnlitGeneric_IsLitWithItsColorAsLight(int vertexColor, int vertexAlpha, float light, float alpha)
     {
         VmtMaterial vmt = VmtMaterial.Parse(Encoding.UTF8.GetBytes(string.Create(
@@ -90,7 +93,7 @@ public sealed class ImpactRenderablesConformanceTests
         effect.Emitters.Add(dust);
         ImpactRenderables renderables = new();
         renderables.Begin();
-        renderables.Add(effect, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, _ => 1f, null, _ => 3, true, true);
+        renderables.Add(effect, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, null, _ => 3, true, true);
 
         Dictionary<string, ParticleMaterial> materials = new()
         {
@@ -135,7 +138,7 @@ public sealed class ImpactRenderablesConformanceTests
         ImpactRenderables renderables = new();
 
         renderables.Begin();
-        renderables.Add(effect, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, _ => 1f, sees, place, clientEffects, singletons);
+        renderables.Add(effect, Vector3.Zero, Vector3.UnitX, -Vector3.UnitY, Vector3.UnitZ, sees, place, clientEffects, singletons);
 
         return [.. renderables.Batches(Materials)];
     }

@@ -76,6 +76,7 @@ public sealed class ExplosionFeed
     /// </remarks>
     /// <param name="localTeam">The local player's team as it fires (<see cref="SceneExplosion.LocalTeam"/>), or null.</param>
     /// <param name="frameTick">The firing frame's playback tick (<see cref="SceneExplosion.FrameTick"/>), or null for the stamp's.</param>
+    /// <param name="inWater">Whether a place is in water right now (<see cref="SceneExplosion.InWater"/>), or null off a map.</param>
     public bool Record(
         string className,
         DecodedTempEntity effect,
@@ -83,7 +84,8 @@ public sealed class ExplosionFeed
         Func<int, bool> isPlayer,
         int tempEntity = 0,
         int? localTeam = null,
-        int? frameTick = null)
+        int? frameTick = null,
+        Func<float, float, float, bool>? inWater = null)
     {
         ArgumentNullException.ThrowIfNull(className);
         ArgumentNullException.ThrowIfNull(effect);
@@ -124,7 +126,12 @@ public sealed class ExplosionFeed
         // `INVALID_EHANDLE.Get()` is null, so "no entity" is never a player and is never looked up.
         bool struck = entity != SceneExplosion.NoEntity && isPlayer(entity);
 
-        SceneExplosion blast = new(tick, x, y, z, normal, weapon, entity, custom, struck, item, sound) { TempEntity = tempEntity, LocalTeam = localTeam };
+        SceneExplosion blast = new(tick, x, y, z, normal, weapon, entity, custom, struck, item, sound)
+        {
+            TempEntity = tempEntity,
+            LocalTeam = localTeam,
+            InWater = inWater?.Invoke(x, y, z) == true,
+        };
         _blasts.Add(frameTick is { } framed ? blast with { FrameTick = framed } : blast);
 
         return true;

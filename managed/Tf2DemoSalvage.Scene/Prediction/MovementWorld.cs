@@ -96,7 +96,7 @@ public sealed class MovementWorld
         foreach (ClientEntity entity in entities)
         {
             if (!entity.IsDormant && entity.IsPlayer &&
-                PlayerBox(entity.Index, entity.LifeState == 0, entity.Team, entity.Flags, Position(entity.LocalOrigin), recorder) is { } box)
+                PlayerBox(entity, recorder) is { } box)
             {
                 boxes.Add(box);
             }
@@ -125,6 +125,31 @@ public sealed class MovementWorld
         }
 
         return new MovementWorld(level, brushes, host.GameRules.Exists ? host.GameRules.RoundState : null, boxes);
+    }
+
+    /// <summary>
+    /// What <c>CTFPlayerAnimState::Update</c> stands a kart on (<c>tf_playeranimstate.cpp:447-453</c>): <c>UTIL_TraceLine</c> from
+    /// his origin to 64 below it, <c>MASK_SOLID</c>, <c>COLLISION_GROUP_PLAYER_MOVEMENT</c>, past himself. A player stops none of
+    /// it: <c>C_TFPlayer::ShouldCollide</c> asks that mask for his team's contents.
+    /// </summary>
+    /// <param name="host">The host's entity list.</param>
+    /// <param name="level">The map.</param>
+    /// <param name="any">Any player in a kart: whose world it is decides only which player's box is left out, and none is met.</param>
+    /// <returns>For each kart, `tr.plane.normal` where `tr.DidHit()`, zero for a start inside something solid; null for nothing met.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public static Func<ClientEntity, Vector3?> GroundUnder(ClientEntityList host, MapLevel level, ClientEntity any)
+    {
+        ArgumentNullException.ThrowIfNull(any);
+
+        MovementWorld world = At(host, level, RecorderInputs.From(any, host, items: null));
+        return kart =>
+        {
+            Vector3 origin = Position(kart.AbsOrigin);
+            return world.Trace(origin, origin - new Vector3(0f, 0f, 64f), Vector3.Zero, Vector3.Zero, BspLeafTree.MaskSolid) is { } met &&
+                (met.Fraction < 1f || met.StartSolid || met.AllSolid)
+                    ? new Vector3(met.Normal.X, met.Normal.Y, met.Normal.Z)
+                    : null;
+        };
     }
 
     private static Vector3 Position((float X, float Y, float Z) value) => new(value.X, value.Y, value.Z);
@@ -265,21 +290,22 @@ public sealed class MovementWorld
     /// A player blocks another's movement only through <c>C_TFPlayer::ShouldCollide</c>'s team contents, which
     /// <c>PlayerSolidMask</c> adds for the enemy (<c>tf_gamemovement.cpp:269-283</c>).
     /// </remarks>
-    private static MovementBox? PlayerBox(int index, bool alive, int? team, int flags, Vector3 origin, RecorderInputs recorder)
+    private static MovementBox? PlayerBox(ClientEntity player, RecorderInputs recorder)
     {
-        if (index == recorder.EntityIndex || !alive || team is not (TeamRed or TeamBlue) || team == recorder.Team)
+        if (player.Index == recorder.EntityIndex || player.LifeState != 0 || player.Team is not (TeamRed or TeamBlue) || player.Team == recorder.Team)
         {
             return null;
         }
 
-        // VEC_HULL and VEC_DUCK_HULL (tf_gamerules.cpp:1313-1317).
-        float top = (flags & 2) != 0 ? 62f : 82f;
+        // VEC_HULL and VEC_DUCK_HULL (tf_gamerules.cpp:1313-1317), by his scale (shareddefs.h:88-99).
+        Vector3 origin = Position(player.LocalOrigin);
+        float top = (player.Flags & 2) != 0 ? 62f : 82f;
 
         return new MovementBox(
-            origin + new Vector3(-24f, -24f, 0f),
-            origin + new Vector3(24f, 24f, top),
-            index,
-            team == TeamBlue ? ContentsBlueTeam : ContentsRedTeam);
+            origin + (new Vector3(-24f, -24f, 0f) * player.ModelScale),
+            origin + (new Vector3(24f, 24f, top) * player.ModelScale),
+            player.Index,
+            player.Team == TeamBlue ? ContentsBlueTeam : ContentsRedTeam);
     }
 
     /// <summary>A solid building's world-aligned box, or null for one not <c>SOLID_BBOX</c> or not solid.</summary>

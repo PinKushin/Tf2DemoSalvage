@@ -54,6 +54,7 @@ public sealed class BurstEffectsStepTests
         ExplosionEffects.DefaultEffect, "bullet_tracer01_red", BloodEffects.Impact, BloodEffects.Spray, BloodEffects.SprayFar,
         "water_bulletsplash01", SentryMuzzleFlash.Level1, SentryMuzzleFlash.Level2, "rocketjump_smoke", "muzzle_scattergun",
         WeaponMuzzleFlashes.BackblastSystem, "test_finished", "blood_decap",
+        "burningplayer_corpse", "electrocuted_blue",
     }.ToDictionary(
         static name => name,
         static name => new ParticleSystem(
@@ -131,12 +132,61 @@ public sealed class BurstEffectsStepTests
     private static BurstWorld World(IReadOnlyList<ShotTracer>? tracers = null, IReadOnlyList<ShotImpact>? impacts = null) =>
         new(Systems, tracers, impacts, null, static path => Files.GetValueOrDefault(path), Items, Scripts);
 
-    private static SyntheticEffects.Effect Explosion(int tick) => Effect(
+    private static SyntheticEffects.Effect Explosion(int tick, int weapon = 0, int custom = 65535) => Effect(
         tick,
         "CTETFExplosion",
         Real("m_vecOrigin[0]", 100f), Real("m_vecOrigin[1]", 200f), Real("m_vecOrigin[2]", 300f),
-        Triple("m_vecNormal", 0f, 0f, 1f), Number("m_iWeaponID", 0), Number("entindex", 2047),
-        Number("m_iCustomParticleIndex", 65535));
+        Triple("m_vecNormal", 0f, 0f, 1f), Number("m_iWeaponID", weapon), Number("entindex", 2047),
+        Number("m_iCustomParticleIndex", custom));
+
+    /// <summary>A blast that names its own effect, as a Rocket Jumper's does (`tf_weaponbase_rocket.cpp:468`), draws that one out of the demo's table (B1207).</summary>
+    [Test]
+    public void StepOver_AnExplosionThatNamesItsEffect_IsThatEffect()
+    {
+        DemoMoments whole = Timeline(Explosion(100, custom: 3));
+        int fired = Hosted.Fired(whole).ShouldNotBeNull().Explosions.All.ShouldHaveSingleItem().Tick;
+        (BurstEffects bursts, _, _) = Presenter();
+
+        bursts.StepOver(Frame(whole, fired), World());
+
+        bursts.Bursts.ShouldHaveSingleItem().Definition.Name.ShouldBe("test_finished");
+    }
+
+    /// <summary>
+    /// A blast where the client's map has water as it fires takes its weapon's water effect (`tf_fx_explosions.cpp:73`, `:100-107`; B1074): asked by the
+    /// host at the blast's own place, and of water alone.
+    /// </summary>
+    [TestCase(0x20, "water_bulletsplash01")]
+    [TestCase(0x10, ExplosionEffects.DefaultEffect, Description = "slime")]
+    public void StepOver_AnExplosionInWater_IsItsWeaponsWaterEffect(int contents, string effect)
+    {
+        const int rocketLauncher = 22;
+        byte[] demo = SyntheticEffects.Demo(Players, EffectNames, ParticleNames, [], Explosion(100, rocketLauncher));
+        DemoMoments whole = Hosted.Build(demo);
+        EffectFeeds feeds = SyntheticEffects.Played(
+            demo,
+            list: () => new ClientEntityList(static _ => false)
+            {
+                PointContents = _ => (x, y, z) => (x, y, z) == (100f, 200f, 300f) ? contents : 0,
+            }).Effects;
+        SceneExplosion blast = feeds.Explosions.All.ShouldHaveSingleItem();
+        blast.ShouldSatisfyAllConditions(
+            () => blast.WeaponId.ShouldBe(rocketLauncher),
+            () => (blast.X, blast.Y, blast.Z).ShouldBe((100f, 200f, 300f)),
+            () => blast.InWater.ShouldBe(contents == 0x20));
+        int fired = blast.Tick;
+        (BurstEffects bursts, _, _) = Presenter();
+        BurstWorld world = new(
+            Systems, null, null, null,
+            static path => path.Equals("scripts/tf_weapon_rocketlauncher.txt", StringComparison.OrdinalIgnoreCase)
+                ? Encoding.UTF8.GetBytes("WeaponData\n{\n\"ExplosionWaterEffect\" \"water_bulletsplash01\"\n}\n")
+                : null,
+            Items, Scripts);
+
+        bursts.StepOver(Frame(whole, fired) with { Effects = feeds }, world);
+
+        bursts.Bursts.ShouldHaveSingleItem().Definition.Name.ShouldBe(effect);
+    }
 
     /// <remarks>
     /// **The bursts step on the frame's clock** (B876 session 5m): after a seek, `gpGlobals->curtime` runs on the clock the
@@ -542,6 +592,50 @@ public sealed class BurstEffectsStepTests
         bursts.Bursts[0].At.ShouldBe(fallen);
     }
 
+    /// <summary>
+    /// One that died alight and shocked is made with both effects (`c_tf_player.cpp:928-940`, B1092), on its body as it falls, unturned: the entity's
+    /// origin is the ragdoll's, its root bone. The control: with no body posed it has neither.
+    /// </summary>
+    [Test]
+    public void StepOver_ACorpseThatDiedAlightAndShocked_BurnsWhereItsBodyIs()
+    {
+        DemoMoments moments = Corpses(null, ["m_bBurning", "m_bElectrocuted"]);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        int made = Through(moments, 104).ShouldHaveSingleItem().FirstTick;
+
+        bursts.StepOver(Bleeding(moments, 104), World());
+        bursts.Bursts.ShouldBeEmpty();
+
+        foreach (Vector3 at in new[] { new Vector3(10f, 20f, 60f), new Vector3(10f, 20f, 5f) })
+        {
+            models.Roots[RagdollProps.FirstCorpseEntityIndex] = ParticleControlPoint.Facing(at, 90f);
+
+            // The prop's own pose is where he died, and the boxes are where the body is.
+            models.Hitboxes[RagdollProps.FirstCorpseEntityIndex] = ([], new Vector3(0f, 0f, 900f));
+            bursts.StepOver(Bleeding(moments, 105) with { Seeked = true }, World());
+
+            bursts.Bursts.Select(static burst => (burst.Definition.Name, burst.At, burst.Tick)).ShouldBe(
+            [
+                ("burningplayer_corpse", ParticleControlPoint.Facing(at, 0f), made),
+                ("electrocuted_blue", ParticleControlPoint.Facing(at, 0f), made),
+            ]);
+            bursts.Bursts.Select(static burst => burst.Key).Distinct().Count().ShouldBe(2);
+            bursts.Bursts[0].Model.ShouldNotBeNull()().ShouldNotBeNull().PosedAt.ShouldBe(at);
+        }
+    }
+
+    /// <summary>Which each is made with, by its flags and its team; one in pieces with none, since `CreateTFRagdoll` never makes it.</summary>
+    [Test]
+    public void MadeWith_ByItsFlagsAndTeam_IsTheEnginesList()
+    {
+        SceneRagdoll all = Corpse(90, null) with { Ice = true, Burning = true, Electrocuted = true };
+
+        BurstEffects.MadeWith(all).ShouldBe(["xms_icicle_impact_dryice", "burningplayer_corpse", "electrocuted_red"]);
+        BurstEffects.MadeWith(all with { Team = Blue, Ice = false, Burning = false }).ShouldBe(["electrocuted_blue"]);
+        BurstEffects.MadeWith(all with { Gib = true }).ShouldBeEmpty();
+        BurstEffects.MadeWith(Corpse(90, null)).ShouldBeEmpty();
+    }
+
     /// <remarks>**An ordinary corpse spurts nothing** (`c_tf_player.cpp:1239`), its body answering a head as the bleeding one's does.</remarks>
     [Test]
     public void StepOver_AnOrdinaryCorpse_DoesNotBleed()
@@ -600,9 +694,12 @@ public sealed class BurstEffectsStepTests
     }
 
     /// <summary>A demo of one corpse at 100, and what the ragdoll slot does later, not yet run.</summary>
-    private static DemoMoments Corpses(int damageCustom, params (int Tick, EntityUpdateType Update)[] later)
+    private static DemoMoments Corpses(int damageCustom, params (int Tick, EntityUpdateType Update)[] later) => Corpses(damageCustom, [], later);
+
+    /// <summary>The same, with more of the corpse's flags set.</summary>
+    private static DemoMoments Corpses(int? damageCustom, string[] flags, params (int Tick, EntityUpdateType Update)[] later)
     {
-        byte[] demo = SyntheticPlayer.DemoOfACorpse(3, string.Empty, damageCustom: damageCustom, corpseLater: later);
+        byte[] demo = SyntheticPlayer.DemoOfACorpse(3, string.Empty, damageCustom: damageCustom, corpseLater: later, corpseFlags: flags);
 
         return Hosted.On(demo, new DemoPlayback(
             SyntheticDemo.Synced(demo), SyntheticDemo.DefaultProtocol, new ClientInterp(Interp: 0f, Ratio: 1f, UpdateRate: 66f),
@@ -1179,6 +1276,41 @@ public sealed class BurstEffectsStepTests
 
         bursts.Bursts.ShouldHaveSingleItem().Points.ShouldNotBeNull().Select(static one => (one.Point, one.At.At))
             .ShouldBe([(9, new Vector3(0.1f, 0.2f, 0.3f)), (10, new Vector3(0.4f, 0.5f, 0.6f))]);
+    }
+
+    /// <summary>
+    /// B1056: a kill streak's glow has the color its player's think left (`tf_player_shared.cpp:6535-6546`), one stopped the color it was made
+    /// with, and neither is drawn from his own eyes (`c_tf_player.cpp:10575`).
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void StepOver_AKillStreaksGlow_HasItsPlayersColorWhileHeHoldsIt(bool stopped)
+    {
+        EffectFeeds feeds = new();
+        ClientEntityList entities = new(_ => true);
+        entities.Create(Scout).KillStreakEyes = new KillStreakEyes();
+        int glow = feeds.Dispatches.Create(Scout, "rocketjump_smoke", 4, 2, 100, colours: ((0.1f, 0.2f, 0.3f), default), eyeGlow: true);
+        (BurstEffects bursts, FakePosedEntities models, _) = Presenter();
+        models.Numbered[(Scout, 2)] = ParticleControlPoint.Unoriented(new Vector3(0f, 0f, 70f));
+
+        if (stopped)
+        {
+            feeds.Dispatches.StopCreated(Scout, glow, 100);
+        }
+
+        BurstFrame frame = Frame(Timeline(), 100) with { Effects = feeds, Entities = entities };
+        bursts.StepOver(frame, World());
+
+        ParticleBurst burst = bursts.Bursts.ShouldHaveSingleItem();
+        burst.Undrawn.ShouldBeFalse();
+        burst.Points.ShouldNotBeNull()[0].ShouldBe((9, ParticleControlPoint.Unoriented(stopped ? new Vector3(0.1f, 0.2f, 0.3f) : Vector3.Zero)));
+
+        // Stopped before it emitted, it is gone by a second frame.
+        if (!stopped)
+        {
+            bursts.StepOver(frame with { FirstPerson = true, Followed = Scout }, World());
+            bursts.Bursts.ShouldHaveSingleItem().Undrawn.ShouldBeTrue();
+        }
     }
 
     private static ClientEntity Projectile(ClientEntityList entities, int index, float born)

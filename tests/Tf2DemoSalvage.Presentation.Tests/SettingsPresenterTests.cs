@@ -285,6 +285,7 @@ public sealed class SettingsPresenterTests
             DrawMonitors = false,
             DisableBloom = true,
             BicubicLightmap = true,
+            FilterLightmaps = false,
             GlintAlwaysDraw = true,
             GlintProcedural = true,
             BumpMap = false,
@@ -304,7 +305,7 @@ public sealed class SettingsPresenterTests
 
         device.Set.ShouldBe(
         [
-            "VerticalSync True", "QueueMode 2", "Phong False", "DrawMonitors False", "DisableBloom True", "BicubicLightmap True",
+            "VerticalSync True", "QueueMode 2", "Phong False", "DrawMonitors False", "DisableBloom True", "BicubicLightmap True", "FilterLightmaps False",
             "EyeGlint GlintSwitches { AlwaysDraw = True, Procedural = True }", "BumpMap False", "ForceToneMapScale 1.5", "ShaderSrgb 1", "DrawHud False",
             "specular off", "fullbright 2",
             "Draw3dSky 0", "DetailDistance 100", "DetailFadeWidth 50",
@@ -339,7 +340,7 @@ public sealed class SettingsPresenterTests
 
         device.Set.ShouldNotContain("specular off");
         device.Set.ShouldNotContain("fullbright 0");
-        device.Set.Count.ShouldBe(14);
+        device.Set.Count.ShouldBe(15);
         device.Set.ShouldContain("QueueMode -1", "mat_queue_mode defaults to the engine's -1 (D229)");
     }
 
@@ -474,6 +475,33 @@ public sealed class SettingsPresenterTests
         _ = Console(settings, "", setup: "volume 0.4");
 
         settings.MasterGain(focused: true).ShouldBe(0.4f, 1e-6f);
+    }
+
+    /// <summary>A settings file that was not read, too large or held by another program, is not written over with the defaults (B1046).</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void SetVolume_WhenTheFileCouldNotBeRead_IsForThisSessionAndTheFileKeepsItsOwn(bool tooLarge)
+    {
+        File.WriteAllText(File_, "dsp_room 14\n");
+        ViewerSettings.Load(File_).RoomEffectRoom.ShouldBe(14, "the control");
+        ViewerSettings unread;
+
+        using (FileStream held = new(File_, FileMode.Open, FileAccess.ReadWrite, tooLarge ? FileShare.ReadWrite : FileShare.None))
+        {
+            if (tooLarge)
+            {
+                held.SetLength(Content.Assets.FileLimits.Text + 1L);
+            }
+
+            unread = ViewerSettings.Load(File_);
+        }
+
+        (SettingsPresenter settings, _) = Owner(unread);
+
+        settings.SetVolume("30").ShouldNotBeNull().ShouldStartWith(ViewerSettings.SavedForThisSessionOnly(string.Empty));
+
+        settings.MasterGain(focused: true).ShouldBe(0.3f, 1e-6f);
+        File.ReadAllText(File_).ShouldStartWith("dsp_room 14\n");
     }
 
     [Test]

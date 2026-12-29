@@ -366,12 +366,16 @@ public static class MapWorldBuilder
 
                 IReadOnlyList<SurfaceVertex> subdivided = ReadTerrain(terrain, surface);
 
-                foreach (SurfaceVertex corner in subdivided)
+                // **Each triangle turned round**: they come as vbsp hands them to the physics, anticlockwise from above
+                // (`DisplacementTesselation.Build`), and the engine draws the walk's own clockwise ones, which its cull keeps (B1208).
+                for (int at = 0; at + 2 < subdivided.Count; at += 3)
                 {
                     // **White, always** (B219). The category's colour is chosen at draw time from
                     // `WorldBatch.Category` now, so nothing here depends on which view is on and
                     // switching views rebuilds nothing.
-                    Append(vertices, surface, corner, rectangle, lightStep, 1f, 1f, 1f);
+                    Append(vertices, surface, subdivided[at], rectangle, lightStep, 1f, 1f, 1f);
+                    Append(vertices, surface, subdivided[at + 2], rectangle, lightStep, 1f, 1f, 1f);
+                    Append(vertices, surface, subdivided[at + 1], rectangle, lightStep, 1f, 1f, 1f);
                 }
 
                 if (subdivided.Count > 0)
@@ -951,11 +955,11 @@ public static class MapWorldBuilder
     /// <code>
     ///   TOOLSINVISIBLEDISPLACEMENT  518 faces, 518 visible, flags Translucent
     ///   TOOLSSKYBOX                 361 faces,   0 visible, flags Sky, NoLight
-    ///   TOOLSTRIGGER                318 faces,   0 visible, flags Trigger, NoLight
+    ///   TOOLSTRIGGER                318 faces, all of brush models, flags Trigger, NoLight
     ///   TOOLSBLACK                   80 faces,  80 visible, flags None
     /// </code>
     ///
-    /// Sky and trigger carry flags, so the visibility check already excludes them and this was
+    /// Sky carries a flag the visibility check excludes, and a trigger is no part of the world (B1099), so this was
     /// never needed for either. <c>toolsblack</c> carries NO flags because it is an ordinary drawn
     /// surface — mappers use it for the void behind a window, under a grate, inside a vent, and
     /// the engine draws it as black. Skipping it left 4.8 million square units of the map unpainted,
