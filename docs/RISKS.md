@@ -48384,7 +48384,7 @@ Tests: `ClipTerrainToOverlay_ARaisedCorner_LiftsTheFragmentOntoTheGround`, `Read
 what is behind a `$mod2x` mark as it is. Ours multiplied by the texel alone. `DecalModulate` asks no alpha.
 *Measured* over TF2's own files: 7 of 29 `Modulate` materials have a texture with an alpha; two are marks, `loot_base_shadow` and `joshua_shadow`, 20 of them on 8 of the maps here. The Medic's revive marker of a Heavy and an energy field of the Nucleus props are two more, *not looked at*.
 
-**Fixed** in the world's shader, `tintControl.w` telling `Modulate` from `DecalModulate`. Test: `Draw_AModulateTexelWithAlpha_GoesToGrayByIt`.
+**Fixed** in the world's shader, `tintControl.w` telling `Modulate` from `DecalModulate`; and such a mark now fades with its distance too, by `$vertexcolor` or `$vertexalpha` (`:134`, `VmtMaterial.TakesVertexAlpha`). *Seen* at the hatch: a soft dark edge all round it, as the texture has it. Tests: `Draw_AModulateTexelWithAlpha_GoesToGrayByIt`, `TakesVertexAlpha_Modulate_FollowsEitherFlag`.
 
 ## B1246 — terrain a map marks as no obstacle stops our traces: sunlight, lamps, bullets, the camera (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1243-animation-blocks`)
 

@@ -608,6 +608,7 @@ public sealed class VmtMaterial
     /// UnlitGeneric lerps alpha toward <c>alpha * i.color.a</c> by <c>$vertexalpha</c>
     /// (<c>vertexlitgeneric_dx9_helper.cpp:1472</c>, <c>vertexlit_and_unlit_generic_ps2x.fxc:419</c>).
     /// A lit VertexLitGeneric clears both (<c>vertexlitgeneric_dx9_helper.cpp:454-455</c>).
+    /// Modulate takes both by either (<c>bVertexColorOrAlpha</c>, <c>modulate_dx9.cpp:134</c>, <c>unlitgeneric_vs20.fxc:82-84</c>; B1290).
     ///
     /// **A <c>Cable</c> does not, whatever its shader says** (B1211). `cable_ps2x.fxc:50` multiplies by it, and *measured* on TF2 none arrives: a rope's back strip
     /// alone (`rope_rendersolid 0`; <c>cable/cable_back</c>, `$Translucent 1`) is the same picture to the pixel with `rope_smooth_minalpha` and
@@ -615,7 +616,8 @@ public sealed class VmtMaterial
     /// </remarks>
     public bool TakesVertexAlpha =>
         Shader.StartsWith("LightmappedGeneric", StringComparison.OrdinalIgnoreCase) ? Flag("$vertexcolor")
-        : Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase) && Flag("$vertexalpha");
+        : (Shader.StartsWith("UnlitGeneric", StringComparison.OrdinalIgnoreCase) && Flag("$vertexalpha")) ||
+          (IsModulate && !IsDecalModulateShader(Shader) && (Flag("$vertexcolor") || Flag("$vertexalpha")));
 
     /// <summary>Whether an <c>UnlitGeneric</c> or <c>Cable</c> material multiplies its texture by the vertex colour.</summary>
     /// <remarks>
