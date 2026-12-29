@@ -1622,6 +1622,18 @@ public sealed partial class EntityState
             ? value.AsArray[element].AsVector
             : null;
 
+    /// <summary>Reads an element of an array of strings, which arrives as one value like <see cref="VectorElement"/>'s.</summary>
+    /// <param name="key">Qualified name.</param>
+    /// <param name="element">The element, from 0.</param>
+    /// <returns>The element, or <c>null</c> if absent, out of range or not a string.</returns>
+    public string? TextElement(string key, int element) =>
+        _properties.TryGetValue(key, out PropertyValue value)
+        && value.Kind == PropertyValueKind.Array
+        && element < value.AsArray.Count
+        && value.AsArray[element].Kind == PropertyValueKind.String
+            ? value.AsArray[element].AsString
+            : null;
+
     /// <summary>Reads a float property.</summary>
     /// <param name="key">Qualified name.</param>
     /// <returns>The value, or <c>null</c> if absent or not a float.</returns>

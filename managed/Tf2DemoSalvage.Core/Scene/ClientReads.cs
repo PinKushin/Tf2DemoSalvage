@@ -498,7 +498,10 @@ internal static partial class ClientReads
                 SceneObjectives.Read(entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Objectives, materials, now, recorderTeam),
                 SceneFlags.Read(entities, last?.Flags, isDormant),
                 ScenePasstime.Read(entities, last?.Passtime),
-                SceneRobotDestruction.Read(entities, last?.RobotDestruction, isDormant));
+                SceneRobotDestruction.Read(entities, last?.RobotDestruction, isDormant))
+            {
+                Wave = rules.MannVsMachine ? SceneWave.Read(entities.OfClass(ObjectiveResourceClass).FirstOrDefault(), last?.Wave) : null,
+            };
     }
 
     /// <summary>The tick a temp entity FIRES on — `CL_QueueEvent`, read out of `engine.dll` (`0x1801f9bc0`, B415).</summary>

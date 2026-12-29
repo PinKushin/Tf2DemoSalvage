@@ -185,6 +185,9 @@ public readonly record struct HudState(
     /// </summary>
     public float SeekClock => RunTime ?? CurTime;
 
+    /// <summary>`TFObjectiveResource()`'s Mann vs. Machine wave; null in any other mode (B1235).</summary>
+    public Core.Scene.SceneWave? Wave { get; init; }
+
     /// <summary>The `userinfo` table's players, by slot; null where nothing gave them.</summary>
     public IReadOnlyDictionary<int, Core.Net.PlayerInfo>? Roster { get; init; }
 
