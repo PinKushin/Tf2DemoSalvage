@@ -256,7 +256,7 @@ public sealed class HudStatesTests
     private static DemoHost Pov => Hosted.At(SyntheticPlayer.DemoWithRecordedViews(
         (0, (0f, 0f, 64f)), (200, (0f, 0f, 64f))), 100);
 
-    private static HudView View(DemoHost host, CameraMode mode = CameraMode.Free, int? followed = null) =>
+    private static HudView View(DemoHost host, int mode = ObserverModes.Roaming, int? followed = null) =>
         new(null, 100, null, null, null, static name => name == "cl_hud" ? "1" : null, 12.5f, 106f, mode, followed, Host: host);
 
     /// <remarks>
@@ -306,27 +306,27 @@ public sealed class HudStatesTests
     /// c_baseplayer.cpp:645): this viewer's camera — first person is in-eye, the shoulder camera chase, free roaming. `GetPrimaryTarget` asks
     /// no mode (hltvcamera.cpp:275-292), so a free camera keeps whom it last watched; *seen* in TF2 by his item panel, which stays up (B1228).
     /// </remarks>
-    [TestCase(CameraMode.FirstPerson, ObserverModes.InEye)]
-    [TestCase(CameraMode.ThirdPerson, ObserverModes.Chase)]
-    [TestCase(CameraMode.Free, ObserverModes.Roaming)]
-    public void At_ADemoWithNoRecordedView_TakesItsObserverModeAndTargetFromTheCamera(CameraMode mode, int observerMode)
+    [TestCase(ObserverModes.InEye)]
+    [TestCase(ObserverModes.Chase)]
+    [TestCase(ObserverModes.Roaming)]
+    public void At_ADemoWithNoRecordedView_TakesItsObserverModeAndTargetFromTheCamera(int mode)
     {
         HudState state = HudStates.At(View(SourceTv, mode, followed: 7), null, []);
 
-        state.ObserverMode.ShouldBe(observerMode);
+        state.ObserverMode.ShouldBe(mode);
         state.ObserverTarget.ShouldBe(7);
     }
 
     [Test]
     public void At_ACameraFollowingNobodyYet_HasNoObserverTarget() =>
-        HudStates.At(View(SourceTv, CameraMode.FirstPerson, followed: null), null, []).ObserverTarget.ShouldBe(0);
+        HudStates.At(View(SourceTv, ObserverModes.InEye, followed: null), null, []).ObserverTarget.ShouldBe(0);
 
     [Test]
     public void At_APointOfViewDemo_LeavesTheObserverModeTheDemoGave()
     {
         Pov.IsHltv.ShouldBeFalse("the control");
 
-        HudState state = HudStates.At(View(Pov, CameraMode.ThirdPerson, followed: 7), null, []);
+        HudState state = HudStates.At(View(Pov, ObserverModes.Chase, followed: 7), null, []);
 
         state.ObserverMode.ShouldBe(HudStates.For(Pov).ObserverMode);
         state.ObserverTarget.ShouldBe(HudStates.For(Pov).ObserverTarget);

@@ -96,7 +96,7 @@ public sealed class IdTargets
     /// <summary>`C_TFPlayer::GetIDTarget()` for the local player this frame — <see cref="IdTargetTrace"/> from the view.</summary>
     /// <remarks>
     /// Traced where the answer is asked: for `CMainTargetID` a point-of-view demo's living recorder outside any observer mode, for
-    /// `CSpectatorTargetID` an observer whose camera is on nobody (<see cref="MainView"/>; B1239). The
+    /// `CSpectatorTargetID` an observer whose camera is on nobody (<c>MainView</c>; B1239). The
     /// view is `MainViewOrigin()` and `MainViewForward()`; the world is the BSP, the players
     /// their hulls and posed hitboxes (<see cref="IdTargetTraces"/>). The same traces answer `GetDroppedWeaponInRange`'s
     /// (tf_player_shared.cpp:14761), `TF_WEAPON_PICKUP_RANGE` long.
