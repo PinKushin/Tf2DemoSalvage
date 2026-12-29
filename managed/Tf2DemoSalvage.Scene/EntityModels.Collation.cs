@@ -42,7 +42,7 @@ public sealed partial class EntityModelSet
     /// ratio look flat whatever the camera did and nearly sent this audit after the frustum.
     /// </remarks>
 
-    /// <summary>Which entities the frustum and the leaf cull accepted, for the corpse fade.</summary>
+    /// <summary>Which entities the main view drew, or would with a model: by the frustum, the leaf cull and the map's occluders.</summary>
     /// <remarks>
     /// **This was `PosedEntities`, it was filled at bone setup, and it served two questions that are
     /// not the same question** (B385). Its own remark claimed *"the engine gates interpolation on
@@ -59,6 +59,14 @@ public sealed partial class EntityModelSet
     /// admits the brushless and the baked.
     /// </remarks>
     public IReadOnlySet<int> InView => _inView;
+
+    /// <summary>
+    /// <see cref="InView"/> and what an occluder hid from it: what `IsBoxInViewCluster` and `CullBox` keep, which is all a corpse's fade asks
+    /// (`c_tf_player.cpp:1350-1366`, B1229).
+    /// </summary>
+    public IReadOnlySet<int> InCluster => _inCluster;
+
+    private readonly HashSet<int> _inCluster = [];
 
     /// <summary>The world pass's name, which decides whether <see cref="InView"/> is cleared.</summary>
     /// <remarks>
@@ -273,7 +281,7 @@ public sealed partial class EntityModelSet
             }
             else
             {
-                handle = _leafSystem.AddRenderable(box);
+                handle = _leafSystem.AddRenderable(box, prop.Kind == SceneModelKind.Studio);
                 _handleOf[key] = handle;
             }
 
@@ -346,6 +354,14 @@ public sealed partial class EntityModelSet
 
         int collated = Gathered(_mainCollated, byHandle, inSky: false, outsideMain: false);
 
+        foreach (int hidden in _mainCollated.Hidden)
+        {
+            if (byHandle.TryGetValue(hidden, out (SceneProp Prop, (float, float, float, float, float, float) Box) behind))
+            {
+                _inCluster.Add(behind.Prop.EntityIndex);
+            }
+        }
+
         if (sky)
         {
             collated += Gathered(_skyCollated, byHandle, inSky: true, outsideMain: false);
@@ -375,11 +391,11 @@ public sealed partial class EntityModelSet
             collated += Gathered(_monitorCollated[at], byHandle, inSky: false, outsideMain: true);
         }
 
-        // **Carried from the collation, not re-derived** (B243): what no view collated, split by whether the frustum
+        // **Carried from the collation, not re-derived** (B243): what no view collated, split by whether the frustum, the occluders
         // or the leaf list turned it away. The static props count only on a frame that gathers them.
         int offered = byHandle.Count + _staticByHandle.Count;
         Culled = Math.Max(offered - collated, 0);
-        CulledByVisibility = Math.Max(Culled - _mainCollated.FrustumRejected, 0);
+        CulledByVisibility = Math.Max(Culled - _mainCollated.FrustumRejected - _mainCollated.Occluded, 0);
         Unjudgeable = _mainCollated.Unplaced;
 
         for (int at = 0; at < Culled; at++)
@@ -715,7 +731,7 @@ public sealed partial class EntityModelSet
             }
 
             (float, float, float, float, float, float) box = WorldBoxFor(prop);
-            _staticByHandle[_leafSystem.AddRenderable(box)] = (prop, box);
+            _staticByHandle[_leafSystem.AddRenderable(box, studio: true)] = (prop, box);
             StaticPropsFiled++;
         }
     }

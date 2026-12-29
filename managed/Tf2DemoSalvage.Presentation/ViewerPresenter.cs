@@ -334,6 +334,7 @@ public sealed partial class ViewerPresenter : IDisposable
             // A seek's pre-roll culls its window's ticks by the camera the view would have at each (D271).
             CameraAt = _camera.ViewCameraAt,
             AreasNow = _camera.AreasNow,
+            OcclusionNow = _camera.OcclusionNow,
             ClientStands = () => _camera.FindSpectated(),
         };
 

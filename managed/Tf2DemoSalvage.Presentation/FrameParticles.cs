@@ -42,12 +42,14 @@ public readonly record struct ParticleFrame(
 /// <param name="SpriteMaterials">The entity sprites by material.</param>
 /// <param name="Level">The map's geometry, for a glow's line of sight.</param>
 /// <param name="Hdr">Whether the map runs HDR, for a glow's <c>$hdrcolorscale</c> (B988).</param>
+/// <param name="SkyRoom">The `sky_camera`'s origin, or null for a map without a 3D sky (B1210).</param>
 internal sealed record ParticleMap(
     IReadOnlyDictionary<string, ParticleSystem>? Systems,
     IReadOnlyDictionary<string, ParticleMaterial>? ParticleMaterials,
     IReadOnlyDictionary<string, EngineSprite>? SpriteMaterials,
     MapLevel Level,
-    bool Hdr = false);
+    bool Hdr = false,
+    Vector3? SkyRoom = null);
 
 /// <summary>
 /// A frame's particles in the order they are made: the effects' quads built against the
@@ -559,23 +561,12 @@ public sealed class FrameParticles
     /// <summary>Every <c>env_lightglow</c> (B988).</summary>
     private readonly LightGlows _lightGlows = new();
 
-    /// <summary>The main view's eye, for <see cref="GlowInPvs"/>, and that method held once.</summary>
-    private Vector3 _glowEye;
+    /// <summary>What the light glows' thinks ask, `engine->IsBoxVisible` of a point, and that question held once.</summary>
+    private readonly CurrentVis _vis = new();
+
+    internal CurrentVis Vis => _vis;
 
     private Func<Vector3, bool>? _glowInPvs;
-
-    /// <summary>`engine->IsBoxVisible` of a point; a view outside the level, or a map without visibility, sees everything.</summary>
-    private bool GlowInPvs(Vector3 place)
-    {
-        if (_map?.Level is not { Leaves: { } leaves, Visibility: { } visibility })
-        {
-            return true;
-        }
-
-        int eye = leaves.ClusterAt(_glowEye.X, _glowEye.Y, _glowEye.Z);
-
-        return eye < 0 || visibility.Visible(eye, leaves.ClusterAt(place.X, place.Y, place.Z));
-    }
 
     /// <summary>What the frame's map holds.</summary>
     private ParticleMap? _map;
@@ -848,14 +839,14 @@ public sealed class FrameParticles
         partAt = FrameParts.Lap(Parts, "camera particles/build/sun", partAt);
 
         // And every `env_lightglow`'s, from the same list (B988).
-        _glowEye = mainEye;
+        _vis.Stand(map?.Level?.Leaves, map?.Level?.Visibility, frame.View?.Views ?? default, map?.SkyRoom, mainEye);
 
         IReadOnlyList<ParticleBatch> lightGlow = _lightGlows.Build(
             frame.Host?.Entities,
             frame.Host?.CurTime ?? 0f,
             mainEye,
             map?.SpriteMaterials?.TryGetValue(LightGlows.Material, out EngineSprite glowSprite) is true ? glowSprite : null,
-            _glowInPvs ??= GlowInPvs,
+            _glowInPvs ??= _vis.Sees,
             Sees,
             map?.Hdr is true);
 
@@ -911,10 +902,20 @@ public sealed class FrameParticles
                     loaded.Assets?.ParticleMaterials,
                     loaded.Assets?.SpriteMaterials,
                     loaded.Level,
-                    loaded.Assets is { Hdr: not Content.Bsp.HdrType.None })
+                    loaded.Assets is { Hdr: not Content.Bsp.HdrType.None },
+                    SkyRoomOf(loaded.Level))
                 : null;
         }
 
         return _map;
     }
+
+    private static Vector3? SkyRoomOf(MapLevel level) =>
+        Content.Bsp.BspEntities.SkyCamera(level.Entities) is { } sky ? new Vector3(sky.Origin.X, sky.Origin.Y, sky.Origin.Z) : null;
+
+    /// <summary>A tick of a seek's window had the view here: where the light glows' thinks at the landing are asked from, should its eye be in a wall (B1210, D270).</summary>
+    /// <param name="level">The map, or null for none.</param>
+    /// <param name="eye">The view's origin at that tick.</param>
+    public void Stand(MapLevel? level, (float X, float Y, float Z) eye) =>
+        _vis.Stand(level?.Leaves, level?.Visibility, new Vector3(eye.X, eye.Y, eye.Z));
 }
