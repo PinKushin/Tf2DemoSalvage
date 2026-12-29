@@ -170,6 +170,19 @@ public sealed class WorldTextDrawConformanceTests
         material.ShaderAdds.DistanceAlpha.ShouldNotBeNull().SoftMask.ShouldBeTrue();
     }
 
+    /// <summary>`$color2` multiplies `$color`, and a channel above 1 is a brightness that is not taken from gamma (`BaseVSShader.cpp:656-658`).</summary>
+    [TestCase("$color \"[2 1 0.5]\"", 2f, 1f, 0.5f)]
+    [TestCase("$color2 \"[0.5 1 1]\"", 0.5f, 1f, 1f)]
+    [TestCase("$color \"[0.5 1 1]\"\n$color2 \"[0.5 3 1]\"", 0.25f, 3f, 1f)]
+    [TestCase("", 1f, 1f, 1f)]
+    public void Of_AColorAndASecond_IsTheirProductInLinearLight(string states, float red, float green, float blue)
+    {
+        ParticleMaterial.Of(VmtMaterial.Parse(Encoding.UTF8.GetBytes("\"UnlitGeneric\"\n{\n" + states + "\n}")), null, [], SpriteBlend.Translucent)
+            .UnlitColor.ShouldBe((Lit(red), Lit(green), Lit(blue)));
+
+        static float Lit(float stated) => stated > 1f ? stated : MathF.Pow(stated, 2.2f);
+    }
+
     private static List<(float Y, float Z)> Starts(List<DetailSpriteVertex> corners) =>
         [.. Enumerable.Range(0, corners.Count / 6).Select(quad => (corners[quad * 6].Y, corners[quad * 6].Z))];
 

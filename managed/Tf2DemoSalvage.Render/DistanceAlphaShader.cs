@@ -6,7 +6,7 @@ using Silk.NET.Direct3D11;
 namespace Tf2DemoSalvage.Render;
 
 /// <summary>
-/// `#if DISTANCEALPHA` of `vertexlit_and_unlit_generic_ps2x.fxc:281-329` as HLSL, shared by the two pixel shaders that draw an
+/// `#if DISTANCEALPHA` of `vertexlit_and_unlit_generic_ps2x.fxc:281-329` as HLSL, shared by the three pixel shaders that draw an
 /// `UnlitGeneric` whose alpha is a distance: the VGUI surface's, the world's (a spawn door's no-entry sign, B1099) and the sprites' (a text
 /// hung in the world, B1201).
 /// </summary>

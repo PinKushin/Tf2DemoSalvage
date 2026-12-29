@@ -1273,7 +1273,7 @@ public sealed class ClientEntity
     /// <summary>
     /// Whether a view is handed its text: there, and no `EF_NODRAW`, which is all its `ShouldDraw` asks (`c_point_worldtext.cpp:626-629`), so
     /// `kRenderNone` does not hide it. A blend of 0 does, and `kRenderEnvironmental`, which is in no list a view draws (`c_baseentity.cpp:5661-5701`).
-    /// *Not carried*: a render effect that blinks it.
+    /// *Not carried*: a render effect that blinks it, and that a `kRenderNone` one is drawn unsorted among what is opaque (`:5663-5665`).
     /// </summary>
     public bool ShowsText => WorldText is not null && !IsDormant && (Effects & NoDrawEffect) == 0 &&
         (RenderMode == RenderModes.Normal || (RenderMode != RenderModes.Environmental && RenderAlpha != 0));

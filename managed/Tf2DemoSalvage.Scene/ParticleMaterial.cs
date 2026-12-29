@@ -285,14 +285,12 @@ public readonly record struct ParticleMaterial(
 
     private static (float Red, float Green, float Blue) UnlitColorOf(VmtMaterial? vmt)
     {
-        if (vmt?.Value("$color") is null)
-        {
-            return (1f, 1f, 1f);
-        }
+        (float red, float green, float blue, float _) = vmt?.Modulation ?? (1f, 1f, 1f, 1f);
 
-        (float red, float green, float blue, float _) = vmt.SpriteConstantColor;
+        return (Lit(red), Lit(green), Lit(blue));
 
-        return (Linear(red), Linear(green), Linear(blue));
+        // One above 1 is a brightness and stays as it is (`BaseVSShader.cpp:656-658`).
+        static float Lit(float stated) => stated > 1f ? stated : Linear(stated);
     }
 
     /// <summary>Its `$alpha`, the `srgb?` form first; one for a material that states none.</summary>

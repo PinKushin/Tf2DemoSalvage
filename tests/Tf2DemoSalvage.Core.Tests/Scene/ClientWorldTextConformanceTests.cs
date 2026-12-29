@@ -4,6 +4,7 @@ using System.Text;
 
 using Tf2DemoSalvage.Core.Container;
 using Tf2DemoSalvage.Core.Net;
+using Tf2DemoSalvage.Core.Primitives;
 using Tf2DemoSalvage.Core.Scene;
 using Tf2DemoSalvage.Core.Schema;
 
@@ -31,6 +32,23 @@ public sealed class ClientWorldTextConformanceTests
         text.Text.ToArray().ShouldBe(Encoding.UTF8.GetBytes("Hi\né"));
         text.Color.ShouldBe(((byte)1, (byte)2, (byte)3, (byte)128));
         (text.Size, text.Spacing, text.Orientation, text.Font, text.Rainbow).ShouldBe((24f, (2f, -3f), 2, 7, true));
+    }
+
+    /// <summary>A server's text need not be UTF-8, and each byte is a letter: `é` of an old Windows code page is one, not the three of U+FFFD.</summary>
+    [Test]
+    public void Receive_AByteThatIsNoUtf8_IsOneLetter()
+    {
+        BitWriter writer = new();
+        writer.Write(4, SendPropDecoder.StringLengthBits).WriteBytes([0x63, 0x61, 0x66, 0xE9]);
+        BitReader reader = new(writer.Build());
+        string read = SendPropDecoder.ReadString(ref reader);
+
+        Text(Of(0, "m_szText", PropertyValue.FromString(read), SendPropType.String)).Text.ToArray().ShouldBe([0x63, 0x61, 0x66, 0xE9]);
+
+        // And written back as it came.
+        BitWriter again = new();
+        SendPropEncoder.WriteString(again, read);
+        again.Build().ShouldBe(writer.Build());
     }
 
     [Test]

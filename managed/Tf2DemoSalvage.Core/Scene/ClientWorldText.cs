@@ -1,5 +1,6 @@
 using System;
-using System.Text;
+
+using Tf2DemoSalvage.Core.Primitives;
 
 namespace Tf2DemoSalvage.Core.Scene;
 
@@ -51,7 +52,7 @@ public sealed class ClientWorldText
         if (!string.Equals(said, _said, StringComparison.Ordinal))
         {
             _said = said;
-            Text = Encoding.UTF8.GetBytes(said);
+            Text = Utf8Escaped.GetBytes(said);
         }
 
         uint color = unchecked((uint)Integer(state, "m_colTextColor", -1));
