@@ -1933,6 +1933,36 @@ public sealed class DemoHostConformanceTests
     }
 
     /// <summary>
+    /// `if ( m_hLightingOrigin ) pInfo->pLightingOrigin = &amp;( m_hLightingOrigin->GetAbsOrigin() )` (`c_baseanimating.cpp:3307-3310`, B272): where the
+    /// entity it names stands, moved or not; none for no handle and for one whose serial is another's.
+    /// </summary>
+    [TestCase(41, 41, false, 700f)]
+    [TestCase(41, 41, true, 900f)]
+    [TestCase(41, 40, false, null)]
+    [TestCase(null, 0, false, null)]
+    public void PropAt_AnEntityLitAtAnother_NamesWhereThatOneStands(int? lit, int serial, bool moves, float? x)
+    {
+        Dictionary<string, PropertyValue> model = new(StringComparer.Ordinal)
+        {
+            ["DT_BaseObject.m_vecOrigin"] = PropertyValue.FromVector(10f, 20f, 30f),
+            ["m_hLightingOrigin"] = PropertyValue.FromInt(lit is { } slot ? slot | (serial << 11) : EntityState.NoHandle),
+        };
+        static Dictionary<string, PropertyValue> At(float to) =>
+            new(StringComparer.Ordinal) { ["DT_BaseDoor.m_vecOrigin"] = PropertyValue.FromVector(to, 5f, 6f) };
+
+        using DemoHost host = SyntheticEffects.Played(SyntheticEffects.Demo(
+            [new(40, SyntheticEffects.SolidClass, model), new(41, SyntheticEffects.DoorClass, At(700f))],
+            [], [], moves ? [new(30, 41, At(900f))] : []));
+
+        host.PropAt(40).ShouldNotBeNull().LightingOrigin.ShouldBe(x is { } there ? (there, 5f, 6f) : null);
+        host.PropAt(41).ShouldNotBeNull().LightingOrigin.ShouldBeNull("the control: the other is lit at itself");
+
+        // Moved between two packets, as interpolation does: the prop kept from the last frame would still have its old light.
+        host.Entities.ShouldNotBeNull().Get(41).ShouldNotBeNull().Origin[0] = 950f;
+        host.PropAt(40).ShouldNotBeNull().LightingOrigin.ShouldBe(x is null ? null : (950f, 5f, 6f));
+    }
+
+    /// <summary>
     /// A blast carries the local player's team as it fires: `TFExplosionCallback` asks `C_TFPlayer::GetLocalTFPlayer()` for
     /// it when the event fires (`tf_fx_explosions.cpp:136-143`), so a team switch between two blasts gives each its own.
     /// The control: a recording whose local player (slot 0, entity 1) was never sent has no team to give. A SourceTV

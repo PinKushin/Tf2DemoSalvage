@@ -627,7 +627,8 @@ internal static partial class ClientReads
             ExtraWearable: facts.ExtraWearable,
             ExtraWearableViewModel: facts.ExtraWearableViewModel,
             Vision: facts.Vision,
-            AssociatedItem: facts.AssociatedItem)
+            AssociatedItem: facts.AssociatedItem,
+            LightingOrigin: facts.LightingOrigin)
         {
             Follows = facts.Follows,
         };

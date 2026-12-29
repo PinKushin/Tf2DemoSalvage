@@ -21180,7 +21180,11 @@ looks dead in the SDK may simply have been renamed. The check that settles it is
 schema, which is the one denominator that grows with the corpus rather than with Valve's release
 history.
 
-## B272 — `m_hLightingOrigin` is unread, and TF2 uses it only in MvM — OPEN, low
+## B272 — `m_hLightingOrigin` is unread, and TF2 uses it only in MvM — FIXED 2026-12-29 (branch `fix/b272-lighting-origin`)
+
+**Fixed.** `DemoHost` resolves the handle each frame to where that entity stands, and `SceneProp.LightingOrigin` carries it, before where a model hangs and after an econ item's owner (`econ_entity.cpp:1949-1962` runs after the base). *Seen* on `b1235tank.dem`, tick 2800: the hatch of `mvm_decoy`
+lay near black in full sun and is lit as the ground beside it. The carrier ship is the other that uses it there. *Compared with TF2 live* from two places (200 -1700 520 and 400 2200 1300): the hatch is lit alike, and the carrier. `m_hLightingOriginRelative` is sent as none by all 167 of that recording's entities that send it, and is still unread. Tests: `PropAt_AnEntityLitAtAnother_NamesWhereThatOneStands`,
+`IlluminationPoint_AMergeWithALightingOrigin_IsThereUnlessAnOwnedEconItem`. As it was filed:
 
 `C_BaseAnimating::OnInternalDrawModel` (`c_baseanimating.cpp:3299`) lets an entity take its lighting
 sample from somewhere other than itself:
@@ -48434,10 +48438,12 @@ Test: `AddOverheadIcons_AnIconWornForLong_IsOneEffectThroughout`. *Seen* after i
 
 *Not looked at yet*: a scoped view beside TF2.
 
-## B1247 — a glow seen through a scope is as dim, and one that grows with distance as large, as without it (2026-12-29) — OPEN
+## B1247 — a glow seen through a scope is as dim, and one that grows with distance as large, as without it (2026-12-29) — FIXED 2026-12-29 (branch `fix/b272-lighting-origin`)
 
 *Read* in the review of B1244: `GlowSightDistance` multiplies the distance by the local player's `GetFOVDistanceAdjustFactor()` too (`c_pixel_visibility.cpp:786-790`), and `EntitySpriteBatches` hands `EntitySprites.GlowBlend` the distance
-without it. At 20 of 75 a glow stays at full brightness to 4,500 units, not 1,200. Fire's overlay has the factor as well (`c_fire_smoke.h:250`); nothing here draws one. *Next*: `EntityModelSet.DistanceFactor` to the five `EntitySpriteBatches.Build` calls of `FrameParticles`.
+without it. At 20 of 75 a glow stays at full brightness to 4,500 units, not 1,200. Fire's overlay has the factor as well (`c_fire_smoke.h:250`); nothing here draws one. 
+
+**Fixed**: `ParticleFrame.DistanceFactor`, to the four `EntitySpriteBatches.Build` calls of `FrameParticles`: the view's, the sky's, the water's and the monitors', and to the 4 units its sight stops short by (`GlowSight`). Tests: `BuildOver_AFarGlowUnderAZoom_FadesByTheZoomedDistance` (the view's own), `Visible_ANearGlow_IsTracedToItself`. *Not compared with TF2 on screen.*
 
 ## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN, gated parts merge (D278): all but the loss and victory panels and the scoreboard built (branches `fix/b1235-wave-panel`, `fix/b1235-tank-and-credits`)
 
