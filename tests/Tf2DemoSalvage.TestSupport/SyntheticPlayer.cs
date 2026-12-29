@@ -4226,7 +4226,7 @@ internal static class SyntheticPlayer
     /// Flags zero, so the ORIGINAL copy is the live one rather than the resampled; see <see cref="DemoWithRecordedViews"/>.
     /// The local view angles follow at offset 28 (pitch, yaw, roll); only the yaw is ever set.
     /// </remarks>
-    private static byte[] ViewPrologue((float X, float Y, float Z) origin, float localYaw = 0f)
+    internal static byte[] ViewPrologue((float X, float Y, float Z) origin, float localYaw = 0f)
     {
         byte[] prologue = new byte[PrologueBytes];
 

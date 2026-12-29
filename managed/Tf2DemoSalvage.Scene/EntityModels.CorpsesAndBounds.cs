@@ -135,7 +135,7 @@ public sealed partial class EntityModelSet
             _filedBoxes.Clear();
             _filedLast.Clear();
             UnfileStaticProps(removing: false);
-            _leafSystem = value is { IsEmpty: false } tree ? new ClientLeafSystem(tree.LeafCount, tree.EnumerateLeavesInBox) : OneLeaf();
+            _leafSystem = value is { IsEmpty: false } tree ? new ClientLeafSystem(tree.LeafCount, tree.EnumerateLeavesInBox, tree.AreaOf) : OneLeaf();
             _everyLeaf = value is { IsEmpty: false } leaves ? [.. Enumerable.Range(0, leaves.LeafCount)] : PlaceZero;
         }
     }

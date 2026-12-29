@@ -14,7 +14,8 @@ internal static class TwoFaceMap
     /// Leaf 1 (z &gt; 0) in cluster 0, which sees only itself; leaf 2 (z &lt; 0) in cluster 1, which sees both. Off, the map has
     /// no vis data and both leaves are cluster 0.
     /// </param>
-    public static WorldCulling Culling(int skyArea = -1, bool oneWayPvs = false)
+    /// <param name="areas">The map's areas, for its portals to be asked (B1214); none by default.</param>
+    public static WorldCulling Culling(int skyArea = -1, bool oneWayPvs = false, BspAreas? areas = null)
     {
         // Leaf 0 is the solid leaf every tree carries; the two real ones follow it.
         byte[] leaves = new byte[32 * 3];
@@ -54,6 +55,7 @@ internal static class TwoFaceMap
         return new WorldCulling(tree, oneWayPvs ? OneWayPvs() : BspVisibility.None, BspLeafFaces.FromLump(faceList), spans)
         {
             SkyArea = skyArea,
+            Portals = areas is null ? null : new AreaPortals(areas, tree),
         };
     }
 

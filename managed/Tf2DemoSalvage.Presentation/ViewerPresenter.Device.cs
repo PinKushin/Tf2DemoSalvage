@@ -155,6 +155,7 @@ public sealed partial class ViewerPresenter
         device.ExposureSeconds = exposureSeconds;
         device.ObserverTarget = _camera.FollowedEntity();
 
+        device.AreaState = _camera.AreasNow();
         device.SetCamera(viewing, surfaceColours);
 
         // **The host renders through what that view decided** (D283 group B): `CViewRender::RenderView` follows `SetUpViews`,

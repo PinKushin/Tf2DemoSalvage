@@ -1158,6 +1158,12 @@ public sealed partial class DemoHost : IDisposable
     /// </summary>
     public (float Red, float Green, float Blue)? ClearFogColor { get; private set; }
 
+    /// <summary>
+    /// The local player's area bits as `OnDataChanged` hands them to `SetAreaState` (`c_baseplayer.cpp:1027-1029`, B1214). Null before he has any, and
+    /// in a SourceTV demo, where the engine asks none (engine.dll <c>0x180117003</c> tests what <c>IsHLTV</c> returns).
+    /// </summary>
+    public AreaState? AreaState => !IsHltv && TryLocal(out EntityState? local) ? local!.AreaState() : null;
+
     /// <summary>`m_skybox3d.area`'s "no 3D sky" (`viewrender.cpp:4859`, `playerlocaldata.cpp:243`).</summary>
     private const int NoSkyArea = 255;
 

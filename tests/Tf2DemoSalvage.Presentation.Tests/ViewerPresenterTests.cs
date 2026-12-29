@@ -2108,7 +2108,7 @@ public sealed class ViewerPresenterTests
             device.Set.ShouldBe(
             [
                 "BloomHold BloomHold { Held = False, Landing = 0, Amount = 0 }",
-                "ExposureSeconds 0.25", "ObserverTarget nobody",
+                "ExposureSeconds 0.25", "ObserverTarget nobody", "AreaState none",
                 nameof(IViewerDevice.SetCamera),
                 "ViewGates read",
                 "WorldFog none", "ClearFogColor none", "SkyFog none", "MonitorCameras 0", "Tonemap default",

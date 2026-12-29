@@ -170,6 +170,14 @@ public sealed class CameraPresenter
     /// </returns>
     public TickFeeds FeedsNow() => TickFeeds.Of(_client?.Host, _window().Tick);
 
+    /// <summary>
+    /// What the server says of the map's areas to the player who records (B1214, <see cref="DemoHost.AreaState"/>), or null for the whole view: in a
+    /// SourceTV demo, under `r_portalsopenall`, and through a free camera, which he does not stand at (above Valve: it loses no room, D246).
+    /// </summary>
+    /// <returns>The state.</returns>
+    public AreaState? AreasNow() =>
+        _effectiveMode == CameraMode.Free || _settings.PortalsOpenAll ? null : _client?.Host?.AreaState;
+
     /// <summary>The mode the user asked for, which death does not change; see <see cref="EffectiveMode"/>.</summary>
     public CameraMode Mode => _cameraMode;
 

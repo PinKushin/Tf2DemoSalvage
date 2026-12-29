@@ -70,6 +70,8 @@ internal sealed class FakeViewerDevice : IViewerDevice
 
     public bool HasWorld { get; set; } = true;
 
+    public AreaState? AreaState { get => null; set => Note(nameof(AreaState), value is null ? "none" : "set"); }
+
     public SceneFog? WorldFog { get => null; set => Note(nameof(WorldFog), value is null ? "none" : "set"); }
 
     public (float Red, float Green, float Blue)? ClearFogColor { get => null; set => Note(nameof(ClearFogColor), value is null ? "none" : "set"); }

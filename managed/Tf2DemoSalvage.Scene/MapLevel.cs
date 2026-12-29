@@ -163,6 +163,9 @@ public sealed record MapLevel(
             : brushes;
     }
 
+    /// <summary>The map's areas and the portals between them (B1214).</summary>
+    public BspAreas Areas { get; init; } = BspAreas.None;
+
     /// <summary>The map's texinfo, which says what a trace's struck brush side is — `SURF_SKY` among it.</summary>
     public IReadOnlyList<BspTexinfo> Texinfo { get; init; } = [];
 
@@ -505,6 +508,7 @@ public sealed record MapLevel(
         WorldCulling culling = new(tree, Visibility ?? BspVisibility.None, faces, spans)
         {
             SkyArea = SkyArea(tree),
+            Portals = new AreaPortals(Areas, tree),
         };
 
         return culling.CanCull ? culling : null;
@@ -516,7 +520,7 @@ public sealed record MapLevel(
     /// </summary>
     /// <returns>The map's own, with working state of its own; null with no tree.</returns>
     public ViewLeaves? ViewLeaves() =>
-        Leaves is { IsEmpty: false } tree ? new ViewLeaves(tree, Visibility ?? BspVisibility.None, SkyArea(tree)) : null;
+        Leaves is { IsEmpty: false } tree ? new ViewLeaves(tree, Visibility ?? BspVisibility.None, SkyArea(tree), new AreaPortals(Areas, tree)) : null;
 
     /// <summary>
     /// **Which AREA the 3D skybox room is, found once from the map's own `sky_camera`.** The engine sets exactly that area's
@@ -635,6 +639,18 @@ public sealed record MapLevel(
         // cp_process.
         IReadOnlyList<BspWorldLight> lights = BspWorldLights.Read(bytes);
 
+        BspAreas areas = BspAreas.None;
+
+        try
+        {
+            areas = BspAreas.Read(bytes);
+        }
+        catch (InvalidDataException failure)
+        {
+            // The whole view then, which draws more and never less.
+            assets.LogWarning(failure, "{Message}", "reading the map's areas");
+        }
+
         MapLevel level = new(
             terrain,
             overlays,
@@ -654,6 +670,7 @@ public sealed record MapLevel(
             // gracefully without them once something does consume them (D93).
             BspVertexNormals.Read(bytes))
         {
+            Areas = areas,
             Texinfo = BspMaterials.ReadTexinfo(bytes),
             LightSamples = BspLightmaps.ReadSamples(bytes),
             Materials = BspMaterials.Read(bytes),
