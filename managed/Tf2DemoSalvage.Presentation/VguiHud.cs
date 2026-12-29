@@ -462,6 +462,7 @@ public sealed class VguiHud
 
             // The countdowns' announcer lines: a seek spends the ones the skipped ticks would have played.
             ArenaCapPointCountdown.SeekLanded = true;
+            MannVsMachineStatus.WaveStatus.SeekReset();
 
             foreach (TfControlPointIcon icon in ControlPointIcons.Icons)
             {

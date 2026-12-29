@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -50,16 +51,143 @@ public sealed class TfWaveStatusPanelConformanceTests
     }
 
     /// <summary>The bar is as much of its 178 as is left of 40 robots, and two more for its round ends; support counts for nothing.</summary>
-    [TestCase(9, 42)]
+    [TestCase(9, 46)]
     [TestCase(39, 180)]
     public void OnTick_TheBar_IsWhatIsLeftOfTheWave(int left, int wide)
     {
         TfWaveStatusPanel panel = Ticked(Spectator, Running, Giant, Soldiers with { Count = left }, Snipers);
 
-        (panel.ProgressBar.X, panel.ProgressBar.Wide, panel.ProgressBarFrame.Wide).ShouldBe((211, wide + (left == 9 ? 4 : 0), 182));
+        (panel.ProgressBar.X, panel.ProgressBar.Wide, panel.ProgressBarFrame.Wide).ShouldBe((211, wide, 182));
     }
 
-    /// <summary>The game's end hides it, and in another mode it is not asked.</summary>
+    /// <summary>The bar is cut only when the number left changes (:609), so a seek, which passed no wave's start, has it cut again (D270).</summary>
+    [Test]
+    public void SeekReset_ToAWaveOfAnotherSizeWithAsManyLeft_CutsTheBarAnew()
+    {
+        (TfHudMannVsMachineStatus status, HudState state) = Built(Spectator, Running, Soldiers);
+        HudViewport viewport = (HudViewport)status.Parent!;
+        status.WaveStatus.OnTick();
+        status.WaveStatus.ProgressBar.Wide.ShouldBe(42, "9 of 40");
+
+        viewport.SetState(state with { Wave = state.Wave! with { EnemyCount = 18 } });
+        status.WaveStatus.OnTick();
+        status.WaveStatus.ProgressBar.Wide.ShouldBe(42, "the engine's: as many are left as before");
+
+        status.WaveStatus.SeekReset();
+        status.WaveStatus.OnTick();
+        status.WaveStatus.ProgressBar.Wide.ShouldBe(91, "9 of 18");
+    }
+
+    /// <summary>A mission's frame of crits (:882-896): not while its color is set, so only once it flashes; a robot that does not flash never has it.</summary>
+    [TestCase("sentry_buster", true)]
+    [TestCase("sniper", false)]
+    public void OnTick_AMissionThatAlwaysCrits_HasItsFrameFromItsSecondTickOfFlashing(string icon, bool framed)
+    {
+        TfHudMannVsMachineStatus status = Built(Spectator, Running, Buster with { Icon = icon, Flags = SceneWave.Mission | SceneWave.AlwaysCrit }).Status;
+        VguiPanel frame = status.WaveStatus.Enemies[0].FindChildByName("EnemyCountCritImageBG")!;
+
+        status.WaveStatus.OnTick();
+        frame.Visible.ShouldBeFalse();
+        status.WaveStatus.OnTick();
+        frame.Visible.ShouldBe(framed);
+    }
+
+    /// <summary>
+    /// A kind twice in the support is shown once (:793), though counted twice in the width; one of a mission leaves its place empty (:867); and what a
+    /// smaller wave has no use for goes.
+    /// </summary>
+    [Test]
+    public void OnTick_AnIconTwice_IsShownOnceAndWhatIsLeftOverIsHidden()
+    {
+        (TfHudMannVsMachineStatus status, HudState state) = Built(Spectator, Running, Scouts, Scouts, Scouts with { Flags = SceneWave.Mission, Count = 1 }, Buster);
+        status.WaveStatus.OnTick();
+        Shown(status.WaveStatus).Select(static enemy => enemy.Icon).ShouldBe(["scout", "sentry_buster"]);
+        status.WaveStatus.Enemies[1].Visible.ShouldBeFalse();
+
+        ((HudViewport)status.Parent!).SetState(state with { Wave = state.Wave! with { Classes = [Soldiers] } });
+        status.WaveStatus.OnTick();
+        Shown(status.WaveStatus).Select(static enemy => enemy.Icon).ShouldBe(["soldier"]);
+    }
+
+    /// <summary>A mission with none left stays before the wave, but for sentry busters and teleporters (:564); support that is not about is not watched for.</summary>
+    [TestCase(10, "sniper,spy")]
+    [TestCase(Running, "")]
+    public void OnTick_WhatIsNotAbout_IsShownOnlyBeforeTheWave(int round, string expected)
+    {
+        TfWaveStatusPanel panel = Ticked(
+            SceneTeams.Red, round,
+            Snipers with { Active = false }, Buster with { Count = 0 }, Buster with { Icon = "teleporter", Count = 0 }, Buster with { Icon = "spy", Count = 0 });
+
+        string.Join(',', Shown(panel).Select(static enemy => enemy.Icon)).ShouldBe(expected);
+    }
+
+    /// <summary>`cl_mvm_wave_status_visible_during_wave` shows a defender all of it, and `cl_hud_minmode` moves the row up by 12 (:629-634, :645).</summary>
+    [TestCase(null, 0, 35, 32)]
+    [TestCase("cl_mvm_wave_status_visible_during_wave", 1, 65, 32)]
+    [TestCase("cl_hud_minmode", 0, 23, 20)]
+    public void OnTick_ByTheWatchersSettings_ShowsMoreOrSitsHigher(string? setting, int shown, int tall, int y)
+    {
+        (TfHudMannVsMachineStatus status, HudState state) = Built(SceneTeams.Red, Running, Soldiers);
+        HudViewport viewport = (HudViewport)status.Parent!;
+        HudState set = state with { ConVars = new HudConVars(static _ => null, name => name == setting ? "1" : null) };
+        viewport.SetState(set);
+        status.WaveStatus.OnTick();
+
+        (Shown(status.WaveStatus).Count, status.WaveStatus.FindChildByName("Background")!.Tall).ShouldBe((shown, tall));
+
+        // The row's height is seen where there is one: before the wave.
+        viewport.SetState(set with { RoundState = 10 });
+        status.WaveStatus.OnTick();
+        status.WaveStatus.Enemies[0].Y.ShouldBe(y);
+    }
+
+    /// <summary>The words of the count (:447-462).</summary>
+    [TestCase(8, 0, "Wave 5 / 8")]
+    [TestCase(0, 0, "Wave 5")]
+    [TestCase(8, 1, "Wave 666")]
+    public void OnTick_TheCount_IsOfHowManyOrHalloweens(int of, int popfile, string expected)
+    {
+        (TfHudMannVsMachineStatus status, HudState state) = Built(Spectator, Running, Giant);
+        ((HudViewport)status.Parent!).SetState(state with { Wave = state.Wave! with { MaxCount = of, EventPopfileType = popfile } });
+        status.WaveStatus.OnTick();
+
+        status.WaveStatus.DialogVariable("wave_count").ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// The parent's place for it (:1804-1826): where the `.res` says until the spectator's bar comes, under that while it is shown, and at the top after;
+    /// a change of team has it placed again.
+    /// </summary>
+    [Test]
+    public void OnTick_TheSpectatorsBar_HasTheWaveUnderIt()
+    {
+        TfSpectatorGui? made = null;
+        (TfHudMannVsMachineStatus status, HudState state) = Built(Spectator, Running, gui => made = gui, Giant);
+        TfSpectatorGui bar = made!;
+        bar.TopBar.Tall = 33;
+        bar.Visible = false;
+        status.WaveStatus.Y = 9;
+
+        status.OnTick();
+        status.WaveStatus.Y.ShouldBe(9, "the .res");
+
+        bar.Visible = true;
+        status.OnTick();
+        status.WaveStatus.Y.ShouldBe(33);
+
+        bar.TopBar.Tall = 40;
+        status.OnTick();
+        status.WaveStatus.Y.ShouldBe(33, "placed once");
+        ((HudViewport)status.Parent!).SetState(state with { Team = SceneTeams.Red });
+        status.OnTick();
+        status.WaveStatus.Y.ShouldBe(40, "a change of team");
+
+        bar.Visible = false;
+        status.OnTick();
+        status.WaveStatus.Y.ShouldBe(0);
+    }
+
+    /// <summary>The game's end hides it.</summary>
     [Test]
     public void OnTick_AtTheGamesEnd_IsHidden() => Ticked(Spectator, GameOver, Giant).Visible.ShouldBeFalse();
 
@@ -84,7 +212,9 @@ public sealed class TfWaveStatusPanelConformanceTests
         return status.WaveStatus;
     }
 
-    private static (TfHudMannVsMachineStatus Status, HudState State) Built(int team, int round, params SceneWaveClass[] classes)
+    private static (TfHudMannVsMachineStatus Status, HudState State) Built(int team, int round, params SceneWaveClass[] classes) => Built(team, round, null, classes);
+
+    private static (TfHudMannVsMachineStatus Status, HudState State) Built(int team, int round, Action<TfSpectatorGui>? spectatorGui, params SceneWaveClass[] classes)
     {
         const string image = "\"ControlName\" \"CTFImagePanel\" \"wide\" \"14\" \"tall\" \"14\" \"visible\" \"1\"";
         Dictionary<string, byte[]> files = new()
@@ -125,7 +255,9 @@ public sealed class TfWaveStatusPanelConformanceTests
         };
         viewport.SetState(state);
 
-        TfHudMannVsMachineStatus status = new(viewport, new TfSpectatorGui(viewport));
+        TfSpectatorGui gui = new(viewport);
+        spectatorGui?.Invoke(gui);
+        TfHudMannVsMachineStatus status = new(viewport, gui);
         VguiLayout.SolveTraverse(viewport, context, forceApplySchemeSettings: true);
         return (status, state);
     }

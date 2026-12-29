@@ -10,7 +10,8 @@ namespace Tf2DemoSalvage.Scene.Hud;
 /// <summary>`CTFHudMannVsMachineStatus` (game/client/tf/tf_hud_mann_vs_machine_status.cpp:1622): Mann vs. Machine's own HUD, B1235.</summary>
 /// <remarks>
 /// **Not ported yet**: the tanks' health, the credits, the bomb carrier's progress, the wave's summary, the loss and victory panels, the server's
-/// message, the spy warning, and the announcer's countdown to a wave (`OnTick`, `:1827-1869`).
+/// message, the spy warning, and the announcer's countdown to a wave (`OnTick`, `:1824-1875`). `CEnemyCountPanel` starts its flash again at
+/// `localplayer_respawn` (:147-159), which its own test for a change makes nothing of.
 /// </remarks>
 public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, IVguiTickSignal
 {
@@ -19,9 +20,9 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
 
     private readonly TfSpectatorGui _spectatorGui;
 
-    // `m_bSpecPanelVisible`, and the team `localplayer_changeteam` was last heard for, which sets `m_bAdjustWaveStatusPanel`.
+    // `m_bSpecPanelVisible`, and the team last seen, whose change is `localplayer_changeteam`.
     private bool _spectating;
-    private int _team;
+    private int? _team;
 
     /// <summary>`CTFHudMannVsMachineStatus( "HudMannVsMachineStatus" )`.</summary>
     /// <param name="viewport">The viewport.</param>
@@ -61,12 +62,21 @@ public sealed class TfHudMannVsMachineStatus : VguiEditablePanel, IHudElement, I
     /// <remarks>Its place alone (:1804-1826): under the spectator's bar while that is shown, else at the top.</remarks>
     public void OnTick()
     {
-        if (HudViewport.Of(this)?.State is not { Rules.MannVsMachine: true, Wave: not null } state || !Visible || (_spectating == _spectatorGui.Visible && _team == state.Team))
+        if (HudViewport.Of(this)?.State is not { Rules.MannVsMachine: true, Wave: not null } state)
         {
             return;
         }
 
-        (_spectating, _team) = (_spectatorGui.Visible, state.Team);
+        // `localplayer_changeteam` (:1761), which is dropped while the panel does not draw (:1689); until it or the bar's coming the `.res` places it.
+        bool changedTeam = _team is { } was && was != state.Team;
+        _team = state.Team;
+
+        if (!Visible || (_spectating == _spectatorGui.Visible && !changedTeam))
+        {
+            return;
+        }
+
+        _spectating = _spectatorGui.Visible;
         WaveStatus.Y = _spectating ? _spectatorGui.GetTopBarHeight(state.Team == Defenders) : 0;
     }
 }
@@ -138,6 +148,9 @@ public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
 
     /// <summary>`m_pProgressBarBG`.</summary>
     public VguiScalableImagePanel ProgressBarFrame { get; }
+
+    /// <summary>Has the next tick cut the bar whatever it showed: playing to here passed a wave's start, which does (D270, above Valve).</summary>
+    public void SeekReset() => _remaining = -1;
 
     /// <summary>`m_EnemyCountPanels`.</summary>
     public IReadOnlyList<TfEnemyCountPanel> Enemies => _enemies;
@@ -276,7 +289,7 @@ public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
         {
             if (panel < _enemies.Length && shown.Add(kind.Icon))
             {
-                Next(kind, null, "color_normal", flashes: !between && kind.Icon.ToUpperInvariant() is "SPY" or "SENTRY_BUSTER" or "ENGINEER", crit: false);
+                Next(kind, null, "color_normal", flashes: !between && kind.Icon.ToUpperInvariant() is "SPY" or "SENTRY_BUSTER" or "ENGINEER", mission: true);
             }
             else
             {
@@ -295,7 +308,7 @@ public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
             _enemies[panel].SetFlashing(false);
         }
 
-        void Next(SceneWaveClass kind, int? count, string color, bool flashes, bool? crit = null)
+        void Next(SceneWaveClass kind, int? count, string color, bool flashes, bool mission = false)
         {
             if (panel >= _enemies.Length)
             {
@@ -307,7 +320,7 @@ public sealed class TfWaveStatusPanel : VguiEditablePanel, IVguiTickSignal
             shows.SetDialogVariable("enemy_count", count?.ToString(CultureInfo.InvariantCulture) ?? string.Empty);
             (shows.X, shows.Y) = (x, y);
             x += step;
-            shows.Show(kind.Icon, flashes, GetColor(color), crit ?? (kind.Flags & SceneWave.AlwaysCrit) != 0);
+            shows.Show(kind.Icon, flashes, GetColor(color), (kind.Flags & SceneWave.AlwaysCrit) != 0, mission);
         }
     }
 
@@ -346,17 +359,19 @@ public sealed class TfEnemyCountPanel(VguiPanel parent) : VguiEditablePanel(pare
     /// <inheritdoc/>
     public override void ApplySchemeSettings(VguiContext context)
     {
-        bool shown = Visible;
+        // The `.res` hides it, until the next tick.
         base.ApplySchemeSettings(context);
         LoadControlSettings("resource/UI/EnemyCountPanel.res", context);
-        Visible = shown;
         _icon = FindChildByName("EnemyCountImage") as TfImagePanel;
         _back = FindChildByName("EnemyCountImageBG");
         _crit = FindChildByName("EnemyCountCritImageBG") as TfImagePanel;
     }
 
-    /// <summary>What it stands for; one that flashes keeps the color the flash gives it, once begun.</summary>
-    internal void Show(string icon, bool flashes, (byte Red, byte Green, byte Blue, byte Alpha) back, bool crit)
+    /// <summary>
+    /// What it stands for; one that flashes keeps the color the flash gives it, once begun. **A mission's frame of crits stands only then**
+    /// (:882-896): what sets its color takes the frame off again.
+    /// </summary>
+    internal void Show(string icon, bool flashes, (byte Red, byte Green, byte Blue, byte Alpha) back, bool crit, bool mission)
     {
         string image = "../hud/leaderboard_class_" + icon;
 
@@ -373,19 +388,14 @@ public sealed class TfEnemyCountPanel(VguiPanel parent) : VguiEditablePanel(pare
         bool begun = flashes && _flashing;
         SetFlashing(flashes);
 
-        if (begun)
-        {
-            return;
-        }
-
-        if (_back is { } behind)
+        if (_back is { } behind && !begun)
         {
             behind.BgColor = back;
         }
 
-        if (_crit is { } critical)
+        if (_crit is { } critical && (mission || !begun))
         {
-            critical.Visible = crit;
+            critical.Visible = crit && (!mission || begun);
         }
     }
 

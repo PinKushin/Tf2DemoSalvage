@@ -48306,8 +48306,8 @@ That also settles B139's *interpolated* black for `$additive`. Under water too: 
 
 ## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN, gated parts merge (D278): the wave's panel built (branch `fix/b1235-wave-panel`), the rest left
 
-**Built**: `TfHudMannVsMachineStatus`, `TfWaveStatusPanel`, `TfEnemyCountPanel` from `SceneWave` (`c_tf_objective_resource.cpp:15-37`). *Seen* beside TF2's film below: the wave, the bar and the robots are the same (TF2's with another HUD's layout). Tests `SceneWaveReadTests`, `TfWaveStatusPanelConformanceTests`. **Left**: all else named below, and the
-announcer's countdown to a wave (`tf_hud_mann_vs_machine_status.cpp:1827-1869`). *Not compared*: a defender's own demo, and a spy's or a sentry buster's flashing icon. As it was found:
+**Built**: `TfHudMannVsMachineStatus`, `TfWaveStatusPanel`, `TfEnemyCountPanel` from `SceneWave` (`c_tf_objective_resource.cpp:15-37`). *Seen* beside TF2's film below at tick 1860: the wave, the bar and the robots are the same; that film has another HUD's layout, so no place was compared. A seek has the bar cut again (`SeekReset`, above Valve, D270). Tests `SceneWaveReadTests`, `TfWaveStatusPanelConformanceTests`. **Left**: all else named below, and the
+announcer's countdown to a wave (`tf_hud_mann_vs_machine_status.cpp:1824-1875`). *Not compared*: a defender's own demo, a spy's or a sentry buster's flashing icon and its frame of crits. As it was found:
 
 *Seen* beside TF2's film of `b1102robots`: TF2 has "WAVE 5/8" with a bar and the robots to come at the top; ours has nothing there. *Read*: `tf_hud_mann_vs_machine_status.cpp` is 2,046 lines and none of it is ported: `CWaveStatusPanel` with `CEnemyCountPanel` (what `CTFObjectiveResource` sends of the wave), `CMvMBossStatusPanel` (tanks), `CCurrencyStatusPanel`
 and `CInWorldCurrencyStatus`, `CWaveCompleteSummaryPanel`, `CMvMBombCarrierProgress`, `CVictorySplash`, `CWarningSwoop`. With it go the scoreboard's half (`tf_hud_mann_vs_machine_scoreboard.cpp`). *Next*: the wave panel first, by its order in the file.
