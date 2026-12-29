@@ -10,25 +10,12 @@ using Tf2DemoSalvage.SdkReference;
 namespace Tf2DemoSalvage.Rendering.Tests;
 
 /// <summary>
-/// A wall stripe is a band of uniform height that tiles across the faces it crosses.
+/// How an overlay is cut to the faces it names, and which part of its picture each piece has (B134, B1250, B1251): engine.dll's <c>Overlay.cpp</c>,
+/// read in the build of 2026-12-23, whose addresses the tests name.
 /// </summary>
 /// <remarks>
-/// **B134, and the shape of the defect is what these inputs are chosen to expose.** The builder used
-/// to clip the overlay's QUAD against each face's edges and then drop the survivor onto the face's
-/// plane. Every fragment was therefore bounded by BSP splits rather than by the overlay, so a band
-/// that should be one height arrived as trapezoids of differing heights with gaps between them; and
-/// on a face not parallel to the overlay, dropping each corner onto the plane moved them by
-/// different distances and skewed the piece.
-///
-/// It now clips the FACE to the volume the overlay projects. Two of the four clip planes are the
-/// band's own long edges, so the height is the overlay's V extent on every face it touches — which
-/// is the property tested here, and the one a screenshot of the real game shows most plainly.
-///
-/// **The wall is split in two, which is the condition that made the old code fail.** A single face
-/// spanning the whole band cannot tell the two algorithms apart: clip-quad-to-face and
-/// clip-face-to-quad agree when the face is larger than the quad and parallel to it. Splitting the
-/// wall the way a BSP does, at an arbitrary vertical seam, is what produces the trapezoids — so that
-/// is the input.
+/// A mark's four corners hold the four corners of its picture whatever shape it was pulled into, so the marks here are Harvest's own road, none of them a
+/// rectangle. On a rectangle this rule and the wrong one, the picture laid over the quad's bounds, say the same.
 /// </remarks>
 public sealed class OverlayFragmentCoverageTests
 {
@@ -36,110 +23,201 @@ public sealed class OverlayFragmentCoverageTests
     private const float HalfHeight = 32f;
 
     [Test]
-    public void ClipFaceToOverlay_AWallSplitInTwo_GivesBothHalvesTheSameBandHeight()
+    public void OnFace_AWallSplitInTwo_GivesBothHalvesTheSameBandHeight()
     {
         BspOverlay overlay = Band();
 
         // One wall, split at x = 100 into an uneven pair. Both faces are 256 tall; the band is 64.
-        BspSurface left = Wall(fromX: 0f, toX: 100f, bottomZ: -128f, topZ: 128f);
-        BspSurface right = Wall(fromX: 100f, toX: 400f, bottomZ: -128f, topZ: 128f);
+        List<OverlayCorner> onLeft = [.. OverlayFragments.OnFace(Wall(fromX: 0f, toX: 100f, bottomZ: -128f, topZ: 128f), overlay).SelectMany(static piece => piece)];
+        List<OverlayCorner> onRight = [.. OverlayFragments.OnFace(Wall(fromX: 100f, toX: 400f, bottomZ: -128f, topZ: 128f), overlay).SelectMany(static piece => piece)];
 
-        List<(float X, float Y, float Z)> onLeft =
-            MapWorldBuilder.ClipFaceToOverlay(left, overlay, overlay.WorldCorners);
-
-        List<(float X, float Y, float Z)> onRight =
-            MapWorldBuilder.ClipFaceToOverlay(right, overlay, overlay.WorldCorners);
-
-        onLeft.Count.ShouldBeGreaterThanOrEqualTo(3, "the band crosses the left half");
-        onRight.Count.ShouldBeGreaterThanOrEqualTo(3, "the band crosses the right half");
-
-        // **The band's height, on both halves.** This is the assertion the old algorithm failed:
-        // its fragments took the FACE's height where it was narrower than the band and its own
-        // trapezoid where the face edge sloped.
         Height(onLeft).ShouldBe(HalfHeight * 2f, 0.01f);
         Height(onRight).ShouldBe(HalfHeight * 2f, 0.01f);
 
-        // **And they meet at the seam rather than leaving a gap.** The old clip needed a unit of
-        // slack to hide seams; these share the split plane exactly, so the right-hand fragment
-        // starts where the left one ends.
-        onLeft.Max(corner => corner.X).ShouldBe(100f, 0.01f);
-        onRight.Min(corner => corner.X).ShouldBe(100f, 0.01f);
+        // They meet at the seam rather than leaving a gap.
+        onLeft.Max(static corner => corner.At.X).ShouldBe(100f, 0.01f);
+        onRight.Min(static corner => corner.At.X).ShouldBe(100f, 0.01f);
     }
 
     [Test]
-    public void ClipFaceToOverlay_AFaceOutsideTheBand_IsNotMarked()
+    public void OnFace_AFaceOutsideTheBand_IsNotMarked()
     {
-        // The control. Without it, an implementation returning the whole face every time would pass
-        // every assertion above — the band height would be the face height, and faces would still
-        // meet at the seam.
-        BspOverlay overlay = Band();
-
-        BspSurface below = Wall(fromX: 0f, toX: 400f, bottomZ: -512f, topZ: -256f);
-
-        MapWorldBuilder.ClipFaceToOverlay(below, overlay, overlay.WorldCorners).ShouldBeEmpty();
+        OverlayFragments.OnFace(Wall(fromX: 0f, toX: 400f, bottomZ: -512f, topZ: -256f), Band()).ShouldBeEmpty();
     }
 
+    /// <summary>`0x1801146f0` cuts by the triangles of the face's fan and passes over one of a square unit or less.</summary>
     [Test]
-    public void ClipFaceToOverlay_EveryCorner_LiesOnTheFaceItMarks()
+    public void OnFace_AFaceOfTinyTriangles_IsNotMarked()
     {
-        // **Why a fragment can no longer hover off a wall.** The old code built its polygon from the
-        // overlay's own corners and then pushed them onto the face plane; this one starts from the
-        // face's corners and only ever cuts them down, so lying on the surface is a property of the
-        // construction rather than of a correction applied afterwards.
-        BspOverlay overlay = Band();
+        OverlayFragments.OnFace(Wall(fromX: 0f, toX: 0.5f, bottomZ: -1.9f, topZ: 1.9f), Band()).ShouldBeEmpty();
+        OverlayFragments.OnFace(Wall(fromX: 0f, toX: 0.5f, bottomZ: -4.1f, topZ: 4.1f), Band()).Count.ShouldBe(2);
+    }
 
-        BspSurface wall = Wall(fromX: 0f, toX: 400f, bottomZ: -128f, topZ: 128f);
-
-        List<(float X, float Y, float Z)> fragment =
-            MapWorldBuilder.ClipFaceToOverlay(wall, overlay, overlay.WorldCorners);
-
-        fragment.Count.ShouldBeGreaterThanOrEqualTo(3);
-
-        foreach ((float X, float Y, float Z) corner in fragment)
+    /// <summary>
+    /// A wall at 45 degrees to the mark: the piece is put on it along the MARK's normal (`0x180114a60`), so it keeps the mark's own height and stands on the
+    /// wall, and it goes round as the wall does, or the cull drops it.
+    /// </summary>
+    [Test]
+    public void OnFace_AWallAtAnAngle_IsMarkedAlongTheMarksNormal()
+    {
+        BspSurface slanted = Wall(fromX: 0f, toX: 400f, bottomZ: -128f, topZ: 128f) with
         {
-            // The wall lies at y = 0, so its plane is y = 0 and every marked point must be on it.
-            corner.Y.ShouldBe(0f, 0.001f);
+            Vertices =
+            [
+                new SurfaceVertex(0f, 0f, -128f, 0f, 0f, 0f, 0f),
+                new SurfaceVertex(400f, 400f, -128f, 0f, 0f, 0f, 0f),
+                new SurfaceVertex(400f, 400f, 128f, 0f, 0f, 0f, 0f),
+                new SurfaceVertex(0f, 0f, 128f, 0f, 0f, 0f, 0f),
+            ],
+            Normal = (MathF.Sqrt(0.5f), -MathF.Sqrt(0.5f), 0f),
+        };
+
+        List<List<OverlayCorner>> pieces = OverlayFragments.OnFace(slanted, Band());
+
+        pieces.Count.ShouldBe(2);
+
+        foreach (List<OverlayCorner> piece in pieces)
+        {
+            foreach (OverlayCorner corner in piece)
+            {
+                corner.At.Y.ShouldBe(corner.At.X, 0.001f);
+                corner.Texture.X.ShouldBe(corner.At.X / 400f, 0.0001f);
+                corner.Texture.Y.ShouldBe((corner.At.Z + HalfHeight) / 64f, 0.0001f);
+            }
+
+            // This wall's own corners go round anticlockwise as seen from the front.
+            Vector3.Dot(Vector3.Cross(piece[1].At - piece[0].At, piece[2].At - piece[0].At), new Vector3(1f, -1f, 0f)).ShouldBeGreaterThan(0f);
         }
     }
 
     /// <summary>
-    /// On a displacement an overlay is cut on the flat face and lifted onto the ground, 0.1 up its normals (engine.dll of 2026-12-29, `0x18010f950`,
-    /// B1250). One triangle, whose far top corner stands 40 out: at the band's lower edge the slanted side is 96 of its 256 up, so 15 out there, and has
-    /// that much of the corner's light. The texture goes by the flat face, so it does not stretch.
+    /// Two pieces of Harvest's road, 13 and 12, laid end to end on one floor. Where they meet the first has the right edge of its picture and the second the
+    /// left, all along the slanted seam, so the ruts go on. Laid over its bounds each stopped short of its edge by another amount.
     /// </summary>
     [Test]
-    public void ClipTerrainToOverlay_ARaisedCorner_LiftsTheFragmentOntoTheGround()
+    public void OnFace_TwoMarksLaidEndToEnd_MeetAtTheEdgesOfTheirPictures()
     {
+        // The seam runs from ( 770, -195 ) up to ( 769, 65 ), and the floor is split across the middle of it.
+        BspSurface floor = Floor(fromY: -1000f, toY: -65f);
+
+        Vector2 west = TextureNear(OverlayFragments.OnFace(floor, RoadWest()), new Vector2(769.5f, -65f));
+        Vector2 east = TextureNear(OverlayFragments.OnFace(floor, RoadEast()), new Vector2(770f, -65f));
+
+        west.X.ShouldBe(1f, 0.0001f);
+        west.Y.ShouldBe(0.5f, 0.0001f);
+        east.X.ShouldBe(0f, 0.0001f);
+        east.Y.ShouldBe(0.5f, 0.0001f);
+    }
+
+    /// <summary>On a plain face each corner of a piece reads the picture where it stands in the quad (`0x180114a60`), however the cuts came to it.</summary>
+    [Test]
+    public void OnFace_ACornerInsideASlantedMark_ReadsThePictureThere()
+    {
+        // The corner at ( 200, 200 ): halfway up, where the quad runs from 0 to 350.
+        TextureNear(OverlayFragments.OnFace(Square(200f), Slanted()), new Vector2(200f, 200f)).ShouldSatisfyAllConditions(
+            static texture => texture.X.ShouldBe(200f / 350f, 0.0001f),
+            static texture => texture.Y.ShouldBe(0.5f, 0.0001f));
+    }
+
+    /// <summary>
+    /// On terrain the picture goes along with the cuts and is not read again (`0x18010e9f0` copies it): the cut at the middle column runs from half the
+    /// picture's width at the bottom to two thirds at the top, and the middle row halves that.
+    /// </summary>
+    [Test]
+    public void OnTerrain_ACornerInsideASlantedMark_HasThePictureOfItsCuts()
+    {
+        TextureNear(OverlayFragments.OnTerrain(FlatGround(), Slanted()), new Vector2(200f, 200f)).ShouldSatisfyAllConditions(
+            static texture => texture.X.ShouldBe((0.5f + (2f / 3f)) / 2f, 0.0001f),
+            static texture => texture.Y.ShouldBe(0.5f, 0.0001f));
+    }
+
+    /// <summary>The pieces on terrain are its own triangles, cut along every column, row and second diagonal (`0x18010e490`): 8 for a grid of 2 by 2.</summary>
+    [Test]
+    public void OnTerrain_AMarkOverAllOfIt_HasAPieceForEachTriangleOfTheGrid()
+    {
+        List<List<OverlayCorner>> pieces = OverlayFragments.OnTerrain(FlatGround(), Slanted() with
+        {
+            Corners = [(-10f, -10f), (-10f, 410f), (410f, 410f), (410f, -10f)],
+        });
+
+        pieces.Count.ShouldBe(8);
+        pieces.ShouldAllBe(static piece => piece.Count == 3);
+
+        // Every triangle has the grid's middle or one of its corners at an even place, so none is cut across the other way.
+        pieces.ShouldAllBe(static piece => piece.Any(static corner => Vector3.Distance(corner.At, new Vector3(200f, 200f, 0.1f)) < 0.01f));
+    }
+
+    /// <summary>
+    /// On a displacement an overlay is cut on the flat face and lifted onto the ground, 0.1 up its normals (`0x18010e9f0`, B1250). Two cells by two, which
+    /// rise to 40 out at the far top corner, by the lesser of how far across and how far up. The texture and the light go by the flat face, so they do not
+    /// stretch. All the grid's lines meet in the middle of the band, so it falls into eight.
+    /// </summary>
+    [Test]
+    public void OnTerrain_ARaisedCorner_LiftsTheFragmentOntoTheGround()
+    {
+        Vector3[] flat = [.. Enumerable.Range(0, 9).Select(static index => new Vector3(index % 3 * 200f, 0f, (index / 3 * 128f) - 128f))];
+        Vector3[] raised = [.. flat.Select(static (at, index) => at with { Y = -20f * Math.Min(index % 3, index / 3) })];
         DisplacementPatch patch = new(
-            [
-                new SurfaceVertex(0f, 0f, -128f, 0f, 0f, 0f, 0f),
-                new SurfaceVertex(400f, 0f, -128f, 0f, 0f, 0f, 0f),
-                new SurfaceVertex(400f, -40f, 128f, 0f, 0f, 1f, 0.5f),
-            ],
-            [new(0f, 0f, -128f), new(400f, 0f, -128f), new(400f, 0f, 128f)],
-            new DisplacementMesh(
-                2,
-                [new(0f, 0f, -128f), new(400f, 0f, -128f), new(400f, -40f, 128f)],
-                [new(0f, -1f, 0f), new(0f, -1f, 0f), new(0f, -1f, 0f)],
-                [0, 1, 2],
-                []));
-        BspOverlay overlay = Band();
+            [.. raised.Select(static (at, index) => new SurfaceVertex(at.X, at.Y, at.Z, 0f, 0f, index % 3 / 2f, index / 3 / 4f))],
+            flat,
+            new DisplacementMesh(3, raised, [.. Enumerable.Repeat(-Vector3.UnitY, 9)], [], []));
 
-        List<MapWorldBuilder.OverlayCorner> fragment =
-            MapWorldBuilder.ClipTerrainToOverlay(patch, overlay, overlay.WorldCorners).ShouldHaveSingleItem();
+        List<List<OverlayCorner>> pieces = OverlayFragments.OnTerrain(patch, Band());
 
-        MapWorldBuilder.OverlayCorner low = fragment.MinBy(static corner => (corner.OnFace.X, corner.OnFace.Z));
-        (low.OnFace.X, low.OnFace.Y, low.OnFace.Z).ShouldBe((150f, 0f, -32f));
-        low.At.X.ShouldBe(150f, 0.001f);
-        low.At.Y.ShouldBe(-15.1f, 0.001f);
-        low.At.Z.ShouldBe(-32f, 0.001f);
-        low.Light.U.ShouldBe(0.375f, 0.0001f);
-        low.Light.V.ShouldBe(0.1875f, 0.0001f);
-        fragment.ShouldAllBe(corner => MathF.Abs(corner.At.Y + 0.1f + (40f * (corner.OnFace.Z + 128f) / 256f)) < 0.001f);
+        pieces.Count.ShouldBe(8);
+        pieces.SelectMany(static piece => piece).Max(static corner => corner.At.Y).ShouldBe(-0.1f, 0.001f, "the control: at the left edge the ground lies flat");
 
-        // The patch's triangle goes round anticlockwise as seen from the front, along +Y; a drawn one goes clockwise, or it is culled.
-        Vector3 At(int corner) => new(fragment[corner].At.X, fragment[corner].At.Y, fragment[corner].At.Z);
-        Vector3.Cross(At(1) - At(0), At(2) - At(0)).Y.ShouldBeGreaterThan(0f);
+        foreach (List<OverlayCorner> piece in pieces)
+        {
+            foreach (OverlayCorner corner in piece)
+            {
+                float across = corner.At.X / 400f;
+                float up = (corner.At.Z + 128f) / 256f;
+
+                corner.At.Y.ShouldBe(-0.1f - (40f * MathF.Min(across, up)), 0.001f);
+                corner.Texture.X.ShouldBe(across, 0.0001f);
+                corner.Texture.Y.ShouldBe((corner.At.Z + HalfHeight) / 64f, 0.0001f);
+                corner.Light.X.ShouldBe(across, 0.0001f);
+                corner.Light.Y.ShouldBe(up * 0.5f, 0.0001f);
+            }
+
+            // A drawn face goes round clockwise as seen from its front, here along +Y, or it is culled; its normal is toward the front.
+            Vector3.Cross(piece[1].At - piece[0].At, piece[2].At - piece[0].At).Y.ShouldBeGreaterThan(0f);
+            OverlayFragments.NormalOf(piece).Y.ShouldBeLessThan(-0.9f);
+        }
+    }
+
+    /// <summary>
+    /// The control on a real map: every piece on Harvest's hills lies on a triangle of the ground as it is drawn, so the grid's diagonals are cut the way
+    /// they are drawn. Cut the other way a piece spans two triangles and its middle stands off both.
+    /// </summary>
+    [Test]
+    public void OnTerrain_EveryMarkOfARealMap_LiesOnTheGroundAsDrawn()
+    {
+        ReadOnlyMemory<byte> map = File.ReadAllBytes(GameInstall.RequireFile("maps/koth_harvest_final.bsp"));
+        BspTerrain terrain = BspTerrain.Create(map);
+        Dictionary<int, BspSurface> faces = BspSurfaces.Read(map).ToDictionary(static surface => surface.FaceIndex);
+        int pieces = 0;
+        int off = 0;
+
+        foreach (BspOverlay overlay in BspOverlays.Read(map))
+        {
+            foreach (BspSurface face in overlay.Faces.Where(faces.ContainsKey).Select(at => faces[at]).Where(static face => face.IsDisplacement))
+            {
+                DisplacementPatch patch = terrain.ReadPatch(face).ShouldNotBeNull();
+
+                foreach (List<OverlayCorner> piece in OverlayFragments.OnTerrain(patch, overlay))
+                {
+                    Vector3 middle = piece.Aggregate(Vector3.Zero, static (sum, corner) => sum + corner.At) / piece.Count;
+
+                    pieces++;
+                    off += LiesOn(patch.Mesh, middle) ? 0 : 1;
+                }
+            }
+        }
+
+        pieces.ShouldBeGreaterThan(5000, "the control: the map has marks on terrain");
+        off.ShouldBe(0, $"of {pieces} pieces");
     }
 
     /// <summary>
@@ -178,6 +256,39 @@ public sealed class OverlayFragmentCoverageTests
             new(surface.Vertices[corner].X, surface.Vertices[corner].Y, surface.Vertices[corner].Z);
     }
 
+    /// <summary>Whether a point stands over a triangle of the ground, no more than 0.11 off it: the lift is 0.1.</summary>
+    private static bool LiesOn(DisplacementMesh ground, Vector3 point)
+    {
+        for (int at = 0; at + 2 < ground.Indices.Count; at += 3)
+        {
+            (Vector3 a, Vector3 b, Vector3 c) = (
+                ground.Positions[ground.Indices[at]], ground.Positions[ground.Indices[at + 1]], ground.Positions[ground.Indices[at + 2]]);
+            Vector3 across = Vector3.Cross(b - a, c - a);
+            float whole = across.LengthSquared();
+
+            if (whole <= 0f || MathF.Abs(Vector3.Dot(point - a, across)) > 0.11f * MathF.Sqrt(whole))
+            {
+                continue;
+            }
+
+            float ofB = Vector3.Dot(Vector3.Cross(point - a, c - a), across) / whole;
+            float ofC = Vector3.Dot(Vector3.Cross(b - a, point - a), across) / whole;
+
+            if (ofB > -0.01f && ofC > -0.01f && ofB + ofC < 1.01f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The picture at the piece's corner that stands at a place, seen from above.</summary>
+    private static Vector2 TextureNear(List<List<OverlayCorner>> pieces, Vector2 place) =>
+        pieces.SelectMany(static piece => piece)
+            .First(corner => Vector2.Distance(new Vector2(corner.At.X, corner.At.Y), place) < 0.01f)
+            .Texture;
+
     /// <summary>A 400-long, 64-tall band on the y = 0 wall, facing -Y.</summary>
     private static BspOverlay Band() =>
         new(
@@ -188,11 +299,53 @@ public sealed class OverlayFragmentCoverageTests
             Faces: [0, 1],
             U: (0f, 1f),
             V: (0f, 1f),
-            Corners: [(-200f, -HalfHeight), (200f, -HalfHeight), (200f, HalfHeight), (-200f, HalfHeight)],
+            Corners: [(-200f, -HalfHeight), (-200f, HalfHeight), (200f, HalfHeight), (200f, -HalfHeight)],
             Origin: (200f, 0f, 0f),
             BasisNormal: (0f, -1f, 0f),
             BasisU: (1f, 0f, 0f),
             BasisV: (0f, 0f, 1f));
+
+    /// <summary>`koth_harvest_final`'s overlay 13, a piece of its road, as the map has it.</summary>
+    private static BspOverlay RoadWest() => OnGround(673f, -44f, [(-98f, -111f), (-95f, 153f), (96f, 109f), (97f, -151f)]);
+
+    /// <summary>Its overlay 12, the next piece east.</summary>
+    private static BspOverlay RoadEast() => OnGround(899f, -96f, [(-128f, -99f), (-130f, 161f), (128f, 98f), (130f, -160f)]);
+
+    /// <summary>A mark 400 wide at the bottom and 300 at the top.</summary>
+    private static BspOverlay Slanted() => OnGround(0f, 0f, [(0f, 0f), (0f, 400f), (300f, 400f), (400f, 0f)]);
+
+    private static BspOverlay OnGround(float x, float y, IReadOnlyList<(float X, float Y)> corners) =>
+        Band() with
+        {
+            Corners = corners,
+            Origin = (x, y, 0f),
+            BasisNormal = (0f, 0f, 1f),
+            BasisU = (1f, 0f, 0f),
+            BasisV = (0f, 1f, 0f),
+        };
+
+    /// <summary>A flat displacement of 2 by 2 cells, 400 square.</summary>
+    private static DisplacementPatch FlatGround()
+    {
+        Vector3[] flat = [.. Enumerable.Range(0, 9).Select(static index => new Vector3(index % 3 * 200f, index / 3 * 200f, 0f))];
+
+        return new DisplacementPatch(
+            [.. flat.Select(static at => new SurfaceVertex(at.X, at.Y, at.Z, 0f, 0f, 0f, 0f))],
+            flat,
+            new DisplacementMesh(3, flat, [.. Enumerable.Repeat(Vector3.UnitZ, 9)], [], []));
+    }
+
+    private static BspSurface Floor(float fromY, float toY) =>
+        OnFloor((0f, fromY), (0f, toY), (2000f, toY), (2000f, fromY));
+
+    private static BspSurface Square(float side) => OnFloor((0f, 0f), (0f, side), (side, side), (side, 0f));
+
+    private static BspSurface OnFloor(params (float X, float Y)[] corners) =>
+        Wall(0f, 1f, 0f, 1f) with
+        {
+            Vertices = [.. corners.Select(static corner => new SurfaceVertex(corner.X, corner.Y, 0f, 0f, 0f, 0f, 0f))],
+            Normal = (0f, 0f, 1f),
+        };
 
     /// <summary>A rectangle of wall in the y = 0 plane, facing -Y.</summary>
     private static BspSurface Wall(float fromX, float toX, float bottomZ, float topZ) =>
@@ -211,6 +364,6 @@ public sealed class OverlayFragmentCoverageTests
             Flags: SurfaceProperties.None,
             DisplacementIndex: -1);
 
-    private static float Height(IReadOnlyList<(float X, float Y, float Z)> polygon) =>
-        polygon.Max(corner => corner.Z) - polygon.Min(corner => corner.Z);
+    private static float Height(List<OverlayCorner> corners) =>
+        corners.Max(static corner => corner.At.Z) - corners.Min(static corner => corner.At.Z);
 }

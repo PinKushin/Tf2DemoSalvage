@@ -48408,9 +48408,22 @@ An overlay was cut to its faces' flat outlines. On a displacement that is the pl
 
 *Read in disassembly* (engine.dll of 2026-12-29, `0x18010f950`): a point of the flat face is found in its triangle of the displacement's flat grid and put at the same place in the displaced one, each vertex raised 0.1 along its normal.
 
-**Fixed:** `BspTerrain.ReadPatch` gives the grid as drawn beside the flat one, and `MapWorldBuilder.ClipTerrainToOverlay` cuts triangle by triangle on the flat face and lifts what is left. *Interpolated*: the cuts are this displacement's own triangles, so a mark lies on the ground as drawn; the engine's lift takes one diagonal for every
-cell, and its cutting was not read. Each triangle is turned round, as the terrain's are where they are drawn (B1208): three reviews found the first form anticlockwise, so its marks were culled and the picture looked right for having none.
-Tests: `ClipTerrainToOverlay_ARaisedCorner_LiftsTheFragmentOntoTheGround`, `ReadPatch_EveryDisplacement_IsWoundAgainstItsFaceAndStandsOnIt`. *Not measured*: what the added corners cost a frame or a load; each face's ground is read once.
+**Fixed:** `BspTerrain.ReadPatch` gives the grid as drawn beside the flat one, and a mark is cut on the flat face and what is left is lifted. How it is cut and which part of its picture a piece has: B1251, which read the engine's and replaced this one's own cutting. The first form was wound anticlockwise (three reviews), so its marks were culled and
+the picture looked right for having none.
+Tests: `OnTerrain_ARaisedCorner_LiftsTheFragmentOntoTheGround`, `ReadPatch_EveryDisplacement_IsWoundAgainstItsFaceAndStandsOnIt`. *Not measured*: what the added corners cost a frame or a load; each face's ground is read once.
+
+## B1251 — roads and wheel tracks do not meet where one mark ends and the next begins (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1251-overlay-texture`)
+
+*Seen* beside TF2 on a tour of match maps: the road of `koth_harvest_final` (camera 928 0 256, 12 180) jumps and changes its width at each joint, the wheel tracks by its tank too, and the road at `cp_dustbowl`'s first gate (-1440 32 114, 5 124) has a hard edge.
+Such a road is many `info_overlay`s laid end to end, each pulled out of its rectangle to meet the next. `MapWorldBuilder.TextureAt` laid the picture over the bounding rectangle of the four corners, so each piece had its own scale and place. It was so on every face, terrain or not.
+
+*Read* (engine.dll of 2026-12-23, by decompiling; docs/findings/18-decals.md has the functions): each corner of the quad holds a corner of its picture, U0 V0, U0 V1, U1 V1, U1 V0; the QUAD is cut by the face and not the face by the quad. On a plain face a point then reads the picture where it stands in the quad (`PointInQuadToBarycentric` and `TexCoordInQuadFromBarycentric`, published in
+`collisionutils.cpp:1860-2073`). On terrain it keeps what the cuts gave it, straight between the two corners each cut lies between; the cuts go along every column, row and second diagonal of the grid. So the lift takes the cell's own diagonal, not one for every cell as B1250 had it.
+
+*Measured* over 246 maps on this machine: 4,869 of 49,245 marks, on 217 maps, have a corner more than 2% of the picture off under the old rule, 3,210 of them by a quarter or more; 82 of 286 on `koth_harvest_final`, 47 of 383 on `cp_dustbowl`.
+
+**Fixed:** `OverlayFragments` is the engine's cutting, `QuadBarycentric` the published lookup. Tests: `OnFace_TwoMarksLaidEndToEnd_MeetAtTheEdgesOfTheirPictures` on two pieces of Harvest's road, `OnFace_ACornerInsideASlantedMark_ReadsThePictureThere`, `OnTerrain_ACornerInsideASlantedMark_HasThePictureOfItsCuts`, `OnTerrain_EveryMarkOfARealMap_LiesOnTheGroundAsDrawn`.
+*Two differences kept*: a piece is turned the way its face goes round, so 72 marks of the 49,245 whose corners go round the other way are drawn, and whether TF2 culls those was *not looked at*; and on a plain face a piece is not raised 0.1 off it as there, the depth bias standing for that (docs/findings/18-decals.md).
 
 ## B1290 — a mark drawn with `Modulate` darkens where its picture is see-through (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1250-overlays-on-terrain`)
 
