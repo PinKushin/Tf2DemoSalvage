@@ -150,19 +150,19 @@ public static class ParticleSprites
 
             tint *= fade;
 
-            // **The sequence is the particle's own, wrapped rather than clamped.** `SEQUENCE_NUMBER`
-            // is drawn from `sequence_min`..`sequence_max`, which the file states independently of
-            // how many sequences the texture happens to carry — so a definition and a texture that
-            // disagree must still draw something rather than throwing at the renderer.
+            // **Which flags count is by how the card is drawn**, *read in disassembly* out of `builtin_particle_render_ops.obj` (B1240): a sprite card
+            // looks at the FPS flag alone (`RenderSpriteCard`), so `animation_fit_lifetime` does nothing on one; a card of another shader that faces the
+            // view at both, the lifetime first (`RenderNonSpriteCardCameraFacing`); two sequences, and a card turned any other way, at neither.
+            bool plain = second is null && faces.Type == 0;
             (SheetFrame frame, SheetFrame next, float blend) = sheet.Count == 0
                 ? (VtfSheet.Whole, VtfSheet.Whole, 0f)
                 : VtfSheet.At(
-                    sheet[((particles.SequenceOf(index) % sheet.Count) + sheet.Count) % sheet.Count],
+                    VtfSheet.Numbered(sheet, particles.SequenceOf(index)),
                     particles.AgeOf(index),
                     rate,
-                    asFramesPerSecond && second is null,
+                    asFramesPerSecond && (plain || (faces.Card && second is null)),
                     particles.LifetimeOf(index),
-                    fitLifetime && second is null);
+                    fitLifetime && plain && !faces.Card);
 
             (float U0, float V0, float U1, float V1) image = frame.Second;
 
@@ -170,7 +170,7 @@ public static class ParticleSprites
             (SheetFrame other, SheetFrame later, float along) = second is not { } two || sheet.Count == 0
                 ? (VtfSheet.Whole, VtfSheet.Whole, 0f)
                 : VtfSheet.At(
-                    sheet[((particles.SecondSequenceOf(index) % sheet.Count) + sheet.Count) % sheet.Count],
+                    VtfSheet.Numbered(sheet, particles.SecondSequenceOf(index)),
                     particles.AgeOf(index), two.Rate, asFramesPerSecond: false, particles.LifetimeOf(index), fitLifetime: false);
 
             // `ZOOM_ANIMATE_SEQ2`, for a zoom above 1: each frame goes on shrinking its window on the sheet, from 1 to the middle of 1 and

@@ -108,53 +108,77 @@ public sealed class VtfSheetConformanceTests
         VtfSheet.Read(file).ShouldBeEmpty();
     }
 
-    [Test]
-    public void At_AtThreeFramesPerSecond_AdvancesOneFramePerThirdOfASecond()
-    {
-        // **`rockettrail`'s actual clock**: `use animation rate as FPS = 1`, `animation rate = 3`,
-        // `animation_fit_lifetime = 0`. So a particle a third of a second old is on frame 1 whatever
-        // its lifetime is — and the lifetime passed here is deliberately long enough that a
-        // fraction-based reading would still say frame 0.
-        SheetSequence sequence = Sequence(clamp: false, frames: 4);
+    /// <summary>
+    /// **Each frame for as long as the sheet says** (`CSheet::CSheet`, `GetInterpolationData`, B1240): of 1, 1, 2 and 4, once a second, they begin at
+    /// 0, 1/8, 1/4 and 1/2; half way between two it is half of each. After the last comes the first again, or in a clamped one the last for good.
+    /// </summary>
+    [TestCase(0f, false, 0, 1, 0f)]
+    [TestCase(0.0625f, false, 0, 1, 0.5f)]
+    [TestCase(0.125f, false, 1, 2, 0f)]
+    [TestCase(0.1875f, false, 1, 2, 0.5f)]
+    [TestCase(0.375f, false, 2, 3, 0.5f)]
+    [TestCase(0.75f, false, 3, 0, 0.5f)]
+    [TestCase(1.0625f, false, 0, 1, 0.5f)]
+    [TestCase(0.375f, true, 2, 3, 0.5f)]
+    [TestCase(0.75f, true, 3, 3, 0f)]
+    [TestCase(1.0625f, true, 3, 3, 0f)]
+    [TestCase(0.0009f, false, 0, 1, 0f, Description = "a sample is a whole number of 1,024")]
+    public void At_FramesOfUnequalLength_ShowsEachForItsOwn(float age, bool clamp, int frame, int next, float blend) =>
+        Shown(VtfSheet.At(Uneven(clamp), age, 1f, false, 10f, false)).ShouldBe((frame, next, blend));
 
-        VtfSheet.At(sequence, 0f, 3f, true, 10f, false).Frame.Duration.ShouldBe(0f);
-        VtfSheet.At(sequence, 1f / 3f, 3f, true, 10f, false).Frame.Duration.ShouldBe(1f);
-        VtfSheet.At(sequence, 2f / 3f, 3f, true, 10f, false).Frame.Duration.ShouldBe(2f);
+    /// <summary>As frames a second, the rate is by all their lengths together: 8 a second play these once, whose lengths make 8.</summary>
+    [Test]
+    public void At_ByFramesPerSecond_IsByTheLengthsTogether()
+    {
+        Shown(VtfSheet.At(Uneven(false), 0.375f, 8f, true, 10f, false)).ShouldBe((2, 3, 0.5f));
+        Shown(VtfSheet.At(Uneven(false), 0.375f, 16f, true, 10f, false)).ShouldBe((3, 0, 0.5f));
     }
 
-    [Test]
-    public void At_BetweenTwoFrames_ReportsBothAndTheFractionBetweenThem()
-    {
-        // `BLENDFRAMES` defaults to on, so the pair and the fraction are the output, not one frame.
-        (SheetFrame frame, SheetFrame next, float blend) =
-            VtfSheet.At(Sequence(clamp: false, frames: 4), 0.5f / 3f, 3f, true, 10f, false);
+    /// <summary>Fitted to a life it plays once in it, whatever the rate; a particle that never dies stands at the first.</summary>
+    [TestCase(2f, 2, 0.5f)]
+    [TestCase(0f, 0, 0f)]
+    public void At_FittedToALife_PlaysOnceInIt(float lifetime, int frame, float blend) =>
+        Shown(VtfSheet.At(Uneven(false), 0.75f, 999f, true, lifetime, fitLifetime: true)).ShouldBe((frame, frame + 1, blend));
 
-        frame.Duration.ShouldBe(0f);
-        next.Duration.ShouldBe(1f);
-        blend.ShouldBe(0.5f, 0.0001d);
+    /// <summary>One frame, or a sequence whose whole length is under 1, stands still.</summary>
+    [Test]
+    public void At_WithNothingToPlay_IsTheFirstFrame()
+    {
+        SheetSequence uneven = Uneven(false);
+
+        Shown(VtfSheet.At(uneven with { Frames = [uneven.Frames[2]] }, 0.4f, 1f, false, 1f, false)).ShouldBe((2, 2, 0f));
+        Shown(VtfSheet.At(uneven with { TotalTime = 0.5f }, 0.4f, 1f, false, 1f, false)).ShouldBe((0, 0, 0f));
     }
 
-    [Test]
-    public void At_PastTheLastFrame_WrapsUnlessTheSequenceSaysClamp()
-    {
-        // Four frames at three a second: after two seconds the position is 6, which is frame 2 of a
-        // wrapping sequence and frame 3 of a clamping one. Both are asserted, because a reader that
-        // only ever clamps passes a wrapping assertion for the first loop.
-        VtfSheet.At(Sequence(clamp: false, frames: 4), 2f, 3f, true, 10f, false)
-            .Frame.Duration.ShouldBe(2f);
+    /// <summary>`CSheet` has 64 places and fills those the sheet leaves empty with its lowest sequence.</summary>
+    [TestCase(9, 9)]
+    [TestCase(4, 4)]
+    [TestCase(0, 4)]
+    [TestCase(12, 4)]
+    public void Numbered_ASequenceTheSheetLacks_IsItsLowest(int number, int expected) =>
+        VtfSheet.Numbered([Uneven(false) with { Id = 9 }, Uneven(false) with { Id = 4 }], number).Id.ShouldBe(expected);
 
-        VtfSheet.At(Sequence(clamp: true, frames: 4), 2f, 3f, true, 10f, false)
-            .Frame.Duration.ShouldBe(3f);
-    }
-
+    /// <summary>Version 0 has one set of coordinates a frame (`explosionfiresmoke.vtf` is one), which stands for its second as well.</summary>
     [Test]
-    public void At_WithFitLifetime_StretchesTheSequenceAcrossTheLifeInstead()
+    public void Read_AVersion0Sheet_HasOneSetOfCoordinatesAFrame()
     {
-        // The other clock, honoured because other systems set it. Half way through a life, a
-        // four-frame sequence is on frame 2 — and the RATE is ignored, which is what distinguishes
-        // this branch from the one above.
-        VtfSheet.At(Sequence(clamp: false, frames: 4), 1f, 999f, true, 2f, fitLifetime: true)
-            .Frame.Duration.ShouldBe(2f);
+        List<byte> payload = [];
+
+        foreach (int whole in new[] { 0, 0, 1, 3, 1, 2 })
+        {
+            payload.AddRange(BitConverter.GetBytes(whole));
+        }
+
+        foreach (float real in new[] { 3f, 1f, 0f, 0f, 0.5f, 1f, 2f, 0.5f, 0f, 1f, 1f })
+        {
+            payload.AddRange(BitConverter.GetBytes(real));
+        }
+
+        SheetSequence read = VtfSheet.Read(Vtf(Sheet, flags: 0, [.. payload])).ShouldHaveSingleItem();
+
+        (read.Id, read.Clamp, read.TotalTime).ShouldBe((3, true, 3f));
+        read.Frames.ShouldBe([new SheetFrame(1f, 0f, 0f, 0.5f, 1f), new SheetFrame(2f, 0.5f, 0f, 1f, 1f)]);
+        read.Frames[1].Second.ShouldBe((0.5f, 0f, 1f, 1f));
     }
 
     [Test]
@@ -167,18 +191,11 @@ public sealed class VtfSheetConformanceTests
         blend.ShouldBe(0f);
     }
 
-    /// <summary>A sequence whose frames are told apart by their durations, 0, 1, 2, …</summary>
-    private static SheetSequence Sequence(bool clamp, int frames)
-    {
-        List<SheetFrame> made = new(frames);
+    /// <summary>Four frames of 1, 1, 2 and 4, told apart by their left edge.</summary>
+    private static SheetSequence Uneven(bool clamp) => new(
+        0, clamp, 8f, [new SheetFrame(1f, 0f, 0f, 1f, 1f), new SheetFrame(1f, 1f, 0f, 1f, 1f), new SheetFrame(2f, 2f, 0f, 1f, 1f), new SheetFrame(4f, 3f, 0f, 1f, 1f)]);
 
-        for (int index = 0; index < frames; index++)
-        {
-            made.Add(new SheetFrame(index, 0f, 0f, 1f, 1f));
-        }
-
-        return new SheetSequence(0, clamp, frames, made);
-    }
+    private static (int Frame, int Next, float Blend) Shown((SheetFrame Frame, SheetFrame Next, float Blend) at) => ((int)at.Frame.U0, (int)at.Next.U0, at.Blend);
 
     /// <summary>The bytes a sheet payload is made of.</summary>
     private static byte[] Payload(

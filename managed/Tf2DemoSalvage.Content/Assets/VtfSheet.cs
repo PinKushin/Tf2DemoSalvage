@@ -42,7 +42,7 @@ public sealed record SheetSequence(
 /// <code>
 /// int32 size, int32 version, int32 sequenceCount
 ///   per sequence: int32 id, int32 clamp, int32 frameCount, float totalTime
-///   per frame:    float duration, then FOUR sets of (u0, v0, u1, v1)
+///   per frame:    float duration, then FOUR sets of (u0, v0, u1, v1), or ONE in version 0
 /// </code>
 ///
 /// **The control is the tiling.** That reading gives `smokelit` four sequences of five frames, and
@@ -82,6 +82,9 @@ public static class VtfSheet
 
     /// <summary>Bytes per frame: a duration and four UV sets.</summary>
     private const int FrameStride = 4 + (4 * 4 * 4);
+
+    /// <summary>The same in a version 0 sheet: a duration and one set.</summary>
+    private const int OneSetStride = 4 + (4 * 4);
 
     /// <summary>Reads the sequences a texture's sheet declares.</summary>
     /// <param name="vtf">The whole <c>.vtf</c>.</param>
@@ -149,18 +152,15 @@ public static class VtfSheet
     /// <param name="fitLifetime">The renderer's <c>animation_fit_lifetime</c>.</param>
     /// <returns>The frame showing, the one being mixed toward, and the mix.</returns>
     /// <remarks>
-    /// **Three clocks, because `render_animated_sprites` declares three parameters and they are not
-    /// interchangeable.** Measured on `rockettrail`, which is the trail actually on screen:
-    /// `animation_fit_lifetime = 0`, `use animation rate as FPS = 1`, `animation rate = 3`. So the
-    /// frame comes from AGE — three frames a second, for as long as the particle lasts — and not
-    /// from how far through its life it is. Reading it as a life fraction gives a five-frame
-    /// animation stretched over 0.8 to 1.2 seconds instead of the 1.7 loops the engine plays, which
-    /// looks like a slow morph rather than billowing smoke.
+    /// **By each frame's own length** (B1240), *read in disassembly* out of `particles.lib`. `CSheet::CSheet` plays a sequence of more than one frame
+    /// through once into 1,024 samples: frame `i` stands at `1024 · ( the lengths before it ) / (int)total`, and a sample lies between the two it falls
+    /// between (`GetInterpolationData`, `mathlib_base.cpp:4133`). A renderer takes sample `(int)( age · perSecond )`:
     ///
-    /// **`fitLifetime` is still honoured** because other systems set it, and a renderer parameter
-    /// that exists in the file and nowhere in the code is the shape
-    /// `docs/memory/measure-the-route-before-building-on-it.md#a-schema-key-nobody-reads-is-a-lead`
-    /// names.
+    /// <code>
+    /// perSecond = fit lifetime ? 1024 / lifetime : rate · 1024, and as FPS / the sum of the lengths
+    /// </code>
+    ///
+    /// Which of the two flags a renderer looks at is its own (<c>ParticleSprites.Build</c>).
     ///
     /// **Wrapping unless the sequence says clamp** — `clamp` is the sequence's own field in the
     /// sheet, and `smokelit`'s four sequences all say false.
@@ -187,36 +187,91 @@ public static class VtfSheet
             return (Whole, Whole, 0f);
         }
 
-        // Three readings of `animation rate`, in the order the renderer's own flags decide.
-        float position;
+        int total = (int)sequence.TotalTime;
+
+        if (count == 1 || total <= 0)
+        {
+            return (sequence.Frames[0], sequence.Frames[0], 0f);
+        }
+
+        float perSecond = rate * Samples;
 
         if (fitLifetime)
         {
-            position = (lifetime > 0f ? age / lifetime : 0f) * count;
+            perSecond = lifetime > 0f ? Samples / lifetime : 0f;
         }
         else if (asFramesPerSecond)
         {
-            position = age * rate;
+            float span = Span(sequence);
+            perSecond = span > 0f ? perSecond / span : 0f;
         }
-        else
+
+        int sample = unchecked((int)(long)(age * perSecond));
+        sample = sequence.Clamp ? (int)Math.Min((uint)sample, Samples - 1) : sample & (Samples - 1);
+
+        // `GetInterpolationData`: the frame before the sample and the one after. Where a sample stands on a frame the engine has it wholly the later of
+        // two; here it is the earlier with none of the next, which is the same picture.
+        float share = 1f / total * Samples;
+        float before = 0f;
+        int at = 0;
+
+        while (at + 1 < count && share * (before + sequence.Frames[at].Duration) <= sample)
         {
-            position = age * rate * count;
+            before += sequence.Frames[at++].Duration;
         }
 
-        int at = (int)MathF.Floor(position);
-        float blend = position - at;
+        SheetFrame frame = sequence.Frames[at];
+        bool last = at + 1 == count;
 
-        int first = Wrapped(at, count, sequence.Clamp);
-        int second = Wrapped(at + 1, count, sequence.Clamp);
+        if (last && sequence.Clamp)
+        {
+            return (frame, frame, 0f);
+        }
 
-        return (sequence.Frames[first], sequence.Frames[second], blend);
+        // After the last one comes the first, at the sequence's end.
+        float from = share * before;
+        float to = last ? Samples : share * (before + frame.Duration);
+
+        return (frame, sequence.Frames[last ? 0 : at + 1], (sample - from) / (to - from));
     }
 
-    /// <summary>Turns an unbounded frame number into one the sequence has.</summary>
-    private static int Wrapped(int frame, int count, bool clamp) =>
-        clamp
-            ? Math.Clamp(frame, 0, count - 1)
-            : ((frame % count) + count) % count;
+    /// <summary>`SEQUENCE_SAMPLE_COUNT`, as the constructor has it.</summary>
+    private const int Samples = 1024;
+
+    /// <summary>`m_flFrameSpan`: the lengths of its frames together.</summary>
+    private static float Span(SheetSequence sequence)
+    {
+        float span = 0f;
+
+        for (int at = 0; at < sequence.Frames.Count; at++)
+        {
+            span += sequence.Frames[at].Duration;
+        }
+
+        return span;
+    }
+
+    /// <summary>The sequence of a number: one the sheet does not have is the lowest it has, as `CSheet` fills its table of 64.</summary>
+    /// <param name="sheet">The sheet's sequences, at least one.</param>
+    /// <param name="number">`SEQUENCE_NUMBER`.</param>
+    /// <returns>The sequence.</returns>
+    public static SheetSequence Numbered(IReadOnlyList<SheetSequence> sheet, int number)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        SheetSequence lowest = sheet[0];
+
+        for (int at = 0; at < sheet.Count; at++)
+        {
+            if (sheet[at].Id == number)
+            {
+                return sheet[at];
+            }
+
+            lowest = sheet[at].Id < lowest.Id ? sheet[at] : lowest;
+        }
+
+        return lowest;
+    }
 
     /// <summary>Reads every sequence at a payload offset.</summary>
     private static List<SheetSequence> Sequences(ReadOnlySpan<byte> vtf, int at)
@@ -231,6 +286,10 @@ public static class VtfSheet
         }
 
         int cursor = at + 12;
+
+        // Version 0 has one set of coordinates a frame, which is its second as well (`CSheet::CSheet`, B1240).
+        bool one = BitConverter.ToInt32(vtf[(at + 4)..]) == 0;
+        int stride = one ? OneSetStride : FrameStride;
 
         List<SheetSequence> sequences = new(count);
 
@@ -248,7 +307,7 @@ public static class VtfSheet
 
             cursor += 16;
 
-            if (frames is < 0 or > 4096 || cursor + (frames * FrameStride) > vtf.Length)
+            if (frames is < 0 or > 4096 || cursor + (frames * stride) > vtf.Length)
             {
                 break;
             }
@@ -264,12 +323,12 @@ public static class VtfSheet
                     BitConverter.ToSingle(vtf[(cursor + 12)..]),
                     BitConverter.ToSingle(vtf[(cursor + 16)..]))
                 {
-                    Second = (
+                    Second = one ? default : (
                         BitConverter.ToSingle(vtf[(cursor + 20)..]), BitConverter.ToSingle(vtf[(cursor + 24)..]),
                         BitConverter.ToSingle(vtf[(cursor + 28)..]), BitConverter.ToSingle(vtf[(cursor + 32)..])),
                 });
 
-                cursor += FrameStride;
+                cursor += stride;
             }
 
             sequences.Add(new SheetSequence(id, clamp, total, read));

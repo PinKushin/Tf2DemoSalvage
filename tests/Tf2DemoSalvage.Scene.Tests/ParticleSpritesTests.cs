@@ -353,6 +353,31 @@ public sealed class ParticleSpritesTests
         Spread(corners.GetRange(6, 6), one => one.U).ShouldBe((0f, 0.5f));
     }
 
+    /// <summary>
+    /// **Which clock a card plays by is how it is drawn** (B1240, `builtin_particle_render_ops.obj`): two frames a second long each, a second into a life of
+    /// 16, at one sequence a second or as many frames. A sprite card never fits its life, a card turned another way than to the view neither
+    /// fits nor counts frames.
+    /// </summary>
+    [TestCase(true, 0, false, true, 0f, Description = "a sprite card: once a second, so begun again")]
+    [TestCase(true, 0, true, true, 1f, Description = "a frame a second: at the second")]
+    [TestCase(false, 0, false, true, 0.125f, Description = "another shader's: a sixteenth of the sequence")]
+    [TestCase(false, 0, true, true, 0.125f, Description = "which goes before the frames")]
+    [TestCase(false, 0, true, false, 1f)]
+    [TestCase(false, 1, true, true, 0f, Description = "upright: once a second")]
+    public void Build_ACard_PlaysByTheFlagsItsKindLooksAt(bool card, int type, bool asFrames, bool fits, float along)
+    {
+        ParticleStore particles = new();
+        particles.Add(Vector3.Zero, lives: 16f);
+        particles.Tick(1f);
+        List<DetailSpriteVertex> corners = [];
+
+        ParticleSprites.Build(
+            particles, Vector3.UnitX, Vector3.UnitY, corners, TwoFrames, 1f, asFrames, fits, eye: new Vector3(0f, 100f, 0f),
+            facing: SpriteFacing.View with { Card = card, Type = type });
+
+        ((Spread(corners, one => one.U).Least * 2f) + corners[0].Blend).ShouldBe(along);
+    }
+
     /// <summary>The smallest and largest of one coordinate across a quad's corners.</summary>
     /// <remarks>
     /// **The bounds and not one corner's value**, because which corner is which is the winding's

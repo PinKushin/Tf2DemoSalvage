@@ -48304,9 +48304,18 @@ Two parts of the engine, neither built nor filed until now (finding 38 named the
 That also settles B139's *interpolated* black for `$additive`. Under water too: for a disabled mode `SetPixelShaderFogParams` (`shaderapidx9.dll` `0x180022dc0`) hands the shader (0, fog z, 1, 0), whose factor is 0 in every kind of fog, and an opaque draw still writes that 0 to alpha in a refraction view
 (`lightmappedgeneric_dx9_helper.cpp:914`). *Not kept*: a `Water` material with `$nofog` and no base texture would fog; no shipped `Water` has the flag. *Measured*: 656 of 31,350 shipped materials have the flag, 324 of them skies, 210 `UnlitGeneric`, 10 `VertexLitGeneric`, one `LightmappedGeneric`. B139 had named the gap and left it.
 
-## B1240 — a tank's death burns yellow and white for five seconds, TF2's is dark smoke after half a one (2026-12-29) — OPEN
+## B1240 — fire and smoke of particles played their pictures at the wrong pace: a tank's death burned for five seconds (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1240-sheet-time`)
 
-*Seen* in films of `b1235tank.dem` from tick 3280, ours and TF2's of the same death. TF2: a yellow ball for about 30 ticks, orange, dark smoke by 100 ticks on. Ours: the ball grows, turns nearly white and still covers the alley 350 ticks on. The server sends `explosionTrail_seeds_mvm` and `fluidSmokeExpl_ring_mvm` once each (`tf_tank_boss.cpp:134-135`). Not traced.
+*Seen* in films of `b1235tank.dem` from tick 3280, ours and TF2's of the same death. TF2: a yellow ball, orange 90 ticks after, brown smoke at 130, gray at 210. Ours: the ball grew, turned nearly white and still covered the alley 350 ticks on. *Now* the two go through the same colors at the same ticks.
+
+*Read in disassembly*, `particles.lib` (`psheet.obj`, `builtin_particle_render_ops.obj`); finding 52 has it in full. Five things, all wrong since B373:
+- `animation_fit_lifetime` was obeyed on every card. TF2 looks at it only where the material is no `SpriteCard` and the card faces the view. 1,346 of the 9,843 shipped systems set it, rocket fire, flames, blood and burning players among them, and nearly all draw with sprite cards.
+- Every frame of a sequence was shown as long as any other. Each has its own length in the sheet: the tank's fire is 5 to 15 long and its smoke 20 to 75. *Measured*: 12 of the 291 sheets among the effects' textures have frames of unequal length.
+- `use animation rate as FPS` counted frames, not the lengths together, and counted on cards that are turned another way, where TF2 does not.
+- A sheet of version 0 (`explosionfiresmoke.vtf`, `particle_pebble_1.vtf`) was read with version 1's stride, so its pictures were from anywhere.
+- A renderer that states no `animation rate` had 1 and not 0.1; a sequence the sheet lacks was another than TF2's.
+
+*Not compared*: any other effect than the tank's. Tests: `VtfSheetConformanceTests`, `Build_ACard_PlaysByTheFlagsItsKindLooksAt`.
 
 ## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN, gated parts merge (D278): all but the loss and victory panels and the scoreboard built (branches `fix/b1235-wave-panel`, `fix/b1235-tank-and-credits`)
 

@@ -104,6 +104,32 @@ stretched across a life. That would have played the five frames once, slowly, an
 morph rather than billowing smoke. **The `.pcf` is shipped data and it simply says which**
 (`docs/memory/nothing-is-closed.md#shipped-data-settles-what-closed-code-cannot`).
 
+## The file says which clock, and the engine does not always ask (B1240)
+
+*Read in disassembly*: `psheet.obj` and `builtin_particle_render_ops.obj` out of the SDK's own `particles.lib`. The section above took the file at its word, and so
+did the code for four months: a renderer that sets `animation_fit_lifetime` had its sequence stretched over the particle's life. Then a tank blew up in Mann vs.
+Machine and burned for five seconds where TF2's is smoke after one and a half.
+
+`CSheet`'s constructor plays each sequence through once, into 1,024 samples. Frame `i` stands at `1024 · ( the lengths before it ) / (int)total`, and a sample lies
+between two frames by the published `GetInterpolationData` (`mathlib_base.cpp:4133`), round to the first unless the sequence clamps. A renderer then takes sample
+`(int)( age · perSecond )`:
+
+| drawn by | `perSecond` |
+|---|---|
+| `RenderSpriteCard` | rate · 1024; as FPS, over the sum of the lengths |
+| `RenderTwoSequenceSpriteCard` | rate · 1024, each sequence its own rate |
+| `RenderNonSpriteCardCameraFacing` | fit lifetime: 1024 / lifetime; else as `RenderSpriteCard` |
+| `RenderNonSpriteCardZRotating`, `…Oriented`, `RenderSpriteTrail` | rate · 1024 |
+
+**So `animation_fit_lifetime` does nothing on a sprite card**, which is what nearly every effect of TF2's is drawn with; 1,346 shipped systems set it. The tank's
+`fluidSmokeExpl_ring_mvm` lives 10 to 13 seconds at a rate of 0.35, so its pictures are through in 2.9 seconds and not in 12.
+
+**And the length of a frame is its own.** `rockettrail`'s are all 1, so the sheet this finding began with could not show it: the first number of each frame was read,
+named `Duration`, and used by nothing. The tank's fire is 15 frames of 5 to 75. A field that is read and unused is a question left open
+(`docs/memory/measure-the-route-before-building-on-it.md#a-schema-key-nobody-reads-is-a-lead`).
+
+The sheet's second integer is a version: in version 0 a frame has one set of coordinates and not four. Two of TF2's effects' textures are that old.
+
 ## The crossfade is not optional
 
 *Read from published source.* `spritecard.cpp:143`:
