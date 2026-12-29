@@ -2961,40 +2961,21 @@ public sealed class ConfigConsoleConformanceTests
         console.Unbound().Contains(expected).ShouldBeFalse();
     }
 
-    /// <summary>A mode without a camera here does nothing and says so once, however often its key is pressed (B851).</summary>
-    [Test]
-    public void KeyDown_AKeyBoundToSpecModeWithAModeWithoutACamera_SaysSoOnce()
-    {
-        RecordingLogger log = new();
-        ConfigConsole console = new() { Spectating = static () => true, Log = log };
-        console.Load("bind k \"spec_mode 3\"\nbind j \"spec_mode 6\"\nbind l \"spec_mode 4\"");
-
-        console.KeyDown("l");
-        log.Count("no such view").ShouldBe(0, "the control: 4 is one");
-
-        console.KeyDown("k");
-        console.KeyUp("k");
-        console.KeyDown("k");
-        console.KeyDown("j");
-
-        log.Count("no such view").ShouldBe(1);
-    }
-
-    /// <remarks>
-    /// **A key with no default bound to a `spec_mode` without a camera here does nothing and is not taken** (B844 review 15,
-    /// Sonnet; B851), so the key answers false as any command this viewer does not implement does, and raises nothing. A clause
-    /// after it still runs.
-    /// </remarks>
-    [TestCase("spec_mode 3", false, 0)]
-    [TestCase("spec_mode 6; spec_next", true, 1)]
-    public void KeyDown_AKeyWithNoDefaultBoundToSpecModeWithAnArgument_IsNotTakenAndRaisesNothing(string bind, bool taken, int raisedCount)
+    /// <summary>Any other number is a mode too, which TF2 stores with a view or without (`SpectatorGUI.cpp:847-864`, B1108); what follows it still runs.</summary>
+    [TestCase("spec_mode 3", "SwitchCameraMode 3")]
+    [TestCase("spec_mode 6; spec_next", "SwitchCameraMode 6,CycleTargetForward ")]
+    [TestCase("spec_mode x", "SwitchCameraMode 0")]
+    [TestCase("+use; spec_mode", "SwitchCameraMode 21", Description = "`k` is key 21")]
+    [TestCase("spec_mode", "SwitchCameraMode ", Description = "the control: bare, it cycles")]
+    public void KeyDown_AKeyBoundToSpecModeWithAnotherNumber_SetsThatMode(string bind, string expected)
     {
         ConfigConsole console = new() { Spectating = static () => true };
-        List<ViewerAction> raised = [];
-        console.Triggered += (_, e) => raised.Add(e.Action);
+        List<string> raised = [];
+        console.Triggered += (_, e) => raised.Add($"{e.Action} {e.ObserverMode}");
         console.Load($"bind k \"{bind}\"");
 
-        (console.KeyDown("k"), raised.Count).ShouldBe((taken, raisedCount));
+        console.KeyDown("k").ShouldBeTrue();
+        string.Join(',', raised).ShouldBe(expected);
     }
 
     /// <remarks>
@@ -3035,29 +3016,27 @@ public sealed class ConfigConsoleConformanceTests
     }
 
     /// <remarks>
-    /// **A key bound to a mode without a camera here keeps its default** (B844 review 10, Sonnet; B851): `spec_mode 3`, a fixed
-    /// camera, does nothing, so SPACE's `+jump` still switches the camera rather than SPACE falling silent.
+    /// **A key bound to any mode is the config's** (B1108): `spec_mode 3` on SPACE sets the fixed camera and no longer cycles, so
+    /// nothing is left that does, and the unbound report says so.
     /// </remarks>
     [Test]
-    public void KeyDown_AKeyWithADefaultBoundToSpecModeWithAnArgument_RunsItsDefault()
+    public void KeyDown_AKeyWithADefaultBoundToSpecModeWithAnArgument_SetsTheMode()
     {
         ConfigConsole console = ConfigConsole.WithDefaults();
         console.Spectating = static () => true;
-        List<ViewerAction> raised = [];
-        console.Triggered += (_, e) => raised.Add(e.Action);
+        List<int?> raised = [];
+        console.Triggered += (_, e) => raised.Add(e.ObserverMode);
         console.Load("bind SPACE \"spec_mode 3\"");
 
         console.KeyDown("SPACE");
 
-        // The press carries the rule; the unbound report agrees with it, since `CommandFor` hands both the `+jump` fallback
-        // (B844 reviews 13 to 15, Fable). `Bindings().KeyFor` would fill the action from its default either way (B858).
-        (string.Join(',', raised), console.Unbound().Contains(ViewerAction.SwitchCameraMode))
-            .ShouldBe((nameof(ViewerAction.SwitchCameraMode), false));
+        raised.ShouldBe([3]);
+        console.Unbound().Contains(ViewerAction.SwitchCameraMode).ShouldBeTrue();
     }
 
     /// <remarks>
-    /// **The claim counts only what a bind fires** (B844 review 3, Fable, Sonnet): `spec_mode 3` sets a mode this viewer
-    /// has no camera for, so it does not claim the camera switch and SPACE keeps its `+jump` default after `unbindall`; an
+    /// **The claim counts only what a bind fires** (B844 review 3, Fable, Sonnet): `spec_mode 3` sets one mode and
+    /// cycles nothing, so it does not claim the camera switch and SPACE keeps its `+jump` default after `unbindall`; an
     /// alias that runs `+attack` only sets the button, so MOUSE1 keeps cycling, which the press shows. The settings screen
     /// naming MOUSE1 says only that the alias's key was not credited (B858; review 14, Sonnet).
     /// </remarks>
@@ -3317,8 +3296,8 @@ public sealed class ConfigConsoleConformanceTests
 
     /// <remarks>
     /// **A spectator command bound to a key with a default replaces the default** (B844 review 1, Fable, Sonnet): MOUSE1's
-    /// default is `+attack`, and `bind MOUSE1 spec_prev` must cycle backwards. `spec_mode 3` keeps the default instead:
-    /// `KeyDown_AKeyWithADefaultBoundToSpecModeWithAnArgument_RunsItsDefault` (review 11, Fable).
+    /// default is `+attack`, and `bind MOUSE1 spec_prev` must cycle backwards. So does `spec_mode 3`:
+    /// `KeyDown_AKeyWithADefaultBoundToSpecModeWithAnArgument_SetsTheMode` (B1108).
     /// </remarks>
     [TestCase("spec_prev", new[] { ViewerAction.CycleTargetReverse })]
     [TestCase("spec_mode 5", new[] { ViewerAction.ThirdPersonView })]

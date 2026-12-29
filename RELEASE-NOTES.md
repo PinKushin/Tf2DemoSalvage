@@ -1512,7 +1512,7 @@ Things a user is likely to notice. Each has an entry in `docs/RISKS.md` in the r
   an old demo on a map TF2 has changed since without renaming it is drawn on the version you have installed when the recorded one cannot be found; of the 120 map versions this project's demos recorded, it holds 45 only in another version and has not searched for them yet; the status bar says so, and doors and players can then look wrong (B894, B1018);
   a map the viewer fetches is downloaded whole before the demo decodes, where the two used to run side by side (B883, a question for the owner);
   on a SourceTV demo, switching the camera or the player leaves the auto-director on, where TF2 turns it off (B855);
-  `spec_mode 3`, TF2's camera that stays in place and looks at the player, does nothing, nor does any number but 4, 5 and 7 (B1108);
+  the free camera starts where you last left it, where TF2's starts from the view before it (B1237);
   after a jump the class portrait on the HUD stands at another point of its idle motion than when you play there (B1225).
 - **The world (beta.76), open:**
   a sapper has no name over it; with outlines on, a dropped weapon has none, nor what Mannpower and a coach outline, and all go for a moment while a jump runs (B1228);

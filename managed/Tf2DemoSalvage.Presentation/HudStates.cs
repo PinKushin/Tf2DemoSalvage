@@ -278,7 +278,7 @@ public static class HudStates
                 {
                     CameraMode.FirstPerson => Core.Scene.ObserverModes.InEye,
                     CameraMode.ThirdPerson => Core.Scene.ObserverModes.Chase,
-                    _ => Core.Scene.ObserverModes.Roaming,
+                    _ => view.ObserverMode,
                 },
 
                 // `GetPrimaryTarget` in every mode: a free camera keeps whom it last watched (`c_baseplayer.cpp:544-547`, hltvcamera.cpp:275-292).
@@ -320,6 +320,7 @@ public static class HudStates
 /// <param name="Viewing">The camera the last frame was drawn through: the local player's `CalcView`, or null before one.</param>
 /// <param name="Speaking">The speakers whose voice sounds now (`VoicePresenter.Speaking`), or null to ask <paramref name="Host"/>'s carry.</param>
 /// <param name="ClientConVarsAt">The client's convars as a demo tick of the frame reads them, or null for all (B839).</param>
+/// <param name="ObserverMode">TF2's number for the mode asked for, read where <paramref name="Mode"/> follows nobody: 3 and those without a view too (B1108).</param>
 public readonly record struct HudView(
     DemoMoments? Demo,
     int Tick,
@@ -337,4 +338,5 @@ public readonly record struct HudView(
     float? TickTime = null,
     bool AnimationHeld = false,
     int AnimationPauses = 0,
-    DemoHost? Host = null);
+    DemoHost? Host = null,
+    int ObserverMode = ObserverModes.Roaming);

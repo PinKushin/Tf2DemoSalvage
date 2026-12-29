@@ -169,6 +169,154 @@ public sealed class CameraPresenterTests
         window.Names.Count(static name => name == nameof(ICameraView.CameraChanged)).ShouldBe(3);
     }
 
+    /// <summary>
+    /// The next mode is one up from the number held, past 7 to 4 and never to 6 (`SpectatorGUI.cpp:852-861`), a number without a view included (B1108).
+    /// </summary>
+    [TestCase(3, 4)]
+    [TestCase(4, 5)]
+    [TestCase(5, 7)]
+    [TestCase(6, 7)]
+    [TestCase(7, 4)]
+    [TestCase(9, 4)]
+    [TestCase(1, 2)]
+    [TestCase(2, 3)]
+    [TestCase(-1, 0)]
+    public void CycleCameraMode_FromANumber_IsTheOneAfterIt(int from, int to)
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+
+        camera.SetObserverMode(from).ShouldBeTrue();
+        camera.ObserverMode.ShouldBe(from);
+
+        camera.CycleCameraMode();
+        camera.ObserverMode.ShouldBe(to);
+    }
+
+    /// <summary>`spec_mode 3` keeps the last view's place and turns to whom is followed (`CalcFixedView`, `hltvcamera.cpp:469-487`, B1108).</summary>
+    [Test]
+    public void FrameView_InTheFixedCamera_StaysAndTurnsToTheNextPlayer()
+    {
+        (CameraPresenter camera, _, SpectatorView spectator) = Camera(SourceTv());
+        spectator.Spectating = Second;
+        camera.EnterThirdPerson();
+        FreeCamera chase = camera.FrameView(0.01d, 0.01d, paused: false);
+
+        camera.SetObserverMode(ObserverModes.Fixed);
+        camera.FrameView(0.01d, 0.01d, paused: false).Origin.ShouldBe(chase.Origin);
+        chase.Origin.X.ShouldBeGreaterThan(100f, "the control: the first player is behind this camera");
+
+        camera.CycleTarget(reverse: false);
+        spectator.Spectating.ShouldBe(First);
+        camera.FrameView(0.01d, 0.01d, paused: false);
+        FreeCamera turned = camera.FrameView(0.01d, 0.01d, paused: false);
+
+        turned.Origin.ShouldBe(chase.Origin);
+        System.MathF.Abs(turned.Angles.Yaw).ShouldBe(180f, 0.1f);
+        camera.Ears()!.Origin.ShouldBe(chase.Origin);
+        turned.FieldOfView.ShouldBe(chase.WithFieldOfView(new ViewFov(90f, 75).Rendered(camera.Aspect, false)).FieldOfView, 0.01f, "`m_flFOV`, as roaming has");
+    }
+
+    /// <summary>A pause holds the fixed camera mid-turn (above Valve, D279), and a playing frame goes on.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void FrameView_InTheFixedCamera_TurnsOnlyWhilePlaying(bool paused)
+    {
+        DemoMoments played = SourceTv();
+        (CameraPresenter camera, FakeLoadView window, SpectatorView spectator) = Camera(played);
+        spectator.Spectating = First;
+        camera.EnterThirdPerson();
+        At(FirstDead);
+        camera.FrameView(0.01d, 0.01d, paused: false).Angles.Pitch.ShouldBe(ChaseCamera.DeadPitch, "the control: down at the dead");
+
+        camera.SetObserverMode(ObserverModes.Fixed);
+        camera.FrameView(0.01d, 0.01d, paused: false);
+        camera.FrameView(0.01d, 0.01d, paused: false).Angles.Pitch.ShouldBe(ChaseCamera.DeadPitch, 0.01f, "nobody alive to look at");
+
+        At(BothAlive);
+        camera.FrameView(0.1d, 0.1d, paused);
+        float after = camera.FrameView(0.1d, 0.1d, paused: true).Angles.Pitch;
+
+        (System.MathF.Abs(after - ChaseCamera.DeadPitch) > 1f).ShouldBe(!paused);
+
+        void At(int tick)
+        {
+            played.Run(tick, playing: true);
+            window.Window = window.Window with { Tick = tick, ShownTick = tick };
+        }
+    }
+
+    /// <summary>A seek's window turns it a tick at a time, as playing through those ticks would (D270).</summary>
+    [Test]
+    public void ViewCameraAt_InTheFixedCamera_StepsAsPlayingDoes()
+    {
+        FreeCamera Landed(bool seeking)
+        {
+            (CameraPresenter camera, _, SpectatorView spectator) = Camera(SourceTv());
+            spectator.Spectating = Second;
+            camera.EnterThirdPerson();
+            camera.FrameView(0.01d, 0.01d, paused: false);
+            camera.SetObserverMode(ObserverModes.Fixed);
+            camera.CycleTarget(reverse: false);
+
+            for (int tick = 0; tick < 3; tick++)
+            {
+                _ = seeking
+                    ? camera.ViewCameraAt(BothAlive)
+                    : camera.FrameView(spectator.SecondsPerTick, spectator.SecondsPerTick, paused: false);
+            }
+
+            return camera.ViewCameraNow(0d);
+        }
+
+        Landed(seeking: true).Angles.ShouldBe(Landed(seeking: false).Angles);
+        System.MathF.Abs(Landed(seeking: true).Angles.Yaw).ShouldBe(180f, 0.1f, "the control: it turned");
+    }
+
+    /// <summary>A number `CalcView` has no case for leaves the view where it was (`hltvcamera.cpp:531-545`), looking at nobody.</summary>
+    [Test]
+    public void FrameView_InAModeWithoutAView_IsTheLastView()
+    {
+        (CameraPresenter camera, _, SpectatorView spectator) = Camera(SourceTv());
+        spectator.Spectating = Second;
+        camera.EnterThirdPerson();
+        FreeCamera chase = camera.FrameView(0.01d, 0.01d, paused: false);
+
+        camera.SetObserverMode(9);
+        camera.CycleTarget(reverse: false);
+        camera.FrameView(0.01d, 0.01d, paused: false);
+        FreeCamera kept = camera.FrameView(0.01d, 0.01d, paused: false);
+
+        (kept.Origin, kept.Angles, kept.FieldOfView).ShouldBe((chase.Origin, chase.Angles, chase.FieldOfView));
+        camera.FirstPerson.ShouldBeFalse();
+        camera.Fly(static () => throw new System.InvalidOperationException("no flight here"), 0.01d).ShouldBeFalse();
+    }
+
+    /// <summary>Neither a point-of-view demo nor no demo has such a camera: `spec_mode` is an observer's (`SpectatorGUI.cpp:832-835`, D128).</summary>
+    [Test]
+    public void SetObserverMode_OfAFixedCameraWithNoSourceTvDemo_ChangesNothing()
+    {
+        (CameraPresenter recorded, _, _) = Camera(Pov());
+        recorded.DemoOpening(spectateWho: null);
+        recorded.SetObserverMode(ObserverModes.Fixed).ShouldBeTrue();
+        recorded.Mode.ShouldBe(CameraMode.FirstPerson);
+
+        (CameraPresenter none, _, _) = Camera(played: null);
+        none.SetObserverMode(ObserverModes.Fixed).ShouldBeTrue();
+        none.Mode.ShouldBe(CameraMode.Free);
+    }
+
+    /// <summary>The next demo does not open in a place of the last one's map (`game_newmap`, `hltvcamera.cpp:661-677`).</summary>
+    [Test]
+    public void DemoOpening_FromAFixedCamera_OpensInTheFreeOne()
+    {
+        (CameraPresenter camera, _, _) = Camera(SourceTv());
+        camera.SetObserverMode(ObserverModes.Fixed);
+
+        camera.DemoOpening(spectateWho: null);
+
+        camera.Mode.ShouldBe(CameraMode.Free);
+    }
+
     /// <summary>Asked for the mode it has, the camera does nothing (`C_HLTVCamera::SetMode`, `hltvcamera.cpp:549-550`), so it says nothing either.</summary>
     [TestCase(CameraMode.Free)]
     [TestCase(CameraMode.FirstPerson)]

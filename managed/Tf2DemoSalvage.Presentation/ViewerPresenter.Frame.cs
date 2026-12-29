@@ -164,7 +164,8 @@ public sealed partial class ViewerPresenter
             // The live channels are the transport's tick's: at any other, a seek's window, the host there answers.
             hudTick == Window.Frame().Tick ? SpeakingNow : null,
             Window.ClientConVarsAt,
-            Host: _client?.Host),
+            Host: _client?.Host,
+            ObserverMode: _camera.ObserverMode),
          _camera.ViewMatrix(),
          ViewFrameNow);
 

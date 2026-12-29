@@ -102,6 +102,20 @@ public sealed class HudStatesTests
         HudStates.For(host).EnginePaused.ShouldBe(recordedPause);
     }
 
+    /// <summary>On SourceTV `GetObserverMode` is the camera's stored number, with a view or without (`c_baseplayer.cpp:645`, B1108).</summary>
+    [TestCase(CameraMode.Fixed, ObserverModes.Fixed)]
+    [TestCase(CameraMode.Kept, 9)]
+    [TestCase(CameraMode.Free, ObserverModes.Roaming)]
+    public void At_ACameraThatFollowsNobody_HasItsNumber(CameraMode mode, int number)
+    {
+        DemoHost host = SyntheticEffects.Played(SyntheticEffects.Demo([], [], [], []));
+        host.IsHltv.ShouldBeTrue("the control");
+
+        HudStates.At(
+                new HudView(null, 0, null, null, null, null, 1f, 90f, mode, Followed: null, Host: host, ObserverMode: number), null, new float[16])
+            .ObserverMode.ShouldBe(number);
+    }
+
     /// <remarks>
     /// `CProxySniperRifleCharge` reads `m_flChargedDamage` off the client's own weapon (tf_weapon_sniperrifle.cpp:1329-1346), so
     /// the HUD reads the held entity's and not the packet's, since prediction charges a recorder's between packets: the local

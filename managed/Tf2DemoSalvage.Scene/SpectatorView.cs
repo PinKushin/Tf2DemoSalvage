@@ -503,7 +503,12 @@ public sealed class SpectatorView
             return null;
         }
 
-        string mode = requested == CameraMode.ThirdPerson ? "third person" : "the free camera";
+        string mode = requested switch
+        {
+            CameraMode.ThirdPerson => "third person",
+            CameraMode.Free => "the free camera",
+            _ => "a camera that stays in place",
+        };
 
         return new CameraRefusal(
             $"{mode} is refused on a point-of-view recording: entities outside the recorder's "
@@ -1140,6 +1145,21 @@ public sealed class SpectatorView
             aspect);
     }
 
+    /// <summary>What the fixed camera looks at: the living target where he is drawn, and `VEC_VIEW` above it, ducking or not (`hltvcamera.cpp:480-484`).</summary>
+    /// <param name="drawn">The drawn frame's playback position, the fraction included.</param>
+    /// <returns>The point, or null with nobody watched or a dead one.</returns>
+    public Vector3? LivingTarget(double drawn)
+    {
+        if (Target((int)Math.Floor(drawn)) is not { IsAlive: true } chosen)
+        {
+            return null;
+        }
+
+        ScenePlayer target = AsDrawn(drawn, chosen, Interpolating?.Invoke() ?? true);
+
+        return new Vector3(target.X, target.Y, target.Z + PlayerEye.Spectated(ducking: false));
+    }
+
     /// <summary>`C_HLTVCamera::m_flFOV`: 90 from `Reset` (hltvcamera.cpp:92), then whatever the last in-eye view set.</summary>
     private float _roamingFov = PlayerFov.RulesDefault;
 
@@ -1153,8 +1173,8 @@ public sealed class SpectatorView
     /// `default_fov` is set from the local player's `m_iDefaultFOV` each frame (`CViewRender::OnRenderStart`, view.cpp:509)
     /// and is where the view starts. A point-of-view demo's every `CalcView` branch then takes the recorder's `GetFOV()`, and
     /// so does the free camera, which is `cl_demoviewoverride` moving that same view. SourceTV runs `C_HLTVCamera::CalcView`
-    /// instead: in-eye takes the target's `GetFOV()` into `m_flFOV`, roaming reads `m_flFOV` back, and chase — or in-eye on a
-    /// dead target, which hands over to chase — never writes the field of view at all.
+    /// instead: in-eye takes the target's `GetFOV()` into `m_flFOV`, roaming and the fixed camera read `m_flFOV` back, and chase — or in-eye on a
+    /// dead target, which hands over to chase — never writes the field of view at all, nor does a mode without a view.
     ///
     /// **Interpolated:** `default_fov` is 75, its cvar default, before the local player's `m_iDefaultFOV` has arrived.
     /// </remarks>
@@ -1182,7 +1202,7 @@ public sealed class SpectatorView
             case CameraMode.FirstPerson when Target(tick) is { IsAlive: true } target:
                 _roamingFov = PlayerFov.Get(target, ByIndex, isLocal: false, demoOverride, curTime);
                 return new ViewFov(_roamingFov, defaultFov);
-            case CameraMode.Free:
+            case CameraMode.Free or CameraMode.Fixed:
                 return new ViewFov(_roamingFov, defaultFov);
             default:
                 return new ViewFov(defaultFov, defaultFov);
