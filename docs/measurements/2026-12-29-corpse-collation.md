@@ -23,4 +23,18 @@ The owner's machine, Debug builds.
 
 ## Result
 
+*After* is `cd5fa4627`. The line prints `collate` to a tenth of a millisecond; below is the mean of the 11 to 13 lines of a run. The load beside the runs was not recorded; two test runs of another branch waited their turn and did not run beside them. A first start of the script was stopped after one run, whose output had been cut before `collate`; it is
+left out.
+
+| demo, pair (first run) | `collate`, before / after | mean frame, before / after |
+|---|---|---|
+| stv 1 (before) | 0.25 / 0.30 ms | 11.36 / 13.12 ms |
+| stv 2 (after) | 0.20 / 0.28 ms | 10.22 / 11.48 ms |
+| stv 3 (before) | 0.23 / 0.24 ms | 10.43 / 10.07 ms |
+| pov 1 (before) | 0.10 / 0.10 ms | 5.03 / 4.97 ms |
+| pov 2 (after) | 0.11 / 0.10 ms | 5.29 / 4.86 ms |
+| pov 3 (before) | 0.11 / 0.10 ms | 6.13 / 4.91 ms |
+
 ## Verdict
+
+On f12 `collate` is longer in all three pairs, by 0.01 to 0.08 ms, 0.05 on the mean; its runs of one build differ by as much, so that is a direction and no figure. On badlands nothing is seen. The mean frame does not show it: two pairs are longer and four shorter.

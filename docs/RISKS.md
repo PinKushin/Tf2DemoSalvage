@@ -51652,7 +51652,7 @@ player's already (B1008). Test: `Fill_AManInPieces_GivesEachHisSkin`, red for a 
 
 A corpse or a gib that flew into view from a place out of view was not drawn, and one that flew out of view was still posed: `EntityModelSet` files a prop's box again only when its own pose changed, and the physics moves a body without touching that. Found by reading, as B1217's kept corpse was about to make it certain. In TF2 every move marks the
 render handle (`InvalidatePhysicsRecursive`, `baseentity_shared.cpp:1439`, to `MarkPartitionHandleDirty`, `collisionproperty.cpp:1389`). Now a body the physics holds is filed by where that has it: again after each of its updates, and not once it is asleep (`ragdoll.cpp:189-225`). The corpse's fade asks the same cull, so one near the edge of the view
-can fade at another moment than before. Tests: `Show_ABodyThatFliesIntoTheView_IsCollatedWhereItIs`, `Show_ABodyAtRest_IsNotFiledAgain`, red for both kinds. *Not seen in a demo*, and not compared with TF2.
+can fade at another moment than before. Tests: `Show_ABodyThatFliesIntoTheView_IsCollatedWhereItIs`, `Show_ABodyAtRest_IsNotFiledAgain`, red for both kinds. *Not seen in a demo*, and not compared with TF2. It costs about 0.05 ms a frame on f12, no more than two runs differ, and nothing seen on badlands (measurements/2026-12-29-corpse-collation.md).
 
 ## B1218 — the walk ahead of a demo may slow the frame while it runs (2026-12-28) — OPEN
 
