@@ -48304,7 +48304,10 @@ Two parts of the engine, neither built nor filed until now (finding 38 named the
 That also settles B139's *interpolated* black for `$additive`. Under water too: for a disabled mode `SetPixelShaderFogParams` (`shaderapidx9.dll` `0x180022dc0`) hands the shader (0, fog z, 1, 0), whose factor is 0 in every kind of fog, and an opaque draw still writes that 0 to alpha in a refraction view
 (`lightmappedgeneric_dx9_helper.cpp:914`). *Not kept*: a `Water` material with `$nofog` and no base texture would fog; no shipped `Water` has the flag. *Measured*: 656 of 31,350 shipped materials have the flag, 324 of them skies, 210 `UnlitGeneric`, 10 `VertexLitGeneric`, one `LightmappedGeneric`. B139 had named the gap and left it.
 
-## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN
+## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN, gated parts merge (D278): the wave's panel built (branch `fix/b1235-wave-panel`), the rest left
+
+**Built**: `TfHudMannVsMachineStatus`, `TfWaveStatusPanel`, `TfEnemyCountPanel` from `SceneWave` (`c_tf_objective_resource.cpp:15-37`). *Seen* beside TF2's film below: the wave, the bar and the robots are the same (TF2's with another HUD's layout). Tests `SceneWaveReadTests`, `TfWaveStatusPanelConformanceTests`. **Left**: all else named below, and the
+announcer's countdown to a wave (`tf_hud_mann_vs_machine_status.cpp:1827-1869`). *Not compared*: a defender's own demo, and a spy's or a sentry buster's flashing icon. As it was found:
 
 *Seen* beside TF2's film of `b1102robots`: TF2 has "WAVE 5/8" with a bar and the robots to come at the top; ours has nothing there. *Read*: `tf_hud_mann_vs_machine_status.cpp` is 2,046 lines and none of it is ported: `CWaveStatusPanel` with `CEnemyCountPanel` (what `CTFObjectiveResource` sends of the wave), `CMvMBossStatusPanel` (tanks), `CCurrencyStatusPanel`
 and `CInWorldCurrencyStatus`, `CWaveCompleteSummaryPanel`, `CMvMBombCarrierProgress`, `CVictorySplash`, `CWarningSwoop`. With it go the scoreboard's half (`tf_hud_mann_vs_machine_scoreboard.cpp`). *Next*: the wave panel first, by its order in the file.
