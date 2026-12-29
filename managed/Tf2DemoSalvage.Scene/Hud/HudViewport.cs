@@ -185,6 +185,29 @@ public readonly record struct HudState(
     /// </summary>
     public float SeekClock => RunTime ?? CurTime;
 
+    /// <summary>The `userinfo` table's players, by slot; null where nothing gave them.</summary>
+    public IReadOnlyDictionary<int, Core.Net.PlayerInfo>? Roster { get; init; }
+
+    /// <summary>`g_PR->IsFakePlayer( index )` (`c_playerresource.cpp:256`): the engine's `player_info_t::fakeplayer`.</summary>
+    /// <param name="index">The entity index.</param>
+    public bool IsFakePlayer(int index)
+    {
+        if (Roster is not { } roster)
+        {
+            return false;
+        }
+
+        foreach (KeyValuePair<int, Core.Net.PlayerInfo> one in roster)
+        {
+            if (one.Value.EntityIndex == index)
+            {
+                return one.Value.IsBot;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>`cl_entitylist->GetEnt` for a dropped weapon or revive marker: the one at that index, or null.</summary>
     /// <param name="index">The entity index.</param>
     /// <returns>The entity.</returns>

@@ -62,6 +62,9 @@ public readonly record struct SceneScoreboardPlayer(int EntityIndex)
     /// <summary>`C_TFPlayerResource::GetNextRespawnTime` — `m_flNextRespawnTime`, server time; 0 unsent.</summary>
     public float NextRespawnTime { get; init; }
 
+    /// <summary>`m_iBuybackCredits` (`c_tf_playerresource.cpp:158`): how often he may yet buy himself back this wave, under `tf_mvm_buybacks_method 1`.</summary>
+    public int BuybackCredits { get; init; }
+
     /// <summary>`C_TFPlayerResource::GetChargeLevel` — `m_iChargeLevel`, a medic's percent.</summary>
     public int ChargeLevel { get; init; }
 

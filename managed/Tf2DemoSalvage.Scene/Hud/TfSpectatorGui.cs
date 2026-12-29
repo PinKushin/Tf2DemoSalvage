@@ -136,7 +136,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         PaintBackgroundEnabled = false;
 
         // `CTFSpectatorGUI` (tf_spectatorgui.cpp:86-103).
-        _ = new TfExLabel(this, "BuyBackLabel");
+        BuyBackLabel = new TfExLabel(this, "BuyBackLabel");
         ReinforcementsLabel = new VguiLabel(this, "ReinforcementsLabel");
         ClassOrTeamLabel = new VguiLabel(this, "ClassOrTeamLabel");
         CycleTargetFwdKeyLabel = new VguiLabel(this, "CycleTargetFwdKeyLabel");
@@ -173,6 +173,9 @@ public sealed class TfSpectatorGui : VguiEditablePanel
 
     /// <summary>`m_pReinforcementsLabel`.</summary>
     public VguiLabel ReinforcementsLabel { get; }
+
+    /// <summary>`m_pBuyBackLabel`.</summary>
+    public VguiLabel BuyBackLabel { get; }
 
     /// <summary>`m_pClassOrTeamLabel`.</summary>
     public VguiLabel ClassOrTeamLabel { get; }
@@ -362,8 +365,7 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         (TopBar.X, TopBar.Y) = (0, 0);
         PlayerLabel.Visible = false;
 
-        // `UpdateReinforcements` (:347): hidden for `IsHLTV()` and for any non-player.
-        ReinforcementsLabel.Visible = false;
+        UpdateReinforcements(state);
         UpdateKeyLabels(state);
         UpdateStudent(state);
 
@@ -388,6 +390,129 @@ public sealed class TfSpectatorGui : VguiEditablePanel
             RecalculatePlayerPanels(state);
             _nextPlayerPanelUpdate = state.CurTime + PlayerPanelInterval;
         }
+    }
+
+    // `TF_STATE_OBSERVER`, `TF_STATE_DYING` (tf_shareddefs.h), `OBS_MODE_FREEZECAM`, `GR_STATE_TEAM_WIN`, `MVM_BUYBACK_COST_PER_SEC` (tf_shareddefs.h:1937).
+    private const int StateObserver = 2;
+    private const int StateDying = 3;
+    private const int ObsModeFreezeCam = 2;
+    private const int RoundStateTeamWin = 5;
+    private const int BuybackCostPerSecond = 5;
+    private const int ClassScout = 1;
+
+    // Each label's text is kept until what it is built from changes; the engine builds both every frame.
+    private (string Token, int Seconds, string Text) _respawn = (string.Empty, -1, string.Empty);
+    private (string Token, int Cost, object? Bindings, string Text) _buyback = (string.Empty, -1, null, string.Empty);
+
+    /// <summary>`UpdateReinforcements` (:344-446): when a dead player will be back, and in Mann vs. Machine what coming back now costs (B1234).</summary>
+    /// <remarks>
+    /// <code>
+    /// neither for SourceTV, nor off the two teams, nor unless dead or dying, nor in the freeze cam
+    /// a stalemate: "No respawning…", arena's own;  a round won: "Wait for next round"
+    /// else the resource's m_flNextRespawnTime, or the next wave's (but for a Mann vs. Machine scout); 0 hides both
+    /// (int) seconds:  0 or less "Prepare to respawn";  1 "1 second";  else "%s1 seconds", and the buyback
+    /// </code>
+    /// </remarks>
+    /// <param name="state">The game state.</param>
+    private void UpdateReinforcements(HudState state)
+    {
+        ReinforcementsLabel.Visible = false;
+        BuyBackLabel.Visible = false;
+
+        if (state.IsHltv || !state.HasLocalPlayer || state.Player(state.LocalIndex) is not { } player || state.Team is not (TeamRed or TeamBlue) ||
+            player.PlayerState is not (StateObserver or StateDying) || state.ObserverMode == ObsModeFreezeCam)
+        {
+            return;
+        }
+
+        string token;
+        int seconds = 0;
+
+        if (state.RoundState == HudState.RoundStateStalemate)
+        {
+            token = state.Rules.GameType == SceneGameRules.GameTypeArena ? "TF_Arena_NoRespawning" : "game_respawntime_stalemate";
+        }
+        else if (state.RoundState == RoundStateTeamWin)
+        {
+            token = "game_respawntime_next_round";
+        }
+        else
+        {
+            SceneScoreboardPlayer? resource = Resource(state, state.LocalIndex);
+            float next = resource?.NextRespawnTime ?? 0f;
+
+            if (next == 0f && !(state.Rules.MannVsMachine && player.PlayerClass == ClassScout))
+            {
+                next = TfRespawnWave.GetNextRespawnWave(state, state.Team, player);
+            }
+
+            if (next == 0f)
+            {
+                return;
+            }
+
+            seconds = (int)(next - state.ServerTime);
+            token = seconds switch { <= 0 => "game_respawntime_now", 1 => "game_respawntime_in_sec", _ => "game_respawntime_in_secs" };
+
+            if (seconds > 1 && state.Rules.MannVsMachine)
+            {
+                UpdateBuyBack(state, seconds, resource?.BuybackCredits ?? 0);
+            }
+        }
+
+        if ((_respawn.Token, _respawn.Seconds) != (token, seconds))
+        {
+            _respawn = (token, seconds, VguiLocalize.ConstructString(Localize(token), LabelChars, Number(seconds)));
+        }
+
+        SetIfChanged(ReinforcementsLabel, _respawn.Text);
+        ReinforcementsLabel.Visible = true;
+    }
+
+    /// <summary>The buyback half (:414-435): its price in credits by the seconds left, or with `tf_mvm_buybacks_method` how many are left this wave.</summary>
+    private void UpdateBuyBack(HudState state, int seconds, int credits)
+    {
+        bool counted = state.ConVars.GetBool("tf_mvm_buybacks_method");
+
+        if (counted && credits == 0)
+        {
+            return;
+        }
+
+        string token = counted ? "TF_PVE_Buyback_Fixed" : "TF_PVE_Buyback";
+        int cost = counted ? credits : seconds * BuybackCostPerSecond;
+        object? bindings = state.KeyLookupBinding?.Target;
+
+        if ((_buyback.Token, _buyback.Cost) != (token, cost) || !ReferenceEquals(_buyback.Bindings, bindings))
+        {
+            string text = VguiLocalize.ConstructString(Localize(token), LabelChars, Number(cost));
+            _buyback = (token, cost, bindings, TfKeyBindings.Replace(text, state.KeyLookupBinding, Localize));
+        }
+
+        SetIfChanged(BuyBackLabel, _buyback.Text);
+        BuyBackLabel.Visible = true;
+    }
+
+    /// <summary>`wSecs[4]`: three figures at most.</summary>
+    private static string Number(int value)
+    {
+        string text = value.ToString(CultureInfo.InvariantCulture);
+        return text.Length > 3 ? text[..3] : text;
+    }
+
+    private static SceneScoreboardPlayer? Resource(HudState state, int index)
+    {
+        IReadOnlyList<SceneScoreboardPlayer> slots = state.ScoreboardPlayers ?? [];
+
+        for (int at = 0; at < slots.Count; at++)
+        {
+            if (slots[at].EntityIndex == index)
+            {
+                return slots[at];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -883,8 +1008,9 @@ public sealed class TfSpectatorGui : VguiEditablePanel
 
                 int team = player.Team ?? 0;
 
+                // "Spectators see all players (except in MvM)": there no robot, `TF_TEAM_PVE_INVADERS`, and no bot at all (:1108-1124, B1234).
                 if ((team != localTeam && localTeam != TeamSpectator) || (team != TeamRed && team != TeamBlue)
-                    || (mannVsMachine && team == TeamRed) || (player.PlayerClass ?? 0) != currentClass)
+                    || (mannVsMachine && (team == TeamBlue || state.IsFakePlayer(player.EntityIndex))) || (player.PlayerClass ?? 0) != currentClass)
                 {
                     continue;
                 }
@@ -952,6 +1078,23 @@ public sealed class TfSpectatorGui : VguiEditablePanel
         int team1Count = 0;
         int team2Count = 0;
         int center = (int)(Wide * 0.5);
+        int team1Offset = GetInt("team1_player_base_offset_x");
+        int height = 0;
+
+        // "we'll center the group of players in MvM", the defenders first, and under the bar for one of a team (:1201-1229).
+        if (state.Rules.MannVsMachine)
+        {
+            (team1, team2) = (TeamRed, TeamBlue);
+            int shown = 0;
+
+            foreach (TfPlayerPanel panel in _playerPanels)
+            {
+                shown += panel.PlayerIndex > 0 ? 1 : 0;
+            }
+
+            team1Offset = (int)(shown * GetInt("team1_player_delta_x") * -0.5);
+            height = localTeam > TeamSpectator ? TopBar.Tall : 0;
+        }
 
         foreach (TfPlayerPanel panel in _playerPanels)
         {
@@ -965,22 +1108,21 @@ public sealed class TfSpectatorGui : VguiEditablePanel
 
             if (team == team1)
             {
-                Place(panel, "team1", center, team1Count, 6 - team1Count);
+                Place(panel, "team1", team1Offset, center, height, team1Count, 6 - team1Count);
                 team1Count++;
             }
             else if (team == team2)
             {
-                Place(panel, "team2", center, team2Count, 7 + team2Count);
+                Place(panel, "team2", GetInt("team2_player_base_offset_x"), center, height, team2Count, 7 + team2Count);
                 team2Count++;
             }
         }
     }
 
-    private void Place(TfPlayerPanel panel, string team, int center, int count, int specIndex)
+    private void Place(TfPlayerPanel panel, string team, int offset, int center, int height, int count, int specIndex)
     {
-        int offset = GetInt($"{team}_player_base_offset_x");
         int x = (offset != 0 ? center + offset : GetInt($"{team}_player_base_x")) + (count * GetInt($"{team}_player_delta_x"));
-        int y = GetInt($"{team}_player_base_y") + (count * GetInt($"{team}_player_delta_y"));
+        int y = height != 0 ? height : GetInt($"{team}_player_base_y") + (count * GetInt($"{team}_player_delta_y"));
 
         panel.SetSpecIndex(specIndex);
         (panel.X, panel.Y) = (x, y);

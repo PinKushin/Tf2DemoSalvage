@@ -223,6 +223,13 @@ public sealed class TfHudTimeStatusConformanceTests
     private static SceneRoundTimer Timer() =>
         new(42) { EndTime = 300f, MaxLength = 600, Length = 600, State = SceneRoundTimer.StateNormal, ShowInHud = true, ShowTimeRemaining = true };
 
+    /// <summary>`SetPanelsVisible` at each layout (:397-400, :343): the `.res` shows the round counter, and Mann vs. Machine has none (B1234).</summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    public void PerformLayout_ByMode_ShowsTheRoundCounterOnlyInTheMatchHud(bool mannVsMachine, bool shown) =>
+        Thought(new HudState(InGame: true, HasLocalPlayer: true, HideHud: 0, Health: 1, Alive: true) { Rules = new SceneGameRules(mannVsMachine, 0, false) })
+            .RoundCounter.Visible.ShouldBe(shown);
+
     private static TfHudMatchStatus Thought(HudState state, bool useMatchHud = true)
     {
         TfHudMatchStatus status = Built(state, useMatchHud);
@@ -260,6 +267,7 @@ public sealed class TfHudTimeStatusConformanceTests
                 "Resource/UI/HudMatchStatus.res"
                 {
                     "HudMatchStatus" { "fieldName" "HudMatchStatus" "wide" "640" "tall" "480" "visible" "1" }
+                    "RoundCounter" { "fieldName" "RoundCounter" "wide" "300" "tall" "100" "visible" "1" }
                     "ObjectiveStatusTimePanel"
                     {
                         "ControlName" "EditablePanel" "fieldName" "ObjectiveStatusTimePanel" "wide" "110" "tall" "150" "visible" "0"

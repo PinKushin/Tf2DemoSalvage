@@ -48297,6 +48297,22 @@ Two parts of the engine, neither built nor filed until now (finding 38 named the
   **Left**: a brush model's; a dropped weapon's (it asks `CanPickupDroppedWeapon` and a line of sight), Mannpower's, the coach's; and what an ÜberCharged player does to it: his own draw sets and clears the forced material (`c_tf_player.cpp:8446-8463`), so he and all drawn after him have their own textures in the outline's picture. Not seen in TF2, not kept.
   Mann vs. Machine's money makes none, whatever the line above says: nothing sets `m_bShouldGlowForLocalPlayer`. A frame between a seek's batches has none, so outlines blink off while a jump runs.
 
+## B1235 — Mann vs. Machine's own HUD is missing: the wave, the tank's health, the bomb, credits, the summary (2026-12-29) — OPEN
+
+*Seen* beside TF2's film of `b1102robots`: TF2 has "WAVE 5/8" with a bar and the robots to come at the top; ours has nothing there. *Read*: `tf_hud_mann_vs_machine_status.cpp` is 2,046 lines and none of it is ported: `CWaveStatusPanel` with `CEnemyCountPanel` (what `CTFObjectiveResource` sends of the wave), `CMvMBossStatusPanel` (tanks), `CCurrencyStatusPanel`
+and `CInWorldCurrencyStatus`, `CWaveCompleteSummaryPanel`, `CMvMBombCarrierProgress`, `CVictorySplash`, `CWarningSwoop`. With it go the scoreboard's half (`tf_hud_mann_vs_machine_scoreboard.cpp`). *Next*: the wave panel first, by its order in the file.
+
+## B1234 — a dead recorder was not told when he would be back, and the spectator HUD in Mann vs. Machine was wrong (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1234-mvm-spectator`)
+
+**Fixed.** *Read* in `tf_spectatorgui.cpp` and `tf_hud_match_status.cpp`:
+
+- `UpdateReinforcements` (`:344-446`) was not ported; its label was always hidden. A dead player of a recorder's demo sees "Respawn in: N seconds", "Prepare to respawn", or that the round or the mode lets nobody back. *Seen* in `20171113_2240_cp_badlands_red_blu` at tick 2609: "Respawn in: 5 seconds", and he is alive at tick 3009, 6.0 seconds later.
+- `BuyBackLabel`, of the same function, was left as the `.res` has it, so in Mann vs. Machine the top of the screen read `Hit '%use_action_slot_item%'…` over everything.
+- `RecalculatePlayerPanels` (`:1094-1124`): the row showed the robots and left the players out; it is the other way, with no bot at all, centered (`:1201-1229`).
+- `SetPanelsVisible` (`:343`) runs at each layout, after the `.res` that shows the round counter; ours ran before it, so the match clock's empty frame lay over the row.
+
+*Seen* beside TF2's film of `b1102robots`: the one defender alone in both and no clock (that TF2 has another HUD's layout, so not the same places). *Not compared*: the words of the respawn line with TF2 on screen. Tests in `TfSpectatorGuiConformanceTests` and `PerformLayout_ByMode_ShowsTheRoundCounterOnlyInTheMatchHud`.
+
 ## B1230 — the pieces of the dead leave no blood where they land (2026-12-29) — FIXED 2026-12-29 (branch `fix/b1230-gib-blood`)
 
 **Fixed**: `IvpRagdollWorld.Touch`, `ClientPhysics.Splats`, `ClientDecals.Splash`; tests `GibBloodConformanceTests`. *Read* in `vphysics.dll` (the build of 2026-09): its collision listener (vtable `0x1800ebf10`, flags `0xd`) tells the game of every contact POINT made (`0x180016570` → `StartTouch`) and gone (`0x180016690` → `EndTouch`), not of pairs, where neither object is static or either
